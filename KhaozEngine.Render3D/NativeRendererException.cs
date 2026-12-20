@@ -69,6 +69,7 @@ public enum NativeRendererAssetKind : uint
     Material,
     Mesh,
     SamplingRetirement,
+    GradeLook = 5,
 }
 
 /// <summary>A descriptor field identified by a native renderer asset refusal.</summary>

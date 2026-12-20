@@ -87,6 +87,36 @@ TEST_SUITE("RenderOutputLayout") {
         check(ping_a, rgba16, sampled_target);
         check(ping_b, rgba16, sampled_target);
     }
+
+    TEST_CASE("OutputRoutesMatchRasterSamplesAndKeepOnlyBlitSourcesMipped") {
+        using enum frame_target;
+        using enum gfx::texture_usage;
+
+        const frame_target_layout ldr{{13, 9, {.color = rgba8}, true}};
+        CHECK(ldr.describe(color).format == rgba8);
+        CHECK(ldr.describe(ping_a).format == rgba8);
+        CHECK(ldr.describe(ping_b).format == rgba8);
+
+        const frame_target_layout hdr_msaa{{13, 9, {.samples = 4}, true}};
+        for (const auto target : {color, normal, depth_color}) {
+            CAPTURE(target);
+            CHECK(hdr_msaa.describe(target).sample_count == 4);
+            CHECK(hdr_msaa.describe(target).mip_levels == 1);
+            CHECK(hdr_msaa.describe(target).usage == render_target);
+            CHECK(hdr_msaa.describe_resolved(target).sample_count == 1);
+        }
+        CHECK(hdr_msaa.describe(depth).sample_count == 4);
+        CHECK(hdr_msaa.describe(depth).usage == depth_stencil);
+        CHECK(hdr_msaa.describe_resolved(color).format == rgba16);
+        for (const auto target : {color, ping_a, ping_b}) {
+            CAPTURE(target);
+            CHECK(ldr.describe(target).mip_levels == 4);
+            CHECK(hdr_msaa.describe_resolved(target).mip_levels == 4);
+            CHECK(hdr_msaa.describe_resolved(target).usage == (sampled_target | generate_mipmaps));
+        }
+        CHECK(hdr_msaa.describe_resolved(normal).mip_levels == 1);
+        CHECK(hdr_msaa.describe_resolved(depth_color).mip_levels == 1);
+    }
 }
 
 TEST_SUITE("RenderTargetPipelines") {
@@ -128,6 +158,10 @@ TEST_SUITE("RenderTargetPipelines") {
             CHECK(multisample.layout().describe(frame_target::color).sample_count == 4);
             CHECK(multisample.layout().describe(frame_target::ping_a).sample_count == 1);
             CHECK(multisample.attachment(frame_target::color).id() != multisample.texture(frame_target::color).id());
+
+            const auto multisample_generation = multisample.generation();
+            key.mip_downsample = true;
+            CHECK(cache.ensure(gpu, key).generation() > multisample_generation);
         }
         host.verify_and_close();
     }

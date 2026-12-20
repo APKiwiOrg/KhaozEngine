@@ -27,6 +27,7 @@ namespace KhaozEngine.Render3D.Rendering
 
         /// <summary>Byte size of <see cref="SkyUbo"/> / the GPU uniform buffer. (6 + 4 * 8) * 16 = 608.</summary>
         internal const uint UboBytes = 608;
+        internal IGpuBuffer UniformBuffer => _ubo;
 
         readonly IGpuDevice _gd;
         readonly IGpuShaderSet _shaders;

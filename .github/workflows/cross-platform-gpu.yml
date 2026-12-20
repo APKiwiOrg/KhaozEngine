@@ -80,19 +80,20 @@
 #     the same reason until 18.0.0: MM6's incumbent CONTROL reproduced the Veldrid Metal mis-binding on purpose,
 #     which the layer saw as a draw with an unbound fragment buffer. It went with the incumbent it controlled.
 #   * The GitHub-hosted D3D11 NATIVE leg (2x billing) runs the engine's own KhaozEngine.Gpu.D3D11
-#     backend (KE_GRAPHICS_BACKEND=direct3d11-native): golden tests only (FullyQualifiedName~Golden) on
-#     push, pull request and merge group, the full suite on the weekly schedule and on workflow_dispatch (decision T5).
+#     backend (KE_GRAPHICS_BACKEND=direct3d11-native): the reduced selection from GOLDEN_FILTER in
+#     scripts/gpu-test-shards.py, covering goldens, FoliageGpuTests and the managed bloom check
+#     BloomGpuTests.Bloom_reads_the_current_frame_before_mip_filtered_downscale on push, pull request and
+#     merge group, the full suite on the weekly schedule and on workflow_dispatch (decision T5).
 #     It OWNS the direct3d11-native golden family from 17.41.0
 #     (row 2 of #683, superseding decision I3's guest ruling): it verifies the committed direct3d11-native
 #     goldens on the WARP rasterizer, and it bakes them on a bake dispatch like any other owning
-#     leg (see the test step). The golden-only push tier was chosen when this repo was private and Windows
-#     billed at 2x, on a measurement of the incumbent leg: the full suite on hosted Windows was 17m14s against
-#     the golden-only 7m44s (trial runs 29542939552 / 29545657401). The repo is public and those minutes are
-#     free now, and the tier survived the 18.0.0 re-decision on feedback speed alone: this leg's own full
-#     suite measured 25m43s in run 32579723071.
+#     leg (see the test step). The reduced push tier is kept for feedback speed: this leg's full suite
+#     measured 25m43s in run 32579723071.
 #   * The GitHub-hosted Vulkan NATIVE leg (1x) runs the engine's own KhaozEngine.Gpu.Vulkan backend
-#     (KE_GRAPHICS_BACKEND=vulkan-native) on the D3D11 native leg's tier: golden tests only on
-#     push, pull request and merge group, the full suite on the weekly schedule and on workflow_dispatch (decision
+#     (KE_GRAPHICS_BACKEND=vulkan-native) on the D3D11 native leg's tier: the reduced selection from
+#     GOLDEN_FILTER in scripts/gpu-test-shards.py, covering goldens, FoliageGpuTests and the managed bloom check
+#     BloomGpuTests.Bloom_reads_the_current_frame_before_mip_filtered_downscale on push, pull request and merge
+#     group, the full suite on the weekly schedule and on workflow_dispatch (decision
 #     V-T8). It OWNS the vulkan-native golden family from 17.41.0, exactly as direct3d11-native owns
 #     direct3d11-native's (row 2 of #683, superseding decision V-T1's guest ruling): it verifies the
 #     committed vulkan-native goldens on the lavapipe rasterizer and bakes them on a bake
@@ -110,8 +111,8 @@
 #     driver-side instability with delayed-corruption symptoms (a CoreCLR fatal, deliberately not chased), so
 #     the full-suite runs serialize projects and xUnit collections via KE_TEST_BUILD_ARGS/KE_TEST_EXTRA_ARGS.
 #     This bounds devices across test assemblies as well as within each one (#218).
-#     That is most of why this leg's full suite measured 26m36s in run 32579723071. Golden-only runs keep
-#     their months-green parallel configuration.
+#     That is most of why this leg's full suite measured 26m36s in run 32579723071. Reduced-selection
+#     runs keep the existing parallel configuration.
 #   * The Vulkan SYNC-VALIDATION job (1x, gpu-vulkan-sync below) is the second validation tier, and it
 #     is a separate job rather than a matrix leg because it runs a different suite for a different
 #     reason: the golden subset plus the compute suite under KE_VULKAN_VALIDATION=sync, on the
@@ -182,8 +183,9 @@ name: cross-platform-gpu
 concurrency:
   # A rerun keeps its old commit, so keep it out of the group for the current PR head.
   group: >-
-    ${{ (github.event_name == 'workflow_dispatch' && inputs.legs == 'vulkan-window-system-probe' &&
-        format('vulkan-window-system-probe-{0}', github.run_id)) ||
+    ${{ (github.event_name == 'workflow_dispatch' &&
+        contains(fromJSON('["vulkan-window-system-probe","vulkan-headless-linux-arm64","vulkan-headless-windows","metal-packed-macos-15"]'), inputs.legs) &&
+        format('{0}-{1}', inputs.legs, github.run_id)) ||
         (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
         format('cross-platform-gpu-{0}-{1}', github.event_name, github.ref) ||
         format('cross-platform-gpu-{0}-{1}-{2}', github.event_name, github.run_id, github.run_attempt) }}
@@ -217,10 +219,19 @@ on:
       # `metal` is just another hosted leg here now that it runs on macos-26, so a metal dispatch carries no
       # machine access with it, and starting any dispatch already needs write access to this repo.
       legs:
-        description: 'Pick a backend, "all" for the full matrix, or the diagnostic Vulkan window-system probe.'
+        description: 'Pick a backend, "all" for the full matrix, or a dedicated GPU qualification route.'
         type: choice
         default: all
-        options: [all, metal-native, direct3d11-native, vulkan-native, vulkan-window-system-probe]
+        options: [all, metal-native, direct3d11-native, vulkan-native, vulkan-window-system-probe, vulkan-headless-linux-arm64, vulkan-headless-windows, metal-packed-macos-15]
+      productCiRunId:
+        description: 'Successful Product CI dispatch run ID for either dedicated headless Vulkan route.'
+        type: string
+        default: ''
+      # Runs only the managed control under full and standard page heap. It produces no qualification evidence.
+      vulkanHeapDiagnostic:
+        description: 'vulkan-headless-windows only: render shards for the page heap diagnostic, such as "render-10,render-12". renderTestFilter narrows them.'
+        type: string
+        default: ''
       renderer:
         description: 'Run the managed suite, the headless C++ candidate renderer tests, or both.'
         type: choice
@@ -332,11 +343,41 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.legs == 'vulkan-window-system-probe'
     uses: ./.github/workflows/vulkan-window-system-probe.yml
 
+  vulkan-headless-linux-arm64:
+    if: github.event_name == 'workflow_dispatch' && inputs.legs == 'vulkan-headless-linux-arm64'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/vulkan-headless-qualification.yml
+    with:
+      rid: linux-arm64
+      product-ci-run-id: ${{ inputs.productCiRunId }}
+
+  vulkan-headless-windows:
+    if: github.event_name == 'workflow_dispatch' && inputs.legs == 'vulkan-headless-windows'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/vulkan-headless-qualification.yml
+    with:
+      rid: win-x64
+      product-ci-run-id: ${{ inputs.productCiRunId }}
+      heap-diagnostic: ${{ inputs.vulkanHeapDiagnostic }}
+      heap-diagnostic-filter: ${{ inputs.vulkanHeapDiagnostic != '' && inputs.renderTestFilter || '' }}
+
+  metal-packed-macos-15:
+    if: github.event_name == 'workflow_dispatch' && inputs.legs == 'metal-packed-macos-15'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/metal-packed-qualification.yml
+
   # The leg table supplies the backend and shard combinations. The Scope step on push and pull_request
   # publishes whether the matrix should run. GitHub evaluates the job condition before expanding the matrix.
   legs:
     if: >-
-      !(github.event_name == 'workflow_dispatch' && inputs.legs == 'vulkan-window-system-probe')
+      !(github.event_name == 'workflow_dispatch' &&
+        contains(fromJSON('["vulkan-window-system-probe","vulkan-headless-linux-arm64","vulkan-headless-windows","metal-packed-macos-15"]'), inputs.legs))
     name: select legs
     runs-on: ubuntu-26.04
     # Takes seconds. Five minutes is the floor for a job this short.
@@ -642,8 +683,8 @@ jobs:
     # Runner split: every leg is GitHub-hosted, and free, because the repo is public. Windows and Linux are
     # software rasterizers and were always hosted, so the visibility flip cost them nothing. Metal was the one
     # leg that needed real hardware, and it moved to hosted macos-26 (#552).
-    # The suite tiers (the two software legs golden-only on push, decision T5) were chosen against 2x Windows
-    # billing and are kept for feedback speed, re-decided against measured durations at the 18.0.0 delete.
+    # The two software legs use GOLDEN_FILTER from scripts/gpu-test-shards.py on push for feedback speed
+    # (decision T5).
     # The matrix keys stay on `os` (drives the OS-specific setup steps + the leg name). `runner` picks where.
     strategy:
       fail-fast: false
@@ -1132,10 +1173,11 @@ jobs:
       # vertex input signature has contiguous TEXCOORD indices from 0. FXC is d3dcompiler, so Windows is the only
       # OS that can run it, and this step is the only thing in CI that compiles the HLSL the engine actually emits.
       #
-      # It is a SEPARATE step rather than part of the suite run below, because the Windows legs' push-path filter
-      # is "FullyQualifiedName~Golden" and that family is device-backed pixel comparisons. Naming these tests
-      # "Golden" to get them selected would put a CPU compile inside it. Selecting them by name here keeps the
-      # naming contract intact and runs them on push, not only on the weekly schedule.
+      # It is a SEPARATE step rather than part of the suite run below. GOLDEN_FILTER in
+      # scripts/gpu-test-shards.py selects goldens, FoliageGpuTests and the managed bloom check. These plain
+      # [Fact] tests do not match that selection. Naming them "Golden" would put a CPU compile inside the
+      # device-backed checks. Selecting them by name here keeps the naming contract intact and runs them on
+      # push, not only on the weekly schedule.
       #
       # The step also runs D3D11VorticeStructLayoutTests (#1192), one plain [Fact] with no device that pins the
       # size of every Vortice struct the backend passes to the driver by address. Naming a Vortice type loads the
@@ -1385,7 +1427,8 @@ jobs:
           KE_RENDER_TEST_FILTER: ${{ github.event_name == 'workflow_dispatch' && inputs.renderTestFilter || '' }}
           KE_TEST_FILTER: ${{ matrix.testFilter }}
           # WARP saturates the Windows runner's CPUs. Keep Render.Tests out of the other hosts' pass while
-          # retaining parallel execution among those hosts. Golden-only and targeted render runs stay single-pass.
+          # retaining parallel execution among those hosts. Reduced-selection and targeted render runs
+          # stay single-pass.
           # A sharded full suite (#1438) isolates by construction, because Render.Tests never shares a job with
           # another test assembly, so this only still acts on the unsharded full run a bake dispatch takes.
           KE_TEST_ISOLATE_RENDER: ${{ (matrix.backend == 'direct3d11-native' && matrix.full && !(github.event_name == 'workflow_dispatch' && inputs.renderTestFilter)) && '1' || '' }}
@@ -1395,7 +1438,7 @@ jobs:
           # (~22 min serialized vs minutes parallel, header). Every shard of a sharded full suite keeps it: each
           # shard is its own runner, so one live device per runner is what the serialisation still buys there.
           # Empty for every other leg and for
-          # golden-only runs (months of parallel green history). It is named rather than matched on a prefix
+          # reduced-selection runs, which keep the existing parallel configuration. It is named rather than matched on a prefix
           # because MV7 takes serialisation off this leg if it wins, and a prefix match would take it off any
           # future Linux leg with it.
           KE_TEST_BUILD_ARGS: ${{ (matrix.backend == 'vulkan-native' && matrix.full) && '-m:1 -p:TestTfmsInParallel=false' || '' }}

@@ -103,4 +103,29 @@ public sealed class NativeRendererRefusalTests
         bool hasActual = hasValues || expected == NativeRendererRefusal.AssetDuplicateCallerKey;
         Assert.Equal(hasActual ? 16ul : null, refusal.Actual);
     }
+
+    [Fact]
+    public void GradeAtlasSizeRefusalKeepsItsPublicAssetKindAndIdentifiers()
+    {
+        var details = new khaoz_render_refusal
+        {
+            reason = (uint)KHAOZ_ASSETS_REASON_DESCRIPTOR_FIELD,
+            renderer = 37,
+            device = 21,
+            block_kind = (uint)khaoz_assets_kind.KHAOZ_ASSETS_GRADE_LOOK,
+            block_index = (uint)khaoz_assets_field.KHAOZ_ASSETS_PIXEL_BYTES,
+            expected = KhaozNative.KHAOZ_ASSETS_GRADE_ATLAS_BYTES,
+            actual = KhaozNative.KHAOZ_ASSETS_GRADE_ATLAS_BYTES - 8,
+        };
+        var refusal = new NativeRenderFailure((int)KHAOZ_ERROR_INVALID_ARGUMENT, details,
+            GpuBackendKind.MetalNative).ToException();
+
+        Assert.Equal(NativeRendererAssetKind.GradeLook, refusal.AssetKind);
+        Assert.Equal(NativeRendererRefusal.AssetDescriptorField, refusal.Reason);
+        Assert.Equal(NativeRendererAssetField.PixelBytes, refusal.AssetField);
+        Assert.Equal(details.renderer, refusal.RendererToken);
+        Assert.Equal(details.device, refusal.DeviceToken);
+        Assert.Equal(details.expected, refusal.Expected);
+        Assert.Equal(details.actual, refusal.Actual);
+    }
 }

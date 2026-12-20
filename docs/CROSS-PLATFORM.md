@@ -557,8 +557,10 @@ The workflow's `renderer` input defaults to `managed`, which runs the existing m
 C++ providers and their own filter for paired GPU captures, the refusal roster and native renderer
 contracts. Each candidate job requires passing results for the first native frames, their golden
 checks and paired cases, the refusal roster, packed-image parity, shader bundle registration and
-backend-specific frame contracts. The managed suite includes the CPU comparison tests and excludes
-the candidate renderer GPU rows.
+backend-specific frame contracts. The output-route cases compare LDR, HDR MSAA, supersampling and
+mip-filtered downscale. The directional cases compare shadow diagnostics and upload bytes, and
+one paired scene exercises directional shadows with 4x MSAA. The managed suite includes the CPU
+comparison tests and excludes the candidate renderer GPU rows.
 
 Paired parity uses one candidate device and two instances of the same scene in one process. The
 managed run writes a frame packet for comparison and the native run returns its digest from prepare.
@@ -570,8 +572,9 @@ write managed, native and difference PNGs to `KE_GOLDEN_EVIDENCE_DIR` or the def
 folder. Native golden checks read the same committed grids as the managed renderer on that backend.
 
 The first native frames cover textured rigid meshes, the asymmetric scene with display lines,
-perspective edges, both outline modes and the atmosphere-off captures. Other 3D snapshot scenes
-remain in `NativeRendererRosterTests`. They refuse the first recording attempt with the specific
+perspective edges, both outline modes and the atmosphere-off captures. The LDR and HDR MSAA snapshot
+scenes run as paired output-route cases. Unported 3D snapshot scenes remain in
+`NativeRendererRosterTests`. They refuse the first recording attempt with the specific
 `NativeRendererRefusal.FeatureUnported` feature and report zero recorded passes and draws. The
 candidate roster also verifies asset-gap refusals, main-pass culling parity and the final-frame
 snapshot's two-frame minimum. Golden bakes use
@@ -586,6 +589,10 @@ Each provider runs in its own test processes with `KE_GRAPHICS_BACKEND=metal-nat
 `metal-native` goldens. The control runs the full suite, including Cocoa and the MapEditor tooling shard.
 The candidate runs the headless Render and TileEdit comparison cases declared in
 `scripts/metal-suite-roster.json`.
+
+The render shards require the bundled Fine history, frozen resolve history, gather and load bits,
+materialized visibility, lock arithmetic and precise vertex cases for both providers. The roster pins
+the theory rows so a matching discovery and execution census still fails if a required case disappears.
 
 For the first textured checker, use `renderTestFilter=FullyQualifiedName~Golden3D_TexturedMesh` with
 `bake=false`. The checker uses its regular two frames, readback and 0.01 tolerance.
@@ -654,6 +661,89 @@ change colour, F11 to toggle borderless fullscreen and Escape to close. Move the
 monitors or change the display's refresh or scaling while it runs. Record the active driver, adapter and
 validation state with the receipt. [Vulkan host lease and support boundary](../KhaozEngine.Gpu.Vulkan/README.md#windowed-candidate)
 
+### Dedicated hosted headless qualification
+
+Dispatch Product CI on the integration branch first. When it succeeds, dispatch these
+`cross-platform-gpu.yml` routes on the same branch and commit. Set `productCiRunId` to the
+successful Product CI dispatch run ID for both headless Vulkan routes. The Vulkan stage job
+authenticates that run and attempt, then requires the package checkout and RID stage to match
+the dispatch commit and tree.
+
+| `legs` | Runner | Evidence |
+| --- | --- | --- |
+| `vulkan-headless-linux-arm64` | `ubuntu-26.04-arm` | Both Vulkan providers on pinned lavapipe against an ARM64 managed reference |
+| `vulkan-headless-windows` | `windows-latest` x64 | Both Vulkan providers on pinned Windows lavapipe against a managed reference |
+| `metal-packed-macos-15` | `macos-15` ARM64 | Headless C++ Metal from the exact Product CI Native package |
+
+The routes each have their own run group and select full qualification. Vulkan uses the existing
+strict shards and sync subset. Each shard builds the managed suite once and launches the providers
+in separate processes on the same runner. Both providers must have clean validation, a complete
+discovery and TRX census and passing required rows. The rest shard also requires the provider probes
+and candidate contracts. Each case must match the control outcome, including the approved skip
+reason or the failure type and assertion details. The failure details include failing golden cells
+with evidence paths excluded. A roster entry can approve a provider-specific skip by assembly,
+method and reason when the other provider passes. Required rows must pass on both providers.
+The paired receipt lists matched failures and approved provider skips. A candidate-only failure,
+unapproved skip or missing row rejects qualification. The committed Vulkan grids are the Linux x64
+reference contract.
+
+The reference job on each hosted Vulkan platform records the managed control's outcomes and writes
+a complete grid set into scratch. Both suites use the frozen grids from that platform. The reference
+keeps the actual bake receipt even when a non-required assertion fails. Each shard verifies the
+grid inventory, source tree, driver profile, manifest SHA-256 and bake receipt SHA-256 before
+comparison and again when writing the paired receipt. For Vulkan tests, `KE_VULKAN_GOLDEN_REFERENCE`
+points to the grid directory. The reference job sets `KE_VULKAN_GOLDEN_RECORD=1` with that directory
+to write the scratch grids. The paired suite uses the directory for comparison with recording disabled.
+
+The ARM64 headless job installs the pinned Vulkan runtime packages. If the Ubuntu snapshot
+cannot serve them, the installer tries the same versions from Ubuntu's signed ports archive.
+The loader, ICD, layer and original manifest hashes must match before qualification starts.
+
+The elevated Windows loader selects the pinned ICD and validation layer through the 64-bit
+registry. The bake and each Windows suite shard require a loader witness for both manifests and
+libraries. Each job restores the previous registry values after the command and archives the
+witness log. The candidate uses the qualified stage in `vulkan-headless-native-<rid>`. The
+`vulkan-headless-<rid>-<scope>` bundles retain provider receipts, audit evidence and TRX.
+Each scope agrees on the driver, loader, layer, candidate library and frozen reference identity.
+Windows render shards take the hosted maximum of 360 minutes, because the slowest one, render-4, measured
+291 minutes for both providers on the software rasterizer.
+Each test host writes its validation pump record when its test assembly finishes. The test platform
+ends the host process soon after the session closes, and on Windows a record written at process exit
+was lost in some shards, which the receipt reported as missing validation teardown.
+
+#### Windows page heap diagnostic
+
+A native fault in the managed control's test host can surface far from its cause. Dispatch
+`cross-platform-gpu.yml` with `legs=vulkan-headless-windows` and `vulkanHeapDiagnostic` set to the
+render shards to examine, such as `render-10,render-12`. `renderTestFilter` narrows them. This
+dispatch runs no qualification job and produces no receipt. It needs no `productCiRunId`, because it
+takes the newest successful Product CI stage with the checkout's native inputs.
+
+Each shard runs the managed control twice, each time on its own runner, with the page heap armed
+for `testhost.exe` through Image File Execution Options. The `full` job puts an inaccessible page
+at the allocation boundary. A memory access faults when it reaches a protected page. The
+`standard` job checks each block when the block is freed, so it reports an overrun late and can miss
+a read of freed memory. Both collect a full crash dump with `--blame-crash`.
+
+`scripts/windows-page-heap.ps1` then reads each dump with `cdb` and writes the report to the
+`vulkan-headless-page-heap-<heap>-<scope>` artifact and the job log. A .NET crash dump has no
+exception stream, so the script takes the fault context from the `KiUserExceptionDispatch` frame.
+The report holds the exception record, the registers and the native stack of the fault, then every
+thread and the loaded modules. A dump with no such frame gets the debugger's automatic analysis
+instead. Read the native stack before the managed one. The runtime's fatal error text can name an
+earlier P/Invoke than the native call that faulted. It named `malloc` for the fault this route
+found, which was the managed provider resolving an entry point through a destroyed device inside
+the Vulkan loader.
+
+#### Packed Metal smoke
+
+`metal-packed-macos-15` requires a Product CI package produced from the same integration tree.
+The smoke runner packs each managed project from its own full target framework build. Its
+receipt identifies the producer run and attempt, uploaded package and stage, Native and
+Metal nupkg digests, and the app-local dylib loaded by the candidate. The clean consumer links
+to the exact Native package, opens a validation device, compiles Metal shaders, draws a
+triangle, reads all 16 pixels as exact green RGBA8 and disposes with no device loss.
+
 ### Vulkan provider comparison
 
 For Vulkan comparison, set `vulkanImplementation` to `control`, `candidate` or `both`.
@@ -666,7 +756,9 @@ for the committed native inputs. Golden bakes use the control.
 
 The `vulkan-suite-*` artifacts separate the setup probe from the suite. Executed GPU results name
 their test process and must match that process's provider, device and native library proof. The
-audit redirects Vulkan library resolution. It records
+audit redirects Vulkan library resolution. Unexported commands force loader fallback. The audit
+records and refuses device entry point lookups made with a null or retired device, and such an
+event rejects the qualification receipt. It also records
 each instance's validation layer and synchronization feature, the device's driver version and
 the active validation messenger's mode and subscription masks. The receipt matches each suite
 pump to its messenger, instance and devices through teardown. The messenger must subscribe to
@@ -679,11 +771,13 @@ Discovery records each assembly, test method, full xUnit name and VSTest case ID
 The receipt matches those fields against the TRX and requires distinct execution IDs. Theories
 use serializable discovery arguments, including stable case names for fixtures built during execution.
 The WorldMap GUI consumer tests use stock registration in both arms and the receipt lists them as
-control-only. The comparison roster names required GPU facts and exact assembly, method and
-reason triples for permitted skips, including the candidate's 4x MSAA skips and its scene shader
-reuse checks, which read control shader caches the C++ candidates do not expose. A filed control
-validation finding is reported against its issue only for the named test and VUID within the recorded
-count limit. An unrecognized skip, a missing host proof, a validation tier mismatch or an incomplete
+control-only. Both Vulkan providers must report completion fences and 4x MSAA on the pinned adapter.
+The render-8 roster declares all four steady temporal allocation cases. Each provider must discover
+and pass every case, with the same VSTest case ID in its discovery and TRX. The comparison roster
+names the exact assembly, method and reason triples for permitted skips. The candidate's scene
+shader reuse skips cover checks that read control shader caches. A filed control validation finding
+is reported against its issue only for the named test and VUID within the recorded count limit.
+An unrecognized skip, a missing host proof, a validation tier mismatch or an incomplete
 census fails the receipt and the shard check. The failed test boundary preserves typed refusals
 through exception wrappers and MapEditor render results. Each candidate failure records its first
 typed refusal and wrapper chain. The roster uses the first producer after skipping declared
@@ -710,7 +804,7 @@ that only Veldrid's Vulkan binding needed.
 
 Vulkan full-suite runs serialize both test assemblies and the collections inside each assembly (#218).
 The workflow uses MSBuild `-m:1`, disables parallel target frameworks, and sets VSTest host concurrency
-and xUnit collection concurrency to one. Metal and golden-only paths retain their existing policy.
+and xUnit collection concurrency to one. Metal and reduced-selection paths retain their existing policy.
 
 The Windows full tier never runs `KhaozEngine.Render.Tests` beside another test assembly. Sharded (below), it
 runs in its own jobs. Unsharded, which is a bake dispatch, the job runs the solution without
@@ -822,7 +916,9 @@ The suite each leg runs is split by trigger, from measured hosted-runner cost
 
 Metal uses the `landing` tier. Direct3D 11 and Vulkan use the `scheduled` tier because full software-rendered
 suites spend much of their time compiling pipelines. On selected pull requests the three backend jobs use
-`(FullyQualifiedName~Golden|FullyQualifiedName~FoliageGpuTests)&Category!=Diagnostic`.
+the reduced selection from [`GOLDEN_FILTER`](../scripts/gpu-test-shards.py), which runs the goldens,
+`FoliageGpuTests` and the managed bloom check
+`BloomGpuTests.Bloom_reads_the_current_frame_before_mip_filtered_downscale`.
 
 - **GitHub-hosted Metal NATIVE leg (`macos-26`)**: the engine's own `KhaozEngine.Gpu.Metal` backend
   (`KE_GRAPHICS_BACKEND=metal-native`) on the WHOLE test suite
@@ -960,11 +1056,14 @@ suites spend much of their time compiling pipelines. On selected pull requests t
   for the line to reach the artifact at all, and they read the same predicate, so the artifact cannot exist
   with the engine's half of it missing.
 - **GitHub-hosted D3D11 native leg (2x billing)**: the engine's own `KhaozEngine.Gpu.D3D11` backend
-  (`KE_GRAPHICS_BACKEND=direct3d11-native`), golden tests only (`FullyQualifiedName~Golden`) on
+  (`KE_GRAPHICS_BACKEND=direct3d11-native`), the reduced selection from
+  [`GOLDEN_FILTER`](../scripts/gpu-test-shards.py), which runs the goldens, `FoliageGpuTests` and the
+  managed bloom check `BloomGpuTests.Bloom_reads_the_current_frame_before_mip_filtered_downscale`, on
   `push`/`pull_request` and the WHOLE suite on the weekly `schedule` (Sunday 18:00 UTC) and on
-  `workflow_dispatch`, sharded across six jobs as described above. The tier was chosen on a measurement of the incumbent leg, where the full suite on
-  hosted Windows was 17m14s against the golden-only 7m44s, about +19 billed 2x minutes per run, and it survived
-  the `18.0.0` re-decision on feedback speed alone at 25m43s for this leg's own full suite. It OWNS the
+  `workflow_dispatch`, sharded across six jobs as described above. The tier was chosen on a
+  measurement of the incumbent leg, where the full suite on hosted Windows was 17m14s against the
+  previous golden-only selection at 7m44s, about +19 billed 2x minutes per run. It survived the
+  `18.0.0` re-decision on feedback speed alone at 25m43s for this leg's own full suite. It OWNS the
   `direct3d11-native` golden family since `17.41.0`: it verifies the committed `.direct3d11-native.txt` grids
   on WARP and bakes them on a bake dispatch. It pins `KE_D3D11_ADAPTER=warp` instead of inheriting the implicit
   fallback, so a runner image that grows a paravirtual adapter cannot quietly change the rasterizer under the
@@ -978,8 +1077,11 @@ suites spend much of their time compiling pipelines. On selected pull requests t
   Invalid disjoint data and zero frequency never produce measured time. The native correctness test drains
   once because Submit and resolve never flush. Use one disjoint batch per frame or less.
 - **GitHub-hosted Vulkan native leg (1x)**: the engine's own `KhaozEngine.Gpu.Vulkan` backend
-  (`KE_GRAPHICS_BACKEND=vulkan-native`), golden tests only on `push`, `pull_request` and `merge_group` and the WHOLE suite on the
-  weekly `schedule` and on `workflow_dispatch`, sharded across thirteen jobs as described above, with every
+  (`KE_GRAPHICS_BACKEND=vulkan-native`), the reduced selection from
+  [`GOLDEN_FILTER`](../scripts/gpu-test-shards.py), which runs the goldens, `FoliageGpuTests` and the
+  managed bloom check `BloomGpuTests.Bloom_reads_the_current_frame_before_mip_filtered_downscale`, on
+  `push`, `pull_request` and `merge_group` and the WHOLE suite on the weekly `schedule` and on
+  `workflow_dispatch`, sharded across thirteen jobs as described above, with every
   full-suite shard serializing xUnit test collections (`-- xUnit.ParallelizeTestCollections=false`, one live
   device at a time on each runner). It OWNS the `vulkan-native` golden
   family since `17.41.0`, verifying the committed `.vulkan-native.txt` grids on lavapipe and baking them on a
@@ -994,7 +1096,7 @@ suites spend much of their time compiling pipelines. On selected pull requests t
   drained or destroyed against the destroyed device (fixed by a shared liveness latch). The full PARALLEL suite
   on lavapipe still exhibits residual driver-side instability with delayed-corruption symptoms (a CoreCLR
   fatal, deliberately not chased), which is why the full suite runs serialized and why it measured 26m36s in
-  run `32579723071`. Golden-only runs keep their months-green parallel configuration.
+  run `32579723071`. The reduced selection keeps its existing parallel configuration.
   Native Vulkan `WaitForIdle` also collects resources retired before the call and the memory chunks their
   destruction retires, so headless and render-to-texture callers can reclaim resources without `Present`.
   Newer unfinished submissions retain their resources. Submission and fence polling do not collect the
@@ -1013,9 +1115,10 @@ suites spend much of their time compiling pipelines. On selected pull requests t
   before one `vkGetQueryPoolResults`, flags 5, stride 16, without `WAIT` or `PARTIAL`. Every availability
   word is checked. Each adjacent interval must be shorter than one wrap of the probed counter.
 - **Vulkan sync-validation job (1x, `gpu-vulkan-sync`)**: the second tier. Core validation PLUS
-  synchronisation validation over the golden subset and the compute suite
-  (`FullyQualifiedName~Golden|FullyQualifiedName~Compute`) on the native backend, on the `schedule` and on a
-  non-bake `workflow_dispatch`. It is a separate job rather than a matrix leg because it runs a different
+  synchronisation validation uses its own selection over the golden subset and the compute suite, defined in
+  [`.github/workflows/gpu-vulkan-sync.yml`](../.github/workflows/gpu-vulkan-sync.yml), on the native
+  backend, on the `schedule` and on a non-bake `workflow_dispatch`. It is a separate job rather than a
+  matrix leg because it runs a different
   suite for a different reason: synchronisation validation tracks every access and is slow, so it buys the
   subset where the barrier machinery lives instead of the serialized full suite. **It is the only instrument
   in this net that can see a missing barrier or a wrong image layout.** A software rasterizer executes with
@@ -1074,7 +1177,7 @@ wrote 32 entries in about 3 s of emission and a warm run took 140 ms. The curren
 compiles bundled MSL to native libraries. Scene construction checks validate which bundled programs
 were submitted, and native cache tests cover the DXBC and Vulkan pipeline caches.
 
-Historically the test step filtered every leg to `FullyQualifiedName~Golden`, so any `[GpuFact]` class
+Historically the test step selected only golden-named tests, so any `[GpuFact]` class
 without "Golden" in its name never ran on ANY backend (`Scene3DTextureUnloadTests`, `WaterQueueTests`,
 `RenderServiceTests`, and dozens of other classes were never exercised on Metal/D3D11/Vulkan). Every GPU
 test runs on the full Metal landing suite and on all three backends on schedule and dispatch regardless
@@ -1083,7 +1186,7 @@ many namespaces (Render3D, Terrain, MapEditor, MapEditTool, ParticlesRender3D, S
 25 files outside `KhaozEngine.Render.Tests/Gpu` alone), so a path or name filter is not a coverage contract
 either. The first full-suite sweeps surfaced 13 real Windows portability bugs, a dispose-before-submit
 contract violation in three test classes that only Vulkan enforces, and the lavapipe host-crash
-instability above - all of which the golden-only filter had been hiding.
+instability above - all of which the former golden-only filter had been hiding.
 
 D3D11, Metal and Vulkan refuse `Draw` and `DrawIndexed` without a bound framebuffer with
 `GpuBoundFramebufferException`, `GpuBoundFramebufferRefusal.FramebufferNotBound` and the corresponding

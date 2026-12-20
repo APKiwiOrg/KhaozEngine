@@ -1,0 +1,59 @@
+#pragma once
+
+#include "frame_math.hpp"
+#include "khaoz/khaoz_render.h"
+
+#include <array>
+#include <optional>
+#include <span>
+
+namespace khaoz::render {
+
+using cascade_vec = frame_vec3;
+using cascade_matrix = std::array<float, 16>;
+inline constexpr cascade_matrix cascade_matrix_identity{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+
+float cascade_length(cascade_vec vector) noexcept;
+cascade_vec cascade_transform(cascade_vec point, const cascade_matrix& matrix, bool fused) noexcept;
+struct cascade_atlas_column {
+    uint32_t index;
+    uint32_t count;
+};
+
+cascade_matrix cascade_column(const cascade_matrix& matrix, cascade_atlas_column column, bool fused) noexcept;
+float cascade_texel_size(float radius, uint32_t resolution) noexcept;
+std::span<const float> cascade_splits(const khaoz_render_shadow_settings& settings) noexcept;
+bool adopt_cascade_light(cascade_vec held, cascade_vec live, float radius,
+                         const khaoz_render_shadow_settings& settings) noexcept;
+
+struct cascade_fits {
+    std::array<cascade_matrix, KHAOZ_RENDER_MAX_CASCADES> matrices{};
+    std::array<float, KHAOZ_RENDER_MAX_CASCADES> radii{};
+    uint32_t count{};
+};
+
+struct cascade_light_basis {
+    cascade_vec live{};
+    cascade_vec direction{};
+    cascade_matrix rotation{};
+    cascade_matrix inverse{};
+};
+
+cascade_fits fit_directional_cascades(const khaoz_render_shadow_settings& settings, const khaoz_render_frame_view& view,
+                                      const khaoz_render_shadow_capture& capture, cascade_vec live_light,
+                                      std::optional<cascade_light_basis>& held_light);
+
+class cascade_cull {
+  public:
+    cascade_cull() = default;
+    cascade_cull(const cascade_matrix& matrix, uint32_t resolution) noexcept;
+    [[nodiscard]] bool intersects(cascade_vec center, float radius) const noexcept;
+
+  private:
+    std::array<cascade_vec, 3> gradients_{};
+    cascade_vec offset_{};
+    cascade_vec scale_{};
+    float limit_{};
+};
+
+} // namespace khaoz::render

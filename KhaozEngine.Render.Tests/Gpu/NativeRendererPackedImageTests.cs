@@ -95,7 +95,7 @@ public sealed class NativeRendererPackedImageTests(ITestOutputHelper output)
             (uint)width, (uint)height, GpuPixelFormat.R8G8B8A8UNorm,
             GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
         using var target = device.Factory.CreateFramebuffer(null, texture);
-        var kinds = Enum.GetValues<khaoz_render_image_kind>();
+        var kinds = Enum.GetValues<khaoz_render_image_kind>().Where(kind => kind <= KHAOZ_RENDER_IMAGE_POINT_CLUSTERS).ToArray();
         var managed = CaptureManaged(device, target, width, height, setup, draw, shadows, kinds);
 
         using var scene = new Scene3D(device, target.Outputs, shadows, renderer: RendererKind.Native);
@@ -173,6 +173,7 @@ public sealed class NativeRendererPackedImageTests(ITestOutputHelper output)
             KHAOZ_RENDER_IMAGE_STARFIELD => Starfield ? 32 : 0,
             KHAOZ_RENDER_IMAGE_DISPLAY_VIEW_PROJECTION => LineVertices > 0 ? 64 : 0,
             KHAOZ_RENDER_IMAGE_DISPLAY_LINES => LineVertices * 28,
+            KHAOZ_RENDER_IMAGE_POINT_LIGHTS or KHAOZ_RENDER_IMAGE_POINT_CLUSTERS => 0,
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
         };
     }

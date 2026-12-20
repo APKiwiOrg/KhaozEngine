@@ -36,7 +36,8 @@ internal sealed unsafe class NativeFramePacketWriter
     internal ReadOnlySpan<byte> Write(in FrameView view, in NativeFrameViewInputs inputs,
         IReadOnlyList<SceneInstances.Instance> instances, NativeRigidVisibility visibility,
         in NativeFrameSettings settings, NativeFrameFeatures features, ReadOnlySpan<LineRenderer.LineVertex> lines,
-        out ulong digest)
+        out ulong digest, ReadOnlySpan<ModelRenderer.PointLightData> lights = default,
+        in khaoz_render_point_cluster_view pointClusterView = default)
     {
         _rigid.Clear();
         for (int i = 0; i < instances.Count; i++)
@@ -66,20 +67,26 @@ internal sealed unsafe class NativeFramePacketWriter
             _rigid.Add(new(meshKey, draw, instance.Anchored?.Anchor, earlyCulled, mainPassCulled));
         }
 
-        return Write(in view, in inputs, CollectionsMarshal.AsSpan(_rigid), out digest, settings, features, lines);
+        return Write(in view, in inputs, CollectionsMarshal.AsSpan(_rigid), out digest, settings, features, lines,
+            lights, in pointClusterView);
     }
 
     /// <summary>Writes one frame into pinned storage borrowed until the next write.</summary>
     internal ReadOnlySpan<byte> Write(in FrameView view, in NativeFrameViewInputs inputs,
         ReadOnlySpan<NativeRigidDraw> draws, out ulong digest, in NativeFrameSettings settings = default,
-        NativeFrameFeatures features = default, ReadOnlySpan<LineRenderer.LineVertex> lines = default)
+        NativeFrameFeatures features = default, ReadOnlySpan<LineRenderer.LineVertex> lines = default,
+        ReadOnlySpan<ModelRenderer.PointLightData> lights = default,
+        in khaoz_render_point_cluster_view pointClusterView = default)
     {
-        var input = new NativeFramePacketBlocks.Inputs(in view, in inputs, draws, in settings, features, lines);
+        var input = new NativeFramePacketBlocks.Inputs(in view, in inputs, draws, in settings, features, lines,
+            lights, in pointClusterView);
         int headerBytes = sizeof(khaoz_render_packet_header);
-        int blockCount = NativeFramePacketBlocks.BlockCount;
+        Span<int> rows = stackalloc int[NativeFramePacketBlocks.RegistryCount];
+        int blockCount = NativeFramePacketBlocks.Select(rows, in input);
+        ReadOnlySpan<int> selected = rows[..blockCount];
         Span<khaoz_render_packet_block> blocks = stackalloc khaoz_render_packet_block[blockCount];
         int tableBytes = blocks.Length * sizeof(khaoz_render_packet_block);
-        int packetBytes = NativeFramePacketBlocks.Layout(blocks, headerBytes + tableBytes, in input);
+        int packetBytes = NativeFramePacketBlocks.Layout(blocks, selected, headerBytes + tableBytes, in input);
         int words = (int)((packetBytes + (long)sizeof(ulong) - 1) / sizeof(ulong));
         if (words > _arena.Length)
         {
@@ -97,7 +104,7 @@ internal sealed unsafe class NativeFramePacketWriter
             block_count = (uint)blockCount,
         });
 
-        _blocks.Write(packet, blocks, in input);
+        _blocks.Write(packet, blocks, selected, in input);
         MemoryMarshal.AsBytes(blocks).CopyTo(packet.Slice(headerBytes, tableBytes));
 
         digest = DigestBlocks(packet, blocks);

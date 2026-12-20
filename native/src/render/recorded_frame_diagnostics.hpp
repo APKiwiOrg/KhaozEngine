@@ -1,10 +1,12 @@
 #pragma once
 
+#include "gfx/types.hpp"
 #include "khaoz/khaoz_render.h"
 
 #include <cstddef>
 #include <initializer_list>
 #include <map>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -12,12 +14,14 @@ namespace khaoz::render {
 
 struct recorded_frame_diagnostics;
 
+static_assert(sizeof(khaoz_render_shadow_diagnostics) == 64);
+static_assert(sizeof(khaoz_render_point_cluster_diagnostics) == 28);
+static_assert(sizeof(khaoz_render_grade_failure) == 12);
+
 struct recorded_diagnostic_reader {
     uint32_t kind;
     std::span<const std::byte> (*read)(const recorded_frame_diagnostics&) noexcept;
 };
-
-inline constexpr std::initializer_list<recorded_diagnostic_reader> recorded_diagnostics_readers{};
 
 struct recorded_diagnostics_copy {
     void* destination{};
@@ -26,8 +30,16 @@ struct recorded_diagnostics_copy {
     uint32_t& size;
 };
 
+struct recorded_lut {
+    gfx::texture_handle texture;
+    gfx::texture_desc description{0, 0, gfx::pixel_format::rgba16_float, gfx::texture_usage::render_target};
+};
+
 struct recorded_frame_diagnostics {
     bool recorded{};
+    uint32_t scene_raster_samples{};
+    khaoz_render_atmosphere_counts atmosphere_counts{};
+    std::optional<khaoz_render_grade_failure> grade_failure;
 
     void publish(uint32_t kind, std::span<const std::byte> bytes);
     [[nodiscard]] std::span<const std::byte> payload(uint32_t kind) const noexcept;
@@ -36,6 +48,36 @@ struct recorded_frame_diagnostics {
 
   private:
     std::map<uint32_t, std::vector<std::byte>> payloads_;
+};
+
+template <uint32_t Kind>
+constexpr recorded_diagnostic_reader read_recorded_diagnostic{
+    Kind, [](const recorded_frame_diagnostics& diagnostics) noexcept { return diagnostics.payload(Kind); }};
+
+inline constexpr std::initializer_list<recorded_diagnostic_reader> recorded_diagnostics_readers{
+    {KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_COUNTS,
+     [](const recorded_frame_diagnostics& diagnostics) noexcept {
+         return std::span<const std::byte>{std::as_bytes(std::span{&diagnostics.atmosphere_counts, 1})};
+     }},
+    read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_DIRECTIONAL_SHADOW>,
+    read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_CASCADE_DEPTH_IMAGE>,
+    read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_CASCADE_RECEIVER_TAIL>,
+    read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_POINT_CLUSTERS>,
+    read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW>,
+    read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_FACES>,
+    read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_RECEIVERS>,
+    read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_LIGHTS>,
+    read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_LAYOUT>,
+    {KHAOZ_RENDER_DIAGNOSTIC_COLOR_GRADE_FAILURE,
+     [](const recorded_frame_diagnostics& diagnostics) noexcept -> std::span<const std::byte> {
+         if (!diagnostics.grade_failure)
+             return {};
+         return std::as_bytes(std::span{&*diagnostics.grade_failure, 1});
+     }},
+    {KHAOZ_RENDER_DIAGNOSTIC_SCENE_RASTER_SAMPLES,
+     [](const recorded_frame_diagnostics& diagnostics) noexcept {
+         return std::span<const std::byte>{std::as_bytes(std::span{&diagnostics.scene_raster_samples, 1})};
+     }},
 };
 
 } // namespace khaoz::render

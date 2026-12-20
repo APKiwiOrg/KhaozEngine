@@ -151,6 +151,7 @@ if(BUILD_TESTING)
     foreach(case CapabilityDescriptionRoutesToTheOwner CapabilityDescriptionReportsDefaultBackendRefusal
         CapabilityDescriptionRejectsValidationReentry CapabilityDescriptionRejectsStaleDevice
         CapabilityDescriptionRejectsWrongKind CapabilityDescriptionRejectsWrongSize CapabilityDescriptionRejectsWrongVersion
+        CapabilityDescriptionV4PreservesRefusedOutput
         ResolveRoutesBothStoreActions ResolveReportsDefaultBackendRefusal ResolveRejectsWrongSize ResolveRejectsWrongVersion
         ResolveRejectsStaleTexture ResolveRejectsWrongKind ResolveRejectsForeignTexture ResolveRejectsNonBooleanPreservation
         ResolveRejectsValidationReentry ResolveRejectsAnInactiveRecording ResolveRejectsShapeMismatch)
@@ -213,6 +214,7 @@ if(BUILD_TESTING)
     endforeach()
 
     add_executable(khaoz_native_gpu_tests ../../tests/doctest_main.cpp ../../tests/test_gpu.cpp
+        ../../tests/test_gpu_device_backend.cpp
         ../../tests/test_gpu_multisampling.cpp ../../tests/test_gpu_draws.cpp ../../tests/test_gpu_geometry.cpp
         ../../tests/test_gpu_legacy_routing.cpp
         ../../tests/test_gpu_compute.cpp ../../tests/test_gpu_shader_access.cpp
@@ -319,7 +321,7 @@ if(BUILD_TESTING)
             khaoz_add_doctest("gpu.Metal.${case}" 1
                 --case-sensitive=true --test-suite=GpuMetal "--test-case=${case}")
         endforeach()
-        foreach(case MetalBufferBlitReadsBackInSubmitOrder MetalRecordingAndFenceRefusals
+        foreach(case DeviceDescriptionReportsMetalBackend MetalBufferBlitReadsBackInSubmitOrder MetalRecordingAndFenceRefusals
             MetalStagingLeaseAndReadAdmission MetalDrainAndLateChildRelease MetalUniformCopiesUseCapturedSegments
             MetalQueueCapacityRefusesAnotherUnsubmittedBuffer MetalUniformUpdatesAndCopiesFollowListOrder
             MetalDeviceOpensHeadlesslyWithOnlyImplementedCapabilities MetalLegacyRoutesRefuseUnsupportedOperations
@@ -329,7 +331,8 @@ if(BUILD_TESTING)
                 --case-sensitive=true --test-suite=GpuMetal "--test-case=${case}")
         endforeach()
     endif()
-    add_gpu_suite(Device LegacyRoutesRefuseDestroyedAndWrongKindOwners HeadlessDevice BufferTransfer WrongOwner StaleHandle RecordedBufferSurvivesDisposal
+    add_gpu_suite(Device LegacyRoutesRefuseDestroyedAndWrongKindOwners HeadlessDevice DeviceDescriptionReportsVulkanBackend
+        BufferTransfer WrongOwner StaleHandle RecordedBufferSurvivesDisposal
         TimestampBatchesResolveAfterCompletionAndKeepTheirTerminalValue PipelineMetadataReportsCaptureWasNotRequested
         GraphicsPipelineV2RequiresAWitnessAndLegacyCreationStillWorks
         ResolveRejectsInactiveRecordingForMatchingTextures
@@ -358,7 +361,8 @@ if(BUILD_TESTING)
         add_gpu_case(gpu.Wait.BoundedCallsCompleteInsidePeerRelease Wait BoundedCallsCompleteInsidePeerRelease khaoz_native_tests)
         add_gpu_case(gpu.Wait.TeardownWaitsForRejectedUploadCleanup Wait TeardownWaitsForRejectedUploadCleanup khaoz_native_tests)
         target_sources(khaoz_native_gpu_tests PRIVATE ../../tests/test_gpu_validation.cpp ../../tests/test_gpu_wait_admission.cpp ../../tests/test_gpu_counters.cpp
-            ../../tests/test_gpu_submission_rejection.cpp ../../tests/test_gpu_setup_retention.cpp ../../tests/test_gpu_staging_lifetime.cpp)
+            ../../tests/test_gpu_submission_rejection.cpp ../../tests/test_gpu_setup_retention.cpp ../../tests/test_gpu_staging_lifetime.cpp
+            ../../tests/test_gpu_wait_dispatch.cpp)
         target_link_libraries(khaoz_native_gpu_tests PRIVATE ${CMAKE_DL_LIBS})
         add_library(khaoz_gpu_partial_fixture SHARED ../../tests/gpu_partial_fixture.c)
         set(gpu_exports "${PROJECT_SOURCE_DIR}/exports/gpu.txt")
@@ -382,6 +386,7 @@ if(BUILD_TESTING)
         target_link_libraries(khaoz_gpu_wait_fixture PRIVATE khaoz_native_gpu_deps khaoz_native_warnings Threads::Threads)
         set_target_properties(khaoz_gpu_wait_fixture PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
         add_gpu_suite(Wait CountersCountOnlyDrainsThatWait CountersCountOnlyBusyUniformRingBoundaries
+            SubmissionGatesAndTeardownFollowTheQueueDevice CachedCommandsSurviveUnrelatedInstanceDestruction
             CountersTrackOnlyDeferredDeviceUniformWritesUntilRetirement CountersCountOrdinaryReadMapsAndExcludeWritesAndFenceProbes
             GraphicsPipelinesSharePipelineLayoutBySetList GraphicsPipelineUsesCompiledStagesAndRenderingFormats
             DepthStencilClearKeepsSeparateStoreActions AttachmentInitializationClearsAllMipsAndLayers

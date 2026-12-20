@@ -179,4 +179,7 @@ enum class gpu_fixture_command : uint8_t {
     hold_device_idle,
     await_device_idle,
     release_device_idle,
+    fail_next_descriptor_allocation,
+    fail_third_image_creation,
+    fail_second_buffer_creation,
 };

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Rendering;
@@ -20,6 +21,36 @@ namespace KhaozEngine.Tests.Render3D;
 /// </summary>
 public sealed class PointShadowAtlasFailureTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void BackendFaceSetRefusalRollsBackTheBufferAndKeepsTheLiveRing(bool transient)
+    {
+        using var device = new FakeGpuDevice();
+        var factory = (FakeGpuResourceFactory)device.Factory;
+        using var palette = new SkinnedBonePalette(device);
+        using var renderer = new PointShadowRenderer(device, palette.Layout);
+        var live = renderer.FaceUniformBuffer;
+        int firstCandidate = factory.Buffers.Count;
+        factory.ResourceSetCreationFailure = _ => new ExternalException();
+
+        if (transient)
+            Assert.False(renderer.TryReserveTransientFaces(1));
+        else
+        {
+            Assert.False(renderer.TryEnsureFrameFaceCapacity(2, out bool log));
+            Assert.True(log);
+            Assert.Equal(2, renderer.RefusedFaceRows);
+        }
+        Assert.Same(live, renderer.FaceUniformBuffer);
+        Assert.True(factory.Buffers[firstCandidate].Disposed);
+
+        factory.ResourceSetCreationFailure = null;
+        Assert.True(renderer.TryEnsureFrameFaceCapacity(3, out _));
+        Assert.Equal(0, renderer.RefusedFaceRows);
+        Assert.NotSame(live, renderer.FaceUniformBuffer);
+    }
+
     [Fact]
     public void RefusedDepthImageDrainsThePendingColourSetup()
     {

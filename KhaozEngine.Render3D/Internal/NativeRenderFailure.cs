@@ -45,6 +45,8 @@ internal readonly record struct NativeRenderFailure(int Status, khaoz_render_ref
             KHAOZ_RENDER_REASON_RECORD_GPU_FAILURE => NativeRendererRefusal.RecordGpuFailure,
             >= KHAOZ_RENDER_REASON_PACKET_BUFFER and <= KHAOZ_RENDER_REASON_BLOCK_MISSING
                 => NativeRendererRefusal.PacketMalformed,
+            KHAOZ_RENDER_REASON_ENVIRONMENT_DISC_COUNT or KHAOZ_RENDER_REASON_ENVIRONMENT_FOG_TAP_COUNT
+                => NativeRendererRefusal.PacketMalformed,
             KHAOZ_RENDER_REASON_DESCRIPTOR_SIZE => NativeRendererRefusal.DescriptorSize,
             KHAOZ_RENDER_REASON_DESCRIPTOR_VERSION => NativeRendererRefusal.DescriptorVersion,
             KHAOZ_RENDER_REASON_DESCRIPTOR_BACKEND => NativeRendererRefusal.DescriptorBackend,

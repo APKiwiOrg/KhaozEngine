@@ -43,6 +43,7 @@ public sealed class AtmosphereGoldenScene : IDisposable
 
     internal Scene3D Scene { get { Device(); return _scene!; } }
     internal IGpuDevice GpuDevice => Device();
+    internal Func<int, int, Action<Scene3D>, Action<Scene3D>, int, byte[]>? CaptureOverride { get; init; }
     public byte[] CaptureFog(Vector3 origin = default)
     {
         Device();
@@ -282,11 +283,19 @@ public sealed class AtmosphereGoldenScene : IDisposable
     byte[] Capture(Action<Scene3D> configure, bool water, Action<Scene3D>? draw = null)
     {
         ArgumentNullException.ThrowIfNull(configure);
+        if (CaptureOverride is { } capture)
+        {
+            MeshHandle floor = default, box = default;
+            return capture(_width, _height, paired =>
+            {
+                floor = paired.LoadMesh(MeshPrimitives.Tile(8));
+                box = paired.LoadMesh(MeshPrimitives.Box());
+                Configure(paired);
+            }, draw ?? (scene => DrawSkyReceivers(scene, floor, box)), Frames);
+        }
         var gd = Device();
         var scene = _scene!;
-        Reset(scene);
-        configure(scene);
-        SunCycle.Apply(SunCycle.Evaluate(TimeOfDay, Cycle), scene.Post, scene.CameraOverride!.Eye);
+        Configure(scene);
         for (int i = 0; i < Frames; i++)
         {
             scene.Begin();
@@ -297,12 +306,7 @@ public sealed class AtmosphereGoldenScene : IDisposable
                     new Color(.1f, .12f, .14f));
                 scene.DrawWater(new WaterPlane(0, 0, -20, 30));
             }
-            else
-            {
-                // Cover the downward sunset view with a lit receiver rather than the direct-only sky ground boundary.
-                scene.Draw(_floor, Matrix4x4.CreateScale(10, 1, 10) * Matrix4x4.CreateTranslation(0, -.1f, 0), Color.White);
-                scene.Draw(_box, Matrix4x4.CreateTranslation(-3, .5f, 7), Color.White);
-            }
+            else DrawSkyReceivers(scene, _floor, _box);
             scene.PrepareFrame();
             using (GpuRecording.Open(gd, _commands!, "AtmosphereGoldenScene.Capture"))
                 scene.RenderInternal(_commands!, _width, _height, _framebuffer!);
@@ -311,6 +315,19 @@ public sealed class AtmosphereGoldenScene : IDisposable
         gd.WaitForIdle();
         RendererSelection.RequireManagedForGoldenBake(scene.LastFrameRenderer);
         return GpuReadback.ToRgba(gd, _target!, _width, _height);
+
+        void Configure(Scene3D target)
+        {
+            Reset(target);
+            configure(target);
+            SunCycle.Apply(SunCycle.Evaluate(TimeOfDay, Cycle), target.Post, target.CameraOverride!.Eye);
+        }
+    }
+
+    static void DrawSkyReceivers(Scene3D scene, MeshHandle floor, MeshHandle box)
+    {
+        scene.Draw(floor, Matrix4x4.CreateScale(10, 1, 10) * Matrix4x4.CreateTranslation(0, -.1f, 0), Color.White);
+        scene.Draw(box, Matrix4x4.CreateTranslation(-3, .5f, 7), Color.White);
     }
 
     /// <summary>The same capture through a new device and scene, without retained resource history.</summary>

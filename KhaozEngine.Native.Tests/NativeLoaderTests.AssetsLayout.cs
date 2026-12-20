@@ -44,6 +44,10 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_assets_mesh_desc.indices),
                  nameof(khaoz_assets_mesh_desc.index_bytes),
                  nameof(khaoz_assets_mesh_desc.index_format)]);
+            CheckNativeLayout<khaoz_assets_grade_look_desc>(native, ref member,
+                [nameof(khaoz_assets_grade_look_desc.size), nameof(khaoz_assets_grade_look_desc.version),
+                 nameof(khaoz_assets_grade_look_desc.caller_key), nameof(khaoz_assets_grade_look_desc.pixels),
+                 nameof(khaoz_assets_grade_look_desc.pixel_bytes)]);
             Assert.Equal(uint.MaxValue, native(member));
         }
         finally

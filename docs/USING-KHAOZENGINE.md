@@ -634,14 +634,10 @@ frame already prepared and no-ops, which is exactly what its documented idempote
 `OnPrepareWorld` yourself only if you have per-frame GPU work of your own that needs its own command list.
 
 **3D renderer selection.** Set `GameAppOptions.Renderer` or pass a `RendererKind` to the
-`Render3DSurface` constructor. An explicit choice overrides `KE_RENDERER=managed|native`, and the
-default is managed. On the C++ candidate GPU devices, the native path records opaque rigid models with
-optional albedo textures, a solid or starfield background, HDR tonemapping, optional post edges,
-and display lines. Frames that require an unsupported feature raise `NativeRendererException`
-with `NativeRendererRefusal.FeatureUnported` and the feature identifier. Read
-`Scene3D.LastFrameRenderer` to identify the latest record attempt. See the
-[3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection) for refusal details
-and the native frame lifecycle.
+`Render3DSurface` constructor. The
+[Render3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection) covers the default,
+native provider requirements, supported features and refusal details. See the
+[native packet contract](../native/README.md#render-domain) for raw frame inputs.
 
 **Resume after OS sleep/suspend (`OnResume`).** The frame `dt` is clamped to 0.1s (a spiral-of-death guard) and
 comes from a `Stopwatch`-style timer that does not reliably advance across an OS sleep/S3/hibernate, so a game
@@ -4339,7 +4335,9 @@ scene.UnloadSharedTexture("art/hull.png");     // false when nothing was cached 
   frame that queues bound water freezes its inputs at preparation: a changed viewport, HDR, MSAA, grid mode or
   water input then throws at recording. The water renderer reports `WaterFrameStateException` with
   `WaterFrameRefusal.OpticsInputsChangedOrUnprepared`, `Prepared`, `PreparedPlaneCount` and `ActualPlaneCount`.
-  A frame with no bound water keeps the legacy late binding on either form.
+  On the managed renderer, a frame with no bound water keeps the legacy late binding on either form.
+  A native scene captures its inputs at the first sized preparation, as the
+  [Render3D renderer contract describes](../KhaozEngine.Render3D/README.md#renderer-selection).
   Every host the engine ships prepares for you, so a game needs no change. `GameApp3D` prepares with its frame size.
   `Render3DPreview.Capture` and the `Render3DSnapshot` captures call `Begin` themselves and prepare with their own
   target size, so a draw callback needs no preparation, and one that also calls `PrepareFrame` with that size is a
@@ -5608,22 +5606,12 @@ trails are not depth-sorted against each other - keep alpha trails for cases whe
         profile along with the cascade layout, so a game with ONE shadow quality setting needs no second call.
         `scene.RequestPointShadowSettings(settings)` is the supported path for a custom budget: it clones what it
         is handed, so the caller may keep and reuse its own object. Mutating the public
-        `ShadowSettings.PointShadows` fields in place is read at the same boundary, and turning `Enabled` off
-        releases the atlas there. The two do not merge and a request wins: the boundary assigns the clone over
-        the live settings object, so an in-place edit made in the same frame goes with the object it was made on,
-        whichever order the two happened in. Use one or the other within a frame.
-      - **`scene.ResolvedPointShadows` reports what is live, including memory.** Its `PointShadowResolution` has
-        `Enabled`, `FaceResolution`, and `MaxShadowedLights` for the live base layout. `BaseAtlasBytes`,
-        `TransientAtlasRows`, `TransientAtlasBytes`, and `TotalAtlasBytes` report the allocated colour and depth
-        storage, including a retained transient high-water atlas. `Degraded` and `Reason` report a refused
-        layout. A refused base allocation keeps the previous complete pair. A refused transient texture or
-        framebuffer keeps the previous compatible transient atlas or its white default. A base shrink never
-        keeps an oversized transient atlas: if its compatible replacement is refused, the new rigid base lands
-        with the white transient default. A receiver-set rebind failure keeps the complete old pair and disposes
-        the candidates. Refused transient shapes are latched until row demand or face resolution changes.
-        Turning the setting off frees both atlases at the next boundary when the default pair can be rebound.
-        If that rebind is refused, sampling stops but the old textures stay allocated until they can be released.
-        No receiver samples a disposed texture.
+        `ShadowSettings.PointShadows` fields in place is read at the same boundary. A pending request replaces
+        the live settings object with its clone, discarding in-place edits made in the same frame regardless
+        of call order. Use one or the other within a frame.
+      - **`scene.ResolvedPointShadows` reports what is live, including memory.** See
+        [point shadow atlas refusals](../KhaozEngine.Render3D/README.md#point-shadow-atlas-refusals)
+        for live storage, fallback, retries and what happens when point shadows are disabled.
       - **The counters.** `scene.PointShadowedLights` is how many lights carried a map last frame, and
         `LastShadowPassDiagnostics` carries `PointShadowedLights`, `PointStaticRebuilds`, `PointDynamicRenders`,
         `PointTransientDemand`, `PointTransientRowsRendered`, `PointDynamicSkinnedDrawCalls`,
@@ -31608,6 +31596,7 @@ the loader cannot meet the Vulkan 1.3 floor. `CreateHeadless(settings)` reports 
 `MachineUnsupported` on either path. A successful version check can also produce that refusal
 if the loader lacks `vkCreateInstance`, `vkEnumerateInstanceExtensionProperties` or
 `vkEnumerateInstanceLayerProperties`. `MissingRequirement` names the missing command.
+The managed provider reports the same refusal when the instance cannot resolve `vkCreateDevice`.
 
 `VulkanBackendCreationRefusal` separates machine support, surface kind and native-loader failures.
 Both providers supply `LoaderExceptionType` and `Probe` for `LoaderUnavailable`. The stock provider

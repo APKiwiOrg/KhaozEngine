@@ -20,17 +20,21 @@ public sealed class RigidPointShadowFallbackTests
         Assert.Equal(-1, rig.Scene.PointShadowTransientSlotForLight(0));
     }
 
+    public enum TransientFailure { Texture, FaceSet, ReceiverSet }
+
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void RefusedTransientStorageRedrawsCompleteBaseAtZeroOrdinaryBudget(bool refuseBind)
+    [InlineData(TransientFailure.Texture)]
+    [InlineData(TransientFailure.FaceSet)]
+    [InlineData(TransientFailure.ReceiverSet)]
+    public void RefusedTransientStorageRedrawsCompleteBaseAtZeroOrdinaryBudget(TransientFailure failure)
     {
         using var rig = new RigidPointShadowRig();
         rig.Frame(skinned: true);
         rig.Frame(skinned: true);
         rig.Settings.PointShadows.MaxStaticRebuildsPerFrame = 0;
-        if (refuseBind) rig.Factory.ThrowOnResourceSetCreate = rig.Factory.ResourceSets.Count + 1;
-        else rig.Factory.ThrowOnTextureCreate = rig.Factory.Textures.Count + 1;
+        if (failure == TransientFailure.ReceiverSet) rig.Factory.FailSetUsingNextTexture();
+        else if (failure == TransientFailure.FaceSet) rig.Factory.FailBufferRangeSet();
+        else rig.Factory.FailTextureCreationAfter(0);
 
         ShadowPassDiagnostics current = rig.Frame(0.5f, skinned: true);
 

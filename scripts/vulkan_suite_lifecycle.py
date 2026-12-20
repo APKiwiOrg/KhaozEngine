@@ -43,6 +43,8 @@ class Lifecycle:
                     raise ValueError("Invalid Vulkan messenger session")
                 self.suite_messenger_sessions.add(session)
             self.attach(row, instance, self.messengers, "messengers")
+        elif kind == "invalid_device_lookup":
+            self.issues.add("INVALID_VULKAN_DEVICE_LOOKUP")
         elif kind.startswith("destroy_"):
             self.retire(kind, row)
         elif kind == "destroyed":

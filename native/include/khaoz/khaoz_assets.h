@@ -8,12 +8,16 @@ extern "C" {
 #endif
 
 #define KHAOZ_ASSETS_DESCRIPTOR_VERSION 1u
+#define KHAOZ_ASSETS_GRADE_ATLAS_WIDTH 256u
+#define KHAOZ_ASSETS_GRADE_ATLAS_HEIGHT 128u
+#define KHAOZ_ASSETS_GRADE_ATLAS_BYTES 262144u
 
 enum khaoz_assets_kind {
     KHAOZ_ASSETS_TEXTURE = 1,
     KHAOZ_ASSETS_MATERIAL = 2,
     KHAOZ_ASSETS_MESH = 3,
-    KHAOZ_ASSETS_SAMPLING_RETIREMENT = 4
+    KHAOZ_ASSETS_SAMPLING_RETIREMENT = 4,
+    KHAOZ_ASSETS_GRADE_LOOK = 5
 };
 
 enum khaoz_assets_field {
@@ -59,7 +63,7 @@ enum khaoz_assets_reason {
     /* descriptor_value is the nested khaoz_gpu_reason, or 0 if the drain did not complete. */
     KHAOZ_ASSETS_REASON_GPU_FAILURE = 72,
     KHAOZ_ASSETS_REASON_HOST_ALLOCATION = 73,
-    /* actual is the caller key already bound to a live mesh. */
+    /* actual is the caller key already bound to a live mesh or grade look. */
     KHAOZ_ASSETS_REASON_DUPLICATE_KEY = 74
 };
 
@@ -77,6 +81,14 @@ typedef struct khaoz_assets_texture_desc {
     const void* pixels;   /* Tightly packed row-major RGBA8 bytes for level zero. */
     uint32_t pixel_bytes; /* Exactly width times height times four. */
 } khaoz_assets_texture_desc;
+
+typedef struct khaoz_assets_grade_look_desc {
+    uint32_t size;        /* sizeof(khaoz_assets_grade_look_desc), in bytes. */
+    uint32_t version;     /* KHAOZ_ASSETS_DESCRIPTOR_VERSION. */
+    uint64_t caller_key;  /* Nonzero facade identity used by frame packets. */
+    const void* pixels;   /* Packed 256 by 128 RGBA binary16 atlas, in little-endian row order. */
+    uint32_t pixel_bytes; /* KHAOZ_ASSETS_GRADE_ATLAS_BYTES. */
+} khaoz_assets_grade_look_desc;
 
 typedef struct khaoz_assets_material_desc {
     uint32_t size;                      /* sizeof(khaoz_assets_material_desc), in bytes. */
@@ -129,6 +141,22 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_set_anisotropy(khaoz_renderer_tok
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_mesh_unpublish(khaoz_renderer_token renderer,
                                                               khaoz_render_resource_token mesh,
                                                               khaoz_render_refusal* refusal);
+
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_grade_look_create(khaoz_renderer_token renderer,
+                                                                 const khaoz_assets_grade_look_desc* desc,
+                                                                 khaoz_render_resource_token* look,
+                                                                 khaoz_render_refusal* refusal);
+
+/* Remove the packet lookup immediately and retain the GPU texture until release. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_grade_look_unpublish(khaoz_renderer_token renderer,
+                                                                    khaoz_render_resource_token look,
+                                                                    khaoz_render_refusal* refusal);
+
+/* Synchronous readback of a live asset into exactly KHAOZ_ASSETS_GRADE_ATLAS_BYTES. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_grade_look_read_atlas(khaoz_renderer_token renderer,
+                                                                     khaoz_render_resource_token look, void* pixels,
+                                                                     uint32_t pixel_bytes,
+                                                                     khaoz_render_refusal* refusal);
 
 /* The host proves GPU completion before release. */
 /* Release meshes before their materials and materials before their textures. */

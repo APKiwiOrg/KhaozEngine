@@ -26,7 +26,8 @@ FullscreenVaryings vertexMain(uint vertexId : SV_VertexID) { return fullscreenTr
 [shader("fragment")]
 float4 fragmentMain(FullscreenVaryings input) : SV_Target0
 {
-    float3 color = Src.Sample(Samp, input.uv).rgb;
+    // Bloom extracts the current frame before the final source generates mips.
+    float3 color = Src.SampleLevel(Samp, input.uv, 0.0).rgb;
     float weight = kneeWeight(luma(color), Bright.Params.x, Bright.Params.y);
     return float4(color * weight, 1.0);
 }

@@ -28,7 +28,7 @@ namespace KhaozEngine.Render3D
         /// <see cref="GpuCapabilities.SupportedMsaaSampleCounts"/> cannot satisfy the request, and a test that did not check
         /// would compare the single-sample path against itself and pass having measured nothing.
         /// </summary>
-        internal int RenderTargetSampleCount => _res.SampleCount;
+        internal int RenderTargetSampleCount => _nativeRenderer?.LastRecordedSampleCount ?? _res.SampleCount;
 
         /// <summary>
         /// The single-sample linear-depth target the post chain and the ground-decal pass sample. Under MSAA it is

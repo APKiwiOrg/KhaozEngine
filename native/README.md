@@ -512,6 +512,10 @@ checks the requested extent and usage against the adapter. Timestamp valid bits,
 period bits, diagnostics availability and storage texture formats are zero while unavailable.
 The Vulkan candidate advertises compute and completion fences in the feature mask.
 
+`khaoz_gpu_device_describe_v4` uses the device token to return its `khaoz_gpu_backend` value
+and the v3 capability record. Initialize the outer size and version. The capability record has
+its own v3 size and version, and a refusal leaves the outer record intact.
+
 `khaoz_gpu_commands_resolve_texture` takes a sized record with same-device source and
 destination texture handles. It resolves color mip zero and layer zero from a multisampled
 render target to a single-sample texture of the same dimensions and format. A
@@ -735,7 +739,8 @@ error at creation, submission or wait. The native error count remains available 
 The internal Vulkan candidate uses the existing managed provider slot. The package's public
 registration selects the managed Vulkan provider. The candidate requires the shared native
 package at the engine version and reports the RID and both ABI values when its runtime is
-unavailable. The headless candidate reports `DriverCommandLists=true`,
+unavailable. The candidate prelinks its required CoreCLR imports at startup so native library
+resolution stays outside the frame path. The headless candidate reports `DriverCommandLists=true`,
 `DriverConcurrentCreates=false` and completion fences. It reports timestamps when the selected
 graphics queue has 1 to 64 valid counter bits and the physical device supplies a finite positive
 tick period. A Vulkan recording retains its pools through completion. Resolving uses preallocated
@@ -775,33 +780,117 @@ and destroy. It can destroy a renderer after device teardown. Renderer operation
 live device report loss as unavailable with the renderer and device identifiers.
 
 Prepare borrows a version 1 frame packet and checks every block's bounds, size, stride and count
-before reading any payload. The required frame view separates internal target and display sizes.
-The rigid stream carries a caller mesh key, an absolute transform or an integer anchor and local
+before reading any payload. The required frame view carries camera and frame timing inputs and
+separates internal target and display sizes. The rigid stream carries a caller mesh key, an absolute transform or an integer anchor and local
 transform, and separate early-cull and main-pass cull decisions. The key carries the scene slot and
 generation. A stale key keeps its instance row and skips its draws. An early-culled row is omitted
 from the upload, while its mesh retains its first-seen run position. A main-pass culled row keeps its
 upload slot and breaks the visible draw span. Display lines carry pairs of 28-byte render-relative vertices and use the
 view's unjittered matrix. The post and quality blocks carry lighting, background, tone, edge and
-blit settings. Their producer revisions advance when the corresponding payload bytes change.
+blit settings. Quality carries the frame's resolved sample count, FXAA choice and mip downsample choice.
+Their producer revisions advance when the corresponding payload bytes change.
 The native packet registry defines accepted kinds and their shapes. The managed writer registry emits
 the version 1 blocks in wire order.
 The fixed-width feature set uses bit `n - 1` for feature id `n`.
 
+Frames with point lights supply the submission-ordered 104-byte light rows (kind 12) and the
+184-byte cluster view (kind 13). An explicit PointLights (16) requirement needs a nonempty light
+stream. Anchored positions and exclusion bounds stay local to signed integer anchors. The cluster
+view supplies the inverse of the backend-corrected raster view-projection, the camera forward and the
+fused-arithmetic policy. For a perspective grid, supply the log of far depth divided by near depth
+and the 23 interior depths in increasing slice order. Render3D uses the managed cluster grid's values
+to preserve byte identity across math runtimes. An absent inverse or invalid grid selects the complete
+submitted light list. Point shadow settings (kind 15) carry the enable flag, budgets, layout and
+receiver settings. The per-light request fields stay in kind 12. A request with point shadows enabled
+implies feature 17. Supply the managed 90 degree perspective scale in kind 15 for byte-identical face
+matrices across runtimes.
+
+Environment settings (kind 6) carry the sky anchors, colors and up to eight directional discs.
+For `BACKGROUND_SKY`, set `ENVIRONMENT_SKY`. For `BACKGROUND_ATMOSPHERE`, set both
+`ENVIRONMENT_SKY` and `ENVIRONMENT_ATMOSPHERE`. Recording reports `FEATURE_UNPORTED` with
+Sky (2) or Atmosphere (3) when the matching producer settings are missing. Physical atmosphere
+allows zero through 16 aerial shadow taps. Prepare refuses more than eight discs or more than
+16 active taps with the corresponding environment count reason and the supplied count.
+The physical atmosphere record carries transport settings and the producer's sample at absolute
+camera altitude, including the resolved sun and moon, transmission, opacity, fog and lighting.
+The producer evaluates this sample with the managed math before prepare. Native packs the
+384-byte atmosphere and 608-byte sky uniforms and applies the sampled key, ambient and fill before
+recording shadows and rigid shading. The packet includes nine RGB irradiance coefficients for
+directional indirect lighting.
+The atmosphere diagnostics report cumulative static rebuild and sky-view draw counts.
+After submitting the frame, a caller can copy the LUTs as packed RGBA16F rows when the last
+successful recording had atmosphere enabled. Texel copies require a live device. Size queries
+and capacity checks use the recorded metadata.
+
 Render3D writes into a pinned arena that grows at frame boundaries. Prepare returns the rigid
 record count and an FNV-1a digest of the blocks in table order. For each block, the digest hashes
 the 32-bit little-endian kind and byte size followed by the payload. Offsets, gaps and revisions
-are excluded. Prepare packs the first-frame upload layouts, even when the packet
+are excluded. Prepare packs into reusable staging storage and publishes the frame after packing
+succeeds. A refusal preserves any previous prepared frame. Prepare packs the first-frame upload layouts, even when the packet
 requires a feature outside that renderer's support. Record combines declared feature bits with the
 features implied by the packet settings and refuses the lowest unsupported id before recording
 any GPU commands. The native admission table lists settings that imply a feature and the native
 producer for each supported id. A raw caller must declare requirements the packet settings cannot express.
 Feature id 1 is reserved.
 
-Native recording clears the opaque color, normal, depth color and depth-stencil attachments, then
-draws rigid instances and the optional far-depth starfield. It tonemaps HDR color into ping A and
-runs optional post edges into ping B before blitting to the host framebuffer. Display lines blend
-over the blit. GPU recordings retain the internal resources they use until completion, including
-when a size change replaces their targets and sets.
+Native recording fits the directional cascades and refreshes their persistent single-sample
+atlas before the opaque pass when the fit or casters change. The shadow settings carry four rows of
+practical split depths, one for each possible live cascade count.
+Each row starts at `(count - 1) * 4` and has `count` active depths. Store the hold angle in radians
+between the live sun and the direction reported by the last successful directional diagnostic.
+Positive infinity selects immediate adoption when there is no held direction. Render3D computes
+the split depths and angle with the same routines as the managed renderer. The
+opaque pass clears the scene attachments and draws rigid instances that sample the atlas while
+writing the scene's single-sample or multisample attachments. Atmosphere records its LUTs before
+the directional atlas. It rebuilds transmittance and multiple scattering when the physical
+settings change and draws sky-view on every enabled recording. MSAA resolves raster depth color
+and normals before the far-depth background draw, then resolves scene color after the last
+scene color writer. Each resolve allows its
+multisampled color source to be discarded after the last use. Hardware depth stays
+multisampled. Post filters follow the [renderer support contract](../KhaozEngine.Render3D/README.md#renderer-selection).
+Each active scene filter writes to the free ping. A bloom composite counts as one ping write.
+Edge taps compensate for preceding ping writes when reading scene normals and depth. When Quality
+requests mip generation, build the mip chain only on the last written source. The final blit corrects
+the chain's vertical orientation.
+
+Bloom allocates two single-mip targets in the chain color format at ceil-half resolution.
+The bright pass reads mip zero because only that level contains the current scene. It releases
+the pair and dependent bindings when disabled. The Post block carries the bright-pass
+settings, intensity, clamped radius and Gaussian taps. Render3D computes the taps with the managed
+packer so the native blur uniforms preserve the runtime's float exponential results on every RID.
+The optional Palette block (kind 14) carries up to 64 RGBA float rows at 16 bytes per row. The palette
+shader applies dithering when requested. Explicit post requirements must match the active flags,
+and grading requires HDR, a caller key and positive strength at most one. An empty palette is valid.
+GPU recordings retain the internal resources they use until completion, including when a target
+generation changes.
+
+Before the opaque pass, native recording uploads the used cluster prefix and the complete light
+records at offset zero. Set 0 bindings 1 and 2 feed the 48-byte records and the 16 × 9 × 24 grid.
+Growth publishes the new light record buffer before material sets refresh. Headers follow Z, Y, X
+order and hold the offset and count for indices in submission order. A cluster above 64 lights
+stores header 255 and uses the full light list. Empty queues skip both uploads and disable the grid.
+
+Point shadow atlases belong to the point pass. Call `khaoz_render_begin_point_shadows` before preparing
+a frame to adopt the previous successful record's demand. Enabled boundaries preserve that demand
+until the next record, including a record with zero demand. Disabling clears it immediately.
+The first request lights without a map.
+At the next boundary the base atlas reserves keyed static rows and a dynamic budget. Point shadow
+rows are drawn after the directional pass and before cluster and light uploads. Static casters keep
+cached base rows. Moving rigid casters use transient rows or the complete-base fallback. The atlas
+pair is installed through bindings 9 and 10 after its receiver sets are ready. A new base layout
+also needs the face pipelines, uniform buffer and dynamic set before it can replace the live layout.
+If growth or a resolution-only change fails, the live layout or the initial white fallback stays bound.
+The boundary returns the live and refused dimensions, the refusal cause and whether to log a newly
+refused shape.
+The pass reserves a full pair of face rows per base row before publication. If the first write
+cannot allocate its usual smaller ring, it can still draw every scheduled row with that reserve.
+When the base row count drops, a transient refusal leaves the smaller base bound with the white
+transient default. If the smaller base cannot be built or bound, the pass tries to bind both defaults
+before releasing the oversized pair. A different requested pair allows a retry.
+If later work cannot grow the ring on an established layout, recording keeps
+the cached base maps and publishes the refusal in
+`KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_LAYOUT`. Its `log_refusal` flag is set in the first successful
+record to report the new refusal, even when another pass refused the frame that first encountered it.
 
 `khaoz_render_copy_packed_image` is a diagnostic on the creating thread. It copies one CPU image
 from the last successful prepare. Pass a null destination and zero capacity to query its size.
@@ -814,7 +903,15 @@ use identity clip correction, with Vulkan's negative-height viewport matching Me
 creating thread. A null destination and zero capacity query the size. A known kind with no payload
 in that record has size zero. Before any successful record the call reports `FRAME_NOT_RECORDED`.
 After recording it refuses unknown kinds, and a short destination reports the requested kind and
-the required and supplied byte counts.
+the required and supplied byte counts. The scene raster sample count is one little-endian
+`uint32_t` from the target generation used by the last successful record. Point cluster diagnostics
+report the submitted count, stored or accepted references, overflow count, projection and depth
+range. The prepared point image kinds expose the record bytes and padded cluster prefix.
+The recorded point shadow diagnostics expose the workload, face ring and receiver lanes. The synchronous
+`khaoz_render_copy_point_shadow_atlas` diagnostic reads initialized texels from either atlas between frames.
+For both the atlas and the recorded atmosphere LUTs, size queries and short-buffer checks use metadata,
+including after device loss or teardown. Texel reads require a live device. A loss during readback returns
+`DEVICE_UNAVAILABLE` with the renderer, device and requested atlas selector or LUT kind.
 
 The internal graphics interface in `src/render/gfx` records through the public GPU ABI in-process.
 Use the host's recording thread and keep its borrowed device, command and target tokens live
@@ -834,7 +931,8 @@ description. Raw ABI callers supply a matching framebuffer token. The backend de
 mismatch at the first draw to the host target. The managed facade compares its framebuffer's output
 description to the declaration before recording the frame.
 
-Render3D registers typed program records that match the declared backend's shader format. A format mismatch,
+During scene construction, Render3D registers typed program records that match the declared backend's
+shader format. A format mismatch,
 malformed record or duplicate key leaves the entire table unregistered. The renderer copies
 the records by program id and variant and creates the shader objects on first lookup. Eager
 registration attempts every record and reports a token, GPU creation refusal or host allocation
@@ -848,7 +946,7 @@ host output description from the renderer descriptor. Each pipeline assembles th
 intervening slot. Draws can bind several sets with their individual slot and dynamic offset.
 
 Viewport targets, framebuffer aliases and resource sets share a generation keyed by size, color and
-depth formats, sample count and optional motion, lit visibility and ambient outputs. Passes request
+depth formats, sample count, mip allocation and optional motion, lit visibility and ambient outputs. Passes request
 framebuffers by attachment handles and sets by name, pipeline layout and bindings. A pass can also
 declare named targets sized from the viewport. Its target descriptions stay fixed for that generation.
 A generation change replaces these resources, and GPU commands retain the previous resources through
@@ -865,16 +963,40 @@ earlier writer in the same frame. The recorder allocates the shared viewport tex
 active pass sequence, and prepares pass resources before emitting commands. Pass diagnostics are
 published after all active passes record successfully.
 
+The directional shadow pass fits cascades from the unjittered render-space camera or the fixed
+capture domain in packet block 11. Packet block 4 carries the shadow settings and the camera and
+light inverses computed by the host's numerics runtime. The pass keeps its sampled R32Float atlas
+across frames. A frame-begin layout request commits the atlas and replacement receiver sets
+together, so a failed allocation leaves the previous profile and bindings usable. Raw callers
+apply replacements through `khaoz_render_configure_shadow_layout` before preparing the frame.
+Each cascade uses a column scissor and a 256-byte dynamic uniform slot. Working depth and stencil
+are discarded after an atlas draw. The pass culls casters by cascade, including casters in front of the light near
+plane, and reuses the previous atlas while the fitted matrices and caster signature match.
+The recorder publishes the reuse state after the entire recording succeeds, so a refused
+recording leaves its depth work pending for the retry.
+The rigid receiver consumes bindings 7 and 8 and the shadow tail of the model frame upload.
+Recorded diagnostics expose the pass decision, per-cascade workload and the two shadow upload images.
+
 Binding a framebuffer uses its full viewport. Scissor rectangles constrain draws within it.
 The fence probe is nonblocking. An unsignaled result can mean a pending fence or a busy device gate.
 A device drain waits on submitted work and returns the GPU ABI's completion result. A fence-specific
 blocking wait requires GPU ABI support.
 The explicit frame-boundary operation follows GPU ABI support, which currently covers Vulkan.
 RGBA readback takes the source description from the caller. Submit writes to the single-level,
-single-sample RGBA8 source before calling it between recordings. The helper copies to a staging
+single-sample RGBA8 or RGBA16F source before calling it between recordings. The helper copies to a staging
 texture and returns packed top-left-origin rows.
 
-The `assets` ABI area mirrors P1 textures, materials and meshes into the renderer. RGBA8 textures
+The `assets` ABI area mirrors textures, materials, meshes and grade looks into the renderer.
+Render3D packs each active nonidentity grade into the 256 × 128 binary16 atlas when the look
+changes and registers it under a facade key. The Post block carries only that key and live strength.
+The grade variant binds the resolved atlas when its program, pipeline and bindings are ready. The
+[grade fallback](../KhaozEngine.Render3D/README.md#renderer-selection) writes zero grade strength.
+The recorded grade failure diagnostic reports its native status and reason. The packed tone diagnostic keeps the strength
+resolved at the last successful prepare, even after the look is unpublished. Unpublishing revokes the
+key immediately, and the host retires the asset token after the last submission that could sample it.
+The atlas diagnostic reads the GPU texture through a staging copy.
+
+RGBA8 textures
 accept either the full mip chain or level zero alone. A full chain with multiple levels is generated
 on a setup list and drained before creation returns. Rigid meshes hold the 64-byte model vertex
 stream, the 12-byte outline-normal stream, the original GPU index width and their material token.
@@ -899,9 +1021,9 @@ An unknown or stale key resolves to an absent mesh. The recorder skips its draw 
 
 Texture, material and mesh tokens are scoped to their renderer and generation. The host proves
 completion before release, then releases meshes before their materials, and materials before their
-textures. Destroying the renderer drains the device before freeing renderer resources. The P1
-cascade placeholder is a 1x1 sampled R32Float render target. With cascade strength zero, the shader
-returns before sampling it. The shadow phase supplies the full atlas when it enables cascades.
+textures. Destroying the renderer drains the device before freeing renderer resources. The 1x1
+cascade placeholder applies before the directional pass publishes its atlas. With cascade strength
+zero, the shader returns before sampling it.
 
 ## Audio and image domains
 

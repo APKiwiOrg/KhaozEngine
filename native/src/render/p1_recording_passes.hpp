@@ -4,6 +4,9 @@
 
 namespace khaoz::render {
 
+class directional_shadow_pass;
+class point_shadow_pass;
+
 struct p1_vertex_buffer {
     uint32_t stride;
     uint32_t minimum;
@@ -35,15 +38,15 @@ struct p1_frame_upload final : recording_pass {
     void record(pass_context& context) override;
     void abandon() noexcept override;
 
-    pass_uniform<sizeof(packed_frame_images::tone)> tone;
-    pass_uniform<sizeof(packed_frame_images::edge)> edge;
     pass_uniform<sizeof(packed_frame_images::final)> blit;
     p1_vertex_buffer instances{sizeof(rigid_image), 64};
 };
 
 class p1_opaque final : public recording_pass {
   public:
-    explicit p1_opaque(const p1_frame_upload& buffers) : recording_pass(recording_slot::opaque), buffers_(buffers) {}
+    explicit p1_opaque(const p1_frame_upload& buffers, const directional_shadow_pass* shadows = nullptr,
+                       const point_shadow_pass* point_shadows = nullptr)
+        : recording_pass(recording_slot::opaque), buffers_(buffers), shadows_(shadows), point_shadows_(point_shadows) {}
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
@@ -54,6 +57,8 @@ class p1_opaque final : public recording_pass {
     void draw_rigid(pass_context& context) const;
 
     const p1_frame_upload& buffers_;
+    const directional_shadow_pass* shadows_;
+    const point_shadow_pass* point_shadows_;
     gfx::framebuffer_handle framebuffer_;
     const frame_pipeline* pipeline_{};
 };
@@ -69,39 +74,6 @@ class p1_starfield final : public recording_pass {
 
   private:
     pass_uniform<sizeof(packed_frame_images::starfield)> uniform_;
-    gfx::framebuffer_handle framebuffer_;
-    const frame_pipeline* pipeline_{};
-    gfx::set_handle set_;
-};
-
-class p1_tonemap final : public recording_pass {
-  public:
-    explicit p1_tonemap(const p1_frame_upload& buffers)
-        : recording_pass(recording_slot::post_chain), buffers_(buffers) {}
-
-    pass_access access(const pass_context&) const override;
-    void prepare(pass_context& context) override;
-    void record(pass_context& context) override;
-    void abandon() noexcept override {}
-
-  private:
-    const p1_frame_upload& buffers_;
-    gfx::framebuffer_handle framebuffer_;
-    const frame_pipeline* pipeline_{};
-    gfx::set_handle set_;
-};
-
-class p1_edge final : public recording_pass {
-  public:
-    explicit p1_edge(const p1_frame_upload& buffers) : recording_pass(recording_slot::post_chain), buffers_(buffers) {}
-
-    pass_access access(const pass_context& context) const override;
-    void prepare(pass_context& context) override;
-    void record(pass_context& context) override;
-    void abandon() noexcept override {}
-
-  private:
-    const p1_frame_upload& buffers_;
     gfx::framebuffer_handle framebuffer_;
     const frame_pipeline* pipeline_{};
     gfx::set_handle set_;

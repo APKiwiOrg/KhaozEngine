@@ -17,23 +17,27 @@ The [shader guide](../docs/SHADERS.md#engine-programs) lists the bundled Render3
 
 ### Renderer selection
 
-Native renderer testing uses the headless C++ Vulkan and Metal candidate devices. `GameApp3D` forwards
-`GameAppOptions.Renderer` to `Render3DSurface` for use when a windowed C++ provider is available.
+The experimental native renderer is tested on headless C++ Vulkan and Metal devices. An internal
+windowed Vulkan fixture supplies native device, command list and framebuffer tokens for presentation
+tests. `GameApp3D` forwards `GameAppOptions.Renderer` to `Render3DSurface` for use when a windowed C++
+provider is available.
 
 An explicit `KhaozEngine.Gpu.RendererKind` choice takes precedence over `KE_RENDERER=managed|native`.
 The default is `Managed`. This selection is separate from the GPU backend choice. Creating a scene on
 another provider with `Native` selected raises `NativeRendererException` with
 `Reason == NativeRendererRefusal.ProviderNotNative` and the GPU backend.
 
-The native path sends a frame packet with the view, internal and display sizes, rigid draws,
-display lines, post and quality settings, and the frame's required features. Settings blocks
-have independent revisions that change with their bytes. The packet identifies meshes by scene
-slot and generation. The facade supplies main-pass visibility using the scene's frustum culling.
+The native path sends the scene inputs through the [native packet contract](../native/README.md#render-domain).
+The facade supplies main-pass visibility using the scene's frustum culling.
 With culling enabled, offscreen casters keep their instance rows and skip main-pass draws.
 Stale meshes also keep their instance rows and skip draws.
 Overlays, silhouettes, outlines, foliage and coverage require live meshes to contribute feature bits.
-Prepare packs shader upload images for the native ABI's [packed image diagnostics](../native/README.md#render-domain).
+Native rigid draws support clustered point lights and point shadows through both HDR and LDR.
+Point shadow requests carry their map from the next `Begin`, after a warm-up frame. `PointLightClusters`
+reports the last recorded grid and `ResolvedPointShadows` reports the live atlas layout and any degradation.
+Interior cut, skinned casters and foliage retain their respective feature refusals.
 Call `PrepareFrame(width, height)` before opening the host command list, then record against that viewport.
+For a native scene, the first `PrepareFrame(width, height)` after `Begin` captures the camera view, the settings and every queued input and writes the frame packet, so a change made later in the same frame waits for the next `Begin`. A second call at the same size keeps that capture, preparing or recording at another size refuses with `NativeRendererRefusal.FrameNotPrepared`, and the no-argument `PrepareFrame()` does nothing for a native scene.
 Create, prepare, record and dispose the native scene on the same thread. The host owns the device,
 command list, framebuffer and submission. If managed draws follow on the same list, rebind the
 framebuffer, pipeline, buffers and resource sets. On the C++ Metal candidate, the first scissored
@@ -53,8 +57,19 @@ Textures with other mip policies, meshes with full surface or glTF material maps
 geometry, splat and tile ground, and progressive uploads still load through their existing paths.
 The native asset lookup records their unsupported resource kinds for the frame recording path.
 
-The native frame draws opaque rigid meshes with optional albedo, uses a solid or starfield
-background, runs HDR tonemap and optional post edges, and blits before drawing display lines.
+The native frame draws opaque rigid meshes with optional albedo and directional cascaded shadows,
+and supports solid, starfield, stylized sky and physical atmosphere backgrounds. Atmosphere refreshes
+the key, ambient and fill colors at the absolute camera altitude and uses the same sky-view LUT for
+the background and rigid fog. Fog samples the directional key-shadow atlas when aerial shadow
+samples are enabled. `Scene3D.LastShadowPassDiagnostics` reports the directional
+atlas decision and workload on either renderer. HDR orders bloom, tonemap with optional display colour grade,
+palette with optional dither, edges and FXAA. LDR orders palette, edges, bloom and FXAA.
+The native path supports scene MSAA and supersampling. FXAA can run after MSAA or replace an
+unsupported MSAA request. The final post source generates mips before the blit when mip-filtered
+downscale is active. Display lines draw over the blit.
+An unresolved grade key or failed optional grade resource uses ordinary tonemap. Read
+`Scene3D.ColorGradeFailure` for the reported failure. A failed look is retried after a different look
+is requested or grading is bypassed and enabled again.
 The host framebuffer must match the color formats, depth format and sample count declared when
 the scene was created. A mismatch raises `NativeRendererRefusal.HostTargetMismatch` before
 recording and identifies the field and host target token.
@@ -277,8 +292,10 @@ least two frames and read the last one. A 3D golden bake requires the managed re
   those hosts and `Render3DSurface.Render` are the only ways a scene is rendered. A custom host calls
   `PrepareFrame(width, height)` after queueing and before recording. Recording consumes the prepared frame, so a
   scene records once per `Begin` and a second viewport means a second `Begin`. Only a frame that queues bound
-  water freezes its inputs at preparation. A frame with no bound water keeps the legacy late binding on either
-  form, so its targets may still resize and its clipmap program may still be created while recording. The
+  water freezes its inputs at preparation. On the managed renderer, a frame with no bound water keeps the legacy
+  late binding on either form, so its targets may still resize and its clipmap program may still be created while
+  recording. A native scene captures its inputs at the first sized preparation, as the
+  [Render3D renderer contract describes](README.md#renderer-selection). The
   no-argument form costs nothing on a frame that queues no water. The viewport form always sizes the targets and
   opens `device.water.prepare`. `Render3DSurface.Render` records inside the frame's open list and calls the
   no-argument form, so bound water must already be prepared at the frame's size. On a WINDOWED host,
@@ -789,11 +806,22 @@ least two frames and read the last one. A 3D golden bake requires the managed re
   frame boundary, keeps high-water capacity within a compatible base layout, and never exceeds its base row count.
   Receiver hard and soft taps compare the nearer of the base and transient depths. An unassigned transient row
   takes the original base-only sampling path.
-  `Scene3D.ResolvedPointShadows` reports live `BaseAtlasBytes`, `TransientAtlasRows`, `TransientAtlasBytes` and
-  `TotalAtlasBytes` beside the live layout and any degradation. A refused transient texture or framebuffer keeps
-  the previous compatible atlas or the white default. A failed receiver-set rebind keeps the complete old pair.
-  On a base shrink, transient allocation may fail while the new rigid base still lands with the white transient
-  default. Read `Scene3D.PointShadowedLights`, or `PointShadowedLights`/`PointStaticRebuilds`/
+  <a id="point-shadow-atlas-refusals"></a>
+  `Scene3D.ResolvedPointShadows` reports the live base layout in `Enabled`, `FaceResolution` and `MaxShadowedLights`.
+  `BaseAtlasBytes`, `TransientAtlasRows`, `TransientAtlasBytes` and `TotalAtlasBytes` describe the allocated
+  colour and depth storage, including any retained transient capacity. `Degraded` and `Reason` report a refusal.
+  If growth or a resolution-only change fails, the live layout or the initial white fallback stays bound,
+  preserving any cached maps. When the base row count falls, a refused transient allocation leaves the smaller
+  base bound with zero transient rows and the white transient default. If the smaller base cannot be built or
+  bound, the oversized pair is released once both defaults bind. A change to either requested shape allows a retry.
+  On an established layout, a refused increase in scheduled face rows defers writes and keeps cached base maps
+  available. A different scheduled row count allows a retry. The scene logs each new refusal once. For a native
+  frame-face refusal, the log arrives with the first successfully recorded frame that reports it.
+  Disabling clears the face growth refusal at the next frame boundary, even if the frame skips recording.
+  The same boundary stops sampling and releases both atlases when the defaults bind. If that bind is refused,
+  the textures stay allocated to keep the receiver sets valid. The bind refusal stays latched until a different
+  pair is attempted.
+  Read `Scene3D.PointShadowedLights`, or `PointShadowedLights`/`PointStaticRebuilds`/
   `PointDynamicRenders`/`PointTransientDemand`/`PointTransientRowsRendered`/
   `PointDynamicSkinnedDrawCalls`/`PointStaticTransientSkinnedDrawCalls`/`PointFaceDrawCalls`/`PointSlotsInUse` on
   `ShadowPassDiagnostics`. `PointStaticRebuilds` counts ordinary budgeted base rebuilds only.

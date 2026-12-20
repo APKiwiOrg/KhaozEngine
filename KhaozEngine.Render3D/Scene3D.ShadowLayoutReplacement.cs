@@ -22,6 +22,9 @@ public sealed partial class Scene3D
 
     internal ShadowLayoutReplacementResult ReplaceShadowLayoutWithResult(int resolution, int cascadeCount)
     {
+        if (_nativeRenderer is { } native)
+            return ReplaceNativeShadowLayout(native, resolution, cascadeCount);
+
         if (_model.ShadowMap.MatchesLayout(resolution, cascadeCount))
             return ShadowLayoutReplacementResult.Unchanged;
 

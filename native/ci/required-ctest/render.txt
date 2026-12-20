@@ -1,5 +1,8 @@
 render.Abi.Descriptors
 render.Cpu.Packers
+render.Cpu.DirectionalCascades
+render.Cpu.PointLights
+render.Cpu.PointShadows
 render.Device.Lifetime
 render.Device.FramePacket
 render.Device.FrameStorage
@@ -15,3 +18,5 @@ render.Device.TargetPipelines
 render.Device.MaterialGenerations
 render.Cpu.RigidBindingTable
 render.Device.RecordingPass
+render.Device.PointCasterIndex
+render.Device.PointFaceRing

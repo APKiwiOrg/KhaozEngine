@@ -337,8 +337,6 @@ public class GpuPublicApiTests
             "KhaozEngine.Gpu.Metal.MetalBackendCreationUnsupportedException",
             "KhaozEngine.Gpu.Metal.MetalBindRecordsRefusal",
             "KhaozEngine.Gpu.Metal.MetalBindRecordsStateException",
-            "KhaozEngine.Gpu.Metal.MetalCandidateOperationRefusal",
-            "KhaozEngine.Gpu.Metal.MetalCandidateOperationUnsupportedException",
             "KhaozEngine.Gpu.Metal.MetalEncoderArgumentException",
             "KhaozEngine.Gpu.Metal.MetalEncoderRefusal",
             "KhaozEngine.Gpu.Metal.MetalEncoderStateException",

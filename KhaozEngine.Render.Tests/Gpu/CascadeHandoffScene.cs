@@ -48,10 +48,10 @@ namespace KhaozEngine.Tests.Gpu
 
         /// <summary>Render the scene through <paramref name="camera"/> with the given cross-cascade blend width.
         /// </summary>
-        public static byte[] Capture(FlyCamera3D camera, float blend)
+        public static byte[] Capture(FlyCamera3D camera, float blend, ShadowFixtureCapture? capture = null)
         {
             MeshHandle floor = default, box = default;
-            return Render3DSnapshot.Capture(W, H,
+            return (capture ?? ShadowFixtureSnapshots.Capture)("scene3d_cascade_handoff", W, H,
                 setup: scene =>
                 {
                     floor = scene.LoadMesh(MeshPrimitives.Tile(160f, 0.1f));

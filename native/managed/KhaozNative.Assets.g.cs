@@ -8,6 +8,7 @@ internal enum khaoz_assets_kind
     KHAOZ_ASSETS_MATERIAL = 2,
     KHAOZ_ASSETS_MESH = 3,
     KHAOZ_ASSETS_SAMPLING_RETIREMENT = 4,
+    KHAOZ_ASSETS_GRADE_LOOK = 5,
 }
 
 internal enum khaoz_assets_field
@@ -73,6 +74,24 @@ internal unsafe partial struct khaoz_assets_texture_desc
 
     [NativeTypeName("uint32_t")]
     public uint mip_policy;
+
+    [NativeTypeName("const void *")]
+    public void* pixels;
+
+    [NativeTypeName("uint32_t")]
+    public uint pixel_bytes;
+}
+
+internal unsafe partial struct khaoz_assets_grade_look_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("uint64_t")]
+    public ulong caller_key;
 
     [NativeTypeName("const void *")]
     public void* pixels;
@@ -167,8 +186,29 @@ internal static unsafe partial class KhaozNative
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_assets_grade_look_create([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("const khaoz_assets_grade_look_desc *")] khaoz_assets_grade_look_desc* desc, [NativeTypeName("khaoz_render_resource_token *")] ulong* look, khaoz_render_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_assets_grade_look_unpublish([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("khaoz_render_resource_token")] ulong look, khaoz_render_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_assets_grade_look_read_atlas([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("khaoz_render_resource_token")] ulong look, void* pixels, [NativeTypeName("uint32_t")] uint pixel_bytes, khaoz_render_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_assets_release([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("khaoz_render_resource_token")] ulong resource, khaoz_render_refusal* refusal);
 
     [NativeTypeName("#define KHAOZ_ASSETS_DESCRIPTOR_VERSION 1u")]
     public const uint KHAOZ_ASSETS_DESCRIPTOR_VERSION = 1U;
+
+    [NativeTypeName("#define KHAOZ_ASSETS_GRADE_ATLAS_WIDTH 256u")]
+    public const uint KHAOZ_ASSETS_GRADE_ATLAS_WIDTH = 256U;
+
+    [NativeTypeName("#define KHAOZ_ASSETS_GRADE_ATLAS_HEIGHT 128u")]
+    public const uint KHAOZ_ASSETS_GRADE_ATLAS_HEIGHT = 128U;
+
+    [NativeTypeName("#define KHAOZ_ASSETS_GRADE_ATLAS_BYTES 262144u")]
+    public const uint KHAOZ_ASSETS_GRADE_ATLAS_BYTES = 262144U;
 }

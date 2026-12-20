@@ -139,6 +139,8 @@ jobs:
           probe=(python -B scripts/run-packed-gpu-cell.py "$feed" "$feed/manifest.json" "$KE_PACKED_RID" jit
             --refusals "$KE_PACKED_MANIFEST" --work "$RUNNER_TEMP/packed-refusals")
           if [[ "$RUNNER_OS" == Linux ]]; then
+            export KE_PACKED_LAVAPIPE_FILES="$RUNNER_TEMP/lavapipe-files.txt"
+            dpkg-query -L mesa-vulkan-drivers:amd64 > "$KE_PACKED_LAVAPIPE_FILES"
             python3 -B native/probes/window-system/run-linux.py x11 -- "${probe[@]}"
           else
             "${probe[@]}"

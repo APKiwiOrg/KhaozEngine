@@ -224,6 +224,7 @@ def check_pr_physics_routes():
     assert 'gpu-packed-refusals' in needs('verdict')
     assert needs('gpu-packed-refusals') == {'desktop-feed'}
     for token in ('rid: [linux-x64, win-x64]', 'Test: isolated packed startup refusals',
+                  'export KE_PACKED_LAVAPIPE_FILES=', 'dpkg-query -L mesa-vulkan-drivers:amd64 > "$KE_PACKED_LAVAPIPE_FILES"',
                   'native/probes/window-system/run-linux.py x11 --', 'xauth xvfb',
                   '--refusals "$KE_PACKED_MANIFEST"', 'gpu-packed-refusals-${{ matrix.rid }}'):
         assert token in jobs['gpu-packed-refusals']

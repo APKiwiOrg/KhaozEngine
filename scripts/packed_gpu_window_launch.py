@@ -3,11 +3,9 @@
 import os
 from pathlib import Path, PurePosixPath, PureWindowsPath
 import re
-import subprocess
-import sysconfig
 from uuid import uuid4
 
-from packed_gpu_assets import read_json, require, sha256
+from packed_gpu_assets import CellRefusal, read_json, require, sha256
 
 
 def session_id():
@@ -30,45 +28,31 @@ def image_record(path):
     return {"path": str(image), "sha256": sha256(image)}
 
 
-def library_form(library, windows=os.name == "nt"):
-    """Classify a manifest library_path as the Vulkan loader does on Windows or POSIX."""
-    if (PureWindowsPath if windows else PurePosixPath)(library).is_absolute():
+def library_form(library, windows=os.name == "nt", *, manifest=None):
+    """Accept only manifest paths whose library identity is independent of system search."""
+    identifiers = dict(manifest=str(manifest) if manifest is not None else None, library=library)
+    require(isinstance(library, str) and "\0" not in library, "VULKAN_PROFILE", **identifiers)
+    path = (PureWindowsPath if windows else PurePosixPath)(library)
+    if path.is_absolute() and not path.drive.startswith(("\\\\?\\", "\\\\.\\")):
         return "absolute"
-    # The loader joins any path with a separator to the manifest folder, ".\\x.dll" included, and gives a bare
-    # file name to the system library search. pathlib drops a leading ".", so test the raw string.
-    # https://github.com/KhronosGroup/Vulkan-Loader/blob/main/docs/LoaderDriverInterface.md#driver-manifest-file-format
-    separators = ("\\", "/") if windows else ("/",)
-    return "relative" if any(separator in library for separator in separators) else "bare"
+    # pathlib strips a leading dot. The pinned Windows combiner tests the raw path for a backslash.
+    # https://github.com/KhronosGroup/Vulkan-Loader/blob/v1.4.363/loader/loader.c#L2473-L2496
+    separator = "\\" if windows else "/"
+    require(not path.anchor and separator in library, "VULKAN_PROFILE", **identifiers)
+    return "relative"
 
 
-def manifest_image(path, section, env=None):
-    require(path.is_file(), "VULKAN_PROFILE", manifest=str(path))
-    library = read_json(path)[section]["library_path"]
-    form = library_form(library)
-    if form == "absolute":
-        return image_record(Path(library))
-    if form == "relative":
-        return image_record(path.parent / library)
-    return image_record(system_library(library, os.environ if env is None else env, path))
-
-
-def system_library(name, env, manifest):
-    multiarch = sysconfig.get_config_var("MULTIARCH")
-    roots = [Path(root, multiarch) for root in ("/lib", "/usr/lib") if multiarch] + [Path("/lib"), Path("/usr/lib")]
-    searched = [Path(directory) for directory in env.get("LD_LIBRARY_PATH", "").split(os.pathsep) if directory]
-    candidates = [directory / name for directory in searched] + linker_cache(name) + [root / name for root in roots]
-    found = next((candidate for candidate in candidates if candidate.is_file()), None)
-    require(found is not None, "VULKAN_PROFILE", manifest=str(manifest), library=name)
-    return found
-
-
-def linker_cache(name):
+def manifest_image(path, section):
+    require(path.is_file(), "VULKAN_PROFILE", manifest=str(path), library=None)
+    library = None
     try:
-        listing = subprocess.run(["ldconfig", "-p"], capture_output=True, text=True, check=True).stdout
-    except (OSError, subprocess.CalledProcessError):
-        return []
-    return [Path(line.split(" => ", 1)[1].strip()) for line in listing.splitlines()
-            if " => " in line and line.split()[0] == name]
+        library = read_json(path)[section]["library_path"]
+        form = library_form(library, manifest=path)
+        return image_record(Path(library) if form == "absolute" else path.parent / library)
+    except CellRefusal:
+        raise
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise CellRefusal("VULKAN_PROFILE", manifest=str(path), library=library) from error
 
 
 def window_launch_env(profile, env, upstream):
@@ -86,18 +70,21 @@ def window_launch_env(profile, env, upstream):
         variable = "KE_WSI_SWIFTSHADER_ICD" if profile.driver_id == 10 else "KE_WSI_LAVAPIPE_ICD"
         manifest = Path(upstream[variable]).resolve(strict=True)
         layer = Path(upstream["KE_WSI_VALIDATION_MANIFEST"])
-        loader = Path(upstream["SYSTEMROOT"]) / "System32/vulkan-1.dll"
+        loader = Path(env["SYSTEMROOT"]) / "System32/vulkan-1.dll"
         driver = manifest_image(manifest, "ICD")
         env.pop("VK_DRIVER_FILES", None)
         env.pop("VK_LAYER_PATH", None)
         env.update(VK_LOADER_DEBUG="all", KE_PACKED_WINDOW_ICD=str(manifest), KE_PACKED_WINDOW_DRIVER=driver["path"])
     else:
         configure_linux_session(profile, env, upstream, expected)
-        manifest = Path(upstream["VK_DRIVER_FILES"]).resolve(strict=True)
-        layer = Path(upstream["VK_LAYER_PATH"]) / "VkLayer_khronos_validation.json"
+        for key in ("VK_DRIVER_FILES", "VK_LAYER_PATH"):
+            if key not in env:
+                env[key] = upstream[key]
+            env[key] = str(Path(env[key]).resolve(strict=True))
+        manifest = Path(env["VK_DRIVER_FILES"])
+        layer = Path(env["VK_LAYER_PATH"]) / "VkLayer_khronos_validation.json"
         loader = Path(upstream["KE_WSI_VULKAN_LOADER"])
         driver = manifest_image(manifest, "ICD")
-        env.update(VK_DRIVER_FILES=str(manifest), VK_LAYER_PATH=str(layer.parent))
     expected["icdManifest"] = str(manifest)
     return expected, {"loader": image_record(loader), "driver": driver, "validation": manifest_image(layer, "layer")}
 

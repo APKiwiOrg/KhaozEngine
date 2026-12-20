@@ -3,17 +3,22 @@
 from copy import deepcopy
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from ci_product_pr_routes import desktop_packed_window_matrix
-from packed_gpu_assets import CellRefusal
+import packed_gpu_refusals as refusals
+from packed_gpu_assets import CellRefusal, read_json, sha256
+from packed_gpu_gate_cells import probes, write
 from packed_gpu_window import PROFILES, check_window_receipt, read_window_receipt
-from packed_gpu_window_launch import library_form, manifest_image
+from packed_gpu_window_launch import library_form, manifest_image, window_launch_env
 
 VERSION = "25.0.0"
 DIGEST = "a" * 64
@@ -253,11 +258,11 @@ class WindowRosterTests(unittest.TestCase):
 
 class ManifestImageTests(unittest.TestCase):
     def setUp(self):
-        self.root = Path(tempfile.mkdtemp())
+        self.root = Path(tempfile.mkdtemp()).resolve()
         self.addCleanup(shutil.rmtree, self.root)
         self.icds = self.root / "icd.d"
         self.icds.mkdir()
-        self.env = {"LD_LIBRARY_PATH": str(self.root / "search")}
+        self.search = self.root / "search"
 
     def manifest(self, library):
         path = self.icds / "lvp_icd.json"
@@ -270,37 +275,156 @@ class ManifestImageTests(unittest.TestCase):
         path.write_bytes(contents)
         return path
 
-    def test_library_path_follows_the_vulkan_loader_rules(self):
-        absolute = self.library(self.root / "drivers", "libabsolute_lvp.so", b"absolute")
-        relative = self.library(self.icds / "lib", "librelative_lvp.so", b"relative")
-        dotted = self.library(self.icds, "libdotted_lvp.so", b"dotted")
-        searched = self.library(self.root / "search", "libsearched_lvp.so", b"searched")
-        self.library(self.icds, "libsearched_lvp.so", b"decoy beside the manifest")
-        for library, expected in ((str(absolute), absolute), ("lib/librelative_lvp.so", relative),
-                                  ("./libdotted_lvp.so", dotted), ("libsearched_lvp.so", searched)):
-            with self.subTest(library=library):
-                image = manifest_image(self.manifest(library), "ICD", self.env)
-                self.assertEqual(str(expected.resolve()), image["path"])
-                self.assertEqual(hashlib.sha256(expected.read_bytes()).hexdigest(), image["sha256"])
+    def assert_profile_refusal(self, action, manifest, library):
+        with self.assertRaises(CellRefusal) as failure:
+            action()
+        self.assertEqual("VULKAN_PROFILE", failure.exception.reason)
+        self.assertEqual(str(manifest), failure.exception.identifiers["manifest"])
+        self.assertEqual(library, failure.exception.identifiers["library"])
 
     def test_library_form_follows_each_platform_separator_rule(self):
-        posix = (("/usr/lib/x86_64-linux-gnu/libvulkan_lvp.so", "absolute"), ("./libvulkan_lvp.so", "relative"),
-                 ("lib/libvulkan_lvp.so", "relative"), ("libvulkan_lvp.so", "bare"), (r".\vk_swiftshader.dll", "bare"))
+        posix = (("/usr/lib/x86_64-linux-gnu/libvulkan_lvp.so", "absolute"),
+                 ("./libvulkan_lvp.so", "relative"), ("lib/libvulkan_lvp.so", "relative"),
+                 ("libvulkan_lvp.so", None), (r".\vk_swiftshader.dll", None))
         windows = ((r"D:\a\_temp\mesa\bin\vulkan_lvp.dll", "absolute"), ("D:/a/_temp/mesa/bin/vulkan_lvp.dll", "absolute"),
-                   (r".\vk_swiftshader.dll", "relative"), ("./vk_swiftshader.dll", "relative"),
-                   (r"bin\vulkan_lvp.dll", "relative"), ("vulkan-1.dll", "bare"))
+                   (r"\\server\share\driver.dll", "absolute"), (r".\vk_swiftshader.dll", "relative"),
+                   (r"bin\vulkan_lvp.dll", "relative"), (r"nested/bin\driver.dll", "relative"),
+                   ("./vk_swiftshader.dll", None), ("bin/vulkan_lvp.dll", None), ("vulkan-1.dll", None),
+                   (r"\drivers\x.dll", None), (r"\x.dll", None), ("/x.dll", None),
+                   ("D:x.dll", None), (r"D:bin\x.dll", None))
         for platform, cases in ((False, posix), (True, windows)):
             for library, form in cases:
                 with self.subTest(windows=platform, library=library):
-                    self.assertEqual(form, library_form(library, windows=platform))
+                    if form:
+                        self.assertEqual(form, library_form(library, windows=platform))
+                    else:
+                        with self.assertRaises(CellRefusal) as failure:
+                            library_form(library, windows=platform)
+                        self.assertEqual("VULKAN_PROFILE", failure.exception.reason)
+                        self.assertEqual(library, failure.exception.identifiers["library"])
+                        manifest = self.manifest(library)
+                        self.assert_profile_refusal(lambda: library_form(library, windows=platform, manifest=manifest),
+                                                    manifest, library)
 
-    def test_an_unresolved_bare_library_is_a_profile_refusal(self):
-        self.library(self.root / "search", "libsearched_lvp.so", b"searched")
-        manifest_image(self.manifest("libsearched_lvp.so"), "ICD", self.env)
-        absent = "libke_absent_" + hashlib.sha256(str(self.root).encode()).hexdigest()[:12] + ".so"
-        with self.assertRaises(CellRefusal) as failure:
-            manifest_image(self.manifest(absent), "ICD", self.env)
-        self.assertEqual("VULKAN_PROFILE", failure.exception.reason)
+    def test_only_explicit_host_paths_identify_a_library(self):
+        absolute = self.library(self.root / "drivers", "absolute.dll", b"absolute")
+        relative = self.library(self.icds / "lib", "relative.dll", b"relative")
+        dotted = self.library(self.icds, "dotted.dll", b"dotted")
+        cases = [(str(absolute), absolute), ("lib" + os.sep + relative.name, relative), ("." + os.sep + dotted.name, dotted)]
+        if os.name == "nt":
+            cases.append((absolute.as_posix(), absolute))
+        for library, expected in cases:
+            with self.subTest(library=library):
+                image = manifest_image(self.manifest(library), "ICD")
+                self.assertEqual(str(expected.resolve()), image["path"])
+                self.assertEqual(hashlib.sha256(expected.read_bytes()).hexdigest(), image["sha256"])
+        for name in ("libvulkan_lvp.so", "vulkan-1.dll"):
+            self.library(self.icds, name, b"manifest decoy")
+            self.library(self.search, name, b"search path decoy")
+        with patch.dict(os.environ, LD_LIBRARY_PATH=str(self.search)):
+            for name in ("libvulkan_lvp.so", "vulkan-1.dll", "libke_absent.so", "." + os.sep + "missing.dll"):
+                with self.subTest(library=name):
+                    manifest = self.manifest(name)
+                    self.assert_profile_refusal(lambda: manifest_image(manifest, "ICD"), manifest, name)
+
+    def x11(self):
+        return dict(XDG_SESSION_TYPE="x11", DISPLAY=":99",
+                    XAUTHORITY=str(self.library(self.root, "auth", b"fixture")))
+
+    @unittest.skipIf(os.name == "nt", "X11 uses POSIX library paths")
+    def test_window_records_the_child_icd_and_layer_without_parent_search(self):
+        driver = self.library(self.root / "driver", "libvulkan_lvp.so", b"selected driver")
+        layer = self.library(self.root / "layer", "libVkLayer_khronos_validation.so", b"selected layer")
+        loader = self.library(self.root, "libvulkan.so.1", b"loader")
+        manifest = self.manifest(str(driver))
+        validation = layer.parent / "VkLayer_khronos_validation.json"
+        write(validation, {"layer": {"library_path": "./" + layer.name}})
+        parent = self.x11() | dict(KE_WSI_VULKAN_LOADER=str(loader), VK_DRIVER_FILES=str(manifest),
+                                   VK_LAYER_PATH=str(validation.parent))
+        with patch.dict(os.environ, LD_LIBRARY_PATH=str(self.search)):
+            for section, path, target in (("ICD", manifest, driver), ("layer", validation, layer)):
+                with self.subTest(section=section):
+                    self.library(self.search, target.name, b"parent search decoy")
+                    child = dict(VK_DRIVER_FILES=str(manifest), VK_LAYER_PATH=str(validation.parent))
+
+                    def launch():
+                        return window_launch_env(PROFILES["linux-x64-x11"], child, parent)
+
+                    _, images = launch()
+                    self.assertEqual({"path": str(driver), "sha256": sha256(driver)}, images["driver"])
+                    self.assertEqual({"path": str(layer), "sha256": sha256(layer)}, images["validation"])
+                    self.assertEqual(str(manifest), child["VK_DRIVER_FILES"])
+                    self.assertEqual(str(validation.parent), child["VK_LAYER_PATH"])
+                    original = path.read_bytes()
+                    write(path, {section: {"library_path": target.name}})
+                    try:
+                        self.assert_profile_refusal(launch, path, target.name)
+                    finally:
+                        path.write_bytes(original)
+
+    @unittest.skipIf(os.name == "nt", "The Linux refusal launcher includes a musl process")
+    def test_linux_refusals_use_a_private_manifest_with_the_package_driver(self):
+        name = "libvulkan_lvp.so"
+        driver = self.library(self.root / "package", name, b"package driver")
+        self.library(self.icds, name, b"manifest decoy")
+        self.library(self.search, name, b"parent decoy")
+        manifest = self.manifest(name)
+        original = read_json(manifest)
+        files = self.root / "package-files"
+        fixture = self.library(self.root, "libkhaoz_gpu_wait_fixture.so", b"fixture")
+        runtime = self.library(self.root, "libkhaoz_native.so", b"app")
+        package = dict(id="KhaozEngine.Native", version=VERSION, sha256=DIGEST)
+        feed = dict(packages=[package], version=VERSION, abi=33)
+        feed_path = write(self.root / "manifest.json", feed)
+        identity = dict(package=package, abi=feed["abi"], manifest_sha256=sha256(feed_path),
+                        libraries={"linux-x64": dict(sha256=sha256(runtime))})
+        upstream = self.x11() | dict(KE_REJECTION_FIXTURE=str(fixture), KE_MUSL_IMAGE="fixture",
+                                     VK_DRIVER_FILES=str(manifest), KE_PACKED_LAVAPIPE_FILES=str(files),
+                                     LD_LIBRARY_PATH=str(self.search))
+
+        def launch(work):
+            evidence = work / "evidence"
+            probes(evidence, "linux-x64", identity)
+            session = read_json(evidence / "session.json")
+
+            def run(args, *, env, **kwargs):
+                scenario = args[-3]
+                path = evidence / (scenario + ".json")
+                raw = read_json(path)
+                if env is None:
+                    raw["session"] = next(arg.split("=", 1)[1] for arg in args if arg.startswith("KE_PACKED_SESSION="))
+                else:
+                    raw.update(session=env["KE_PACKED_SESSION"], icd=env.get("VK_DRIVER_FILES"),
+                               loader=env.get("KHAOZ_NATIVE_VULKAN_LOADER"))
+                    if scenario.startswith("presentation-"):
+                        selected = Path(env["KE_PACKED_WINDOW_DRIVER"])
+                        self.assertEqual(driver, selected)
+                        raw["presentation"].update(loaderSha256=sha256(Path(raw["loader"])),
+                                                   icdSha256=sha256(Path(raw["icd"])), driverSha256=sha256(selected))
+                write(path, raw)
+                return SimpleNamespace(returncode=session["processes"][scenario]["exit"])
+
+            with patch.dict(os.environ, upstream, clear=True), patch.object(refusals, "subprocess", SimpleNamespace(run=run)):
+                refusals.launch_probes(work, ["smoke"], {"VK_DRIVER_FILES": str(manifest)},
+                                       feed_path, feed, "linux-x64", runtime)
+            return evidence
+
+        files.write_text(f"{manifest}\n{driver}\n")
+        evidence = launch(self.root / "work")
+        private = Path(read_json(evidence / "unsupported-device.json")["icd"])
+        self.assertNotEqual(manifest, private)
+        self.assertEqual(original, read_json(manifest))
+        self.assertEqual(original["ICD"] | {"library_path": str(driver)}, read_json(private)["ICD"])
+        for scenario in ("presentation-headless", "presentation-refused"):
+            record = read_json(evidence / (scenario + ".json"))
+            self.assertEqual(str(private), record["icd"])
+            self.assertEqual(sha256(private), record["presentation"]["icdSha256"])
+            self.assertEqual(sha256(driver), record["presentation"]["driverSha256"])
+        for variant, entries in (("missing", []), ("ambiguous", [driver, self.search / name])):
+            with self.subTest(variant=variant):
+                files.write_text("\n".join(map(str, [manifest, *entries])))
+                self.assert_profile_refusal(lambda: launch(self.root / variant), manifest, name)
+
 
 if __name__ == "__main__":
     unittest.main()

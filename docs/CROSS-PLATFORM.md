@@ -1023,6 +1023,14 @@ and matching reasons. The host processes must have distinct IDs. An isolated Alp
 runtime runs the same managed publish to verify the nested `UnsupportedRid` refusal before
 loading a native image. It has a separate PID namespace.
 
+For the adapter rejection and the presentation pair, the job lists the files installed
+by `mesa-vulkan-drivers:amd64`. The launcher copies the package's ICD manifest into
+the private workspace and sets `library_path` to the single listed absolute
+`libvulkan_lvp.so` path. The source manifest stays unchanged. The fixture's system
+loader reads the copy through `VK_DRIVER_FILES`. The presentation probes hash that
+manifest and the same driver through `KE_PACKED_WINDOW_DRIVER`. Missing or ambiguous
+package entries fail the profile.
+
 The Linux job also runs a mandatory headless and windowed pair on one Xvfb display.
 The existing test loader reports no presentation support on every queue for this pair.
 The first process must open the C++ lavapipe device headlessly and meet its validation
@@ -1146,7 +1154,18 @@ maintenance present-fence extension, accepted queue presents and zero validation
 errors through close. For each Windows ICD, the loader witness must prove device
 creation and the validation layer's manifest and module inside the same registry
 scope as the player. The player's separate loader log must identify only the
-selected ICD manifest. The `gpu-packed-window-<rid>` artifacts retain each profile's
+selected ICD manifest.
+
+The packed launcher accepts explicit driver and layer paths only. POSIX paths are
+absolute or contain a slash relative to the manifest directory. Windows accepts
+drive-qualified absolute paths with either separator and UNC paths. The pinned
+Windows loader joins a relative path to the manifest directory only if it contains
+a backslash, including a leading `.\`. Bare names, Windows slash-only relative paths,
+drive-relative paths and rooted paths without a drive fail with `VULKAN_PROFILE`
+and the manifest and library identifiers. Receipts never infer the image from the
+parent's library search path, the linker cache or default directories.
+
+The `gpu-packed-window-<rid>` artifacts retain each profile's
 restore, publish, player, loader witness and checker evidence.
 
 The hosted Cocoa receipt keeps `displayedPresentation` at `pending-physical-witness`.

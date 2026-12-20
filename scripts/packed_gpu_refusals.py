@@ -159,10 +159,24 @@ def refusal(directory, scenario, identity):
     return result
 
 
+def private_lavapipe_icd(work, manifest, listing):
+    document = read_json(manifest)
+    library = document["ICD"]["library_path"]
+    files = [Path(line) for line in listing.read_text(encoding="utf-8").splitlines()]
+    drivers = [path for path in files if path.name == "libvulkan_lvp.so"]
+    require(manifest in files and len(drivers) == 1 and drivers[0].is_absolute() and drivers[0].is_file()
+            and library in (drivers[0].name, str(drivers[0])), "VULKAN_PROFILE", manifest=str(manifest), library=library)
+    document["ICD"]["library_path"] = str(drivers[0])
+    private = work / "lvp_icd.json"
+    with private.open("x", encoding="utf-8") as output:
+        json.dump(document, output)
+    return private
+
+
 def presentation_environment(env, upstream):
     display = {}
     configure_linux_session(PROFILES["linux-x64-x11"], env, upstream, display)
-    driver = manifest_image(Path(env["VK_DRIVER_FILES"]), "ICD", env)
+    driver = manifest_image(Path(env["VK_DRIVER_FILES"]), "ICD")
     env.update(KE_WINDOW_PROVIDER="silk", KE_GPU_FIXTURE_NO_PRESENT_QUEUE="1", KE_PACKED_WINDOW_DRIVER=driver["path"])
     return dict(display=display["display"], sessionType="x11", provider="silk", denyPresent="1",
                 loaderSha256=sha256(Path(env["KHAOZ_NATIVE_VULKAN_LOADER"])),
@@ -178,6 +192,8 @@ def launch_probes(work, command, env, manifest_path, manifest, rid, image):
     base = dict(env, KE_PACKED_SESSION=session["id"], KE_PACKED_MANIFEST=digest, KE_VULKAN_VALIDATION="off")
     for key in ("VK_DRIVER_FILES", "VK_LAYER_PATH", "KE_VULKAN_DEVICE"):
         base.pop(key, None)
+    if rid == "linux-x64":
+        icd = private_lavapipe_icd(work, Path(env["VK_DRIVER_FILES"]), Path(os.environ["KE_PACKED_LAVAPIPE_FILES"]))
     scenarios = ("warp", *CASES[rid]) if rid == "win-x64" else (*LINUX_HOST, "unsupported-rid")
     for scenario in scenarios:
         profile = base.copy()
@@ -190,8 +206,7 @@ def launch_probes(work, command, env, manifest_path, manifest, rid, image):
         elif scenario == "missing-driver":
             profile["VK_DRIVER_FILES"] = str(work / "absent-icd.json")
         elif scenario in ("unsupported-device", HEADLESS, PRESENTATION):
-            profile.update(KHAOZ_NATIVE_VULKAN_LOADER=os.environ["KE_REJECTION_FIXTURE"],
-                           VK_DRIVER_FILES=os.environ["VK_DRIVER_FILES"])
+            profile.update(KHAOZ_NATIVE_VULKAN_LOADER=os.environ["KE_REJECTION_FIXTURE"], VK_DRIVER_FILES=str(icd))
             if scenario in (HEADLESS, PRESENTATION):
                 session["presentation"] = presentation_environment(profile, os.environ)
         elif scenario == "unsupported-rid":

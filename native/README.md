@@ -1396,8 +1396,14 @@ publishes a fresh document without a catalog. The input tag distinguishes origin
 from a serialized migration result. `khaoz_tiles_read_original_region` takes the requested
 key, source path and raw bytes. It resolves the key, nullable hash and plane count from that
 document and checks the raw SHA-256 before parsing. A mismatch preserves the expected
-spelling. A failed load leaves the previous publication intact. Loading every region does
-not open the catalogs.
+spelling. Loading every region does not open the catalogs.
+
+The comparison reader stages each request in a private document. It replays the prepared
+manifest and the original resident bytes in publication order, so it never rereads a
+previous file or reruns a migration. Only after all requested bodies have been copied
+successfully does it adopt the document, lease and detached regions together. A failed
+readback or a missing file discards the entire attempt. The next load starts from the
+last adopted inputs and reuses the existing managed region objects.
 
 `khaoz_tiles_copy_manifest` returns the [manifest rows](src/worlddata/tiles/manifest_rows.cpp)
 and one loaded flag per known entry in manifest order. `khaoz_tiles_read_region` requires a

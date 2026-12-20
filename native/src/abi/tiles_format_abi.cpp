@@ -1,10 +1,10 @@
 #include "abi_guard.hpp"
 #include "common/fp_scope.hpp"
+#include "tiles_outputs.hpp"
 #include "worlddata/store/document_registry.hpp"
 #include "worlddata/tiles/format_copy.hpp"
 #include "worlddata/tiles/refusal.hpp"
 #include "worlddata/tiles/row_codec.hpp"
-#include "worlddata/tiles/wire.hpp"
 
 #include <array>
 #include <cstring>
@@ -128,26 +128,6 @@ khaoz_status result(khaoz_status status, const refusal_detail& error, khaoz_tile
     return build_refusal(out, summary, detail.entries);
 }
 
-struct range {
-    uintptr_t start, end;
-    template <class T>
-    explicit range(const T* ptr, size_t count = 1)
-        : start(std::bit_cast<uintptr_t>(ptr)), end(start + count * sizeof(T)) {}
-    bool intersects(range other) const {
-        return start != end && other.start != other.end && start < other.end && other.start < end;
-    }
-};
-
-template <class T> bool outputs(T* value, khaoz_tiles_refusal* refusal) {
-    const bool valid = valid_span(value, 1);
-    const bool other = valid_span(refusal, 1);
-    if (valid)
-        *value = {};
-    if (other)
-        *refusal = {};
-    return valid && other && !range(value).intersects(range(refusal));
-}
-
 std::string_view view(const void* data, uint32_t size) {
     return size ? std::string_view(static_cast<const char*>(data), size) : std::string_view{};
 }
@@ -155,8 +135,8 @@ std::string_view view(const void* data, uint32_t size) {
 template <class Input, class Read>
 khaoz_status read_file(khaoz_worldstore_token token, const Input* input, khaoz_tiles_publication_info* info,
                        khaoz_tiles_refusal* refusal, Read read) {
-    if (!outputs(info, refusal) || !valid_span(input, 1) || range(input).intersects(range(info)) ||
-        range(input).intersects(range(refusal)) || input->byte_size != sizeof(Input))
+    if (!clear_outputs(info, refusal) || !valid_span(input, 1) || output_range(input).intersects(output_range(info)) ||
+        output_range(input).intersects(output_range(refusal)) || input->byte_size != sizeof(Input))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     if (input->abi_version != KHAOZ_NATIVE_ABI_VERSION)
         return KHAOZ_ERROR_UNSUPPORTED;
@@ -175,16 +155,18 @@ khaoz_status read_file(khaoz_worldstore_token token, const Input* input, khaoz_t
 
 template <class B, class C, class Copy>
 khaoz_status read_copy(khaoz_worldstore_token token, B* buffers, C* counts, khaoz_tiles_refusal* refusal, Copy copy) {
-    if (!outputs(counts, refusal) || !valid_span(buffers, 1) || range(buffers).intersects(range(counts)) ||
-        range(buffers).intersects(range(refusal)))
+    if (!clear_outputs(counts, refusal) || !valid_span(buffers, 1) ||
+        output_range(buffers).intersects(output_range(counts)) ||
+        output_range(buffers).intersects(output_range(refusal)))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     const auto valid = [&](uint8_t* ptr, uint32_t capacity) {
-        const range span(ptr, capacity);
-        return valid_span(ptr, capacity) && !span.intersects(range(counts)) && !span.intersects(range(refusal)) &&
-               !span.intersects(range(buffers));
+        const output_range span(ptr, capacity);
+        return valid_span(ptr, capacity) && !span.intersects(output_range(counts)) &&
+               !span.intersects(output_range(refusal)) && !span.intersects(output_range(buffers));
     };
     const auto within = [&](uint8_t* ptr, uint32_t capacity) {
-        return valid(ptr, capacity) && !range(ptr, capacity).intersects(range(buffers->rows, buffers->row_capacity));
+        return valid(ptr, capacity) &&
+               !output_range(ptr, capacity).intersects(output_range(buffers->rows, buffers->row_capacity));
     };
     if (!valid(buffers->rows, buffers->row_capacity))
         return KHAOZ_ERROR_INVALID_ARGUMENT;

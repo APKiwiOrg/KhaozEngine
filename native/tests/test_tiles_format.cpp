@@ -7,6 +7,7 @@
 #include "worldstore_test_document.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cfenv>
 #include <ostream>
 
@@ -70,6 +71,53 @@ struct format_fixture {
         return held.generation;
     }
 };
+
+TEST_CASE("PatchAndManifestRequireDisjointPublicationOutputs" * doctest::test_suite("tiles_format")) {
+    OwnedWorldDocument doc;
+    const auto verify = [&](auto submit) {
+        khaoz_tiles_publication_info info{};
+        khaoz_tiles_refusal error{};
+        info.lineage = doc.token;
+        CHECK(submit(&info, nullptr) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(info.lineage == 0);
+        error.present = 1;
+        CHECK(submit(nullptr, &error) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(error.present == 0);
+
+        REQUIRE(submit(&info, &error) == KHAOZ_OK);
+        CHECK(info.lineage == doc.token);
+        CHECK(error.present == 0);
+
+        constexpr size_t offset = alignof(khaoz_tiles_refusal);
+        alignas(khaoz_tiles_publication_info) alignas(khaoz_tiles_refusal)
+            std::array<std::byte, offset + sizeof(khaoz_tiles_refusal)>
+                storage{};
+        void* first = storage.data();
+        void* second = storage.data() + offset;
+        CHECK(submit(static_cast<khaoz_tiles_publication_info*>(first), static_cast<khaoz_tiles_refusal*>(second)) ==
+              KHAOZ_ERROR_INVALID_ARGUMENT);
+    };
+    SUBCASE("patch") {
+        khaoz_tiles_patch_desc patch{};
+        patch.byte_size = static_cast<uint32_t>(sizeof(patch));
+        patch.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+        patch.lineage = doc.token;
+        patch.tag = KHAOZ_TILES_TRUSTED_LIVE;
+        verify([&](auto info, auto error) { return khaoz_tiles_apply_patch(doc.token, &patch, info, error); });
+    }
+    SUBCASE("manifest") {
+        constexpr std::string_view json = R"({"formatVersion":1,"id":"world"})";
+        const khaoz_tiles_manifest_desc desc{static_cast<uint32_t>(sizeof(desc)),
+                                             KHAOZ_NATIVE_ABI_VERSION,
+                                             format_bytes("world.json"),
+                                             format_bytes(json),
+                                             10,
+                                             length(json),
+                                             KHAOZ_TILES_ORIGINAL,
+                                             0};
+        verify([&](auto info, auto error) { return khaoz_tiles_read_manifest(doc.token, &desc, info, error); });
+    }
+}
 
 TEST_CASE("OriginalRowsMatchFrozenMetadataAndNoncanonicalRegion" * doctest::test_suite("tiles_format")) {
     std::ifstream stream("fixtures/tiles/inventory.json", std::ios::binary);

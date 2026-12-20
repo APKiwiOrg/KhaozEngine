@@ -1,9 +1,9 @@
 #include "abi_guard.hpp"
 #include "common/fp_scope.hpp"
+#include "tiles_outputs.hpp"
 #include "worlddata/store/document_registry.hpp"
 #include "worlddata/tiles/patch.hpp"
 #include "worlddata/tiles/refusal.hpp"
-#include "worlddata/tiles/wire.hpp"
 
 namespace {
 using namespace khaoz::worlddata;
@@ -13,18 +13,6 @@ template <class T> khaoz_status descriptor(const T* input) {
     if (!valid_span(input, 1) || input->byte_size != sizeof(T))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     return input->abi_version == KHAOZ_NATIVE_ABI_VERSION ? KHAOZ_OK : KHAOZ_ERROR_UNSUPPORTED;
-}
-
-template <class T> bool outputs(T* value, khaoz_tiles_refusal* refusal) {
-    const bool valid = valid_span(value, 1);
-    const bool other = valid_span(refusal, 1);
-    if (valid)
-        *value = {};
-    if (other)
-        *refusal = {};
-    const auto a = std::bit_cast<uintptr_t>(value);
-    const auto b = std::bit_cast<uintptr_t>(refusal);
-    return valid && other && (a + sizeof(T) <= b || b + sizeof(*refusal) <= a);
 }
 
 khaoz_tiles_refusal admission_failure(khaoz_tiles_admission_reason reason) {
@@ -59,7 +47,7 @@ khaoz_status denied(khaoz_tiles_refusal& out, khaoz_tiles_admission_reason reaso
 khaoz_status KHAOZ_CALL khaoz_tiles_apply_patch(khaoz_worldstore_token token, const khaoz_tiles_patch_desc* desc,
                                                 khaoz_tiles_publication_info* info, khaoz_tiles_refusal* refusal) {
     const khaoz::fp::FpScope scope;
-    if (!outputs(info, refusal))
+    if (!clear_outputs(info, refusal))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     return khaoz::abi::guard([&]() -> khaoz_status {
         if (const auto status = descriptor(desc); status != KHAOZ_OK)
@@ -85,7 +73,7 @@ khaoz_status KHAOZ_CALL khaoz_tiles_check_admission(khaoz_worldstore_token token
                                                     khaoz_tiles_admission_result* result,
                                                     khaoz_tiles_refusal* refusal) {
     const khaoz::fp::FpScope scope;
-    if (!outputs(result, refusal))
+    if (!clear_outputs(result, refusal))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     return khaoz::abi::guard([&]() -> khaoz_status {
         if (const auto status = descriptor(req); status != KHAOZ_OK)

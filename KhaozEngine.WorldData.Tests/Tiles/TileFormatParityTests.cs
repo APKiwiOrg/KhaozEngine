@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using KhaozEngine.Content;
+using KhaozEngine.Native.Interop;
 using KhaozEngine.Tests.Native;
 using KhaozEngine.Tests.WorldData.Tiles.Oracle;
 using KhaozEngine.TileWorld;
@@ -14,7 +15,7 @@ using static KhaozEngine.Tests.WorldData.Tiles.Oracle.MetadataOracle;
 
 namespace KhaozEngine.Tests.WorldData;
 
-public sealed class TileFormatParityTests
+public sealed partial class TileFormatParityTests
 {
     private const int SchemaCaseCount = 127;
 
@@ -40,6 +41,14 @@ public sealed class TileFormatParityTests
         using var reader = result;
         if (failure is not null)
         {
+            if (failure is OriginalOperationFailure)
+            {
+                AssertInputFailure(failure, khaoz_tiles_input_failure.KHAOZ_TILES_UNICODE_DECODE);
+                AssertRows(command, ManifestOracle.Refused(untyped: ManifestOracle.UnicodeDecodeFailure));
+                return;
+            }
+            if (failure.GetType() == typeof(InvalidOperationException))
+                Assert.Throws<InvalidOperationException>(() => TileMigrationAdapter.Prepare(fixture.Path, options));
             AssertRows(command, MetadataRefusal(failure, fixture.Path));
             return;
         }
@@ -67,81 +76,12 @@ public sealed class TileFormatParityTests
         AssertRows(command, rows.ToArray());
     }
 
-    [NativeFact]
-    public void ReuseAndMissPrecedeFileIoAndFailedLoadKeepsThePublishedBody()
+    private static void AssertInputFailure(Exception failure, khaoz_tiles_input_failure expected)
     {
-        var command = Case(5001);
-        int end = 4 + (int)command.Word(0);
-        var manifest = JsonNode.Parse(command.Payload[4..end])!;
-        byte[] second = """{"rx":2,"planes":[null,null,null]}"""u8.ToArray();
-        manifest["regions"]!.AsArray().Add(new JsonObject { ["rx"] = 2, ["hash"] = TileOracleRunner.Hash(second) });
-        manifest["catalogPaths"] = new JsonArray("unavailable.json");
-        using var fixture = new ManifestFile(JsonSerializer.SerializeToUtf8Bytes(manifest));
-        var key = new RegionCoord(-1, 0);
-        string path = TileWorldFile.RegionPath(fixture.Directory, key);
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllBytes(path, command.Payload[end..]);
-        using var reader = TileOriginalReader.Read(fixture.Directory, null);
-        var first = Assert.IsType<TileRegion>(reader.EnsureLoaded(key));
-        File.Delete(path);
-        Assert.Same(first, reader.EnsureLoaded(key));
-        Assert.Null(reader.EnsureLoaded(default));
-        var missing = new RegionCoord(2, 0);
-        var failure = Assert.Throws<TileWorldException>(() => reader.EnsureLoaded(missing));
-        Assert.Equal(TileWorldRefusal.RegionReadFailed, failure.Reason);
-        Assert.Equal(TileWorldFile.RegionPath(fixture.Directory, missing), failure.SourceName);
-        Assert.Equal(missing, failure.Region);
-        Assert.IsType<FileNotFoundException>(failure.InnerException);
-        Assert.Equal(new[] { true, false }, reader.CopyManifest().Loaded);
-        var held = reader.CopyRegion(key);
-        File.WriteAllBytes(TileWorldFile.RegionPath(fixture.Directory, missing), second);
-        reader.LoadAll();
-        Assert.Equal(new[] { true, true }, reader.CopyManifest().Loaded);
-        Assert.Equal(held.Revision, reader.CopyRegion(key).Revision);
-        Assert.True(held.Revision < reader.CopyRegion(missing).Revision);
-        first.Planes[0].Heights![0] = 0;
-        Assert.Equal(short.MinValue, reader.CopyRegion(key).Region.Planes[0].Heights![0]);
-        Assert.Empty(reader.Header.Markers);
-    }
-
-    [NativeFact]
-    public void DuplicateOwnerWinsBeforeBrokenThirdCatalog()
-    {
-        var command = Case(6202);
-        TileOracleTests.CheckPending(command);
-        using var directory = new ManifestFile([]);
-        int split = 5 + (int)command.Word(0);
-        string a = Path.Combine(directory.Directory, CatalogOracle.A);
-        string b = Path.Combine(directory.Directory, CatalogOracle.B);
-        var root = TileOracleRunner.FixtureRoot;
-        using var inventory = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(root, "inventory.json")));
-        var merge = inventory.RootElement.GetProperty("originalReadback").GetProperty("orderedFileMerge");
-        string third = Path.Combine(root, "format1", merge.GetProperty("third").GetString()!);
-        Assert.Equal(command.Step, merge.GetProperty("duplicateStep").GetUInt32());
-        Assert.Equal(ReadbackSteps().Select(row => (uint)row[0]),
-            inventory.RootElement.GetProperty("originalReadback").GetProperty("steps").EnumerateArray().Select(id => id.GetUInt32()));
-        Assert.Equal(merge.GetProperty("sha256").GetString(), TileOracleRunner.Hash(File.ReadAllBytes(third)));
-        Assert.Equal(TileWorldRefusal.CatalogJsonMalformed,
-            Assert.Throws<TileWorldException>(() => TileWorldCatalogs.Load([third])).Reason);
-        File.WriteAllBytes(a, command.Payload[5..split]);
-        File.WriteAllBytes(b, command.Payload[split..]);
-        string[] paths = [a, b, third];
-        var expected = Assert.Throws<TileWorldException>(() => TileWorldCatalogs.Load(paths));
-        var merged = new TileWorldCatalogs();
-        void Append(int index, string path, string json)
-        {
-            Assert.Equal(paths[index], path);
-            merged = TileWorldCatalogs.Merge(merged, TileWorldCatalogs.LoadJson(json, path));
-        }
-        var actual = Assert.Throws<TileWorldException>(() => TileOriginalReader.LoadSources(paths, Append));
-        Assert.Equal(TileWorldRefusal.CatalogMaterialDuplicate, actual.Reason);
-        Assert.Equal((expected.Reason, expected.SourceName, expected.FirstSourceName, expected.MaterialId, expected.MaterialName),
-            (actual.Reason, actual.SourceName, actual.FirstSourceName, actual.MaterialId, actual.MaterialName));
-        File.Delete(b);
-        var missing = Assert.Throws<TileWorldException>(() => TileOriginalReader.LoadSources([b, third], Append));
-        Assert.Equal(TileWorldRefusal.CatalogReadFailed, missing.Reason);
-        Assert.Equal(b, missing.SourceName);
-        Assert.IsType<FileNotFoundException>(missing.InnerException);
+        var result = Assert.IsType<OriginalOperationFailure>(failure);
+        Assert.Equal(khaoz_status_code.KHAOZ_OK, result.Status);
+        Assert.Equal(khaoz_tiles_refusal_family.KHAOZ_TILES_FAMILY_INPUT_CONTRACT, result.Family);
+        Assert.Equal(expected, result.Reason);
     }
 
     [Fact]
@@ -405,8 +345,10 @@ public sealed class TileFormatParityTests
                 AssertRows(command, RegionOracle.Refused(null, untyped: RegionOracle.NullReference));
                 return;
             }
-            if (failure.GetType() == typeof(InvalidOperationException))
+            if (failure is InvalidOperationException)
             {
+                if (native) AssertInputFailure(failure, khaoz_tiles_input_failure.KHAOZ_TILES_INVALID_OPERATION);
+                else Assert.IsType<InvalidOperationException>(failure);
                 AssertRows(command, RegionOracle.Refused(null, untyped: RegionOracle.InvalidOperation));
                 return;
             }

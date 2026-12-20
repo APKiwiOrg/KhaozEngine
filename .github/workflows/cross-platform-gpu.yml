@@ -664,7 +664,7 @@ jobs:
           if-no-files-found: error
 
   metal-window-fixture:
-    name: Build
+    name: 'Build: Metal window fixture'
     needs: legs
     if: needs.legs.outputs.metal_window_contracts == 'true'
     runs-on: macos-26

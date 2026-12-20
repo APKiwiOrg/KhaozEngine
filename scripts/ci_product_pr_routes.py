@@ -12,7 +12,8 @@ GPU_HOLD = 'ci/gpu-by-dispatch'
 FULL_PR_NON_TEST_SKIPS = (
     'Terrain format / Scope',
     'GPU / Build: Linux x64 native stage', 'GPU / Build: macOS ARM64 native stage',
-    'GPU / Build: Windows x64 native stage', 'GPU / Verify native stage for the Metal candidate',
+    'GPU / Build: Windows x64 native stage', 'GPU / Build: Metal window fixture',
+    'GPU / Verify native stage for the Metal candidate',
     'GPU / Vulkan sync workflow', 'GPU / vulkan-window-system-probe', 'GPU / metal-window-system-probe',
     'GPU / vulkan-headless-linux-arm64', 'GPU / vulkan-headless-windows', 'GPU / metal-packed-macos-15',
 )

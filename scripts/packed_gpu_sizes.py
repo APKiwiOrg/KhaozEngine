@@ -178,7 +178,12 @@ def collect(feed, digest, rows, *, local_rid=None, before=NO_BASELINE, new_packa
         pair = read_json(contained_file(rows, f"{rid}.json"))
         costs["publishes"][rid] = publish_cost(report, rid, pair)
         report["publishes"][rid] = pair["modes"]
-    report["comparison"] = None
+    report["comparison"] = comparison(report, before, new_package)
+    return report
+
+
+def comparison(report, before=NO_BASELINE, new_package=False):
+    costs = report["bytes"]
     if before is not NO_BASELINE:
         require(isinstance(before, dict) and type(before.get("schema")) is int and before["schema"] == report["schema"]
                 and isinstance(before.get("package"), dict) and before["package"].get("id") == NATIVE,
@@ -186,9 +191,8 @@ def collect(feed, digest, rows, *, local_rid=None, before=NO_BASELINE, new_packa
         for field, value in (("package.sha256", before["package"].get("sha256")),
                              ("manifest_sha256", before.get("manifest_sha256"))):
             require(isinstance(value, str) and re.fullmatch("[0-9a-f]{64}", value), "BASELINE_DIGEST", field=field)
-        report["comparison"] = {"kind": "replaced", "before_sha256": before["package"]["sha256"],
-                                "before_manifest_sha256": before["manifest_sha256"],
-                                "delta": difference(costs, before["bytes"])}
-    elif new_package:
-        report["comparison"] = {"kind": "new", "delta": {key: costs[key] for key in ("archive", "rids")}}
-    return report
+        return {"kind": "replaced", "before_sha256": before["package"]["sha256"],
+                "before_manifest_sha256": before["manifest_sha256"], "delta": difference(costs, before["bytes"])}
+    if new_package:
+        return {"kind": "new", "delta": {key: costs[key] for key in ("archive", "rids")}}
+    return None

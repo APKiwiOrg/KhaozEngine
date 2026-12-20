@@ -197,7 +197,7 @@ def check_activity(report, directory, hosted, native=None):
         check_capture(path, image, native)
 
 
-def check_receipt(receipt, player, player_hash, *, hosted=False, images=None, launch=None):
+def check_bundle(receipt, player, player_hash, *, hosted, images, launch):
     check_hash(player / "player.json", player_hash, "PLAYER_MANIFEST")
     expected = read_json(player / "player.json")
     report = read_json(receipt)
@@ -221,5 +221,10 @@ def check_receipt(receipt, player, player_hash, *, hosted=False, images=None, la
     check_stage(started, RID, expected["version"], expected["abi"], Path(str(image)),
                 expected["files"][expected["native"]], window=True)
     require(expected["native"] in expected["files"], "NATIVE_PATH", path=expected["native"])
-    check_activity(report, receipt.parent, hosted, contained_file(player, expected["native"]))
+    return report
+
+
+def check_receipt(receipt, player, player_hash, *, hosted=False, images=None, launch=None):
+    report = check_bundle(receipt, player, player_hash, hosted=hosted, images=images, launch=launch)
+    check_activity(report, receipt.parent, hosted, contained_file(player, report["bundle"]["native"]))
     return report

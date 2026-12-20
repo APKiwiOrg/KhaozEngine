@@ -1,0 +1,163 @@
+"""Required desktop jobs and provider scopes, independent of the runs being audited."""
+
+from dataclasses import dataclass
+from pathlib import Path
+import runpy
+
+from ci_product_pr_routes import DESKTOP_PACKED_WINDOW_JOBS
+from packed_gpu_assets import LIBRARIES, read_json
+from packed_gpu_window import PROFILES
+
+SCRIPTS = Path(__file__).resolve().parent
+SHARDS = runpy.run_path(str(SCRIPTS / "gpu-test-shards.py"))
+VULKAN = read_json(SCRIPTS / "vulkan-suite-roster.json")
+METAL = read_json(SCRIPTS / "metal-suite-roster.json")
+PACKED = "desktop-packed"
+WSI = "vulkan-window-system-probe"
+MINIMUM = "metal-packed-macos-15"
+HEADLESS = {"vulkan-headless-linux-arm64": "linux-arm64", "vulkan-headless-windows": "win-x64"}
+PROVIDERS = ("control", "candidate")
+RUNNERS = {"win-x64": "windows-latest", "osx-arm64": "macos-15",
+           "linux-x64": "ubuntu-24.04", "linux-arm64": "ubuntu-26.04-arm"}
+
+
+@dataclass(frozen=True)
+class Row:
+    route: str
+    name: str
+    job: str
+    platform: str = "cross-platform"
+    provider: str = "infrastructure"
+    tier: str = "build"
+    artifacts: tuple = ()
+    steps: tuple = ()
+    runner: str = ""
+
+    @property
+    def key(self):
+        return self.route + "/" + self.name
+
+
+def product():
+    yield Row("product", "tests", "Linux x64 product", "linux-x64", tier="Release",
+              steps=("Build", "Test: product", "Test: tooling"))
+    yield Row("product", "lint", "Test: native-lint", "linux-x64", tier="sanitizers",
+              steps=("Check and test native sources offline", "Test: native pack contract", "Check generated bindings"))
+    for rid in LIBRARIES:
+        yield Row("product", rid, f"Build: native-{rid}", rid, tier="ABI and managed native",
+                  artifacts=(f"khaoz-native-stage-{rid}",), steps=("Test: native GPU ABI", "Test: managed native"))
+        yield Row("product", f"smoke/{rid}", f"Test: native-smoke-{rid}", rid, tier="JIT and NativeAOT",
+                  steps=("Verify native package receipt", "Test: native package JIT and NativeAOT on hosted runtime"))
+    yield Row("product", "package", "Package: native", artifacts=("khaoz-native-package",),
+              steps=("Pack and inspect the native runtime and physics adapters",))
+    yield Row("product", "unsupported", "Test: native-smoke-unsupported", "linux-musl-x64", tier="refusal",
+              steps=("Verify native package receipt", "Test: UnsupportedRid on Linux musl"))
+    yield Row("product", "metal", "Test: native-gpu-osx-arm64", "osx-arm64", "candidate", "Metal",
+              steps=("Test: managed native render packet on Metal", "Test: native Metal renderer programs"))
+    yield Row("product", "startup-refusals", "Test: native-gpu-linux-x64", "linux-x64", "candidate", "native fixtures",
+              ("vulkan-textured-results",), ("Test: managed GPU candidate",))
+    yield Row("product", "vulkan", "Test: native-gpu-linux-x64", "linux-x64", "paired", "strict",
+              ("vulkan-textured-results",), ("Test: native GPU CTest", "Test: managed GPU candidate",
+              "Test: native GPU scene preflight", "Test: managed native render packet",
+              "Test: native Vulkan renderer programs", "Test: textured Vulkan golden on the control and candidate"))
+    yield Row("product", "sanitized", "Test: native-gpu-linux-x64", "linux-x64", "candidate", "ASan and UBSan",
+              ("vulkan-textured-results",), ("Build native GPU sanitizer binaries", "Test: sanitized native GPU resource lifetimes",
+                     "Test: textured Vulkan golden with ASan and UBSan", "Test: paired Vulkan renderer with ASan and UBSan"))
+    yield Row("product", "verdict", "CI passed")
+
+
+def matrix():
+    yield Row("all", "dispatch", "select legs", steps=("Record full desktop qualification",))
+    yield Row("all", "vulkan-stage", "Build: Linux x64 native stage", "linux-x64",
+              artifacts=("vulkan-suite-native-linux-x64",))
+    yield Row("all", "metal-stage", "Verify native stage for the Metal candidate", "osx-arm64",
+              artifacts=("metal-suite-native-osx-arm64",))
+    yield Row("all", "cocoa-fixture", "Build", "osx-arm64", artifacts=("metal-cocoa-test-fixture",), runner="macos-26")
+    for api, rid, label, runner, tier in (
+            ("vulkan", "linux-x64", "ubuntu-latest", "ubuntu-24.04", "strict"),
+            ("metal", "osx-arm64", "macos-26", "macos-26", "push"),
+            ("direct3d11", "win-x64", "windows-latest", "windows-latest", "WARP")):
+        backend = api + "-native"
+        for provider in (("control",) if api == "direct3d11" else PROVIDERS):
+            suffix = "" if api == "direct3d11" else "-" + provider
+            base = f"{label} / {backend}{suffix}"
+            key = f"{api}/{provider}"
+            for scope in SHARDS["shards"](backend):
+                if api == "metal" and provider == "candidate" and scope.startswith("projects-"):
+                    continue
+                steps = ["Run test suite", "Record the shard report"]
+                artifacts = [f"shard-report-{backend}{suffix}-{scope}"]
+                if api == "vulkan":
+                    steps.append("Validate the Vulkan suite receipt")
+                    artifacts.append(f"vulkan-suite-strict-{provider}-{scope}")
+                    if scope == "rest" and provider == "candidate":
+                        steps.append("Run native candidate contracts without driver fixtures")
+                elif api == "metal":
+                    steps.append("Validate the Metal suite receipt")
+                    artifacts.append(f"metal-suite-{provider}-{scope}")
+                    if scope == "render-2":
+                        steps.append("Test: Metal Cocoa window contracts")
+                else:
+                    if scope in ("render-3", "render-4"):
+                        artifacts.append(f"golden-deltas-{backend}-{scope}")
+                    artifacts.append(f"shard-trx-{backend}-{scope}")
+                yield Row("all", f"{key}/{scope}", f"{base} / {scope}", rid, provider, tier,
+                          tuple(artifacts), tuple(steps), runner)
+            if api == "vulkan":
+                yield Row("all", f"{key}/sync", f"Vulkan sync workflow / {base} (sync validation)",
+                          rid, provider, "sync", (f"vulkan-suite-sync-{provider}",),
+                          ("Validate the Vulkan suite receipt", "Run the golden and compute suite under synchronisation validation"), runner)
+            yield Row("all", f"{key}/summary", f"{base} / full suite", rid, provider, "census")
+
+
+def references(route, rid):
+    prefix = "desktop-packed / windows-goldens" if route == PACKED else route
+    target = "windows" if rid == "win-x64" else rid
+    name = f"vulkan-headless-{target}-reference"
+    yield Row(route, "stage", f"{prefix} / Build", rid, artifacts=(f"vulkan-headless-native-{rid}",))
+    yield Row(route, "reference", f"{prefix} / Test: freeze the managed Vulkan reference", rid,
+              "control", "strict", (name, name + "-evidence") + (("windows-packed-vulkan-inputs",) if route == PACKED else ()),
+              ("Bake into the scratch reference directory",), RUNNERS[rid])
+    yield Row(route, "reference-verdict", f"{prefix} / CI passed", rid, tier="census")
+
+
+def distribution():
+    yield Row(PACKED, "feed", "desktop-packed / Package: desktop-feed", artifacts=("qualified-desktop-feed",))
+    yield Row(PACKED, "sizes", "desktop-packed / Package: desktop-sizes", artifacts=("desktop-sizes",))
+    for rid, (runner, profiles) in DESKTOP_PACKED_WINDOW_JOBS.items():
+        for mode in ("jit", "aot"):
+            yield Row(PACKED, f"{rid}/{mode}", f"desktop-packed / gpu-packed-{rid} / Test: {rid} packed JIT and NativeAOT",
+                      rid, "candidate", "API debug" if rid == "osx-arm64" else "strict",
+                      (f"gpu-packed-{rid}", f"desktop-publish-sizes-{rid}"),
+                      ("Package: measure the JIT and NativeAOT publishes",), RUNNERS[rid])
+        for profile in profiles:
+            job = f"desktop-packed / gpu-packed-window ({rid}, {runner}, {' '.join(profiles)}) / Test: {rid} packed window profiles"
+            yield Row(PACKED, "window/" + profile, job, rid, "candidate", "API debug" if profile == "cocoa" else "sync",
+                      (f"gpu-packed-window-{rid}",), runner=runner)
+    yield from references(PACKED, "win-x64")
+    yield Row(PACKED, "goldens", "desktop-packed / windows-goldens / windows-packed-vulkan-goldens / Test: Windows packed Vulkan goldens",
+              "win-x64", "paired", "strict", ("windows-packed-vulkan-goldens",), runner="windows-latest")
+    yield Row(PACKED, "showcase", "desktop-packed / showcase-packed-win-x64 / Test: Windows packed Showcase",
+              "win-x64", "candidate", "sync", ("showcase-packed-win-x64", "showcase-packed-win-x64-evidence"),
+              runner="windows-latest")
+    yield Row(PACKED, "verdict", "desktop-packed / CI passed")
+
+
+def required_rows():
+    rows = [*product(), *matrix(), *distribution()]
+    for route, rid in HEADLESS.items():
+        rows.extend(references(route, rid))
+        for scope in [*SHARDS["shards"]("vulkan-native"), "sync"]:
+            rows.append(Row(route, scope, f"{route} / Test: Vulkan headless {rid} / {scope}", rid, "paired",
+                            "sync" if scope == "sync" else "strict",
+                            (f"vulkan-headless-{rid}-{scope}", f"vulkan-headless-summary-{rid}-{scope}"),
+                            ("Run both Vulkan providers",), RUNNERS[rid]))
+    rows.append(Row(MINIMUM, "draw", f"{MINIMUM} / Test: packed Metal on macOS 15", "osx-arm64",
+                    "candidate", "API debug", (MINIMUM,), runner="macos-15"))
+    rows.append(Row(MINIMUM, "verdict", f"{MINIMUM} / CI passed"))
+    for name, profile in PROFILES.items():
+        if name != "cocoa":
+            rid = profile.rid
+            rows.append(Row(WSI, name, f"{WSI} / Probe Vulkan / {rid}", rid, "paired", "sync",
+                            (f"vulkan-wsi-{rid}",), runner=DESKTOP_PACKED_WINDOW_JOBS[rid][0]))
+    return rows

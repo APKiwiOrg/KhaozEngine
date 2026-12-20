@@ -1132,6 +1132,82 @@ using the original player directory, receipt path and independent handoff digest
 python -B scripts/run-packed-gpu-showcase.py check --player '<player-dir>' --receipt '<receipt-path>' --player-sha256 '<playerSha256>'
 ```
 
+### Gate 3 receipt
+
+Gate 3 covers presentation and distribution. The API pin and the implementation selection
+are separate. The packed hosts register the C++ provider explicitly. Stock Vulkan and Metal
+registration stays in place and Windows keeps D3D11 as its default through Gate 4. Windows
+hardware acceptance uses the [packaged Showcase](#packed-windows-showcase) separately.
+
+Freeze a clean branch commit and run a full Product CI workflow dispatch. Keep the
+managed startup refusals, wait fixtures, textured controls and sanitizer results with
+the native stages and smoke results. Once it passes,
+dispatch `cross-platform-gpu.yml` six times on that same branch and commit. Leave all filters
+and heap diagnostics empty. Run the collector promptly while the one-day handoff archives
+are retained. A new commit needs a fresh set.
+
+| `legs` | Other inputs and evidence |
+| --- | --- |
+| `all` | Set `bake=false`, `renderer=managed`, `tier=push`, `vulkanImplementation=both` and `metalImplementation=both`. Include the strict, sync, Metal API debug, Cocoa contract and D3D11 WARP rows. |
+| `vulkan-headless-linux-arm64` and `vulkan-headless-windows` | Supply `productCiRunId`. Keep each managed reference, grid inventory, full pair and summary. |
+| `metal-packed-macos-15` | The resolver must select the same Product CI package and stage. |
+| `vulkan-window-system-probe` | Require both providers on all six profiles with verified stages and present fences. |
+| `desktop-packed` | Supply `productCiRunId` and `productCiAttempt`. Keep the complete feed, eight headless publishes, seven window cells, sizes, Windows golden receipt and launchable player. |
+
+Run the [local collector](../scripts/run-packed-gpu-gate.py) in the frozen checkout with
+authenticated GitHub CLI access. Replace each capitalized argument with its run ID or private
+file path. Keep both files outside the repository.
+
+```sh
+python3 -B scripts/run-packed-gpu-gate.py --product PRODUCT --all MATRIX --vulkan-headless-linux-arm64 ARM --vulkan-headless-windows WINDOWS --metal-packed-macos-15 METAL --vulkan-window-system-probe WSI --desktop-packed PACKED --physical PRIVATE_INDEX --output MANIFEST
+```
+
+Pass `--before PREVIOUS_SIZE_REPORT` for signed changes against a full four-RID baseline
+or `--new-package` for a first addition. Without either, the receipt reports absolute bytes
+and identifies the missing comparison.
+
+The first pass can omit `--physical`. When hosted verification succeeds the refused manifest
+includes the exact `identity.source`, `identity.package` and per-RID library digests needed
+for physical capture. Record the source and package used at capture time in the private index.
+Keep the raw files beside it. Supply their relative filenames and independent SHA-256 digests.
+The index has this shape, with one observation shown.
+
+```json
+{
+  "source": {"commit": "COMMIT", "tree": "TREE", "native_inputs": "NATIVE_TREE"},
+  "package": {"id": "KhaozEngine.Native", "version": "VERSION", "sha256": "ARCHIVE_SHA256"},
+  "observations": {
+    "cpp-retina-resize": {"file": "resize.json", "sha256": "RECEIPT_SHA256"}
+  }
+}
+```
+
+Include `cpp-retina-resize`, `cpp-in-flight-close`, `managed-retina-resize` and
+`managed-in-flight-close`. Hosted macOS can prove scheduling, drawable identity and readback.
+Only physical Cocoa proves display. The startup settle drawable may have a zero timestamp.
+Each measured phase requires a positive timestamp. The candidate must retire the exact held
+drawable and close definitively on retry. A managed drain that completed before its presented
+handler remains explicitly unqualified. It cannot supply candidate evidence. Record a missing
+second backing scale separately. Optional Vulkan physical smoke keys combine the provider,
+RID and window kind, for example `cpp-win-x64-Win32` or `managed-linux-arm64-Wayland`.
+Keep physical monitor and DPI observations separate from the hosted profiles. If the source,
+package or loaded native image changes, repeat the named observation against the final bytes.
+Never upload this index or the physical receipts.
+
+Schema 1 lists the required rows, run and job attempts, archive IDs and digests, provider
+counts, recorded exceptions, validation tier and remaining gaps. The collector replays the
+rosters against discovery, TRX and device records. An injected validation error counts only
+under its fixture purpose. Any extra error fails. Matched failures and approved provider
+skips remain visible on the differential routes. The packed golden verdict is separate.
+For each Windows scene, the collector bounds the channel difference between the frozen
+Vulkan grid and the live WARP render. It adds the observed worst WARP delta from its
+committed grid to the largest distance between that grid and the frozen Vulkan grid,
+plus 0.0001 for the two four-decimal roundings. Every bound must fit the separate 0.20
+portability limit. The 0.01 per-backend checks remain in force.
+
+Exit 0 records a complete gate. Exit 22 writes a refused manifest with the affected rows.
+Re-run the same command with the missing evidence or replacement run IDs.
+
 ### Vulkan provider comparison
 
 For Vulkan comparison, set `vulkanImplementation` to `control`, `candidate` or `both`.

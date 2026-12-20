@@ -343,6 +343,7 @@ def check_tooling_and_census_routes(matcher, rules):
     assert f'ref: {pin}\n          path: obj/ci-workflows' in workflow
     assert 'python3 -B scripts/tests/ci-product-build.test.py --matcher obj/ci-workflows/' in stage
     assert 'python3 -B scripts/tests/packed-gpu-sizes.test.py' in stage
+    assert 'python3 -B scripts/tests/packed-gpu-gate.test.py' in stage
     if command.findall(stage) != expected:
         problems.append('Test: tooling must execute the eighteen legacy fixture commands in order')
 
@@ -358,6 +359,9 @@ def check_tooling_and_census_routes(matcher, rules):
         'scripts/PackedGoldenTestIdentity.cs', 'scripts/run-packed-gpu-goldens.py',
         'scripts/tests/packed-gpu-goldens.test.py', '.github/workflows/windows-packed-vulkan-goldens.yml',
         'scripts/packed_gpu_sizes.py', 'scripts/run-packed-gpu-sizes.py', 'scripts/packed-gpu-sizes.schema.json',
+        'scripts/packed_gpu_gate.py', 'scripts/packed_gpu_gate_host.py', 'scripts/packed_gpu_gate_routes.py',
+        'scripts/packed_gpu_gate_physical.py', 'scripts/packed_gpu_gate_suites.py', 'scripts/packed_gpu_gate_distribution.py',
+        'scripts/run-packed-gpu-gate.py', 'scripts/tests/packed-gpu-gate.test.py',
         'scripts/tests/packed-gpu-sizes.test.py', '.github/workflows/desktop-packed-qualification.yml',
         '.github/workflows/gpu-packed-cell.yml',
     ):

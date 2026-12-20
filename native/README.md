@@ -209,8 +209,14 @@ python3 native/scripts/check-native-abi.py --source
 
 ## GPU domain
 
-The `gpu` domain implements headless C++ Vulkan transfers and shader module creation. Product CI builds it into
-all four RIDs. The library loads without a Vulkan driver. Device creation resolves the system
+Product CI builds the `gpu` domain into all four desktop RIDs. This package ships the C++ Vulkan
+and Metal candidates for headless work and presentation. The `desktop-packed` harness pins the
+API and registers the candidate through `CandidateStartup.RegisterPinned()` before opening a
+device. The [Gate 3 receipt](../docs/CROSS-PLATFORM.md#gate-3-receipt) verifies the exact
+package and each loaded runtime against the same tree. Public registration and Windows
+D3D11 remain unchanged through Gate 4.
+
+The library loads without a Vulkan driver. Device creation resolves the system
 loader and requires a Vulkan 1.3 graphics queue, timeline semaphores, synchronization2 and
 host-visible memory. A missing instance-version export is treated as a Vulkan 1.0 loader.
 An error returned by that export carries the original function name and result. A caller can pass a name or a synchronous selection callback. The managed

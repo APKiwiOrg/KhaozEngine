@@ -388,7 +388,8 @@ Product CI calls the ordinary GPU matrix for pull requests. The dedicated hosted
 routes run through their own `cross-platform-gpu.yml` dispatch selections. This includes
 `desktop-packed`, whose headless, window, Windows Vulkan golden, Showcase and size jobs share
 one authenticated feed. The size job requires both publish inventories from every headless RID.
-The full PR
+The [Gate 3 collector](../CROSS-PLATFORM.md#gate-3-receipt) runs locally to keep physical
+evidence private. Its fixtures run in the full Product CI tooling step. The full PR
 verdict allows each skipped caller job by display name through
 `FULL_PR_NON_TEST_SKIPS`. The Product CI tooling fixture checks that this list covers every
 dispatch-only caller job. Route inputs and receipts are documented in the

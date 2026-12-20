@@ -417,6 +417,14 @@ jobs:
           sparse-checkout: scripts/gpu-test-shards.py
           sparse-checkout-cone-mode: false
 
+      - name: Record full desktop qualification
+        if: >-
+          github.event_name == 'workflow_dispatch' && inputs.legs == 'all' && !inputs.bake &&
+          inputs.renderer == 'managed' && inputs.tier == 'push' && inputs.vulkanImplementation == 'both' &&
+          inputs.metalImplementation == 'both' && !inputs.renderTestFilter && !inputs.vulkanHeapDiagnostic &&
+          !inputs.dumpDxbc
+        run: echo "Full desktop provider comparison"
+
       - id: pick
         shell: bash
         env:
@@ -1142,6 +1150,8 @@ jobs:
             --logger 'trx;LogFileName=metal-window-contracts.trx' --results-directory "$directory"
           python3 -B native/scripts/check-required-tests.py "$directory/metal-window-contracts.trx" \
             --suite managed-metal-window-qualification
+          mkdir -p TestResults/metal-window-contracts
+          cp "$directory/metal-window-contracts.trx" TestResults/metal-window-contracts/
 
       # Linux: install Mesa lavapipe (software Vulkan) + the loader. The lavapipe ICD manifest's path/name
       # drifts across Ubuntu runner images, so DISCOVER it rather than hardcoding (the old hardcoded
@@ -1694,6 +1704,8 @@ jobs:
           name: metal-suite${{ matrix.providerSuffix }}${{ env.SHARD_SUFFIX }}
           path: |
             TestResults/metal-suite.json
+            TestResults/suite-output.log
+            TestResults/metal-window-contracts
             TestResults/metal-discovery.jsonl
             TestResults/metal-observations
             TestResults/*.trx

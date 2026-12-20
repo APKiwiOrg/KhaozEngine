@@ -102,9 +102,12 @@ reasoning is what makes the code readable. Nothing selects it any more.
 
 The C++ candidate's application comparison uses the existing Silk.NET GLFW host on X11, Wayland and Win32.
 The [hosted profile table](../docs/CROSS-PLATFORM.md#vulkan-window-system-qualification) records the driver
-pairs that require matched `AppWindow` receipts. The managed provider is the default. While application
-qualification is pending, the comparison executable can opt in explicitly and ordinary candidate windowed
-creation reports a typed refusal.
+pairs that require matched `AppWindow` receipts. Public registration selects the managed provider.
+The `desktop-packed` harness pins `vulkan-native` and calls `CandidateStartup.RegisterPinned()` before
+opening a device. This selects the C++ implementation shipped in `KhaozEngine.Native` with window
+presentation enabled. The API pin alone keeps the registered provider. The
+[Gate 3 receipt](../docs/CROSS-PLATFORM.md#gate-3-receipt) binds the Windows packed golden,
+Showcase and presentation results to those package bytes. Windows keeps D3D11 through Gate 4.
 
 The host creates, pumps and destroys the OS window on the owner thread. Vulkan borrows the HWND and its
 actual HINSTANCE, the Xlib display and XID, or the Wayland display and surface. The owner keeps the pair
@@ -1924,8 +1927,8 @@ The candidate validates windowed requests through the native bridge. Win32, Xlib
 The Win32 bridge resolves the actual HINSTANCE. Host preparation and native admission run outside the
 context lifecycle gate. The caller keeps the borrowed window alive, and drawable availability comes from
 the host. Hidden or unconfigured windows are unavailable even when the planned extent is positive.
-The candidate keeps successful admission within native scope and returns `CandidateHeadlessOnly`
-after releasing the surface, device and lease. Admission submits no work. The managed provider handles windowed rendering.
+The admission-only candidate returns `CandidateHeadlessOnly` after releasing the surface, device and
+lease. Admission submits no work. The desktop qualification provider opens the swapchain instead.
 The candidate's internal frame fixture exposes a stable, borrowed `SwapchainFramebuffer` with one
 single-sample color output. It binds the acquired image at recording time and uses the ordinary
 `Present()` boundary to queue presentation and acquire the next image. A sealed recording targeting

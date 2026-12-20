@@ -41,7 +41,9 @@ def hosted(work, feed, manifest_hash):
     if receipt.is_file():
         shutil.copyfile(receipt, evidence / receipt.name)
     require(result.returncode == 0 and receipt.is_file(), "PLAYER_EXIT", code=result.returncode)
-    check_receipt(receipt, publish, handoff["playerSha256"], hosted=True, images=images, launch=session["launch"])
+    report = check_receipt(receipt, publish, handoff["playerSha256"], hosted=True, images=images, launch=session["launch"])
+    (evidence / "hosted.json").write_text(json.dumps({"launch": session["launch"], "images": images,
+        "capture": report["captures"][0]["image"]["sha256"]}), encoding="utf-8")
     print("Hosted lavapipe verified. Windows hardware verdict pending.")
 
 

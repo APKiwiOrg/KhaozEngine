@@ -693,12 +693,18 @@ class MatrixTests(unittest.TestCase):
 class HostedLinuxProfileTests(unittest.TestCase):
     launcher = SCRIPTS.parent / "native/probes/window-system/setup-linux.sh"
 
+    # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2201
+    def test_window_dependencies_follow_the_runner_but_vulkan_uses_the_snapshot(self):
+        for arch in ("amd64", "arm64"):
+            with self.subTest(arch=arch), tempfile.TemporaryDirectory() as directory:
+                self.run_profile(Path(directory), True, arch=arch, mode="window")
+
     def test_headless_profile_uses_the_snapshot_or_signed_ports_on_failure(self):
         for snapshot_available in (True, False):
             with self.subTest(snapshot_available=snapshot_available), tempfile.TemporaryDirectory() as directory:
                 self.run_profile(Path(directory), snapshot_available)
 
-    def run_profile(self, root, snapshot_available):
+    def run_profile(self, root, snapshot_available, *, arch="arm64", mode="--headless"):
         commands = root / "commands"
         commands.mkdir()
         apt = commands / "sudo"
@@ -707,12 +713,25 @@ from pathlib import Path
 import os
 import sys
 args = sys.argv[1:]
-sources = next(arg.split("=", 1)[1] for arg in args if arg.startswith("Dir::Etc::sourcelist="))
+root = Path(os.environ["RUNNER_TEMP"])
+window = os.environ["FIXTURE_MODE"] == "window"
+sources = next((arg.split("=", 1)[1] for arg in args if arg.startswith("Dir::Etc::sourcelist=")), None)
+if sources is None:
+    assert window and not any(arg.startswith("Dir::Etc::sourceparts=") for arg in args)
+    if "update" in args:
+        (root / "runner-index").touch()
+    elif "install" in args:
+        assert (root / "runner-index").exists()
+        packages = {{arg for arg in args[args.index("install")+1:] if not arg.startswith("-")}}
+        assert packages == {{"cmake", "ninja-build", "libsdl3-dev", "libx11-dev", "weston", "xauth", "xvfb"}}, packages
+        (root / "window-packages").touch()
+    sys.exit(0)
+assert "Dir::Etc::sourceparts=-" in args
 index = Path(sources).read_text()
 available = os.environ["FIXTURE_SNAPSHOT_AVAILABLE"] == "1"
 snapshot = "https://snapshot.ubuntu.com/ubuntu/20261206T120000Z"
 ports = "https://ports.ubuntu.com/ubuntu-ports"
-if "update" in args:
+if "update" in args and not window:
     assert "APT::Update::Error-Mode=any" in args
 if snapshot in index and not available:
     sys.exit(100)
@@ -720,20 +739,27 @@ assert (snapshot if available else ports) in index
 assert (ports if available else snapshot) not in index
 assert "signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg" in index
 if "install" in args:
-    packages = args[args.index("--reinstall") + 1:]
-    assert set(packages) == {{
-        "libvulkan1=1.4.341.0-1",
-        "mesa-vulkan-drivers=26.2.4-1ubuntu1~26.04.1",
-        "vulkan-validationlayers=1.4.341.0-1",
-    }}, packages
-    Path(os.environ["RUNNER_TEMP"], "installed").write_text(chr(10).join(packages))
+    packages = {{arg for arg in args[args.index("install")+1:] if not arg.startswith("-")}}
+    if window:
+        if "libsdl3-dev" in packages:
+            sys.exit(100)
+        if os.environ["FIXTURE_ARCH"] == "amd64":
+            assert "APT::Architecture-Variants=amd64v3" in args
+    assert "--reinstall" in args
+    with (root / "installed").open("a") as output:
+        print(*packages, sep=chr(10), file=output)
 """)
         dpkg = commands / "dpkg"
-        dpkg.write_text("#!/bin/sh\nprintf '%s\n' arm64\n")
+        dpkg.write_text(f"#!/bin/sh\necho {arch}\n")
         query = commands / "dpkg-query"
         query.write_text("#!/bin/sh\nexit 0\n")
         verify = commands / "sha256sum"
-        verify.write_text("#!/bin/sh\nexit 0\n")
+        verify.write_text("""#!/bin/sh
+if [ "$1" = --strict ] && [ "$2" = --check ]; then
+  test -f "$RUNNER_TEMP/installed" || exit 1
+  basename "$3" > "$RUNNER_TEMP/manifest"
+fi
+""")
         python = commands / "python3"
         python.write_text("#!/bin/sh\ncat >/dev/null\n")
         for command in commands.iterdir():
@@ -741,15 +767,24 @@ if "install" in args:
         environment = {**os.environ, "PATH": str(commands) + os.pathsep + os.environ["PATH"],
                        "RUNNER_TEMP": str(root), "GITHUB_ENV": str(root / "github.env")}
         environment["FIXTURE_SNAPSHOT_AVAILABLE"] = str(int(snapshot_available))
-        result = subprocess.run(["bash", str(self.launcher), "arm64", "--headless"], cwd=SCRIPTS.parent,
+        environment.update(FIXTURE_MODE=mode, FIXTURE_ARCH=arch)
+        result = subprocess.run(["bash", str(self.launcher), arch, mode], cwd=SCRIPTS.parent,
                                 env=environment, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         installed = root / "installed"
         self.assertTrue(installed.is_file())
-        self.assertIn("mesa-vulkan-drivers=26.2.4-1ubuntu1~26.04.1", installed.read_text())
+        pinned = {"libvulkan1=1.4.341.0-1", "mesa-vulkan-drivers=26.2.4-1ubuntu1~26.04.1",
+                  "vulkan-validationlayers=1.4.341.0-1"}
         expected = ("https://snapshot.ubuntu.com/ubuntu/20261206T120000Z" if snapshot_available
                     else "https://ports.ubuntu.com/ubuntu-ports")
-        self.assertIn(f"apt-source={expected}", result.stdout)
+        if mode == "--headless":
+            self.assertIn(f"apt-source={expected}", result.stdout)
+        else:
+            self.assertTrue((root / "window-packages").exists())
+            pinned.add("libvulkan-dev=1.4.341.0-1")
+        self.assertEqual(pinned, set(installed.read_text().splitlines()))
+        manifest = "linux-amd64v3.sha256" if arch == "amd64" else "linux-arm64.sha256"
+        self.assertEqual(manifest, (root / "manifest").read_text().strip())
         self.assertIn("VK_DRIVER_FILES=", (root / "github.env").read_text())
 
 

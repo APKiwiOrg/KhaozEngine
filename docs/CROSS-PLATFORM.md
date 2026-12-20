@@ -695,8 +695,11 @@ the window when a connected display has a different backing scale.
 
 ### Vulkan window-system qualification
 
-The dispatch-only [window-system probe](../.github/workflows/vulkan-window-system-probe.yml) pins the
-following software ICD and compositor pairs. The native probe verifies surface admission and matching
+The dispatch-only [window-system probe](../.github/workflows/vulkan-window-system-probe.yml) uses the
+following window systems and pinned software ICDs. The Linux probe and packed window jobs share
+[the same installer](../native/probes/window-system/setup-linux.sh). The runner's archives supply
+window dependencies and a fixed snapshot supplies the verified Vulkan packages.
+The native probe verifies surface admission and matching
 present completion. Each row also requires a matched `AppWindow` receipt from the managed control
 and the C++ candidate before it qualifies for application use.
 

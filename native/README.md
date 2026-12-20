@@ -433,10 +433,13 @@ at the boundary, including when the boundary discards an acquired image with no 
 The [dispatch-only Vulkan window-system probe](../.github/workflows/vulkan-window-system-probe.yml) checks
 Xlib/Xvfb and native Wayland through Weston nested under Xvfb on hosted Linux x64 and arm64. It checks pinned lavapipe and
 SwiftShader profiles on hosted Windows. Select `vulkan-window-system-probe` in the `legs` input to `cross-platform-gpu.yml`.
-Probe dispatches use an independent concurrency group. Linux installs from a fixed Ubuntu snapshot and
-checks the loader, lavapipe, validation layer and manifest digests for its architecture.
-The x64 runner uses the snapshot's `amd64v3` index and reinstalls the pinned Vulkan runtime packages to
-replace any same-version packages on the image.
+Probe dispatches use an independent concurrency group. The Linux window jobs install SDL3, X11, Weston,
+Xvfb, xauth, CMake and Ninja from the runner's configured archives. This keeps development dependencies
+such as the D-Bus headers compatible with the image's installed libraries. Both architectures then
+reinstall the exact Vulkan loader, development package, lavapipe and validation layer versions from the
+fixed Ubuntu snapshot. The x64 runner selects the `amd64v3` index even when the image already supplies
+the same loader version. The loader, lavapipe, validation layer and manifest digests must match the
+architecture's SHA-256 list.
 Each session runs the standalone WSI probe and the engine frame probe in separate processes.
 The standalone probe records the selected WSI extension, adapter and queues, acquire/present results,
 matching completion and validation sink evidence. The engine probe calls the windowed native export

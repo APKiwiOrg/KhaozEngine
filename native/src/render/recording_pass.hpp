@@ -6,6 +6,8 @@
 #include "recorded_frame_diagnostics.hpp"
 #include "recording_slots.hpp"
 
+#include <map>
+
 namespace khaoz::render {
 
 struct renderer_state;
@@ -21,6 +23,7 @@ struct pass_context {
     recorded_frame_diagnostics& diagnostics;
     khaoz_render_record_results result{};
     bool grade_applied{};
+    std::map<uint64_t, gfx::owned_handle<gfx::object_kind::resource_set>> directional_cutouts{};
 
     [[nodiscard]] const frame_pipeline& pipeline(frame_pipeline_request request, const gfx::pipeline_desc& description,
                                                  gfx::layout_handle set_zero = {}) const;
@@ -36,6 +39,7 @@ class recording_pass {
     virtual void prepare(pass_context& context) = 0;
     virtual void record(pass_context& context) = 0;
     virtual void publish() noexcept {}
+    virtual void discard() noexcept {}
     virtual void abandon() noexcept = 0;
 
   private:

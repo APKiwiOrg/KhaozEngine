@@ -65,10 +65,12 @@ public sealed partial class NativeSceneRendererTests
 
         var atlas = scene.LoadTexture(pixels, 1, 1, TextureMipPolicy.AtlasGrid(1, 1));
         Assert.Equal(NativeResourceGap.Texture, scene.NativeResource(scene.LoadMesh(box, atlas)).Gap);
-        Assert.Equal(NativeResourceGap.SurfaceMaps,
-            scene.NativeResource(scene.LoadMesh(box, new Scene3D.SurfaceMaps(albedo))).Gap);
+        var surface = scene.LoadMesh(box, new Scene3D.SurfaceMaps(default, normal: albedo));
+        Assert.NotEqual(0ul, scene.NativeResource(surface).Token);
+        Assert.Equal(NativeResourceGap.Texture,
+            scene.NativeResource(scene.LoadMesh(box, new Scene3D.SurfaceMaps(default, roughness: atlas))).Gap);
         var maps = new GltfMaterialMaps(new DecodedImage(pixels, 1, 1), null, null);
-        Assert.Equal(NativeResourceGap.GltfMaterialMaps, scene.NativeResource(scene.LoadMesh(box, maps)).Gap);
+        Assert.NotEqual(0ul, scene.NativeResource(scene.LoadMesh(box, maps)).Token);
         var prop = Assert.Single(scene.LoadPropMeshes([new(box, maps)]));
         Assert.Equal(NativeResourceGap.Prop, scene.NativeResource(prop).Gap);
         byte[] splatPixels = [.. pixels, .. pixels, .. pixels, .. pixels];
@@ -110,6 +112,8 @@ public sealed partial class NativeSceneRendererTests
 
             Assert.True(scene.UnloadSharedTexture("asset-test"));
             Assert.Equal(NativeResourceGap.Texture, scene.NativeResource(textured).Gap);
+            Assert.Equal(NativeResourceGap.Texture, scene.NativeResource(surface).Gap);
+            scene.UnloadMesh(surface);
             Assert.True(scene.UnloadSharedMesh("asset-test"));
             Assert.Equal(NativeResourceGap.StaleMesh, scene.NativeResource(textured).Gap);
             Assert.Equal(0, KhaozNative.khaoz_assets_mesh_unpublish(renderer, meshToken, null));

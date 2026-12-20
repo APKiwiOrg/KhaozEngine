@@ -78,6 +78,9 @@ PIN_FIELD(post_settings, bloom_intensity, 168);
 PIN_FIELD(post_settings, bloom_radius, 172);
 PIN_FIELD(post_settings, bloom_weights, 176);
 PIN_FIELD(post_settings, reserved, 212);
+PIN_SIZE(distortion_sprite, 48);
+PIN_SIZE(distortion_settings, 96);
+PIN_SIZE(transition_settings, 32);
 PIN_SIZE(palette_entry, 16);
 PIN_SIZE(quality_settings, 16);
 PIN_FIELD(quality_settings, render_scale, 0);
@@ -348,7 +351,25 @@ bool read_frame_packet(const void* packet, uint32_t size, frame_packet& frame, k
     return true;
 }
 
-void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_cutoff_lookup cutoff) const {
+frame_target_key prepared_frame::target_key() const noexcept {
+    const bool hdr = (post.flags & KHAOZ_RENDER_POST_HDR) != 0;
+    const auto declares = [this](khaoz_render_feature feature) {
+        return ((required_features >> (static_cast<uint32_t>(feature) - 1)) & 1U) != 0;
+    };
+    // The key holds every input that makes managed Resize replace scene color, the attachments native refuses included.
+    const bool motion = declares(KHAOZ_RENDER_FEATURE_TEMPORAL);
+    return {.width = static_cast<uint32_t>(view.internal_width),
+            .height = static_cast<uint32_t>(view.internal_height),
+            .output = {.color = hdr ? gfx::pixel_format::rgba16_float : gfx::pixel_format::rgba8_unorm,
+                       .samples = std::max(1U, quality.sample_count),
+                       .motion = motion,
+                       .lit_visibility = motion || declares(KHAOZ_RENDER_FEATURE_LIT_VISIBILITY)},
+            .mip_downsample = (quality.flags & KHAOZ_RENDER_QUALITY_MIP_DOWNSAMPLE) != 0,
+            .bloom = (post.flags & KHAOZ_RENDER_POST_BLOOM) != 0};
+}
+
+void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_material_lookup lookup,
+                        const transition_history& previous) const {
     const auto line_count = lines.size() / sizeof(khaoz_render_line_vertex);
     frame.images.rigid.reserve(results.rigid_instance_count);
     frame.images.display_lines.reserve(line_count);
@@ -362,12 +383,14 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_c
     frame.environment = environment;
     frame.results = results;
     frame.required_features = required_features;
-    frame.images.filters.pack(view, post, quality, palette);
+    frame.images.filters.pack(view, post, quality, palette, !distortion_sprites.empty());
     frame.images.environment.pack(view, environment, frame.post);
     frame.images.pack_uniforms(view, frame.post, backend);
+    frame.images.transition.pack(frame.target_key(), transition, previous);
+    frame.images.distortion.pack(view, post, frame.images.display_view_projection, distortion, distortion_sprites);
     frame.images.point_lights.pack(point_lights, point_cluster_view, view, frame.images.model,
                                    point_shadow.enabled != 0);
-    frame.images.rigid.pack(rigid, view, cutoff,
+    frame.images.rigid.pack(rigid, view, lookup,
                             shadow.effective_mode == KHAOZ_RENDER_SHADOW_MAP ||
                                 !frame.images.point_lights.requests.empty());
     frame.images.display_lines.resize(line_count);
@@ -375,13 +398,14 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_c
         std::memcpy(frame.images.display_lines.data(), lines.data(), lines.size());
 }
 
-void prepared_frame_storage::prepare(const frame_packet& packet, khaoz_gpu_backend backend, mesh_cutoff_lookup cutoff,
+void prepared_frame_storage::prepare(const frame_packet& packet, khaoz_gpu_backend backend, mesh_material_lookup lookup,
                                      bool grade_resolved) {
-    packet.pack(staging_, backend, cutoff);
+    packet.pack(staging_, backend, lookup, previous_);
     if (!grade_resolved)
         staging_.images.tone[3] = 0.0F;
     static_assert(std::is_nothrow_swappable_v<prepared_frame>);
     std::swap(live_, staging_);
+    previous_ = live_.images.transition.prepared;
 }
 
 } // namespace khaoz::render

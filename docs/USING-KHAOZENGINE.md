@@ -30688,8 +30688,10 @@ scene.ClearScreenTransition();   // detaches the overlay + drops the frozen-fram
 `HardBlink`/`CameraDissolve` implement `IScreenTransition` and render as a fullscreen pass over the final image. A
 teleport is a **server-authoritative hard cut**, so the effects are pure cosmetics on top of an already-correct cut:
 `HardBlink` defaults to an instant, reveal-only cover (fully opaque on the cut frame, no fade-IN toward the jump), and
-`CameraDissolve` freezes the PREVIOUS frame (the origin view, captured before the cut) and crossfades it to the live
-view. `CharDissolve` covers instantly and materializes the avatar IN at the destination (there is no origin
+`CameraDissolve` freezes the previous resolved frame and crossfades it to the live view. A crossfade
+starting when the renderer replaces the source uses a black fade. See the
+[capture and resize rules](../KhaozEngine.Render3D/README.md#renderer-selection).
+`CharDissolve` covers instantly and materializes the avatar IN at the destination (there is no origin
 dissolve-out - the avatar has already cut there); it renders through a dedicated skinned pipeline variant, and a
 `dissolve` of 0 draws exactly like the plain overload, so it is safe to call unconditionally. For the crossfade to show
 the origin, warp the camera onto the post-teleport state BEFORE rendering the frame (warp-first, in the `Swapped` /

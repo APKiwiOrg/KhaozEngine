@@ -109,7 +109,7 @@ public sealed class NativeRendererWave3Tests(ITestOutputHelper output)
         if (device is CppGpuDevice validated) Assert.Equal(0u, validated.ValidationState.Errors);
     }
 
-    private static Action<int> Setup(Scene3D scene, ColorGradeLut? look)
+    internal static Action<int> Setup(Scene3D scene, ColorGradeLut? look)
     {
         bool hdr = look is not null;
         var post = scene.Post;

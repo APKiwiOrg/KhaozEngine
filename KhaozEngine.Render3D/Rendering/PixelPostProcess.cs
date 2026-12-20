@@ -73,6 +73,7 @@ namespace KhaozEngine.Render3D.Rendering
         internal IGpuBuffer FinalBuffer => _finalBuf;
         internal IGpuBuffer ToneBuffer => _toneBuf;
         internal IGpuBuffer PaletteBuffer => _palBuf;
+        internal IGpuBuffer DistortionApplyBuffer => _applyBuf;
         internal IGpuBuffer FxaaBuffer => _fxaaBuf;
         internal IGpuBuffer BloomBrightBuffer => _brightBuf;
         internal IGpuBuffer BloomHorizontalBuffer => _blurBufH;

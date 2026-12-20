@@ -38,6 +38,7 @@ struct frame_target_key {
     uint32_t height;
     frame_output_signature output;
     bool mip_downsample{};
+    bool bloom{};
 
     bool operator==(const frame_target_key&) const = default;
 };

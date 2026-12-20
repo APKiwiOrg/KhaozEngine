@@ -52,7 +52,7 @@ TEST_SUITE("RenderMaterialGenerations") {
             register_rigid(scene.renderer, false, reflection);
             auto& renderer = resolve(scene.renderer);
             auto& assets = renderer.assets;
-            const khaoz_assets_material_desc white{sizeof(white), KHAOZ_ASSETS_DESCRIPTOR_VERSION, 0, 0.0f};
+            const auto white = material_request();
             const auto material = assets.create_material(white);
             const auto mesh = assets.create_mesh(mesh_request(material));
             const auto initial = present(assets.mesh(mesh)).material_set.id();
@@ -97,7 +97,7 @@ TEST_SUITE("RenderMaterialGenerations") {
             const auto reflection = rigid_reflection();
             register_rigid(scene.renderer, false, reflection);
             auto& renderer = resolve(scene.renderer);
-            const khaoz_assets_material_desc white{sizeof(white), KHAOZ_ASSETS_DESCRIPTOR_VERSION, 0, 0.0f};
+            const auto white = material_request();
             const auto material = renderer.assets.create_material(white);
             renderer.assets.create_mesh(mesh_request(material));
 

@@ -240,9 +240,6 @@ namespace KhaozEngine.Render3D
             // colour writers: geometry + decals + water). The encoded normal is NOT resolved here: it lands earlier,
             // with the depth, because the ground-decal pass reads it. No-op when not multisampled.
             using (ProfilePass(cl, "copy.color-resolve", executed: _res.Msaa)) _res.ResolveColor(cl);
-            // ColorTex now holds this frame's resolved colour: mark it so next frame's crossfade capture knows a real
-            // previous frame exists (guards against sampling a blank target the frame right after a resize).
-            _transitions.NoteFrameResolved();
 
             // Screen-space distortion offset field: accumulate the queued distortion sprites into the (lazily
             // allocated above) half/quarter-res target, reading the resolved scene depth (via the ResolveDepthNormal above

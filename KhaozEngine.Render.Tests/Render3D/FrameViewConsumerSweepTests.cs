@@ -178,6 +178,8 @@ public sealed class FrameViewConsumerSweepTests
             "beams in the model target"),
         new("Scene3D.cs", "_trails.SetFrameUniforms(", 1, Snapshot + @"\.JitteredViewProjection\b", RasterForbidden,
             "trails in the model target"),
+        new("Scene3D.Renderer.cs", "new NativeScreenEffects(", 1, Snapshot + @"\.ViewProjection\b", DisplayForbidden,
+            "the native distortion field uses the same unjittered matrix as its managed counterpart"),
         new(ManagedRecorder, "_distortionRenderer.Draw(", 1, @"\bdisplayVp\b", DisplayForbidden,
             "the distortion field, applied after the temporal resolve"),
         new(ManagedRecorder, "DrawTargetOutlines(", 1, @"\bdisplayVp\b", DisplayForbidden, "target outlines after post"),

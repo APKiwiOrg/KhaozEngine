@@ -65,7 +65,7 @@ void packed_rigid_instances::reserve(uint32_t count) {
 }
 
 void packed_rigid_instances::pack(std::span<const std::byte> records, const khaoz_render_frame_view& view,
-                                  mesh_cutoff_lookup cutoff, bool collect_shadows) {
+                                  mesh_material_lookup lookup, bool collect_shadows) {
     const auto count = records.size() / stride;
     runs.clear();
     culled_count = 0;
@@ -96,10 +96,12 @@ void packed_rigid_instances::pack(std::span<const std::byte> records, const khao
         slots_[i] = slot;
     }
 
+    materials.resize(runs.size());
     cursors_.resize(runs.size());
     uint32_t start = 0;
     for (std::size_t slot = 0; slot < runs.size(); ++slot) {
         auto& run = runs[slot];
+        materials[slot] = lookup(run.mesh_key);
         run.start = start;
         cursors_[slot] = {start, start + run.cut_count};
         start += run.count;
@@ -114,7 +116,7 @@ void packed_rigid_instances::pack(std::span<const std::byte> records, const khao
             continue;
         const std::size_t partition = (source.flags & KHAOZ_RENDER_RIGID_CUT_INSIDE_INTERIORS) != 0 ? 0 : 1;
         const auto slot = cursors_[slots_[i]][partition]++;
-        images[slot] = pack_instance(source, view, cutoff(source.mesh_key), reduce_absolute);
+        images[slot] = pack_instance(source, view, materials[slots_[i]].alpha_cutoff, reduce_absolute);
         if (collect_shadows) {
             auto& shadow = shadow_sources[slot];
             std::ranges::copy(source.transform, shadow.transform.begin());

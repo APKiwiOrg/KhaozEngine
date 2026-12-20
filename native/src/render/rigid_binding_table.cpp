@@ -24,13 +24,20 @@ void rigid_binding_table::publish(rigid_binding_owner owner, uint32_t slot, gfx:
     ++generation_;
 }
 
-auto rigid_binding_table::for_material(gfx::texture_handle albedo, gfx::sampler_handle sampler) const
+auto rigid_binding_table::for_material(const rigid_material_bindings& material, gfx::sampler_handle sampler) const
     -> std::array<gfx::resource_binding, rigid_binding_owners.size()> {
     auto bindings = shared_;
-    if (albedo.id() != 0) {
-        binding_for(bindings, rigid_binding_owner::material, 3) = {albedo.id()};
-        binding_for(bindings, rigid_binding_owner::material, 6) = {sampler.id()};
+    constexpr std::array textures{3U, 4U, 5U, 20U};
+    constexpr std::array samplers{6U, 18U, 19U, 21U};
+    for (std::size_t slot = 0; slot < material.maps.size(); ++slot) {
+        const auto texture = material.maps[slot];
+        if (texture.id() == 0)
+            continue;
+        binding_for(bindings, rigid_binding_owner::material, textures[slot]) = {texture.id()};
+        binding_for(bindings, rigid_binding_owner::material, samplers[slot]) = {sampler.id()};
     }
+    if (material.params.id() != 0)
+        binding_for(bindings, rigid_binding_owner::material, 22) = {material.params.id(), 0, 16};
     return bindings;
 }
 

@@ -47,6 +47,7 @@ public sealed class NativeRendererAtmosphereTests(ITestOutputHelper output)
     [NativeRendererCandidateTheory]
     [InlineData("scene3d_sky_world_horizon")]
     [InlineData("scene3d_atmosphere_noon")]
+    [InlineData("scene3d_indirect_directional")]
     [InlineData("scene3d_atmosphere_sunset")]
     [InlineData("scene3d_atmosphere_moonlit")]
     [InlineData("scene3d_atmosphere_sunrise")]
@@ -76,6 +77,9 @@ public sealed class NativeRendererAtmosphereTests(ITestOutputHelper output)
         {
             case "scene3d_sky_world_horizon":
                 new SkyWorldHorizonGoldenTests { CaptureOverride = Capture }.Golden3D_SkyWorldHorizon_SunSetsThroughTheHorizon();
+                break;
+            case "scene3d_indirect_directional":
+                new IndirectDiffuseGoldenTests(fixture).Golden_IndirectDirectionalNoon();
                 break;
             case "scene3d_atmosphere_noon":
                 atmosphere.Golden_AtmosphereNoon();
@@ -210,7 +214,7 @@ public sealed class NativeRendererAtmosphereTests(ITestOutputHelper output)
 
     [NativeRendererCandidateTheory]
     [InlineData(IndirectDiffuseMode.Directional)]
-    public void DirectionalIrradianceTravelsToPrepareBeforeConsumerAdmission(IndirectDiffuseMode mode)
+    public void DirectionalIrradianceReachesTheRigidFrame(IndirectDiffuseMode mode)
     {
         using var gpu = OpenCandidate();
         var device = gpu.GpuDevice;
@@ -230,7 +234,7 @@ public sealed class NativeRendererAtmosphereTests(ITestOutputHelper output)
             scene.Begin();
             scene.PrepareFrame(32, 24);
         }
-        using (GpuRecording.Open(device, commands, nameof(DirectionalIrradianceTravelsToPrepareBeforeConsumerAdmission)))
+        using (GpuRecording.Open(device, commands, nameof(DirectionalIrradianceReachesTheRigidFrame)))
             managed.RenderInternal(commands, 32, 24, target);
         device.Submit(commands);
         device.WaitForIdle();
@@ -242,24 +246,24 @@ public sealed class NativeRendererAtmosphereTests(ITestOutputHelper output)
         Assert.NotEqual(IrradianceSH.Zero, managed.Post.AmbientIrradiance);
         Assert.Equal(managed.Post.AmbientIrradiance, new IrradianceSH(coefficients));
 
-        using (GpuRecording.Open(device, commands, nameof(DirectionalIrradianceTravelsToPrepareBeforeConsumerAdmission)))
+        using (GpuRecording.Open(device, commands, nameof(DirectionalIrradianceReachesTheRigidFrame)))
         {
-            Assert.False(native.TryRecordNativeFrame(commands, 32, 24, target, out var failure));
-            var refusal = failure.ToException();
-            Assert.Equal(NativeRendererRefusal.FeatureUnported, refusal.Reason);
-            Assert.Equal(NativeRendererFeature.DirectionalIndirect, refusal.Feature);
+            Assert.True(native.TryRecordNativeFrame(commands, 32, 24, target, out _));
         }
+        device.Submit(commands);
+        device.WaitForIdle();
+        Assert.Equal(managed.Post.AmbientIrradiance, native.Post.AmbientIrradiance);
         CheckValidation(device);
     }
 
-    static GpuDeviceContext OpenCandidate()
+    internal static GpuDeviceContext OpenCandidate()
     {
         var gpu = NativeRendererParityTests.OpenCandidate();
         if (gpu.GpuDevice is CppGpuDevice vulkan) Assert.True(vulkan.ValidationState.Armed);
         return gpu;
     }
 
-    static void CheckValidation(IGpuDevice device)
+    internal static void CheckValidation(IGpuDevice device)
     {
         if (device is CppGpuDevice validated) Assert.Equal(0u, validated.ValidationState.Errors);
     }
@@ -275,6 +279,9 @@ public sealed class NativeRendererAtmosphereTests(ITestOutputHelper output)
         Assert.Equal(expected.Slice(80, 32).ToArray(), actual.AsSpan(80, 32).ToArray());
         Assert.Equal(expected.Slice(144, 16).ToArray(), actual.AsSpan(144, 16).ToArray());
         Assert.Equal(expected.Slice(992, 16).ToArray(), actual.AsSpan(992, 16).ToArray());
+        var frame = managed.ManagedFrameUploadBuffer(KHAOZ_RENDER_IMAGE_MODEL_FRAME);
+        var upload = Assert.Single(trace.Uploads, entry => ReferenceEquals(entry.Buffer, frame));
+        Assert.Equal(upload.Data!.AsSpan(1376, 160).ToArray(), actual.AsSpan(1376, 160).ToArray());
         Assert.Equal(managed.Post.AmbientIrradiance, native.Post.AmbientIrradiance);
 
         void Compare(khaoz_render_image_kind kind, bool active, int size)

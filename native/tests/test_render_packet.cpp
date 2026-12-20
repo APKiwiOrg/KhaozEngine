@@ -372,10 +372,6 @@ TEST_SUITE("RenderPacket") {
             packet.post.background = KHAOZ_RENDER_BACKGROUND_ATMOSPHERE;
             feature = KHAOZ_RENDER_FEATURE_ATMOSPHERE;
         }
-        SUBCASE("directional indirect light") {
-            packet.post.indirect_mode = KHAOZ_RENDER_INDIRECT_DIRECTIONAL;
-            feature = KHAOZ_RENDER_FEATURE_DIRECTIONAL_INDIRECT;
-        }
         SUBCASE("invalid point shadows inferred from the stream and settings") {
             packet.header.block_count = static_cast<uint32_t>(packet.blocks.size());
             packet.light.position_radius[3] = 2.0F;

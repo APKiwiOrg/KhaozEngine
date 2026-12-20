@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace KhaozEngine.Native.Interop;
@@ -32,6 +33,7 @@ internal enum khaoz_assets_field
     KHAOZ_ASSETS_INDICES = 17,
     KHAOZ_ASSETS_INDEX_BYTES = 18,
     KHAOZ_ASSETS_CALLER_KEY = 19,
+    KHAOZ_ASSETS_EMISSIVE_FACTOR = 20,
 }
 
 internal enum khaoz_assets_reason
@@ -112,6 +114,24 @@ internal partial struct khaoz_assets_material_desc
     public ulong albedo;
 
     public float alpha_cutoff;
+
+    [NativeTypeName("float[3]")]
+    public _emissive_factor_e__FixedBuffer emissive_factor;
+
+    [NativeTypeName("khaoz_render_resource_token")]
+    public ulong normal;
+
+    [NativeTypeName("khaoz_render_resource_token")]
+    public ulong roughness;
+
+    [NativeTypeName("khaoz_render_resource_token")]
+    public ulong emissive;
+
+    [InlineArray(3)]
+    public partial struct _emissive_factor_e__FixedBuffer
+    {
+        public float e0;
+    }
 }
 
 internal unsafe partial struct khaoz_assets_mesh_desc

@@ -13,6 +13,7 @@ class post_uniform_upload final : public recording_pass {
     void record(pass_context& context) override;
     void abandon() noexcept override;
 
+    pass_uniform<sizeof(distortion_images::apply)> apply;
     pass_uniform<sizeof(packed_frame_images::tone)> tone;
     pass_uniform<sizeof(packed_frame_images::edge)> edge;
     pass_uniform<sizeof(post_filter_images::palette)> palette;
@@ -52,7 +53,7 @@ class p4_post_chain final : public recording_pass {
                                            std::span<const gfx::resource_binding> bindings);
 
     const post_uniform_upload& uniforms_;
-    std::array<draw, 8> draws_{};
+    std::array<draw, 9> draws_{};
     std::size_t draw_count_{};
 };
 

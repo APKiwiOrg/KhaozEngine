@@ -137,10 +137,6 @@ internal struct NativeFrameFeatures
             case NativeResourceGap.Texture:
                 Add(NativeRendererFeature.Texture);
                 break;
-            case NativeResourceGap.SurfaceMaps:
-            case NativeResourceGap.GltfMaterialMaps:
-                Add(NativeRendererFeature.MaterialMaps);
-                break;
             case NativeResourceGap.Prop:
                 Add(NativeRendererFeature.Prop);
                 break;

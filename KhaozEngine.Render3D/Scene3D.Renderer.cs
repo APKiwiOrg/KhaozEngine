@@ -35,6 +35,22 @@ public sealed partial class Scene3D
         (_nativeRenderer ?? throw new InvalidOperationException("Select the native renderer first."))
         .CopyRecordedDiagnostics(kind, destination);
 
+    uint _transitionResetGeneration;
+
+    void ResetScreenTransition()
+    {
+        _transitions.Reset();
+        _transitionResetGeneration = unchecked(_transitionResetGeneration + 1);
+    }
+
+    NativeScreenEffects CaptureScreenEffects()
+    {
+        var sprites = CollectionsMarshal.AsSpan(_distortionSprites);
+        var forward = sprites.IsEmpty ? default : ActiveCamera.Forward;
+        return new NativeScreenEffects(sprites, _currentFrameView.ViewProjection, forward,
+            ParticleSoftFade, DistortionQuality, ScreenTransition, _transitionResetGeneration);
+    }
+
     NativeFrameViewInputs FramePacketInputs(int width, int height) =>
         new(0, 0, width, height, width, height, ActiveCamera.Eye, _cameraCutRequested, EffectTimeSeconds);
 
@@ -46,7 +62,7 @@ public sealed partial class Scene3D
         var (settings, features) = CaptureNativeFrameSettings(width, height);
         packet.Write(in _currentFrameView, in inputs, _instances.Items, CapturePacketVisibility(), in settings,
             features, CollectionsMarshal.AsSpan(_lineVerts), out ulong digest, CollectionsMarshal.AsSpan(_lights),
-            CaptureNativePointClusterView());
+            CaptureNativePointClusterView(), CaptureScreenEffects());
         LastManagedPacketDigest = digest;
     }
 
@@ -57,6 +73,7 @@ public sealed partial class Scene3D
             LastFrameRenderer = RendererKind.Managed;
             RecordManagedFrame(commands, width, height, target);
             _profiling?.ThrowIfFailed();
+            _transitions.NoteFrameRecorded(_res);
             return;
         }
 
@@ -81,7 +98,7 @@ public sealed partial class Scene3D
         var (settings, features) = CaptureNativeFrameSettings(width, height);
         native.Prepare(in _currentFrameView, in inputs, _instances.Items, CapturePacketVisibility(), in settings,
             features, CollectionsMarshal.AsSpan(_lineVerts), CollectionsMarshal.AsSpan(_lights),
-            CaptureNativePointClusterView());
+            CaptureNativePointClusterView(), CaptureScreenEffects());
         _preparedNativeEnvironment = settings.Environment;
         _cameraCutRequested = false;
         _framePrepared = true;

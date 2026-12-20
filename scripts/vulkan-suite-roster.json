@@ -432,7 +432,7 @@
       "reason": "Requires the explicitly selected Metal candidate.",
       "methods": [
         "KhaozEngine.Tests.Gpu.MetalBufferQueueGpuTests.A_fence_stays_pending_during_healthy_device_disposal",
-        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.CandidateCannotCreateACocoaDevice",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.CandidateRejectsAMissingCocoaHandle",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.DiagnosticSettingsFreezeTheRequestedEvidence",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.DisposedCompiledFactoryRevokesAdmission",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.DisposedDeviceRevokesFactoryAdmission",
@@ -949,6 +949,38 @@
         "KhaozEngine.Tests.Windowing.InputAccumulatorPointsTests.Native_capture_refusal_preserves_live_uncaptured_input",
         "KhaozEngine.Tests.Windowing.InputAccumulatorTests.Native_gestures_follow_focus_order_and_window_ownership",
         "KhaozEngine.Tests.Windowing.InputAccumulatorTests.Native_provider_publishes_ordered_edges_and_recovers_batches"
+      ]
+    },
+    {
+      "assembly": "KhaozEngine.Render.Tests",
+      "reason": "Requires the Apple Metal window fixture build and KE_GPU_TESTS=1.",
+      "methods": [
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AppWindowReportsDeviceLossAheadOfCleanupAfterCloseRetry",
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AppWindowResizeForwardsTheFramebufferExtent",
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AppWindowRetainsTheHostUntilNativeCloseFinishes",
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.CandidateConfiguresBothDrawablePoolDepthsAndVsyncModes",
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.CloseDrainCanRetryAWindowedDevice",
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.CloseDrainReportsOrdinaryDeviceLoss",
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.FirstWriteAcquiresAndPresentKeepsTheBorrowedFramebuffer",
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.HeadlessCloseDrainCanRetry",
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.PresentReceiptsFollowTheLastWriterAndRejectAnEarlierFrame",
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.PublicCandidateOpensABorrowedCocoaWindow",
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.ResizeAndVsyncCoalesceAfterThePreviousPresentIsScheduled",
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.SplitAndUnsplitDrawableBytesAgreeWithTheSharedRingProtected",
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.VsyncReenableAppliesAtTheOwnerBoundary",
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.WorkerDisposeCannotWithdrawTheOwnersWindow",
+        "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateCopiesThePresentedFrame",
+        "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateObservesRecycledDrawableUsageAcrossCaptureRequests",
+        "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateRejectsThePreviousRecordingWhenTheNextDrawableIsCopyable",
+        "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateRetainsAnUnpresentedCaptureThroughClose",
+        "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateTraceAdmitsAWorkerBufferAfterCaptureStarts",
+        "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateTraceAllowsOffscreenRecordingWithoutAnArm",
+        "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateTraceConsumesAnArmSetDuringPresent",
+        "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateTraceDefersAnArmWhileAnEncodedBufferIsUnsubmitted",
+        "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateTraceIncludesTheSplitRecordingBegunDuringPresent",
+        "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateTraceRejectsAMalformedArmBeforePresent",
+        "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateTraceStartsAndStopsAfterPresent",
+        "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.ControlCopiesThePresentedFrame"
       ]
     }
   ],

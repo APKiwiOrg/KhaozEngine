@@ -106,20 +106,24 @@ void device::recreate_window_generation(const window_options& options, bool init
     }
 }
 
+uint32_t device::require_window_format() const {
+    if (!window_frames_.format)
+        gpu::refuse_window(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_WINDOW_SURFACE_PROFILE,
+                           "The window has no negotiated framebuffer format", {.kind = window_kind_});
+    return *window_frames_.format;
+}
+
 void device::ensure_window_orphan() {
     auto& frames = window_frames_;
     if (frames.orphan != nullptr)
         return;
-    const auto format = frames.format;
-    if (!format)
-        gpu::refuse_window(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_WINDOW_SURFACE_PROFILE,
-                           "The window has no negotiated framebuffer format", {.kind = window_kind_});
 
     khaoz_gpu_texture_desc desc{};
     desc.size = sizeof(desc);
     desc.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
-    desc.width = desc.height = desc.mip_levels = desc.array_layers = desc.sample_count = 1;
-    desc.format = *format;
+    desc.width = desc.height = desc.mip_levels = desc.array_layers = 1;
+    desc.sample_count = window_sample_count;
+    desc.format = require_window_format();
     desc.usage = KHAOZ_GPU_TEXTURE_RENDER_TARGET;
     const auto color = std::make_shared<texture>(*this, desc);
     auto orphan = std::make_shared<framebuffer>();
@@ -196,7 +200,30 @@ void device::refuse_window_close_retry(VkResult result, const char* call) const 
     details.actual_kind = window_kind_;
     details.driver_result = result;
     details.driver_call = call;
-    throw gpu::refusal_error{KHAOZ_ERROR_FAULTED, details, "Window presentation could not finish closing"};
+    throw gpu::refusal_error{KHAOZ_ERROR_FAULTED, details, "Vulkan could not complete the close operation"};
+}
+
+void device::drain_for_close(uint64_t timeout_ns) {
+    require_window_owner();
+    const active_operation active{*this};
+    require_unfaulted(fault());
+    if (window_frames_.owner_call_active)
+        refuse_window_close_retry(VK_NOT_READY, "window_call");
+    uint64_t cutoff{};
+    {
+        const std::unique_lock queue(submission_gate, std::try_to_lock);
+        if (!queue || !queue_available())
+            refuse_window_close_retry(VK_NOT_READY, "submission_admission");
+        const std::unique_lock state(mutex, std::try_to_lock);
+        if (!state)
+            refuse_window_close_retry(VK_NOT_READY, "submission_admission");
+        require_live();
+        cutoff = submitted_.load();
+    }
+    const auto* pending = wait_for_submitted({cutoff, std::min(timeout_ns, window_wait_ns)});
+    require_unfaulted(fault());
+    if (pending != nullptr)
+        refuse_window_close_retry(VK_TIMEOUT, pending);
 }
 
 void device::close_window_frames() {
@@ -245,8 +272,8 @@ void device::close_window_frames() {
         observe_completion(submitted_.load());
     }
     try {
-        if (!wait_for_timeline({submitted_.load(), window_wait_ns}))
-            refuse_window_close_retry(VK_TIMEOUT, "vkWaitSemaphores");
+        if (const auto* pending = wait_for_closing_submissions({submitted_.load(), window_wait_ns}))
+            refuse_window_close_retry(VK_TIMEOUT, pending);
     } catch (const gpu::refusal_error& error) {
         if (error.details.reason == KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE)
             throw;
@@ -280,7 +307,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_configure_presentation(khaoz_gpu_handle
             config.capture > ((config.fields & capture) != 0 ? 1u : 0u))
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT, "Invalid presentation fields");
         if (backend->backend() != backend_kind::vulkan) {
-            backend->require_call(owner);
+            backend->configure_presentation(owner, config);
             return;
         }
         const auto device = khaoz::vulkan::vulkan_device(backend);

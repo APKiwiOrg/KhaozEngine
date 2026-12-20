@@ -74,6 +74,9 @@ class recording {
     void prepare_timestamp_write() { finish_rendering(); }
     bool timestamp_tail_armed() const noexcept { return timestamp_tail_ != nullptr; }
     bool has_timestamps() const noexcept { return timestamp_submission_ != nullptr; }
+    VkFence prepare_host_completion();
+    bool has_host_completion() const noexcept { return host_completion_ != VK_NULL_HANDLE; }
+    VkResult wait_host_completion(uint64_t timeout_ns) const;
     void submit_timestamps(uint64_t completion) noexcept;
     void initialize_presentation_image(VkImage image);
     const auto& bound_frame() const noexcept { return bound_frame_; }
@@ -137,6 +140,7 @@ class recording {
     void seal();
 
     device& owner_;
+    VkFence host_completion_{};
     image_layout_tracker layouts_;
     rendering_state rendering_;
     std::shared_ptr<const presentation_frame> bound_frame_;
@@ -183,6 +187,7 @@ class device final : public gpu::backend_device {
     ~device() override;
     gpu::backend_kind backend() const noexcept override { return gpu::backend_kind::vulkan; }
     void require_call(khaoz_gpu_handle owner) override;
+    khaoz_gpu_framebuffer_info describe_framebuffer(gpu::framebuffer_query query) override;
     void frame_boundary(khaoz_gpu_handle owner) override;
     gpu::resolve_textures inspect_resolve(gpu::resolve_recording target,
                                           const khaoz_gpu_texture_resolve_desc& request) override;
@@ -214,6 +219,7 @@ class device final : public gpu::backend_device {
     const framebuffer& require_copyable_frame() const;
     void update_window_config(const khaoz_gpu_presentation_config& config);
     bool owns_presentation_framebuffer(khaoz_gpu_handle id) const noexcept;
+    uint32_t require_window_format() const;
     std::shared_ptr<const framebuffer> resolve_framebuffer(khaoz_gpu_handle id) const;
     void require_current_frame(const recording& work, khaoz_gpu_handle commands) const;
     VkQueue present_queue() const noexcept { return present_queue_; }
@@ -266,6 +272,7 @@ class device final : public gpu::backend_device {
     void recycle_upload(std::shared_ptr<buffer>& chunk) noexcept;
     uint64_t poll();
     bool drain(submission_admission admission, uint64_t timeout_ns);
+    void drain_for_close(uint64_t timeout_ns);
     struct staging_map_request {
         khaoz_gpu_handle id;
         khaoz_gpu_kind kind;
@@ -362,13 +369,22 @@ class device final : public gpu::backend_device {
         uint64_t cutoff;
         uint64_t timeout_ns;
     };
+    struct host_completion_budget {
+        uint64_t timeout_ns{};
+        gpu::wait_counter::clock::time_point start{};
+        uint64_t remaining() const noexcept;
+    };
 
     bool wait_for_timeline(timeline_wait request, gpu::wait_counter* counter = nullptr);
+    const char* wait_for_submitted(timeline_wait request, gpu::wait_counter* counter = nullptr);
+    const char* wait_for_closing_submissions(timeline_wait request);
     bool wait_and_release(timeline_wait request, gpu::wait_counter* counter = nullptr);
     void advance_uniform_frame();
     void query_completion(uint64_t cutoff);
     void observe_completion(uint64_t through) noexcept;
     bool retire_recordings(uint64_t cutoff, gate_access access = gate_access::blocking) noexcept;
+    std::optional<VkResult> retire_recordings(uint64_t cutoff, gate_access access,
+                                              host_completion_budget budget) noexcept;
     void publish_fault(VkResult result);
     VkResult fault() const;
     void report_driver_failure(const char* operation, VkResult result) noexcept;

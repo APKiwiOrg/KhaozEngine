@@ -230,8 +230,10 @@ before calling. The legacy describe entry keeps its original output layout.
 options before handing the request to a backend. It takes framebuffer pixels, initial VSync, and a separate
 drawable-availability flag. Reserved fields must be zero. The window record carries an HWND and its HINSTANCE,
 an Xlib Display and XID, a Wayland display and surface, a Cocoa window, or a checked platform window token.
-The Cocoa and checked-platform-token routes return typed unavailable results. On Win32 and Linux the
-foreign Vulkan route creates a surface from a private instance and admits a device against that surface.
+Vulkan Cocoa and Metal Cocoa on non-Apple platforms return typed unavailable results. Checked platform
+tokens also return a typed unavailable result. On macOS, Metal Cocoa accepts two or three frames in
+flight, with zero selecting the default of three. On Win32 and Linux the foreign Vulkan route creates
+a surface from a private instance and admits a device against that surface.
 It requires the two instance WSI extensions, Vulkan's existing device requirements, `VK_KHR_swapchain`,
 a presenting queue, a color format the engine can express, and a present mode. It prefers a graphics
 and compute family that also presents, even when that family comes later. Otherwise it opens separate
@@ -295,10 +297,18 @@ replacement format stays on the orphan path until the stable format returns. Sur
 orphan rendering available and ends WSI for that device. Device loss latches and allows terminal
 cleanup, including the instance surface.
 
+Before close, `khaoz_gpu_device_drain_for_close` can wait for the submitted graphics and setup
+commands on either native candidate. It does not submit pending setup, wait for presentation or
+revoke handles. Its timeout is capped at the backend close budget. Use zero for a non-waiting
+probe. Timeout reports `WINDOW_CLOSE_INCONCLUSIVE`, and device loss keeps its ordinary refusal.
+A host call in progress returns a retryable refusal without waiting for the host.
+
 Window close withdraws acquisition and waits for graphics and each outstanding present outside
-the device and queue gates. Inconclusive completion or a post-drain registry allocation failure
-returns `KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE`, retaining the device token, surface and host
-lease. A registry allocation failure reports `detach_device` in `driver_call` and zero in `driver_result`.
+the device and queue gates. On MoltenVK it waits for the exact timestamp submission fences by
+retiring completed recordings without allocating a fence snapshot. Inconclusive completion or a
+post-drain registry allocation failure returns `KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE`,
+retaining the device token, surface and host lease. A registry allocation failure reports
+`detach_device` in `driver_call` and zero in `driver_result`.
 Retry destroy on the owner thread and keep the host window alive until it succeeds. Windowed
 capability stays gated by profile qualification.
 
@@ -310,6 +320,120 @@ A same-size restore can advance the sequence. A hidden Wayland host stays unavai
 show/configure. The surface operations use the GPU instance's loader and allocator, with a provider destroy
 hook or the instance's destroy command. The lease rolls back a published hold or destroyable surface on
 failure. Providers clean up unpublished work. Only success transfers the resource into its GPU owner.
+
+The C++ Metal candidate admits Cocoa attachments on the AppKit main thread. A foreign caller
+supplies a live `NSWindow` and permits reversible attachment to its content view. An existing
+`CAMetalLayer` is retained. The candidate installs its own layer only when the view has no backing
+layer. A view that refuses installation or has an incompatible backing layer reports
+`KHAOZ_GPU_REASON_WINDOW_COCOA_LAYER_UNAVAILABLE`. Admission-only requests check that the view
+restores its previous hosting state before returning the lease. The refusal identifies the
+failing Cocoa operation when a setter declines the change. A missing content view reports
+`KHAOZ_GPU_REASON_WINDOW_COCOA_VIEW_MISSING`. The private target can also lend a provider-owned
+`CAMetalLayer`, which stays with the provider. Platform-owned windows must use their platform lease.
+An admission-only call returns a zero device token after returning the lease. An explicit Metal
+window request opens the candidate device through the same Cocoa lease. Opening
+configures the layer on main with the selected Metal device, linear BGRA8, a two- or three-drawable
+pool matching the frames in flight, and the requested display sync. Framebuffer-only is the default.
+A provider-owned layer keeps its own geometry. Cocoa presentation takes exclusive custody of the
+window and its attachment. A competing open reports `KHAOZ_GPU_REASON_WINDOW_COCOA_PRESENTATION_IN_USE`
+with the Cocoa kind and Metal backend. Custody remains held through an inconclusive close.
+
+Capture-source requests change the layer's `framebufferOnly` setting at the next AppKit-owner
+frame boundary, after the existing frame has been scheduled. A change to the applied policy advances
+the presentation generation. The presentation snapshot separately reports support, the requested
+policy and whether the acquired drawable's texture can be read. A recycled texture keeps its own
+usage. Reading the snapshot leaves drawable acquisition deferred. A swapchain copy records from
+the bound drawable into mip zero and layer zero of a matching texture, after materializing any pending
+clear. The submission orders the copy ahead of present and retains the Metal resources through completion.
+
+`khaoz_gpu_device_frame_boundary_with_trace` services a Metal queue trace on the Cocoa window route.
+It accepts a `khaoz_gpu_trace_arm_desc` with its size, version, two callbacks and their context.
+An invalid size or version returns `DESCRIPTOR` with the device token before changing presentation
+or calling either callback. A missing callback returns `INVALID_ARGUMENT` with the device token.
+
+After scheduling present, the boundary queries the pending arm without reserving command buffer
+allocation. Offscreen recording can continue while that query runs. If an arm exists, the boundary
+reserves allocation only when no unsubmitted Metal buffer exists, then claims the arm and starts the
+trace. An existing buffer leaves the arm pending. The trace includes command buffers created and
+committed between the boundaries, including split frame work. The next boundary waits for the
+scheduled present buffer and stops the trace without asking for another arm. Both callbacks run outside
+internal locks while the queue reservation protects present from reentry and close. Run traces in a
+process launched with `MTL_CAPTURE_ENABLED=1`, separately from Metal API validation.
+
+Cocoa destroy runs on AppKit main. A host call in progress returns `WINDOW_QUEUE_BUSY` so the
+owner can retry. After close admits, new GPU work stays blocked across retries. Close waits for
+accepted render buffers, each scheduled present buffer and the retirement of each matching drawable.
+An ordinary Metal device wait drains recorded commands and setup. Close owns the present buffers
+and drawable receipts. A matching presented handler or release of that drawable retires its presentation. The handler's
+timestamp is display evidence only. An acquired drawable with no scheduled present can be discarded
+after its writers complete. Close uses a bounded GPU wait and returns `WINDOW_CLOSE_INCONCLUSIVE`
+while retirement or mandatory cleanup remains pending. The refusal identifies the device, Cocoa
+kind and outstanding operation, with any previously latched Metal error in `driver_result`.
+Retry on AppKit main with the host alive. Successful cleanup restores only an engine-installed
+layer still owned by the device. A layer the host has removed or replaced stays under host control.
+The attachment and lease are released on main. If there was a device
+fault, definitive teardown revokes the token before returning the original fault.
+
+The device owns one stable presentation framebuffer token. AppKit publishes the content view's backing
+pixels, scale and drawable availability on main. Every observed notification advances the acquisition
+epoch before the observer reads AppKit. The device accepts a drawable only if its acquisition epoch
+still matches. A sample can publish host metrics only if the epoch holds across all its getters. After
+three interrupted reads, the layer keeps its applied contents scale and availability, new writes use
+the fallback target, and the next owner boundary retries. Pixel and VSync requests still apply at a
+boundary while host metrics are pending. Hidden, minimized and occluded views can still have a
+positive pixel extent.
+
+The swapchain extent comes from the content view's bounds times its backing scale when the device
+opens. After that, only an explicit pixel request changes it, and the last request wins. AppKit has no
+revision that dates a metric change against a request, so host notifications and polls never change
+the extent. They drive availability, drawable invalidation, the layer's contents scale and the
+published metrics. A backing-scale change renews the drawable and updates the contents scale at the
+next owner boundary, and the extent follows only when the caller asks. A color-space change only
+invalidates an acquisition in flight. A host whose swapchain tracks its window forwards each resize
+as a pixel request, as `AppWindow` does. If notifications interrupt the open-time sample, the
+descriptor's extent stands in and acquisition stays gated until an owner boundary applies a stable
+host sample. That sample supplies the extent unless a pixel request arrived first. A sampled extent
+over the Metal texture limit refuses that boundary with `INVALID_ARGUMENT` and stays unlatched, so
+the next valid sample or a pixel request recovers. A refused boundary applies nothing, so a pending
+VSync request waits for the boundary that recovers.
+Pixel requests coalesce with live VSync requests. The owner applies them after scheduling the
+current frame's present. Restore, expose and nested notifications renew the host sequence even when
+the metrics are unchanged, so the next acquire waits for an owner boundary.
+
+The first drawable write acquires with the layer timeout enabled. Known unavailable views skip
+acquisition. A nil drawable or a texture that raced a host change or has the wrong pixel extent binds
+a private render target for that frame. Recording and submission proceed and the boundary skips present.
+A later frame can acquire again. Framebuffer metadata and snapshot reads leave acquisition lazy.
+Drawable acquisition, layer updates, synchronous present calls and window metric sampling share
+an admission gate with close. Cocoa notifications can sample while an acquire is in flight,
+so a host change can invalidate the acquired texture.
+While a host call is in flight on any thread, owner-thread destroy reports `WINDOW_QUEUE_BUSY`
+with the device token and leaves the lease active for a retry. Once admitted, close prevents new
+host calls. A write or boundary that reaches host admission after close reports `STALE` with the
+device token before touching the host.
+
+If an offscreen prefix has encoded work, the candidate commits it before acquiring the drawable.
+The tail keeps the same uniform segment and protects the CPU-visible ranges of every submitted
+prefix through final GPU completion. An abandoned
+tail releases its reservation after any prefix work completes. An open timestamp
+recording keeps its original command buffer so its receipt covers the full query batch. The
+present boundary submits a separate buffer on the writer's queue and schedules exactly the
+drawable written by the last accepted list. The boundary reserves the queue before withdrawing a
+written drawable and commits its present buffer ahead of later submissions. Host calls run outside
+the locks. Recording can proceed after withdrawal. A pending configuration excludes acquisition
+during present scheduling and layer updates. An acquire refused during this interval reports
+`WINDOW_FRAME_UNAVAILABLE` with the framebuffer token and can retry after the owner applies the
+configuration. If acquisition begins first, the request applies at a later owner boundary.
+A resize advances the framebuffer generation while the older present buffer and its writer retain
+their ordered GPU work. The new generation needs no queue drain or displayed-present timestamp. Operations
+that need the queue, including submits, split-prefix commits and unbounded waits, report
+`WINDOW_QUEUE_BUSY` with the device token during the reservation and can retry after it ends.
+Bounded waits report incomplete while the queue is reserved. The sized Metal presentation observation
+counts each present buffer committed for scheduling in `present_attempts`. Its synchronous `present_result`
+stays zero, and the Vulkan queue families and mode stay unavailable. A render receipt,
+present-buffer completion and the drawable's presented callback are distinct observations. A callback
+reports its actual drawable ID and time. A recorded frame sequence stops being submit-eligible
+at the boundary, including when the boundary discards an acquired image with no accepted writer.
 
 The [dispatch-only Vulkan window-system probe](../.github/workflows/vulkan-window-system-probe.yml) checks
 Xlib/Xvfb and native Wayland through Weston nested under Xvfb on hosted Linux x64 and arm64. It checks pinned lavapipe and
@@ -355,8 +479,9 @@ order. Recorded uniform uploads snapshot the caller's bytes and write the list's
 order. Aligned writes use a blit, and partial words use a private byte-copy kernel. Begin refuses when the
 queue's command-buffer slots are occupied so an unsubmitted recording cannot keep another Begin parked in
 Metal during teardown. Each fence targets one commit on the queue. Reset clears the target while the earlier
-work can still complete. A finite idle wait caps GPU waiting and declines admission when the queue or registry
-gate is busy.
+work can still complete. A finite idle wait caps GPU waiting and uses try-once admission for the queue,
+device state and device handle slot. It also tries the readback gate once when reserving setup or retiring
+completed work.
 Ordinary read maps drain submitted work. A uniform segment claim waits for its owner's receipt to publish
 or be canceled on loss. Once published, the claim waits through the contiguous completion prefix for that
 receipt before replaying deferred device writes. Receipt publication wakes the claim even while the submit
@@ -384,11 +509,16 @@ check the native pixel format pair before encoding. Combined depth and stencil u
 requires separate native planes.
 
 Private image uploads accumulate in the device setup batch. A submission commits setup in front of
-its own work. A drain reserves one submitted prefix and its pending setup, then waits on that prefix within
-the supplied budget. A setup receipt retains its image and upload buffer through completion. Healthy
-teardown waits for the submitted prefix and abandons setup after revoking the device's handles.
-Direct staging uploads write Shared memory. A mixed image and staging copy tracks only the accessed rows,
-so an update in the row gaps can proceed. Ordinary maps reserve the staging allocation before waiting. Fenced maps use the supplied completion
+its own work. A drain reserves one submitted prefix and its pending setup, then waits for their completion
+handlers to signal the receipts within the supplied budget. Fence polls and fenced buffer reads retain
+the relevant handles through their individual slot gates. A short Metal gate protects the completion prefix
+and staging reservations while the registry or general device state is busy. It releases before copying bytes
+or updating the registry during failed buffer-map cleanup. A setup receipt retains its image and upload buffer
+through completion. Healthy teardown waits for the submitted prefix and abandons setup after revoking the device's
+handles.
+Direct staging uploads write Shared memory and reserve only the bytes they copy against fenced buffer reads.
+A mixed image and staging copy tracks only the accessed rows, so an update in the row gaps can proceed.
+Ordinary maps reserve the staging allocation before waiting. Fenced maps use the supplied completion
 target and staging use history, and return a null pointer while either is pending. Metal advertises timestamps
 after creating a sample buffer on an adapter with a timestamp counter and a usable sampling boundary.
 Timestamp markers close active encoders. A final-on-End marker follows owed clears and render finalization.
@@ -516,6 +646,19 @@ The Vulkan candidate advertises compute and completion fences in the feature mas
 and the v3 capability record. Initialize the outer size and version. The capability record has
 its own v3 size and version, and a refusal leaves the outer record intact.
 
+`khaoz_gpu_framebuffer_describe` fills `khaoz_gpu_framebuffer_info` with the attachment shape used
+to validate a graphics pipeline against the framebuffer. Set `size` to the record size and
+`version` to `KHAOZ_GPU_DESCRIPTOR_VERSION`. `color_count` gives the number of active entries in
+`color_formats`, an array of 64 `khaoz_gpu_pixel_format` values in attachment order with unused
+entries set to zero. `depth_format` is `UINT32_MAX` when depth is absent. `sample_count` gives the
+attachments' sample count.
+
+Both candidates describe offscreen and device-owned window framebuffers. The query leaves GPU and
+recording state untouched and can run while another thread records. A window reports one color,
+no depth and one sample before or after acquiring an image. Vulkan uses the negotiated format
+and reports `WINDOW_SURFACE_PROFILE` if the format is unavailable. Metal uses its configured BGRA8
+UNORM format. A refused query preserves the caller's record.
+
 `khaoz_gpu_commands_resolve_texture` takes a sized record with same-device source and
 destination texture handles. It resolves color mip zero and layer zero from a multisampled
 render target to a single-sample texture of the same dimensions and format. A
@@ -540,8 +683,9 @@ the submission that ended the batch. Keep the fence live and unreset through res
 both record headers. A short span is refused before polling. Pending and Invalid write no ticks
 and report zero period. Ready copies the ended batch only, with a zero first tick and positive finite
 nanoseconds per tick encoded as IEEE binary64 bits. Terminal data remains stable until the next
-begin. A busy registry can report Pending without waiting. A published device fault takes
-precedence over contention. Backends recheck loss after polling and before reading ticks. Metal rechecks
+begin. A busy device, timestamp pool or fence slot can report Pending without waiting, as can busy
+backend polling state. Metal samples the completion prefix under its try-once device state admission.
+A published device fault takes precedence over contention. Backends recheck loss after polling and before reading ticks. Metal rechecks
 again after sampling the end clocks, before reading its counter buffer or making the batch terminal.
 Resolving retains the device through publication and pool release. Validation queued by a
 poll is delivered at a later blocking boundary.
@@ -698,13 +842,15 @@ mutex to wake teardown. The condition variable preserves the Windows runtime imp
 floor. Teardown drops the state gate before waiting and rechecks the count under that
 gate before detaching children and releasing the remaining resources.
 
-On MoltenVK an unbounded drain covering timestamp work holds queue admission from the cutoff
-probe through `vkDeviceWaitIdle` for host query publication. Successful drains collect recordings
-through their captured timeline value. Driver submission and destruction run as CPU work outside the wait budget.
+On headless MoltenVK an unbounded drain covering timestamp work holds queue admission from the
+cutoff probe through `vkDeviceWaitIdle` for host query publication. A windowed MoltenVK device
+attaches a fence to each timestamped submission and drains that fence alongside the submitted
+timeline. It retains the recording and its query storage until the fence signals. Present fences
+remain with window close. Successful drains collect recordings through their captured timeline value. Driver submission and destruction run as CPU work outside the wait budget.
 Finite drains leave validation delivery for a blocking call. Fence polls and fenced buffer readback
-return not-ready if the registry or device is busy. Buffer readback validates token generations,
-ownership, the staging window and device fault status before trying either lock. A busy buffer
-read leaves its destination untouched.
+return not-ready if a required handle slot or the device state gate is busy. Buffer readback validates
+token generations, ownership, the staging window and device fault status before trying to borrow the
+device, buffer and fence slots and enter device state. A busy buffer read leaves its destination untouched.
 The published handle slots keep that metadata readable without locks. Fence polls, fenced texture
 maps and buffer readback only observe completion. Ordinary maps recheck ownership after
 flushing setup, and a rejected staging lease is released outside the device lock.

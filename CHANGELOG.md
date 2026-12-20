@@ -8,6 +8,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 2026-12-10
 
+- Native ABI 33 adds `khaoz_gpu_framebuffer_describe`, which reports the pipeline attachment shape of Vulkan and
+  Metal framebuffers, `khaoz_gpu_device_frame_boundary_with_trace`, which can start a Metal capture to a
+  caller-supplied path at a frame boundary, and `khaoz_gpu_device_drain_for_close`, which waits for submitted
+  GPU commands before a window closes and leaves the device open.
 - `KhaozEngine.Native` adds the `worlddata` domain with the `worldstore` and `worldmath` ABI areas.
   The renamed `check-native-fp-scope.py` and
   `check-native-build-flags.py` cover physics and worlddata. The native build vendors CORE-MATH, yyjson
@@ -50,10 +54,12 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Bloom blur uses explicit texture gradients, and physical sky disc feathering runs in a provably uniform
   loop. The SPIR-V derivative guard covers all bundled graphics variants.
 
-- The Metal package includes an internal headless C++ candidate backed by the exact-version
+- The Metal package includes an internal C++ candidate backed by the exact-version
   `KhaozEngine.Native` package. The candidate opens the default Apple device, renders graphics from v3
   bundles with reflected bindings, and passes the two-frame textured-mesh checker with ordinary staging readback.
   An internal command-list hook restores managed scissor handling after native GPU recording on that list.
+- The explicitly selected C++ Metal candidate opens borrowed Cocoa windows through the public GPU
+  provider and stock Silk `AppWindow`, with backing-pixel resize and retryable drawable retirement at close.
   Game and tool registration continues to select Objective-C Metal.
 - **Breaking.** Removed the unused `MetalCandidateOperationUnsupportedException` and its
   `MetalCandidateOperationRefusal` enum after the headless operations gained implementations.
@@ -140,12 +146,14 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 32 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 33 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)
 - The public `khaoz_gpu_device_describe_v4` call reports the owning Vulkan or Metal backend and the
   v3 device capabilities in a sized record. [Native device description](native/README.md#gpu-domain)
+- The C++ Metal candidate checks Cocoa attachment admission on the AppKit main thread and restores the host on exit.
+  Refusals identify the thread, content view or layer that prevented admission. [Metal provider](KhaozEngine.Gpu.Metal/README.md)
 - Compute dispatches above a backend's workgroup count limit now report the rejected axis and count
   before changing the recording. [GPU command lists](KhaozEngine.Gpu/README.md#refusals)
 - The opt-in C++ Vulkan candidate records compute work and reports `SupportsCompute`. It supports dynamic

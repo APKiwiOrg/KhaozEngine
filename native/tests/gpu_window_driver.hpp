@@ -39,6 +39,7 @@ struct window_driver {
     bool first_has_swapchain{true};
     bool fail_timeline{};
     bool fail_idle{};
+    bool moltenvk_timestamps{};
     bool idle_attempted{};
     bool swapchain_enabled{};
     bool maintenance{true};
@@ -119,6 +120,7 @@ struct window_driver {
         out->limits.bufferImageGranularity = 64;
         out->limits.nonCoherentAtomSize = 64;
         out->limits.maxSamplerAnisotropy = 1.0f;
+        out->limits.timestampPeriod = current->moltenvk_timestamps ? 1.0f : 0.0f;
         out->limits.maxMemoryAllocationCount = 4096;
         out->limits.framebufferColorSampleCounts = VK_SAMPLE_COUNT_1_BIT;
         const bool discrete = gpu == first();
@@ -128,6 +130,12 @@ struct window_driver {
 
     static VKAPI_ATTR void VKAPI_CALL properties2(VkPhysicalDevice gpu, VkPhysicalDeviceProperties2* out) {
         properties(gpu, &out->properties);
+        if (!current->moltenvk_timestamps)
+            return;
+        for (void* next = out->pNext; next != nullptr; next = static_cast<VkBaseOutStructure*>(next)->pNext) {
+            if (static_cast<VkBaseOutStructure*>(next)->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES)
+                static_cast<VkPhysicalDeviceDriverProperties*>(next)->driverID = VK_DRIVER_ID_MOLTENVK;
+        }
     }
 
     static VKAPI_ATTR void VKAPI_CALL memory(VkPhysicalDevice, VkPhysicalDeviceMemoryProperties* out) {

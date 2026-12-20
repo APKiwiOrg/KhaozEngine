@@ -57,7 +57,7 @@ Mixed Private and Shared copies protect each accessed staging row. A direct uplo
 bytes in the same staging subresource.
 
 Headless `Present` checks disposal, `ResizeSwapchain` is a no-op, and `SyncToVerticalBlank` stores the
-requested value. Windowed drawable handling uses the managed provider.
+requested value.
 
 Compute pipelines validate the kernel's local dimensions against the selected GPU's per-axis limits and
 the pipeline's total thread limit. Compute and graphics keep separate binds. Dispatch uses a serial encoder
@@ -97,6 +97,44 @@ capacity or driver error details.
 `TextureFormatUsage` carries the requested `Format` and `Usage`.
 `SamplerBorderColor` carries the requested sampler description in `Sampler`.
 The managed test support selects it only with `KE_METAL_TEST_PROVIDER=candidate`.
+
+### Cocoa host ownership
+
+With the C++ candidate explicitly registered, `GpuDeviceContext.CreateForWindow` accepts a
+borrowed `GpuWindowHandle(GpuWindowKind.Cocoa, nsWindow)` with a zero display handle. Create the
+context, request resizes in backing pixels, and dispose it on AppKit main. The caller keeps the
+`NSWindow` and its content view alive through disposal and any retry. The device retains a
+compatible existing `CAMetalLayer` and leaves it installed. If the view has no backing layer,
+the device installs its own and restores the prior attachment on close. An incompatible existing
+layer, missing view or wrong calling thread reports its own `MetalBackendCreationRefusal`.
+Concurrent opens of the same presentation target report `PresentationTargetInUse`. This route
+also serves a Silk `AppWindow` when the candidate is selected. Stock registration selects the
+Objective-C provider.
+Cocoa publishes backing pixels and availability on main. The owner applies queued resize and VSync
+requests at the present boundary. The swapchain extent starts at the host's backing pixels, and
+afterwards only `ResizeSwapchain` changes it, as in the control. A host scale or size change renews
+the drawable without resizing the swapchain. While a drawable is unavailable, the frame can still
+render into a private target and submit. Only the present is skipped.
+The headless and windowed candidates provide a close drain for already submitted GPU commands.
+It uses the same budget as Cocoa close and leaves ownership intact. A pending command gives the
+owner a retryable close outcome. The drain reports a latched device fault as a `MetalQueueException`.
+During window disposal, `AppWindow` saves that failure ahead of managed cleanup and reports it once
+after definitive Cocoa close returns the lease and the window is destroyed.
+`IGpuCloseDrain` represents the submitted-work drain on the M4 window lifecycle. A
+platform-owned host must supply its own lease to the presentation adapter. The borrowed
+Cocoa path instead acquires the content-view lease from the supplied `NSWindow`. Both
+lease models keep custody through a retryable close. The public Metal window path reports
+`PlatformWindowLeaseUnavailable` for a platform-owned window until it can supply that lease.
+`WaitForIdle` waits for submitted render, transfer and setup commands. Definitive close also
+waits for the scheduled present buffers and drawable retirement.
+The typed presentation refusals carry the affected token when available. A stale frame includes
+the recorded and current sequences. Dispose the windowed context on AppKit main while its borrowed
+window remains alive. Close drains render work and the matching drawable retirements before
+returning the lease. If close is busy or inconclusive, `AppWindow` hides the window, keeps its
+context, and retries GPU close on the next owner-thread `Dispose`. A foreign host must likewise
+keep its window alive and retry on the owner thread. A definitive close reports any device fault
+after releasing the lease.
+See the [native window lease contract](../native/README.md) for attachment custody and frame receipts.
 
 The package pins `KhaozEngine.Native` to the exact engine version for the shared interop ABI and the
 `osx-arm64` runtime asset. See [the Metal comparison workflow](../docs/CROSS-PLATFORM.md#metal-provider-comparison)
@@ -354,6 +392,16 @@ capture was never enabled raises an Objective-C exception, which is a process ab
 An arm is consumed at a PRESENT boundary, which a windowed device reaches every frame as of row 15
 (https://github.com/APKiwiOrg/KhaozEngine/issues/581). A HEADLESS device consumes none, which is honest rather
 than unbuilt: it presents no frames, so there is no frame to capture.
+
+The Cocoa candidate fixture checks for an arm after scheduling present, including an arm set from
+a host callback during that present. An unarmed boundary allows offscreen recording to continue.
+Beginning a command list reserves its recording segment, and Metal allocates the command buffer
+when work needs it. An already allocated, unsubmitted buffer leaves the arm pending until a later
+boundary. When the boundary can start a trace, it claims the arm while command buffer allocation is
+reserved, because Metal captures only buffers created after capture starts. The second boundary
+waits for the scheduled present buffer before stopping and leaves any new arm pending. Run trace
+checks apart from the API validation process. [Apple's programmatic capture contract](https://developer.apple.com/documentation/xcode/capturing-a-metal-workload-programmatically).
+
 
 ## The timeline, and why a fence here is two fields (M-F1 to M-F5)
 
@@ -1150,6 +1198,12 @@ resize or vsync changes, publishes resized dimensions and services the capture b
 frame unresolved. A present-only call acquires its own current drawable on demand before presenting it.
 This timing is an optimization candidate. It does not establish an FPS gain.
 
+The Cocoa C++ candidate exposes `IGpuSwapchainCapture` on its window device. A request
+changes which textures the layer can allocate at the next AppKit-owner present boundary. Copyability
+comes from the acquired texture itself, which can come from the earlier pool. Copy into a matching
+texture on the recording that bound the current frame. The copy follows the pending clear and completes
+with the submission fence. Its destination keeps the copied pixels across later swapchain resizes.
+
 **The layer configuration is the deleted Veldrid Metal backend's, field for field, with one exception.** `device`,
 `pixelFormat` (`BGRA8Unorm`, or its sRGB sibling if the seam ever grows a way to ask), `framebufferOnly = true`
 unless a capture is requested, and `drawableSize` from the host view's frame.
@@ -1366,6 +1420,7 @@ These backend policies use required reason enums and preserve the BCL base type,
 | `MetalBackendCreationArgumentException`, `MetalBackendCreationRefusal.ContentViewMissing` | Refuses a Cocoa window that has no content view. | `ParamName`, `WindowKind` |
 | `MetalBackendCreationUnsupportedException`, `MetalBackendCreationRefusal.MachineUnsupported` | Refuses Metal creation when the machine probe reports a missing requirement. | `MissingRequirement`, `Backend` |
 | `MetalBackendCreationStateException`, `MetalBackendCreationRefusal.NativeLayerUnavailable` | Refuses creation when a CAMetalLayer cannot be materialized. | `Detail`, `NativeClass` |
+| `MetalBackendCreationStateException`, `MetalBackendCreationRefusal.PresentationTargetInUse` | Refuses a competing native Cocoa presentation open. | `WindowKind`, `Operation` |
 | `MetalBackendCreationPlatformException`, `MetalBackendCreationRefusal.NativeResourceUnavailableOnPlatform` | Refuses constructing a native Metal resource on another platform. | `ResourceKind`, `RequiredOperatingSystem` |
 | `MetalBackendCreationPlatformException`, `MetalBackendCreationRefusal.OperatingSystemUnsupported` | Refuses native Metal creation off macOS. | `CreationPath`, `RequiredOperatingSystem` |
 | `MetalBackendCreationArgumentException`, `MetalBackendCreationRefusal.WindowHandleMissing` | Refuses a null Cocoa window handle. | `ParamName`, `WindowKind` |

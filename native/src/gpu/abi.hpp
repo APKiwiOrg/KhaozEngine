@@ -43,12 +43,13 @@ template <class T> T& output(T* value) {
     return *value;
 }
 
-template <class T> const T& descriptor(const T* value) {
+template <class T> const T& descriptor(const T* value, khaoz_gpu_handle subject = 0) {
     uint32_t size{};
     if (value != nullptr)
         std::memcpy(&size, value, sizeof(size));
     if (size != sizeof(T) || value->version != KHAOZ_GPU_DESCRIPTOR_VERSION) {
-        refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_DESCRIPTOR, "Invalid GPU descriptor size or version");
+        refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_DESCRIPTOR, "Invalid GPU descriptor size or version",
+               subject);
     }
     return *value;
 }

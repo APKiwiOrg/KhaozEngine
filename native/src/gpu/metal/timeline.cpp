@@ -59,14 +59,57 @@ void device_activity::leave() noexcept {
         idle_.signal();
 }
 
-bool device_activity::close() noexcept {
-    const auto previous = count_.fetch_or(closed_bit);
-    if ((previous & closed_bit) != 0)
-        return false;
-    if (previous != 0)
-        static_cast<void>(idle_.wait(DISPATCH_TIME_FOREVER));
-    return true;
+cocoa_host_call::cocoa_host_call(device_activity& activity, cocoa_host_operation operation) noexcept
+    : activity_(activity.enter_host(operation) ? &activity : nullptr), operation_(operation) {}
+
+cocoa_host_call::~cocoa_host_call() {
+    if (activity_ != nullptr)
+        activity_->leave_host(operation_);
 }
+
+bool device_activity::enter_host(cocoa_host_operation operation) noexcept {
+    const auto bit = static_cast<uint64_t>(operation);
+    constexpr auto layer_calls = static_cast<uint64_t>(cocoa_host_operation::acquire_drawable) |
+                                 static_cast<uint64_t>(cocoa_host_operation::update_layer);
+    auto blocked = closed_bit | layer_calls;
+    if (operation == cocoa_host_operation::present)
+        blocked = closed_bit | host_bits;
+    if (operation == cocoa_host_operation::sample_metrics)
+        blocked = closed_bit | bit;
+    auto count = count_.load();
+    while ((count & blocked) == 0) {
+        if (count_.compare_exchange_weak(count, count | bit))
+            return true;
+    }
+    return false;
+}
+
+void device_activity::leave_host(cocoa_host_operation operation) noexcept {
+    count_.fetch_and(~static_cast<uint64_t>(operation));
+}
+
+device_activity::close_result device_activity::close() noexcept {
+    const auto result = admit_close();
+    if (result == close_result::admitted)
+        static_cast<void>(wait_for_idle(DISPATCH_TIME_FOREVER));
+    return result;
+}
+
+device_activity::close_result device_activity::admit_close() noexcept {
+    auto count = count_.load();
+    do {
+        if ((count & closed_bit) != 0)
+            return close_result::already_closing;
+        if ((count & host_bits) != 0)
+            return close_result::host_busy;
+    } while (!count_.compare_exchange_weak(count, count | closed_bit));
+
+    if (count == 0)
+        idle_.signal();
+    return close_result::admitted;
+}
+
+bool device_activity::wait_for_idle(dispatch_time_t deadline) const noexcept { return idle_.wait(deadline); }
 
 void device_activity::cancel_close() noexcept {
     idle_.rearm();

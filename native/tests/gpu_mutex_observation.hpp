@@ -3,6 +3,7 @@
 #include "gpu/observed_mutex.hpp"
 
 #include <thread>
+#include <utility>
 
 namespace khaoz::gpu {
 
@@ -25,6 +26,10 @@ class mutex_test_access {
 
     static bool completes_with_gate_held(observed_mutex& gate, auto sample) {
         std::unique_lock held(gate);
+        return completes_before_contention(gate, std::move(sample), [&] { held.unlock(); });
+    }
+
+    static bool completes_before_contention(observed_mutex& gate, auto sample, auto release) {
         std::jthread worker([&] {
             wait_until_armed(gate);
             sample();
@@ -32,7 +37,7 @@ class mutex_test_access {
         });
         arm(gate);
         const bool completed = outcome(gate) == event::complete;
-        held.unlock();
+        release();
         worker.join();
         disarm(gate);
         return completed;

@@ -3,17 +3,10 @@ using System.Security.Cryptography;
 using KhaozEngine.Gpu;
 using KhaozEngine.Windowing;
 
-namespace KhaozEngine.Probes.VulkanWindow;
+namespace KhaozEngine.Probes.WindowSystem;
 
-sealed record CapturedFrame(string Phase, uint Width, uint Height, bool Vsync, uint RowPitch, string Order,
-    string Rgba, string Digest, bool Uniform)
-{
-    public string? Present { get; set; }
-    public int? DriverResult { get; set; }
-    public int? PresentMode { get; set; }
-    public int[]? SupportedPresentModes { get; set; }
-    public ulong Generation { get; set; }
-}
+record CapturedPixels(string Phase, uint Width, uint Height, bool Vsync, uint RowPitch, string Order,
+    string Rgba, string Digest, bool Uniform);
 
 sealed class WindowCapture : IFrameCaptureTap
 {
@@ -22,7 +15,7 @@ sealed class WindowCapture : IFrameCaptureTap
 
     internal string? Phase { get; set; }
     internal bool Vsync { get; set; }
-    internal CapturedFrame? Frame { get; set; }
+    internal CapturedPixels? Frame { get; set; }
 
     public void Record(FrameCaptureContext context)
     {
@@ -39,16 +32,7 @@ sealed class WindowCapture : IFrameCaptureTap
     public void AfterSubmit(FrameCaptureContext context)
     {
         if (_staging is not { } staging || _fence is not { } fence) return;
-        context.Device.WaitForIdle();
-        var map = ((IGpuFencedReadback)context.Device).MapForRead(staging, fence);
-        try
-        {
-            Frame = Read(Phase!, Vsync, staging, map);
-        }
-        finally
-        {
-            context.Device.Unmap(staging);
-        }
+        Frame = ReadAfterSubmit(context.Device, staging, fence, Phase!, Vsync);
         context.Retire(staging);
         context.Retire(fence);
         _staging = null;
@@ -56,7 +40,16 @@ sealed class WindowCapture : IFrameCaptureTap
         Phase = null;
     }
 
-    static unsafe CapturedFrame Read(string phase, bool vsync, IGpuTexture staging, MappedData map)
+    internal static CapturedPixels ReadAfterSubmit(IGpuDevice device, IGpuTexture staging, IGpuFence fence, string phase,
+        bool vsync)
+    {
+        device.WaitForIdle();
+        var map = ((IGpuFencedReadback)device).MapForRead(staging, fence);
+        try { return Read(phase, vsync, staging, map); }
+        finally { device.Unmap(staging); }
+    }
+
+    static unsafe CapturedPixels Read(string phase, bool vsync, IGpuTexture staging, MappedData map)
     {
         int widthBytes = checked((int)staging.Width * 4);
         if (map.RowPitch < widthBytes || (ulong)(staging.Height - 1) * map.RowPitch + (uint)widthBytes > map.SizeInBytes)

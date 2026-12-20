@@ -21,4 +21,13 @@ public sealed class MetalBackendCreationStateException : InvalidOperationExcepti
     public string? NativeClass { get; init; }
     /// <summary>The device that could not create a command queue.</summary>
     public string? DeviceName { get; init; }
+
+    /// <summary>The window kind associated with the refused operation.</summary>
+    public GpuWindowKind? WindowKind { get; init; }
+
+    /// <summary>The refused creation operation.</summary>
+    public string? Operation { get; init; }
+
+    /// <summary>The native operation that refused the request, when supplied.</summary>
+    public string? NativeOperation { get; init; }
 }

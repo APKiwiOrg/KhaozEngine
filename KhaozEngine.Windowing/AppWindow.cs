@@ -17,7 +17,7 @@ namespace KhaozEngine.Windowing
     public sealed partial class AppWindow : IDisposable, IDisplaySettings
     {
         readonly IWindow? _window;
-        IWindow SilkWindow => _window!;
+        internal IWindow SilkWindow => _window!;
         readonly IInputContext? _input;
         IInputContext SilkInput => _input!;
         readonly GpuDeviceContext _gpu;

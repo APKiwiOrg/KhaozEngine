@@ -27,6 +27,8 @@ internal static class ImageDecodeProcess
         switch (args[0])
         {
             case "window-platform": return KhaozEngine.Tests.Windowing.PlatformReplayProcess.MainScenario(args[1]);
+            case "metal-window-frame": return KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.MainScenario(args[1]);
+
             case "stale-abi": VerifyStaleAbi(provider); break;
             case "startup-icon": VerifyStartupIcon(); break;
             case "header-refusal": VerifyHeaderRefusal(); break;

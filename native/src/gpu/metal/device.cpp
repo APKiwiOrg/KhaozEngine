@@ -118,31 +118,53 @@ std::shared_ptr<device> device_for(khaoz_gpu_handle owner) {
     return std::static_pointer_cast<device>(gpu::registry().get<gpu::backend_device>(0, owner, KHAOZ_GPU_KIND_DEVICE));
 }
 
-std::shared_ptr<device> try_device_for(khaoz_gpu_handle owner) {
+std::shared_ptr<device> try_device_for(khaoz_gpu_handle owner, gpu::pin_wait wait) {
     return std::static_pointer_cast<device>(
-        gpu::registry().try_get<gpu::backend_device>(0, owner, KHAOZ_GPU_KIND_DEVICE));
+        gpu::registry().try_get<gpu::backend_device>(0, owner, KHAOZ_GPU_KIND_DEVICE, wait));
 }
 
 std::unique_ptr<recording> device::open_recording(khaoz_gpu_handle list, bool retains_resources) {
+    auto work = std::make_unique<recording>(*this, slots_, list);
+    allocate_recording(*work, retains_resources);
+    return work;
+}
+
+std::unique_ptr<recording> device::begin_recording(khaoz_gpu_handle list) {
+    if (cocoa_owner_)
+        return std::make_unique<recording>(*this, slots_, list);
+    return open_recording(list);
+}
+
+void device::allocate_recording(recording& work, bool retains_resources) {
     route().require_live();
-    return std::make_unique<recording>(*queue_.get(), slots_, list, retains_resources);
+    auto ticket = cocoa_owner_ ? trace_.admit_buffer(owner_) : window_trace::buffer_ticket{};
+    work.allocate(*queue_.get(), std::move(ticket), retains_resources);
 }
 
 void device::close(khaoz_gpu_handle owner) {
-    if (!activity_.close())
+    if (cocoa_owner_) {
+        close_cocoa(owner);
+        return;
+    }
+    if (activity_.close() != device_activity::close_result::admitted)
         return;
     const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
     for (const auto& item : pending_) {
         if (!wait_budget(infinite_wait).wait(*item->completion, route()))
             break;
     }
+    destroy_after_drain(owner);
+}
+
+void device::destroy_after_drain(khaoz_gpu_handle owner) {
+    completion_->bind(0);
     auto children = [&] {
-        completion_->bind(0);
         try {
             return gpu::registry().detach_device(owner);
         } catch (...) {
             completion_->bind(owner);
-            activity_.cancel_close();
+            if (!cocoa_owner_)
+                activity_.cancel_close();
             throw;
         }
     }();
@@ -155,6 +177,7 @@ void device::close(khaoz_gpu_handle owner) {
     uniform_upload_.reset();
     programs_.reset();
     timestamps_ = {};
+    window_.reset();
     queue_.reset();
     device_.reset();
     route().require_live();

@@ -335,14 +335,34 @@ TEST_SUITE("GpuWindowedContract") {
         SUBCASE("Cocoa Vulkan") {
             check_route(KHAOZ_GPU_WINDOW_COCOA, KHAOZ_GPU_BACKEND_VULKAN, KHAOZ_GPU_REASON_WINDOW_COCOA_UNAVAILABLE);
         }
-        SUBCASE("Cocoa Metal") {
+#if !defined(__APPLE__)
+        SUBCASE("Cocoa Metal on another platform") {
             check_route(KHAOZ_GPU_WINDOW_COCOA, KHAOZ_GPU_BACKEND_METAL, KHAOZ_GPU_REASON_WINDOW_COCOA_UNAVAILABLE);
         }
+#endif
         SUBCASE("Platform") {
             check_route(KHAOZ_GPU_WINDOW_PLATFORM, KHAOZ_GPU_BACKEND_VULKAN,
                         KHAOZ_GPU_REASON_WINDOW_PLATFORM_LEASE_UNAVAILABLE);
         }
     }
+
+#if defined(__APPLE__)
+    TEST_CASE("CocoaMetalAdmissionRequiresTheProcessMainThread") {
+        auto request = request_for(KHAOZ_GPU_WINDOW_COCOA);
+        request.startup.backend = KHAOZ_GPU_BACKEND_METAL;
+        request.flags |= static_cast<uint32_t>(KHAOZ_GPU_WINDOW_ADMISSION_ONLY);
+        khaoz_gpu_handle token = 1;
+        khaoz_gpu_refusal refusal{};
+        khaoz_status status{};
+        std::thread worker{[&] { status = khaoz_gpu_device_create_windowed(&request, &token, &refusal); }};
+        worker.join();
+        CHECK(status == KHAOZ_ERROR_WRONG_OWNER);
+        CHECK(token == 0);
+        CHECK(refusal.reason == KHAOZ_GPU_REASON_WINDOW_THREAD);
+        CHECK(refusal.actual_kind == KHAOZ_GPU_WINDOW_COCOA);
+        CHECK(refusal.invalid_value == KHAOZ_GPU_BACKEND_METAL);
+    }
+#endif
 
     TEST_CASE("WindowLeaseRetainsOnlyProviderOwnedWindows") {
         test_host state;
@@ -421,6 +441,7 @@ TEST_SUITE("GpuWindowedContract") {
     TEST_CASE("WindowLeaseAcceptsACocoaViewOrLayer") {
         test_host state;
         auto host = retained_host(state, KHAOZ_GPU_WINDOW_COCOA);
+        host.cocoa = nullptr;
         {
             const window_lease unavailable{host, host.kind};
             khaoz_gpu_refusal refusal{};

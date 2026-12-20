@@ -34,6 +34,10 @@ internal static unsafe class CppMetalCall
                 ExpectedOwner = refusal.expected_owner,
                 ActualOwner = refusal.actual_owner,
             },
+            KHAOZ_GPU_REASON_WINDOW_FRAME_UNAVAILABLE or KHAOZ_GPU_REASON_WINDOW_FRAME_STALE
+                or KHAOZ_GPU_REASON_WINDOW_FRAMEBUFFER_OWNED or KHAOZ_GPU_REASON_WINDOW_QUEUE_BUSY
+                or KHAOZ_GPU_REASON_WINDOW_THREAD or KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE
+                => Presentation(in refusal, command, message),
             KHAOZ_GPU_REASON_STALE => Released(command, ResourceKind(refusal.expected_kind, kind), message),
             KHAOZ_GPU_REASON_TEXTURE_FORMAT_USAGE => new MetalResourceUnsupportedException(
                 MetalResourceUnsupportedRefusal.TextureFormatUsage, message)
@@ -80,6 +84,30 @@ internal static unsafe class CppMetalCall
 
     static Exception DriverFailure(MetalQueueRefusal reason, string command, in khaoz_gpu_refusal refusal, string message)
         => DriverFailure(reason, command, message, Marshal.PtrToStringUTF8((nint)refusal.driver_call), refusal.driver_result);
+
+    static MetalPresentationException Presentation(in khaoz_gpu_refusal refusal, string command, string message)
+    {
+        var reason = (khaoz_gpu_reason)refusal.reason switch
+        {
+            KHAOZ_GPU_REASON_WINDOW_FRAME_UNAVAILABLE => MetalPresentationRefusal.DrawableUnavailable,
+            KHAOZ_GPU_REASON_WINDOW_FRAME_STALE => MetalPresentationRefusal.StaleFrame,
+            KHAOZ_GPU_REASON_WINDOW_FRAMEBUFFER_OWNED => MetalPresentationRefusal.DeviceOwnedFramebuffer,
+            KHAOZ_GPU_REASON_WINDOW_THREAD => MetalPresentationRefusal.OwnerThreadRequired,
+            KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE => MetalPresentationRefusal.CloseInconclusive,
+            _ => MetalPresentationRefusal.QueueBusy,
+        };
+        return new(reason, command, message)
+        {
+            SubjectHandle = refusal.subject == 0 ? null : refusal.subject,
+            WindowKind = reason == MetalPresentationRefusal.CloseInconclusive && refusal.actual_kind == 0
+                ? null : GpuWindowKind.Cocoa,
+            RecordedSequence = reason == MetalPresentationRefusal.StaleFrame ? refusal.dynamic_offset.ring_base : null,
+            CurrentSequence = reason == MetalPresentationRefusal.StaleFrame ? refusal.limit : null,
+            NativeOperation = Marshal.PtrToStringUTF8((nint)refusal.driver_call),
+            DeviceLossCode = reason == MetalPresentationRefusal.CloseInconclusive && refusal.driver_result != 0
+                ? refusal.driver_result : null,
+        };
+    }
 
     internal static Exception DriverFailure(MetalQueueRefusal reason, string command, string message,
         string? operation, int result)

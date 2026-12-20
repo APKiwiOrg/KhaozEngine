@@ -153,6 +153,9 @@ internal enum khaoz_gpu_reason
     KHAOZ_GPU_REASON_SWAPCHAIN_NOT_COPYABLE = 145,
     KHAOZ_GPU_REASON_SWAPCHAIN_NOT_BOUND = 146,
     KHAOZ_GPU_REASON_SWAPCHAIN_COPY_SHAPE = 147,
+    KHAOZ_GPU_REASON_WINDOW_COCOA_VIEW_MISSING = 148,
+    KHAOZ_GPU_REASON_WINDOW_COCOA_LAYER_UNAVAILABLE = 149,
+    KHAOZ_GPU_REASON_WINDOW_COCOA_PRESENTATION_IN_USE = 150,
 }
 
 internal enum khaoz_gpu_loader_entry_point
@@ -1310,6 +1313,33 @@ internal unsafe partial struct khaoz_gpu_framebuffer_desc
     public ulong depth;
 }
 
+internal partial struct khaoz_gpu_framebuffer_info
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("uint32_t")]
+    public uint color_count;
+
+    [NativeTypeName("uint32_t[64]")]
+    public _color_formats_e__FixedBuffer color_formats;
+
+    [NativeTypeName("uint32_t")]
+    public uint depth_format;
+
+    [NativeTypeName("uint32_t")]
+    public uint sample_count;
+
+    [InlineArray(64)]
+    public partial struct _color_formats_e__FixedBuffer
+    {
+        public uint e0;
+    }
+}
+
 internal partial struct khaoz_gpu_attachment_store_desc
 {
     [NativeTypeName("uint32_t")]
@@ -1442,6 +1472,23 @@ internal partial struct khaoz_gpu_draw_indexed_desc
 
     [NativeTypeName("uint32_t")]
     public uint first_instance;
+}
+
+internal unsafe partial struct khaoz_gpu_trace_arm_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("khaoz_gpu_has_trace_arm")]
+    public delegate* unmanaged[Cdecl]<void*, uint> has_arm;
+
+    [NativeTypeName("khaoz_gpu_take_trace_arm")]
+    public delegate* unmanaged[Cdecl]<void*, sbyte*> take_arm;
+
+    public void* context;
 }
 
 internal enum khaoz_gpu_backend
@@ -1994,6 +2041,10 @@ internal static unsafe partial class KhaozNative
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_gpu_framebuffer_describe([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("khaoz_gpu_handle")] ulong framebuffer, khaoz_gpu_framebuffer_info* info, khaoz_gpu_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_gpu_commands_require_recording([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("khaoz_gpu_handle")] ulong commands, khaoz_gpu_refusal* refusal);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -2070,7 +2121,15 @@ internal static unsafe partial class KhaozNative
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_gpu_device_frame_boundary_with_trace([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("const khaoz_gpu_trace_arm_desc *")] khaoz_gpu_trace_arm_desc* arm, khaoz_gpu_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_gpu_device_wait([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("uint64_t")] ulong timeout_ns, [NativeTypeName("uint32_t *")] uint* completed, khaoz_gpu_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_gpu_device_drain_for_close([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("uint64_t")] ulong timeout_ns, khaoz_gpu_refusal* refusal);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
@@ -2233,6 +2292,9 @@ internal static unsafe partial class KhaozNative
 
     [NativeTypeName("#define KHAOZ_GPU_SHADER_ENTRY_POINT_MAX_BYTES 255u")]
     public const uint KHAOZ_GPU_SHADER_ENTRY_POINT_MAX_BYTES = 255U;
+
+    [NativeTypeName("#define KHAOZ_GPU_MAX_COLOR_ATTACHMENTS 64u")]
+    public const uint KHAOZ_GPU_MAX_COLOR_ATTACHMENTS = 64U;
 
     [NativeTypeName("#define KHAOZ_GPU_PRESENTATION_MODE_CAPACITY 8")]
     public const int KHAOZ_GPU_PRESENTATION_MODE_CAPACITY = 8;

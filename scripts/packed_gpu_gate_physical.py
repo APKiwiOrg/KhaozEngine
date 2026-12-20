@@ -1,5 +1,7 @@
 """Join private owner observations without copying paths or raw diagnostics into the receipt."""
 
+import hashlib
+import math
 from pathlib import Path
 import re
 import runpy
@@ -20,29 +22,111 @@ def window_pair(profile, expected, managed, cpp):
                 providers=["managed", "cpp"], compositor=expected["compositor"], session=expected["session"])
 
 
+def live(host):
+    return host["viewLive"] == host["layerAttached"] == 1 and host["closeStarted"] == 0
+
+
+def pending(drawable):
+    return (drawable["held"] == drawable["alive"] == 1
+            and drawable["called"] == drawable["completed"] == drawable["drainReleased"] == 0)
+
+
+def retired(drawable):
+    return drawable["completed"] == 1 and (drawable["alive"] == 0 or
+            (drawable["called"] == 1 and drawable["reportedDrawable"] == drawable["drawable"]))
+
+
 def held_drawable(events, candidate, deferred):
-    first, dispose, retired, *retry = events
-    held = first["drawable"]
-    require(first["attempt"] == "admitted-present" and held["held"] == 1 and held["completed"] == 0
+    require(len(events) == (4 if candidate else 3), "CLOSE_SEQUENCE")
+    first, dispose, retirement, *retry = events
+    held, host = first["drawable"], dispose["host"]
+    require(first["attempt"] == "admitted-present" and held["serial"] > 0 and pending(held)
+            and live(first["host"]) and first["host"]["visible"] == 1
             and dispose["attempt"] == "owner-dispose" and dispose["admissionClosed"] is True, "CLOSE_ADMISSION")
     if candidate:
+        final = retry[0]
         require(dispose["outcome"] == "CloseInconclusive"
                 and dispose["nativeOperation"] == "MTLCommandBuffer.presentCompletion"
-                and retired["attempt"] == "retired" and retired["drawable"]["called"] == 1
-                and retired["drawable"]["completed"] == 1 and len(retry) == 1
-                and retry[0]["attempt"] == "owner-retry" and retry[0]["outcome"] == "definitive"
-                and retry[0]["host"]["layerAttached"] == 0, "CLOSE_RETIREMENT")
-        observed = [dispose["drawable"], retired["drawable"]]
+                and pending(dispose["drawable"]) and live(host) and host["visible"] == 0, "CLOSE_PENDING")
+        sample = retirement["drawable"]
+        require(retirement["attempt"] == "retired" and live(retirement["host"])
+                and retired(sample) and sample["drainReleased"] == 0
+                and (not sample["called"] or sample["reportedDrawable"] == sample["drawable"]),
+                "CLOSE_RETIREMENT")
+        require(final["attempt"] == "owner-retry" and final["outcome"] == "definitive"
+                and final["attempts"] > 0 and final["host"]["layerAttached"] == final["host"]["visible"] == 0
+                and final["host"]["closeStarted"] == 1, "CLOSE_RETRY")
+        observed = [dispose["drawable"], sample]
     else:
-        drain = retired["drain"]
+        drain = retirement["drain"]
         sample = drain["atDrainEnd"]
-        require(not retry and dispose["outcome"] == "definitive" and retired["attempt"] == "control-retirement"
-                and retired["outcome"] == ("unqualified" if deferred else "qualified")
+        require(dispose["outcome"] == "definitive" and host["visible"] == 0
+                and host["layerAttached"] == host["closeStarted"] == 1, "CONTROL_DISPOSAL")
+        require(retirement["attempt"] == "control-retirement" and live(drain["before"]) and live(drain["after"])
                 and drain["outstanding"] == drain["queueCompleted"] == 1
-                and sample["completed"] == sample["drainReleased"] == 1
-                and sample["called"] == (0 if deferred else 1), "CONTROL_RETIREMENT")
+                and sample["completed"] == sample["drainReleased"] == 1, "CONTROL_DRAIN")
+        if deferred:
+            require(retirement["outcome"] == "unqualified" and sample["called"] == 0
+                    and sample["alive"] == sample["held"] == 1, "CONTROL_CALLBACK")
+        else:
+            require(retirement["outcome"] == "qualified" and retired(sample), "CONTROL_RETIREMENT")
         observed = [drain, sample]
     require(all(d[key] == held[key] for d in observed for key in ("drawable", "serial")), "DRAWABLE_IDENTITY")
+
+
+def measured_frame(frame, color, points, candidate):
+    drawable, host = frame["drawable"], frame["host"]
+    require(drawable["called"] == 1 and math.isfinite(drawable["presentedTime"]) and drawable["presentedTime"] > 0
+            and drawable["reportedDrawable"] == drawable["drawable"] and host["visible"] == 1 and live(host),
+            "VISIBLE_PRESENT")
+    width, height = frame["framebufferWidth"], frame["framebufferHeight"]
+    require((host["pointWidth"], host["pointHeight"]) == points and 0 < host["scale"] <= 8
+            and type(width) is type(height) is int
+            and width == drawable["width"] == host["layerWidth"] == int(host["pointWidth"] * host["scale"])
+            and height == drawable["height"] == host["layerHeight"] == int(host["pointHeight"] * host["scale"]),
+            "COCOA_EXTENT")
+    capture = frame.get("capture") or {}
+    require(capture.get("phase") == frame["phase"] and capture.get("uniform") is True and capture.get("rgba") == color
+            and (capture.get("width"), capture.get("height")) == (width, height) and capture.get("vsync") is True
+            and capture.get("order") in ("RGBA", "BGRA") and capture.get("rowPitch", 0) >= 4 * width
+            and capture.get("digest") == hashlib.sha256(bytes.fromhex(color) * width * height).hexdigest(), "COCOA_CAPTURE")
+    require(frame["acquisitionSequence"] == drawable["serial"] > 0 and
+            (frame["candidateFrameSequence"] > 0 if candidate else frame["candidateFrameSequence"] is None),
+            "COCOA_ADVANCE")
+
+
+def measured_frames(receipt, resize, deferred, candidate):
+    transition = receipt["backingTransition"]
+    phases = ["first-visible", "resized"] if resize else ["before-close", "after-reopen"]
+    if resize and transition == "observed":
+        phases.append("backing-scale-changed")
+    else:
+        require(transition == ("no-display-with-a-different-backing-scale" if resize else None), "COCOA_PHASES")
+    if deferred:
+        phases.pop()
+    frames, settles = receipt["frames"], receipt["settles"]
+    require([f["phase"] for f in frames] == phases, "COCOA_PHASES")
+    require([s["phase"] for s in settles] == (phases[:1] if resize else phases)
+            and all(s["visibilityGateSample"][key] == 1 for s in settles
+                    for key in ("occlusionVisible", "windowVisible", "hasScreen", "appActive", "keyWindow")), "VISIBILITY")
+    for settle, frame in zip(settles, frames):
+        require(settle["drawable"]["atPresent"]["sampled"] == 1
+                and 0 < settle["drawable"]["serial"] < frame["acquisitionSequence"], "COCOA_SETTLE")
+    for index, frame in enumerate(frames):
+        measured_frame(frame, ("ff0000ff", "00ff00ff", "0000ffff")[index],
+                       (512, 352) if resize and index else (320, 240), candidate)
+    if resize:
+        require(not receipt["close"] and frames[0]["host"]["scale"] == frames[1]["host"]["scale"] > 1,
+                "RETINA_RESIZE")
+        for previous, current in zip(frames, frames[1:]):
+            require(current["framebufferWidth"] != previous["framebufferWidth"]
+                    and current["acquisitionSequence"] > previous["acquisitionSequence"]
+                    and (not candidate or current["candidateFrameSequence"] > previous["candidateFrameSequence"]),
+                    "COCOA_ADVANCE")
+        if transition == "observed":
+            require(frames[1]["host"]["scale"] != frames[2]["host"]["scale"], "BACKING_SCALE")
+    else:
+        held_drawable(receipt["close"], candidate, deferred)
 
 
 def cocoa(name, receipt, library):
@@ -57,26 +141,7 @@ def cocoa(name, receipt, library):
     require(re.fullmatch(r"Apple M[0-9]+(?: Pro| Max| Ultra)?", receipt["gpu"])
             and re.fullmatch(r"macOS [0-9.]+", receipt["os"]), "PHYSICAL_HOST")
     resize = scenario == "retina-resize"
-    phases = ["first-visible", "resized"] if resize else ["before-close", "after-reopen"]
-    if deferred:
-        phases.pop()
-    settles = receipt["settles"]
-    require([s["phase"] for s in settles] == (phases[:1] if resize else phases)
-            and all(s["visibilityGateSample"][key] == 1 for s in settles
-                    for key in ("occlusionVisible", "windowVisible", "hasScreen", "appActive", "keyWindow")), "VISIBILITY")
-    frames = receipt["frames"]
-    require([f["phase"] for f in frames][:len(phases)] == phases, "COCOA_PHASES")
-    for frame in frames:
-        drawable, host = frame["drawable"], frame["host"]
-        require(drawable["called"] == 1 and drawable["presentedTime"] > 0
-                and drawable["reportedDrawable"] == drawable["drawable"] and host["visible"] == 1
-                and frame["framebufferWidth"] == host["layerWidth"] > 0
-                and frame["framebufferHeight"] == host["layerHeight"] > 0, "VISIBLE_PRESENT")
-    if resize:
-        require(frames[0]["host"]["scale"] > 1 and frames[0]["framebufferWidth"] != frames[1]["framebufferWidth"],
-                "RETINA_RESIZE")
-    else:
-        held_drawable(receipt["close"], provider == "cpp", deferred)
+    measured_frames(receipt, resize, deferred, provider == "cpp")
     result = dict(platform="osx-arm64", provider=provider, device=receipt["gpu"], driver=receipt["os"],
                   tier="physical API debug", outcome="unqualified" if deferred else "passed")
     if deferred:
@@ -134,5 +199,5 @@ class Physical:
                 results[name] = dict(result, receipt_sha256=digest)
             except (KeyError, ValueError, TypeError, OSError, IndexError, AttributeError) as error:
                 reason = getattr(error, "reason", "INVALID_RECEIPT")
-                results[name] = dict(outcome="refused", gap=f"REPEAT {name} ({reason})")
+                results[name] = dict(outcome="refused", reason=reason, gap=f"REPEAT {name} ({reason})")
         return results

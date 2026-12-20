@@ -132,7 +132,7 @@ def check_capture(path, image, native):
             "CAPTURE_PIXELS", file=path.name)
 
 
-def check_activity(report, directory, hosted, native=None):
+def check_presentation(report, hosted):
     require(report.get("cleanClose") is True and report.get("errors") == [], "WINDOW_CLOSE")
     require(report.get("roomEntered") is True and report.get("worldFrames", 0) > 0
             and report.get("menuSeen") is (not hosted), "MISSING_ROOM")
@@ -140,8 +140,6 @@ def check_activity(report, directory, hosted, native=None):
     rows = report.get("captures") or []
     require(len(rows) == (1 if hosted else len(STEPS)), "MISSING_CAPTURE", count=len(rows))
     previous = 0
-    files = set()
-    names = {entry.name for entry in directory.iterdir()}
     for index, row in enumerate(rows):
         request, observed = row["request"], row["observed"]
         action = STEPS[index]
@@ -187,6 +185,16 @@ def check_activity(report, directory, hosted, native=None):
         longest = max(width, height)
         fit = lambda side: side if longest <= 2560 else max(1, (side * 2560 + longest // 2) // longest)
         require((image["width"], image["height"]) == (fit(width), fit(height)), "CAPTURE_CONTENT", index=index)
+        require(PureWindowsPath(image["file"]).name == image["file"] and digest(image["sha256"])
+                and digest(image["rgbaSha256"]) and image["sceneColors"] >= 16, "CAPTURE_CONTENT", index=index)
+
+
+def check_activity(report, directory, hosted, native=None):
+    check_presentation(report, hosted)
+    files = set()
+    names = {entry.name for entry in directory.iterdir()}
+    for index, row in enumerate(report["captures"]):
+        image = row["image"]
         name = image["file"]
         require(name in names and PureWindowsPath(name).name == name, "CAPTURE_PATH", index=index, file=name)
         path = contained_file(directory, name)

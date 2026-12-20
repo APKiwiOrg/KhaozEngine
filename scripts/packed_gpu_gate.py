@@ -11,6 +11,7 @@ from packed_gpu_gate_distribution import (cell, feed_proof, minimum, product_ide
                                           stage_proof, vulkan_pair)
 from packed_gpu_gate_host import Archives
 from packed_gpu_gate_physical import COCOA
+from packed_gpu_refusals import CASES, refusal
 from packed_gpu_sizes import NO_BASELINE, comparison
 from packed_gpu_gate_routes import HEADLESS, MINIMUM, PACKED, SCRIPTS, WSI, required_rows
 from packed_gpu_gate_suites import goldens, headless, matrix, product_gpu, reference
@@ -20,9 +21,10 @@ ERRORS = (InvalidOperation, RuntimeError, ValueError, TypeError, KeyError, Index
 
 
 class Hosted:
-    def __init__(self, directory, source, before=None, new_package=False):
+    def __init__(self, directory, source, branch, before=None, new_package=False):
         self.directory = directory
         self.source = source
+        self.branch = branch
         self.before = before
         self.new_package = new_package
 
@@ -30,6 +32,8 @@ class Hosted:
         archives = Archives(self.directory, rows, evidence)
         self.active = PACKED + "/sizes"
         identity, manifest, sizes = feed_proof(archives, self.source)
+        self.active = PACKED + "/feed"
+        product_identity(identity, evidence, self.branch)
         self.active = "all/metal-stage"
         metal = stage_proof(archives.get("all", "metal-suite-native-osx-arm64"), identity, "osx-arm64")
         self.active = "all/vulkan-stage"
@@ -68,6 +72,10 @@ class Hosted:
                             "GOLDEN_STAGE")
                 elif name == "showcase":
                     proof = showcase(archives, identity)
+                elif name.startswith("refusals/"):
+                    directory = archives.get(route, row.artifacts[0])
+                    require(read_json(directory / "feed.json") == manifest, "PROBE_FEED")
+                    proof = refusal(directory, name.split("/")[-1], identity)
                 elif "/" in name:
                     proof = cell(row, archives.get(route, row.artifacts[0]), manifest, identity)
             proofs[row.key] = proof
@@ -99,7 +107,7 @@ def collect(source, branch, runs, inspect, physical):
     physical_keys = ["physical/" + name for name in COCOA]
     for key in physical_keys:
         required[key] = dict(platform="osx-arm64", tier="physical API debug")
-    rows, gaps, evidence = {}, {}, {}
+    rows, gaps, evidence, details = {}, {}, {}, {}
     identity = {}
     for row in roster:
         try:
@@ -107,11 +115,17 @@ def collect(source, branch, runs, inspect, physical):
             evidence[row.key] = runs[row.route].evidence(row, source, branch)
         except ERRORS as error:
             gaps[row.key] = getattr(error, "reason", "MALFORMED_METADATA")
+            if getattr(error, "identifiers", None):
+                details[row.key] = error.identifiers
     if not gaps:
         try:
             identity, proofs = inspect(roster, evidence)
             require(identity["source"] == source, "FEED_IDENTITY")
-            product_identity(identity, evidence, branch)
+            require(set(identity["libraries"]) == set(LIBRARIES), "GATE_LIBRARIES")
+            for cases in CASES.values():
+                for scenario in cases:
+                    key = f"{PACKED}/refusals/{scenario}"
+                    require(proofs.get(key, {}).get("refusal"), "GATE_REFUSALS", row=key)
             for row in roster:
                 require(row.key in proofs, "MISSING_RECEIPT")
                 proof = proofs[row.key]
@@ -120,8 +134,14 @@ def collect(source, branch, runs, inspect, physical):
                 rows[row.key] = dict(platform=row.platform, provider=row.provider, tier=row.tier,
                                      source=source, producer=identity["producer"], package=identity["package"],
                                      consumer=evidence[row.key], outcome="passed", device=None, driver=None) | proof
+            counts = matrix_counts(rows)
+            require(all(counts.get(f"{leg}/{provider}", {}).get("Passed", 0) for provider in ("candidate", "control")
+                        for leg in ("all/vulkan", "all/metal", *HEADLESS)), "GATE_COUNTS")
         except ERRORS as error:
-            gaps[getattr(inspect, "active", "hosted")] = getattr(error, "reason", str(error)[:300])
+            key = getattr(error, "identifiers", {}).get("row", getattr(inspect, "active", "hosted"))
+            gaps[key] = getattr(error, "reason", str(error)[:300])
+            if getattr(error, "reason", None) in ("SUITE", "REQUIRED_FILE", "PRODUCER_ARTIFACT"):
+                details[key] = error.identifiers
     if identity and not gaps:
         try:
             for name, result in physical.join(identity).items():
@@ -139,9 +159,8 @@ def collect(source, branch, runs, inspect, physical):
                 runs={route: {k: run.info[k] for k in ("id", "head_sha", "head_branch", "run_attempt", "conclusion")}
                       for route, run in runs.items()},
                 rosters={api: sha256(SCRIPTS / f"{api}-suite-roster.json") for api in ("vulkan", "metal")},
-                identity=identity, required=required, rows=rows, gaps=gaps, counts=matrix_counts(rows),
-                limitations=["GPU startup on a D3D11-only host and a real missing driver are separate hardware checks.",
-                             "Hosted Cocoa qualifies scheduling and readback only. Display requires physical macOS.",
+                identity=identity, required=required, rows=rows, gaps=gaps, details=details, counts=matrix_counts(rows),
+                limitations=["Hosted Cocoa qualifies scheduling and readback only. Display requires physical macOS.",
                              "Windowed NativeAOT is unqualified (#2195). Window cells use JIT.",
                              "Linux uses deterministic zero extent and restore. Hosted iconification is unavailable.",
                              "Hosted WSI cannot prove physical DPI, monitor or display changes.",

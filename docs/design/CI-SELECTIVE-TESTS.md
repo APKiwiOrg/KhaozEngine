@@ -386,7 +386,7 @@ refresh the run history before using a prior verdict and reject incomplete or ch
 
 Product CI calls the ordinary GPU matrix for pull requests. The dedicated hosted qualification
 routes run through their own `cross-platform-gpu.yml` dispatch selections. This includes
-`desktop-packed`, whose headless, window, Windows Vulkan golden, Showcase and size jobs share
+`desktop-packed`, whose headless, isolated refusal, window, Windows Vulkan golden, Showcase and size jobs share
 one authenticated feed. The size job requires both publish inventories from every headless RID.
 The [Gate 3 collector](../CROSS-PLATFORM.md#gate-3-receipt) runs locally to keep physical
 evidence private. Its fixtures run in the full Product CI tooling step. The full PR

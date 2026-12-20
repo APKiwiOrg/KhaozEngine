@@ -218,6 +218,11 @@ def check_pr_physics_routes():
     assert re.search(r'^    runs-on: ubuntu-(?:latest|\d+\.\d+)$', jobs['desktop-sizes'], re.M)
     assert '--local-rid' not in jobs['desktop-sizes']
     assert 'desktop-sizes' in needs('verdict')
+    assert 'gpu-packed-refusals' in needs('verdict')
+    assert needs('gpu-packed-refusals') == {'desktop-feed'}
+    for token in ('rid: [linux-x64, win-x64]', 'Test: isolated packed startup refusals',
+                  '--refusals "$KE_PACKED_MANIFEST"', 'gpu-packed-refusals-${{ matrix.rid }}'):
+        assert token in jobs['gpu-packed-refusals']
 
 
 def check_physics_load_attestation(scratch):
@@ -359,6 +364,9 @@ def check_tooling_and_census_routes(matcher, rules):
         'scripts/PackedGoldenTestIdentity.cs', 'scripts/run-packed-gpu-goldens.py',
         'scripts/tests/packed-gpu-goldens.test.py', '.github/workflows/windows-packed-vulkan-goldens.yml',
         'scripts/packed_gpu_sizes.py', 'scripts/run-packed-gpu-sizes.py', 'scripts/packed-gpu-sizes.schema.json',
+        'scripts/packed_gpu_refusals.py', 'scripts/tests/packed_gpu_gate_cells.py',
+        'scripts/tests/packed_gpu_gate_cocoa.py', 'scripts/tests/packed_gpu_gate_campaign.py',
+        'scripts/tests/packed_gpu_gate_samples.py',
         'scripts/packed_gpu_gate.py', 'scripts/packed_gpu_gate_host.py', 'scripts/packed_gpu_gate_routes.py',
         'scripts/packed_gpu_gate_physical.py', 'scripts/packed_gpu_gate_suites.py', 'scripts/packed_gpu_gate_distribution.py',
         'scripts/run-packed-gpu-gate.py', 'scripts/tests/packed-gpu-gate.test.py',

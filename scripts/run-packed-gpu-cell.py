@@ -11,10 +11,11 @@ import subprocess
 import sys
 from zipfile import BadZipFile
 
-from packed_gpu_assets import (CellRefusal, LIBRARIES, NATIVE, NOTICE_FILE, check_restore_origin, read_feed, read_json,
+from packed_gpu_assets import (CellRefusal, LIBRARIES, NATIVE, NOTICE_FILE, check_hash, check_restore_origin, read_feed, read_json,
                                require, resolve_assets, write_restore_config)
 from packed_gpu_receipt import (APP, check_managed_publish, check_native_publish, check_success, check_windows_loader,
                                 missing_witness, provider_for, substituted_image, validation_requested, wrong_provider)
+from packed_gpu_refusals import CASES, launch_probes
 from packed_gpu_window import PROFILES, check_window_receipt, read_window_receipt
 from packed_gpu_window_launch import window_launch_env
 from packed_gpu_workspace import SYSTEM_ENV, find_sdk, process_env, sdk_run, workspace
@@ -58,6 +59,8 @@ def build_cell(args, work, feed, manifest, packages, digest, dotnet):
               "-p:KhaozPackedGpuSmoke=true", f"-p:KhaozQualificationVersion={manifest['version']}",
               "-p:ImportDirectoryBuildProps=false", "-p:ImportDirectoryBuildTargets=false",
               "-p:DisableImplicitNuGetFallbackFolder=true"]
+    if args.refusals:
+        common.append("-p:KhaozPackedGpuRefusals=true")
     if args.window:
         common.append("-p:KhaozPackedGpuWindow=true")
     cache = work / "cache"
@@ -130,6 +133,8 @@ def run_cell(args):
     work, feed = args.work.resolve(), args.feed.resolve()
     workspace(work, feed)
     manifest_path = args.manifest.parent.resolve() / args.manifest.name
+    if args.refusals:
+        check_hash(manifest_path, args.refusals, "FEED_MANIFEST_HASH")
     manifest, packages, digest = read_feed(feed, manifest_path, args.rid)
     write_json(work / "evidence/feed.json", manifest)
     dotnet = shutil.which("dotnet")
@@ -140,6 +145,9 @@ def run_cell(args):
     command = [runtime_only(dotnet, work), publish / f"{APP}.dll"] if args.mode == "jit" else [publish / executable]
     env = player_launch_env(work, args.rid)
     version = manifest["version"]
+    if args.refusals:
+        launch_probes(work, command, env, manifest_path, manifest, args.rid, image)
+        return
     if profile:
         if args.publish_only:
             write_json(work / "evidence/cell.json", {"rid": args.rid, "mode": args.mode, "profile": args.window,
@@ -180,9 +188,13 @@ def main():
     parser.add_argument("mode", choices=("jit", "aot"))
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--sdk-version")
+    parser.add_argument("--refusals", help="Feed manifest SHA-256 for isolated refusal processes")
     parser.add_argument("--window", choices=PROFILES)
     parser.add_argument("--publish-only", action="store_true")
     args = parser.parse_args()
+    if args.refusals is not None and (args.mode != "jit" or args.rid not in CASES or args.window
+                                     or not re.fullmatch("[0-9a-f]{64}", args.refusals)):
+        parser.error("Refusal checks require an authenticated Windows or Linux x64 JIT publish")
     if args.publish_only and not args.window:
         parser.error("--publish-only requires a window profile")
     try:

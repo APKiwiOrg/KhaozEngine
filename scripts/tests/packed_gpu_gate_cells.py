@@ -1,0 +1,156 @@
+"""Small package consumer and player artifacts with real digests."""
+
+from pathlib import Path
+import json
+import runpy
+import shutil
+
+from packed_gpu_assets import sha256
+from packed_gpu_receipt import provider_for
+from packed_gpu_window import PROFILES
+
+PROFILE = {"driver": "c" * 64, "loader": "b" * 64, "validation": "d" * 64}
+
+
+def write(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value), encoding="utf-8")
+    return path
+
+
+def loader(folder, name):
+    write(folder / f"{name}-loader.json", dict(LoaderObserved=True, ManifestObserved=True, Exit=0, Profile=name))
+
+
+def pin(startup, identity, rid):
+    started = startup["started"]
+    version = identity["package"]["version"]
+    for record in started.values():
+        if isinstance(record, dict) and "assembly" in record:
+            record["assembly"] = record["assembly"].replace("25.0.0.0", version + ".0")
+    startup["packed"]["packageVersion"] = version
+    started["nativeModule"].update(actualAbi=identity["abi"], expectedAbi=identity["abi"],
+                                   sha256=identity["libraries"][rid]["sha256"])
+    if rid != "osx-arm64":
+        started["validation"].update(requestedMode="Sync", observedMode="Sync")
+
+
+def cells(test, folder, manifest, identity, rid):
+    kit = runpy.run_path(str(Path(__file__).with_name("packed-gpu-window.test.py")))
+    smoke = kit["WindowReceiptTests"]()
+    smoke.setUp()
+    test.addCleanup(smoke.doCleanups)
+    headless = folder / ("gpu-packed-" + rid)
+    window = folder / ("gpu-packed-window-" + rid)
+    profiles = [key for key, profile in PROFILES.items() if profile.rid == rid]
+    for name in profiles:
+        path = window / name / "evidence"
+        report, (_, session, images, *_) = smoke.fixture(name)
+        pin(report, identity, rid)
+        write(path / "cell.json", dict(mode="jit", rid=rid, profile=name, exit=0))
+        write(path / "feed.json", manifest)
+        write(path / "window.json", report)
+        write(path / "window-profile.json", dict(session=session, vulkan=images, profile=name))
+        (path / "window.log").touch()
+        if rid == "win-x64":
+            loader(window, name)
+    if rid == "win-x64":
+        write(headless / "TestResults/profile.json", PROFILE)
+        (headless / "TestResults/loader-witness.log").write_text("verified")
+    for mode in ("jit", "aot"):
+        path = headless / mode / "evidence"
+        report, _ = smoke.fixture(profiles[0])
+        pin(report, identity, rid)
+        token, _, api, provider, device = provider_for(rid)
+        report["runtimeMode"] = "JIT" if mode == "jit" else "NativeAOT"
+        started = report["started"]
+        started.update(windowKind=None, windowingAssembly=None)
+        started["device"]["type"] = f"KhaozEngine.Gpu.{api}.Internal.Cpp.{device}"
+        started["adapter"].update(compute=True, timestamps=True, nativeFormatMasks=dict(colorAttachments=1),
+                                  maxColorAttachments=8)
+        if rid != "osx-arm64":
+            started["validation"].update(requestedMode="On", observedMode="On")
+        gpu = dict(metalAppleFamily=7, draw=dict(program="scaledCopy", completed=True, pixels=16, rgba8=[0,255,0,255]),
+                   compute=dict(program="packed-compute", completed=True, value=17), unsupported=None)
+        report["packed"].update(gpu=gpu, dynamicCodeSupported=mode == "jit", window=None)
+        wrong = dict(reason="WrongProvider", pin=token, actualProvider="KhaozEngine.Smoke.GpuStartup.PackedMismatchProvider",
+                     expectedProvider=f"KhaozEngine.Gpu.{api}.Internal.Cpp.{provider}")
+        negative = dict(wrongProvider=wrong,
+                        substitutedImage=dict(reason="NATIVE_HASH", identifiers=dict(actual="1" * 64,
+                            expected=identity["libraries"][rid]["sha256"])),
+                        missingWitness=dict(reason="FEATURE_WITNESS", identifiers=dict(actual=None, feature="compute")))
+        write(path / "feed.json", manifest)
+        write(path / "cell.json", dict(rid=rid, mode=mode, exit=0, negative=negative))
+        write(path / "headless.json", report)
+        write(path / "wrong-provider.json", wrong)
+
+
+def player(test, folder, feed, native, package, version, abi, source):
+    kit = runpy.run_path(str(Path(__file__).with_name("packed-gpu-showcase.test.py")))
+    fixture = kit["ShowcaseEvidenceTests"]()
+    fixture.setUp()
+    test.addCleanup(fixture.doCleanups)
+    root = folder / "showcase-packed-win-x64"
+    evidence = folder / "showcase-packed-win-x64-evidence"
+    root.mkdir()
+    for name in ("manifest.json", "inventory.json", package):
+        shutil.copyfile(feed / name, root / name)
+    shutil.copyfile(native, root / "khaoz_native.dll")
+    for name in ("clrjit.dll", "coreclr.dll"):
+        (root / name).write_bytes(name.encode())
+    files = {p.name: sha256(p) for p in root.glob("*.dll")}
+    contract = dict(version=version, abi=abi, commit=source["commit"], native="khaoz_native.dll", files=files,
+                    managed={"engine.dll": "e"*64}, nativePackage=package, packageSha256=sha256(root / package),
+                    manifestSha256=sha256(root / "manifest.json"))
+    player_hash = sha256(write(root / "player.json", contract))
+    identity = dict(source=source, manifest_sha256=contract["manifestSha256"], abi=abi,
+                    libraries={"win-x64":dict(sha256=sha256(native))},
+                    package=dict(version=version, sha256=contract["packageSha256"]))
+    pin(fixture.startup, identity, "win-x64")
+    fixture.startup["started"]["nativeModule"]["path"] = r"C:\player\khaoz_native.dll"
+    report = fixture.activity(True) | dict(schema=1, profile="hosted-lavapipe", launch="abc", rid="win-x64",
+        runtime=".NET 10.0.16", windowsBuild="10.0.26100", playerSha256=player_hash, bundle=contract,
+        loaded=contract["managed"], runtimeModules={name: files[name] for name in ("coreclr.dll", "clrjit.dll")},
+        startup=fixture.startup, windowsVulkan=fixture.images, playerPath=r"C:\player\KhaozEngine.Showcase.exe")
+    loader(evidence, "win32-lavapipe")
+    write(evidence / "handoff.json", dict(contract, playerSha256=player_hash))
+    path = write(evidence / "showcase.json", report)
+    write(evidence / "hosted.json", dict(images=fixture.images, launch="abc", receiptSha256=sha256(path),
+                                         capture=report["captures"][0]["image"]["sha256"]))
+    return identity, path
+
+
+def probes(directory, rid, identity):
+    sid = "1" * 32
+    cases = ("warp", "d3d11-only") if rid == "win-x64" else (
+        "missing-loader", "missing-driver", "unsupported-device", "unsupported-rid")
+    session = dict(id=sid, rid=rid, package=identity["package"], image=identity["libraries"][rid]["sha256"], processes={})
+    for index, scenario in enumerate(cases, 1):
+        abi = identity["abi"]
+        loaded = dict(runtimeIdentifier=rid, sha256=session["image"], expectedAbi=abi, actualAbi=abi)
+        cause = dict(family="VulkanBackendCreationUnsupportedException", reason="MachineUnsupported",
+                     probe="GpuBackendSelector.IsBackendSupported", missingRequirement="A compatible Vulkan driver",
+                     driverPackage=None, loaderExceptionType=None)
+        report = dict(schema=1, pin="vulkan-native", backend="VulkanNative", runtimeMode="JIT", refusal=cause, started=None)
+        raw = dict(scenario=scenario, version=identity["package"]["version"], rid=rid, process=index, image=loaded,
+                   session=sid, manifest=identity["manifest_sha256"], loader=None, icd=None, report=report, warp=None,
+                   missingLoader=False, missingDriver=False)
+        if scenario == "warp":
+            raw.update(warp=dict(software=True, adapter="WARP"), report=None)
+        elif scenario == "unsupported-device":
+            cause.update(family="VulkanBackendCreationStateException", reason="EligibleDeviceMissing",
+                         candidateCount=1, candidateNames=["llvmpipe"], candidateRejections=["missing capability"])
+            raw.update(loader="libkhaoz_gpu_wait_fixture.so")
+        elif scenario == "unsupported-rid":
+            raw.update(rid="linux-musl-x64", image=None)
+            evidence = dict(runtimeIdentifier=raw["rid"], expectedAbi=abi, actualAbi=None)
+            cause.update(evidence, reason="NativeLibraryUnavailable",
+                         cause=dict(evidence, reason="UnsupportedRid", family="NativeLibraryUnavailableException"))
+        elif scenario == "missing-loader":
+            cause.update(missingRequirement="Loader unavailable")
+            raw.update(missingLoader=True, loader="absent-loader", loaderRequirement="Loader unavailable")
+        else:
+            raw.update(missingDriver=True, icd="absent-icd.json" if scenario == "missing-driver" else None)
+        path = write(directory / (scenario + ".json"), raw)
+        session["processes"][scenario] = dict(sha256=sha256(path), exit=0 if scenario == "warp" else 2)
+    write(directory / "session.json", session)

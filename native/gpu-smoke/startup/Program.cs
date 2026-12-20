@@ -8,9 +8,10 @@ using KhaozEngine.Windowing;
 
 namespace KhaozEngine.Smoke.GpuStartup;
 
-#if !PACKED_GPU_SMOKE
+#if !PACKED_GPU_SMOKE || PACKED_GPU_REFUSALS
 internal static class Program
 {
+#if !PACKED_GPU_SMOKE
     static int Main(string[] args)
     {
         if (args is not ["headless" or "window" or "d3d11-warp", _])
@@ -45,6 +46,14 @@ internal static class Program
 
     static int WriteWarpControl(string path)
     {
+        using var file = File.Create(path);
+        JsonSerializer.Serialize(file, OpenWarpControl(), ControlJson.Default.WarpControlReport);
+        return 0;
+    }
+#endif
+
+    internal static WarpControlReport OpenWarpControl()
+    {
         if (!OperatingSystem.IsWindows()
             || Environment.GetEnvironmentVariable(GpuBackendSelector.EnvVarName) != "direct3d11-native"
             || Environment.GetEnvironmentVariable("KE_D3D11_ADAPTER") != "warp")
@@ -56,10 +65,7 @@ internal static class Program
             || context.GpuDevice.Backend != GpuBackendKind.Direct3D11Native || context.Diagnostics.SoftwareAdapter != true)
             throw new InvalidOperationException("The Direct3D 11 control did not open a software adapter.");
 
-        using var file = File.Create(path);
-        JsonSerializer.Serialize(file, new WarpControlReport(context.AdapterDescription, Software: true),
-            ControlJson.Default.WarpControlReport);
-        return 0;
+        return new WarpControlReport(context.AdapterDescription, Software: true);
     }
 }
 

@@ -14,6 +14,10 @@ internal static class PackedGpuProgram
 {
     static int Main(string[] args)
     {
+#if PACKED_GPU_REFUSALS
+        if (args is ["probe", var scenario, var probeVersion, var output])
+            return PackedStartupProbe.Run(scenario, probeVersion, output);
+#endif
 #if PACKED_GPU_WINDOW
         if (args is ["window", var version, var path])
             return PackedWindowProgram.Run(version, path);

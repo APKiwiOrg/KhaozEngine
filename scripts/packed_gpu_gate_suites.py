@@ -23,12 +23,12 @@ REQUIRED = runpy.run_path(str(SCRIPTS.parent / "native/scripts/check-required-te
 def one(directory, suffix):
     matches = [path for path in directory.rglob(Path(suffix).name)
                if path.is_file() and path.relative_to(directory).as_posix().endswith(suffix)]
-    require(len(matches) == 1, f"REQUIRED_FILE {suffix}")
+    require(len(matches) == 1, "REQUIRED_FILE", file=suffix)
     return matches[0]
 
 
 def replay(saved, actual):
-    require(not actual["problems"], "SUITE " + ", ".join(actual["problems"]))
+    require(not actual["problems"], "SUITE", problems=actual["problems"])
     normalized = json.loads(json.dumps(actual))
     require(all(saved[key] == value for key, value in normalized.items()), "SUITE_REPLAY")
 
@@ -92,6 +92,10 @@ def product_gpu(directory, name):
     result = dict(required_results=cases)
     if devices:
         result.update(device=sorted(devices), gap="The textured proof identifies the adapter without a driver build.")
+    if name == "vulkan":
+        result["requested_modes"] = {"driver": "On", "textured-control": "Sync", "textured-candidate": "Sync"}
+    elif name == "sanitized":
+        result["requested_modes"] = {"textured-sanitized": "Sync", "paired-sanitized": "Strict"}
     if name == "startup-refusals":
         result["refusals"] = sorted(method for method in REQUIRED["REQUIRED"]["managed-gpu"]
                                     if "PinnedStartupReportsLibraryAndDriverRefusals" in method)

@@ -913,7 +913,7 @@ assemblies report `KHAOZ_FEED_MISSING_ASSETS`. An output inside the checkout or 
 Dispatch `cross-platform-gpu.yml` with `legs=desktop-packed`, `productCiRunId` and
 `productCiAttempt` from a successful full Product CI dispatch on the same commit.
 `desktop-feed` produces one qualified feed and hands its manifest digest and archives
-to every GitHub-hosted headless, window, golden, Showcase and size job.
+to every GitHub-hosted headless, refusal, window, golden, Showcase and size job.
 The packed consumers set `DisableImplicitLibraryPacksFolder=true` on the SDK command
 because the SDK can append its local `library-packs` folder even after NuGet.Config clears
 inherited sources. Restore must list exactly the qualified feed and nuget.org.
@@ -948,6 +948,31 @@ Per-RID artifacts keep the restore, publish, startup, asset and negative receipt
 
 The NativeAOT cells treat trim and AOT diagnostics as errors. The Vulkan and Metal
 candidates use source-generated JSON for their graphics pipeline witnesses in both modes.
+
+Vulkan headless cells request `On` (`KE_VULKAN_VALIDATION=1`). The receipt compares the
+parsed mode with the device diagnostic configuration and checks arming and errors separately.
+The packed window cells request synchronization validation. Product CI requests `Sync`
+on the textured pair and sanitized textured draw, and `Strict` on the paired sanitizer renderer.
+The Linux native package smoke has separate headless SDK JIT and hosted NativeAOT steps.
+Both must run on each Linux RID.
+
+#### Packed startup refusals
+
+The `gpu-packed-refusals` jobs use separate runners from the successful GPU cells. They
+restore and publish the same feed into clean JIT workspaces. Every probe runs in a new
+process. Its record carries the launch session, feed digest, runtime RID, package version
+and loaded library digest and ABI when loading is possible. Each session binds the Native
+nupkg and published image to the manifest, the raw receipt digests and the exit codes.
+
+Linux x64 exercises a missing loader, a loader with no compatible ICD, and lavapipe with
+the test loader's adapter rejection enabled. The last case requires named rejected adapters
+and matching reasons. Only the rejection process loads the fixture. An isolated Alpine
+runtime runs the same managed publish to verify the nested `UnsupportedRid` refusal before
+loading a native image. A fresh Windows runner leaves system Vulkan discovery intact.
+In the same session a pinned Direct3D 11 WARP control must succeed, then the pinned Vulkan
+candidate must refuse with a specific unsupported requirement, zero physical devices or
+an identified set of rejected adapters. A machine that opens Vulkan cannot qualify this
+case. Neither a separate WARP job nor the hardware player verdict can replace it.
 
 #### Packed desktop sizes
 
@@ -1132,6 +1157,10 @@ using the original player directory, receipt path and independent handoff digest
 python -B scripts/run-packed-gpu-showcase.py check --player '<player-dir>' --receipt '<receipt-path>' --player-sha256 '<playerSha256>'
 ```
 
+Windows validates the hosted capture and records the SHA-256 of the entire raw Showcase
+receipt. Local replay checks the same world, swapchain and presentation outcomes and
+the raw digest without loading a Windows decoder.
+
 ### Gate 3 receipt
 
 Gate 3 covers presentation and distribution. The API pin and the implementation selection
@@ -1152,7 +1181,7 @@ are retained. A new commit needs a fresh set.
 | `vulkan-headless-linux-arm64` and `vulkan-headless-windows` | Supply `productCiRunId`. Keep each managed reference, grid inventory, full pair and summary. |
 | `metal-packed-macos-15` | The resolver must select the same Product CI package and stage. |
 | `vulkan-window-system-probe` | Require both providers on all six profiles with verified stages and present fences. |
-| `desktop-packed` | Supply `productCiRunId` and `productCiAttempt`. Keep the complete feed, eight headless publishes, seven window cells, sizes, Windows golden receipt and launchable player. |
+| `desktop-packed` | Supply `productCiRunId` and `productCiAttempt`. Keep the complete feed, eight headless publishes, [isolated startup refusals](#packed-startup-refusals), seven window cells, sizes, Windows golden receipt and launchable player. |
 
 Run the [local collector](../scripts/run-packed-gpu-gate.py) in the frozen checkout with
 authenticated GitHub CLI access. Replace each capitalized argument with its run ID or private
@@ -1185,10 +1214,15 @@ The index has this shape, with one observation shown.
 Include `cpp-retina-resize`, `cpp-in-flight-close`, `managed-retina-resize` and
 `managed-in-flight-close`. Hosted macOS can prove scheduling, drawable identity and readback.
 Only physical Cocoa proves display. The startup settle drawable may have a zero timestamp.
-Each measured phase requires a positive timestamp. The candidate must retire the exact held
-drawable and close definitively on retry. A managed drain that completed before its presented
-handler remains explicitly unqualified. It cannot supply candidate evidence. Record a missing
-second backing scale separately. Optional Vulkan physical smoke keys combine the provider,
+Each measured phase requires a positive timestamp and matching capture bytes, dimensions,
+color and digest. Resize must advance acquisition and the candidate frame sequence.
+An observed backing-scale transition requires a third blue frame at a different scale
+with the same point size. Only the explicit absence of a second display permits two frames.
+The candidate must retain the host attachment until the exact held drawable retires and
+detach on definitive retry. A managed drain that completed before its presented handler
+remains explicitly unqualified only when both drain snapshots have a live attachment,
+disposal hides the window and preserves the borrowed layer, and the released drawable
+is complete, still alive and awaiting its callback. Optional Vulkan physical smoke keys combine the provider,
 RID and window kind, for example `cpp-win-x64-Win32` or `managed-linux-arm64-Wayland`.
 Keep physical monitor and DPI observations separate from the hosted profiles. If the source,
 package or loaded native image changes, repeat the named observation against the final bytes.

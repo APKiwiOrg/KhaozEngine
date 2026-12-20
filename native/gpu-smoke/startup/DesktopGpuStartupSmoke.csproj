@@ -15,6 +15,9 @@
     <TrimmerSingleWarn>false</TrimmerSingleWarn>
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(KhaozPackedGpuSmoke)' == 'true' and '$(KhaozPackedGpuRefusals)' == 'true'">
+    <DefineConstants>$(DefineConstants);PACKED_GPU_REFUSALS</DefineConstants>
+  </PropertyGroup>
   <ItemGroup Condition="'$(KhaozPackedGpuSmoke)' != 'true'">
     <ProjectReference Include="../qualification/KhaozEngine.Gpu.Qualification.csproj" />
   </ItemGroup>

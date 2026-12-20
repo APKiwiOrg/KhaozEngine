@@ -46,7 +46,7 @@ def main():
             except (OSError, RuntimeError, subprocess.CalledProcessError, ValueError, KeyError) as error:
                 errors[route] = f"Run {number} metadata unavailable ({type(error).__name__})"
     with tempfile.TemporaryDirectory(prefix="gate3-") as scratch:
-        inspect = Hosted(Path(scratch).resolve(), source, args.before, args.new_package)
+        inspect = Hosted(Path(scratch).resolve(), source, branch, args.before, args.new_package)
         result = collect(source, branch, runs, inspect, Physical(args.physical.resolve() if args.physical else None))
     if errors or source_identity() != source:
         result["outcome"] = "refused"

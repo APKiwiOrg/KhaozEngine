@@ -67,7 +67,7 @@ class Run:
         for step in row.steps:
             outcomes = [item["conclusion"] for item in job["steps"]
                         if item["name"] == step and item["status"] == "completed"]
-            require(outcomes == ["success"], f"MISSING_STEP {step}")
+            require(outcomes == ["success"], "MISSING_STEP", step=step)
         artifacts = {}
         for name in row.artifacts:
             # A failed-jobs rerun can leave an older archive with the same name.

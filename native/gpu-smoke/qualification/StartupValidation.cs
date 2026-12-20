@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Text.Json.Serialization;
 using KhaozEngine.Gpu.Metal.Internal;
 using KhaozEngine.Gpu.Metal.Internal.Cpp;
@@ -8,7 +9,8 @@ using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 namespace KhaozEngine.Gpu.Qualification;
 
 public sealed record StartupValidation(bool ApiRequested, bool ApiArmed, uint? ErrorCount,
-    string? DeviceClass = null, bool? MetalShadersRequested = null, bool? MetalShadersArmed = null)
+    string? DeviceClass = null, bool? MetalShadersRequested = null, bool? MetalShadersArmed = null,
+    string? RequestedMode = null, string? ObservedMode = null)
 {
     [JsonIgnore]
     public bool MeetsRequest => (!ApiRequested || ApiArmed) && ErrorCount is null or 0
@@ -29,7 +31,11 @@ public sealed record StartupValidation(bool ApiRequested, bool ApiArmed, uint? E
     static StartupValidation ReadVulkan(CppGpuDevice device)
     {
         var (armed, errors) = device.ValidationState;
-        return new(VulkanValidation.WantsMessenger(VulkanValidation.FromEnvironment(out _)), armed, errors);
+        var requested = VulkanValidation.FromEnvironment(out _);
+        var selected = device.DiagnosticConfiguration.ObservationOptions.Single(option => option.Key == "validation.actual");
+        var expected = VulkanInstanceValidation.Select(requested, armed ? [VulkanValidation.LayerName] : []);
+        return new(VulkanValidation.WantsMessenger(requested), armed, errors, RequestedMode: requested.ToString(),
+            ObservedMode: selected.Value == expected.DiagnosticConfiguration ? requested.ToString() : null);
     }
 
     static StartupValidation ReadMetal(CppMetalDevice device)

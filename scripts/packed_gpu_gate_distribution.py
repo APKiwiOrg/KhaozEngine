@@ -11,7 +11,7 @@ from packed_gpu_gate_physical import window_pair
 from packed_gpu_gate_routes import MINIMUM, PACKED
 from packed_gpu_gate_suites import one
 from packed_gpu_receipt import check_success, missing_witness, wrong_provider
-from packed_gpu_showcase_receipt import check_bundle
+from packed_gpu_showcase_receipt import check_bundle, check_presentation
 from packed_gpu_sizes import collect as collect_sizes
 from packed_gpu_window import PROFILES, check_window_receipt
 from gpu_suite_stage import check_qualification
@@ -27,7 +27,7 @@ def product_identity(identity, evidence, branch):
         job = evidence["product/" + key]
         artifact, = job["artifacts"].values()
         require((producer["run"], producer["attempt"], item["job"]) == (job["run"], job["attempt"], job["job"])
-                and all(item[k] == artifact[k] for k in ("id", "sha256")), "PRODUCER_ARTIFACT")
+                and all(item[k] == artifact[k] for k in ("id", "sha256")), "PRODUCER_ARTIFACT", row="product/" + key)
 
 
 def feed_proof(archives, source):
@@ -152,6 +152,11 @@ def cell(row, directory, manifest, identity):
                 and replaced["reason"] == "NATIVE_HASH" and replaced["identifiers"]["expected"] == args[-1]
                 and replaced["identifiers"]["actual"] != args[-1], "PACKED_REFUSAL")
     result = adapter(started, report["packed"]["os"])
+    if rid != "osx-arm64":
+        validation = started["validation"]
+        tier = "Sync" if window else "On"
+        require(validation.get("requestedMode") == validation.get("observedMode") == tier, "VALIDATION_MODE")
+        result.update(requested_mode=validation["requestedMode"], observed_mode=validation["observedMode"])
     if rid == "win-x64" and not window:
         profile = read_json(one(directory, "TestResults/profile.json"))
         images = report["packed"]["windowsVulkan"]
@@ -177,9 +182,9 @@ def showcase(archives, identity):
             and handoff["packageSha256"] == identity["package"]["sha256"]
             and handoff["files"][handoff["native"]] == identity["libraries"]["win-x64"]["sha256"], "PLAYER_PACKAGE")
     report = check_bundle(path, player, digest, hosted=True, images=hosted["images"], launch=hosted["launch"])
-    capture, = report["captures"]
-    require(report["cleanClose"] is True and report["roomEntered"] is True and report["worldFrames"] > 0
-            and report["ownerVerdict"] == "pending" and report["errors"] == []
-            and capture["image"]["sha256"] == hosted["capture"], "SHOWCASE_CAPTURE")
+    check_presentation(report, True)
+    require(sha256(path) == hosted.get("receiptSha256"), "SHOWCASE_RECEIPT_HASH")
+    require(report["captures"][0]["image"]["sha256"] == hosted["capture"], "SHOWCASE_CAPTURE")
     return dict(**adapter(report["startup"]["started"], report["windowsBuild"]), player_sha256=digest,
-                capture_sha256=hosted["capture"], gap="Hosted capture only. Physical Windows acceptance belongs to Gate 4.")
+                receipt_sha256=hosted["receiptSha256"], capture_sha256=hosted["capture"],
+                gap="Hosted capture only. Physical Windows acceptance belongs to Gate 4.")

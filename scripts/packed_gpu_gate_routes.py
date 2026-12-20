@@ -7,6 +7,7 @@ import runpy
 from ci_product_pr_routes import DESKTOP_PACKED_WINDOW_JOBS
 from packed_gpu_assets import LIBRARIES, read_json
 from packed_gpu_window import PROFILES
+from packed_gpu_refusals import CASES
 
 SCRIPTS = Path(__file__).resolve().parent
 SHARDS = runpy.run_path(str(SCRIPTS / "gpu-test-shards.py"))
@@ -46,8 +47,10 @@ def product():
     for rid in LIBRARIES:
         yield Row("product", rid, f"Build: native-{rid}", rid, tier="ABI and managed native",
                   artifacts=(f"khaoz-native-stage-{rid}",), steps=("Test: native GPU ABI", "Test: managed native"))
-        yield Row("product", f"smoke/{rid}", f"Test: native-smoke-{rid}", rid, tier="JIT and NativeAOT",
-                  steps=("Verify native package receipt", "Test: native package JIT and NativeAOT on hosted runtime"))
+        smoke = ("Verify native package receipt", "Test: native package JIT and NativeAOT on hosted runtime")
+        if rid.startswith("linux-"):
+            smoke += ("Test: native package JIT on headless Linux SDK",)
+        yield Row("product", f"smoke/{rid}", f"Test: native-smoke-{rid}", rid, tier="JIT and NativeAOT", steps=smoke)
     yield Row("product", "package", "Package: native", artifacts=("khaoz-native-package",),
               steps=("Pack and inspect the native runtime and physics adapters",))
     yield Row("product", "unsupported", "Test: native-smoke-unsupported", "linux-musl-x64", tier="refusal",
@@ -56,7 +59,7 @@ def product():
               steps=("Test: managed native render packet on Metal", "Test: native Metal renderer programs"))
     yield Row("product", "startup-refusals", "Test: native-gpu-linux-x64", "linux-x64", "candidate", "native fixtures",
               ("vulkan-textured-results",), ("Test: managed GPU candidate",))
-    yield Row("product", "vulkan", "Test: native-gpu-linux-x64", "linux-x64", "paired", "strict",
+    yield Row("product", "vulkan", "Test: native-gpu-linux-x64", "linux-x64", "paired", "sync",
               ("vulkan-textured-results",), ("Test: native GPU CTest", "Test: managed GPU candidate",
               "Test: native GPU scene preflight", "Test: managed native render packet",
               "Test: native Vulkan renderer programs", "Test: textured Vulkan golden on the control and candidate"))
@@ -127,13 +130,19 @@ def distribution():
     for rid, (runner, profiles) in DESKTOP_PACKED_WINDOW_JOBS.items():
         for mode in ("jit", "aot"):
             yield Row(PACKED, f"{rid}/{mode}", f"desktop-packed / gpu-packed-{rid} / Test: {rid} packed JIT and NativeAOT",
-                      rid, "candidate", "API debug" if rid == "osx-arm64" else "strict",
+                      rid, "candidate", "API debug" if rid == "osx-arm64" else "On",
                       (f"gpu-packed-{rid}", f"desktop-publish-sizes-{rid}"),
                       ("Package: measure the JIT and NativeAOT publishes",), RUNNERS[rid])
         for profile in profiles:
             job = f"desktop-packed / gpu-packed-window ({rid}, {runner}, {' '.join(profiles)}) / Test: {rid} packed window profiles"
             yield Row(PACKED, "window/" + profile, job, rid, "candidate", "API debug" if profile == "cocoa" else "sync",
                       (f"gpu-packed-window-{rid}",), runner=runner)
+    for rid, cases in CASES.items():
+        for scenario in cases:
+            yield Row(PACKED, "refusals/" + scenario, f"desktop-packed / Test: packed refusals {rid}",
+                      "linux-musl-x64" if scenario == "unsupported-rid" else rid,
+                      "WARP and candidate" if rid == "win-x64" else "candidate", "startup refusal",
+                      (f"gpu-packed-refusals-{rid}",), ("Test: isolated packed startup refusals",), RUNNERS[rid])
     yield from references(PACKED, "win-x64")
     yield Row(PACKED, "goldens", "desktop-packed / windows-goldens / windows-packed-vulkan-goldens / Test: Windows packed Vulkan goldens",
               "win-x64", "paired", "strict", ("windows-packed-vulkan-goldens",), runner="windows-latest")

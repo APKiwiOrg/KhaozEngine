@@ -378,6 +378,10 @@ public sealed partial class NativeLoaderTests
                 nameof(khaoz_gpu_framebuffer_desc.colors),
                 nameof(khaoz_gpu_framebuffer_desc.color_count),
                 nameof(khaoz_gpu_framebuffer_desc.depth)]);
+            CheckNativeLayout<khaoz_gpu_framebuffer_info>(native, ref member,
+                [nameof(khaoz_gpu_framebuffer_info.size), nameof(khaoz_gpu_framebuffer_info.version),
+                 nameof(khaoz_gpu_framebuffer_info.color_count), nameof(khaoz_gpu_framebuffer_info.color_formats),
+                 nameof(khaoz_gpu_framebuffer_info.depth_format), nameof(khaoz_gpu_framebuffer_info.sample_count)]);
             CheckNativeLayout<khaoz_gpu_attachment_store_desc>(native, ref member,
                 [nameof(khaoz_gpu_attachment_store_desc.size),
                 nameof(khaoz_gpu_attachment_store_desc.version),

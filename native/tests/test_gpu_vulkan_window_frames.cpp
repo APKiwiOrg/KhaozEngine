@@ -1,5 +1,6 @@
 #include "gpu_opened_window.hpp"
 
+#include "gpu_framebuffer_fixture.hpp"
 #include "gpu_registry_test_access.hpp"
 
 #include <doctest/doctest.h>
@@ -389,17 +390,33 @@ TEST_SUITE("GpuVulkanWindowFrames") {
 
     TEST_CASE("WindowFrameCloseRetainsTheWindowWhenPresentDrainIsInconclusive") {
         frame_driver driver;
+        SUBCASE("matching fence still pending") {}
+        SUBCASE("MoltenVK timestamped work can drain before the present") {
+            driver.admission.moltenvk_timestamps = true;
+        }
+        SUBCASE("matching fence query failed") { driver.next_fence_wait = VK_ERROR_OUT_OF_HOST_MEMORY; }
+        const auto expected = driver.next_fence_wait == VK_SUCCESS ? VK_TIMEOUT : driver.next_fence_wait;
         opened_window window(driver);
         const auto initial = window.snapshot();
         const auto chain = driver.acquired_chain;
+        if (driver.admission.moltenvk_timestamps)
+            window.submit_timestamps();
         window.submit(window.record_clear(initial.framebuffer));
         driver.hold_next_present = true;
         window.present();
-        VkResult expected = VK_TIMEOUT;
-        SUBCASE("matching fence still pending") {}
-        SUBCASE("matching fence query failed") {
-            expected = VK_ERROR_OUT_OF_HOST_MEMORY;
-            driver.next_fence_wait = expected;
+        if (driver.admission.moltenvk_timestamps) {
+            CHECK_FALSE(driver.unsafe_release);
+            khaoz_gpu_refusal pending{};
+            CHECK(khaoz_gpu_device_drain_for_close(window.token, 0, &pending) == KHAOZ_ERROR_FAULTED);
+            CHECK(pending.reason == KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE);
+            REQUIRE(pending.driver_call != nullptr);
+            CHECK(std::string_view{pending.driver_call} == "vkWaitForFences");
+            REQUIRE(driver.held_host_completion != VK_NULL_HANDLE);
+            driver.complete_host_submission();
+            CHECK(khaoz_gpu_device_drain_for_close(window.token, 0, nullptr) == KHAOZ_OK);
+            uint32_t completed{};
+            CHECK(khaoz_gpu_device_wait(window.token, UINT64_MAX, &completed, nullptr) == KHAOZ_OK);
+            CHECK(completed == 1);
         }
         khaoz_gpu_refusal refusal{};
         CHECK(window.close(&refusal) == KHAOZ_ERROR_FAULTED);
@@ -572,6 +589,9 @@ TEST_SUITE("GpuVulkanWindowFrames") {
         const auto initial = window.snapshot();
         REQUIRE(initial.framebuffer != 0);
         CHECK((initial.flags & KHAOZ_GPU_PRESENTATION_DRAWABLE) == 0);
+        CHECK(initial.acquisitions == 0);
+        check_window_framebuffer(window.token, initial);
+        CHECK(window.snapshot().acquisitions == 0);
         const auto list = window.commands();
         khaoz_gpu_refusal refusal{};
         CHECK(khaoz_gpu_commands_set_framebuffer(window.token, list, initial.framebuffer, nullptr, &refusal) ==
@@ -590,7 +610,10 @@ TEST_SUITE("GpuVulkanWindowFrames") {
 
         driver.acquire_timeout = false;
         window.present();
-        CHECK((window.snapshot().flags & KHAOZ_GPU_PRESENTATION_DRAWABLE) != 0);
+        const auto acquired = window.snapshot();
+        REQUIRE((acquired.flags & KHAOZ_GPU_PRESENTATION_DRAWABLE) != 0);
+        CHECK(acquired.framebuffer == initial.framebuffer);
+        check_window_framebuffer(window.token, acquired);
         CHECK(khaoz_gpu_commands_set_framebuffer(window.token, list, initial.framebuffer, nullptr, nullptr) ==
               KHAOZ_OK);
     }
@@ -687,12 +710,20 @@ TEST_SUITE("GpuVulkanWindowFrames") {
     TEST_CASE("WindowFrameRejectedWriterLeavesAcquireAvailableForRetry") {
         frame_driver driver;
         const opened_window window(driver);
+        bool retry_writer = true;
+        SUBCASE("a refused first writer can retry") {}
+        SUBCASE("a refused later writer leaves the earlier writer eligible for present") {
+            window.submit(window.record_clear(window.snapshot().framebuffer));
+            retry_writer = false;
+        }
         const auto list = window.record_clear(window.snapshot().framebuffer);
         driver.fail_writer = true;
         CHECK(khaoz_gpu_submit(window.token, list, nullptr, 0, nullptr) == KHAOZ_ERROR_OUT_OF_MEMORY);
-        CHECK(window.snapshot().image_submissions == 0);
-        driver.fail_writer = false;
-        window.submit(list);
+        CHECK(window.snapshot().image_submissions == (retry_writer ? 0 : 1));
+        if (retry_writer) {
+            driver.fail_writer = false;
+            window.submit(list);
+        }
         window.present();
         CHECK(driver.acquire_waits == 1);
         CHECK(driver.presented == std::vector<uint32_t>{0});
@@ -720,6 +751,10 @@ TEST_SUITE("GpuVulkanWindowFrames") {
             uint32_t complete = 1;
             CHECK(khaoz_gpu_device_wait(callback_window->token, 0, &complete, nullptr) == KHAOZ_OK);
             CHECK(complete == 0);
+            CHECK(khaoz_gpu_device_drain_for_close(callback_window->token, 0, &refusal) == KHAOZ_ERROR_FAULTED);
+            CHECK(refusal.reason == KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE);
+            CHECK(refusal.subject == callback_window->token);
+            CHECK(refusal.actual_kind == KHAOZ_GPU_WINDOW_XLIB);
             CHECK(khaoz_gpu_device_destroy(callback_window->token, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
             CHECK(refusal.reason == KHAOZ_GPU_REASON_WINDOW_QUEUE_BUSY);
         };

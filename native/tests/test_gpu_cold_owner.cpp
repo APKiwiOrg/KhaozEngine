@@ -1,12 +1,13 @@
 #include <doctest/doctest.h>
 
 #include "gpu/presentation/windowed_api.hpp"
+#include "gpu_opened_window.hpp"
 #include "gpu_registry_test_access.hpp"
-#include "gpu_window_frame_driver.hpp"
 
 #include <algorithm>
 #include <cstdlib>
 #include <new>
+#include <string_view>
 
 namespace {
 thread_local bool reject_registry_allocation{};
@@ -25,6 +26,14 @@ khaoz_status with_registry_allocation_refused(auto call) {
     const auto status = call();
     reject_registry_allocation = false;
     return status;
+}
+
+// A named creator, because MSVC 14.52 crashes (C1001) converting the equivalent lambda to the creator pointer.
+khaoz_gpu_handle open_test_window(const khaoz_gpu_device_windowed_desc& request,
+                                  khaoz::gpu::device_open_options options, std::unique_ptr<khaoz::gpu::window_lease>) {
+    using khaoz::gpu::test::window_driver;
+    return khaoz::vulkan::open_windowed_gpu_device(request.startup.legacy, options, window_driver::lease(),
+                                                   window_driver::loader);
 }
 
 } // namespace
@@ -86,10 +95,6 @@ TEST_CASE("WindowStartupRevokesBothTokensUnderHostAllocationFailure") {
         reject_host_allocation = true;
     };
 
-    const auto open = [](const khaoz_gpu_device_windowed_desc& request, device_open_options options,
-                         std::unique_ptr<window_lease>) {
-        return open_windowed_gpu_device(request.startup.legacy, options, window_driver::lease(), window_driver::loader);
-    };
     khaoz_gpu_device_windowed_desc request{};
     request.size = sizeof(request);
     request.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
@@ -104,7 +109,7 @@ TEST_CASE("WindowStartupRevokesBothTokensUnderHostAllocationFailure") {
     request.startup.legacy.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
     khaoz_gpu_handle published = 1;
     khaoz_gpu_refusal refusal{};
-    const auto status = create_windowed_device(&request, &published, &refusal, open);
+    const auto status = create_windowed_device(&request, &published, &refusal, open_test_window);
     reject_host_allocation = false;
 
     CHECK(host_allocation_refused);
@@ -123,4 +128,48 @@ TEST_CASE("WindowStartupRevokesBothTokensUnderHostAllocationFailure") {
     CHECK(driver.destroyed_chains == 1);
     if (device_status == KHAOZ_OK)
         CHECK(khaoz_gpu_device_destroy(startup.device, nullptr) == KHAOZ_OK);
+}
+
+TEST_CASE("WindowCloseRetainsTheLeaseWhileCheckingTimestampFencesUnderAllocationFailure") {
+    using namespace khaoz::gpu::test;
+
+    frame_driver driver;
+    driver.admission.moltenvk_timestamps = true;
+    opened_window window(driver);
+    driver.complete_on_submit = false;
+    window.submit_timestamps();
+    REQUIRE(driver.held_host_completion != VK_NULL_HANDLE);
+    SUBCASE("allocations allowed") {
+        driver.on_timeline_wait = [](uint64_t through) { frame_driver::active->completed = through; };
+    }
+    SUBCASE("allocations refused during the fence walk") {
+        driver.on_timeline_wait = [](uint64_t through) {
+            frame_driver::active->completed = through;
+            reject_host_allocation = true;
+        };
+    }
+
+    host_allocation_refused = false;
+    const auto token = window.token;
+    khaoz_gpu_refusal refusal{};
+    const auto status = window.close(&refusal);
+    reject_host_allocation = false;
+
+    CHECK(status == KHAOZ_ERROR_FAULTED);
+    CHECK(refusal.reason == KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE);
+    CHECK(refusal.subject == token);
+    CHECK(refusal.actual_kind == KHAOZ_GPU_WINDOW_XLIB);
+    CHECK(refusal.driver_result == VK_TIMEOUT);
+    CHECK(std::string_view{refusal.driver_call != nullptr ? refusal.driver_call : ""} == "vkWaitForFences");
+    CHECK_FALSE(host_allocation_refused);
+    const auto lifecycle = driver.admission.recorded_lifecycle();
+    CHECK(std::ranges::find(lifecycle, step::release) == lifecycle.end());
+    CHECK_FALSE(driver.unsafe_release);
+
+    if (status != KHAOZ_OK) {
+        driver.complete_host_submission();
+        REQUIRE(window.close() == KHAOZ_OK);
+        CHECK(driver.admission.recorded_lifecycle().back() == step::release);
+        CHECK_FALSE(driver.unsafe_release);
+    }
 }

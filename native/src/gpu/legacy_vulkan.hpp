@@ -42,6 +42,7 @@ khaoz_status device_describe(khaoz_gpu_handle id, khaoz_gpu_device_info* info, k
 khaoz_status device_describe_v2(khaoz_gpu_handle id, khaoz_gpu_device_info_v2* info, khaoz_gpu_refusal* refusal);
 khaoz_status device_read_counters(khaoz_gpu_handle id, khaoz_gpu_device_counters* counters, khaoz_gpu_refusal* refusal);
 khaoz_status device_wait(khaoz_gpu_handle id, uint64_t timeout_ns, uint32_t* completed, khaoz_gpu_refusal* refusal);
+khaoz_status device_drain_for_close(khaoz_gpu_handle id, uint64_t timeout_ns, khaoz_gpu_refusal* refusal);
 khaoz_status device_destroy(khaoz_gpu_handle id, khaoz_gpu_refusal* refusal);
 khaoz_status resource_destroy(khaoz_gpu_handle owner, khaoz_gpu_handle id, khaoz_gpu_refusal* refusal);
 khaoz_status graphics_pipeline_create(khaoz_gpu_handle owner, const khaoz_gpu_graphics_pipeline_desc* desc,
@@ -80,6 +81,8 @@ khaoz_status texture_update(khaoz_gpu_handle owner, khaoz_gpu_handle id, const k
 khaoz_status commands_copy_texture(khaoz_gpu_handle owner, khaoz_gpu_handle commands, khaoz_gpu_handle source_id,
                                    khaoz_gpu_handle target_id, const khaoz_gpu_texture_copy_desc* region,
                                    khaoz_gpu_refusal* refusal);
+khaoz_status commands_copy_swapchain_color(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
+                                           khaoz_gpu_handle destination, khaoz_gpu_refusal* refusal);
 khaoz_status texture_try_map(khaoz_gpu_handle owner, khaoz_gpu_handle id, khaoz_gpu_handle fence_id, uint32_t mode,
                              khaoz_gpu_texture_mapping* mapping, khaoz_gpu_refusal* refusal);
 khaoz_status texture_unmap(khaoz_gpu_handle owner, khaoz_gpu_handle id, khaoz_gpu_refusal* refusal);

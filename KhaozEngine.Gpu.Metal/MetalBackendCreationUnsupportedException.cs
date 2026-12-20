@@ -20,9 +20,12 @@ public sealed class MetalBackendCreationUnsupportedException : NotSupportedExcep
     /// <summary>Backend associated with the refused operation, when applicable.</summary>
     public GpuBackendKind? Backend { get; init; }
 
-    /// <summary>The requested window kind when headless creation is required.</summary>
+    /// <summary>The requested window kind associated with the refused operation.</summary>
     public GpuWindowKind? WindowKind { get; init; }
 
     /// <summary>The requested adapter selection when only the default is available.</summary>
     public string? AdapterSelection { get; init; }
+
+    /// <summary>The refused creation operation.</summary>
+    public string? Operation { get; init; }
 }

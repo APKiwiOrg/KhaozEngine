@@ -602,7 +602,7 @@ Set `legs=metal-native` and `metalImplementation=control`, `candidate` or `both`
 on `macos-26`. Pushes, pull requests, the weekly schedule and golden bakes use the Objective-C control.
 Each provider runs in its own test processes with `KE_GRAPHICS_BACKEND=metal-native` and the committed
 `metal-native` goldens. The control runs the full suite, including Cocoa and the MapEditor tooling shard.
-The candidate runs the headless Render and TileEdit comparison cases declared in
+The candidate runs the Render and TileEdit comparison cases declared in
 `scripts/metal-suite-roster.json`.
 
 The render shards require the bundled Fine history, frozen resolve history, gather and load bits,
@@ -632,6 +632,119 @@ remains a failed case even when the device evidence corroborates the unsupported
 The launch tier controls the instrument. `push` requires the API debug wrapper, and `deep` requires
 that wrapper with shader validation armed. `capture` requires the capture wrapper. The receipt
 classifies the Objective-C class held by each observed device to check the tier.
+
+### Metal candidate Cocoa frame fixture
+
+The Apple native test build includes the Cocoa frame fixture. Its CTest rows exercise the
+attached view under the Cocoa lease, late drawable acquisition on a real layer, and render
+readback from the fallback texture when the layer returns nil. They cover same-size restore, direct
+expose, and nested delivery of each observed Cocoa notification. A worker completes its write after a nested resize arrives and before
+publication. The boundary skips its old drawable and the extent stays where the caller left it. A host
+resize, notified or polled, changes the extent only when it is forwarded as a pixel request. A
+backing-scale change renews the drawable and the layer's contents scale at the same extent, and a
+colour-space notification only invalidates the acquisition in flight. Repeated invalidation checks
+that a pixel request still applies while host metrics are unstable, and that mixed bounds and scale
+never reach the layer. An interrupted open-time sample takes the extent from the first stable sample
+at an owner boundary. Until then an unchanged notification cannot reopen acquisition, and an
+oversized sample refuses the boundary without blocking a later valid one.
+Another case covers an acquired texture with the wrong pixel dimensions. They check owner-thread close during worker acquisition,
+synchronous present callbacks and notification-driven sampling, then retry close after the host
+call returns. A writer paused at admission verifies that a winning
+close prevents entry to the layer. A resize can race a worker
+binding the borrowed framebuffer. A resize requested during present excludes the next acquire
+until the new extent applies. A shared event holds a later writer while the earlier present
+completes on the same queue. Run
+`MetalCandidateWindowFrameGpuTests` with `KE_GPU_TESTS=1`, `MTL_DEBUG_LAYER=1` and
+`KE_METAL_WINDOW_FIXTURE_LIBRARY` set to the Apple build's `libkhaoz_gpu_window_fixture.dylib`.
+A fresh process enters the managed candidate on the
+AppKit main thread. For the fixture-owned layer, a command buffer proxy forwards the Metal present
+call and records the drawable and queue used for scheduling. Independent GPU gates distinguish the last writer's
+render completion from present-buffer completion. A separate retirement gate holds the exact
+drawable past both completions and lets a newer drawable retire across a resize. The rows also compare exact split and unsplit
+bytes, apply coalesced resize and VSync while an old present is in flight, and resize a real
+AppWindow. On the hosted Metal full suite, both legs run the Cocoa window contracts in separate
+candidate processes. The public entry point opens a borrowed Cocoa window against a GPU product
+binary built alongside the window fixture, independently of the hosted physics stage. The hidden
+stock AppWindow starts at its open-time backing pixels, forwards
+the Silk framebuffer resize, advances the presentation sequence and reads back the resized
+fallback texture through the fixture. The standalone roster requires both results on each leg.
+
+### Metal Cocoa window-system probe
+
+Select `legs=metal-window-system-probe` in the GPU workflow to check the hosted macos-26
+profile. The probe opens a real Cocoa window on the AppKit main thread and attaches a
+tracked CAMetalLayer for the Objective-C control. Each of two window lifetimes must produce
+the known-color readback and a presented handler for the same drawable with a positive
+presentation timestamp. The probe pumps AppKit between a bounded number of frames and
+records whether each drawable's handler returned a positive timestamp, returned zero, or
+had not run by the end of its observation window. The receipt records window visibility,
+screen and session state, layer geometry, the device class, the validation tier, and the
+last reached operation. Hosted macos-26 has scheduled attached-layer frames with zero or absent
+presented timestamps. Its qualification covers acquisition, recording, scheduling and readback.
+Positive displayed presentation is checked on physical macOS after the fresh layer's first
+drawable. On a visible, active Retina window the compositor dropped that drawable for both
+the C++ candidate and the Objective-C control, with and without a capture request.
+[Hosted probe run](https://github.com/APKiwiOrg/KhaozEngine/actions/runs/47866428623)
+
+### Metal physical Cocoa checks
+
+On physical Apple Silicon with a Retina display, build and run
+[`MetalWindowSmoke`](../native/probes/window-system/managed-metal/MetalWindowSmoke.csproj)
+from the candidate worktree in Release. Point `KhaozNativeLibPath` at the verified native
+library directory and set `KE_WINDOW_PROVIDER=silk`, `KE_GRAPHICS_BACKEND=metal-native`,
+`KE_METAL_REQUIRED=1` and `MTL_DEBUG_LAYER=1`. Pass `cpp retina-resize RECEIPT_DIRECTORY`
+and `cpp in-flight-close RECEIPT_DIRECTORY` in separate processes. Use `managed` in place of
+`cpp` for the Objective-C control. Leave the smoke window visible and unobscured. It moves
+the window when a connected display has a different backing scale.
+
+Both providers wait until the window is shown before presenting. Each qualification scenario
+waits for an occlusion-visible window on a screen and presents one settle drawable immediately
+before its first measured capture on that window. This happens after the initial Retina move and on each
+new window in the close scenario. The control applies a pending resize and capture request
+after that present, so the settle texture can be framebuffer-only. The receipt's `settles` list
+records the phase, window state, drawable identity, callback and whether the one-second handler
+wait expired. A zero time or a missing callback on this drawable is diagnostic. Every measured
+capture still requires a matching callback with a positive time, matching geometry and the
+expected pixels. Resize and backing-scale changes on the same window get no extra settle frame.
+
+- The Retina receipt requires matching point, backing-pixel, framebuffer, layer and drawable
+  geometry, a uniform known-colour capture, and a callback for the exact drawable with positive
+  presented time. It records the first measured frame, the resize and the separate backing-scale
+  change when the connected displays can produce one.
+- The close receipt identifies a scheduled drawable held by a Metal shared event. For the
+  candidate, the first dispose refuses new work and leaves the hidden Cocoa host and its layer
+  connected while retirement is pending. Release the hold through the probe, witness matching
+  retirement, retry on AppKit main, and verify that the engine-created layer detached. The
+  Objective-C control records the live attachment at the entry and end of its blocking queue drain.
+  Its receipt marks retirement unqualified if the drain ends without evidence that the matching
+  drawable retired under that live attachment. Disposal must refuse a present and leave the view's
+  layer installed. A fresh window must display and capture a new frame.
+- A pass requires exit zero and a complete JSON receipt with the requested provider, loaded
+  library digest and ABI, GPU registry ID, and Metal debug device. Keep the console output with
+  the receipt for API validation. An aborted or timed-out run leaves the last failed checkpoint.
+
+For timestamp diagnostics, pass `cpp present-times RECEIPT_DIRECTORY` or use `managed` to compare
+the control. The probe waits for an occlusion-visible window on a screen, then attempts 12 presents
+without a settle frame so the first attempt records startup. It records a callback or timeout for
+each attempt. Both providers already start alike, so `--unprimed` is invalid. These options apply
+only to `present-times`.
+
+- `--no-capture` skips the swapchain copy request. Compare both providers with this flag, then
+  repeat without it. The candidate's empty owner boundary refreshes visibility and applies any
+  capture request before acquiring its first drawable. The control applies the request after
+  scheduling that drawable.
+- `--validation-off` requires `MTL_DEBUG_LAYER` to be unset. The receipt reports the actual device
+  class. The diagnostic filename includes provider, validation and capture request.
+
+`layerTrace.events` records the layer setters, `nextDrawable` and `presentDrawable:` in order.
+`at` uses the same monotonic seconds as the visibility samples. Frame 0 covers setup,
+frames 1 to 12 match the attempts, and frame -1 covers close. A setter before
+acquisition carries that frame's drawable ID. A null ID means no drawable was associated with the
+event. `layerTrace.firstAcquire` pairs the first texture's framebuffer-only flag with the model
+and presentation trees sampled just before acquisition. A missing presentation copy is null.
+Acquire and enqueue samples come from AppKit main. A callback away from AppKit main
+carries the latest timestamped owner sample and its own observation time. Display IDs identify
+the screens, and a refresh rate of zero means the display mode supplied no rate.
 
 ### Vulkan window-system qualification
 

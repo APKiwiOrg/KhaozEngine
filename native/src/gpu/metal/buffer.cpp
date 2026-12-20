@@ -92,7 +92,7 @@ void require_gpu_access(const buffer_use& use) {
     const auto& map = use.target->map;
     const bool writing =
         std::ranges::any_of(use.target->texture_writes, [&](const auto* row) { return overlaps(use.window, *row); });
-    if ((!map || !overlaps(use.window, map->window)) && !use.target->copying.load() && !writing)
+    if ((!map || !overlaps(use.window, map->window)) && use.target->readbacks.load() == 0 && !writing)
         return;
     khaoz_gpu_refusal details{};
     details.reason = gpu::abi_u32(KHAOZ_GPU_REASON_USED_WHILE_MAPPED);

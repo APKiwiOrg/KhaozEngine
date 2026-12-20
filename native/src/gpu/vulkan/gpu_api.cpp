@@ -114,6 +114,11 @@ khaoz_status khaoz::vulkan::legacy::device_wait(khaoz_gpu_handle id, uint64_t ti
     });
 }
 
+khaoz_status khaoz::vulkan::legacy::device_drain_for_close(khaoz_gpu_handle id, uint64_t timeout_ns,
+                                                           khaoz_gpu_refusal* refusal) {
+    return with_owner(id, refusal, [&] { device_for(id)->drain_for_close(timeout_ns); });
+}
+
 khaoz_status khaoz::vulkan::legacy::device_destroy(khaoz_gpu_handle id, khaoz_gpu_refusal* refusal) {
     return with_owner(id, refusal, [&] {
         const auto device = device_for(id);

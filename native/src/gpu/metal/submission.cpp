@@ -4,9 +4,22 @@
 
 namespace khaoz::metal {
 
-device::submission_turn::submission_turn(device& owner, bool bounded)
-    : owner_(owner),
-      entered_(dispatch_semaphore_wait(owner.submit_gate_, bounded ? DISPATCH_TIME_NOW : DISPATCH_TIME_FOREVER) == 0) {}
+device::submission_turn::submission_turn(device& owner, bool bounded) : owner_(owner) {
+    const auto presenting = [&owner] {
+        return owner.cocoa_owner_ && owner.activity_.hosting(cocoa_host_operation::present);
+    };
+    if (!presenting()) {
+        entered_ =
+            dispatch_semaphore_wait(owner.submit_gate_, bounded ? DISPATCH_TIME_NOW : DISPATCH_TIME_FOREVER) == 0;
+        if (!entered_ || !presenting())
+            return;
+        dispatch_semaphore_signal(owner.submit_gate_);
+        entered_ = false;
+    }
+    if (!bounded)
+        gpu::refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_WINDOW_QUEUE_BUSY,
+                    "The Metal queue is scheduling a Cocoa present", owner.owner_);
+}
 
 device::submission_turn::~submission_turn() {
     if (entered_)
@@ -20,13 +33,35 @@ std::shared_ptr<submission> device::next_submission() const {
     return std::make_shared<submission>(value + 1);
 }
 
-uint64_t device::completed_value() noexcept {
+uint64_t device::ready_value() const noexcept {
+    // Pending queue mutations hold both device state and the readback gate.
+    auto through = completed_.load(std::memory_order_acquire);
     for (const auto& item : pending_) {
+        if (item->value <= through)
+            continue;
         if (!item->published || !item->completion->ready())
             break;
-        completed_ = item->value;
+        through = item->value;
     }
-    return completed_;
+    return through;
+}
+
+uint64_t device::completed_value() noexcept {
+    const auto through = ready_value();
+    completed_.store(through, std::memory_order_release);
+    return through;
+}
+
+bool device::fence_ready(const fence& completion) {
+    const std::lock_guard lock(readback_gate_);
+    const auto target = completion.target.load();
+    return target != 0 && target <= ready_value();
+}
+
+std::unique_lock<gpu::observed_mutex> device::readback_admission(bool bounded) {
+    if (bounded)
+        return std::unique_lock(readback_gate_, std::try_to_lock);
+    return std::unique_lock(readback_gate_);
 }
 
 void device::retire_completed(submissions& retired) noexcept {
@@ -43,8 +78,14 @@ void device::submit(command_list& list, khaoz_gpu_handle owner, std::span<const 
 
     const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
     const submission_turn turn(*this);
-    if (!route().lost())
+    if (!route().lost()) {
+        if (window_) {
+            const std::lock_guard lock(state_);
+            window_->require_current(*list.work);
+        }
         flush_setup_under_turn();
+        list.work->buffer();
+    }
     commit(list, fence_ids, fences);
 }
 
@@ -57,6 +98,10 @@ void device::commit(command_list& list, std::span<const khaoz_gpu_handle> fence_
         return;
     }
     auto item = next_submission();
+    submissions admitted{item};
+    submissions prefix;
+    if (list.work->split_prefix)
+        prefix.push_back(item);
     {
         std::lock_guard lock(state_);
         for (std::size_t i = 0; i < fences.size(); ++i) {
@@ -68,12 +113,22 @@ void device::commit(command_list& list, std::span<const khaoz_gpu_handle> fence_
                 gpu::refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_FENCE_BUSY,
                             "The Metal completion fence appears twice", fence_ids[i]);
         }
-        for (const auto& use : list.work->uses)
-            require_gpu_access(use);
-        retire_completed(retired);
-        pending_.push_back(item);
-        work = std::move(list.work);
-        item->uses = std::move(work->uses);
+        {
+            const std::lock_guard admission(readback_gate_);
+            retire_completed(retired);
+            for (const auto& use : list.work->uses)
+                require_gpu_access(use);
+            work = std::move(list.work);
+            item->uses = std::move(work->uses);
+            pending_.splice(pending_.end(), admitted);
+        }
+        if (work->reservation) {
+            auto& prefixes = work->reservation->prefixes;
+            if (work->split_prefix)
+                prefixes.splice(prefixes.end(), prefix);
+            else
+                item->prefixes.splice(item->prefixes.end(), prefixes);
+        }
         if (work->tracks_segment)
             segment_owner_[work->segment] = item->value;
     }
@@ -82,7 +137,12 @@ void device::commit(command_list& list, std::span<const khaoz_gpu_handle> fence_
     if (!schedule(*work, item)) {
         {
             const std::lock_guard lock(state_);
-            pending_.pop_back();
+            {
+                const std::lock_guard admission(readback_gate_);
+                admitted.splice(admitted.end(), pending_, std::prev(pending_.end()));
+            }
+            if (work->split_prefix)
+                work->reservation->prefixes.pop_back();
             if (work->tracks_segment)
                 segment_owner_[work->segment] = 0;
         }
@@ -96,6 +156,8 @@ void device::commit(command_list& list, std::span<const khaoz_gpu_handle> fence_
         if (work->timestamps)
             work->timestamps->submission->store(item->value);
         submitted_ = item->value;
+        if (work->frame_sequence != 0)
+            window_->accept_writer({item->value, item->completion});
         for (const auto& completion : fences)
             completion->target = item->value;
     }
@@ -122,6 +184,7 @@ bool device::schedule(recording& work, const std::shared_ptr<submission>& item) 
       static_cast<void>(setup_keepalive);
       if (timestamp_keepalive)
           timestamp_keepalive->timestamp_keepalive.reset();
+      completion->before_signal_for_tests().pause();
       signal->signal();
     });
     if (route().lost())
@@ -148,13 +211,15 @@ bool device::drain(const wait_budget& budget) {
 
         route().require_live();
         prefix.reserve(pending_.size() + (setup_.work ? 1u : 0u));
-        auto setup = reserve_setup(retired);
+        auto setup = reserve_setup(retired, budget.bounded());
+        if (!setup)
+            return false;
         const auto through = completed_value();
         for (const auto& item : pending_)
             if (item->value > through)
                 prefix.push_back(item);
         lock.unlock();
-        commit_setup(std::move(setup));
+        commit_setup(std::move(*setup));
     }
     for (const auto& item : prefix) {
         if (!budget.wait(*item->completion, route())) {
@@ -172,6 +237,9 @@ bool device::drain(const wait_budget& budget) {
         lock.lock();
     }
     route().require_live();
+    const auto admission = readback_admission(budget.bounded());
+    if (!admission)
+        return false;
     retire_completed(retired);
     return true;
 }
@@ -182,12 +250,22 @@ void device::wait_for(const std::shared_ptr<submission>& item) const {
     route().require_live();
 }
 
-uint32_t device::claim_segment() {
+uint32_t device::claim_segment(recording& work) {
     std::shared_ptr<submission> previous;
     std::list<uniform_patch> applied;
     std::unique_lock lock(state_);
-    const auto segment = next_segment_;
-    next_segment_ = (next_segment_ + 1) % frames_in_flight_;
+    auto segment = next_segment_;
+    if (window_) {
+        while (!segment_reservations_[segment].expired()) {
+            segment = (segment + 1) % frames_in_flight_;
+            if (segment == next_segment_)
+                gpu::refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_WINDOW_QUEUE_BUSY,
+                            "All Metal window recording segments are reserved", owner_);
+        }
+        work.reservation = std::make_shared<segment_reservation>();
+        segment_reservations_[segment] = work.reservation;
+    }
+    next_segment_ = (segment + 1) % frames_in_flight_;
     // Segment admission and patch replay share the contiguous completion cutoff.
     while (segment_owner_[segment] > completed_value()) {
         if (segment_owner_[segment] > submitted_) {

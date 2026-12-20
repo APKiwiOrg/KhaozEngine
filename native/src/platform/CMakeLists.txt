@@ -78,7 +78,6 @@ target_link_libraries(khaoz_native_objects PRIVATE SDL3::SDL3-static)
 target_link_libraries(khaoz_native PRIVATE SDL3::SDL3-static)
 
 if(APPLE)
-    target_compile_options(khaoz_native_objects PRIVATE "$<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>")
     target_sources(khaoz_native_objects PRIVATE platform_cocoa_input.mm platform_gestures_cocoa.mm)
 elseif(WIN32)
     target_sources(khaoz_native_objects PRIVATE platform_gestures_win32.cpp platform_icons_win32.cpp)

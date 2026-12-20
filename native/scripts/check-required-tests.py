@@ -217,6 +217,10 @@ P2_POINT_SHADOW_CASES = {
 }
 
 REQUIRED = {
+    "managed-metal-window-qualification": {
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.PublicCandidateOpensABorrowedCocoaWindow",
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AppWindowResizeForwardsTheFramebufferExtent",
+    },
     "vulkan-textured-candidate": TEXTURED_GOLDEN_CASES,
     "vulkan-textured-control": TEXTURED_GOLDEN_CASES,
     "vulkan-paired-renderer": PAIRED_RENDERER_CASES,
@@ -660,6 +664,51 @@ REQUIRED = {
     "ctest": {"abi.AbiHeaderIsC11", "khaoz_native_abi"},
 }
 
+COCOA_TESTS = {
+    "gpu.Abi.CocoaMetalAdmissionRequiresTheProcessMainThread",
+    "gpu.Abi.CocoaCustodyPreservesHostMetalLayers",
+    "gpu.Abi.CocoaCustodyRetiresOnlyItsAttachmentBeforeReturningTheHost",
+    "gpu.Abi.CocoaCustodyCanRecreateAfterAnAttachmentRefusal",
+    "gpu.Abi.CocoaAdmissionRequiresReversibleLayerAttachment",
+    "gpu.Abi.CocoaWindowedExportAdmitsLiveWindowsAndReportsTypedRefusals",
+    "gpu.Abi.CocoaWindowedExportCreatesAndRecreatesADeviceOnTheSameHost",
+    "gpu.Abi.CocoaCloseRetriesMandatoryCleanupWithoutReleasingTheLease",
+    "gpu.Metal.MetalCocoaFrameConfiguresAndReturnsTheOwnedView",
+    "gpu.Metal.MetalNilDrawableRendersAnOrphanAndRecoversTheNextFrame",
+    "gpu.Metal.MetalCocoaNonzeroHiddenExtentRendersAndSameSizeRestoreAcquires",
+    "gpu.Metal.MetalCocoaBackingScaleChangeRenewsTheDrawableAndKeepsTheExtent",
+    "gpu.Metal.MetalCocoaHostResizeChangesTheExtentOnlyWhenRequested",
+    "gpu.Metal.MetalCocoaInterruptedOpenTakesTheExtentFromTheFirstStableSample",
+    "gpu.Metal.MetalCocoaInterruptedOpenStaysGatedUntilAnOwnerBoundaryAppliesTheHost",
+    "gpu.Metal.MetalCocoaInterruptedOpenRecoversFromAnOversizedHostSample",
+    "gpu.Metal.MetalCocoaNestedNotificationsInvalidateAnAcquireInProgress",
+    "gpu.Metal.MetalCocoaNestedResizeInvalidatesTheAcquireAndKeepsTheExtent",
+    "gpu.Metal.MetalCocoaPolledScaleChangeKeepsTheExtent",
+    "gpu.Metal.MetalCocoaColorSpaceNotificationOnlyInvalidatesTheDrawable",
+    "gpu.Metal.MetalCocoaKeepsAppliedGeometryWhileBoundsAndScaleAreUnstable",
+    "gpu.Metal.MetalCocoaInvalidatedMetricsRetryAtTheNextFrameBoundary",
+    "gpu.Metal.MetalRejectsAnActualDrawableTextureOfTheWrongSize",
+    "gpu.Metal.MetalPresentationBindingDefersAcquisitionUntilAWrite",
+    "gpu.Metal.MetalSplitRetryProtectsEachSubmittedPrefix",
+    "gpu.Metal.MetalCocoaCloseRefusesWhileAWorkerIsInTheLayer",
+    "gpu.Metal.MetalCocoaCloseRefusesFromAPresentCallback",
+    "gpu.Metal.MetalCocoaCloseRetiresTheLeaseWithNoHostCall",
+    "gpu.Metal.MetalCocoaCloseRetainsTheDeviceWhileTheUnpresentedWriterIsInFlight",
+    "gpu.Metal.MetalCocoaCloseRetiresTheMatchingDrawableAcrossResize",
+    "gpu.Metal.MetalCocoaPresentCompletesBeforeTheNextFrameWriter",
+    "gpu.Metal.MetalCocoaClosePreventsAWaitingWriterFromEnteringTheLayer",
+    "gpu.Metal.MetalCocoaCloseRefusesFromANotificationGetter",
+    "gpu.Metal.MetalWorkerBindsTheBorrowedFramebufferDuringResize",
+    "gpu.Metal.MetalCocoaPendingResizeExcludesTheNextAcquireUntilApplied",
+    "gpu.Metal.MetalCocoaCaptureRequestDuringPresentGatesTheNextAcquire",
+    "gpu.Metal.MetalCocoaCaptureRefusesTheOrphanAndCopiesAfterRestore",
+}
+
+METAL_GPU_TESTS = {
+    "gpu.Metal.MetalFramebufferDescriptionMatchesPipelineCompatibility",
+    "gpu.Metal.MetalFramebufferDescriptionRefusesInvalidInputs",
+}
+
 
 NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER_CASES | P1_PACKED_IMAGE_CASES
                                   | P1_RIGID_ROW_CASES | P1_FRAME_CASES | P2_DIRECTIONAL_SHADOW_CASES | P4_OUTPUT_CASES | P4_POST_CASES
@@ -715,7 +764,7 @@ def check_textured_golden_proof(root, identity):
             raise ValueError(f"Expected armed validation with a clean teardown for {name}")
 
 
-def check_results(root, suite, domains="", native=NATIVE, *, rid=""):
+def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_cocoa=False):
     if suite not in ("ctest", "ctest-gpu-abi", "ctest-gpu"):
         counters = root.find(".//{*}Counters")
         results = [(result.attrib["testName"], result.get("outcome") == "Passed")
@@ -737,12 +786,16 @@ def check_results(root, suite, domains="", native=NATIVE, *, rid=""):
             selected.append("gpu")
         if suite == "ctest" and rid.startswith("osx-") and "render" in selected:
             required.add("render.Metal.Assets")
+        if suite == "ctest" and rid.startswith("osx-") and "gpu" in selected:
+            required.update(METAL_GPU_TESTS)
         for domain in selected:
             if domain in DRIVER_CTEST_PREFIXES:
                 abi, driver = ctest_groups(domain, native)
                 required.update(driver if suite == "ctest-gpu" else abi)
             elif suite == "ctest":
                 required.update(domain_ctest_names(domain, native))
+        if suite == "ctest" and "gpu" in selected and require_cocoa:
+            required.update(COCOA_TESTS)
     counts = Counter(name for name, _ in results)
     missing = sorted(name for name in required if counts[name] != 1)
     failed = sorted(name for name, passed in results if not passed)
@@ -758,14 +811,18 @@ def main():
     parser.add_argument("results")
     parser.add_argument("--suite", choices=REQUIRED, required=True)
     parser.add_argument("--domains", default="", help="semicolon-separated selected CTest domains")
+    parser.add_argument("--require-cocoa", action="store_true", help="require Cocoa cases when GPU tests run")
     parser.add_argument("--rid", default="", help="runtime identifier that produced the CTest receipt")
     args = parser.parse_args()
     if args.domains and args.suite not in ("ctest", "ctest-gpu"):
         parser.error("--domains requires the ctest or ctest-gpu suite")
     if args.rid and args.suite != "ctest":
         parser.error("--rid requires the ctest suite")
+    if args.require_cocoa and args.suite != "ctest":
+        parser.error("--require-cocoa requires the ctest suite")
     try:
-        count = check_results(ET.parse(args.results).getroot(), args.suite, args.domains, rid=args.rid)
+        count = check_results(ET.parse(args.results).getroot(), args.suite, args.domains,
+                              rid=args.rid, require_cocoa=args.require_cocoa)
     except (OSError, ET.ParseError, KeyError, ValueError) as error:
         parser.exit(1, f"Native test gate refused: {error}\n")
     print(f"Verified {count} passing {args.suite} cases, including all required cases")

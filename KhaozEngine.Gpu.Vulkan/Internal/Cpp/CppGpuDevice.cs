@@ -9,7 +9,7 @@ using static KhaozEngine.Native.Interop.KhaozNative;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 
-internal unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadback, INativeGpuToken
+internal unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadback, IGpuCloseDrain, INativeGpuToken
 {
     ulong INativeGpuToken.NativeToken => Volatile.Read(ref _handle);
 
@@ -160,6 +160,16 @@ internal unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadback, INa
                 releases.Dequeue();
             }
         }
+    }
+
+    void IGpuCloseDrain.DrainForClose() => DrainForClose(ulong.MaxValue);
+
+    internal void DrainForClose(ulong timeoutNanoseconds)
+    {
+        const string operation = nameof(IGpuCloseDrain.DrainForClose);
+        khaoz_gpu_refusal refusal;
+        Check(khaoz_gpu_device_drain_for_close(Handle, timeoutNanoseconds, &refusal), in refusal, operation);
+        _validation?.ThrowIfLatched(operation);
     }
 
     public void WaitForIdle()

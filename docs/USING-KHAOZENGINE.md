@@ -31572,7 +31572,13 @@ See the [D3D11 refusal table](../KhaozEngine.Gpu.D3D11/README.md#refusals) for t
 
 ### Native Metal creation and binding refusals
 
-`MetalBackendCreationRefusal` identifies platform, machine, Cocoa handle and native-layer failures.
+`MetalBackendCreationRefusal` identifies platform, machine, Cocoa handle, native-layer and presentation
+custody failures.
+The explicitly selected C++ candidate opens borrowed Cocoa windows through
+`GpuDeviceContext.CreateForWindow`. A busy or inconclusive close keeps the device and borrowed
+Cocoa host alive for another AppKit main-thread disposal. `AppWindow` hides the window and retains
+the context while GPU close remains pending. See the
+[Cocoa ownership and resize contract](../KhaozEngine.Gpu.Metal/README.md#cocoa-host-ownership).
 `MetalEncoderRefusal` identifies a missing render descriptor, a missing recording or an encoder still open.
 `MetalBindRecordsRefusal` identifies a missing pipeline table, nil encoder or argument-space mismatch.
 Candidate pipeline reflection reports an active argument missing from its bundle as

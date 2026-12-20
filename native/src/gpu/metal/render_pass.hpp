@@ -13,6 +13,11 @@ struct framebuffer {
     uint32_t width{};
     uint32_t height{};
     uint32_t samples{};
+    bool presentation_metadata{};
+
+    size_t color_count() const noexcept { return colors.size(); }
+    uint32_t color_format(size_t index) const noexcept { return colors[index]->desc.format; }
+    uint32_t depth_format() const noexcept { return depth ? depth->desc.format : UINT32_MAX; }
 };
 
 class render_pass {
@@ -20,6 +25,9 @@ class render_pass {
     ~render_pass();
     const framebuffer& require_target() const;
     void bind(recording& work, std::shared_ptr<const framebuffer> next, const khaoz_gpu_attachment_store_desc& stores);
+    bool needs_drawable() const noexcept { return target_ && target_->presentation_metadata; }
+    void attach_drawable(std::shared_ptr<const framebuffer> target) noexcept { target_ = std::move(target); }
+    void require_color_index(uint32_t index) const;
     void clear_color(const khaoz_gpu_color_clear_desc& clear);
     void clear_depth(float depth);
     void set_scissor(const khaoz_gpu_scissor_desc& rect);
@@ -28,7 +36,7 @@ class render_pass {
     MTL::RenderCommandEncoder& prepare(MTL::CommandBuffer& commands);
     bool has_pending_color_clear_for(const texture& target) const noexcept;
     khaoz_gpu_attachment_clear_state attachment_clear_state() const noexcept;
-    void finish(MTL::CommandBuffer& commands);
+    void finish(recording& work);
     uint64_t epoch() const noexcept { return epoch_; }
     void close() noexcept;
 

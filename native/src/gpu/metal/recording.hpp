@@ -3,7 +3,9 @@
 #include "compute_recording.hpp"
 #include "render_recording.hpp"
 #include "timestamps.hpp"
+#include "window_trace.hpp"
 
+#include <list>
 #include <vector>
 
 namespace khaoz::metal {
@@ -36,15 +38,30 @@ struct texture_upload {
     NS::SharedPtr<MTL::Buffer> staging;
 };
 
+struct submission;
+using submissions = std::list<std::shared_ptr<submission>>;
+
+struct segment_reservation {
+    submissions prefixes;
+};
+
 struct recording {
-    recording(MTL::CommandQueue& queue, const std::shared_ptr<command_slots>& slots, khaoz_gpu_handle list,
-              bool retains_resources);
+  private:
+    device& owner_;
+    window_trace::buffer_ticket trace_buffer_;
+
+  public:
+    recording(device& owner, const std::shared_ptr<command_slots>& slots, khaoz_gpu_handle list);
+    void allocate(MTL::CommandQueue&, window_trace::buffer_ticket, bool retains_resources);
+    MTL::CommandBuffer& buffer();
+    void swap_buffer(recording& other) noexcept;
     void copy(MTL::Buffer& source, uint64_t source_offset, MTL::Buffer& target, byte_range window);
 
     NS::SharedPtr<MTL::BlitCommandEncoder> open_blit();
     void close_encoders() noexcept;
     void finish();
 
+    const khaoz_gpu_handle command_id;
     std::shared_ptr<command_slot> slot;
     std::vector<texture_upload> uploads;
     NS::SharedPtr<MTL::CommandBuffer> commands;
@@ -52,7 +69,14 @@ struct recording {
     render_recording render;
     compute_recording compute;
     std::shared_ptr<timestamp_recording> timestamps;
+    std::shared_ptr<segment_reservation> reservation;
+    std::shared_ptr<const framebuffer> window_target;
+    uint64_t swapchain_binding_sequence{};
+    uint64_t frame_sequence{};
+    uint64_t frame_drawable_id{};
     uint32_t segment{};
+    bool encoded{};
+    bool split_prefix{};
     bool tracks_segment{true};
     bool sealed{};
 };

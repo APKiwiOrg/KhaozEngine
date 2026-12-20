@@ -1,4 +1,5 @@
 #include "dispatch.hpp"
+#include "gpu/legacy_vulkan.hpp"
 #include "swapchain_generation.hpp"
 #include "texture.hpp"
 
@@ -51,9 +52,9 @@ void recording::copy_swapchain_color(const std::shared_ptr<texture>& target) {
 
 // The ABI validates the kinds and owner of the fixed-width handles.
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-khaoz_status KHAOZ_CALL khaoz_gpu_commands_copy_swapchain_color(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
-                                                                khaoz_gpu_handle destination,
-                                                                khaoz_gpu_refusal* refusal) {
+khaoz_status khaoz::vulkan::legacy::commands_copy_swapchain_color(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
+                                                                  khaoz_gpu_handle destination,
+                                                                  khaoz_gpu_refusal* refusal) {
     using namespace khaoz::gpu;
     using namespace khaoz::vulkan;
     return with_device(owner, refusal, [&](auto& device, auto& lock) {

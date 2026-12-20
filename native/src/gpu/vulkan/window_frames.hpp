@@ -10,6 +10,7 @@
 namespace khaoz::vulkan {
 
 inline constexpr uint64_t window_wait_ns = 1'000'000'000;
+inline constexpr uint32_t window_sample_count = 1;
 
 class swapchain_generation;
 struct framebuffer;

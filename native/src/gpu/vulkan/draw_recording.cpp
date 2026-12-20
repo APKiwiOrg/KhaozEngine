@@ -34,8 +34,7 @@ void require_outputs(const graphics_pipeline_outputs& pipeline, const framebuffe
         {absent - 1, static_cast<uint32_t>(pipeline.colors.size()), static_cast<uint32_t>(target.color_count())});
     for (uint32_t i = 0; i < pipeline.colors.size(); ++i)
         require_output({i, pipeline.colors[i], target.color_format(i)});
-    require_output(
-        {absent, pipeline.depth.value_or(absent), target.depth != nullptr ? target.depth->desc.format : absent});
+    require_output({absent, pipeline.depth.value_or(absent), target.depth_format()});
     if (pipeline.sample_count != target.sample_count) {
         khaoz_gpu_refusal details{};
         details.reason = abi_u32(KHAOZ_GPU_REASON_PIPELINE_FRAMEBUFFER);

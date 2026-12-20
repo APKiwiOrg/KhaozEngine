@@ -2,14 +2,13 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
 using System.Linq;
-using System.Text.Json;
 using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
+using KhaozEngine.Probes.WindowSystem;
 using KhaozEngine.Windowing;
 
 namespace KhaozEngine.Probes.VulkanWindow;
@@ -44,15 +43,6 @@ sealed class SmokeReceipt(string provider)
 
 static class Program
 {
-    static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
-
-    static void Save(string path, SmokeReceipt receipt)
-    {
-        string staged = path + ".tmp";
-        File.WriteAllText(staged, JsonSerializer.Serialize(receipt, Json));
-        File.Move(staged, path, overwrite: true);
-    }
-
     static int Main(string[] args)
     {
         bool physical = args is [_, _, _, "--physical"];
@@ -93,7 +83,7 @@ static class Program
                 closed = pump?.TestClosed ?? false,
                 errors = pump?.ErrorCount
             };
-            Save(args[2], receipt);
+            ReceiptFile.Save(args[2], receipt);
         }
 
         AppWindow Open()
@@ -151,7 +141,7 @@ static class Program
             if (!receipt.Pinned || receipt.Provider != receipt.ActualProvider || receipt.WindowKind != args[1])
                 throw new InvalidOperationException("The requested provider and actual window route disagreed.");
 
-            Save(args[2], receipt);
+            ReceiptFile.Save(args[2], receipt);
             if (physical)
             {
                 operation = "physical-window";
@@ -165,7 +155,7 @@ static class Program
             }
             operation = "close";
             if (physical) Console.WriteLine("operation=close");
-            Save(args[2], receipt);
+            ReceiptFile.Save(args[2], receipt);
         }
     }
 }

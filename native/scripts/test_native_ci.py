@@ -277,11 +277,18 @@ class NativeCiTests(unittest.TestCase):
                             CHECK_RESULTS(results("ctest", invalid), suite, domains, native)
 
             headless = CTEST_NAMES + [abi, render_abi, render_cpu]
-            full_macos = headless + ["render.Metal.Assets"]
+            macos_cases = [
+                "render.Metal.Assets",
+                "gpu.Metal.MetalFramebufferDescriptionMatchesPipelineCompatibility",
+                "gpu.Metal.MetalFramebufferDescriptionRefusesInvalidInputs",
+            ]
+            full_macos = headless + macos_cases
             self.assertEqual(CHECK_RESULTS(results("ctest", full_macos), "ctest", "gpu;render", native,
                                            rid="osx-arm64"), len(full_macos))
-            with self.assertRaises(ValueError):
-                CHECK_RESULTS(results("ctest", headless), "ctest", "gpu;render", native, rid="osx-arm64")
+            for required in macos_cases:
+                with self.subTest(required=required), self.assertRaises(ValueError):
+                    incomplete = results("ctest", [name for name in full_macos if name != required])
+                    CHECK_RESULTS(incomplete, "ctest", "gpu;render", native, rid="osx-arm64")
             self.assertEqual(CHECK_RESULTS(results("ctest", headless), "ctest", "gpu;render", native,
                                            rid="linux-x64"), len(headless))
 

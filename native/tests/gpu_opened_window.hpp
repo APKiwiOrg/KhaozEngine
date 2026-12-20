@@ -49,6 +49,27 @@ class opened_window {
         return list;
     }
 
+    void submit_timestamps() const {
+        const khaoz_gpu_timestamp_pool_desc pool_desc{sizeof(pool_desc), KHAOZ_GPU_DESCRIPTOR_VERSION, 2};
+        khaoz_gpu_handle pool{};
+        REQUIRE(khaoz_gpu_timestamp_pool_create(token, &pool_desc, &pool, nullptr) == KHAOZ_OK);
+        const auto list = commands();
+        khaoz_gpu_timestamp_command_desc marker{sizeof(marker), KHAOZ_GPU_DESCRIPTOR_VERSION, pool,
+                                                KHAOZ_GPU_TIMESTAMP_BEGIN, 2};
+        REQUIRE(khaoz_gpu_commands_timestamps(token, list, &marker, nullptr) == KHAOZ_OK);
+        marker.operation = KHAOZ_GPU_TIMESTAMP_WRITE;
+        for (uint32_t index = 0; index < 2; ++index) {
+            marker.value = index;
+            REQUIRE(khaoz_gpu_commands_timestamps(token, list, &marker, nullptr) == KHAOZ_OK);
+        }
+        marker.operation = KHAOZ_GPU_TIMESTAMP_END;
+        marker.value = 0;
+        REQUIRE(khaoz_gpu_commands_timestamps(token, list, &marker, nullptr) == KHAOZ_OK);
+        REQUIRE(khaoz_gpu_commands_end(token, list, nullptr) == KHAOZ_OK);
+        submit(list);
+        REQUIRE(khaoz_gpu_resource_destroy(token, pool, nullptr) == KHAOZ_OK);
+    }
+
     void submit(khaoz_gpu_handle list) const {
         REQUIRE(khaoz_gpu_submit(token, list, nullptr, 0, nullptr) == KHAOZ_OK);
     }

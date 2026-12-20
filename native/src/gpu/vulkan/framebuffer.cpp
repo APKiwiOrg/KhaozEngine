@@ -50,6 +50,28 @@ std::shared_ptr<const texture> require_attachment(khaoz_gpu_handle owner, frameb
 
 } // namespace
 
+khaoz_gpu_framebuffer_info khaoz::vulkan::device::describe_framebuffer(framebuffer_query query) {
+    const std::lock_guard state(mutex);
+    require_live();
+    const auto target = registry().get<const framebuffer>(query.owner, query.framebuffer, KHAOZ_GPU_KIND_FRAMEBUFFER);
+    khaoz_gpu_framebuffer_info info{};
+    info.size = sizeof(info);
+    info.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+    if (owns_presentation_framebuffer(query.framebuffer)) {
+        info.color_count = 1;
+        info.color_formats[0] = require_window_format();
+        info.depth_format = UINT32_MAX;
+        info.sample_count = window_sample_count;
+        return info;
+    }
+    info.color_count = static_cast<uint32_t>(target->color_count());
+    for (uint32_t index = 0; index < info.color_count; ++index)
+        info.color_formats[index] = target->color_format(index);
+    info.depth_format = target->depth_format();
+    info.sample_count = target->sample_count;
+    return info;
+}
+
 khaoz_status khaoz::vulkan::legacy::framebuffer_create(khaoz_gpu_handle owner, const khaoz_gpu_framebuffer_desc* desc,
                                                        khaoz_gpu_handle* id, khaoz_gpu_refusal* refusal) {
     return with_device(owner, refusal, [&](auto& device, auto& lock) {
@@ -60,8 +82,8 @@ khaoz_status khaoz::vulkan::legacy::framebuffer_create(khaoz_gpu_handle owner, c
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_FRAMEBUFFER_EMPTY,
                    "The framebuffer has no attachments");
         const auto& limits = device.physical.properties.limits;
-        const auto max_colors =
-            std::min<uint32_t>({64u, limits.maxColorAttachments, limits.maxFragmentOutputAttachments});
+        const auto max_colors = std::min<uint32_t>(
+            {KHAOZ_GPU_MAX_COLOR_ATTACHMENTS, limits.maxColorAttachments, limits.maxFragmentOutputAttachments});
         if (request.color_count > max_colors) {
             khaoz_gpu_refusal details{};
             details.invalid_value = request.color_count;

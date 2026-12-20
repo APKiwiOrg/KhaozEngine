@@ -345,8 +345,9 @@ khaoz_gpu_device_info device::describe() const {
     description.sampled_color_attachment_formats = sampled_color_attachment_formats_;
     description.depth_attachment_formats = depth_attachment_formats_;
     description.sampled_depth_attachment_formats = sampled_depth_attachment_formats_;
-    description.max_color_attachments = std::min<uint32_t>(
-        {64u, physical.properties.limits.maxColorAttachments, physical.properties.limits.maxFragmentOutputAttachments});
+    description.max_color_attachments =
+        std::min<uint32_t>({KHAOZ_GPU_MAX_COLOR_ATTACHMENTS, physical.properties.limits.maxColorAttachments,
+                            physical.properties.limits.maxFragmentOutputAttachments});
     description.max_render_texture_dimension = max_render_texture_dimension_;
     return description;
 }

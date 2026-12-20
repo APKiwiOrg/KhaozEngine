@@ -7,7 +7,7 @@ using static KhaozEngine.Native.Interop.khaoz_gpu_timestamp_operation;
 
 namespace KhaozEngine.Gpu.Metal.Internal.Cpp;
 
-internal sealed unsafe partial class CppMetalDevice
+internal unsafe partial class CppMetalDevice
 {
     internal IGpuTimestampPool CreateTimestampPool(uint capacity)
     {

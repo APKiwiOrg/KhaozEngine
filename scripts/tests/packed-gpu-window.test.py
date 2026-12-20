@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from ci_product_pr_routes import desktop_packed_window_matrix
 from packed_gpu_assets import CellRefusal
 from packed_gpu_window import PROFILES, check_window_receipt, read_window_receipt
-from packed_gpu_window_launch import manifest_image
+from packed_gpu_window_launch import library_form, manifest_image
 
 VERSION = "25.0.0"
 DIGEST = "a" * 64
@@ -282,6 +282,17 @@ class ManifestImageTests(unittest.TestCase):
                 image = manifest_image(self.manifest(library), "ICD", self.env)
                 self.assertEqual(str(expected.resolve()), image["path"])
                 self.assertEqual(hashlib.sha256(expected.read_bytes()).hexdigest(), image["sha256"])
+
+    def test_library_form_follows_each_platform_separator_rule(self):
+        posix = (("/usr/lib/x86_64-linux-gnu/libvulkan_lvp.so", "absolute"), ("./libvulkan_lvp.so", "relative"),
+                 ("lib/libvulkan_lvp.so", "relative"), ("libvulkan_lvp.so", "bare"), (r".\vk_swiftshader.dll", "bare"))
+        windows = ((r"D:\a\_temp\mesa\bin\vulkan_lvp.dll", "absolute"), ("D:/a/_temp/mesa/bin/vulkan_lvp.dll", "absolute"),
+                   (r".\vk_swiftshader.dll", "relative"), ("./vk_swiftshader.dll", "relative"),
+                   (r"bin\vulkan_lvp.dll", "relative"), ("vulkan-1.dll", "bare"))
+        for platform, cases in ((False, posix), (True, windows)):
+            for library, form in cases:
+                with self.subTest(windows=platform, library=library):
+                    self.assertEqual(form, library_form(library, windows=platform))
 
     def test_an_unresolved_bare_library_is_a_profile_refusal(self):
         self.library(self.root / "search", "libsearched_lvp.so", b"searched")

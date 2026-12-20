@@ -1,7 +1,7 @@
 """Collect the requested window session and installed ICD before starting the player."""
 
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 import re
 import subprocess
 import sysconfig
@@ -30,15 +30,24 @@ def image_record(path):
     return {"path": str(image), "sha256": sha256(image)}
 
 
+def library_form(library, windows=os.name == "nt"):
+    """Classify a manifest library_path as the Vulkan loader does on Windows or POSIX."""
+    if (PureWindowsPath if windows else PurePosixPath)(library).is_absolute():
+        return "absolute"
+    # The loader joins any path with a separator to the manifest folder, ".\\x.dll" included, and gives a bare
+    # file name to the system library search. pathlib drops a leading ".", so test the raw string.
+    # https://github.com/KhronosGroup/Vulkan-Loader/blob/main/docs/LoaderDriverInterface.md#driver-manifest-file-format
+    separators = ("\\", "/") if windows else ("/",)
+    return "relative" if any(separator in library for separator in separators) else "bare"
+
+
 def manifest_image(path, section, env=None):
     require(path.is_file(), "VULKAN_PROFILE", manifest=str(path))
     library = read_json(path)[section]["library_path"]
-    if Path(library).is_absolute():
+    form = library_form(library)
+    if form == "absolute":
         return image_record(Path(library))
-    # The Vulkan loader joins any path with a separator to the manifest folder, ".\\x.dll" included, and gives
-    # a bare file name to the system library search. pathlib drops a leading ".", so test the raw string.
-    # https://github.com/KhronosGroup/Vulkan-Loader/blob/main/docs/LoaderDriverInterface.md#driver-manifest-file-format
-    if any(separator in library for separator in {os.sep, os.altsep} - {None}):
+    if form == "relative":
         return image_record(path.parent / library)
     return image_record(system_library(library, os.environ if env is None else env, path))
 

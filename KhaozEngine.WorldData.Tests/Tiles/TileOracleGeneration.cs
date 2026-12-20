@@ -174,6 +174,7 @@ public sealed class TileOracleGeneration
                 substitutions = new[]
                 {
                     "CatalogFile -> Body, GroundMaterial -> Material, TileObjectArchetype -> Archetype, lists -> arrays",
+                    "GroundMaterialKind -> Kind, GroundMaterialAntiTiling -> Tiling, TileCollisionKind -> Collision",
                     "GroundMaterialFeather and Steep, TileWalkSurface and TileCollisionBox -> Feather, Steep, Surface, Box",
                     "LoadJson, AddMaterial, AddArchetype, validation and MergeFrom -> per-source typed rows and refusals",
                     "u32 optional first length, u8 file flag, UTF-8 sources in order, relative catalog-a.json and catalog-b.json",

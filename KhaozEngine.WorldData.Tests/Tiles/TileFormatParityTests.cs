@@ -248,12 +248,17 @@ public sealed class TileFormatParityTests
         var rows = new TileCatalogRows([new(2, "label", false, material)], [new("\ud800", "file", true, archetype)]);
         var bytes = rows.Encode();
         var decoded = TileCatalogRows.Decode(bytes);
+        var decodedArchetype = Assert.Single(decoded.Archetypes).Value;
         Assert.Equal((2, 9), ((int)decoded.Materials[0].Key, (int)decoded.Materials[0].Value.Id));
         Assert.Equal("\ud800", decoded.Archetypes[0].Key);
-        Assert.Equal("changed", decoded.Archetypes[0].Value.Id);
+        Assert.Equal("changed", decodedArchetype.Id);
         Assert.Equal(65537, (int)decoded.Materials[0].Value.Kind);
         Assert.Equal(-511, (int)decoded.Materials[0].Value.AntiTiling);
-        Assert.Equal(-257, (int)decoded.Archetypes[0].Value.CollisionKind);
+        Assert.Equal(-257, (int)decodedArchetype.CollisionKind);
+        Assert.NotNull(decodedArchetype.WalkSurfaces);
+        Assert.Null(Assert.Single(decodedArchetype.WalkSurfaces));
+        Assert.NotNull(decodedArchetype.CollisionBoxes);
+        Assert.Empty(decodedArchetype.CollisionBoxes);
         Assert.Equal(bytes, decoded.Encode());
         Assert.Throws<InvalidDataException>(() => (rows with { Materials = [rows.Materials[0], rows.Materials[0]] }).Encode());
     }

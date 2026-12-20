@@ -3,6 +3,7 @@
 #include "common/fp_scope.hpp"
 #include "worlddata/json/json_reader.hpp"
 #include "worlddata/tiles/catalog_rows.hpp"
+#include "worlddata/tiles/manifest.hpp"
 
 #include <cstdint>
 #include <optional>
@@ -137,9 +138,17 @@ TEST_CASE("EffectiveCatalogRowsPreserveEditedIdsAndNestedAbsence" * doctest::tes
     CHECK(copy.rows().materials[0].id == 9);
     CHECK(static_cast<std::int32_t>(copy.rows().materials[0].kind) == 65537);
     CHECK(static_cast<std::int32_t>(copy.rows().materials[0].tiling) == -511);
-    CHECK(static_cast<std::int32_t>(copy.rows().archetypes[0].collision) == -257);
+    REQUIRE(copy.rows().archetypes.size() == 1);
+    const auto& decoded = copy.rows().archetypes.front();
+    CHECK(static_cast<std::int32_t>(decoded.collision) == -257);
     CHECK(copy.rows().archetype_index.contains(std::u16string{0xd800}));
-    CHECK(file_text(copy.rows().archetypes[0].id) == "edited");
+    CHECK(file_text(decoded.id) == "edited");
+    REQUIRE(decoded.walk_surfaces.has_value());
+    const auto& surfaces = required_row(decoded.walk_surfaces);
+    REQUIRE(surfaces.size() == 1);
+    CHECK_FALSE(surfaces.front().has_value());
+    REQUIRE(decoded.collision_boxes.has_value());
+    CHECK(required_row(decoded.collision_boxes).empty());
     CHECK(encode_catalog_rows(copy) == bytes);
     refusal_detail refusal;
     catalog_block target;

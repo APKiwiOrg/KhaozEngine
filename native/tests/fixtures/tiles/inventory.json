@@ -484,6 +484,7 @@
     ],
     "substitutions": [
       "CatalogFile -\u003E Body, GroundMaterial -\u003E Material, TileObjectArchetype -\u003E Archetype, lists -\u003E arrays",
+      "GroundMaterialKind -\u003E Kind, GroundMaterialAntiTiling -\u003E Tiling, TileCollisionKind -\u003E Collision",
       "GroundMaterialFeather and Steep, TileWalkSurface and TileCollisionBox -\u003E Feather, Steep, Surface, Box",
       "LoadJson, AddMaterial, AddArchetype, validation and MergeFrom -\u003E per-source typed rows and refusals",
       "u32 optional first length, u8 file flag, UTF-8 sources in order, relative catalog-a.json and catalog-b.json",

@@ -32,14 +32,15 @@ def image_record(path):
 
 def manifest_image(path, section, env=None):
     require(path.is_file(), "VULKAN_PROFILE", manifest=str(path))
-    library = Path(read_json(path)[section]["library_path"])
-    if library.is_absolute():
-        return image_record(library)
-    if len(library.parts) > 1:
-        return image_record(path.parent / library)
-    # The Vulkan loader gives a bare file name to the system library search, never the manifest folder.
+    library = read_json(path)[section]["library_path"]
+    if Path(library).is_absolute():
+        return image_record(Path(library))
+    # The Vulkan loader joins any path with a separator to the manifest folder, ".\\x.dll" included, and gives
+    # a bare file name to the system library search. pathlib drops a leading ".", so test the raw string.
     # https://github.com/KhronosGroup/Vulkan-Loader/blob/main/docs/LoaderDriverInterface.md#driver-manifest-file-format
-    return image_record(system_library(library.name, os.environ if env is None else env, path))
+    if any(separator in library for separator in {os.sep, os.altsep} - {None}):
+        return image_record(path.parent / library)
+    return image_record(system_library(library, os.environ if env is None else env, path))
 
 
 def system_library(name, env, manifest):

@@ -273,10 +273,11 @@ class ManifestImageTests(unittest.TestCase):
     def test_library_path_follows_the_vulkan_loader_rules(self):
         absolute = self.library(self.root / "drivers", "libabsolute_lvp.so", b"absolute")
         relative = self.library(self.icds / "lib", "librelative_lvp.so", b"relative")
+        dotted = self.library(self.icds, "libdotted_lvp.so", b"dotted")
         searched = self.library(self.root / "search", "libsearched_lvp.so", b"searched")
         self.library(self.icds, "libsearched_lvp.so", b"decoy beside the manifest")
         for library, expected in ((str(absolute), absolute), ("lib/librelative_lvp.so", relative),
-                                  ("libsearched_lvp.so", searched)):
+                                  ("./libdotted_lvp.so", dotted), ("libsearched_lvp.so", searched)):
             with self.subTest(library=library):
                 image = manifest_image(self.manifest(library), "ICD", self.env)
                 self.assertEqual(str(expected.resolve()), image["path"])

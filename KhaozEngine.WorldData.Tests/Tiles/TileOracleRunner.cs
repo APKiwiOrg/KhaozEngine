@@ -1,9 +1,11 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using KhaozEngine.Tests.WorldData.Tiles.Oracle;
 
 namespace KhaozEngine.Tests.WorldData;
@@ -55,17 +57,72 @@ internal static class TileOracleRunner
 
     internal static TileOpcode[] CommonFamilies() => [TileOpcode.Protocol];
 
+    internal static TileCommand[] FormatCases(string root)
+    {
+        string directory = Path.Combine(root, "format1");
+        using var cases = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(directory, "cases.json")));
+        IEnumerable<JsonElement> Expand(JsonElement item)
+        {
+            if (!item.TryGetProperty("schemaCases", out var name))
+            {
+                yield return item;
+                yield break;
+            }
+            using var schema = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(directory, name.GetString()!)));
+            foreach (var entry in schema.RootElement.EnumerateArray()) yield return entry;
+        }
+
+        return cases.RootElement.EnumerateArray().SelectMany(Expand).Select(item =>
+        {
+            uint step = item.GetProperty("step").GetUInt32();
+            byte[] bytes = item.TryGetProperty("file", out var file)
+                ? File.ReadAllBytes(Path.Combine(directory, file.GetString()!))
+                : item.TryGetProperty("fileHex", out var hex)
+                    ? Convert.FromHexString(hex.GetString()!)
+                    : Encoding.UTF8.GetBytes(item.GetProperty("json").GetString()!);
+            if (item.TryGetProperty("catalog", out _))
+            {
+                byte[] first = item.TryGetProperty("first", out var a) ? File.ReadAllBytes(Path.Combine(directory, a.GetString()!)) : [];
+                byte[] payload = new byte[5 + first.Length + bytes.Length];
+                BinaryPrimitives.WriteInt32LittleEndian(payload, first.Length);
+                payload[4] = (byte)(item.GetProperty("isFile").GetBoolean() ? 1 : 0);
+                first.CopyTo(payload, 5);
+                bytes.CopyTo(payload, 5 + first.Length);
+                return new TileCommand(step, TileOpcode.Catalog, payload);
+            }
+            if (item.TryGetProperty("schema", out _))
+                return TileOracleInput.Catalog(step, bytes);
+            if (item.TryGetProperty("region", out var header))
+            {
+                byte[] manifest = Encoding.UTF8.GetBytes(header.GetRawText());
+                var payload = new byte[4 + manifest.Length + bytes.Length];
+                BinaryPrimitives.WriteInt32LittleEndian(payload, manifest.Length);
+                manifest.CopyTo(payload, 4);
+                bytes.CopyTo(payload, 4 + manifest.Length);
+                return TileOracleInput.Region(step, payload);
+            }
+            if (item.TryGetProperty("metadata", out _))
+                return TileOracleInput.Metadata(step, bytes);
+            return item.TryGetProperty("migration", out var action)
+                ? TileOracleInput.Migration(step, [action.GetByte(), .. bytes])
+                : TileOracleInput.Manifest(step, bytes);
+        }).ToArray();
+    }
+
     internal static IEnumerable<TileCommand> Pending(string root)
     {
         foreach (TileCommand command in TileOracleInput.W0cCases())
             yield return command;
-        foreach (TileCommand command in TileFormatParityTests.Cases(root))
+        foreach (TileCommand command in FormatCases(root))
             yield return command;
         foreach (TileCommand command in LiveOracle.Cases())
             yield return command;
         foreach (TileCommand command in PublicationOracle.Cases())
             yield return command;
     }
+
+    internal static bool OriginalReadback(TileCommand command) =>
+        command.Opcode is TileOpcode.Metadata or TileOpcode.Region || command.Step is 2002 or 3001;
 
     internal static string[] PendingSides(TileCommand command) =>
         command.Opcode == TileOpcode.Scope ? ["managed-contract", "native-patch"] :

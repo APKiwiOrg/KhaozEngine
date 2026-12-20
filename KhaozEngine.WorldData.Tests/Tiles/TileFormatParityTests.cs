@@ -1,5 +1,4 @@
 using System;
-using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -19,56 +18,130 @@ public sealed class TileFormatParityTests
 {
     private const int SchemaCaseCount = 127;
 
-    internal static TileCommand[] Cases(string root)
-    {
-        string directory = Path.Combine(root, "format1");
-        using var cases = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(directory, "cases.json")));
-        IEnumerable<JsonElement> Expand(JsonElement item)
-        {
-            if (!item.TryGetProperty("schemaCases", out var name))
-            {
-                yield return item;
-                yield break;
-            }
-            using var schema = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(directory, name.GetString()!)));
-            foreach (var entry in schema.RootElement.EnumerateArray()) yield return entry;
-        }
+    public static IEnumerable<object[]> ReadbackSteps() => TileOracleRunner.FormatCases(TileOracleRunner.FixtureRoot)
+        .Where(TileOracleRunner.OriginalReadback).Select(command => new object[] { command.Step });
 
-        return cases.RootElement.EnumerateArray().SelectMany(Expand).Select(item =>
+    [NativeTheory]
+    [MemberData(nameof(ReadbackSteps))]
+    public void OriginalExportsMatchFrozenRows(uint step)
+    {
+        var command = Case(step);
+        TileOracleTests.CheckPending(command);
+        if (command.Opcode == TileOpcode.Region)
         {
-            uint step = item.GetProperty("step").GetUInt32();
-            byte[] bytes = item.TryGetProperty("file", out var file)
-                ? File.ReadAllBytes(Path.Combine(directory, file.GetString()!))
-                : item.TryGetProperty("fileHex", out var hex)
-                    ? Convert.FromHexString(hex.GetString()!)
-                    : Encoding.UTF8.GetBytes(item.GetProperty("json").GetString()!);
-            if (item.TryGetProperty("catalog", out _))
+            CompareRegion(command, native: true);
+            return;
+        }
+        bool migration = command.Opcode == TileOpcode.Migration;
+        using var fixture = new ManifestFile(migration ? command.Payload[1..] : command.Payload);
+        var options = migration ? Options(command.Payload[0], new JsonException()) : new TileWorldLoadOptions();
+        TileOriginalReader? result = null;
+        var failure = Record.Exception(() => { result = TileOriginalReader.Read(fixture.Directory, options); });
+        using var reader = result;
+        if (failure is not null)
+        {
+            AssertRows(command, MetadataRefusal(failure, fixture.Path));
+            return;
+        }
+        Assert.NotNull(reader);
+        var copy = reader.CopyManifest();
+        Assert.Equal(fixture.Path, copy.Rows.SourceName);
+        Assert.All(copy.Loaded, value => Assert.False(value));
+        Assert.Equal(copy.Rows.Manifest.Regions.Count, copy.Loaded.Length);
+        if (command.Opcode == TileOpcode.Metadata)
+        {
+            byte[] expected = TileRowCodec.Encode(TileOracleRunner.Evaluate(command));
+            Assert.Equal(expected, (copy.Rows with { SourceName = "world.json" }).Encode());
+            if (step == 4001)
             {
-                byte[] first = item.TryGetProperty("first", out var a) ? File.ReadAllBytes(Path.Combine(directory, a.GetString()!)) : [];
-                byte[] payload = new byte[5 + first.Length + bytes.Length];
-                BinaryPrimitives.WriteInt32LittleEndian(payload, first.Length);
-                payload[4] = (byte)(item.GetProperty("isFile").GetBoolean() ? 1 : 0);
-                first.CopyTo(payload, 5);
-                bytes.CopyTo(payload, 5 + first.Length);
-                return new TileCommand(step, TileOpcode.Catalog, payload);
+                copy.Rows.Manifest.Markers[0].Tags!.Clear();
+                File.Delete(fixture.Path);
+                Assert.Equal(expected, (reader.CopyManifest().Rows with { SourceName = "world.json" }).Encode());
             }
-            if (item.TryGetProperty("schema", out _))
-                return TileOracleInput.Catalog(step, bytes);
-            if (item.TryGetProperty("region", out var header))
-            {
-                byte[] manifest = Encoding.UTF8.GetBytes(header.GetRawText());
-                var payload = new byte[4 + manifest.Length + bytes.Length];
-                BinaryPrimitives.WriteInt32LittleEndian(payload, manifest.Length);
-                manifest.CopyTo(payload, 4);
-                bytes.CopyTo(payload, 4 + manifest.Length);
-                return TileOracleInput.Region(step, payload);
-            }
-            if (item.TryGetProperty("metadata", out _))
-                return TileOracleInput.Metadata(step, bytes);
-            return item.TryGetProperty("migration", out var action)
-                ? TileOracleInput.Migration(step, [action.GetByte(), .. bytes])
-                : TileOracleInput.Manifest(step, bytes);
-        }).ToArray();
+            return;
+        }
+        var rows = new List<TileRow>();
+        AddHeader(rows, copy.Rows.Manifest);
+        if (migration)
+            ManifestOracle.AddPrepared(rows, Encoding.UTF8.GetString(TileMigrationAdapter.Prepare(fixture.Path, options).Utf8));
+        AssertRows(command, rows.ToArray());
+    }
+
+    [NativeFact]
+    public void ReuseAndMissPrecedeFileIoAndFailedLoadKeepsThePublishedBody()
+    {
+        var command = Case(5001);
+        int end = 4 + (int)command.Word(0);
+        var manifest = JsonNode.Parse(command.Payload[4..end])!;
+        byte[] second = """{"rx":2,"planes":[null,null,null]}"""u8.ToArray();
+        manifest["regions"]!.AsArray().Add(new JsonObject { ["rx"] = 2, ["hash"] = TileOracleRunner.Hash(second) });
+        manifest["catalogPaths"] = new JsonArray("unavailable.json");
+        using var fixture = new ManifestFile(JsonSerializer.SerializeToUtf8Bytes(manifest));
+        var key = new RegionCoord(-1, 0);
+        string path = TileWorldFile.RegionPath(fixture.Directory, key);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllBytes(path, command.Payload[end..]);
+        using var reader = TileOriginalReader.Read(fixture.Directory, null);
+        var first = Assert.IsType<TileRegion>(reader.EnsureLoaded(key));
+        File.Delete(path);
+        Assert.Same(first, reader.EnsureLoaded(key));
+        Assert.Null(reader.EnsureLoaded(default));
+        var missing = new RegionCoord(2, 0);
+        var failure = Assert.Throws<TileWorldException>(() => reader.EnsureLoaded(missing));
+        Assert.Equal(TileWorldRefusal.RegionReadFailed, failure.Reason);
+        Assert.Equal(TileWorldFile.RegionPath(fixture.Directory, missing), failure.SourceName);
+        Assert.Equal(missing, failure.Region);
+        Assert.IsType<FileNotFoundException>(failure.InnerException);
+        Assert.Equal(new[] { true, false }, reader.CopyManifest().Loaded);
+        var held = reader.CopyRegion(key);
+        File.WriteAllBytes(TileWorldFile.RegionPath(fixture.Directory, missing), second);
+        reader.LoadAll();
+        Assert.Equal(new[] { true, true }, reader.CopyManifest().Loaded);
+        Assert.Equal(held.Revision, reader.CopyRegion(key).Revision);
+        Assert.True(held.Revision < reader.CopyRegion(missing).Revision);
+        first.Planes[0].Heights![0] = 0;
+        Assert.Equal(short.MinValue, reader.CopyRegion(key).Region.Planes[0].Heights![0]);
+        Assert.Empty(reader.Header.Markers);
+    }
+
+    [NativeFact]
+    public void DuplicateOwnerWinsBeforeBrokenThirdCatalog()
+    {
+        var command = Case(6202);
+        TileOracleTests.CheckPending(command);
+        using var directory = new ManifestFile([]);
+        int split = 5 + (int)command.Word(0);
+        string a = Path.Combine(directory.Directory, CatalogOracle.A);
+        string b = Path.Combine(directory.Directory, CatalogOracle.B);
+        var root = TileOracleRunner.FixtureRoot;
+        using var inventory = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(root, "inventory.json")));
+        var merge = inventory.RootElement.GetProperty("originalReadback").GetProperty("orderedFileMerge");
+        string third = Path.Combine(root, "format1", merge.GetProperty("third").GetString()!);
+        Assert.Equal(command.Step, merge.GetProperty("duplicateStep").GetUInt32());
+        Assert.Equal(ReadbackSteps().Select(row => (uint)row[0]),
+            inventory.RootElement.GetProperty("originalReadback").GetProperty("steps").EnumerateArray().Select(id => id.GetUInt32()));
+        Assert.Equal(merge.GetProperty("sha256").GetString(), TileOracleRunner.Hash(File.ReadAllBytes(third)));
+        Assert.Equal(TileWorldRefusal.CatalogJsonMalformed,
+            Assert.Throws<TileWorldException>(() => TileWorldCatalogs.Load([third])).Reason);
+        File.WriteAllBytes(a, command.Payload[5..split]);
+        File.WriteAllBytes(b, command.Payload[split..]);
+        string[] paths = [a, b, third];
+        var expected = Assert.Throws<TileWorldException>(() => TileWorldCatalogs.Load(paths));
+        var merged = new TileWorldCatalogs();
+        void Append(int index, string path, string json)
+        {
+            Assert.Equal(paths[index], path);
+            merged = TileWorldCatalogs.Merge(merged, TileWorldCatalogs.LoadJson(json, path));
+        }
+        var actual = Assert.Throws<TileWorldException>(() => TileOriginalReader.LoadSources(paths, Append));
+        Assert.Equal(TileWorldRefusal.CatalogMaterialDuplicate, actual.Reason);
+        Assert.Equal((expected.Reason, expected.SourceName, expected.FirstSourceName, expected.MaterialId, expected.MaterialName),
+            (actual.Reason, actual.SourceName, actual.FirstSourceName, actual.MaterialId, actual.MaterialName));
+        File.Delete(b);
+        var missing = Assert.Throws<TileWorldException>(() => TileOriginalReader.LoadSources([b, third], Append));
+        Assert.Equal(TileWorldRefusal.CatalogReadFailed, missing.Reason);
+        Assert.Equal(b, missing.SourceName);
+        Assert.IsType<FileNotFoundException>(missing.InnerException);
     }
 
     [Fact]
@@ -87,7 +160,7 @@ public sealed class TileFormatParityTests
             SchemaSteps().Select(row => (uint)row[0]));
     }
 
-    public static IEnumerable<object[]> SchemaSteps() => Cases(TileOracleRunner.FixtureRoot)
+    public static IEnumerable<object[]> SchemaSteps() => TileOracleRunner.FormatCases(TileOracleRunner.FixtureRoot)
         .Where(command => command.Opcode == TileOpcode.Catalog && command.Step < CatalogOracle.First).Select(command => new object[] { command.Step });
 
     [Fact]
@@ -149,7 +222,7 @@ public sealed class TileFormatParityTests
             (byte)(refused.InnerException is JsonException ? 1 : 0), refused.SchemaFields?.ToList(), findings));
     }
 
-    public static IEnumerable<object[]> CatalogSteps(bool portableMath) => Cases(TileOracleRunner.FixtureRoot)
+    public static IEnumerable<object[]> CatalogSteps(bool portableMath) => TileOracleRunner.FormatCases(TileOracleRunner.FixtureRoot)
         .Where(c => c.Opcode == TileOpcode.Catalog && c.Step >= CatalogOracle.First &&
             (c.Word(0) != 0 || c.Step is 6206 or 6207) == portableMath)
         .Select(c => new object[] { c.Step });
@@ -263,7 +336,7 @@ public sealed class TileFormatParityTests
         Assert.Throws<InvalidDataException>(() => (rows with { Materials = [rows.Materials[0], rows.Materials[0]] }).Encode());
     }
 
-    public static IEnumerable<object[]> OriginalSteps() => Cases(TileOracleRunner.FixtureRoot)
+    public static IEnumerable<object[]> OriginalSteps() => TileOracleRunner.FormatCases(TileOracleRunner.FixtureRoot)
         .Where(command => command.Opcode == TileOpcode.Manifest).Select(command => new object[] { command.Step });
 
     [Theory]
@@ -299,27 +372,34 @@ public sealed class TileFormatParityTests
         }
     }
 
-    public static IEnumerable<object[]> RegionSteps() => Cases(TileOracleRunner.FixtureRoot)
+    public static IEnumerable<object[]> RegionSteps() => TileOracleRunner.FormatCases(TileOracleRunner.FixtureRoot)
         .Where(command => command.Opcode == TileOpcode.Region).Select(command => new object[] { command.Step });
 
     [Theory]
     [MemberData(nameof(RegionSteps))]
     public void RawRegionMatchesFrozenRows(uint step)
     {
-        TileCommand command = Case(step);
+        var command = Case(step);
         TileOracleTests.CheckPending(command);
+        CompareRegion(command, native: false);
+    }
+
+    private static void CompareRegion(TileCommand command, bool native)
+    {
+        uint step = command.Step;
         int end = 4 + (int)command.Word(0);
         using var fixture = new ManifestFile(command.Payload[4..end]);
-        var source = TileWorldSource.Open(fixture.Directory);
-        var key = Assert.Single(source.KnownRegions);
+        using var reader = native ? TileOriginalReader.Read(fixture.Directory, null) : null;
+        var source = native ? null : TileWorldSource.Open(fixture.Directory);
+        var key = Assert.Single(reader?.KnownRegions ?? source!.KnownRegions);
         string path = TileWorldFile.RegionPath(fixture.Directory, key);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllBytes(path, command.Payload[end..]);
         TileRegion? region = null;
-        Exception? failure = Record.Exception(() => { region = source.EnsureLoaded(key); });
+        Exception? failure = Record.Exception(() => { region = reader is null ? source!.EnsureLoaded(key) : reader.EnsureLoaded(key); });
         if (failure is not null)
         {
-            Assert.False(source.IsLoaded(key));
+            Assert.False(reader is null ? source!.IsLoaded(key) : Assert.Single(reader.CopyManifest().Loaded));
             if (failure is NullReferenceException)
             {
                 AssertRows(command, RegionOracle.Refused(null, untyped: RegionOracle.NullReference));
@@ -347,6 +427,11 @@ public sealed class TileFormatParityTests
         }
 
         Assert.NotNull(region);
+        if (reader is not null)
+        {
+            Assert.True(Assert.Single(reader.CopyManifest().Loaded));
+            Assert.Equal(TileOracleRunner.Hash(command.Payload[end..]), reader.VerifiedHash(key));
+        }
         byte[] expected = TileRowCodec.Encode(TileOracleRunner.Evaluate(command));
         Assert.Equal(expected, TileRegionRows.Stage(region).Encode());
         var decoded = TileRegionRows.Decode(expected);
@@ -383,7 +468,7 @@ public sealed class TileFormatParityTests
         Assert.Throws<InvalidDataException>(() => (rows with { LayerCoverage = [64] }).Encode());
     }
 
-    public static IEnumerable<object[]> MetadataSteps() => Cases(TileOracleRunner.FixtureRoot)
+    public static IEnumerable<object[]> MetadataSteps() => TileOracleRunner.FormatCases(TileOracleRunner.FixtureRoot)
         .Where(command => command.Opcode == TileOpcode.Metadata).Select(command => new object[] { command.Step });
 
     [Theory]
@@ -577,6 +662,9 @@ public sealed class TileFormatParityTests
             var live = Assert.IsAssignableFrom<Exception>(
                 Record.Exception(() => { _ = TileWorldFile.ReadManifest(fixture.Directory, options); }));
             AssertRows(command, Refusal(live, fixture.Path, sentinel));
+            var staged = Assert.IsAssignableFrom<Exception>(
+                Record.Exception(() => { using var reader = TileOriginalReader.Read(fixture.Directory, options); }));
+            AssertRows(command, Refusal(staged, fixture.Path, sentinel));
         }
     }
 
@@ -592,7 +680,7 @@ public sealed class TileFormatParityTests
     }
 
     private static TileCommand Case(uint step) =>
-        Assert.Single(Cases(TileOracleRunner.FixtureRoot), command => command.Step == step);
+        Assert.Single(TileOracleRunner.FormatCases(TileOracleRunner.FixtureRoot), command => command.Step == step);
 
     private static TileWorldLoadOptions Options(byte action, JsonException sentinel)
     {

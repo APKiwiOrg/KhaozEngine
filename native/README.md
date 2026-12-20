@@ -1390,6 +1390,28 @@ owns the supplied bytes and rejects a canonical payload on an incomplete body. A
 list therefore cannot become an empty list for identity. Matching uses the frozen raw values
 because trimming, sorting and masking turns can hide changes that affect a read.
 
+Only comparison tests use the original TileWorld reader. The managed caller decodes the
+manifest with `File.ReadAllText` and runs migrations before `khaoz_tiles_read_manifest`
+publishes a fresh document without a catalog. The input tag distinguishes original text
+from a serialized migration result. `khaoz_tiles_read_original_region` takes the requested
+key, source path and raw bytes. It resolves the key, nullable hash and plane count from that
+document and checks the raw SHA-256 before parsing. A mismatch preserves the expected
+spelling. A failed load leaves the previous publication intact. Loading every region does
+not open the catalogs.
+
+`khaoz_tiles_copy_manifest` returns the [manifest rows](src/worlddata/tiles/manifest_rows.cpp)
+and one loaded flag per known entry in manifest order. `khaoz_tiles_read_region` requires a
+complete body. Its [region rows](src/worlddata/tiles/region_rows.cpp) and counts identify
+the same immutable body revision, which can predate the document generation. A verified
+source digest describes the raw file independently of canonical validity. Both operations
+return the document lineage. Probe with zero capacities, then fill all disjoint spans on
+the same lease. A short span reports every required size and leaves all destinations untouched.
+
+Input failures without a world reason use `khaoz_tiles_input_failure` in the input contract
+family. An inner cause is one length-prefixed row containing a byte for JSON (1), foliage (2),
+clearance (3), null argument (4) or format (5), followed by a little-endian u32 world reason
+for foliage and clearance or zero otherwise. The enclosing detail owns the identifiers.
+
 `khaoz_tiles_apply_patch` accepts trusted live rows, the intended document token and its
 expected base generation. Region ordinals count resident upserts in enumeration order.
 Removals are explicit, including source-only deletions. Each key has one net cause, with

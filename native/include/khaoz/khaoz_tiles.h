@@ -416,6 +416,95 @@ typedef struct khaoz_tiles_admission_result {
     uint16_t reserved;
 } khaoz_tiles_admission_result;
 
+enum khaoz_tiles_file_tag { KHAOZ_TILES_ORIGINAL = 0, KHAOZ_TILES_MIGRATED_ORIGINAL = 1 };
+enum khaoz_tiles_input_failure {
+    KHAOZ_TILES_DUPLICATE_ROOT = 1,
+    KHAOZ_TILES_UNICODE_DECODE = 3,
+    KHAOZ_TILES_ARGUMENT_NULL = 4,
+    KHAOZ_TILES_NULL_REFERENCE = 5,
+    KHAOZ_TILES_INVALID_OPERATION = 6
+};
+
+typedef struct khaoz_tiles_region_coord {
+    int32_t rx;
+    int32_t rz;
+} khaoz_tiles_region_coord;
+
+typedef struct khaoz_tiles_manifest_desc {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    const uint8_t* path;
+    const uint8_t* bytes;
+    uint32_t path_bytes;
+    uint32_t count;
+    uint32_t tag;
+    uint32_t reserved;
+} khaoz_tiles_manifest_desc;
+
+typedef struct khaoz_tiles_region_input {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    const uint8_t* path;
+    const uint8_t* bytes;
+    uint32_t path_bytes;
+    uint32_t count;
+    khaoz_tiles_region_coord requested;
+} khaoz_tiles_region_input;
+
+typedef struct khaoz_tiles_manifest_buffers {
+    uint8_t* rows;
+    uint8_t* loaded;
+    uint32_t row_capacity;
+    uint32_t loaded_capacity;
+} khaoz_tiles_manifest_buffers;
+
+typedef struct khaoz_tiles_manifest_counts {
+    uint64_t lineage;
+    uint32_t rows_written;
+    uint32_t rows_required;
+    uint32_t loaded_written;
+    uint32_t loaded_required;
+} khaoz_tiles_manifest_counts;
+
+typedef struct khaoz_tiles_region_buffers {
+    uint8_t* rows;
+    uint8_t* hash;
+    uint32_t row_capacity;
+    uint32_t hash_capacity;
+} khaoz_tiles_region_buffers;
+
+typedef struct khaoz_tiles_region_counts {
+    uint64_t lineage;
+    uint64_t revision;
+    khaoz_tiles_region_coord key;
+    uint32_t rows_written;
+    uint32_t rows_required;
+    uint32_t hash_written;
+    uint32_t hash_required;
+    uint32_t canonical_valid;
+    uint32_t verified_original;
+} khaoz_tiles_region_counts;
+
+/* A fresh document accepts decoded manifest UTF-8. Regions use raw file bytes and the indexed hash. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_manifest(khaoz_worldstore_token document,
+                                                            const khaoz_tiles_manifest_desc* desc,
+                                                            khaoz_tiles_publication_info* info,
+                                                            khaoz_tiles_refusal* refusal);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_original_region(khaoz_worldstore_token document,
+                                                                   const khaoz_tiles_region_input* input,
+                                                                   khaoz_tiles_publication_info* info,
+                                                                   khaoz_tiles_refusal* refusal);
+/* Disjoint buffers receive complete row streams only. A short span reports all required sizes without writes. */
+/* Loaded flags correspond to known region slots in manifest order. A verified hash is 64 lowercase ASCII bytes. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_copy_manifest(khaoz_worldstore_token lease,
+                                                            khaoz_tiles_manifest_buffers* buffers,
+                                                            khaoz_tiles_manifest_counts* counts,
+                                                            khaoz_tiles_refusal* refusal);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_region(khaoz_worldstore_token lease, khaoz_tiles_region_coord key,
+                                                          khaoz_tiles_region_buffers* buffers,
+                                                          khaoz_tiles_region_counts* counts,
+                                                          khaoz_tiles_refusal* refusal);
+
 /* Region rows carry layer and list coverage. Ordinals count resident upserts in enumeration order. */
 /* Source upserts resolve against the indexed header. Causes are khaoz_worldstore_change_cause values. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_apply_patch(khaoz_worldstore_token document,

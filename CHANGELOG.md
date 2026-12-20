@@ -13,7 +13,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   `check-native-build-flags.py` cover physics and worlddata. The native build vendors CORE-MATH, yyjson
   and fast_float. The win-x64 build compiles CORE-MATH with a pinned clang-cl.
 - The native `tiles` ABI can publish detached TileWorld snapshots and check region, field and catalog
-  coverage on a retained lease. Only comparison tests use these operations.
+  coverage on a retained lease. It also reads format 1 manifests and hash-checked region bytes
+  and copies their rows from retained leases. Only comparison tests use these operations.
 - `KhaozEngine.Terrain` uses portable native sampling for terrain, collision queries, prop scatter and
   ground cover. Built-in terrain samples use the same float bits across the four desktop RIDs.
 - Tile placement, collision box and collider orientations, and steep material checks use correctly rounded

@@ -76,6 +76,9 @@ public sealed class TileOracleGeneration
 
         Assert.Equal(SourceInventory.CatalogSchemaSources[0].Sha256,
             TileOracleRunner.Hash(Encoding.UTF8.GetBytes(CatalogSchemaOracle.Schema.ReplaceLineEndings("\n"))));
+        using var cases = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(fixtures, "format1", "cases.json")));
+        var duplicate = cases.RootElement.EnumerateArray().Single(row => row.TryGetProperty("third", out _));
+        string third = duplicate.GetProperty("third").GetString()!;
         var manifest = new
         {
             control = SourceInventory.Control,
@@ -213,6 +216,13 @@ public sealed class TileOracleGeneration
                     "Full, scoped A, held full, repair, repeat, switch, clear, wrong owner, bad order, bad final upsert",
                     "Unchanged after failure, heights only, refused region and identity, held after destruction",
                 },
+            },
+            originalReadback = new
+            {
+                executingSides = new[] { "managed-original", "native-format" },
+                steps = pending.Where(TileOracleRunner.OriginalReadback).Select(command => command.Step),
+                orderedFileMerge = new { duplicateStep = duplicate.GetProperty("step").GetUInt32(), third,
+                    sha256 = TileOracleRunner.Hash(File.ReadAllBytes(Path.Combine(fixtures, "format1", third))) },
             },
             common = common.Select(command => new
             {

@@ -7,7 +7,8 @@ path. In the `Foundation` umbrella, also carried by `Game2D`, `Game3D` and `Serv
 Tile placement, collider orientations and steep material validation use correctly rounded trigonometry.
 Clients, servers and tools need the [native library with the worlddata domain](../native/README.md#world-data-domain)
 at run time. A NuGet publish for a supported RID picks it up from `KhaozEngine.Native`.
-Only comparison tests publish detached region and catalog snapshots through the native tiles ABI.
+Only comparison tests use the native tiles ABI to read original manifests and regions or publish
+detached region and catalog snapshots.
 Edits, file access and ordinary queries still use the managed document.
 A sibling of `KhaozEngine.MapDoc`, not an extension of it. See the
 [tile-world design](../docs/design/TILE-WORLD-DESIGN-2026-08-15.md).

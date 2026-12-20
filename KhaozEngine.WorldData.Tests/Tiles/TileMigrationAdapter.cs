@@ -14,16 +14,19 @@ internal readonly record struct ManifestInput(ManifestInputTag Tag, string Sourc
 
 internal static class TileMigrationAdapter
 {
-    internal static ManifestInput Prepare(string path, TileWorldLoadOptions options)
+    internal static string ReadText(string path, TileWorldRefusal reason)
     {
-        string text;
-        try { text = File.ReadAllText(path); }
+        try { return File.ReadAllText(path); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            throw new TileWorldException(TileWorldRefusal.ManifestReadFailed, $"{path}: cannot read world manifest. {ex.Message}", ex)
+            throw new TileWorldException(reason, $"{path}: cannot read file. {ex.Message}", ex)
             { SourceName = path };
         }
+    }
 
+    internal static ManifestInput Prepare(string path, TileWorldLoadOptions options)
+    {
+        string text = ReadText(path, TileWorldRefusal.ManifestReadFailed);
         JsonObject root;
         try
         {

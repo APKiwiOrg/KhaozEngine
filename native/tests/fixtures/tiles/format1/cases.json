@@ -356,7 +356,7 @@
   {"step": 5104, "name": "separator-in-string-and-block", "json": "{\"rx\":/*x\u2028*/-1,\"planes\":[null],\"markers\":[{\"name\":\"//x\u2029\",\"x\":-1}]}", "region": {"formatVersion": 1, "id": "world", "planeCount": 1, "regions": [{"rx": -1, "rz": 0, "hash": "945cf7549a89288cb1eb3fb16fe3610cf662c4e42755b3e7e4d2cc5ac38b7ea2"}]}},
   {"schemaCases": "schema-cases.json"},
   {"step": 6201, "name": "compatible-files", "catalog": true, "isFile": true, "first": "catalog-a.json", "file": "catalog-b.json"},
-  {"step": 6202, "name": "duplicate-material-after-new", "catalog": true, "isFile": true, "first": "catalog-a.json", "json": "{\"materials\":[{\"id\":4,\"name\":\"M\",\"color\":\"#000000\"},{\"id\":2,\"name\":\"M\",\"color\":\"#000000\"}]}"},
+  {"step": 6202, "name": "duplicate-material-before-broken-third", "third": "catalog-c.json", "catalog": true, "isFile": true, "first": "catalog-a.json", "json": "{\"materials\":[{\"id\":4,\"name\":\"M\",\"color\":\"#000000\"},{\"id\":2,\"name\":\"M\",\"color\":\"#000000\"}]}"},
   {"step": 6203, "name": "companion-only-in-first-source", "catalog": true, "isFile": true, "first": "catalog-a.json", "json": "{\"materials\":[{\"id\":5,\"name\":\"M\",\"color\":\"#000000\",\"steep\":{\"material\":2}}]}"},
   {"step": 6204, "name": "duplicate-archetype-after-new", "catalog": true, "isFile": false, "first": "catalog-a.json", "json": "{\"archetypes\":[{\"id\":\"new\",\"name\":\"A\",\"meshRef\":\"m\"},{\"id\":\"É樹\",\"name\":\"A\",\"meshRef\":\"m\"}]}"},
   {"step": 6205, "name": "compatible-labels", "catalog": true, "isFile": false, "first": "catalog-a.json", "file": "catalog-b.json"},

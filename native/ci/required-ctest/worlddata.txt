@@ -20,3 +20,4 @@ worlddata.TilesSchema
 worlddata.TilesCatalog
 worlddata.TilesLive
 worlddata.TilesPatch
+worlddata.TilesFormat

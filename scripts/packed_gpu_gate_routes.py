@@ -75,7 +75,8 @@ def matrix():
               artifacts=("vulkan-suite-native-linux-x64",))
     yield Row("all", "metal-stage", "Verify native stage for the Metal candidate", "osx-arm64",
               artifacts=("metal-suite-native-osx-arm64",))
-    yield Row("all", "cocoa-fixture", "Build", "osx-arm64", artifacts=("metal-cocoa-test-fixture",), runner="macos-26")
+    yield Row("all", "cocoa-fixture", "Build: Metal window fixture", "osx-arm64", artifacts=("metal-cocoa-test-fixture",),
+              runner="macos-26")
     for api, rid, label, runner, tier in (
             ("vulkan", "linux-x64", "ubuntu-latest", "ubuntu-24.04", "strict"),
             ("metal", "osx-arm64", "macos-26", "macos-26", "push"),

@@ -234,7 +234,7 @@ class Campaign:
         self.staged_image(folder, "osx-arm64", "metal-suite-native-osx-arm64")
         self.job("all", "Build: Linux x64 native stage", uploads=["vulkan-suite-native-linux-x64"])
         self.job("all", "Verify native stage for the Metal candidate", uploads=["metal-suite-native-osx-arm64"])
-        self.job("all", "Build", uploads=["metal-cocoa-test-fixture"], runner="macos-26")
+        self.job("all", "Build: Metal window fixture", uploads=["metal-cocoa-test-fixture"], runner="macos-26")
         for backend, os, runner, scopes in (
                 ("vulkan-native", "ubuntu-latest", "ubuntu-24.04", VULKAN_SCOPES),
                 ("metal-native", "macos-26", "macos-26", ["rest", "projects-1", "render-1", "render-2"]),

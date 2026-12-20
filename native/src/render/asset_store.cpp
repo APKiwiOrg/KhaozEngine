@@ -113,8 +113,10 @@ void asset_store::abandon() noexcept {
         entry.outline_normals.abandon();
         entry.indices.abandon();
     }
-    for (auto& [token, entry] : materials_)
-        entry.set.abandon();
+    for (auto& [token, entry] : materials_) {
+        entry.set.handle.abandon();
+        entry.params.abandon();
+    }
     for (auto& [token, entry] : retired_sampling_) {
         for (auto& retired : entry.sets)
             retired.abandon();
@@ -230,18 +232,30 @@ void asset_store::read_grade_atlas(resource_token token, void* pixels, uint32_t 
 }
 
 resource_token asset_store::create_material(const khaoz_assets_material_desc& desc) {
-    require_field(std::isfinite(desc.alpha_cutoff) && desc.alpha_cutoff >= 0.0f && desc.alpha_cutoff <= 1.0f,
-                  KHAOZ_ASSETS_ALPHA_CUTOFF, std::bit_cast<uint32_t>(1.0f), std::bit_cast<uint32_t>(desc.alpha_cutoff));
+    require_field(std::isfinite(desc.alpha_cutoff) && desc.alpha_cutoff >= 0.0f, KHAOZ_ASSETS_ALPHA_CUTOFF, 0,
+                  std::bit_cast<uint32_t>(desc.alpha_cutoff));
 
-    auto albedo = textures_.end();
-    if (desc.albedo != 0)
-        albedo = require_entry(textures_, desc.albedo, KHAOZ_ASSETS_TEXTURE);
+    for (float channel : desc.emissive_factor)
+        require_field(std::isfinite(channel), KHAOZ_ASSETS_EMISSIVE_FACTOR, 0, std::bit_cast<uint32_t>(channel));
+
+    material_entry material;
+    material.maps = {desc.albedo, desc.normal, desc.roughness, desc.emissive};
+    for (const auto texture : material.maps)
+        if (texture != 0)
+            require_entry(textures_, texture, KHAOZ_ASSETS_TEXTURE);
+
+    material.alpha_cutoff = desc.alpha_cutoff;
+    if (std::ranges::any_of(desc.emissive_factor, [](float value) { return value != 0.0F; })) {
+        std::ranges::copy(desc.emissive_factor, material.emissive.begin());
+        material.params = upload(gfx::buffer_usage::uniform, material.emissive.data(), sizeof(material.emissive));
+    }
+    material.set = create_material_set(material, sampler_or_linear(material_sampler_), rigid_.bindings());
+    material.generation = {asset_generation_, rigid_.bindings().generation()};
     const auto token = next_token(KHAOZ_ASSETS_MATERIAL);
-    auto set = create_material_set(desc.albedo, sampler_or_linear(material_sampler_));
-    const material_generations generation{asset_generation_, rigid_.bindings().generation()};
-    materials_.emplace(token, material_entry{std::move(set), desc.albedo, desc.alpha_cutoff, generation});
-    if (albedo != textures_.end())
-        ++albedo->second.references;
+    const auto entry = materials_.emplace(token, std::move(material)).first;
+    for (const auto texture : entry->second.maps)
+        if (texture != 0)
+            ++textures_.at(texture).references;
     return token;
 }
 
@@ -312,13 +326,14 @@ resource_token asset_store::set_anisotropy(int32_t requested) {
         return 0;
 
     auto sampler = create_material_sampler(next);
-    std::vector<std::pair<material_entry*, set_owner>> replacements;
+    std::vector<std::pair<material_entry*, rigid_material_set>> replacements;
     const bool changed = sampler.borrow().id() != material_sampler_.borrow().id();
     if (changed) {
         for (auto& [token, material] : materials_) {
-            if (material.albedo == 0)
+            if (!material.has_map())
                 continue;
-            replacements.emplace_back(&material, create_material_set(material.albedo, sampler_or_linear(sampler)));
+            replacements.emplace_back(&material,
+                                      create_material_set(material, sampler_or_linear(sampler), rigid_.bindings()));
         }
     }
 
@@ -331,7 +346,7 @@ resource_token asset_store::set_anisotropy(int32_t requested) {
         old.sampler = std::move(material_sampler_);
         size_t index = 0;
         for (auto& [material, replacement] : replacements) {
-            old.sets[index++] = std::move(material->set);
+            old.sets[index++] = std::move(material->set.handle);
             material->set = std::move(replacement);
             material->generation = {asset_generation_ + 1, rigid_.bindings().generation()};
         }
@@ -341,7 +356,7 @@ resource_token asset_store::set_anisotropy(int32_t requested) {
         ++asset_generation_;
         material_set_generation_.assets = asset_generation_;
         for (auto& [_, material] : materials_)
-            if (material.albedo == 0)
+            if (!material.has_map())
                 material.generation.assets = asset_generation_;
     }
     material_sampler_ = std::move(sampler);
@@ -360,9 +375,11 @@ void asset_store::release_material(resource_token token) {
     const auto found = require_live_entry(token, materials_);
     auto& entry = found->second;
     require_unused(token, entry.references);
-    entry.set.reset();
-    if (entry.albedo != 0)
-        --textures_.at(entry.albedo).references;
+    entry.set.handle.reset();
+    entry.params.reset();
+    for (const auto texture : entry.maps)
+        if (texture != 0)
+            --textures_.at(texture).references;
     materials_.erase(found);
 }
 
@@ -425,14 +442,14 @@ std::optional<mesh_view> asset_store::mesh(resource_token token) const {
         return std::nullopt;
     const auto& mesh = found->second;
     const auto& material = materials_.at(mesh.material);
-    const auto albedo = material.albedo == 0 ? rigid_.placeholder(3) : textures_.at(material.albedo).image.borrow();
+    const auto albedo = material.maps[0] == 0 ? gfx::texture_handle{} : textures_.at(material.maps[0]).image.borrow();
     return mesh_view{mesh.vertices.borrow(),
                      mesh.outline_normals.borrow(),
                      mesh.indices.borrow(),
                      mesh.index_count,
                      mesh.index_format,
-                     material.set.borrow(),
-                     material.alpha_cutoff,
+                     material.set.handle.borrow(),
+                     {material.emissive, material.alpha_cutoff, material.set.overrides},
                      mesh.shadow_bounds,
                      albedo};
 }

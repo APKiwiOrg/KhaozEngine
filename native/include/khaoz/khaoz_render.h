@@ -132,7 +132,9 @@ enum khaoz_render_block_kind {
     KHAOZ_RENDER_BLOCK_POINT_LIGHTS = 12,
     KHAOZ_RENDER_BLOCK_POINT_CLUSTER_VIEW = 13,
     KHAOZ_RENDER_BLOCK_PALETTE = 14,
-    KHAOZ_RENDER_BLOCK_POINT_SHADOW_SETTINGS = 15
+    KHAOZ_RENDER_BLOCK_POINT_SHADOW_SETTINGS = 15,
+    KHAOZ_RENDER_BLOCK_DISTORTION_SPRITES = 16,
+    KHAOZ_RENDER_BLOCK_DISTORTION_SETTINGS = 17
 };
 
 enum khaoz_render_rigid_flags {
@@ -409,6 +411,40 @@ typedef struct khaoz_render_rigid_instance {
     uint32_t flags;
 } khaoz_render_rigid_instance;
 
+/* World positions are absolute. Shape and orientation use the Render3D sprite enum values. */
+typedef struct khaoz_render_distortion_sprite {
+    float position[3];
+    float size;
+    uint32_t shape;
+    float shape_param;
+    float life_norm;
+    float seed;
+    float strength;
+    float rotation;
+    uint32_t orientation;
+    float soft_fade_scale;
+} khaoz_render_distortion_sprite;
+
+/* Invert the uncorrected display matrix. Full uses divisor 2 and Reduced uses 4. */
+typedef struct khaoz_render_distortion_settings {
+    float inverse_view_projection[16];
+    float camera_right[3];
+    float camera_up[3];
+    float soft_fade;
+    uint32_t divisor;
+} khaoz_render_distortion_settings;
+
+enum khaoz_render_transition_style { KHAOZ_RENDER_TRANSITION_SOLID = 0, KHAOZ_RENDER_TRANSITION_FROZEN_CROSSFADE = 1 };
+
+/* Increment reset_generation when clearing a transition between two active records. */
+typedef struct khaoz_render_transition_settings {
+    uint32_t active;
+    uint32_t style;
+    float cover;
+    uint32_t reset_generation;
+    float color[4];
+} khaoz_render_transition_settings;
+
 enum khaoz_render_post_flags {
     KHAOZ_RENDER_POST_HDR = 1u << 0u,
     KHAOZ_RENDER_POST_OUTLINE = 1u << 1u,
@@ -599,7 +635,14 @@ enum khaoz_render_image_kind {
     KHAOZ_RENDER_IMAGE_FXAA = 16,
     KHAOZ_RENDER_IMAGE_SKY = 17,
     KHAOZ_RENDER_IMAGE_ATMOSPHERE = 18,
-    KHAOZ_RENDER_IMAGE_ATMOSPHERE_IRRADIANCE = 19
+    KHAOZ_RENDER_IMAGE_ATMOSPHERE_IRRADIANCE = 19,
+    KHAOZ_RENDER_IMAGE_RIGID_MATERIALS =
+        20, /* Per mesh run: float4 emissive, float cutoff, uint32 set 0 override mask. */
+    KHAOZ_RENDER_IMAGE_DISTORTION_FRAME = 21,
+    KHAOZ_RENDER_IMAGE_DISTORTION_INSTANCES = 22,
+    KHAOZ_RENDER_IMAGE_DISTORTION_APPLY = 23,
+    KHAOZ_RENDER_IMAGE_TRANSITION_SOLID = 24,
+    KHAOZ_RENDER_IMAGE_TRANSITION_CROSSFADE = 25
 };
 
 enum khaoz_render_diagnostic_kind {

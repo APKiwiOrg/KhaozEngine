@@ -12,13 +12,17 @@ internal static class NativeEnvironmentPacket
 {
     internal static khaoz_render_environment_settings Capture(PixelPostProcessSettings post, float absoluteEyeY)
     {
-        if (post.Background != BackgroundMode.Sky) return default;
+        khaoz_render_atmosphere_sample sample = default;
+        if (!post.Atmosphere.Enabled && post.IndirectDiffuse == IndirectDiffuseMode.Directional)
+            WriteIrradiance(ref sample, post.AmbientIrradiance);
+        if (post.Background != BackgroundMode.Sky) return new() { sample = sample };
 
         var sky = post.Sky;
         var environment = new khaoz_render_environment_settings
         {
             flags = (uint)KHAOZ_RENDER_ENVIRONMENT_SKY,
             horizon_softness = sky.HorizonSoftness,
+            sample = sample,
         };
         if (sky.Anchor == SunAnchor.StylizedBackdrop) environment.flags |= (uint)KHAOZ_RENDER_ENVIRONMENT_STYLIZED_ANCHOR;
         if (sky.Horizon == SkyHorizon.World && sky.Anchor == SunAnchor.World)
@@ -134,15 +138,16 @@ internal static class NativeEnvironmentPacket
         Write(packed.ambient_color, new Vector4(lighting.Ambient, 1f));
         Write(packed.fill_color, new Vector4(directional ? Vector3.Zero : lighting.Fill, 1f));
         Write(packed.horizon_color, new Vector4(lighting.Horizon, 1f));
-        if (directional)
-        {
-            var irradiance = model.EvaluateIrradiance(height, frame);
-            Span<float> lanes = packed.irradiance_rgb;
-            var coefficients = MemoryMarshal.Cast<float, Vector3>(lanes);
-            for (int i = 0; i < coefficients.Length; i++)
-                coefficients[i] = irradiance.Coefficient(i);
-        }
+        if (directional) WriteIrradiance(ref packed, model.EvaluateIrradiance(height, frame));
         return packed;
+    }
+
+    static void WriteIrradiance(ref khaoz_render_atmosphere_sample sample, IrradianceSH irradiance)
+    {
+        Span<float> lanes = sample.irradiance_rgb;
+        var coefficients = MemoryMarshal.Cast<float, Vector3>(lanes);
+        for (int i = 0; i < coefficients.Length; i++)
+            coefficients[i] = irradiance.Coefficient(i);
     }
 
     internal static void PublishLighting(PixelPostProcessSettings post, in khaoz_render_environment_settings environment)

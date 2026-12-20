@@ -55,10 +55,11 @@ internal sealed class NativeSceneRenderer : IDisposable
     internal void Prepare(in FrameView view, in NativeFrameViewInputs inputs,
         IReadOnlyList<SceneInstances.Instance> instances, NativeRigidVisibility visibility,
         in NativeFrameSettings settings, NativeFrameFeatures features, ReadOnlySpan<LineRenderer.LineVertex> lines,
-        ReadOnlySpan<ModelRenderer.PointLightData> lights, in khaoz_render_point_cluster_view pointClusterView)
+        ReadOnlySpan<ModelRenderer.PointLightData> lights, in khaoz_render_point_cluster_view pointClusterView,
+        NativeScreenEffects effects)
     {
         var packet = _writer.Write(in view, in inputs, instances, visibility, in settings, features, lines, out _,
-            lights, in pointClusterView);
+            lights, in pointClusterView, effects);
         LastPacketDigest = _renderer.Prepare(packet);
         _viewport = (inputs.ViewportWidth, inputs.ViewportHeight);
     }

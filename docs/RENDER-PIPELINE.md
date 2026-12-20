@@ -170,7 +170,10 @@ sampler, which is what keeps the defaults exact on every backend and the default
 byte-identical. Every map tap goes through `materialSample`, which carries the temporal mip bias as a scale on the
 UV gradients, because a `bias` argument through the anisotropic sampler does not shift the LOD as it does through a
 trilinear one on Apple GPUs (see `docs/CROSS-PLATFORM.md`). A change of anisotropy is applied at `Begin` by rebuilding every live textured set through
-the same replacement transaction the shadow atlas uses. Appending the tail moved no existing binding number. It raised the
+the same replacement transaction the shadow atlas uses. When native recording is selected, the scene prepares
+the managed candidates first. Native replacement must succeed before the scene commits those candidates.
+A recoverable refusal keeps both samplers and all sets at the previous setting until the request changes.
+Appending the tail moved no existing binding number. It raised the
 heaviest pipeline's Vulkan dynamic uniform count to 7 of the floor of 8, and later material factors join the same
 block.
 

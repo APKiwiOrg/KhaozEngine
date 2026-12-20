@@ -1168,9 +1168,10 @@ jobs:
           grade='FullyQualifiedName~KhaozEngine.Tests.Gpu.NativeGradeFaultTests.'
           shadow='FullyQualifiedName~KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests.'
           atmosphere='FullyQualifiedName~KhaozEngine.Tests.Gpu.NativeAtmosphereFaultTests.'
+          effects='FullyQualifiedName~KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.'
           KHAOZ_NATIVE_VULKAN_LOADER="$RUNNER_TEMP/gpu-native/libkhaoz_gpu_wait_fixture.so" \
             dotnet vstest "$render/KhaozEngine.Render.Tests.dll" \
-            "/TestCaseFilter:$grade|$shadow|$atmosphere" \
+            "/TestCaseFilter:$grade|$shadow|$atmosphere|$effects" \
             "/ResultsDirectory:$results" '/Logger:trx;LogFileName=render-faults.trx'
           python3 -B native/scripts/check-required-tests.py "$results/render-faults.trx" --suite managed-gpu-render-faults
 

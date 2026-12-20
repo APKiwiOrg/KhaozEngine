@@ -5,6 +5,7 @@
 #include "p4_environment_passes.hpp"
 #include "p4_output_passes.hpp"
 #include "p4_post_chain.hpp"
+#include "p4_screen_effects.hpp"
 #include "point_light_pass.hpp"
 #include "point_shadow_pass.hpp"
 
@@ -14,6 +15,9 @@ namespace {
 pass_list production_passes(directional_shadow_pass*& shadows, point_shadow_pass*& point_shadows,
                             atmosphere_pass*& atmosphere) {
     pass_list passes;
+    auto snapshot = std::make_unique<transition_snapshot>();
+    const auto& frozen = *snapshot;
+    passes.push_back(std::move(snapshot));
     auto environment = std::make_unique<atmosphere_pass>();
     atmosphere = environment.get();
     passes.push_back(std::move(environment));
@@ -35,10 +39,12 @@ pass_list production_passes(directional_shadow_pass*& shadows, point_shadow_pass
     passes.push_back(std::make_unique<sky_background_pass>());
     passes.push_back(std::make_unique<p1_starfield>());
     passes.push_back(std::make_unique<p4_scene_resolve>(scene_resolve_stage::color));
+    passes.push_back(std::make_unique<distortion_pass>());
     passes.push_back(std::make_unique<p4_post_chain>(uniforms));
     passes.push_back(std::make_unique<p4_downsample>());
     passes.push_back(std::make_unique<p1_blit>(buffers));
     passes.push_back(std::make_unique<p1_lines>());
+    passes.push_back(std::make_unique<transition_overlay>(frozen));
     return passes;
 }
 

@@ -49,25 +49,27 @@ namespace KhaozEngine.Tests.Gpu
             return new GltfMesh(v, new ushort[] { 0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2 });
         }
 
+        internal static MeshHandle LoadGround(Scene3D s, int anisotropy)
+        {
+            s.Post.UseSmoothPreset();
+            s.Post.Hdr.Enabled = false;
+            s.Post.TransparentBackground = false;
+            s.Post.AmbientColor = new Color(0.25f, 0.25f, 0.25f, 1f);
+            s.Post.Quality.MaterialAnisotropy = anisotropy;
+            s.CameraOverride = new FlyCamera3D
+            {
+                Position = new Vector3(0f, 1.2f, 0f),
+                Pitch = -0.2f,
+                AspectRatio = (float)W / H,
+            };
+            return s.LoadMesh(Ground(), s.LoadTexture(Checker(), 256, 256));
+        }
+
         static byte[] Capture(int anisotropy)
         {
             MeshHandle ground = default;
             return Render3DSnapshot.Capture(W, H,
-                setup: s =>
-                {
-                    s.Post.UseSmoothPreset();
-                    s.Post.Hdr.Enabled = false;
-                    s.Post.TransparentBackground = false;
-                    s.Post.AmbientColor = new Color(0.25f, 0.25f, 0.25f, 1f);
-                    s.Post.Quality.MaterialAnisotropy = anisotropy;
-                    s.CameraOverride = new FlyCamera3D
-                    {
-                        Position = new Vector3(0f, 1.2f, 0f),
-                        Pitch = -0.2f,
-                        AspectRatio = (float)W / H,
-                    };
-                    ground = s.LoadMesh(Ground(), s.LoadTexture(Checker(), 256, 256));
-                },
+                setup: s => ground = LoadGround(s, anisotropy),
                 drawFrame: s => s.Draw(ground, Matrix4x4.Identity),
                 frames: 2);
         }

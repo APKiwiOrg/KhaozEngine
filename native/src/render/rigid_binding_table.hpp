@@ -51,11 +51,16 @@ inline constexpr auto rigid_binding_owners = [] {
     };
 }();
 
+struct rigid_material_bindings {
+    std::array<gfx::texture_handle, 4> maps{};
+    gfx::buffer_handle params{};
+};
+
 class rigid_binding_table {
   public:
     void publish(rigid_binding_owner owner, uint32_t slot, gfx::resource_binding resource);
     [[nodiscard]] uint64_t generation() const noexcept { return generation_; }
-    [[nodiscard]] auto for_material(gfx::texture_handle albedo, gfx::sampler_handle sampler) const
+    [[nodiscard]] auto for_material(const rigid_material_bindings& material, gfx::sampler_handle sampler) const
         -> std::array<gfx::resource_binding, rigid_binding_owners.size()>;
 
   private:

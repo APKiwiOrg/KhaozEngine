@@ -16,6 +16,11 @@ struct rigid_atmosphere_resources {
                                                      gfx::texture_usage::render_target | gfx::texture_usage::sampled};
 };
 
+struct rigid_material_set {
+    gfx::owned_handle<gfx::object_kind::resource_set> handle;
+    uint32_t overrides{};
+};
+
 class rigid_resources {
   public:
     static constexpr uint32_t frame_uniform_bytes = 1536;
@@ -34,12 +39,8 @@ class rigid_resources {
     [[nodiscard]] gfx::sampler_handle linear_sampler() const;
     [[nodiscard]] rigid_atmosphere_resources atmosphere() const;
     [[nodiscard]] gfx::texture_handle placeholder(uint32_t binding) const;
-    [[nodiscard]] gfx::owned_handle<gfx::object_kind::resource_set>
-    create_set(const program_table& programs, gfx::texture_handle albedo, gfx::sampler_handle sampler);
-    [[nodiscard]] gfx::owned_handle<gfx::object_kind::resource_set> create_set(const program_table& programs,
-                                                                               gfx::texture_handle albedo,
-                                                                               gfx::sampler_handle sampler,
-                                                                               const rigid_binding_table& bindings);
+    [[nodiscard]] rigid_material_set create_set(const program_table& programs, const rigid_material_bindings& material,
+                                                gfx::sampler_handle sampler, const rigid_binding_table& bindings);
 
   private:
     void ensure_layout(const program_table& programs);

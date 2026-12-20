@@ -166,6 +166,53 @@ TEST_SUITE("RenderTargetPipelines") {
         host.verify_and_close();
     }
 
+    TEST_CASE("ADiscardedCandidateLeavesThePublishedTargetsUnchanged") {
+        headless host;
+        {
+            pipelines_fixture context{host.id};
+            program_fixture program;
+            context.register_rows(std::span{&program.record, 1});
+            const auto layout = context.pipeline({program.id, program.variant}, rgba8).layout(0);
+            const auto first_buffer = context.gpu.create_buffer(16, gfx::buffer_usage::uniform);
+            const auto second_buffer = context.gpu.create_buffer(16, gfx::buffer_usage::uniform);
+            const std::array first{gfx::resource_binding{first_buffer.borrow().id(), 0, 16}};
+            const std::array second{gfx::resource_binding{second_buffer.borrow().id(), 0, 16}};
+            constexpr gfx::texture_desc half{6, 4, rgba8, sampled_target};
+            constexpr gfx::texture_desc quarter{3, 2, rgba8, sampled_target};
+            constexpr std::string_view set_name = "fixture.uniform";
+            constexpr std::string_view image_name = "fixture.image";
+
+            frame_target_cache published;
+            auto& live = published.ensure(context.gpu, p1_key);
+            const auto set = live.resource_set(set_name, layout, first).id();
+            const auto image = live.pass_texture(image_name, half);
+            const auto target = live.framebuffer(std::array{image}).id();
+            {
+                auto candidate = published;
+                auto& staged = candidate.ensure(context.gpu, p1_key);
+                CHECK(staged.generation() == live.generation());
+                CHECK(staged.attachment(frame_target::color).id() == live.attachment(frame_target::color).id());
+                CHECK(staged.resource_set(set_name, layout, first).id() == set);
+                CHECK(staged.resource_set(set_name, layout, second).id() != set);
+                const auto smaller = staged.pass_texture(image_name, quarter);
+                CHECK(smaller.id() != image.id());
+                CHECK(staged.framebuffer(std::array{smaller}).id() != target);
+                staged.release_resource_sets(set_name);
+                staged.release_pass_texture(image_name);
+            }
+            CHECK(live.resource_set(set_name, layout, first).id() == set);
+            CHECK(live.pass_texture(image_name, half).id() == image.id());
+            CHECK(live.framebuffer(std::array{image}).id() == target);
+
+            auto candidate = published;
+            const auto replaced = candidate.ensure(context.gpu, p1_key).resource_set(set_name, layout, second).id();
+            published = std::move(candidate);
+            CHECK(replaced != set);
+            CHECK(published.ensure(context.gpu, p1_key).resource_set(set_name, layout, second).id() == replaced);
+        }
+        host.verify_and_close();
+    }
+
     TEST_CASE("PipelineCacheSeparatesProgramVariantsAndOutputSignatures") {
         headless host;
         {

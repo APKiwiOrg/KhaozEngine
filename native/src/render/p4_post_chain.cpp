@@ -1,6 +1,7 @@
 #include "p4_post_chain.hpp"
 
 #include "gfx/error.hpp"
+#include "p4_screen_effects.hpp"
 #include "renderer_state.hpp"
 
 #include <new>
@@ -16,6 +17,8 @@ constexpr std::string_view bloom_b = "post.bloom.b";
 constexpr std::string_view grade_set = "post.tonemap.grade";
 constexpr std::array scene_input{recording_target{color}};
 constexpr std::array edge_inputs{recording_target{color}, recording_target{normal}, recording_target{depth_color}};
+constexpr std::array distortion_inputs{recording_target{color}, recording_target{distortion_field},
+                                       recording_target{normal}, recording_target{depth_color}};
 constexpr std::array ping_outputs{recording_target{ping_a}, recording_target{ping_b}};
 
 } // namespace
@@ -24,6 +27,9 @@ void post_uniform_upload::prepare(pass_context& context) {
     const auto gpu = context.renderer.gpu;
     for (const auto& hop : context.frame.images.filters.route.hops()) {
         switch (hop.filter) {
+        case post_filter::distortion:
+            apply.ensure(gpu);
+            break;
         case post_filter::bloom:
             bright.ensure(gpu);
             horizontal.ensure(gpu);
@@ -50,6 +56,9 @@ void post_uniform_upload::record(pass_context& context) {
     const auto& images = context.frame.images;
     for (const auto& hop : images.filters.route.hops()) {
         switch (hop.filter) {
+        case post_filter::distortion:
+            upload(context.commands, apply.buffer(), images.distortion.apply);
+            break;
         case post_filter::bloom:
             upload(context.commands, bright.buffer(), images.filters.bloom.bright);
             upload(context.commands, horizontal.buffer(), images.filters.bloom.horizontal);
@@ -76,6 +85,7 @@ void post_uniform_upload::record(pass_context& context) {
 }
 
 void post_uniform_upload::abandon() noexcept {
+    apply.abandon();
     tone.abandon();
     edge.abandon();
     palette.abandon();
@@ -91,8 +101,10 @@ pass_access p4_post_chain::access(const pass_context& context) const {
     if (hops.empty())
         return {};
     const bool outline = (context.frame.post.flags & KHAOZ_RENDER_POST_OUTLINE) != 0;
-    return {outline ? std::span<const recording_target>{edge_inputs} : scene_input,
-            std::span{ping_outputs}.first(hops.size() == 1 ? 1 : 2)};
+    auto inputs = outline ? std::span<const recording_target>{edge_inputs} : scene_input;
+    if (hops.front().filter == post_filter::distortion)
+        inputs = std::span{distortion_inputs}.first(outline ? 4 : 2);
+    return {inputs, std::span{ping_outputs}.first(hops.size() == 1 ? 1 : 2)};
 }
 
 void p4_post_chain::prepare(pass_context& context) {
@@ -115,6 +127,10 @@ void p4_post_chain::prepare_hop(pass_context& context, const post_hop& hop) {
     const auto linear = binding{context.renderer.rigid.linear_sampler().id()};
     const auto point = binding{context.renderer.rigid.point_sampler().id()};
     switch (hop.filter) {
+    case post_filter::distortion:
+        add_draw(context, {"post.distortionApply", {}}, "post.distortionApply", output,
+                 std::array{input, binding{targets.texture(distortion_field).id()}, linear, uniforms_.apply.binding()});
+        break;
     case post_filter::bloom:
         prepare_bloom(context, hop);
         break;

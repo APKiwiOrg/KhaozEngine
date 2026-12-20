@@ -41,9 +41,10 @@ public sealed class IndirectDiffuseGoldenTests : IClassFixture<AtmosphereGoldenS
 
     byte[] Capture(IndirectDiffuseMode mode)
     {
-        if (_box.Generation == 0) _box = _fixture.Scene.LoadMesh(MeshPrimitives.Box());
         byte[] rgba = _fixture.CaptureEffects(scene =>
         {
+            if (_box.Generation == 0 || _fixture.CaptureOverride is not null)
+                _box = scene.LoadMesh(MeshPrimitives.Box());
             _fixture.TimeOfDay = .5f;
             scene.Post.Atmosphere.Enabled = true;
             scene.Post.IndirectDiffuse = mode;

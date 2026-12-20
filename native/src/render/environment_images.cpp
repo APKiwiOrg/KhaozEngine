@@ -182,10 +182,8 @@ void environment_images::pack(const khaoz_render_frame_view& view, const khaoz_r
         std::ranges::copy(sample.key_color, std::begin(post.key_color));
         std::ranges::copy(sample.ambient_color, std::begin(post.ambient_color));
         std::ranges::copy(sample.fill_color, std::begin(post.fill_color));
-        std::ranges::copy(sample.irradiance_rgb, irradiance.begin());
-    } else {
-        irradiance = {};
     }
+    std::ranges::copy(environment.sample.irradiance_rgb, irradiance.begin());
 }
 
 bool environment_images::image(uint32_t kind, std::span<const std::byte>& bytes) const noexcept {

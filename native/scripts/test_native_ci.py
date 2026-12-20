@@ -471,7 +471,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads")
         scissor_handoff = ("KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests."
                            "ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)")
-        for suite, expected_count in (("metal-native-renderer", 126), ("vulkan-native-renderer", 127)):
+        for suite, expected_count in (("metal-native-renderer", 148), ("vulkan-native-renderer", 149)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertIn(scissor_handoff, cases)
@@ -496,7 +496,26 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
     def test_renderer_fault_receipt_requires_each_scenario(self):
         suite = "managed-gpu-render-faults"
         cases = [
+            "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
+            "RefusedMaterialSamplerKeepsBothReceiverSetsUntilRequestChanges(requested: 4)",
+            "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
+            "DisablingShadowsReleasesMaskedAlbedoAfterCompletion(discardRecord: False)",
+            "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
+            "DisablingShadowsReleasesMaskedAlbedoAfterCompletion(discardRecord: True)",
             "KhaozEngine.Tests.Gpu.NativeGradeFaultTests.GradeSetRefusalKeepsPlainToneUntilTheLookChanges(extent: 64)",
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            "RefusedTargetReplacementKeepsTheGenerationAndEndsTheCaptureSource(extent: 32)",
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FailedFieldReplacementKeepsFullQuality(fault: 75)",
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FailedFieldReplacementKeepsFullQuality(fault: 106)",
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            "RefusedQueueWithdrawalKeepsTheRecordedBindings(withdrawalFault: 109)",
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FailedFirstCaptureReleasesItsSnapshot(extent: 32)",
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f"RefusedResizeFallsBackOnBothRenderers(resized: 40, retried: {retried}, fault: {fault})"
+                for retried in (40, 32)
+                for fault in (75, 106)
+            ),
             "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
             "FailedAtlasReplacementKeepsTheLiveProfileAndReceiverImage(resolution: 512, cascades: 2)",
             "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
@@ -809,7 +828,8 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         self.assertIn("FullyQualifiedName~KhaozEngine.Tests.Gpu.NativeGradeFaultTests.", step)
         self.assertIn("FullyQualifiedName~KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests.", step)
         self.assertIn("FullyQualifiedName~KhaozEngine.Tests.Gpu.NativeAtmosphereFaultTests.", step)
-        self.assertIn('"/TestCaseFilter:$grade|$shadow|$atmosphere"', step)
+        self.assertIn("FullyQualifiedName~KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.", step)
+        self.assertIn('"/TestCaseFilter:$grade|$shadow|$atmosphere|$effects"', step)
         self.assertIn("'/Logger:trx;LogFileName=render-faults.trx'", step)
         self.assertIn('"$results/render-faults.trx" --suite managed-gpu-render-faults', step)
         self.assertLess(linux.index("- name: 'Test: native GPU scene preflight'"), linux.index(name))

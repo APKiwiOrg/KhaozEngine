@@ -27,7 +27,7 @@ internal readonly record struct TileJournalBatch(ImmutableArray<TileJournalEntry
 {
     internal ImmutableArray<TilePatchAction> Projections { get; init; }
     internal bool HasOmissions { get; init; }
-    internal static TileJournalBatch Empty => new([]);
+    internal khaoz_worldstore_change_cause? OrderCause { get; init; }
 }
 
 internal readonly record struct TileCommit(khaoz_tiles_publication_info Info, ImmutableArray<TileJournalPair> Included,

@@ -65,7 +65,9 @@ internal static unsafe class TilePatchWriter
                 header = header, header_bytes = (uint)image.Header.Length,
                 catalog_action = (byte)action, catalog_covered = (byte)(image.CatalogAction == TileBlockAction.Keep ? 0 : 1),
                 catalog = selected, catalog_bytes = (uint)catalog.Length,
-                all_residents = (byte)(image.AllResidents && !batch.HasOmissions ? 1 : 0),
+                all_residents = (byte)(batch.OrderCause.HasValue ? 1 : 0),
+                has_order_cause = (byte)(batch.OrderCause.HasValue ? 1 : 0),
+                order_cause = (byte)batch.OrderCause.GetValueOrDefault(),
                 regions = input, region_count = (uint)count,
             };
             khaoz_tiles_publication_info info;
@@ -85,6 +87,13 @@ internal static unsafe class TilePatchWriter
     private static Dictionary<RegionCoord, TilePatchAction> Validate(TileLiveImage image, in TileJournalBatch batch,
         out ImmutableArray<TileJournalPair> included)
     {
+        // A batch that publishes resident order carries the order cause. Native has no default for it.
+        if (batch.OrderCause is not { } order)
+        {
+            if (image.AllResidents && !batch.HasOmissions) throw new TileAdmissionException(KHAOZ_TILES_INCOMPLETE_SCOPE);
+        }
+        else if (!image.AllResidents || batch.HasOmissions || !Enum.IsDefined(order))
+            throw new ArgumentException("Order cause does not match captured coverage.", nameof(batch));
         var selected = new Dictionary<RegionCoord, TilePatchAction>();
         var pairs = ImmutableArray.CreateBuilder<TileJournalPair>(batch.Entries.AsSpan().Length);
         foreach (var entry in batch.Entries.AsSpan())

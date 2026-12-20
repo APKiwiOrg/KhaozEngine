@@ -50,7 +50,11 @@ public sealed unsafe class TilePatchTests
         foreach (var key in image.Index.SourceKeys)
             if (image.Index.Region(key) is null && !Array.Exists(entries, entry => entry.Key == key))
                 compared.Add(TilePatchAction.Compare(key));
-        return new([.. entries], previous) { Projections = compared.ToImmutable() };
+        return new([.. entries], previous)
+        {
+            Projections = compared.ToImmutable(),
+            OrderCause = image.AllResidents ? khaoz_worldstore_change_cause.KHAOZ_WORLDSTORE_EDIT : null,
+        };
     }
 
     internal static khaoz_tiles_admission_result Check(ulong lease, khaoz_tiles_requirement request)
@@ -79,8 +83,13 @@ public sealed unsafe class TilePatchTests
         var doc = new TileWorldDocument();
         var a = new TileWorldCatalogs();
         var image = TileLiveImage.Capture(doc, a, TileReadScope.Full);
-        var initial = TilePatchWriter.Apply(token, image, TileJournalBatch.Empty, 0);
-        var swapped = TilePatchWriter.Apply(other, image, TileJournalBatch.Empty, 0);
+        TileCommit Publish(TileWorldCatalogs? selected, TileCommit previous, ulong expected)
+        {
+            var captured = TileLiveImage.Capture(doc, selected, TileReadScope.Full);
+            return TilePatchWriter.Apply(token, captured, Standalone(captured, previous), expected);
+        }
+        var initial = TilePatchWriter.Apply(token, image, Standalone(image), 0);
+        var swapped = TilePatchWriter.Apply(other, image, Standalone(image), 0);
         Assert.Equal(initial.Info.generation, swapped.Info.generation);
         Assert.Equal(token, initial.Info.lineage);
         Assert.NotEqual(0UL, initial.Info.binding);
@@ -88,28 +97,25 @@ public sealed unsafe class TilePatchTests
         var catalog = Request(initial, KHAOZ_TILES_CATALOG);
         Assert.Equal(KHAOZ_TILES_WRONG_LINEAGE, Assert.Throws<TileAdmissionException>(() =>
             Check(old.lease, Request(swapped, KHAOZ_TILES_CATALOG))).Reason);
-        var unchanged = TilePatchWriter.Apply(token, TileLiveImage.Capture(doc, a, TileReadScope.Full),
-            new([], initial), old.generation);
+        var unchanged = Publish(a, initial, old.generation);
         Assert.Equal(initial.Info.generation, unchanged.Info.generation);
         Assert.Equal(initial.Info.binding, unchanged.Info.binding);
         Assert.Equal(KHAOZ_TILES_STALE_BASE, Assert.Throws<TileAdmissionException>(() =>
-            TilePatchWriter.Apply(token, image, TileJournalBatch.Empty, old.generation)).Reason);
+            TilePatchWriter.Apply(token, image, Standalone(image), old.generation)).Reason);
         Assert.Equal(KHAOZ_TILES_WRONG_BINDING, Assert.Throws<TileAdmissionException>(() =>
-            TilePatchWriter.Apply(token, image, new([], initial with { Selection = null }), old.generation)).Reason);
+            Publish(a, initial with { Selection = null }, old.generation)).Reason);
         using var retained = Lease(token, out var afterRefusal);
         Assert.Equal(old.generation, afterRefusal.generation);
         Assert.Equal(old.generation, Check(afterRefusal.lease, catalog).generation);
-        var replacement = TilePatchWriter.Apply(token, TileLiveImage.Capture(doc, new(), TileReadScope.Full),
-            new([], unchanged), old.generation);
+        var replacement = Publish(new(), unchanged, old.generation);
         Assert.NotEqual(initial.Info.binding, replacement.Info.binding);
         using var current = Lease(token, out var newer);
         Assert.Equal(KHAOZ_TILES_WRONG_BINDING, Assert.Throws<TileAdmissionException>(() =>
             Check(newer.lease, catalog)).Reason);
         Assert.Equal(newer.generation, Check(newer.lease, Request(replacement, KHAOZ_TILES_CATALOG)).generation);
-        var cleared = TilePatchWriter.Apply(token, TileLiveImage.Capture(doc, null, TileReadScope.Full),
-            new([], replacement), newer.generation);
+        var cleared = Publish(null, replacement, newer.generation);
         Assert.Equal(0UL, cleared.Info.binding);
-        var restored = TilePatchWriter.Apply(token, image, new([], cleared), cleared.Info.generation);
+        var restored = TilePatchWriter.Apply(token, image, Standalone(image, cleared), cleared.Info.generation);
         Assert.NotEqual(initial.Info.binding, restored.Info.binding);
         Assert.NotEqual(replacement.Info.binding, restored.Info.binding);
         first.Dispose();
@@ -194,7 +200,7 @@ public sealed unsafe class TilePatchTests
             new([first, last with { Resident = TileBlockAction.Clear }]), 0));
         var full = TileLiveImage.Capture(doc, null, TileReadScope.Full);
         Assert.Throws<ArgumentException>(() => TilePatchWriter.Apply(token, full,
-            new([last with { Key = missing, Resident = TileBlockAction.Keep }]), 0));
+            Standalone(full, default, last with { Key = missing, Resident = TileBlockAction.Keep }), 0));
         var applied = TilePatchWriter.Apply(token, image, new([first, last]), 0);
         Assert.Equal(new TileJournalPair[] { new(a, 2), new(b, 9) }, applied.Included.ToArray());
         Assert.Equal(KHAOZ_TILES_STALE_BASE, Assert.Throws<TileAdmissionException>(() =>

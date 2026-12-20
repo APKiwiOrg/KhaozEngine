@@ -391,6 +391,10 @@ typedef struct khaoz_tiles_patch_desc {
     uint8_t all_residents;
     uint8_t catalog_action;
     uint8_t catalog_covered;
+    /* order_cause is a khaoz_worldstore_change_cause. It is required with all_residents and refused without it. */
+    uint8_t has_order_cause;
+    uint8_t order_cause;
+    uint8_t reserved[6];
 } khaoz_tiles_patch_desc;
 
 typedef struct khaoz_tiles_publication_info {

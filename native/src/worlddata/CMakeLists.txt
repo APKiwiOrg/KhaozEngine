@@ -166,7 +166,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesCatalog 2 --test-suite=tiles_catalog)
     khaoz_add_doctest(worlddata.TilesLive 2 --test-suite=tiles_live)
     khaoz_add_doctest(worlddata.TilesIdentity 5 --test-suite=tiles_identity)
-    khaoz_add_doctest(worlddata.TilesPatch 7 --test-suite=tiles_patch)
+    khaoz_add_doctest(worlddata.TilesPatch 8 --test-suite=tiles_patch)
     khaoz_add_doctest(worlddata.TilesFormat 6 --test-suite=tiles_format)
     set_tests_properties(worlddata.TilesIdentity worlddata.TilesFormat worlddata.TilesPatch worlddata.TilesLive worlddata.TilesCatalog worlddata.TilesManifest worlddata.TilesMetadata worlddata.TilesRegions worlddata.TilesSchema
                          PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")

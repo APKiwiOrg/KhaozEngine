@@ -33,6 +33,7 @@ internal sealed class TileResidencyJournal
     private Dictionary<RegionCoord, Delta>? _outstanding;
     private RegionCoord[]? _residentOrder;
     private RegionCoord[]? _sourceOrder;
+    private khaoz_worldstore_change_cause? _orderCause, _capturedOrderCause;
     private ulong _serial;
 
     internal TileResidencyJournal(TileWorldDocument document, TileLiveIndex? initial = null)
@@ -78,8 +79,15 @@ internal sealed class TileResidencyJournal
         foreach (var region in written) Record(region.Coord, TileTransition.Compare);
     }
 
-    private void Add(RegionCoord key, Delta next) =>
+    private void Add(RegionCoord key, Delta next)
+    {
+        if (next.Order) _orderCause = Net(_orderCause, next.Cause);
         _pending[key] = _pending.TryGetValue(key, out var earlier) ? next.After(earlier) : next;
+    }
+
+    private static khaoz_worldstore_change_cause? Net(khaoz_worldstore_change_cause? earlier,
+        khaoz_worldstore_change_cause? later) =>
+        earlier == KHAOZ_WORLDSTORE_EDIT || later == KHAOZ_WORLDSTORE_EDIT ? KHAOZ_WORLDSTORE_EDIT : earlier ?? later;
 
     internal TileJournalBatch Capture(in TileReadScope scope) =>
         CaptureImage(TileLiveImage.Capture(_document, null, scope));
@@ -92,6 +100,8 @@ internal sealed class TileResidencyJournal
             foreach (var (key, earlier) in _outstanding)
                 _pending[key] = _pending.TryGetValue(key, out var next) ? next.After(earlier) : earlier;
         _outstanding = null;
+        _orderCause = Net(_capturedOrderCause, _orderCause);
+        _capturedOrderCause = null;
         CompareCurrent(scope, image.Index);
 
         bool publishOrder = scope.AllResidents;
@@ -130,7 +140,10 @@ internal sealed class TileResidencyJournal
         var batch = new TileJournalBatch(entries.ToImmutable())
         {
             Projections = projections.ToImmutable(), HasOmissions = remaining.Count != 0,
+            // Only residency transitions make an order change a residency change. Any other difference is an edit.
+            OrderCause = publishOrder ? _orderCause ?? KHAOZ_WORLDSTORE_EDIT : null,
         };
+        if (publishOrder) (_capturedOrderCause, _orderCause) = (_orderCause, null);
         _pending = remaining;
         _outstanding = outstanding.Count == 0 ? null : outstanding;
         return batch;
@@ -214,6 +227,7 @@ internal sealed class TileResidencyJournal
                     _outstanding.Remove(pair.Key);
             if (_outstanding.Count == 0) _outstanding = null;
         }
+        if (scope.AllResidents) _capturedOrderCause = null;
         Adopt(scope, adopted.Index);
     }
 }

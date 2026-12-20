@@ -23,6 +23,8 @@ std::optional<std::string_view> payload(const void* data, uint32_t count) {
 khaoz_status decode(const fp::FpScope& scope, const khaoz_tiles_patch_desc& d, patch_image& image,
                     refusal_detail& error) {
     if (d.tag != KHAOZ_TILES_TRUSTED_LIVE || d.all_residents > 1 || d.catalog_covered > 1 ||
+        d.has_order_cause != d.all_residents || d.order_cause > (d.has_order_cause ? KHAOZ_WORLDSTORE_RESIDENCY : 0) ||
+        std::ranges::any_of(d.reserved, [](uint8_t value) { return value != 0; }) ||
         (!d.catalog_covered && d.catalog_action != KHAOZ_TILES_KEEP) || !valid_span(d.header, d.header_bytes) ||
         !valid_span(d.catalog, d.catalog_bytes) || !valid_span(d.regions, d.region_count))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
@@ -161,7 +163,9 @@ bool stage_rows(transaction& tx, const version& previous, const khaoz_tiles_patc
         return false;
     };
     std::vector<region_coord> order;
-    std::optional<change_cause> order_cause, source_cause;
+    // Only the journal knows why order changed across batches. An edit row that changes membership still wins.
+    auto order_cause = static_cast<change_cause>(d.order_cause);
+    std::optional<change_cause> source_cause;
     next.all_residents = image.all_residents;
     std::set<block_key> touched;
     for (size_t i = 0; i < image.regions.size(); ++i) {
@@ -172,8 +176,8 @@ bool stage_rows(transaction& tx, const version& previous, const khaoz_tiles_patc
         const auto source = tile_key(source_kind, row.coord);
         const auto cause = static_cast<change_cause>(delta.cause);
         const bool was_resident = previous.find(key) != nullptr;
-        if (row.body.has_value() != was_resident && order_cause != change_cause::edit)
-            order_cause = cause;
+        if (row.body.has_value() != was_resident && cause == change_cause::edit)
+            order_cause = change_cause::edit;
         if (delta.source_action != KHAOZ_TILES_KEEP && source_cause != change_cause::edit)
             source_cause = cause;
         const auto* known = image.header ? image.header->find_region(row.coord.rx, row.coord.rz) : nullptr;
@@ -221,7 +225,7 @@ bool stage_rows(transaction& tx, const version& previous, const khaoz_tiles_patc
                 !touched.contains(tile_key(region_kind, {entry.key.x, entry.key.z})))
                 return false;
         }
-        tx.set(tile_key(order_kind), std::move(order), order_cause.value_or(change_cause::edit));
+        tx.set(tile_key(order_kind), std::move(order), order_cause);
     }
     if (image.header) {
         if (image.header->format_version != 1 || image.header->source_name != manifest_text(std::string{}))

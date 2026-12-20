@@ -41,6 +41,12 @@ only at adoption. A patch refused before its commit leaves it with the current p
 and the retry reuses the pending observations. A keyed publication carries the selected
 region's change cause and source action even while its position in the global order remains
 pending. An edit wins over a load or unload of the same region in one batch.
+The journal also keeps one net cause for the resident order since the last publication that
+covered it. Loads and unloads alone make it a residency change. Any creation, deletion,
+restore or reorder makes it an edit. The first patch that covers all residents carries that
+cause, and the journal clears it only when that publication is adopted. A patch that covers
+all residents without an order cause fails before publication with
+`KHAOZ_TILES_INCOMPLETE_SCOPE`.
 The writer stages every row and every unloaded hash the header lists with the action and
 cause its batch names. A row or listed hash the batch leaves unnamed, or a resident row named
 without an upsert, fails before publication with `KHAOZ_TILES_INCOMPLETE_SCOPE` and the region

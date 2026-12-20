@@ -511,6 +511,21 @@ internal unsafe partial struct khaoz_tiles_patch_desc
 
     [NativeTypeName("uint8_t")]
     public byte catalog_covered;
+
+    [NativeTypeName("uint8_t")]
+    public byte has_order_cause;
+
+    [NativeTypeName("uint8_t")]
+    public byte order_cause;
+
+    [NativeTypeName("uint8_t[6]")]
+    public _reserved_e__FixedBuffer reserved;
+
+    [InlineArray(6)]
+    public partial struct _reserved_e__FixedBuffer
+    {
+        public byte e0;
+    }
 }
 
 internal partial struct khaoz_tiles_publication_info

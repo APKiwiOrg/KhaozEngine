@@ -42,13 +42,18 @@ struct patch_fixture {
         desc.abi_version = KHAOZ_NATIVE_ABI_VERSION;
         desc.lineage = 45;
         desc.tag = KHAOZ_TILES_TRUSTED_LIVE;
-        desc.all_residents = 1;
+        residents(true);
         desc.header = data_of(header);
         desc.header_bytes = static_cast<uint32_t>(header.size());
         desc.regions = rows.data();
         desc.region_count = 2;
         body<0>(1);
         body<1>(7);
+    }
+
+    void residents(bool all, uint8_t cause = KHAOZ_WORLDSTORE_EDIT) {
+        desc.all_residents = desc.has_order_cause = all ? 1 : 0;
+        desc.order_cause = all ? cause : 0;
     }
 
     template <uint32_t index> void body(int16_t height, bool complete = true) {
@@ -128,7 +133,7 @@ TEST_CASE("AtomicCoverageAndSelectionMatchPublicationContract" * doctest::test_s
     CHECK_FALSE(admit(*first, request(KHAOZ_TILES_WORLD_IDENTITY)).reason.has_value());
     record(*first, KHAOZ_TILES_WORLD_IDENTITY);
     fixture.body<1>(37);
-    fixture.desc.all_residents = 0;
+    fixture.residents(false);
     fixture.desc.region_count = 1;
     REQUIRE(fixture.apply(KHAOZ_TILES_KEEP) == KHAOZ_OK);
     auto scoped = fixture.owner->lease_current();
@@ -139,7 +144,7 @@ TEST_CASE("AtomicCoverageAndSelectionMatchPublicationContract" * doctest::test_s
     CHECK(changed.front().key == tile_key(admission_kind));
     record(*scoped, KHAOZ_TILES_WORLD_IDENTITY);
     record(*first, KHAOZ_TILES_WORLD_IDENTITY);
-    fixture.desc.all_residents = 1;
+    fixture.residents(true);
     fixture.desc.region_count = 2;
     REQUIRE(fixture.apply(KHAOZ_TILES_KEEP) == KHAOZ_OK);
     record(*fixture.owner->lease_current(), KHAOZ_TILES_WORLD_IDENTITY);
@@ -224,7 +229,7 @@ TEST_CASE("ContradictoryLiveMembershipRefusesTheCoordinateWithoutPublication" * 
     const auto unloaded = encode_manifest_rows(with_unloaded_b());
     auto& b = f.rows[1];
     SUBCASE("source removal without a header") {
-        d.all_residents = 0;
+        f.residents(false);
         d.header = nullptr;
         d.header_bytes = 0;
         b = {};
@@ -232,7 +237,7 @@ TEST_CASE("ContradictoryLiveMembershipRefusesTheCoordinateWithoutPublication" * 
         b.source_action = KHAOZ_TILES_REMOVE;
     }
     SUBCASE("source removal with a retained resident") {
-        d.all_residents = 0;
+        f.residents(false);
         b = {};
         b.rx = 1;
         b.source_action = KHAOZ_TILES_REMOVE;
@@ -242,7 +247,7 @@ TEST_CASE("ContradictoryLiveMembershipRefusesTheCoordinateWithoutPublication" * 
         d.header_bytes = static_cast<uint32_t>(unloaded.size());
     }
     SUBCASE("unloaded header entry overlaps an omitted resident") {
-        d.all_residents = 0;
+        f.residents(false);
         d.region_count = 1;
         d.header = data_of(unloaded);
         d.header_bytes = static_cast<uint32_t>(unloaded.size());
@@ -293,7 +298,9 @@ TEST_CASE("ResidencyRemovalAndUnloadedDeletePreserveCausesAndRevisions" * doctes
     b.action = KHAOZ_TILES_REMOVE;
     b.source_action = KHAOZ_TILES_UPSERT;
     b.cause = KHAOZ_WORLDSTORE_RESIDENCY;
+    f.residents(true, KHAOZ_WORLDSTORE_RESIDENCY);
     REQUIRE(f.apply() == KHAOZ_OK);
+    f.residents(true);
     auto unloaded = f.owner->lease_current();
     const auto membership = request(KHAOZ_TILES_MEMBERSHIP);
     CHECK(admit(*unloaded, membership).value.membership == KHAOZ_TILES_UNLOADED);
@@ -335,6 +342,64 @@ TEST_CASE("ResidencyRemovalAndUnloadedDeletePreserveCausesAndRevisions" * doctes
     REQUIRE(current);
     CHECK(current->generation() > initial->generation());
     CHECK(admit(*loaded, membership).value.membership == KHAOZ_TILES_RESIDENT);
+}
+
+TEST_CASE("ResidentOrderTakesTheDescriptorCauseUnlessAnEditRowChangesMembership" * doctest::test_suite("tiles_patch")) {
+    patch_fixture f;
+    REQUIRE(f.apply() == KHAOZ_OK);
+    const auto initial = f.owner->lease_current();
+    const auto order_cause = [&](const version& before) -> std::optional<change_cause> {
+        const auto changes = diff(before, *f.owner->lease_current());
+        const auto it = std::ranges::find(changes, tile_key(order_kind), &change_entry::key);
+        return it == changes.end() ? std::nullopt : std::optional(it->cause);
+    };
+    auto& b = f.rows[1];
+    const auto remove_b = [&](uint8_t cause) {
+        b = {};
+        b.rx = 1;
+        b.action = KHAOZ_TILES_REMOVE;
+        b.cause = cause;
+    };
+    SUBCASE("a full patch after a scoped removal publishes the descriptor cause") {
+        remove_b(KHAOZ_WORLDSTORE_RESIDENCY);
+        f.residents(false);
+        REQUIRE(f.apply() == KHAOZ_OK);
+        const auto scoped = f.owner->lease_current();
+        CHECK_FALSE(order_cause(*initial));
+        f.desc.region_count = 1;
+        auto expected = change_cause::residency;
+        SUBCASE("residency") {}
+        SUBCASE("edit") { expected = change_cause::edit; }
+        f.residents(true, static_cast<uint8_t>(expected));
+        REQUIRE(f.apply() == KHAOZ_OK);
+        CHECK(order_cause(*scoped) == expected);
+    }
+    SUBCASE("an edit row that changes membership overrides a residency descriptor") {
+        remove_b(KHAOZ_WORLDSTORE_EDIT);
+        f.residents(true, KHAOZ_WORLDSTORE_RESIDENCY);
+        REQUIRE(f.apply() == KHAOZ_OK);
+        CHECK(order_cause(*initial) == change_cause::edit);
+    }
+    SUBCASE("an unchanged order publishes nothing") {
+        f.residents(true, KHAOZ_WORLDSTORE_RESIDENCY);
+        REQUIRE(f.apply() == KHAOZ_OK);
+        CHECK(f.info.generation == initial->generation());
+        CHECK_FALSE(order_cause(*initial));
+    }
+    SUBCASE("a missing or invalid cause fails before publication") {
+        f.body<1>(37);
+        SUBCASE("missing with all residents") { f.desc.has_order_cause = 0; }
+        SUBCASE("unknown cause") { f.desc.order_cause = KHAOZ_WORLDSTORE_RESIDENCY + 1; }
+        SUBCASE("unknown presence") { f.desc.has_order_cause = 2; }
+        SUBCASE("present without all residents") { f.desc.all_residents = 0; }
+        SUBCASE("cause without presence") {
+            f.residents(false);
+            f.desc.order_cause = KHAOZ_WORLDSTORE_RESIDENCY;
+        }
+        SUBCASE("reserved") { f.desc.reserved[5] = 1; }
+        CHECK(f.apply() == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(f.owner->lease_current()->generation() == initial->generation());
+    }
 }
 
 TEST_CASE("ReloadRequiresSourceTombstoneBeforeResidentDeletion" * doctest::test_suite("tiles_patch")) {

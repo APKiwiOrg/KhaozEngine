@@ -297,7 +297,7 @@ void check_live_identity(identity_store& store, const trace::frame& frame, std::
     patch.tag = KHAOZ_TILES_TRUSTED_LIVE;
     patch.lineage = store.doc.token;
     patch.catalog_action = KHAOZ_TILES_UPSERT;
-    patch.catalog_covered = patch.all_residents = 1;
+    patch.catalog_covered = patch.all_residents = patch.has_order_cause = 1;
     patch.header = bytes_of(rows);
     patch.header_bytes = byte_count(rows);
     patch.catalog = bytes_of(catalog_rows);

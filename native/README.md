@@ -1626,6 +1626,13 @@ Original file loads retain their own verification hashes independently of this l
 Each key has one net cause. A manifest identity edit such as a rename takes precedence
 over a simultaneous residency change on the manifest. The resident and source keys keep
 their own causes. An unchanged comparison retains the generation.
+A patch that covers all residents carries the cause of the resident order block in
+`has_order_cause` and `order_cause`, because an order can change through loads and unloads
+published by earlier scoped patches and only the journal knows that history. Native publishes
+a changed order with that cause. A row with an edit cause that adds or removes a resident in
+the same patch makes it an edit. A missing cause with all residents, a cause without them,
+an unknown value or a nonzero reserved byte returns `KHAOZ_ERROR_INVALID_ARGUMENT` before
+anything is staged.
 The managed comparison journal freezes the coordinate and serial of each included
 transition. A scoped patch stages the selected keys with their net actions and causes
 even when it cannot establish global resident order. A load that needs a source hash

@@ -134,7 +134,7 @@ public sealed unsafe class TileLayoutTests
             (nameof(khaoz_tiles_patch_region.source_action), 37),
             (nameof(khaoz_tiles_patch_region.cause), 38),
             (nameof(khaoz_tiles_patch_region.reserved), 39));
-        CheckLayout<khaoz_tiles_patch_desc>(72, 8,
+        CheckLayout<khaoz_tiles_patch_desc>(80, 8,
             (nameof(khaoz_tiles_patch_desc.byte_size), 0),
             (nameof(khaoz_tiles_patch_desc.abi_version), 4),
             (nameof(khaoz_tiles_patch_desc.lineage), 8),
@@ -149,7 +149,10 @@ public sealed unsafe class TileLayoutTests
             (nameof(khaoz_tiles_patch_desc.tag), 68),
             (nameof(khaoz_tiles_patch_desc.all_residents), 69),
             (nameof(khaoz_tiles_patch_desc.catalog_action), 70),
-            (nameof(khaoz_tiles_patch_desc.catalog_covered), 71));
+            (nameof(khaoz_tiles_patch_desc.catalog_covered), 71),
+            (nameof(khaoz_tiles_patch_desc.has_order_cause), 72),
+            (nameof(khaoz_tiles_patch_desc.order_cause), 73),
+            (nameof(khaoz_tiles_patch_desc.reserved), 74));
         CheckLayout<khaoz_tiles_publication_info>(32, 8,
             (nameof(khaoz_tiles_publication_info.lineage), 0),
             (nameof(khaoz_tiles_publication_info.generation), 8),

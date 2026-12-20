@@ -907,6 +907,7 @@
         "KhaozEngine.Tests.WorldData.TileResidencyTests.IncompleteInventoryCannotAdoptResidentOrder",
         "KhaozEngine.Tests.WorldData.TileResidencyTests.KeyedAttachPublishesResidencyBeforeOrderIsAdopted",
         "KhaozEngine.Tests.WorldData.TileResidencyTests.KeyedReloadRequiresHeaderAndRemovesTheAdoptedSourceWithResidencyCause",
+        "KhaozEngine.Tests.WorldData.TileResidencyTests.ResidentOrderCarriesTheJournalsNetCauseAcrossBatchesAndRetries",
         "KhaozEngine.Tests.WorldData.WorldstoreAbiTests.ChangesBetweenLeasesOfAnEmptyDocumentAreEmpty",
         "KhaozEngine.Tests.WorldData.WorldstoreAbiTests.DocumentLeaseAndReleaseRoundTrip"
       ]

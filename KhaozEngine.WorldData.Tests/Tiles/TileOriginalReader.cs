@@ -220,9 +220,9 @@ internal sealed unsafe class TileOriginalReader : IDisposable
         {
             var context = TileOriginalCatalogReader.Context(current.Lineage, current.Catalog);
             if (kind == khaoz_tiles_identity_kind.KHAOZ_TILES_IDENTITY_CATALOGS)
-                return TileIdentity.Read(lease, context, kind, null, default);
+                return TileIdentityDigest.Read(lease, context, kind, null, default);
             var (header, loaded) = CopyManifest(lease, current.Lineage);
-            return TileIdentity.Read(lease, context, kind, header, loaded);
+            return TileIdentityDigest.Read(lease, context, kind, header, loaded);
         });
     }
 

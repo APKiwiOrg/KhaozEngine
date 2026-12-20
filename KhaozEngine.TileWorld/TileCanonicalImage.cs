@@ -41,7 +41,7 @@ internal sealed unsafe class TileCanonicalImage
     }
 }
 
-internal static unsafe class TileIdentity
+internal static unsafe class TileIdentityDigest
 {
     internal static string Read(ulong lease, khaoz_tiles_read_context context, khaoz_tiles_identity_kind kind,
         TileManifestRows? header, ReadOnlySpan<bool> loaded)

@@ -103,7 +103,7 @@ internal sealed class TileLiveImage
     }
 
     internal string ReadIdentity(ulong lease, TileCommit commit, khaoz_tiles_identity_kind kind) =>
-        TileIdentity.Read(lease, commit.Context, kind, _manifest, default);
+        TileIdentityDigest.Read(lease, commit.Context, kind, _manifest, default);
 
     internal bool Matches(TileWorldDocument document, TileWorldCatalogs? catalog, in TileReadScope scope)
     {

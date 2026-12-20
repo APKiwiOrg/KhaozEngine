@@ -4,6 +4,7 @@ from copy import deepcopy
 import json
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -16,6 +17,7 @@ from packed_gpu_assets import (CellRefusal, DIRECT_PACKAGES, LIBRARIES, NATIVE, 
                                resolve_assets, sha256, write_restore_config)
 from packed_gpu_receipt import (check_features, check_native_publish, check_windows_loader, missing_witness,
                                 substituted_image, validation_requested, wrong_provider)
+from packed_gpu_workspace import find_sdk, sdk_environment, sdk_run, workspace
 
 RID = "osx-arm64"
 VERSION = "25.0.0"
@@ -61,6 +63,34 @@ class PackedCellTests(unittest.TestCase):
             check_restore_origin(assets, project, cache, config, feed, VERSION)
         self.assertEqual("RESTORE_SOURCE", failure.exception.reason)
         self.assertIn(unqualified, failure.exception.identifiers["sources"])
+
+    def test_sdk_library_packs_do_not_extend_the_configured_restore_sources(self):
+        feed, _, _, _ = self.package_fixture()
+        work = self.root / "isolated"
+        workspace(work, feed)
+        packs = work / "library-packs"
+        packs.mkdir()
+        shutil.copyfile(feed / f"{NATIVE}.{VERSION}.nupkg", packs / f"{NATIVE}.{VERSION}.nupkg")
+        sdk = find_sdk("dotnet", None, work)
+        (work / "global.json").write_text(json.dumps({"sdk": {"version": sdk, "rollForward": "disable"}}))
+        project = work / "Smoke.csproj"
+        references = "".join(f'<PackageReference Include="{name}" Version="[{VERSION}]" />'
+                             for name in DIRECT_PACKAGES)
+        project.write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework>'
+                           '<NuGetAudit>false</NuGetAudit></PropertyGroup><ItemGroup>' + references + '</ItemGroup></Project>')
+        config, cache = work / "NuGet.Config", work / "cache"
+        write_restore_config(config, feed)
+        args = ["restore", project, "--configfile", config, "--packages", cache, "--force",
+                f"-p:_WorkloadLibraryPacksFolder={packs}"]
+        assets = work / "obj/project.assets.json"
+        subprocess.run(["dotnet", *args], cwd=work, env=sdk_environment(work), check=True)
+        with self.assertRaises(CellRefusal) as failure:
+            check_restore_origin(json.loads(assets.read_text()), project, cache, config, feed, VERSION)
+        self.assertEqual("RESTORE_SOURCE", failure.exception.reason)
+        self.assertIn(str(packs), failure.exception.identifiers["sources"])
+
+        sdk_run("dotnet", args, project, work, "restore")
+        check_restore_origin(json.loads(assets.read_text()), project, cache, config, feed, VERSION)
 
     def test_engine_package_from_public_source_rejected(self):
         feed = self.root / "qualified"

@@ -241,6 +241,10 @@ jobs:
           sparse-checkout: |
             .github/actions/ci-scope
             .github/actions/_shared
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        if: needs.scope.outputs.build == 'true' || needs.scope.outputs.full == 'true' || contains(fromJSON(needs.scope.outputs.segments), 'tooling')
+        with:
+          dotnet-version: '10.0.x'
       - name: 'Test: tooling'
         if: ${{ needs.scope.outputs.full == 'true' || contains(fromJSON(needs.scope.outputs.segments), 'tooling') }}
         env:
@@ -272,10 +276,6 @@ jobs:
           sh scripts/tests/version-push-guard.test.sh
           python3 -B scripts/tests/resolve-native-host.test.py
           python3 -B scripts/tests/ci-product-build.test.py --matcher obj/ci-workflows/.github/actions/ci-scope/scope.py
-      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
-        if: needs.scope.outputs.build == 'true'
-        with:
-          dotnet-version: '10.0.x'
       - name: Install spirv-val
         if: needs.scope.outputs.build == 'true'
         run: |

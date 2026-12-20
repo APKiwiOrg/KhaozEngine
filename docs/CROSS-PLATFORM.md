@@ -911,6 +911,9 @@ Dispatch `cross-platform-gpu.yml` with `legs=desktop-packed`, `productCiRunId` a
 `productCiAttempt` from a successful full Product CI dispatch on the same commit.
 `desktop-feed` produces one qualified feed and hands its manifest digest and archives
 to every GitHub-hosted headless, window, golden, Showcase and size job.
+The packed consumers set `DisableImplicitLibraryPacksFolder=true` on the SDK command
+because the SDK can append its local `library-packs` folder even after NuGet.Config clears
+inherited sources. Restore must list exactly the qualified feed and nuget.org.
 
 | Job | Runner | GPU profile |
 | --- | --- | --- |

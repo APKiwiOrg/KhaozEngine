@@ -47,6 +47,8 @@ def find_sdk(dotnet, version, work):
 
 
 def sdk_run(dotnet, args, project, work, phase):
+    # The SDK adds its library-packs directory after NuGet.Config has cleared inherited sources.
+    args = [*args, "-p:DisableImplicitLibraryPacksFolder=true"]
     log = work / "evidence" / f"{phase}.log"
     with log.open("w", encoding="utf-8") as output:
         output.write(subprocess.list2cmdline([str(dotnet), *map(str, args)]) + "\n")

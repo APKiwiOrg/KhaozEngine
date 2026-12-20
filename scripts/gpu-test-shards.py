@@ -356,7 +356,7 @@ def parse_filter(text):
 SCHEDULED_EVENTS = ("schedule", "workflow_dispatch")
 SHARD_EVENTS = (*SCHEDULED_EVENTS, "merge_group")
 FULL_FILTER = "Category!=LiveSocket&Category!=Diagnostic"
-GOLDEN_FILTER = "(FullyQualifiedName~Golden|FullyQualifiedName~FoliageGpuTests)&Category!=Diagnostic"
+GOLDEN_FILTER = "(FullyQualifiedName~Golden|FullyQualifiedName~FoliageGpuTests|FullyQualifiedName=KhaozEngine.Tests.Gpu.BloomGpuTests.Bloom_reads_the_current_frame_before_mip_filtered_downscale)&Category!=Diagnostic"
 
 
 def full_suite_trigger(leg, event):
@@ -418,17 +418,18 @@ def cmd_expand(_args):
             sharded = (leg["backend"] in RENDER_SLICES and full
                        and event in SHARD_EVENTS and not bake and not render_filter)
             if not sharded:
-                entries.append(dict(row, shard="", primary="1", nativeContracts=False,
-                                    metalWindowContracts=window_contracts))
+                entries.append(window_contract_filter(dict(row, shard="", primary="1", nativeContracts=False,
+                                                           metalWindowContracts=window_contracts)))
                 continue
             summaries.append({key: row[key] for key in ("os", "backend", "providerSuffix")} |
                              {"metalCandidate": metal_candidate})
             for shard in shards(leg["backend"]):
                 if metal_candidate and shard.startswith("projects-"):
                     continue
-                entries.append(dict(row, shard=shard, primary="1" if shard == REST else "",
-                                    nativeContracts=vulkan and provider == "candidate" and shard == REST,
-                                    metalWindowContracts=window_contracts and shard == "render-2"))
+                entries.append(window_contract_filter(dict(
+                    row, shard=shard, primary="1" if shard == REST else "",
+                    nativeContracts=vulkan and provider == "candidate" and shard == REST,
+                    metalWindowContracts=window_contracts and shard == "render-2")))
     if renderer != "managed" and not native_renderers:
         fail("Select the Vulkan or Metal leg to run native renderer tests")
     entries.extend(native_renderers)
@@ -444,6 +445,13 @@ def cmd_expand(_args):
     for entry in entries:
         label = entry["backend"] + (f" / {entry['shard']}" if entry["shard"] else "")
         print(f"  job: {entry['os']} / {label}", file=sys.stderr)
+
+
+def window_contract_filter(entry):
+    # The window contract step runs MetalWindowQualification itself, so its shard's suite leaves it out.
+    if entry["metalWindowContracts"]:
+        entry["testFilter"] = f"({entry['testFilter']})&Category!=MetalWindowQualification"
+    return entry
 
 
 def cmd_filter(args):

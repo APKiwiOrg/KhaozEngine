@@ -21,7 +21,10 @@
     <InternalsVisibleTo Include="KhaozEngine.Gpu.Qualification" />
     <InternalsVisibleTo Include="KhaozEngine.Physics.Jolt" />
     <InternalsVisibleTo Include="KhaozEngine.Physics.Jolt.Tests" />
+    <InternalsVisibleTo Include="KhaozEngine.Terrain" />
     <InternalsVisibleTo Include="KhaozEngine.WorldData.Tests" />
+    <InternalsVisibleTo Include="KhaozEngine.TileWorld" />
+    <InternalsVisibleTo Include="KhaozEngine.TileWorld.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.Game.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.Render.Tests" />
     <InternalsVisibleTo Include="PhysicsTrace" />

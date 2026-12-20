@@ -275,6 +275,23 @@ public sealed class ManyPointLightsScene : IDisposable
         IGpuDevice device = Device();
         Scene3D scene = _scene!;
 
+        ConfigureCamera(scene, cameraAzimuth, perspective, cameraDistance);
+        scene.Begin();
+        scene.UseGpuSkinning = surface == Surface.GpuSkinned;
+        DrawReceiver(scene, surface);
+        QueueLights(scene, lights);
+        scene.PrepareFrame();
+        using (GpuRecording.Open(device, _commands!, "ManyPointLightsScene.Capture"))
+            scene.RenderInternal(_commands!, Width, Height, _framebuffer!);
+        device.Submit(_commands!);
+        device.WaitForIdle();
+
+        byte[] rgba = GpuReadback.ToRgba(device, _target!, Width, Height);
+        return new Shot(rgba, ReceiverBrightness(scene, rgba), scene.PointLightClusters);
+    }
+
+    internal static void ConfigureCamera(Scene3D scene, float cameraAzimuth, bool perspective, float cameraDistance)
+    {
         scene.Camera.Azimuth = cameraAzimuth;
         scene.Camera.Elevation = 1.15f;
         scene.Camera.Frame(Receiver, new Vector3(7f, 0.2f, 7f), margin: 1f);
@@ -290,18 +307,6 @@ public sealed class ManyPointLightsScene : IDisposable
             FarPlane = 500f,
         } : null;
 
-        scene.Begin();
-        scene.UseGpuSkinning = surface == Surface.GpuSkinned;
-        DrawReceiver(scene, surface);
-        QueueLights(scene, lights);
-        scene.PrepareFrame();
-        using (GpuRecording.Open(device, _commands!, "ManyPointLightsScene.Capture"))
-            scene.RenderInternal(_commands!, Width, Height, _framebuffer!);
-        device.Submit(_commands!);
-        device.WaitForIdle();
-
-        byte[] rgba = GpuReadback.ToRgba(device, _target!, Width, Height);
-        return new Shot(rgba, ReceiverBrightness(scene, rgba), scene.PointLightClusters);
     }
 
     IGpuDevice Device()
@@ -369,7 +374,7 @@ public sealed class ManyPointLightsScene : IDisposable
         }
     }
 
-    static void Setup(Scene3D scene)
+    internal static void Setup(Scene3D scene)
     {
         scene.Post.Starfield = false;
         scene.Post.Outline = false;
@@ -386,7 +391,7 @@ public sealed class ManyPointLightsScene : IDisposable
         scene.Camera.AspectRatio = (float)Width / Height;
     }
 
-    static void QueueLights(Scene3D scene, LightQueue lights)
+    internal static void QueueLights(Scene3D scene, LightQueue lights)
     {
         if (lights == LightQueue.None) return;
         if (lights == LightQueue.InViewCrowdRelevantLast)
@@ -437,7 +442,7 @@ public sealed class ManyPointLightsScene : IDisposable
     static void AddRelevant(Scene3D scene) =>
         scene.AddLight(RelevantLightPosition, Color.White, radius: 6f, intensity: 2f);
 
-    static int ReceiverBrightness(Scene3D scene, byte[] rgba)
+    internal static int ReceiverBrightness(Scene3D scene, byte[] rgba)
     {
         Vector4 clip = Vector4.Transform(new Vector4(Receiver, 1f),
             (scene.CameraOverride ?? scene.Camera).ViewProjection);

@@ -7,6 +7,8 @@
 #include <cstddef>
 #include <cstring>
 #include <limits>
+#include <type_traits>
+#include <utility>
 
 static_assert(std::endian::native == std::endian::little);
 static_assert(sizeof(float) == 4 && std::numeric_limits<float>::is_iec559);
@@ -67,11 +69,64 @@ PIN_FIELD(rigid_instance, dissolve_edge_width, 164);
 PIN_FIELD(rigid_instance, dissolve_complement, 168);
 PIN_FIELD(rigid_instance, flags, 172);
 
-PIN_SIZE(post_settings, 152);
-PIN_SIZE(quality_settings, 8);
+PIN_SIZE(post_settings, 216);
+PIN_FIELD(post_settings, grade_strength, 148);
+PIN_FIELD(post_settings, grade_look_key, 152);
+PIN_FIELD(post_settings, bloom_threshold, 160);
+PIN_FIELD(post_settings, bloom_knee, 164);
+PIN_FIELD(post_settings, bloom_intensity, 168);
+PIN_FIELD(post_settings, bloom_radius, 172);
+PIN_FIELD(post_settings, bloom_weights, 176);
+PIN_FIELD(post_settings, reserved, 212);
+PIN_SIZE(palette_entry, 16);
+PIN_SIZE(quality_settings, 16);
+PIN_FIELD(quality_settings, render_scale, 0);
+PIN_FIELD(quality_settings, pixelated, 4);
+PIN_FIELD(quality_settings, sample_count, 8);
+PIN_FIELD(quality_settings, flags, 12);
+PIN_SIZE(shadow_settings, 400);
+PIN_FIELD(shadow_settings, camera_forward, 68);
+PIN_FIELD(shadow_settings, inverse_view_projection, 120);
+PIN_FIELD(shadow_settings, light_rotation, 196);
+PIN_FIELD(shadow_settings, cascade_split_depths, 328);
+PIN_FIELD(shadow_settings, light_hold_angle, 392);
+PIN_SIZE(shadow_capture, 168);
 PIN_SIZE(required_features, 8);
 static_assert(sizeof(khaoz_render_line_vertex) == 28);
 PIN_FIELD(line_vertex, color, 12);
+PIN_SIZE(point_light, 104);
+PIN_FIELD(point_light, color_intensity, 16);
+PIN_FIELD(point_light, anchor_x, 32);
+PIN_FIELD(point_light, shadow_key, 56);
+PIN_FIELD(point_light, exclusion_min, 64);
+PIN_FIELD(point_light, exclusion_max, 76);
+PIN_FIELD(point_light, near_radius, 88);
+PIN_FIELD(point_light, flags, 92);
+PIN_FIELD(point_light, shadow_mode, 96);
+PIN_SIZE(point_cluster_view, 184);
+PIN_FIELD(point_cluster_view, camera_forward, 64);
+PIN_FIELD(point_cluster_view, has_inverse, 76);
+PIN_FIELD(point_cluster_view, fused_transforms, 80);
+PIN_FIELD(point_cluster_view, reserved, 84);
+PIN_FIELD(point_cluster_view, perspective_log_range, 88);
+PIN_FIELD(point_cluster_view, perspective_split_depths, 92);
+PIN_SIZE(point_shadow_settings, 48);
+PIN_FIELD(point_shadow_settings, bias, 24);
+PIN_FIELD(point_shadow_settings, projection_scale, 40);
+PIN_SIZE(point_shadow_layout, 32);
+PIN_FIELD(point_shadow_layout, failure, 12);
+PIN_FIELD(point_shadow_layout, requested_face_resolution, 16);
+PIN_FIELD(point_shadow_layout, log_refusal, 28);
+PIN_SIZE(point_shadow_diagnostics, 40);
+PIN_SIZE(environment_settings, 792);
+PIN_FIELD(environment_settings, flags, 0);
+PIN_FIELD(environment_settings, disc_count, 4);
+PIN_FIELD(environment_settings, sky_horizon, 8);
+PIN_FIELD(environment_settings, horizon_softness, 44);
+PIN_FIELD(environment_settings, discs, 48);
+PIN_FIELD(environment_settings, atmosphere, 368);
+PIN_FIELD(environment_settings, sample, 492);
+PIN_FIELD(atmosphere_settings, aerial_shadow_samples, 120);
 
 PIN_SIZE(prepare_results, 16);
 PIN_FIELD(prepare_results, packet_digest, 0);
@@ -186,6 +241,24 @@ bool validate_block(const block_range& candidate, const packet_bounds& bounds, s
     return true;
 }
 
+bool validate_environment(const khaoz_render_environment_settings& environment, uint32_t index,
+                          khaoz_render_refusal& refusal) noexcept {
+    if (environment.disc_count > KHAOZ_RENDER_MAX_SKY_DISCS)
+        return invalid(refusal, {.reason = KHAOZ_RENDER_REASON_ENVIRONMENT_DISC_COUNT,
+                                 .expected = KHAOZ_RENDER_MAX_SKY_DISCS,
+                                 .actual = environment.disc_count,
+                                 .index = index,
+                                 .kind = KHAOZ_RENDER_BLOCK_ENVIRONMENT_SETTINGS});
+    if ((environment.flags & KHAOZ_RENDER_ENVIRONMENT_ATMOSPHERE) != 0 &&
+        environment.atmosphere.aerial_shadow_samples > KHAOZ_RENDER_MAX_FOG_SHADOW_SAMPLES)
+        return invalid(refusal, {.reason = KHAOZ_RENDER_REASON_ENVIRONMENT_FOG_TAP_COUNT,
+                                 .expected = KHAOZ_RENDER_MAX_FOG_SHADOW_SAMPLES,
+                                 .actual = environment.atmosphere.aerial_shadow_samples,
+                                 .index = index,
+                                 .kind = KHAOZ_RENDER_BLOCK_ENVIRONMENT_SETTINGS});
+    return true;
+}
+
 uint64_t hash_bytes(uint64_t hash, std::span<const std::byte> bytes) noexcept {
     for (auto value : bytes)
         hash = (hash ^ std::to_integer<uint8_t>(value)) * UINT64_C(1099511628211);
@@ -263,6 +336,9 @@ bool read_frame_packet(const void* packet, uint32_t size, frame_packet& frame, k
         const auto& block = ranges[slot].block;
         const auto payload = std::as_bytes(std::span{bytes + block.offset, block.size});
         shape.payload.read(frame, payload);
+        if (shape.kind == KHAOZ_RENDER_BLOCK_ENVIRONMENT_SETTINGS &&
+            !validate_environment(frame.environment, ranges[slot].index, refusal))
+            return false;
         digest = hash_block(digest, shape.kind, payload);
     }
     frame.results.rigid_instance_count =
@@ -280,13 +356,32 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_c
     frame.view = view;
     frame.post = post;
     frame.quality = quality;
+    frame.shadow = shadow;
+    frame.shadow_capture = shadow_capture;
+    frame.point_shadow = point_shadow;
+    frame.environment = environment;
     frame.results = results;
     frame.required_features = required_features;
-    frame.images.rigid.pack(rigid, view, cutoff);
-    frame.images.pack_uniforms(view, post, backend);
+    frame.images.filters.pack(view, post, quality, palette);
+    frame.images.environment.pack(view, environment, frame.post);
+    frame.images.pack_uniforms(view, frame.post, backend);
+    frame.images.point_lights.pack(point_lights, point_cluster_view, view, frame.images.model,
+                                   point_shadow.enabled != 0);
+    frame.images.rigid.pack(rigid, view, cutoff,
+                            shadow.effective_mode == KHAOZ_RENDER_SHADOW_MAP ||
+                                !frame.images.point_lights.requests.empty());
     frame.images.display_lines.resize(line_count);
     if (!lines.empty())
         std::memcpy(frame.images.display_lines.data(), lines.data(), lines.size());
+}
+
+void prepared_frame_storage::prepare(const frame_packet& packet, khaoz_gpu_backend backend, mesh_cutoff_lookup cutoff,
+                                     bool grade_resolved) {
+    packet.pack(staging_, backend, cutoff);
+    if (!grade_resolved)
+        staging_.images.tone[3] = 0.0F;
+    static_assert(std::is_nothrow_swappable_v<prepared_frame>);
+    std::swap(live_, staging_);
 }
 
 } // namespace khaoz::render

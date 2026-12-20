@@ -110,6 +110,7 @@ TEST_SUITE("RenderMaterialGenerations") {
             const gfx::recorder commands{renderer.gpu.borrow(), list.borrow()};
             constexpr uint32_t width = 4;
             prepared_frame frame;
+            frame.post.flags = KHAOZ_RENDER_POST_HDR;
             frame.view.internal_width = width;
             frame.view.internal_height = width;
             frame.images.model[0] = 1;

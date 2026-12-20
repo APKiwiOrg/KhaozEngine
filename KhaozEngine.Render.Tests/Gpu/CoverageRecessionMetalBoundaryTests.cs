@@ -112,6 +112,8 @@ public sealed class CoverageRecessionMetalBoundaryTests(ITestOutputHelper output
         using var replacementTarget = new RecordedFramebuffer(depth: true);
         using var copySource = harness.NewTexture(GpuTextureDescription.Texture2D(4, 4, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
         using var copyTarget = harness.NewTexture(GpuTextureDescription.Texture2D(4, 4, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
+        using var resolveSource = harness.NewTexture(new GpuTextureDescription(4, 4, GpuPixelFormat.R8G8B8A8UNorm,
+            GpuTextureUsage.RenderTarget, sampleCount: 4));
         using var pipeline = Pipeline(harness, target.Outputs);
         using var pool = new MetalTimestampPool(new MetalTimestampApi(counter), harness.Timeline, harness.Liveness, 16);
         var timer = new CoverageRecessionPassTiming(new Dictionary<IGpuComputePipeline, int>());
@@ -133,8 +135,14 @@ public sealed class CoverageRecessionMetalBoundaryTests(ITestOutputHelper output
         var ticks = new ulong[timer.MarkerCount];
         Assert.Equal(GpuTimestampStatus.Ready, pool.TryResolve(fence, ticks, out double period));
         var samples = timer.Resolve(0, ticks, period);
-        var consumed = consumer == "end" ? timer.UnscopedDeferredClears(0) : Assert.Single(samples, p => p.Pass == draw).AbsorbedDeferredClears;
-        var expectedConsumer = consumer == "end" ? new RenderPassKey("frame.finalization-or-unscoped") : draw;
+        var expectedConsumer = consumer switch
+        {
+            "end" => new RenderPassKey("frame.finalization-or-unscoped"),
+            "resolve-then-draw" => before,
+            _ => draw,
+        };
+        var consumed = consumer == "end" ? timer.UnscopedDeferredClears(0)
+            : Assert.Single(samples, p => p.Pass == expectedConsumer).AbsorbedDeferredClears;
         Assert.Equal(2, consumed.Length);
         Assert.Contains(consumed, c => c.Source == (overwrite ? replacement : source) && c.Attachment == "colour[0]" && c.ConsumedBy == expectedConsumer);
         Assert.Contains(consumed, c => c.Source == depth && c.Attachment == "depth/stencil" && c.ConsumedBy == expectedConsumer);
@@ -143,8 +151,10 @@ public sealed class CoverageRecessionMetalBoundaryTests(ITestOutputHelper output
         Assert.Equal(consumer == "end" ? 0 : 2, Assert.Single(samples, p => p.Pass == group).AbsorbedDeferredClears.Length);
         Assert.All(samples, p => Assert.True(p.MetalClearAttributionAvailable));
         Assert.Empty(Assert.Single(samples, p => p.Pass == source).AbsorbedDeferredClears);
-        if (consumer is "failed-draw" or "resolve-then-draw")
+        if (consumer == "failed-draw")
             Assert.Empty(Assert.Single(samples, p => p.Pass == before).AbsorbedDeferredClears);
+        if (consumer == "resolve-then-draw")
+            Assert.Empty(Assert.Single(samples, p => p.Pass == draw).AbsorbedDeferredClears);
 
         void Record()
         {
@@ -160,9 +170,9 @@ public sealed class CoverageRecessionMetalBoundaryTests(ITestOutputHelper output
             {
                 timer.BeginPass(commands, before);
                 if (consumer == "failed-draw") { render.NextCreateFails = true; commands.Draw(3); }
-                else native.StandaloneResolvePass(new IntPtr(1), new IntPtr(2));
+                else commands.ResolveTexture(resolveSource, copyTarget);
                 timer.EndPass(commands, before);
-                Assert.True(native.Passes.HasPendingClears);
+                Assert.Equal(consumer == "failed-draw", native.Passes.HasPendingClears);
             }
             timer.BeginPass(commands, draw);
             if (consumer == "copy") commands.CopyTexture(copySource, copyTarget);

@@ -1,4 +1,7 @@
+khaoz_render_begin_point_shadows
+khaoz_render_configure_shadow_layout
 khaoz_render_copy_packed_image
+khaoz_render_copy_point_shadow_atlas
 khaoz_render_copy_recorded_diagnostics
 khaoz_render_prepare
 khaoz_render_program_resolve

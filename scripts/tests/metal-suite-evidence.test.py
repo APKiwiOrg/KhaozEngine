@@ -36,6 +36,9 @@ class StageTests(unittest.TestCase):
         self.assertEqual("true", plan["metal_window_contracts"])
         self.assertEqual({"control", "candidate"}, {row["provider"] for row in json.loads(plan["matrix"])["include"]
                                                       if row.get("metalWindowContracts")})
+        for row in json.loads(plan["matrix"])["include"]:
+            self.assertEqual(bool(row.get("metalWindowContracts")),
+                             row["testFilter"].endswith("&Category!=MetalWindowQualification"))
 
         for step in (fetch, run):
             self.assertEqual("if: matrix.metalWindowContracts", step.splitlines()[0].strip())

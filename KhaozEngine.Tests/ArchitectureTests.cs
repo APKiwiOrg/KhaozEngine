@@ -529,6 +529,15 @@ public partial class ArchitectureTests
     }
 
     [Fact]
+    public void TileWorld_ReferencesOnlyDocumentDependenciesAndNativeMath()
+    {
+        Project tileWorld = LoadGraph()["KhaozEngine.TileWorld"];
+        Assert.Equal(new[] { "Content", "Native", "Primitives", "Serialization" },
+            tileWorld.ProjectRefs.Select(Short).OrderBy(name => name, StringComparer.Ordinal).ToArray());
+        Assert.DoesNotContain(tileWorld.PackageRefs, package => !IgnoredInfraPackages.Contains(package));
+    }
+
+    [Fact]
     public void TileWorldPhysics_ReferencesOnlyTileWorldPhysicsAndLocomotion()
     {
         // The seams only: no renderer, no physics backend and no third-party package.

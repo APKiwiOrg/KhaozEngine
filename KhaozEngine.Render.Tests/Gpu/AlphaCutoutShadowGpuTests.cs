@@ -33,11 +33,11 @@ namespace KhaozEngine.Tests.Gpu
         readonly Xunit.Abstractions.ITestOutputHelper _out;
         public AlphaCutoutShadowGpuTests(Xunit.Abstractions.ITestOutputHelper o) => _out = o;
 
-        const int W = 480, H = 320;
-        const int TexN = 8;
+        internal const int W = 480, H = 320;
+        internal const int TexN = 8;
 
-        static readonly Vector3 Light = Vector3.Normalize(new Vector3(0f, -0.5f, 0.87f));   // shallow: long +z shadow
-        static readonly Matrix4x4 BoxXform = Matrix4x4.CreateScale(3.0f, 2.2f, 1.4f) * Matrix4x4.CreateTranslation(0f, 1.5f, 0f);
+        internal static readonly Vector3 Light = Vector3.Normalize(new Vector3(0f, -0.5f, 0.87f));   // shallow: long +z shadow
+        internal static readonly Matrix4x4 BoxXform = Matrix4x4.CreateScale(3.0f, 2.2f, 1.4f) * Matrix4x4.CreateTranslation(0f, 1.5f, 0f);
         static readonly Vector3 CamTarget = new(0f, 0f, 5f);
         static readonly Vector3 CamExtent = new(14f, 6f, 14f);
         const float CamAz = 0.6f, CamEl = 0.95f;
@@ -50,6 +50,18 @@ namespace KhaozEngine.Tests.Gpu
         static readonly Vector3[] CentreProbes = { new(0f, 0f, 2.0f), new(0f, 0f, 2.4f), new(0f, 0f, 2.8f) };
         static readonly Vector3[] BoxRightProbes = { new(1.05f, 0f, 2.0f), new(1.05f, 0f, 2.4f), new(1.05f, 0f, 2.8f) };
         static readonly Vector3 LitRef = new(-6f, 0f, -2f);
+
+        internal static byte[] CenterBandAlbedo() => Albedo(Hole.CentreBand);
+
+        internal static void FrameProbeCamera(IsoCamera3D camera)
+        {
+            camera.Azimuth = CamAz;
+            camera.Elevation = CamEl;
+            camera.Frame(CamTarget, CamExtent);
+        }
+
+        internal static (float Left, float Hole, float Right) BoxShadowRatios(byte[] pixels) =>
+            (ShadowRatio(pixels, BoxLeftProbes), ShadowRatio(pixels, CentreProbes), ShadowRatio(pixels, BoxRightProbes));
 
         /// <summary>Where the albedo is transparent: nowhere, on the u &lt; 0.5 half, or in the centre band of u.</summary>
         enum Hole { None, LeftHalf, CentreBand }

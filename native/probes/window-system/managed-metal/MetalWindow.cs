@@ -10,11 +10,16 @@ using KhaozEngine.Windowing;
 
 namespace KhaozEngine.Probes.MetalWindow;
 
+sealed record SettleObservation(string Phase, CocoaPresentationState VisibilityGateSample, CocoaWindowState Host,
+    CocoaDrawableState Drawable, bool HandlerWaitExpired);
+
 sealed record FrameObservation(string Phase, CocoaWindowState Host, int FramebufferWidth, int FramebufferHeight,
     ulong AcquisitionSequence, ulong? CandidateFrameSequence, CocoaDrawableState Drawable, CapturedPixels Capture);
 
 sealed class MetalWindow : IDisposable
 {
+    enum Submission { Settle, Capture, Hold }
+
     readonly IGpuSwapchainCapture _source;
     readonly IGpuFramebuffer _framebuffer;
 
@@ -23,7 +28,7 @@ sealed class MetalWindow : IDisposable
     internal IGpuDevice Device => App.GpuDevice;
     internal bool Candidate => Device is CppMetalWindowDevice;
 
-    internal MetalWindow(SmokeReceipt receipt)
+    internal MetalWindow(SmokeReceipt receipt, bool requireDebugDevice = true)
     {
         App = new("Metal window qualification", 320, 240, PresentMode.Vsync, FrameCap.Auto, GpuBackendKind.MetalNative);
         try
@@ -54,9 +59,9 @@ sealed class MetalWindow : IDisposable
             receipt.RegistryId = Witness.RegistryId;
             receipt.DeviceClass = Witness.DeviceClass;
             receipt.DebugDevice = receipt.DeviceClass?.Contains("Debug", StringComparison.Ordinal) == true;
-            Require(receipt.DebugDevice && receipt.RegistryId != 0, "The Cocoa layer did not use a Metal debug device.");
-            _source.SwapchainCopySourceRequested = true;
-            if (!Candidate) Device.Present();
+            if (requireDebugDevice)
+                Require(receipt.DebugDevice && receipt.RegistryId != 0, "The Cocoa layer did not use a Metal debug device.");
+            if (receipt.Diagnostic?.CaptureRequested != false) _source.SwapchainCopySourceRequested = true;
             App.Show();
             App.RequestForeground();
         }
@@ -67,19 +72,50 @@ sealed class MetalWindow : IDisposable
         }
     }
 
+    internal SettleObservation Settle(string phase)
+    {
+        CocoaPresentationState gate = default;
+        CocoaDrawableState submitted = default;
+        Until(() =>
+        {
+            gate = Witness.Presentation;
+            if (!gate.CanObservePresentation) return false;
+            if (TrySubmit(phase, Color.Black, Submission.Settle) is not { } frame) return false;
+            submitted = frame.Drawable;
+            return true;
+        }, $"present the settle drawable before {phase}");
+
+        var drawable = ObserveHandler(out bool expired);
+        Require(drawable.Serial == submitted.Serial && drawable.Drawable == submitted.Drawable && drawable.AtPresent.Sampled != 0,
+            $"The settle drawable before {phase} was not observed at presentation.");
+        return new(phase, gate, Witness.Window, drawable, expired);
+    }
+
+    internal CocoaDrawableState ObserveHandler(out bool expired)
+    {
+        var drawable = Witness.Drawable;
+        ulong serial = drawable.Serial;
+        expired = !TryUntil(() =>
+        {
+            drawable = Witness.Drawable;
+            return serial != 0 && drawable.Serial == serial && drawable.Called != 0;
+        }, TimeSpan.FromSeconds(1));
+        return drawable;
+    }
+
     internal FrameObservation Capture(string phase, Color color, string rgba, Action<CocoaDrawableState> observe)
     {
         (CapturedPixels? Pixels, CocoaDrawableState Drawable, ulong? Sequence) captured = default;
         Until(() =>
         {
-            var rendered = TrySubmit(phase, color, held: false);
+            var rendered = TrySubmit(phase, color, Submission.Capture);
             if (rendered is not { } frame) return false;
             captured = (frame.Pixels!, frame.Drawable, frame.Sequence);
             return true;
         }, $"acquire and copy the {phase} drawable");
 
         var pixels = captured.Pixels ?? throw new InvalidOperationException("The capture produced no pixels.");
-        observe(captured.Drawable);
+        observe(Witness.Drawable);
         var present = AwaitDrawable(captured.Drawable, frame => frame.Called != 0, $"presented callback for {phase}");
         observe(present);
         var width = App.FramebufferWidth;
@@ -101,7 +137,7 @@ sealed class MetalWindow : IDisposable
         CocoaDrawableState held = default;
         Until(() =>
         {
-            var rendered = TrySubmit("held", new Color(0, 0, 1), held: true);
+            var rendered = TrySubmit("held", new Color(0, 0, 1), Submission.Hold);
             if (rendered is not { } frame) return false;
             held = Witness.Drawable;
             Require(held.Serial == frame.Drawable.Serial && held.Held != 0 && held.Completed == 0 && held.Called == 0,
@@ -125,18 +161,19 @@ sealed class MetalWindow : IDisposable
         return observed;
     }
 
-    (CapturedPixels? Pixels, CocoaDrawableState Drawable, ulong? Sequence)? TrySubmit(string phase, Color color, bool held)
+    (CapturedPixels? Pixels, CocoaDrawableState Drawable, ulong? Sequence)? TrySubmit(string phase, Color color, Submission purpose)
     {
-        if (Candidate || _framebuffer.Width != App.FramebufferWidth || _framebuffer.Height != App.FramebufferHeight)
+        // The control consumes a drawable before applying a pending Retina move and capture request.
+        bool settlingControl = purpose == Submission.Settle && !Candidate;
+        if (!settlingControl && (Candidate || _framebuffer.Width != App.FramebufferWidth || _framebuffer.Height != App.FramebufferHeight))
             Device.Present();
         Witness.ClearDrawable();
         var sequence = (Device as CppMetalWindowDevice)?.ReadPresentation().sequence;
         using var commands = Device.Factory.CreateCommandList();
-        commands.Begin();
-        commands.SetFramebuffer(_framebuffer);
-        commands.ClearColorTarget(0, color);
+        BeginClear(commands, color);
         var drawable = Witness.Drawable;
-        if (drawable.Serial == 0 || !_source.SwapchainCopyable)
+        // The control's first texture is framebuffer-only. On the candidate a non-copyable target can be a fallback.
+        if (drawable.Serial == 0 || (!settlingControl && !_source.SwapchainCopyable))
         {
             commands.End();
             commands.Dispose();
@@ -146,9 +183,10 @@ sealed class MetalWindow : IDisposable
         Require(drawable.Width == _framebuffer.Width && drawable.Height == _framebuffer.Height,
             "The acquired drawable texture does not match the swapchain framebuffer.");
 
-        if (held)
+        if (purpose != Submission.Capture)
         {
-            Require(Witness.HoldDrawable(control: !Candidate), "Could not hold the exact drawable's present buffer.");
+            if (purpose == Submission.Hold)
+                Require(Witness.HoldDrawable(control: !Candidate), "Could not hold the exact drawable's present buffer.");
             commands.End();
             Device.Submit(commands);
             Device.Present();
@@ -167,14 +205,39 @@ sealed class MetalWindow : IDisposable
 
     internal void Until(Func<bool> condition, string operation)
     {
+        if (!TryUntil(condition, TimeSpan.FromSeconds(10)))
+            throw new TimeoutException($"Timed out waiting to {operation}.");
+    }
+
+    bool TryUntil(Func<bool> condition, TimeSpan timeout)
+    {
         var clock = Stopwatch.StartNew();
         do
         {
             App.SilkWindow.DoEvents();
             CocoaWindowWitness.Pump();
-            if (condition()) return;
-        } while (clock.Elapsed < TimeSpan.FromSeconds(10));
-        throw new TimeoutException($"Timed out waiting to {operation}.");
+            if (condition()) return true;
+        } while (clock.Elapsed < timeout);
+        return false;
+    }
+
+    internal void PresentDiagnosticFrame(Color color, bool first)
+    {
+        Witness.ClearDrawable();
+        if (first && Candidate)
+            Device.Present();
+        using var commands = Device.Factory.CreateCommandList();
+        BeginClear(commands, color);
+        commands.End();
+        Device.Submit(commands);
+        Device.Present();
+    }
+
+    void BeginClear(IGpuCommandList commands, Color color)
+    {
+        commands.Begin();
+        commands.SetFramebuffer(_framebuffer);
+        commands.ClearColorTarget(0, color);
     }
 
     internal static void Require(bool condition, string message)

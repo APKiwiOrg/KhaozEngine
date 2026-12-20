@@ -65,10 +65,12 @@ public sealed class AtmosphereSkyGoldenTests : IClassFixture<AtmosphereGoldenSce
         Assert.Equal(AveragePatch(control, x, horizon + 4, 1), AveragePatch(disk, x, horizon + 4, 1));
     }
 
-    static byte[] CaptureLimb(bool sunEnabled)
+    byte[] CaptureLimb(bool sunEnabled)
     {
         const int width = AtmosphereGoldenScene.Width, height = AtmosphereGoldenScene.Height;
-        return Render3DSnapshot.Capture(width, height, scene =>
+        var capture = _fixture.CaptureOverride ?? ((w, h, setup, draw, frames) =>
+            Render3DSnapshot.Capture(w, h, setup, draw, frames));
+        return capture(width, height, scene =>
         {
             scene.Post.UseSmoothPreset();
             scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
@@ -84,7 +86,7 @@ public sealed class AtmosphereSkyGoldenTests : IClassFixture<AtmosphereGoldenSce
                 FieldOfView = MathF.PI / 3,
                 AspectRatio = (float)width / height,
             };
-        }, _ => { }, frames: 2);
+        }, _ => { }, 2);
     }
 
     [GpuFact]

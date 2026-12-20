@@ -32,7 +32,7 @@ void device::resolve(resolve_recording recording, const khaoz_gpu_texture_resolv
     const auto destination = texture_for(recording.owner, request.destination);
     const auto list = list_for(recording.owner, recording.commands);
     auto& work = list->require_recording(recording.commands);
-    work.close_encoders();
+    work.finish();
 
     const auto desc = NS::TransferPtr(MTL::RenderPassDescriptor::alloc()->init());
     auto* color = desc->colorAttachments()->object(0);

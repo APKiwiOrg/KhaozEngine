@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using KhaozEngine.Native;
 
 namespace KhaozEngine.TileWorld;
 
@@ -105,9 +106,7 @@ public static class GroundMaterialSteepRules
                 FromIsDefault = steep.FromDegrees is null,
                 ToIsDefault = steep.ToDegrees is null,
             };
-        // The renderer blends on the cosines of the two ends, so a band they cannot tell apart has no blend at all.
-        // The expression is the renderer's own (TileGroundSteepShading in Render3D), in plain float maths so this
-        // package takes no render dependency.
+        // The shader's smoothstep requires distinct cosine endpoints.
         if (!(CosOf(to) < CosOf(from)))
             return new(TileWorldRefusal.SteepCosinesCollapsed,
                 $"{at} band {GroundMaterialSteep.Degrees(from)} to {GroundMaterialSteep.Degrees(to)} degrees is too " +
@@ -147,8 +146,7 @@ public static class GroundMaterialSteepRules
         }
     }
 
-    // Strictly inside, and false for NaN, which no comparison passes.
-    static float CosOf(float degrees) => MathF.Cos(degrees * (MathF.PI / 180f));
+    static float CosOf(float degrees) => PortableMath.Cos(degrees * (MathF.PI / 180f));
 
     static bool InsideRightAngle(float degrees) => degrees > 0f && degrees < 90f;
 

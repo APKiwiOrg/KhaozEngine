@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the prior verdict lookup with owned GitHub API responses."""
 
+from itertools import count
 import json
 import os
 from pathlib import Path
@@ -25,12 +26,20 @@ STANDALONE_VERDICTS = (
     ('foliage-conformance.yml', 'Foliage conformance passed'),
     ('windows-console.yml', 'Windows console regression passed'),
 )
+GROUP_HEAD = '1' * 40
+TREE = '2' * 40
+OTHER_TREE = '3' * 40
+QUEUE_REF = f'refs/heads/gh-readonly-queue/main/pr-{PR}-{BASE}'
+PRODUCT_SCOPE_STEP = 'Resolve build and test roots'
+REPOSITORY = dict(id=1, full_name=REPO)
+FORK = dict(id=2, full_name='someone/KhaozEngine')
 
 
 def run(run_id, *, day=1, number=PR, head=HEAD, status='completed', attempt=1, conclusion='success',
         workflow=WORKFLOW, base=BASE):
     return dict(id=run_id, path=f'.github/workflows/{workflow}', event='pull_request', run_attempt=attempt,
                 created_at=f'2026-12-{day:02d}T00:00:00Z', head_sha=head, status=status, conclusion=conclusion,
+                repository=REPOSITORY, head_repository=REPOSITORY,
                 pull_requests=[] if number is None else [dict(number=number, base=dict(sha=base), head=dict(sha=head))])
 
 
@@ -39,10 +48,10 @@ def verdict(run_id, conclusion, *, attempt=1, name='CI passed'):
                 head_sha=HEAD, status='completed', conclusion=conclusion)
 
 
-def scope(run_id, *, conclusion='success', action='success'):
-    return {**verdict(run_id, conclusion, name='Scope'), 'id': run_id + 200, 'steps': [
+def scope(run_id, *, conclusion='success', action='success', step=SCOPE_STEP, attempt=1):
+    return {**verdict(run_id, conclusion, name='Scope', attempt=attempt), 'id': run_id + 200, 'steps': [
         dict(number=2, name=CHECKOUT_STEP, status='completed', conclusion='success'),
-        dict(number=3, name=SCOPE_STEP, status='completed', conclusion=action),
+        dict(number=3, name=step, status='completed', conclusion=action),
     ]}
 
 
@@ -52,13 +61,34 @@ def checkout_log(commit):
         f'Syncing repository: {REPO}',
         '[command]/usr/bin/git log -1 --format=%H',
         commit,
-        f'##[group]{SCOPE_STEP}',
+        f'##[group]Run python3 -B scripts/check-shader-package-graph.py',
     ))
+
+
+JOB_IDS = count(1000)
+
+
+def job(run_id, name, conclusion='success', *, attempt=1):
+    return {**verdict(run_id, conclusion, name=name, attempt=attempt), 'id': next(JOB_IDS)}
+
+
+def product_jobs(run_id, *, attempt=1):
+    return [scope(run_id, step=PRODUCT_SCOPE_STEP, attempt=attempt),
+            job(run_id, 'Linux x64 product', attempt=attempt),
+            job(run_id, 'GPU / select legs', attempt=attempt),
+            job(run_id, 'GPU / macos-26 / metal-native', attempt=attempt),
+            job(run_id, 'GPU / Build: Linux x64 native stage', 'skipped', attempt=attempt),
+            job(run_id, 'Tooling validation / renderer (macos-26)', attempt=attempt),
+            verdict(run_id, 'success', attempt=attempt)]
+
+
+def commit(sha, tree, parents=(BASE, HEAD)):
+    return dict(sha=sha, tree=dict(sha=tree), parents=[dict(sha=parent) for parent in parents])
 
 
 class PriorVerdictTests(unittest.TestCase):
     def lookup(self, runs, jobs, *, unavailable=None, publishing_attempt=None, after_jobs=None, workflow=WORKFLOW,
-               logs=None):
+               logs=None, group=None):
         with tempfile.TemporaryDirectory() as directory:
             home = Path(directory)
             fake = home / 'gh'
@@ -98,8 +128,11 @@ print(json.dumps(pages))
                 stages[f'{prefix}/runs/{run_id}/attempts/{attempt}/jobs'] = [dict(total_count=len(entries), jobs=entries)]
             for job_id, log in (logs or {}).items():
                 stages[f'{prefix}/jobs/{job_id}/logs'] = log
+            for endpoint, response in (group or {}).get('api', {}).items():
+                stages[f'repos/{REPO}/{endpoint}'] = response
             if unavailable:
-                del stages[f'{prefix}/{unavailable}']
+                del stages[f'repos/{REPO}/{unavailable}' if unavailable.startswith(('git/', 'pulls/'))
+                           else f'{prefix}/{unavailable}']
             fixture = home / 'fixture.json'
             fixture.write_text(json.dumps(stages))
             env = dict(os.environ, PATH=f'{home}{os.pathsep}{os.environ["PATH"]}', FIXTURE=str(fixture),
@@ -121,8 +154,139 @@ print(json.dumps(pages))
                 self.assertEqual(result.returncode, 0, result.stderr)
                 return json.loads(output.read_text().removeprefix('needs='))
             options = ['--workflow', workflow] if workflow != WORKFLOW else []
+            if group is not None:
+                event = home / 'event.json'
+                event.write_text(json.dumps(dict(action='checks_requested', merge_group=dict(
+                    head_ref=group.get('head_ref', QUEUE_REF), head_sha=GROUP_HEAD, base_sha=BASE))))
+                if group.get('step'):
+                    text = (ROOT / '.github/workflows' / workflow).read_text()
+                    marker = '      - name: Look up the PR run that passed this tree\n'
+                    self.assertIn(marker, text)
+                    step = text.split(marker, 1)[1].split('\n      - ', 1)[0]
+                    self.assertIn("if: github.event_name == 'merge_group'", step)
+                    scope_step = text.split('      - id: scope\n', 1)[1].split('\n', 1)[0]
+                    self.assertEqual(scope_step.strip(), "if: steps.carry.outputs.reused != 'true'")
+                    self.assertLess(text.index('      - id: scope\n'), text.index(marker))
+                    body = step.split('        run: |\n', 1)[1]
+                    commands = '\n'.join(line[10:] for line in body.splitlines() if line.startswith('          '))
+                    output, summary = home / 'output', home / 'summary'
+                    output.touch()
+                    summary.touch()
+                    result = subprocess.run(['bash', '-e', '-c', commands], cwd=ROOT, capture_output=True, text=True,
+                                            env=dict(env, PR_BASE='', GITHUB_SHA='', GITHUB_EVENT_PATH=str(event),
+                                                     GITHUB_RUN_ID=str(CURRENT), GITHUB_OUTPUT=str(output),
+                                                     GITHUB_STEP_SUMMARY=str(summary), RUNNER_TEMP=str(home),
+                                                     SCOPE_FULL=group['scope_full'], SCOPE_REASON=group['scope_reason']))
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    return dict(line.split('=', 1) for line in output.read_text().splitlines()), summary.read_text()
+                arguments = ['--merge-group', str(event), '--routes', json.dumps(group.get('routes', [])),
+                             '--scope-full', group['scope_full'], '--scope-reason', group['scope_reason'], str(CURRENT)]
+                return subprocess.run([sys.executable, '-B', str(SCRIPT), *arguments, *options],
+                                      cwd=ROOT, env=dict(env, PR_BASE='', GITHUB_SHA=''),
+                                      capture_output=True, text=True, check=False)
             return subprocess.run([sys.executable, '-B', str(SCRIPT), str(PR), HEAD, str(CURRENT), *options],
                                   cwd=ROOT, env=env, capture_output=True, text=True, check=False)
+
+    def group_lookup(self, *, runs=None, jobs=None, workflow=WORKFLOW, routes=('gpu', 'tooling'), pull_head=REPOSITORY,
+                     checkout_tree=TREE, unavailable=None, after_jobs=None, head_ref=QUEUE_REF, step=False,
+                     scope_full='false', scope_reason='3 files changed since the last passing run (1111111). Segments: render'):
+        name = dict(((WORKFLOW, 'CI passed'), *STANDALONE_VERDICTS))[workflow]
+        if jobs is None:
+            jobs = {(10, 1): product_jobs(10) if workflow == WORKFLOW
+                    else [scope(10), verdict(10, 'success', name=name)]}
+        scope_ids = [entry['id'] for entries in jobs.values() for entry in entries if entry['name'] == 'Scope']
+        api = {f'pulls/{PR}': dict(number=PR, head=dict(sha=HEAD, repo=pull_head), base=dict(repo=REPOSITORY)),
+               f'git/commits/{GROUP_HEAD}': commit(GROUP_HEAD, TREE),
+               f'git/commits/{MERGE}': commit(MERGE, checkout_tree)}
+        return self.lookup(runs if runs is not None else [run(10, workflow=workflow)], jobs, workflow=workflow,
+                           logs={scope_id: checkout_log(MERGE) for scope_id in scope_ids}, unavailable=unavailable,
+                           after_jobs=after_jobs,
+                           group=dict(api=api, routes=list(routes), head_ref=head_ref, step=step,
+                                      scope_full=scope_full, scope_reason=scope_reason))
+
+    def test_merge_group_reuses_a_same_repository_run_of_the_same_tree_and_base(self):
+        workflow_full = 'Full run: .github/workflows/product-ci.yml changes the workflow'
+        for workflow, routes, scope in ((WORKFLOW, ('gpu', 'tooling', 'nav'), {}), (WORKFLOW, (), {}),
+                                        (WORKFLOW, ('gpu',), dict(scope_full='true', scope_reason=workflow_full)),
+                                        *((workflow, (), {}) for workflow, _ in STANDALONE_VERDICTS)):
+            with self.subTest(workflow=workflow, routes=routes, **scope):
+                result = self.group_lookup(workflow=workflow, routes=routes, **scope)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout), dict(
+                    run=10, attempt=1, tree=TREE, url=f'https://github.com/{REPO}/actions/runs/10/attempts/1',
+                    routes=sorted(routes)))
+
+    def test_merge_group_refuses_a_run_that_cannot_vouch_for_its_tree(self):
+        def without(name, *, attempt=1):
+            return [entry for entry in product_jobs(10, attempt=attempt) if entry['name'] != name]
+
+        def replaced(name, replacement):
+            return [replacement if entry['name'] == name else entry for entry in product_jobs(10)]
+
+        held_gpu = [entry for entry in product_jobs(10) if not entry['name'].startswith('GPU / ')]
+        for case, options, status in (
+                ('fork pull request head', dict(pull_head=FORK), 2),
+                ('fork run head', dict(runs=[{**run(10), 'head_repository': FORK}]), 2),
+                ('other queue base', dict(head_ref=f'refs/heads/gh-readonly-queue/main/pr-{PR}-{"f" * 40}'), 3),
+                ('latest attempt failed after an earlier pass',
+                 dict(runs=[run(10, attempt=2, conclusion='failure')], jobs={(10, 2): product_jobs(10, attempt=2)}), 2),
+                ('Scope from an older attempt',
+                 dict(runs=[run(10, attempt=2)], jobs={(10, 2): [scope(10, step=PRODUCT_SCOPE_STEP),
+                                                                 *without('Scope', attempt=2)]}), 2),
+                ('failed CI passed', dict(jobs={(10, 1): replaced('CI passed', verdict(10, 'failure'))}), 2),
+                ('missing CI passed', dict(jobs={(10, 1): without('CI passed')}), 2),
+                ('failed Scope', dict(jobs={(10, 1): replaced('Scope', scope(10, conclusion='failure',
+                                                                            step=PRODUCT_SCOPE_STEP))}), 2),
+                ('missing Scope', dict(jobs={(10, 1): without('Scope')}), 2),
+                ('tree mismatch with matching parents', dict(checkout_tree=OTHER_TREE), 2),
+                ('base mismatch', dict(runs=[run(10, base='f' * 40)]), 2),
+                ('held GPU route', dict(jobs={(10, 1): [*held_gpu, job(10, 'GPU', 'skipped')]}), 2),
+                ('failed GPU route', dict(jobs={(10, 1): replaced(
+                    'GPU / macos-26 / metal-native', job(10, 'GPU / macos-26 / metal-native', 'failure'))}), 2),
+                ('label removal without the product build', dict(jobs={(10, 1): without('Linux x64 product')}), 2),
+                ('newer run unfinished', dict(runs=[run(10), run(11, day=2, status='in_progress')]), 4),
+                ('no run for the head', dict(runs=[]), 1),
+                ('pull_request_target run', dict(runs=[{**run(10), 'event': 'pull_request_target'}]), 1),
+                ('workflow_run run', dict(runs=[{**run(10), 'event': 'workflow_run'}]), 1),
+                ('run of another workflow file', dict(runs=[run(10, workflow='cross-platform-gpu.yml')]), 1),
+                ('group scope fell back to a full run',
+                 dict(scope_full='true', scope_reason='Full run: no base commit to compare'), 2),
+                ('pull request unreadable', dict(unavailable=f'pulls/{PR}'), 3),
+                ('group head unreadable', dict(unavailable=f'git/commits/{GROUP_HEAD}'), 3),
+                ('checkout commit unreadable', dict(unavailable=f'git/commits/{MERGE}'), 3),
+                ('job history unreadable', dict(unavailable='runs/10/attempts/1/jobs'), 3),
+                ('run history unreadable', dict(unavailable='workflows/product-ci.yml/runs'), 3),
+                ('newer run finished during the lookup', dict(after_jobs=[run(10), run(11, day=2)]), 2)):
+            with self.subTest(case=case):
+                result = self.group_lookup(**options)
+                self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+                self.assertEqual(result.stdout, '')
+                self.assertNotIn('::error', result.stderr)
+
+    def test_standalone_merge_group_scope_skips_selection_only_for_a_vouching_run(self):
+        url = f'https://github.com/{REPO}/actions/runs/10/attempts/1'
+        for workflow, _ in STANDALONE_VERDICTS:
+            for case, options, reused in (('vouching run', {}, True),
+                                          ('tree mismatch', dict(checkout_tree=OTHER_TREE), False),
+                                          ('fork head', dict(pull_head=FORK), False)):
+                with self.subTest(workflow=workflow, case=case):
+                    outputs, summary = self.group_lookup(workflow=workflow, routes=(), step=True, **options)
+                    if reused:
+                        self.assertEqual(outputs, dict(reused='true', run=url, tree=TREE))
+                        self.assertIn(f'Reused PR run {url}, attempt 1, tree {TREE}.', summary)
+                    else:
+                        self.assertEqual(outputs, {})
+                        self.assertIn('runs in full', summary)
+
+    def test_merge_group_standalone_verdict_refuses_a_carried_run(self):
+        for workflow, name in STANDALONE_VERDICTS:
+            for case, scope_job, status in (('scoped run', scope(10), 0),
+                                            ('carried run', scope(10, action='skipped'), 2),
+                                            ('held run', scope(10, conclusion='skipped'), 2)):
+                with self.subTest(workflow=workflow, case=case):
+                    result = self.group_lookup(workflow=workflow, routes=(),
+                                               jobs={(10, 1): [scope_job, verdict(10, 'success', name=name)]})
+                    self.assertEqual(result.returncode, status, result.stdout + result.stderr)
 
     def test_same_pr_same_head_completed_verdict_passes(self):
         for number, workflow, name in (

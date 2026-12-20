@@ -71,7 +71,6 @@ public sealed partial class Scene3D
             Array.Resize(ref _pointDynamicSkinnedRequests, _pointRequests.Count);
         Array.Fill(_pointTransientRowsByRequest, -1);
         Array.Clear(_pointDynamicSkinnedRequests);
-        _pointTransientDemandThisFrame = 0;
         _pointTransientRowsRenderedThisFrame = 0;
         _pointDynamicSkinnedDrawCallsThisFrame = 0;
         _pointStaticTransientSkinnedDrawCallsThisFrame = 0;
@@ -97,7 +96,6 @@ public sealed partial class Scene3D
         }
 
         _pointTransientDemandThisFrame = _pointTransientCandidates.Count;
-        RecordPointShadowTransientDemand(_pointTransientDemandThisFrame);
         Internal.PointShadowTransientRows.Assign(_pointTransientCandidates, PointShadowTransientRows,
             _pointTransientRowsByRequest.AsSpan(0, _pointRequests.Count), _selectedPointTransientRequests);
         _pointTransientRowsRenderedThisFrame = _selectedPointTransientRequests.Count;

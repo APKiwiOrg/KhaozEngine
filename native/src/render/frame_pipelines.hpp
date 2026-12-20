@@ -49,7 +49,11 @@ class frame_pipeline {
     void bind(const gfx::recorder& commands, std::span<const gfx::graphics_set_binding> sets) const;
     void abandon() noexcept;
 
-    [[nodiscard]] gfx::layout_handle layout(uint32_t slot) const { return layouts_.at(slot); }
+    [[nodiscard]] gfx::layout_handle layout(uint32_t slot) const {
+        if (slot >= layouts_.size())
+            throw frame_program_failure{KHAOZ_RENDER_REASON_PROGRAM_MALFORMED};
+        return layouts_[slot];
+    }
     [[nodiscard]] gfx::pipeline_handle pipeline() const noexcept { return pipeline_.borrow(); }
 
   private:

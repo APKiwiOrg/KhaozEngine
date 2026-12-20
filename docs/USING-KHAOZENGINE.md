@@ -634,14 +634,10 @@ frame already prepared and no-ops, which is exactly what its documented idempote
 `OnPrepareWorld` yourself only if you have per-frame GPU work of your own that needs its own command list.
 
 **3D renderer selection.** Set `GameAppOptions.Renderer` or pass a `RendererKind` to the
-`Render3DSurface` constructor. An explicit choice overrides `KE_RENDERER=managed|native`, and the
-default is managed. On the C++ candidate GPU devices, the native path records opaque rigid models with
-optional albedo textures, a solid or starfield background, HDR tonemapping, optional post edges,
-and display lines. Frames that require an unsupported feature raise `NativeRendererException`
-with `NativeRendererRefusal.FeatureUnported` and the feature identifier. Read
-`Scene3D.LastFrameRenderer` to identify the latest record attempt. See the
-[3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection) for refusal details
-and the native frame lifecycle.
+`Render3DSurface` constructor. The
+[Render3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection) covers the default,
+native provider requirements, supported features and refusal details. See the
+[native packet contract](../native/README.md#render-domain) for raw frame inputs.
 
 **Resume after OS sleep/suspend (`OnResume`).** The frame `dt` is clamped to 0.1s (a spiral-of-death guard) and
 comes from a `Stopwatch`-style timer that does not reliably advance across an OS sleep/S3/hibernate, so a game
@@ -4339,7 +4335,9 @@ scene.UnloadSharedTexture("art/hull.png");     // false when nothing was cached 
   frame that queues bound water freezes its inputs at preparation: a changed viewport, HDR, MSAA, grid mode or
   water input then throws at recording. The water renderer reports `WaterFrameStateException` with
   `WaterFrameRefusal.OpticsInputsChangedOrUnprepared`, `Prepared`, `PreparedPlaneCount` and `ActualPlaneCount`.
-  A frame with no bound water keeps the legacy late binding on either form.
+  On the managed renderer, a frame with no bound water keeps the legacy late binding on either form.
+  A native scene captures its inputs at the first sized preparation, as the
+  [Render3D renderer contract describes](../KhaozEngine.Render3D/README.md#renderer-selection).
   Every host the engine ships prepares for you, so a game needs no change. `GameApp3D` prepares with its frame size.
   `Render3DPreview.Capture` and the `Render3DSnapshot` captures call `Begin` themselves and prepare with their own
   target size, so a draw callback needs no preparation, and one that also calls `PrepareFrame` with that size is a
@@ -4805,7 +4803,7 @@ in `KeyedRigid` and `KeyedSkinned`. It counts the submissions made before the fr
 reads zero with temporal rendering off. A shadow-only draw is never seen, so its key is ignored and it is not counted.
 With temporal rendering off, keys cost nothing: nothing is recorded and nothing is allocated.
 
-`CharacterAvatar` (obsolete) and `SkinnedLimb` key their own draws, `Scene3DBinder.Submit` keys each entity from its id
+`CharacterAvatar` (obsolete) and `SkinnedLimb` key their own draws, `Scene3DBinder.Submit` keys each entity from its id <!-- gitleaks:allow The match is a draw adapter type name. -->
 and version (see ECS entities below), and `Scene3DTileWorldScene` forwards the tile-world seam's descriptor draws whole
 (`ITileWorldScene.DrawMesh(in RigidInstanceDraw)` and `DrawSkinned(in SkinnedInstanceDraw, boneMatrices)`). Everything
 else a game draws that moves, such as remote players, monsters and held items, takes a key from the game.
@@ -5608,22 +5606,12 @@ trails are not depth-sorted against each other - keep alpha trails for cases whe
         profile along with the cascade layout, so a game with ONE shadow quality setting needs no second call.
         `scene.RequestPointShadowSettings(settings)` is the supported path for a custom budget: it clones what it
         is handed, so the caller may keep and reuse its own object. Mutating the public
-        `ShadowSettings.PointShadows` fields in place is read at the same boundary, and turning `Enabled` off
-        releases the atlas there. The two do not merge and a request wins: the boundary assigns the clone over
-        the live settings object, so an in-place edit made in the same frame goes with the object it was made on,
-        whichever order the two happened in. Use one or the other within a frame.
-      - **`scene.ResolvedPointShadows` reports what is live, including memory.** Its `PointShadowResolution` has
-        `Enabled`, `FaceResolution`, and `MaxShadowedLights` for the live base layout. `BaseAtlasBytes`,
-        `TransientAtlasRows`, `TransientAtlasBytes`, and `TotalAtlasBytes` report the allocated colour and depth
-        storage, including a retained transient high-water atlas. `Degraded` and `Reason` report a refused
-        layout. A refused base allocation keeps the previous complete pair. A refused transient texture or
-        framebuffer keeps the previous compatible transient atlas or its white default. A base shrink never
-        keeps an oversized transient atlas: if its compatible replacement is refused, the new rigid base lands
-        with the white transient default. A receiver-set rebind failure keeps the complete old pair and disposes
-        the candidates. Refused transient shapes are latched until row demand or face resolution changes.
-        Turning the setting off frees both atlases at the next boundary when the default pair can be rebound.
-        If that rebind is refused, sampling stops but the old textures stay allocated until they can be released.
-        No receiver samples a disposed texture.
+        `ShadowSettings.PointShadows` fields in place is read at the same boundary. A pending request replaces
+        the live settings object with its clone, discarding in-place edits made in the same frame regardless
+        of call order. Use one or the other within a frame.
+      - **`scene.ResolvedPointShadows` reports what is live, including memory.** See
+        [point shadow atlas refusals](../KhaozEngine.Render3D/README.md#point-shadow-atlas-refusals)
+        for live storage, fallback, retries and what happens when point shadows are disabled.
       - **The counters.** `scene.PointShadowedLights` is how many lights carried a map last frame, and
         `LastShadowPassDiagnostics` carries `PointShadowedLights`, `PointStaticRebuilds`, `PointDynamicRenders`,
         `PointTransientDemand`, `PointTransientRowsRendered`, `PointDynamicSkinnedDrawCalls`,
@@ -8872,12 +8860,11 @@ scene.DrawParticles(system, in look);   // this phase warps the scene instead of
 
 ## Terrain (`KhaozEngine.Terrain` / `KhaozEngine.Terrain.Render3D`)
 
-The overworld ground is an **analytic field**, not a baked heightmap. `TerrainField.SampleHeight(x, z)` is the
-single source of truth for ground height; it depends only on `(x, z, seed)` (never on which neighbour chunks
-are loaded), so the authoritative server and the visual client evaluate the same math and streamed chunks line
-up. Plain `float` (NOT `DeterministicFp`): the tiny cross-platform float drift is invisible and the replication
-layer corrects it. The leaf (`KhaozEngine.Terrain`) is render-free and lives in the `Foundation` umbrella, so a
-headless server references it without pulling in `Render3D`.
+The overworld ground is an **analytic field**. `TerrainField.SampleHeight(x, z)` evaluates the current
+configuration, features and sculpt data. Chunk streaming does not affect the result. The render-free
+`KhaozEngine.Terrain` package is in the `Foundation` umbrella and uses `KhaozEngine.Native` for
+portable float sampling across the shipping RIDs. Custom feature and scatter-area callbacks run in managed
+code in authored order.
 
 Build a field (server and client both do this), `using KhaozEngine.Terrain;`:
 
@@ -13108,7 +13095,10 @@ is unchanged and byte-identical to the single-layer behaviour.
 `PropScatter.GenerateCompanions(field, hosts, config)` is the underlying primitive if you want companions
 outside the streamer: it returns a `IReadOnlyList<PropPlacement>` that is tiling-invariant (companions over a host set
 equal the union over any chunk tiling), with `Y` resampled from the field and `MaxHeight` filtering out
-off-mountain placements.
+off-mountain placements. An empty or default `CompanionConfig.HostKinds` matches every host. A populated
+filter matches `PropPlacement.Id` by exact ordinal comparison. Fields eligible for native sampling batch
+arrays and exact `List<PropPlacement>` instances against one retained version. The managed path reads and
+samples each host before reading the next one.
 
 ---
 
@@ -14764,7 +14754,9 @@ The tile world is the OSRS-shaped alternative to the continuous terrain stack ab
 `KhaozEngine.MapDoc` rather than an extension of it: a discrete grid of 64x64 tile regions with stacked planes,
 a global tile-corner height lattice in centimetre shorts, per-tile ground and overlay materials, tile-anchored
 objects and named markers. GPU-free, in the `Foundation` umbrella, so the client, the server and an editor all
-read one document through one path.
+read one document through one path. TileWorld needs `khaoz_native` with the worlddata domain at run time, including
+on servers. The `KhaozEngine.Native` package supplies it for the four supported RIDs. Source-run heads must stage
+the matching host library.
 
 ```csharp
 var doc = new TileWorldDocument { Id = "mygame", DisplayName = "MyGame", PlaneCount = 4 };
@@ -15998,10 +15990,11 @@ type, `TileWorldRefusal.ObjectMissing` and `ObjectId`. Required foliage calls us
 Mutation service calls propagate the command and document reasons. MCP error responses retain human-readable
 text. See the [tool refusal table](../KhaozEngine.TileEdit.Tool/README.md#refusals).
 
-**Wiring into Claude Code.** Register the tool as an MCP server, repo-local for development:
+**Wiring into Claude Code.** To run TileEdit from source, pass the host library directory as
+`KhaozNativeLibPath`. See the [TileEdit source-run requirements](../KhaozEngine.TileEdit.Tool/README.md#wiring-into-an-mcp-client).
 
 ```bash
-claude mcp add ke-tileedit -- dotnet run --project /path/to/KhaozEngine.TileEdit.Tool -c Debug
+claude mcp add ke-tileedit -- dotnet run --project /path/to/KhaozEngine.TileEdit.Tool -c Debug -p:KhaozNativeLibPath=/path/to/stage/lib/osx-arm64
 ```
 
 Or against the packaged tool, once installed (`dotnet tool install --global KhaozEngine.TileEdit.Tool`):
@@ -16017,7 +16010,7 @@ Equivalent `.mcp.json` entry (repo-local form):
   "mcpServers": {
     "ke-tileedit": {
       "command": "dotnet",
-      "args": ["run", "--project", "/path/to/KhaozEngine.TileEdit.Tool", "-c", "Debug"]
+      "args": ["run", "--project", "/path/to/KhaozEngine.TileEdit.Tool", "-c", "Debug", "-p:KhaozNativeLibPath=/path/to/stage/lib/osx-arm64"]
     }
   }
 }
@@ -16271,8 +16264,8 @@ if (RayMath.IntersectObbY(ray.Origin, dir, prop.Position, prop.Yaw, localMin, lo
 ```
 
 `TerrainRaycast.Raycast` (`KhaozEngine.Terrain`, render-free) marches `step` in units of the direction's
-length (t units, so normalize the direction to march in world units) until the ray
-crosses `TerrainField.SampleHeight`, then bisects `bisectIterations` times (default 24) for a converged hit.
+length (t units, so normalize the direction to march in world units) until the ray crosses the terrain
+surface, then bisects `bisectIterations` times (default 24) for a converged hit.
 A ray starting below the surface returns the origin. `RayMath.IntersectAabb` (`KhaozEngine.Primitives`, the
 zero-dependency leaf) is the box test any other spatial query can reuse. Neither depends on a renderer or a
 window, so both are headless-testable off a constructed `Ray`/`TerrainField`/box, the same standard as the
@@ -16293,17 +16286,15 @@ plane in a headless unit test, or a sampler shared identically by two heads with
 Terrain's concrete type) without hand-rolling its own copy of the march/bisect kernel:
 
 ```csharp
-// Same kernel as the TerrainField overload, fed a bare height function instead. Useful in tests against a
-// closed-form surface, or wherever the caller has a height source that isn't a TerrainField.
+// A managed height function supplies the surface for the ray march.
 static float FlatPlane(float x, float z) => 2f;
 if (TerrainRaycast.Raycast(FlatPlane, ray.Origin, dir, 200f, out Vector3 groundHit))
     PlaceAt(groundHit);
 ```
 
-The `TerrainField` overload is a thin adapter over this one (it calls `Raycast(field.SampleHeight, ...)`), so
-the two always agree for the same field: there is exactly one march/bisect code path. Both overloads expose
-`step` (default `0.25f`) and `bisectIterations` (default `24`, the engine's long-standing values, unchanged
-for existing callers) as optional parameters.
+The `TerrainField` overload uses one leased native raycast when the field is eligible for native sampling.
+The delegate overload and fields requiring managed sampling march and bisect in managed code. Both
+overloads expose `step` (default `0.25f`) and `bisectIterations` (default `24`) as optional parameters.
 
 ---
 
@@ -16583,17 +16574,11 @@ new name into every companion HostLayer and explicit exclusion/override layer fi
 surfaced in the status strip. Companion-layer rename and remove need no cascade or reject, since nothing else
 references a companion layer by name.
 
-**Behavior change: empty `HostKinds` now means "match every host", not "match none".** A companion layer's
-`HostKinds` used to spawn nothing when left empty. It now matches every host placement in the layer instead
-(see the `KhaozEngine.Terrain` README's `PropScatter.GenerateCompanions` for the full semantics). This is
-behavior-visible: a document that relied on an empty `HostKinds` staying inert now grows companions on every
-host in that layer, so re-check any existing companion layer left with an empty `HostKinds` before adopting
-this version. Alongside it, changing the `HostLayer` chooser now also clears a `HostKinds` that would
-otherwise have zero intersection with the new host's placeable kit ids, in the SAME undo step, leaving a
-"host kinds cleared to match all hosts" note in the status strip, and the inspector shows a read-only warning
-row under `HostKinds` whenever a non-empty value matches none of the current host's kit ids ("HostKinds match
-no kind in the host layer"), live-tracked through edits, host swaps, and undo/redo. See the
-`KhaozEngine.MapEditor` README's "Procedural setup editing" section for the full mechanics.
+Changing `HostLayer` clears a `HostKinds` filter with no matches in the new layer's placeable kit ids.
+The change is one undo step and the status strip reports that the filter now matches every host. The
+inspector shows a warning when a populated filter matches none of the current host's kit ids. The
+warning updates during edits, host swaps, undo and redo. See the `KhaozEngine.MapEditor` README's
+"Procedural setup editing" section for the full mechanics.
 
 **Visibility.** `EditorVisibility` is editor-session view state, not the document: it gates eight
 `VisibilityGroup`s (placements, spawns, water, exclusions, scatter overrides, regions, feature markers, player spawns),
@@ -17115,31 +17100,9 @@ written. Every other verb runs headless on a machine with no display. `map_open`
 optional asset manifest paths so a render resolves placement kinds the same way the game does, without
 them a render is terrain-only.
 
-**Wiring into Claude Code.** Register the tool as an MCP server, repo-local for development:
-
-```bash
-claude mcp add ke-mapedit -- dotnet run --project /path/to/KhaozEngine.MapEdit.Tool -c Debug
-```
-
-Or against the packaged tool, once installed (`dotnet tool install --global
-KhaozEngine.MapEdit.Tool`):
-
-```bash
-claude mcp add ke-mapedit -- ke-mapedit
-```
-
-Equivalent `.mcp.json` entry (repo-local form):
-
-```json
-{
-  "mcpServers": {
-    "ke-mapedit": {
-      "command": "dotnet",
-      "args": ["run", "--project", "/path/to/KhaozEngine.MapEdit.Tool", "-c", "Debug"]
-    }
-  }
-}
-```
+For source development, use the verified host library with either
+[MapEdit source registration](../KhaozEngine.MapEdit.Tool/README.md#wiring-into-an-mcp-client).
+For the global tool, register the installed executable with `claude mcp add ke-mapedit -- ke-mapedit`.
 
 Full verb-by-verb reference, the manifest-path and error-mapping details, and the document format:
 the [`KhaozEngine.MapEdit.Tool` README](../KhaozEngine.MapEdit.Tool/README.md) and the
@@ -22157,12 +22120,9 @@ because a resize already carries pixels. The swapchain framebuffer has no depth 
 and no MSAA, matching the incumbent as the engine drives it, and its `Outputs` are fixed at construction, so
 every pipeline built against the window survives every resize.
 
-**Two recording behaviours are worth knowing before you use it.** `ResolveTexture` ends the render pass you have
-open, because it opens a render encoder of its own, so a resolve issued mid-pass costs a full re-activation of
-the pipeline state, the argument tables, the viewport, the scissor and every vertex stream on the next draw. And
-it does NOT force out a pass that collected clears and saw no draw, so clearing a target and resolving it with
-nothing drawn resolves its pre-clear contents. Both reproduce the deleted Veldrid Metal backend's behaviour rather
-than smoothing it, and the package README carries the whole of it.
+On Metal, `ResolveTexture` finishes the current render pass and applies queued clears before resolving, including
+in a pass with no draws. The resolve opens its own render encoder, so the next draw re-emits its pipeline state,
+argument tables, viewport, scissor and vertex streams.
 
 For a preserving resolve, pass `preserveSource: true` when subsequent draws need the multisampled
 contents. The headless C++ Metal candidate uses the same standalone color resolve. Its staging texture

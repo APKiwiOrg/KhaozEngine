@@ -1,13 +1,14 @@
 using System;
 using System.Numerics;
+using System.Runtime.InteropServices;
+using KhaozEngine.Native;
+using KhaozEngine.Tests.Native;
 using KhaozEngine.TileWorld;
 using Xunit;
 
 namespace KhaozEngine.Tests.TileWorld;
 
-/// <summary>The placement moved out of the renderer into the document package. Every number here is compared BIT FOR
-/// BIT against the formula the renderer carried before the move, written out again below, so a refactor of the
-/// helper that nudged a single float would move every prop, every model pick and every walk surface at once.</summary>
+/// <summary>Checks the tile object's footprint anchor, yaw convention and portable model matrix.</summary>
 public class TileObjectPlacementTests
 {
     // The rule exactly as TileObjectProps held it before the move.
@@ -37,7 +38,7 @@ public class TileObjectPlacementTests
     [InlineData(1f, 37.5f)]
     [InlineData(2.5f, -90f)]
     [InlineData(0.75f, 12.25f)]
-    public void Anchor_yaw_and_matrix_match_the_renderer_rule_bit_for_bit(float tileSize, float yawOffset)
+    public void Anchor_yaw_and_matrix_match_the_portable_placement_rule_bit_for_bit(float tileSize, float yawOffset)
     {
         TileWorldDocument doc = Slope(tileSize);
         var archetype = new TileObjectArchetype { Id = "bench", SizeX = 1, SizeZ = 3, YawOffsetDegrees = yawOffset };
@@ -47,17 +48,36 @@ public class TileObjectPlacementTests
             {
                 var o = new TileObject { Id = 1, ArchetypeId = "bench", X = 4, Z = 7, Plane = plane, Rotation = rotation };
 
-                Vector3 anchor = TileObjectPlacement.AnchorPosition(doc, archetype, o);
-                float yaw = TileObjectPlacement.YawRadians(archetype, rotation);
-
-                Assert.Equal(AnchorBefore(doc, archetype, o), anchor);
-                Assert.Equal(YawBefore(archetype, rotation), yaw);
-                Assert.Equal(
-                    Matrix4x4.CreateRotationY(YawBefore(archetype, rotation))
-                        * Matrix4x4.CreateTranslation(AnchorBefore(doc, archetype, o)),
-                    TileObjectPlacement.LocalToWorld(doc, archetype, o));
+                AssertPortablePlacement(doc, archetype, o);
             }
         }
+    }
+
+    [NativeFact]
+    public void Local_to_world_uses_the_correctly_rounded_yaw_basis()
+    {
+        TileWorldDocument doc = Slope(1f);
+        var archetype = new TileObjectArchetype { Id = "bench", SizeX = 1, SizeZ = 3, YawOffsetDegrees = -53.3690071105957f };
+        var o = new TileObject { Id = 1, ArchetypeId = "bench", X = 4, Z = 7 };
+
+        AssertPortablePlacement(doc, archetype, o);
+    }
+
+    static void AssertPortablePlacement(TileWorldDocument doc, TileObjectArchetype archetype, TileObject o)
+    {
+        Vector3 expectedAnchor = AnchorBefore(doc, archetype, o);
+        float expectedYaw = YawBefore(archetype, o.Rotation);
+        Assert.Equal(expectedAnchor, TileObjectPlacement.AnchorPosition(doc, archetype, o));
+        Assert.Equal(expectedYaw, TileObjectPlacement.YawRadians(archetype, o.Rotation));
+
+        var basis = Matrix4x4.Identity;
+        basis.M11 = basis.M33 = PortableMath.Cos(expectedYaw);
+        basis.M31 = PortableMath.Sin(expectedYaw);
+        basis.M13 = -basis.M31;
+        Matrix4x4 expected = basis * Matrix4x4.CreateTranslation(expectedAnchor);
+        Matrix4x4 actual = TileObjectPlacement.LocalToWorld(doc, archetype, o);
+        Assert.Equal(MemoryMarshal.AsBytes(new ReadOnlySpan<Matrix4x4>(in expected)).ToArray(),
+            MemoryMarshal.AsBytes(new ReadOnlySpan<Matrix4x4>(in actual)).ToArray());
     }
 
     // The anchor height is ONE sample at the footprint centre, never the highest lattice corner under the footprint,

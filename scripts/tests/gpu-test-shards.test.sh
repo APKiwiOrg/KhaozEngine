@@ -42,8 +42,11 @@ primaries = {e["backend"] for e in matrix if e["primary"] == "1"}
 assert len(primaries) == 3 and sum(e["primary"] == "1" for e in matrix) == 3, "one primary entry per leg"
 assert all(e["shard"] in ("", "rest") for e in matrix if e["primary"] == "1"), "only rest is primary when sharded"
 print(len(matrix), ",".join(s["backend"] for s in sharded) or "none")
+golden_filter = ("(FullyQualifiedName~Golden|FullyQualifiedName~FoliageGpuTests"
+                "|FullyQualifiedName=KhaozEngine.Tests.Gpu.BloomGpuTests.Bloom_reads_the_current_frame_before_mip_filtered_downscale)"
+                "&Category!=Diagnostic")
 print(",".join(sorted({e["backend"] for e in matrix if e.get("testFilter") == "Category!=LiveSocket&Category!=Diagnostic"})) or "none",
-      ",".join(sorted({e["backend"] for e in matrix if e.get("testFilter") == "(FullyQualifiedName~Golden|FullyQualifiedName~FoliageGpuTests)&Category!=Diagnostic"})) or "none",
+      ",".join(sorted({e["backend"] for e in matrix if e.get("testFilter") == golden_filter})) or "none",
       len(json.loads(lines["sync"])))
 PY
 }
@@ -66,6 +69,36 @@ check "a bake shards nothing" "3 none
 $full none 0" "$(expand workflow_dispatch true '')"
 check "a render filter shards nothing" "3 none
 none none 1" "$(expand workflow_dispatch false 'FullyQualifiedName~Golden')"
+
+echo "expand: a Product CI call picks one leg"
+called_legs() { # legs input, event. Runs the workflow's own leg picker. Echoes "<entries> <backends> <sharded> <rids>"
+  python3 - "$here/../../.github/workflows/cross-platform-gpu.yml" "$1" "$2" "$here/../.." > "$OUTFILE" 2>&1 <<'PYTHON'
+import json, os, subprocess, sys, tempfile, textwrap
+workflow, legs, event, root = sys.argv[1:]
+text = open(workflow).read()
+call = text.split("  workflow_call:\n", 1)[1].split("\n  schedule:", 1)[0]
+assert "      legs:\n" in call and "        default: all\n" in call, "the call input defaults to every leg"
+step = text.split("      - id: pick\n", 1)[1].split("\n  vulkan-stage:", 1)[0]
+assert "          WANT: ${{ inputs.legs || 'all' }}\n" in step, "the picker reads the call input"
+script = textwrap.dedent(step.split("        run: |\n", 1)[1])
+with tempfile.NamedTemporaryFile("r") as output:
+    subprocess.run(["bash", "-c", script], cwd=root, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                   env=dict(os.environ, WANT=legs, EVENT=event, BAKE="false", RENDER_FILTER="", RENDERER="managed",
+                            METAL_IMPLEMENTATION="control", VULKAN_IMPLEMENTATION="control",
+                            GITHUB_OUTPUT=output.name))
+    lines = dict(line.split("=", 1) for line in output.read().splitlines())
+matrix = json.loads(lines["matrix"])["include"]
+full = {e["backend"] for e in matrix if e["testFilter"] == "Category!=LiveSocket&Category!=Diagnostic"}
+print(len(matrix), ",".join(sorted({e["backend"] for e in matrix})), ",".join(sorted(full)) or "none",
+      ",".join(s["backend"] for s in json.loads(lines["sharded"])) or "none", lines["physics-rids"])
+PYTHON
+  cat "$OUTFILE"
+}
+check "a reused merge group runs only the four Metal full-suite shards" \
+  '4 metal-native metal-native metal-native ["osx-arm64"]' "$(called_legs metal-native merge_group)"
+check "every other call keeps all three legs" \
+  '6 direct3d11-native,metal-native,vulkan-native metal-native metal-native ["osx-arm64","win-x64","linux-x64"]' \
+  "$(called_legs all merge_group)"
 
 echo "expand: native renderer dispatch"
 native_matrix() {

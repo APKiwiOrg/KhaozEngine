@@ -48,6 +48,7 @@ WORLD_DATA_STAGE_WATCHED = (
     'native/ci/build-recipe.json',
     'native/scripts/build-qualified.py',
     'native/scripts/check-native-abi.py',
+    'native/scripts/check-native-abi-bump.py',
     'native/scripts/native_build_tools.py',
     'native/scripts/native_build_recipe.py',
     'native/scripts/native_binary_identity.py',
@@ -147,7 +148,11 @@ def main():
     parser.add_argument('--changed', action='append', default=[])
     parser.add_argument('--changed-file', type=pathlib.Path, help='Read NUL-delimited Git paths from this file')
     parser.add_argument('--unknown-diff', action='store_true')
+    parser.add_argument('--platforms', default='[]', help='JSON array of renderer runner images, empty for all')
     args = parser.parse_args()
+    platforms = json.loads(args.platforms)
+    if not isinstance(platforms, list) or not set(platforms) <= {os for os, _ in PLATFORMS}:
+        parser.error('renderer platforms must be a JSON array of known runner images')
     if args.event == 'workflow_call' and not args.trusted_ref:
         parser.error('reusable validation requires both requested and trusted commit SHAs')
     refs = list(dict.fromkeys(ref for ref in (args.requested, args.trusted_ref) if ref))
@@ -161,7 +166,7 @@ def main():
     if args.suite == 'renderer':
         rows = [dict(ref=ref, os=os, backend=backend,
                      controls_required=args.event != 'workflow_call' or ref == args.trusted_ref)
-                for ref in refs for os, backend in PLATFORMS]
+                for ref in refs for os, backend in PLATFORMS if not platforms or os in platforms]
     else:
         rows = [dict(ref=ref, os='ubuntu-26.04') for ref in refs]
     print(json.dumps({'include': rows if selected else []}))

@@ -97,6 +97,7 @@ public partial class ArchitectureTests
         // OIDC identity backend.
         ["Microsoft.IdentityModel.Protocols.OpenIdConnect"] = new[] { "Identity.Oidc" },
         ["Microsoft.IdentityModel.JsonWebTokens"] = new[] { "Identity.Oidc" },
+        ["Microsoft.Bcl.Cryptography"] = new[] { "Identity.Oidc" }, // patched transitive override
         // The localization analyzer and the file-size ratchet analyzer are both Roslyn analyzers
         // (netstandard2.0), so both carry Roslyn.
         ["Microsoft.CodeAnalysis.CSharp"] = new[] { "Localization.Analyzers", "CodeHealth.Analyzers" },
@@ -525,6 +526,15 @@ public partial class ArchitectureTests
             .ToArray();
 
         Assert.Equal(new[] { "Identity.Exchange.AspNetCore", "Server.Admin" }, carriers);
+    }
+
+    [Fact]
+    public void TileWorld_ReferencesOnlyDocumentDependenciesAndNativeMath()
+    {
+        Project tileWorld = LoadGraph()["KhaozEngine.TileWorld"];
+        Assert.Equal(new[] { "Content", "Native", "Primitives", "Serialization" },
+            tileWorld.ProjectRefs.Select(Short).OrderBy(name => name, StringComparer.Ordinal).ToArray());
+        Assert.DoesNotContain(tileWorld.PackageRefs, package => !IgnoredInfraPackages.Contains(package));
     }
 
     [Fact]

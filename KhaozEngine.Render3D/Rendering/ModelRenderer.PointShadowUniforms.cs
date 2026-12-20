@@ -255,6 +255,10 @@ internal sealed partial class ModelRenderer
         }
     }
 
+    internal bool DefaultPointShadowBindRefused => _pointShadowBindFailed
+        && ReferenceEquals(_pointShadowBindFailureBase, _pointShadowDefault)
+        && ReferenceEquals(_pointShadowBindFailureTransient, _pointShadowTransientDefault);
+
     // Six faces to a row, the cube-map convention the pass and the receiver both bake in. Named here because the
     // receiver reads it out of PointShadowAtlas.w rather than compiling it in.
     const int PointShadowFaceCount = 6;

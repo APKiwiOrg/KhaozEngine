@@ -13,26 +13,30 @@ internal sealed unsafe class NativeFramePacketBlocks
 {
     internal readonly ref struct Inputs(in FrameView view, in NativeFrameViewInputs viewport,
         ReadOnlySpan<NativeRigidDraw> draws, in NativeFrameSettings settings, NativeFrameFeatures features,
-        ReadOnlySpan<LineRenderer.LineVertex> lines)
+        ReadOnlySpan<LineRenderer.LineVertex> lines, ReadOnlySpan<ModelRenderer.PointLightData> lights,
+        in khaoz_render_point_cluster_view pointClusterView)
     {
         internal readonly ref readonly FrameView View = ref view;
         internal readonly ref readonly NativeFrameViewInputs Viewport = ref viewport;
         internal readonly ref readonly NativeFrameSettings Settings = ref settings;
         internal readonly ReadOnlySpan<NativeRigidDraw> Draws = draws;
         internal readonly ReadOnlySpan<LineRenderer.LineVertex> Lines = lines;
+        internal readonly ReadOnlySpan<ModelRenderer.PointLightData> Lights = lights;
+        internal readonly ref readonly khaoz_render_point_cluster_view PointClusterView = ref pointClusterView;
         internal readonly NativeFrameFeatures Features = features;
     }
 
     private delegate int RowCount(in Inputs inputs);
+    private delegate bool BlockPresence(in Inputs inputs);
     private delegate void BlockWrite(Span<byte> payload, in Inputs inputs);
     private delegate uint BlockRevisionRead(NativeFramePacketBlocks state, in Inputs inputs);
 
     private readonly record struct Block(khaoz_render_block_kind Kind, int Stride, int Alignment,
-        BlockWrite Write, RowCount? Count, BlockRevisionRead? Revision)
+        BlockWrite Write, RowCount? Count, BlockRevisionRead? Revision, BlockPresence? Present)
     {
         internal static Block Of<T>(khaoz_render_block_kind kind, BlockWrite write, RowCount? count = null,
-            BlockRevisionRead? revision = null) where T : unmanaged =>
-            new(kind, sizeof(T), (int)KhaozNative.KHAOZ_RENDER_PACKET_ALIGNMENT, write, count, revision);
+            BlockRevisionRead? revision = null, BlockPresence? present = null) where T : unmanaged =>
+            new(kind, sizeof(T), (int)KhaozNative.KHAOZ_RENDER_PACKET_ALIGNMENT, write, count, revision, present);
     }
 
     private static readonly Block[] Registry =
@@ -50,22 +54,61 @@ internal sealed unsafe class NativeFramePacketBlocks
                 MemoryMarshal.Write(bytes, new khaoz_render_required_features { bits = input.Features.Bits })),
         Block.Of<khaoz_render_rigid_instance>(KHAOZ_RENDER_BLOCK_RIGID_INSTANCES, WriteRigid,
             count: static (in Inputs input) => input.Draws.Length),
+        Block.Of<khaoz_render_shadow_settings>(KHAOZ_RENDER_BLOCK_SHADOW_SETTINGS,
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, in input.Settings.Shadow),
+            revision: static (NativeFramePacketBlocks state, in Inputs input) => state._shadowRevision.For(in input.Settings.Shadow),
+            present: static (in Inputs input) => input.Settings.Shadow.requested_mode != (uint)ShadowMode.Off),
         Block.Of<khaoz_render_line_vertex>(KHAOZ_RENDER_BLOCK_DISPLAY_LINES,
             static (Span<byte> bytes, in Inputs input) => MemoryMarshal.AsBytes(input.Lines).CopyTo(bytes),
             count: static (in Inputs input) => input.Lines.Length),
+        Block.Of<khaoz_render_shadow_capture>(KHAOZ_RENDER_BLOCK_SHADOW_CAPTURE,
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, in input.Settings.ShadowCapture),
+            present: static (in Inputs input) => input.Settings.ShadowCapture.count != 0),
+        Block.Of<khaoz_render_palette_entry>(KHAOZ_RENDER_BLOCK_PALETTE,
+            static (Span<byte> bytes, in Inputs input) => WritePalette(bytes, input.Settings.Palette),
+            count: static (in Inputs input) => input.Settings.Palette.Length,
+            present: static (in Inputs input) => !input.Settings.Palette.IsEmpty),
+        Block.Of<khaoz_render_point_light>(KHAOZ_RENDER_BLOCK_POINT_LIGHTS,
+            static (Span<byte> bytes, in Inputs input) => NativePointLightPacket.Write(bytes, input.Lights),
+            count: static (in Inputs input) => input.Lights.Length,
+            present: static (in Inputs input) => !input.Lights.IsEmpty),
+        Block.Of<khaoz_render_point_cluster_view>(KHAOZ_RENDER_BLOCK_POINT_CLUSTER_VIEW,
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, in input.PointClusterView),
+            present: static (in Inputs input) => !input.Lights.IsEmpty),
+        Block.Of<khaoz_render_point_shadow_settings>(KHAOZ_RENDER_BLOCK_POINT_SHADOW_SETTINGS,
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, in input.Settings.PointShadow),
+            revision: static (NativeFramePacketBlocks state, in Inputs input) => state._pointShadowRevision.For(in input.Settings.PointShadow),
+            present: static (in Inputs input) => input.Settings.PointShadow.enabled != 0),
+        Block.Of<khaoz_render_environment_settings>(KHAOZ_RENDER_BLOCK_ENVIRONMENT_SETTINGS,
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, in input.Settings.Environment),
+            revision: static (NativeFramePacketBlocks state, in Inputs input) => state._environmentRevision.For(in input.Settings.Environment),
+            present: static (in Inputs input) => input.Settings.Environment.flags != 0),
     ];
 
     private BlockRevision<khaoz_render_post_settings> _postRevision;
     private BlockRevision<khaoz_render_quality_settings> _qualityRevision;
+    private BlockRevision<khaoz_render_shadow_settings> _shadowRevision;
+    private BlockRevision<khaoz_render_point_shadow_settings> _pointShadowRevision;
+    private BlockRevision<khaoz_render_environment_settings> _environmentRevision;
 
-    internal static int BlockCount => Registry.Length;
+    internal static int RegistryCount => Registry.Length;
 
-    internal static int Layout(Span<khaoz_render_packet_block> table, int payloadOffset, in Inputs input)
+    internal static int Select(Span<int> selected, in Inputs input)
+    {
+        int count = 0;
+        for (int i = 0; i < Registry.Length; i++)
+            if (Registry[i].Present?.Invoke(in input) ?? true)
+                selected[count++] = i;
+        return count;
+    }
+
+    internal static int Layout(Span<khaoz_render_packet_block> table, ReadOnlySpan<int> selected, int payloadOffset,
+        in Inputs input)
     {
         int offset = payloadOffset;
-        for (int i = 0; i < Registry.Length; i++)
+        for (int i = 0; i < table.Length; i++)
         {
-            ref readonly var entry = ref Registry[i];
+            ref readonly var entry = ref Registry[selected[i]];
             int count = entry.Count?.Invoke(in input) ?? 1;
             int bytes = checked(count * entry.Stride);
             offset = checked((offset + (entry.Alignment - 1)) / entry.Alignment * entry.Alignment);
@@ -82,12 +125,12 @@ internal sealed unsafe class NativeFramePacketBlocks
         return offset;
     }
 
-    internal void Write(Span<byte> packet, Span<khaoz_render_packet_block> table, in Inputs input)
+    internal void Write(Span<byte> packet, Span<khaoz_render_packet_block> table, ReadOnlySpan<int> selected, in Inputs input)
     {
         int end = sizeof(khaoz_render_packet_header) + table.Length * sizeof(khaoz_render_packet_block);
-        for (int i = 0; i < Registry.Length; i++)
+        for (int i = 0; i < table.Length; i++)
         {
-            ref readonly var entry = ref Registry[i];
+            ref readonly var entry = ref Registry[selected[i]];
             ref var block = ref table[i];
             int offset = (int)block.offset;
             int bytes = (int)block.size;
@@ -96,6 +139,13 @@ internal sealed unsafe class NativeFramePacketBlocks
             block.revision = entry.Revision?.Invoke(this, in input) ?? 0;
             end = offset + bytes;
         }
+    }
+
+    private static void WritePalette(Span<byte> bytes, ReadOnlySpan<Color> colors)
+    {
+        var entries = MemoryMarshal.Cast<byte, Vector4>(bytes);
+        for (int i = 0; i < colors.Length; ++i)
+            entries[i] = colors[i].ToVector4();
     }
 
     private static void WriteRigid(Span<byte> bytes, in Inputs input)

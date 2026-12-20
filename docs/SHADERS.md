@@ -832,16 +832,32 @@ turns a missing validator into a refusal. A `SPIRV_VAL` that names a missing fil
 ### CI
 
 The Product CI Linux job and the `ci` workflow's build job run the tool tests, so both install the distro
-`spirv-tools` package and set `KHAOZ_REQUIRE_SPIRV_VAL=1`. Both jobs use the
-[`slangc-cache`](../.github/actions/slangc-cache/action.yml) action, as do the build jobs that reach a
-shader-owning project in `cross-platform-gpu.yml`, `foliage-conformance.yml`, `gpu-hosted-bench.yml` and
-`tooling-validation.yml`. The shared manual stress workflow uses the normal pinned compiler download.
-The action points `KHAOZ_SLANGC_CACHE` at a folder under the runner's temp directory and caches it keyed on
-the download layout, runner OS, architecture and pin file hash. A job that checks the repository out below
-the workspace passes the pin file's path as `pins`, and a
-job that may check out a ref from before the shader build skips the action when the ref lacks it. In a sharded
-GPU leg only the primary shard saves the cache, so a leg's shards never race to write one key. The tool tests
-resolve the real slangc inside the default test filter, so those jobs need network on a cache miss.
+`spirv-tools` package and set `KHAOZ_REQUIRE_SPIRV_VAL=1`. The tool tests resolve the real slangc inside
+the default test filter, so those jobs need network on a compiler cache miss.
+
+Jobs that build shader bundles in this repository first use the
+[`slangc-cache`](../.github/actions/slangc-cache/action.yml) action. It sets `KHAOZ_SLANGC_CACHE` to a
+consistent folder under the runner's temp directory and keys the compiler download by layout, runner OS,
+architecture and pin file hash. The shared manual stress workflow uses the normal pinned compiler download.
+
+The [Shader stage cache workflow](../.github/workflows/shader-stage-cache.yml) builds stages for
+every shader project and publishes the cache on main when shader build inputs change. A manual
+dispatch on main can seed the cache. Queue landings reuse the merge group's verdict and skip the
+shader build on main. GitHub scopes caches saved on pull request and merge-queue refs to those
+refs, so the dedicated workflow supplies the cache other jobs can restore. It also runs daily,
+because a .NET SDK update changes the shader tool's module version ID with no push. On Linux x64
+it publishes SPIR-V stages both with and without `spirv-val`, since Product CI's Linux job
+validates and the other Linux jobs do not. A build prunes the entries it did not use, so the
+writer sets the unvalidated entries aside during the validated build and merges them back. Jobs
+that add a validator elsewhere, such as the Windows window-system probe with the Vulkan SDK,
+compile their SPIR-V stages.
+
+The [`shader-stage-cache`](../.github/actions/shader-stage-cache/action.yml) action restores the
+newest `khaoz.shader-stages` directories for the same runner OS, architecture and shader tool
+inputs. Each stage still checks its cache context and dependency contents. The shader tool omits
+the checkout revision and Source Link so an unrelated commit preserves the tool's module version
+ID, locally and in CI. Stages compiled with a different workspace path, compiler path or validation
+mode miss.
 
 ## Loading a program
 

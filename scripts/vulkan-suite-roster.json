@@ -832,11 +832,40 @@
       ]
     },
     {
+      "assembly": "KhaozEngine.TileWorld.Tests",
+      "reason": "Set KE_NATIVE_TESTS=1 to run native tests.",
+      "methods": [
+        "KhaozEngine.Tests.TileWorld.GroundMaterialSteepTests.The_validator_reports_when_a_steep_bands_portable_cosines_collapse",
+        "KhaozEngine.Tests.TileWorld.TileCollisionBoxPlacementTests.A_non_cardinal_box_centre_uses_the_correctly_rounded_sine",
+        "KhaozEngine.Tests.TileWorld.TileCollisionBoxPlacementTests.A_non_cardinal_box_orientation_uses_the_correctly_rounded_half_angle",
+        "KhaozEngine.Tests.TileWorld.TileObjectPlacementTests.Local_to_world_uses_the_correctly_rounded_yaw_basis"
+      ]
+    },
+    {
       "assembly": "KhaozEngine.WorldData.Tests",
       "reason": "Set KE_NATIVE_TESTS=1 to run native tests.",
       "methods": [
         "KhaozEngine.Tests.WorldData.MathTraceTests.MathTraceMatchesGolden",
         "KhaozEngine.Tests.WorldData.PortableMathTests.PortableMathMatchesNativeExports",
+        "KhaozEngine.Tests.WorldData.TerrainParityTests.CompanionScatterSamplesEachHostBeforeReadingTheNextIndexer",
+        "KhaozEngine.Tests.WorldData.TerrainParityTests.ConfigPublishesOnlyWhenBitsChange",
+        "KhaozEngine.Tests.WorldData.TerrainParityTests.ConfigSwapKeepsTheVersionChosenForTheRead",
+        "KhaozEngine.Tests.WorldData.TerrainParityTests.CoverDiagnosticsCountCandidateDecisionAndExplicitReads",
+        "KhaozEngine.Tests.WorldData.TerrainParityTests.DetachedSculptReadsLiveCornersAndFieldPublishesReplacementTiles",
+        "KhaozEngine.Tests.WorldData.TerrainParityTests.DocumentHandleKeepsAnActiveBorrowValid",
+        "KhaozEngine.Tests.WorldData.TerrainParityTests.GroundCoverMatchesPortableOracleIncludingDrawMatrices",
+        "KhaozEngine.Tests.WorldData.TerrainParityTests.ManagedCompositionKeepsTheBaseVersionChosenForTheRead",
+        "KhaozEngine.Tests.WorldData.TerrainParityTests.MixedFeaturesReadBaseHeightBeforeAddingCapturedSculpt",
+        "KhaozEngine.Tests.WorldData.TerrainParityTests.PublicQueriesMatchPortableOracle",
+        "KhaozEngine.Tests.WorldData.TerrainParityTests.PublicSamplingMatchesPortableOracle",
+        "KhaozEngine.Tests.WorldData.TerrainParityTests.RendererLeaseCapturesLiveBuiltInConfiguration",
+        "KhaozEngine.Tests.WorldData.TerrainParityTests.RendererLeaseRefusesMalformedSculptUntilRepaired",
+        "KhaozEngine.Tests.WorldData.TerrainParityTests.RendererLeaseRefusesMixedFeatures",
+        "KhaozEngine.Tests.WorldData.TerrainParityTests.RepairCannotReachAReadBeforeItsManagedPublication",
+        "KhaozEngine.Tests.WorldData.TerrainParityTests.ScatterMatchesPortableOracleInOutputOrder",
+        "KhaozEngine.Tests.WorldData.TerrainParityTests.UnchangedReadCanFinishWhileSculptPublicationIsHeld",
+        "KhaozEngine.Tests.WorldData.TerrainParityTests.UninitializedSculptTileFailsWhenSampled",
+        "KhaozEngine.Tests.WorldData.TerrainTraceTests.TerrainTraceMatchesGolden",
         "KhaozEngine.Tests.WorldData.WorldstoreAbiTests.ChangesBetweenLeasesOfAnEmptyDocumentAreEmpty",
         "KhaozEngine.Tests.WorldData.WorldstoreAbiTests.DocumentLeaseAndReleaseRoundTrip"
       ]
@@ -861,6 +890,9 @@
         "KhaozEngine.Tests.Render2D.ImageDecodeParityTests.PngBudgetRefusalReportsRequiredPeak",
         "KhaozEngine.Tests.Render2D.ImageDecodeParityTests.ProbeAndDecodeDistinguishMalformedPixelsFromUnsupportedFormat",
         "KhaozEngine.Tests.Render2D.ImageDecodeParityTests.StaleAbiRefusesNativeSelectionAndLeavesManagedUsable",
+        "KhaozEngine.Tests.Render3D.TileGroundSteepShadingTests.A_band_collapsed_by_portable_cosine_is_refused",
+        "KhaozEngine.Tests.Render3D.TileGroundSteepShadingTests.Triplanar_and_steep_band_pack_portable_cosines",
+        "KhaozEngine.Tests.TileWorld.TileGroundSteepCompanionsTests.An_adjacent_degree_companion_packs_distinct_portable_cosines",
         "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.GameApp_keeps_resources_until_the_window_drain_finishes",
         "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.GameApp_reports_the_terminal_drain_failure_after_the_window_closes",
         "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_clipboard_registration_belongs_to_the_latest_live_owner",

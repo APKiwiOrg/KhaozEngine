@@ -19,6 +19,7 @@ namespace KhaozEngine.Tests.Gpu
         const int W = 480, H = 320;
 
         static readonly Color Ground = new(0.24f, 0.36f, 0.20f, 1f);
+        internal Func<int, int, Action<Scene3D>, Action<Scene3D>, int, byte[]>? CaptureOverride { get; init; }
 
         [GpuFact]
         public void Golden3D_SkyWorldHorizon_SunSetsThroughTheHorizon()
@@ -35,8 +36,10 @@ namespace KhaozEngine.Tests.Gpu
             var forward = new Vector3(-fly.View.M13, -fly.View.M23, -fly.View.M33);
             var sun = Vector3.Normalize(new Vector3(forward.X, 0f, forward.Z));
 
-            byte[] rgba = Render3DSnapshot.Capture(W, H,
-                setup: scene =>
+            var capture = CaptureOverride ?? ((w, h, setup, draw, frames) =>
+                Render3DSnapshot.Capture(w, h, setup, draw, frames));
+            byte[] rgba = capture(W, H,
+                scene =>
                 {
                     floor = scene.LoadMesh(MeshPrimitives.Tile(8f, 0.1f));
                     box = scene.LoadMesh(MeshPrimitives.Box(1.1f));
@@ -57,12 +60,12 @@ namespace KhaozEngine.Tests.Gpu
                     scene.Post.Sky.SunDirectionOverride = sun;
                     scene.Post.LightDirection = new Vector3(0.3f, -0.8f, -0.4f);
                 },
-                drawFrame: scene =>
+                scene =>
                 {
                     scene.Draw(floor, Matrix4x4.CreateTranslation(0f, 0f, 0f));
                     scene.Draw(box, Matrix4x4.CreateTranslation(-2.2f, 0.55f, 0.5f), new Color(0.2f, 0.55f, 0.85f, 1f));
                 },
-                frames: 2);
+                2);
 
             Assert.True(SkyMath.ProjectSunWorldToNdc(fly.View, fly.Projection, sun, out Vector2 sunNdc));
             var sky = new SkySettings { Horizon = SkyHorizon.World };

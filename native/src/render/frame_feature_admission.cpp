@@ -1,7 +1,10 @@
 #include "frame_feature_admission.hpp"
 
+#include "directional_shadow_pass.hpp"
 #include "frame_packet.hpp"
+#include "point_shadow_geometry.hpp"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 
@@ -9,35 +12,109 @@ namespace khaoz::render {
 
 namespace {
 
+bool has_point_lights(const prepared_frame& frame) noexcept { return !frame.images.point_lights.records.empty(); }
+
+template <uint32_t Flags> bool has_post_flags(const prepared_frame& frame) noexcept {
+    return (frame.post.flags & Flags) == Flags;
+}
+
+bool requests_grade(const prepared_frame& frame) noexcept { return requests_color_grade(frame.post); }
+
+bool requests_fxaa(const prepared_frame& frame) noexcept {
+    return (frame.quality.flags & KHAOZ_RENDER_QUALITY_FXAA) != 0;
+}
+
 constexpr std::array frame_feature_rules{
+    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_POINT_LIGHTS,
+                       .implied_by = has_point_lights,
+                       .producer = "Point light records and clusters",
+                       .available_for = has_point_lights},
+    frame_feature_rule{
+        .feature = KHAOZ_RENDER_FEATURE_POINT_SHADOWS,
+        .implied_by = [](const prepared_frame& frame) noexcept { return !frame.images.point_lights.requests.empty(); },
+        .producer = "Point shadow atlases and rigid faces",
+        .available_for =
+            [](const prepared_frame& frame) noexcept {
+                const auto& requests = frame.images.point_lights.requests;
+                return !requests.empty() && valid_point_shadow_settings(frame.point_shadow) &&
+                       std::ranges::all_of(requests, [](const auto& source) {
+                           return source.light.shadow_mode == KHAOZ_RENDER_POINT_SHADOW_STATIC ||
+                                  source.light.shadow_mode == KHAOZ_RENDER_POINT_SHADOW_DYNAMIC;
+                       });
+            }},
+    frame_feature_rule{
+        .feature = KHAOZ_RENDER_FEATURE_KEY_SHADOW_MAP,
+        .implied_by =
+            [](const prepared_frame& frame) noexcept { return frame.shadow.effective_mode == KHAOZ_RENDER_SHADOW_MAP; },
+        .producer = "shadow.directional",
+        .available_for =
+            [](const prepared_frame& frame) noexcept {
+                return has_directional_shadow(frame.shadow) && frame.shadow_capture.count <= KHAOZ_RENDER_MAX_CASCADES;
+            }},
     frame_feature_rule{
         .feature = KHAOZ_RENDER_FEATURE_SKY,
         .implied_by =
-            [](const prepared_frame& frame) noexcept { return frame.post.background == KHAOZ_RENDER_BACKGROUND_SKY; }},
+            [](const prepared_frame& frame) noexcept { return frame.post.background == KHAOZ_RENDER_BACKGROUND_SKY; },
+        .producer = "sky.background",
+        .available_for = [](const prepared_frame& frame) noexcept { return frame.images.environment.has_sky; }},
     frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_ATMOSPHERE,
                        .implied_by =
                            [](const prepared_frame& frame) noexcept {
                                return frame.post.background == KHAOZ_RENDER_BACKGROUND_ATMOSPHERE;
+                           },
+                       .producer = "sky.transmittance, sky.multi-scattering and sky.sky-view",
+                       .available_for =
+                           [](const prepared_frame& frame) noexcept {
+                               return frame.images.environment.has_atmosphere && frame.images.environment.has_sky;
                            }},
     frame_feature_rule{
         .feature = KHAOZ_RENDER_FEATURE_LDR,
         .implied_by =
-            [](const prepared_frame& frame) noexcept { return (frame.post.flags & KHAOZ_RENDER_POST_HDR) == 0; }},
-    frame_feature_rule{
-        .feature = KHAOZ_RENDER_FEATURE_COLOR_GRADE,
-        .implied_by = [](const prepared_frame& frame) noexcept { return frame.post.grade_strength != 0.0F; }},
+            [](const prepared_frame& frame) noexcept { return (frame.post.flags & KHAOZ_RENDER_POST_HDR) == 0; },
+        .producer = "LDR targets and post route"},
+    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_BLOOM,
+                       .implied_by = has_post_flags<KHAOZ_RENDER_POST_BLOOM>,
+                       .producer = "post.bloomComposite",
+                       .available_for = has_post_flags<KHAOZ_RENDER_POST_BLOOM>},
+    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_COLOR_GRADE,
+                       .implied_by = requests_grade,
+                       .producer = "post.tonemap/grade",
+                       .available_for = requests_grade},
+    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_QUANTIZATION,
+                       .implied_by = has_post_flags<KHAOZ_RENDER_POST_QUANTIZE>,
+                       .producer = "post.palette",
+                       .available_for = has_post_flags<KHAOZ_RENDER_POST_QUANTIZE>},
+    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_DITHER,
+                       .implied_by = has_post_flags<KHAOZ_RENDER_POST_QUANTIZE | KHAOZ_RENDER_POST_DITHER>,
+                       .producer = "post.palette",
+                       .available_for = has_post_flags<KHAOZ_RENDER_POST_QUANTIZE | KHAOZ_RENDER_POST_DITHER>},
     frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_DIRECTIONAL_INDIRECT,
                        .implied_by =
                            [](const prepared_frame& frame) noexcept {
                                return frame.post.indirect_mode == KHAOZ_RENDER_INDIRECT_DIRECTIONAL;
                            }},
+    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_FXAA,
+                       .implied_by = requests_fxaa,
+                       .producer = "post.fxaa",
+                       .available_for = requests_fxaa},
+    frame_feature_rule{
+        .feature = KHAOZ_RENDER_FEATURE_MSAA,
+        .implied_by = [](const prepared_frame& frame) noexcept { return frame.quality.sample_count > 1; },
+        .producer = "Multisampled scene targets and resolves"},
     frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_SUPERSAMPLING,
                        .implied_by =
                            [](const prepared_frame& frame) noexcept {
                                return frame.quality.render_scale == KHAOZ_RENDER_SCALE_MATCH_VIEWPORT &&
                                       (frame.view.internal_width > frame.view.display_width ||
                                        frame.view.internal_height > frame.view.display_height);
-                           }},
+                           },
+                       .producer = "Frame-view internal size and final blit"},
+    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_MIP_DOWNSAMPLE,
+                       .implied_by =
+                           [](const prepared_frame& frame) noexcept {
+                               return (frame.quality.flags & KHAOZ_RENDER_QUALITY_MIP_DOWNSAMPLE) != 0;
+                           },
+                       .producer = "Final-source mip generation"},
 };
 
 } // namespace
@@ -49,7 +126,7 @@ uint32_t first_unported_feature(const prepared_frame& frame, std::span<const fra
         const auto bit = UINT64_C(1) << (static_cast<uint32_t>(rule.feature) - 1U);
         if (rule.implied_by != nullptr && rule.implied_by(frame))
             required |= bit;
-        if (!rule.producer.empty())
+        if (!rule.producer.empty() && (rule.available_for == nullptr || rule.available_for(frame)))
             supported |= bit;
     }
     const auto unsupported = required & ~supported;

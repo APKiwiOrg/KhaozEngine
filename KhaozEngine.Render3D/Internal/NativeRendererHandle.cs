@@ -96,6 +96,34 @@ internal sealed unsafe partial class NativeRendererHandle : SafeHandle
         return results.packet_digest;
     }
 
+    internal bool ConfigureShadowLayout(int resolution, int cascadeCount)
+    {
+        RequireAssetOwner();
+        var layout = new khaoz_render_shadow_layout { resolution = (uint)resolution, cascade_count = (uint)cascadeCount };
+        try
+        {
+            khaoz_render_refusal refusal;
+            int status = KhaozNative.khaoz_render_configure_shadow_layout(Token, &layout, &refusal);
+            bool rejectedGraph = refusal.reason == (uint)khaoz_render_reason.KHAOZ_RENDER_REASON_RECORD_GPU_FAILURE
+                && refusal.descriptor_value != (uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_DEVICE_LOST;
+            if (status == (int)khaoz_status_code.KHAOZ_ERROR_OUT_OF_MEMORY ||
+                rejectedGraph || refusal.reason == (uint)khaoz_render_reason.KHAOZ_RENDER_REASON_SHADOW_LAYOUT)
+                return false;
+            new NativeRenderFailure(status, refusal, Backend).ThrowIfFailed();
+            return true;
+        }
+        catch (Exception error) when (error is NativeLibraryUnavailableException or EntryPointNotFoundException)
+        {
+            throw new NativeRendererException(NativeRendererRefusal.NativeLibraryUnavailable,
+                "The loaded native runtime does not provide directional atlas replacement.", error)
+            { Backend = Backend, DeviceToken = _deviceToken, RendererToken = Token };
+        }
+        finally
+        {
+            GC.KeepAlive(this);
+        }
+    }
+
     internal int CopyPackedImage(khaoz_render_image_kind kind, Span<byte> destination)
     {
         ObjectDisposedException.ThrowIf(IsClosed, this);

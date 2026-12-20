@@ -96,4 +96,10 @@ void recorder::copy_texture(texture_handle source, texture_handle target, const 
             target.id(), region != nullptr ? &wire : nullptr);
 }
 
+void recorder::resolve_texture(texture_handle source, texture_handle target, resolve_source_store source_store) const {
+    const khaoz_gpu_texture_resolve_desc wire{sizeof(wire), KHAOZ_GPU_DESCRIPTOR_VERSION, source.id(), target.id(),
+                                              source_store == resolve_source_store::preserve ? 1U : 0U};
+    checked(operation::resolve_texture, khaoz_gpu_commands_resolve_texture, device_.id(), commands_.id(), &wire);
+}
+
 } // namespace khaoz::render::gfx

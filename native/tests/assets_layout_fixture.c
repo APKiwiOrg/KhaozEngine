@@ -34,6 +34,12 @@ KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_assets_abi_layout(uint32_t member) {
         offsetof(khaoz_assets_mesh_desc, indices),
         offsetof(khaoz_assets_mesh_desc, index_bytes),
         offsetof(khaoz_assets_mesh_desc, index_format),
+        sizeof(khaoz_assets_grade_look_desc),
+        offsetof(khaoz_assets_grade_look_desc, size),
+        offsetof(khaoz_assets_grade_look_desc, version),
+        offsetof(khaoz_assets_grade_look_desc, caller_key),
+        offsetof(khaoz_assets_grade_look_desc, pixels),
+        offsetof(khaoz_assets_grade_look_desc, pixel_bytes),
     };
     return member < sizeof(layout) / sizeof(layout[0]) ? layout[member] : UINT32_MAX;
 }

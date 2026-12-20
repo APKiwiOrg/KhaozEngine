@@ -158,6 +158,18 @@ namespace KhaozEngine.Tests.Gpu
         internal void FailResourceSetCreationAfter(int successfulCreates) =>
             ThrowOnResourceSetCreate = ResourceSets.Count + successfulCreates + 1;
 
+        internal void FailSetUsingNextTexture()
+        {
+            int index = Textures.Count;
+            ResourceSetCreationFailure = description =>
+                Textures.ElementAtOrDefault(index) is { } texture && description.Resources.Contains(texture)
+                    ? new InvalidOperationException() : null;
+        }
+
+        internal void FailBufferRangeSet() =>
+            ResourceSetCreationFailure = description =>
+                description.Resources is [GpuBufferRange] ? new InvalidOperationException() : null;
+
         bool _failNextEnd;
 
         /// <summary>The next End on any list this factory handed out throws, once, as a backend's failed End does.

@@ -11,6 +11,7 @@ public sealed partial class Scene3D
 {
     readonly NativeSceneRenderer? _nativeRenderer;
     NativeFramePacketWriter? _managedFramePacket;
+    khaoz_render_environment_settings _preparedNativeEnvironment;
 
     /// <summary>The renderer that last attempted recording, including a native refusal, or null before recording.</summary>
     public RendererKind? LastFrameRenderer { get; private set; }
@@ -22,6 +23,9 @@ public sealed partial class Scene3D
 
     internal ReadOnlySpan<byte> LastManagedFramePacket =>
         _managedFramePacket is { } packet ? packet.Packet : default;
+
+    internal bool ReadNativeGradeAtlas(Span<byte> destination) =>
+        _nativeRenderer?.Assets.ReadGradeAtlas(destination) ?? false;
 
     internal int CopyNativePackedImage(khaoz_render_image_kind kind, Span<byte> destination) =>
         (_nativeRenderer ?? throw new InvalidOperationException("Select the native renderer first."))
@@ -39,10 +43,10 @@ public sealed partial class Scene3D
         if (_managedFramePacket is not { } packet) return;
 
         var inputs = FramePacketInputs(width, height);
-        var settings = new NativeFrameSettings(Post);
-        var features = CaptureNativeFrameFeatures(width, height);
+        var (settings, features) = CaptureNativeFrameSettings(width, height);
         packet.Write(in _currentFrameView, in inputs, _instances.Items, CapturePacketVisibility(), in settings,
-            features, CollectionsMarshal.AsSpan(_lineVerts), out ulong digest);
+            features, CollectionsMarshal.AsSpan(_lineVerts), out ulong digest, CollectionsMarshal.AsSpan(_lights),
+            CaptureNativePointClusterView());
         LastManagedPacketDigest = digest;
     }
 
@@ -74,10 +78,11 @@ public sealed partial class Scene3D
         Camera.AspectRatio = (float)width / height;
         LatchFrameViewAtSize(width, height, internalWidth, internalHeight);
         var inputs = FramePacketInputs(width, height);
-        var settings = new NativeFrameSettings(Post);
-        var features = CaptureNativeFrameFeatures(width, height);
+        var (settings, features) = CaptureNativeFrameSettings(width, height);
         native.Prepare(in _currentFrameView, in inputs, _instances.Items, CapturePacketVisibility(), in settings,
-            features, CollectionsMarshal.AsSpan(_lineVerts));
+            features, CollectionsMarshal.AsSpan(_lineVerts), CollectionsMarshal.AsSpan(_lights),
+            CaptureNativePointClusterView());
+        _preparedNativeEnvironment = settings.Environment;
         _cameraCutRequested = false;
         _framePrepared = true;
     }
@@ -89,8 +94,9 @@ public sealed partial class Scene3D
         native.RequireOwnerThread();
         native.RequirePreparedViewport(_framePrepared, width, height);
         LastFrameRenderer = RendererKind.Native;
-        failure = native.Record(commands, target);
+        failure = native.Record(commands, target, _retired);
         if (failure.Status != 0) return false;
+        NativeEnvironmentPacket.PublishLighting(Post, in _preparedNativeEnvironment);
         PublishNativeFrameStats(failure.RecordResults);
         return true;
     }
@@ -110,11 +116,9 @@ public sealed partial class Scene3D
         _drawnSkinnedInstances = 0;
         _culledSkinnedInstances = 0;
         LastFoliageStats = new(_foliagePatchTests, 0, 0, 0, 0);
-        _shadowPassSkippedLastFrame = false;
-        _lastShadowPassDiagnostics = default;
-        _shadowCasterCandidateCount = 0;
-        PointShadowedLights = 0;
-        PointLightClusters = _model.PointLightClusterDiagnostics(0);
+        PublishNativeShadowDiagnostics();
+        PublishNativePointShadowDiagnostics();
+        PublishNativePointLightDiagnostics();
         WaterVolumeClusters = default;
     }
 }

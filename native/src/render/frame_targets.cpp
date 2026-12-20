@@ -9,14 +9,15 @@ frame_targets::frame_targets(gfx::device gpu, frame_target_key key, uint64_t gen
     : gpu_(gpu), layout_(key), generation_(generation) {
     using enum frame_target;
     for (const auto kind : layout_.opaque_colors()) {
-        auto desc = layout_.describe(kind);
+        const auto desc = layout_.describe(kind);
         images_.at(index(kind)) = gpu_.create_texture(desc);
-        if (desc.sample_count > 1) {
-            desc.sample_count = 1;
-            resolved_.at(index(kind)) = gpu_.create_texture(desc);
-        }
+        if (desc.sample_count > 1)
+            resolved_.at(index(kind)) = gpu_.create_texture(layout_.describe_resolved(kind));
     }
-    for (const auto kind : {depth, ping_a, ping_b})
+    const auto raster_depth = layout_.describe(depth);
+    images_.at(index(depth)) = gpu_.create_texture(raster_depth);
+    raster_sample_count_ = raster_depth.sample_count;
+    for (const auto kind : {ping_a, ping_b})
         images_.at(index(kind)) = gpu_.create_texture(layout_.describe(kind));
 }
 
@@ -41,6 +42,25 @@ gfx::texture_handle frame_targets::pass_texture(std::string_view name, const gfx
     }
     return pass_images_.emplace(std::string{name}, named_image{description, gpu_.create_texture(description)})
         .first->second.texture.borrow();
+}
+
+void frame_targets::release_pass_texture(std::string_view name) {
+    const auto entry = pass_images_.find(name);
+    if (entry == pass_images_.end())
+        return;
+    const auto image = entry->second.texture.borrow().id();
+    std::erase_if(sets_, [image](const auto& set) {
+        return std::ranges::find(set.bindings, image, &gfx::resource_binding::resource) != set.bindings.end();
+    });
+    std::erase_if(framebuffers_, [image](const auto& framebuffer) {
+        return framebuffer.depth.id() == image ||
+               std::ranges::find(framebuffer.colors, image, &gfx::texture_handle::id) != framebuffer.colors.end();
+    });
+    pass_images_.erase(entry);
+}
+
+void frame_targets::release_resource_sets(std::string_view name) {
+    std::erase_if(sets_, [name](const auto& set) { return set.name == name; });
 }
 
 gfx::framebuffer_handle frame_targets::framebuffer(std::span<const gfx::texture_handle> colors,

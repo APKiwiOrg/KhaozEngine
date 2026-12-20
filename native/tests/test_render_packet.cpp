@@ -1,4 +1,5 @@
 #include "gpu_test_device.hpp"
+#include "khaoz/khaoz_assets.h"
 #include "khaoz/khaoz_render.h"
 #include "render/frame_feature_admission.hpp"
 #include "render/frame_packet_blocks.hpp"
@@ -54,6 +55,24 @@ struct packet_fixture {
     khaoz_render_frame_view view{};
     uint64_t gap{};
     khaoz_render_rigid_instance rigid{};
+};
+
+struct post_packet {
+    khaoz_render_packet_header header{KHAOZ_RENDER_PACKET_VERSION, sizeof(header), sizeof(post_packet), 4};
+    std::array<khaoz_render_packet_block, 4> blocks{{
+        {KHAOZ_RENDER_BLOCK_FRAME_VIEW, offsetof(post_packet, view), sizeof(khaoz_render_frame_view), 1,
+         sizeof(khaoz_render_frame_view), 0},
+        {KHAOZ_RENDER_BLOCK_POST_SETTINGS, offsetof(post_packet, post), sizeof(khaoz_render_post_settings), 1,
+         sizeof(khaoz_render_post_settings), 0},
+        {KHAOZ_RENDER_BLOCK_QUALITY_SETTINGS, offsetof(post_packet, quality), sizeof(khaoz_render_quality_settings), 1,
+         sizeof(khaoz_render_quality_settings), 0},
+        {KHAOZ_RENDER_BLOCK_REQUIRED_FEATURES, offsetof(post_packet, required), sizeof(khaoz_render_required_features),
+         1, sizeof(khaoz_render_required_features), 0},
+    }};
+    khaoz_render_frame_view view{};
+    khaoz_render_post_settings post{};
+    khaoz_render_quality_settings quality{};
+    khaoz_render_required_features required{};
 };
 
 struct packet_refusal_expectation {
@@ -192,21 +211,10 @@ TEST_SUITE("RenderPacket") {
 
     TEST_CASE("RecordRefusesTheLowestRequiredFeatureAfterSuccessfulPrepare") {
         renderer_fixture renderer;
-        struct census_packet {
-            khaoz_render_packet_header header{KHAOZ_RENDER_PACKET_VERSION, sizeof(header), sizeof(census_packet), 3};
-            std::array<khaoz_render_packet_block, 3> blocks{{
-                {KHAOZ_RENDER_BLOCK_FRAME_VIEW, offsetof(census_packet, view), sizeof(khaoz_render_frame_view), 1,
-                 sizeof(khaoz_render_frame_view), 0},
-                {KHAOZ_RENDER_BLOCK_POST_SETTINGS, offsetof(census_packet, post), sizeof(khaoz_render_post_settings), 1,
-                 sizeof(khaoz_render_post_settings), 0},
-                {KHAOZ_RENDER_BLOCK_REQUIRED_FEATURES, offsetof(census_packet, required),
-                 sizeof(khaoz_render_required_features), 1, sizeof(khaoz_render_required_features), 0},
-            }};
-            khaoz_render_frame_view view{};
-            khaoz_render_post_settings post{};
-            khaoz_render_required_features required{};
-        } packet;
+        post_packet packet;
         packet.post.flags = KHAOZ_RENDER_POST_HDR;
+        packet.post.grade_look_key = 42;
+        packet.post.grade_strength = 0.625F;
         packet.required.bits = (UINT64_C(1) << (KHAOZ_RENDER_FEATURE_DISTORTION - 1U)) |
                                (UINT64_C(1) << (KHAOZ_RENDER_FEATURE_COLOR_GRADE - 1U));
 
@@ -225,33 +233,134 @@ TEST_SUITE("RenderPacket") {
             CHECK(record.recorded_pass_count == 0);
             CHECK(record.recorded_draw_count == 0);
         };
-        verify(KHAOZ_RENDER_FEATURE_COLOR_GRADE);
+        verify(KHAOZ_RENDER_FEATURE_DISTORTION);
         packet.post.background = KHAOZ_RENDER_BACKGROUND_SKY;
         verify(KHAOZ_RENDER_FEATURE_SKY);
         packet.post.background = KHAOZ_RENDER_BACKGROUND_SOLID;
         packet.required.bits = UINT64_C(1) << 63U;
         verify(64);
         packet.post.flags = 0;
-        verify(KHAOZ_RENDER_FEATURE_LDR);
+        verify(64);
+        packet.required.bits = UINT64_C(1) << (KHAOZ_RENDER_FEATURE_POINT_LIGHTS - 1U);
+        verify(KHAOZ_RENDER_FEATURE_POINT_LIGHTS);
+
         packet.required.bits = 0;
-        verify(KHAOZ_RENDER_FEATURE_LDR);
+        khaoz_render_prepare_results prepared{};
+        REQUIRE(khaoz_render_prepare(renderer.id, &packet, sizeof(packet), &prepared, nullptr) == KHAOZ_OK);
+        khaoz_render_record_results record{};
+        khaoz_render_refusal refusal{};
+        CHECK(khaoz_render_record(renderer.id, 0, 0, &record, &refusal) == KHAOZ_ERROR_FAULTED);
+        CHECK(refusal.reason == KHAOZ_RENDER_REASON_RECORD_GPU_FAILURE);
+    }
+
+    TEST_CASE("ExplicitPostRequirementsNeedTheirInputs") {
+        renderer_fixture renderer;
+        post_packet packet;
+        packet.post.flags = KHAOZ_RENDER_POST_HDR;
+        khaoz_render_feature feature{KHAOZ_RENDER_FEATURE_RESERVED_1};
+        SUBCASE("Bloom needs its enable flag") {
+            packet.post.flags = 0;
+            feature = KHAOZ_RENDER_FEATURE_BLOOM;
+        }
+        SUBCASE("Grade needs nonzero strength") {
+            packet.post.grade_look_key = 42;
+            feature = KHAOZ_RENDER_FEATURE_COLOR_GRADE;
+        }
+        SUBCASE("Grade needs HDR") {
+            packet.post.flags = 0;
+            packet.post.grade_look_key = 42;
+            packet.post.grade_strength = 0.625F;
+            feature = KHAOZ_RENDER_FEATURE_COLOR_GRADE;
+        }
+        SUBCASE("Quantization needs its enable flag") { feature = KHAOZ_RENDER_FEATURE_QUANTIZATION; }
+        SUBCASE("Dither needs quantization") {
+            packet.post.flags |= KHAOZ_RENDER_POST_DITHER;
+            feature = KHAOZ_RENDER_FEATURE_DITHER;
+        }
+        SUBCASE("Dither needs its enable flag") {
+            packet.post.flags |= KHAOZ_RENDER_POST_QUANTIZE;
+            feature = KHAOZ_RENDER_FEATURE_DITHER;
+        }
+        SUBCASE("FXAA needs the resolved FXAA flag") {
+            packet.quality.sample_count = 4;
+            feature = KHAOZ_RENDER_FEATURE_FXAA;
+        }
+        REQUIRE(feature != KHAOZ_RENDER_FEATURE_RESERVED_1);
+        packet.required.bits = UINT64_C(1) << (static_cast<uint32_t>(feature) - 1u);
+        khaoz_render_prepare_results prepared{};
+        khaoz_render_record_results results{};
+        khaoz_render_refusal refusal{};
+        ok(khaoz_render_prepare(renderer.id, &packet, sizeof(packet), &prepared, nullptr));
+        CHECK(khaoz_render_record(renderer.id, 0, 0, &results, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
+        CHECK(refusal.reason == KHAOZ_RENDER_REASON_FEATURE_UNPORTED);
+        CHECK(refusal.feature == static_cast<uint32_t>(feature));
+        CHECK(refusal.renderer == renderer.id);
+        CHECK(refusal.device == renderer.device.id);
+        CHECK(results.recorded_pass_count == 0);
+    }
+
+    TEST_CASE("PreparedToneKeepsTheGradeStrengthFromItsSuccessfulPacket") {
+        renderer_fixture renderer;
+        post_packet packet;
+        packet.post.flags = KHAOZ_RENDER_POST_HDR;
+        packet.post.grade_look_key = 42;
+        packet.post.grade_strength = 0.625F;
+
+        const std::vector<uint16_t> atlas(KHAOZ_ASSETS_GRADE_ATLAS_BYTES / sizeof(uint16_t), 0x3c00);
+        const khaoz_assets_grade_look_desc desc{sizeof(desc), KHAOZ_ASSETS_DESCRIPTOR_VERSION,
+                                                packet.post.grade_look_key, atlas.data(),
+                                                KHAOZ_ASSETS_GRADE_ATLAS_BYTES};
+        khaoz_render_resource_token look{};
+        ok(khaoz_assets_grade_look_create(renderer.id, &desc, &look, nullptr));
+        khaoz_render_prepare_results results{};
+        const auto read_tone = [&] {
+            std::array<float, 4> tone{};
+            uint32_t size{};
+            ok(khaoz_render_copy_packed_image(renderer.id, tone.data(), sizeof(tone), &size, KHAOZ_RENDER_IMAGE_TONE,
+                                              nullptr));
+            CHECK(size == sizeof(tone));
+            return tone;
+        };
+
+        ok(khaoz_render_prepare(renderer.id, &packet, sizeof(packet), &results, nullptr));
+        const auto original = read_tone();
+        REQUIRE(original[3] == packet.post.grade_strength);
+        ok(khaoz_assets_grade_look_unpublish(renderer.id, look, nullptr));
+        CHECK(read_tone() == original);
+        const auto version = packet.header.version;
+        packet.header.version = 0;
+        check_packet_refusal(renderer.id, &packet, sizeof(packet),
+                             {.reason = KHAOZ_RENDER_REASON_PACKET_VERSION, .expected = version, .actual = 0});
+        CHECK(read_tone() == original);
+        packet.header.version = version;
+        ok(khaoz_render_prepare(renderer.id, &packet, sizeof(packet), &results, nullptr));
+        auto ungraded = original;
+        ungraded[3] = 0.0F;
+        CHECK(read_tone() == ungraded);
+        ok(khaoz_assets_release(renderer.id, look, nullptr));
     }
 
     TEST_CASE("RecordRefusesUnsupportedSettingsWithoutAFeatureBlock") {
         renderer_fixture renderer;
         struct settings_packet {
             khaoz_render_packet_header header{KHAOZ_RENDER_PACKET_VERSION, sizeof(header), sizeof(settings_packet), 3};
-            std::array<khaoz_render_packet_block, 3> blocks{{
+            std::array<khaoz_render_packet_block, 5> blocks{{
                 {KHAOZ_RENDER_BLOCK_FRAME_VIEW, offsetof(settings_packet, view), sizeof(khaoz_render_frame_view), 1,
                  sizeof(khaoz_render_frame_view), 0},
                 {KHAOZ_RENDER_BLOCK_POST_SETTINGS, offsetof(settings_packet, post), sizeof(khaoz_render_post_settings),
                  1, sizeof(khaoz_render_post_settings), 0},
                 {KHAOZ_RENDER_BLOCK_QUALITY_SETTINGS, offsetof(settings_packet, quality),
                  sizeof(khaoz_render_quality_settings), 1, sizeof(khaoz_render_quality_settings), 0},
+                {KHAOZ_RENDER_BLOCK_POINT_LIGHTS, offsetof(settings_packet, light), sizeof(khaoz_render_point_light), 1,
+                 sizeof(khaoz_render_point_light), 0},
+                {KHAOZ_RENDER_BLOCK_POINT_SHADOW_SETTINGS, offsetof(settings_packet, point),
+                 sizeof(khaoz_render_point_shadow_settings), 1, sizeof(khaoz_render_point_shadow_settings), 0},
             }};
             khaoz_render_frame_view view{};
             khaoz_render_post_settings post{};
             khaoz_render_quality_settings quality{};
+            khaoz_render_point_light light{};
+            khaoz_render_point_shadow_settings point{};
         } packet;
         packet.post.flags = KHAOZ_RENDER_POST_HDR;
         uint32_t feature{};
@@ -263,21 +372,16 @@ TEST_SUITE("RenderPacket") {
             packet.post.background = KHAOZ_RENDER_BACKGROUND_ATMOSPHERE;
             feature = KHAOZ_RENDER_FEATURE_ATMOSPHERE;
         }
-        SUBCASE("color grade") {
-            packet.post.grade_strength = 0.5F;
-            feature = KHAOZ_RENDER_FEATURE_COLOR_GRADE;
-        }
         SUBCASE("directional indirect light") {
             packet.post.indirect_mode = KHAOZ_RENDER_INDIRECT_DIRECTIONAL;
             feature = KHAOZ_RENDER_FEATURE_DIRECTIONAL_INDIRECT;
         }
-        SUBCASE("viewport supersampling") {
-            packet.quality.render_scale = KHAOZ_RENDER_SCALE_MATCH_VIEWPORT;
-            packet.view.internal_width = 128;
-            packet.view.internal_height = 96;
-            packet.view.display_width = 64;
-            packet.view.display_height = 48;
-            feature = KHAOZ_RENDER_FEATURE_SUPERSAMPLING;
+        SUBCASE("invalid point shadows inferred from the stream and settings") {
+            packet.header.block_count = static_cast<uint32_t>(packet.blocks.size());
+            packet.light.position_radius[3] = 2.0F;
+            packet.light.shadow_mode = KHAOZ_RENDER_POINT_SHADOW_DYNAMIC;
+            packet.point.enabled = 1;
+            feature = KHAOZ_RENDER_FEATURE_POINT_SHADOWS;
         }
         REQUIRE(feature != 0);
         khaoz_render_prepare_results prepared{};
@@ -394,12 +498,12 @@ TEST_SUITE("RenderPacket") {
                .kind = UINT32_MAX,
                .expected = 0,
                .actual = UINT32_MAX});
-        packet.blocks[0].kind = KHAOZ_RENDER_BLOCK_SHADOW_SETTINGS;
+        packet.blocks[0].kind = KHAOZ_RENDER_BLOCK_DEBUG_SETTINGS;
         check({.reason = KHAOZ_RENDER_REASON_BLOCK_KIND,
                .index = 0,
-               .kind = KHAOZ_RENDER_BLOCK_SHADOW_SETTINGS,
+               .kind = KHAOZ_RENDER_BLOCK_DEBUG_SETTINGS,
                .expected = 0,
-               .actual = KHAOZ_RENDER_BLOCK_SHADOW_SETTINGS});
+               .actual = KHAOZ_RENDER_BLOCK_DEBUG_SETTINGS});
 
         --packet.blocks[0].offset;
         check({.reason = KHAOZ_RENDER_REASON_BLOCK_ALIGNMENT,
@@ -524,6 +628,12 @@ TEST_SUITE("RenderPacket") {
                         static_cast<uint32_t>(row->kind), offset, count * row->stride, count, row->stride, revision};
                     bytes.resize(offset);
                     bytes.resize(offset + block.size, static_cast<std::byte>(block.kind));
+                    if (row->kind == KHAOZ_RENDER_BLOCK_ENVIRONMENT_SETTINGS) {
+                        khaoz_render_environment_settings environment{};
+                        environment.flags = KHAOZ_RENDER_ENVIRONMENT_SKY;
+                        environment.disc_count = KHAOZ_RENDER_MAX_SKY_DISCS;
+                        std::memcpy(bytes.data() + offset, &environment, sizeof(environment));
+                    }
                     std::memcpy(bytes.data() + descriptor_offset, &block, sizeof(block));
                     descriptor_offset += sizeof(block);
                     digest = fold_semantic_block(digest, block, std::span{bytes}.subspan(offset, block.size));
@@ -556,22 +666,29 @@ TEST_SUITE("RenderPacket") {
         }
     }
 
-    TEST_CASE("PrepareDistinguishesEqualBytesInQualityAndFeatureBlocks") {
+    TEST_CASE("EachResolvedQualityChoiceContributesToThePreparedDigest") {
         renderer_fixture renderer;
         packet_fixture packet;
         auto& block = packet.blocks[0];
         block.kind = KHAOZ_RENDER_BLOCK_QUALITY_SETTINGS;
         block.stride = sizeof(khaoz_render_quality_settings);
         block.size = block.stride;
-        packet.rigid.mesh_key = 2;
-
-        khaoz_render_prepare_results quality{};
-        khaoz_render_prepare_results features{};
-        ok(khaoz_render_prepare(renderer.id, &packet, sizeof(packet), &quality, nullptr));
-        block.kind = KHAOZ_RENDER_BLOCK_REQUIRED_FEATURES;
-        ok(khaoz_render_prepare(renderer.id, &packet, sizeof(packet), &features, nullptr));
-
-        CHECK(quality.packet_digest != features.packet_digest);
+        khaoz_render_quality_settings quality{};
+        quality.sample_count = 1;
+        const auto prepare_digest = [&] {
+            std::memcpy(&packet.rigid, &quality, sizeof(quality));
+            khaoz_render_prepare_results result{};
+            ok(khaoz_render_prepare(renderer.id, &packet, sizeof(packet), &result, nullptr));
+            return result.packet_digest;
+        };
+        const auto single_sample = prepare_digest();
+        quality.sample_count = 4;
+        const auto multisampled = prepare_digest();
+        CHECK(multisampled != single_sample);
+        quality.flags = KHAOZ_RENDER_QUALITY_FXAA;
+        CHECK(prepare_digest() != multisampled);
+        quality.flags = KHAOZ_RENDER_QUALITY_MIP_DOWNSAMPLE;
+        CHECK(prepare_digest() != multisampled);
     }
 
     TEST_CASE("RecordRequiresPreparedFrame") {

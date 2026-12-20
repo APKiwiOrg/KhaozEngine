@@ -70,6 +70,39 @@ void check_triangle(const gfx::device& gpu, const gfx::pipeline_desc& pipeline_d
     CHECK(std::ranges::equal(pixel(6, 4), red));
 }
 
+void check_preserving_resolve(const gfx::device& gpu) {
+    auto multisample = triangle_target;
+    multisample.sample_count = 4;
+    const auto source = gpu.create_texture(multisample);
+    const auto first = gpu.create_texture(triangle_target);
+    const auto last = gpu.create_texture(triangle_target);
+    const auto target = gpu.create_framebuffer(std::array{source.borrow()});
+    const auto first_target = gpu.create_framebuffer(std::array{first.borrow()});
+    const auto commands = gpu.create_commands();
+    const gfx::recorder record{gpu.borrow(), commands.borrow()};
+
+    record.begin();
+    record.set_framebuffer(first_target.borrow());
+    record.clear_color(0, {0, 0, 1, 1});
+    record.set_framebuffer(target.borrow());
+    record.clear_color(0, {1, 0, 0, 1});
+    record.end();
+    gpu.submit(commands.borrow());
+
+    record.begin();
+    record.resolve_texture(source.borrow(), first.borrow(), gfx::resolve_source_store::preserve);
+    record.resolve_texture(source.borrow(), last.borrow(), gfx::resolve_source_store::discard);
+    record.end();
+    gpu.submit(commands.borrow());
+
+    const auto early = gfx::read_rgba(gpu, first.borrow(), triangle_target);
+    const auto late = gfx::read_rgba(gpu, last.borrow(), triangle_target);
+    REQUIRE(early.size() == triangle_target.width * triangle_target.height * 4);
+    constexpr std::array<uint8_t, 4> red{255, 0, 0, 255};
+    CHECK(std::ranges::equal(std::span{early}.first<4>(), red));
+    CHECK(std::ranges::equal(early, late));
+}
+
 #if defined(__APPLE__)
 struct validated_metal_device {
     khaoz_gpu_handle id{};
@@ -108,6 +141,12 @@ struct validated_metal_device {
 } // namespace
 
 TEST_SUITE("RenderGfx") {
+    TEST_CASE("PreservingResolveLeavesTheMultisampleSourceAvailable") {
+        headless host;
+        check_preserving_resolve(gfx::device{gfx::device_handle{host.id}});
+        host.verify_and_close();
+    }
+
     TEST_CASE("RendersFixtureTriangleAndReadsPackedRgba") {
         headless host;
         {
@@ -238,6 +277,12 @@ TEST_SUITE("RenderGfx") {
 
 #if defined(__APPLE__)
 TEST_SUITE("RenderGfxMetal") {
+    TEST_CASE("PreservingResolveLeavesTheMultisampleSourceAvailable") {
+        const validated_metal_device host;
+        REQUIRE(host.validation_armed);
+        check_preserving_resolve(gfx::device{gfx::device_handle{host.id}});
+    }
+
     TEST_CASE("RendersFixtureTriangleAndReadsPackedRgba") {
         validated_metal_device host;
         REQUIRE_MESSAGE(host.validation_armed, "Metal API validation requires an MTLDebugDevice");

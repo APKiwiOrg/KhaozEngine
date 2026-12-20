@@ -20,6 +20,7 @@ internal sealed class ColorGradeTonemap : IDisposable
     readonly Dictionary<IGpuTexture, IGpuResourceSet> _sets = new();
 
     internal ColorGradeLut Look { get; }
+    internal IGpuTexture Atlas => _atlas;
 
     internal ColorGradeTonemap(IGpuDevice device, ColorGradeLut look, in GpuOutputDescription output)
     {
@@ -54,7 +55,7 @@ internal sealed class ColorGradeTonemap : IDisposable
         }
     }
 
-    static byte[] PackAtlas(ReadOnlySpan<Vector3> samples)
+    internal static byte[] PackAtlas(ReadOnlySpan<Vector3> samples)
     {
         var bytes = new byte[Width * Height * 8];
         Span<Half> texels = MemoryMarshal.Cast<byte, Half>(bytes.AsSpan());

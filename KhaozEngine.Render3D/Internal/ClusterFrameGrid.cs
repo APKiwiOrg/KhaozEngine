@@ -35,7 +35,12 @@ internal sealed class ClusterFrameGrid
 
     internal bool TryPrepare(in Matrix4x4 gpuCorrectedRenderViewProjection, Vector3 eyeRender, Vector3 forward,
         in Matrix4x4 projection, Vector3 renderOrigin)
+        => TryPrepare(gpuCorrectedRenderViewProjection, eyeRender, forward, projection, renderOrigin, out _);
+
+    internal bool TryPrepare(in Matrix4x4 gpuCorrectedRenderViewProjection, Vector3 eyeRender, Vector3 forward,
+        in Matrix4x4 projection, Vector3 renderOrigin, out Matrix4x4 inverse)
     {
+        inverse = default;
         IsValid = false;
         Depth = new Vector4(0f, 0f, 0f, -1f);
         CameraForward = Vector4.Zero;
@@ -58,7 +63,7 @@ internal sealed class ClusterFrameGrid
         else
             return false;
 
-        if (!Matrix4x4.Invert(gpuCorrectedRenderViewProjection, out Matrix4x4 inverse) || !Finite(inverse)) return false;
+        if (!Matrix4x4.Invert(gpuCorrectedRenderViewProjection, out inverse) || !Finite(inverse)) return false;
         float minNear = float.PositiveInfinity;
         float maxFar = float.NegativeInfinity;
         for (int y = 0; y <= ClusterCountY; y++)

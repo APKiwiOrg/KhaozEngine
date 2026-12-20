@@ -17,10 +17,10 @@ namespace KhaozEngine.Tests.Gpu
     /// </summary>
     public sealed class PointLightGpuTests
     {
-        const int W = 128, H = 128;
+        internal const int W = 128, H = 128;
 
         // Dim the global lights so the lit term is dominated by whatever point lights are added.
-        static void DarkenGlobals(Scene3D scene)
+        internal static void DarkenGlobals(Scene3D scene)
         {
             scene.Post.LightColor = new Color(0f, 0f, 0f, 1f);
             scene.Post.FillLightColor = new Color(0f, 0f, 0f, 1f);
@@ -30,7 +30,7 @@ namespace KhaozEngine.Tests.Gpu
             scene.Post.BackgroundColor = new Color(0f, 0f, 0f, 1f);
         }
 
-        static long CentreBrightness(byte[] rgba)
+        internal static long CentreBrightness(byte[] rgba)
         {
             // Average the central 16x16 block so we sample the box surface, not an edge.
             long sum = 0;
@@ -43,7 +43,7 @@ namespace KhaozEngine.Tests.Gpu
             return sum;
         }
 
-        static (long r, long g, long b) CentreChannels(byte[] rgba)
+        internal static (long r, long g, long b) CentreChannels(byte[] rgba)
         {
             long r = 0, g = 0, b = 0;
             for (int y = H / 2 - 8; y < H / 2 + 8; y++)

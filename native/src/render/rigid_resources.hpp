@@ -7,6 +7,15 @@
 
 namespace khaoz::render {
 
+struct rigid_atmosphere_resources {
+    gfx::buffer_handle uniform;
+    gfx::texture_handle sky_view;
+    gfx::sampler_handle sampler;
+
+    static constexpr gfx::texture_desc sky_view_desc{192, 108, gfx::pixel_format::rgba16_float,
+                                                     gfx::texture_usage::render_target | gfx::texture_usage::sampled};
+};
+
 class rigid_resources {
   public:
     static constexpr uint32_t frame_uniform_bytes = 1536;
@@ -19,11 +28,18 @@ class rigid_resources {
     [[nodiscard]] gfx::layout_handle layout(const program_table& programs);
     [[nodiscard]] std::span<const gfx::layout_element> layout_elements() const noexcept { return elements_; }
     [[nodiscard]] gfx::buffer_handle frame_uniform() const;
+    [[nodiscard]] gfx::buffer_handle initial_point_lights() const;
+    [[nodiscard]] gfx::buffer_handle point_clusters() const;
     [[nodiscard]] gfx::sampler_handle point_sampler() const;
     [[nodiscard]] gfx::sampler_handle linear_sampler() const;
+    [[nodiscard]] rigid_atmosphere_resources atmosphere() const;
     [[nodiscard]] gfx::texture_handle placeholder(uint32_t binding) const;
     [[nodiscard]] gfx::owned_handle<gfx::object_kind::resource_set>
     create_set(const program_table& programs, gfx::texture_handle albedo, gfx::sampler_handle sampler);
+    [[nodiscard]] gfx::owned_handle<gfx::object_kind::resource_set> create_set(const program_table& programs,
+                                                                               gfx::texture_handle albedo,
+                                                                               gfx::sampler_handle sampler,
+                                                                               const rigid_binding_table& bindings);
 
   private:
     void ensure_layout(const program_table& programs);

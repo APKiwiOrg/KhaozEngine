@@ -72,6 +72,12 @@ namespace KhaozEngine.Render3D.Rendering
         internal IGpuBuffer EdgeBuffer => _edgeBuf;
         internal IGpuBuffer FinalBuffer => _finalBuf;
         internal IGpuBuffer ToneBuffer => _toneBuf;
+        internal IGpuBuffer PaletteBuffer => _palBuf;
+        internal IGpuBuffer FxaaBuffer => _fxaaBuf;
+        internal IGpuBuffer BloomBrightBuffer => _brightBuf;
+        internal IGpuBuffer BloomHorizontalBuffer => _blurBufH;
+        internal IGpuBuffer BloomVerticalBuffer => _blurBufV;
+        internal IGpuBuffer BloomCompositeBuffer => _compositeBuf;
         readonly IGpuBuffer _brightBuf, _blurBufH, _blurBufV, _compositeBuf, _applyBuf;
         readonly float[] _palScratch = new float[PaletteScratchFloats]; // reused per frame: 64 vec4 palette + count/dither
         readonly float[] _blurScratchH = new float[BlurScratchFloats];  // reused per frame: Texel + Params(dir=horizontal) + Weights

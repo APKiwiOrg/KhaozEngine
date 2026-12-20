@@ -8,6 +8,10 @@ struct prepared_frame {
     khaoz_render_frame_view view{};
     khaoz_render_post_settings post{};
     khaoz_render_quality_settings quality{};
+    khaoz_render_shadow_settings shadow{};
+    khaoz_render_shadow_capture shadow_capture{};
+    khaoz_render_point_shadow_settings point_shadow{};
+    khaoz_render_environment_settings environment{};
     khaoz_render_prepare_results results{};
     packed_frame_images images;
     uint64_t required_features{};
@@ -19,12 +23,30 @@ struct frame_packet {
     khaoz_render_frame_view view{};
     khaoz_render_post_settings post{};
     khaoz_render_quality_settings quality{};
+    khaoz_render_shadow_settings shadow{};
+    khaoz_render_shadow_capture shadow_capture{};
+    khaoz_render_point_shadow_settings point_shadow{};
+    khaoz_render_environment_settings environment{};
     khaoz_render_prepare_results results{};
     uint64_t required_features{};
     std::span<const std::byte> rigid;
     std::span<const std::byte> lines;
+    std::span<const std::byte> palette;
+    std::span<const std::byte> point_lights;
+    khaoz_render_point_cluster_view point_cluster_view{};
 
     void pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_cutoff_lookup cutoff = {}) const;
+};
+
+class prepared_frame_storage {
+  public:
+    void prepare(const frame_packet& packet, khaoz_gpu_backend backend, mesh_cutoff_lookup cutoff = {},
+                 bool grade_resolved = false);
+    [[nodiscard]] const prepared_frame& current() const noexcept { return live_; }
+
+  private:
+    prepared_frame live_;
+    prepared_frame staging_;
 };
 
 bool read_frame_packet(const void* packet, uint32_t size, frame_packet& frame, khaoz_render_refusal& refusal) noexcept;

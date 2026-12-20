@@ -403,7 +403,7 @@ explicitly released. This closes the framed-state/body-centre fixture mismatch w
 
 The initial value RED compiled and exited 1 with 27 missing-runtime-type failures. After value
 implementation, the same 27 assertions using direct public types passed in Release with no skips,
-exit 0, in `/tmp/swim-environment-values-green.log`. This validates keys, body/interval/point
+exit 0, in `/tmp/swim-environment-values-green.log`. This validates keys, body/interval/point <!-- gitleaks:allow The match describes the fields covered by the tests. -->
 invariants and the unresolved default, not environment acquisition or support composition.
 
 The separately selected 13-case witness RED then exited 1 with no skips, at the absent

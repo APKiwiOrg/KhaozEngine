@@ -7,33 +7,11 @@ the GPU strategy rationale (the engine-owned backends, author-once shaders) see
 
 ## 3D renderer selection
 
-`RendererKind.Managed` is the default. Set `GameAppOptions.Renderer`, pass a renderer to
-`Render3DSurface`, or set `KE_RENDERER=native` to select the experimental native renderer.
-An explicit option takes precedence over the environment. The GPU backend is selected separately.
-Native rendering requires a GPU provider with native device, command list and framebuffer tokens.
-The current native renderer test legs use headless C++ Vulkan and Metal. An internal windowed Vulkan
-fixture supplies the same tokens for presentation tests. Public windowed GPU provider selection
-is separate from renderer selection. Providers without a native device token raise
-`NativeRendererException` with `NativeRendererRefusal.ProviderNotNative`.
-
-Both renderers use the `Scene3D` front end for scene submission and the frame view. A native scene
-registers the Render3D shader bundle during construction and creates each shader on first use.
-`PrepareFrame(width, height)` latches the view and writes packet v1 in a reusable pinned arena.
-The packet carries the viewport, camera and transforms, frame timing inputs, post and quality settings,
-rigid draws, display lines and required features. Native prepare validates the packet, packs the
-first-frame upload images and returns a digest of each block's kind, byte size and payload. [Native render ABI](../native/README.md#render-domain)
-
-Prepare before opening the host command list. Record on the same thread with the prepared viewport
-and the host's command list and framebuffer. The host owns submission. Native record refuses with
-`NativeRendererRefusal.FeatureUnported` and identifies the lowest unported feature from the
-declared requirements and the packet settings. The facade marks rigid rows that fail main-pass
-frustum culling so the native renderer can keep their instance data and record only visible spans.
-For the supported rigid scene, native recording starts with the opaque attachment clears, draws
-rigid geometry, and fills the far-depth background when starfield is enabled. HDR tonemap and
-optional edge passes write the internal ping targets. The final blit and display lines write the
-host framebuffer. The facade compares the host attachments and sample count against the
-construction-time descriptor before recording. `Scene3D.LastFrameRenderer` identifies the latest
-recording attempt, including a refused attempt.
+Both renderers use the `Scene3D` front end for scene submission and the frame view. See the
+[Render3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection) for selection,
+supported native features, post filter order, grade fallback and frame lifecycle. The
+[native packet contract](../native/README.md#render-domain) covers the wire layouts, recording
+order and diagnostics.
 
 The flow below describes the managed renderer.
 
@@ -282,6 +260,10 @@ needed. Mandatory fallback and transition rows bypass the ordinary static refres
 rendering at most once per frame. Their row counters and caster draws remain visible in
 `ShadowPassDiagnostics`. See [point-shadow caster layers](design/POINT-SHADOW-CASTERS.md) for ownership,
 resource refusal and lifecycle details.
+
+The native point-shadow pass follows this lifecycle for rigid geometry. It commits the row cache
+and the next frame's atlas demand with the successful recording. Its point depth work runs after
+directional shadows and before the point light and cluster uploads.
 
 ## Terrain splat pipeline (second model-pass pipeline)
 
@@ -707,6 +689,10 @@ allocating its colour pair or binding the Fine resolve and update passes. See th
 [Fine colour store](design/TEMPORAL-RESOLVE.md#fine-colour-store) for the retry conditions. Each quality
 feature defines which request changes allow a retry.
 
+See [point shadow atlas refusals](../KhaozEngine.Render3D/README.md#point-shadow-atlas-refusals)
+for the fallback and retry policy, and [point shadow resource lifecycle](design/POINT-SHADOW-CASTERS.md#resource-lifecycle)
+for how atlas and face storage are staged.
+
 Effect and decal replacements and required model pipelines reach device readiness before publication.
 Direct3D 11 can defer native creation, so this check keeps a usable set bound until its replacements are
 ready. An ordinary model rebuild defers joining compilation for optional pulled coverage, whose owner
@@ -724,9 +710,9 @@ so the next attempt can select a fresh set. Switching away from ambient diffuse 
 visibility-only output retains the non-ambient sets it can still use.
 
 Cascade and point atlas replacements prepare the pass and receiver bindings before committing the new
-atlas. On refusal the live atlas stays bound. Rollback attempts a device drain before releasing rejected
-images because Vulkan may still have setup commands queued for them. After a successful replacement the
-old atlas and its receiver bindings retire through the scene queue.
+atlas. A refused cascade replacement keeps the live atlas bound. Rollback attempts a device drain
+before releasing rejected images because Vulkan may still have setup commands queued for them. After
+a successful replacement the old atlas and its receiver bindings retire through the scene queue.
 
 Failed constructors and unpublished candidates roll back their owned resources. After a failed setup drain,
 rollback paths with a surviving retirement owner can defer setup resources to its queue. Rollback paths without

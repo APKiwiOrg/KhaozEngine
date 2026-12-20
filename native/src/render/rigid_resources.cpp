@@ -1,5 +1,8 @@
 #include "rigid_resources.hpp"
 
+#include "environment_images.hpp"
+#include "point_light_clusters.hpp"
+
 #include "asset_failure.hpp"
 
 #include <algorithm>
@@ -55,19 +58,18 @@ void rigid_resources::initialize() {
     constexpr std::array<uint8_t, 4> no_cut{};
     constexpr std::array<uint16_t, 4> no_caustics{0x3c00, 0x3c00, 0x3c00, 0x3c00};
     constexpr std::array<float, 1> no_shadow{1.0f};
-    constexpr std::array<std::byte, 384> no_atmosphere{};
+    constexpr std::array<std::byte, sizeof(atmosphere_uniform)> no_atmosphere{};
     constexpr std::array<std::byte, 16> no_emissive{};
     constexpr uint32_t clusters = 16u * 9u * 24u;
-    constexpr uint32_t light_cluster_bytes = clusters * 17u * 16u;
     constexpr uint32_t water_volume_bytes = (clusters * 33u + 4096u * 12u + 4u) * sizeof(uint32_t);
 
     buffer(frame, 0, frame_uniform_bytes, gfx::buffer_usage::uniform);
     buffer(point_lights, 1, 16u * 48u, gfx::buffer_usage::structured_read);
-    buffer(point_lights, 2, light_cluster_bytes, gfx::buffer_usage::structured_read);
+    buffer(point_lights, 2, point_light_clusters::buffer_bytes, gfx::buffer_usage::structured_read);
     image(material, 3, {1, 1, rgba8_unorm, sampled}, std::as_bytes(std::span{white}));
     image(material, 4, {1, 1, rgba8_unorm, sampled}, std::as_bytes(std::span{normal}));
     image(material, 5, {1, 1, rgba8_unorm, sampled}, std::as_bytes(std::span{roughness}));
-    // P2 replaces this atlas. The P1 shadow strength is zero, so the shader returns before sampling it.
+    // The shader returns before sampling until the directional pass publishes an atlas.
     image(cascade, 7, {1, 1, r32_float, render_target | sampled});
     sampler(cascade, 8, {point});
     image(point_shadows, 9, {1, 1, r32_float, sampled}, std::as_bytes(std::span{no_shadow}));
@@ -75,7 +77,7 @@ void rigid_resources::initialize() {
     const auto atmosphere_buffer =
         buffer(atmosphere, 11, static_cast<uint32_t>(no_atmosphere.size()), gfx::buffer_usage::uniform);
     gpu_.upload_buffer(atmosphere_buffer, 0, no_atmosphere);
-    image(atmosphere, 12, {192, 108, rgba16_float, render_target | sampled});
+    image(atmosphere, 12, rigid_atmosphere_resources::sky_view_desc);
     sampler(atmosphere, 13, {linear, wrap});
     image(interior_cut, 14, {1, 1, rgba8_unorm, sampled}, std::as_bytes(std::span{no_cut}));
     buffer(water, 15, water_volume_bytes, gfx::buffer_usage::structured_read);
@@ -98,7 +100,20 @@ gfx::buffer_handle rigid_resources::frame_uniform() const { return resources_.bo
 
 gfx::sampler_handle rigid_resources::point_sampler() const { return resources_.borrow<sampler>(point_); }
 
+gfx::buffer_handle rigid_resources::initial_point_lights() const {
+    return resources_.borrow<gfx::object_kind::buffer>(defaults_[1]);
+}
+
+gfx::buffer_handle rigid_resources::point_clusters() const {
+    return resources_.borrow<gfx::object_kind::buffer>(defaults_[2]);
+}
+
 gfx::sampler_handle rigid_resources::linear_sampler() const { return resources_.borrow<sampler>(linear_); }
+
+rigid_atmosphere_resources rigid_resources::atmosphere() const {
+    return {resources_.borrow<buffer>(defaults_[11]), resources_.borrow<texture>(defaults_[12]),
+            resources_.borrow<sampler>(defaults_[13])};
+}
 
 gfx::texture_handle rigid_resources::placeholder(uint32_t binding) const {
     return binding < defaults_.size() ? resources_.borrow<texture>(defaults_[binding]) : gfx::texture_handle{};
@@ -136,8 +151,15 @@ void rigid_resources::ensure_layout(const program_table& programs) {
 
 gfx::owned_handle<gfx::object_kind::resource_set>
 rigid_resources::create_set(const program_table& programs, gfx::texture_handle albedo, gfx::sampler_handle sample) {
+    return create_set(programs, albedo, sample, bindings_);
+}
+
+gfx::owned_handle<gfx::object_kind::resource_set> rigid_resources::create_set(const program_table& programs,
+                                                                              gfx::texture_handle albedo,
+                                                                              gfx::sampler_handle sample,
+                                                                              const rigid_binding_table& bindings) {
     ensure_layout(programs);
-    return gpu_.create_set(layout(), bindings_.for_material(albedo, sample));
+    return gpu_.create_set(layout(), bindings.for_material(albedo, sample));
 }
 
 } // namespace khaoz::render

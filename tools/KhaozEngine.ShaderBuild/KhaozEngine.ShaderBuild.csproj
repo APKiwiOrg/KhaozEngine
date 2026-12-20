@@ -4,6 +4,9 @@
     <IsPackable>false</IsPackable>
     <AssemblyName>KhaozEngine.ShaderBuild</AssemblyName>
     <RootNamespace>KhaozEngine.ShaderBuild</RootNamespace>
+    <!-- SlangStageCache keys on the MVID. Keep unrelated checkout revisions from changing it. -->
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <EnableSourceLink>false</EnableSourceLink>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="KhaozEngine.ShaderBuild.Tests" />

@@ -40,6 +40,17 @@ LOADER_NAMES = [
     )
 ]
 CTEST_NAMES = ["abi.AbiHeaderIsC11", "khaoz_native_abi"]
+TILEWORLD_TRIG_NAMES = (
+    "KhaozEngine.Tests.TileWorld.GroundMaterialSteepTests.The_validator_reports_when_a_steep_bands_portable_cosines_collapse",
+    "KhaozEngine.Tests.TileWorld.TileCollisionBoxPlacementTests.A_non_cardinal_box_centre_uses_the_correctly_rounded_sine",
+    "KhaozEngine.Tests.TileWorld.TileCollisionBoxPlacementTests.A_non_cardinal_box_orientation_uses_the_correctly_rounded_half_angle",
+    "KhaozEngine.Tests.TileWorld.TileObjectPlacementTests.Local_to_world_uses_the_correctly_rounded_yaw_basis",
+)
+RENDER_STEEP_NAMES = (
+    "KhaozEngine.Tests.Render3D.TileGroundSteepShadingTests.A_band_collapsed_by_portable_cosine_is_refused",
+    "KhaozEngine.Tests.Render3D.TileGroundSteepShadingTests.Triplanar_and_steep_band_pack_portable_cosines",
+    "KhaozEngine.Tests.TileWorld.TileGroundSteepCompanionsTests.An_adjacent_degree_companion_packs_distinct_portable_cosines",
+)
 
 
 def results(suite, names, skipped=None):
@@ -415,7 +426,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads")
         scissor_handoff = ("KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests."
                            "ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)")
-        for suite, expected_count in (("metal-native-renderer", 65), ("vulkan-native-renderer", 66)):
+        for suite, expected_count in (("metal-native-renderer", 126), ("vulkan-native-renderer", 127)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertIn(scissor_handoff, cases)
@@ -437,6 +448,40 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 with self.assertRaises(ValueError):
                     CHECK_RESULTS(results(suite, [name for name in cases if name != scissor_handoff]), suite)
 
+    def test_renderer_fault_receipt_requires_each_scenario(self):
+        suite = "managed-gpu-render-faults"
+        cases = [
+            "KhaozEngine.Tests.Gpu.NativeGradeFaultTests.GradeSetRefusalKeepsPlainToneUntilTheLookChanges(extent: 64)",
+            "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
+            "FailedAtlasReplacementKeepsTheLiveProfileAndReceiverImage(resolution: 512, cascades: 2)",
+            "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
+            "FailedPointAtlasReplacementKeepsTheLiveRowsAndPixels(resolution: 96)",
+            "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
+            "FaceGrowthRefusalLogsOnceAfterAnotherPassRefuses(resolution: 64)",
+            "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
+            "PointAtlasReadbackReportsDeviceLossAndPreservesMetadata(resolution: 64)",
+            *(
+                "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests.RefusedPointShadowBoundariesMatchManaged"
+                f'(scenario: "{scenario}")'
+                for scenario in ("resize_buffer", "first_buffer", "first_descriptor", "layout_reason", "default_pair",
+                                 "transient_faces", "base_frame_faces", "resize_dynamic", "resize_warm",
+                                 "resize_static", "skipped_disable", "shrink_transient", "resize_reserve",
+                                 "transient_mixed", "shrink_base", "reshape_transient", "skipped_reshape")
+            ),
+            "KhaozEngine.Tests.Gpu.NativeAtmosphereFaultTests."
+            "LutCopiesKeepDeviceRefusalsAndLeaveMetadataAvailable(loseDevice: False)",
+            "KhaozEngine.Tests.Gpu.NativeAtmosphereFaultTests."
+            "LutCopiesKeepDeviceRefusalsAndLeaveMetadataAvailable(loseDevice: True)",
+        ]
+        self.assertIn(suite, REQUIRED_TEST_GATE["REQUIRED"].keys())
+        self.assertEqual(CHECK_RESULTS(results(suite, cases), suite), len(cases))
+        for case in cases:
+            with self.subTest(case=case):
+                with self.assertRaises(ValueError):
+                    CHECK_RESULTS(results(suite, [name for name in cases if name != case] + ["UnrelatedFact"]), suite)
+                with self.assertRaises(ValueError):
+                    CHECK_RESULTS(results(suite, cases, skipped=case), suite)
+
     def test_managed_renderer_candidate_requires_the_bundle_program_case(self):
         suite = "managed-gpu-render-programs"
         case = "KhaozEngine.Tests.Render3D.NativeBundleProgramTests.RealBundleWarmsRigidAndPrecisePrograms"
@@ -446,16 +491,17 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         with self.assertRaises(ValueError):
             CHECK_RESULTS(results(suite, [case], skipped=case), suite)
 
-    def test_worlddata_requires_both_math_cases_in_the_managed_run(self):
+    def test_worlddata_requires_math_and_terrain_cases_in_the_managed_run(self):
         run_managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["run_managed_tests"]
         project = "KhaozEngine.WorldData.Tests/KhaozEngine.WorldData.Tests.csproj"
         abi = [
             "KhaozEngine.Tests.WorldData.WorldstoreAbiTests.DocumentLeaseAndReleaseRoundTrip",
             "KhaozEngine.Tests.WorldData.WorldstoreAbiTests.ChangesBetweenLeasesOfAnEmptyDocumentAreEmpty",
         ]
-        math_cases = [
+        worlddata_cases = [
             "KhaozEngine.Tests.WorldData.MathTraceTests.MathTraceMatchesGolden",
             "KhaozEngine.Tests.WorldData.PortableMathTests.PortableMathMatchesNativeExports",
+            "KhaozEngine.Tests.WorldData.TerrainTraceTests.TerrainTraceMatchesGolden",
         ]
 
         def write_report(args, **kwargs):
@@ -465,12 +511,54 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
 
         with tempfile.TemporaryDirectory() as temp, patch("subprocess.run", side_effect=write_report):
             root = Path(temp)
-            for missing in math_cases:
-                names = abi + [case for case in math_cases if case != missing]
+            for missing in worlddata_cases:
+                names = abi + [case for case in worlddata_cases if case != missing]
                 with self.subTest(missing=missing), self.assertRaises(ValueError):
                     run_managed([project], root, root)
-            names = abi + math_cases
+            names = abi + worlddata_cases
             run_managed([project], root, root)
+
+    def test_portable_trig_witnesses_must_appear_in_the_registered_project_results(self):
+        runner = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))
+        cases_by_project = {
+            "KhaozEngine.TileWorld.Tests/KhaozEngine.TileWorld.Tests.csproj": TILEWORLD_TRIG_NAMES,
+            "KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj": RENDER_STEEP_NAMES,
+        }
+
+        def write_report(args, **kwargs):
+            directory = Path(args[args.index("--results-directory") + 1])
+            directory.mkdir()
+            ET.ElementTree(results("managed", names)).write(directory / "native.trx")
+
+        with tempfile.TemporaryDirectory() as temp, patch("subprocess.run", side_effect=write_report):
+            root = Path(temp)
+            registered = runner["managed_projects"](SCRIPTS.parents[1])
+            for project, cases in cases_by_project.items():
+                self.assertIn(project, registered)
+                for missing in cases:
+                    names = ["unrelated passing case", *(case for case in cases if case != missing)]
+                    with self.subTest(project=project, missing=missing), self.assertRaises(ValueError):
+                        runner["run_managed_tests"]([project], root, root)
+                names = cases
+                runner["run_managed_tests"]([project], root, root)
+
+    def test_every_registered_managed_project_runs_in_one_product_job(self):
+        managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["managed_projects"]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            registry = root / "native/ci/managed-tests.txt"
+            registry.parent.mkdir(parents=True)
+            registry.write_text("Quick.Tests/Quick.Tests.csproj\nLong.Tests/Long.Tests.csproj physics\n")
+            self.assertEqual(managed(root, "build"), ["Quick.Tests/Quick.Tests.csproj"])
+            self.assertEqual(managed(root, "physics"), ["Long.Tests/Long.Tests.csproj"])
+            self.assertEqual(len(managed(root)), 2)
+            registry.write_text("Long.Tests/Long.Tests.csproj phsyics\n")
+            with self.assertRaises(ValueError):
+                managed(root)
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        for job, expected in (("native-build", ["build", "physics"]), ("native-physics", ["physics"])):
+            commands = re.findall(r"run-managed-tests\.py (.+)", self.workflow_job(workflow, job))
+            self.assertEqual([command.partition(" --job ")[2] or "build" for command in commands], expected)
 
     def test_showcase_registration_requires_a_named_passing_case(self):
         managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["managed_projects"]
@@ -487,7 +575,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
 
         def vstest(args, **_):
             clauses = set(args[args.index("--filter") + 1].split("&"))
-            report = results("managed", ["shipping library case"])
+            report = results("managed", ["shipping library case", *RENDER_STEEP_NAMES])
             for required in ("VulkanFixture", "GpuCandidate"):
                 if f"{required}!=Required" not in clauses:
                     count = report.find("Counters")
@@ -555,8 +643,42 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         verdict = self.workflow_job(workflow, "ci-passed")
         needs = re.search(r"^    needs: \[([^\]]*)\]$", verdict, re.M)[1].split(", ")
         self.assertEqual(sorted(needs), sorted(job for job in jobs if job != "ci-passed"))
-        unlabeled = re.search(r"'(scope [a-z0-9 -]+)'", verdict)[1].split()
-        self.assertEqual(sorted(unlabeled), sorted(needs))
+        released = re.search(r"'ci/gpu-by-dispatch'\) &&\s+(\S+) \|\|", verdict)
+        self.assertEqual(released[1], "steps.carried-skips.outputs.jobs")
+
+    def test_default_d3d11_gpu_selection_runs_the_managed_bloom_guard(self):
+        selector = WORKFLOW.parents[2] / "scripts/gpu-test-shards.py"
+        leg = {"os": "windows-latest", "backend": "direct3d11-native", "fullSuite": "scheduled"}
+        environment = {**os.environ, "EVENT": "push", "BAKE": "false", "RENDER_FILTER": ""}
+        result = subprocess.check_output([sys.executable, "-B", str(selector), "expand"], text=True,
+                                         input=json.dumps([leg]), env=environment)
+        outputs = dict(line.split("=", 1) for line in result.splitlines())
+        entry, = json.loads(outputs["matrix"])["include"]
+        self.assertIn(
+            "FullyQualifiedName=KhaozEngine.Tests.Gpu.BloomGpuTests.Bloom_reads_the_current_frame_before_mip_filtered_downscale",
+            entry["testFilter"])
+
+    def test_linux_renderer_faults_use_the_staged_render_assembly_and_wait_fixture(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        linux = self.workflow_job(workflow, "native-gpu-linux-x64")
+        name = "- name: 'Test: native GPU renderer faults'"
+        self.assertEqual(linux.count(name), 1)
+        self.assertEqual(workflow.count(name), 1)
+        step = linux.split(name, 1)[1].split("\n      - ", 1)[0]
+        self.assertIn("if: needs.scope.outputs.native == 'true'", step)
+        self.assertIn("KE_NATIVE_RENDER_FAULT_TESTS: '1'", step)
+        self.assertIn("KE_GRAPHICS_BACKEND: vulkan-native", step)
+        self.assertIn("KE_VULKAN_TEST_PROVIDER: candidate", step)
+        self.assertIn("KE_VULKAN_VALIDATION: sync", step)
+        self.assertIn('KHAOZ_NATIVE_VULKAN_LOADER="$RUNNER_TEMP/gpu-native/libkhaoz_gpu_wait_fixture.so"', step)
+        self.assertIn('dotnet vstest "$render/KhaozEngine.Render.Tests.dll"', step)
+        self.assertIn("FullyQualifiedName~KhaozEngine.Tests.Gpu.NativeGradeFaultTests.", step)
+        self.assertIn("FullyQualifiedName~KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests.", step)
+        self.assertIn("FullyQualifiedName~KhaozEngine.Tests.Gpu.NativeAtmosphereFaultTests.", step)
+        self.assertIn('"/TestCaseFilter:$grade|$shadow|$atmosphere"', step)
+        self.assertIn("'/Logger:trx;LogFileName=render-faults.trx'", step)
+        self.assertIn('"$results/render-faults.trx" --suite managed-gpu-render-faults', step)
+        self.assertLess(linux.index("- name: 'Test: native GPU scene preflight'"), linux.index(name))
 
     def test_metal_renderer_programs_run_in_the_metal_gpu_job_on_native_runs(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")

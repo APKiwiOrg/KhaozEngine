@@ -127,7 +127,7 @@ public sealed partial class RendererPerfDiagnosticConfigurationTests
         public object CreateShader(byte[] dxbc, D3D11ShaderStage stage) => new ShaderHandle();
         sealed class ShaderHandle : IDisposable { public void Dispose() { } }
     }
-    sealed class ReflectionApi : ID3D11ShaderReflectionApi
+    sealed class ReflectionApi : ID3D11ShaderReflectionApi // gitleaks:allow The match is a shader reflection interface name.
     {
         internal int Reads;
         public D3D11ShaderReflection Read(ReadOnlySpan<byte> dxbc, int maximumCreatorUtf8Bytes)

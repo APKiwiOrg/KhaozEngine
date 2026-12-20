@@ -4,6 +4,9 @@ The OSRS-style tile world: a discrete grid of 64x64 tile regions with stacked pl
 height lattice, ground and overlay materials, tile-anchored objects and named markers, saved as a hash-checked
 directory. GPU-free and render-free, so client, server, editor and authoring tool read one document through one
 path. In the `Foundation` umbrella, also carried by `Game2D`, `Game3D` and `Server`.
+Tile placement, collider orientations and steep material validation use correctly rounded trigonometry.
+Clients, servers and tools need the [native library with the worlddata domain](../native/README.md#world-data-domain)
+at run time. A NuGet publish for a supported RID picks it up from `KhaozEngine.Native`.
 A sibling of `KhaozEngine.MapDoc`, not an extension of it. See the
 [tile-world design](../docs/design/TILE-WORLD-DESIGN-2026-08-15.md).
 
@@ -699,13 +702,12 @@ The picker uses `TileGroundTriangles` for its cut, split and lattice positions. 
 underlay-bearing `NoDraw` tiles for editor inspection, while drawable ground descriptions and visible-surface
 picking continue to exclude them.
 
-`TileObjectPlacement` is the ONE object transform, shared by the prop renderer, the model pick and the walk-surface
-queries. `AnchorPosition(doc, archetype, o)` is the centre of the rotated footprint at the document's ground height
+`TileObjectPlacement` owns the anchor and yaw shared by the prop renderer, model picking and walk-surface queries. `AnchorPosition(doc, archetype, o)` is the centre of the rotated footprint at the document's ground height
 there, so a mesh is authored centred on its own footprint with its base at y 0. `YawRadians(archetype, rotation)`
-is `-(rotation * DegreesPerRotation + YawOffsetDegrees)` in radians, NEGATIVE so `Matrix4x4.CreateRotationY` turns
-clockwise seen from above with north up. `LocalToWorld(doc, archetype, o)` is the model matrix a prop draw builds,
-`CreateRotationY(yaw) * CreateTranslation(anchor)` at scale 1. `TileObjectProps.AnchorPosition`, `YawRadians` and
-`DegreesPerRotation` in `KhaozEngine.TileWorld.Render3D` forward here unchanged.
+is `-(rotation * DegreesPerRotation + YawOffsetDegrees)` in radians, negative so rotation about +Y turns clockwise
+seen from above with north up. `LocalToWorld(doc, archetype, o)` builds the model matrix at scale 1 from correctly
+rounded sine and cosine in the .NET Y-rotation layout, then applies the anchor translation. The prop renderer uses
+the same anchor and yaw through `TileObjectProps.AnchorPosition`, `YawRadians` and `DegreesPerRotation`.
 
 The anchor height is ONE bilinear sample at the footprint centre, on purpose. A footprint wider than a tile on a
 slope therefore sinks at its uphill corners and stands clear at its downhill ones. The highest lattice corner under

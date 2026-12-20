@@ -20,6 +20,7 @@ struct pass_context {
     frame_pipeline_cache& pipelines;
     recorded_frame_diagnostics& diagnostics;
     khaoz_render_record_results result{};
+    bool grade_applied{};
 
     [[nodiscard]] const frame_pipeline& pipeline(frame_pipeline_request request, const gfx::pipeline_desc& description,
                                                  gfx::layout_handle set_zero = {}) const;
@@ -34,6 +35,7 @@ class recording_pass {
     [[nodiscard]] virtual pass_access access(const pass_context& context) const = 0;
     virtual void prepare(pass_context& context) = 0;
     virtual void record(pass_context& context) = 0;
+    virtual void publish() noexcept {}
     virtual void abandon() noexcept = 0;
 
   private:

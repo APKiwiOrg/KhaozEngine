@@ -49,7 +49,7 @@ public sealed class VulkanSharedEntryPointGpuTests
     static void CopyAndRead(IGpuDevice device)
     {
         const uint value = 41;
-        using var source = device.Factory.CreateBuffer(new(sizeof(uint), GpuBufferUsage.Staging));
+        using var source = device.Factory.CreateBuffer(new(sizeof(uint), GpuBufferUsage.VertexBuffer));
         using var destination = device.Factory.CreateBuffer(new(sizeof(uint), GpuBufferUsage.Staging));
         using var commands = device.Factory.CreateCommandList();
         using var fence = device.Factory.CreateFence();

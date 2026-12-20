@@ -51,6 +51,25 @@ fresh() {
 # put <path> <printf format> [args]: write a file, creating its folder.
 put() { p=$1; shift; mkdir -p "$(dirname -- "$p")"; printf "$@" > "$p"; }
 
+check_fingerprint_line() {
+  label=$1 expected=$2 path=$3 content=$4
+  fresh
+  put "$path" '%s\n' "$content"
+  git add -- "$path"
+  run
+  check "staged_$label" "$expected" "$rc"
+  run --tree
+  check "tree_$label" "$expected" "$rc"
+}
+
+fingerprint='0123456789abcdef0123456789abcdef01234567:docs/superpowers/plans/archived.md:generic-api-key:42'
+check_fingerprint_line fingerprint_passes 0 .gitleaksignore "$fingerprint"
+check_fingerprint_line fingerprint_in_nested_manifest_fails 1 nested/.gitleaksignore "$fingerprint"
+check_fingerprint_line manifest_comment_with_scratch_reference_fails 1 .gitleaksignore '# See docs/superpowers/plans/current.md'
+check_fingerprint_line incomplete_fingerprint_commit_fails 1 .gitleaksignore "${fingerprint#?}"
+check_fingerprint_line nonpositive_fingerprint_line_fails 1 .gitleaksignore "${fingerprint%:*}:0"
+check_fingerprint_line fingerprint_with_trailing_reference_fails 1 .gitleaksignore "$fingerprint # See docs/superpowers/plans/current.md"
+
 echo "== tree mode, tracked scratch (R1) =="
 fresh; run --tree
 check tree_clean_repo_passes 0 "$rc"

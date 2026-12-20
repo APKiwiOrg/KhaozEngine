@@ -66,18 +66,25 @@ public sealed class SkinnedPointShadowReconfigureTests
     }
 
     [Fact]
-    public void CompatibleLayoutKeepsItsHighWaterWhenDemandFallsToZero()
+    public void SkippedBeginKeepsDemandAndAnEmptyFrameKeepsOnlyCompatibleHighWater()
     {
         using var rig = new ReconfigureRig();
         rig.WarmBase();
         rig.Scene.RecordPointShadowTransientDemand(3);
         rig.Scene.Begin();
+        rig.Settings.PointShadows.FaceResolution = 128;
+        rig.Scene.Begin();
+        Assert.Equal(3, rig.Scene.ResolvedPointShadows.TransientAtlasRows);
         IGpuTexture transient = Assert.IsType<FakeTexture>(rig.Scene.PointShadowTransientTexture);
 
+        rig.RenderFrame(withLight: false);
         rig.Scene.Begin();
 
         Assert.Same(transient, rig.Scene.PointShadowTransientTexture);
         Assert.Equal(3, rig.Scene.ResolvedPointShadows.TransientAtlasRows);
+        rig.Settings.PointShadows.FaceResolution = 64;
+        rig.Scene.Begin();
+        Assert.Equal(0, rig.Scene.ResolvedPointShadows.TransientAtlasRows);
     }
 
     [Fact]
@@ -153,15 +160,18 @@ public sealed class SkinnedPointShadowReconfigureTests
         Assert.All(rig.Factory.Textures.Skip(textureCount), texture => Assert.True(texture.Disposed));
     }
 
-    [Fact]
-    public void ReceiverSetRefusalKeepsTheOldPairAndFreesTheCandidate()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TransientSetRefusalKeepsTheOldPairAndFreesTheCandidate(bool receiver)
     {
         using var rig = new ReconfigureRig();
         rig.WarmBase();
         IGpuTexture oldBase = rig.Scene.BoundPointShadowTexture;
         IGpuTexture oldTransient = rig.Scene.BoundPointShadowTransientTexture;
         int textureCount = rig.Factory.Textures.Count;
-        rig.Factory.ThrowOnResourceSetCreate = rig.Factory.ResourceSets.Count + 1;
+        if (receiver) rig.Factory.FailSetUsingNextTexture();
+        else rig.Factory.FailBufferRangeSet();
         rig.Scene.RecordPointShadowTransientDemand(1);
 
         rig.Scene.Begin();
@@ -170,6 +180,7 @@ public sealed class SkinnedPointShadowReconfigureTests
         Assert.Same(oldTransient, rig.Scene.BoundPointShadowTransientTexture);
         Assert.Equal(0, rig.Scene.PointShadowTransientRows);
         Assert.True(rig.Scene.ResolvedPointShadows.Degraded);
+        Assert.NotEmpty(rig.Factory.Textures.Skip(textureCount));
         Assert.All(rig.Factory.Textures.Skip(textureCount), texture => Assert.True(texture.Disposed));
         Assert.Equal(0, rig.Factory.LiveSetsNamingAFreedTexture);
     }
@@ -225,7 +236,9 @@ public sealed class SkinnedPointShadowReconfigureTests
         int textureCount = rig.Factory.Textures.Count;
         rig.Scene.RequestPointShadowSettings(new PointShadowSettings { MaxShadowedLights = 16 });
         rig.Scene.RecordPointShadowTransientDemand(2);
-        rig.Factory.ThrowOnResourceSetCreate = rig.Factory.ResourceSets.Count + 2;
+        rig.Factory.ResourceSetCreationFailure = description =>
+            rig.Factory.Textures.ElementAtOrDefault(textureCount) is { } candidate
+            && description.Resources.Contains(candidate) ? new InvalidOperationException() : null;
 
         rig.Scene.Begin();
 
@@ -311,11 +324,11 @@ public sealed class SkinnedPointShadowReconfigureTests
             RenderFrame();
         }
 
-        void RenderFrame()
+        internal void RenderFrame(bool withLight = true)
         {
             Scene.Begin();
             Scene.Draw(_mesh, Matrix4x4.Identity);
-            Scene.AddLight(new Vector3(0f, 2f, 0f), Color.White, 10f, 1f, LightShadow.Static(1));
+            if (withLight) Scene.AddLight(new Vector3(0f, 2f, 0f), Color.White, 10f, 1f, LightShadow.Static(1));
             Scene.PrepareFrame();
             using IGpuCommandList commands = Factory.CreateCommandList();
             commands.Begin();

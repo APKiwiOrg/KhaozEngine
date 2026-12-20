@@ -1,9 +1,12 @@
 #include "abi/abi_guard.hpp"
 #include "asset_failure.hpp"
+#include "directional_shadow_pass.hpp"
 #include "frame_packet.hpp"
 
 #include "gfx/error.hpp"
+#include "gfx/readback.hpp"
 #include "khaoz/khaoz_render.h"
+#include "point_shadow_atlases.hpp"
 #include "renderer_state.hpp"
 
 #include <algorithm>
@@ -55,7 +58,7 @@ class renderer_registry {
         uint64_t owner_thread{};
         uint32_t generation{};
         uint32_t next_free{capacity};
-        khaoz::render::prepared_frame frame{};
+        khaoz::render::prepared_frame_storage frames{};
         std::unique_ptr<renderer_state> state;
     };
 
@@ -122,7 +125,7 @@ class renderer_registry {
             }
 
             std::lock_guard lock(mutex_);
-            entry.frame = {};
+            entry.frames = {};
             entry.state.reset();
             entry.device = 0;
             if (entry.generation != std::numeric_limits<uint32_t>::max()) {
@@ -203,6 +206,49 @@ khaoz_status validate_device(khaoz_gpu_handle device, khaoz_render_refusal* refu
     }
     details.reason = KHAOZ_RENDER_REASON_DEVICE_UNAVAILABLE;
     return refuse(refusal, KHAOZ_ERROR_FAULTED, details, "The renderer's GPU device is unavailable");
+}
+
+khaoz_status copy_recorded_texture(khaoz::render::recorded_diagnostics_copy output, khaoz_render_refusal& details,
+                                   const auto& read_pixels) {
+    details.descriptor_value = output.kind;
+    if (output.destination == nullptr && output.capacity == 0)
+        return KHAOZ_OK;
+    if (output.destination == nullptr || output.capacity < output.size) {
+        details.reason = KHAOZ_RENDER_REASON_RECORDED_DIAGNOSTICS_CAPACITY;
+        details.expected = output.size;
+        details.actual = output.destination == nullptr ? 0 : output.capacity;
+        khaoz::abi::set_last_error("The recorded texture destination is too small");
+        return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
+    }
+
+    const auto check_device = [&] {
+        const auto status = validate_device(details.device, &details, details.renderer);
+        details.descriptor_value = output.kind;
+        return status;
+    };
+    if (const auto status = check_device(); status != KHAOZ_OK)
+        return status;
+    try {
+        const auto pixels = read_pixels();
+        std::memcpy(output.destination, pixels.data(), pixels.size());
+        return KHAOZ_OK;
+    } catch (const khaoz::render::gfx::error& failure) {
+        if (const auto status = check_device(); status != KHAOZ_OK)
+            return status;
+        details.reason = KHAOZ_RENDER_REASON_RECORD_GPU_FAILURE;
+        details.descriptor_value = failure.refusal.reason;
+        khaoz::abi::set_last_error("The GPU refused recorded texture readback");
+        return failure.status;
+    }
+}
+
+khaoz_status copy_recorded_lut(khaoz::render::gfx::device gpu, const khaoz::render::recorded_lut& lut,
+                               khaoz::render::recorded_diagnostics_copy output, khaoz_render_refusal& details) {
+    if (lut.texture.id() == 0)
+        return KHAOZ_OK;
+    output.size = lut.description.width * lut.description.height * 8U;
+    return copy_recorded_texture(output, details,
+                                 [&] { return khaoz::render::gfx::read_rgba(gpu, lut.texture, lut.description); });
 }
 
 khaoz_status with_program_owner(khaoz_renderer_token renderer, khaoz_render_program_refusal* refusal,
@@ -339,8 +385,15 @@ khaoz_status KHAOZ_CALL khaoz_render_prepare(khaoz_renderer_token renderer, cons
                     const auto mesh = static_cast<const khaoz::render::asset_store*>(context)->mesh_for_packet(key);
                     return mesh ? mesh->alpha_cutoff : 0.0F;
                 }};
-            frame.pack(entry.frame, backend, cutoff);
-            *results = frame.results;
+            const auto grade_key = khaoz::render::requests_color_grade(frame.post) ? frame.post.grade_look_key : 0;
+            auto& grade = entry.state->grade;
+            const bool changed_grade = grade_key != grade.look_key;
+            const bool grade_resolved =
+                (changed_grade || !grade.failure) && entry.state->assets.grade_atlas(grade_key).id() != 0;
+            entry.frames.prepare(frame, backend, cutoff, grade_resolved);
+            if (changed_grade)
+                grade = {.look_key = grade_key};
+            *results = entry.frames.current().results;
             return KHAOZ_OK;
         });
     });
@@ -364,13 +417,14 @@ khaoz_status KHAOZ_CALL khaoz_render_copy_packed_image(khaoz_renderer_token rend
             details.renderer = renderer;
             details.device = entry.device;
             details.descriptor_value = kind;
-            if (entry.frame.results.block_count == 0) {
+            const auto& frame = entry.frames.current();
+            if (frame.results.block_count == 0) {
                 details.reason = KHAOZ_RENDER_REASON_FRAME_NOT_PREPARED;
                 return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, details, "The renderer has no prepared frame");
             }
 
             std::span<const std::byte> image;
-            if (!entry.frame.images.image(kind, image)) {
+            if (!frame.images.image(kind, image)) {
                 details.reason = KHAOZ_RENDER_REASON_PACKED_IMAGE_KIND;
                 return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, details, "The packed image kind is unknown");
             }
@@ -409,8 +463,10 @@ khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_renderer_to
             khaoz_render_refusal details{};
             details.renderer = renderer;
             details.device = entry.device;
-            const auto status = entry.state->recording.copy_diagnostics(
-                {.destination = destination, .capacity = capacity, .kind = kind, .size = *size}, details);
+            const khaoz::render::recorded_diagnostics_copy output{destination, capacity, kind, *size};
+            const auto lut = entry.state->recording.atmosphere_lut(kind);
+            const auto status = lut ? copy_recorded_lut(entry.state->gpu, *lut, output, details)
+                                    : entry.state->recording.copy_diagnostics(output, details);
             if (status != KHAOZ_OK && refusal != nullptr)
                 *refusal = details;
             return status;
@@ -440,20 +496,21 @@ khaoz_status KHAOZ_CALL khaoz_render_record(khaoz_renderer_token renderer, khaoz
             khaoz_render_refusal details{};
             details.device = entry.device;
             details.renderer = renderer;
-            if (entry.frame.results.block_count == 0) {
+            const auto& frame = entry.frames.current();
+            if (frame.results.block_count == 0) {
                 details.reason = KHAOZ_RENDER_REASON_FRAME_NOT_PREPARED;
                 return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, details, "Prepare a frame before recording it");
             }
-            details.feature = entry.frame.first_unported_feature();
+            details.feature = frame.first_unported_feature();
             if (details.feature != 0) {
                 details.reason = KHAOZ_RENDER_REASON_FEATURE_UNPORTED;
                 return refuse(refusal, KHAOZ_ERROR_UNSUPPORTED, details,
                               "The frame requires an unported renderer feature");
             }
             try {
-                *results = entry.state->recording.record(*entry.state, entry.frame,
-                                                         khaoz::render::gfx::command_handle{commands},
-                                                         khaoz::render::gfx::framebuffer_handle{target});
+                *results =
+                    entry.state->recording.record(*entry.state, frame, khaoz::render::gfx::command_handle{commands},
+                                                  khaoz::render::gfx::framebuffer_handle{target});
                 return KHAOZ_OK;
             } catch (const khaoz::render::gfx::error& failure) {
                 details.reason = KHAOZ_RENDER_REASON_RECORD_GPU_FAILURE;
@@ -469,6 +526,114 @@ khaoz_status KHAOZ_CALL khaoz_render_record(khaoz_renderer_token renderer, khaoz
                 details.reason = failure.reason;
                 return refuse(refusal, failure.status, details, failure.what());
             }
+        });
+    });
+}
+
+khaoz_status KHAOZ_CALL khaoz_render_configure_shadow_layout(khaoz_renderer_token renderer,
+                                                             const khaoz_render_shadow_layout* layout,
+                                                             khaoz_render_refusal* refusal) {
+    return khaoz::abi::guard([&]() -> khaoz_status {
+        if (refusal != nullptr)
+            *refusal = {};
+        return registry().with_owner(renderer, refusal, [&](auto& entry) -> khaoz_status {
+            if (const auto status = validate_device(entry.device, refusal, renderer); status != KHAOZ_OK)
+                return status;
+            khaoz_render_refusal details{};
+            details.device = entry.device;
+            details.renderer = renderer;
+            if (layout == nullptr || !khaoz::render::valid_shadow_layout(*layout)) {
+                details.reason = KHAOZ_RENDER_REASON_SHADOW_LAYOUT;
+                if (layout != nullptr) {
+                    details.expected = layout->resolution;
+                    details.actual = layout->cascade_count;
+                }
+                return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, details,
+                              "The directional shadow layout is invalid");
+            }
+            try {
+                entry.state->recording.configure_shadow_layout(*entry.state, *layout);
+                return KHAOZ_OK;
+            } catch (const khaoz::render::gfx::error& failure) {
+                details.reason = KHAOZ_RENDER_REASON_RECORD_GPU_FAILURE;
+                details.descriptor_value = failure.refusal.reason;
+                return refuse(refusal, failure.status, details, "The GPU refused the directional shadow layout");
+            }
+        });
+    });
+}
+
+khaoz_status KHAOZ_CALL khaoz_render_begin_point_shadows(khaoz_renderer_token renderer,
+                                                         const khaoz_render_point_shadow_settings* settings,
+                                                         khaoz_render_point_shadow_layout* layout,
+                                                         khaoz_render_refusal* refusal) {
+    return khaoz::abi::guard([&]() -> khaoz_status {
+        if (refusal != nullptr)
+            *refusal = {};
+        if (layout != nullptr)
+            *layout = {};
+        return registry().with_owner(renderer, refusal, [&](auto& entry) -> khaoz_status {
+            if (const auto status = validate_device(entry.device, refusal, renderer); status != KHAOZ_OK)
+                return status;
+            khaoz_render_refusal details{};
+            details.renderer = renderer;
+            details.device = entry.device;
+            if (layout == nullptr) {
+                details.reason = KHAOZ_RENDER_REASON_OUTPUT_REQUIRED;
+                return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, details,
+                              "A point shadow layout output is required");
+            }
+            if (settings == nullptr || !khaoz::render::valid_point_shadow_settings(*settings)) {
+                details.reason = KHAOZ_RENDER_REASON_SHADOW_LAYOUT;
+                return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, details, "The point shadow settings are invalid");
+            }
+            try {
+                *layout = entry.state->recording.configure_point_shadows(*entry.state, *settings);
+                return KHAOZ_OK;
+            } catch (const khaoz::render::gfx::error& failure) {
+                details.reason = KHAOZ_RENDER_REASON_RECORD_GPU_FAILURE;
+                details.descriptor_value = failure.refusal.reason;
+                return refuse(refusal, failure.status, details, "The GPU refused the point shadow frame boundary");
+            } catch (const khaoz::render::frame_program_failure& failure) {
+                details.reason = failure.refusal.render.reason;
+                details.descriptor_value = failure.refusal.gpu_refusal.reason;
+                return refuse(refusal, failure.status, details, failure.what());
+            }
+        });
+    });
+}
+
+khaoz_status KHAOZ_CALL khaoz_render_copy_point_shadow_atlas(khaoz_renderer_token renderer, void* destination,
+                                                             uint32_t capacity, uint32_t* size, uint32_t transient,
+                                                             khaoz_render_refusal* refusal) {
+    return khaoz::abi::guard([&]() -> khaoz_status {
+        if (refusal != nullptr)
+            *refusal = {};
+        if (size != nullptr)
+            *size = 0;
+        return registry().with_owner(renderer, refusal, [&](auto& entry) -> khaoz_status {
+            khaoz_render_refusal details{};
+            details.renderer = renderer;
+            details.device = entry.device;
+            details.descriptor_value = transient;
+            if (size == nullptr) {
+                details.reason = KHAOZ_RENDER_REASON_OUTPUT_REQUIRED;
+                return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, details,
+                              "A point shadow atlas size output is required");
+            }
+            const auto* atlas = entry.state->recording.point_atlas(transient != 0);
+            if (atlas == nullptr || !atlas->cleared)
+                return KHAOZ_OK;
+            *size = atlas->width() * atlas->height() * 4U;
+            namespace gfx = khaoz::render::gfx;
+            const auto status = copy_recorded_texture({destination, capacity, transient, *size}, details, [&] {
+                return gfx::read_r32(
+                    entry.state->gpu, atlas->color.borrow(),
+                    {atlas->width(), atlas->height(), gfx::pixel_format::r32_float, gfx::texture_usage::render_target});
+            });
+            if (status != KHAOZ_OK && refusal != nullptr)
+                *refusal = details;
+            return status;
         });
     });
 }

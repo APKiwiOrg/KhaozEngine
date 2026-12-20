@@ -48,7 +48,8 @@ internal readonly record struct PairedPixelComparison(int MaxChannelDifference, 
         var result = Compare(managedDigest, comparisonDigest, managed, comparison, width, height);
         string statistics = $"{name} on {backend}. Maximum channel difference {result.MaxChannelDifference}/255. " +
             $"{result.PixelsAboveOne}/{width * height} pixels above 1/255, " +
-            $"{result.PixelsAboveBar} above {ChannelLimit}/255. Worst pixel {result.WorstPixel?.ToString() ?? "none"}.";
+            $"{result.PixelsAboveBar} above {ChannelLimit}/255. Worst pixel {result.WorstPixel?.ToString() ?? "none"}. " +
+            $"Packet digest {managedDigest:X16}.";
         output.WriteLine(statistics);
         if (result.Passed) return result;
 

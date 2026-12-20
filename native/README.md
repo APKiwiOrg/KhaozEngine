@@ -1056,7 +1056,8 @@ material binds albedo, normal, roughness and emissive at 3, 4, 5 and 20, paired 
 linear emissive RGB and a zero fourth lane. A zero factor reuses the shared zero buffer. One
 texture token may occupy several slots. Each slot retains it until material release.
 The rigid and directional cutout shaders use the supplied finite, nonnegative alpha cutoff.
-Values above one discard even opaque texels. Each recording owns its directional cutout sets
+Values above one discard even opaque texels. The directional shadow pass cuts out only a material
+with an albedo map, so a material without one casts its full shadow. Each recording owns its directional cutout sets
 until it returns or unwinds. Submitted GPU commands keep the resources they reference until
 completion, so disabling shadows cannot pin the previous atlas draw's albedo textures.
 The `RIGID_MATERIALS` packed image has one 24-byte row per mesh in first-seen order.

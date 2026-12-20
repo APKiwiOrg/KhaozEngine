@@ -49,8 +49,9 @@ view fixes the jitter sequence, debug mode and primary dimensions. Each later vi
 and internal size with that frame's previous view. `LastTemporalDiagnostics` reports the first view's
 jitter, submitted keys, collisions and reset state. A dropped or refused preparation leaves camera
 history intact. Eligible draws still supply the previous transforms at the next active `Begin`,
-even if motion turned off after submission. A successful motion-off record releases the GPU motion
-buffers. The motion view needs no resolve history textures.
+even if motion turned off after submission. A view fixes the frame's temporal request for later
+draws only once it records, as the managed renderer fixes it at its first render. A successful
+motion-off record releases the GPU motion buffers. The motion view needs no resolve history textures.
 Temporal anti-aliasing and the other debug views still raise `FeatureUnported` at record.
 Create, prepare, record and dispose the native scene on the same thread. The host owns the device,
 command list, framebuffer and submission. If managed draws follow on the same list, rebind the
@@ -116,6 +117,10 @@ intervening inactive frame.
 An unresolved grade key or failed optional grade resource uses ordinary tonemap. Read
 `Scene3D.ColorGradeFailure` for the reported failure. A failed look is retried after a different look
 is requested or grading is bypassed and enabled again.
+The grade key, its atlas and the reported failure follow recorded views only, because the managed
+renderer changes its grade while rendering. A view that is prepared and never recorded builds its
+look beside the recorded one and drops it at the next preparation, so the next recorded view keeps
+its key, atlas and failure.
 The host framebuffer must match the color formats, depth format and sample count declared when
 the scene was created. A mismatch raises `NativeRendererRefusal.HostTargetMismatch` before
 recording and identifies the field and host target token.

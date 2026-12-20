@@ -141,15 +141,19 @@ public sealed partial class NativeSceneRendererTests
         using var commands = device.Factory.CreateCommandList();
         using var scene = new Scene3D(device, target.Outputs, renderer: RendererKind.Native);
         var mesh = scene.LoadMesh(MeshPrimitives.Box());
+        var draw = new RigidInstanceDraw(mesh, Matrix4x4.Identity);
         scene.Begin();
-        scene.Draw(mesh, Matrix4x4.Identity);
+        scene.Draw(in draw);
         scene.PrepareFrame(Width, Height);
         using (GpuRecording.Open(device, commands, nameof(AssertWarmFrameAllocation)))
             Assert.True(scene.TryRecordNativeFrame(commands, Width, Height, target, out _));
 
         scene.Begin();
-        scene.Draw(mesh, Matrix4x4.Identity);
+        var keyed = draw with { Motion = MotionKey.From(5) };
         long before = GC.GetAllocatedBytesForCurrentThread();
+        scene.Draw(in keyed);
+        long drawBytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        before = GC.GetAllocatedBytesForCurrentThread();
         scene.PrepareFrame(Width, Height);
         long prepareBytes = GC.GetAllocatedBytesForCurrentThread() - before;
         long recordBytes;
@@ -163,6 +167,7 @@ public sealed partial class NativeSceneRendererTests
 
         Assert.True(recorded);
         Assert.Equal(RendererKind.Native, scene.LastFrameRenderer);
+        Assert.Equal(0L, drawBytes);
         Assert.Equal(0L, prepareBytes);
         Assert.Equal(0L, recordBytes);
     }

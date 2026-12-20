@@ -6,8 +6,16 @@ namespace KhaozEngine.Render3D;
 
 public sealed partial class Scene3D
 {
-    ColorGradeLut? _packetGradeLook;
-    ulong _packetGradeRevision;
+    ColorGradeLut? _packetGradeLook, _capturedGradeLook;
+    ulong _packetGradeRevision, _capturedGradeRevision;
+
+    // The look key counts recorded looks only, so a view that is prepared and never recorded leaves the next key alone.
+    void CommitRecordedPacket()
+    {
+        _deliveredDrawCount = _packetDrawCount;
+        _packetGradeLook = _capturedGradeLook;
+        _packetGradeRevision = _capturedGradeRevision;
+    }
 
     (NativeFrameSettings Settings, NativeFrameFeatures Features) CaptureNativeFrameSettings(int width, int height)
     {
@@ -19,12 +27,11 @@ public sealed partial class Scene3D
         AddGeometryFeatures(ref features);
         AddEffectFeatures(ref features);
         var look = NativeFrameSettings.UsesColorGrade(Post) ? Post.ColorGrade.Look : null;
-        if (!ReferenceEquals(_packetGradeLook, look))
-        {
-            if (look is not null) _packetGradeRevision++;
-            _packetGradeLook = look;
-        }
-        ulong lookKey = look is null ? 0 : _packetGradeRevision;
+        _capturedGradeLook = look;
+        _capturedGradeRevision = look is null || ReferenceEquals(_packetGradeLook, look)
+            ? _packetGradeRevision
+            : _packetGradeRevision + 1;
+        ulong lookKey = look is null ? 0 : _capturedGradeRevision;
         _nativeRenderer?.Assets.PrepareGradeLook(lookKey, look, _retired);
         var environment = NativeEnvironmentPacket.Capture(Post, ToRender(ActiveCamera.Eye).Y + _frameOrigin.Y);
         return (CaptureNativeFrameSettings(aa, mipDownsample, lookKey, in environment), features);

@@ -4,6 +4,7 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
 using KhaozEngine.Native.Interop;
+using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using static KhaozEngine.Native.Interop.khaoz_render_image_kind;
 using Xunit;
@@ -120,6 +121,7 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
     [InlineData("active")]
     [InlineData("disabled")]
     [InlineData("refused")]
+    [InlineData("late")]
     public void PreviousMotionFollowsSubmissionAcrossASkippedView(string middle)
     {
         using var gpu = OpenCandidate();
@@ -146,7 +148,7 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
                     if (frame == 1)
                     {
                         Draw(5, 1);
-                        if (middle != "active")
+                        if (middle is "disabled" or "refused")
                         {
                             scene.DebugView = SceneDebugView.None;
                             Draw(7, -1);
@@ -156,7 +158,12 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
                         {
                             scene.PrepareFrame(width, height);
                             if (middle == "refused" && scene.LastFrameRenderer == RendererKind.Native)
-                                Refuse(scene);
+                                Refuse(device, scene, width, height, NativeRendererFeature.DebugView);
+                        }
+                        if (middle == "late")
+                        {
+                            scene.DebugView = SceneDebugView.None;
+                            Draw(7, -1);
                         }
                         scene.DebugView = SceneDebugView.MotionVectors;
                         scene.Begin();
@@ -179,20 +186,84 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
                 });
         }
 
-        void Refuse(Scene3D scene)
+    }
+
+    static void Refuse(IGpuDevice device, Scene3D scene, int width, int height, NativeRendererFeature feature)
+    {
+        using var texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
+            (uint)width, (uint)height, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
+        using var target = device.Factory.CreateFramebuffer(null, texture);
+        using var commands = device.Factory.CreateCommandList();
+        using (GpuRecording.Open(device, commands, nameof(Refuse)))
         {
-            using var texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
-                width, height, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
-            using var target = device.Factory.CreateFramebuffer(null, texture);
-            using var commands = device.Factory.CreateCommandList();
-            using (GpuRecording.Open(device, commands, nameof(PreviousMotionFollowsSubmissionAcrossASkippedView)))
-            {
-                Assert.False(scene.TryRecordNativeFrame(commands, width, height, target, out var failure));
-                var refusal = failure.ToException();
-                Assert.Equal(NativeRendererRefusal.FeatureUnported, refusal.Reason);
-                Assert.Equal(NativeRendererFeature.DebugView, refusal.Feature);
-            }
+            Assert.False(scene.TryRecordNativeFrame(commands, width, height, target, out var failure));
+            var refusal = failure.ToException();
+            Assert.Equal(NativeRendererRefusal.FeatureUnported, refusal.Reason);
+            Assert.Equal(feature, refusal.Feature);
         }
+    }
+
+    [NativeRendererCandidateTheory]
+    [InlineData("hdr-off")]
+    [InlineData("replaced")]
+    [InlineData("restored")]
+    [InlineData("refused")]
+    public void DroppedSecondViewLeavesTheRecordedGradeLook(string dropped)
+    {
+        using var gpu = OpenCandidate();
+        const int width = 96, height = 64;
+        var device = gpu.GpuDevice;
+        bool motion = dropped == "hdr-off";
+        PairedRendererParity.Run(device, "motion_dropped_grade_" + dropped, width, height, scene =>
+        {
+            scene.Post.UseSmoothPreset();
+            scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
+            scene.Post.RenderScale = RenderScale.MatchViewport;
+            scene.Post.Background = BackgroundMode.Solid;
+            scene.Post.Bloom.Enabled = false;
+            scene.Post.Hdr.Enabled = true;
+            scene.Camera.Target = Vector3.Zero;
+            scene.Camera.OrthoSize = 8;
+            if (motion) scene.DebugView = SceneDebugView.MotionVectors;
+            var recorded = NativeGradeFaultTests.SolidLook(new Vector3(.9f, .1f, .1f));
+            var other = NativeGradeFaultTests.SolidLook(new Vector3(.1f, .8f, .2f));
+            var next = NativeGradeFaultTests.SolidLook(new Vector3(.1f, .2f, .9f));
+            scene.Post.ColorGrade.Look = recorded;
+            scene.Post.ColorGrade.Strength = 1f;
+            var mesh = scene.LoadMesh(MeshPrimitives.Box());
+            return frame =>
+            {
+                if (frame == 1)
+                {
+                    Draw(1);
+                    if (dropped == "hdr-off") scene.Post.Hdr.Enabled = false;
+                    else scene.Post.ColorGrade.Look = other;
+                    if (dropped == "refused") scene.DrawBillboard(Vector3.Zero, 1f, Color.White);
+                    scene.PrepareFrame(width, height);
+                    if (dropped == "refused" && scene.LastFrameRenderer == RendererKind.Native)
+                        Refuse(device, scene, width, height, NativeRendererFeature.DisplayBillboards);
+                    scene.Post.Hdr.Enabled = true;
+                    scene.Post.ColorGrade.Look = dropped == "replaced" ? next : recorded;
+                    scene.Begin();
+                }
+                Draw(frame * 2);
+            };
+
+            void Draw(float x) =>
+                scene.Draw(new RigidInstanceDraw(mesh, Matrix4x4.CreateTranslation(x, 0, 0)) { Motion = MotionKey.From(5) });
+        }, output, compareGolden: false, frames: 2, compareEveryFrame: true, repeatRender: frame => frame == 1,
+            compareUploads: (managed, native, trace) =>
+            {
+                Assert.Null(native.ColorGradeFailure);
+                NativeRendererPostTests.ComparePostUploads(device, managed, native, trace, fxaa: false);
+                if (!motion) return;
+                Compare(managed, native, trace);
+                if (native.LastTemporalDiagnostics.FrameIndex != 2) return;
+                Span<byte> table = stackalloc byte[64];
+                Assert.Equal(table.Length, native.CopyNativePackedImage(KHAOZ_RENDER_IMAGE_MOTION_TRANSFORMS, table));
+                Assert.Equal(1f, MemoryMarshal.Read<Matrix4x4>(table).M41);
+            });
+        CheckValidation(device);
     }
 
     static void Compare(Scene3D managed, Scene3D native, RecordingGpuCommandList trace)

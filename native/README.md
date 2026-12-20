@@ -1019,10 +1019,12 @@ one-cell steps. The raster matrix includes jitter. Overlay and motion matrices o
 The recorded temporal diagnostic holds the primary view's reset reason even on a later valid frame.
 
 Set `active_at_begin` from the request at Begin. Beginning with motion off clears prior keys.
-Eligibility follows the request when each draw was submitted. In a frame with motion or mixed
+Eligibility follows the request when each draw was submitted. A prepared view fixes that
+request for later draws only after its record succeeds, so a dropped view leaves them on the live
+request as a managed frame without a render does. In a frame with motion or mixed
 submissions, a keyed draw made while motion was off sets `RIGID_SKIP_MOTION_WRITE`. A wholly
-inactive frame keeps its original rigid rows. Shadow-only draws never write keys. The last
-eligible submission wins, including culled draws and exact integer anchors.
+inactive frame keeps its original rigid rows and tracks nothing per row. Shadow-only draws never
+write keys. The last eligible submission wins, including culled draws and exact integer anchors.
 
 Only a successful record delivers the packet's submissions. If a frame ended with eligible draws
 that were never recorded, supply its complete eligible stream in kind 19 on the next active Begin.
@@ -1223,6 +1225,7 @@ texture and returns packed top-left-origin rows.
 The `assets` ABI area mirrors textures, materials, meshes and grade looks into the renderer.
 Render3D packs each active nonidentity grade into the 256 × 128 binary16 atlas when the look
 changes and registers it under a facade key. The Post block carries only that key and live strength.
+The key counts recorded looks, so a view that never records leaves the next key unchanged.
 The grade variant binds the resolved atlas when its program, pipeline and bindings are ready. The
 [grade fallback](../KhaozEngine.Render3D/README.md#renderer-selection) writes zero grade strength.
 The recorded grade failure diagnostic reports its native status and reason. The packed tone diagnostic keeps the strength

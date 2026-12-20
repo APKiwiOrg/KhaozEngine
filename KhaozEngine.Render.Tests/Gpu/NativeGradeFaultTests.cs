@@ -54,6 +54,13 @@ public sealed class NativeGradeFaultTests
             Assert.Equal(ungraded, Capture());
             Assert.Same(first, scene.ColorGradeFailure);
 
+            scene.Post.Hdr.Enabled = false;
+            scene.Begin();
+            scene.PrepareFrame(extent, extent);
+            scene.Post.Hdr.Enabled = true;
+            Assert.Equal(ungraded, Capture());
+            Assert.Same(first, scene.ColorGradeFailure);
+
             scene.Post.ColorGrade.Look = SolidLook(new Vector3(.1f, .8f, .2f));
             var recovered = Capture();
             Assert.Null(scene.ColorGradeFailure);
@@ -83,7 +90,7 @@ public sealed class NativeGradeFaultTests
         }
     }
 
-    static ColorGradeLut SolidLook(Vector3 color)
+    internal static ColorGradeLut SolidLook(Vector3 color)
     {
         var samples = new Vector3[ColorGradeLut.SampleCount];
         Array.Fill(samples, color);

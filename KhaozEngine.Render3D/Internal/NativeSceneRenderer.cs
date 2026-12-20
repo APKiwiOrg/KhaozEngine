@@ -77,6 +77,7 @@ internal sealed class NativeSceneRenderer : IDisposable
         if (result.Status == 0)
         {
             _hasRecordedFrame = true;
+            Assets.CommitGradeLook(retire);
             Assets.ObserveGradeFailure(retire);
         }
         return result;

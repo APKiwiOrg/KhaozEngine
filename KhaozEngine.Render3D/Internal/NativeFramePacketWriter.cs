@@ -14,8 +14,14 @@ internal readonly record struct NativeFrameViewInputs(int ViewportX, int Viewpor
 {
     internal khaoz_render_temporal_settings? Temporal { get; init; }
     internal SceneDebugView DebugView { get; init; }
-    internal HashSet<int>? InactiveMotionRows { get; init; }
+    internal NativeInactiveMotionRows InactiveMotion { get; init; }
     internal List<NativeRigidDraw>? PreviousRigid { get; init; }
+}
+
+/// <summary>The keyed rows submitted while motion was off: every row before the first active one, then the listed late rows.</summary>
+internal readonly record struct NativeInactiveMotionRows(int LeadingEnd, HashSet<int>? Late)
+{
+    internal bool Contains(int row) => row < LeadingEnd || Late?.Contains(row) == true;
 }
 
 internal readonly ref struct NativeRigidVisibility(ReadOnlySpan<bool> retained, ReadOnlySpan<bool> mainPass)
@@ -70,8 +76,8 @@ internal sealed unsafe class NativeFramePacketWriter
             bool earlyCulled = !visibility.Retained.IsEmpty && !visibility.Retained[i];
             bool mainPassCulled = !earlyCulled && !draw.ShadowOnly
                 && !visibility.MainPass.IsEmpty && !visibility.MainPass[i];
-            _rigid.Add(new(meshKey, draw, instance.Anchored?.Anchor, earlyCulled, mainPassCulled,
-                inputs.InactiveMotionRows?.Contains(i) == true));
+            bool skipMotionWrite = !draw.Motion.IsNone && !draw.ShadowOnly && inputs.InactiveMotion.Contains(i);
+            _rigid.Add(new(meshKey, draw, instance.Anchored?.Anchor, earlyCulled, mainPassCulled, skipMotionWrite));
         }
 
         return Write(in view, in inputs, CollectionsMarshal.AsSpan(_rigid), out digest, settings, features, lines,

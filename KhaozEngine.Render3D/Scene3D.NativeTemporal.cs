@@ -9,19 +9,30 @@ namespace KhaozEngine.Render3D;
 
 public sealed partial class Scene3D
 {
-    bool _motionAtBegin, _nativeRecorded, _pendingNativeCut;
+    bool _motionAtBegin, _nativeRecorded, _viewRecordedThisFrame, _pendingNativeCut;
     int _packetDrawCount, _deliveredDrawCount;
-    bool _hasActiveMotionRows;
-    HashSet<int>? _inactiveMotionRows;
+    int _firstActiveMotionRow = -1;
+    HashSet<int>? _lateInactiveMotionRows;
     List<NativeRigidDraw>? _unpreparedRigid;
     Vector3 _preparedForward;
     long? _publishedTemporalFrame;
 
+    // Managed fixes a frame's temporal state at its first render, so a native view that never records fixes nothing.
+    bool SubmissionTemporalActive =>
+        _nativeRenderer is null || _viewRecordedThisFrame ? TemporalActive : TemporalRequested;
+
+    NativeInactiveMotionRows InactiveMotionRows() =>
+        new(_firstActiveMotionRow < 0 ? int.MaxValue : _firstActiveMotionRow, _lateInactiveMotionRows);
+
     void NotePacketMotion(in RigidInstanceDraw draw)
     {
         if (draw.Motion.IsNone || draw.ShadowOnly || (_nativeRenderer is null && _managedFramePacket is null)) return;
-        if (TemporalActive) _hasActiveMotionRows = true;
-        else (_inactiveMotionRows ??= new()).Add(_instances.Items.Count - 1);
+        int row = _instances.Items.Count - 1;
+        if (!SubmissionTemporalActive)
+        {
+            if (_firstActiveMotionRow >= 0) (_lateInactiveMotionRows ??= new()).Add(row);
+        }
+        else if (_firstActiveMotionRow < 0) _firstActiveMotionRow = row;
     }
 
     void BeginPacketMotion()
@@ -29,23 +40,24 @@ public sealed partial class Scene3D
         if (_nativeRenderer is null && _managedFramePacket is null) return;
         _cameraCutRequested |= _pendingNativeCut;
         _pendingNativeCut = false;
-        _nativeRecorded = false;
+        _nativeRecorded = _viewRecordedThisFrame = false;
         _motionAtBegin = TemporalActive;
         _unpreparedRigid?.Clear();
         var items = _instances.Items;
         // Begin swaps all eligible submissions, even when the host skipped a prepared view or its record failed.
-        if (_motionAtBegin && _hasActiveMotionRows && items.Count != _deliveredDrawCount)
+        if (_motionAtBegin && _firstActiveMotionRow >= 0 && items.Count != _deliveredDrawCount)
         {
-            for (int i = 0; i < items.Count; i++)
+            var inactive = InactiveMotionRows();
+            for (int i = _firstActiveMotionRow; i < items.Count; i++)
             {
                 var item = items[i];
-                if (item.Motion.IsNone || item.ShadowOnly || _inactiveMotionRows?.Contains(i) == true) continue;
+                if (item.Motion.IsNone || item.ShadowOnly || inactive.Contains(i)) continue;
                 var draw = new RigidInstanceDraw(item.Mesh, item.Anchored?.Local ?? item.World) { Motion = item.Motion };
                 (_unpreparedRigid ??= new()).Add(new(0, draw, item.Anchored?.Anchor));
             }
         }
-        _inactiveMotionRows?.Clear();
-        _hasActiveMotionRows = false;
+        _lateInactiveMotionRows?.Clear();
+        _firstActiveMotionRow = -1;
         _packetDrawCount = _deliveredDrawCount = 0;
     }
 

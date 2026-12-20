@@ -43,6 +43,7 @@ pass_list production_passes(directional_shadow_pass*& shadows, point_shadow_pass
     passes.push_back(std::make_unique<p4_post_chain>(uniforms));
     passes.push_back(std::make_unique<p4_downsample>());
     passes.push_back(std::make_unique<p1_blit>(buffers));
+    passes.push_back(std::make_unique<motion_vectors_view>());
     passes.push_back(std::make_unique<p1_lines>());
     passes.push_back(std::make_unique<transition_overlay>(frozen));
     return passes;

@@ -11,6 +11,7 @@
 namespace khaoz::render {
 
 struct renderer_state;
+class temporal_history;
 
 struct pass_context {
     renderer_state& renderer;
@@ -24,6 +25,8 @@ struct pass_context {
     khaoz_render_record_results result{};
     bool grade_applied{};
     std::map<uint64_t, gfx::owned_handle<gfx::object_kind::resource_set>> directional_cutouts{};
+
+    const temporal_history* history{};
 
     [[nodiscard]] const frame_pipeline& pipeline(frame_pipeline_request request, const gfx::pipeline_desc& description,
                                                  gfx::layout_handle set_zero = {}) const;

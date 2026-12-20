@@ -10,7 +10,13 @@ using KhaozEngine.Render3D.Rendering;
 namespace KhaozEngine.Render3D.Internal;
 
 internal readonly record struct NativeFrameViewInputs(int ViewportX, int ViewportY, int ViewportWidth, int ViewportHeight,
-    int DisplayWidth, int DisplayHeight, Vector3 CameraPosition, bool CameraCut, float EffectTimeSeconds);
+    int DisplayWidth, int DisplayHeight, Vector3 CameraPosition, bool CameraCut, float EffectTimeSeconds)
+{
+    internal khaoz_render_temporal_settings? Temporal { get; init; }
+    internal SceneDebugView DebugView { get; init; }
+    internal HashSet<int>? InactiveMotionRows { get; init; }
+    internal List<NativeRigidDraw>? PreviousRigid { get; init; }
+}
 
 internal readonly ref struct NativeRigidVisibility(ReadOnlySpan<bool> retained, ReadOnlySpan<bool> mainPass)
 {
@@ -19,7 +25,7 @@ internal readonly ref struct NativeRigidVisibility(ReadOnlySpan<bool> retained, 
 }
 
 internal readonly record struct NativeRigidDraw(ulong MeshKey, RigidInstanceDraw Draw, RenderAnchor? Anchor = null,
-    bool EarlyCulled = false, bool MainPassCulled = false);
+    bool EarlyCulled = false, bool MainPassCulled = false, bool SkipMotionWrite = false);
 
 internal sealed unsafe class NativeFramePacketWriter
 {
@@ -64,7 +70,8 @@ internal sealed unsafe class NativeFramePacketWriter
             bool earlyCulled = !visibility.Retained.IsEmpty && !visibility.Retained[i];
             bool mainPassCulled = !earlyCulled && !draw.ShadowOnly
                 && !visibility.MainPass.IsEmpty && !visibility.MainPass[i];
-            _rigid.Add(new(meshKey, draw, instance.Anchored?.Anchor, earlyCulled, mainPassCulled));
+            _rigid.Add(new(meshKey, draw, instance.Anchored?.Anchor, earlyCulled, mainPassCulled,
+                inputs.InactiveMotionRows?.Contains(i) == true));
         }
 
         return Write(in view, in inputs, CollectionsMarshal.AsSpan(_rigid), out digest, settings, features, lines,

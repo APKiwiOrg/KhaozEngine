@@ -14,7 +14,8 @@ internal static class PairedRendererParity
         ITestOutputHelper output, bool compareGolden = true, int frames = 1, ShadowSettings? shadows = null,
         RendererKind comparisonRenderer = RendererKind.Native, Action<Scene3D, uint>? verifyNativeDraws = null,
         Action<Scene3D>? verifyFrame = null, Action<byte[]>? captureComparison = null, bool compareCascadeUploads = false,
-        Action<Scene3D, Scene3D, RecordingGpuCommandList>? compareUploads = null, bool compareEveryFrame = false)
+        Action<Scene3D, Scene3D, RecordingGpuCommandList>? compareUploads = null, bool compareEveryFrame = false,
+        Func<int, bool>? repeatRender = null)
     {
         Render3DSnapshotRunner.Validate(width, height, frames, warmupFrames: 0);
         RendererSelection.RequireManagedForGoldenBake(comparisonRenderer);
@@ -98,7 +99,7 @@ internal static class PairedRendererParity
 
         void Prepare(Scene3D scene, Action<int> draw, int frame)
         {
-            scene.Begin();
+            if (repeatRender?.Invoke(frame) != true) scene.Begin();
             draw(frame);
             scene.PrepareFrame(width, height);
         }

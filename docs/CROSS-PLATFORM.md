@@ -575,6 +575,10 @@ another descriptor allocation,
 that a failed first capture releases its snapshot and that both renderers fall back to black after
 a resize refused at its first image or at its post binding, on a retry at the new size and on a
 return to the old one.
+The MotionVectors pairs check each frame of keyed rigid movement, camera travel, cuts, origin
+rebasing, resize, a repeated render and temporal off and on. They compare the recorded temporal
+diagnostics, raster matrix and motion uploads alongside the display pixels. The native target tests
+exercise the two history slots and a refused allocation change independently of resolve admission.
 The managed suite includes the CPU comparison tests and excludes the candidate renderer GPU rows.
 
 Paired parity uses one candidate device and two instances of the same scene in one process. The

@@ -29,6 +29,28 @@ bool requests_fxaa(const prepared_frame& frame) noexcept {
 }
 
 constexpr std::array frame_feature_rules{
+    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_TEMPORAL,
+                       .implied_by =
+                           [](const prepared_frame& frame) noexcept {
+                               return frame.temporal.active() || frame.temporal.primary.resolves ||
+                                      (frame.quality.flags & KHAOZ_RENDER_QUALITY_MOTION_VISIBILITY) != 0;
+                           },
+                       .producer = "model.rigid-motion",
+                       .available_for =
+                           [](const prepared_frame& frame) noexcept {
+                               return frame.temporal.active() && !frame.temporal.primary.resolves &&
+                                      frame.quality.sample_count <= 1;
+                           }},
+    frame_feature_rule{
+        .feature = KHAOZ_RENDER_FEATURE_DEBUG_VIEW,
+        .implied_by =
+            [](const prepared_frame& frame) noexcept { return frame.temporal.primary.diagnostics.debug_mode != 0; },
+        .producer = "post.motionVectorsView",
+        .available_for =
+            [](const prepared_frame& frame) noexcept {
+                return frame.temporal.active() &&
+                       frame.temporal.primary.diagnostics.debug_mode == KHAOZ_RENDER_DEBUG_MOTION_VECTORS;
+            }},
     frame_feature_rule{
         .feature = KHAOZ_RENDER_FEATURE_DISTORTION,
         .implied_by = [](const prepared_frame& frame) noexcept { return !frame.images.distortion.instances.empty(); },

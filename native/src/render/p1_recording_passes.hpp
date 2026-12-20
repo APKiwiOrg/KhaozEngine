@@ -40,6 +40,10 @@ struct p1_frame_upload final : recording_pass {
 
     pass_uniform<sizeof(packed_frame_images::final)> blit;
     p1_vertex_buffer instances{sizeof(rigid_image), 64};
+    pass_uniform<sizeof(motion_images::frame)> motion_frame;
+    p1_vertex_buffer motion_slots{sizeof(float), 256};
+    gfx::owned_handle<gfx::object_kind::buffer> previous_transforms;
+    uint32_t previous_capacity{};
 };
 
 class p1_opaque final : public recording_pass {
@@ -59,6 +63,7 @@ class p1_opaque final : public recording_pass {
     const p1_frame_upload& buffers_;
     const directional_shadow_pass* shadows_;
     const point_shadow_pass* point_shadows_;
+    gfx::set_handle motion_set_;
     gfx::framebuffer_handle framebuffer_;
     const frame_pipeline* pipeline_{};
 };

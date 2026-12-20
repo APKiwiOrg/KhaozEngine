@@ -494,12 +494,13 @@ TEST_SUITE("RenderPacket") {
                .kind = UINT32_MAX,
                .expected = 0,
                .actual = UINT32_MAX});
-        packet.blocks[0].kind = KHAOZ_RENDER_BLOCK_DEBUG_SETTINGS;
+        constexpr uint32_t unregistered = KHAOZ_RENDER_BLOCK_PREVIOUS_RIGID + 1U;
+        packet.blocks[0].kind = unregistered;
         check({.reason = KHAOZ_RENDER_REASON_BLOCK_KIND,
                .index = 0,
-               .kind = KHAOZ_RENDER_BLOCK_DEBUG_SETTINGS,
+               .kind = unregistered,
                .expected = 0,
-               .actual = KHAOZ_RENDER_BLOCK_DEBUG_SETTINGS});
+               .actual = unregistered});
 
         --packet.blocks[0].offset;
         check({.reason = KHAOZ_RENDER_REASON_BLOCK_ALIGNMENT,

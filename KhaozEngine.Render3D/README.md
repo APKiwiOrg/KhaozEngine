@@ -37,7 +37,18 @@ Point shadow requests carry their map from the next `Begin`, after a warm-up fra
 reports the last recorded grid and `ResolvedPointShadows` reports the live atlas layout and any degradation.
 Interior cut, skinned casters and foliage retain their respective feature refusals.
 Call `PrepareFrame(width, height)` before opening the host command list, then record against that viewport.
-For a native scene, the first `PrepareFrame(width, height)` after `Begin` captures the camera view, the settings and every queued input and writes the frame packet, so a change made later in the same frame waits for the next `Begin`. A second call at the same size keeps that capture, preparing or recording at another size refuses with `NativeRendererRefusal.FrameNotPrepared`, and the no-argument `PrepareFrame()` does nothing for a native scene.
+The first sized native preparation captures the view, settings and queued inputs. Until record succeeds,
+another call at the same size keeps the packet and a different size raises
+`NativeRendererRefusal.FrameNotPrepared`. After recording, a new sized preparation can capture another
+view or viewport in the same `Begin`. It keeps the primary temporal state and diagnostics. Calling
+`PrepareFrame()` without a size does nothing for a native scene.
+
+`SceneDebugView.MotionVectors` displays rigid motion after the final blit and before display lines.
+It activates jitter and a single-sample motion target. An MSAA request then resolves to FXAA. The first
+view fixes the jitter sequence, debug mode and primary dimensions. Each later view uses its own camera
+and internal size with that frame's previous view. `LastTemporalDiagnostics` reports the first view's
+jitter, submitted keys, collisions and reset state. The motion view needs no resolve history textures.
+Temporal anti-aliasing and the other debug views still raise `FeatureUnported` at record.
 Create, prepare, record and dispose the native scene on the same thread. The host owns the device,
 command list, framebuffer and submission. If managed draws follow on the same list, rebind the
 framebuffer, pipeline, buffers and resource sets. On the C++ Metal candidate, the first scissored
@@ -323,10 +334,10 @@ least two frames and read the last one. A 3D golden bake requires the managed re
   that also calls `PrepareFrame` with that size is a latched no-op. Since the record entry point is internal,
   those hosts and `Render3DSurface.Render` are the only ways a scene is rendered. A custom host calls
   `PrepareFrame(width, height)` after queueing and before recording. Recording consumes the prepared frame, so a
-  scene records once per `Begin` and a second viewport means a second `Begin`. Only a frame that queues bound
+  bound-water frame needs a second `Begin` for another viewport. Only a managed frame that queues bound
   water freezes its inputs at preparation. On the managed renderer, a frame with no bound water keeps the legacy
   late binding on either form, so its targets may still resize and its clipmap program may still be created while
-  recording. A native scene captures its inputs at the first sized preparation, as the
+  recording. A native scene takes a fresh packet on the first sized preparation after each recording, as the
   [Render3D renderer contract describes](README.md#renderer-selection). The
   no-argument form costs nothing on a frame that queues no water. The viewport form always sizes the targets and
   opens `device.water.prepare`. `Render3DSurface.Render` records inside the frame's open list and calls the

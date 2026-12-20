@@ -92,6 +92,17 @@ internal sealed unsafe class NativeFramePacketBlocks
         Block.Of<khaoz_render_distortion_settings>(KHAOZ_RENDER_BLOCK_DISTORTION_SETTINGS,
             static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, in input.Effects.Distortion),
             present: static (in Inputs input) => !input.Effects.Sprites.IsEmpty),
+        Block.Of<khaoz_render_temporal_settings>(KHAOZ_RENDER_BLOCK_TEMPORAL_SETTINGS,
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, input.Viewport.Temporal.GetValueOrDefault()),
+            present: static (in Inputs input) => input.Viewport.Temporal.HasValue),
+        Block.Of<khaoz_render_debug_settings>(KHAOZ_RENDER_BLOCK_DEBUG_SETTINGS,
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes,
+                new khaoz_render_debug_settings { mode = (uint)input.Viewport.DebugView }),
+            present: static (in Inputs input) => input.Viewport.DebugView == SceneDebugView.MotionVectors),
+        Block.Of<khaoz_render_rigid_instance>(KHAOZ_RENDER_BLOCK_PREVIOUS_RIGID,
+            static (Span<byte> bytes, in Inputs input) => WriteRows(bytes, CollectionsMarshal.AsSpan(input.Viewport.PreviousRigid)),
+            count: static (in Inputs input) => input.Viewport.PreviousRigid!.Count,
+            present: static (in Inputs input) => input.Viewport.PreviousRigid is { Count: > 0 }),
         Block.Of<khaoz_render_transition_settings>(KHAOZ_RENDER_BLOCK_TRANSITION_SETTINGS,
             static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, in input.Effects.Transition),
             present: static (in Inputs input) => input.Effects.HasTransition),
@@ -160,11 +171,13 @@ internal sealed unsafe class NativeFramePacketBlocks
             entries[i] = colors[i].ToVector4();
     }
 
-    private static void WriteRigid(Span<byte> bytes, in Inputs input)
+    private static void WriteRigid(Span<byte> bytes, in Inputs input) => WriteRows(bytes, input.Draws);
+
+    private static void WriteRows(Span<byte> bytes, ReadOnlySpan<NativeRigidDraw> draws)
     {
         var instances = MemoryMarshal.Cast<byte, khaoz_render_rigid_instance>(bytes);
         for (int i = 0; i < instances.Length; i++)
-            instances[i] = PackRigid(in input.Draws[i]);
+            instances[i] = PackRigid(in draws[i]);
     }
 
     private static khaoz_render_frame_view PackView(in FrameView view, in NativeFrameViewInputs inputs)
@@ -204,6 +217,7 @@ internal sealed unsafe class NativeFramePacketBlocks
         if (draw.InvertShadowDissolve) flags |= KHAOZ_RENDER_RIGID_INVERT_SHADOW_DISSOLVE;
         if (draw.ShadowMobility == ShadowCasterMobility.Dynamic) flags |= KHAOZ_RENDER_RIGID_DYNAMIC_SHADOW;
         if (draw.CutInsideInteriors) flags |= KHAOZ_RENDER_RIGID_CUT_INSIDE_INTERIORS;
+        if (input.SkipMotionWrite) flags |= KHAOZ_RENDER_RIGID_SKIP_MOTION_WRITE;
         if (input.EarlyCulled) flags |= KHAOZ_RENDER_RIGID_EARLY_CULLED;
         if (input.MainPassCulled) flags |= KHAOZ_RENDER_RIGID_MAIN_PASS_CULLED;
 

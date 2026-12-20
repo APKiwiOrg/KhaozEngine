@@ -1003,6 +1003,36 @@ Edge taps compensate for preceding ping writes when reading scene normals and de
 requests mip generation, build the mip chain only on the last written source. The final blit corrects
 the chain's vertical orientation.
 
+For single-sample rigid motion set `QUALITY_MOTION` and supply temporal settings (kind 18).
+Set `QUALITY_MOTION_VISIBILITY` on devices with at least five color attachments. Motion occupies
+RG16F output 3 and clears both channels to 65504. The optional R8 key visibility output occupies
+slot 4 and clears white. Both use `model.rigid-motion`, with variant `visibility4` for the fifth
+attachment. Debug settings (kind 7) select only `DEBUG_MOTION_VECTORS`. This view replaces the
+host image after blit and before lines. A request for temporal resolve or another debug view
+refuses at record. Temporal sizing on its own remains independent of resolve.
+
+Advance the frame index once per Begin. The primary view fixes the AA mode, debug mode, dimensions
+and phase count. Native derives Halton jitter from the index and the unrounded display to internal
+ratio. The producer evaluates the turn threshold with the managed normalized forward vectors and
+acos. Native checks absolute eye travel and origin jumps and rebases the previous view across
+one-cell steps. The raster matrix includes jitter. Overlay and motion matrices omit it.
+The recorded temporal diagnostic holds the primary view's reset reason even on a later valid frame.
+
+Set `active_at_begin` from the request at Begin. The first packet of a new index advances the
+submitted keys independently of recording. Begin with motion off clears the prior keys. A keyed
+draw made while motion is off sets `RIGID_SKIP_MOTION_WRITE`. A shadow-only draw never writes a
+key. The last submission wins, including culled draws and exact integer anchors. If a Begin ends
+with submissions missing from its last packet, supply its complete keyed submission stream in
+kind 19 on the next frame. The temporal diagnostic reports the motion upload byte count separately from the instance
+stream and identifies the visibility attachment. The motion frame is 144 bytes. Per-instance float slots index the
+compact previous matrix upload, with -1 for camera-only motion.
+
+The history owner stages two display-size RGBA16F color and confidence pairs and two internal
+R32F previous depth images. Repeated resolve indices keep their pair. A new index reads the
+previous write. A size or format change replaces the targets and disabling resolve releases them.
+A dropped preparation can invalidate the contents. Only successful recording publishes images,
+slot selection and generation. The motion-only route allocates no resolve history.
+
 A nonempty distortion sprite stream (kind 16) requires distortion settings (kind 17).
 Rows are 48 bytes in queue order with absolute positions. The producer supplies the camera
 basis and inverse of the original unjittered display matrix. Native rebases positions and eye,
@@ -1026,7 +1056,7 @@ FrozenCrossfade copies mip zero of the previous resolved color into a single-mip
 before the opaque clear. A changed reset generation starts a fresh capture. A new capture
 requires that every packet prepared since the last successful record kept its target key. The key
 holds the internal size, color format, sample count, mip allocation, bloom allocation and the
-motion and lit visibility attachments that the Temporal and LitVisibility declarations request,
+motion and lit visibility attachments selected by quality and feature declarations,
 which are the inputs that make the managed renderer replace scene color. A packet that declares an
 unported attachment still refuses at record, after its prepare has ended the source. Changing
 bloom, sample count, mip allocation or an attachment replaces the source even at the same

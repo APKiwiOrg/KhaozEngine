@@ -24,6 +24,19 @@ class p4_scene_resolve final : public recording_pass {
     scene_resolve_stage stage_;
 };
 
+class motion_vectors_view final : public recording_pass {
+  public:
+    motion_vectors_view() : recording_pass(recording_slot::after_blit) {}
+    [[nodiscard]] pass_access access(const pass_context& context) const override;
+    void prepare(pass_context& context) override;
+    void record(pass_context& context) override;
+    void abandon() noexcept override {}
+
+  private:
+    const frame_pipeline* pipeline_{};
+    gfx::set_handle set_;
+};
+
 class p4_downsample final : public recording_pass {
   public:
     p4_downsample() : recording_pass(recording_slot::final_blit) {}

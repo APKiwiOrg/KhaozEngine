@@ -38,11 +38,12 @@ public sealed partial class Scene3D
         BeginFrameView();   // one frame index per Begin (Scene3D.FrameView.cs)
         BeginCoverageFrame(submission);
         _coverageArena.Begin();
+        BeginPacketMotion();
         BeginRigidInstances();
         BeginFoliageFrame();
         _skinnedInstances.Begin();
         _boneMatrices.Clear();
-        BeginMotionFrame();                // swap or forget per-key motion history (Scene3D.MotionKeys.cs)
+        if (_nativeRenderer is null) BeginMotionFrame();
         _lights.Clear();
         _lineVerts.Clear();
         _depthLineVerts.Clear();

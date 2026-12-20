@@ -117,6 +117,10 @@ P4_POST_CASES = {
     f"(fixedInternal: {fixed})"
     for fixed in ("True", "False")
 }
+P4_MOTION_CASES = {
+    f'KhaozEngine.Tests.Gpu.NativeRendererMotionTests.MotionMatchesTheFirstViewAndSubmittedKeys(sceneName: "{scene}")'
+    for scene in ("rigid", "camera", "cut", "rebase", "resize", "repeat", "toggle")
+}
 EFFECTS_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererScreenEffectsTests."
 P4_EFFECTS_CASES = {
     EFFECTS_CLASS + 'DistortionMatchesManagedAndGolden(fixture: "Golden3D_Distortion")',
@@ -713,7 +717,7 @@ METAL_GPU_TESTS = {
 NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER_CASES | P1_PACKED_IMAGE_CASES
                                   | P1_RIGID_ROW_CASES | P1_FRAME_CASES | P2_DIRECTIONAL_SHADOW_CASES | P4_OUTPUT_CASES | P4_POST_CASES
                                   | P2_POINT_LIGHT_CASES | P2_POINT_SHADOW_CASES | COMBINED_RENDERER_CASES
-                                  | P4_ENVIRONMENT_CASES | P2_MATERIAL_CASES | P4_EFFECTS_CASES
+                                  | P4_ENVIRONMENT_CASES | P2_MATERIAL_CASES | P4_EFFECTS_CASES | P4_MOTION_CASES
                                   | REQUIRED["managed-gpu-render-programs"])
 REQUIRED["metal-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-metal-render-packet"]
 REQUIRED["vulkan-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-gpu-render-packet"]

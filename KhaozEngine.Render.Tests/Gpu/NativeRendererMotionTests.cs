@@ -1,0 +1,163 @@
+using System;
+using System.Linq;
+using System.Numerics;
+using System.Runtime.InteropServices;
+using KhaozEngine.Native.Interop;
+using KhaozEngine.Render3D;
+using static KhaozEngine.Native.Interop.khaoz_render_image_kind;
+using Xunit;
+using Xunit.Abstractions;
+using static KhaozEngine.Tests.Gpu.NativeRendererAtmosphereTests;
+
+namespace KhaozEngine.Tests.Gpu;
+
+[Collection("GraphicsBackendGlobalState")]
+[Trait("NativeRendererGpu", "Required")]
+[Trait("GpuCandidate", "Required")]
+public sealed class NativeRendererMotionTests(ITestOutputHelper output)
+{
+    [NativeRendererCandidateTheory]
+    [InlineData("rigid")]
+    [InlineData("camera")]
+    [InlineData("cut")]
+    [InlineData("rebase")]
+    [InlineData("resize")]
+    [InlineData("repeat")]
+    [InlineData("toggle")]
+    public void MotionMatchesTheFirstViewAndSubmittedKeys(string sceneName)
+    {
+        using var gpu = OpenCandidate();
+        const int width = 144, height = 96;
+        int current = 0;
+        bool Repeat(int index) => sceneName == "repeat" && index == 2;
+        PairedRendererParity.Run(gpu.GpuDevice, "motion_" + sceneName, width, height, scene =>
+        {
+            scene.Post.UseSmoothPreset();
+            scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
+            scene.Post.RenderScale = RenderScale.FixedInternal;
+            scene.Post.RenderWidth = width;
+            scene.Post.RenderHeight = height;
+            scene.Post.Background = BackgroundMode.Solid;
+            scene.Post.Bloom.Enabled = false;
+            scene.RenderOrigin = Vector3.Zero;
+            scene.Camera.Target = Vector3.Zero;
+            scene.Camera.OrthoSize = 8;
+            scene.DebugView = SceneDebugView.MotionVectors;
+            var box = scene.LoadMesh(MeshPrimitives.Box(1.6f));
+            var floor = scene.LoadMesh(MeshPrimitives.Tile(10f, .1f));
+            return frame =>
+            {
+                current = frame;
+                if (sceneName == "rebase")
+                    scene.RenderOrigin = frame switch
+                    {
+                        0 => new Vector3(128, 0, -128),
+                        1 => new Vector3(128, 1, -128),
+                        _ => new Vector3(384, 1, -128),
+                    };
+                if (sceneName == "cut")
+                {
+                    if (frame is 1 or 3) scene.CameraCut();
+                    scene.Post.Temporal.CutDistanceMetres = 1000;
+                    scene.Camera.Azimuth += frame is 1 or 2 ? 2.5f : 0;
+                    if (frame == 3) scene.Post.Hdr.Enabled = !scene.Post.Hdr.Enabled;
+                }
+                if (sceneName == "camera")
+                {
+                    scene.Post.Temporal.CutDistanceMetres = 1f;
+                    scene.Camera.Target = new Vector3(frame == 3 ? 3.5f : frame * .5f, 0, 0);
+                }
+                if (sceneName == "resize" && frame >= 2) scene.Post.RenderWidth = 120;
+                if (sceneName == "toggle")
+                {
+                    scene.DebugView = frame == 2 ? SceneDebugView.None : SceneDebugView.MotionVectors;
+                    if (frame == 1) scene.Post.Quality.AntiAliasing = AntiAliasing.Msaa(4);
+                }
+                if (Repeat(frame))
+                {
+                    scene.DebugView = SceneDebugView.None;
+                    scene.Post.RenderHeight = 80;
+                    scene.Camera.Target = new Vector3(.25f, 0, 0);
+                    scene.CameraCut();
+                    return;
+                }
+                if (sceneName == "repeat") scene.DebugView = SceneDebugView.MotionVectors;
+                if (sceneName == "rigid" && frame == 3)
+                {
+                    scene.Draw(new RigidInstanceDraw(box, Matrix4x4.CreateTranslation(1, 1, .3f)) { Motion = MotionKey.From(5) });
+                    scene.Begin();
+                }
+                if (sceneName == "rigid" && frame == 1)
+                {
+                    scene.DebugView = SceneDebugView.None;
+                    scene.Draw(new RigidInstanceDraw(box, Matrix4x4.CreateTranslation(-2, 1, -1)) { Motion = MotionKey.From(8) });
+                    scene.DebugView = SceneDebugView.MotionVectors;
+                }
+                var moving = Matrix4x4.CreateTranslation(-1.5f + .4f * frame, 1, 0);
+                scene.Draw(new RigidInstanceDraw(box, moving) { Motion = MotionKey.From(5) });
+                scene.Draw(floor, Matrix4x4.Identity);
+                scene.DrawAnchored(new RigidInstanceDraw(box, Matrix4x4.CreateTranslation(-126.25f, 1, frame * .15f))
+                    { Motion = MotionKey.From(7) }, new RenderAnchor(128, 0, 0));
+                if (sceneName == "rigid" && frame == 2)
+                    scene.Draw(new RigidInstanceDraw(box, Matrix4x4.CreateTranslation(0, 1, -1)) { Motion = MotionKey.From(8) });
+                if (sceneName == "rigid")
+                    scene.Draw(new RigidInstanceDraw(box, Matrix4x4.CreateTranslation(-2, 1, frame * .2f + 2))
+                        { Motion = MotionKey.From(5) });
+            };
+        }, output, compareGolden: false, frames: 5, compareEveryFrame: true, repeatRender: Repeat,
+            captureComparison: pixels =>
+            {
+                if (sceneName == "rigid" && current == 1)
+                    Assert.Contains(Enumerable.Range(0, width * height), i =>
+                        pixels[i * 4] + pixels[i * 4 + 1] + pixels[i * 4 + 2] > 30);
+            },
+            compareUploads: Compare);
+        CheckValidation(gpu.GpuDevice);
+    }
+
+    static void Compare(Scene3D managed, Scene3D native, RecordingGpuCommandList trace)
+    {
+        Assert.Equal(managed.LastTemporalDiagnostics, native.LastTemporalDiagnostics);
+        khaoz_render_temporal_diagnostics state = default;
+        var data = MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref state, 1));
+        Assert.Equal(data.Length, native.CopyNativeRecordedDiagnostics(
+            (uint)khaoz_render_diagnostic_kind.KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL, data));
+        Assert.Equal(managed.TemporalActive, state.active != 0);
+        Assert.Equal(managed.ResolvedVisibilityTarget is not null, state.lit_visibility != 0);
+        Assert.Equal(managed.TemporalHistory.TargetsAllocated, state.allocated != 0);
+        Assert.Equal(managed.TemporalHistory.ReadIndex, (int)state.read_index);
+        Assert.Equal(managed.TemporalHistory.WriteIndex, (int)state.write_index);
+        Assert.Equal(managed.TemporalHistory.ResolveFrameIndex, state.resolve_index);
+        Assert.Equal(managed.TemporalHistory.TargetGeneration, (int)state.generation);
+        Assert.Equal(managed.MotionVectorsViewBuiltForTests, state.debug_mode == (uint)SceneDebugView.MotionVectors);
+        Assert.Equal(managed.CurrentFrameView.JitteredViewProjection, native.CurrentFrameView.JitteredViewProjection);
+        Assert.Equal(managed.CurrentFrameView.ViewProjection, native.CurrentFrameView.ViewProjection);
+        Assert.Equal(managed.FrameImageForTests[..64].ToArray(), ModelMatrix(native));
+        Assert.Equal(managed.TemporalHistoryDetailInEffect, native.TemporalHistoryDetailInEffect);
+        Assert.Equal(managed.TemporalHistoryDetailFallback, native.TemporalHistoryDetailFallback);
+        CompareUpload(KHAOZ_RENDER_IMAGE_MOTION_FRAME, managed.MotionResourcesForTests?.FrameBuffer);
+        CompareUpload(KHAOZ_RENDER_IMAGE_MOTION_SLOTS, managed.MotionResourcesForTests?.SlotBuffer);
+        CompareUpload(KHAOZ_RENDER_IMAGE_MOTION_TRANSFORMS, managed.MotionResourcesForTests?.PreviousTransforms);
+
+        static byte[] ModelMatrix(Scene3D scene)
+        {
+            var image = new byte[scene.CopyNativePackedImage(KHAOZ_RENDER_IMAGE_MODEL_FRAME, [])];
+            Assert.Equal(image.Length, scene.CopyNativePackedImage(KHAOZ_RENDER_IMAGE_MODEL_FRAME, image));
+            return image[..64];
+        }
+
+        void CompareUpload(khaoz_render_image_kind kind, object? buffer)
+        {
+            int size = native.CopyNativePackedImage(kind, []);
+            if (size == 0)
+            {
+                Assert.DoesNotContain(trace.Uploads, item => ReferenceEquals(item.Buffer, buffer));
+                return;
+            }
+            var expected = Assert.Single(trace.Uploads, item => ReferenceEquals(item.Buffer, buffer)).Data;
+            var bytes = new byte[size];
+            Assert.Equal(size, native.CopyNativePackedImage(kind, bytes));
+            Assert.Equal(expected, bytes);
+        }
+    }
+}

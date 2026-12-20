@@ -1,4 +1,6 @@
 #include "p4_output_passes.hpp"
+#include "p1_recording_passes.hpp"
+#include "renderer_state.hpp"
 
 namespace khaoz::render {
 namespace {
@@ -54,6 +56,28 @@ pass_access p4_downsample::access(const pass_context& context) const {
 void p4_downsample::record(pass_context& context) {
     context.commands.generate_mipmaps(context.targets.texture(final_post_source(context.frame)));
     ++context.result.recorded_pass_count;
+}
+
+pass_access motion_vectors_view::access(const pass_context& context) const {
+    static constexpr std::array reads{recording_target{frame_target::motion}};
+    static constexpr std::array writes{recording_target{frame_target::host}};
+    return {reads, writes, context.frame.temporal.primary.diagnostics.debug_mode == KHAOZ_RENDER_DEBUG_MOTION_VECTORS};
+}
+
+void motion_vectors_view::prepare(pass_context& context) {
+    pipeline_ = &context.pipeline({"post.motionVectorsView", {}}, post_pipeline(context.host_outputs));
+    const auto source = context.targets.texture(frame_target::motion);
+    const auto sampler = context.renderer.rigid.point_sampler();
+    set_ = context.targets.resource_set(
+        "post.motionVectorsView", pipeline_->layout(0),
+        std::array{gfx::resource_binding{source.id()}, gfx::resource_binding{sampler.id()}});
+}
+
+void motion_vectors_view::record(pass_context& context) {
+    context.commands.set_framebuffer(context.host_target);
+    fullscreen(context.commands, *pipeline_, set_);
+    ++context.result.recorded_pass_count;
+    ++context.result.recorded_draw_count;
 }
 
 } // namespace khaoz::render

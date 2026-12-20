@@ -2,6 +2,8 @@
 
 #include "frame_packers.hpp"
 
+#include <optional>
+
 namespace khaoz::render {
 
 struct prepared_frame {
@@ -14,6 +16,7 @@ struct prepared_frame {
     khaoz_render_environment_settings environment{};
     khaoz_render_prepare_results results{};
     packed_frame_images images;
+    temporal_frame temporal;
     uint64_t required_features{};
 
     [[nodiscard]] frame_target_key target_key() const noexcept;
@@ -30,6 +33,14 @@ struct frame_packet {
     khaoz_render_environment_settings environment{};
     khaoz_render_prepare_results results{};
     uint64_t required_features{};
+    khaoz_render_debug_settings debug{};
+    // The original packet omits the default Fine request when no temporal consumer is active.
+    khaoz_render_temporal_settings temporal = [] {
+        khaoz_render_temporal_settings defaults{};
+        defaults.detail_fallback = 1;
+        return defaults;
+    }();
+    std::span<const std::byte> previous_rigid;
     std::span<const std::byte> rigid;
     std::span<const std::byte> lines;
     std::span<const std::byte> palette;
@@ -40,7 +51,7 @@ struct frame_packet {
     khaoz_render_point_cluster_view point_cluster_view{};
 
     void pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_material_lookup lookup = {},
-              const transition_history& previous = {}) const;
+              const transition_history& previous = {}, const temporal_latch* last = nullptr) const;
 };
 
 class prepared_frame_storage {
@@ -48,6 +59,8 @@ class prepared_frame_storage {
     void prepare(const frame_packet& packet, khaoz_gpu_backend backend, mesh_material_lookup lookup = {},
                  bool grade_resolved = false);
     void note_recorded() noexcept {
+        last_ = live_.temporal.primary;
+        interrupted_ = false;
         previous_ = live_.images.transition.next;
         live_.images.transition.capture = false;
     }
@@ -57,6 +70,9 @@ class prepared_frame_storage {
     prepared_frame live_;
     prepared_frame staging_;
     transition_history previous_;
+    std::optional<temporal_latch> last_;
+    motion_submissions submissions_;
+    bool interrupted_{};
 };
 
 bool read_frame_packet(const void* packet, uint32_t size, frame_packet& frame, khaoz_render_refusal& refusal) noexcept;

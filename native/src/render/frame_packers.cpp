@@ -47,6 +47,12 @@ void packed_frame_images::pack_uniforms(const khaoz_render_frame_view& view, con
                                         khaoz_gpu_backend backend) noexcept {
     display_view_projection = project_for_backend(view.view_projection, backend);
     model = pack_model(view, post, display_view_projection);
+    if (has_motion && (view.jitter_clip[0] != 0 || view.jitter_clip[1] != 0)) {
+        for (std::size_t i = 0; i < display_view_projection.size(); i += 4) {
+            model[i] += model[i + 3] * view.jitter_clip[0];
+            model[i + 1] += model[i + 3] * view.jitter_clip[1];
+        }
+    }
     model[251] = static_cast<float>(environment.has_atmosphere);
     if (post.indirect_mode == KHAOZ_RENDER_INDIRECT_DIRECTIONAL) {
         auto tail = std::span{model}.subspan<1376 / sizeof(float)>();
@@ -136,6 +142,16 @@ bool packed_frame_images::image(uint32_t kind, std::span<const std::byte>& bytes
         return true;
     case KHAOZ_RENDER_IMAGE_DISPLAY_LINES:
         bytes = std::as_bytes(std::span{display_lines});
+        return true;
+    case KHAOZ_RENDER_IMAGE_MOTION_FRAME:
+        if (has_motion)
+            bytes = std::as_bytes(std::span{motion.frame});
+        return true;
+    case KHAOZ_RENDER_IMAGE_MOTION_SLOTS:
+        bytes = std::as_bytes(std::span{motion.slots});
+        return true;
+    case KHAOZ_RENDER_IMAGE_MOTION_TRANSFORMS:
+        bytes = std::as_bytes(std::span{motion.transforms});
         return true;
     case KHAOZ_RENDER_IMAGE_POINT_LIGHTS:
         bytes = std::as_bytes(std::span{point_lights.records});

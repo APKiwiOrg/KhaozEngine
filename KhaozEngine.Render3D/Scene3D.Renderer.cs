@@ -52,7 +52,13 @@ public sealed partial class Scene3D
     }
 
     NativeFrameViewInputs FramePacketInputs(int width, int height) =>
-        new(0, 0, width, height, width, height, ActiveCamera.Eye, _cameraCutRequested, EffectTimeSeconds);
+        new(0, 0, width, height, width, height, ActiveCamera.Eye, _cameraCutRequested, EffectTimeSeconds)
+        {
+            Temporal = CaptureTemporalPacket(),
+            DebugView = _frameViewLatchedThisFrame ? _frameDebugView : _debugView,
+            PreviousRigid = _unpreparedRigid,
+            InactiveMotionRows = _inactiveMotionRows,
+        };
 
     void CaptureManagedFrameDigest(int width, int height)
     {
@@ -63,6 +69,7 @@ public sealed partial class Scene3D
         packet.Write(in _currentFrameView, in inputs, _instances.Items, CapturePacketVisibility(), in settings,
             features, CollectionsMarshal.AsSpan(_lineVerts), out ulong digest, CollectionsMarshal.AsSpan(_lights),
             CaptureNativePointClusterView(), CaptureScreenEffects());
+        _packetDrawCount = _instances.Items.Count;
         LastManagedPacketDigest = digest;
     }
 
@@ -84,13 +91,15 @@ public sealed partial class Scene3D
     void PrepareNativeFrame(NativeSceneRenderer native, int width, int height)
     {
         native.RequireOwnerThread();
-        if (_framePrepared)
+        if (_framePrepared && !_nativeRecorded)
         {
             native.RequirePreparedViewport(_framePrepared, width, height);
             return;
         }
 
         RequireClosedForPreparation();
+        bool first = !_frameViewLatchedThisFrame;
+        LatchResolveForRender();
         var (internalWidth, internalHeight) = ComputeTargetSize(Post, width, height);
         Camera.AspectRatio = (float)width / height;
         LatchFrameViewAtSize(width, height, internalWidth, internalHeight);
@@ -100,7 +109,13 @@ public sealed partial class Scene3D
             features, CollectionsMarshal.AsSpan(_lineVerts), CollectionsMarshal.AsSpan(_lights),
             CaptureNativePointClusterView(), CaptureScreenEffects());
         _preparedNativeEnvironment = settings.Environment;
-        _cameraCutRequested = false;
+        if (first)
+        {
+            _pendingNativeCut = _cameraCutRequested;
+            _cameraCutRequested = false;
+        }
+        _packetDrawCount = _instances.Items.Count;
+        _nativeRecorded = false;
         _framePrepared = true;
     }
 
@@ -113,6 +128,7 @@ public sealed partial class Scene3D
         LastFrameRenderer = RendererKind.Native;
         failure = native.Record(commands, target, _retired);
         if (failure.Status != 0) return false;
+        _nativeRecorded = true;
         NativeEnvironmentPacket.PublishLighting(Post, in _preparedNativeEnvironment);
         PublishNativeFrameStats(failure.RecordResults);
         return true;
@@ -127,6 +143,7 @@ public sealed partial class Scene3D
             Triangles = (long)result.rigid_triangle_count,
         };
         _frameStats.AddInstanceUpload(result.rigid_instance_upload_bytes);
+        PublishNativeTemporalDiagnostics();
         _drawnInstances = (int)result.visible_rigid_instance_count;
         _culledInstances = (int)result.culled_rigid_instance_count;
         _shadowOnlyInstances = (int)result.shadow_only_rigid_instance_count;

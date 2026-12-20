@@ -31,6 +31,7 @@ internal sealed class TileLiveImage
     internal TileLiveIssue Issue { get; }
     internal bool AllResidents { get; }
     internal ReadOnlySpan<byte> Header => _header;
+    internal TileCatalogImage? Selection => _catalog;
     internal TileBlockAction CatalogAction { get; }
     internal ReadOnlySpan<byte> Catalog => _catalog is null ? default : _catalog.Rows;
     internal ReadOnlySpan<TileRegionImage> Regions => _regions;

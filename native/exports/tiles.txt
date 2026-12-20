@@ -1,3 +1,5 @@
+khaoz_tiles_apply_patch
+khaoz_tiles_check_admission
 khaoz_tiles_hash_bytes
 khaoz_tiles_read_refusal
 khaoz_tiles_release_refusal

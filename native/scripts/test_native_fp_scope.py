@@ -34,7 +34,7 @@ class NativeFpScopeTests(unittest.TestCase):
         shutil.copyfile(GUARD, self.guard)
         shutil.copy(GUARD.with_name("compile_commands.py"), self.guard.parent)
         shutil.copy(GUARD.with_name("native_fp_exceptions.py"), self.guard.parent)
-        self.write_source("areas.txt", "core core\nworld physics\nworldmath worlddata\n")
+        self.write_source("areas.txt", "core core\nworld physics\nworldmath worlddata\ntiles worlddata\n")
 
         self.write_source("src/common/fp_scope.hpp", 'asm volatile("msr fpcr, %0" : : "r"(value));\n')
         self.entries = {}
@@ -84,6 +84,23 @@ class NativeFpScopeTests(unittest.TestCase):
         self.assert_passed(self.run_guard("--domains=worlddata", "--tests"))
         del self.entries[WORLDDATA_MATH]
         self.assert_rejected(self.run_guard("--domains=worlddata", "--tests"), WORLDDATA_MATH)
+
+    def test_split_tiles_abi_uses_worlddata_flags_only_in_selected_domain(self):
+        source = "src/abi/tiles_patch_abi.cpp"
+        self.write_source(source, '#include "common/fp_scope.hpp"\n')
+        physics = self.entries.copy()
+        command = f"clang++ -I src -c {source}"
+        self.entries = {
+            ABI_VERSION: physics[ABI_VERSION],
+            source: {"directory": str(self.native), "file": source, "command": command + " -frounding-math"},
+        }
+        self.assert_passed(self.run_guard("--domains=worlddata", "--tests"))
+        self.entries[source]["command"] = command
+        self.assert_rejected(self.run_guard("--domains=worlddata", "--tests"), source)
+        del self.entries[source]
+        self.assert_rejected(self.run_guard("--domains=worlddata", "--tests"), source)
+        self.entries = physics
+        self.assert_passed(self.run_guard("--domains=physics", "--tests"))
 
     def test_worlddata_msvc_precise_requires_the_shared_forced_header_at_the_boundary(self):
         source = "src/worlddata/json/json_reader.cpp"

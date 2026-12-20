@@ -28,6 +28,79 @@ CHECK_OFFSET(khaoz_tiles_refusal, reserved2, 28);
 CHECK_OFFSET(khaoz_tiles_refusal, object_id, 32);
 CHECK_OFFSET(khaoz_tiles_refusal, detail, 40);
 
+CHECK_LAYOUT(khaoz_tiles_read_context, 24, 8);
+CHECK_OFFSET(khaoz_tiles_read_context, byte_size, 0);
+CHECK_OFFSET(khaoz_tiles_read_context, abi_version, 4);
+CHECK_OFFSET(khaoz_tiles_read_context, expected_lineage, 8);
+CHECK_OFFSET(khaoz_tiles_read_context, expected_binding, 16);
+CHECK_LAYOUT(khaoz_tiles_patch_region, 40, 8);
+CHECK_OFFSET(khaoz_tiles_patch_region, rx, 0);
+CHECK_OFFSET(khaoz_tiles_patch_region, rz, 4);
+CHECK_OFFSET(khaoz_tiles_patch_region, rows, 8);
+CHECK_OFFSET(khaoz_tiles_patch_region, canonical, 16);
+CHECK_OFFSET(khaoz_tiles_patch_region, row_bytes, 24);
+CHECK_OFFSET(khaoz_tiles_patch_region, canonical_bytes, 28);
+CHECK_OFFSET(khaoz_tiles_patch_region, ordinal, 32);
+CHECK_OFFSET(khaoz_tiles_patch_region, action, 36);
+CHECK_OFFSET(khaoz_tiles_patch_region, source_action, 37);
+CHECK_OFFSET(khaoz_tiles_patch_region, cause, 38);
+CHECK_OFFSET(khaoz_tiles_patch_region, reserved, 39);
+CHECK_LAYOUT(khaoz_tiles_patch_desc, 72, 8);
+CHECK_OFFSET(khaoz_tiles_patch_desc, byte_size, 0);
+CHECK_OFFSET(khaoz_tiles_patch_desc, abi_version, 4);
+CHECK_OFFSET(khaoz_tiles_patch_desc, lineage, 8);
+CHECK_OFFSET(khaoz_tiles_patch_desc, expected_base, 16);
+CHECK_OFFSET(khaoz_tiles_patch_desc, prior_binding, 24);
+CHECK_OFFSET(khaoz_tiles_patch_desc, header, 32);
+CHECK_OFFSET(khaoz_tiles_patch_desc, catalog, 40);
+CHECK_OFFSET(khaoz_tiles_patch_desc, regions, 48);
+CHECK_OFFSET(khaoz_tiles_patch_desc, header_bytes, 56);
+CHECK_OFFSET(khaoz_tiles_patch_desc, catalog_bytes, 60);
+CHECK_OFFSET(khaoz_tiles_patch_desc, region_count, 64);
+CHECK_OFFSET(khaoz_tiles_patch_desc, tag, 68);
+CHECK_OFFSET(khaoz_tiles_patch_desc, all_residents, 69);
+CHECK_OFFSET(khaoz_tiles_patch_desc, catalog_action, 70);
+CHECK_OFFSET(khaoz_tiles_patch_desc, catalog_covered, 71);
+CHECK_LAYOUT(khaoz_tiles_publication_info, 32, 8);
+CHECK_OFFSET(khaoz_tiles_publication_info, lineage, 0);
+CHECK_OFFSET(khaoz_tiles_publication_info, generation, 8);
+CHECK_OFFSET(khaoz_tiles_publication_info, binding, 16);
+CHECK_OFFSET(khaoz_tiles_publication_info, selection, 24);
+CHECK_OFFSET(khaoz_tiles_publication_info, reserved, 28);
+CHECK_LAYOUT(khaoz_tiles_requirement, 48, 8);
+CHECK_OFFSET(khaoz_tiles_requirement, byte_size, 0);
+CHECK_OFFSET(khaoz_tiles_requirement, abi_version, 4);
+CHECK_OFFSET(khaoz_tiles_requirement, context, 8);
+CHECK_OFFSET(khaoz_tiles_requirement, rx, 32);
+CHECK_OFFSET(khaoz_tiles_requirement, rz, 36);
+CHECK_OFFSET(khaoz_tiles_requirement, plane, 40);
+CHECK_OFFSET(khaoz_tiles_requirement, operation, 44);
+CHECK_OFFSET(khaoz_tiles_requirement, layers, 45);
+CHECK_OFFSET(khaoz_tiles_requirement, objects, 46);
+CHECK_OFFSET(khaoz_tiles_requirement, markers, 47);
+CHECK_LAYOUT(khaoz_tiles_admission_result, 16, 8);
+CHECK_OFFSET(khaoz_tiles_admission_result, generation, 0);
+CHECK_OFFSET(khaoz_tiles_admission_result, membership, 8);
+CHECK_OFFSET(khaoz_tiles_admission_result, admitted, 12);
+CHECK_OFFSET(khaoz_tiles_admission_result, canonical_valid, 13);
+CHECK_OFFSET(khaoz_tiles_admission_result, reserved, 14);
+
+_Static_assert(KHAOZ_TILES_UNKNOWN == 0 && KHAOZ_TILES_RESIDENT == 1 && KHAOZ_TILES_UNLOADED == 2 &&
+                   KHAOZ_TILES_ABSENT == 3,
+               "membership tags");
+_Static_assert(KHAOZ_TILES_FIELDS == 1 && KHAOZ_TILES_REGION == 2 && KHAOZ_TILES_WORLD_IDENTITY == 3 &&
+                   KHAOZ_TILES_CATALOG == 4 && KHAOZ_TILES_RESIDENTS == 5 && KHAOZ_TILES_MANIFEST == 6 &&
+                   KHAOZ_TILES_MEMBERSHIP == 7,
+               "operation tags");
+_Static_assert(KHAOZ_TILES_WRONG_FAMILY == 1 && KHAOZ_TILES_WRONG_LINEAGE == 2 && KHAOZ_TILES_WRONG_BINDING == 3 &&
+                   KHAOZ_TILES_INCOMPLETE_SCOPE == 4 && KHAOZ_TILES_UNCOVERED_FIELD == 5 &&
+                   KHAOZ_TILES_STALE_BASE == 6 && KHAOZ_TILES_MISSING_CANONICAL == 7 &&
+                   KHAOZ_TILES_CATALOG_UNAVAILABLE == 8,
+               "admission reason tags");
+_Static_assert(KHAOZ_TILES_KEEP == 0 && KHAOZ_TILES_REMOVE == 1 && KHAOZ_TILES_UPSERT == 2 &&
+                   KHAOZ_TILES_TRUSTED_LIVE == 2 && KHAOZ_TILES_NONE == 0 && KHAOZ_TILES_BUILDING == 1 &&
+                   KHAOZ_TILES_COMPLETE == 2,
+               "publication tags");
 _Static_assert(KHAOZ_TILES_FAMILY_WORLD == 1 && KHAOZ_TILES_FAMILY_FOLIAGE == 2 && KHAOZ_TILES_FAMILY_CLEARANCE == 3 &&
                    KHAOZ_TILES_FAMILY_ADMISSION == 4 && KHAOZ_TILES_FAMILY_INPUT_CONTRACT == 5,
                "refusal family tags");

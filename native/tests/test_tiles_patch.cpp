@@ -1,0 +1,327 @@
+#include "common/fp_scope.hpp"
+#include "fp_test_environment.hpp"
+#include "tiles_manifest_frame.hpp"
+#include "worlddata/tiles/catalog_rows.hpp"
+#include "worlddata/tiles/manifest_rows.hpp"
+#include "worlddata/tiles/patch.hpp"
+#include "worlddata/tiles/region_rows.hpp"
+#include "worldstore_test_document.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cfenv>
+#include <ostream>
+
+namespace {
+using namespace khaoz::worlddata;
+using namespace khaoz::worlddata::tiles;
+
+const uint8_t* data_of(const std::string& bytes) {
+    const void* data = bytes.data();
+    return static_cast<const uint8_t*>(data);
+}
+
+struct patch_fixture {
+    std::unique_ptr<document> owner = std::make_unique<document>();
+    std::string header = encode_manifest_rows([] {
+        manifest m;
+        m.format_version = 1;
+        m.plane_count = 1;
+        return m;
+    }());
+    std::string selection = encode_catalog_rows(catalog_data{});
+    std::array<std::string, 2> encoded, canonical;
+    std::array<khaoz_tiles_patch_region, 2> rows{};
+    khaoz_tiles_patch_desc desc{};
+    khaoz_tiles_publication_info info{};
+    refusal_detail error;
+
+    patch_fixture() {
+        desc.byte_size = static_cast<uint32_t>(sizeof(desc));
+        desc.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+        desc.lineage = 45;
+        desc.tag = KHAOZ_TILES_TRUSTED_LIVE;
+        desc.all_residents = 1;
+        desc.header = data_of(header);
+        desc.header_bytes = static_cast<uint32_t>(header.size());
+        desc.regions = rows.data();
+        desc.region_count = 2;
+        body<0>(1);
+        body<1>(7);
+    }
+
+    template <uint32_t index> void body(int16_t height, bool complete = true) {
+        region_block value;
+        value.coord.rx = static_cast<int32_t>(index);
+        auto& plane = value.planes.emplace_back();
+        plane.coverage = complete ? region_plane::full : 1;
+        plane.heights.emplace(1, height);
+        const std::array bytes{static_cast<std::byte>(height), std::byte{0}};
+        canonical[index] = R"({"rx":)" + std::to_string(index) + R"(,"rz":0,"planes":[{"heights":")" +
+                           encode_base64(bytes) + R"("}],"objects":[],"markers":[]})";
+        value.markers_covered = value.objects_covered = complete;
+        encoded[index] = encode_region_rows(value);
+        auto& row = rows[index];
+        row.rx = value.coord.rx;
+        row.rows = data_of(encoded[index]);
+        row.row_bytes = static_cast<uint32_t>(encoded[index].size());
+        row.ordinal = index;
+        row.action = KHAOZ_TILES_UPSERT;
+        row.canonical = complete ? data_of(canonical[index]) : nullptr;
+        row.canonical_bytes = complete ? static_cast<uint32_t>(canonical[index].size()) : 0;
+    }
+
+    khaoz_status apply(uint8_t action = KHAOZ_TILES_REMOVE) {
+        desc.expected_base = owner->lease_current()->generation();
+        desc.catalog_action = action;
+        desc.catalog_covered = 1;
+        desc.catalog = action == KHAOZ_TILES_UPSERT ? data_of(selection) : nullptr;
+        desc.catalog_bytes = action == KHAOZ_TILES_UPSERT ? static_cast<uint32_t>(selection.size()) : 0;
+        const khaoz::fp::FpScope scope;
+        const auto status = apply_patch(*owner, scope, {45, desc, info}, error);
+        if (status == KHAOZ_OK && !error.admission_reason)
+            desc.prior_binding = info.binding;
+        return status;
+    }
+};
+
+khaoz_tiles_requirement request(khaoz_tiles_operation operation, uint64_t binding = 0) {
+    khaoz_tiles_requirement req{};
+    req.context.expected_lineage = 45;
+    req.context.expected_binding = binding;
+    req.rx = 1;
+    req.operation = static_cast<uint8_t>(operation);
+    req.layers = operation == KHAOZ_TILES_FIELDS ? 1 : 0;
+    return req;
+}
+
+TEST_CASE("AtomicCoverageAndSelectionMatchPublicationContract" * doctest::test_suite("tiles_patch")) {
+    patch_fixture fixture;
+    std::vector<std::string> frames;
+    const auto record = [&](const version& snapshot, khaoz_tiles_operation operation, khaoz_status status = KHAOZ_OK,
+                            std::optional<khaoz_tiles_admission_reason> denied = {}) {
+        const auto check = admit(snapshot, request(operation));
+        trace::manifest_frame frame;
+        frame.number(1, trace::field_type::u64, std::optional(snapshot.generation()));
+        frame.present_row(2, catalog(snapshot) != nullptr);
+        frame.number(3, trace::field_type::u32, std::optional(static_cast<uint32_t>(status)));
+        std::optional<uint32_t> reason;
+        if (denied)
+            reason = *denied;
+        else if (check.reason)
+            reason = *check.reason;
+        frame.number(4, trace::field_type::u32, reason);
+        std::optional<int32_t> height;
+        if (!reason && status == KHAOZ_OK) {
+            const auto* region = find_region(snapshot, {1, 0});
+            REQUIRE(region != nullptr);
+            height = required_row(region->planes.at(0).heights).at(0);
+        }
+        frame.signed_word(5, height);
+        frames.push_back(frame.encode(9001 + static_cast<uint32_t>(frames.size())));
+    };
+    REQUIRE(fixture.apply(KHAOZ_TILES_UPSERT) == KHAOZ_OK);
+    auto first = fixture.owner->lease_current();
+    auto binding = fixture.info.binding;
+    CHECK(binding != 0);
+    CHECK_FALSE(admit(*first, request(KHAOZ_TILES_WORLD_IDENTITY)).reason.has_value());
+    record(*first, KHAOZ_TILES_WORLD_IDENTITY);
+    fixture.body<1>(37);
+    fixture.desc.all_residents = 0;
+    fixture.desc.region_count = 1;
+    REQUIRE(fixture.apply(KHAOZ_TILES_KEEP) == KHAOZ_OK);
+    auto scoped = fixture.owner->lease_current();
+    CHECK(admit(*scoped, request(KHAOZ_TILES_WORLD_IDENTITY)).reason == KHAOZ_TILES_INCOMPLETE_SCOPE);
+    CHECK(admit(*scoped, request(KHAOZ_TILES_FIELDS)).reason == KHAOZ_TILES_INCOMPLETE_SCOPE);
+    const auto changed = diff(*first, *scoped);
+    REQUIRE(changed.size() == 1);
+    CHECK(changed.front().key == tile_key(admission_kind));
+    record(*scoped, KHAOZ_TILES_WORLD_IDENTITY);
+    record(*first, KHAOZ_TILES_WORLD_IDENTITY);
+    fixture.desc.all_residents = 1;
+    fixture.desc.region_count = 2;
+    REQUIRE(fixture.apply(KHAOZ_TILES_KEEP) == KHAOZ_OK);
+    record(*fixture.owner->lease_current(), KHAOZ_TILES_WORLD_IDENTITY);
+    REQUIRE(fixture.apply(KHAOZ_TILES_KEEP) == KHAOZ_OK);
+    record(*fixture.owner->lease_current(), KHAOZ_TILES_WORLD_IDENTITY);
+    REQUIRE(fixture.apply(KHAOZ_TILES_UPSERT) == KHAOZ_OK);
+    auto replacement = fixture.owner->lease_current();
+    CHECK(fixture.info.binding != binding);
+    CHECK(admit(*replacement, request(KHAOZ_TILES_CATALOG, binding)).reason == KHAOZ_TILES_WRONG_BINDING);
+    CHECK_FALSE(admit(*first, request(KHAOZ_TILES_CATALOG, binding)).reason.has_value());
+    record(*replacement, KHAOZ_TILES_WORLD_IDENTITY);
+    REQUIRE(fixture.apply() == KHAOZ_OK);
+    auto cleared = fixture.owner->lease_current();
+    CHECK(admit(*cleared, request(KHAOZ_TILES_CATALOG)).reason == KHAOZ_TILES_CATALOG_UNAVAILABLE);
+    record(*cleared, KHAOZ_TILES_WORLD_IDENTITY);
+    fixture.desc.lineage = 46;
+    REQUIRE(fixture.apply() == KHAOZ_OK);
+    record(*fixture.owner->lease_current(), KHAOZ_TILES_WORLD_IDENTITY, KHAOZ_OK,
+           required_row(fixture.error.admission_reason));
+    fixture.desc.lineage = 45;
+    fixture.rows[1].ordinal = 0;
+    const auto bad_order = fixture.apply();
+    record(*fixture.owner->lease_current(), KHAOZ_TILES_WORLD_IDENTITY, bad_order);
+    fixture.body<0>(9);
+    fixture.rows[1].ordinal = 1;
+    --fixture.rows[1].row_bytes;
+    const auto bad_last = fixture.apply();
+    record(*fixture.owner->lease_current(), KHAOZ_TILES_WORLD_IDENTITY, bad_last);
+    record(*fixture.owner->lease_current(), KHAOZ_TILES_WORLD_IDENTITY);
+    fixture.body<0>(1);
+    fixture.body<1>(37, false);
+    REQUIRE(fixture.apply() == KHAOZ_OK);
+    auto partial = fixture.owner->lease_current();
+    CHECK(find_region(*partial, {0, 0}) == find_region(*cleared, {0, 0}));
+    CHECK_FALSE(admit(*partial, request(KHAOZ_TILES_FIELDS)).reason.has_value());
+    CHECK_FALSE(admit(*partial, request(KHAOZ_TILES_FIELDS)).value.canonical_valid);
+    CHECK(partial->find(tile_key(canonical_kind, {1, 0})) == nullptr);
+    record(*partial, KHAOZ_TILES_FIELDS);
+    record(*partial, KHAOZ_TILES_REGION);
+    record(*partial, KHAOZ_TILES_WORLD_IDENTITY);
+    fixture.owner.reset();
+    record(*first, KHAOZ_TILES_WORLD_IDENTITY);
+    std::ifstream file("fixtures/tiles/inventory.json", std::ios::binary);
+    REQUIRE(file.is_open());
+    const std::string inventory{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+    const auto get = [](json::node n, std::string_view key) {
+        return n.find(key, json::duplicate_policy::refuse, json::name_matching::exact).value;
+    };
+    REQUIRE(json::reader::read(inventory, [&](const khaoz::fp::FpScope&, json::node root) {
+        size_t i = 0;
+        get(root, "pending").for_each_element([&](size_t, json::node entry) {
+            if (get(entry, "opcode").number_text() != "10")
+                return;
+            CAPTURE(i);
+            REQUIRE(get(entry, "step").number_text() == std::to_string(9001 + i));
+            CHECK(trace::unhex(get(entry, "input").string()) == std::string(1, static_cast<char>(i + 1)));
+            CHECK(frames.at(i) == trace::unhex(get(entry, "expected").string()));
+            ++i;
+        });
+        CHECK(i == 15);
+    }));
+}
+
+TEST_CASE("ResidencyRemovalAndUnloadedDeletePreserveCausesAndRevisions" * doctest::test_suite("tiles_patch")) {
+    patch_fixture f;
+    REQUIRE(f.apply() == KHAOZ_OK);
+    auto loaded = f.owner->lease_current();
+    const auto* initial = find_region(*loaded, {1, 0});
+    REQUIRE(initial);
+    manifest m;
+    m.format_version = 1;
+    m.plane_count = 1;
+    m.regions.emplace().emplace_back(manifest_region{1, 0, std::nullopt});
+    const auto unloaded_header = encode_manifest_rows(m);
+    f.desc.header = data_of(unloaded_header);
+    f.desc.header_bytes = static_cast<uint32_t>(unloaded_header.size());
+    auto& b = f.rows[1];
+    b = {};
+    b.rx = 1;
+    b.action = KHAOZ_TILES_REMOVE;
+    b.source_action = KHAOZ_TILES_UPSERT;
+    b.cause = KHAOZ_WORLDSTORE_RESIDENCY;
+    REQUIRE(f.apply() == KHAOZ_OK);
+    auto unloaded = f.owner->lease_current();
+    const auto membership = request(KHAOZ_TILES_MEMBERSHIP);
+    CHECK(admit(*unloaded, membership).value.membership == KHAOZ_TILES_UNLOADED);
+    CHECK_FALSE(find_region(*unloaded, {1, 0}));
+    const auto changes = diff(*loaded, *unloaded);
+    const auto changed = [&](block_key key, change_kind kind) {
+        auto it = std::ranges::find(changes, key, &change_entry::key);
+        REQUIRE(it != changes.end());
+        CHECK(it->kind == kind);
+        CHECK(it->cause == change_cause::residency);
+        CHECK(it->generation == unloaded->generation());
+    };
+    changed(tile_key(region_kind, {1, 0}), change_kind::removed);
+    changed(tile_key(canonical_kind, {1, 0}), change_kind::removed);
+    changed(tile_key(order_kind), change_kind::changed);
+    changed(tile_key(manifest_kind), change_kind::changed);
+    changed(tile_key(source_kind, {1, 0}), change_kind::added);
+    f.desc.header = data_of(f.header);
+    f.desc.header_bytes = static_cast<uint32_t>(f.header.size());
+    f.desc.region_count = 1;
+    CHECK(f.apply() == KHAOZ_ERROR_INVALID_ARGUMENT);
+    CHECK(f.owner->lease_current()->generation() == unloaded->generation());
+    f.desc.region_count = 2;
+    b.action = KHAOZ_TILES_KEEP;
+    b.source_action = KHAOZ_TILES_REMOVE;
+    b.cause = KHAOZ_WORLDSTORE_EDIT;
+    REQUIRE(f.apply() == KHAOZ_OK);
+    auto deleted = f.owner->lease_current();
+    CHECK(admit(*deleted, membership).value.membership == KHAOZ_TILES_ABSENT);
+    CHECK_FALSE(deleted->find(tile_key(source_kind, {1, 0})));
+    f.desc.region_count = 1;
+    REQUIRE(f.apply() == KHAOZ_OK);
+    CHECK(f.info.generation == deleted->generation());
+    f.desc.region_count = 2;
+    f.body<1>(7);
+    REQUIRE(f.apply() == KHAOZ_OK);
+    const auto restored = f.owner->lease_current();
+    const auto* current = find_region(*restored, {1, 0});
+    REQUIRE(current);
+    CHECK(current->generation() > initial->generation());
+    CHECK(admit(*loaded, membership).value.membership == KHAOZ_TILES_RESIDENT);
+}
+
+TEST_CASE("OtherFamilyCannotPublishOrReadTiles" * doctest::test_suite("tiles_patch")) {
+    patch_fixture fixture;
+    fixture.owner->draft<admission_block>(tile_key(admission_kind), change_cause::edit).value.family = family::map;
+    const auto other = fixture.owner->publish();
+    CHECK(admit(*other, request(KHAOZ_TILES_RESIDENTS)).reason == KHAOZ_TILES_WRONG_FAMILY);
+    REQUIRE(fixture.apply() == KHAOZ_OK);
+    CHECK(fixture.error.admission_reason == KHAOZ_TILES_WRONG_FAMILY);
+    CHECK(fixture.owner->lease_current()->generation() == other->generation());
+}
+
+TEST_CASE("PatchAndLeaseBoundariesRestoreHostileControlsAndClearFailures" * doctest::test_suite("tiles_patch")) {
+    khaoz::test::OwnedWorldDocument doc;
+    patch_fixture fixture;
+    auto& d = fixture.desc;
+    d.lineage = doc.token;
+    khaoz_tiles_refusal refusal{};
+    khaoz_tiles_publication_info publication{};
+    const khaoz::test::RestoreFpEnvironment restore;
+    khaoz::test::set_upward_with_flush();
+    const auto before = khaoz::test::observe_fp();
+    const auto check = [&](int flags) {
+        CHECK(std::fetestexcept(FE_ALL_EXCEPT) == flags);
+        const auto after = khaoz::test::observe_fp();
+        CHECK(before.rounding == after.rounding);
+        CHECK(before.midpoint == after.midpoint);
+        CHECK(before.subnormal_input == after.subnormal_input);
+        CHECK(before.subnormal_output == after.subnormal_output);
+    };
+    auto flags = khaoz::test::seed_fp_exceptions();
+    REQUIRE(khaoz_tiles_apply_patch(doc.token, &d, &publication, &refusal) == KHAOZ_OK);
+    check(flags);
+    REQUIRE(publication.lineage == doc.token);
+    --d.byte_size;
+    flags = khaoz::test::seed_fp_exceptions();
+    CHECK(khaoz_tiles_apply_patch(doc.token, &d, &publication, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+    check(flags);
+    CHECK(publication.lineage == 0);
+    CHECK(refusal.present == 0);
+    khaoz::test::RetainedLease lease;
+    khaoz_worldstore_lease_info held{};
+    REQUIRE(khaoz_worldstore_lease_current(doc.token, &held) == KHAOZ_OK);
+    lease.token = held.lease;
+    auto req = request(KHAOZ_TILES_FIELDS);
+    req.byte_size = static_cast<uint32_t>(sizeof(req));
+    req.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+    req.context = {static_cast<uint32_t>(sizeof(req.context)), KHAOZ_NATIVE_ABI_VERSION, doc.token, 0};
+    khaoz_tiles_admission_result result{};
+    flags = khaoz::test::seed_fp_exceptions();
+    REQUIRE(khaoz_tiles_check_admission(lease.token, &req, &result, &refusal) == KHAOZ_OK);
+    check(flags);
+    CHECK(result.admitted == 1);
+    --req.context.abi_version;
+    flags = khaoz::test::seed_fp_exceptions();
+    CHECK(khaoz_tiles_check_admission(lease.token, &req, &result, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
+    check(flags);
+    CHECK(result.admitted == 0);
+    CHECK(refusal.detail == 0);
+}
+
+} // namespace

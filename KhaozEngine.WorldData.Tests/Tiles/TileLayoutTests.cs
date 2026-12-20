@@ -27,6 +27,68 @@ public sealed unsafe class TileLayoutTests
             (nameof(khaoz_tiles_byte_view.bytes), 8), (nameof(khaoz_tiles_byte_view.count), 16),
             (nameof(khaoz_tiles_byte_view.reserved), 20));
         CheckLayout<khaoz_tiles_digest256>(32, 1, (nameof(khaoz_tiles_digest256.bytes), 0));
+        CheckVocabulary<khaoz_tiles_action>(3, "41cd208fac2c412a1dc18b5de636476c3a219d604fe9ad37b920f766724dc1f5");
+        CheckVocabulary<khaoz_tiles_patch_tag>(1, "24daddf1b78aa4a642375fe54e3e86d5831e4338dcec884f79e4a8caceb013d5");
+        CheckVocabulary<khaoz_tiles_selection>(3, "78803fdd71d7a732c8f0418fc1094cd7506f8bfebaa5cd387845a760c70e424e");
+        CheckVocabulary<khaoz_tiles_membership>(4, "93b59b4f2ddd4051ac791da1c1be0e3b9d20df710d7710ef7378a9d026788061");
+        CheckVocabulary<khaoz_tiles_operation>(7, "4c9f251caaaf405af6056dcaf9c90a50819b16162687a63529576f9bab151b57");
+        CheckVocabulary<khaoz_tiles_admission_reason>(8, "b74c317a71aebd45e0a558b71decb0a804cf2f105f71f2b223e72dd8bec368f9");
+        CheckLayout<khaoz_tiles_read_context>(24, 8,
+            (nameof(khaoz_tiles_read_context.byte_size), 0),
+            (nameof(khaoz_tiles_read_context.abi_version), 4),
+            (nameof(khaoz_tiles_read_context.expected_lineage), 8),
+            (nameof(khaoz_tiles_read_context.expected_binding), 16));
+        CheckLayout<khaoz_tiles_patch_region>(40, 8,
+            (nameof(khaoz_tiles_patch_region.rx), 0),
+            (nameof(khaoz_tiles_patch_region.rz), 4),
+            (nameof(khaoz_tiles_patch_region.rows), 8),
+            (nameof(khaoz_tiles_patch_region.canonical), 16),
+            (nameof(khaoz_tiles_patch_region.row_bytes), 24),
+            (nameof(khaoz_tiles_patch_region.canonical_bytes), 28),
+            (nameof(khaoz_tiles_patch_region.ordinal), 32),
+            (nameof(khaoz_tiles_patch_region.action), 36),
+            (nameof(khaoz_tiles_patch_region.source_action), 37),
+            (nameof(khaoz_tiles_patch_region.cause), 38),
+            (nameof(khaoz_tiles_patch_region.reserved), 39));
+        CheckLayout<khaoz_tiles_patch_desc>(72, 8,
+            (nameof(khaoz_tiles_patch_desc.byte_size), 0),
+            (nameof(khaoz_tiles_patch_desc.abi_version), 4),
+            (nameof(khaoz_tiles_patch_desc.lineage), 8),
+            (nameof(khaoz_tiles_patch_desc.expected_base), 16),
+            (nameof(khaoz_tiles_patch_desc.prior_binding), 24),
+            (nameof(khaoz_tiles_patch_desc.header), 32),
+            (nameof(khaoz_tiles_patch_desc.catalog), 40),
+            (nameof(khaoz_tiles_patch_desc.regions), 48),
+            (nameof(khaoz_tiles_patch_desc.header_bytes), 56),
+            (nameof(khaoz_tiles_patch_desc.catalog_bytes), 60),
+            (nameof(khaoz_tiles_patch_desc.region_count), 64),
+            (nameof(khaoz_tiles_patch_desc.tag), 68),
+            (nameof(khaoz_tiles_patch_desc.all_residents), 69),
+            (nameof(khaoz_tiles_patch_desc.catalog_action), 70),
+            (nameof(khaoz_tiles_patch_desc.catalog_covered), 71));
+        CheckLayout<khaoz_tiles_publication_info>(32, 8,
+            (nameof(khaoz_tiles_publication_info.lineage), 0),
+            (nameof(khaoz_tiles_publication_info.generation), 8),
+            (nameof(khaoz_tiles_publication_info.binding), 16),
+            (nameof(khaoz_tiles_publication_info.selection), 24),
+            (nameof(khaoz_tiles_publication_info.reserved), 28));
+        CheckLayout<khaoz_tiles_requirement>(48, 8,
+            (nameof(khaoz_tiles_requirement.byte_size), 0),
+            (nameof(khaoz_tiles_requirement.abi_version), 4),
+            (nameof(khaoz_tiles_requirement.context), 8),
+            (nameof(khaoz_tiles_requirement.rx), 32),
+            (nameof(khaoz_tiles_requirement.rz), 36),
+            (nameof(khaoz_tiles_requirement.plane), 40),
+            (nameof(khaoz_tiles_requirement.operation), 44),
+            (nameof(khaoz_tiles_requirement.layers), 45),
+            (nameof(khaoz_tiles_requirement.objects), 46),
+            (nameof(khaoz_tiles_requirement.markers), 47));
+        CheckLayout<khaoz_tiles_admission_result>(16, 8,
+            (nameof(khaoz_tiles_admission_result.generation), 0),
+            (nameof(khaoz_tiles_admission_result.membership), 8),
+            (nameof(khaoz_tiles_admission_result.admitted), 12),
+            (nameof(khaoz_tiles_admission_result.canonical_valid), 13),
+            (nameof(khaoz_tiles_admission_result.reserved), 14));
         CheckLayout<khaoz_tiles_refusal>(48, 8,
             (nameof(khaoz_tiles_refusal.present), 0), (nameof(khaoz_tiles_refusal.family), 1),
             (nameof(khaoz_tiles_refusal.has_reason), 2), (nameof(khaoz_tiles_refusal.reserved), 3),

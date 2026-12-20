@@ -16,6 +16,7 @@ internal static class TileOracleRunner
     {
         TileOpcode.Catalog when input.Step >= CatalogOracle.First => CatalogOracle.Evaluate(input),
         TileOpcode.Catalog => CatalogSchemaOracle.Evaluate(input),
+        TileOpcode.Scope => PublicationOracle.Evaluate(input),
         TileOpcode.Live => LiveOracle.Evaluate(input),
         TileOpcode.Region => RegionOracle.Evaluate(input),
         TileOpcode.Protocol => Protocol(input.Payload[0]),
@@ -62,9 +63,12 @@ internal static class TileOracleRunner
             yield return command;
         foreach (TileCommand command in LiveOracle.Cases())
             yield return command;
+        foreach (TileCommand command in PublicationOracle.Cases())
+            yield return command;
     }
 
     internal static string[] PendingSides(TileCommand command) =>
+        command.Opcode == TileOpcode.Scope ? ["managed-contract", "native-patch"] :
         command.Opcode == TileOpcode.Live ? ["managed", "native-live"] :
         command.Opcode == TileOpcode.Catalog && command.Step >= CatalogOracle.First ? ["managed", "native-catalog"] :
         command.Opcode == TileOpcode.Catalog ? ["managed", "native-schema"] :

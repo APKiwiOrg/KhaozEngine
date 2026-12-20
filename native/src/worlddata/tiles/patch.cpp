@@ -1,0 +1,266 @@
+#include "patch.hpp"
+
+#include "manifest_rows.hpp"
+#include "region_rows.hpp"
+#include "wire.hpp"
+
+#include <functional>
+#include <set>
+
+namespace khaoz::worlddata::tiles {
+namespace {
+
+std::optional<std::string_view> payload(const void* data, uint32_t count) {
+    if (!count)
+        return std::nullopt;
+    return std::string_view(static_cast<const char*>(data), count);
+}
+
+khaoz_status decode(const fp::FpScope& scope, const khaoz_tiles_patch_desc& d, patch_image& image,
+                    refusal_detail& error) {
+    if (d.tag != KHAOZ_TILES_TRUSTED_LIVE || d.all_residents > 1 || d.catalog_covered > 1 ||
+        (!d.catalog_covered && d.catalog_action != KHAOZ_TILES_KEEP) || !valid_span(d.header, d.header_bytes) ||
+        !valid_span(d.catalog, d.catalog_bytes) || !valid_span(d.regions, d.region_count))
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    std::vector<live_region_view> rows;
+    rows.reserve(d.region_count);
+    uint32_t ordinal = 0;
+    for (const auto& r : std::span(d.regions, d.region_count)) {
+        const bool resident = r.action == KHAOZ_TILES_UPSERT;
+        if (r.reserved || r.action > KHAOZ_TILES_UPSERT || r.source_action > KHAOZ_TILES_UPSERT ||
+            r.cause > KHAOZ_WORLDSTORE_RESIDENCY || resident != (r.row_bytes != 0) ||
+            r.ordinal != (resident ? ordinal++ : 0) || !valid_span(r.rows, r.row_bytes) ||
+            !valid_span(r.canonical, r.canonical_bytes))
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
+        rows.push_back({{r.rx, r.rz}, payload(r.rows, r.row_bytes), payload(r.canonical, r.canonical_bytes)});
+    }
+    // A full patch can include explicit removals alongside the ordered resident rows.
+    live_view view{payload(d.header, d.header_bytes), static_cast<block_action>(d.catalog_action),
+                   payload(d.catalog, d.catalog_bytes), false, rows};
+    const auto status = decode_live(scope, view, image, error);
+    image.all_residents = d.all_residents != 0;
+    return status;
+}
+
+class transaction {
+    const version& previous;
+    std::vector<std::function<void(document&)>> writes;
+
+  public:
+    explicit transaction(const version& snapshot) : previous(snapshot) {}
+
+    void remove(block_key key, change_cause cause) {
+        if (previous.find(key))
+            writes.emplace_back([=](document& doc) { doc.remove(key, cause); });
+    }
+
+    template <class T> void replace(block_key key, T value, change_cause cause) {
+        writes.emplace_back([key, cause, data = std::move(value)](document& doc) mutable {
+            doc.draft<T>(key, cause) = std::move(data);
+        });
+    }
+
+    template <class T> void set(block_key key, T value, change_cause cause = change_cause::edit) {
+        const auto* old = dynamic_cast<const tile_block<T>*>(previous.find(key));
+        if (old && old->value == value)
+            return;
+        tile_block<T> next;
+        next.value = std::move(value);
+        replace(key, std::move(next), cause);
+    }
+
+    void part(tile_kind kind, manifest&& value, block_action action, change_cause cause) {
+        const auto key = tile_key(kind);
+        if (action == block_action::clear)
+            return remove(key, cause);
+        if (action == block_action::keep)
+            return;
+        const auto* old = dynamic_cast<const tile_block<manifest>*>(previous.find(key));
+        if (old && encode_manifest_rows(old->value) == encode_manifest_rows(value))
+            return;
+        tile_block<manifest> next;
+        next.value = std::move(value);
+        replace(key, std::move(next), cause);
+    }
+
+    uint64_t commit(document& doc) {
+        if (writes.empty())
+            return previous.generation();
+        try {
+            for (auto& write : writes)
+                write(doc);
+            return doc.publish()->generation();
+        } catch (...) {
+            doc.discard_drafts();
+            throw;
+        }
+    }
+};
+
+void metadata(transaction& tx, manifest& m, admission& next, change_cause cause) {
+    next.header = true;
+    next.foliage = m.foliage_action != block_action::keep;
+    next.clearance = m.clearance_action != block_action::keep;
+    manifest geometry, foliage, clearance;
+    geometry.tile_size = std::exchange(m.tile_size, 1.0F);
+    geometry.plane_count = std::exchange(m.plane_count, 4);
+    geometry.plane_height = std::exchange(m.plane_height, 3.0F);
+    foliage.foliage_action = std::exchange(m.foliage_action, block_action::clear);
+    foliage.foliage_layers = std::move(m.foliage_layers);
+    m.foliage_layers.reset();
+    clearance.clearance_action = std::exchange(m.clearance_action, block_action::clear);
+    clearance.clearance = std::move(m.clearance);
+    m.clearance.reset();
+    tx.part(geometry_kind, std::move(geometry), block_action::replace, change_cause::edit);
+    tx.part(foliage_kind, std::move(foliage), foliage.foliage_action, change_cause::edit);
+    tx.part(clearance_kind, std::move(clearance), clearance.clearance_action, change_cause::edit);
+    tx.part(manifest_kind, std::move(m), block_action::replace, cause);
+}
+
+void stage_body(transaction& tx, const version& previous, region_block& body, std::optional<std::string>& canonical,
+                coverage& fields, change_cause cause) {
+    fields.membership = KHAOZ_TILES_RESIDENT;
+    fields.objects = body.objects_covered;
+    fields.markers = body.markers_covered;
+    for (const auto& plane : body.planes)
+        fields.planes.push_back(plane.coverage);
+    const auto coord = body.coord;
+    const auto* old = find_region(previous, coord);
+    const bool changed = !old || encode_region_rows(region_block(*old)) != encode_region_rows(body);
+    const auto key = tile_key(canonical_kind, coord);
+    if (changed)
+        tx.replace(tile_key(region_kind, coord), std::move(body), cause);
+    fields.canonical = canonical.has_value();
+    if (canonical)
+        tx.set(key, canonical_content{changed ? previous.generation() + 1 : old->generation(), std::move(*canonical)},
+               cause);
+    else
+        tx.remove(key, cause);
+}
+
+bool stage_rows(transaction& tx, const version& previous, const khaoz_tiles_patch_desc& d, patch_image& image,
+                admission& next) {
+    std::vector<region_coord> order;
+    std::optional<change_cause> order_cause, source_cause;
+    next.all_residents = image.all_residents;
+    std::set<block_key> touched;
+    for (size_t i = 0; i < image.regions.size(); ++i) {
+        auto& row = image.regions[i];
+        const auto& delta = d.regions[i];
+        const auto key = tile_key(region_kind, row.coord);
+        touched.insert(key);
+        const auto source = tile_key(source_kind, row.coord);
+        const auto cause = static_cast<change_cause>(delta.cause);
+        if (row.body.has_value() != (previous.find(key) != nullptr) && order_cause != change_cause::edit)
+            order_cause = cause;
+        if (delta.source_action != KHAOZ_TILES_KEEP && source_cause != change_cause::edit)
+            source_cause = cause;
+        const auto* known = image.header ? image.header->find_region(row.coord.rx, row.coord.rz) : nullptr;
+        if ((delta.source_action == KHAOZ_TILES_UPSERT && !known) ||
+            (delta.source_action == KHAOZ_TILES_REMOVE && known) ||
+            (delta.source_action == KHAOZ_TILES_KEEP && !row.body && !known && image.header && previous.find(source)))
+            return false;
+        if (delta.source_action == KHAOZ_TILES_REMOVE)
+            tx.remove(source, cause);
+        if (known)
+            tx.set(source, source_hash{known->hash}, cause);
+        auto& fields = next.regions[key];
+        if (row.body) {
+            order.push_back(row.coord);
+            stage_body(tx, previous, *row.body, row.canonical, fields, cause);
+        } else {
+            if (delta.action == KHAOZ_TILES_REMOVE) {
+                tx.remove(key, cause);
+                tx.remove(tile_key(canonical_kind, row.coord), cause);
+            } else if (image.all_residents && previous.find(key))
+                return false;
+            if (known)
+                fields.membership = KHAOZ_TILES_UNLOADED;
+            else if (image.header && image.all_residents)
+                next.regions.erase(key);
+            else if (image.header || delta.source_action == KHAOZ_TILES_REMOVE)
+                fields.membership = KHAOZ_TILES_ABSENT;
+        }
+    }
+    if (image.all_residents) {
+        for (const auto& entry : previous.entries()) {
+            if (entry.key.area != 2)
+                continue;
+            if (entry.key.kind == region_kind && !touched.contains(entry.key))
+                return false;
+            if (entry.key.kind == source_kind && image.header && !image.header->find_region(entry.key.x, entry.key.z) &&
+                !touched.contains(tile_key(region_kind, {entry.key.x, entry.key.z})))
+                return false;
+        }
+        tx.set(tile_key(order_kind), std::move(order), order_cause.value_or(change_cause::edit));
+    }
+    if (image.header) {
+        if (image.header->format_version != 1 || image.header->source_name != manifest_text(std::string{}))
+            return false;
+        for (const auto& [pos, index] : image.header->known) {
+            const region_coord coord{pos.first, pos.second};
+            const auto key = tile_key(region_kind, coord);
+            if (touched.contains(key))
+                continue;
+            next.regions[key].membership = KHAOZ_TILES_UNLOADED;
+            tx.set(tile_key(source_kind, coord),
+                   source_hash{required_row(required_row(image.header->regions).at(index)).hash});
+        }
+        metadata(tx, *image.header, next, source_cause.value_or(change_cause::edit));
+    }
+    return true;
+}
+} // namespace
+
+khaoz_status apply_patch(document& owner, const fp::FpScope& scope, const patch_view& patch, refusal_detail& refusal) {
+    refusal = {};
+    patch.info = {};
+    const auto& d = patch.desc;
+    const auto snapshot = owner.lease_current();
+    const auto* old = admission_of(*snapshot);
+    const auto refuse = [&](khaoz_tiles_admission_reason reason) {
+        refusal.admission_reason = reason;
+        return KHAOZ_OK;
+    };
+    if (d.byte_size != sizeof(d))
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    if (d.abi_version != KHAOZ_NATIVE_ABI_VERSION)
+        return KHAOZ_ERROR_UNSUPPORTED;
+    if ((old && old->family != family::tiles) || (!old && snapshot->generation() != 0))
+        return refuse(KHAOZ_TILES_WRONG_FAMILY);
+    if (!patch.receiver || patch.receiver != d.lineage || (old && old->lineage != patch.receiver))
+        return refuse(KHAOZ_TILES_WRONG_LINEAGE);
+    if (d.expected_base != snapshot->generation())
+        return refuse(KHAOZ_TILES_STALE_BASE);
+    patch_image image;
+    if (const auto status = decode(scope, d, image, refusal); status != KHAOZ_OK)
+        return status;
+    admission next;
+    next.lineage = patch.receiver;
+    next.last_binding = old ? old->last_binding : 0;
+    next.catalog = d.catalog_covered != 0;
+    transaction tx(*snapshot);
+    if (image.catalog_action == block_action::keep) {
+        if (old) {
+            next.selection = old->selection;
+            next.binding = old->binding;
+        }
+        if (next.binding != d.prior_binding)
+            return refuse(KHAOZ_TILES_WRONG_BINDING);
+    } else if (image.catalog) {
+        if (next.last_binding == UINT64_MAX)
+            return KHAOZ_ERROR_INTERNAL;
+        next.selection = KHAOZ_TILES_COMPLETE;
+        next.binding = ++next.last_binding;
+        tx.replace(tile_key(catalog_kind), std::move(*image.catalog), change_cause::edit);
+    } else
+        tx.remove(tile_key(catalog_kind), change_cause::edit);
+    if (!stage_rows(tx, *snapshot, d, image, next))
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    khaoz_tiles_publication_info info{next.lineage, 0, next.binding, next.selection, 0};
+    tx.set(tile_key(admission_kind), std::move(next));
+    info.generation = tx.commit(owner);
+    patch.info = info;
+    return KHAOZ_OK;
+}
+} // namespace khaoz::worlddata::tiles

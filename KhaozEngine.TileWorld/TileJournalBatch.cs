@@ -1,0 +1,25 @@
+using System.Collections.Immutable;
+using KhaozEngine.Native.Interop;
+using static KhaozEngine.Native.Interop.KhaozNative;
+
+namespace KhaozEngine.TileWorld;
+
+internal readonly record struct TileJournalPair(RegionCoord Key, ulong Serial);
+
+internal readonly record struct TileJournalEntry(RegionCoord Key, ulong Serial, TileBlockAction Resident,
+    TileBlockAction Source = TileBlockAction.Keep, khaoz_worldstore_change_cause Cause = khaoz_worldstore_change_cause.KHAOZ_WORLDSTORE_EDIT);
+
+internal readonly record struct TileJournalBatch(ImmutableArray<TileJournalEntry> Entries, TileCommit Previous = default)
+{
+    internal static TileJournalBatch Empty => new([]);
+}
+
+internal readonly record struct TileCommit(khaoz_tiles_publication_info Info, ImmutableArray<TileJournalPair> Included,
+    TileCatalogImage? Selection)
+{
+    internal unsafe khaoz_tiles_read_context Context => new()
+    {
+        byte_size = (uint)sizeof(khaoz_tiles_read_context), abi_version = KHAOZ_NATIVE_ABI_VERSION,
+        expected_lineage = Info.lineage, expected_binding = Info.binding,
+    };
+}

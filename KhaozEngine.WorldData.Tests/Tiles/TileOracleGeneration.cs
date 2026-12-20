@@ -198,6 +198,22 @@ public sealed class TileOracleGeneration
                     "TileRegionFile.WriteCanonical -> frozen compact liveCanonical for complete writable bodies only",
                 },
             },
+            publicationContract = new
+            {
+                sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileWorldCatalogs.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileRegion.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileLayers.cs", StringComparison.Ordinal))
+                    .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+                substitutions = new[]
+                {
+                    "TileWorldDocument -> frozen single-plane residents A(0,0) and B(1,0), B height 7 edited to 37",
+                    "TileWorldCatalogs -> two distinct empty selections, then explicit none",
+                    "Contract only. Generation, catalog presence, transport, refusal and admitted B height",
+                    "Full, scoped A, held full, repair, repeat, switch, clear, wrong owner, bad order, bad final upsert",
+                    "Unchanged after failure, heights only, refused region and identity, held after destruction",
+                },
+            },
             common = common.Select(command => new
             {
                 step = command.Step,

@@ -1390,6 +1390,24 @@ owns the supplied bytes and rejects a canonical payload on an incomplete body. A
 list therefore cannot become an empty list for identity. Matching uses the frozen raw values
 because trimming, sorting and masking turns can hide changes that affect a read.
 
+`khaoz_tiles_apply_patch` accepts trusted live rows, the intended document token and its
+expected base generation. Region ordinals count resident upserts in enumeration order.
+Removals are explicit, including source-only deletions. Each key has one net cause, with
+edits taking precedence over residency. An unchanged comparison retains the generation.
+The native writer stages the complete patch before creating drafts and publishes data,
+canonical overrides and read coverage in one worldstore version. Complete canonical
+content is bound to its resident block revision. A partial replacement drops that override.
+
+`khaoz_tiles_check_admission` checks a single lease against the original document token
+and the operation's dependencies. A scoped refresh withdraws global access even if
+the selected raw bytes match. An unexamined region cannot establish absence. An
+uncovered field returns an admission refusal with the field identifier in its owned
+detail. Document-only operations ignore the catalog binding. A catalog read requires
+a complete selection and its exact binding. The writer keeps a binding only when the
+catalog reference and all projected rows match. Replacing the selection allocates a
+new binding even for equal rows. Clearing it returns binding zero. A retained lease
+keeps its own coverage and selection after the document is destroyed.
+
 Each document read and write callback runs with round-to-nearest and subnormals enabled.
 The numeric helpers require the active FP scope. The reader passes it to the callback
 with the root node, and the writer passes it to number formatting. The boundary restores

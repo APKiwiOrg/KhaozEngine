@@ -358,8 +358,233 @@ internal enum khaoz_tiles_refusal_field
     KHAOZ_TILES_FIELD_FOLIAGE_EXPECTED_COUNT = 101,
 }
 
+internal enum khaoz_tiles_action
+{
+    KHAOZ_TILES_KEEP = 0,
+    KHAOZ_TILES_REMOVE = 1,
+    KHAOZ_TILES_UPSERT = 2,
+}
+
+internal enum khaoz_tiles_patch_tag
+{
+    KHAOZ_TILES_TRUSTED_LIVE = 2,
+}
+
+internal enum khaoz_tiles_selection
+{
+    KHAOZ_TILES_NONE = 0,
+    KHAOZ_TILES_BUILDING = 1,
+    KHAOZ_TILES_COMPLETE = 2,
+}
+
+internal enum khaoz_tiles_membership
+{
+    KHAOZ_TILES_UNKNOWN = 0,
+    KHAOZ_TILES_RESIDENT = 1,
+    KHAOZ_TILES_UNLOADED = 2,
+    KHAOZ_TILES_ABSENT = 3,
+}
+
+internal enum khaoz_tiles_operation
+{
+    KHAOZ_TILES_FIELDS = 1,
+    KHAOZ_TILES_REGION = 2,
+    KHAOZ_TILES_WORLD_IDENTITY = 3,
+    KHAOZ_TILES_CATALOG = 4,
+    KHAOZ_TILES_RESIDENTS = 5,
+    KHAOZ_TILES_MANIFEST = 6,
+    KHAOZ_TILES_MEMBERSHIP = 7,
+}
+
+internal enum khaoz_tiles_admission_reason
+{
+    KHAOZ_TILES_WRONG_FAMILY = 1,
+    KHAOZ_TILES_WRONG_LINEAGE = 2,
+    KHAOZ_TILES_WRONG_BINDING = 3,
+    KHAOZ_TILES_INCOMPLETE_SCOPE = 4,
+    KHAOZ_TILES_UNCOVERED_FIELD = 5,
+    KHAOZ_TILES_STALE_BASE = 6,
+    KHAOZ_TILES_MISSING_CANONICAL = 7,
+    KHAOZ_TILES_CATALOG_UNAVAILABLE = 8,
+}
+
+internal partial struct khaoz_tiles_read_context
+{
+    [NativeTypeName("uint32_t")]
+    public uint byte_size;
+
+    [NativeTypeName("uint32_t")]
+    public uint abi_version;
+
+    [NativeTypeName("uint64_t")]
+    public ulong expected_lineage;
+
+    [NativeTypeName("uint64_t")]
+    public ulong expected_binding;
+}
+
+internal unsafe partial struct khaoz_tiles_patch_region
+{
+    [NativeTypeName("int32_t")]
+    public int rx;
+
+    [NativeTypeName("int32_t")]
+    public int rz;
+
+    [NativeTypeName("const uint8_t *")]
+    public byte* rows;
+
+    [NativeTypeName("const uint8_t *")]
+    public byte* canonical;
+
+    [NativeTypeName("uint32_t")]
+    public uint row_bytes;
+
+    [NativeTypeName("uint32_t")]
+    public uint canonical_bytes;
+
+    [NativeTypeName("uint32_t")]
+    public uint ordinal;
+
+    [NativeTypeName("uint8_t")]
+    public byte action;
+
+    [NativeTypeName("uint8_t")]
+    public byte source_action;
+
+    [NativeTypeName("uint8_t")]
+    public byte cause;
+
+    [NativeTypeName("uint8_t")]
+    public byte reserved;
+}
+
+internal unsafe partial struct khaoz_tiles_patch_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint byte_size;
+
+    [NativeTypeName("uint32_t")]
+    public uint abi_version;
+
+    [NativeTypeName("uint64_t")]
+    public ulong lineage;
+
+    [NativeTypeName("uint64_t")]
+    public ulong expected_base;
+
+    [NativeTypeName("uint64_t")]
+    public ulong prior_binding;
+
+    [NativeTypeName("const uint8_t *")]
+    public byte* header;
+
+    [NativeTypeName("const uint8_t *")]
+    public byte* catalog;
+
+    [NativeTypeName("const khaoz_tiles_patch_region *")]
+    public khaoz_tiles_patch_region* regions;
+
+    [NativeTypeName("uint32_t")]
+    public uint header_bytes;
+
+    [NativeTypeName("uint32_t")]
+    public uint catalog_bytes;
+
+    [NativeTypeName("uint32_t")]
+    public uint region_count;
+
+    [NativeTypeName("uint8_t")]
+    public byte tag;
+
+    [NativeTypeName("uint8_t")]
+    public byte all_residents;
+
+    [NativeTypeName("uint8_t")]
+    public byte catalog_action;
+
+    [NativeTypeName("uint8_t")]
+    public byte catalog_covered;
+}
+
+internal partial struct khaoz_tiles_publication_info
+{
+    [NativeTypeName("uint64_t")]
+    public ulong lineage;
+
+    [NativeTypeName("uint64_t")]
+    public ulong generation;
+
+    [NativeTypeName("uint64_t")]
+    public ulong binding;
+
+    [NativeTypeName("uint32_t")]
+    public uint selection;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+}
+
+internal partial struct khaoz_tiles_requirement
+{
+    [NativeTypeName("uint32_t")]
+    public uint byte_size;
+
+    [NativeTypeName("uint32_t")]
+    public uint abi_version;
+
+    public khaoz_tiles_read_context context;
+
+    [NativeTypeName("int32_t")]
+    public int rx;
+
+    [NativeTypeName("int32_t")]
+    public int rz;
+
+    [NativeTypeName("int32_t")]
+    public int plane;
+
+    [NativeTypeName("uint8_t")]
+    public byte operation;
+
+    [NativeTypeName("uint8_t")]
+    public byte layers;
+
+    [NativeTypeName("uint8_t")]
+    public byte objects;
+
+    [NativeTypeName("uint8_t")]
+    public byte markers;
+}
+
+internal partial struct khaoz_tiles_admission_result
+{
+    [NativeTypeName("uint64_t")]
+    public ulong generation;
+
+    [NativeTypeName("uint32_t")]
+    public uint membership;
+
+    [NativeTypeName("uint8_t")]
+    public byte admitted;
+
+    [NativeTypeName("uint8_t")]
+    public byte canonical_valid;
+
+    [NativeTypeName("uint16_t")]
+    public ushort reserved;
+}
+
 internal static unsafe partial class KhaozNative
 {
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_apply_patch([NativeTypeName("khaoz_worldstore_token")] ulong document, [NativeTypeName("const khaoz_tiles_patch_desc *")] khaoz_tiles_patch_desc* desc, khaoz_tiles_publication_info* info, khaoz_tiles_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_check_admission([NativeTypeName("khaoz_worldstore_token")] ulong lease, [NativeTypeName("const khaoz_tiles_requirement *")] khaoz_tiles_requirement* requirement, khaoz_tiles_admission_result* result, khaoz_tiles_refusal* refusal);
+
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_tiles_hash_bytes([NativeTypeName("const khaoz_tiles_byte_view *")] khaoz_tiles_byte_view* input, khaoz_tiles_digest256* digest);

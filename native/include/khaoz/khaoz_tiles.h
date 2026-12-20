@@ -319,6 +319,115 @@ enum khaoz_tiles_refusal_field {
     KHAOZ_TILES_FIELD_FOLIAGE_EXPECTED_COUNT = 101,  /* i64 */
 };
 
+enum khaoz_tiles_action { KHAOZ_TILES_KEEP = 0, KHAOZ_TILES_REMOVE = 1, KHAOZ_TILES_UPSERT = 2 };
+enum khaoz_tiles_patch_tag { KHAOZ_TILES_TRUSTED_LIVE = 2 };
+enum khaoz_tiles_selection { KHAOZ_TILES_NONE = 0, KHAOZ_TILES_BUILDING = 1, KHAOZ_TILES_COMPLETE = 2 };
+enum khaoz_tiles_membership {
+    KHAOZ_TILES_UNKNOWN = 0,
+    KHAOZ_TILES_RESIDENT = 1,
+    KHAOZ_TILES_UNLOADED = 2,
+    KHAOZ_TILES_ABSENT = 3
+};
+enum khaoz_tiles_operation {
+    KHAOZ_TILES_FIELDS = 1,
+    KHAOZ_TILES_REGION = 2,
+    KHAOZ_TILES_WORLD_IDENTITY = 3,
+    KHAOZ_TILES_CATALOG = 4,
+    KHAOZ_TILES_RESIDENTS = 5,
+    KHAOZ_TILES_MANIFEST = 6,
+    KHAOZ_TILES_MEMBERSHIP = 7
+};
+enum khaoz_tiles_admission_reason {
+    KHAOZ_TILES_WRONG_FAMILY = 1,
+    KHAOZ_TILES_WRONG_LINEAGE = 2,
+    KHAOZ_TILES_WRONG_BINDING = 3,
+    KHAOZ_TILES_INCOMPLETE_SCOPE = 4,
+    KHAOZ_TILES_UNCOVERED_FIELD = 5,
+    KHAOZ_TILES_STALE_BASE = 6,
+    KHAOZ_TILES_MISSING_CANONICAL = 7,
+    KHAOZ_TILES_CATALOG_UNAVAILABLE = 8
+};
+
+typedef struct khaoz_tiles_read_context {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    uint64_t expected_lineage;
+    uint64_t expected_binding;
+} khaoz_tiles_read_context;
+
+typedef struct khaoz_tiles_patch_region {
+    int32_t rx;
+    int32_t rz;
+    const uint8_t* rows;
+    const uint8_t* canonical;
+    uint32_t row_bytes;
+    uint32_t canonical_bytes;
+    uint32_t ordinal;
+    uint8_t action;
+    uint8_t source_action;
+    uint8_t cause;
+    uint8_t reserved;
+} khaoz_tiles_patch_region;
+
+typedef struct khaoz_tiles_patch_desc {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    uint64_t lineage;
+    uint64_t expected_base;
+    uint64_t prior_binding;
+    const uint8_t* header;
+    const uint8_t* catalog;
+    const khaoz_tiles_patch_region* regions;
+    uint32_t header_bytes;
+    uint32_t catalog_bytes;
+    uint32_t region_count;
+    uint8_t tag;
+    uint8_t all_residents;
+    uint8_t catalog_action;
+    uint8_t catalog_covered;
+} khaoz_tiles_patch_desc;
+
+typedef struct khaoz_tiles_publication_info {
+    uint64_t lineage;
+    uint64_t generation;
+    uint64_t binding;
+    uint32_t selection;
+    uint32_t reserved;
+} khaoz_tiles_publication_info;
+
+typedef struct khaoz_tiles_requirement {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    khaoz_tiles_read_context context;
+    int32_t rx;
+    int32_t rz;
+    int32_t plane;
+    uint8_t operation;
+    uint8_t layers;
+    uint8_t objects;
+    uint8_t markers;
+} khaoz_tiles_requirement;
+
+typedef struct khaoz_tiles_admission_result {
+    uint64_t generation;
+    uint32_t membership;
+    uint8_t admitted;
+    uint8_t canonical_valid;
+    uint16_t reserved;
+} khaoz_tiles_admission_result;
+
+/* Region rows carry layer and list coverage. Ordinals count resident upserts in enumeration order. */
+/* Source upserts resolve against the indexed header. Causes are khaoz_worldstore_change_cause values. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_apply_patch(khaoz_worldstore_token document,
+                                                          const khaoz_tiles_patch_desc* desc,
+                                                          khaoz_tiles_publication_info* info,
+                                                          khaoz_tiles_refusal* refusal);
+/* Field operations select one plane and a six-bit layer mask, with independent object and marker flags. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_check_admission(khaoz_worldstore_token lease,
+                                                              const khaoz_tiles_requirement* requirement,
+                                                              khaoz_tiles_admission_result* result,
+                                                              khaoz_tiles_refusal* refusal);
+
 /* Hashes exactly count bytes of borrowed input. The digest is cleared on a transport error. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_hash_bytes(const khaoz_tiles_byte_view* input,
                                                          khaoz_tiles_digest256* digest);

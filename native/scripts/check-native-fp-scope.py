@@ -183,6 +183,9 @@ def source_domain(source, areas):
         owner = source.stem.removeprefix("khaoz_")
     elif owner == "abi":
         owner = source.stem.removesuffix("_abi")
+        if owner not in areas and source.name.endswith("_abi.cpp"):
+            matches = (area for area in areas if owner.startswith(area + "_") and len(owner) > len(area) + 1)
+            owner = max(matches, key=len, default=owner)
     return areas.get(owner, owner if owner in areas.values() else "core")
 
 

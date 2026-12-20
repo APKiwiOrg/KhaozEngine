@@ -12,6 +12,8 @@ internal sealed class TileRegionImage
     internal RegionCoord Coord { get; }
     internal bool Present => _frozen is not null;
     internal ReadOnlySpan<byte> Rows => _rows;
+    internal bool Complete => _frozen is { ObjectsCovered: true, MarkersCovered: true } &&
+        Array.TrueForAll(_frozen.LayerCoverage, static mask => mask == TileRegionRows.AllLayers);
     internal bool CanonicalValid => _canonical is not null;
     internal ReadOnlySpan<byte> Canonical => _canonical;
 

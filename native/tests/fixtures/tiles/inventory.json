@@ -82,7 +82,7 @@
       "first": 9000,
       "last": 9999,
       "commonCount": 0,
-      "pendingCount": 0
+      "pendingCount": 15
     },
     {
       "name": "Edit",
@@ -547,6 +547,33 @@
       "TileWorldCatalogs -\u003E label, original keys and edited entries (2)",
       "TileRegion -\u003E tied object slots before and after turn edit (3,4), scoped heights (5,6,7), irregular lengths (8), null slots (9)",
       "TileRegionFile.WriteCanonical -\u003E frozen compact liveCanonical for complete writable bodies only"
+    ]
+  },
+  "publicationContract": {
+    "sources": [
+      {
+        "path": "KhaozEngine.TileWorld/TileWorldDocument.cs",
+        "blob": "daa9c0e2ba3a177fb80869a36cf4dc594a5b61f1"
+      },
+      {
+        "path": "KhaozEngine.TileWorld/TileRegion.cs",
+        "blob": "cbfd40a3880594e7e04d560e59aa6f1c98b2b229"
+      },
+      {
+        "path": "KhaozEngine.TileWorld/TileLayers.cs",
+        "blob": "a5133db25ea3b6f397d786937f7cb02e5e0ed406"
+      },
+      {
+        "path": "KhaozEngine.TileWorld/TileWorldCatalogs.cs",
+        "blob": "889d71ce35e7499930218d3d50ae03b2dd746bfb"
+      }
+    ],
+    "substitutions": [
+      "TileWorldDocument -\u003E frozen single-plane residents A(0,0) and B(1,0), B height 7 edited to 37",
+      "TileWorldCatalogs -\u003E two distinct empty selections, then explicit none",
+      "Contract only. Generation, catalog presence, transport, refusal and admitted B height",
+      "Full, scoped A, held full, repair, repeat, switch, clear, wrong owner, bad order, bad final upsert",
+      "Unchanged after failure, heights only, refused region and identity, held after destruction"
     ]
   },
   "common": [
@@ -4746,6 +4773,156 @@
       ],
       "input": "0a",
       "expected": "621b0000160000000100000004010400000001000000020000000b0100000000030000000b0100000000040000000901040000000000008005000000070104000000010000000600000009010400000000004040070000000801080000000100000000000000080000000401040000000000000009000000040104000000020000000a000000040104000000000000000c000000010101000000010d000000070104000000030000000e000000070104000000ffffffff0f0000000b01030000004162430c000000010101000000010d000000070104000000020000000e000000070104000000000000000f0000000b0000000000170000000b0000000000180000000b010000000019000000020101000000013100000002010100000001"
+    },
+    {
+      "step": 9001,
+      "opcode": 10,
+      "executingSides": [
+        "managed-contract",
+        "native-patch"
+      ],
+      "input": "01",
+      "expected": "292300000500000001000000050108000000010000000000000002000000010101000000010300000004010400000000000000040000000400000000000500000007010400000007000000"
+    },
+    {
+      "step": 9002,
+      "opcode": 10,
+      "executingSides": [
+        "managed-contract",
+        "native-patch"
+      ],
+      "input": "02",
+      "expected": "2a2300000500000001000000050108000000020000000000000002000000010101000000010300000004010400000000000000040000000401040000000400000005000000070000000000"
+    },
+    {
+      "step": 9003,
+      "opcode": 10,
+      "executingSides": [
+        "managed-contract",
+        "native-patch"
+      ],
+      "input": "03",
+      "expected": "2b2300000500000001000000050108000000010000000000000002000000010101000000010300000004010400000000000000040000000400000000000500000007010400000007000000"
+    },
+    {
+      "step": 9004,
+      "opcode": 10,
+      "executingSides": [
+        "managed-contract",
+        "native-patch"
+      ],
+      "input": "04",
+      "expected": "2c2300000500000001000000050108000000030000000000000002000000010101000000010300000004010400000000000000040000000400000000000500000007010400000025000000"
+    },
+    {
+      "step": 9005,
+      "opcode": 10,
+      "executingSides": [
+        "managed-contract",
+        "native-patch"
+      ],
+      "input": "05",
+      "expected": "2d2300000500000001000000050108000000030000000000000002000000010101000000010300000004010400000000000000040000000400000000000500000007010400000025000000"
+    },
+    {
+      "step": 9006,
+      "opcode": 10,
+      "executingSides": [
+        "managed-contract",
+        "native-patch"
+      ],
+      "input": "06",
+      "expected": "2e2300000500000001000000050108000000040000000000000002000000010101000000010300000004010400000000000000040000000400000000000500000007010400000025000000"
+    },
+    {
+      "step": 9007,
+      "opcode": 10,
+      "executingSides": [
+        "managed-contract",
+        "native-patch"
+      ],
+      "input": "07",
+      "expected": "2f2300000500000001000000050108000000050000000000000002000000010101000000000300000004010400000000000000040000000400000000000500000007010400000025000000"
+    },
+    {
+      "step": 9008,
+      "opcode": 10,
+      "executingSides": [
+        "managed-contract",
+        "native-patch"
+      ],
+      "input": "08",
+      "expected": "302300000500000001000000050108000000050000000000000002000000010101000000000300000004010400000000000000040000000401040000000200000005000000070000000000"
+    },
+    {
+      "step": 9009,
+      "opcode": 10,
+      "executingSides": [
+        "managed-contract",
+        "native-patch"
+      ],
+      "input": "09",
+      "expected": "3123000005000000010000000501080000000500000000000000020000000101010000000003000000040104000000010000000400000004000000000005000000070000000000"
+    },
+    {
+      "step": 9010,
+      "opcode": 10,
+      "executingSides": [
+        "managed-contract",
+        "native-patch"
+      ],
+      "input": "0a",
+      "expected": "3223000005000000010000000501080000000500000000000000020000000101010000000003000000040104000000010000000400000004000000000005000000070000000000"
+    },
+    {
+      "step": 9011,
+      "opcode": 10,
+      "executingSides": [
+        "managed-contract",
+        "native-patch"
+      ],
+      "input": "0b",
+      "expected": "332300000500000001000000050108000000050000000000000002000000010101000000000300000004010400000000000000040000000400000000000500000007010400000025000000"
+    },
+    {
+      "step": 9012,
+      "opcode": 10,
+      "executingSides": [
+        "managed-contract",
+        "native-patch"
+      ],
+      "input": "0c",
+      "expected": "342300000500000001000000050108000000060000000000000002000000010101000000000300000004010400000000000000040000000400000000000500000007010400000025000000"
+    },
+    {
+      "step": 9013,
+      "opcode": 10,
+      "executingSides": [
+        "managed-contract",
+        "native-patch"
+      ],
+      "input": "0d",
+      "expected": "352300000500000001000000050108000000060000000000000002000000010101000000000300000004010400000000000000040000000401040000000500000005000000070000000000"
+    },
+    {
+      "step": 9014,
+      "opcode": 10,
+      "executingSides": [
+        "managed-contract",
+        "native-patch"
+      ],
+      "input": "0e",
+      "expected": "362300000500000001000000050108000000060000000000000002000000010101000000000300000004010400000000000000040000000401040000000500000005000000070000000000"
+    },
+    {
+      "step": 9015,
+      "opcode": 10,
+      "executingSides": [
+        "managed-contract",
+        "native-patch"
+      ],
+      "input": "0f",
+      "expected": "372300000500000001000000050108000000010000000000000002000000010101000000010300000004010400000000000000040000000400000000000500000007010400000007000000"
     }
   ]
 }

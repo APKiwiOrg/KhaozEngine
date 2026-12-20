@@ -30,6 +30,9 @@ internal sealed record TileManifestRows(TileWorldManifest Manifest, string Sourc
         };
         foreach (var (coord, hash) in doc.UnloadedRegionHashes)
             m.Regions.Add(new() { Rx = coord.Rx, Rz = coord.Rz, Hash = hash });
+        if (doc.Source is { } source)
+            foreach (var marker in source.CopyIndex().Markers.Values)
+                m.Markers.Add(new() { Name = marker.Name, X = marker.X, Z = marker.Z, Plane = marker.Plane, Tags = marker.Tags });
         if (scope.Foliage && doc.FoliageLayers.Count != 0)
         {
             m.FoliageLayers = [];
@@ -58,6 +61,7 @@ internal sealed record TileManifestRows(TileWorldManifest Manifest, string Sourc
             var row = m.Regions[index++];
             if (row.Rx != coord.Rx || row.Rz != coord.Rz || row.Hash != hash) return false;
         }
+        if (doc.Source is { } source ? !source.MatchesIndex(m.Markers) : m.Markers.Count != 0) return false;
         if (scope.Foliage)
         {
             if (Foliage == TileBlockAction.Keep || (m.FoliageLayers?.Count ?? 0) != doc.FoliageLayers.Count) return false;

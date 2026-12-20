@@ -32,18 +32,23 @@ internal sealed class TileRegionImage
     internal bool Matches(TileRegion? region, in TileReadScope scope)
     {
         if (_frozen is null || region is null) return _frozen is null && region is null;
-        var old = _frozen.Region;
+        return Matches(_frozen, region, scope);
+    }
+
+    internal static bool Matches(TileRegionRows frozen, TileRegion region, in TileReadScope scope)
+    {
+        var old = frozen.Region;
         if (old.Coord != region.Coord || old.Planes.Length != region.Planes.Length) return false;
         for (int i = 0; i < region.Planes.Length; i++)
         {
             byte mask = scope.LayerMask(i);
             if (mask == 0) continue;
-            if ((mask & _frozen.LayerCoverage[i]) != mask || region.Planes[i] is not { } plane ||
+            if ((mask & frozen.LayerCoverage[i]) != mask || region.Planes[i] is not { } plane ||
                 !SameLayers(old.Planes[i], plane, mask)) return false;
         }
         if (scope.Objects)
         {
-            if (!_frozen.ObjectsCovered || old.Objects.Count != region.Objects.Count) return false;
+            if (!frozen.ObjectsCovered || old.Objects.Count != region.Objects.Count) return false;
             for (int i = 0; i < old.Objects.Count; i++)
             {
                 var a = old.Objects[i];
@@ -55,7 +60,7 @@ internal sealed class TileRegionImage
         }
         if (scope.Markers)
         {
-            if (!_frozen.MarkersCovered || old.Markers.Count != region.Markers.Count) return false;
+            if (!frozen.MarkersCovered || old.Markers.Count != region.Markers.Count) return false;
             for (int i = 0; i < old.Markers.Count; i++)
             {
                 var a = old.Markers[i];

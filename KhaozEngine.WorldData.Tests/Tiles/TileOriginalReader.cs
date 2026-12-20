@@ -166,7 +166,7 @@ internal sealed unsafe class TileOriginalReader : IDisposable
         return current.Lease.Borrow(lease => CopyManifest(lease, current.Lineage));
     }
 
-    private static (TileManifestRows Rows, bool[] Loaded) CopyManifest(ulong lease, ulong lineage)
+    internal static (TileManifestRows Rows, bool[] Loaded) CopyManifest(ulong lease, ulong lineage)
     {
         khaoz_tiles_manifest_buffers buffers = default;
         khaoz_tiles_manifest_counts counts;

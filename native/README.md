@@ -1469,7 +1469,8 @@ for foliage and clearance or zero otherwise. The enclosing detail owns the ident
 
 `khaoz_tiles_apply_patch` accepts trusted live rows, the intended document token and its
 expected base generation. Region ordinals count resident upserts in enumeration order.
-The live header lists only unloaded regions. Reloading one requires a resident upsert
+The live header lists hashes only for unloaded regions and carries a copy of the
+streaming source's marker index. Reloading a region requires a resident upsert
 and an explicit removal of its source hash in the same patch. A source-only deletion
 needs a header that omits the key and cannot leave a resident at that coordinate.
 Conflicting membership evidence returns an admission refusal with
@@ -1479,6 +1480,11 @@ Original file loads retain their own verification hashes independently of this l
 Each key has one net cause. A manifest identity edit such as a rename takes precedence
 over a simultaneous residency change on the manifest. The resident and source keys keep
 their own causes. An unchanged comparison retains the generation.
+The managed comparison journal freezes the coordinate and serial of each included
+transition. A scoped patch leaves uncovered transitions pending and cannot establish
+global resident order. Adoption acknowledges only the pairs returned by that commit.
+Newer changes keep their own causes. Retrying a rejected patch combines the outstanding
+entries with later changes before selecting a new batch.
 The native writer stages the complete patch before creating drafts and publishes data,
 canonical overrides and read coverage in one worldstore version. Complete canonical
 content is bound to its resident block revision. A partial replacement drops that override.

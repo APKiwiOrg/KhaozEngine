@@ -215,6 +215,25 @@ public sealed class TileOracleGeneration
                     "OfWorldAndCatalogs -> lowercase hex composition, raw SHA-256 output",
                 },
             },
+            residencyOracle = new
+            {
+                sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldSource.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileWorldManifest.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileRegion.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileWorldFile.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileRegionFile.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileWorldHash.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileWorldRefusal.cs", StringComparison.Ordinal))
+                    .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+                substitutions = new[]
+                {
+                    "TileWorldSource -> known (0,0), gate at (1,2,0) tagged north, indexed until unload or delete",
+                    "TileRegion -> one empty plane and a marker, TileRegionFile -> frozen canonical bytes for X 1 and 9",
+                    "TileWorldDocument -> L load, M move gate to X 9, S save, U unload, D delete, R restore",
+                    "TileWorldException -> optional RegionDirty reason, absent bodies retain no live fields",
+                },
+            },
             publicationContract = new
             {
                 sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||

@@ -19,6 +19,7 @@ internal static class TileOracleRunner
         TileOpcode.Catalog when input.Step >= CatalogOracle.First => CatalogOracle.Evaluate(input),
         TileOpcode.Catalog => CatalogSchemaOracle.Evaluate(input),
         TileOpcode.Identity => IdentityOracle.Evaluate(input),
+        TileOpcode.Edit or TileOpcode.Unload or TileOpcode.Delete or TileOpcode.Reload => ResidencyOracle.Evaluate(input),
         TileOpcode.Scope => PublicationOracle.Evaluate(input),
         TileOpcode.Live => LiveOracle.Evaluate(input),
         TileOpcode.Region => RegionOracle.Evaluate(input),
@@ -125,6 +126,8 @@ internal static class TileOracleRunner
         foreach (TileCommand command in LiveOracle.Cases())
             yield return command;
         foreach (TileCommand command in PublicationOracle.Cases())
+            yield return command;
+        foreach (TileCommand command in ResidencyOracle.Cases())
             yield return command;
     }
 

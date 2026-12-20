@@ -1,0 +1,353 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using KhaozEngine.Tests.Native;
+using KhaozEngine.Tests.WorldData.Tiles.Oracle;
+using KhaozEngine.TileWorld;
+using Xunit;
+using static KhaozEngine.Native.Interop.khaoz_tiles_admission_reason;
+using static KhaozEngine.Native.Interop.khaoz_tiles_operation;
+using static KhaozEngine.Native.Interop.khaoz_worldstore_change_cause;
+using static KhaozEngine.Tests.WorldData.TilePatchTests;
+using static KhaozEngine.Tests.WorldData.Tiles.Oracle.ResidencyOracle;
+using static KhaozEngine.TileWorld.TileBlockAction;
+
+namespace KhaozEngine.Tests.WorldData;
+
+public sealed class TileResidencyTests
+{
+    private static readonly RegionCoord A = default, B = new(1, 0);
+    private static readonly TileReadScope OnlyA = new([A], TileRegionRows.AllLayers, Objects: true, Markers: true);
+
+    private static TileWorldSource Open(string directory)
+    {
+        var doc = new TileWorldDocument { Id = "tracked", PlaneCount = 1 };
+        doc.GetOrCreateRegion(A);
+        doc.SetMarker("gate", 1, 2, 0, ["north"]);
+        doc.GetOrCreateRegion(B);
+        doc.SetMarker("dock", TileRegion.Size, 0, 0);
+        TileWorldFile.Save(doc, directory);
+        Assert.Null(doc.TileTracking);
+        return TileWorldSource.Open(directory);
+    }
+
+    private static void Adopt(TileResidencyJournal journal, TileJournalBatch batch) =>
+        journal.Acknowledge(batch.Entries.Select(row => new TileJournalPair(row.Key, row.Serial)).ToArray());
+
+    [Theory]
+    [InlineData(10001u)]
+    [InlineData(10002u)]
+    [InlineData(10003u)]
+    [InlineData(11001u)]
+    [InlineData(11002u)]
+    [InlineData(11003u)]
+    [InlineData(12001u)]
+    [InlineData(12002u)]
+    [InlineData(13001u)]
+    [InlineData(13002u)]
+    public void TrackedSourceMatchesFrozenResidencyRows(uint step)
+    {
+        var command = Assert.Single(Cases(), item => item.Step == step);
+        TileOracleTests.CheckPending(command);
+        using var files = new TileFormatParityTests.ManifestFile([]);
+        var source = Open(files.Directory);
+        var doc = source.Document;
+        var journal = doc.StartTileTracking();
+        Assert.Same(journal, doc.StartTileTracking());
+        Adopt(journal, journal.Capture(TileReadScope.Full));
+        TileRegion? deleted = null;
+        TileWorldRefusal? reason = null;
+        foreach (byte operation in command.Payload)
+        {
+            switch (operation)
+            {
+                case Load:
+                    Assert.NotNull(source.EnsureLoaded(A));
+                    break;
+                case Move:
+                    doc.SetMarker("gate", 9, 2, 0, ["north"]);
+                    break;
+                case Save:
+                    TileWorldFile.Save(doc, source.Directory);
+                    break;
+                case Unload:
+                    if (doc.GetRegion(A)!.Dirty)
+                    {
+                        var error = Assert.Throws<TileWorldException>(() => source.Unload(A));
+                        Assert.Equal(A, error.Region);
+                        reason = error.Reason;
+                    }
+                    else Assert.True(doc.RemoveRegion(A));
+                    break;
+                case Delete:
+                    deleted = doc.GetRegion(A);
+                    Assert.True(doc.DeleteRegion(A));
+                    break;
+                case Restore:
+                    doc.RestoreRegion(deleted!);
+                    Assert.Same(deleted, doc.GetRegion(A));
+                    break;
+                default:
+                    throw new InvalidOperationException();
+            }
+        }
+        var region = doc.GetRegion(A);
+        var live = doc.FindMarker("gate");
+        var index = source.FindMarker("gate");
+        var actual = TileRowCodec.EncodeFrame(step, [
+            new(1, TileFieldType.Bool, source.IsKnown(A) ? 1u : 0u),
+            new(2, TileFieldType.Bool, source.IsLoaded(A) ? 1u : 0u),
+            new(3, TileFieldType.Bool, region?.Dirty == true ? 1u : 0u, Present: region is not null),
+            new(4, TileFieldType.I32, (uint)(live?.X ?? 0), Present: live is not null),
+            new(5, TileFieldType.I32, (uint)(index?.X ?? 0), Present: index is not null),
+            TileRow.String(6, TileFieldType.Utf8, doc.UnloadedRegionHashes.GetValueOrDefault(A)),
+            new(7, TileFieldType.U32, (uint)reason.GetValueOrDefault(), Present: reason.HasValue),
+        ]);
+        var expected = TileRowCodec.EncodeFrame(step, TileOracleRunner.Evaluate(command));
+        Assert.Null(TileRowCodec.FirstDifference(expected, actual));
+
+        var entry = Assert.Single(journal.Capture(TileReadScope.Full).Entries);
+        Assert.Equal(A, entry.Key);
+        Assert.Equal(region is null ? Clear : Replace, entry.Resident);
+        Assert.Equal(source.IsKnown(A) && region is null ? Replace : Clear, entry.Source);
+        Assert.Equal(command.Payload.Contains(Move) || command.Payload.Contains(Delete)
+            ? KHAOZ_WORLDSTORE_EDIT : KHAOZ_WORLDSTORE_RESIDENCY, entry.Cause);
+    }
+
+    [Fact]
+    public void FirstScopedCaptureLeavesUnverifiedOrderAndKnownOnlyFactsPending()
+    {
+        using var files = new TileFormatParityTests.ManifestFile([]);
+        var source = Open(files.Directory);
+        source.EnsureLoaded(A);
+        var doc = source.Document;
+        Assert.Null(doc.TileTracking);
+        var journal = doc.StartTileTracking();
+        Assert.Empty(journal.Capture(OnlyA).Entries);
+        var full = journal.Capture(TileReadScope.Full);
+        Assert.Equal(2, full.Entries.Length);
+        var a = Assert.Single(full.Entries, row => row.Key == A);
+        var b = Assert.Single(full.Entries, row => row.Key == B);
+        Assert.Equal(Replace, a.Resident);
+        Assert.Equal(Replace, b.Source);
+        journal.Acknowledge([new(A, b.Serial), new(B, b.Serial)]);
+        Assert.Equal(a, Assert.Single(journal.Capture(TileReadScope.Full).Entries));
+        var copy = source.CopyIndex();
+        copy.Known.Clear();
+        copy.Markers["gate"].Tags![0] = "south";
+        Assert.True(source.IsKnown(B));
+        Assert.Equal("north", Assert.Single(source.FindMarker("gate")!.Tags!));
+    }
+
+    [Fact]
+    public void AScopedSourceRemovalDoesNotTurnAShiftedIndexIntoAnEdit()
+    {
+        using var files = new TileFormatParityTests.ManifestFile([]);
+        var source = Open(files.Directory);
+        var doc = source.Document;
+        var journal = doc.StartTileTracking();
+        Adopt(journal, journal.Capture(TileReadScope.Full));
+        Assert.True(doc.DeleteRegion(A));
+        var removed = journal.Capture(new([A], Header: true));
+        Assert.Equal(Clear, Assert.Single(removed.Entries).Source);
+        Adopt(journal, removed);
+        Assert.Empty(journal.Capture(TileReadScope.Full).Entries);
+        doc.UnloadedRegionHashes[B] = null!;
+        Assert.Empty(journal.Capture(new([B])).Entries);
+        var refreshed = Assert.Single(journal.Capture(TileReadScope.Full).Entries);
+        Assert.Equal((B, Replace, KHAOZ_WORLDSTORE_EDIT), (refreshed.Key, refreshed.Source, refreshed.Cause));
+    }
+
+    [Fact]
+    public void CleanDirectEditsReplacementAndOrderRequireTheirExactCoverage()
+    {
+        var doc = new TileWorldDocument { PlaneCount = 1 };
+        var journal = doc.StartTileTracking();
+        var region = doc.GetOrCreateRegion(A);
+        region.Planes[0].Heights = [1];
+        region.Markers.Add(new() { Name = "gate", Tags = ["north"] });
+        doc.AttachRegion(new(B, 1));
+        var initial = journal.Capture(TileReadScope.Full);
+        Assert.Equal(KHAOZ_WORLDSTORE_EDIT, Assert.Single(initial.Entries, row => row.Key == A).Cause);
+        Assert.Equal(KHAOZ_WORLDSTORE_RESIDENCY, Assert.Single(initial.Entries, row => row.Key == B).Cause);
+        Adopt(journal, initial);
+        region.Dirty = false;
+        region.Planes[0].Heights![0]++;
+        Assert.Empty(journal.Capture(new([A], Layers: 1)).Entries);
+        var changed = journal.Capture(OnlyA);
+        var edit = Assert.Single(changed.Entries);
+        Assert.Equal(KHAOZ_WORLDSTORE_EDIT, edit.Cause);
+        region.Markers[0].Tags![0] = "south";
+        Adopt(journal, changed);
+        var nested = journal.Capture(OnlyA);
+        Assert.True(Assert.Single(nested.Entries).Serial > edit.Serial);
+        Adopt(journal, nested);
+        Assert.Empty(journal.Capture(TileReadScope.Full).Entries);
+        var residents = (IDictionary<RegionCoord, TileRegion>)doc.Regions;
+        residents[B] = new(B, 1);
+        var replacement = journal.Capture(TileReadScope.Full);
+        Assert.Equal(B, Assert.Single(replacement.Entries).Key);
+        Adopt(journal, replacement);
+        var other = residents[B];
+        residents.Clear();
+        residents.Add(B, other);
+        residents.Add(A, region);
+        Assert.Empty(journal.Capture(OnlyA).Entries);
+        var order = journal.Capture(TileReadScope.Full);
+        Assert.Equal(2, order.Entries.Length);
+        Assert.All(order.Entries, entry => Assert.Equal(KHAOZ_WORLDSTORE_EDIT, entry.Cause));
+        Adopt(journal, order);
+        Assert.Empty(journal.Capture(TileReadScope.Full).Entries);
+        residents.Clear();
+        residents.Add(A, region);
+        residents.Add(B, other);
+        region.Planes[0].Heights![0]++;
+        Assert.Empty(journal.Capture(OnlyA).Entries);
+        Assert.Equal(2, journal.Capture(TileReadScope.Full).Entries.Length);
+    }
+
+    [Fact]
+    public void UndoAfterAdoptedDeletionIsAnEditEvenForTheSameCleanObject()
+    {
+        using var files = new TileFormatParityTests.ManifestFile([]);
+        var source = Open(files.Directory);
+        var doc = source.Document;
+        var resident = source.EnsureLoaded(A)!;
+        var journal = doc.StartTileTracking();
+        Adopt(journal, journal.Capture(TileReadScope.Full));
+        Assert.True(doc.DeleteRegion(A));
+        var removed = journal.Capture(TileReadScope.Full);
+        Assert.Equal(Clear, Assert.Single(removed.Entries).Resident);
+        Adopt(journal, removed);
+        doc.RestoreRegion(resident);
+        Assert.False(resident.Dirty);
+        var restored = Assert.Single(journal.Capture(TileReadScope.Full).Entries);
+        Assert.Equal((A, Replace, KHAOZ_WORLDSTORE_EDIT), (restored.Key, restored.Resident, restored.Cause));
+    }
+
+    [Fact]
+    public void FailedSaveAndDirtyRefusalPreserveTheUnadoptedEditThroughUnload()
+    {
+        using var files = new TileFormatParityTests.ManifestFile([]);
+        var source = Open(files.Directory);
+        var doc = source.Document;
+        var journal = doc.StartTileTracking();
+        var region = source.EnsureLoaded(A)!;
+        Adopt(journal, journal.Capture(TileReadScope.Full));
+        var marker = doc.SetMarker("gate", 9, 2, 0);
+        marker.X = TileRegion.Size;
+        var changed = Assert.Single(journal.Capture(OnlyA).Entries);
+        var failure = Assert.Throws<TileWorldException>(() => TileWorldFile.Save(doc, source.Directory));
+        Assert.Equal(TileWorldRefusal.RegionMarkerOutsideBounds, failure.Reason);
+        Assert.True(region.Dirty);
+        Assert.Equal(TileWorldRefusal.RegionDirty, Assert.Throws<TileWorldException>(() => source.Unload(A)).Reason);
+        Assert.Equal(changed, Assert.Single(journal.Capture(OnlyA).Entries));
+        marker.X = 9;
+        TileWorldFile.Save(doc, source.Directory);
+        Assert.False(region.Dirty);
+        var before = TileLiveImage.Capture(doc, null, TileReadScope.Full);
+        Assert.True(before.Matches(doc, null, TileReadScope.Full));
+        var saved = Assert.Single(journal.Capture(OnlyA).Entries);
+        Assert.True(saved.Serial > changed.Serial);
+        Assert.True(source.Unload(A));
+        Assert.Empty(journal.Capture(OnlyA).Entries);
+        var pending = journal.Capture(TileReadScope.Full);
+        var unload = Assert.Single(pending.Entries);
+        Assert.True(unload.Serial > saved.Serial);
+        Assert.Equal(KHAOZ_WORLDSTORE_EDIT, unload.Cause);
+        Assert.Equal((Clear, Replace), (unload.Resident, unload.Source));
+        Adopt(journal, pending);
+        Assert.Empty(journal.Capture(TileReadScope.Full).Entries);
+        Assert.NotNull(source.EnsureLoaded(A));
+        Assert.True(before.Matches(doc, null, OnlyA));
+        Assert.False(before.Matches(doc, null, TileReadScope.Full));
+    }
+
+    [NativeFact]
+    public void IncompleteInventoryCannotAdoptResidentOrder()
+    {
+        var doc = new TileWorldDocument { PlaneCount = 1 };
+        doc.GetOrCreateRegion(A);
+        doc.UnloadedRegionHashes[B] = "AbC";
+        var journal = doc.StartTileTracking();
+        var bodies = OnlyA with { AllResidents = true, Keys = [] };
+        using var owner = Create(out var token);
+        var image = TileLiveImage.Capture(doc, null, bodies);
+        var scoped = TilePatchWriter.Apply(token, image, journal.Capture(bodies), 0);
+        using var held = Lease(token, out var current);
+        Assert.Equal(scoped.Info.generation, Check(current.lease, Request(scoped, KHAOZ_TILES_REGION)).generation);
+        Assert.Equal(KHAOZ_TILES_INCOMPLETE_SCOPE, Assert.Throws<TileAdmissionException>(() =>
+            Check(current.lease, Request(scoped, KHAOZ_TILES_RESIDENTS))).Reason);
+        journal.Acknowledge(scoped.Included.AsSpan());
+        var batch = journal.Capture(TileReadScope.Full);
+        Assert.Equal(2, batch.Entries.Length);
+        var full = TilePatchWriter.Apply(token, TileLiveImage.Capture(doc, null, TileReadScope.Full),
+            batch with { Previous = scoped }, current.generation);
+        using var latest = Lease(token, out var adopted);
+        Assert.Equal(full.Info.generation, Check(adopted.lease, Request(full, KHAOZ_TILES_RESIDENTS)).generation);
+        journal.Acknowledge(full.Included.AsSpan());
+        Assert.Empty(journal.Capture(TileReadScope.Full).Entries);
+    }
+
+    [NativeFact]
+    public void AdoptionKeepsOmittedDeletionAndSupersedingUnloadOnTheirOwnSerials()
+    {
+        using var files = new TileFormatParityTests.ManifestFile([]);
+        var source = Open(files.Directory);
+        var doc = source.Document;
+        var journal = doc.StartTileTracking();
+        source.EnsureLoaded(A);
+        using var owner = Create(out ulong token);
+        var before = TileLiveImage.Capture(doc, null, TileReadScope.Full);
+        var initial = TilePatchWriter.Apply(token, before, journal.Capture(TileReadScope.Full), 0);
+        using var retained = Lease(token, out var old);
+        Assert.Equal(initial.Info.generation, old.generation);
+        journal.Acknowledge(initial.Included.AsSpan());
+        Assert.True(doc.DeleteRegion(B));
+        doc.SetMarker("gate", 9, 2, 0, ["east"]);
+        TileWorldFile.Save(doc, files.Directory);
+        var image = TileLiveImage.Capture(doc, null, OnlyA);
+        var batch = journal.Capture(OnlyA);
+        var edited = Assert.Single(batch.Entries);
+        Assert.Equal(A, edited.Key);
+        Assert.Equal(KHAOZ_TILES_STALE_BASE, Assert.Throws<TileAdmissionException>(() =>
+            TilePatchWriter.Apply(token, image, batch, 0)).Reason);
+        var retry = journal.Capture(OnlyA);
+        Assert.Equal(edited, Assert.Single(retry.Entries));
+        var scoped = TilePatchWriter.Apply(token, image, retry with { Previous = initial }, old.generation);
+        using var held = Lease(token, out var current);
+        Assert.Equal(scoped.Info.generation, current.generation);
+        Assert.Equal(current.generation, Check(current.lease, Request(scoped, KHAOZ_TILES_REGION)).generation);
+        Assert.Equal(KHAOZ_TILES_INCOMPLETE_SCOPE, Assert.Throws<TileAdmissionException>(() =>
+            Check(current.lease, Request(scoped, KHAOZ_TILES_RESIDENTS))).Reason);
+        Assert.Equal(new TileJournalPair(A, edited.Serial), Assert.Single(scoped.Included));
+        Assert.True(source.Unload(A));
+        journal.Acknowledge(scoped.Included.AsSpan());
+        var outstanding = journal.Capture(TileReadScope.Full);
+        Assert.Equal(2, outstanding.Entries.Length);
+        var deletion = Assert.Single(outstanding.Entries, entry => entry.Key == B);
+        Assert.Equal((Clear, KHAOZ_WORLDSTORE_EDIT), (deletion.Source, deletion.Cause));
+        Assert.True(deletion.Serial < edited.Serial);
+        var unload = Assert.Single(outstanding.Entries, entry => entry.Key == A);
+        Assert.True(unload.Serial > edited.Serial);
+        Assert.Equal(KHAOZ_WORLDSTORE_RESIDENCY, unload.Cause);
+        var finalImage = TileLiveImage.Capture(doc, null, TileReadScope.Full);
+        var final = TilePatchWriter.Apply(token, finalImage, outstanding with { Previous = scoped }, current.generation);
+        using var latest = Lease(token, out var adopted);
+        Assert.Equal(final.Info.generation, adopted.generation);
+        journal.Acknowledge(final.Included.AsSpan());
+        Assert.Empty(journal.Capture(TileReadScope.Full).Entries);
+        var original = TileOriginalReader.CopyManifest(old.lease, token).Rows.Manifest;
+        Assert.Equal(2, original.Markers.Count);
+        Assert.Equal(B.Rx, Assert.Single(original.Regions).Rx);
+        var manifest = TileOriginalReader.CopyManifest(adopted.lease, token).Rows.Manifest;
+        var marker = Assert.Single(manifest.Markers);
+        Assert.Equal(9, marker.X);
+        Assert.Equal("east", Assert.Single(marker.Tags!));
+        Assert.Equal(source.CopyIndex().Known[A], Assert.Single(manifest.Regions).Hash);
+        Assert.NotNull(source.EnsureLoaded(A));
+        Assert.False(finalImage.Matches(doc, null, TileReadScope.Full));
+        var reload = Assert.Single(journal.Capture(TileReadScope.Full).Entries);
+        Assert.Equal((Replace, Clear, KHAOZ_WORLDSTORE_RESIDENCY), (reload.Resident, reload.Source, reload.Cause));
+    }
+}

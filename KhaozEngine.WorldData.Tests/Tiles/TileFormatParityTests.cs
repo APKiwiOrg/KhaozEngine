@@ -761,7 +761,7 @@ public sealed partial class TileFormatParityTests
         }).ToArray(),
     });
 
-    private sealed class ManifestFile : IDisposable
+    internal sealed class ManifestFile : IDisposable
     {
         internal string Directory { get; } = System.IO.Directory.CreateTempSubdirectory("tile-manifest-").FullName;
         internal string Path => System.IO.Path.Combine(Directory, "world.json");

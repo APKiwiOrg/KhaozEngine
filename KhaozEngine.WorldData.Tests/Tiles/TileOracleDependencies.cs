@@ -28,6 +28,7 @@ internal static class TileOracleDependencies
                 walker.Root(typeof(TileOracleRunner).FullName!, nameof(TileOracleRunner.Evaluate));
                 walker.Root(typeof(TileOracleInput).FullName!, null);
                 walker.Root(typeof(PublicationOracle).FullName!, null);
+                walker.Root(typeof(ResidencyOracle).FullName!, null);
                 walker.Root(typeof(IdentityOracle).FullName!, null);
                 walker.Root(typeof(LiveOracle).FullName!, null);
                 walker.Root(typeof(ManifestOracle.Header).FullName!, null);
@@ -195,6 +196,9 @@ internal static class TileOracleDependencies
                     if (sourceType == typeof(MetadataOracle).FullName && AllowedMetadataCall(target, genericArguments))
                         return;
                     if (sourceType == typeof(IdentityOracle).FullName && genericArguments.Length == 0 && IdentityCalls.Contains(target))
+                        return;
+                    if ((sourceType == typeof(IdentityOracle).FullName || sourceType == typeof(ResidencyOracle).FullName) &&
+                        genericArguments.Length == 0 && Utf8HashCalls.Contains(target))
                         return;
                     if (sourceType == typeof(LiveOracle).FullName && genericArguments.Length == 0 && SharedDtoCalls.Contains(target))
                         return;
@@ -444,6 +448,10 @@ internal static class TileOracleDependencies
         "System.Runtime:System.String::ToLowerInvariant()->System.String",
         "System.Runtime:System.Globalization.CultureInfo::get_InvariantCulture()->System.Globalization.CultureInfo",
         "System.Runtime:System.Single::ToString(System.String,System.IFormatProvider)->System.String",
+    };
+
+    private static readonly HashSet<string> Utf8HashCalls = new(StringComparer.Ordinal)
+    {
         "System.Runtime:System.Text.Encoding::get_UTF8()->System.Text.Encoding",
         "System.Runtime:System.Text.Encoding::GetBytes(System.String)->System.Byte[]",
         "System.Security.Cryptography:System.Security.Cryptography.SHA256::HashData(System.Byte[])->System.Byte[]",

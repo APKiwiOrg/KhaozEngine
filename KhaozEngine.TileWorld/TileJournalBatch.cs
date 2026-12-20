@@ -11,6 +11,7 @@ internal readonly record struct TileJournalEntry(RegionCoord Key, ulong Serial, 
 
 internal readonly record struct TileJournalBatch(ImmutableArray<TileJournalEntry> Entries, TileCommit Previous = default)
 {
+    internal bool HasOmissions { get; init; }
     internal static TileJournalBatch Empty => new([]);
 }
 

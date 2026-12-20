@@ -67,7 +67,8 @@ internal static unsafe class TilePatchWriter
                 header = header, header_bytes = (uint)image.Header.Length,
                 catalog_action = (byte)action, catalog_covered = (byte)(image.CatalogAction == TileBlockAction.Keep ? 0 : 1),
                 catalog = selected, catalog_bytes = (uint)catalog.Length,
-                all_residents = (byte)(image.AllResidents ? 1 : 0), regions = input, region_count = (uint)count,
+                all_residents = (byte)(image.AllResidents && !batch.HasOmissions ? 1 : 0),
+                regions = input, region_count = (uint)count,
             };
             khaoz_tiles_publication_info info;
             khaoz_tiles_refusal refusal;

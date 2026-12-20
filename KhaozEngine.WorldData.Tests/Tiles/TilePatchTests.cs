@@ -14,7 +14,7 @@ namespace KhaozEngine.Tests.WorldData;
 
 public sealed unsafe class TilePatchTests
 {
-    private static TileStoreHandle Create(out ulong token)
+    internal static TileStoreHandle Create(out ulong token)
     {
         var desc = new khaoz_worldstore_document_desc
         {
@@ -26,7 +26,7 @@ public sealed unsafe class TilePatchTests
         return TileStoreHandle.AdoptDocument(id);
     }
 
-    private static TileStoreHandle Lease(ulong token, out khaoz_worldstore_lease_info info)
+    internal static TileStoreHandle Lease(ulong token, out khaoz_worldstore_lease_info info)
     {
         khaoz_worldstore_lease_info current;
         Assert.Equal((int)KHAOZ_OK, khaoz_worldstore_lease_current(token, &current));
@@ -34,13 +34,13 @@ public sealed unsafe class TilePatchTests
         return TileStoreHandle.AdoptLease(current.lease);
     }
 
-    private static khaoz_tiles_requirement Request(TileCommit commit, khaoz_tiles_operation operation) => new()
+    internal static khaoz_tiles_requirement Request(TileCommit commit, khaoz_tiles_operation operation) => new()
     {
         byte_size = (uint)sizeof(khaoz_tiles_requirement), abi_version = KHAOZ_NATIVE_ABI_VERSION,
         operation = (byte)operation, context = commit.Context,
     };
 
-    private static khaoz_tiles_admission_result Check(ulong lease, khaoz_tiles_requirement request)
+    internal static khaoz_tiles_admission_result Check(ulong lease, khaoz_tiles_requirement request)
     {
         khaoz_tiles_admission_result result;
         khaoz_tiles_refusal refusal;

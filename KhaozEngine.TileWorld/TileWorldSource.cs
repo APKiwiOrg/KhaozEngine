@@ -44,6 +44,26 @@ public sealed class TileWorldSource
         Tags = m.Tags is null ? null : new List<string>(m.Tags),
     };
 
+    internal (Dictionary<RegionCoord, string> Known, Dictionary<string, TileMarker> Markers) CopyIndex()
+    {
+        var markers = new Dictionary<string, TileMarker>(_markers.Count, StringComparer.Ordinal);
+        foreach (var (name, marker) in _markers) markers.Add(name, Copy(marker));
+        return (new(_known), markers);
+    }
+
+    internal bool MatchesIndex(List<TileWorldManifestMarker> rows)
+    {
+        if (_markers.Count != rows.Count) return false;
+        int i = 0;
+        foreach (var (_, marker) in _markers)
+        {
+            var row = rows[i++];
+            if (row.Name != marker.Name || row.X != marker.X || row.Z != marker.Z || row.Plane != marker.Plane ||
+                !TileRegionImage.SameTags(row.Tags, marker.Tags)) return false;
+        }
+        return true;
+    }
+
     /// <summary>
     /// A marker by name, out of the manifest's index, with NO region read. What a client uses to find the spawn
     /// before it has streamed anything: <see cref="TileWorldDocument.FindMarker"/> walks LOADED regions only, so
@@ -175,6 +195,7 @@ public sealed class TileWorldSource
             throw new TileWorldException(TileWorldRefusal.RegionDirty,
                 $"region {c} has unsaved changes and cannot be unloaded")
             { Region = c };
+        Document.TileTracking?.Record(c, TileTransition.Compare);
         // Hashed from the region, not read out of _known, which is the manifest as it stood at Open. A region
         // that was loaded, edited and saved has new bytes on disk and a new hash in the manifest, while _known
         // still holds the old one. Recording that stale hash here would put it back into the next save's
@@ -197,6 +218,7 @@ public sealed class TileWorldSource
         // it was never in the manifest we read, so without this it would be permanently unknown to this source
         // even though the save put it in the manifest on disk.
         _known[c] = hash;
+        Document.TileTracking?.Record(c, TileTransition.Unload);
         return true;
     }
 
@@ -209,6 +231,7 @@ public sealed class TileWorldSource
         bool known = _known.Remove(c);
         if (!loaded && !unloaded && !known) return false;
         RemoveIndexedMarkers(c);
+        Document.TileTracking?.Record(c, TileTransition.Delete);
         return true;
     }
 

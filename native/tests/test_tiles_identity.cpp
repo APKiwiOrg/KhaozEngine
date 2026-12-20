@@ -254,6 +254,19 @@ TEST_CASE("CompletedEmptySelectionDoesNotAdmitHeldPrefixOrAnotherBinding" * doct
     CHECK(store.read(first, 2) == digest);
 }
 
+void check_success(identity_store& store, const RetainedLease& held, const trace::frame& frame,
+                   std::optional<float> yaw, std::string_view lower,
+                   std::span<const khaoz_tiles_hash_case> pairs = {}) {
+    trace::manifest_frame actual;
+    actual.number(1, trace::field_type::f32, yaw);
+    actual.text(2, lower);
+    actual.digest(3, store.read(held, 1, pairs));
+    actual.digest(4, store.read(held, 2));
+    actual.digest(5, store.read(held, 3, pairs));
+    const auto bytes = actual.encode(frame.step);
+    CHECK_FALSE(trace::first_difference(frame, std::as_bytes(std::span(bytes))).has_value());
+}
+
 void check_live_identity(identity_store& store, const trace::frame& frame, std::string_view payload) {
     manifest header;
     header.format_version = 1;
@@ -314,10 +327,8 @@ void check_live_identity(identity_store& store, const trace::frame& frame, std::
     REQUIRE(selection != nullptr);
     const auto& effective = selection->rows();
     const auto& yaw = effective.archetypes.at(effective.archetype_index.at(u"B")).yaw_offset_degrees;
-    CHECK(trace::field_bits(frame.fields.at(0).bytes) == trace::field_bits(std::as_bytes(std::span(&yaw, 1))));
-    auto lower_bytes = frame.fields.at(1).bytes;
-    const void* lower_data = lower_bytes.data();
-    auto lower = required_row(ordinal_key(std::string(static_cast<const char*>(lower_data), lower_bytes.size())));
+    const std::string lower_text = "a\xc3\xa9\xf0\x90\x90\xa8-not-hex";
+    auto lower = required_row(ordinal_key(lower_text));
     std::u16string raw = u"A\u00c9\U00010400-not-hex";
     std::vector<uint16_t> units(raw.begin(), raw.end()), folded(lower.begin(), lower.end());
     std::array<uint16_t, 3> abc{'A', 'b', 'C'}, small{'a', 'b', 'c'};
@@ -325,10 +336,7 @@ void check_live_identity(identity_store& store, const trace::frame& frame, std::
         {{{-1, 0}, abc.data(), small.data(), 3, 1},
          {{3, -1}, units.data(), folded.data(), static_cast<uint32_t>(units.size()), 1}}};
     REQUIRE(units.size() == folded.size());
-    REQUIRE(frame.fields.size() == 5);
-    CHECK(store.read(held, 1, pairs) == trace::field_bits(frame.fields.at(2).bytes));
-    CHECK(store.read(held, 2) == trace::field_bits(frame.fields.at(3).bytes));
-    CHECK(store.read(held, 3, pairs) == trace::field_bits(frame.fields.at(4).bytes));
+    check_success(store, held, frame, yaw, lower_text, pairs);
     if (frame.step != 8002)
         return;
     const auto saved = pairs[0];
@@ -382,9 +390,7 @@ TEST_CASE("SchemeTwoMatchesFrozenIdentityRows" * doctest::test_suite("tiles_iden
             store.begin();
             store.finish();
             store.retain(held);
-            CHECK(store.read(held, 1) == trace::field_bits(frame.fields.at(2).bytes));
-            CHECK(store.read(held, 2) == trace::field_bits(frame.fields.at(3).bytes));
-            CHECK(store.read(held, 3) == trace::field_bits(frame.fields.at(4).bytes));
+            check_success(store, held, frame, std::nullopt, hex_hash(canonical_a));
         });
     }));
     CHECK(next == 8008);

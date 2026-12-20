@@ -31,6 +31,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     tiles/region.cpp
     tiles/region_read.cpp
     tiles/region_rows.cpp
+    tiles/region_scan.cpp
     tiles/refusal.cpp
     tiles/wire.cpp)
 set_target_properties(khaoz_native_worlddata_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)

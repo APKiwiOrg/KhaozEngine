@@ -3,6 +3,7 @@
 #include "../json/json_reader.hpp"
 #include "byte_codec.hpp"
 #include "common/fp_scope.hpp"
+#include "region_scan.hpp"
 
 #include <algorithm>
 #include <array>
@@ -10,6 +11,7 @@
 #include <charconv>
 #include <exception>
 #include <limits>
+#include <span>
 #include <system_error>
 #include <type_traits>
 #include <utility>
@@ -33,19 +35,15 @@ struct region_dto {
     std::optional<rows<manifest_marker>> markers = rows<manifest_marker>{};
 };
 
-struct malformed final : std::exception {
-    explicit malformed(std::string_view location) : path(location) {}
-    std::string path;
-};
+struct malformed final : std::exception {};
 
 struct member {
     node value;
-    std::string path;
     unsigned remaining = 64;
 
     void require(value_kind kind) const {
         if (value.kind() != kind)
-            throw malformed{path};
+            throw malformed{};
     }
 
     template <class T> void read(T& number) const {
@@ -53,7 +51,7 @@ struct member {
         const auto text = value.number_text();
         const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), number);
         if (error != std::errc{} || end != text.data() + text.size())
-            throw malformed{path};
+            throw malformed{};
     }
 
     void read(nullable_manifest_text& text) const {
@@ -73,11 +71,11 @@ struct member {
         require(value_kind::array);
         auto& result = list.emplace();
         result.reserve(value.size());
-        value.for_each_element([&](std::size_t index, node element) {
+        value.for_each_element([&](std::size_t, node element) {
             auto& slot = result.emplace_back();
             if (element.kind() == value_kind::null)
                 return;
-            const member item{element, path + '[' + std::to_string(index) + ']', remaining - 1};
+            const member item{element, remaining - 1};
             if constexpr (std::is_same_v<T, manifest_text>)
                 item.read(slot);
             else
@@ -87,15 +85,13 @@ struct member {
 
     template <class Visit> void members(const Visit& visit) const {
         require(value_kind::object);
-        value.for_each_member([&](std::string_view name, node child) {
-            const member field{child, path + '.' + std::string(name), remaining - 1};
-            visit(folded_member_name(name), field);
-        });
+        value.for_each_member(
+            [&](std::string_view name, node child) { visit(folded_member_name(name), member{child, remaining - 1}); });
     }
 
     void skip() const {
         if (!within_json_depth(value, remaining))
-            throw malformed{path};
+            throw malformed{};
     }
 
     void read(plane_dto& plane) const {
@@ -152,130 +148,6 @@ struct member {
                 field.skip();
         });
     }
-};
-
-std::size_t scalar_length(std::string_view text) {
-    if (text.front() != '"')
-        return text.find_first_of(" \t\r\n,]}/:");
-    for (std::size_t i = 1; i < text.size(); ++i) {
-        if (text[i] == '"')
-            return i + 1;
-        if (text[i] == '\\')
-            ++i;
-    }
-    return text.size();
-}
-
-// yyjson rejects the whole document before binding. Keep the last prefix that can be closed
-// without inventing a member or value, so an earlier DTO failure still wins.
-class binding_prefix {
-  public:
-    explicit binding_prefix(std::string_view text) : pending_(text), unbound_(text.size()) {}
-
-    [[noreturn]] void diagnose() {
-        const auto original = pending_;
-        scan_value();
-        std::string prefix(original.substr(0, original.size() - unbound_));
-        prefix.append(closers_.rbegin(), closers_.rend());
-        if (!prefix.empty()) {
-            static_cast<void>(json::reader::read(prefix, [](const fp::FpScope&, node root) {
-                region_dto dto;
-                member{root, "$"}.read(dto);
-            }));
-        }
-        throw malformed{path_};
-    }
-
-  private:
-    void skip_trivia() {
-        while (!pending_.empty()) {
-            if (pending_.starts_with("//")) {
-                pending_.remove_prefix(std::min(pending_.size(), pending_.find_first_of("\r\n")));
-            } else if (pending_.starts_with("/*")) {
-                const auto end = pending_.find("*/", 2);
-                if (end == std::string_view::npos)
-                    return;
-                pending_.remove_prefix(end + 2);
-            } else if (std::string_view(" \t\r\n").find(pending_.front()) != std::string_view::npos) {
-                pending_.remove_prefix(1);
-            } else {
-                return;
-            }
-        }
-    }
-
-    bool take(char symbol) {
-        skip_trivia();
-        if (!pending_.starts_with(symbol))
-            return false;
-        pending_.remove_prefix(1);
-        return true;
-    }
-
-    bool scalar(std::string* name = nullptr) {
-        if (pending_.empty() || (name && pending_.front() != '"'))
-            return false;
-        const auto token = pending_.substr(0, scalar_length(pending_));
-        if (token.empty())
-            return false;
-        // Utf8JsonReader needs a delimiter to finish a number inside a container.
-        if (!closers_.empty() && token.size() == pending_.size() &&
-            std::string_view("-0123456789").find(token.front()) != std::string_view::npos)
-            return false;
-        if (!json::reader::read(token, [&](const fp::FpScope&, node value) {
-                if (name)
-                    name->assign(value.string());
-            }))
-            return false;
-        pending_.remove_prefix(token.size());
-        return true;
-    }
-
-    bool scan_value() {
-        const bool object = take('{');
-        if (!object && !take('[')) {
-            if (!scalar())
-                return false;
-            unbound_ = pending_.size();
-            return true;
-        }
-        if (closers_.size() == 64)
-            return false;
-        const char close = object ? '}' : ']';
-        closers_.push_back(close);
-        unbound_ = pending_.size();
-        const auto parent = path_.size();
-        for (std::size_t index = 0; !take(close); ++index) {
-            if (index != 0) {
-                if (!take(',')) {
-                    if (!object)
-                        path_ += '[' + std::to_string(index) + ']';
-                    return false;
-                }
-                if (take(close))
-                    break;
-            }
-            if (object) {
-                std::string name;
-                if (!scalar(&name) || !take(':'))
-                    return false;
-                path_ += '.' + name;
-            } else {
-                path_ += '[' + std::to_string(index) + ']';
-            }
-            if (!scan_value())
-                return false;
-            path_.resize(parent);
-        }
-        closers_.pop_back();
-        unbound_ = pending_.size();
-        return true;
-    }
-
-    std::string_view pending_;
-    std::size_t unbound_;
-    std::string closers_;
-    std::string path_ = "$";
 };
 
 struct validation {
@@ -396,6 +268,15 @@ struct validation {
     }
 };
 
+// yyjson decodes every string. The managed reader never decodes the text of members it skips, so it reads
+// files yyjson refuses. Blanking that text keeps every token and bound value, and yyjson reads the copy.
+std::string without_unread_text(std::string_view bytes, std::span<const std::string_view> unread) {
+    std::string copy(bytes);
+    for (const auto text : unread)
+        std::fill_n(copy.begin() + (text.data() - bytes.data()), text.size(), '_');
+    return copy;
+}
+
 } // namespace
 
 khaoz_status decode_region_body(const fp::FpScope&, const region_input& input, i32 planes, region_block& result,
@@ -406,22 +287,29 @@ khaoz_status decode_region_body(const fp::FpScope&, const region_input& input, i
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     const validation check{input, planes, refusal};
     bool accepted = false;
-    try {
-        const bool parsed = json::reader::read(input.bytes, [&](const fp::FpScope&, node root) {
-            if (root.kind() == value_kind::null) {
-                check.fail(KHAOZ_TILES_REASON_REGION_FILE_EMPTY);
-                return;
-            }
-            region_dto dto;
-            member{root, "$"}.read(dto);
-            accepted = check.materialize(dto, result);
-        });
-        if (!parsed)
-            binding_prefix(input.bytes).diagnose();
-    } catch (const malformed& error) {
-        check.fail(KHAOZ_TILES_REASON_REGION_JSON_MALFORMED);
-        refusal.cause = manifest_cause::json;
-        refusal.field = error.path;
+    const auto bind = [&](std::string_view text) {
+        try {
+            return json::reader::read(text, [&](const fp::FpScope&, node root) {
+                if (root.kind() == value_kind::null) {
+                    check.fail(KHAOZ_TILES_REASON_REGION_FILE_EMPTY);
+                    return;
+                }
+                region_dto dto;
+                member{root}.read(dto);
+                accepted = check.materialize(dto, result);
+            });
+        } catch (const malformed&) {
+            return false;
+        }
+    };
+    if (!bind(input.bytes)) {
+        const auto reading = follow_region_reader(input.bytes);
+        if (reading.failure || !bind(without_unread_text(input.bytes, reading.unread))) {
+            check.fail(KHAOZ_TILES_REASON_REGION_JSON_MALFORMED);
+            refusal.cause = manifest_cause::json;
+            // The scan and the binder agree on every bound value. The root stands in if they ever differ.
+            refusal.field = reading.failure.value_or("$");
+        }
     }
     return accepted ? KHAOZ_OK : KHAOZ_ERROR_INVALID_ARGUMENT;
 }

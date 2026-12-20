@@ -1213,6 +1213,20 @@ The [generator](scripts/generate-ordinal-fold.cs) records the runtime version an
 accepted by `StringComparer.OrdinalIgnoreCase`. The WorldData test compares the compiled fold against
 that comparer for every Unicode scalar in a child process with invariant globalization enabled.
 
+The region reader reports malformed JSON with the path the managed reader gives. After yyjson refuses
+the bytes or a member fails to bind, a [forward scan](src/worlddata/tiles/region_scan.cpp) follows
+System.Text.Json through the file with the region read options. It converts mapped members as it
+reaches them, skips other members without decoding their text and stops at the first failure in token
+order. The scan only names that failure and builds no region.
+
+yyjson decodes every string, so it refuses an unpaired surrogate escape or ill-formed UTF-8 in a skipped
+member or in an unmapped name. The managed reader never decodes that text and loads the file. When the
+scan reads such a file to its end, the region is bound again from a copy with that text blanked. The copy
+keeps every token and every mapped value, so the region equals the managed one. The same fault in the
+text of a mapped member still refuses the file with that member's path. An unpaired surrogate escape in
+the name of a member of a mapped object refuses it with the object's path, because the serializer
+unescapes each such name to look it up.
+
 Each document read and write callback runs with round-to-nearest and subnormals enabled.
 The numeric helpers require the active FP scope. The reader passes it to the callback
 with the root node, and the writer passes it to number formatting. The boundary restores

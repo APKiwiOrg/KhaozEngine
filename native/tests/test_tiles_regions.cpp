@@ -143,7 +143,7 @@ TEST_CASE("RawRegionMatchesFrozenRows" * doctest::test_suite("tiles_regions")) {
             REQUIRE(sides.at(1).string() == "native-region");
             replay_region(scope, step, unhex(get(entry, "input").string()), unhex(get(entry, "expected").string()));
         });
-        CHECK(next == 5072);
+        CHECK(next == 5101);
     }));
 }
 

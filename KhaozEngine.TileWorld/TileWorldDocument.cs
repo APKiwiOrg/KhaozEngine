@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 
 namespace KhaozEngine.TileWorld;
 
@@ -33,6 +34,8 @@ public sealed partial class TileWorldDocument
 
     readonly Dictionary<RegionCoord, TileRegion> _regions = new();
     readonly Dictionary<long, TileRegion> _objectIndex = new();
+    private TileNativeMirror? _nativeMirror;
+    internal TileNativeMirror NativeMirror => LazyInitializer.EnsureInitialized(ref _nativeMirror, static () => new());
     internal TileResidencyJournal? TileTracking { get; private set; }
 
     internal TileResidencyJournal StartTileTracking() => TileTracking ??= new(this);

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Threading;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Native.Interop.khaoz_worldstore_change_cause;
 using static KhaozEngine.TileWorld.TileBlockAction;
@@ -148,6 +149,12 @@ internal sealed class TileResidencyJournal
             if (i >= prior.Length || prior[i] != current[i])
                 Add(current[i], new(checked(++_serial), source, !source, KHAOZ_WORLDSTORE_EDIT));
     }
+
+    internal ulong Revision => Volatile.Read(ref _serial);
+
+    internal ulong PendingSerialForTests(RegionCoord key) =>
+        _pending.TryGetValue(key, out var next) ? next.Serial :
+        _outstanding.TryGetValue(key, out var captured) ? captured.Serial : 0;
 
     internal void Acknowledge(ReadOnlySpan<TileJournalPair> included)
     {

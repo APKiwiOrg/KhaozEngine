@@ -23,6 +23,7 @@ internal enum TileLiveIssue { None, NullPlane, InvalidResident, InvalidCatalogEn
 internal sealed class TileLiveImage
 {
     private readonly TileWorldDocument _owner;
+    private readonly TileReadScope _scope;
     private readonly TileManifestRows? _manifest;
     private readonly byte[]? _header;
     private readonly TileCatalogImage? _catalog;
@@ -47,6 +48,7 @@ internal sealed class TileLiveImage
     private TileLiveImage(TileWorldDocument document, TileWorldCatalogs? catalog, in TileReadScope scope)
     {
         _owner = document;
+        _scope = scope;
         var selected = new Dictionary<RegionCoord, TileRegion?>();
         if (scope.AllResidents)
         {
@@ -104,6 +106,12 @@ internal sealed class TileLiveImage
 
     internal string ReadIdentity(ulong lease, TileCommit commit, khaoz_tiles_identity_kind kind) =>
         TileIdentityDigest.Read(lease, commit.Context, kind, _manifest, default);
+
+    internal bool CoversRequest(in TileReadScope scope) =>
+        _scope == TileReadScope.Full ||
+        (_scope == (scope with { Keys = _scope.Keys }) && _scope.Keys.AsSpan().SequenceEqual(scope.Keys.AsSpan()));
+
+    internal bool HasResident(RegionCoord key) => _byCoord.TryGetValue(key, out var row) && row.Present;
 
     internal bool Matches(TileWorldDocument document, TileWorldCatalogs? catalog, in TileReadScope scope)
     {

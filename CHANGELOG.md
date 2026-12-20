@@ -20,6 +20,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   coverage on a retained lease. It reads format 1 manifests, hash-checked region bytes and ordered
   catalog sources. Comparison tests reconstruct streaming worlds and catalogs from retained rows
   and compare scheme 2 identities using canonical resident digests bound to their block revisions.
+  Only comparison tests use the tiles ABI, and no TileWorld read routes through it yet.
 - `KhaozEngine.Terrain` uses portable native sampling for terrain, collision queries, prop scatter and
   ground cover. Built-in terrain samples use the same float bits across the four desktop RIDs.
 - Tile placement, collision box and collider orientations, and steep material checks use correctly rounded

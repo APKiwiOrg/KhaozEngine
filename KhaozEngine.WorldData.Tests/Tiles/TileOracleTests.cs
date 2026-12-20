@@ -218,6 +218,10 @@ public sealed class TileOracleTests
             Assert.False(pending.TryGetProperty("nativeInput", out _));
         else
             Assert.Equal(nativeInput, pending.GetProperty("nativeInput").GetString());
+        if (command.Opcode == TileOpcode.Live && LiveOracle.Canonical(command.Step) is { } canonical)
+            Assert.Equal(canonical, pending.GetProperty("liveCanonical").GetString());
+        else
+            Assert.False(pending.TryGetProperty("liveCanonical", out _));
         TileRowFrame expected = TileRowCodec.DecodeFrame(Convert.FromHexString(pending.GetProperty("expected").GetString()!));
         Assert.Null(TileRowCodec.FirstDifference(expected, TileRowCodec.EncodeFrame(command.Step, TileOracleRunner.Evaluate(command))));
     }

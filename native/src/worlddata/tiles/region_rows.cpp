@@ -2,6 +2,8 @@
 
 #include "row_codec.hpp"
 
+#include <algorithm>
+
 namespace khaoz::worlddata::tiles {
 namespace {
 
@@ -25,6 +27,14 @@ template <class Visit> void layers(auto& plane, const Visit& visit) {
 }
 
 } // namespace
+
+bool canonical_writable(const region_block& value) {
+    constexpr auto present = [](const auto& entry) { return entry.has_value(); };
+    return value.objects_covered && value.markers_covered && !value.planes.empty() &&
+           std::ranges::all_of(value.planes,
+                               [](const region_plane& plane) { return plane.coverage == region_plane::full; }) &&
+           std::ranges::all_of(value.objects, present) && std::ranges::all_of(value.markers, present);
+}
 
 std::string encode_region_rows(const region_block& value) {
     writer out;

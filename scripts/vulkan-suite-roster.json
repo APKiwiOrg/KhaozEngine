@@ -853,6 +853,7 @@
         "KhaozEngine.Tests.WorldData.TileFormatParityTests.CatalogSourcesWithPortableCosinesMatchFrozenRows",
         "KhaozEngine.Tests.WorldData.TileLayoutTests.DisposedLeaseStaysLiveUntilBorrowEnds",
         "KhaozEngine.Tests.WorldData.TileLayoutTests.RecordsMatchC11Layout",
+        "KhaozEngine.Tests.WorldData.TileLiveProjectionTests.WarmComparisonIncludingSteepCatalogAndNestedValuesAllocatesNothing",
         "KhaozEngine.Tests.WorldData.TileOracleTests.W0cWitnessMatchesFrozenRows",
         "KhaozEngine.Tests.WorldData.TileOrdinalTests.NativeMemberFoldMatchesOrdinalIgnoreCaseForEveryScalar",
         "KhaozEngine.Tests.WorldData.WorldstoreAbiTests.ChangesBetweenLeasesOfAnEmptyDocumentAreEmpty",

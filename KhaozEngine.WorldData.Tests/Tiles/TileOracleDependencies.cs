@@ -27,6 +27,7 @@ internal static class TileOracleDependencies
             {
                 walker.Root(typeof(TileOracleRunner).FullName!, nameof(TileOracleRunner.Evaluate));
                 walker.Root(typeof(TileOracleInput).FullName!, null);
+                walker.Root(typeof(LiveOracle).FullName!, null);
                 walker.Root(typeof(ManifestOracle.Header).FullName!, null);
                 walker.Root(typeof(ManifestOracle.Region).FullName!, null);
                 walker.Root(typeof(ManifestOracle.Marker).FullName!, null);
@@ -190,6 +191,8 @@ internal static class TileOracleDependencies
                     if (sourceType == typeof(ManifestOracle).FullName && AllowedManifestCall(target, genericArguments))
                         return;
                     if (sourceType == typeof(MetadataOracle).FullName && AllowedMetadataCall(target, genericArguments))
+                        return;
+                    if (sourceType == typeof(LiveOracle).FullName && genericArguments.Length == 0 && SharedDtoCalls.Contains(target))
                         return;
                     if (sourceType == typeof(CatalogSchemaOracle).FullName && genericArguments.Length == 0 &&
                         (CatalogSchemaCalls.Contains(target) || SharedDtoCalls.Contains(target)))

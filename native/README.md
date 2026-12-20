@@ -1252,6 +1252,20 @@ unsigned 16-bit keys and archetype IDs use ordinal comparison. The row codec kee
 order, lookup keys, editable IDs and file or label provenance separately. Decoded effective
 rows cannot be passed off as validated file inputs.
 
+The internal [live decoder](src/worlddata/tiles/live_input.cpp) accepts detached rows from
+[TileLiveImage](../KhaozEngine.TileWorld/TileLiveImage.cs). Only tests request this projection.
+It preserves resident order, catalog provenance, editable IDs, raw float bits and untrimmed
+layers. A scoped row covers only its selected planes, layers and lists. An omitted layer has
+no field, a covered null layer has an absent field and an authored empty array has a present
+field with zero bytes. An absent resident has a key without a body. Metadata and catalog
+actions distinguish omitted, cleared and replaced values.
+
+Canonical bytes belong to the same captured body as the raw rows. The managed writer runs
+only on a detached complete copy with no null object or marker slots. The native decoder
+owns the supplied bytes and rejects a canonical payload on an incomplete body. An omitted
+list therefore cannot become an empty list for identity. Matching uses the frozen raw values
+because trimming, sorting and masking turns can hide changes that affect a read.
+
 Each document read and write callback runs with round-to-nearest and subnormals enabled.
 The numeric helpers require the active FP scope. The reader passes it to the callback
 with the root node, and the writer passes it to number formatting. The boundary restores

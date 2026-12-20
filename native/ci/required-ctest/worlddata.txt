@@ -18,3 +18,4 @@ worlddata.TilesMetadata
 worlddata.TilesRegions
 worlddata.TilesSchema
 worlddata.TilesCatalog
+worlddata.TilesLive

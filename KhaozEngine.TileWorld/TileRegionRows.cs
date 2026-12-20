@@ -8,6 +8,10 @@ internal sealed record TileRegionRows(TileRegion Region, ulong Revision, byte[] 
 {
     internal const byte AllLayers = 63;
 
+    internal bool CanonicalWritable => ObjectsCovered && MarkersCovered &&
+        Array.TrueForAll(LayerCoverage, static mask => mask == AllLayers) &&
+        !Region.Objects.Contains(null!) && !Region.Markers.Contains(null!);
+
     internal static TileRegionRows Stage(TileRegion region, ulong revision = 0)
     {
         var layers = new byte[region.Planes.Length];

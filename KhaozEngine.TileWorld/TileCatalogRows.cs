@@ -11,6 +11,31 @@ internal sealed record TileCatalogRows(TileCatalogRows.Material[] Materials, Til
     internal sealed record Material(ushort Key, string SourceName, bool IsFile, GroundMaterial Value);
     internal sealed record Archetype(string Key, string SourceName, bool IsFile, TileObjectArchetype Value);
 
+    internal static TileCatalogRows? Stage(TileWorldCatalogs catalog)
+    {
+        var materials = new Material[catalog.Materials.Count];
+        var archetypes = new Archetype[catalog.Archetypes.Count];
+        int index = 0;
+        var m = catalog.MaterialEntries();
+        while (m.MoveNext())
+        {
+            var (key, value) = m.Current;
+            var (name, file) = catalog.MaterialOrigin(key);
+            if (name is null || value is null) return null;
+            materials[index++] = new(key, name, file, value);
+        }
+        index = 0;
+        var a = catalog.ArchetypeEntries();
+        while (a.MoveNext())
+        {
+            var (key, value) = a.Current;
+            var (name, file) = catalog.ArchetypeOrigin(key);
+            if (name is null || value is null) return null;
+            archetypes[index++] = new(key, name, file, value);
+        }
+        return new(materials, archetypes);
+    }
+
     private static void Optional(Writer w, uint id, float? value)
     {
         w.Bool(id, value.HasValue);

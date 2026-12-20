@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Numerics;
 using System.Text;
+using static KhaozEngine.TileWorld.TileLiveImage;
 
 namespace KhaozEngine.TileWorld;
 
@@ -18,6 +19,87 @@ internal sealed record TileManifestRows(TileWorldManifest Manifest, string Sourc
     internal static TileManifestRows Stage(TileWorldManifest manifest, string sourceName) => new(manifest, sourceName,
         manifest.FoliageLayers is null ? TileBlockAction.Clear : TileBlockAction.Replace,
         manifest.Clearance is null ? TileBlockAction.Clear : TileBlockAction.Replace);
+
+    internal static TileManifestRows Stage(TileWorldDocument doc, in TileReadScope scope)
+    {
+        var m = new TileWorldManifest
+        {
+            FormatVersion = TileWorldFile.CurrentFormatVersion, Id = doc.Id, DisplayName = doc.DisplayName,
+            TileSize = doc.TileSize, PlaneHeight = doc.PlaneHeight, PlaneCount = doc.PlaneCount,
+            NextObjectId = doc.NextObjectId, CatalogPaths = doc.CatalogPaths,
+        };
+        foreach (var (coord, hash) in doc.UnloadedRegionHashes)
+            m.Regions.Add(new() { Rx = coord.Rx, Rz = coord.Rz, Hash = hash });
+        if (scope.Foliage && doc.FoliageLayers.Count != 0)
+        {
+            m.FoliageLayers = [];
+            for (int i = 0; i < doc.FoliageLayers.Count; i++)
+                m.FoliageLayers.Add(TileWorldFile.FoliageToDto(doc.FoliageLayers[i]));
+        }
+        if (scope.Clearance && doc.Clearance is { } clearance) m.Clearance = TileWorldFile.ClearanceToDto(clearance);
+        var rows = Stage(m, "");
+        return rows with
+        {
+            Foliage = scope.Foliage ? rows.Foliage : TileBlockAction.Keep,
+            Clearance = scope.Clearance ? rows.Clearance : TileBlockAction.Keep,
+        };
+    }
+
+    internal bool Matches(TileWorldDocument doc, in TileReadScope scope)
+    {
+        var m = Manifest;
+        if (m.Id != doc.Id || m.DisplayName != doc.DisplayName || !SameBits(m.TileSize, doc.TileSize) ||
+            !SameBits(m.PlaneHeight, doc.PlaneHeight) || m.PlaneCount != doc.PlaneCount ||
+            m.NextObjectId != doc.NextObjectId || !TileRegionImage.SameTags(m.CatalogPaths, doc.CatalogPaths) ||
+            m.Regions.Count != doc.UnloadedRegionHashes.Count) return false;
+        int index = 0;
+        foreach (var (coord, hash) in doc.UnloadedRegionHashes)
+        {
+            var row = m.Regions[index++];
+            if (row.Rx != coord.Rx || row.Rz != coord.Rz || row.Hash != hash) return false;
+        }
+        if (scope.Foliage)
+        {
+            if (Foliage == TileBlockAction.Keep || (m.FoliageLayers?.Count ?? 0) != doc.FoliageLayers.Count) return false;
+            for (int i = 0; i < doc.FoliageLayers.Count; i++)
+                if (!SameLayer(m.FoliageLayers![i], doc.FoliageLayers[i])) return false;
+        }
+        if (!scope.Clearance) return true;
+        if (Clearance == TileBlockAction.Keep) return false;
+        if (m.Clearance is not { } a || doc.Clearance is not { } b)
+            return m.Clearance is null && doc.Clearance is null;
+        if (a.MeshRoot != b.MeshRoot || !SameBits(a.CellSize, b.CellSize) || a.WaiverTag != b.WaiverTag ||
+            a.Rules.Count != b.Rules.Count) return false;
+        for (int i = 0; i < a.Rules.Count; i++)
+        {
+            var x = a.Rules[i];
+            var y = b.Rules[i];
+            if (x.Name != y.Name || !SameBits(x.Tolerance, y.Tolerance) ||
+                !TileRegionImage.SameTags(x.SubjectTags, y.SubjectTags) ||
+                !TileRegionImage.SameTags(x.ObstacleTags, y.ObstacleTags)) return false;
+        }
+        return true;
+    }
+
+    private static bool SameLayer(TileFoliageLayerDto a, TileFoliageLayer b)
+    {
+        if (a.Id != b.Id || a.Plane != b.Plane || !SameBits(a.OriginX, b.OriginX) || !SameBits(a.OriginZ, b.OriginZ) ||
+            !SameBits(a.CellSize, b.CellSize) || a.Width != b.Width || a.Height != b.Height || a.Seed != b.Seed ||
+            !SameBits(a.Spacing, b.Spacing) || !SameBits(a.ScaleMin, b.ScaleMin) || !SameBits(a.ScaleMax, b.ScaleMax) ||
+            !SameBits(a.RootOffset, b.RootOffset) || a.ExcludeIndoors != b.ExcludeIndoors ||
+            a.ExcludeSolidObjects != b.ExcludeSolidObjects || !SameBits(a.DoorClearance, b.DoorClearance) ||
+            !SameBits(a.EdgeFade, b.EdgeFade) || a.Archetypes.Count != b.Archetypes.Count ||
+            a.AllowedUnderlays!.Count != b.AllowedUnderlays.Count) return false;
+        for (int i = 0; i < a.Archetypes.Count; i++)
+            if (a.Archetypes[i].Id != b.Archetypes[i].Id || !SameBits(a.Archetypes[i].Weight, b.Archetypes[i].Weight))
+                return false;
+        for (int i = 0; i < a.AllowedUnderlays.Count; i++)
+            if (a.AllowedUnderlays[i] != b.AllowedUnderlays[i]) return false;
+        for (int z = 0; z < a.Height; z++)
+            for (int x = 0; x < a.Width; x++)
+                if (a.Density[z * a.Width + x] != b.DensityAt(x, z)) return false;
+        return true;
+    }
 
     internal byte[] Encode()
     {

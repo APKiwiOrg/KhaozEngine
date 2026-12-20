@@ -180,6 +180,23 @@ public sealed class TileOracleGeneration
                     "GroundMaterialSteepRules.CosOf -> TileOracleMath.Cos, checked against O",
                 },
             },
+            liveOracle = new
+            {
+                sources = SourceInventory.Sources.Where(pin => SourceInventory.RegionSources.Contains(pin) ||
+                    pin.Path.EndsWith("/TileWorldManifest.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileWorldCatalogs.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/GroundMaterialFeather.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileWorldDocument.Heights.cs", StringComparison.Ordinal))
+                    .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+                substitutions = new[]
+                {
+                    "TileWorldDocument -> empty header (1), cleared metadata with raw unloaded hashes (10)",
+                    "TileWorldCatalogs -> label, original keys and edited entries (2)",
+                    "TileRegion -> tied object slots before and after turn edit (3,4), scoped heights (5,6,7), irregular lengths (8), null slots (9)",
+                    "TileRegionFile.WriteCanonical -> frozen compact liveCanonical for complete writable bodies only",
+                },
+            },
             common = common.Select(command => new
             {
                 step = command.Step,
@@ -193,6 +210,7 @@ public sealed class TileOracleGeneration
                 opcode = (uint)command.Opcode,
                 executingSides = TileOracleRunner.PendingSides(command),
                 nativeInput = TileOracleRunner.NativeHeaderInput(command),
+                liveCanonical = command.Opcode == TileOpcode.Live ? LiveOracle.Canonical(command.Step) : null,
                 input = Convert.ToHexStringLower(command.Payload),
                 expected = Convert.ToHexStringLower(Frame(command).Bytes),
             }),

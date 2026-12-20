@@ -139,6 +139,11 @@ public sealed class TileWorldCatalogs
     /// <summary>Every object archetype, by id.</summary>
     public IReadOnlyDictionary<string, TileObjectArchetype> Archetypes => _archetypes;
 
+    internal Dictionary<ushort, GroundMaterial>.Enumerator MaterialEntries() => _materials.GetEnumerator();
+    internal Dictionary<string, TileObjectArchetype>.Enumerator ArchetypeEntries() => _archetypes.GetEnumerator();
+    internal (string Name, bool IsFile) MaterialOrigin(ushort key) => _materialSources.GetValueOrDefault(key);
+    internal (string Name, bool IsFile) ArchetypeOrigin(string key) => _archetypeSources.GetValueOrDefault(key);
+
     // The concrete value collection, whose struct enumerator allocates nothing. Walking Archetypes.Values through
     // the interface boxes one per walk, and the walk-surface query runs per drawn body per frame.
     internal Dictionary<string, TileObjectArchetype>.ValueCollection ArchetypeValues => _archetypes.Values;

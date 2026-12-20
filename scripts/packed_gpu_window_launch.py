@@ -32,11 +32,12 @@ def library_form(library, windows=os.name == "nt", *, manifest=None):
     """Accept only manifest paths whose library identity is independent of system search."""
     identifiers = dict(manifest=str(manifest) if manifest is not None else None, library=library)
     require(isinstance(library, str) and "\0" not in library, "VULKAN_PROFILE", **identifiers)
+    # The Windows loader tests raw backslashes. pathlib normalizes mixed UNC prefixes and strips a leading dot.
+    # https://github.com/KhronosGroup/Vulkan-Loader/blob/v1.4.363/loader/loader.c#L2473-L2521
+    require(not (windows and library.startswith("/") and "\\" in library), "VULKAN_PROFILE", **identifiers)
     path = (PureWindowsPath if windows else PurePosixPath)(library)
     if path.is_absolute() and not path.drive.startswith(("\\\\?\\", "\\\\.\\")):
         return "absolute"
-    # pathlib strips a leading dot. The pinned Windows combiner tests the raw path for a backslash.
-    # https://github.com/KhronosGroup/Vulkan-Loader/blob/v1.4.363/loader/loader.c#L2473-L2496
     separator = "\\" if windows else "/"
     require(not path.anchor and separator in library, "VULKAN_PROFILE", **identifiers)
     return "relative"

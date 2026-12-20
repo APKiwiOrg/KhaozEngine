@@ -1158,12 +1158,15 @@ selected ICD manifest.
 
 The packed launcher accepts explicit driver and layer paths only. POSIX paths are
 absolute or contain a slash relative to the manifest directory. Windows accepts
-drive-qualified absolute paths with either separator and UNC paths. The pinned
-Windows loader joins a relative path to the manifest directory only if it contains
-a backslash, including a leading `.\`. Bare names, Windows slash-only relative paths,
-drive-relative paths and rooted paths without a drive fail with `VULKAN_PROFILE`
-and the manifest and library identifiers. Receipts never infer the image from the
-parent's library search path, the linker cache or default directories.
+drive-qualified absolute paths with either separator and UNC paths. A Windows
+path starting with `/` and containing a backslash fails even when it normalizes
+to a UNC path. The pinned loader treats that spelling as relative to the manifest
+directory. It joins relative paths only when they contain a backslash, including
+a leading `.\`. Bare names, Windows slash-only relative paths, drive-relative paths
+and rooted paths without a drive also fail. The launcher reports these paths with
+`VULKAN_PROFILE` and the manifest and library identifiers. Receipts never infer
+the image from the parent's library search path, the linker cache or default
+directories.
 
 The `gpu-packed-window-<rid>` artifacts retain each profile's
 restore, publish, player, loader witness and checker evidence.

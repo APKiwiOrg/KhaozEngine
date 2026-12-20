@@ -264,10 +264,13 @@ class ManifestImageTests(unittest.TestCase):
         self.icds.mkdir()
         self.search = self.root / "search"
 
-    def manifest(self, library):
-        path = self.icds / "lvp_icd.json"
-        path.write_text(json.dumps({"ICD": {"library_path": library, "api_version": "1.3.0"}}))
-        return path
+    def manifest(self, library, directory=None):
+        return write((directory or self.icds) / "lvp_icd.json", {
+            "file_format_version": "1.0.0", "ICD": {"library_path": library, "api_version": "1.3.0"}})
+
+    def parent_icd(self):
+        driver = self.library(self.root / "parent", "libvulkan_lvp.so", b"parent driver")
+        return self.manifest(str(driver), driver.parent)
 
     def library(self, directory, name, contents):
         directory.mkdir(parents=True, exist_ok=True)
@@ -287,8 +290,9 @@ class ManifestImageTests(unittest.TestCase):
                  ("./libvulkan_lvp.so", "relative"), ("lib/libvulkan_lvp.so", "relative"),
                  ("libvulkan_lvp.so", None), (r".\vk_swiftshader.dll", None))
         windows = ((r"D:\a\_temp\mesa\bin\vulkan_lvp.dll", "absolute"), ("D:/a/_temp/mesa/bin/vulkan_lvp.dll", "absolute"),
-                   (r"\\server\share\driver.dll", "absolute"), (r".\vk_swiftshader.dll", "relative"),
-                   (r"bin\vulkan_lvp.dll", "relative"), (r"nested/bin\driver.dll", "relative"),
+                   (r"\\server\share\driver.dll", "absolute"), (r"//server/share\driver.dll", None),
+                   (r".\vk_swiftshader.dll", "relative"), (r"bin\vulkan_lvp.dll", "relative"),
+                   (r"nested/bin\driver.dll", "relative"),
                    ("./vk_swiftshader.dll", None), ("bin/vulkan_lvp.dll", None), ("vulkan-1.dll", None),
                    (r"\drivers\x.dll", None), (r"\x.dll", None), ("/x.dll", None),
                    ("D:x.dll", None), (r"D:bin\x.dll", None))
@@ -339,9 +343,11 @@ class ManifestImageTests(unittest.TestCase):
         manifest = self.manifest(str(driver))
         validation = layer.parent / "VkLayer_khronos_validation.json"
         write(validation, {"layer": {"library_path": "./" + layer.name}})
-        parent = self.x11() | dict(KE_WSI_VULKAN_LOADER=str(loader), VK_DRIVER_FILES=str(manifest),
-                                   VK_LAYER_PATH=str(validation.parent))
-        with patch.dict(os.environ, LD_LIBRARY_PATH=str(self.search)):
+        parent_layer = self.library(self.root / "parent-layer", layer.name, b"parent layer")
+        write(parent_layer.parent / validation.name, {"layer": {"library_path": str(parent_layer)}})
+        parent = self.x11() | dict(KE_WSI_VULKAN_LOADER=str(loader), VK_DRIVER_FILES=str(self.parent_icd()),
+                                   VK_LAYER_PATH=str(parent_layer.parent), LD_LIBRARY_PATH=str(self.search))
+        with patch.dict(os.environ, parent, clear=True):
             for section, path, target in (("ICD", manifest, driver), ("layer", validation, layer)):
                 with self.subTest(section=section):
                     self.library(self.search, target.name, b"parent search decoy")
@@ -350,13 +356,16 @@ class ManifestImageTests(unittest.TestCase):
                     def launch():
                         return window_launch_env(PROFILES["linux-x64-x11"], child, parent)
 
-                    _, images = launch()
+                    expected, images = launch()
+                    self.assertEqual(str(manifest), expected["icdManifest"])
                     self.assertEqual({"path": str(driver), "sha256": sha256(driver)}, images["driver"])
                     self.assertEqual({"path": str(layer), "sha256": sha256(layer)}, images["validation"])
                     self.assertEqual(str(manifest), child["VK_DRIVER_FILES"])
                     self.assertEqual(str(validation.parent), child["VK_LAYER_PATH"])
                     original = path.read_bytes()
-                    write(path, {section: {"library_path": target.name}})
+                    bare = json.loads(original)
+                    bare[section]["library_path"] = target.name
+                    write(path, bare)
                     try:
                         self.assert_profile_refusal(launch, path, target.name)
                     finally:
@@ -379,7 +388,7 @@ class ManifestImageTests(unittest.TestCase):
         identity = dict(package=package, abi=feed["abi"], manifest_sha256=sha256(feed_path),
                         libraries={"linux-x64": dict(sha256=sha256(runtime))})
         upstream = self.x11() | dict(KE_REJECTION_FIXTURE=str(fixture), KE_MUSL_IMAGE="fixture",
-                                     VK_DRIVER_FILES=str(manifest), KE_PACKED_LAVAPIPE_FILES=str(files),
+                                     VK_DRIVER_FILES=str(self.parent_icd()), KE_PACKED_LAVAPIPE_FILES=str(files),
                                      LD_LIBRARY_PATH=str(self.search))
 
         def launch(work):
@@ -414,15 +423,18 @@ class ManifestImageTests(unittest.TestCase):
         private = Path(read_json(evidence / "unsupported-device.json")["icd"])
         self.assertNotEqual(manifest, private)
         self.assertEqual(original, read_json(manifest))
-        self.assertEqual(original["ICD"] | {"library_path": str(driver)}, read_json(private)["ICD"])
+        expected = deepcopy(original)
+        expected["ICD"]["library_path"] = str(driver)
+        self.assertEqual(expected, read_json(private))
         for scenario in ("presentation-headless", "presentation-refused"):
             record = read_json(evidence / (scenario + ".json"))
             self.assertEqual(str(private), record["icd"])
             self.assertEqual(sha256(private), record["presentation"]["icdSha256"])
             self.assertEqual(sha256(driver), record["presentation"]["driverSha256"])
-        for variant, entries in (("missing", []), ("ambiguous", [driver, self.search / name])):
+        for variant, entries in (("missing-driver", [manifest]), ("missing-manifest", [driver]),
+                                 ("ambiguous", [manifest, driver, self.search / name])):
             with self.subTest(variant=variant):
-                files.write_text("\n".join(map(str, [manifest, *entries])))
+                files.write_text("\n".join(map(str, entries)))
                 self.assert_profile_refusal(lambda: launch(self.root / variant), manifest, name)
 
 

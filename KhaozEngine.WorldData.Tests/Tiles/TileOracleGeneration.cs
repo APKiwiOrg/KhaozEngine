@@ -160,6 +160,26 @@ public sealed class TileOracleGeneration
                     "TileWorldCatalogs.LoadJson schema phase -> reason, source, field, cause and first distinct locations",
                 },
             },
+            catalogOracle = new
+            {
+                sources = SourceInventory.Sources.Where(pin => SourceInventory.CatalogSources.Contains(pin) ||
+                    SourceInventory.CatalogSchemaSources.Contains(pin) ||
+                    pin.Path.EndsWith("/GroundMaterialSteep.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileWorldRefusal.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileWorldException.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/Jsonc.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/PortableMath.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/portable_math.cpp", StringComparison.Ordinal))
+                    .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+                substitutions = new[]
+                {
+                    "CatalogFile -> Body, GroundMaterial -> Material, TileObjectArchetype -> Archetype, lists -> arrays",
+                    "GroundMaterialFeather and Steep, TileWalkSurface and TileCollisionBox -> Feather, Steep, Surface, Box",
+                    "LoadJson, AddMaterial, AddArchetype, validation and MergeFrom -> per-source typed rows and refusals",
+                    "u32 optional first length, u8 file flag, UTF-8 sources in order, relative catalog-a.json and catalog-b.json",
+                    "GroundMaterialSteepRules.CosOf -> TileOracleMath.Cos, checked against O",
+                },
+            },
             common = common.Select(command => new
             {
                 step = command.Step,

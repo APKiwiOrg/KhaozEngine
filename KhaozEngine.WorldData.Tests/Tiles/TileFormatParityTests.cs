@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using KhaozEngine.Content;
+using KhaozEngine.Tests.Native;
 using KhaozEngine.Tests.WorldData.Tiles.Oracle;
 using KhaozEngine.TileWorld;
 using Xunit;
@@ -41,6 +42,16 @@ public sealed class TileFormatParityTests
                 : item.TryGetProperty("fileHex", out var hex)
                     ? Convert.FromHexString(hex.GetString()!)
                     : Encoding.UTF8.GetBytes(item.GetProperty("json").GetString()!);
+            if (item.TryGetProperty("catalog", out _))
+            {
+                byte[] first = item.TryGetProperty("first", out var a) ? File.ReadAllBytes(Path.Combine(directory, a.GetString()!)) : [];
+                byte[] payload = new byte[5 + first.Length + bytes.Length];
+                BinaryPrimitives.WriteInt32LittleEndian(payload, first.Length);
+                payload[4] = (byte)(item.GetProperty("isFile").GetBoolean() ? 1 : 0);
+                first.CopyTo(payload, 5);
+                bytes.CopyTo(payload, 5 + first.Length);
+                return new TileCommand(step, TileOpcode.Catalog, payload);
+            }
             if (item.TryGetProperty("schema", out _))
                 return TileOracleInput.Catalog(step, bytes);
             if (item.TryGetProperty("region", out var header))
@@ -77,7 +88,7 @@ public sealed class TileFormatParityTests
     }
 
     public static IEnumerable<object[]> SchemaSteps() => Cases(TileOracleRunner.FixtureRoot)
-        .Where(command => command.Opcode == TileOpcode.Catalog).Select(command => new object[] { command.Step });
+        .Where(command => command.Opcode == TileOpcode.Catalog && command.Step < CatalogOracle.First).Select(command => new object[] { command.Step });
 
     [Fact]
     public void CatalogSchemaRejectsInvalidUtf8BeforeFreezeAndReplay()
@@ -136,6 +147,115 @@ public sealed class TileFormatParityTests
         }).ToList();
         AssertRows(command, CatalogSchemaOracle.Rows((uint)refused.Reason!.Value, refused.SourceName, refused.Field,
             (byte)(refused.InnerException is JsonException ? 1 : 0), refused.SchemaFields?.ToList(), findings));
+    }
+
+    public static IEnumerable<object[]> CatalogSteps(bool portableMath) => Cases(TileOracleRunner.FixtureRoot)
+        .Where(c => c.Opcode == TileOpcode.Catalog && c.Step >= CatalogOracle.First &&
+            (c.Word(0) != 0 || c.Step is 6206 or 6207) == portableMath)
+        .Select(c => new object[] { c.Step });
+
+    [NativeTheory]
+    [MemberData(nameof(CatalogSteps), true)]
+    public void CatalogSourcesWithPortableCosinesMatchFrozenRows(uint step) => CompareCatalog(step);
+
+    [Theory]
+    [MemberData(nameof(CatalogSteps), false)]
+    public void CatalogSourcesMatchFrozenRows(uint step) => CompareCatalog(step);
+
+    private static void CompareCatalog(uint step)
+    {
+        TileCommand command = Case(step);
+        TileOracleTests.CheckPending(command);
+        int length = (int)command.Word(0);
+        bool files = command.Payload[4] != 0;
+        byte[] first = command.Payload[5..(5 + length)], second = command.Payload[(5 + length)..];
+        using var directory = new ManifestFile([]);
+        string a = Path.Combine(directory.Directory, CatalogOracle.A), b = Path.Combine(directory.Directory, CatalogOracle.B);
+        TileWorldCatalogs? loaded = null, earlier = null;
+        var failure = Record.Exception(() =>
+        {
+            if (files)
+            {
+                File.WriteAllBytes(b, second);
+                if (length > 0) File.WriteAllBytes(a, first);
+                loaded = TileWorldCatalogs.Load(length > 0 ? [a, b] : [b]);
+            }
+            else
+            {
+                if (length > 0) earlier = TileWorldCatalogs.LoadJson(CatalogSchemaOracle.Decode(first), CatalogOracle.A);
+                var part = TileWorldCatalogs.LoadJson(CatalogSchemaOracle.Decode(second), CatalogOracle.B);
+                loaded = earlier is null ? part : TileWorldCatalogs.Merge(earlier, part);
+            }
+        });
+        string? Relative(string? name)
+        {
+            if (!files || name is null) return name;
+            Assert.True(name == a || name == b);
+            return Path.GetFileName(name);
+        }
+        if (failure is NullReferenceException)
+        {
+            AssertRows(command, CatalogOracle.NullEntry());
+            return;
+        }
+        if (failure is not null)
+        {
+            var e = Assert.IsType<TileWorldException>(failure);
+            uint reason = (uint)e.Reason!.Value;
+            if (e.Reason is TileWorldRefusal.CatalogJsonMalformed or TileWorldRefusal.CatalogSchemaMismatch)
+            {
+                if (e.Reason == TileWorldRefusal.CatalogJsonMalformed) Assert.IsAssignableFrom<JsonException>(e.InnerException);
+                var findings = e.SchemaFindings?.SelectMany(f => new[]
+                    { S(173, f.InstanceLocation), S(174, f.Keyword), S(175, f.PropertyName) }).ToList();
+                AssertRows(command, CatalogSchemaOracle.Rows(reason, Relative(e.SourceName), e.Field,
+                    (byte)(e.InnerException is JsonException ? 1 : 0), e.SchemaFields?.ToList(), findings));
+            }
+            else
+            {
+                Assert.Null(e.InnerException);
+                AssertRows(command, CatalogOracle.Failure(reason, Relative(e.SourceName)!, e.MaterialId, e.MaterialName,
+                    Relative(e.FirstSourceName), e.ArchetypeId, (int?)e.CollisionKind, e.SurfaceIndex, e.CollisionBoxIndex,
+                    e.Field, e.Value, e.MinField, e.MaxField, e.Minimum, e.Maximum, e.CompanionMaterialId,
+                    e.CompanionMaterialName, e.FromDegrees, e.ToDegrees, e.FromIsDefault, e.ToIsDefault));
+            }
+            return;
+        }
+        string Source(string? path, bool inFirst)
+        {
+            Assert.Equal(files, path is not null);
+            return Relative(path) ?? (inFirst ? CatalogOracle.A : CatalogOracle.B);
+        }
+        var catalog = Assert.IsType<TileWorldCatalogs>(loaded);
+        var rows = new TileCatalogRows(
+            catalog.Materials.Select(p => new TileCatalogRows.Material(p.Key,
+                Source(catalog.MaterialSource(p.Key), earlier?.Materials.ContainsKey(p.Key) == true), files, p.Value)).ToArray(),
+            catalog.Archetypes.Select(p => new TileCatalogRows.Archetype(p.Key,
+                Source(catalog.ArchetypeSource(p.Key), earlier?.Archetypes.ContainsKey(p.Key) == true), files, p.Value)).ToArray());
+        var expected = TileRowCodec.Encode(TileOracleRunner.Evaluate(command));
+        Assert.Equal(expected, rows.Encode());
+        Assert.Equal(expected, TileCatalogRows.Decode(expected).Encode());
+        Assert.Throws<InvalidDataException>(() => TileCatalogRows.Decode(expected[..^1]));
+    }
+
+    [Fact]
+    public void EffectiveCatalogRowsKeepLookupKeysAndAuthoredNulls()
+    {
+        var material = new GroundMaterial { Id = 9, Kind = (GroundMaterialKind)65537, AntiTiling = (GroundMaterialAntiTiling)(-511) };
+        var archetype = new TileObjectArchetype
+        {
+            Id = "changed", CollisionKind = (TileCollisionKind)(-257), LodMeshRef = "", WalkSurfaces = [null!], CollisionBoxes = [],
+        };
+        var rows = new TileCatalogRows([new(2, "label", false, material)], [new("\ud800", "file", true, archetype)]);
+        var bytes = rows.Encode();
+        var decoded = TileCatalogRows.Decode(bytes);
+        Assert.Equal((2, 9), ((int)decoded.Materials[0].Key, (int)decoded.Materials[0].Value.Id));
+        Assert.Equal("\ud800", decoded.Archetypes[0].Key);
+        Assert.Equal("changed", decoded.Archetypes[0].Value.Id);
+        Assert.Equal(65537, (int)decoded.Materials[0].Value.Kind);
+        Assert.Equal(-511, (int)decoded.Materials[0].Value.AntiTiling);
+        Assert.Equal(-257, (int)decoded.Archetypes[0].Value.CollisionKind);
+        Assert.Equal(bytes, decoded.Encode());
+        Assert.Throws<InvalidDataException>(() => (rows with { Materials = [rows.Materials[0], rows.Materials[0]] }).Encode());
     }
 
     public static IEnumerable<object[]> OriginalSteps() => Cases(TileOracleRunner.FixtureRoot)

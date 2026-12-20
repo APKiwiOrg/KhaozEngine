@@ -71,6 +71,26 @@ internal static class SourceInventory
             "8741d6e858bcbc1b2273ee7f6f40bf58fa66e0ee3f8299e2e26d34811076b768"),
     ];
 
+    internal static readonly Pin[] CatalogSources =
+    [
+        new("KhaozEngine.TileWorld/GroundMaterialAntiTiling.cs", "67f2c357190488115ad5a7f980cd60ccaa1aa267",
+            "95283da46723aabdee09106971981eb97defcd62ed57c9e679a7f868ee74ce76"),
+        new("KhaozEngine.TileWorld/GroundMaterialFeather.cs", "d376f935ffd2b9b095eb57b61fba2922e1274a33",
+            "93b96dd323218896be190697723d9728d7c21e0572b15c57499fc7d3003a4c57"),
+        new("KhaozEngine.TileWorld/GroundMaterialRelief.cs", "f461442dc0348e134ae606a4de33f6830b6ccdfe",
+            "f4c0da7456f2734b72c5a11e75eb405f65f7ca1df276ad969cbca4fee6afcff6"),
+        new("KhaozEngine.TileWorld/GroundMaterialReliefRules.cs", "abd362b2559ce61412b5be00262f46da6d829586",
+            "6b1826b36689e7bf4abdce50ac1d9c4f50f62ad5fee455107fc11645693950af"),
+        new("KhaozEngine.TileWorld/GroundMaterialSteepProblem.cs", "85e13615b9a28edb22738b7e5f8b102b28333d0b",
+            "9e82e25b23306254c75d444f5beb4116f87b5641b30fd893705d23b725cb8f95"),
+        new("KhaozEngine.TileWorld/TileCollisionBox.cs", "da1233f696c825aa0ac8838fdf057e33f643ad08",
+            "604d6dbb60958385049945f59cf1e2f6f59a63c016a389e331a8c89bd6ff4c3b"),
+        new("KhaozEngine.TileWorld/TileCollisionBoxRules.cs", "0d9d42bfe51611f0540f0386bde815910294cf89",
+            "4b517e5636cc8c912e83ce9e58dbfe0b10e8c1606d978b4d1eb5c180b422c5cd"),
+        new("KhaozEngine.TileWorld/TileWalkSurface.cs", "b515867e189c96f299bb9142839412f573c2c9f1",
+            "1e477cb32f420bc10eb1fee496c4c219e477c2f0ff256b877a792423441154f2"),
+    ];
+
     internal static readonly Pin[] Sources =
     [
         new("KhaozEngine.TileWorld/TileObjectPlacement.cs", "fb00c06019e4bc1f1be246c1ce94db6e53234e59",
@@ -100,6 +120,7 @@ internal static class SourceInventory
         .. MetadataSources,
         .. RegionSources,
         .. CatalogSchemaSources,
+        .. CatalogSources,
     ];
 
     internal static void VerifyExcerpts(IReadOnlyList<string[]> source, string witness)

@@ -30,6 +30,7 @@ internal static class TileOracleDependencies
                 walker.Root(typeof(ManifestOracle.Header).FullName!, null);
                 walker.Root(typeof(ManifestOracle.Region).FullName!, null);
                 walker.Root(typeof(ManifestOracle.Marker).FullName!, null);
+                foreach (Type dto in CatalogDtos) walker.Root(dto.FullName!, null);
                 foreach (Type dto in RegionDtos) walker.Root(dto.FullName!, null);
                 foreach (Type dto in MetadataDtos) walker.Root(dto.FullName!, null);
             }
@@ -193,9 +194,11 @@ internal static class TileOracleDependencies
                     if (sourceType == typeof(CatalogSchemaOracle).FullName && genericArguments.Length == 0 &&
                         (CatalogSchemaCalls.Contains(target) || SharedDtoCalls.Contains(target)))
                         return;
+                    if (sourceType == typeof(CatalogOracle).FullName && AllowedCatalogCall(target, genericArguments))
+                        return;
                     if (sourceType == typeof(RegionOracle).FullName && AllowedRegionCall(target, genericArguments))
                         return;
-                    if ((RegionDtos.Any(dto => dto.FullName == sourceType) || MetadataDtos.Any(dto => dto.FullName == sourceType) ||
+                    if ((CatalogDtos.Any(dto => dto.FullName == sourceType) || RegionDtos.Any(dto => dto.FullName == sourceType) || MetadataDtos.Any(dto => dto.FullName == sourceType) ||
                         sourceType == typeof(ManifestOracle.Header).FullName || sourceType == typeof(ManifestOracle.Region).FullName ||
                         sourceType == typeof(ManifestOracle.Marker).FullName) &&
                         target == "System.Runtime:System.Object::.ctor()->System.Void")
@@ -378,6 +381,39 @@ internal static class TileOracleDependencies
         "System.Collections:System.Collections.Generic.List`1::get_Item(System.Int32)->System.String",
         "System.Collections:System.Collections.Generic.List`1::get_Item(System.Int32)->Json.Schema.EvaluationResults",
         "System.Collections:System.Collections.Generic.List`1::get_Item(System.Int32)->KhaozEngine.Tests.WorldData.TileRow",
+    };
+
+    private static readonly Type[] CatalogDtos =
+    [
+        typeof(CatalogOracle.Body), typeof(CatalogOracle.Material), typeof(CatalogOracle.Archetype),
+        typeof(CatalogOracle.Feather), typeof(CatalogOracle.Steep), typeof(CatalogOracle.Surface), typeof(CatalogOracle.Box),
+    ];
+
+    private static bool AllowedCatalogCall(string target, ImmutableArray<TypeName> arguments)
+    {
+        if (arguments.Length == 0)
+            return CatalogCalls.Contains(target) || SharedDtoCalls.Contains(target) ||
+                (target.StartsWith("System.Text.Json:", StringComparison.Ordinal) && ManifestCalls.Contains(target));
+        return arguments.Length == 1 &&
+            (target == "System.Runtime:System.Array::Sort(!!0[])->System.Void<1>" && arguments[0] == new TypeName("System.UInt16") ||
+            target == "System.Text.Json:System.Text.Json.JsonSerializer::Deserialize(System.String,System.Text.Json.JsonSerializerOptions)->!!0<1>" &&
+            arguments[0].Assembly == typeof(CatalogOracle).Assembly.GetName().Name && arguments[0].Name == typeof(CatalogOracle.Body).FullName);
+    }
+
+    private static readonly HashSet<string> CatalogCalls = new(StringComparer.Ordinal)
+    {
+        "System.Runtime:System.Array::Copy(System.Array,System.Int32,System.Array,System.Int32,System.Int32)->System.Void",
+        "System.Runtime:System.Nullable`1::.ctor(System.Single)->System.Void",
+        "System.Runtime:System.Nullable`1::.ctor(System.Boolean)->System.Void",
+        "System.Runtime:System.Nullable`1::.ctor(System.UInt16)->System.Void",
+        "System.Runtime:System.Nullable`1::GetValueOrDefault()->System.Boolean",
+        "System.Runtime:System.Nullable`1::GetValueOrDefault()->System.UInt16",
+        "System.Runtime:System.Nullable`1::GetValueOrDefault(System.Single)->System.Single",
+        "System.Runtime:System.Single::IsFinite(System.Single)->System.Boolean",
+        "System.Runtime:System.String::op_Equality(System.String,System.String)->System.Boolean",
+        "System.Text.Json:System.Text.Json.JsonSerializerOptions::get_Converters()->System.Collections.Generic.IList`1[System.Text.Json.Serialization.JsonConverter]",
+        "System.Text.Json:System.Text.Json.Serialization.JsonStringEnumConverter::.ctor()->System.Void",
+        "System.Runtime:System.Collections.Generic.ICollection`1::Add(System.Text.Json.Serialization.JsonConverter)->System.Void",
     };
 
     private static readonly Type[] RegionDtos =

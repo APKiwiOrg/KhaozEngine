@@ -277,29 +277,41 @@ class dto_value {
 
 } // namespace
 
-bool manifest_blank(std::string_view text) {
+std::string_view trim_file_text(std::string_view text) {
     constexpr std::string_view extra_spaces[] = {
         "\xc2\x85",     "\xc2\xa0",     "\xe1\x9a\x80", "\xe2\x80\x80", "\xe2\x80\x81", "\xe2\x80\x82", "\xe2\x80\x83",
         "\xe2\x80\x84", "\xe2\x80\x85", "\xe2\x80\x86", "\xe2\x80\x87", "\xe2\x80\x88", "\xe2\x80\x89", "\xe2\x80\x8a",
         "\xe2\x80\xa8", "\xe2\x80\xa9", "\xe2\x80\xaf", "\xe2\x81\x9f", "\xe3\x80\x80",
     };
+    constexpr std::string_view ascii = " \t\n\v\f\r";
     while (!text.empty()) {
-        if (std::string_view(" \t\n\v\f\r").find(text.front()) != std::string_view::npos) {
+        if (ascii.find(text.front()) != std::string_view::npos) {
             text.remove_prefix(1);
             continue;
         }
         const auto space =
             std::ranges::find_if(extra_spaces, [&](std::string_view candidate) { return text.starts_with(candidate); });
         if (space == std::end(extra_spaces))
-            return false;
+            break;
         text.remove_prefix(space->size());
     }
-    return true;
+    while (!text.empty()) {
+        if (ascii.find(text.back()) != std::string_view::npos) {
+            text.remove_suffix(1);
+            continue;
+        }
+        const auto space =
+            std::ranges::find_if(extra_spaces, [&](std::string_view candidate) { return text.ends_with(candidate); });
+        if (space == std::end(extra_spaces))
+            break;
+        text.remove_suffix(space->size());
+    }
+    return text;
 }
 
-namespace {
+bool manifest_blank(std::string_view text) { return trim_file_text(text).empty(); }
 
-std::optional<std::u16string> marker_key(const manifest_text& name) {
+std::optional<std::u16string> ordinal_key(const manifest_text& name) {
     if (const auto* raw = std::get_if<std::u16string>(&name))
         return *raw;
 
@@ -326,6 +338,8 @@ std::optional<std::u16string> marker_key(const manifest_text& name) {
     }
     return key;
 }
+
+namespace {
 
 bool validate_header(const manifest& decoded, manifest_input input, refusal_detail& refusal) {
     if (decoded.plane_count < 1) {
@@ -385,7 +399,7 @@ const manifest_entry* manifest::find_region(std::int32_t rx, std::int32_t rz) co
 }
 
 std::optional<manifest_marker> manifest::find_marker(const manifest_text& name) const {
-    const auto key = marker_key(name);
+    const auto key = ordinal_key(name);
     if (!key || !markers)
         return std::nullopt;
     const auto found = marker_index.find(*key);
@@ -427,7 +441,7 @@ bool index_manifest(manifest& value, manifest_input input, refusal_detail& refus
             return null_reference();
         if (!marker->name)
             return null_argument("key");
-        auto key = marker_key(*marker->name);
+        auto key = ordinal_key(*marker->name);
         if (!key)
             return false;
         const auto entry = value.marker_index.try_emplace(std::move(*key), value.marker_index.size()).first;

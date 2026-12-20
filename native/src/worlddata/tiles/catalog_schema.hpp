@@ -18,12 +18,6 @@ struct source_name {
     std::string_view value;
 };
 
-struct schema_finding {
-    std::string instance_location;
-    std::string keyword;
-    std::optional<std::string> property_name;
-};
-
 struct schema_report {
     refusal_detail refusal;
     std::vector<std::string> fields;

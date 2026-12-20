@@ -1230,7 +1230,10 @@ same spelling. This keeps syntax checks independent of when a managed loader dec
 - Catalog schema evaluation reads property names on objects it checks and decodes strings for
   length, pattern and enum constraints. A type check alone leaves the text unread. Unknown
   properties produce `additionalProperties` findings without decoding their values. A string
-  can therefore pass the schema and fail later during typed deserialization.
+  can therefore pass the schema and fail later during typed deserialization. The
+  [catalog reader](src/worlddata/tiles/catalog.cpp) binds members in source order. A later
+  duplicate can replace an earlier value or fail conversion, even though the schema pointer
+  checked only the first exact spelling.
 - Regions arrive as bytes. The serializer skips unmapped values, including nested names.
   An unmatched name with ill-formed raw UTF-8 can pass lookup. An unpaired surrogate escape
   in a name fails during unescaping at the object's path. Either fault in a mapped string
@@ -1241,6 +1244,13 @@ Manifest and catalog syntax failures carry the source and nullable path from the
 document parse. A Unicode decoding failure during root lookup, node serialization or catalog
 schema evaluation escapes the managed loader as `InvalidOperationException` without a JSON path.
 The native readers preserve that distinction.
+
+The internal catalog reader validates materials and archetypes before resolving steep
+companions within that source. Steep checks run in material ID order, then relief checks run
+in the same order. A failed merge leaves the previous catalog intact. Material IDs are
+unsigned 16-bit keys and archetype IDs use ordinal comparison. The row codec keeps authored
+order, lookup keys, editable IDs and file or label provenance separately. Decoded effective
+rows cannot be passed off as validated file inputs.
 
 Each document read and write callback runs with round-to-nearest and subnormals enabled.
 The numeric helpers require the active FP scope. The reader passes it to the callback

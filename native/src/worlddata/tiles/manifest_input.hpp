@@ -6,6 +6,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace khaoz::worlddata::json {
 class node;
@@ -22,6 +23,12 @@ struct manifest_input {
 };
 
 enum class manifest_cause : std::uint8_t { none, json, foliage, clearance, argument_null, format };
+
+struct schema_finding {
+    std::string instance_location;
+    std::string keyword;
+    std::optional<std::string> property_name;
+};
 
 struct refusal_detail {
     enum class untyped_failure : std::uint8_t {
@@ -62,6 +69,14 @@ struct refusal_detail {
     std::optional<std::int32_t> actual_rx, actual_rz, actual_plane_count, expected_plane_count;
     std::optional<std::int64_t> object_id;
     std::optional<std::int32_t> tile_x, tile_z, tile_plane, actual_byte_count, expected_byte_count;
+
+    std::vector<std::string> schema_fields;
+    std::vector<schema_finding> schema_findings;
+    std::optional<std::string> first_source_name, material_name, min_field, max_field, companion_material_name;
+    std::optional<std::int32_t> collision_kind, surface_index, collision_box_index;
+    std::optional<std::uint16_t> companion_material_id;
+    std::optional<float> value, from_degrees, to_degrees;
+    std::optional<bool> from_is_default, to_is_default;
 
     void set(manifest_input input, khaoz_tiles_refusal_reason code,
              std::optional<std::string_view> path = std::nullopt);

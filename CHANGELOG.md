@@ -57,13 +57,15 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   executed case census. Candidate refusals stay failed and carry the owning implementation slice.
 - Added the opt-in native 3D renderer for the C++ Vulkan and Metal candidate devices.
   Select it with `RendererKind` through `GameAppOptions.Renderer` or the `Render3DSurface` overload,
-  or set `KE_RENDERER=native`. It records rigid albedo meshes, directional key shadows (cascades and
-  their handoff, low sun, contact shadows and fixed capture domains), clustered point lights with
-  point shadows, the starfield, solid or stylized sky background, the physical atmosphere with rigid
-  fog and aerial key shadow taps, the HDR or LDR route with 4x MSAA resolves, supersampling and a
-  mipped final source, bloom, the HDR tonemap with color grade looks, palette quantization and dither,
-  FXAA (also after MSAA and as the fallback where MSAA is unsupported), the edge pass, the final blit
-  and display debug lines natively, matching the managed renderer's output on both candidates.
+  or set `KE_RENDERER=native`. It records rigid meshes with albedo, normal, roughness and emissive
+  maps, directional key shadows (cascades and their handoff, low sun, contact shadows and fixed capture
+  domains), clustered point lights with point shadows, directional indirect light, the starfield, solid
+  or stylized sky background, the physical atmosphere with rigid fog and aerial key shadow taps, the
+  distortion field, the HDR or LDR route with 4x MSAA resolves, supersampling and a mipped final
+  source, bloom, the HDR tonemap with color grade looks, palette quantization and dither, FXAA (also
+  after MSAA and as the fallback where MSAA is unsupported), the edge pass, the final blit, display
+  debug lines and solid or frozen crossfade screen transitions natively, matching the managed
+  renderer's output on both candidates.
   Textures, meshes and color grade looks loaded while it is selected also live natively. A frame that
   needs any other feature raises `NativeRendererException` with
   `NativeRendererRefusal.FeatureUnported` and the `NativeRendererFeature` it needs, before any command
@@ -74,7 +76,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   the native atlas, and a native `Scene3D.Begin` raises `NativeRendererException` when the device is
   lost. After a native frame with atmosphere, `Post.LightColor`, `Post.AmbientColor`,
   `Post.FillLightColor`, `Post.AmbientIrradiance` and the water horizon colour refresh as they do on
-  the managed renderer. Render3D references `KhaozEngine.Native` for the render and assets ABI.
+  the managed renderer. `Scene3D.EffectiveMaterialAnisotropy` and `Scene3D.MaterialAnisotropyFailure`
+  report the material anisotropy in use and a refused change, and `NativeRendererAssetField.EmissiveFactor`
+  names a refused emissive factor. Render3D references `KhaozEngine.Native` for the render and assets ABI.
 - The native render ABI adds point light, point cluster view, point shadow settings, environment and
   palette frame blocks, point cluster, point shadow, atmosphere and grade failure diagnostics, grade
   look assets with create, unpublish and atlas read exports, and the point shadow exports
@@ -82,6 +86,13 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   `khaoz_render_post_settings` grows from 152 to 216 bytes, `khaoz_render_shadow_settings` from 328
   to 400 and `khaoz_render_shadow_diagnostics` from 48 to 64. A prepare publishes atomically, and a
   refused prepare keeps the last successful one. Prepare refuses too many sky discs or fog shadow taps.
+- The native render ABI also adds distortion sprite and distortion settings frame blocks, consumes the
+  transition block, and packs rigid material, distortion and transition images. The environment block
+  may carry authored irradiance without a sky. Transition capture and snapshot validity follow every
+  prepared packet, and images follow successful records only. `khaoz_assets_material_desc` grows to
+  56 bytes with an emissive factor and normal, roughness and emissive maps, a breaking size change
+  for raw callers. `alpha_cutoff` accepts any finite nonnegative value, and values above one discard
+  every texel. Directional shadow cutout applies only to a material with an albedo map.
 - Fixed the bloom bright pass reading stale or uninitialised mips when
   `PixelPostProcessSettings.MipFilterFixedInternalDownscale` was on, in both renderers. The Render3D
   shader bundle hash changed.
@@ -91,6 +102,13 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   releases oversized storage when its replacement is refused. Base builds reserve two face rows per
   base row. A refused face ring growth during rendering defers writes and reports degraded, where it
   threw before, and a refused default bind on disable logs once.
+- A frozen crossfade that starts right after the scene colour is replaced at the same size and format
+  (a bloom toggle, an MSAA sample count, mip allocation or motion attachment change) now draws black at
+  the requested cover in both renderers instead of reading an unwritten target. Crossfade history
+  advances only after a successful record, a refused scene target or snapshot allocation no longer
+  leaves a partial binding, and the next sizing pass rebuilds incomplete targets.
+- A refused material anisotropy change keeps the previous sampler and sets in both renderers until
+  the request changes, and `Scene3D.MaterialAnisotropyFailure` reports it.
 - Managed Vulkan disables swapchain clipping when capture is granted, so captures include defined pixels
   in obscured regions.
 - Managed Vulkan synchronizes the first use of acquired images and completes pending presents before releasing swapchain resources. [#2120](https://github.com/APKiwiOrg/KhaozEngine/issues/2120)

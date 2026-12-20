@@ -173,6 +173,22 @@ public sealed class TileWorldCatalogs
         !string.IsNullOrEmpty(id) && _archetypeSources.TryGetValue(id, out (string Name, bool IsFile) s) && s.IsFile
             ? s.Name : null;
 
+    internal static TileWorldCatalogs FromRows(TileCatalogRows rows)
+    {
+        var catalog = new TileWorldCatalogs();
+        foreach (var row in rows.Materials)
+        {
+            catalog._materials.Add(row.Key, row.Value);
+            catalog._materialSources.Add(row.Key, (row.SourceName, row.IsFile));
+        }
+        foreach (var row in rows.Archetypes)
+        {
+            catalog._archetypes.Add(row.Key, row.Value);
+            catalog._archetypeSources.Add(row.Key, (row.SourceName, row.IsFile));
+        }
+        return catalog;
+    }
+
     /// <summary>Catalogs with nothing in them.</summary>
     public static TileWorldCatalogs Empty() => new();
 

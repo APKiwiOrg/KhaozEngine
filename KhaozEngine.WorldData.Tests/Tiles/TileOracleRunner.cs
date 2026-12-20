@@ -82,6 +82,11 @@ internal static class TileOracleRunner
                     : Encoding.UTF8.GetBytes(item.GetProperty("json").GetString()!);
             if (item.TryGetProperty("catalog", out _))
             {
+                if (item.TryGetProperty("fileHex", out _))
+                {
+                    using var text = new StreamReader(new MemoryStream(bytes), Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+                    bytes = Encoding.UTF8.GetBytes(text.ReadToEnd());
+                }
                 byte[] first = item.TryGetProperty("first", out var a) ? File.ReadAllBytes(Path.Combine(directory, a.GetString()!)) : [];
                 byte[] payload = new byte[5 + first.Length + bytes.Length];
                 BinaryPrimitives.WriteInt32LittleEndian(payload, first.Length);
@@ -120,6 +125,9 @@ internal static class TileOracleRunner
         foreach (TileCommand command in PublicationOracle.Cases())
             yield return command;
     }
+
+    internal static bool CatalogReadback(TileCommand command) =>
+        command.Opcode == TileOpcode.Catalog && command.Step >= CatalogOracle.First;
 
     internal static bool OriginalReadback(TileCommand command) =>
         command.Opcode is TileOpcode.Metadata or TileOpcode.Region || command.Step is 2002 or 3001;

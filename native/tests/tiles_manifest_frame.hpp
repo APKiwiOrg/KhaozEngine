@@ -122,7 +122,7 @@ template <class Replay> void replay_catalog_steps(catalog_phase phase, Replay re
             REQUIRE(get(entry, "step").number_text() == std::to_string(step));
             replay(scope, step, unhex(get(entry, "input").string()), unhex(get(entry, "expected").string()));
         });
-        CHECK(next == (phase == catalog_phase::typed ? 6253U : 6128U));
+        CHECK(next == (phase == catalog_phase::typed ? 6256U : 6128U));
     }));
 }
 

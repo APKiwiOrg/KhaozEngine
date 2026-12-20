@@ -80,7 +80,7 @@ khaoz_status KHAOZ_CALL khaoz_tiles_check_admission(khaoz_worldstore_token token
             return status;
         if (const auto status = descriptor(&req->context); status != KHAOZ_OK)
             return status;
-        if (req->operation < KHAOZ_TILES_FIELDS || req->operation > KHAOZ_TILES_MEMBERSHIP || req->objects > 1 ||
+        if (req->operation < KHAOZ_TILES_FIELDS || req->operation > KHAOZ_TILES_CATALOG_IDENTITY || req->objects > 1 ||
             req->markers > 1 || req->layers > region_plane::full ||
             (req->operation == KHAOZ_TILES_FIELDS) != static_cast<bool>(req->objects || req->markers || req->layers))
             return KHAOZ_ERROR_INVALID_ARGUMENT;

@@ -31,10 +31,31 @@ public sealed unsafe class TileLayoutTests
         CheckVocabulary<khaoz_tiles_patch_tag>(1, "24daddf1b78aa4a642375fe54e3e86d5831e4338dcec884f79e4a8caceb013d5");
         CheckVocabulary<khaoz_tiles_selection>(3, "78803fdd71d7a732c8f0418fc1094cd7506f8bfebaa5cd387845a760c70e424e");
         CheckVocabulary<khaoz_tiles_membership>(4, "93b59b4f2ddd4051ac791da1c1be0e3b9d20df710d7710ef7378a9d026788061");
-        CheckVocabulary<khaoz_tiles_operation>(7, "4c9f251caaaf405af6056dcaf9c90a50819b16162687a63529576f9bab151b57");
-        CheckVocabulary<khaoz_tiles_admission_reason>(8, "b74c317a71aebd45e0a558b71decb0a804cf2f105f71f2b223e72dd8bec368f9");
+        CheckVocabulary<khaoz_tiles_operation>(8, "e357b9b34042e658cf2b8ef8ae2e01c27d39b28f50abc1e735954f57af8e62cf");
+        CheckVocabulary<khaoz_tiles_admission_reason>(11, "dc50239943e8074a56453ddc0235ec87ceaa3e281978d71b6e40afe5b0545c52");
         CheckVocabulary<khaoz_tiles_file_tag>(2, "b523260e8f99b8d80479707d61d7f06376d39fe7cee166b8aa00363d227ac992");
         CheckVocabulary<khaoz_tiles_input_failure>(5, "b9a4dd136fff59832d52e47fc0e00ac8ce7bc8379c019de9f3de07105e3f0ddc");
+        CheckLayout<khaoz_tiles_catalog_source>(40, 8,
+            (nameof(khaoz_tiles_catalog_source.byte_size), 0),
+            (nameof(khaoz_tiles_catalog_source.abi_version), 4),
+            (nameof(khaoz_tiles_catalog_source.name), 8),
+            (nameof(khaoz_tiles_catalog_source.bytes), 16),
+            (nameof(khaoz_tiles_catalog_source.name_bytes), 24),
+            (nameof(khaoz_tiles_catalog_source.count), 28),
+            (nameof(khaoz_tiles_catalog_source.is_file), 32),
+            (nameof(khaoz_tiles_catalog_source.reserved), 36));
+        CheckLayout<khaoz_tiles_catalog_buffers>(24, 8,
+            (nameof(khaoz_tiles_catalog_buffers.materials), 0),
+            (nameof(khaoz_tiles_catalog_buffers.archetypes), 8),
+            (nameof(khaoz_tiles_catalog_buffers.material_capacity), 16),
+            (nameof(khaoz_tiles_catalog_buffers.archetype_capacity), 20));
+        CheckLayout<khaoz_tiles_catalog_counts>(32, 8,
+            (nameof(khaoz_tiles_catalog_counts.lineage), 0),
+            (nameof(khaoz_tiles_catalog_counts.binding), 8),
+            (nameof(khaoz_tiles_catalog_counts.materials_written), 16),
+            (nameof(khaoz_tiles_catalog_counts.materials_required), 20),
+            (nameof(khaoz_tiles_catalog_counts.archetypes_written), 24),
+            (nameof(khaoz_tiles_catalog_counts.archetypes_required), 28));
         CheckLayout<khaoz_tiles_region_coord>(8, 4,
             (nameof(khaoz_tiles_region_coord.rx), 0),
             (nameof(khaoz_tiles_region_coord.rz), 4));

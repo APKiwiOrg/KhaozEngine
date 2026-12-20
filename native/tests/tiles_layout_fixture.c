@@ -28,6 +28,27 @@ CHECK_OFFSET(khaoz_tiles_refusal, reserved2, 28);
 CHECK_OFFSET(khaoz_tiles_refusal, object_id, 32);
 CHECK_OFFSET(khaoz_tiles_refusal, detail, 40);
 
+CHECK_LAYOUT(khaoz_tiles_catalog_source, 40, 8);
+CHECK_OFFSET(khaoz_tiles_catalog_source, byte_size, 0);
+CHECK_OFFSET(khaoz_tiles_catalog_source, abi_version, 4);
+CHECK_OFFSET(khaoz_tiles_catalog_source, name, 8);
+CHECK_OFFSET(khaoz_tiles_catalog_source, bytes, 16);
+CHECK_OFFSET(khaoz_tiles_catalog_source, name_bytes, 24);
+CHECK_OFFSET(khaoz_tiles_catalog_source, count, 28);
+CHECK_OFFSET(khaoz_tiles_catalog_source, is_file, 32);
+CHECK_OFFSET(khaoz_tiles_catalog_source, reserved, 36);
+CHECK_LAYOUT(khaoz_tiles_catalog_buffers, 24, 8);
+CHECK_OFFSET(khaoz_tiles_catalog_buffers, materials, 0);
+CHECK_OFFSET(khaoz_tiles_catalog_buffers, archetypes, 8);
+CHECK_OFFSET(khaoz_tiles_catalog_buffers, material_capacity, 16);
+CHECK_OFFSET(khaoz_tiles_catalog_buffers, archetype_capacity, 20);
+CHECK_LAYOUT(khaoz_tiles_catalog_counts, 32, 8);
+CHECK_OFFSET(khaoz_tiles_catalog_counts, lineage, 0);
+CHECK_OFFSET(khaoz_tiles_catalog_counts, binding, 8);
+CHECK_OFFSET(khaoz_tiles_catalog_counts, materials_written, 16);
+CHECK_OFFSET(khaoz_tiles_catalog_counts, materials_required, 20);
+CHECK_OFFSET(khaoz_tiles_catalog_counts, archetypes_written, 24);
+CHECK_OFFSET(khaoz_tiles_catalog_counts, archetypes_required, 28);
 CHECK_LAYOUT(khaoz_tiles_region_coord, 8, 4);
 CHECK_OFFSET(khaoz_tiles_region_coord, rx, 0);
 CHECK_OFFSET(khaoz_tiles_region_coord, rz, 4);
@@ -141,12 +162,13 @@ _Static_assert(KHAOZ_TILES_UNKNOWN == 0 && KHAOZ_TILES_RESIDENT == 1 && KHAOZ_TI
                "membership tags");
 _Static_assert(KHAOZ_TILES_FIELDS == 1 && KHAOZ_TILES_REGION == 2 && KHAOZ_TILES_WORLD_IDENTITY == 3 &&
                    KHAOZ_TILES_CATALOG == 4 && KHAOZ_TILES_RESIDENTS == 5 && KHAOZ_TILES_MANIFEST == 6 &&
-                   KHAOZ_TILES_MEMBERSHIP == 7,
+                   KHAOZ_TILES_MEMBERSHIP == 7 && KHAOZ_TILES_CATALOG_IDENTITY == 8,
                "operation tags");
 _Static_assert(KHAOZ_TILES_WRONG_FAMILY == 1 && KHAOZ_TILES_WRONG_LINEAGE == 2 && KHAOZ_TILES_WRONG_BINDING == 3 &&
                    KHAOZ_TILES_INCOMPLETE_SCOPE == 4 && KHAOZ_TILES_UNCOVERED_FIELD == 5 &&
                    KHAOZ_TILES_STALE_BASE == 6 && KHAOZ_TILES_MISSING_CANONICAL == 7 &&
-                   KHAOZ_TILES_CATALOG_UNAVAILABLE == 8,
+                   KHAOZ_TILES_CATALOG_UNAVAILABLE == 8 && KHAOZ_TILES_CATALOG_NOT_BUILDING == 9 &&
+                   KHAOZ_TILES_CATALOG_ORDINAL == 10 && KHAOZ_TILES_CATALOG_INCOMPLETE == 11,
                "admission reason tags");
 _Static_assert(KHAOZ_TILES_KEEP == 0 && KHAOZ_TILES_REMOVE == 1 && KHAOZ_TILES_UPSERT == 2 &&
                    KHAOZ_TILES_TRUSTED_LIVE == 2 && KHAOZ_TILES_NONE == 0 && KHAOZ_TILES_BUILDING == 1 &&

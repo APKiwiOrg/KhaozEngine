@@ -33,10 +33,16 @@ struct coverage {
     bool operator==(const coverage&) const = default;
 };
 
+struct catalog_attempt {
+    uint32_t count, next;
+    bool operator==(const catalog_attempt&) const = default;
+};
+
 struct admission {
     tiles::family family = family::tiles;
     uint64_t lineage = 0, binding = 0, last_binding = 0;
     uint32_t selection = KHAOZ_TILES_NONE;
+    std::optional<catalog_attempt> attempt;
     bool all_residents = false, header = false, clearance = false, foliage = false, catalog = false;
     std::map<block_key, coverage> regions;
     bool operator==(const admission&) const = default;

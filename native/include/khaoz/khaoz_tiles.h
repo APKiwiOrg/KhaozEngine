@@ -335,7 +335,8 @@ enum khaoz_tiles_operation {
     KHAOZ_TILES_CATALOG = 4,
     KHAOZ_TILES_RESIDENTS = 5,
     KHAOZ_TILES_MANIFEST = 6,
-    KHAOZ_TILES_MEMBERSHIP = 7
+    KHAOZ_TILES_MEMBERSHIP = 7,
+    KHAOZ_TILES_CATALOG_IDENTITY = 8
 };
 enum khaoz_tiles_admission_reason {
     KHAOZ_TILES_WRONG_FAMILY = 1,
@@ -345,7 +346,10 @@ enum khaoz_tiles_admission_reason {
     KHAOZ_TILES_UNCOVERED_FIELD = 5,
     KHAOZ_TILES_STALE_BASE = 6,
     KHAOZ_TILES_MISSING_CANONICAL = 7,
-    KHAOZ_TILES_CATALOG_UNAVAILABLE = 8
+    KHAOZ_TILES_CATALOG_UNAVAILABLE = 8,
+    KHAOZ_TILES_CATALOG_NOT_BUILDING = 9,
+    KHAOZ_TILES_CATALOG_ORDINAL = 10,
+    KHAOZ_TILES_CATALOG_INCOMPLETE = 11
 };
 
 typedef struct khaoz_tiles_read_context {
@@ -484,6 +488,51 @@ typedef struct khaoz_tiles_region_counts {
     uint32_t canonical_valid;
     uint32_t verified_original;
 } khaoz_tiles_region_counts;
+
+typedef struct khaoz_tiles_catalog_source {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    const uint8_t* name;
+    const uint8_t* bytes;
+    uint32_t name_bytes;
+    uint32_t count;
+    uint32_t is_file;
+    uint32_t reserved;
+} khaoz_tiles_catalog_source;
+
+typedef struct khaoz_tiles_catalog_buffers {
+    uint8_t* materials;
+    uint8_t* archetypes;
+    uint32_t material_capacity;
+    uint32_t archetype_capacity;
+} khaoz_tiles_catalog_buffers;
+
+typedef struct khaoz_tiles_catalog_counts {
+    uint64_t lineage;
+    uint64_t binding;
+    uint32_t materials_written;
+    uint32_t materials_required;
+    uint32_t archetypes_written;
+    uint32_t archetypes_required;
+} khaoz_tiles_catalog_counts;
+
+/* Append decoded UTF-8 in ordinal order. A failed append requires another begin, including for an empty set. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_begin_catalog(khaoz_worldstore_token document, uint32_t source_count,
+                                                            khaoz_tiles_publication_info* info,
+                                                            khaoz_tiles_refusal* refusal);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_load_catalog_source(khaoz_worldstore_token document, uint32_t ordinal,
+                                                                  const khaoz_tiles_catalog_source* source,
+                                                                  khaoz_tiles_publication_info* info,
+                                                                  khaoz_tiles_refusal* refusal);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_finish_catalog(khaoz_worldstore_token document,
+                                                             khaoz_tiles_publication_info* info,
+                                                             khaoz_tiles_refusal* refusal);
+/* Concatenate materials (including the frame count) and archetypes for one catalog row stream. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_copy_catalog(khaoz_worldstore_token lease,
+                                                           const khaoz_tiles_read_context* context,
+                                                           khaoz_tiles_catalog_buffers* buffers,
+                                                           khaoz_tiles_catalog_counts* counts,
+                                                           khaoz_tiles_refusal* refusal);
 
 /* A fresh document accepts decoded manifest UTF-8. Regions use raw file bytes and the indexed hash. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_manifest(khaoz_worldstore_token document,

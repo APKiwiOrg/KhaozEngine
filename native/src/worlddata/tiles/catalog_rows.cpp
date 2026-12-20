@@ -44,7 +44,7 @@ template <class List, class Read> void read_list(reader& in, u32 id, std::option
 
 } // namespace
 
-std::string encode_catalog_rows(const catalog_data& value) {
+std::string encode_catalog_rows(const catalog_data& value, size_t* archetype_offset) {
     writer out;
     out.number(1, narrow(value.materials.size()));
     for (const auto& m : value.materials) {
@@ -74,6 +74,8 @@ std::string encode_catalog_rows(const catalog_data& value) {
             optional_float(out, 27, m.steep->to_degrees);
         }
     }
+    if (archetype_offset)
+        *archetype_offset = out.size();
     out.number(29, narrow(value.archetypes.size()));
     for (const auto& a : value.archetypes) {
         out.string(30, a.key);

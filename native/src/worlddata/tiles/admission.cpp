@@ -51,6 +51,9 @@ const region_block* find_region(const version& snapshot, region_coord coord) {
 }
 
 const catalog_block* catalog(const version& snapshot) {
+    const auto* state = admission_of(snapshot);
+    if (!state || state->selection != KHAOZ_TILES_COMPLETE || !state->catalog)
+        return nullptr;
     return dynamic_cast<const catalog_block*>(snapshot.find(tile_key(catalog_kind)));
 }
 
@@ -64,6 +67,7 @@ admission_result admit(const version& snapshot, const requirement& req) {
     ok.value.generation = snapshot.generation();
     ok.value.admitted = 1;
     switch (req.operation) {
+    case KHAOZ_TILES_CATALOG_IDENTITY:
     case KHAOZ_TILES_CATALOG:
         if (!state->catalog || state->selection != KHAOZ_TILES_COMPLETE)
             return deny(KHAOZ_TILES_CATALOG_UNAVAILABLE);

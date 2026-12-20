@@ -53,6 +53,17 @@ public sealed class TileClearanceSettings
 {
     public const float DefaultCellSize = 0.1f, MinCellSize = 0.02f, MaxCellSize = 1f;
 
+    internal static TileClearanceSettings FromRows(TileWorldClearanceDto row) => new(row);
+
+    TileClearanceSettings(TileWorldClearanceDto row)
+    {
+        MeshRoot = row.MeshRoot;
+        CellSize = row.CellSize!.Value;
+        WaiverTag = row.WaiverTag;
+        Rules = Array.AsReadOnly(row.Rules.Select(r => new TileClearanceRule(r.Name,
+            Array.AsReadOnly(r.SubjectTags.ToArray()), Array.AsReadOnly(r.ObstacleTags.ToArray()), r.Tolerance!.Value)).ToArray());
+    }
+
     /// <param name="meshRoot">Directory of the object meshes, relative to the directory holding
     /// <c>world.json</c>, with forward slashes only. Never rooted, because world files are committed and shared
     /// across machines. The rule is the same on every OS: a leading slash or backslash, a drive prefix (an ASCII

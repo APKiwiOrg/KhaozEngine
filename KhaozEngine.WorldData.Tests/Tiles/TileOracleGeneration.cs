@@ -180,6 +180,7 @@ public sealed class TileOracleGeneration
                     "GroundMaterialKind -> Kind, GroundMaterialAntiTiling -> Tiling, TileCollisionKind -> Collision",
                     "GroundMaterialFeather and Steep, TileWalkSurface and TileCollisionBox -> Feather, Steep, Surface, Box",
                     "LoadJson, AddMaterial, AddArchetype, validation and MergeFrom -> per-source typed rows and refusals",
+                    "File.ReadAllText -> StreamReader with BOM detection and replacement, raw bytes in originalReadback.catalogFiles",
                     "u32 optional first length, u8 file flag, UTF-8 sources in order, relative catalog-a.json and catalog-b.json",
                     "GroundMaterialSteepRules.CosOf -> TileOracleMath.Cos, checked against O",
                 },
@@ -221,6 +222,11 @@ public sealed class TileOracleGeneration
             {
                 executingSides = new[] { "managed-original", "native-format" },
                 steps = pending.Where(TileOracleRunner.OriginalReadback).Select(command => command.Step),
+                catalogSteps = pending.Where(TileOracleRunner.CatalogReadback).Select(command => command.Step),
+                catalogFiles = cases.RootElement.EnumerateArray()
+                    .Where(row => row.TryGetProperty("catalog", out _) && row.TryGetProperty("fileHex", out _))
+                    .Select(row => new { step = row.GetProperty("step").GetUInt32(), raw = row.GetProperty("fileHex").GetString() }),
+                materializationSteps = new[] { 4001, 5105, 6201, 6205 },
                 orderedFileMerge = new { duplicateStep = duplicate.GetProperty("step").GetUInt32(), third,
                     sha256 = TileOracleRunner.Hash(File.ReadAllBytes(Path.Combine(fixtures, "format1", third))) },
             },

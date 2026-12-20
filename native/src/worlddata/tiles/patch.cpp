@@ -237,6 +237,17 @@ bool stage_rows(transaction& tx, const version& previous, const khaoz_tiles_patc
 }
 } // namespace
 
+khaoz_tiles_publication_info publish_catalog(document& owner, const version& previous, admission next,
+                                             std::optional<catalog_block> replacement) {
+    transaction tx(previous);
+    if (replacement)
+        tx.replace(tile_key(catalog_kind), std::move(*replacement), change_cause::edit);
+    khaoz_tiles_publication_info info{next.lineage, 0, next.binding, next.selection, 0};
+    tx.set(tile_key(admission_kind), std::move(next));
+    info.generation = tx.commit(owner);
+    return info;
+}
+
 khaoz_status apply_patch(document& owner, const fp::FpScope& scope, const patch_view& patch, refusal_detail& refusal) {
     refusal = {};
     patch.info = {};
@@ -255,6 +266,8 @@ khaoz_status apply_patch(document& owner, const fp::FpScope& scope, const patch_
         return refuse(KHAOZ_TILES_WRONG_FAMILY);
     if (!patch.receiver || patch.receiver != d.lineage || (old && old->lineage != patch.receiver))
         return refuse(KHAOZ_TILES_WRONG_LINEAGE);
+    if (old && old->selection == KHAOZ_TILES_BUILDING)
+        return refuse(KHAOZ_TILES_CATALOG_UNAVAILABLE);
     if (d.expected_base != snapshot->generation())
         return refuse(KHAOZ_TILES_STALE_BASE);
     patch_image image;

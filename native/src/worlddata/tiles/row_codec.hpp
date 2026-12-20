@@ -117,6 +117,8 @@ class writer {
         number(id, static_cast<u8>(action));
     }
 
+    size_t size() const noexcept { return bytes_.size(); }
+
     std::string finish() {
         for (unsigned i = 0; i < 4; ++i)
             bytes_[i] = static_cast<char>((fields_ >> (8U * i)) & 0xffU);

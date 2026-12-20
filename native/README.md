@@ -1398,12 +1398,33 @@ key, source path and raw bytes. It resolves the key, nullable hash and plane cou
 document and checks the raw SHA-256 before parsing. A mismatch preserves the expected
 spelling. Loading every region does not open the catalogs.
 
+Catalog loading is a separate request. `khaoz_tiles_begin_catalog` declares the source count
+and publishes a building selection with binding zero. `khaoz_tiles_load_catalog_source` takes
+exactly the next zero-based ordinal. The managed caller reads each file with `File.ReadAllText`
+and sends UTF-8 of the decoded text, preserving BOM detection and replacement characters.
+It waits for validation and merge before opening the next file. An append failure requires
+a new begin. A premature finish leaves the prefix incomplete. Only `khaoz_tiles_finish_catalog`
+at the declared count publishes a complete selection and fresh binding, even for zero files.
+A live patch cannot take over a building selection.
+
+`khaoz_tiles_copy_catalog` checks lineage and binding on the supplied lease. A retained
+prefix stays ineligible for catalog products and identity after completion. The material
+buffer starts with the total field count and the archetype buffer starts at field 29.
+Concatenate them in that order to decode one [catalog frame](src/worlddata/tiles/catalog_rows.cpp).
+Both capacities must suffice before either buffer is written. Schema refusal fields and
+findings are length-prefixed rows. Each location uses field 171. A finding carries its
+location, keyword and nullable property name in fields 173 to 175.
+
 The comparison reader stages each request in a private document. It replays the prepared
 manifest and the original resident bytes in publication order, so it never rereads a
 previous file or reruns a migration. Only after all requested bodies have been copied
 successfully does it adopt the document, lease and detached regions together. A failed
 readback or a missing file discards the entire attempt. The next load starts from the
-last adopted inputs and reuses the existing managed region objects.
+last adopted inputs and reuses the existing managed region objects. It replays an accepted
+catalog from retained source text and provenance after the resident bytes, preserving
+region revisions. A replacement request adopts the new selection only after readback.
+The reader can reconstruct a streaming source and catalog from one lease without file IO.
+The caller supplies the directory for subsequent explicit loads and saves.
 
 `khaoz_tiles_copy_manifest` returns the [manifest rows](src/worlddata/tiles/manifest_rows.cpp)
 and one loaded flag per known entry in manifest order. `khaoz_tiles_read_region` requires a

@@ -2,6 +2,7 @@
 #include "fp_test_environment.hpp"
 #include "tiles_manifest_frame.hpp"
 #include "worlddata/tiles/byte_codec.hpp"
+#include "worlddata/tiles/catalog_rows.hpp"
 #include "worlddata/tiles/manifest_rows.hpp"
 #include "worlddata/tiles/region_rows.hpp"
 #include "worldstore_test_document.hpp"
@@ -119,6 +120,26 @@ TEST_CASE("PatchAndManifestRequireDisjointPublicationOutputs" * doctest::test_su
         CHECK(storage == before);
         CHECK(error.present == 0);
     };
+    SUBCASE("catalog source") {
+        format_fixture file;
+        file.start(R"({"formatVersion":1,"id":"catalog"})");
+        REQUIRE(khaoz_tiles_begin_catalog(file.owner.token, 1, &file.info, &file.error) == KHAOZ_OK);
+        REQUIRE_FALSE(file.error.present);
+        const khaoz_tiles_catalog_source source{static_cast<uint32_t>(sizeof(source)),
+                                                KHAOZ_NATIVE_ABI_VERSION,
+                                                format_bytes("a"),
+                                                format_bytes("{}"),
+                                                1,
+                                                2,
+                                                1,
+                                                0};
+        verify_input(source, [&](auto input, auto info, auto error) {
+            return khaoz_tiles_load_catalog_source(file.owner.token, 0, input, info, error);
+        });
+        REQUIRE(khaoz_tiles_load_catalog_source(file.owner.token, 0, &source, &file.info, &file.error) == KHAOZ_OK);
+        CHECK(file.error.family == KHAOZ_TILES_FAMILY_ADMISSION);
+        CHECK(file.error.reason == KHAOZ_TILES_CATALOG_NOT_BUILDING);
+    }
     SUBCASE("patch") {
         khaoz_tiles_patch_desc patch{};
         patch.byte_size = static_cast<uint32_t>(sizeof(patch));
@@ -348,5 +369,254 @@ TEST_CASE("WholeCopyRejectsPartialAndKeepsUnchangedRevisionAfterDestruction" * d
     CHECK(counts.key.rz == 0);
     CHECK(counts.revision == revision);
     CHECK(counts.rows_written == rows.size());
+}
+
+struct catalog_fixture : format_fixture {
+    catalog_fixture() { start(R"({"formatVersion":1,"id":"test"})"); }
+
+    void begin(uint32_t count) {
+        REQUIRE(khaoz_tiles_begin_catalog(owner.token, count, &info, &error) == KHAOZ_OK);
+        REQUIRE_FALSE(error.present);
+        CHECK(info.selection == KHAOZ_TILES_BUILDING);
+        CHECK(info.binding == 0);
+    }
+
+    void append(uint32_t ordinal, std::string_view json = "{}", bool file = true) {
+        const khaoz_tiles_catalog_source source{static_cast<uint32_t>(sizeof(source)),
+                                                KHAOZ_NATIVE_ABI_VERSION,
+                                                format_bytes("source"),
+                                                format_bytes(json),
+                                                6,
+                                                length(json),
+                                                static_cast<uint32_t>(file),
+                                                0};
+        REQUIRE(khaoz_tiles_load_catalog_source(owner.token, ordinal, &source, &info, &error) == KHAOZ_OK);
+        if (!error.present) {
+            CHECK(info.selection == KHAOZ_TILES_BUILDING);
+            CHECK(info.binding == 0);
+        }
+    }
+
+    void denied(khaoz_tiles_admission_reason reason) const {
+        REQUIRE(error.present == 1);
+        CHECK(error.family == KHAOZ_TILES_FAMILY_ADMISSION);
+        CHECK(error.has_reason == 1);
+        CHECK(error.reason == reason);
+        CHECK(error.detail == 0);
+    }
+
+    void finish() {
+        REQUIRE(khaoz_tiles_finish_catalog(owner.token, &info, &error) == KHAOZ_OK);
+        if (!error.present) {
+            CHECK(info.lineage == owner.token);
+            CHECK(info.selection == KHAOZ_TILES_COMPLETE);
+            CHECK(info.binding != 0);
+        }
+    }
+
+    khaoz_tiles_read_context context() const {
+        return {static_cast<uint32_t>(sizeof(khaoz_tiles_read_context)), KHAOZ_NATIVE_ABI_VERSION, owner.token,
+                info.binding};
+    }
+};
+
+TEST_CASE("CatalogAttemptsRequireExactOrderAndExplicitFinish" * doctest::test_suite("tiles_format")) {
+    catalog_fixture f;
+    f.append(0);
+    f.denied(KHAOZ_TILES_CATALOG_NOT_BUILDING);
+    f.finish();
+    f.denied(KHAOZ_TILES_CATALOG_NOT_BUILDING);
+    f.begin(2);
+    khaoz_tiles_patch_desc live{};
+    live.byte_size = static_cast<uint32_t>(sizeof(live));
+    live.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+    live.tag = KHAOZ_TILES_TRUSTED_LIVE;
+    live.expected_base = f.info.generation;
+    live.lineage = f.owner.token;
+    REQUIRE(khaoz_tiles_apply_patch(f.owner.token, &live, &f.info, &f.error) == KHAOZ_OK);
+    f.denied(KHAOZ_TILES_CATALOG_UNAVAILABLE);
+    f.append(0);
+    REQUIRE_FALSE(f.error.present);
+    f.finish();
+    f.denied(KHAOZ_TILES_CATALOG_INCOMPLETE);
+    SUBCASE("skipped first") {
+        f.begin(2);
+        f.append(1);
+    }
+    SUBCASE("repeated first") { f.append(0); }
+    SUBCASE("extra") {
+        f.append(1);
+        REQUIRE_FALSE(f.error.present);
+        f.append(2);
+    }
+    f.denied(KHAOZ_TILES_CATALOG_ORDINAL);
+    f.append(1);
+    f.denied(KHAOZ_TILES_CATALOG_NOT_BUILDING);
+    f.finish();
+    f.denied(KHAOZ_TILES_CATALOG_NOT_BUILDING);
+    f.begin(0);
+    f.finish();
+    REQUIRE_FALSE(f.error.present);
+    RetainedLease empty;
+    f.retain(empty);
+    const auto completed = f.context();
+    khaoz_tiles_requirement identity{};
+    identity.byte_size = static_cast<uint32_t>(sizeof(identity));
+    identity.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+    identity.operation = KHAOZ_TILES_CATALOG_IDENTITY;
+    identity.context = completed;
+    khaoz_tiles_admission_result result{};
+    REQUIRE(khaoz_tiles_check_admission(empty.token, &identity, &result, &f.error) == KHAOZ_OK);
+    CHECK(result.admitted == 1);
+    CHECK(result.generation == f.info.generation);
+    f.finish();
+    f.denied(KHAOZ_TILES_CATALOG_NOT_BUILDING);
+    f.append(0);
+    f.denied(KHAOZ_TILES_CATALOG_NOT_BUILDING);
+    f.begin(1);
+    khaoz_tiles_catalog_source invalid{};
+    CHECK(khaoz_tiles_load_catalog_source(f.owner.token, 0, &invalid, &f.info, &f.error) ==
+          KHAOZ_ERROR_INVALID_ARGUMENT);
+    f.append(0);
+    f.denied(KHAOZ_TILES_CATALOG_NOT_BUILDING);
+    f.begin(0);
+    f.finish();
+    REQUIRE_FALSE(f.error.present);
+    CHECK(f.info.binding != completed.expected_binding);
+    khaoz_tiles_catalog_counts sizes{};
+    khaoz_tiles_catalog_buffers dst{};
+    REQUIRE(khaoz_tiles_copy_catalog(empty.token, &completed, &dst, &sizes, &f.error) ==
+            KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
+    CHECK(sizes.binding == completed.expected_binding);
+    CHECK(sizes.materials_required + sizes.archetypes_required == encode_catalog_rows(catalog_data{}).size());
+}
+
+TEST_CASE("CatalogLeasesKeepPrefixAndCompleteSelectionsThroughFailureAndRestart" *
+          doctest::test_suite("tiles_format")) {
+    const RestoreFpEnvironment restore;
+    set_upward_with_flush();
+    const auto before = observe_fp();
+    const auto flags = seed_fp_exceptions();
+    RetainedLease none, prefix, pending, completed;
+    khaoz_tiles_read_context context{};
+    khaoz_tiles_refusal refusal{};
+    khaoz_tiles_catalog_buffers buffers{};
+    khaoz_tiles_catalog_counts counts{};
+    const auto copy = [&](const RetainedLease& held) {
+        return khaoz_tiles_copy_catalog(held.token, &context, &buffers, &counts, &refusal);
+    };
+    const auto denied = [&](const RetainedLease& held, khaoz_tiles_admission_reason reason) {
+        for (auto operation : {KHAOZ_TILES_CATALOG, KHAOZ_TILES_CATALOG_IDENTITY}) {
+            khaoz_tiles_requirement request{};
+            request.byte_size = static_cast<uint32_t>(sizeof(request));
+            request.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+            request.context = context;
+            request.operation = static_cast<uint8_t>(operation);
+            khaoz_tiles_admission_result result{};
+            REQUIRE(khaoz_tiles_check_admission(held.token, &request, &result, &refusal) == KHAOZ_OK);
+            CHECK_FALSE(result.admitted);
+            CHECK(refusal.family == KHAOZ_TILES_FAMILY_ADMISSION);
+            CHECK(refusal.reason == reason);
+        }
+        REQUIRE(copy(held) == KHAOZ_OK);
+        CHECK(refusal.present == 1);
+        CHECK(refusal.reason == reason);
+        CHECK(counts.materials_required == 0);
+        CHECK(counts.archetypes_required == 0);
+    };
+    {
+        catalog_fixture f;
+        f.retain(none);
+        context = f.context();
+        denied(none, KHAOZ_TILES_CATALOG_UNAVAILABLE);
+        constexpr std::string_view a = R"({"materials":[{"id":2,"name":"soil","color":"#123456"}]})";
+        constexpr std::string_view b = R"({"archetypes":[{"id":"tree","meshRef":"t","name":"Tree","tags":["oak"]}]})";
+        f.begin(2);
+        f.append(0, a);
+        REQUIRE_FALSE(f.error.present);
+        f.retain(prefix);
+        denied(prefix, KHAOZ_TILES_CATALOG_UNAVAILABLE);
+        f.append(1, b, false);
+        REQUIRE_FALSE(f.error.present);
+        f.retain(pending);
+        denied(pending, KHAOZ_TILES_CATALOG_UNAVAILABLE);
+        f.finish();
+        REQUIRE_FALSE(f.error.present);
+        context = f.context();
+        f.retain(completed);
+        denied(prefix, KHAOZ_TILES_CATALOG_UNAVAILABLE);
+        f.begin(2);
+        f.append(0, a);
+        f.append(1,
+                 R"({"materials":[{"id":4,"name":"ok","color":"#000000"},{"id":2,"name":"dup","color":"#000000"}]})");
+        REQUIRE(f.error.reason == KHAOZ_TILES_REASON_CATALOG_MATERIAL_DUPLICATE);
+        REQUIRE(f.error.detail != 0);
+        CHECK(khaoz_tiles_release_refusal(f.error.detail) == KHAOZ_OK);
+        f.error = {};
+        f.append(1, b);
+        f.denied(KHAOZ_TILES_CATALOG_NOT_BUILDING);
+        f.finish();
+        f.denied(KHAOZ_TILES_CATALOG_NOT_BUILDING);
+        f.begin(1);
+        f.append(0, a);
+        REQUIRE_FALSE(f.error.present);
+        f.finish();
+        REQUIRE_FALSE(f.error.present);
+        REQUIRE(f.info.binding != context.expected_binding);
+        RetainedLease latest;
+        f.retain(latest);
+        denied(latest, KHAOZ_TILES_WRONG_BINDING);
+    }
+    denied(prefix, KHAOZ_TILES_CATALOG_UNAVAILABLE);
+    denied(pending, KHAOZ_TILES_CATALOG_UNAVAILABLE);
+    ++context.expected_lineage;
+    denied(completed, KHAOZ_TILES_WRONG_LINEAGE);
+    --context.expected_lineage;
+    REQUIRE(copy(completed) == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
+    REQUIRE(counts.materials_required > 0);
+    REQUIRE(counts.archetypes_required > 0);
+    std::string rows(size_t{counts.materials_required} + counts.archetypes_required, '?');
+    void* data = rows.data();
+    auto* bytes = static_cast<uint8_t*>(data);
+    buffers = {bytes, bytes + counts.materials_required, counts.materials_required, counts.archetypes_required};
+    const auto exact = buffers;
+    void* alias = &context;
+    const auto binding = context.expected_binding;
+    REQUIRE(khaoz_tiles_copy_catalog(completed.token, &context, &buffers,
+                                     static_cast<khaoz_tiles_catalog_counts*>(alias),
+                                     &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+    CHECK(context.expected_binding == binding);
+    for (auto* capacity : {&buffers.material_capacity, &buffers.archetype_capacity}) {
+        --*capacity;
+        CHECK(copy(completed) == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
+        CHECK(counts.materials_required == exact.material_capacity);
+        CHECK(counts.archetypes_required == exact.archetype_capacity);
+        CHECK(counts.materials_written == 0);
+        CHECK(counts.archetypes_written == 0);
+        CHECK(rows.find_first_not_of('?') == std::string::npos);
+        ++*capacity;
+    }
+    --buffers.archetypes;
+    CHECK(copy(completed) == KHAOZ_ERROR_INVALID_ARGUMENT);
+    buffers = exact;
+    REQUIRE(copy(completed) == KHAOZ_OK);
+    REQUIRE_FALSE(refusal.present);
+    CHECK(counts.materials_written == exact.material_capacity);
+    CHECK(counts.archetypes_written == exact.archetype_capacity);
+    CHECK(counts.lineage == context.expected_lineage);
+    CHECK(counts.binding == context.expected_binding);
+    catalog_block decoded;
+    REQUIRE(decode_catalog_rows(rows, decoded));
+    REQUIRE(decoded.rows().materials.size() == 1);
+    REQUIRE(decoded.rows().archetypes.size() == 1);
+    CHECK(decoded.rows().materials.front().is_file);
+    CHECK_FALSE(decoded.rows().archetypes.front().is_file);
+    CHECK(decoded.rows().archetypes.front().tags.has_value());
+    CHECK(std::fetestexcept(FE_ALL_EXCEPT) == flags);
+    const auto after = observe_fp();
+    CHECK(before.rounding == after.rounding);
+    CHECK(before.midpoint == after.midpoint);
+    CHECK(before.subnormal_input == after.subnormal_input);
+    CHECK(before.subnormal_output == after.subnormal_output);
 }
 } // namespace

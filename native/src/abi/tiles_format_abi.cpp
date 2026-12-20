@@ -33,7 +33,27 @@ struct detail_fields {
     }
 };
 
-khaoz_status result(khaoz_status status, const refusal_detail& error, khaoz_tiles_refusal& out) {
+template <class Range, class Encode> std::string schema_rows(const Range& entries, Encode encode) {
+    std::string bytes;
+    const auto word = [&](size_t value) {
+        const auto n = row_codec::narrow(value);
+        for (unsigned shift = 0; shift < 32; shift += 8)
+            bytes.push_back(static_cast<char>((n >> shift) & 0xffU));
+    };
+    word(entries.size());
+    for (const auto& entry : entries) {
+        row_codec::writer writer;
+        encode(writer, entry);
+        auto row = writer.finish();
+        word(row.size());
+        bytes += row;
+    }
+    return bytes;
+}
+} // namespace
+
+khaoz_status khaoz::worlddata::tiles::input_result(khaoz_status status, const refusal_detail& error,
+                                                   khaoz_tiles_refusal& out) {
     if (status != KHAOZ_ERROR_INVALID_ARGUMENT)
         return status;
     khaoz_tiles_refusal summary{};
@@ -113,6 +133,31 @@ khaoz_status result(khaoz_status status, const refusal_detail& error, khaoz_tile
     detail.add(KHAOZ_TILES_FIELD_EXPECTED_PLANE_COUNT, error.expected_plane_count);
     detail.add(KHAOZ_TILES_FIELD_ACTUAL_BYTE_COUNT, error.actual_byte_count);
     detail.add(KHAOZ_TILES_FIELD_EXPECTED_BYTE_COUNT, error.expected_byte_count);
+    detail.add(KHAOZ_TILES_FIELD_FIRST_SOURCE, error.first_source_name);
+    detail.add(KHAOZ_TILES_FIELD_MATERIAL_NAME, error.material_name);
+    detail.add(KHAOZ_TILES_FIELD_COLLISION_KIND, error.collision_kind);
+    detail.add(KHAOZ_TILES_FIELD_SURFACE_INDEX, error.surface_index);
+    detail.add(KHAOZ_TILES_FIELD_COLLISION_BOX_INDEX, error.collision_box_index);
+    detail.add(KHAOZ_TILES_FIELD_VALUE, error.value);
+    detail.add(KHAOZ_TILES_FIELD_MIN_FIELD, error.min_field);
+    detail.add(KHAOZ_TILES_FIELD_MAX_FIELD, error.max_field);
+    detail.add(KHAOZ_TILES_FIELD_COMPANION_MATERIAL_ID, error.companion_material_id);
+    detail.add(KHAOZ_TILES_FIELD_COMPANION_MATERIAL_NAME, error.companion_material_name);
+    detail.add(KHAOZ_TILES_FIELD_FROM_DEGREES, error.from_degrees);
+    detail.add(KHAOZ_TILES_FIELD_TO_DEGREES, error.to_degrees);
+    detail.add(KHAOZ_TILES_FIELD_FROM_IS_DEFAULT, error.from_is_default);
+    detail.add(KHAOZ_TILES_FIELD_TO_IS_DEFAULT, error.to_is_default);
+    std::string fields, findings;
+    if (error.reason == KHAOZ_TILES_REASON_CATALOG_SCHEMA_MISMATCH) {
+        fields = schema_rows(error.schema_fields, [](auto& writer, const auto& field) { writer.string(171, field); });
+        findings = schema_rows(error.schema_findings, [](auto& writer, const auto& finding) {
+            writer.string(173, finding.instance_location);
+            writer.string(174, finding.keyword);
+            writer.string(175, finding.property_name);
+        });
+        detail.bytes(KHAOZ_TILES_FIELD_SCHEMA_FIELDS, KHAOZ_TILES_WIRE_ROWS, fields.data(), fields.size());
+        detail.bytes(KHAOZ_TILES_FIELD_SCHEMA_FINDINGS, KHAOZ_TILES_WIRE_ROWS, findings.data(), findings.size());
+    }
     const std::array actual{error.actual_rx.value_or(0), error.actual_rz.value_or(0)};
     const std::array tile{error.tile_x.value_or(0), error.tile_z.value_or(0), error.tile_plane.value_or(0)};
     if (error.actual_rx)
@@ -128,6 +173,7 @@ khaoz_status result(khaoz_status status, const refusal_detail& error, khaoz_tile
     return build_refusal(out, summary, detail.entries);
 }
 
+namespace {
 std::string_view view(const void* data, uint32_t size) {
     return size ? std::string_view(static_cast<const char*>(data), size) : std::string_view{};
 }
@@ -150,7 +196,7 @@ khaoz_status read_file(khaoz_worldstore_token token, const Input* input, khaoz_t
         return status;
     refusal_detail error;
     auto status = read(*owner, view(input->bytes, input->count), source, error);
-    return result(status, error, *refusal);
+    return input_result(status, error, *refusal);
 }
 
 template <class B, class C, class Copy>
@@ -178,7 +224,7 @@ khaoz_status read_copy(khaoz_worldstore_token token, B* buffers, C* counts, khao
         return status;
     refusal_detail error;
     const auto status = copy(*snapshot, error);
-    return result(status, error, *refusal);
+    return input_result(status, error, *refusal);
 }
 } // namespace
 

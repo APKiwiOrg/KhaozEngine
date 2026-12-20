@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using KhaozEngine.Content;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.TileWorld;
 using static KhaozEngine.Native.Interop.KhaozNative;
@@ -24,6 +25,20 @@ internal sealed unsafe class TileOriginalReader : IDisposable
         internal ulong Lineage { get; } = lineage;
         internal TileStoreHandle Lease { get; private set; } = lease;
         internal Dictionary<RegionCoord, Resident> Residents { get; } = [];
+
+        internal TileOriginalCatalogReader? Catalog { get; private set; }
+        internal TileWorldCatalogs? Selection { get; private set; }
+
+        internal void Select(Func<ulong, TileOriginalCatalogReader> load, TileWorldCatalogs? retained)
+        {
+            var catalog = document.Borrow(load);
+            var next = Retain(Lineage, catalog.Info);
+            Lease.Dispose();
+            Lease = next;
+            var rows = next.Borrow(catalog.Copy);
+            Catalog = catalog;
+            Selection = retained ?? TileWorldCatalogs.FromRows(rows);
+        }
 
         internal void Append(RegionCoord key, byte[] path, byte[] bytes)
         {
@@ -114,6 +129,11 @@ internal sealed unsafe class TileOriginalReader : IDisposable
     {
         OriginalRefusal.Check(status, error);
         if (info.lineage != token || info.binding != 0 || info.selection != 0) throw new InvalidDataException();
+        return Retain(token, info);
+    }
+
+    private static TileStoreHandle Retain(ulong token, khaoz_tiles_publication_info info)
+    {
         khaoz_worldstore_lease_info current;
         OriginalRefusal.Check(khaoz_worldstore_lease_current(token, &current), default);
         var lease = TileStoreHandle.AdoptLease(current.lease);
@@ -175,7 +195,42 @@ internal sealed unsafe class TileOriginalReader : IDisposable
         if (_current.Residents.Count != _known.Count) Load(KnownRegions);
     }
 
-    private void Load(IEnumerable<RegionCoord> requested, bool shortRead = false)
+    internal TileWorldCatalogs? Catalog => _current.Selection;
+
+    internal TileCatalogRows? CopyCatalog()
+    {
+        var current = _current;
+        return current.Catalog is null ? null : current.Lease.Borrow(current.Catalog.Copy);
+    }
+
+    internal TileWorldCatalogs LoadCatalog(Func<ulong, TileOriginalCatalogReader> load)
+    {
+        Load([], catalog: load);
+        return _current.Selection!;
+    }
+
+    internal (TileWorldSource Source, TileWorldCatalogs? Catalog) Materialize(string destination)
+    {
+        var current = _current;
+        return current.Lease.Borrow(token =>
+        {
+            var (header, loaded) = CopyManifest(token, current.Lineage);
+            var bodies = new List<TileRegionRows>();
+            for (int i = 0; i < loaded.Length; i++)
+            {
+                if (!loaded[i]) continue;
+                var row = header.Manifest.Regions[i];
+                bodies.Add(CopyBody(token, current.Lineage, new(row.Rx, row.Rz), false).Rows);
+            }
+            bodies.Sort((left, right) => left.Revision.CompareTo(right.Revision));
+            var source = TileWorldSource.FromRows(destination, header, bodies);
+            var selection = current.Catalog is null ? null : TileWorldCatalogs.FromRows(current.Catalog.Copy(token));
+            return (source, selection);
+        });
+    }
+
+    private void Load(IEnumerable<RegionCoord> requested, bool shortRead = false,
+        Func<ulong, TileOriginalCatalogReader>? catalog = null)
     {
         var previous = _current;
         ObjectDisposedException.ThrowIf(previous.Lease.IsClosed, this);
@@ -196,6 +251,8 @@ internal sealed unsafe class TileOriginalReader : IDisposable
                 var (rows, hash) = staged.Lease.Borrow(token => CopyBody(token, staged.Lineage, key, shortRead));
                 staged.Residents.Add(key, new(rows, hash, bytes));
             }
+            if (catalog is not null) staged.Select(catalog, null);
+            else if (previous.Catalog is { } accepted) staged.Select(accepted.Replay, previous.Selection);
         }
         catch
         {
@@ -307,7 +364,7 @@ internal sealed class OriginalRefusal
             {
                 khaoz_tiles_input_failure.KHAOZ_TILES_DUPLICATE_ROOT => new ArgumentException(),
                 khaoz_tiles_input_failure.KHAOZ_TILES_ARGUMENT_NULL => new ArgumentNullException(detail.Text(KHAOZ_TILES_FIELD_FIELD)),
-                khaoz_tiles_input_failure.KHAOZ_TILES_NULL_REFERENCE => new NullReferenceException(),
+                khaoz_tiles_input_failure.KHAOZ_TILES_NULL_REFERENCE or
                 khaoz_tiles_input_failure.KHAOZ_TILES_UNICODE_DECODE or
                     khaoz_tiles_input_failure.KHAOZ_TILES_INVALID_OPERATION => new OriginalOperationFailure(status, error),
                 _ => new InvalidDataException(),
@@ -348,6 +405,25 @@ internal sealed class OriginalRefusal
     private float? Float(khaoz_tiles_refusal_field tag) => _values.TryGetValue(tag, out var data) ? BinaryPrimitives.ReadSingleLittleEndian(data) : null;
     private long? Long(khaoz_tiles_refusal_field tag) => _values.TryGetValue(tag, out var data) ? BinaryPrimitives.ReadInt64LittleEndian(data) : null;
     private ushort? Material(khaoz_tiles_refusal_field tag) => _values.TryGetValue(tag, out var data) ? BinaryPrimitives.ReadUInt16LittleEndian(data) : null;
+
+    private bool? Flag(khaoz_tiles_refusal_field tag) => _values.TryGetValue(tag, out var data) ? data[0] != 0 : null;
+
+    private delegate T Decode<T>(ref TileManifestRows.Reader row);
+
+    private T[]? Rows<T>(khaoz_tiles_refusal_field tag, Decode<T> decode)
+    {
+        if (!_values.TryGetValue(tag, out var data)) return null;
+        using var reader = new BinaryReader(new MemoryStream(data));
+        var rows = new T[reader.ReadUInt32()];
+        for (int i = 0; i < rows.Length; i++)
+        {
+            var row = new TileManifestRows.Reader(reader.ReadBytes(reader.ReadInt32()));
+            rows[i] = decode(ref row);
+            row.End();
+        }
+        if (reader.BaseStream.Position != data.Length) throw new InvalidDataException();
+        return rows;
+    }
 
     private Exception? Cause(int? plane)
     {
@@ -424,6 +500,23 @@ internal sealed class OriginalRefusal
             Tile = _values.TryGetValue(KHAOZ_TILES_FIELD_TILE, out var tile)
                 ? new(Word(tile, 0), Word(tile, 4), Word(tile, 8)) : null,
             SourceName = Text(KHAOZ_TILES_FIELD_SOURCE),
+            FirstSourceName = Text(KHAOZ_TILES_FIELD_FIRST_SOURCE),
+            MaterialName = Text(KHAOZ_TILES_FIELD_MATERIAL_NAME),
+            CollisionKind = (TileCollisionKind?)Int(KHAOZ_TILES_FIELD_COLLISION_KIND),
+            SurfaceIndex = Int(KHAOZ_TILES_FIELD_SURFACE_INDEX),
+            CollisionBoxIndex = Int(KHAOZ_TILES_FIELD_COLLISION_BOX_INDEX),
+            Value = Float(KHAOZ_TILES_FIELD_VALUE),
+            MinField = Text(KHAOZ_TILES_FIELD_MIN_FIELD),
+            MaxField = Text(KHAOZ_TILES_FIELD_MAX_FIELD),
+            CompanionMaterialId = Material(KHAOZ_TILES_FIELD_COMPANION_MATERIAL_ID),
+            CompanionMaterialName = Text(KHAOZ_TILES_FIELD_COMPANION_MATERIAL_NAME),
+            FromDegrees = Float(KHAOZ_TILES_FIELD_FROM_DEGREES),
+            ToDegrees = Float(KHAOZ_TILES_FIELD_TO_DEGREES),
+            FromIsDefault = Flag(KHAOZ_TILES_FIELD_FROM_IS_DEFAULT),
+            ToIsDefault = Flag(KHAOZ_TILES_FIELD_TO_IS_DEFAULT),
+            SchemaFields = Rows(KHAOZ_TILES_FIELD_SCHEMA_FIELDS, (ref TileManifestRows.Reader row) => row.RequiredText(171)),
+            SchemaFindings = Rows(KHAOZ_TILES_FIELD_SCHEMA_FINDINGS, (ref TileManifestRows.Reader row) =>
+                new JsonSchemaFinding(row.RequiredText(173), row.RequiredText(174), row.Text(175))),
             Field = Text(KHAOZ_TILES_FIELD_FIELD),
             ExpectedHash = Text(KHAOZ_TILES_FIELD_EXPECTED_HASH),
             ActualHash = Text(KHAOZ_TILES_FIELD_ACTUAL_HASH),

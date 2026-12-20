@@ -65,16 +65,7 @@ public sealed class TileWorldSource
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         options ??= new TileWorldLoadOptions();
         TileWorldManifest m = TileWorldFile.ReadManifest(directory, options);
-        var doc = new TileWorldDocument
-        {
-            Id = m.Id,
-            DisplayName = m.DisplayName,
-            TileSize = m.TileSize,
-            PlaneCount = m.PlaneCount,
-            PlaneHeight = m.PlaneHeight,
-            NextObjectId = m.NextObjectId,
-        };
-        doc.CatalogPaths.AddRange(m.CatalogPaths);
+        var doc = CreateDocument(m);
         foreach (TileFoliageLayerDto layer in m.FoliageLayers ?? new List<TileFoliageLayerDto>())
             doc.SetFoliageLayer(TileWorldFile.FoliageFromDto(layer));
         if (m.Clearance is not null) doc.SetClearance(TileWorldFile.ClearanceFromDto(m.Clearance));
@@ -88,8 +79,45 @@ public sealed class TileWorldSource
                 { SourceName = TileWorldFile.ManifestPath(directory), Region = c };
             doc.UnloadedRegionHashes[c] = r.Hash;
         }
+        return new TileWorldSource(directory, doc, known, MarkerIndex(m.Markers));
+    }
+
+    internal static TileWorldSource FromRows(string directory, TileManifestRows header, IReadOnlyList<TileRegionRows> loaded)
+    {
+        var m = header.Manifest;
+        var doc = CreateDocument(m);
+        if (m.FoliageLayers is { } layers) doc.AttachFoliageRows(layers);
+        if (m.Clearance is { } clearance) doc.SetClearance(TileClearanceSettings.FromRows(clearance));
+        foreach (var body in loaded) doc.AttachRegion(body.Region);
+        var known = new Dictionary<RegionCoord, string>(m.Regions.Count);
+        foreach (var row in m.Regions)
+        {
+            var key = new RegionCoord(row.Rx, row.Rz);
+            known.Add(key, row.Hash);
+            if (doc.GetRegion(key) is null) doc.UnloadedRegionHashes.Add(key, row.Hash);
+        }
+        return new TileWorldSource(directory, doc, known, MarkerIndex(m.Markers));
+    }
+
+    static TileWorldDocument CreateDocument(TileWorldManifest m)
+    {
+        var doc = new TileWorldDocument
+        {
+            Id = m.Id,
+            DisplayName = m.DisplayName,
+            TileSize = m.TileSize,
+            PlaneCount = m.PlaneCount,
+            PlaneHeight = m.PlaneHeight,
+            NextObjectId = m.NextObjectId,
+        };
+        doc.CatalogPaths.AddRange(m.CatalogPaths);
+        return doc;
+    }
+
+    static Dictionary<string, TileMarker> MarkerIndex(List<TileWorldManifestMarker> rows)
+    {
         var markers = new Dictionary<string, TileMarker>(StringComparer.Ordinal);
-        foreach (TileWorldManifestMarker mk in m.Markers)
+        foreach (TileWorldManifestMarker mk in rows)
             markers[mk.Name] = new TileMarker
             {
                 Name = mk.Name,
@@ -98,7 +126,7 @@ public sealed class TileWorldSource
                 Plane = mk.Plane,
                 Tags = mk.Tags is null ? null : new List<string>(mk.Tags),
             };
-        return new TileWorldSource(directory, doc, known, markers);
+        return markers;
     }
 
     /// <summary>Materialises the region, checking its bytes against the manifest hash. Null when the manifest

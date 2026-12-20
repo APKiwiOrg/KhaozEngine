@@ -394,6 +394,7 @@ internal enum khaoz_tiles_operation
     KHAOZ_TILES_RESIDENTS = 5,
     KHAOZ_TILES_MANIFEST = 6,
     KHAOZ_TILES_MEMBERSHIP = 7,
+    KHAOZ_TILES_CATALOG_IDENTITY = 8,
 }
 
 internal enum khaoz_tiles_admission_reason
@@ -406,6 +407,9 @@ internal enum khaoz_tiles_admission_reason
     KHAOZ_TILES_STALE_BASE = 6,
     KHAOZ_TILES_MISSING_CANONICAL = 7,
     KHAOZ_TILES_CATALOG_UNAVAILABLE = 8,
+    KHAOZ_TILES_CATALOG_NOT_BUILDING = 9,
+    KHAOZ_TILES_CATALOG_ORDINAL = 10,
+    KHAOZ_TILES_CATALOG_INCOMPLETE = 11,
 }
 
 internal partial struct khaoz_tiles_read_context
@@ -726,8 +730,87 @@ internal partial struct khaoz_tiles_region_counts
     public uint verified_original;
 }
 
+internal unsafe partial struct khaoz_tiles_catalog_source
+{
+    [NativeTypeName("uint32_t")]
+    public uint byte_size;
+
+    [NativeTypeName("uint32_t")]
+    public uint abi_version;
+
+    [NativeTypeName("const uint8_t *")]
+    public byte* name;
+
+    [NativeTypeName("const uint8_t *")]
+    public byte* bytes;
+
+    [NativeTypeName("uint32_t")]
+    public uint name_bytes;
+
+    [NativeTypeName("uint32_t")]
+    public uint count;
+
+    [NativeTypeName("uint32_t")]
+    public uint is_file;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+}
+
+internal unsafe partial struct khaoz_tiles_catalog_buffers
+{
+    [NativeTypeName("uint8_t *")]
+    public byte* materials;
+
+    [NativeTypeName("uint8_t *")]
+    public byte* archetypes;
+
+    [NativeTypeName("uint32_t")]
+    public uint material_capacity;
+
+    [NativeTypeName("uint32_t")]
+    public uint archetype_capacity;
+}
+
+internal partial struct khaoz_tiles_catalog_counts
+{
+    [NativeTypeName("uint64_t")]
+    public ulong lineage;
+
+    [NativeTypeName("uint64_t")]
+    public ulong binding;
+
+    [NativeTypeName("uint32_t")]
+    public uint materials_written;
+
+    [NativeTypeName("uint32_t")]
+    public uint materials_required;
+
+    [NativeTypeName("uint32_t")]
+    public uint archetypes_written;
+
+    [NativeTypeName("uint32_t")]
+    public uint archetypes_required;
+}
+
 internal static unsafe partial class KhaozNative
 {
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_begin_catalog([NativeTypeName("khaoz_worldstore_token")] ulong document, [NativeTypeName("uint32_t")] uint source_count, khaoz_tiles_publication_info* info, khaoz_tiles_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_load_catalog_source([NativeTypeName("khaoz_worldstore_token")] ulong document, [NativeTypeName("uint32_t")] uint ordinal, [NativeTypeName("const khaoz_tiles_catalog_source *")] khaoz_tiles_catalog_source* source, khaoz_tiles_publication_info* info, khaoz_tiles_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_finish_catalog([NativeTypeName("khaoz_worldstore_token")] ulong document, khaoz_tiles_publication_info* info, khaoz_tiles_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_copy_catalog([NativeTypeName("khaoz_worldstore_token")] ulong lease, [NativeTypeName("const khaoz_tiles_read_context *")] khaoz_tiles_read_context* context, khaoz_tiles_catalog_buffers* buffers, khaoz_tiles_catalog_counts* counts, khaoz_tiles_refusal* refusal);
+
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_tiles_read_manifest([NativeTypeName("khaoz_worldstore_token")] ulong document, [NativeTypeName("const khaoz_tiles_manifest_desc *")] khaoz_tiles_manifest_desc* desc, khaoz_tiles_publication_info* info, khaoz_tiles_refusal* refusal);

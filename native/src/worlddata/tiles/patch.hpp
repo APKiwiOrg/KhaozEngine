@@ -24,6 +24,9 @@ struct source_hash {
     bool operator==(const source_hash&) const = default;
 };
 
+[[nodiscard]] khaoz_tiles_publication_info publish_catalog(document& owner, const version& previous, admission next,
+                                                           std::optional<catalog_block> replacement);
+
 [[nodiscard]] khaoz_status apply_patch(document& owner, const fp::FpScope& scope, const patch_view& patch,
                                        refusal_detail& refusal);
 

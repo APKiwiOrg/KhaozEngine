@@ -1,11 +1,15 @@
 #pragma once
 
+#include "khaoz/khaoz_tiles.h"
 #include "worlddata/tiles/wire.hpp"
 
 #include <algorithm>
 #include <initializer_list>
 
 namespace khaoz::worlddata::tiles {
+
+struct refusal_detail;
+[[nodiscard]] khaoz_status input_result(khaoz_status status, const refusal_detail& error, khaoz_tiles_refusal& out);
 
 struct output_range {
     uintptr_t start, end;

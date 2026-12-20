@@ -7,10 +7,11 @@ path. In the `Foundation` umbrella, also carried by `Game2D`, `Game3D` and `Serv
 Tile placement, collider orientations and steep material validation use correctly rounded trigonometry.
 Clients, servers and tools need the [native library with the worlddata domain](../native/README.md#world-data-domain)
 at run time. A NuGet publish for a supported RID picks it up from `KhaozEngine.Native`.
-Only comparison tests use the native tiles ABI to read original manifests and regions or publish
-detached region and catalog snapshots. The comparison reader adopts a single region or
-a whole load only after every requested region has been read back. A failure leaves the
-previously loaded objects and their identities intact.
+Only comparison tests use the native tiles ABI to read original manifests, regions and catalogs
+or publish detached snapshots. The comparison reader adopts each region or catalog request
+after the full readback succeeds. A failure preserves the previously loaded objects and
+catalog selection. Catalogs load separately in caller order. The comparison reader can
+reconstruct a streaming source and catalog from a retained lease after file removal.
 After the first publication, the comparison writer requires the previous commit for the same
 document and generation. It uses the retained catalog reference and frozen rows to keep an
 unchanged binding. A missing commit or missing selection for a complete catalog fails before

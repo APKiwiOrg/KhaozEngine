@@ -36,8 +36,9 @@ public sealed class TileTraceTests(ITestOutputHelper output)
         }
         Assert.Equal(File.ReadAllText(Path.Combine(FixtureRoot, "tiles.sha256")), Digests(commands, actual));
 
-        foreach (uint step in new uint[] { 3002, 3003, 3004 })
-            TileFormatParityTests.ReplayMigration(step);
+        TileFormatParityTests.CheckEngineInventory(document.RootElement);
+        foreach (var command in FormatCases(FixtureRoot).Where(c => c.Opcode == TileOpcode.Migration))
+            TileFormatParityTests.ReplayMigration(command.Step);
 
         var families = commands.Select((command, i) => (command.Opcode, actual[i].Bytes))
             .GroupBy(row => row.Opcode).ToDictionary(group => (uint)group.Key,

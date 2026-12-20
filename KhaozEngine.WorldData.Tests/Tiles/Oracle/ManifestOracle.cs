@@ -60,6 +60,11 @@ internal static class ManifestOracle
                     root["id"] = "migrated";
                     root["formatVersion"] = 999;
                     break;
+                case 6 when v == 0:
+                    break;
+                case 5 when v == 0:
+                    root["planeHeight"] = JsonNode.Parse("2.5");
+                    break;
                 case 3:
                     return Refused(31, migrationFrom: v, migrationTo: v + 1);
                 case 4:

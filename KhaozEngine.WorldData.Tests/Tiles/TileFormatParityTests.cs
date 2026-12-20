@@ -109,6 +109,7 @@ public sealed partial class TileFormatParityTests
     {
         string root = TileOracleRunner.FixtureRoot;
         using var inventory = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(root, "inventory.json")));
+        CheckEngineInventory(inventory.RootElement);
         var pins = inventory.RootElement.GetProperty("catalogSchemaOracle");
         string hash = pins.GetProperty("schemaSha256").GetString()!;
         Assert.Equal(SourceInventory.CatalogSchemaSources[0].Sha256, hash);
@@ -660,6 +661,8 @@ public sealed partial class TileFormatParityTests
     [InlineData(3002u)]
     [InlineData(3003u)]
     [InlineData(3004u)]
+    [InlineData(3005u)]
+    [InlineData(3006u)]
     public void MigrationBoundaryMatchesFrozenOrderAndCallbackIdentity(uint step) => ReplayMigration(step);
 
     internal static void ReplayMigration(uint step)
@@ -709,7 +712,7 @@ public sealed partial class TileFormatParityTests
     private static TileCommand Case(uint step) =>
         Assert.Single(TileOracleRunner.FormatCases(TileOracleRunner.FixtureRoot), command => command.Step == step);
 
-    private static TileWorldLoadOptions Options(byte action, JsonException sentinel)
+    internal static TileWorldLoadOptions Options(byte action, JsonException sentinel)
     {
         var options = new TileWorldLoadOptions();
         int caller = Environment.CurrentManagedThreadId;
@@ -739,6 +742,12 @@ public sealed partial class TileFormatParityTests
                 break;
             case 4:
                 options.RegisterMigration(0, _ => throw sentinel);
+                break;
+            case 5:
+                options.RegisterMigration(0, root => { root["planeHeight"] = 2.5f; return root; });
+                break;
+            case 6:
+                options.RegisterMigration(0, root => root);
                 break;
         }
         return options;

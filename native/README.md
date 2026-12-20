@@ -1468,6 +1468,34 @@ refusals and migration callbacks. Native publication and admission contracts hav
 because they have no managed file-format equivalent. The test gates validate the single `KETT`
 record attached to each runner and the named companion results before printing the verified record.
 
+The two little-endian streams start with `KETT`, the schema version, the 20 raw bytes of the
+control commit and a common step count. A command carries a step, opcode and byte-counted payload.
+Each result repeats the step and gives the field count. Each field has an id, type, presence flag,
+byte length and value. Types and presence use one byte each. Other framing integers use four.
+An absent field has no payload. Scalar text is strict UTF-8. Type `0x10` preserves literal UTF-16LE
+code units without a BOM, including unpaired surrogates. Floating-point values preserve their bits
+and the sign of zero. Only generated NaNs use a canonical representation in the digest.
+The [digest list](tests/fixtures/tiles/tiles.sha256) covers each result frame, each family's frames
+and the whole ordered sequence, excluding file headers. World data uses the scalar HACL* SHA-256
+implementation. The [vendor pin](third_party/README.md) and [file checksums](third_party/hacl/files.sha256)
+identify the source. The [worlddata notices](notices/worlddata.json) include the attribution and
+both licence files.
+
+The [format comparison](../KhaozEngine.WorldData.Tests/Tiles/TileFormatCorpus.cs) checks the original
+format 1 reader and a trusted live publication against frozen control rows and a separately loaded
+managed world. It removes the reader's input copy before reconstructing a streaming source. Forced
+saves go to empty directories. Dirty-only saves start from separate copies so clean files and
+markers in unloaded regions can survive. The [fixture inventory](tests/fixtures/tiles/inventory.json)
+names the public inputs, migration callbacks, expected rows and save checks. Standalone prefab
+files stay in the managed tests.
+
+For a local corpus, the diagnostic `TilePrivateCorpusTests.CompareSuppliedCorpus` takes absolute
+paths in `M5_TILE_CORPUS` and `M5_TILE_OUT`. Supply a readable tree containing at least one
+`world.json` and its regions and catalogs, with no links. Use a new output path outside the input
+tree. The diagnostic writes the compared trees and a `receipt.json` with relative paths, source
+bytes, hashes, decoded rows, validation findings and identities. Keep that output with the input's
+private evidence. The normal test runs exclude diagnostics.
+
 The internal JSON reader checks syntax with a [shared token reader](src/worlddata/json/token_reader.cpp)
 before yyjson builds the document. It follows System.Text.Json with comments skipped, trailing
 commas allowed and a maximum depth of 64. Only whitespace can separate a property name from its

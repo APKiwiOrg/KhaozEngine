@@ -24,8 +24,13 @@ output storage without overwriting the shared bytes.
 
 The first internal comparison request starts tracking and creates the document's native
 mirror on demand. Ordinary queries, edits, loads and saves stay on the managed document.
-A reader compares the requested fields against one immutable publication. A full publication
-can serve a narrower request, but that borrow can access only the requested data. Repeating
+Each document owns its mirror and residency journal. A comparison borrows one immutable
+version for admission, copy-out and identity reads. Computing the comparison digest leaves
+the document's layer arrays, tag order and dirty flags alone. A direct array or list edit
+on a clean region is visible to the next comparison. A normal save can still reuse that
+region's previous file until the region is marked dirty or the save is forced.
+
+A full publication can serve a narrower request, but that borrow can access only the requested data. Repeating
 an unchanged partial request also avoids the writer lock. For example, a pending unloaded
 region can prevent global resident enumeration while a catalog read remains valid.
 Changing partial coverage requires a fresh comparison.

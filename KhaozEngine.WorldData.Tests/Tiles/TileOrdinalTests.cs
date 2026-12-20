@@ -18,13 +18,18 @@ public sealed class TileOrdinalTests
             new Dictionary<string, string?> { ["DOTNET_SYSTEM_GLOBALIZATION_INVARIANT"] = "1" }, null, "tile-ordinal");
 }
 
-internal static class TileOrdinalProbe
+internal static class TileTestProcess
 {
     public static async Task<int> Main(string[] args)
     {
-        if (args is not ["tile-ordinal"]) return 2;
         try
         {
+            if (args is ["tile-managed-height"])
+            {
+                TileFormatParityTests.ReadManagedHeight();
+                return 0;
+            }
+            if (args is not ["tile-ordinal"]) return 2;
             Assert.Equal(10, Environment.Version.Major);
             Assert.Equal(CultureInfo.InvariantCulture, Assert.Single(CultureInfo.GetCultures(CultureTypes.AllCultures)));
             await CheckFold();

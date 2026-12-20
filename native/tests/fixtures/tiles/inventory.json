@@ -33,7 +33,7 @@
       "opcode": 4,
       "first": 3000,
       "last": 3999,
-      "commonCount": 1,
+      "commonCount": 3,
       "pendingCount": 3
     },
     {
@@ -197,8 +197,160 @@
       "pendingCount": 0
     }
   ],
-  "commonCount": 428,
-  "formatCasesSha256": "d26e8bae9a480aa4e6a7d94968e866f9c76e15be512c85400ba313e5ed0eb469",
+  "commonCount": 430,
+  "engineFormat": {
+    "files": [
+      "cases.json",
+      "catalog-a.json",
+      "catalog-b.json",
+      "catalog-c.json",
+      "legacy.json",
+      "metadata.json",
+      "regions/r_-1_0.json",
+      "schema-cases.json",
+      "world.json"
+    ],
+    "input": "format1/cases.json and schema-cases.json supply bytes. Matching common and pending steps carry expected fields or typed refusals.",
+    "families": [
+      {
+        "id": "manifest",
+        "first": 2001,
+        "last": 2042,
+        "projection": "header",
+        "sources": [
+          "TileWorldManifestRefusalTests",
+          "TileWorldFileTests"
+        ]
+      },
+      {
+        "id": "migration",
+        "first": 3001,
+        "last": 3006,
+        "projection": "prepared header or callback failure",
+        "sources": [
+          "TileWorldFileTests",
+          "TileWorldManifestRefusalTests"
+        ]
+      },
+      {
+        "id": "metadata",
+        "first": 4001,
+        "last": 4069,
+        "projection": "streaming index and settings",
+        "sources": [
+          "TileFoliageLayerPersistenceTests",
+          "TileFoliageLayerRefusalTests",
+          "TileWorldClearanceSettingsTests",
+          "TileWorldSourceTests"
+        ]
+      },
+      {
+        "id": "region",
+        "first": 5001,
+        "last": 5105,
+        "projection": "raw hash and detached layers, objects and markers",
+        "sources": [
+          "TileWorldFileTests"
+        ]
+      },
+      {
+        "id": "schema",
+        "first": 6001,
+        "last": 6127,
+        "projection": "ordered findings",
+        "sources": [
+          "TileWorldSchemaTests",
+          "TileWorldCatalogsTests"
+        ]
+      },
+      {
+        "id": "catalog",
+        "first": 6201,
+        "last": 6255,
+        "projection": "ordered sources and effective catalog",
+        "sources": [
+          "TileWorldCatalogsTests",
+          "GroundMaterialSteepTests",
+          "GroundMaterialReliefTests",
+          "TileCollisionBoxCatalogTests"
+        ]
+      },
+      {
+        "id": "identity",
+        "first": 8001,
+        "last": 8007,
+        "projection": "scheme 2",
+        "sources": [
+          "TileWorldHashTests"
+        ]
+      }
+    ],
+    "migrations": [
+      {
+        "step": 3001,
+        "from": -1,
+        "action": 1,
+        "outcome": "replace, set id, accept"
+      },
+      {
+        "step": 3002,
+        "from": -1,
+        "action": 2,
+        "outcome": "replace, ManifestMigrationMissing at 0"
+      },
+      {
+        "step": 3003,
+        "from": 0,
+        "action": 3,
+        "outcome": "ManifestMigrationReturnedNull"
+      },
+      {
+        "step": 3004,
+        "from": 0,
+        "action": 4,
+        "outcome": "same callback exception"
+      },
+      {
+        "step": 3005,
+        "from": 0,
+        "action": 5,
+        "outcome": "set plane height, accept"
+      },
+      {
+        "step": 3006,
+        "from": 0,
+        "action": 6,
+        "outcome": "return unchanged, accept"
+      }
+    ],
+    "saves": [
+      {
+        "id": "canonical",
+        "source": "CanonicalWorld",
+        "outcome": "forced and dirty-only equal source"
+      },
+      {
+        "id": "migrated",
+        "source": "3005 with body 5105",
+        "outcome": "forced equals control, clean body reused"
+      },
+      {
+        "id": "normalized",
+        "source": "5001",
+        "outcome": "null marker key refused, planes alone normalize on forced save"
+      },
+      {
+        "id": "streaming",
+        "source": "CanonicalWorld",
+        "outcome": "clean edits, dirty save, unload, failed load and save, delete, restore"
+      }
+    ],
+    "managedOnly": [
+      "TileWorldFileTests.Loaded_layers_keep_the_source_plane_and_layer_on_refusal(prefab=true)",
+      "TilePrefabTests standalone TilePrefabFile reads and writes"
+    ]
+  },
+  "formatCasesSha256": "61f3eb01267c5afbd6a780164d12bd39105b3cc48ead8c39107bad11cd28164a",
   "oracleApi": {
     "portableMath": [
       "PortableMath.Sin(System.Single)",
@@ -243,7 +395,7 @@
     "substitutions": [
       "TileWorldManifest -\u003E Header, TileWorldManifestRegion -\u003E Region, TileWorldManifestMarker -\u003E Marker",
       "Lists -\u003E ordered arrays, File.ReadAllText -\u003E StreamReader over raw fixture bytes",
-      "Registered callbacks -\u003E fixed fixture steps, TileWorldException -\u003E typed rows",
+      "Registered callbacks -\u003E fixed fixture steps including format 0 planeHeight = 2.5 and pass-through, TileWorldException -\u003E typed rows",
       "InvalidOperationException at root lookup or node serialization -\u003E untyped Unicode failure"
     ]
   },
@@ -645,6 +797,8 @@
     "steps": [
       2002,
       3001,
+      3005,
+      3006,
       4001,
       4002,
       4003,
@@ -922,7 +1076,11 @@
       "refusal": "TilePatchTests.PartialHeightRefusalRetainsFieldAcrossShortRetryAndReleasesEvenWhenTranslationFails",
       "lineage": "TilePatchTests.EqualGenerationsAndEqualCatalogsDoNotSubstituteForRetainedOwner",
       "missing": "TileFormatParityTests.ReuseAndMissPrecedeFileIoAndFailedLoadKeepsThePublishedBody",
-      "owner": "TileFormatParityTests.DuplicateOwnerWinsBeforeBrokenThirdCatalog"
+      "owner": "TileFormatParityTests.DuplicateOwnerWinsBeforeBrokenThirdCatalog",
+      "canonical": "TileFormatParityTests.CanonicalTreeSurvivesIndependentReconstruction",
+      "migrated": "TileFormatParityTests.LegacyTreeRestoresPlaneHeightBeforeReconstruction",
+      "normalized": "TileFormatParityTests.NoncanonicalLayersNormalizeOnForcedSave",
+      "streaming": "TileFormatParityTests.ComparisonReadsPreserveDirtyOnlySavesAndRollback"
     },
     "native": {
       "scope": "TilesPatch",
@@ -1429,6 +1587,28 @@
       "nativeInput": "{\n  \u0022FormatVersion\u0022: 747,\n  \u0022formatVersion\u0022: 1,\n  \u0022id\u0022: \u0022migrated\u0022\n}",
       "input": "017b22666f726d617456657273696f6e223a2d312c226964223a226265666f7265227d",
       "expected": "b90b00000d0000000100000004010400000001000000020000000b01080000006d69677261746564030000000b0100000000040000000901040000000000803f05000000070104000000040000000600000009010400000000004040070000000801080000000100000000000000080000000401040000000000000009000000040104000000000000000a00000004010400000000000000c900000002010100000001ca0000000b01440000007b0a202022466f726d617456657273696f6e223a203734372c0a202022666f726d617456657273696f6e223a20312c0a2020226964223a20226d69677261746564220a7dcb0000000b010a000000776f726c642e6a736f6e"
+    },
+    {
+      "step": 3005,
+      "opcode": 4,
+      "executingSides": [
+        "managed",
+        "native-header"
+      ],
+      "nativeInput": "{\n  \u0022formatVersion\u0022: 1,\n  \u0022id\u0022: \u0022stream\u0022,\n  \u0022planeCount\u0022: 1,\n  \u0022nextObjectId\u0022: 8,\n  \u0022catalogPaths\u0022: [\n    \u0022catalog-a.json\u0022,\n    \u0022catalog-b.json\u0022\n  ],\n  \u0022regions\u0022: [\n    {\n      \u0022rx\u0022: 0,\n      \u0022rz\u0022: 0,\n      \u0022hash\u0022: \u00227a251f4fa75695c809a343235cf0d9f857f83370fd4d4726a87d8e44bf042d42\u0022\n    }\n  ],\n  \u0022markers\u0022: [\n    {\n      \u0022name\u0022: \u0022start\u0022,\n      \u0022x\u0022: 4,\n      \u0022tags\u0022: [\n        \u0022home\u0022\n      ]\n    }\n  ],\n  \u0022planeHeight\u0022: 2.5\n}",
+      "input": "057b0a202022666f726d617456657273696f6e223a20302c0a2020226964223a202273747265616d222c0a202022706c616e65436f756e74223a20312c0a2020226e6578744f626a6563744964223a20382c0a202022636174616c6f675061746873223a205b22636174616c6f672d612e6a736f6e222c2022636174616c6f672d622e6a736f6e225d2c0a202022726567696f6e73223a205b0a202020207b227278223a20302c2022727a223a20302c202268617368223a202237613235316634666137353639356338303961333433323335636630643966383537663833333730666434643437323661383764386534346266303432643432227d0a20205d2c0a2020226d61726b657273223a205b7b226e616d65223a20227374617274222c202278223a20342c202274616773223a205b22686f6d65225d7d5d0a7d0a",
+      "expected": "bd0b00001a0000000100000004010400000001000000020000000b010600000073747265616d030000000b0100000000040000000901040000000000803f05000000070104000000010000000600000009010400000000002040070000000801080000000800000000000000080000000401040000000200000009000000040104000000010000000a000000040104000000010000000b0000000b010e000000636174616c6f672d612e6a736f6e0b0000000b010e000000636174616c6f672d622e6a736f6e0c000000010101000000010d000000070104000000000000000e000000070104000000000000000f0000000b0140000000376132353166346661373536393563383039613334333233356366306439663835376638333337306664346434373236613837643865343462663034326434321000000001010100000001110000000b010500000073746172741200000007010400000004000000130000000701040000000000000014000000070104000000000000001500000004010400000001000000160000000b0104000000686f6d65c900000002010100000001ca0000000b01a70100007b0a202022666f726d617456657273696f6e223a20312c0a2020226964223a202273747265616d222c0a202022706c616e65436f756e74223a20312c0a2020226e6578744f626a6563744964223a20382c0a202022636174616c6f675061746873223a205b0a2020202022636174616c6f672d612e6a736f6e222c0a2020202022636174616c6f672d622e6a736f6e220a20205d2c0a202022726567696f6e73223a205b0a202020207b0a202020202020227278223a20302c0a20202020202022727a223a20302c0a2020202020202268617368223a202237613235316634666137353639356338303961333433323335636630643966383537663833333730666434643437323661383764386534346266303432643432220a202020207d0a20205d2c0a2020226d61726b657273223a205b0a202020207b0a202020202020226e616d65223a20227374617274222c0a2020202020202278223a20342c0a2020202020202274616773223a205b0a202020202020202022686f6d65220a2020202020205d0a202020207d0a20205d2c0a202022706c616e65486569676874223a20322e350a7dcb0000000b010a000000776f726c642e6a736f6e"
+    },
+    {
+      "step": 3006,
+      "opcode": 4,
+      "executingSides": [
+        "managed",
+        "native-header"
+      ],
+      "nativeInput": "{\n  \u0022formatVersion\u0022: 1,\n  \u0022id\u0022: \u0022stream\u0022,\n  \u0022planeCount\u0022: 1,\n  \u0022nextObjectId\u0022: 8,\n  \u0022catalogPaths\u0022: [\n    \u0022catalog-a.json\u0022,\n    \u0022catalog-b.json\u0022\n  ],\n  \u0022regions\u0022: [\n    {\n      \u0022rx\u0022: 0,\n      \u0022rz\u0022: 0,\n      \u0022hash\u0022: \u00227a251f4fa75695c809a343235cf0d9f857f83370fd4d4726a87d8e44bf042d42\u0022\n    }\n  ],\n  \u0022markers\u0022: [\n    {\n      \u0022name\u0022: \u0022start\u0022,\n      \u0022x\u0022: 4,\n      \u0022tags\u0022: [\n        \u0022home\u0022\n      ]\n    }\n  ]\n}",
+      "input": "067b0a202022666f726d617456657273696f6e223a20302c0a2020226964223a202273747265616d222c0a202022706c616e65436f756e74223a20312c0a2020226e6578744f626a6563744964223a20382c0a202022636174616c6f675061746873223a205b22636174616c6f672d612e6a736f6e222c2022636174616c6f672d622e6a736f6e225d2c0a202022726567696f6e73223a205b0a202020207b227278223a20302c2022727a223a20302c202268617368223a202237613235316634666137353639356338303961333433323335636630643966383537663833333730666434643437323661383764386534346266303432643432227d0a20205d2c0a2020226d61726b657273223a205b7b226e616d65223a20227374617274222c202278223a20342c202274616773223a205b22686f6d65225d7d5d0a7d0a",
+      "expected": "be0b00001a0000000100000004010400000001000000020000000b010600000073747265616d030000000b0100000000040000000901040000000000803f05000000070104000000010000000600000009010400000000004040070000000801080000000800000000000000080000000401040000000200000009000000040104000000010000000a000000040104000000010000000b0000000b010e000000636174616c6f672d612e6a736f6e0b0000000b010e000000636174616c6f672d622e6a736f6e0c000000010101000000010d000000070104000000000000000e000000070104000000000000000f0000000b0140000000376132353166346661373536393563383039613334333233356366306439663835376638333337306664346434373236613837643865343462663034326434321000000001010100000001110000000b010500000073746172741200000007010400000004000000130000000701040000000000000014000000070104000000000000001500000004010400000001000000160000000b0104000000686f6d65c900000002010100000001ca0000000b01910100007b0a202022666f726d617456657273696f6e223a20312c0a2020226964223a202273747265616d222c0a202022706c616e65436f756e74223a20312c0a2020226e6578744f626a6563744964223a20382c0a202022636174616c6f675061746873223a205b0a2020202022636174616c6f672d612e6a736f6e222c0a2020202022636174616c6f672d622e6a736f6e220a20205d2c0a202022726567696f6e73223a205b0a202020207b0a202020202020227278223a20302c0a20202020202022727a223a20302c0a2020202020202268617368223a202237613235316634666137353639356338303961333433323335636630643966383537663833333730666434643437323661383764386534346266303432643432220a202020207d0a20205d2c0a2020226d61726b657273223a205b0a202020207b0a202020202020226e616d65223a20227374617274222c0a2020202020202278223a20342c0a2020202020202274616773223a205b0a202020202020202022686f6d65220a2020202020205d0a202020207d0a20205d0a7dcb0000000b010a000000776f726c642e6a736f6e"
     },
     {
       "step": 4001,

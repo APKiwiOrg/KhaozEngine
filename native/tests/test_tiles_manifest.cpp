@@ -5,6 +5,7 @@
 #include "worlddata/json/json_reader.hpp"
 #include "worlddata/tiles/manifest.hpp"
 
+#include <array>
 #include <charconv>
 #include <cstdint>
 #include <fstream>
@@ -116,7 +117,8 @@ TEST_CASE("ManifestHeaderMatchesFrozenOriginalAndMigratedRows" * doctest::test_s
         const auto common = find(root, "common");
         REQUIRE(common.kind() == json::value_kind::array);
         std::uint32_t next = 2001;
-        bool migrated = false;
+        constexpr std::array migrations{3001U, 3005U, 3006U};
+        std::size_t migrated = 0;
         common.for_each_element([&](std::size_t, json::node entry) {
             const auto text = find(entry, "nativeInput");
             if (text.kind() == json::value_kind::missing)
@@ -130,18 +132,19 @@ TEST_CASE("ManifestHeaderMatchesFrozenOriginalAndMigratedRows" * doctest::test_s
             std::uint32_t step{};
             const auto result = std::from_chars(step_text.data(), step_text.data() + step_text.size(), step);
             REQUIRE(result.ec == std::errc{});
-            const auto tag = step == 3001 ? manifest_input_tag::migrated_original : manifest_input_tag::original;
+            const auto tag = find(entry, "opcode").number_text() == "4" ? manifest_input_tag::migrated_original
+                                                                        : manifest_input_tag::original;
             if (tag == manifest_input_tag::original) {
                 REQUIRE(step == next++);
             } else {
-                REQUIRE_FALSE(migrated);
-                migrated = true;
+                REQUIRE(step == migrations.at(migrated));
+                ++migrated;
             }
             const auto expected = unhex(find(entry, "expected").string());
             replay_header(scope, step, {tag, text.string(), "world.json"}, expected);
         });
         CHECK(next == 2043);
-        CHECK(migrated);
+        CHECK(migrated == migrations.size());
     }));
 }
 

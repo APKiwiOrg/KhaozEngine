@@ -79,6 +79,7 @@ TEST_CASE("TileWorld commands match the frozen portable trace" * doctest::test_s
     REQUIRE_FALSE(commands.empty());
     REQUIRE(commands.size() == frames.size());
     row_sink sink;
+    const auto legacy = fixture("format1/legacy.json");
     std::pair<std::size_t, std::string> kernel;
     const bool parsed = json::reader::read(inventory, [&](const fp::FpScope& scope, json::node root) {
         const auto entries = member(root, "common");
@@ -91,6 +92,11 @@ TEST_CASE("TileWorld commands match the frozen portable trace" * doctest::test_s
             REQUIRE(member(entry, "opcode").number_text() == std::to_string(input.opcode));
             REQUIRE(frames.at(i).step == input.step);
             REQUIRE((i == 0 || input.step > commands[i - 1].step));
+            if (input.step == 3005 || input.step == 3006) {
+                REQUIRE(input.payload.size() == legacy.size() + 1);
+                REQUIRE(std::to_integer<unsigned>(input.payload.front()) == input.step - 3000);
+                REQUIRE(copy_bytes(input.payload.subspan(1)) == legacy);
+            }
             replay_format({scope, input, frames.at(i), entry, canonical}, sink);
         });
         kernel = scope_frames(root);
@@ -99,6 +105,7 @@ TEST_CASE("TileWorld commands match the frozen portable trace" * doctest::test_s
 
     const std::array required{1U, 3U, 4U, 5U, 6U, 7U, 8U, 9U, 11U, 12U, 13U, 14U};
     REQUIRE(sink.families.size() == required.size());
+    REQUIRE(sink.families.at(4).first == 3);
     std::ostringstream receipt;
     receipt << R"(KETT {"schema":)" << schema << R"(,"inventory":")" << digest(inventory)
             << R"(","side":"native","case":"worlddata.TilesTrace","families":{)";

@@ -12,17 +12,24 @@ namespace KhaozEngine.Tests.Native;
 
 public static class NativeTestProcess
 {
-    public static async Task<string> Run(Assembly entryAssembly, IReadOnlyDictionary<string, string?> environment,
-        string? nativeFixture, params string[] args)
+    public static Task<string> Run(Assembly entryAssembly, IReadOnlyDictionary<string, string?> environment,
+        string? nativeFixture, params string[] args) =>
+        RunChild(entryAssembly, environment, nativeFixture, nativeFixture is not null, args);
+
+    public static Task<string> RunWithoutLibrary(Assembly entryAssembly, params string[] args) =>
+        RunChild(entryAssembly, new Dictionary<string, string?>(), null, true, args);
+
+    private static async Task<string> RunChild(Assembly entryAssembly, IReadOnlyDictionary<string, string?> environment,
+        string? nativeFixture, bool isolate, string[] args)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
-        DirectoryInfo? isolated = nativeFixture is null ? null : Directory.CreateTempSubdirectory("ke-native-test-");
+        DirectoryInfo? isolated = isolate ? Directory.CreateTempSubdirectory("ke-native-test-") : null;
         try
         {
             string output = AppContext.BaseDirectory;
             if (isolated is not null)
             {
-                StageFixture(output, isolated.FullName, nativeFixture!);
+                StageFixture(output, isolated.FullName, nativeFixture);
                 output = isolated.FullName;
             }
 
@@ -69,7 +76,7 @@ public static class NativeTestProcess
         }
     }
 
-    private static void StageFixture(string output, string destination, string fixture)
+    private static void StageFixture(string output, string destination, string? fixture)
     {
         string library = LibraryFile("khaoz_native");
         foreach (string file in Directory.EnumerateFiles(output))
@@ -83,7 +90,7 @@ public static class NativeTestProcess
             foreach (string file in Directory.EnumerateFiles(originalAssets))
                 if (Path.GetFileName(file) != library)
                     File.Copy(file, Path.Combine(asset, Path.GetFileName(file)));
-        File.Copy(fixture, Path.Combine(asset, library));
+        if (fixture is not null) File.Copy(fixture, Path.Combine(asset, library));
     }
 
     public static string LibraryFile(string name) => OperatingSystem.IsWindows() ? name + ".dll"

@@ -60,7 +60,7 @@ internal static class TileOracleRunner
     [
         .. TileOracleInput.Common(),
         .. FormatCases(root ?? FixtureRoot).Concat(LiveOracle.Cases())
-            .Where(c => c.Opcode != TileOpcode.Migration || c.Step == 3001).OrderBy(c => c.Step),
+            .Where(c => c.Opcode != TileOpcode.Migration || HasNativeHeaderInput(c)).OrderBy(c => c.Step),
         .. ResidencyOracle.Cases(),
     ];
 
@@ -142,7 +142,7 @@ internal static class TileOracleRunner
         foreach (TileCommand command in TileOracleInput.W0cCases())
             yield return command;
         foreach (TileCommand command in FormatCases(root))
-            if (command.Opcode == TileOpcode.Migration && command.Step != 3001)
+            if (command.Opcode == TileOpcode.Migration && !HasNativeHeaderInput(command))
                 yield return command;
         foreach (TileCommand command in PublicationOracle.Cases())
             yield return command;
@@ -197,7 +197,8 @@ internal static class TileOracleRunner
         command.Opcode == TileOpcode.Catalog && command.Step >= CatalogOracle.First;
 
     internal static bool OriginalReadback(TileCommand command) =>
-        command.Opcode is TileOpcode.Metadata or TileOpcode.Region || command.Step is 2002 or 3001;
+        command.Opcode is TileOpcode.Metadata or TileOpcode.Region || command.Step == 2002 ||
+        command.Opcode == TileOpcode.Migration && HasNativeHeaderInput(command);
 
     internal static string[] ExecutingSides(TileCommand command) =>
         command.Opcode == TileOpcode.Protocol ? ["managed", "native"] :
@@ -216,7 +217,7 @@ internal static class TileOracleRunner
             : ["managed"];
 
     internal static bool HasNativeHeaderInput(TileCommand command) =>
-        command.Opcode == TileOpcode.Manifest || command.Step == 3001;
+        command.Opcode == TileOpcode.Manifest || command.Step is 3001 or 3005 or 3006;
 
     internal static string? NativeHeaderInput(TileCommand command)
     {

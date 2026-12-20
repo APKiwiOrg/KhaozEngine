@@ -95,6 +95,7 @@ public sealed class TileOracleGeneration
                 pendingCount = pending.Count(command => command.Opcode == opcode),
             }),
             commonCount = common.Length,
+            engineFormat = EngineFormatInventory(root),
             formatCasesSha256 = TileOracleRunner.Hash(File.ReadAllBytes(Path.Combine(fixtures, "format1", "cases.json"))),
             oracleApi = new
             {
@@ -115,7 +116,7 @@ public sealed class TileOracleGeneration
                 {
                     "TileWorldManifest -> Header, TileWorldManifestRegion -> Region, TileWorldManifestMarker -> Marker",
                     "Lists -> ordered arrays, File.ReadAllText -> StreamReader over raw fixture bytes",
-                    "Registered callbacks -> fixed fixture steps, TileWorldException -> typed rows",
+                    "Registered callbacks -> fixed fixture steps including format 0 planeHeight = 2.5 and pass-through, TileWorldException -> typed rows",
                     "InvalidOperationException at root lookup or node serialization -> untyped Unicode failure",
                 },
             },
@@ -284,6 +285,10 @@ public sealed class TileOracleGeneration
                     lineage = "TilePatchTests.EqualGenerationsAndEqualCatalogsDoNotSubstituteForRetainedOwner",
                     missing = "TileFormatParityTests.ReuseAndMissPrecedeFileIoAndFailedLoadKeepsThePublishedBody",
                     owner = "TileFormatParityTests.DuplicateOwnerWinsBeforeBrokenThirdCatalog",
+                    canonical = "TileFormatParityTests.CanonicalTreeSurvivesIndependentReconstruction",
+                    migrated = "TileFormatParityTests.LegacyTreeRestoresPlaneHeightBeforeReconstruction",
+                    normalized = "TileFormatParityTests.NoncanonicalLayersNormalizeOnForcedSave",
+                    streaming = "TileFormatParityTests.ComparisonReadsPreserveDirtyOnlySavesAndRollback",
                 },
                 native = new
                 {
@@ -314,6 +319,67 @@ public sealed class TileOracleGeneration
         File.WriteAllBytes(Path.Combine(destination.FullName, "tiles.trace"), trace);
         File.WriteAllBytes(Path.Combine(destination.FullName, "tiles.expected"), expected);
         File.WriteAllText(Path.Combine(destination.FullName, "tiles.sha256"), digests);
+    }
+
+    private static object EngineFormatInventory(string root)
+    {
+        string[] shipped = Git("-C", root, "ls-files", "--", "*world.json", "*/regions/r_*.json", "*tileworld*.json",
+            "KhaozEngine.TileWorld.Tests/*.json").Split('\n');
+        Assert.Equal(new[]
+        {
+            "KhaozEngine.TileWorld/tileworld.catalog.schema.json",
+            "native/tests/fixtures/tiles/format1/regions/r_-1_0.json",
+            "native/tests/fixtures/tiles/format1/world.json",
+        }, shipped);
+
+        const string tests = "KhaozEngine.TileWorld.Tests/TileWorld/";
+        Assert.Equal(new[] { tests + "TileWorldFileTests.cs:1", tests + "TileWorldManifestRefusalTests.cs:2" },
+            Git("-C", root, "grep", "-c", "-F", "RegisterMigration(", "--", tests + "*.cs").Split('\n'));
+        Assert.Equal(new[] { tests + "TilePrefabTests.cs", tests + "TileWorldFileTests.cs" },
+            Git("-C", root, "grep", "-l", "-F", "TilePrefabFile.", "--", tests + "*.cs").Split('\n'));
+
+        return new
+        {
+            files = new[] { "cases.json", "catalog-a.json", "catalog-b.json", "catalog-c.json", "legacy.json",
+                "metadata.json", "regions/r_-1_0.json", "schema-cases.json", "world.json" },
+            input = "format1/cases.json and schema-cases.json supply bytes. Matching common and pending steps carry expected fields or typed refusals.",
+            families = new[]
+            {
+                Family("manifest", 2001, 2042, "header", "TileWorldManifestRefusalTests", "TileWorldFileTests"),
+                Family("migration", 3001, 3006, "prepared header or callback failure", "TileWorldFileTests", "TileWorldManifestRefusalTests"),
+                Family("metadata", 4001, 4069, "streaming index and settings", "TileFoliageLayerPersistenceTests",
+                    "TileFoliageLayerRefusalTests", "TileWorldClearanceSettingsTests", "TileWorldSourceTests"),
+                Family("region", 5001, 5105, "raw hash and detached layers, objects and markers", "TileWorldFileTests"),
+                Family("schema", 6001, 6127, "ordered findings", "TileWorldSchemaTests", "TileWorldCatalogsTests"),
+                Family("catalog", 6201, 6255, "ordered sources and effective catalog", "TileWorldCatalogsTests",
+                    "GroundMaterialSteepTests", "GroundMaterialReliefTests", "TileCollisionBoxCatalogTests"),
+                Family("identity", 8001, 8007, "scheme 2", "TileWorldHashTests"),
+            },
+            migrations = new[]
+            {
+                new { step = 3001, from = -1, action = 1, outcome = "replace, set id, accept" },
+                new { step = 3002, from = -1, action = 2, outcome = "replace, ManifestMigrationMissing at 0" },
+                new { step = 3003, from = 0, action = 3, outcome = "ManifestMigrationReturnedNull" },
+                new { step = 3004, from = 0, action = 4, outcome = "same callback exception" },
+                new { step = 3005, from = 0, action = 5, outcome = "set plane height, accept" },
+                new { step = 3006, from = 0, action = 6, outcome = "return unchanged, accept" },
+            },
+            saves = new[]
+            {
+                new { id = "canonical", source = "CanonicalWorld", outcome = "forced and dirty-only equal source" },
+                new { id = "migrated", source = "3005 with body 5105", outcome = "forced equals control, clean body reused" },
+                new { id = "normalized", source = "5001", outcome = "null marker key refused, planes alone normalize on forced save" },
+                new { id = "streaming", source = "CanonicalWorld", outcome = "clean edits, dirty save, unload, failed load and save, delete, restore" },
+            },
+            managedOnly = new[]
+            {
+                "TileWorldFileTests.Loaded_layers_keep_the_source_plane_and_layer_on_refusal(prefab=true)",
+                "TilePrefabTests standalone TilePrefabFile reads and writes",
+            },
+        };
+
+        static object Family(string id, int first, int last, string projection, params string[] sources) =>
+            new { id, first, last, projection, sources };
     }
 
     private static void CheckInventory(TileCommand[] common, TileCommand[] pending)

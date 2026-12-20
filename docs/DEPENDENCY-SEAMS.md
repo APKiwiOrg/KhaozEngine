@@ -1198,8 +1198,9 @@ changes and product stamps to other native domains through
 [`khaoz/worlddata/read.hpp`](../native/src/worlddata/include/khaoz/worlddata/read.hpp).
 The renderer reads terrain chunk samples through this C++ interface.
 The [`worldstore`](../native/include/khaoz/khaoz_worldstore.h),
-[`worldmath`](../native/include/khaoz/khaoz_worldmath.h) and
-[`terrain`](../native/include/khaoz/khaoz_terrain.h) areas are its C ABI.
+[`worldmath`](../native/include/khaoz/khaoz_worldmath.h),
+[`terrain`](../native/include/khaoz/khaoz_terrain.h) and comparison-only
+[`tiles`](../native/include/khaoz/khaoz_tiles.h) areas form its C ABI.
 `KhaozEngine.Terrain` references `KhaozEngine.Native` for terrain sampling and document edits.
 CORE-MATH, yyjson, fast_float and HACL* are vendored in the native build.
 World data's [shared SHA-256 codec](../native/src/worlddata/common/sha256.hpp) uses the scalar HACL*

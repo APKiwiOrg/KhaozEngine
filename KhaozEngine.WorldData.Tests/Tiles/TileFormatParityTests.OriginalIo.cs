@@ -1,7 +1,10 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.Json;
+using System.Threading.Tasks;
 using System.Text.Json.Nodes;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Tests.Native;
@@ -231,5 +234,343 @@ public sealed partial class TileFormatParityTests
         Assert.NotNull(reopened.EnsureLoaded(default(RegionCoord)));
         Assert.Equal(expected, TileWorldHash.OfWorldAndCatalogs(reopened.Document, catalog));
         Assert.NotNull(reopened.EnsureLoaded(other));
+    }
+
+    internal static void CheckEngineInventory(JsonElement inventory)
+    {
+        var gate = inventory.GetProperty("engineFormat");
+        string root = FormatFile("");
+        Assert.Equal(gate.GetProperty("files").EnumerateArray().Select(name => name.GetString()),
+            TileFormatTree.FilesUnder(root).Select(file => TileFormatTree.Relative(root, file)).Order(StringComparer.Ordinal));
+        var families = gate.GetProperty("families").EnumerateArray().ToArray();
+        Assert.NotEmpty(families);
+        var commands = TileOracleRunner.FormatCases(TileOracleRunner.FixtureRoot);
+        Assert.Equal(families.SelectMany(family =>
+        {
+            int first = family.GetProperty("first").GetInt32();
+            return Enumerable.Range(first, family.GetProperty("last").GetInt32() - first + 1);
+        }), commands.Select(command => (int)command.Step));
+        Assert.Equal(gate.GetProperty("migrations").EnumerateArray().Select(item =>
+            (item.GetProperty("step").GetUInt32(), item.GetProperty("action").GetByte(), item.GetProperty("from").GetInt32())),
+            commands.Where(c => c.Opcode == TileOpcode.Migration).Select(c =>
+                (c.Step, c.Payload[0], (int)JsonNode.Parse(c.Payload[1..])!["formatVersion"]!)));
+        var companions = inventory.GetProperty("companions").GetProperty("managed");
+        foreach (var save in gate.GetProperty("saves").EnumerateArray())
+            Assert.StartsWith("TileFormatParityTests.", companions.GetProperty(save.GetProperty("id").GetString()!).GetString());
+        Assert.Equal(new[]
+        {
+            "TileWorldFileTests.Loaded_layers_keep_the_source_plane_and_layer_on_refusal(prefab=true)",
+            "TilePrefabTests standalone TilePrefabFile reads and writes",
+        }, gate.GetProperty("managedOnly").EnumerateArray().Select(name => name.GetString()));
+    }
+
+    [Fact]
+    public Task OrdinaryCornerHeightNeedsNoNativeLibrary() =>
+        NativeTestProcess.RunWithoutLibrary(typeof(TileFormatParityTests).Assembly, "tile-managed-height");
+
+    internal static void ReadManagedHeight()
+    {
+        Assert.False(NativeLibrary.TryLoad("khaoz_native", typeof(TileWorldDocument).Assembly,
+            DllImportSearchPath.SafeDirectories | DllImportSearchPath.AssemblyDirectory, out _));
+        var doc = new TileWorldDocument { PlaneCount = 2 };
+        var plane = doc.GetOrCreateRegion(default).Planes[0];
+        plane.Heights = new short[TileRegion.TileCount];
+        plane.Heights[0] = -123;
+        Assert.Equal(-123, doc.CornerHeightCm(0, 0, 0));
+        plane.Heights[0] = 51;
+        Assert.Equal(51, doc.CornerHeightCm(0, 0, 0));
+    }
+
+    private static string FormatFile(string name) => Path.Combine(TileOracleRunner.FixtureRoot, "format1", name);
+
+    private static void CopyCatalogs(string directory)
+    {
+        foreach (string name in new[] { CatalogOracle.A, CatalogOracle.B })
+            File.Copy(FormatFile(name), Path.Combine(directory, name));
+    }
+
+    private static string CanonicalWorld(string directory)
+    {
+        string root = TileFormatTree.Fresh(Path.Combine(directory, "source"));
+        var doc = new TileWorldDocument { Id = "canonical", PlaneCount = 3 };
+        doc.CatalogPaths.AddRange(["catalog-a.json", "catalog-b.json"]);
+        doc.GetOrCreateRegion(default);
+        doc.GetOrCreateRegion(new(1, 0));
+        doc.SetCornerHeightCm(10, 10, 0, 123);
+        doc.SetUnderlay(2, 2, 0, 2);
+        doc.SetOverlay(11, 11, 0, 9);
+        doc.SetOverlayShape(11, 11, 0, TileOverlayShape.DiagonalHalf);
+        doc.SetOverlayRotation(11, 11, 0, 3);
+        doc.SetSettings(12, 12, 0, TileSettings.Indoors);
+        doc.GetRegion(default)!.Planes[2].Heights = new short[TileRegion.TileCount];
+        doc.SetUnderlay(70, 5, 1, 2);
+        doc.AddObject("A", 3, 4, 0, 1, ["z", "a", "z"]);
+        doc.AddObject("B", 65, 4, 0, 2);
+        doc.SetMarker("spawn", 8, 8, 0, ["player"]);
+        doc.SetMarker("dock", 65, 5, 0, ["z", "a"]);
+        doc.SetFoliageLayer(new("grass", 0, -2, -3, 0.5f, 2, 1, [0, 255], 91, 0.4f, 0.7f, 1.2f,
+            -0.04f, [new("A", 3), new("B", 1)], [2, 9]));
+        doc.SetClearance(new("meshes", 0.25f, "waiver", [new("gate", ["z", "a"], ["b"], 0.125f)]));
+        TileWorldFile.Save(doc, root, force: true);
+        CopyCatalogs(root);
+        Assert.Equal(123, doc.CornerHeightCm(10, 10, 0));
+        Assert.Null(doc.TileTracking);
+        return root;
+    }
+
+    [NativeFact]
+    public void CanonicalTreeSurvivesIndependentReconstruction()
+    {
+        using var temp = new ManifestFile([]);
+        string input = CanonicalWorld(temp.Directory);
+        var source = TileFormatTree.Capture(input, worldOnly: true);
+        var world = Assert.Single(TileFormatCorpus.Compare(input, Path.Combine(temp.Directory, "output")).Worlds);
+        Assert.Empty(world.Validation);
+        Assert.Equal(new[] { CatalogOracle.A, CatalogOracle.B }, world.CatalogFiles.Select(file => file.Path));
+        Assert.Equal(new[]
+        {
+            "8b4522673489d21ce9f34b38a54659ebaa3eae594b06926854d74eafe41c6dc1",
+            "a3848154cc347a4e27f2c128df7422eba60cc5a10d18dbb3ec0467879680a015",
+            "ce54381265714c25e4c620b420226f916d551e8b9413ecf96f71beb9bf9b37ea",
+        }, source.Files.Select(file => file.Sha256));
+        Assert.Equal(source.Files.Select(f => f.Bytes), world.Forced.Select(f => f.Bytes));
+        Assert.Equal(source.Files.Select(f => f.Bytes), world.DirtyOnly.Select(f => f.Bytes));
+    }
+
+    [NativeFact]
+    public void LegacyTreeRestoresPlaneHeightBeforeReconstruction()
+    {
+        using var temp = new ManifestFile([]);
+        string input = TileFormatTree.Fresh(Path.Combine(temp.Directory, "source"));
+        CopyCatalogs(input);
+        File.Copy(FormatFile("legacy.json"), TileWorldFile.ManifestPath(input));
+        var region = Case(5105);
+        Directory.CreateDirectory(Path.Combine(input, "regions"));
+        File.WriteAllBytes(TileWorldFile.RegionPath(input, default), region.Payload[(4 + (int)region.Word(0))..]);
+        var control = Assert.Throws<TileWorldException>(() => TileWorldSource.Open(input));
+        var original = Assert.Throws<TileWorldException>(() => TileOriginalReader.Read(input, null));
+        Assert.Equal((TileWorldRefusal.ManifestMigrationMissing, 0, 1, TileWorldFile.ManifestPath(input)),
+            (control.Reason, control.MigrationFrom, control.MigrationTo, control.SourceName));
+        Assert.Equal((control.Reason, control.MigrationFrom, control.MigrationTo, control.SourceName),
+            (original.Reason, original.MigrationFrom, original.MigrationTo, original.SourceName));
+        var world = Assert.Single(TileFormatCorpus.Compare(input, Path.Combine(temp.Directory, "output")).Worlds);
+        Assert.Empty(world.Validation);
+        Assert.Equal(0, world.SourceVersion);
+        Assert.Equal(2.5f, world.Header.Manifest.PlaneHeight);
+        Assert.Equal(new[]
+        {
+            "687fbe61e94ca505191b8f0b3bc8b44a6723c6f73247b91cad4a09845c81de54",
+            "97bae9a6bd8f7ebd95c42a1e880557da6700bd75fbca0e7783af582d954c9e7b",
+        }, world.Forced.Select(file => file.Sha256));
+        Assert.Equal(world.Input[0].Bytes, world.DirtyOnly[0].Bytes);
+        Assert.NotEqual(world.DirtyOnly[0].Bytes, world.Forced[0].Bytes);
+    }
+
+    [NativeFact]
+    public void NoncanonicalLayersNormalizeOnForcedSave()
+    {
+        var command = Case(5001);
+        int end = 4 + (int)command.Word(0);
+        using var temp = new ManifestFile([]);
+        string input = TileFormatTree.Fresh(Path.Combine(temp.Directory, "source"));
+        Directory.CreateDirectory(Path.Combine(input, "regions"));
+        string path = TileWorldFile.RegionPath(input, new(-1, 0));
+        File.WriteAllBytes(TileWorldFile.ManifestPath(input), command.Payload[4..end]);
+        File.WriteAllBytes(path, command.Payload[end..]);
+        var control = TileWorldFile.Load(input);
+        using var reader = TileOriginalReader.Read(input, null);
+        reader.LoadAll();
+        string target = Path.Combine(temp.Directory, "refused-native");
+        var copy = reader.Materialize(target).Source.Document;
+        Assert.Equal("key", Assert.Throws<ArgumentNullException>(() =>
+            TileWorldFile.Save(control, Path.Combine(temp.Directory, "refused-control"), force: true)).ParamName);
+        Assert.Equal("key", Assert.Throws<ArgumentNullException>(() =>
+            TileWorldFile.Save(copy, target, force: true)).ParamName);
+        Assert.False(TileWorldFile.Exists(target));
+
+        var raw = JsonNode.Parse(command.Payload[end..], null,
+            new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip })!;
+        var body = new JsonObject { ["rx"] = -1, ["planes"] = raw["PLANES"]!.DeepClone() };
+        byte[] bytes = Encoding.UTF8.GetBytes(body.ToJsonString());
+        File.WriteAllBytes(path, bytes);
+        var manifest = JsonNode.Parse(command.Payload[4..end])!;
+        manifest["regions"]![0]!["hash"] = TileOracleRunner.Hash(bytes).ToUpperInvariant();
+        File.WriteAllText(TileWorldFile.ManifestPath(input), manifest.ToJsonString());
+        var world = Assert.Single(TileFormatCorpus.Compare(input, Path.Combine(temp.Directory, "output")).Worlds);
+        Assert.Contains(world.Validation, finding => finding.Code == "material.missing");
+        Assert.Equal(new[]
+        {
+            "1c9b2acad82877498ee4d4a6390a8ee0b8c0d78a447d2ebe29135fcdf5d35778",
+            "00c080362994e386314deebd0907ce194aab1fcd908c6ee21b9f1083c8eda970",
+        }, world.Forced.Select(file => file.Sha256));
+        Assert.Equal(bytes, world.DirtyOnly[0].Bytes);
+        Assert.NotEqual(bytes, world.Forced[0].Bytes);
+    }
+
+    [Fact]
+    public void CorpusRejectsMissingEmptyOverlappingAndStaleRoots()
+    {
+        using var temp = new ManifestFile([]);
+        string root = temp.Directory;
+        string input = Path.Combine(root, "input");
+        string output = Path.Combine(root, "out");
+        Assert.Throws<ArgumentException>(() => TileFormatCorpus.Compare("", output));
+        Assert.Throws<ArgumentException>(() => TileFormatCorpus.Compare(input, ""));
+        Assert.Throws<DirectoryNotFoundException>(() => TileFormatCorpus.Compare(input, output));
+        Directory.CreateDirectory(input);
+        Assert.Throws<ArgumentException>(() => TileFormatCorpus.Compare(input, input));
+        Assert.Throws<ArgumentException>(() => TileFormatCorpus.Compare(input, Path.Combine(input, "output")));
+        Assert.Throws<ArgumentException>(() => TileFormatCorpus.Compare(input, root));
+        Assert.Throws<InvalidDataException>(() => TileFormatCorpus.Compare(input, output));
+        File.WriteAllText(TileWorldFile.ManifestPath(input), """{"formatVersion":1,"id":"ok"}""");
+        Directory.CreateDirectory(output);
+        string stale = TileWorldFile.ManifestPath(output);
+        File.WriteAllText(stale, "stale");
+        Assert.Throws<IOException>(() => TileFormatCorpus.Compare(input, output));
+        Assert.Equal("stale", File.ReadAllText(stale));
+    }
+
+    [NativeFact]
+    public void ComparisonReadsPreserveDirtyOnlySavesAndRollback()
+    {
+        using var temp = new ManifestFile([]);
+        string root = CanonicalWorld(temp.Directory);
+        var original = TileFormatTree.Capture(root, worldOnly: true);
+        string controlRoot = original.Seed(Path.Combine(temp.Directory, "control"));
+        string copyRoot = original.Seed(Path.Combine(temp.Directory, "copy"));
+        string readerRoot = original.Seed(Path.Combine(temp.Directory, "reader"));
+        CopyCatalogs(readerRoot);
+        RegionCoord first = default, other = new(1, 0);
+        var control = TileWorldSource.Open(controlRoot);
+        var expected = Assert.IsType<TileRegion>(control.EnsureLoaded(first));
+        var catalogs = TileWorldCatalogs.Load(control.Document.CatalogPaths.Select(name => Path.Combine(root, name)));
+        using var reader = TileOriginalReader.Read(readerRoot, null);
+        TileOriginalCatalogReader.Load(reader, reader.Header.CatalogPaths.Select(name => Path.Combine(readerRoot, name)).ToArray());
+        Assert.NotNull(reader.EnsureLoaded(first));
+        Directory.Delete(readerRoot, recursive: true);
+        var (subject, selection) = reader.Materialize(copyRoot);
+        var selected = Assert.IsType<TileWorldCatalogs>(selection);
+        var doc = subject.Document;
+        var actual = Assert.IsType<TileRegion>(doc.GetRegion(first));
+        using var mirror = doc.NativeMirror;
+
+        void Check(RegionCoord? absent = null) =>
+            TileFormatCorpus.CompareLive(control, subject, catalogs, selected, absent);
+
+        void Save()
+        {
+            TileWorldFile.Save(control.Document, controlRoot);
+            TileWorldFile.Save(doc, copyRoot);
+            TileFormatTree.Capture(controlRoot).AssertSame(TileFormatTree.Capture(copyRoot));
+            Check();
+        }
+
+        Check();
+        Assert.Null(actual.Planes[1].Heights);
+        Assert.Equal(new short[TileRegion.TileCount], actual.Planes[2].Heights);
+        static ushort[] Edit(TileRegion region)
+        {
+            region.Planes[0].Heights![0] = -5;
+            Assert.Single(region.Objects).Tags!.Add("direct");
+            return region.Planes[1].Overlay = new ushort[TileRegion.TileCount];
+        }
+        var heldControl = Edit(expected);
+        var held = Edit(actual);
+        Check();
+        Assert.Same(held, actual.Planes[1].Overlay);
+        Assert.False(actual.Dirty);
+        Save();
+        Assert.Same(held, actual.Planes[1].Overlay);
+        Assert.Equal(original.FileAt("regions/r_0_0.json").Bytes, File.ReadAllBytes(TileWorldFile.RegionPath(copyRoot, first)));
+        Assert.Equal(0, TileWorldFile.Load(copyRoot).CornerHeightCm(0, 0, 0));
+        Assert.Equal(-5, doc.CornerHeightCm(0, 0, 0));
+        heldControl[4] = held[4] = 9;
+        control.Document.SetCornerHeightCm(2, 1, 0, 51);
+        doc.SetCornerHeightCm(2, 1, 0, 51);
+        Check();
+        Assert.True(actual.Dirty);
+        Save();
+        Assert.Equal(original.FileAt("regions/r_1_0.json").Bytes, File.ReadAllBytes(TileWorldFile.RegionPath(copyRoot, other)));
+        Assert.Equal("dock", TileWorldSource.Open(copyRoot).FindMarker("dock")!.Name);
+        Assert.True(control.Unload(first));
+        Assert.True(subject.Unload(first));
+        Check();
+        var reloaded = Assert.IsType<TileRegion>(subject.EnsureLoaded(first));
+        Assert.NotNull(control.EnsureLoaded(first));
+        Assert.NotSame(actual, reloaded);
+        Assert.Equal((ushort)9, reloaded.Planes[1].Overlay![4]);
+        Assert.Equal(new[] { "z", "a", "z", "direct" }, Assert.Single(reloaded.Objects).Tags);
+        Check();
+
+        static void BreakLoad(TileWorldSource source, RegionCoord key)
+        {
+            string path = TileWorldFile.RegionPath(source.Directory, key);
+            byte[] bytes = File.ReadAllBytes(path);
+            File.Delete(path);
+            try
+            {
+                var failure = Assert.Throws<TileWorldException>(() => source.EnsureLoaded(key));
+                Assert.Equal(TileWorldRefusal.RegionReadFailed, failure.Reason);
+                Assert.Equal(path, failure.SourceName);
+                Assert.Equal(key, failure.Region);
+                Assert.IsType<FileNotFoundException>(failure.InnerException);
+                Assert.False(source.IsLoaded(key));
+                Assert.Equal(TileOracleRunner.Hash(bytes), source.Document.UnloadedRegionHashes[key]);
+            }
+            finally { File.WriteAllBytes(path, bytes); }
+        }
+        BreakLoad(control, other);
+        BreakLoad(subject, other);
+        Assert.Same(reloaded, doc.GetRegion(first));
+        Check();
+        var before = Assert.IsType<TileRegion>(control.EnsureLoaded(other));
+        var after = Assert.IsType<TileRegion>(subject.EnsureLoaded(other));
+        Check();
+
+        static void FailSave(TileWorldSource source)
+        {
+            var document = source.Document;
+            document.SetUnderlay(2, 2, 0, 9);
+            document.SetUnderlay(70, 6, 0, 9);
+            string obstacle = TileWorldFile.RegionPath(source.Directory, new(1, 0));
+            string manifest = TileWorldFile.ManifestPath(source.Directory);
+            byte[] previous = File.ReadAllBytes(manifest);
+            File.Delete(obstacle);
+            Directory.CreateDirectory(obstacle);
+            try
+            {
+                var failure = Record.Exception(() => TileWorldFile.Save(document, source.Directory));
+                Assert.True(failure is IOException or UnauthorizedAccessException);
+                Assert.Equal(previous, File.ReadAllBytes(manifest));
+                Assert.All(document.Regions.Values, region => Assert.True(region.Dirty));
+            }
+            finally { Directory.Delete(obstacle); }
+        }
+        FailSave(control);
+        FailSave(subject);
+        Check();
+        Save();
+        Assert.True(control.Document.DeleteRegion(other));
+        Assert.True(doc.DeleteRegion(other));
+        Check(other);
+        Save();
+        Assert.False(File.Exists(TileWorldFile.RegionPath(copyRoot, other)));
+        Assert.Null(TileWorldSource.Open(copyRoot).FindMarker("dock"));
+        control.Document.RestoreRegion(before);
+        doc.RestoreRegion(after);
+        Check();
+        Save();
+        var reopened = TileWorldFile.Load(copyRoot);
+        Assert.Equal("dock", reopened.FindMarker("dock")!.Name);
+        Assert.Equal((ushort)9, reopened.GetUnderlay(70, 6, 0));
+
+        reloaded.Planes[1].Settings = new byte[TileRegion.TileCount];
+        Assert.NotNull(reloaded.Planes[1].Settings);
+        _ = TileWorldHash.OfRegion(reloaded);
+        Assert.Null(reloaded.Planes[1].Settings);
+        reloaded.Planes[1].Underlay = new ushort[TileRegion.TileCount];
+        _ = TileWorldHash.OfWorld(doc);
+        Assert.Null(reloaded.Planes[1].Underlay);
+        Assert.NotNull(reloaded.Planes[2].Heights);
     }
 }

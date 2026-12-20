@@ -181,6 +181,8 @@
     "json": "{\"formatVersion\":0,\"id\":\"throw-step\"}",
     "migration": 4
   },
+  {"step": 3005, "name": "restore-plane-height", "file": "legacy.json", "migration": 5},
+  {"step": 3006, "name": "return-same-manifest", "file": "legacy.json", "migration": 6},
   {"step": 4001, "name": "owned-index-and-metadata", "metadata": true, "file": "metadata.json"},
   {"step": 4002, "name": "absent-blocks", "metadata": true, "json": "{\"formatVersion\":1,\"id\":\"world\"}"},
   {"step": 4003, "name": "null-blocks", "metadata": true, "json": "{\"formatVersion\":1,\"id\":\"world\",\"foliageLayers\":null,\"clearance\":null}"},

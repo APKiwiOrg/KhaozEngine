@@ -69,7 +69,7 @@ internal static class TileOracleRunner
             : ["managed"];
 
     internal static bool HasNativeHeaderInput(TileCommand command) =>
-        command.Opcode == TileOpcode.Manifest && command.Step != 2024 || command.Step == 3001;
+        command.Opcode == TileOpcode.Manifest || command.Step == 3001;
 
     internal static string? NativeHeaderInput(TileCommand command)
     {

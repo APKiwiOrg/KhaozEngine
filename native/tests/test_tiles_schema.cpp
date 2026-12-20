@@ -32,6 +32,8 @@ std::string schema_frame(std::uint32_t step, const schema_report& report, khaoz_
                 refusal.reason ? std::optional(static_cast<std::uint32_t>(*refusal.reason)) : std::nullopt);
     rows.text(103, refusal.source_name);
     rows.text(104, refusal.field);
+    if (refusal.untyped != refusal_detail::untyped_failure::none)
+        rows.number(111, field_type::u8, std::optional(static_cast<std::uint8_t>(refusal.untyped)));
     rows.number(112, field_type::u8, std::optional(static_cast<std::uint8_t>(refusal.cause)));
     const auto count = [&](std::uint32_t id, std::size_t size) {
         const bool mismatch = refusal.reason == KHAOZ_TILES_REASON_CATALOG_SCHEMA_MISMATCH;
@@ -108,7 +110,7 @@ TEST_CASE("CatalogSchemaMatchesFrozenRows" * doctest::test_suite("tiles_schema")
             }
             replay_schema(scope, step, std::move(input), expected);
         });
-        CHECK(next == 6117);
+        CHECK(next == 6128);
     }));
 }
 

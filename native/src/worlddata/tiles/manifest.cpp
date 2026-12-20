@@ -354,6 +354,9 @@ khaoz_status parse_manifest_header(const fp::FpScope& scope, manifest_input inpu
         const bool parsed = json::reader::read(input.utf8, [&](const fp::FpScope&, node root) {
             if (!admit_manifest_root(input, root, refusal))
                 return;
+            // JsonSerializer.ReadFromNode writes the whole admitted document before converting DTO members.
+            if (root.document_has_invalid_text())
+                throw json::invalid_text{};
             manifest decoded;
             dto_value(scope, root, "$").read(decoded);
             if (validate_header(decoded, input, refusal)) {
@@ -364,6 +367,8 @@ khaoz_status parse_manifest_header(const fp::FpScope& scope, manifest_input inpu
         });
         if (!parsed)
             refusal.set(input, KHAOZ_TILES_REASON_MANIFEST_JSON_MALFORMED);
+    } catch (const json::invalid_text&) {
+        refusal.untyped = refusal_detail::untyped_failure::unicode_decode;
     } catch (const binding_error& error) {
         refusal.set(input, KHAOZ_TILES_REASON_MANIFEST_JSON_MALFORMED, error.path);
     }

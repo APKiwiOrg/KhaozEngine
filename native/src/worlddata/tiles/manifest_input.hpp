@@ -27,6 +27,7 @@ struct refusal_detail {
     enum class untyped_failure : std::uint8_t {
         none,
         duplicate_root_key,
+        unicode_decode = 3,
         argument_null = 4,
         null_reference = 5,
         invalid_operation = 6

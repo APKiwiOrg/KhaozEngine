@@ -1217,20 +1217,30 @@ The [generator](scripts/generate-ordinal-fold.cs) records the runtime version an
 accepted by `StringComparer.OrdinalIgnoreCase`. The WorldData test compares the compiled fold against
 that comparer for every Unicode scalar in a child process with invariant globalization enabled.
 
-Manifest and catalog syntax failures carry the source and the nullable path from the managed
-document parse. The region reader reports the serializer's path. If syntax checking, document parsing
-or binding fails, a [forward scan](src/worlddata/tiles/region_scan.cpp) uses the same token reader
-to follow the serializer through the file. It converts mapped members as it reaches them, skips
-other values without decoding their text and stops at the first failure in token order. The scan
-builds no region.
+The token reader marks unpaired surrogate escapes and ill-formed UTF-8 in strings and property
+names. When a document has marks, the [JSON reader](src/worlddata/json/json_reader.cpp) gives
+yyjson a same-length copy with only the marked spans blanked. In-situ parsing preserves each
+string's byte position, so a checked read can identify a mark even when another string has the
+same spelling. This keeps syntax checks independent of when a managed loader decodes text.
 
-yyjson decodes every string, so it refuses unpaired surrogate escapes and ill-formed UTF-8 inside
-skipped values, including names nested in those values. The managed reader skips that text unread.
-On a mapped object the serializer looks up each member name. Raw ill-formed UTF-8 in an unmapped
-name can pass, but an unpaired surrogate escape in a name fails while unescaping it for lookup and
-reports the object's path. Either fault in a mapped string value reports the member's path.
-When the scan reaches the end of a file that yyjson refused, the region reader binds a copy with
-only the unread text blanked. The copy keeps every token and every mapped value.
+- Manifest and world metadata reads materialize root names during the format version lookup.
+  A duplicate or an invalid name fails there in source order. After version admission,
+  `JsonSerializer.ReadFromNode` writes the whole document before DTO binding. Any remaining
+  invalid text fails then, including text in unknown members.
+- Catalog schema evaluation reads property names on objects it checks and decodes strings for
+  length, pattern and enum constraints. A type check alone leaves the text unread. Unknown
+  properties produce `additionalProperties` findings without decoding their values. A string
+  can therefore pass the schema and fail later during typed deserialization.
+- Regions arrive as bytes. The serializer skips unmapped values, including nested names.
+  An unmatched name with ill-formed raw UTF-8 can pass lookup. An unpaired surrogate escape
+  in a name fails during unescaping at the object's path. Either fault in a mapped string
+  fails at the member's path. On a syntax or binding failure, a [forward scan](src/worlddata/tiles/region_scan.cpp)
+  uses the same token reader to recover the first failure in serializer order without building a region.
+
+Manifest and catalog syntax failures carry the source and nullable path from the managed
+document parse. A Unicode decoding failure during root lookup, node serialization or catalog
+schema evaluation escapes the managed loader as `InvalidOperationException` without a JSON path.
+The native readers preserve that distinction.
 
 Each document read and write callback runs with round-to-nearest and subnormals enabled.
 The numeric helpers require the active FP scope. The reader passes it to the callback

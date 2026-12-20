@@ -40,6 +40,7 @@ internal static class ManifestOracle
         JsonNode? versionNode;
         try { versionNode = root["formatVersion"]; }
         catch (ArgumentException) { return Refused(untyped: DuplicateRootKey); }
+        catch (InvalidOperationException) { return Refused(untyped: UnicodeDecodeFailure); }
         if (versionNode is null)
             return Refused(27, "formatVersion");
         if (versionNode is not JsonValue value || !value.TryGetValue(out int version))

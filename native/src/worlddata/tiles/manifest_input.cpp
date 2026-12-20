@@ -72,10 +72,10 @@ bool admit_manifest_root(manifest_input input, json::node root, refusal_detail& 
     std::unordered_set<std::string> keys;
     std::optional<json::node> version;
     bool duplicate = false;
-    root.for_each_member([&](std::string_view key, json::node value) {
+    root.for_each_member_node([&](json::node key, json::node value) {
         if (duplicate)
             return;
-        const auto [name, inserted] = keys.insert(folded_member_name(key));
+        const auto [name, inserted] = keys.insert(folded_member_name(key.string()));
         duplicate = !inserted;
         if (*name == "formatversion")
             version = value;

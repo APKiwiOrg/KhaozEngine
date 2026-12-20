@@ -1,5 +1,7 @@
 #include "token_reader.hpp"
 
+#include "abi/utf8.hpp"
+
 namespace khaoz::worlddata::json {
 namespace {
 
@@ -127,6 +129,9 @@ bool token_reader::literal(std::string_view word) {
 void token_reader::string() {
     const auto start = ++pos_;
     escaped_ = false;
+    fault_ = text_fault::none;
+    bool non_ascii = false;
+    std::size_t high_end = 0;
     for (;; ++pos_) {
         if (pos_ == text_.size())
             throw read_error{};
@@ -135,6 +140,7 @@ void token_reader::string() {
             break;
         if (unit < 0x20)
             throw read_error{};
+        non_ascii |= unit >= 0x80;
         if (unit != '\\')
             continue;
         escaped_ = true;
@@ -146,9 +152,24 @@ void token_reader::string() {
         const auto digits = text_.substr(pos_ + 1, 4);
         if (digits.size() != 4 || digits.find_first_not_of("0123456789abcdefABCDEF") != std::string_view::npos)
             throw read_error{};
+        if (one_of(digits[0], "dD")) {
+            if (one_of(digits[1], "89abAB")) {
+                if (high_end != 0)
+                    fault_ = text_fault::surrogate;
+                high_end = pos_ + 4;
+            } else if (one_of(digits[1], "cdefCDEF")) {
+                if (high_end == 0 || pos_ - high_end != 2)
+                    fault_ = text_fault::surrogate;
+                high_end = 0;
+            }
+        }
         pos_ += 4;
     }
     value_ = text_.substr(start, pos_ - start);
+    if (high_end != 0)
+        fault_ = text_fault::surrogate;
+    if (fault_ == text_fault::none && non_ascii && !abi::valid_utf8(value_))
+        fault_ = text_fault::utf8;
     ++pos_;
 }
 

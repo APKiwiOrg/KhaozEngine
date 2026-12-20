@@ -131,7 +131,9 @@ internal static class CatalogSchemaOracle
         {
             using var doc = JsonDocument.Parse(json,
                 new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
-            var result = schema.Evaluate(doc.RootElement, new EvaluationOptions { OutputFormat = OutputFormat.List });
+            EvaluationResults result;
+            try { result = schema.Evaluate(doc.RootElement, new EvaluationOptions { OutputFormat = OutputFormat.List }); }
+            catch (InvalidOperationException) { return UnicodeFailure(); }
             if (result.IsValid) return Rows(null, null, null, 0, null, null);
             var locations = new List<string>();
             var findings = new List<TileRow>();
@@ -174,16 +176,22 @@ internal static class CatalogSchemaOracle
             for (int i = 0; i < result.Details.Count; i++) Collect(result.Details[i], instance, locations, findings);
     }
 
+    internal static TileRow[] UnicodeFailure() =>
+        Rows(null, null, null, 0, null, null, ManifestOracle.UnicodeDecodeFailure);
+
     internal static TileRow[] Rows(uint? reason, string? source, string? path, byte cause,
-        List<string>? locations, List<TileRow>? findings)
+        List<string>? locations, List<TileRow>? findings, byte untyped = 0)
     {
         var rows = new List<TileRow>
         {
-            new(101, TileFieldType.U32, reason.HasValue ? 1u : 0u),
+            new(101, TileFieldType.U32, reason.HasValue || untyped != 0 ? 1u : 0u),
             new(102, TileFieldType.U32, reason.GetValueOrDefault(), Present: reason.HasValue),
-            S(103, source), S(104, path), new(112, TileFieldType.U8, cause),
-            new(170, TileFieldType.U32, (uint)(locations?.Count ?? 0), Present: locations is not null),
+            S(103, source), S(104, path),
         };
+        if (untyped != 0)
+            rows.Add(new(111, TileFieldType.U8, untyped));
+        rows.Add(new(112, TileFieldType.U8, cause));
+        rows.Add(new(170, TileFieldType.U32, (uint)(locations?.Count ?? 0), Present: locations is not null));
         if (locations is not null)
             for (int i = 0; i < locations.Count; i++) rows.Add(S(171, locations[i]));
         rows.Add(new(172, TileFieldType.U32, (uint)(findings?.Count ?? 0) / 3, Present: findings is not null));

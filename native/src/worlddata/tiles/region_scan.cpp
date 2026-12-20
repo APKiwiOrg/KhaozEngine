@@ -1,7 +1,6 @@
 #include "region_scan.hpp"
 
 #include "../json/token_reader.hpp"
-#include "abi/utf8.hpp"
 #include "manifest_input.hpp"
 
 #include <algorithm>
@@ -48,7 +47,7 @@ std::uint32_t hex_unit(std::string_view digits) {
     return unit;
 }
 
-// The reader has checked each escape's form. Decoding still fails on an unpaired surrogate.
+// The token reader has checked escape syntax and pairing before a name reaches this point.
 std::string unescape(std::string_view raw) {
     std::string text;
     text.reserve(raw.size());
@@ -67,11 +66,7 @@ std::string unescape(std::string_view raw) {
         auto scalar = hex_unit(raw.substr(i + 1, 4));
         i += 4;
         if (scalar >= 0xD800U && scalar <= 0xDFFFU) {
-            if (scalar >= 0xDC00U || !raw.substr(i + 1).starts_with("\\u"))
-                throw read_error{};
             const auto low = hex_unit(raw.substr(i + 3, 4));
-            if (low < 0xDC00U || low > 0xDFFFU)
-                throw read_error{};
             scalar = 0x10000U + ((scalar - 0xD800U) << 10U) + (low - 0xDC00U);
             i += 6;
         }
@@ -144,18 +139,16 @@ class region_walk {
   public:
     explicit region_walk(std::string_view text) : reader_(text) {}
 
-    region_reading follow() {
-        region_reading reading;
+    std::optional<std::string> follow() {
         try {
             const auto root = reader_.read();
             if (root != token::null)
                 object(root, region_members);
             reader_.read();
-            reading.unread = std::move(unread_);
+            return std::nullopt;
         } catch (const read_error&) {
-            reading.failure = std::move(path_);
+            return std::move(path_);
         }
-        return reading;
     }
 
   private:
@@ -164,6 +157,8 @@ class region_walk {
             throw read_error{};
         const auto parent = path_.size();
         while (reader_.read() != token::end_object) {
+            if (reader_.fault() == json::text_fault::surrogate)
+                throw read_error{};
             const auto name = reader_.escaped() ? unescape(reader_.text()) : std::string(reader_.text());
             const auto shown = dotnet_text(name);
             const bool quoted = shown.find_first_of(". '/\"[]()\t\n\r\f\b\\") != std::string::npos ||
@@ -171,14 +166,12 @@ class region_walk {
                                 shown.find("\xE2\x80\xA8") != std::string::npos ||
                                 shown.find("\xE2\x80\xA9") != std::string::npos;
             path_.append(quoted ? "['" : ".").append(shown).append(quoted ? "']" : "");
-            const auto key = abi::valid_utf8(name) ? folded_member_name(name) : std::string{};
+            const auto key = reader_.fault() == json::text_fault::none ? folded_member_name(name) : std::string{};
             const auto member = std::ranges::find(members, std::string_view(key), &member_shape::key);
-            if (member == members.end()) {
-                unread_.push_back(reader_.text());
+            if (member == members.end())
                 skip();
-            } else {
+            else
                 value(member->kind);
-            }
             path_.resize(parent);
         }
     }
@@ -186,9 +179,7 @@ class region_walk {
     void skip() {
         const auto outer = reader_.depth();
         do {
-            const auto kind = reader_.read();
-            if (kind == token::name || kind == token::string)
-                unread_.push_back(reader_.text());
+            reader_.read();
         } while (reader_.depth() > outer);
     }
 
@@ -249,21 +240,16 @@ class region_walk {
     void text(token first) const {
         if (first == token::null)
             return;
-        if (first != token::string)
-            throw read_error{};
-        const bool well_formed =
-            reader_.escaped() ? abi::valid_utf8(unescape(reader_.text())) : abi::valid_utf8(reader_.text());
-        if (!well_formed)
+        if (first != token::string || reader_.fault() != json::text_fault::none)
             throw read_error{};
     }
 
     token_reader reader_;
     std::string path_ = "$";
-    std::vector<std::string_view> unread_;
 };
 
 } // namespace
 
-region_reading follow_region_reader(std::string_view bytes) { return region_walk(bytes).follow(); }
+std::optional<std::string> region_failure_path(std::string_view bytes) { return region_walk(bytes).follow(); }
 
 } // namespace khaoz::worlddata::tiles

@@ -113,6 +113,7 @@ public sealed class TileOracleGeneration
                     "TileWorldManifest -> Header, TileWorldManifestRegion -> Region, TileWorldManifestMarker -> Marker",
                     "Lists -> ordered arrays, File.ReadAllText -> StreamReader over raw fixture bytes",
                     "Registered callbacks -> fixed fixture steps, TileWorldException -> typed rows",
+                    "InvalidOperationException at root lookup or node serialization -> untyped Unicode failure",
                 },
             },
             metadataOracle = new
@@ -154,6 +155,7 @@ public sealed class TileOracleGeneration
                 {
                     "TileWorldSchema.GetCatalogJson -> frozen O schema text, Jsonc -> O document options",
                     "Catalog schema input -> strict UTF-8 of the instance text after file decoding",
+                    "InvalidOperationException during schema evaluation -> untyped Unicode failure",
                     "JsonSchemaValidator.CollectFindings -> ordered location, keyword and property rows (JsonSchema.Net 9.1.3)",
                     "TileWorldCatalogs.LoadJson schema phase -> reason, source, field, cause and first distinct locations",
                 },

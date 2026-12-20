@@ -303,6 +303,10 @@ class validator {
                 fail(at, "type");
             return;
         case rule::string:
+            // A type-only keyword inspects the JSON kind without asking JsonElement for the text.
+            if (value.kind() != value_kind::string)
+                fail(at, "type");
+            return;
         case rule::nonempty:
         case rule::color:
         case rule::anti_tiling:
@@ -325,8 +329,14 @@ khaoz_status validate_catalog_schema(const fp::FpScope& scope, byte_span bytes, 
     result = {};
     const void* data = bytes.data();
     const auto input = bytes.empty() ? text{} : text(static_cast<const char*>(data), bytes.size());
-    const bool parsed =
-        json::reader::read(input, [&](const fp::FpScope&, node root) { validator(scope).evaluate(root, result); });
+    bool parsed = false;
+    try {
+        parsed =
+            json::reader::read(input, [&](const fp::FpScope&, node root) { validator(scope).evaluate(root, result); });
+    } catch (const json::invalid_text&) {
+        result.refusal.untyped = refusal_detail::untyped_failure::unicode_decode;
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    }
     if (!parsed) {
         result.refusal.reason = KHAOZ_TILES_REASON_CATALOG_JSON_MALFORMED;
         result.refusal.cause = manifest_cause::json;

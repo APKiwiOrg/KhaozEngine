@@ -5,13 +5,11 @@
 #include "common/fp_scope.hpp"
 #include "region_scan.hpp"
 
-#include <algorithm>
 #include <array>
 #include <bit>
 #include <charconv>
 #include <exception>
 #include <limits>
-#include <span>
 #include <system_error>
 #include <type_traits>
 #include <utility>
@@ -84,8 +82,11 @@ struct member {
 
     template <class Visit> void members(const Visit& visit) const {
         require(value_kind::object);
-        value.for_each_member(
-            [&](std::string_view name, node child) { visit(folded_member_name(name), member{child}); });
+        value.for_each_member_node([&](node name, node child) {
+            // Serializer lookup can reject unmatched raw bytes without decoding them, but unescapes names first.
+            if (name.fault() != json::text_fault::utf8)
+                visit(folded_member_name(name.string()), member{child});
+        });
     }
 
     void read(plane_dto& plane) const {
@@ -255,15 +256,6 @@ struct validation {
     }
 };
 
-// yyjson decodes every string. The managed reader never decodes the text of members it skips, so it reads
-// files yyjson refuses. Blanking that text keeps every token and bound value, and yyjson reads the copy.
-std::string without_unread_text(std::string_view bytes, std::span<const std::string_view> unread) {
-    std::string copy(bytes);
-    for (const auto text : unread)
-        std::fill_n(copy.begin() + (text.data() - bytes.data()), text.size(), '_');
-    return copy;
-}
-
 } // namespace
 
 khaoz_status decode_region_body(const fp::FpScope&, const region_input& input, i32 planes, region_block& result,
@@ -274,9 +266,9 @@ khaoz_status decode_region_body(const fp::FpScope&, const region_input& input, i
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     const validation check{input, planes, refusal};
     bool accepted = false;
-    const auto bind = [&](std::string_view text) {
+    const auto bind = [&] {
         try {
-            return json::reader::read(text, [&](const fp::FpScope&, node root) {
+            return json::reader::read(input.bytes, [&](const fp::FpScope&, node root) {
                 if (root.kind() == value_kind::null) {
                     check.fail(KHAOZ_TILES_REASON_REGION_FILE_EMPTY);
                     return;
@@ -287,16 +279,14 @@ khaoz_status decode_region_body(const fp::FpScope&, const region_input& input, i
             });
         } catch (const malformed&) {
             return false;
+        } catch (const json::invalid_text&) {
+            return false;
         }
     };
-    if (!bind(input.bytes)) {
-        const auto reading = follow_region_reader(input.bytes);
-        if (reading.failure || !bind(without_unread_text(input.bytes, reading.unread))) {
-            check.fail(KHAOZ_TILES_REASON_REGION_JSON_MALFORMED);
-            refusal.cause = manifest_cause::json;
-            // The scan and the binder agree on every bound value. The root stands in if they ever differ.
-            refusal.field = reading.failure.value_or("$");
-        }
+    if (!bind()) {
+        check.fail(KHAOZ_TILES_REASON_REGION_JSON_MALFORMED);
+        refusal.cause = manifest_cause::json;
+        refusal.field = region_failure_path(input.bytes).value_or("$");
     }
     return accepted ? KHAOZ_OK : KHAOZ_ERROR_INVALID_ARGUMENT;
 }

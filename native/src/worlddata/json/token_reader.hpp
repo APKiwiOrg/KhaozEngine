@@ -10,6 +10,8 @@ namespace khaoz::worlddata::json {
 
 struct read_error final : std::exception {};
 
+enum class text_fault : std::uint8_t { none, utf8, surrogate };
+
 enum class token : std::uint8_t {
     none,
     start_object,
@@ -31,6 +33,7 @@ class token_reader {
 
     [[nodiscard]] std::string_view text() const { return value_; }
     [[nodiscard]] bool escaped() const { return escaped_; }
+    [[nodiscard]] text_fault fault() const { return fault_; }
     [[nodiscard]] std::size_t depth() const { return depth_; }
 
     token read();
@@ -53,6 +56,7 @@ class token_reader {
     std::bitset<64> objects_;
     token last_ = token::none;
     bool escaped_ = false;
+    text_fault fault_ = text_fault::none;
 };
 
 } // namespace khaoz::worlddata::json

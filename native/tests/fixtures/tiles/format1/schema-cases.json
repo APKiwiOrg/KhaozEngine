@@ -114,5 +114,16 @@
   {"step": 6113, "name": "comment-before-colon", "json": "{\"$schema\" /*c*/ :\"text\"}", "schema": true},
   {"step": 6114, "name": "separators-in-string", "json": "{\"$schema\": \"//x\u2028\u2029\"}", "schema": true},
   {"step": 6115, "name": "separators-in-block-comment", "json": "{\"$schema\": /*x\u2028\u2029*/ \"text\"}", "schema": true},
-  {"step": 6116, "name": "encoded-replacement-scalar", "schema": true, "fileHex": "7b2224736368656d61223a22efbfbd227d"}
+  {"step": 6116, "name": "encoded-replacement-scalar", "schema": true, "fileHex": "7b2224736368656d61223a22efbfbd227d"},
+  {"step": 6117, "name": "unpaired-unknown-value", "schema": true, "json": "{\"extra\":\"\\ud800\"}"},
+  {"step": 6118, "name": "unpaired-name-in-unknown-container", "schema": true, "json": "{\"extra\":{\"\\udc00\":1}}"},
+  {"step": 6119, "name": "unpaired-schema-hint", "schema": true, "json": "{\"$schema\":\"\\ud800\"}"},
+  {"step": 6120, "name": "unpaired-texture-type-only", "schema": true, "json": "{\"materials\":[{\"id\":1,\"name\":\"M\",\"color\":\"#000000\",\"texture\":\"\\udc00\"}]}"},
+  {"step": 6121, "name": "unpaired-root-name", "schema": true, "json": "{\"e\\ud800\":1}"},
+  {"step": 6122, "name": "unpaired-mapped-name", "schema": true, "json": "{\"materials\":[{\"id\":1,\"name\":\"M\",\"color\":\"#000000\",\"e\\udc00\":0}]}"},
+  {"step": 6123, "name": "unpaired-min-length", "schema": true, "json": "{\"materials\":[{\"id\":1,\"name\":\"\\ud800\",\"color\":\"#000000\"}]}"},
+  {"step": 6124, "name": "unpaired-pattern", "schema": true, "json": "{\"materials\":[{\"id\":1,\"name\":\"M\",\"color\":\"#\\ud800\"}]}"},
+  {"step": 6125, "name": "unpaired-enum", "schema": true, "json": "{\"materials\":[{\"id\":1,\"name\":\"M\",\"color\":\"#000000\",\"kind\":\"\\udc00\"}]}"},
+  {"step": 6126, "name": "unpaired-later-duplicate", "schema": true, "json": "{\"materials\":[{\"id\":1,\"name\":\"M\",\"name\":\"\\ud800\",\"color\":\"#000000\"}]}"},
+  {"step": 6127, "name": "unpaired-wrong-type", "schema": true, "json": "{\"materials\":[{\"id\":\"\\ud800\",\"name\":\"M\",\"color\":\"#000000\"}]}"}
 ]

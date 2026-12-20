@@ -59,18 +59,12 @@ internal static class TileMigrationAdapter
             root["formatVersion"] = v + 1;
         }
 
+        if (version == current)
+            return new(ManifestInputTag.Original, path, Encoding.UTF8.GetBytes(text));
+
         try
         {
-            if (version != current)
-                return new(ManifestInputTag.MigratedOriginal, path, JsonSerializer.SerializeToUtf8Bytes(root, TileWorldJson.Manifest));
-
-            // JsonNode defers decoding escaped surrogate code units until it writes the document.
-            if (text.Contains("\\uD", StringComparison.OrdinalIgnoreCase))
-            {
-                using var writer = new Utf8JsonWriter(Stream.Null);
-                root.WriteTo(writer, TileWorldJson.Manifest);
-            }
-            return new(ManifestInputTag.Original, path, Encoding.UTF8.GetBytes(text));
+            return new(ManifestInputTag.MigratedOriginal, path, JsonSerializer.SerializeToUtf8Bytes(root, TileWorldJson.Manifest));
         }
         catch (JsonException ex)
         {

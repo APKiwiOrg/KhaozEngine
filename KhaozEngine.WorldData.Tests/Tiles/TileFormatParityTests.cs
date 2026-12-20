@@ -16,7 +16,7 @@ namespace KhaozEngine.Tests.WorldData;
 
 public sealed class TileFormatParityTests
 {
-    private const int SchemaCaseCount = 116;
+    private const int SchemaCaseCount = 127;
 
     internal static TileCommand[] Cases(string root)
     {
@@ -101,10 +101,17 @@ public sealed class TileFormatParityTests
             Assert.Equal("{\"$schema\":\"\ufffd\"}", json);
         ValidationReport? report = null;
         var failure = Record.Exception(() => { report = JsonSchemaValidator.Validate(json, TileWorldSchema.GetCatalogJson()); });
+        if (failure is InvalidOperationException)
+        {
+            Assert.IsType<InvalidOperationException>(failure);
+            Assert.Throws<InvalidOperationException>(() => TileWorldCatalogs.LoadJson(json, CatalogSchemaOracle.Source));
+            AssertRows(command, CatalogSchemaOracle.UnicodeFailure());
+            return;
+        }
         if (failure is null && report!.IsValid)
         {
             Assert.Empty(report.Findings);
-            if (step == 6001)
+            if (step is 6001 or 6119)
                 _ = TileWorldCatalogs.LoadJson(json, CatalogSchemaOracle.Source);
             AssertRows(command, CatalogSchemaOracle.Rows(null, null, null, 0, null, null));
             return;
@@ -147,7 +154,8 @@ public sealed class TileFormatParityTests
         Exception? failure = Record.Exception(() => AddHeader(rows, TileWorldFile.ReadManifest(fixture.Directory, options)));
         AssertRows(command, failure is null ? rows.ToArray() : Refusal(failure, fixture.Path));
 
-        if (failure is ArgumentException or InvalidOperationException || failure is TileWorldException
+        // Only root names are decoded at admission. Native binding checks the remaining text.
+        if (step is 2039 or 2040 || failure is ArgumentException || failure is TileWorldException
             {
                 Reason: TileWorldRefusal.ManifestNotObject or TileWorldRefusal.ManifestFormatVersionMissing
                     or TileWorldRefusal.ManifestFormatVersionNotInteger or TileWorldRefusal.ManifestFormatVersionUnsupported,
@@ -353,6 +361,7 @@ public sealed class TileFormatParityTests
         if (failure is ArgumentNullException missing)
             return ManifestOracle.Refused(field: missing.ParamName, untyped: 4);
         if (failure is NullReferenceException) return ManifestOracle.Refused(untyped: 5);
+        if (failure.GetType() == typeof(InvalidOperationException)) return Refusal(failure, path);
         var e = Assert.IsType<TileWorldException>(failure);
         Assert.Equal(path, e.SourceName);
         if (e.Reason is TileWorldRefusal.ManifestJsonMalformed or TileWorldRefusal.ManifestIdMissing

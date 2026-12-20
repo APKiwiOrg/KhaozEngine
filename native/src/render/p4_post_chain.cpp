@@ -127,10 +127,14 @@ void p4_post_chain::prepare_hop(pass_context& context, const post_hop& hop) {
     const auto linear = binding{context.renderer.rigid.linear_sampler().id()};
     const auto point = binding{context.renderer.rigid.point_sampler().id()};
     switch (hop.filter) {
-    case post_filter::distortion:
-        add_draw(context, {"post.distortionApply", {}}, "post.distortionApply", output,
-                 std::array{input, binding{targets.texture(distortion_field).id()}, linear, uniforms_.apply.binding()});
+    case post_filter::distortion: {
+        const frame_outputs outputs{targets.layout(), std::array{hop.destination}, false};
+        const auto& pipeline = context.pipeline({"post.distortionApply", {}}, post_pipeline(outputs));
+        const auto set = distortion_.prepare_apply(context.renderer.gpu, pipeline.layout(0),
+                                                   {input, linear, uniforms_.apply.binding()});
+        draws_.at(draw_count_++) = {&pipeline, targets.framebuffer(std::array{output}), set};
         break;
+    }
     case post_filter::bloom:
         prepare_bloom(context, hop);
         break;

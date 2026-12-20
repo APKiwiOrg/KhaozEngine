@@ -2,6 +2,7 @@
 
 #include "p1_recording_passes.hpp"
 
+#include <array>
 #include <memory>
 #include <string_view>
 
@@ -16,15 +17,31 @@ class distortion_pass final : public recording_pass {
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
     void record(pass_context& context) override;
+    void publish() noexcept override;
     void abandon() noexcept override;
+    [[nodiscard]] gfx::set_handle prepare_apply(gfx::device gpu, gfx::layout_handle layout,
+                                                const std::array<gfx::resource_binding, 3>& inputs);
 
   private:
+    struct field {
+        uint64_t generation{};
+        uint32_t divisor{};
+        gfx::owned_handle<gfx::object_kind::texture> texture;
+        gfx::owned_handle<gfx::object_kind::framebuffer> framebuffer;
+        gfx::owned_handle<gfx::object_kind::resource_set> accumulation;
+        gfx::owned_handle<gfx::object_kind::resource_set> apply;
+
+        void abandon() noexcept;
+    };
+
+    [[nodiscard]] field& selected() const noexcept { return *(pending_ ? pending_ : live_); }
+
     pass_uniform<sizeof(distortion_images::frame)> uniform_;
     p1_vertex_buffer vertices_{sizeof(distortion_images::instance), 64};
-    uint32_t divisor_{};
-    gfx::framebuffer_handle framebuffer_;
     const frame_pipeline* pipeline_{};
-    gfx::set_handle set_;
+    std::unique_ptr<field> live_;
+    std::unique_ptr<field> pending_;
+    bool replace_{};
 };
 
 class transition_snapshot final : public recording_pass {

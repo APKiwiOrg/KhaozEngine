@@ -16,6 +16,7 @@ struct prepared_frame {
     packed_frame_images images;
     uint64_t required_features{};
 
+    [[nodiscard]] frame_target_key target_key() const noexcept;
     uint32_t first_unported_feature() const noexcept;
 };
 

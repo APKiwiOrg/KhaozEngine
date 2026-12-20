@@ -1,5 +1,6 @@
 #pragma once
 
+#include "frame_output_signature.hpp"
 #include "khaoz/khaoz_render.h"
 
 #include <array>
@@ -24,10 +25,8 @@ struct distortion_images {
 };
 
 struct transition_history {
-    int32_t width{};
-    int32_t height{};
+    frame_target_key source{};
     uint32_t reset_generation{};
-    bool hdr{};
     bool resolved{};
     bool frozen_active{};
     bool frozen_valid{};
@@ -41,7 +40,7 @@ struct transition_image {
     bool draw{};
     bool capture{};
 
-    void pack(const khaoz_render_frame_view& view, bool hdr, const khaoz_render_transition_settings& settings,
+    void pack(const frame_target_key& targets, const khaoz_render_transition_settings& settings,
               const transition_history& previous) noexcept;
     bool image(uint32_t kind, std::span<const std::byte>& bytes) const noexcept;
 };

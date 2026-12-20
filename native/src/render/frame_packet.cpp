@@ -351,6 +351,17 @@ bool read_frame_packet(const void* packet, uint32_t size, frame_packet& frame, k
     return true;
 }
 
+frame_target_key prepared_frame::target_key() const noexcept {
+    const bool hdr = (post.flags & KHAOZ_RENDER_POST_HDR) != 0;
+    // Managed Resize replaces scene color even when only the bloom allocation changes.
+    return {.width = static_cast<uint32_t>(view.internal_width),
+            .height = static_cast<uint32_t>(view.internal_height),
+            .output = {.color = hdr ? gfx::pixel_format::rgba16_float : gfx::pixel_format::rgba8_unorm,
+                       .samples = std::max(1U, quality.sample_count)},
+            .mip_downsample = (quality.flags & KHAOZ_RENDER_QUALITY_MIP_DOWNSAMPLE) != 0,
+            .bloom = (post.flags & KHAOZ_RENDER_POST_BLOOM) != 0};
+}
+
 void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_material_lookup lookup,
                         const transition_history& previous) const {
     const auto line_count = lines.size() / sizeof(khaoz_render_line_vertex);
@@ -369,7 +380,7 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_m
     frame.images.filters.pack(view, post, quality, palette, !distortion_sprites.empty());
     frame.images.environment.pack(view, environment, frame.post);
     frame.images.pack_uniforms(view, frame.post, backend);
-    frame.images.transition.pack(view, frame.images.has_tone, transition, previous);
+    frame.images.transition.pack(frame.target_key(), transition, previous);
     frame.images.distortion.pack(view, post, frame.images.display_view_projection, distortion, distortion_sprites);
     frame.images.point_lights.pack(point_lights, point_cluster_view, view, frame.images.model,
                                    point_shadow.enabled != 0);

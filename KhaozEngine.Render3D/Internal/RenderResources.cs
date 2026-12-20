@@ -65,6 +65,7 @@ namespace KhaozEngine.Render3D.Internal
 
         // Single-sample targets the POST chain samples (also the MRT attachments when SampleCount == 1).
         public IGpuTexture ColorTex = null!;
+        internal bool HasResolvedColor { get; set; }
         public IGpuTexture NormalTex = null!;
         public IGpuTexture DepthColorTex = null!;
         public IGpuTexture DepthStencil = null!;   // multisampled under MSAA (never sampled, only depth-tested)
@@ -214,6 +215,7 @@ namespace KhaozEngine.Render3D.Internal
 
             // Single-sample targets the post chain samples. Under MSAA these are the RESOLVE destinations; otherwise
             // they ARE the MRT attachments (the historical path).
+            HasResolvedColor = false;
             ColorTex = Tex(uw, uh, colorFmt, blitRt, blitMips);
             NormalTex = Tex(uw, uh, GpuPixelFormat.R8G8B8A8UNorm, rt);
             DepthColorTex = Tex(uw, uh, GpuPixelFormat.R32Float, rt);
@@ -334,10 +336,7 @@ namespace KhaozEngine.Render3D.Internal
             cl.ResolveTexture(MsNormal!, NormalTex);
         }
 
-        /// <summary>Resolve the multisampled lit colour into the single-sample target the post chain samples. Call
-        /// after all colour writers (geometry + decals + water + particles), before the post chain. The normal is NOT
-        /// resolved here - it lands earlier, in <see cref="ResolveDepthNormal"/>, because the decal pass reads it.
-        /// No-op when not <see cref="Msaa"/>.</summary>
+        /// <summary>Resolve scene color after the last color writer and before the post chain.</summary>
         public void ResolveColor(IGpuCommandList cl)
         {
             if (Msaa) cl.ResolveTexture(MsColor!, ColorTex);

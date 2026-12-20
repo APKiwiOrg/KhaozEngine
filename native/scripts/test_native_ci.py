@@ -419,7 +419,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads")
         scissor_handoff = ("KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests."
                            "ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)")
-        for suite, expected_count in (("metal-native-renderer", 141), ("vulkan-native-renderer", 142)):
+        for suite, expected_count in (("metal-native-renderer", 145), ("vulkan-native-renderer", 146)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertIn(scissor_handoff, cases)
@@ -451,6 +451,9 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
             "DisablingShadowsReleasesMaskedAlbedoAfterCompletion(discardRecord: True)",
             "KhaozEngine.Tests.Gpu.NativeGradeFaultTests.GradeSetRefusalKeepsPlainToneUntilTheLookChanges(extent: 64)",
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FailedTargetReplacementKeepsTheResolvedOrigin(extent: 32)",
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FailedFieldReplacementKeepsFullQuality(fault: 75)",
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FailedFieldReplacementKeepsFullQuality(fault: 106)",
             "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
             "FailedAtlasReplacementKeepsTheLiveProfileAndReceiverImage(resolution: 512, cascades: 2)",
             "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
@@ -674,7 +677,8 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         self.assertIn("FullyQualifiedName~KhaozEngine.Tests.Gpu.NativeGradeFaultTests.", step)
         self.assertIn("FullyQualifiedName~KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests.", step)
         self.assertIn("FullyQualifiedName~KhaozEngine.Tests.Gpu.NativeAtmosphereFaultTests.", step)
-        self.assertIn('"/TestCaseFilter:$grade|$shadow|$atmosphere"', step)
+        self.assertIn("FullyQualifiedName~KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.", step)
+        self.assertIn('"/TestCaseFilter:$grade|$shadow|$atmosphere|$effects"', step)
         self.assertIn("'/Logger:trx;LogFileName=render-faults.trx'", step)
         self.assertIn('"$results/render-faults.trx" --suite managed-gpu-render-faults', step)
         self.assertLess(linux.index("- name: 'Test: native GPU scene preflight'"), linux.index(name))

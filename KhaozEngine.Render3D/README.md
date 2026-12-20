@@ -85,9 +85,11 @@ offset field and applies it before the other post filters on either route. The f
 internal dimensions at Full quality and a quarter at Reduced, rounded down to at least one texel.
 Display lines draw over the blit. An active `ScreenTransition` covers the lines and the post image.
 `FrozenCrossfade` captures the previous resolved scene before post on activation, even at zero
-cover. It falls back to a black fade if the transition begins without a previous frame or the
-internal dimensions or HDR format change. `ClearScreenTransition` lets a new crossfade capture
-again without an intervening inactive frame.
+cover. Starting without a resolved source uses black at the same cover. Changing bloom,
+MSAA sample count, mip allocation, internal size or HDR format at activation replaces that
+source. Once captured, the snapshot survives changes to bloom, sample count and mip allocation.
+A change of internal dimensions or color format invalidates it. `ClearScreenTransition` lets a
+new crossfade capture again without an intervening inactive frame.
 An unresolved grade key or failed optional grade resource uses ordinary tonemap. Read
 `Scene3D.ColorGradeFailure` for the reported failure. A failed look is retried after a different look
 is requested or grading is bypassed and enabled again.
@@ -184,7 +186,7 @@ least two frames and read the last one. A 3D golden bake requires the managed re
   destination pop-in. A teleport is a hard cut, so `HardBlink` defaults to an instant, reveal-only cover (opaque on the
   cut frame) and `CharDissolve` materializes the avatar IN at the destination (no unachievable origin dissolve-out).
   Screen-space effects (`IScreenTransition`) render over the final image via `Scene3D.ScreenTransition` (the scene
-  freezes the PREVIOUS frame for the crossfade, so it shows the origin view, not the post-cut one); the world-space
+  captures the [previous resolved frame](#renderer-selection) when available). The world-space
   `CharDissolve` rides the `Scene3D.DrawSkinned(..., dissolve, edgeWidth, edgeColor)` overload through a dedicated
   pipeline variant. `Scene3D.ClearScreenTransition()` / `Transition.Reset()` cancel a transition on teardown. Remote
   teleports cut for observers automatically (see `KhaozEngine.NetWorld`). Byte-identical when none is active. See

@@ -111,7 +111,7 @@ frame_targets& frame_target_cache::ensure(gfx::device gpu, frame_target_key key)
     if (!active_ || active_->layout().key() != key) {
         const auto generation = active_ ? active_->generation() + 1 : 1;
         // GPU command recordings retain captured targets and sets through submission completion.
-        active_ = std::make_unique<frame_targets>(gpu, key, generation);
+        active_ = std::make_shared<frame_targets>(gpu, key, generation);
     }
     return *active_;
 }

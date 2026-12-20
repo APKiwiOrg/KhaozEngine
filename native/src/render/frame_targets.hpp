@@ -71,7 +71,8 @@ class frame_target_cache {
     void abandon() noexcept;
 
   private:
-    std::unique_ptr<frame_targets> active_;
+    // The recording candidate shares the last generation until a changed key needs its own targets.
+    std::shared_ptr<frame_targets> active_;
 };
 
 } // namespace khaoz::render

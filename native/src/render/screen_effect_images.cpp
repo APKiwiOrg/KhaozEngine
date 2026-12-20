@@ -63,18 +63,18 @@ bool distortion_images::image(uint32_t kind, std::span<const std::byte>& bytes) 
     return true;
 }
 
-void transition_image::pack(const khaoz_render_frame_view& view, bool hdr,
-                            const khaoz_render_transition_settings& settings,
+void transition_image::pack(const frame_target_key& targets, const khaoz_render_transition_settings& settings,
                             const transition_history& previous) noexcept {
-    const bool matching = previous.resolved && previous.width == view.internal_width &&
-                          previous.height == view.internal_height && previous.hdr == hdr;
+    const auto& source = previous.source;
+    const bool snapshot_fits =
+        source.width == targets.width && source.height == targets.height && source.output.color == targets.output.color;
     active = settings.active != 0;
     const bool frozen = active && settings.style == KHAOZ_RENDER_TRANSITION_FROZEN_CROSSFADE;
     supported = settings.active == 1 && (settings.style == KHAOZ_RENDER_TRANSITION_SOLID || frozen);
     const bool continuing = previous.frozen_active && previous.reset_generation == settings.reset_generation;
-    capture = frozen && !continuing && matching;
-    const bool valid = capture || (frozen && continuing && matching && previous.frozen_valid);
-    next = {view.internal_width, view.internal_height, settings.reset_generation, hdr, true, frozen, valid};
+    capture = frozen && !continuing && previous.resolved && source == targets;
+    const bool valid = capture || (frozen && continuing && snapshot_fits && previous.frozen_valid);
+    next = {targets, settings.reset_generation, true, frozen, valid};
     draw = active && settings.cover > 0.0F;
     if (valid)
         uniform = {settings.cover, 0, 0, 0};

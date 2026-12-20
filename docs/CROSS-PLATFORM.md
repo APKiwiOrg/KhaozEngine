@@ -564,8 +564,11 @@ roughness gradient, grazing LDR anisotropy, shared texture lifetime, emissive de
 directional irradiance under a noon sky. The distortion golden and paired rows cover both field
 sizes, queue changes and HDR and LDR filter order. The combined row draws a mapped material with
 directional irradiance, 4x MSAA, distortion and a frozen crossfade. Transition rows check capture,
-reset and the solid fallback against the managed uploads and final image. The managed suite includes the CPU
-comparison tests and excludes the candidate renderer GPU rows.
+reset and the solid fallback against the managed uploads and final image. They change bloom,
+sample count and mip allocation at activation and change bloom during an existing crossfade.
+The Vulkan fault suite checks that a refused target change preserves the previous resolved
+color and that refused field replacements preserve the prior distortion quality.
+The managed suite includes the CPU comparison tests and excludes the candidate renderer GPU rows.
 
 Paired parity uses one candidate device and two instances of the same scene in one process. The
 managed run writes a frame packet for comparison and the native run returns its digest from prepare.

@@ -73,6 +73,7 @@ public sealed partial class Scene3D
             LastFrameRenderer = RendererKind.Managed;
             RecordManagedFrame(commands, width, height, target);
             _profiling?.ThrowIfFailed();
+            _transitions.NoteFrameRecorded(_res);
             return;
         }
 

@@ -32,8 +32,9 @@ namespace KhaozEngine.Tests.Render3D
         {
             readonly FakeGpuDevice _device;
             readonly TransitionRenderer _transitions;
+            readonly CameraDissolve _dissolve = new();
 
-            internal CaptureHarness(bool mipped, bool licensed = true)
+            internal CaptureHarness(bool mipped, bool licensed = true, bool replaceColor = false)
             {
                 _device = new FakeGpuDevice();
                 Resources = new RenderResources(_device, W, H, hdrColor: false);
@@ -42,18 +43,22 @@ namespace KhaozEngine.Tests.Render3D
                 _transitions = new TransitionRenderer(_device,
                     new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm));
                 _transitions.BindTargets(Resources);
-                // A full frame has resolved into ColorTex at this size, which is what licenses a capture at all.
-                // Withheld by the no-frame-yet case below, where BindTargets has just blanked the targets.
-                if (licensed) _transitions.NoteFrameResolved();
-
-                var dissolve = new CameraDissolve();
-                dissolve.Begin();
-                Assert.True(dissolve.IsActive, "the fixture must drive an ACTIVE transition or it captures nothing");
-                Assert.Equal(ScreenTransitionStyle.FrozenCrossfade, dissolve.Style);
-
                 Recorded = new RecordingGpuCommandList(new NullGpuCommandList());
-                _transitions.BeginFrame(Recorded, Resources, dissolve);
+                if (licensed) _transitions.NoteFrameRecorded(Resources);
+                if (replaceColor)
+                {
+                    Resources.Resize(W, H, mipped: mipped, sampleCount: 1, bloomEnabled: true, hdrColor: false);
+                    _transitions.BindTargets(Resources);
+                }
+
+                _dissolve.Begin();
+                Assert.True(_dissolve.IsActive);
+                Assert.Equal(ScreenTransitionStyle.FrozenCrossfade, _dissolve.Style);
+
+                BeginCapture();
             }
+
+            internal void BeginCapture() => _transitions.BeginFrame(Recorded, Resources, _dissolve);
 
             internal RenderResources Resources { get; }
 
@@ -113,16 +118,27 @@ namespace KhaozEngine.Tests.Render3D
             Assert.Equal((uint)H, copy.Height);
         }
 
+        [Fact]
+        public void DiscardedRecordingDoesNotPublishAnUnwrittenSnapshot()
+        {
+            using var h = new CaptureHarness(mipped: false);
+            h.Recorded.Clear();
+            h.BeginCapture();
+            Assert.Same(h.Resources.ColorTex, Assert.Single(h.Recorded.TextureCopies).Source);
+        }
+
         /// <summary>
         /// NO RESOLVED FRAME, NO COPY. A crossfade beginning the first frame after a (re)allocation has nothing but
         /// a blank <c>ColorTex</c> to snapshot, so the pass records no copy at all and degrades to a plain fade.
         /// Pinned alongside the two above because it is the arm that proves the capture is gated rather than
         /// unconditional.
         /// </summary>
-        [Fact]
-        public void ACrossfadeWithNoResolvedFrameYetRecordsNoCopy()
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ACrossfadeWithNoResolvedFrameYetRecordsNoCopy(bool replaceColor)
         {
-            using var h = new CaptureHarness(mipped: true, licensed: false);
+            using var h = new CaptureHarness(mipped: true, licensed: replaceColor, replaceColor: replaceColor);
             Assert.Empty(h.Recorded.TextureCopies);
         }
     }

@@ -150,6 +150,79 @@ public sealed class NativeRendererScreenEffectsTests(ITestOutputHelper output)
         CheckValidation(gpu.GpuDevice);
     }
 
+    [NativeRendererCandidateTheory]
+    [InlineData("bloom")]
+    [InlineData("msaa")]
+    [InlineData("mips")]
+    [InlineData("bloom_after")]
+    public void CrossfadeRequiresAnUnchangedResolvedSource(string change)
+    {
+        using var gpu = OpenCandidate();
+        const int extent = 32;
+        bool afterCapture = change == "bloom_after";
+        int current = 0;
+        byte[]? origin = null;
+        PairedRendererParity.Run(gpu.GpuDevice, "crossfade_" + change, extent, extent, scene =>
+        {
+            var post = scene.Post;
+            post.UseSmoothPreset();
+            post.Background = BackgroundMode.Solid;
+            post.RenderScale = change == "mips" ? RenderScale.FixedInternal : RenderScale.MatchViewport;
+            post.RenderWidth = post.RenderHeight = 2 * extent;
+            post.MipFilterFixedInternalDownscale = false;
+            post.Hdr.Enabled = false;
+            post.Bloom.Enabled = false;
+            post.Quality.AntiAliasing = AntiAliasing.Off;
+            var dissolve = new CameraDissolve();
+            return frame =>
+            {
+                current = frame;
+                post.BackgroundColor = frame == 0 ? new Color(.8f, .2f, .1f, 1f) : new Color(.1f, .2f, .9f, 1f);
+                if (frame == 1)
+                {
+                    scene.ScreenTransition = dissolve;
+                    dissolve.Begin();
+                    if (change == "msaa") post.Quality.AntiAliasing = AntiAliasing.Msaa(4);
+                    if (change == "mips") post.MipFilterFixedInternalDownscale = true;
+                    if (change == "bloom") post.Bloom.Enabled = true;
+                }
+                if (afterCapture && frame == 2) post.Bloom.Enabled = true;
+                if (frame == 3)
+                {
+                    scene.ClearScreenTransition();
+                    scene.ScreenTransition = dissolve;
+                    dissolve.Begin();
+                    if (afterCapture) post.Bloom.Enabled = false;
+                }
+            };
+        }, output, compareGolden: false, frames: 4, compareEveryFrame: true,
+            verifyFrame: scene => Assert.Equal(change == "msaa" && current > 0 ? 4 : 1, scene.RenderTargetSampleCount),
+            captureComparison: pixels =>
+            {
+                if (current == 0)
+                {
+                    Assert.Equal((byte)204, pixels[0]);
+                    origin = pixels;
+                }
+                else if (ExpectFallback())
+                    Assert.Equal(new byte[] { 0, 0, 0, 255 }, pixels[..4]);
+                else if (current < 3)
+                    Assert.Equal(origin, pixels);
+                else
+                    Assert.True(pixels[2] > 200);
+            },
+            compareUploads: (managed, native, trace) =>
+            {
+                CompareUploads(managed, native, trace);
+                if (current == 0 || !ExpectFallback()) return;
+                Assert.Empty(trace.TextureCopies);
+                Assert.Equal(16, native.CopyNativePackedImage(KHAOZ_RENDER_IMAGE_TRANSITION_SOLID, []));
+            });
+        CheckValidation(gpu.GpuDevice);
+
+        bool ExpectFallback() => afterCapture ? current == 3 : current is 1 or 2;
+    }
+
     static void CompareUploads(Scene3D managed, Scene3D native, RecordingGpuCommandList trace)
     {
         Compare(KHAOZ_RENDER_IMAGE_DISTORTION_FRAME, 192);

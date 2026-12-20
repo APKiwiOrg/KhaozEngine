@@ -80,7 +80,14 @@ atlas decision and workload on either renderer. HDR orders bloom, tonemap with o
 palette with optional dither, edges and FXAA. LDR orders palette, edges, bloom and FXAA.
 The native path supports scene MSAA and supersampling. FXAA can run after MSAA or replace an
 unsupported MSAA request. The final post source generates mips before the blit when mip-filtered
-downscale is active. Display lines draw over the blit.
+downscale is active. With queued `DrawDistortion` sprites the renderer accumulates a depth-faded
+offset field and applies it before the other post filters on either route. The field uses half the
+internal dimensions at Full quality and a quarter at Reduced, rounded down to at least one texel.
+Display lines draw over the blit. An active `ScreenTransition` covers the lines and the post image.
+`FrozenCrossfade` captures the previous resolved scene before post on activation, even at zero
+cover. It falls back to a black fade if the transition begins without a previous frame or the
+internal dimensions or HDR format change. `ClearScreenTransition` lets a new crossfade capture
+again without an intervening inactive frame.
 An unresolved grade key or failed optional grade resource uses ordinary tonemap. Read
 `Scene3D.ColorGradeFailure` for the reported failure. A failed look is retried after a different look
 is requested or grading is bypassed and enabled again.

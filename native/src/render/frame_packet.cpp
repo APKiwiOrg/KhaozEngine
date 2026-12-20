@@ -78,6 +78,9 @@ PIN_FIELD(post_settings, bloom_intensity, 168);
 PIN_FIELD(post_settings, bloom_radius, 172);
 PIN_FIELD(post_settings, bloom_weights, 176);
 PIN_FIELD(post_settings, reserved, 212);
+PIN_SIZE(distortion_sprite, 48);
+PIN_SIZE(distortion_settings, 96);
+PIN_SIZE(transition_settings, 32);
 PIN_SIZE(palette_entry, 16);
 PIN_SIZE(quality_settings, 16);
 PIN_FIELD(quality_settings, render_scale, 0);
@@ -348,7 +351,8 @@ bool read_frame_packet(const void* packet, uint32_t size, frame_packet& frame, k
     return true;
 }
 
-void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_material_lookup lookup) const {
+void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_material_lookup lookup,
+                        const transition_history& previous) const {
     const auto line_count = lines.size() / sizeof(khaoz_render_line_vertex);
     frame.images.rigid.reserve(results.rigid_instance_count);
     frame.images.display_lines.reserve(line_count);
@@ -362,9 +366,11 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_m
     frame.environment = environment;
     frame.results = results;
     frame.required_features = required_features;
-    frame.images.filters.pack(view, post, quality, palette);
+    frame.images.filters.pack(view, post, quality, palette, !distortion_sprites.empty());
     frame.images.environment.pack(view, environment, frame.post);
     frame.images.pack_uniforms(view, frame.post, backend);
+    frame.images.transition.pack(view, frame.images.has_tone, transition, previous);
+    frame.images.distortion.pack(view, post, frame.images.display_view_projection, distortion, distortion_sprites);
     frame.images.point_lights.pack(point_lights, point_cluster_view, view, frame.images.model,
                                    point_shadow.enabled != 0);
     frame.images.rigid.pack(rigid, view, lookup,
@@ -377,7 +383,7 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_m
 
 void prepared_frame_storage::prepare(const frame_packet& packet, khaoz_gpu_backend backend, mesh_material_lookup lookup,
                                      bool grade_resolved) {
-    packet.pack(staging_, backend, lookup);
+    packet.pack(staging_, backend, lookup, previous_);
     if (!grade_resolved)
         staging_.images.tone[3] = 0.0F;
     static_assert(std::is_nothrow_swappable_v<prepared_frame>);

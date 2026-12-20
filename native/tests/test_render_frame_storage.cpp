@@ -39,8 +39,8 @@ struct packet_fixture {
 };
 
 struct allocation_packet {
-    khaoz_render_packet_header header{KHAOZ_RENDER_PACKET_VERSION, sizeof(header), sizeof(allocation_packet), 5};
-    std::array<khaoz_render_packet_block, 5> blocks{{
+    khaoz_render_packet_header header{KHAOZ_RENDER_PACKET_VERSION, sizeof(header), sizeof(allocation_packet), 8};
+    std::array<khaoz_render_packet_block, 8> blocks{{
         {KHAOZ_RENDER_BLOCK_FRAME_VIEW, offsetof(allocation_packet, view), sizeof(khaoz_render_frame_view), 1,
          sizeof(khaoz_render_frame_view), 0},
         {KHAOZ_RENDER_BLOCK_POST_SETTINGS, offsetof(allocation_packet, post), sizeof(khaoz_render_post_settings), 1,
@@ -51,12 +51,21 @@ struct allocation_packet {
          1, sizeof(khaoz_render_shadow_settings), 0},
         {KHAOZ_RENDER_BLOCK_POINT_LIGHTS, offsetof(allocation_packet, light), sizeof(khaoz_render_point_light), 1,
          sizeof(khaoz_render_point_light), 0},
+        {KHAOZ_RENDER_BLOCK_TRANSITION_SETTINGS, offsetof(allocation_packet, transition), sizeof(transition), 1,
+         sizeof(transition), 0},
+        {KHAOZ_RENDER_BLOCK_DISTORTION_SETTINGS, offsetof(allocation_packet, field), sizeof(field), 1, sizeof(field),
+         0},
+        {KHAOZ_RENDER_BLOCK_DISTORTION_SPRITES, offsetof(allocation_packet, sprites), sizeof(sprites), 3,
+         sizeof(khaoz_render_distortion_sprite), 0},
     }};
     khaoz_render_frame_view view{};
     khaoz_render_post_settings post{};
     std::array<khaoz_render_rigid_instance, 2> rigid{};
     khaoz_render_shadow_settings shadow{};
     khaoz_render_point_light light{};
+    khaoz_render_transition_settings transition{};
+    khaoz_render_distortion_settings field{};
+    std::array<khaoz_render_distortion_sprite, 3> sprites{};
 
     allocation_packet() { post.flags = KHAOZ_RENDER_POST_HDR; }
 };
@@ -158,7 +167,12 @@ TEST_CASE("FailedPrepareLeavesTheLastSuccessfulFramePublished" * doctest::test_s
     candidate.view.view_projection[0] = 2.5F;
     candidate.rigid[0].transform[12] = 4.0F;
     candidate.light.position_radius[3] = 1.0F;
+    candidate.field.divisor = 4;
+    candidate.transition.active = 1;
+    candidate.transition.style = KHAOZ_RENDER_TRANSITION_FROZEN_CROSSFADE;
+    candidate.transition.cover = .2F;
     std::size_t allocation{};
+    SUBCASE("distortion instances") { allocation = sizeof(candidate.sprites); }
     auto mode = allocation_match_mode::exact;
     SUBCASE("material images") {
         // Two instances of one mesh distinguish one material allocation from the run storage of the same stride.
@@ -208,15 +222,23 @@ TEST_CASE("FailedPrepareLeavesTheLastSuccessfulFramePublished" * doctest::test_s
     CHECK(refusal.reason == KHAOZ_RENDER_REASON_FRAME_NOT_PREPARED);
 
     allocation_packet baseline;
-    baseline.header.block_count = 2;
+    baseline.header.block_count = 5;
+    std::copy_n(baseline.blocks.begin() + 5, 3, baseline.blocks.begin() + 2);
+    baseline.field.divisor = 2;
+    baseline.transition.active = 1;
+    baseline.transition.cover = .75F;
+    baseline.transition.color[3] = 1.0F;
+    baseline.sprites[0].strength = 3.0F;
     baseline.post.indirect_mode = KHAOZ_RENDER_INDIRECT_DIRECTIONAL;
     baseline.post.ambient_color[2] = .34F;
     baseline.view.view_projection[0] = 1.25F;
     khaoz_render_prepare_results prepared{};
     REQUIRE(prepare(baseline, prepared) == KHAOZ_OK);
-    constexpr std::array kinds{KHAOZ_RENDER_IMAGE_MODEL_FRAME, KHAOZ_RENDER_IMAGE_RIGID_INSTANCES,
-                               KHAOZ_RENDER_IMAGE_RIGID_MATERIALS, KHAOZ_RENDER_IMAGE_POINT_LIGHTS,
-                               KHAOZ_RENDER_IMAGE_POINT_CLUSTERS};
+    constexpr std::array kinds{KHAOZ_RENDER_IMAGE_MODEL_FRAME,          KHAOZ_RENDER_IMAGE_RIGID_INSTANCES,
+                               KHAOZ_RENDER_IMAGE_RIGID_MATERIALS,      KHAOZ_RENDER_IMAGE_POINT_LIGHTS,
+                               KHAOZ_RENDER_IMAGE_POINT_CLUSTERS,       KHAOZ_RENDER_IMAGE_DISTORTION_FRAME,
+                               KHAOZ_RENDER_IMAGE_DISTORTION_INSTANCES, KHAOZ_RENDER_IMAGE_DISTORTION_APPLY,
+                               KHAOZ_RENDER_IMAGE_TRANSITION_SOLID,     KHAOZ_RENDER_IMAGE_TRANSITION_CROSSFADE};
     std::array<std::vector<std::byte>, kinds.size()> previous;
     std::ranges::transform(kinds, previous.begin(), [&](auto kind) { return copy_image(renderer.id, kind); });
     fail_prepare();

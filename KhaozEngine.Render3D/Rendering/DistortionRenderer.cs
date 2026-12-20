@@ -57,6 +57,8 @@ namespace KhaozEngine.Render3D.Rendering
         readonly IGpuResourceLayout _layout;
         readonly IGpuPipeline _pipeline;
         readonly IGpuBuffer _frameUbo;
+        internal IGpuBuffer FrameBuffer => _frameUbo;
+        internal IGpuBuffer? InstanceBuffer => _instances;
         IGpuBuffer? _instances;
         // Grown-out instance buffers enter the scene retirement queue because a submitted frame may still read one.
         // The engine's buffer-lifetime rule is stated in ModelRenderer.EnsureInstanceCapacity.

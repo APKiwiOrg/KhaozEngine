@@ -21,6 +21,8 @@ namespace KhaozEngine.Render3D.Rendering
         readonly IGpuResourceLayout _solidLayout, _crossLayout;
         readonly IGpuPipeline _solidPipe, _crossPipe;
         readonly IGpuBuffer _solidBuf, _crossBuf;
+        internal IGpuBuffer SolidBuffer => _solidBuf;
+        internal IGpuBuffer CrossfadeBuffer => _crossBuf;
 
         // The captured pre-teleport frame (a copy of the resolved ColorTex's base level), sized to the render target
         // and rebuilt on resize. Its colour format follows ColorTex (float16 in HDR mode, UNorm in legacy) so the

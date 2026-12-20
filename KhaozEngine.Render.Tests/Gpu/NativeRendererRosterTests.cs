@@ -21,7 +21,6 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
         [nameof(GoldenSnapshotTests.Golden3D_AlphaOverlap)] = Feature.DisplayBillboards,
         [nameof(GoldenSnapshotTests.Golden3D_Beam_DepthInterleaved)] = Feature.Beams,
         [nameof(GoldenSnapshotTests.Golden3D_Bloom)] = Feature.DisplayBillboards,
-        [nameof(GoldenSnapshotTests.Golden3D_Distortion)] = Feature.Distortion,
         [nameof(GoldenSnapshotTests.Golden3D_FilledOverlay)] = Feature.DisplayFills,
         [nameof(GoldenSnapshotTests.Golden3D_GroundDecals)] = Feature.GroundDecals,
         [nameof(GoldenSnapshotTests.Golden3D_HdrEmissiveBloom)] = Feature.Particles,
@@ -49,6 +48,7 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
             SceneFeatures.Keys.Concat(NativeRendererFirstFrameTests.P1Scenes)
                 .Concat(NativeRendererOutputTests.GoldenScenes)
                 .Concat(NativeRendererAtmosphereTests.SkySnapshotScenes)
+                .Append(NativeRendererScreenEffectsTests.DistortionFixture)
                 .Append(NativeRendererMaterialTests.NormalFixture)
                 .Append(NativeDirectionalShadowTests.ShadowMapFixture).Order(StringComparer.Ordinal));
     }

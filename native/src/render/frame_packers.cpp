@@ -144,7 +144,8 @@ bool packed_frame_images::image(uint32_t kind, std::span<const std::byte>& bytes
         bytes = std::as_bytes(point_lights.clusters.image());
         return true;
     default:
-        return environment.image(kind, bytes) || filters.image(kind, bytes);
+        return environment.image(kind, bytes) || filters.image(kind, bytes) || distortion.image(kind, bytes) ||
+               transition.image(kind, bytes);
     }
 }
 

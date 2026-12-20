@@ -10,7 +10,7 @@
 
 namespace khaoz::render {
 
-enum class post_filter : uint8_t { bloom, tone, palette, edge, fxaa };
+enum class post_filter : uint8_t { distortion, bloom, tone, palette, edge, fxaa };
 
 constexpr bool requests_color_grade(const khaoz_render_post_settings& post) noexcept {
     return (post.flags & KHAOZ_RENDER_POST_HDR) != 0 && post.grade_look_key != 0 && post.grade_strength > 0.0F &&
@@ -25,7 +25,8 @@ struct post_hop {
 
 class post_route {
   public:
-    void prepare(const khaoz_render_post_settings& post, const khaoz_render_quality_settings& quality) noexcept;
+    void prepare(const khaoz_render_post_settings& post, const khaoz_render_quality_settings& quality,
+                 bool distortion = false) noexcept;
     [[nodiscard]] std::span<const post_hop> hops() const noexcept { return std::span{hops_}.first(count_); }
     [[nodiscard]] frame_target source() const noexcept { return source_; }
     [[nodiscard]] bool edge_flips_mrt() const noexcept { return edge_flips_mrt_; }
@@ -34,7 +35,7 @@ class post_route {
   private:
     void add(post_filter filter) noexcept;
 
-    std::array<post_hop, 5> hops_{};
+    std::array<post_hop, 6> hops_{};
     std::size_t count_{};
     frame_target source_{frame_target::color};
     bool edge_flips_mrt_{};
@@ -58,7 +59,8 @@ struct post_filter_images {
     std::array<float, 4> fxaa{};
 
     void pack(const khaoz_render_frame_view& view, const khaoz_render_post_settings& post,
-              const khaoz_render_quality_settings& quality, std::span<const std::byte> colors) noexcept;
+              const khaoz_render_quality_settings& quality, std::span<const std::byte> colors,
+              bool distortion = false) noexcept;
     bool image(uint32_t kind, std::span<const std::byte>& bytes) const noexcept;
 };
 

@@ -92,6 +92,16 @@ inline constexpr std::array frame_packet_blocks{
     frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_ENVIRONMENT_SETTINGS,
                        .stride = sizeof(khaoz_render_environment_settings),
                        .payload = packet_member<&frame_packet::environment>()},
+    frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_DISTORTION_SPRITES,
+                       .stride = sizeof(khaoz_render_distortion_sprite),
+                       .payload = packet_member<&frame_packet::distortion_sprites>(),
+                       .max_count = std::numeric_limits<uint32_t>::max()},
+    frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_DISTORTION_SETTINGS,
+                       .stride = sizeof(khaoz_render_distortion_settings),
+                       .payload = packet_member<&frame_packet::distortion>()},
+    frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_TRANSITION_SETTINGS,
+                       .stride = sizeof(khaoz_render_transition_settings),
+                       .payload = packet_member<&frame_packet::transition>()},
 };
 
 } // namespace khaoz::render

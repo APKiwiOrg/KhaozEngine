@@ -33,20 +33,29 @@ struct frame_packet {
     std::span<const std::byte> lines;
     std::span<const std::byte> palette;
     std::span<const std::byte> point_lights;
+    std::span<const std::byte> distortion_sprites;
+    khaoz_render_distortion_settings distortion{};
+    khaoz_render_transition_settings transition{};
     khaoz_render_point_cluster_view point_cluster_view{};
 
-    void pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_material_lookup lookup = {}) const;
+    void pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_material_lookup lookup = {},
+              const transition_history& previous = {}) const;
 };
 
 class prepared_frame_storage {
   public:
     void prepare(const frame_packet& packet, khaoz_gpu_backend backend, mesh_material_lookup lookup = {},
                  bool grade_resolved = false);
+    void note_recorded() noexcept {
+        previous_ = live_.images.transition.next;
+        live_.images.transition.capture = false;
+    }
     [[nodiscard]] const prepared_frame& current() const noexcept { return live_; }
 
   private:
     prepared_frame live_;
     prepared_frame staging_;
+    transition_history previous_;
 };
 
 bool read_frame_packet(const void* packet, uint32_t size, frame_packet& frame, khaoz_render_refusal& refusal) noexcept;

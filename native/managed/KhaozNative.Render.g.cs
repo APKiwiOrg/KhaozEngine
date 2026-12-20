@@ -120,6 +120,8 @@ internal enum khaoz_render_block_kind
     KHAOZ_RENDER_BLOCK_POINT_CLUSTER_VIEW = 13,
     KHAOZ_RENDER_BLOCK_PALETTE = 14,
     KHAOZ_RENDER_BLOCK_POINT_SHADOW_SETTINGS = 15,
+    KHAOZ_RENDER_BLOCK_DISTORTION_SPRITES = 16,
+    KHAOZ_RENDER_BLOCK_DISTORTION_SETTINGS = 17,
 }
 
 internal enum khaoz_render_rigid_flags
@@ -866,6 +868,102 @@ internal partial struct khaoz_render_rigid_instance
     }
 }
 
+internal partial struct khaoz_render_distortion_sprite
+{
+    [NativeTypeName("float[3]")]
+    public _position_e__FixedBuffer position;
+
+    public float size;
+
+    [NativeTypeName("uint32_t")]
+    public uint shape;
+
+    public float shape_param;
+
+    public float life_norm;
+
+    public float seed;
+
+    public float strength;
+
+    public float rotation;
+
+    [NativeTypeName("uint32_t")]
+    public uint orientation;
+
+    public float soft_fade_scale;
+
+    [InlineArray(3)]
+    public partial struct _position_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal partial struct khaoz_render_distortion_settings
+{
+    [NativeTypeName("float[16]")]
+    public _inverse_view_projection_e__FixedBuffer inverse_view_projection;
+
+    [NativeTypeName("float[3]")]
+    public _camera_right_e__FixedBuffer camera_right;
+
+    [NativeTypeName("float[3]")]
+    public _camera_up_e__FixedBuffer camera_up;
+
+    public float soft_fade;
+
+    [NativeTypeName("uint32_t")]
+    public uint divisor;
+
+    [InlineArray(16)]
+    public partial struct _inverse_view_projection_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(3)]
+    public partial struct _camera_right_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(3)]
+    public partial struct _camera_up_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal enum khaoz_render_transition_style
+{
+    KHAOZ_RENDER_TRANSITION_SOLID = 0,
+    KHAOZ_RENDER_TRANSITION_FROZEN_CROSSFADE = 1,
+}
+
+internal partial struct khaoz_render_transition_settings
+{
+    [NativeTypeName("uint32_t")]
+    public uint active;
+
+    [NativeTypeName("uint32_t")]
+    public uint style;
+
+    public float cover;
+
+    [NativeTypeName("uint32_t")]
+    public uint reset_generation;
+
+    [NativeTypeName("float[4]")]
+    public _color_e__FixedBuffer color;
+
+    [InlineArray(4)]
+    public partial struct _color_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
 internal enum khaoz_render_post_flags
 {
     KHAOZ_RENDER_POST_HDR = ((int)(1U << 0)),
@@ -1401,6 +1499,11 @@ internal enum khaoz_render_image_kind
     KHAOZ_RENDER_IMAGE_ATMOSPHERE = 18,
     KHAOZ_RENDER_IMAGE_ATMOSPHERE_IRRADIANCE = 19,
     KHAOZ_RENDER_IMAGE_RIGID_MATERIALS = 20,
+    KHAOZ_RENDER_IMAGE_DISTORTION_FRAME = 21,
+    KHAOZ_RENDER_IMAGE_DISTORTION_INSTANCES = 22,
+    KHAOZ_RENDER_IMAGE_DISTORTION_APPLY = 23,
+    KHAOZ_RENDER_IMAGE_TRANSITION_SOLID = 24,
+    KHAOZ_RENDER_IMAGE_TRANSITION_CROSSFADE = 25,
 }
 
 internal enum khaoz_render_diagnostic_kind

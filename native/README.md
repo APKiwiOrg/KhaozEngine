@@ -857,6 +857,25 @@ Edge taps compensate for preceding ping writes when reading scene normals and de
 requests mip generation, build the mip chain only on the last written source. The final blit corrects
 the chain's vertical orientation.
 
+A nonempty distortion sprite stream (kind 16) requires distortion settings (kind 17).
+Rows are 48 bytes in queue order with absolute positions. The producer supplies the camera
+basis and inverse of the original unjittered display matrix. Native rebases positions and eye,
+packs the 192-byte field uniform with the display matrix, frame time and clear red depth marker,
+and uploads one instance stream. The field pass clears RG16F to zero and blends additively
+against resolved scene depth. Full uses divisor 2 and Reduced uses 4. Divide each internal extent
+by the divisor with integer truncation and clamp to at least one texel. Changing the divisor or emptying the queue retires the old field and
+its bindings. Applying the field counts as the first ping write, including for edge and blit flips.
+
+Transition settings (kind 8) carry active state, style, cover, reset generation and RGBA.
+An explicit Transition requirement needs active settings and a supported style. A rising
+FrozenCrossfade copies mip zero of the previous resolved color into a single-mip texture
+before the opaque clear. A changed reset generation starts a fresh capture. The snapshot
+survives subsequent frames at the same internal size and color format. Without a valid
+snapshot the overlay uses black. Positive cover draws an alpha-blended fullscreen pass
+after the display lines. The prepared images include the selected 16-byte transition uniform,
+distortion frame, instances and apply parameters. Only a successful record advances capture
+history and consumes the pending copy.
+
 Bloom allocates two single-mip targets in the chain color format at ceil-half resolution.
 The bright pass reads mip zero because only that level contains the current scene. It releases
 the pair and dependent bindings when disabled. The Post block carries the bright-pass

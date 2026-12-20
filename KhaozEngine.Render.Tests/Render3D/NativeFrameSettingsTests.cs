@@ -132,6 +132,45 @@ public sealed class NativeFrameSettingsTests
         Assert.Equal(0u, Block(Capture(scene), KHAOZ_RENDER_BLOCK_DISPLAY_LINES).count);
     }
 
+    [Fact]
+    public void ScreenEffectPacketsKeepAbsolutePositionsAndExplicitResets()
+    {
+        using var harness = new MotionTestScene();
+        var scene = harness.Scene;
+        scene.EnableManagedFrameDigestCapture();
+        scene.RenderOrigin = new Vector3(32f, 0f, 0f);
+        scene.DistortionQuality = DistortionQuality.Reduced;
+        var transition = new CameraDissolve();
+        scene.ScreenTransition = transition;
+        transition.Begin();
+        scene.Begin();
+        scene.DrawDistortion(new() { Position = new(37f, 1f, 0f), Strength = -.5f });
+        scene.DrawDistortion(new() { Position = new(45f, 2f, 0f), Strength = .25f });
+        scene.LatchFrameView(480, 320);
+
+        var packet = scene.LastManagedFramePacket;
+        var stream = Block(packet, KHAOZ_RENDER_BLOCK_DISTORTION_SPRITES);
+        var sprites = MemoryMarshal.Cast<byte, khaoz_render_distortion_sprite>(
+            packet.Slice((int)stream.offset, (int)stream.size));
+        Assert.Equal(2, sprites.Length);
+        Assert.Equal((37f, -.5f), (sprites[0].position[0], sprites[0].strength));
+        Assert.Equal((45f, .25f), (sprites[1].position[0], sprites[1].strength));
+        var field = Block(packet, KHAOZ_RENDER_BLOCK_DISTORTION_SETTINGS);
+        Assert.Equal(4u, MemoryMarshal.Read<khaoz_render_distortion_settings>(packet[(int)field.offset..]).divisor);
+        var overlay = ReadTransition(packet);
+        Assert.Equal((1u, (uint)ScreenTransitionStyle.FrozenCrossfade, 1f),
+            (overlay.active, overlay.style, overlay.cover));
+        scene.ClearScreenTransition();
+        scene.ScreenTransition = transition;
+        Assert.NotEqual(overlay.reset_generation, ReadTransition(Capture(scene)).reset_generation);
+
+        static khaoz_render_transition_settings ReadTransition(ReadOnlySpan<byte> bytes)
+        {
+            var block = Block(bytes, KHAOZ_RENDER_BLOCK_TRANSITION_SETTINGS);
+            return MemoryMarshal.Read<khaoz_render_transition_settings>(bytes[(int)block.offset..]);
+        }
+    }
+
     internal static khaoz_render_packet_block Block(ReadOnlySpan<byte> packet, khaoz_render_block_kind kind)
     {
         unsafe

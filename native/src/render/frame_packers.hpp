@@ -5,6 +5,7 @@
 #include "point_light_images.hpp"
 #include "post_filter_images.hpp"
 #include "rigid_material_image.hpp"
+#include "screen_effect_images.hpp"
 
 #include <array>
 #include <cstddef>
@@ -78,6 +79,8 @@ struct packed_frame_images {
     packed_rigid_instances rigid;
     post_filter_images filters;
     environment_images environment;
+    distortion_images distortion;
+    transition_image transition;
     std::array<float, 4> tone{};
     std::array<float, 16> edge{};
     std::array<float, 4> final{};

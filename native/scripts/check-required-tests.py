@@ -31,7 +31,6 @@ UNPORTED_NATIVE_RENDERER_SCENES = (
     "Golden3D_AlphaOverlap",
     "Golden3D_Beam_DepthInterleaved",
     "Golden3D_Bloom",
-    "Golden3D_Distortion",
     "Golden3D_FilledOverlay",
     "Golden3D_GroundDecals",
     "Golden3D_HdrEmissiveBloom",
@@ -117,6 +116,16 @@ P4_POST_CASES = {
     "KhaozEngine.Tests.Gpu.NativeRendererPostTests.PostFiltersMatchWithInternalDownscale"
     f"(fixedInternal: {fixed})"
     for fixed in ("True", "False")
+}
+EFFECTS_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererScreenEffectsTests."
+P4_EFFECTS_CASES = {
+    EFFECTS_CLASS + 'DistortionMatchesManagedAndGolden(fixture: "Golden3D_Distortion")',
+} | {
+    EFFECTS_CLASS + f'DistortionFollowsQueueAndPostRoute(route: "{route}")'
+    for route in ("field", "ldr", "wave4")
+} | {
+    EFFECTS_CLASS + f'TransitionCoversDisplayLinesAndRetainsTheOrigin(style: "{style}")'
+    for style in ("solid", "frozen", "invalid")
 }
 ATMOSPHERE_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererAtmosphereTests."
 P4_ENVIRONMENT_CASES = {
@@ -636,7 +645,7 @@ REQUIRED = {
 NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER_CASES | P1_PACKED_IMAGE_CASES
                                   | P1_RIGID_ROW_CASES | P1_FRAME_CASES | P2_DIRECTIONAL_SHADOW_CASES | P4_OUTPUT_CASES | P4_POST_CASES
                                   | P2_POINT_LIGHT_CASES | P2_POINT_SHADOW_CASES | COMBINED_RENDERER_CASES
-                                  | P4_ENVIRONMENT_CASES | P2_MATERIAL_CASES
+                                  | P4_ENVIRONMENT_CASES | P2_MATERIAL_CASES | P4_EFFECTS_CASES
                                   | REQUIRED["managed-gpu-render-programs"])
 REQUIRED["metal-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-metal-render-packet"]
 REQUIRED["vulkan-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-gpu-render-packet"]

@@ -561,7 +561,10 @@ backend-specific frame contracts. The output-route cases compare LDR, HDR MSAA, 
 mip-filtered downscale. The directional cases compare shadow diagnostics and upload bytes, and
 one paired scene exercises directional shadows with 4x MSAA. Material cases cover the normal and
 roughness gradient, grazing LDR anisotropy, shared texture lifetime, emissive defaults and
-directional irradiance under a noon sky. The managed suite includes the CPU
+directional irradiance under a noon sky. The distortion golden and paired rows cover both field
+sizes, queue changes and HDR and LDR filter order. The combined row draws a mapped material with
+directional irradiance, 4x MSAA, distortion and a frozen crossfade. Transition rows check capture,
+reset and the solid fallback against the managed uploads and final image. The managed suite includes the CPU
 comparison tests and excludes the candidate renderer GPU rows.
 
 Paired parity uses one candidate device and two instances of the same scene in one process. The

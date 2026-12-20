@@ -29,6 +29,20 @@ bool requests_fxaa(const prepared_frame& frame) noexcept {
 }
 
 constexpr std::array frame_feature_rules{
+    frame_feature_rule{
+        .feature = KHAOZ_RENDER_FEATURE_DISTORTION,
+        .implied_by = [](const prepared_frame& frame) noexcept { return !frame.images.distortion.instances.empty(); },
+        .producer = "effects.distortion and post.distortionApply",
+        .available_for =
+            [](const prepared_frame& frame) noexcept {
+                const auto& field = frame.images.distortion;
+                return !field.instances.empty() && (field.divisor == 2 || field.divisor == 4);
+            }},
+    frame_feature_rule{
+        .feature = KHAOZ_RENDER_FEATURE_TRANSITION,
+        .implied_by = [](const prepared_frame& frame) noexcept { return frame.images.transition.active; },
+        .producer = "post.transitionSolid and post.transitionCrossfade",
+        .available_for = [](const prepared_frame& frame) noexcept { return frame.images.transition.supported; }},
     frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_POINT_LIGHTS,
                        .implied_by = has_point_lights,
                        .producer = "Point light records and clusters",

@@ -28,6 +28,7 @@ internal static class TileOracleDependencies
                 walker.Root(typeof(TileOracleRunner).FullName!, nameof(TileOracleRunner.Evaluate));
                 walker.Root(typeof(TileOracleInput).FullName!, null);
                 walker.Root(typeof(PublicationOracle).FullName!, null);
+                walker.Root(typeof(IdentityOracle).FullName!, null);
                 walker.Root(typeof(LiveOracle).FullName!, null);
                 walker.Root(typeof(ManifestOracle.Header).FullName!, null);
                 walker.Root(typeof(ManifestOracle.Region).FullName!, null);
@@ -192,6 +193,8 @@ internal static class TileOracleDependencies
                     if (sourceType == typeof(ManifestOracle).FullName && AllowedManifestCall(target, genericArguments))
                         return;
                     if (sourceType == typeof(MetadataOracle).FullName && AllowedMetadataCall(target, genericArguments))
+                        return;
+                    if (sourceType == typeof(IdentityOracle).FullName && genericArguments.Length == 0 && IdentityCalls.Contains(target))
                         return;
                     if (sourceType == typeof(LiveOracle).FullName && genericArguments.Length == 0 && SharedDtoCalls.Contains(target))
                         return;
@@ -433,6 +436,19 @@ internal static class TileOracleDependencies
             arguments[0].Assembly == typeof(RegionOracle).Assembly.GetName().Name &&
             (arguments[0].Name == typeof(RegionOracle.Body).FullName || arguments[0].Name == typeof(ManifestOracle.Header).FullName);
     }
+
+    private static readonly HashSet<string> IdentityCalls = new(StringComparer.Ordinal)
+    {
+        "System.Runtime:System.String::Concat(System.String,System.String)->System.String",
+        "System.Runtime:System.String::Concat(System.String,System.String,System.String)->System.String",
+        "System.Runtime:System.String::ToLowerInvariant()->System.String",
+        "System.Runtime:System.Globalization.CultureInfo::get_InvariantCulture()->System.Globalization.CultureInfo",
+        "System.Runtime:System.Single::ToString(System.String,System.IFormatProvider)->System.String",
+        "System.Runtime:System.Text.Encoding::get_UTF8()->System.Text.Encoding",
+        "System.Runtime:System.Text.Encoding::GetBytes(System.String)->System.Byte[]",
+        "System.Security.Cryptography:System.Security.Cryptography.SHA256::HashData(System.Byte[])->System.Byte[]",
+        "System.Runtime:System.Convert::ToHexStringLower(System.Byte[])->System.String",
+    };
 
     private static readonly HashSet<string> RegionCalls = new(StringComparer.Ordinal)
     {

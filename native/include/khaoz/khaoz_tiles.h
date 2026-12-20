@@ -349,7 +349,9 @@ enum khaoz_tiles_admission_reason {
     KHAOZ_TILES_CATALOG_UNAVAILABLE = 8,
     KHAOZ_TILES_CATALOG_NOT_BUILDING = 9,
     KHAOZ_TILES_CATALOG_ORDINAL = 10,
-    KHAOZ_TILES_CATALOG_INCOMPLETE = 11
+    KHAOZ_TILES_CATALOG_INCOMPLETE = 11,
+    KHAOZ_TILES_CANONICAL_MISMATCH = 12,
+    KHAOZ_TILES_HASH_CASE_MISMATCH = 13
 };
 
 typedef struct khaoz_tiles_read_context {
@@ -433,6 +435,31 @@ typedef struct khaoz_tiles_region_coord {
     int32_t rx;
     int32_t rz;
 } khaoz_tiles_region_coord;
+
+enum khaoz_tiles_identity_kind {
+    KHAOZ_TILES_IDENTITY_WORLD = 1,
+    KHAOZ_TILES_IDENTITY_CATALOGS = 2,
+    KHAOZ_TILES_IDENTITY_COMBINED = 3
+};
+
+typedef struct khaoz_tiles_canonical_desc {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    khaoz_worldstore_token lease;
+    uint64_t expected_lineage;
+    khaoz_tiles_region_coord key;
+    uint64_t revision;
+    khaoz_tiles_byte_view canonical;
+} khaoz_tiles_canonical_desc;
+
+/* Raw and invariant-lower UTF-16 share a code-unit count. Present distinguishes empty from null. */
+typedef struct khaoz_tiles_hash_case {
+    khaoz_tiles_region_coord key;
+    const uint16_t* raw;
+    const uint16_t* lower;
+    uint32_t count;
+    uint32_t present;
+} khaoz_tiles_hash_case;
 
 typedef struct khaoz_tiles_manifest_desc {
     uint32_t byte_size;
@@ -565,6 +592,17 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_check_admission(khaoz_worldstore_t
                                                               const khaoz_tiles_requirement* requirement,
                                                               khaoz_tiles_admission_result* result,
                                                               khaoz_tiles_refusal* refusal);
+
+/* Bind a detached managed write to the unchanged original body on the producing lease. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_set_canonical(khaoz_worldstore_token document,
+                                                            const khaoz_tiles_canonical_desc* desc,
+                                                            khaoz_tiles_refusal* refusal);
+/* Supply one casing pair per unloaded key for world and combined, none for catalogs. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_identity(khaoz_worldstore_token lease,
+                                                            const khaoz_tiles_read_context* context, uint32_t kind,
+                                                            const khaoz_tiles_hash_case* unloaded, uint32_t count,
+                                                            khaoz_tiles_digest256* digest,
+                                                            khaoz_tiles_refusal* refusal);
 
 /* Hashes exactly count bytes of borrowed input. The digest is cleared on a transport error. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_hash_bytes(const khaoz_tiles_byte_view* input,

@@ -2,6 +2,7 @@
 
 #include "../store/document.hpp"
 #include "admission.hpp"
+#include "byte_codec.hpp"
 #include "live_input.hpp"
 
 namespace khaoz::worlddata::tiles {
@@ -14,7 +15,7 @@ struct patch_view {
 
 struct canonical_content {
     uint64_t revision;
-    std::string bytes;
+    digest256 digest;
     bool operator==(const canonical_content&) const = default;
 };
 
@@ -26,6 +27,10 @@ struct source_hash {
 
 [[nodiscard]] khaoz_tiles_publication_info publish_catalog(document& owner, const version& previous, admission next,
                                                            std::optional<catalog_block> replacement);
+
+[[nodiscard]] khaoz_status set_canonical(document& owner, const fp::FpScope& scope, uint64_t receiver,
+                                         const version& producing, const khaoz_tiles_canonical_desc& desc,
+                                         refusal_detail& error);
 
 [[nodiscard]] khaoz_status apply_patch(document& owner, const fp::FpScope& scope, const patch_view& patch,
                                        refusal_detail& refusal);

@@ -40,6 +40,24 @@ internal sealed unsafe class TileOriginalReader : IDisposable
             Selection = retained ?? TileWorldCatalogs.FromRows(rows);
         }
 
+        internal void BindResidents()
+        {
+            if (Residents.Count == 0) return;
+            var next = document.Borrow(owner => Lease.Borrow(lease =>
+            {
+                foreach (var key in Residents.Keys)
+                {
+                    var rows = CopyBody(lease, Lineage, key, false, bound: false).Rows;
+                    new TileCanonicalImage(lease, Lineage, rows).Attach(owner);
+                }
+                khaoz_worldstore_lease_info held;
+                OriginalRefusal.Check(khaoz_worldstore_lease_current(owner, &held), default);
+                return TileStoreHandle.AdoptLease(held.lease);
+            }));
+            Lease.Dispose();
+            Lease = next;
+        }
+
         internal void Append(RegionCoord key, byte[] path, byte[] bytes)
         {
             var next = document.Borrow(token => PublishRegion(token, key, path, bytes));
@@ -195,6 +213,19 @@ internal sealed unsafe class TileOriginalReader : IDisposable
         if (_current.Residents.Count != _known.Count) Load(KnownRegions);
     }
 
+    internal string Identity(khaoz_tiles_identity_kind kind)
+    {
+        var current = _current;
+        return current.Lease.Borrow(lease =>
+        {
+            var context = TileOriginalCatalogReader.Context(current.Lineage, current.Catalog);
+            if (kind == khaoz_tiles_identity_kind.KHAOZ_TILES_IDENTITY_CATALOGS)
+                return TileIdentity.Read(lease, context, kind, null, default);
+            var (header, loaded) = CopyManifest(lease, current.Lineage);
+            return TileIdentity.Read(lease, context, kind, header, loaded);
+        });
+    }
+
     internal TileWorldCatalogs? Catalog => _current.Selection;
 
     internal TileCatalogRows? CopyCatalog()
@@ -248,9 +279,10 @@ internal sealed unsafe class TileOriginalReader : IDisposable
                 if (staged.Residents.ContainsKey(key)) continue;
                 byte[] bytes = TileWorldFile.ReadRegionBytes(_root, key);
                 staged.Append(key, RegionPath(key), bytes);
-                var (rows, hash) = staged.Lease.Borrow(token => CopyBody(token, staged.Lineage, key, shortRead));
+                var (rows, hash) = staged.Lease.Borrow(token => CopyBody(token, staged.Lineage, key, shortRead, bound: false));
                 staged.Residents.Add(key, new(rows, hash, bytes));
             }
+            staged.BindResidents();
             if (catalog is not null) staged.Select(catalog, null);
             else if (previous.Catalog is { } accepted) staged.Select(accepted.Replay, previous.Selection);
         }
@@ -290,7 +322,7 @@ internal sealed unsafe class TileOriginalReader : IDisposable
 
     internal string VerifiedHash(RegionCoord key) => _current.Residents[key].Hash;
 
-    private static (TileRegionRows Rows, string Hash) CopyBody(ulong token, ulong lineage, RegionCoord key, bool shortRead)
+    private static (TileRegionRows Rows, string Hash) CopyBody(ulong token, ulong lineage, RegionCoord key, bool shortRead, bool bound = true)
     {
         var coord = new khaoz_tiles_region_coord { rx = key.Rx, rz = key.Rz };
         khaoz_tiles_region_buffers buffers = default;
@@ -311,7 +343,7 @@ internal sealed unsafe class TileOriginalReader : IDisposable
         if (counts.lineage != lineage || counts.key.rx != key.Rx || counts.key.rz != key.Rz ||
             decoded.Region.Coord != key || counts.revision == 0 || counts.revision != decoded.Revision ||
             counts.rows_written != rows.Length || counts.hash_written != hash.Length || hash.Length != 64 ||
-            counts.canonical_valid != 0 || counts.verified_original != 1)
+            counts.canonical_valid != (bound ? 1u : 0u) || counts.verified_original != 1)
             throw new InvalidDataException();
         return (decoded, Encoding.ASCII.GetString(hash));
     }

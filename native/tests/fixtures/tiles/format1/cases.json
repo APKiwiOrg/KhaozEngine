@@ -410,5 +410,12 @@
   {"step": 6252, "name": "duplicate-relief-sorted", "catalog": true, "isFile": false, "json": "{\"materials\":[{\"id\":4,\"name\":\"A\",\"color\":\"#ff0000\",\"heightBlendSharpness\":2},{\"id\":1,\"name\":\"B\",\"color\":\"#000000\",\"feather\":{\"widthMetres\":1e-50}}]}"},
   {"step": 6253, "name": "utf8-bom", "catalog": true, "isFile": true, "fileHex": "efbbbf7b226d6174657269616c73223a5b7b226964223a352c226e616d65223a22436166c3a9222c22636f6c6f72223a2223666630303030227d5d7d"},
   {"step": 6254, "name": "utf16-le-bom", "catalog": true, "isFile": true, "fileHex": "fffe7b0022006d006100740065007200690061006c00730022003a005b007b0022006900640022003a0035002c0022006e0061006d00650022003a002200430061006600e90022002c00220063006f006c006f00720022003a002200230066006600300030003000300022007d005d007d00"},
-  {"step": 6255, "name": "utf8-replacement", "catalog": true, "isFile": true, "fileHex": "7b226d6174657269616c73223a5b7b226964223a352c226e616d65223a22436166ff222c22636f6c6f72223a2223666630303030227d5d7d"}
+  {"step": 6255, "name": "utf8-replacement", "catalog": true, "isFile": true, "fileHex": "7b226d6174657269616c73223a5b7b226964223a352c226e616d65223a22436166ff222c22636f6c6f72223a2223666630303030227d5d7d"},
+  {"step": 8001, "name": "resident-canonical", "identity": true, "json": "{ \"planes\": [null] }"},
+  {"step": 8002, "name": "yaw-nan-first", "identity": true, "fileHex": "2301c07f"},
+  {"step": 8003, "name": "yaw-nan-second", "identity": true, "fileHex": "5604c07f"},
+  {"step": 8004, "name": "yaw-positive-infinity", "identity": true, "fileHex": "0000807f"},
+  {"step": 8005, "name": "yaw-negative-infinity", "identity": true, "fileHex": "000080ff"},
+  {"step": 8006, "name": "yaw-negative-zero", "identity": true, "fileHex": "00000080"},
+  {"step": 8007, "name": "unloaded-null", "identity": true, "fileHex": ""}
 ]

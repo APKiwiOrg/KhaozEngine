@@ -14,7 +14,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   and fast_float. The win-x64 build compiles CORE-MATH with a pinned clang-cl.
 - The native `tiles` ABI can publish detached TileWorld snapshots and check region, field and catalog
   coverage on a retained lease. It reads format 1 manifests, hash-checked region bytes and ordered
-  catalog sources. Comparison tests reconstruct streaming worlds and catalogs from retained rows.
+  catalog sources. Comparison tests reconstruct streaming worlds and catalogs from retained rows
+  and compare scheme 2 identities using canonical resident digests bound to their block revisions.
 - `KhaozEngine.Terrain` uses portable native sampling for terrain, collision queries, prop scatter and
   ground cover. Built-in terrain samples use the same float bits across the four desktop RIDs.
 - Tile placement, collision box and collider orientations, and steep material checks use correctly rounded

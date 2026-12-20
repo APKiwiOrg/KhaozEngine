@@ -52,6 +52,23 @@ CHECK_OFFSET(khaoz_tiles_catalog_counts, archetypes_required, 28);
 CHECK_LAYOUT(khaoz_tiles_region_coord, 8, 4);
 CHECK_OFFSET(khaoz_tiles_region_coord, rx, 0);
 CHECK_OFFSET(khaoz_tiles_region_coord, rz, 4);
+CHECK_LAYOUT(khaoz_tiles_canonical_desc, 64, 8);
+CHECK_OFFSET(khaoz_tiles_canonical_desc, byte_size, 0);
+CHECK_OFFSET(khaoz_tiles_canonical_desc, abi_version, 4);
+CHECK_OFFSET(khaoz_tiles_canonical_desc, lease, 8);
+CHECK_OFFSET(khaoz_tiles_canonical_desc, expected_lineage, 16);
+CHECK_OFFSET(khaoz_tiles_canonical_desc, key, 24);
+CHECK_OFFSET(khaoz_tiles_canonical_desc, revision, 32);
+CHECK_OFFSET(khaoz_tiles_canonical_desc, canonical, 40);
+CHECK_LAYOUT(khaoz_tiles_hash_case, 32, 8);
+CHECK_OFFSET(khaoz_tiles_hash_case, key, 0);
+CHECK_OFFSET(khaoz_tiles_hash_case, raw, 8);
+CHECK_OFFSET(khaoz_tiles_hash_case, lower, 16);
+CHECK_OFFSET(khaoz_tiles_hash_case, count, 24);
+CHECK_OFFSET(khaoz_tiles_hash_case, present, 28);
+_Static_assert(KHAOZ_TILES_IDENTITY_WORLD == 1 && KHAOZ_TILES_IDENTITY_CATALOGS == 2 &&
+                   KHAOZ_TILES_IDENTITY_COMBINED == 3,
+               "identity kinds");
 CHECK_LAYOUT(khaoz_tiles_manifest_desc, 40, 8);
 CHECK_OFFSET(khaoz_tiles_manifest_desc, byte_size, 0);
 CHECK_OFFSET(khaoz_tiles_manifest_desc, abi_version, 4);
@@ -168,7 +185,8 @@ _Static_assert(KHAOZ_TILES_WRONG_FAMILY == 1 && KHAOZ_TILES_WRONG_LINEAGE == 2 &
                    KHAOZ_TILES_INCOMPLETE_SCOPE == 4 && KHAOZ_TILES_UNCOVERED_FIELD == 5 &&
                    KHAOZ_TILES_STALE_BASE == 6 && KHAOZ_TILES_MISSING_CANONICAL == 7 &&
                    KHAOZ_TILES_CATALOG_UNAVAILABLE == 8 && KHAOZ_TILES_CATALOG_NOT_BUILDING == 9 &&
-                   KHAOZ_TILES_CATALOG_ORDINAL == 10 && KHAOZ_TILES_CATALOG_INCOMPLETE == 11,
+                   KHAOZ_TILES_CATALOG_ORDINAL == 10 && KHAOZ_TILES_CATALOG_INCOMPLETE == 11 &&
+                   KHAOZ_TILES_CANONICAL_MISMATCH == 12 && KHAOZ_TILES_HASH_CASE_MISMATCH == 13,
                "admission reason tags");
 _Static_assert(KHAOZ_TILES_KEEP == 0 && KHAOZ_TILES_REMOVE == 1 && KHAOZ_TILES_UPSERT == 2 &&
                    KHAOZ_TILES_TRUSTED_LIVE == 2 && KHAOZ_TILES_NONE == 0 && KHAOZ_TILES_BUILDING == 1 &&

@@ -12,6 +12,8 @@ or publish detached snapshots. The comparison reader adopts each region or catal
 after the full readback succeeds. A failure preserves the previously loaded objects and
 catalog selection. Catalogs load separately in caller order. The comparison reader can
 reconstruct a streaming source and catalog from a retained lease after file removal.
+It compares scheme 2 world, catalog and combined identities on that lease. Preparing
+a canonical hash trims a detached copy and preserves the published region arrays.
 After the first publication, the comparison writer requires the previous commit for the same
 document and generation. It uses the retained catalog reference and frozen rows to keep an
 unchanged binding. A missing commit or missing selection for a complete catalog fails before

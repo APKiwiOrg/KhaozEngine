@@ -32,7 +32,22 @@ public sealed unsafe class TileLayoutTests
         CheckVocabulary<khaoz_tiles_selection>(3, "78803fdd71d7a732c8f0418fc1094cd7506f8bfebaa5cd387845a760c70e424e");
         CheckVocabulary<khaoz_tiles_membership>(4, "93b59b4f2ddd4051ac791da1c1be0e3b9d20df710d7710ef7378a9d026788061");
         CheckVocabulary<khaoz_tiles_operation>(8, "e357b9b34042e658cf2b8ef8ae2e01c27d39b28f50abc1e735954f57af8e62cf");
-        CheckVocabulary<khaoz_tiles_admission_reason>(11, "dc50239943e8074a56453ddc0235ec87ceaa3e281978d71b6e40afe5b0545c52");
+        CheckLayout<khaoz_tiles_canonical_desc>(64, 8,
+            (nameof(khaoz_tiles_canonical_desc.byte_size), 0),
+            (nameof(khaoz_tiles_canonical_desc.abi_version), 4),
+            (nameof(khaoz_tiles_canonical_desc.lease), 8),
+            (nameof(khaoz_tiles_canonical_desc.expected_lineage), 16),
+            (nameof(khaoz_tiles_canonical_desc.key), 24),
+            (nameof(khaoz_tiles_canonical_desc.revision), 32),
+            (nameof(khaoz_tiles_canonical_desc.canonical), 40));
+        CheckLayout<khaoz_tiles_hash_case>(32, 8,
+            (nameof(khaoz_tiles_hash_case.key), 0),
+            (nameof(khaoz_tiles_hash_case.raw), 8),
+            (nameof(khaoz_tiles_hash_case.lower), 16),
+            (nameof(khaoz_tiles_hash_case.count), 24),
+            (nameof(khaoz_tiles_hash_case.present), 28));
+        CheckVocabulary<khaoz_tiles_admission_reason>(13, "437038ff87da4b2b3853ea252baf353a829f04cd3d67276ac403dabcca12e6cb");
+        CheckVocabulary<khaoz_tiles_identity_kind>(3, "95bf4b1182fa8b77ea1894fe1a88fb646c56fa1e4d7bb6576f2e0c157b34dbfa");
         CheckVocabulary<khaoz_tiles_file_tag>(2, "b523260e8f99b8d80479707d61d7f06376d39fe7cee166b8aa00363d227ac992");
         CheckVocabulary<khaoz_tiles_input_failure>(5, "b9a4dd136fff59832d52e47fc0e00ac8ce7bc8379c019de9f3de07105e3f0ddc");
         CheckLayout<khaoz_tiles_catalog_source>(40, 8,

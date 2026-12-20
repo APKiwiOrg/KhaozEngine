@@ -1434,6 +1434,24 @@ source digest describes the raw file independently of canonical validity. Both o
 return the document lineage. Probe with zero capacities, then fill all disjoint spans on
 the same lease. A short span reports every required size and leaves all destinations untouched.
 
+The comparison reader attaches canonical region bytes before adopting a staged document.
+It writes a complete detached copy with the managed region writer. Under the document's
+single-writer contract, `khaoz_tiles_set_canonical` checks the producing lease, lineage,
+coordinate, immutable body and block revision. It decodes the bytes and compares them
+with the trimmed and stably sorted original, including tags and list slots. Only then
+does it publish the SHA-256 digest against that revision. Edits to other blocks leave
+the pair valid. A live patch supplies its own detached write alongside the captured
+rows, including values that an original file could not load.
+
+`khaoz_tiles_read_identity` computes scheme 2 on a single lease. World identity needs
+complete world coverage and each resident's canonical digest. Each unloaded entry
+takes its original UTF-16 hash and the invariant lowercase spelling from the same
+managed capture. The reader checks the keys, presence and raw code units against the
+lease. A null hash reports the region before hashing. Catalog identity needs the
+exact completed selection and an empty hash span. Combined identity checks both
+requirements. The scheme spells nonfinite numbers independently of the JSON writer.
+Both exports reject output overlap with nested input spans before writing.
+
 The patch, admission, original-input and copy exports check their descriptor and output
 records for shared storage before writing. Each valid output record that overlaps no other
 argument is cleared. Overlap returns `KHAOZ_ERROR_INVALID_ARGUMENT` and leaves the shared

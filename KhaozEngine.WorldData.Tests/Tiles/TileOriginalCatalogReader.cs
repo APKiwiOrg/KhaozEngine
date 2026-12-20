@@ -83,13 +83,15 @@ internal sealed unsafe class TileOriginalCatalogReader
         }
     }
 
+    internal static khaoz_tiles_read_context Context(ulong lineage, TileOriginalCatalogReader? catalog) => new()
+    {
+        byte_size = (uint)sizeof(khaoz_tiles_read_context), abi_version = KHAOZ_NATIVE_ABI_VERSION,
+        expected_lineage = lineage, expected_binding = catalog?.Info.binding ?? 0,
+    };
+
     internal TileCatalogRows Copy(ulong lease)
     {
-        var context = new khaoz_tiles_read_context
-        {
-            byte_size = (uint)sizeof(khaoz_tiles_read_context), abi_version = KHAOZ_NATIVE_ABI_VERSION,
-            expected_lineage = Info.lineage, expected_binding = Info.binding,
-        };
+        var context = Context(Info.lineage, this);
         khaoz_tiles_catalog_buffers buffers = default;
         khaoz_tiles_catalog_counts counts;
         khaoz_tiles_refusal error;

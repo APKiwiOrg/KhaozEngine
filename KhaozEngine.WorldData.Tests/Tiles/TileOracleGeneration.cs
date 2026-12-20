@@ -202,6 +202,19 @@ public sealed class TileOracleGeneration
                     "TileRegionFile.WriteCanonical -> frozen compact liveCanonical for complete writable bodies only",
                 },
             },
+            identityOracle = new
+            {
+                sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldHash.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileRegionFile.cs", StringComparison.Ordinal))
+                    .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+                substitutions = new[]
+                {
+                    "TileRegionFile.WriteCanonical -> frozen empty one-plane region at (0,0)",
+                    "OfManifestRegions -> Z/X ordered detached keys and invariant casing, null refusal first",
+                    "OfCatalogs -> sorted edited archetypes B, C, A with tied supplementary ids and literal yaw bits",
+                    "OfWorldAndCatalogs -> lowercase hex composition, raw SHA-256 output",
+                },
+            },
             publicationContract = new
             {
                 sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||

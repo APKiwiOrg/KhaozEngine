@@ -18,6 +18,7 @@ internal static class TileOracleRunner
     {
         TileOpcode.Catalog when input.Step >= CatalogOracle.First => CatalogOracle.Evaluate(input),
         TileOpcode.Catalog => CatalogSchemaOracle.Evaluate(input),
+        TileOpcode.Identity => IdentityOracle.Evaluate(input),
         TileOpcode.Scope => PublicationOracle.Evaluate(input),
         TileOpcode.Live => LiveOracle.Evaluate(input),
         TileOpcode.Region => RegionOracle.Evaluate(input),
@@ -80,6 +81,7 @@ internal static class TileOracleRunner
                 : item.TryGetProperty("fileHex", out var hex)
                     ? Convert.FromHexString(hex.GetString()!)
                     : Encoding.UTF8.GetBytes(item.GetProperty("json").GetString()!);
+            if (item.TryGetProperty("identity", out _)) return TileOracleInput.Identity(step, bytes);
             if (item.TryGetProperty("catalog", out _))
             {
                 if (item.TryGetProperty("fileHex", out _))
@@ -133,6 +135,7 @@ internal static class TileOracleRunner
         command.Opcode is TileOpcode.Metadata or TileOpcode.Region || command.Step is 2002 or 3001;
 
     internal static string[] PendingSides(TileCommand command) =>
+        command.Opcode == TileOpcode.Identity ? ["managed", "native-identity"] :
         command.Opcode == TileOpcode.Scope ? ["managed-contract", "native-patch"] :
         command.Opcode == TileOpcode.Live ? ["managed", "native-live"] :
         command.Opcode == TileOpcode.Catalog && command.Step >= CatalogOracle.First ? ["managed", "native-catalog"] :

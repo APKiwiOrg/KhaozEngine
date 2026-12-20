@@ -275,6 +275,7 @@ public sealed partial class TileFormatParityTests
             File.Delete(a);
             File.Delete(b);
             loaded = reader.Materialize(directory.Directory).Catalog;
+            Assert.Equal(TileWorldHash.OfCatalogs(loaded!), reader.Identity(khaoz_tiles_identity_kind.KHAOZ_TILES_IDENTITY_CATALOGS));
         }
         var catalog = Assert.IsType<TileWorldCatalogs>(loaded);
         var snapshot = Assert.IsType<TileCatalogRows>(TileCatalogRows.Stage(catalog));
@@ -425,6 +426,8 @@ public sealed partial class TileFormatParityTests
         {
             Assert.True(Assert.Single(reader.CopyManifest().Loaded));
             Assert.Equal(TileOracleRunner.Hash(command.Payload[end..]), reader.VerifiedHash(key));
+            var detached = reader.Materialize(fixture.Directory).Source.Document;
+            Assert.Equal(TileWorldHash.OfWorld(detached), reader.Identity(khaoz_tiles_identity_kind.KHAOZ_TILES_IDENTITY_WORLD));
         }
         byte[] expected = TileRowCodec.Encode(TileOracleRunner.Evaluate(command));
         Assert.Equal(expected, TileRegionRows.Stage(region).Encode());

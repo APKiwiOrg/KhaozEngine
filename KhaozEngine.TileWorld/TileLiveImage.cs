@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using KhaozEngine.Native.Interop;
 
 namespace KhaozEngine.TileWorld;
 
@@ -100,6 +101,9 @@ internal sealed class TileLiveImage
             _byCoord.Add(key, image);
         }
     }
+
+    internal string ReadIdentity(ulong lease, TileCommit commit, khaoz_tiles_identity_kind kind) =>
+        TileIdentity.Read(lease, commit.Context, kind, _manifest, default);
 
     internal bool Matches(TileWorldDocument document, TileWorldCatalogs? catalog, in TileReadScope scope)
     {

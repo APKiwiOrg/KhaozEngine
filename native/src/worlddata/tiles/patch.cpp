@@ -1,11 +1,15 @@
 #include "patch.hpp"
 
+#include "common/fp_scope.hpp"
 #include "manifest_rows.hpp"
+#include "region_read.hpp"
 #include "region_rows.hpp"
 #include "wire.hpp"
 
+#include <algorithm>
 #include <functional>
 #include <set>
+#include <tuple>
 
 namespace khaoz::worlddata::tiles {
 namespace {
@@ -140,7 +144,9 @@ void stage_body(transaction& tx, const version& previous, region_block& body, st
         tx.replace(tile_key(region_kind, coord), std::move(body), cause);
     fields.canonical = canonical.has_value();
     if (canonical)
-        tx.set(key, canonical_content{changed ? previous.generation() + 1 : old->generation(), std::move(*canonical)},
+        tx.set(key,
+               canonical_content{changed ? previous.generation() + 1 : old->generation(),
+                                 sha256(std::as_bytes(std::span(*canonical)))},
                cause);
     else
         tx.remove(key, cause);
@@ -235,7 +241,108 @@ bool stage_rows(transaction& tx, const version& previous, const khaoz_tiles_patc
     }
     return true;
 }
+
+void normalize_original(region_block& body) {
+    auto trim = [](auto& values) {
+        if (values && std::ranges::all_of(*values, [](auto v) { return v == 0; }))
+            values.reset();
+    };
+    trim(body.planes.front().heights);
+    for (auto& plane : body.planes) {
+        trim(plane.underlay);
+        trim(plane.overlay);
+        trim(plane.overlay_shape);
+        trim(plane.overlay_rotation);
+        trim(plane.settings);
+    }
+    auto position = [](const auto& item) { return std::tie(item.plane, item.z, item.x); };
+    std::stable_sort(body.objects.begin(), body.objects.end(), [&](const auto& lhs, const auto& rhs) {
+        const auto& a = required_row(lhs);
+        const auto& b = required_row(rhs);
+        return std::pair(position(a), a.id) < std::pair(position(b), b.id);
+    });
+    std::stable_sort(body.markers.begin(), body.markers.end(), [&](const auto& lhs, const auto& rhs) {
+        const auto& a = required_row(lhs);
+        const auto& b = required_row(rhs);
+        if (position(a) != position(b))
+            return position(a) < position(b);
+        if (!a.name || !b.name)
+            return !a.name && b.name.has_value();
+        return ordinal_key(*a.name) < ordinal_key(*b.name);
+    });
+    // Null DTO properties are omitted. The decoder restores the string initializer for an omitted name.
+    auto properties = [](auto& name, auto& tags) {
+        if (!name)
+            name = std::string{};
+        if (tags && tags->empty())
+            tags.reset();
+    };
+    for (auto& slot : body.objects) {
+        if (!slot)
+            throw invalid_manifest_row{};
+        auto& item = *slot;
+        item.rotation = static_cast<int32_t>(static_cast<uint32_t>(item.rotation) & 3U);
+        properties(item.archetype_id, item.tags);
+    }
+    for (auto& slot : body.markers) {
+        if (!slot)
+            throw invalid_manifest_row{};
+        auto& item = *slot;
+        properties(item.name, item.tags);
+    }
+}
 } // namespace
+
+khaoz_status set_canonical(document& owner, const fp::FpScope& scope, uint64_t receiver, const version& producing,
+                           const khaoz_tiles_canonical_desc& desc, refusal_detail& error) {
+    const region_coord coord{desc.key.rx, desc.key.rz};
+    auto reject = [&](khaoz_tiles_admission_reason reason) {
+        error.admission_reason = reason;
+        error.rx = coord.rx;
+        error.rz = coord.rz;
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    };
+    const auto current = owner.lease_current();
+    const auto* now = admission_of(*current);
+    const auto* from = admission_of(producing);
+    if (!now || !from || now->family != family::tiles || from->family != family::tiles)
+        return reject(KHAOZ_TILES_WRONG_FAMILY);
+    if (receiver != desc.expected_lineage || now->lineage != receiver || from->lineage != receiver)
+        return reject(KHAOZ_TILES_WRONG_LINEAGE);
+    const auto* body = find_region(producing, coord);
+    if (!body || body != find_region(*current, coord) || body->generation() != desc.revision)
+        return reject(KHAOZ_TILES_STALE_BASE);
+    const auto key = tile_key(region_kind, coord);
+    auto original = [&](const admission& state) {
+        const auto it = state.regions.find(key);
+        return it != state.regions.end() && it->second.verified_original && it->second.whole();
+    };
+    if (!original(*from) || !original(*now) || !canonical_writable(*body))
+        return reject(KHAOZ_TILES_INCOMPLETE_SCOPE);
+    if (!desc.canonical.count)
+        return reject(KHAOZ_TILES_MISSING_CANONICAL);
+    const void* data = desc.canonical.bytes;
+    std::string_view text(static_cast<const char*>(data), desc.canonical.count);
+    region_block decoded;
+    refusal_detail ignored;
+    const auto status =
+        decode_region_body(scope, {text, {}, coord}, static_cast<int32_t>(body->planes.size()), decoded, ignored);
+    if (status != KHAOZ_OK && status != KHAOZ_ERROR_INVALID_ARGUMENT)
+        return status;
+    if (status != KHAOZ_OK)
+        return reject(KHAOZ_TILES_CANONICAL_MISMATCH);
+    region_block expected(*body);
+    normalize_original(expected);
+    if (encode_region_rows(decoded) != encode_region_rows(expected))
+        return reject(KHAOZ_TILES_CANONICAL_MISMATCH);
+    transaction tx(*current);
+    tx.set(tile_key(canonical_kind, coord), canonical_content{desc.revision, sha256(std::as_bytes(std::span(text)))});
+    auto next = *now;
+    next.regions.at(key).canonical = true;
+    tx.set(tile_key(admission_kind), std::move(next));
+    tx.commit(owner);
+    return KHAOZ_OK;
+}
 
 khaoz_tiles_publication_info publish_catalog(document& owner, const version& previous, admission next,
                                              std::optional<catalog_block> replacement) {

@@ -94,8 +94,8 @@ A change of internal dimensions or color format invalidates it. Preparing a fram
 rules whether or not the frame is recorded, because the managed renderer replaces its targets while
 preparing. A prepared frame the host drops ends the source or the snapshot as a recorded one does.
 The native renderer follows the same history and keeps its images until a record succeeds. A
-refused target binding leaves the snapshot unbound, and its binding retries at the next prepare or
-record. A scene target allocation refused inside a resize has already ended the capture source and
+refused target binding keeps a snapshot of the same size and format usable. After a size or format
+change the snapshot stays invalid while its replacement binding retries at the next prepare or record. A scene target allocation refused inside a resize has already ended the capture source and
 a snapshot of another size or format, and the next sizing pass rebuilds the incomplete targets
 before anything binds them. `ClearScreenTransition` lets a new crossfade capture again without an
 intervening inactive frame.

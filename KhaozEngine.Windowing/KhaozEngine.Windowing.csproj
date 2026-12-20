@@ -32,6 +32,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="KhaozEngine.Render.Tests" />
     <InternalsVisibleTo Include="VulkanWindowSmoke" />
+    <InternalsVisibleTo Include="MetalWindowSmoke" />
     <InternalsVisibleTo Include="Renderer.Perf.Tooling.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.Game" />
     <InternalsVisibleTo Include="KhaozEngine.Game.Tests" />

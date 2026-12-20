@@ -19,6 +19,7 @@ struct framebuffer {
 
     size_t color_count() const noexcept { return presentation != nullptr ? 1 : colors.size(); }
     uint32_t color_format(size_t index) const noexcept;
+    uint32_t depth_format() const noexcept;
 };
 
 struct attachment_stores {

@@ -7,6 +7,10 @@
     "KhaozEngine.MapEditor.Tests",
     "KhaozEngine.WorldMap.Gui.Tests"
   ],
+  "window_qualification": [
+    "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.PublicCandidateOpensABorrowedCocoaWindow",
+    "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AppWindowResizeForwardsTheFramebufferExtent"
+  ],
   "candidate_prefixes": [
     "KhaozEngine.Tests.Gpu.TemporalDetailExactCostGpuTests.",
     "KhaozEngine.Tests.Gpu.MetalComputeReviewGpuTests.",
@@ -805,7 +809,7 @@
       "KhaozEngine.Tests.Gpu.MetalSuiteSelectionTests.RegistrationSelectsOnlyAnExplicitCandidate",
       "KhaozEngine.Tests.Gpu.MetalSuiteSelectionTests.ProviderSelectionComesFromOneExplicitValue",
       "KhaozEngine.Tests.Gpu.MetalSuiteSelectionTests.TestProcessCannotSelectBothProviders",
-      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.CandidateCannotCreateACocoaDevice",
+      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.CandidateRejectsAMissingCocoaHandle",
       "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.ForeignDiagnosticSettingsUseTheBackendArgumentContract"
     ],
     "KhaozEngine.TileEdit.Tests": [

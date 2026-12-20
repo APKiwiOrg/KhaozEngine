@@ -8,7 +8,7 @@ target_compile_definitions(khaoz_native_gpu_deps PUBLIC
 target_link_libraries(khaoz_native_gpu_deps PUBLIC ${CMAKE_DL_LIBS})
 target_link_libraries(khaoz_native_objects PRIVATE khaoz_native_gpu_deps)
 target_sources(khaoz_native_objects PRIVATE
-    shader_api.cpp compute_api.cpp frame_boundary_api.cpp capability_api.cpp resolve_api.cpp attachment_clear_api.cpp
+    shader_api.cpp compute_api.cpp frame_boundary_api.cpp capability_api.cpp framebuffer_api.cpp resolve_api.cpp attachment_clear_api.cpp
     timestamp_api.cpp diagnostics_api.cpp diagnostic_json.cpp device_api.cpp legacy_api.cpp
     presentation/window_host.cpp presentation/windowed_api.cpp
     vulkan/gpu_api.cpp vulkan/buffer_api.cpp vulkan/queue_api.cpp
@@ -55,11 +55,17 @@ if(BUILD_TESTING)
         TARGET khaoz_gpu_cold_owner_tests --case-sensitive=true
         --test-case=WindowStartupRevokesBothTokensUnderHostAllocationFailure)
     set_tests_properties(gpu.Abi.WindowStartupRevokesBothTokensUnderHostAllocationFailure PROPERTIES TIMEOUT 15)
+    khaoz_add_doctest(gpu.Abi.WindowCloseRetainsTheLeaseWhileCheckingTimestampFencesUnderAllocationFailure 1
+        TARGET khaoz_gpu_cold_owner_tests --case-sensitive=true
+        --test-case=WindowCloseRetainsTheLeaseWhileCheckingTimestampFencesUnderAllocationFailure)
+    set_tests_properties(gpu.Abi.WindowCloseRetainsTheLeaseWhileCheckingTimestampFencesUnderAllocationFailure
+        PROPERTIES TIMEOUT 15)
 
     target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_descriptor_retention.cpp
         ../../tests/test_gpu_shader_contract.cpp ../../tests/test_gpu_compute_contract.cpp
         ../../tests/test_gpu_frame_boundary.cpp ../../tests/test_gpu_capability_contract.cpp
-        ../../tests/test_gpu_counter_contract.cpp ../../tests/test_gpu_query_contract.cpp ../../tests/test_gpu_resolve_lifetime.cpp
+        ../../tests/test_gpu_counter_contract.cpp ../../tests/test_gpu_query_contract.cpp ../../tests/test_gpu_handle_borrow.cpp
+        ../../tests/test_gpu_resolve_lifetime.cpp
         ../../tests/test_gpu_staging_cleanup.cpp ../../tests/test_gpu_attachment_clear_contract.cpp
         ../../tests/test_gpu_windowed_contract.cpp
         ../../tests/test_gpu_vulkan_surface_admission.cpp ../../tests/test_gpu_vulkan_window_lifetime.cpp
@@ -131,6 +137,51 @@ if(BUILD_TESTING)
         khaoz_add_doctest("gpu.Abi.${case}" 1
             --case-sensitive=true --test-suite=GpuWindowedContract "--test-case=${case}")
     endforeach()
+    if(APPLE)
+        target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_cocoa_attachment.mm)
+        target_sources(khaoz_native_tests PRIVATE ../../tests/metal_window_fixture.mm
+            ../../tests/metal_window_recording_fixture.cpp ../../tests/metal_window_test_observers.cpp
+            ../../tests/test_gpu_metal_window_frames.mm)
+        target_sources(khaoz_gpu_window_fixture PRIVATE ../../tests/metal_window_fixture.mm
+            ../../tests/metal_window_recording_fixture.cpp)
+        target_include_directories(khaoz_gpu_window_fixture SYSTEM PRIVATE "${vendor}/metal-cpp")
+        foreach(case MetalPresentationBindingDefersAcquisitionUntilAWrite MetalCocoaFrameConfiguresAndReturnsTheOwnedView
+            MetalNilDrawableRendersAnOrphanAndRecoversTheNextFrame MetalSplitRetryProtectsEachSubmittedPrefix
+            MetalCocoaNonzeroHiddenExtentRendersAndSameSizeRestoreAcquires
+            MetalCocoaBackingScaleChangeRenewsTheDrawableAndKeepsTheExtent
+            MetalCocoaHostResizeChangesTheExtentOnlyWhenRequested
+            MetalCocoaInterruptedOpenTakesTheExtentFromTheFirstStableSample
+            MetalCocoaInterruptedOpenStaysGatedUntilAnOwnerBoundaryAppliesTheHost
+            MetalCocoaInterruptedOpenRecoversFromAnOversizedHostSample
+            MetalCocoaNestedNotificationsInvalidateAnAcquireInProgress
+            MetalCocoaNestedResizeInvalidatesTheAcquireAndKeepsTheExtent MetalCocoaPolledScaleChangeKeepsTheExtent
+            MetalCocoaColorSpaceNotificationOnlyInvalidatesTheDrawable
+            MetalCocoaKeepsAppliedGeometryWhileBoundsAndScaleAreUnstable
+            MetalCocoaInvalidatedMetricsRetryAtTheNextFrameBoundary MetalRejectsAnActualDrawableTextureOfTheWrongSize
+            MetalCocoaCloseRefusesWhileAWorkerIsInTheLayer MetalCocoaCloseRefusesFromAPresentCallback
+            MetalCocoaCloseRetiresTheLeaseWithNoHostCall MetalCocoaPresentCompletesBeforeTheNextFrameWriter
+            MetalCocoaCloseRetainsTheDeviceWhileTheUnpresentedWriterIsInFlight
+            MetalCocoaCloseRetiresTheMatchingDrawableAcrossResize
+            MetalCocoaClosePreventsAWaitingWriterFromEnteringTheLayer
+            MetalCocoaCloseRefusesFromANotificationGetter MetalWorkerBindsTheBorrowedFramebufferDuringResize
+            MetalCocoaPendingResizeExcludesTheNextAcquireUntilApplied
+            MetalCocoaCaptureRequestDuringPresentGatesTheNextAcquire MetalCocoaCaptureRefusesTheOrphanAndCopiesAfterRestore)
+            khaoz_add_doctest("gpu.Metal.${case}" 1 --case-sensitive=true --test-suite=GpuMetalWindowFrames
+                "--test-case=${case}")
+            set_tests_properties("gpu.Metal.${case}" PROPERTIES TIMEOUT 15)
+        endforeach()
+
+        khaoz_add_doctest(gpu.Abi.CocoaMetalAdmissionRequiresTheProcessMainThread 1
+            --case-sensitive=true --test-suite=GpuWindowedContract --test-case=CocoaMetalAdmissionRequiresTheProcessMainThread)
+        foreach(case CocoaCustodyPreservesHostMetalLayers CocoaCustodyRetiresOnlyItsAttachmentBeforeReturningTheHost
+            CocoaCustodyCanRecreateAfterAnAttachmentRefusal CocoaAdmissionRequiresReversibleLayerAttachment
+            CocoaWindowedExportAdmitsLiveWindowsAndReportsTypedRefusals
+            CocoaWindowedExportCreatesAndRecreatesADeviceOnTheSameHost
+            CocoaCloseRetriesMandatoryCleanupWithoutReleasingTheLease)
+            khaoz_add_doctest("gpu.Abi.${case}" 1
+                --case-sensitive=true --test-suite=GpuCocoaAttachment "--test-case=${case}")
+        endforeach()
+    endif()
     foreach(case AttachmentClearStateRoutesToTheRequestedRecording AttachmentClearStateRejectsUnsupportedBackends
         AttachmentClearStateRejectsNullOutput AttachmentClearStateRejectsWrongSize AttachmentClearStateRejectsWrongVersion
         AttachmentClearStateRejectsValidationReentry AttachmentClearStateRejectsAReleasedRecording
@@ -139,7 +190,7 @@ if(BUILD_TESTING)
             --case-sensitive=true --test-suite=GpuAttachmentClearContract "--test-case=${case}")
     endforeach()
     foreach(case FrameBoundaryRoutesToTheOwningBackend FrameBoundaryRejectsAStaleDevice
-        FrameBoundaryRejectsAResourceHandle)
+        FrameBoundaryRejectsAResourceHandle FrameBoundaryTraceRefusalLeavesTheArmUntouched)
         khaoz_add_doctest("gpu.Abi.${case}" 1
             --case-sensitive=true --test-suite=GpuFrameBoundary "--test-case=${case}")
     endforeach()
@@ -189,6 +240,10 @@ if(BUILD_TESTING)
         khaoz_add_doctest("gpu.Abi.${case}" 1
             --case-sensitive=true --test-suite=GpuQueryContract "--test-case=${case}")
     endforeach()
+    khaoz_add_doctest(gpu.Abi.ProbeNeverBorrowsAReplacementAfterValidatingTheOldToken 1
+        --case-sensitive=true --test-suite=GpuHandleBorrow
+        --test-case=ProbeNeverBorrowsAReplacementAfterValidatingTheOldToken)
+    set_tests_properties(gpu.Abi.ProbeNeverBorrowsAReplacementAfterValidatingTheOldToken PROPERTIES TIMEOUT 60)
     foreach(case ComputeProgramChecksSize ComputeProgramChecksVersion GraphicsProgramChecksSize GraphicsProgramChecksVersion
         ShaderPayloadChecksSize ShaderPayloadChecksVersion ShaderBindingChecksSize ShaderBindingChecksVersion
         ComputeProgramRejectsTheWrongStage ComputeProgramIdentifiesTheZeroWorkgroupAxis
@@ -291,17 +346,25 @@ if(BUILD_TESTING)
     if(APPLE)
         target_sources(khaoz_native_gpu_tests PRIVATE ../../tests/test_gpu_metal_buffer_queue.cpp)
         target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_metal_completion.cpp
+            ../../tests/test_gpu_metal_readback.cpp
             ../../tests/test_gpu_metal_graphics.cpp ../../tests/test_gpu_metal_transfers.cpp
             ../../tests/test_gpu_metal_compute.cpp)
         target_include_directories(khaoz_native_tests SYSTEM PRIVATE "${vendor}/metal-cpp")
         foreach(case MetalHeldCopyDoesNotBlockCompletionProbesOrFenceReset
-            MetalCompletionProbesDeclineAnOccupiedStateGate MetalLossLatchesTheFirstFaultAndRevokesSubmission
+            MetalIdleReadbackSurvivesRegistryContention MetalIdleUploadFenceSurvivesRegistryContention
+            MetalCompletedFencePollSurvivesRegistryContentionWithoutAnIdleWait
+            MetalRevokedMapCleanupDoesNotBlockCompletionProbes
+            MetalFiniteDrainDeclinesAnOccupiedReadbackGate
+            MetalTimestampPollSurvivesAnOccupiedReadbackGate
+            MetalFencedReadbackExcludesOverlappingHostWrites
+            MetalFiniteDrainDeclinesAnOccupiedStateGate MetalLossLatchesTheFirstFaultAndRevokesSubmission
             MetalTeardownDrainsTheHeldCommitBeforeRevokingChildren MetalWrappedUniformReplaysDeferredWritesAfterUnmap
             MetalWrappedUniformWaitsForAnEarlierCompletionReceipt MetalMslProgramDistinguishesSourceEntryAndStage
             MetalUndeclaredFragmentTextureReportsItsArgumentIdentity
             MetalReflectedArgumentsSampleMipsWithTheRecordedUniformSegment MetalWholeTextureCopyRequiresMatchingMipCounts
             MetalAttachmentClearStateRequiresAnOpenOrSealedRecording
             MetalClearOnlyPassStoresBeforeChangingTheAttachment MetalOffscreenDrawReadsBackAfterResourcesAreRevoked
+            MetalFramebufferDescriptionMatchesPipelineCompatibility MetalFramebufferDescriptionRefusesInvalidInputs
             MetalDepthClearControlsAnOffscreenDraw MetalResolvesMultisampledColorAndPreservesTheSource
             MetalFramebufferBindsCloseComputeOnlyForAnOwedClear MetalComputeDispatchRequiresRecordingAndPipeline MetalComputePipelineChecksLocalSizeAndReflectedLayout
             MetalComputeGuardsRequiredSetAndDynamicWindow MetalComputeHandoffsRetainStateAndOrderBlits
@@ -321,6 +384,10 @@ if(BUILD_TESTING)
             khaoz_add_doctest("gpu.Metal.${case}" 1
                 --case-sensitive=true --test-suite=GpuMetal "--test-case=${case}")
         endforeach()
+        foreach(case MetalIdleReadbackSurvivesRegistryContention MetalIdleUploadFenceSurvivesRegistryContention
+            MetalCompletedFencePollSurvivesRegistryContentionWithoutAnIdleWait MetalFiniteDrainDeclinesAnOccupiedStateGate)
+            set_tests_properties("gpu.Metal.${case}" PROPERTIES TIMEOUT 60)
+        endforeach()
         foreach(case DeviceDescriptionReportsMetalBackend MetalBufferBlitReadsBackInSubmitOrder MetalRecordingAndFenceRefusals
             MetalStagingLeaseAndReadAdmission MetalDrainAndLateChildRelease MetalUniformCopiesUseCapturedSegments
             MetalQueueCapacityRefusesAnotherUnsubmittedBuffer MetalUniformUpdatesAndCopiesFollowListOrder
@@ -335,6 +402,7 @@ if(BUILD_TESTING)
         BufferTransfer WrongOwner StaleHandle RecordedBufferSurvivesDisposal
         TimestampBatchesResolveAfterCompletionAndKeepTheirTerminalValue PipelineMetadataReportsCaptureWasNotRequested
         GraphicsPipelineV2RequiresAWitnessAndLegacyCreationStillWorks
+        FramebufferDescriptionMatchesPipelineCompatibility FramebufferDescriptionRefusesInvalidInputs
         ResolveRejectsInactiveRecordingForMatchingTextures
         ResolveRejectsSingleSampleSourceForBothStoreActions MultisampleColorAndDepthResolvePreservesTheSource
         MultisampledTextureArraysAreRefusedAtAdmission PreservingResolveSurvivesAPartialDraw

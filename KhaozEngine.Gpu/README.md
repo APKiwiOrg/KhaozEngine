@@ -383,8 +383,9 @@ What it owns today:
 - **`IGpuDevice.TryReadBuffer(staging, completion, offsetBytes, destination)`** - the NON-BLOCKING read, separate
   from `GpuReadback`. It copies bytes a recorded `CopyBuffer` wrote into a `GpuBufferUsage.Staging` buffer once the
   fence handed to that list's `Submit` reports completion, and answers `false` with the destination untouched
-  until then or while native access is busy. It never drains, flushes, submits or blocks on a lock. The caller
-  keeps the source, staging buffer and fence alive and does not reset the fence until a read succeeds. The default
+  until then or while native access is busy. It never drains, flushes, submits or waits for a submit lock.
+  Short metadata gates can protect native access. The caller keeps the source, staging buffer and fence alive
+  and does not reset the fence until a read succeeds. The default
   implementation throws `NotSupportedException`, and the three native backends implement it. See the consumer
   guide's "Reading a completed staging copy without waiting" for the refusals and the Direct3D 11 flush note.
 - **`GpuBufferReadbackRing`** - fixed staging slots over `TryReadBuffer`, allocated once by
@@ -959,7 +960,8 @@ is presented.
   `DestinationShapeMismatch` and both shapes. `commands` must have bound `SwapchainFramebuffer` in its current recording, which makes it the frame's
   own list. Only that list is ordered after the image's acquire and holds what the frame drew. A list that never
   bound it is refused with `GpuSwapchainCopyStateException` and `SwapchainNotBound` on every backend.
-  The native Vulkan candidate also gives this refusal when the list bound an earlier acquired image.
+  The native Vulkan candidate and the native Metal Cocoa fixture also require the current acquired frame.
+  A list that bound an earlier frame receives the same refusal.
   An uncopyable swapchain carries `SwapchainNotCopyable` on the same type. Nothing is recorded on any refusal.
 - **Direct3D 11.** The request is stored and changes nothing, because a `RenderTargetOutput` back buffer is
   already a `CopyResource` source. The image is copyable whenever the swapchain's attachments are live.

@@ -14,6 +14,7 @@ struct drawable_pixels {
     uint32_t height;
     bool available;
     uint64_t sequence;
+    double backing_scale{1};
 };
 
 struct window_host;
@@ -122,6 +123,7 @@ struct window_refusal_context {
     uint32_t expected_kind{};
 };
 
-[[noreturn]] void refuse_window(khaoz_status, khaoz_gpu_reason, const char*, window_refusal_context);
+[[noreturn]] void refuse_window(khaoz_status, khaoz_gpu_reason, const char*, window_refusal_context,
+                                const char* operation = nullptr);
 
 } // namespace khaoz::gpu

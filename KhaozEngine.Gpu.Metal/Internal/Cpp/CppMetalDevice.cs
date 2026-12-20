@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Runtime.InteropServices;
 using System.Threading;
+using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Gpu.Metal.Internal.Cpp.CppMetalCall;
 using static KhaozEngine.Native.Interop.KhaozNative;
@@ -10,14 +11,14 @@ using static KhaozEngine.Native.Interop.khaoz_gpu_device_feature;
 
 namespace KhaozEngine.Gpu.Metal.Internal.Cpp;
 
-internal sealed unsafe partial class CppMetalDevice : IGpuDevice, IGpuFencedReadback, IGpuDeviceDiagnosticConfiguration, INativeGpuToken
+internal unsafe partial class CppMetalDevice : IGpuDevice, IGpuFencedReadback, IGpuDeviceDiagnosticConfiguration, IGpuWindowHostClose, IGpuCloseDrain, INativeGpuToken
 {
     ulong INativeGpuToken.NativeToken => HandleOrZero;
 
     readonly object _lifetime = new();
     ulong _handle;
     bool _fencePollTerminal;
-    bool _syncToVerticalBlank;
+    volatile bool _syncToVerticalBlank;
     GpuDeviceDiagnostics _diagnostics;
 
     internal CppMetalDevice(ulong handle, GpuEffectiveDiagnosticConfiguration? configuration = null)
@@ -84,41 +85,44 @@ internal sealed unsafe partial class CppMetalDevice : IGpuDevice, IGpuFencedRead
         }
     }
     public IGpuResourceFactory Factory { get; }
-    public IGpuFramebuffer? SwapchainFramebuffer => null;
-    public bool SyncToVerticalBlank
-    {
-        get => _syncToVerticalBlank;
-        set => _syncToVerticalBlank = value;
-    }
-
-    public void ResizeSwapchain(uint w, uint h) { }
-    public void Present() => RequireLive();
-
     internal void RequireLive() => _ = RequireHandle();
 
     public void Dispose() => Dispose(null);
 
     internal void Dispose(Action? beforeDestroy)
     {
-        lock (_lifetime)
+        if (_presentation is not null)
         {
-            ulong handle = Interlocked.Exchange(ref _handle, 0);
-            if (handle == 0) return;
-            try
+            DisposePresentation(beforeDestroy);
+            return;
+        }
+        lock (_lifetime)
+            Destroy(beforeDestroy);
+    }
+
+    void Destroy(Action? beforeDestroy)
+    {
+        ulong handle = Interlocked.Exchange(ref _handle, 0);
+        if (handle == 0) return;
+        try
+        {
+            beforeDestroy?.Invoke();
+            khaoz_gpu_refusal refusal;
+            int status = khaoz_gpu_device_destroy(handle, &refusal);
+            bool lost = IsLost(in refusal);
+            if (!lost) Check(status, in refusal, nameof(Dispose));
+            Volatile.Write(ref _fencePollTerminal, true);
+            if (lost)
             {
-                beforeDestroy?.Invoke();
-                khaoz_gpu_refusal refusal;
-                int status = khaoz_gpu_device_destroy(handle, &refusal);
-                bool lost = IsLost(in refusal);
-                if (!lost) Check(status, in refusal, nameof(Dispose));
-                Volatile.Write(ref _fencePollTerminal, true);
-                if (lost) _diagnostics = new(_diagnostics.SoftwareAdapter, LossDescription(in refusal));
+                lock (_lifetime)
+                    _diagnostics = new(_diagnostics.SoftwareAdapter, LossDescription(in refusal));
+                if (_presentation is not null) Check(status, in refusal, nameof(Dispose));
             }
-            catch
-            {
-                if (!FencePollTerminal) Volatile.Write(ref _handle, handle);
-                throw;
-            }
+        }
+        catch
+        {
+            if (!FencePollTerminal) Volatile.Write(ref _handle, handle);
+            throw;
         }
     }
 

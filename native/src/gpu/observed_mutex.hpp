@@ -10,7 +10,11 @@ namespace khaoz::gpu {
 class observed_mutex {
   public:
     void lock() {
-        signal(event::blocking);
+        if (event_.load(std::memory_order_relaxed) == event::observing) {
+            if (mutex_.try_lock())
+                return;
+            signal(event::blocking);
+        }
         mutex_.lock();
     }
 

@@ -1,6 +1,8 @@
 #pragma once
 
+#include "cocoa_host_call.hpp"
 #include "gpu/abi.hpp"
+#include "test_checkpoint.hpp"
 
 #include <atomic>
 #include <dispatch/dispatch.h>
@@ -33,6 +35,8 @@ class completion_signal {
 
 class device_activity {
   public:
+    enum class close_result : uint8_t { admitted, already_closing, host_busy };
+
     class lease {
       public:
         explicit lease(device_activity& activity) noexcept : activity_(activity), entered_(activity.enter()) {}
@@ -49,14 +53,30 @@ class device_activity {
         bool entered_{};
     };
 
-    bool close() noexcept;
+    close_result close() noexcept;
+    close_result admit_close() noexcept;
+    bool wait_for_idle(dispatch_time_t deadline) const noexcept;
     void cancel_close() noexcept;
     bool enter() noexcept;
     void leave() noexcept;
     bool closing() const noexcept { return (count_.load() & closed_bit) != 0; }
+    bool hosting() const noexcept { return (count_.load() & host_bits) != 0; }
+    bool hosting(cocoa_host_operation operation) const noexcept {
+        return (count_.load() & static_cast<uint64_t>(operation)) != 0;
+    }
 
   private:
+    friend class completion_wait_test_access;
+    friend class cocoa_host_call;
+    bool enter_host(cocoa_host_operation) noexcept;
+    void leave_host(cocoa_host_operation) noexcept;
+
+    // A Cocoa host call can synchronously enter close on the AppKit thread.
     static constexpr uint64_t closed_bit = uint64_t{1} << 63u;
+    static constexpr uint64_t host_bits = static_cast<uint64_t>(cocoa_host_operation::acquire_drawable) |
+                                          static_cast<uint64_t>(cocoa_host_operation::present) |
+                                          static_cast<uint64_t>(cocoa_host_operation::update_layer) |
+                                          static_cast<uint64_t>(cocoa_host_operation::sample_metrics);
     std::atomic_uint64_t count_{};
     completion_signal idle_;
 };
@@ -67,14 +87,17 @@ class completion_route {
     void publish(int32_t code) noexcept;
     void stop() noexcept { enabled_.store(false); }
     bool enabled() const noexcept { return enabled_.load(); }
-    bool lost() const noexcept { return code_.load() != 0; }
+    int32_t fault() const noexcept { return code_.load(); }
+    bool lost() const noexcept { return fault() != 0; }
     void require_live() const;
+    test_checkpoint& before_signal_for_tests() noexcept { return before_signal_; }
 
   private:
     std::mutex publication_;
     khaoz_gpu_handle owner_{};
     std::atomic_int32_t code_{};
     std::atomic_bool enabled_{true};
+    test_checkpoint before_signal_;
 };
 
 class wait_budget {

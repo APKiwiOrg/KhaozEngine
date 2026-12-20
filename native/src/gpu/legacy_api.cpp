@@ -197,6 +197,11 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_wait(khaoz_gpu_handle id, uint64_t time
     return route_output<KHAOZ_LEGACY_BACKENDS(device_wait)>(id, refusal, completed, timeout_ns);
 }
 
+khaoz_status KHAOZ_CALL khaoz_gpu_device_drain_for_close(khaoz_gpu_handle id, uint64_t timeout_ns,
+                                                         khaoz_gpu_refusal* refusal) {
+    return route<KHAOZ_LEGACY_BACKENDS(device_drain_for_close)>(id, refusal, timeout_ns);
+}
+
 khaoz_status KHAOZ_CALL khaoz_gpu_device_destroy(khaoz_gpu_handle id, khaoz_gpu_refusal* refusal) {
 #if defined(__APPLE__)
     const auto backend = legacy_for(id);
@@ -325,6 +330,12 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_copy_texture(khaoz_gpu_handle owner, 
                                                         const khaoz_gpu_texture_copy_desc* region,
                                                         khaoz_gpu_refusal* refusal) {
     return route<KHAOZ_LEGACY_BACKENDS(commands_copy_texture)>(owner, refusal, commands, source_id, target_id, region);
+}
+
+khaoz_status KHAOZ_CALL khaoz_gpu_commands_copy_swapchain_color(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
+                                                                khaoz_gpu_handle destination,
+                                                                khaoz_gpu_refusal* refusal) {
+    return route<KHAOZ_LEGACY_BACKENDS(commands_copy_swapchain_color)>(owner, refusal, commands, destination);
 }
 
 khaoz_status KHAOZ_CALL khaoz_gpu_texture_try_map(khaoz_gpu_handle owner, khaoz_gpu_handle id,

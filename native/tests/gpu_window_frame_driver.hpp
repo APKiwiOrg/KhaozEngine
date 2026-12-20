@@ -71,6 +71,7 @@ struct frame_driver {
     std::vector<VkSwapchainKHR> old_chains;
     VkSwapchainKHR acquired_chain{};
     VkFence held_present{};
+    VkFence held_host_completion{};
     VkFence fail_next_fence_poll{};
     VkSemaphore held_acquire{};
     uintptr_t chain_token{99};
@@ -351,7 +352,7 @@ struct frame_driver {
     }
 
     static VKAPI_ATTR VkResult VKAPI_CALL submit(VkQueue queue, uint32_t count, const VkSubmitInfo2* info_data,
-                                                 VkFence) {
+                                                 VkFence completion) {
         auto& self = *active;
         if (count == 0 || count > 2)
             return VK_ERROR_INITIALIZATION_FAILED;
@@ -367,6 +368,8 @@ struct frame_driver {
             return VK_ERROR_INITIALIZATION_FAILED;
         const auto signal_value = tail.pSignalSemaphoreInfos[0].value;
         const auto publish = [&] {
+            if (completion != VK_NULL_HANDLE)
+                self.held_host_completion = completion;
             self.submitted = signal_value;
             if (self.complete_on_submit && self.held_acquire == VK_NULL_HANDLE)
                 self.completed = self.submitted;
@@ -502,14 +505,39 @@ struct frame_driver {
 
     void complete_present() { present_fences.at(std::exchange(held_present, VK_NULL_HANDLE)).completed = true; }
 
+    void complete_host_submission() {
+        present_fences.at(std::exchange(held_host_completion, VK_NULL_HANDLE)).completed = true;
+    }
+
     void complete_acquire() {
         held_acquire = VK_NULL_HANDLE;
         if (complete_on_submit)
             completed = submitted;
     }
 
+    static VKAPI_ATTR VkResult VKAPI_CALL device_idle(VkDevice device) {
+        return active->held_present != VK_NULL_HANDLE ? VK_TIMEOUT : window_driver::wait_idle(device);
+    }
+
+    static VKAPI_ATTR VkResult VKAPI_CALL create_query_pool(VkDevice, const VkQueryPoolCreateInfo*,
+                                                            const VkAllocationCallbacks*, VkQueryPool* pool) {
+        *pool = window_token<VkQueryPool>(800);
+        return VK_SUCCESS;
+    }
+
+    static VKAPI_ATTR void VKAPI_CALL destroy_query_pool(VkDevice, VkQueryPool, const VkAllocationCallbacks*) {
+        active->unsafe_release |= active->held_host_completion != VK_NULL_HANDLE;
+    }
+    static VKAPI_ATTR void VKAPI_CALL reset_queries(VkCommandBuffer, VkQueryPool, uint32_t, uint32_t) {}
+    static VKAPI_ATTR void VKAPI_CALL write_timestamp(VkCommandBuffer, VkPipelineStageFlags2, VkQueryPool, uint32_t) {}
+
     static PFN_vkVoidFunction device_proc(std::string_view name) {
         static const std::pair<std::string_view, PFN_vkVoidFunction> commands[]{
+            {"vkDeviceWaitIdle", window_driver::command(device_idle)},
+            {"vkCreateQueryPool", window_driver::command(create_query_pool)},
+            {"vkDestroyQueryPool", window_driver::command(destroy_query_pool)},
+            {"vkCmdResetQueryPool", window_driver::command(reset_queries)},
+            {"vkCmdWriteTimestamp2", window_driver::command(write_timestamp)},
             {"vkAcquireNextImageKHR", window_driver::command(acquire)},
             {"vkGetSemaphoreCounterValue", window_driver::command(completion)},
             {"vkWaitSemaphores", window_driver::command(wait_for_completion)},

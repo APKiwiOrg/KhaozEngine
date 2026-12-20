@@ -63,15 +63,19 @@ void render_pass::bind(recording& work, std::shared_ptr<const framebuffer> next,
         return;
     if (has_pending_clears())
         work.compute.close();
-    finish(*work.commands.get());
+    finish(work);
     target_ = std::move(next);
     stores_ = stores;
     scissor_.reset();
 }
 
+void render_pass::require_color_index(uint32_t index) const {
+    if (index >= require_target().colors.size())
+        refuse_attachment(KHAOZ_GPU_REASON_COLOR_ATTACHMENT_INDEX, {.index = index, .actual = index});
+}
+
 void render_pass::clear_color(const khaoz_gpu_color_clear_desc& clear) {
-    if (clear.index >= require_target().colors.size())
-        refuse_attachment(KHAOZ_GPU_REASON_COLOR_ATTACHMENT_INDEX, {.index = clear.index, .actual = clear.index});
+    require_color_index(clear.index);
     close();
     colors_[clear.index] = MTL::ClearColor{clear.red, clear.green, clear.blue, clear.alpha};
 }
@@ -176,9 +180,9 @@ khaoz_gpu_attachment_clear_state render_pass::attachment_clear_state() const noe
             0u};
 }
 
-void render_pass::finish(MTL::CommandBuffer& commands) {
+void render_pass::finish(recording& work) {
     if (has_pending_clears())
-        prepare(commands);
+        prepare(work.buffer());
     close();
 }
 
@@ -193,6 +197,23 @@ void render_pass::close() noexcept {
 
 using namespace khaoz::gpu;
 using namespace khaoz::metal;
+
+khaoz_gpu_framebuffer_info khaoz::metal::device::describe_framebuffer(framebuffer_query query) {
+    const device_activity::lease active(activity_);
+    require_call(query.owner);
+    if (!active)
+        refuse(KHAOZ_ERROR_STALE_HANDLE, KHAOZ_GPU_REASON_STALE, "The Metal device is closing", query.owner);
+    const auto target = registry().get<const framebuffer>(query.owner, query.framebuffer, KHAOZ_GPU_KIND_FRAMEBUFFER);
+    khaoz_gpu_framebuffer_info info{};
+    info.size = sizeof(info);
+    info.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+    info.color_count = static_cast<uint32_t>(target->color_count());
+    for (uint32_t index = 0; index < info.color_count; ++index)
+        info.color_formats[index] = target->color_format(index);
+    info.depth_format = target->depth_format();
+    info.sample_count = target->samples;
+    return info;
+}
 
 khaoz_status khaoz::metal::legacy::framebuffer_create(khaoz_gpu_handle owner, const khaoz_gpu_framebuffer_desc* input,
                                                       khaoz_gpu_handle* id, khaoz_gpu_refusal* refusal) {

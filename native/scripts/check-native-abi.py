@@ -353,6 +353,7 @@ def check_gpu_call_layouts(include_root, target):
             "segment_stride": 20,
         }),
         "khaoz_gpu_refusal": (104, {"dynamic_offset": 80}),
+        "khaoz_gpu_trace_arm_desc": (32, {"size": 0, "version": 4, "has_arm": 8, "take_arm": 16, "context": 24}),
         "khaoz_gpu_device_diagnostic_desc": (80, {
             "size": 0,
             "version": 4,
@@ -443,6 +444,9 @@ def check_gpu_call_layouts(include_root, target):
         "khaoz_gpu_device_info_v4": (880, {
             "size": 0, "version": 4, "backend": 8, "reserved": 12, "capabilities": 16,
         }),
+        "khaoz_gpu_framebuffer_info": (276, {
+            "size": 0, "version": 4, "color_count": 8, "color_formats": 12, "depth_format": 268, "sample_count": 272,
+        }),
         "khaoz_gpu_texture_resolve_desc": (32, {
             "size": 0, "version": 4, "source": 8, "destination": 16, "preserve_source": 24,
         }),
@@ -506,6 +510,19 @@ def check_gpu_call_layouts(include_root, target):
         '_Static_assert(KHAOZ_GPU_REASON_SWAPCHAIN_NOT_COPYABLE == 145, "gpu-reason-swapchain-not-copyable");',
         '_Static_assert(KHAOZ_GPU_REASON_SWAPCHAIN_NOT_BOUND == 146, "gpu-reason-swapchain-not-bound");',
         '_Static_assert(KHAOZ_GPU_REASON_SWAPCHAIN_COPY_SHAPE == 147, "gpu-reason-swapchain-copy-shape");',
+        '_Static_assert(KHAOZ_GPU_REASON_WINDOW_COCOA_VIEW_MISSING == 148, "gpu-reason-window-cocoa-view-missing");',
+        '_Static_assert(KHAOZ_GPU_REASON_WINDOW_COCOA_LAYER_UNAVAILABLE == 149, "gpu-reason-window-cocoa-layer-unavailable");',
+        '_Static_assert(KHAOZ_GPU_REASON_WINDOW_COCOA_PRESENTATION_IN_USE == 150, "gpu-reason-window-cocoa-presentation-in-use");',
+        '_Static_assert(_Generic(&khaoz_gpu_device_drain_for_close, '
+        'khaoz_status(KHAOZ_CALL *)(khaoz_gpu_handle, uint64_t, khaoz_gpu_refusal*): 1, default: 0), '
+        '"gpu-close-drain-signature");',
+        '_Static_assert(_Generic(((khaoz_gpu_trace_arm_desc*)0)->has_arm, '
+        'uint32_t(KHAOZ_CALL *)(void*): 1, default: 0), "gpu-trace-arm-observation-signature");',
+        '_Static_assert(_Generic(((khaoz_gpu_trace_arm_desc*)0)->take_arm, '
+        'const char*(KHAOZ_CALL *)(void*): 1, default: 0), "gpu-trace-arm-claim-signature");',
+        '_Static_assert(_Generic(&khaoz_gpu_device_frame_boundary_with_trace, '
+        'khaoz_status(KHAOZ_CALL *)(khaoz_gpu_handle, const khaoz_gpu_trace_arm_desc*, khaoz_gpu_refusal*): 1, default: 0), '
+        '"gpu-frame-boundary-trace-signature");',
         '_Static_assert(KHAOZ_GPU_WINDOW_VSYNC == 1, "gpu-window-vsync");',
         '_Static_assert(KHAOZ_GPU_WINDOW_DRAWABLE_AVAILABLE == 2, "gpu-window-drawable-available");',
         '_Static_assert(KHAOZ_GPU_REASON_WINDOW_KIND == 125, "gpu-reason-window-kind");',
@@ -536,6 +553,9 @@ def check_gpu_call_layouts(include_root, target):
         '"gpu-describe-v4-backend-type");',
         '_Static_assert(KHAOZ_GPU_BACKEND_VULKAN == 0, "gpu-describe-v4-vulkan");',
         '_Static_assert(KHAOZ_GPU_BACKEND_METAL == 1, "gpu-describe-v4-metal");',
+        '_Static_assert(_Generic(&khaoz_gpu_framebuffer_describe, '
+        'khaoz_status(KHAOZ_CALL*)(uint64_t, uint64_t, khaoz_gpu_framebuffer_info*, khaoz_gpu_refusal*): 1, default: 0), '
+        '"gpu-framebuffer-describe-signature");',
         '_Static_assert(_Generic(&khaoz_gpu_commands_resolve_texture, '
         'khaoz_status(KHAOZ_CALL*)(uint64_t, uint64_t, const khaoz_gpu_texture_resolve_desc*, khaoz_gpu_refusal*): '
         '1, default: 0), "gpu-resolve-signature");',

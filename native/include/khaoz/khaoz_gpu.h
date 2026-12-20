@@ -210,11 +210,12 @@ enum khaoz_gpu_reason {
     /* actual_kind: window tag. invalid_value: backend at dispatch. */
     /* Private host mismatches set expected_kind to the required kind and leave invalid_value zero. */
     KHAOZ_GPU_REASON_WINDOW_KIND = 125,
-    /* actual_kind: window tag. invalid_value: backend. The pair is incomplete or unrepresentable. */
+    /* actual_kind: window tag. invalid_value: backend. */
+    /* The pair is incomplete, unrepresentable or fails host validation. */
     KHAOZ_GPU_REASON_WINDOW_HANDLES = 126,
     /* actual_kind: wire window kind, invalid_value: GPU backend. */
     KHAOZ_GPU_REASON_WINDOW_KIND_UNSUPPORTED = 127,
-    /* actual_kind: private host kind. */
+    /* actual_kind: window kind. invalid_value: backend at dispatch, zero for private host refusals. */
     KHAOZ_GPU_REASON_WINDOW_THREAD = 128,
     /* actual_kind: window tag. invalid_value: GPU backend. */
     KHAOZ_GPU_REASON_WINDOW_PRESENTATION_UNAVAILABLE = 129,
@@ -241,19 +242,26 @@ enum khaoz_gpu_reason {
     KHAOZ_GPU_REASON_WINDOW_FRAME_STALE = 140,
     /* subject is the framebuffer token owned by the device. */
     KHAOZ_GPU_REASON_WINDOW_FRAMEBUFFER_OWNED = 141,
-    /* subject is the device performing the window owner call. */
+    /* subject is the window device. */
     KHAOZ_GPU_REASON_WINDOW_QUEUE_BUSY = 142,
     /* A window adapter needs a matching completion mechanism. actual_kind identifies the window kind. */
     KHAOZ_GPU_REASON_WINDOW_PRESENT_COMPLETION = 143,
     /* The device and window lease remain live. */
     /* subject is the device. actual_kind, driver_call and driver_result identify the close failure. */
-    /* After a registry allocation failure, driver_call is detach_device and driver_result is zero. */
+    /* A registry allocation failure reports detach_device. */
+    /* For Cocoa, driver_call identifies the pending cleanup and driver_result carries any latched Metal error. */
     KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE = 144,
     KHAOZ_GPU_REASON_SWAPCHAIN_NOT_COPYABLE = 145,
     /* subject is the command list that has not bound the currently acquired image. */
     KHAOZ_GPU_REASON_SWAPCHAIN_NOT_BOUND = 146,
     /* subject is the destination. limit, invalid_value and actual_kind are the source width, height and format. */
-    KHAOZ_GPU_REASON_SWAPCHAIN_COPY_SHAPE = 147
+    KHAOZ_GPU_REASON_SWAPCHAIN_COPY_SHAPE = 147,
+    /* actual_kind is Cocoa and invalid_value is the Metal backend. */
+    /* driver_call contains the Cocoa selector or operation. */
+    KHAOZ_GPU_REASON_WINDOW_COCOA_VIEW_MISSING = 148,
+    KHAOZ_GPU_REASON_WINDOW_COCOA_LAYER_UNAVAILABLE = 149,
+    /* actual_kind is Cocoa and invalid_value is Metal. The existing presentation owner keeps custody. */
+    KHAOZ_GPU_REASON_WINDOW_COCOA_PRESENTATION_IN_USE = 150
 };
 
 enum khaoz_gpu_loader_entry_point {
@@ -864,6 +872,17 @@ typedef struct khaoz_gpu_framebuffer_desc {
     khaoz_gpu_handle depth;
 } khaoz_gpu_framebuffer_desc;
 
+#define KHAOZ_GPU_MAX_COLOR_ATTACHMENTS 64u
+
+typedef struct khaoz_gpu_framebuffer_info {
+    uint32_t size;
+    uint32_t version;
+    uint32_t color_count;
+    uint32_t color_formats[KHAOZ_GPU_MAX_COLOR_ATTACHMENTS];
+    uint32_t depth_format;
+    uint32_t sample_count;
+} khaoz_gpu_framebuffer_info;
+
 typedef struct khaoz_gpu_attachment_store_desc {
     uint32_t size;
     uint32_t version;
@@ -959,6 +978,10 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_framebuffer_create(khaoz_gpu_handle 
                                                                const khaoz_gpu_framebuffer_desc* desc,
                                                                khaoz_gpu_handle* framebuffer,
                                                                khaoz_gpu_refusal* refusal);
+/* Reports the pipeline attachment shape. Unused color entries are zero and absent depth is UINT32_MAX. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_framebuffer_describe(khaoz_gpu_handle device, khaoz_gpu_handle framebuffer,
+                                                                 khaoz_gpu_framebuffer_info* info,
+                                                                 khaoz_gpu_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_commands_require_recording(khaoz_gpu_handle device,
                                                                        khaoz_gpu_handle commands,
                                                                        khaoz_gpu_refusal* refusal);
@@ -1020,13 +1043,45 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_v3(khaoz_gpu_handle 
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_v4(khaoz_gpu_handle device, khaoz_gpu_device_info_v4* info,
                                                                khaoz_gpu_refusal* refusal);
 /* Present the window frame if written, then collect completed work and recycle frame storage. */
-/* The Vulkan window owner thread runs the window frame boundary. */
+/* The Vulkan window owner thread runs the boundary. Cocoa layer configuration applies on AppKit main. */
 /* Host reentry may read presentation and diagnostics. */
 /* Nested boundary and destroy calls refuse with KHAOZ_GPU_REASON_WINDOW_QUEUE_BUSY. */
-/* During raw present, queue admission gives the same refusal and bounded waits succeed with completed set to zero. */
+/* Cocoa acquisition during a boundary with pending configuration refuses with WINDOW_FRAME_UNAVAILABLE. */
+/* Vulkan raw present and the Metal Cocoa boundary reserve queue admission and give the same refusal. */
+/* Bounded waits succeed with completed set to zero while the queue is reserved. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_frame_boundary(khaoz_gpu_handle device, khaoz_gpu_refusal* refusal);
+typedef uint32_t(KHAOZ_CALL* khaoz_gpu_has_trace_arm)(void* context);
+typedef const char*(KHAOZ_CALL* khaoz_gpu_take_trace_arm)(void* context);
+
+typedef struct khaoz_gpu_trace_arm_desc {
+    uint32_t size;
+    uint32_t version;
+    khaoz_gpu_has_trace_arm has_arm;
+    khaoz_gpu_take_trace_arm take_arm;
+    void* context;
+} khaoz_gpu_trace_arm_desc;
+
+/* Initialize size and version. A bad header reports DESCRIPTOR with the device token. */
+/* Both callbacks are required. A missing callback reports INVALID_ARGUMENT with the device token. */
+/* Cocoa Metal calls has_arm after present, outside internal locks. A zero result leaves offscreen recording open. */
+/* A nonzero result allows trace start if no unsubmitted Metal buffer exists. */
+/* After reserving allocation, Cocoa Metal calls take_arm outside internal locks. */
+/* Return null or a null-terminated UTF-8 path valid until the boundary returns. */
+/* Native command buffer allocation refuses with WINDOW_QUEUE_BUSY during trace start. */
+/* A live trace stops without either callback, including on the legacy path. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_frame_boundary_with_trace(khaoz_gpu_handle device,
+                                                                             const khaoz_gpu_trace_arm_desc* arm,
+                                                                             khaoz_gpu_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_wait(khaoz_gpu_handle device, uint64_t timeout_ns,
                                                         uint32_t* completed, khaoz_gpu_refusal* refusal);
+/* Waits only for submitted GPU commands before close, leaving the device open. */
+/* timeout_ns is capped at the backend close budget. Zero probes without waiting. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_drain_for_close(khaoz_gpu_handle device, uint64_t timeout_ns,
+                                                                   khaoz_gpu_refusal* refusal);
+/* Metal Cocoa destroy is refused during acquisition, layer updates, present or window metric sampling. */
+/* WINDOW_QUEUE_BUSY identifies the device and leaves its host lease active for an owner-thread retry. */
+/* Cocoa destroy closes admission before a bounded GPU drain and retires each matched drawable. */
+/* WINDOW_CLOSE_INCONCLUSIVE keeps the device and its Cocoa lease live for another AppKit main-thread destroy. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_destroy(khaoz_gpu_handle device, khaoz_gpu_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_buffer_create(khaoz_gpu_handle device, const khaoz_gpu_buffer_desc* desc,
                                                           khaoz_gpu_handle* buffer, khaoz_gpu_refusal* refusal);
@@ -1178,7 +1233,7 @@ enum khaoz_gpu_presentation_flag {
     KHAOZ_GPU_PRESENTATION_VSYNC = 1,
     KHAOZ_GPU_PRESENTATION_DRAWABLE = 2,
     KHAOZ_GPU_PRESENTATION_CAPTURE_SUPPORTED = 4,
-    /* The current drawable was created with transfer-source usage. */
+    /* The current drawable can be read as a copy source. */
     KHAOZ_GPU_PRESENTATION_CAPTURE_ENABLED = 8,
     KHAOZ_GPU_PRESENTATION_RECREATE_PENDING = 16,
     KHAOZ_GPU_PRESENTATION_SURFACE_LOST = 32,
@@ -1240,7 +1295,9 @@ enum khaoz_gpu_window_device_feature {
 
 typedef struct khaoz_gpu_presentation_snapshot_v2 {
     khaoz_gpu_presentation_snapshot legacy;
+    /* Vulkan queue-present calls or Metal present-buffer commits. */
     uint64_t present_attempts;
+    /* Vulkan VkResult. Metal scheduling has no synchronous result and leaves this zero. */
     int32_t present_result;
     uint32_t graphics_queue_family;
     uint32_t present_queue_family;
@@ -1407,6 +1464,9 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_commands_copy_swapchain_color(khaoz_
                                                                           khaoz_gpu_handle destination,
                                                                           khaoz_gpu_refusal* refusal);
 /* Call on the window owner thread and keep the borrowed handles live through device destruction. */
+/* Cocoa Metal requires an NSWindow on the AppKit main thread. A native open returns a device with exclusive custody. */
+/* WINDOW_ADMISSION_ONLY checks reversible attachment, returns the lease and writes a zero device token. */
+/* Reserve raw Cocoa handles for hosts that allow GPU attachment. Platform-owned windows use the platform tag. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_create_windowed(const khaoz_gpu_device_windowed_desc* request,
                                                                    khaoz_gpu_handle* device,
                                                                    khaoz_gpu_refusal* refusal);

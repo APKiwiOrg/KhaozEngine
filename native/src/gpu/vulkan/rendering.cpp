@@ -26,6 +26,8 @@ uint32_t framebuffer::color_format(size_t index) const noexcept {
     return presentation != nullptr ? presentation->generation->format : colors[index]->desc.format;
 }
 
+uint32_t framebuffer::depth_format() const noexcept { return depth != nullptr ? depth->desc.format : UINT32_MAX; }
+
 const framebuffer& recording::require_framebuffer() const {
     if (rendering_.target == nullptr)
         refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_FRAMEBUFFER_NOT_BOUND,

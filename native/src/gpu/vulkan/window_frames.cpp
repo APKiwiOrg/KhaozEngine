@@ -215,7 +215,7 @@ VkResult device::acquire_window_frame() {
     auto target = std::make_shared<framebuffer>();
     target->presentation = frame;
     target->extent = generation->extent;
-    target->sample_count = 1;
+    target->sample_count = window_sample_count;
 
     auto result =
         api.vkAcquireNextImageKHR(handle, generation->handle, 0, slot.semaphore, VK_NULL_HANDLE, &frame->image_index);
@@ -411,15 +411,16 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_read_presentation(khaoz_gpu_handle owne
         else if (snapshot->version != KHAOZ_GPU_DESCRIPTOR_VERSION)
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_DESCRIPTOR, "Invalid GPU descriptor version");
         if (backend->backend() != backend_kind::vulkan) {
-            backend->require_call(owner);
+            const auto frame = backend->read_presentation(owner);
             if (extended) {
                 khaoz_gpu_presentation_snapshot_v2 absent{};
-                absent.legacy = khaoz::vulkan::empty_snapshot();
+                absent.legacy = frame;
                 absent.legacy.size = sizeof(absent);
+                absent.present_attempts = frame.presents;
                 absent.graphics_queue_family = absent.present_queue_family = absent.present_mode = UINT32_MAX;
                 std::memcpy(static_cast<void*>(snapshot), &absent, sizeof(absent));
             } else {
-                *snapshot = khaoz::vulkan::empty_snapshot();
+                *snapshot = frame;
             }
             return;
         }

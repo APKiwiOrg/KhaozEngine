@@ -23,16 +23,16 @@ internal static class ManifestOracle
         return reader.ReadToEnd();
     }
 
+    internal static JsonObject? Parse(string text) =>
+        JsonNode.Parse(text, new JsonNodeOptions { PropertyNameCaseInsensitive = true },
+            new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }) as JsonObject;
+
     internal static TileRow[] Evaluate(in TileCommand command)
     {
         bool migration = command.Opcode == TileOpcode.Migration;
         string text = Decode(command);
         JsonObject? root;
-        try
-        {
-            root = JsonNode.Parse(text, new JsonNodeOptions { PropertyNameCaseInsensitive = true },
-                new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }) as JsonObject;
-        }
+        try { root = Parse(text); }
         catch (JsonException ex) { return Refused(26, ex.Path); }
         if (root is null)
             return Refused(25);

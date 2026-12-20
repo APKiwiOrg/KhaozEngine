@@ -108,10 +108,24 @@ internal sealed record TileFormatTree(string Root, TileFormatFile[] Files)
 
 internal sealed record TileFormatIdentity(string World, string Catalogs, string Combined);
 
+internal sealed record TileFormatIdentities(TileFormatIdentity Managed, TileFormatIdentity Original, TileFormatIdentity Live)
+{
+    internal void AssertMatches(TileFormatIdentity expected)
+    {
+        Assert.Equal(expected, Managed);
+        Assert.Equal(expected, Original);
+        Assert.Equal(expected, Live);
+    }
+}
+
 internal sealed record TileFormatFinding(string Code, RegionCoord? Region, TileCoord? Tile);
 
 internal sealed record TileFormatWorld(string Path, int SourceVersion, TileFormatFile[] Input, TileFormatFile[] CatalogFiles,
     TileManifestRows Header, TileRegionRows[] Regions, TileCatalogRows Catalog, TileFormatFinding[] Validation,
-    TileFormatIdentity Identity, TileFormatFile[] Forced, TileFormatFile[] DirtyOnly);
+    TileFormatIdentities Unloaded, TileFormatIdentities FirstResident, TileFormatIdentities AllResident,
+    TileFormatFile[] Forced, TileFormatFile[] DirtyOnly)
+{
+    public TileFormatIdentity Identity => AllResident.Managed;
+}
 
 internal sealed record TileFormatReceipt(TileFormatWorld[] Worlds);

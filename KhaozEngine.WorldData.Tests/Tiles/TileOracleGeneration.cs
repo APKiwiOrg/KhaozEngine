@@ -95,7 +95,7 @@ public sealed class TileOracleGeneration
                 pendingCount = pending.Count(command => command.Opcode == opcode),
             }),
             commonCount = common.Length,
-            engineFormat = EngineFormatInventory(root),
+            engineFormat = EngineFormatInventory(root, common, pending),
             formatCasesSha256 = TileOracleRunner.Hash(File.ReadAllBytes(Path.Combine(fixtures, "format1", "cases.json"))),
             oracleApi = new
             {
@@ -321,7 +321,7 @@ public sealed class TileOracleGeneration
         File.WriteAllText(Path.Combine(destination.FullName, "tiles.sha256"), digests);
     }
 
-    private static object EngineFormatInventory(string root)
+    private static object EngineFormatInventory(string root, TileCommand[] common, TileCommand[] pending)
     {
         string[] shipped = Git("-C", root, "ls-files", "--", "*world.json", "*/regions/r_*.json", "*tileworld*.json",
             "KhaozEngine.TileWorld.Tests/*.json").Split('\n');
@@ -333,8 +333,12 @@ public sealed class TileOracleGeneration
         }, shipped);
 
         const string tests = "KhaozEngine.TileWorld.Tests/TileWorld/";
-        Assert.Equal(new[] { tests + "TileWorldFileTests.cs:1", tests + "TileWorldManifestRefusalTests.cs:2" },
-            Git("-C", root, "grep", "-c", "-F", "RegisterMigration(", "--", tests + "*.cs").Split('\n'));
+        var migrations = common.Concat(pending).Where(c => c.Opcode == TileOpcode.Migration)
+            .Select(TileOracleRunner.MigrationCase).ToArray();
+        Assert.Equal(new[] { tests + "TileWorldFileTests.cs", tests + "TileWorldManifestRefusalTests.cs" },
+            Git("-C", root, "grep", "-l", "-w", "RegisterMigration", "--", "KhaozEngine.TileWorld.Tests/*.cs").Split('\n'));
+        CheckMigrationSource("TileWorldFileTests.cs", 134, 155, (3005, 0, 5));
+        CheckMigrationSource("TileWorldManifestRefusalTests.cs", 104, 125, (3003, 0, 3), (3006, 0, 6));
         Assert.Equal(new[] { tests + "TilePrefabTests.cs", tests + "TileWorldFileTests.cs" },
             Git("-C", root, "grep", "-l", "-F", "TilePrefabFile.", "--", tests + "*.cs").Split('\n'));
 
@@ -380,6 +384,20 @@ public sealed class TileOracleGeneration
 
         static object Family(string id, int first, int last, string projection, params string[] sources) =>
             new { id, first, last, projection, sources };
+
+        void CheckMigrationSource(string file, int first, int last, params (uint Step, int From, byte Action)[] cases)
+        {
+            // Pin each attributed test and its whole body at the control revision, independent of its current line numbers.
+            string path = tests + file;
+            var original = Git("show", $"{SourceInventory.Control}:{path}").Split('\n');
+            string excerpt = string.Join('\n', original[(first - 1)..last]);
+            string source = File.ReadAllText(Path.Combine(root, path)).ReplaceLineEndings("\n");
+            int start = source.IndexOf(excerpt, StringComparison.Ordinal);
+            Assert.True(start >= 0, $"Review the shipped migration cases in {path} against the control at lines {first} to {last}.");
+            Assert.DoesNotContain("RegisterMigration", source.Remove(start, excerpt.Length), StringComparison.Ordinal);
+            Assert.NotEmpty(cases);
+            Assert.All(cases, item => Assert.Contains(item, migrations));
+        }
     }
 
     private static void CheckInventory(TileCommand[] common, TileCommand[] pending)

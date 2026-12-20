@@ -251,9 +251,8 @@ public sealed partial class TileFormatParityTests
             return Enumerable.Range(first, family.GetProperty("last").GetInt32() - first + 1);
         }), commands.Select(command => (int)command.Step));
         Assert.Equal(gate.GetProperty("migrations").EnumerateArray().Select(item =>
-            (item.GetProperty("step").GetUInt32(), item.GetProperty("action").GetByte(), item.GetProperty("from").GetInt32())),
-            commands.Where(c => c.Opcode == TileOpcode.Migration).Select(c =>
-                (c.Step, c.Payload[0], (int)JsonNode.Parse(c.Payload[1..])!["formatVersion"]!)));
+            (item.GetProperty("step").GetUInt32(), item.GetProperty("from").GetInt32(), item.GetProperty("action").GetByte())),
+            commands.Where(c => c.Opcode == TileOpcode.Migration).Select(TileOracleRunner.MigrationCase));
         var companions = inventory.GetProperty("companions").GetProperty("managed");
         foreach (var save in gate.GetProperty("saves").EnumerateArray())
             Assert.StartsWith("TileFormatParityTests.", companions.GetProperty(save.GetProperty("id").GetString()!).GetString());
@@ -318,6 +317,54 @@ public sealed partial class TileFormatParityTests
         return root;
     }
 
+    private const string ExternalCatalogIdentity = "012ed2b4ff26b164acb6866626514b40fc7f592abceb0b2cb08383742b859058";
+    private const string EmptyCatalogIdentity = "dbe58145494b00693ebb80e52e60f80e9a4bad8754265c9ffe76a35172606783";
+
+    private static readonly TileFormatIdentity CanonicalIdentity = new(
+        "7c00f215b2035aa81de0e490628d737621a06fcc593e9b07049f062469ce268c",
+        ExternalCatalogIdentity,
+        "dd47f135b906eb05a02bbdee27391afa63f6aa8633a574fad61f32ea0b825761");
+
+    private static readonly TileFormatIdentity LegacyUnloaded = new(
+        "b9629d4305107a83fa873b7ff97028cc732032e8784cb15c6ecff177396774c3",
+        ExternalCatalogIdentity,
+        "afa2bcd76725fb40f6925328b931fab17ab5a00e96a5219f1a2f4dd14df889a1");
+
+    private static readonly TileFormatIdentity LegacyResident = new(
+        "cf9fe9f114947a64dd278187c4aca505465b6a06955ed1837d4399ddee3c7e99",
+        ExternalCatalogIdentity,
+        "2423031d6b0d8e8b9582420ec9277dcc82db8cd067cece55824c1d88debb2161");
+
+    private static readonly TileFormatIdentity LayersUnloaded = new(
+        "ba6dd4846b8442cf148a6544555ebc4635d54f13214b4339df4126e76c5cae2c",
+        EmptyCatalogIdentity,
+        "0ebba8bb2ca0f2c81f91c03874faf33277c8a5caceceaef0ac4435e64ab4c158");
+
+    private static readonly TileFormatIdentity LayersResident = new(
+        "111bd9699a3b9c1ddd7ad7955090710d20f5653479615c8979d288e03f50b9bb",
+        EmptyCatalogIdentity,
+        "3162d5f1c6b3acf9d67fe6277edde14751a7fa7467faa984b38c3e1b2eb6b94c");
+
+    private static readonly TileFormatIdentity DirectEdit = new(
+        "80c6cfb4e524f5d594f8a06e5edac0cf37a5115ff74d79078be1f3efbc9b1ae9",
+        ExternalCatalogIdentity,
+        "1f1f92c393623dee323d9601054dbd4a5dda00bf1ff266a39fd85fbc9a6cb3de");
+
+    private static readonly TileFormatIdentity FirstDirty = new(
+        "07d912c5f154d1e21ddae4810897f8dc46417b6c1fb2814445e9fb48fa4799bc",
+        ExternalCatalogIdentity,
+        "451bc99abef32bddb49006e406c80efd4af648d52637f0d16df0719cc655cb4e");
+
+    private static readonly TileFormatIdentity BothDirty = new(
+        "58c3af22d382aa10670a461a275b4baf6c455c848359c794bff9d3a6a91ec7ae",
+        ExternalCatalogIdentity,
+        "e7231a486eb0351f1fcb84a405e54f400a1d81065fbf1d9867d467df7b872ce5");
+
+    private static readonly TileFormatIdentity OtherDeleted = new(
+        "6ebca20c14a053aea91b233305e5d2ae2274d5d6c28920805be16851f6ad1fc9",
+        ExternalCatalogIdentity,
+        "db66b39c6c5feb3c5638ab449a134e65b6c055dc12dd28c4b57a80a3405fced4");
+
     [NativeFact]
     public void CanonicalTreeSurvivesIndependentReconstruction()
     {
@@ -335,6 +382,9 @@ public sealed partial class TileFormatParityTests
         }, source.Files.Select(file => file.Sha256));
         Assert.Equal(source.Files.Select(f => f.Bytes), world.Forced.Select(f => f.Bytes));
         Assert.Equal(source.Files.Select(f => f.Bytes), world.DirtyOnly.Select(f => f.Bytes));
+        world.Unloaded.AssertMatches(CanonicalIdentity);
+        world.FirstResident.AssertMatches(CanonicalIdentity);
+        world.AllResident.AssertMatches(CanonicalIdentity);
     }
 
     [NativeFact]
@@ -364,6 +414,25 @@ public sealed partial class TileFormatParityTests
         }, world.Forced.Select(file => file.Sha256));
         Assert.Equal(world.Input[0].Bytes, world.DirtyOnly[0].Bytes);
         Assert.NotEqual(world.DirtyOnly[0].Bytes, world.Forced[0].Bytes);
+
+        var legacy = JsonNode.Parse(world.Input.Single(f => f.Path == "world.json").Bytes)!;
+        legacy["planeHeight"] = "old";
+        File.WriteAllText(TileWorldFile.ManifestPath(input), legacy.ToJsonString());
+        var repaired = Assert.Single(TileFormatCorpus.Compare(input, Path.Combine(temp.Directory, "repaired")).Worlds);
+        Assert.Equal(0, repaired.SourceVersion);
+        Assert.Equal(2.5f, repaired.Header.Manifest.PlaneHeight);
+        Assert.Equal(world.Forced.Select(f => f.Path), repaired.Forced.Select(f => f.Path));
+        Assert.Equal(world.Forced.Select(f => f.Bytes), repaired.Forced.Select(f => f.Bytes));
+        Assert.Equal(world.Forced.Select(f => f.Bytes), repaired.DirtyOnly.Select(f => f.Bytes));
+        CheckIdentities(world);
+        CheckIdentities(repaired);
+
+        static void CheckIdentities(TileFormatWorld item)
+        {
+            item.Unloaded.AssertMatches(LegacyUnloaded);
+            item.FirstResident.AssertMatches(LegacyResident);
+            item.AllResident.AssertMatches(LegacyResident);
+        }
     }
 
     [NativeFact]
@@ -405,6 +474,9 @@ public sealed partial class TileFormatParityTests
         }, world.Forced.Select(file => file.Sha256));
         Assert.Equal(bytes, world.DirtyOnly[0].Bytes);
         Assert.NotEqual(bytes, world.Forced[0].Bytes);
+        world.Unloaded.AssertMatches(LayersUnloaded);
+        world.FirstResident.AssertMatches(LayersResident);
+        world.AllResident.AssertMatches(LayersResident);
     }
 
     [Fact]
@@ -454,18 +526,22 @@ public sealed partial class TileFormatParityTests
         var actual = Assert.IsType<TileRegion>(doc.GetRegion(first));
         using var mirror = doc.NativeMirror;
 
-        void Check(RegionCoord? absent = null) =>
-            TileFormatCorpus.CompareLive(control, subject, catalogs, selected, absent);
+        void Check(TileFormatIdentity pin, RegionCoord? absent = null)
+        {
+            var (managed, live) = TileFormatCorpus.CompareLive(control, subject, catalogs, selected, absent);
+            Assert.Equal(pin, managed);
+            Assert.Equal(pin, live);
+        }
 
-        void Save()
+        void Save(TileFormatIdentity pin)
         {
             TileWorldFile.Save(control.Document, controlRoot);
             TileWorldFile.Save(doc, copyRoot);
             TileFormatTree.Capture(controlRoot).AssertSame(TileFormatTree.Capture(copyRoot));
-            Check();
+            Check(pin);
         }
 
-        Check();
+        Check(CanonicalIdentity);
         Assert.Null(actual.Planes[1].Heights);
         Assert.Equal(new short[TileRegion.TileCount], actual.Planes[2].Heights);
         static ushort[] Edit(TileRegion region)
@@ -476,10 +552,10 @@ public sealed partial class TileFormatParityTests
         }
         var heldControl = Edit(expected);
         var held = Edit(actual);
-        Check();
+        Check(DirectEdit);
         Assert.Same(held, actual.Planes[1].Overlay);
         Assert.False(actual.Dirty);
-        Save();
+        Save(DirectEdit);
         Assert.Same(held, actual.Planes[1].Overlay);
         Assert.Equal(original.FileAt("regions/r_0_0.json").Bytes, File.ReadAllBytes(TileWorldFile.RegionPath(copyRoot, first)));
         Assert.Equal(0, TileWorldFile.Load(copyRoot).CornerHeightCm(0, 0, 0));
@@ -487,20 +563,20 @@ public sealed partial class TileFormatParityTests
         heldControl[4] = held[4] = 9;
         control.Document.SetCornerHeightCm(2, 1, 0, 51);
         doc.SetCornerHeightCm(2, 1, 0, 51);
-        Check();
+        Check(FirstDirty);
         Assert.True(actual.Dirty);
-        Save();
+        Save(FirstDirty);
         Assert.Equal(original.FileAt("regions/r_1_0.json").Bytes, File.ReadAllBytes(TileWorldFile.RegionPath(copyRoot, other)));
         Assert.Equal("dock", TileWorldSource.Open(copyRoot).FindMarker("dock")!.Name);
         Assert.True(control.Unload(first));
         Assert.True(subject.Unload(first));
-        Check();
+        Check(FirstDirty);
         var reloaded = Assert.IsType<TileRegion>(subject.EnsureLoaded(first));
         Assert.NotNull(control.EnsureLoaded(first));
         Assert.NotSame(actual, reloaded);
         Assert.Equal((ushort)9, reloaded.Planes[1].Overlay![4]);
         Assert.Equal(new[] { "z", "a", "z", "direct" }, Assert.Single(reloaded.Objects).Tags);
-        Check();
+        Check(FirstDirty);
 
         static void BreakLoad(TileWorldSource source, RegionCoord key)
         {
@@ -522,10 +598,10 @@ public sealed partial class TileFormatParityTests
         BreakLoad(control, other);
         BreakLoad(subject, other);
         Assert.Same(reloaded, doc.GetRegion(first));
-        Check();
+        Check(FirstDirty);
         var before = Assert.IsType<TileRegion>(control.EnsureLoaded(other));
         var after = Assert.IsType<TileRegion>(subject.EnsureLoaded(other));
-        Check();
+        Check(FirstDirty);
 
         static void FailSave(TileWorldSource source)
         {
@@ -548,18 +624,18 @@ public sealed partial class TileFormatParityTests
         }
         FailSave(control);
         FailSave(subject);
-        Check();
-        Save();
+        Check(BothDirty);
+        Save(BothDirty);
         Assert.True(control.Document.DeleteRegion(other));
         Assert.True(doc.DeleteRegion(other));
-        Check(other);
-        Save();
+        Check(OtherDeleted, other);
+        Save(OtherDeleted);
         Assert.False(File.Exists(TileWorldFile.RegionPath(copyRoot, other)));
         Assert.Null(TileWorldSource.Open(copyRoot).FindMarker("dock"));
         control.Document.RestoreRegion(before);
         doc.RestoreRegion(after);
-        Check();
-        Save();
+        Check(BothDirty);
+        Save(BothDirty);
         var reopened = TileWorldFile.Load(copyRoot);
         Assert.Equal("dock", reopened.FindMarker("dock")!.Name);
         Assert.Equal((ushort)9, reopened.GetUnderlay(70, 6, 0));

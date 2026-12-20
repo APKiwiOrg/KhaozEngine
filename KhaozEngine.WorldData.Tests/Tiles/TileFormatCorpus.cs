@@ -65,11 +65,13 @@ internal static class TileFormatCorpus
         Assert.Equal(header.Encode(), (initial with { SourceName = "world.json" }).Encode());
         Assert.Equal(control.KnownRegions, reader.KnownRegions);
         Assert.Equal(new bool[manifest.Regions.Count], loaded);
-        TileOriginalCatalogReader.Load(reader, sources);
-        Assert.Equal(Identity(control.Document, catalogs), OriginalIdentity(reader));
+        var initialCatalog = TileOriginalCatalogReader.Load(reader, sources);
 
         string dirtyControl = original.Seed(Path.Combine(output, "dirty-control"));
         string dirtyCopy = original.Seed(Path.Combine(output, "dirty-copy"));
+        var initialCopy = TileWorldSource.Open(dirtyCopy, options);
+        using var initialMirror = initialCopy.Document.NativeMirror;
+        var unloaded = CompareIdentities(reader, control, initialCopy, catalogs, initialCatalog);
         var partial = TileWorldSource.Open(dirtyControl, options);
         if (manifest.Regions.Count > 0)
         {
@@ -77,8 +79,6 @@ internal static class TileFormatCorpus
             Assert.NotNull(reader.EnsureLoaded(key));
             Assert.NotNull(partial.EnsureLoaded(key));
         }
-        Assert.Equal(Identity(partial.Document, catalogs), OriginalIdentity(reader));
-
         using var full = TileOriginalReader.Read(readerWorld, options);
         full.LoadAll();
         Assert.Null(full.Catalog);
@@ -96,12 +96,11 @@ internal static class TileFormatCorpus
         Assert.Equal(expectedCatalog.Encode(), RelativeRows(selected, Path.Combine(copyRoot, "external")).Encode());
 
         var bodies = CompareBodies(manifest, original, full, control, restored);
-        var identity = Identity(control.Document, catalogs);
-        Assert.Equal(identity, OriginalIdentity(full));
+        using var fullMirror = restored.Document.NativeMirror;
+        var allResident = CompareIdentities(full, control, restored, catalogs, catalog);
+        var identity = allResident.Managed;
         var validation = Findings(control.Document, catalogs);
         Assert.Equal(validation, Findings(restored.Document, catalog));
-        using var mirror = restored.Document.NativeMirror;
-        CompareLive(control, restored, catalogs, catalog);
 
         string destination = Fresh(Path.Combine(output, "forced-control"));
         TileWorldFile.Save(control.Document, destination, force: true);
@@ -112,12 +111,19 @@ internal static class TileFormatCorpus
         Assert.Equal(identity, Identity(TileWorldFile.Load(forced), catalog));
 
         using var partialMirror = partialCopy.Document.NativeMirror;
-        CompareLive(partial, partialCopy, catalogs, selected);
+        var firstResident = CompareIdentities(reader, partial, partialCopy, catalogs, selected);
         TileWorldFile.Save(partial.Document, dirtyControl);
         TileWorldFile.Save(partialCopy.Document, dirtyCopy);
         var dirty = Capture(dirtyCopy);
-        foreach (var file in original.Files.Where(file => file.Path != "world.json"))
-            Assert.Equal(file.Bytes, dirty.FileAt(file.Path).Bytes);
+        // Save reads the previous manifest without migration. A failed bind rewrites only resident bodies.
+        bool reuse = sourceVersion != 0 || TileOracleRunner.Evaluate(
+            TileOracleInput.Migration(0, [6, .. original.FileAt("world.json").Bytes])).Any(row => row.Id == 202);
+        foreach (var key in partial.KnownRegions)
+        {
+            string path = "regions/" + TileWorldFile.RegionFileName(key);
+            var expected = reuse || !partial.IsLoaded(key) ? original : saved;
+            Assert.Equal(expected.FileAt(path).Bytes, dirty.FileAt(path).Bytes);
+        }
         Capture(dirtyControl).AssertSame(dirty);
         Assert.Equal(identity, Identity(TileWorldFile.Load(dirtyControl), catalogs));
         Assert.Equal(identity, Identity(TileWorldFile.Load(dirtyCopy), selected));
@@ -125,18 +131,14 @@ internal static class TileFormatCorpus
             Capture(root, worldOnly: true).Files.Select(f => (f.Path, f.Sha256)));
         foreach (var file in files)
             Assert.Equal(file.Bytes, File.ReadAllBytes(Path.Combine(input, file.Path)));
-        return new(Relative(input, root), sourceVersion, original.Files, files, header, bodies, copiedCatalog, validation, identity,
-            saved.Files, dirty.Files);
+        return new(Relative(input, root), sourceVersion, original.Files, files, header, bodies, copiedCatalog, validation,
+            unloaded, firstResident, allResident, saved.Files, dirty.Files);
     }
 
     private static (TileManifestRows Header, TileWorldLoadOptions Options, int SourceVersion) FrozenHeader(TileFormatTree original)
     {
         byte[] bytes = original.FileAt("world.json").Bytes;
-        var text = ManifestOracle.Decode(TileOracleInput.Manifest(0, bytes));
-        var version = JsonSerializer.Deserialize<ManifestOracle.Header>(text, new JsonSerializerOptions
-        {
-            PropertyNameCaseInsensitive = true, ReadCommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true,
-        })!.FormatVersion;
+        int version = TileOracleRunner.SourceVersion(TileOracleInput.Manifest(0, bytes));
         var options = new TileWorldLoadOptions();
         if (version == 0)
         {
@@ -193,9 +195,15 @@ internal static class TileFormatCorpus
     private static TileFormatFinding[] Findings(TileWorldDocument doc, TileWorldCatalogs catalog) =>
         TileWorldValidator.Validate(doc, catalog).Select(issue => new TileFormatFinding(issue.Code, issue.Region, issue.Tile)).ToArray();
 
-    private static TileFormatIdentity OriginalIdentity(TileOriginalReader reader) =>
-        new(reader.Identity(KHAOZ_TILES_IDENTITY_WORLD), reader.Identity(KHAOZ_TILES_IDENTITY_CATALOGS),
+    private static TileFormatIdentities CompareIdentities(TileOriginalReader reader, TileWorldSource control,
+        TileWorldSource subject, TileWorldCatalogs catalogs, TileWorldCatalogs selected)
+    {
+        var original = new TileFormatIdentity(reader.Identity(KHAOZ_TILES_IDENTITY_WORLD), reader.Identity(KHAOZ_TILES_IDENTITY_CATALOGS),
             reader.Identity(KHAOZ_TILES_IDENTITY_COMBINED));
+        var (managed, live) = CompareLive(control, subject, catalogs, selected);
+        Assert.Equal(managed, original);
+        return new(managed, original, live);
+    }
 
     internal static byte[] Body(TileRegion region) => TileRegionRows.Stage(region).Encode();
 
@@ -209,8 +217,8 @@ internal static class TileFormatCorpus
         return new(TileWorldHash.OfWorld(copy), TileWorldHash.OfCatalogs(catalog), TileWorldHash.OfWorldAndCatalogs(copy, catalog));
     }
 
-    internal static void CompareLive(TileWorldSource expected, TileWorldSource subject, TileWorldCatalogs catalogs,
-        TileWorldCatalogs selected, RegionCoord? absent = null)
+    internal static (TileFormatIdentity Managed, TileFormatIdentity Live) CompareLive(TileWorldSource expected,
+        TileWorldSource subject, TileWorldCatalogs catalogs, TileWorldCatalogs selected, RegionCoord? absent = null)
     {
         var control = expected.Document;
         var doc = subject.Document;
@@ -243,8 +251,9 @@ internal static class TileFormatCorpus
             Assert.Equal(rows, Body(actual));
             Assert.Equal(rows, Body(read.CopyRegion(key)));
         }
-        Assert.Equal(identity.World, read.ReadIdentity(KHAOZ_TILES_IDENTITY_WORLD));
-        Assert.Equal(identity.Catalogs, read.ReadIdentity(KHAOZ_TILES_IDENTITY_CATALOGS));
-        Assert.Equal(identity.Combined, read.ReadIdentity(KHAOZ_TILES_IDENTITY_COMBINED));
+        var live = new TileFormatIdentity(read.ReadIdentity(KHAOZ_TILES_IDENTITY_WORLD),
+            read.ReadIdentity(KHAOZ_TILES_IDENTITY_CATALOGS), read.ReadIdentity(KHAOZ_TILES_IDENTITY_COMBINED));
+        Assert.Equal(identity, live);
+        return (identity, live);
     }
 }

@@ -6,6 +6,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using KhaozEngine.Tests.WorldData.Tiles.Oracle;
 
 namespace KhaozEngine.Tests.WorldData;
@@ -78,6 +79,17 @@ internal static class TileOracleRunner
         TileOpcode.Catalog, TileOpcode.Live, TileOpcode.Identity, TileOpcode.Edit, TileOpcode.Unload,
         TileOpcode.Delete, TileOpcode.Reload,
     ];
+
+    internal static int SourceVersion(TileCommand command)
+    {
+        var root = ManifestOracle.Parse(ManifestOracle.Decode(command));
+        if (root?["formatVersion"] is not JsonValue value || !value.TryGetValue(out int version))
+            throw new InvalidDataException("Expected an integer TileWorld format version.");
+        return version;
+    }
+
+    internal static (uint Step, int From, byte Action) MigrationCase(TileCommand command) =>
+        (command.Step, SourceVersion(command), command.Payload[0]);
 
     internal static TileCommand[] FormatCases(string root)
     {

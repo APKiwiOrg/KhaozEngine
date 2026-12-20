@@ -6,9 +6,12 @@ import os
 from pathlib import Path, PurePosixPath
 import runpy
 import subprocess
+import sys
 import tempfile
 import xml.etree.ElementTree as ET
 
+# scripts/ci-product-build.py loads this file with runpy, which leaves this folder off the import path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from native_stage import domain_set
 
 ROOT = Path(__file__).resolve().parents[2]

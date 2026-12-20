@@ -11,12 +11,14 @@ void post_route::add(post_filter filter) noexcept {
     source_ = destination;
 }
 
-void post_route::prepare(const khaoz_render_post_settings& post,
-                         const khaoz_render_quality_settings& quality) noexcept {
+void post_route::prepare(const khaoz_render_post_settings& post, const khaoz_render_quality_settings& quality,
+                         bool distortion) noexcept {
     count_ = 0;
     source_ = frame_target::color;
     const bool hdr = (post.flags & KHAOZ_RENDER_POST_HDR) != 0;
     const bool bloom = (post.flags & KHAOZ_RENDER_POST_BLOOM) != 0;
+    if (distortion)
+        add(post_filter::distortion);
     if (hdr) {
         if (bloom)
             add(post_filter::bloom);
@@ -49,9 +51,9 @@ void bloom_filter_images::pack(const khaoz_render_frame_view& view, const khaoz_
 }
 
 void post_filter_images::pack(const khaoz_render_frame_view& view, const khaoz_render_post_settings& post,
-                              const khaoz_render_quality_settings& quality,
-                              std::span<const std::byte> colors) noexcept {
-    route.prepare(post, quality);
+                              const khaoz_render_quality_settings& quality, std::span<const std::byte> colors,
+                              bool distortion) noexcept {
+    route.prepare(post, quality, distortion);
     for (const auto& hop : route.hops()) {
         switch (hop.filter) {
         case post_filter::bloom:

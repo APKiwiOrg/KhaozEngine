@@ -121,6 +121,10 @@ constexpr std::array<uint16_t, 3> indices16{0, 2, 1};
 constexpr std::array<uint32_t, 3> indices32{0, 2, 1};
 constexpr uint64_t first_mesh_key = (uint64_t{1} << 32u) | 3u;
 
+inline khaoz_assets_material_desc material_request(khaoz_render_resource_token albedo = 0, float cutoff = 0.0F) {
+    return {sizeof(khaoz_assets_material_desc), KHAOZ_ASSETS_DESCRIPTOR_VERSION, albedo, cutoff, {}, 0, 0, 0};
+}
+
 inline khaoz_assets_mesh_desc mesh_request(khaoz_render_resource_token material,
                                            uint32_t format = KHAOZ_GPU_INDEX_UINT16) {
     const bool wide = format == KHAOZ_GPU_INDEX_UINT32;

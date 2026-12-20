@@ -374,7 +374,7 @@ namespace KhaozEngine.Render3D
         public void ClearScreenTransition()
         {
             ScreenTransition = null;
-            _transitions.Reset();
+            ResetScreenTransition();
         }
 
         /// <summary>Size of the legacy frame UBO point-light arrays retained for compatibility. This value is not

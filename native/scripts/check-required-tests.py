@@ -31,11 +31,9 @@ UNPORTED_NATIVE_RENDERER_SCENES = (
     "Golden3D_AlphaOverlap",
     "Golden3D_Beam_DepthInterleaved",
     "Golden3D_Bloom",
-    "Golden3D_Distortion",
     "Golden3D_FilledOverlay",
     "Golden3D_GroundDecals",
     "Golden3D_HdrEmissiveBloom",
-    "Golden3D_NormalRoughness",
     "Golden3D_ParticlesFlipbook",
     "Golden3D_ParticlesModern",
     "Golden3D_ShadowBlob",
@@ -119,6 +117,22 @@ P4_POST_CASES = {
     f"(fixedInternal: {fixed})"
     for fixed in ("True", "False")
 }
+EFFECTS_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererScreenEffectsTests."
+P4_EFFECTS_CASES = {
+    EFFECTS_CLASS + 'DistortionMatchesManagedAndGolden(fixture: "Golden3D_Distortion")',
+} | {
+    EFFECTS_CLASS + f'DistortionFollowsQueueAndPostRoute(route: "{route}")'
+    for route in ("field", "ldr", "wave4")
+} | {
+    EFFECTS_CLASS + f'TransitionCoversDisplayLinesAndRetainsTheOrigin(style: "{style}")'
+    for style in ("solid", "frozen", "invalid")
+} | {
+    EFFECTS_CLASS + f'CrossfadeRequiresAnUnchangedResolvedSource(change: "{change}")'
+    for change in ("bloom", "msaa", "mips", "bloom_after")
+} | {
+    EFFECTS_CLASS + f'DroppedPreparationEndsTheCrossfadeHistory(change: "{change}", droppedBefore: {frame})'
+    for change, frame in (("bloom", 1), ("motion", 1), ("size", 2))
+}
 ATMOSPHERE_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererAtmosphereTests."
 P4_ENVIRONMENT_CASES = {
     ATMOSPHERE_CLASS + f'SkySnapshotMatchesManagedAndGolden(fixture: "{fixture}", label: "{label}")'
@@ -126,14 +140,26 @@ P4_ENVIRONMENT_CASES = {
 } | {
     ATMOSPHERE_CLASS + f'AtmosphereFixtureMatchesManaged(label: "{label}")'
     for label in ("scene3d_sky_world_horizon", "scene3d_atmosphere_noon", "scene3d_atmosphere_sunset",
-                  "scene3d_atmosphere_moonlit", "scene3d_atmosphere_sunrise", "independent_moon", "solar_limb",
-                  "fog_key_shadow")
+                  "scene3d_atmosphere_moonlit", "scene3d_atmosphere_sunrise", "scene3d_indirect_directional",
+                  "independent_moon", "solar_limb", "fog_key_shadow")
 } | {
     ATMOSPHERE_CLASS + f'EnvironmentMatchesManaged(route: "{route}")'
     for route in ("msaa_post", "legacy_ldr")
 } | {
     ATMOSPHERE_CLASS + "AtmosphereLutsKeepStaticTransportThroughViewChanges(startAltitude: 2)",
-    ATMOSPHERE_CLASS + "DirectionalIrradianceTravelsToPrepareBeforeConsumerAdmission(mode: Directional)",
+    ATMOSPHERE_CLASS + "DirectionalIrradianceReachesTheRigidFrame(mode: Directional)",
+}
+MATERIAL_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererMaterialTests."
+P2_MATERIAL_CASES = {
+    MATERIAL_CLASS + 'NormalRoughnessMatchesManagedAndGolden(fixture: "Golden3D_NormalRoughness")',
+    MATERIAL_CLASS + 'GrazingGroundMatchesManaged(anisotropy: 16)',
+    MATERIAL_CLASS + 'GrazingGroundMatchesManaged(anisotropy: 1)',
+    MATERIAL_CLASS + 'SharedMapsSurviveReleaseAndReload(source: "shared")',
+    MATERIAL_CLASS + 'SharedMapsSurviveReleaseAndReload(source: "fill")',
+    MATERIAL_CLASS + 'SharedMapsSurviveReleaseAndReload(source: "completed")',
+    MATERIAL_CLASS + 'CutoffAboveOneDiscardsOpaqueAlbedoAndItsShadow(cutoff: 1.25)',
+    MATERIAL_CLASS + 'IndirectAndEmissiveMatchManaged(label: "indirect_fallback")',
+    MATERIAL_CLASS + 'IndirectAndEmissiveMatchManaged(label: "indirect_combined")',
 }
 P2_DIRECTIONAL_SHADOW_CASES = {
     'KhaozEngine.Tests.Gpu.NativeDirectionalShadowTests.DirectionalShadowsMatchManagedPixelsAndWorkload'
@@ -587,6 +613,26 @@ REQUIRED = {
         "KhaozEngine.Tests.Gpu.CandidateFrameBoundaryParityTests.IdlePresentLatchesCounterLossLikeTheControl",
     },
     "managed-gpu-render-faults": {
+        "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+        "RefusedTargetReplacementKeepsTheGenerationAndEndsTheCaptureSource(extent: 32)",
+        "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FailedFieldReplacementKeepsFullQuality(fault: 75)",
+        "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FailedFieldReplacementKeepsFullQuality(fault: 106)",
+        "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+        "RefusedQueueWithdrawalKeepsTheRecordedBindings(withdrawalFault: 109)",
+        "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FailedFirstCaptureReleasesItsSnapshot(extent: 32)",
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f"RefusedResizeFallsBackOnBothRenderers(resized: 40, retried: {retried}, fault: {fault})"
+            for retried in (40, 32)
+            for fault in (75, 106)
+        ),
+        "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
+        "RefusedMaterialSamplerKeepsBothReceiverSetsUntilRequestChanges(requested: 4)",
+        *(
+            "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
+            f"DisablingShadowsReleasesMaskedAlbedoAfterCompletion(discardRecord: {discard})"
+            for discard in ("False", "True")
+        ),
         *(
             "KhaozEngine.Tests.Gpu.NativeAtmosphereFaultTests."
             f"LutCopiesKeepDeviceRefusalsAndLeaveMetadataAvailable(loseDevice: {lose_device})"
@@ -680,7 +726,7 @@ METAL_GPU_TESTS = {
 NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER_CASES | P1_PACKED_IMAGE_CASES
                                   | P1_RIGID_ROW_CASES | P1_FRAME_CASES | P2_DIRECTIONAL_SHADOW_CASES | P4_OUTPUT_CASES | P4_POST_CASES
                                   | P2_POINT_LIGHT_CASES | P2_POINT_SHADOW_CASES | COMBINED_RENDERER_CASES
-                                  | P4_ENVIRONMENT_CASES
+                                  | P4_ENVIRONMENT_CASES | P2_MATERIAL_CASES | P4_EFFECTS_CASES
                                   | REQUIRED["managed-gpu-render-programs"])
 REQUIRED["metal-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-metal-render-packet"]
 REQUIRED["vulkan-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-gpu-render-packet"]

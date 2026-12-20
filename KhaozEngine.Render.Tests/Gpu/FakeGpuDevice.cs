@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 
@@ -84,8 +85,12 @@ namespace KhaozEngine.Tests.Gpu
             OnBufferUpdate?.Invoke(b);
         public void UpdateBuffer<T>(IGpuBuffer b, uint offsetBytes, T[] data) where T : unmanaged =>
             OnBufferUpdate?.Invoke(b);
-        public void UpdateBuffer<T>(IGpuBuffer b, uint offsetBytes, in T data) where T : unmanaged =>
+        public void UpdateBuffer<T>(IGpuBuffer b, uint offsetBytes, in T data) where T : unmanaged
+        {
             OnBufferUpdate?.Invoke(b);
+            OnUniformWrite?.Invoke(b, MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(in data, 1)).ToArray());
+        }
+        internal Action<IGpuBuffer, byte[]>? OnUniformWrite { get; set; }
         /// <summary>Observes or refuses a device-level buffer write, as <see cref="OnTextureUpload"/> does for
         /// textures.</summary>
         internal Action<IGpuBuffer>? OnBufferUpdate { get; set; }

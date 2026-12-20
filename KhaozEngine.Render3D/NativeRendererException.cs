@@ -94,6 +94,7 @@ public enum NativeRendererAssetField : uint
     Indices,
     IndexBytes,
     CallerKey,
+    EmissiveFactor,
 }
 
 /// <summary>A native renderer operation whose refusal can be inspected without parsing its message.</summary>

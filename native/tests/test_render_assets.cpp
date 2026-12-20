@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <limits>
 #include <stdexcept>
 #include <tuple>
 #include <vector>
@@ -48,7 +49,7 @@ void check_incompatible_layout(const assets_fixture& scene, bool metal) {
     wrong_kind->kind = KHAOZ_GPU_RESOURCE_UNIFORM_BUFFER;
     register_rigid(scene.renderer, metal, reflected);
 
-    const khaoz_assets_material_desc desc{sizeof(desc), KHAOZ_ASSETS_DESCRIPTOR_VERSION, 0, 0.0f};
+    const auto desc = material_request();
     khaoz_render_resource_token material = 1;
     khaoz_render_refusal refusal{};
     CHECK(khaoz_assets_material_create(scene.renderer, &desc, &material, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
@@ -133,8 +134,7 @@ void check_materials(const assets_fixture& scene, bool metal) {
     const auto desc = image(KHAOZ_ASSETS_MIPS_NONE);
     khaoz_render_resource_token texture{}, material{};
     ok(khaoz_assets_texture_create(renderer, &desc, &texture, nullptr));
-    const khaoz_assets_material_desc material_desc{sizeof(material_desc), KHAOZ_ASSETS_DESCRIPTOR_VERSION, texture,
-                                                   .5f};
+    const auto material_desc = material_request(texture, .5F);
     ok(khaoz_assets_material_create(renderer, &material_desc, &material, nullptr));
     const auto layout = state.rigid.layout_elements();
     for (const auto& binding : reflected) {
@@ -153,7 +153,7 @@ void check_materials(const assets_fixture& scene, bool metal) {
         CHECK(draw.indices.id() != 0);
         CHECK(draw.index_count == geometry.index_count);
         CHECK(static_cast<uint32_t>(draw.index_format) == format);
-        CHECK(draw.alpha_cutoff == .5f);
+        CHECK(draw.material.alpha_cutoff == .5f);
         CHECK(draw.material_set.id() != 0);
         expect_buffer(state.gpu, draw.vertices, vertices);
         expect_buffer(state.gpu, draw.outline_normals, normals);
@@ -187,15 +187,35 @@ void check_materials(const assets_fixture& scene, bool metal) {
     CHECK(refusal.reason == KHAOZ_ASSETS_REASON_IN_USE);
     CHECK(refusal.actual == texture);
 
-    auto invalid_albedo = material_desc;
-    invalid_albedo.albedo = material;
-    khaoz_render_resource_token invalid_material = 1;
-    CHECK(khaoz_assets_material_create(renderer, &invalid_albedo, &invalid_material, &refusal) ==
-          KHAOZ_ERROR_WRONG_KIND);
-    CHECK(refusal.reason == KHAOZ_ASSETS_REASON_KIND);
-    CHECK(refusal.expected == KHAOZ_ASSETS_TEXTURE);
-    CHECK(refusal.actual == material);
-    CHECK(invalid_material == 0);
+    for (const auto slot : {&khaoz_assets_material_desc::albedo, &khaoz_assets_material_desc::normal,
+                            &khaoz_assets_material_desc::roughness, &khaoz_assets_material_desc::emissive}) {
+        auto invalid = material_desc;
+        invalid.*slot = material;
+        khaoz_render_resource_token invalid_material = 1;
+        CHECK(khaoz_assets_material_create(renderer, &invalid, &invalid_material, &refusal) == KHAOZ_ERROR_WRONG_KIND);
+        CHECK(refusal.reason == KHAOZ_ASSETS_REASON_KIND);
+        CHECK(refusal.expected == KHAOZ_ASSETS_TEXTURE);
+        CHECK(refusal.actual == material);
+        CHECK(invalid_material == 0);
+    }
+
+    auto all_discard = material_desc;
+    all_discard.alpha_cutoff = 1.25F;
+    khaoz_render_resource_token clipped{};
+    ok(khaoz_assets_material_create(renderer, &all_discard, &clipped, nullptr));
+    ok(khaoz_assets_release(renderer, clipped, nullptr));
+
+    auto mapped = material_desc;
+    mapped.albedo = 0;
+    mapped.normal = mapped.roughness = mapped.emissive = texture;
+    mapped.emissive_factor[1] = 1.75F;
+    khaoz_render_resource_token shared{};
+    ok(khaoz_assets_material_create(renderer, &mapped, &shared, nullptr));
+    CHECK(khaoz_assets_release(renderer, texture, &refusal) == KHAOZ_ERROR_WRONG_OWNER);
+    CHECK(refusal.expected == 4);
+    ok(khaoz_assets_release(renderer, shared, nullptr));
+    CHECK(khaoz_assets_release(renderer, texture, &refusal) == KHAOZ_ERROR_WRONG_OWNER);
+    CHECK(refusal.expected == 1);
     ok(khaoz_assets_release(renderer, material, nullptr));
     expect_stale_release(scene, KHAOZ_ASSETS_MATERIAL, material);
 
@@ -211,6 +231,7 @@ void check_materials(const assets_fixture& scene, bool metal) {
         CHECK(refusal.actual == token);
     }
     ok(khaoz_assets_release(renderer, texture, nullptr));
+    khaoz_render_resource_token invalid_material = 1;
     CHECK(khaoz_assets_material_create(renderer, &material_desc, &invalid_material, &refusal) ==
           KHAOZ_ERROR_STALE_HANDLE);
     CHECK(refusal.reason == KHAOZ_ASSETS_REASON_STALE);
@@ -223,7 +244,7 @@ void check_submitted_mesh_reader(const assets_fixture& scene, bool metal) {
     auto& state = resolve(scene.renderer);
     const auto reflected = rigid_reflection();
     register_rigid(scene.renderer, metal, reflected);
-    const khaoz_assets_material_desc white{sizeof(white), KHAOZ_ASSETS_DESCRIPTOR_VERSION, 0, 0.0f};
+    const auto white = material_request();
     khaoz_render_resource_token material{}, mesh{};
     ok(khaoz_assets_material_create(scene.renderer, &white, &material, nullptr));
     const auto geometry = mesh_request(material);
@@ -443,7 +464,7 @@ TEST_SUITE("RenderAssets") {
             const auto reflected = rigid_reflection();
             register_rigid(scene.renderer, false, reflected);
             auto& state = resolve(scene.renderer);
-            const khaoz_assets_material_desc white{sizeof(white), KHAOZ_ASSETS_DESCRIPTOR_VERSION, 0, 0.0f};
+            const auto white = material_request();
             khaoz_render_resource_token material{}, first{}, replacement{};
             ok(khaoz_assets_material_create(scene.renderer, &white, &material, nullptr));
             auto desc = mesh_request(material);
@@ -559,8 +580,9 @@ TEST_SUITE("RenderAssets") {
         khaoz::gpu::test::headless device;
         {
             const assets_fixture scene(device.id);
-            khaoz_assets_material_desc desc{sizeof(desc), KHAOZ_ASSETS_DESCRIPTOR_VERSION, 0, 0.0f};
+            auto desc = material_request();
             uint32_t reason{};
+            uint32_t field{};
             SUBCASE("size") {
                 desc.size = sizeof(uint32_t);
                 reason = KHAOZ_ASSETS_REASON_DESCRIPTOR_SIZE;
@@ -569,7 +591,18 @@ TEST_SUITE("RenderAssets") {
                 ++desc.version;
                 reason = KHAOZ_ASSETS_REASON_DESCRIPTOR_VERSION;
             }
+            SUBCASE("nonfinite emissive") {
+                desc.emissive_factor[2] = std::numeric_limits<float>::infinity();
+                field = KHAOZ_ASSETS_EMISSIVE_FACTOR;
+                reason = KHAOZ_ASSETS_REASON_DESCRIPTOR_FIELD;
+            }
+            SUBCASE("nonfinite cutoff") {
+                field = KHAOZ_ASSETS_ALPHA_CUTOFF;
+                desc.alpha_cutoff = std::numeric_limits<float>::infinity();
+                reason = KHAOZ_ASSETS_REASON_DESCRIPTOR_FIELD;
+            }
             SUBCASE("cutoff") {
+                field = KHAOZ_ASSETS_ALPHA_CUTOFF;
                 desc.alpha_cutoff = -1;
                 reason = KHAOZ_ASSETS_REASON_DESCRIPTOR_FIELD;
             }
@@ -582,7 +615,7 @@ TEST_SUITE("RenderAssets") {
             CHECK(refusal.block_kind == KHAOZ_ASSETS_MATERIAL);
             CHECK(token == 0);
             if (reason == KHAOZ_ASSETS_REASON_DESCRIPTOR_FIELD)
-                CHECK(refusal.block_index == KHAOZ_ASSETS_ALPHA_CUTOFF);
+                CHECK(refusal.block_index == field);
         }
         device.verify_and_close();
     }
@@ -591,7 +624,7 @@ TEST_SUITE("RenderAssets") {
         khaoz::gpu::test::headless device;
         {
             const assets_fixture scene(device.id);
-            const khaoz_assets_material_desc desc{sizeof(desc), KHAOZ_ASSETS_DESCRIPTOR_VERSION, 0, 0.0f};
+            const auto desc = material_request();
             khaoz_render_resource_token token = 1;
             khaoz_render_refusal refusal{};
             CHECK(khaoz_assets_material_create(scene.renderer, &desc, &token, &refusal) == KHAOZ_ERROR_UNSUPPORTED);

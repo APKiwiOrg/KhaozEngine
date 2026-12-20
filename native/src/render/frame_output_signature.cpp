@@ -29,9 +29,11 @@ gfx::texture_desc frame_target_layout::describe(frame_target target, uint32_t sa
     using enum gfx::texture_usage;
 
     constexpr auto sampled_target = sampled | render_target;
-    const auto& [width, height, output, mip_downsample] = key_;
+    const auto width = key_.width;
+    const auto height = key_.height;
+    const auto& output = key_.output;
     const auto attachment = [&](gfx::pixel_format format, uint32_t count, bool blit_source = false) {
-        const auto mips = count == 1 && blit_source && mip_downsample
+        const auto mips = count == 1 && blit_source && key_.mip_downsample
                               ? static_cast<uint32_t>(std::bit_width(std::max(width, height)))
                               : 1U;
         const auto usage = count > 1 ? render_target : sampled_target;

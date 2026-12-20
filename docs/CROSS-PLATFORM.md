@@ -559,8 +559,23 @@ contracts. Each candidate job requires passing results for the first native fram
 checks and paired cases, the refusal roster, packed-image parity, shader bundle registration and
 backend-specific frame contracts. The output-route cases compare LDR, HDR MSAA, supersampling and
 mip-filtered downscale. The directional cases compare shadow diagnostics and upload bytes, and
-one paired scene exercises directional shadows with 4x MSAA. The managed suite includes the CPU
-comparison tests and excludes the candidate renderer GPU rows.
+one paired scene exercises directional shadows with 4x MSAA. Material cases cover the normal and
+roughness gradient, grazing LDR anisotropy, shared texture lifetime, emissive defaults and
+directional irradiance under a noon sky. The distortion golden and paired rows cover both field
+sizes, queue changes and HDR and LDR filter order. The combined row draws a mapped material with
+directional irradiance, 4x MSAA, distortion and a frozen crossfade. Transition rows check capture,
+reset and the solid fallback against the managed uploads and final image. They change bloom,
+sample count and mip allocation at activation and change bloom during an existing crossfade.
+Three more rows drop a prepared frame: one enables bloom and one selects the MotionVectors debug
+view before activation, and one resizes during a crossfade. The Vulkan fault suite checks that a
+refused target change keeps the previous target generation recordable while its prepared packet
+still ends the capture source, and that refused field replacements preserve the prior distortion
+quality. It also checks that a refused queue withdrawal leaves the earlier frame recordable without
+another descriptor allocation,
+that a failed first capture releases its snapshot and that both renderers fall back to black after
+a resize refused at its first image or at its post binding, on a retry at the new size and on a
+return to the old one.
+The managed suite includes the CPU comparison tests and excludes the candidate renderer GPU rows.
 
 Paired parity uses one candidate device and two instances of the same scene in one process. The
 managed run writes a frame packet for comparison and the native run returns its digest from prepare.

@@ -134,23 +134,19 @@ internal sealed partial class ModelRenderer
         new("MaterialParams", GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment),
     ];
 
-    /// <summary>Rebuild every live model material set that binds a real map against a new material sampler, then
-    /// commit the replacements and retire the old sets and sampler through the queue. The same transaction the
-    /// shadow atlas uses: on any failure every new set and the new sampler are freed and the current ones stay.</summary>
-    internal ShadowLayoutReplacementResult ReplaceMaterialSampler(int anisotropy,
-        IReadOnlyList<IGpuResourceSet> liveMaterialSets, Action<Func<IGpuResourceSet, IGpuResourceSet>> commitMaterialSets)
+    /// <summary>Prepare the managed sets before committing the selected renderer's material sampler.</summary>
+    internal Exception? ReplaceMaterialSampler(int anisotropy, IReadOnlyList<IGpuResourceSet> liveMaterialSets,
+        Action<Func<IGpuResourceSet, IGpuResourceSet>> commitMaterialSets, Action<int> publishSampler)
     {
         anisotropy = ClampMaterialAnisotropy(anisotropy);
-        if (anisotropy == _materialAnisotropy) return ShadowLayoutReplacementResult.Unchanged;
+        if (anisotropy == _materialAnisotropy) return null;
 
         IGpuSampler previous = _materialSampler;
-        int previousAnisotropy = _materialAnisotropy;
         var replacements = new Dictionary<IGpuResourceSet, IGpuResourceSet>(ReferenceEqualityComparer.Instance);
         var replacementBindings = new Dictionary<IGpuResourceSet, ShadowSamplingBinding>(ReferenceEqualityComparer.Instance);
         try
         {
             _materialSampler = CreateMaterialSampler(_gd.Factory, anisotropy);
-            _materialAnisotropy = anisotropy;
             foreach (IGpuResourceSet set in liveMaterialSets)
             {
                 if (replacements.ContainsKey(set)) continue;
@@ -162,19 +158,33 @@ internal sealed partial class ModelRenderer
                 replacementBindings.Add(rebuilt, binding);
             }
         }
+        catch (Exception failure)
+        {
+            RollBack();
+            return failure;
+        }
+
+        try
+        {
+            publishSampler(anisotropy);
+        }
         catch
+        {
+            RollBack();
+            throw;
+        }
+        CommitShadowSamplingSets(replacements, replacementBindings, commitMaterialSets, _retired);
+        _materialAnisotropy = anisotropy;
+        if (!ReferenceEquals(previous, _sampler)) _retired.Retire(previous);
+        return null;
+
+        void RollBack()
         {
             foreach (IGpuResourceSet set in replacements.Values) set.Dispose();
             if (!ReferenceEquals(_materialSampler, previous) && !ReferenceEquals(_materialSampler, _sampler))
                 _materialSampler.Dispose();
             _materialSampler = previous;
-            _materialAnisotropy = previousAnisotropy;
-            return ShadowLayoutReplacementResult.Failed;
         }
-
-        CommitShadowSamplingSets(replacements, replacementBindings, commitMaterialSets, _retired);
-        if (!ReferenceEquals(previous, _sampler)) _retired.Retire(previous);
-        return ShadowLayoutReplacementResult.Replaced;
     }
 
     void ReleaseMaterialSampling(ref ResourceRelease release)

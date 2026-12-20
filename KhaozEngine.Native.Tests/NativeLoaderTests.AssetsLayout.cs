@@ -27,7 +27,11 @@ public sealed partial class NativeLoaderTests
                 [nameof(khaoz_assets_material_desc.size),
                  nameof(khaoz_assets_material_desc.version),
                  nameof(khaoz_assets_material_desc.albedo),
-                 nameof(khaoz_assets_material_desc.alpha_cutoff)]);
+                 nameof(khaoz_assets_material_desc.alpha_cutoff),
+                 nameof(khaoz_assets_material_desc.emissive_factor),
+                 nameof(khaoz_assets_material_desc.normal),
+                 nameof(khaoz_assets_material_desc.roughness),
+                 nameof(khaoz_assets_material_desc.emissive)]);
             CheckNativeLayout<khaoz_assets_mesh_desc>(native, ref member,
                 [nameof(khaoz_assets_mesh_desc.size),
                  nameof(khaoz_assets_mesh_desc.version),

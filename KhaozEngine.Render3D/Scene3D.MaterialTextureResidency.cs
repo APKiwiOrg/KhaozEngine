@@ -82,6 +82,16 @@ public sealed partial class Scene3D
         if (identity is not null && _residentByIdentity.TryGetValue(identity, out ResidentTexture? resident))
         {
             CompleteFill(resident);
+            if (_nativeRenderer is { } native && native.Assets.TextureToken(resident.Handle.ListIndex) == 0)
+            {
+                // An admitted upload can outlive its source. A later decode at the same path can have different pixels.
+                var original = _textures[resident.Handle.ListIndex]!;
+                int residentWidth = checked((int)original.Width);
+                int residentHeight = checked((int)original.Height);
+                byte[] pixels = GpuReadback.ToRgbaMip(_gd, original, 0, 0, residentWidth, residentHeight);
+                native.Assets.LoadTexture(resident.Handle.ListIndex, pixels, residentWidth, residentHeight,
+                    TextureMipPolicy.Full);
+            }
             resident.References++;
             return resident.Handle;
         }

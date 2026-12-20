@@ -14,7 +14,7 @@ internal sealed unsafe class NativeFramePacketBlocks
     internal readonly ref struct Inputs(in FrameView view, in NativeFrameViewInputs viewport,
         ReadOnlySpan<NativeRigidDraw> draws, in NativeFrameSettings settings, NativeFrameFeatures features,
         ReadOnlySpan<LineRenderer.LineVertex> lines, ReadOnlySpan<ModelRenderer.PointLightData> lights,
-        in khaoz_render_point_cluster_view pointClusterView)
+        in khaoz_render_point_cluster_view pointClusterView, NativeScreenEffects effects)
     {
         internal readonly ref readonly FrameView View = ref view;
         internal readonly ref readonly NativeFrameViewInputs Viewport = ref viewport;
@@ -23,6 +23,7 @@ internal sealed unsafe class NativeFramePacketBlocks
         internal readonly ReadOnlySpan<LineRenderer.LineVertex> Lines = lines;
         internal readonly ReadOnlySpan<ModelRenderer.PointLightData> Lights = lights;
         internal readonly ref readonly khaoz_render_point_cluster_view PointClusterView = ref pointClusterView;
+        internal readonly NativeScreenEffects Effects = effects;
         internal readonly NativeFrameFeatures Features = features;
     }
 
@@ -82,7 +83,18 @@ internal sealed unsafe class NativeFramePacketBlocks
         Block.Of<khaoz_render_environment_settings>(KHAOZ_RENDER_BLOCK_ENVIRONMENT_SETTINGS,
             static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, in input.Settings.Environment),
             revision: static (NativeFramePacketBlocks state, in Inputs input) => state._environmentRevision.For(in input.Settings.Environment),
-            present: static (in Inputs input) => input.Settings.Environment.flags != 0),
+            present: static (in Inputs input) => input.Settings.Environment.flags != 0 ||
+                input.Settings.Post.indirect_mode == (uint)IndirectDiffuseMode.Directional),
+        Block.Of<khaoz_render_distortion_sprite>(KHAOZ_RENDER_BLOCK_DISTORTION_SPRITES,
+            static (Span<byte> bytes, in Inputs input) => input.Effects.WriteSprites(bytes),
+            count: static (in Inputs input) => input.Effects.Sprites.Length,
+            present: static (in Inputs input) => !input.Effects.Sprites.IsEmpty),
+        Block.Of<khaoz_render_distortion_settings>(KHAOZ_RENDER_BLOCK_DISTORTION_SETTINGS,
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, in input.Effects.Distortion),
+            present: static (in Inputs input) => !input.Effects.Sprites.IsEmpty),
+        Block.Of<khaoz_render_transition_settings>(KHAOZ_RENDER_BLOCK_TRANSITION_SETTINGS,
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, in input.Effects.Transition),
+            present: static (in Inputs input) => input.Effects.HasTransition),
     ];
 
     private BlockRevision<khaoz_render_post_settings> _postRevision;

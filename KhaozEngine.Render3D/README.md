@@ -44,29 +44,61 @@ framebuffer, pipeline, buffers and resource sets. On the C++ Metal candidate, th
 draw uses the rectangle set after that bind, or the full target if no rectangle was set.
 
 With the native renderer selected, `LoadTexture` mirrors RGBA8 textures using `TextureMipPolicy.Full`
-or `TextureMipPolicy.None`. The ordinary rigid `LoadMesh` overloads mirror untextured geometry
-and geometry using a mirrored albedo. Shared loads use the same path. The native asset
-token has its own lifetime. At each frame boundary,
-the native material sets follow the effective `Post.Quality.MaterialAnisotropy` setting.
-Unloads retire the native resources through the scene's host-aware retirement queue.
+or `TextureMipPolicy.None`. Rigid `LoadMesh` accepts a single albedo, `SurfaceMaps` or decoded
+`GltfMaterialMaps`. At `Begin`, real maps adopt `Post.Quality.MaterialAnisotropy` together.
+A replacement allocation failure keeps the previous sets and logs once. Check
+`Scene3D.EffectiveMaterialAnisotropy` and `Scene3D.MaterialAnisotropyFailure` for the active
+setting and refusal. Changing the request clears the refusal, even when returning to the
+active setting. Missing slots use linear sampling of white albedo, flat normal, zero roughness
+or white emissive. A material can glow with just an emissive factor. A positive alpha cutoff
+also masks directional shadows when the mesh has an albedo map. A finite cutoff above one
+discards even fully opaque texels.
+
+`LoadSurfaceMaps` and the decoded material overload share one native texture per resident
+image identity within a scene. If an admitted upload created the resident texture, the first
+convenience borrower reads level zero back once to build the native mirror. This preserves
+the original dimensions and pixels if the file changed while the texture was resident.
+A mesh loaded from decoded maps owns its references. A mesh
+loaded with `SurfaceMaps` borrows its maps, so unload the mesh before releasing that bundle.
+The last reference retires the native texture through the host-aware queue.
 A mirrored mesh unload removes its packet key on the renderer's owner thread. A native unpublish
 refusal leaves the mesh handle and any shared cache key available for retry.
 A texture unloaded ahead of its dependent meshes stays resident until those meshes retire.
 
-Textures with other mip policies, meshes with full surface or glTF material maps, props, skinned
-geometry, splat and tile ground, and progressive uploads still load through their existing paths.
+Textures with other mip policies, props, skinned geometry, splat and tile ground, and progressive
+uploads still load through their existing paths.
 The native asset lookup records their unsupported resource kinds for the frame recording path.
 
-The native frame draws opaque rigid meshes with optional albedo and directional cascaded shadows,
+The native frame draws rigid meshes with material maps and directional cascaded shadows,
 and supports solid, starfield, stylized sky and physical atmosphere backgrounds. Atmosphere refreshes
 the key, ambient and fill colors at the absolute camera altitude and uses the same sky-view LUT for
-the background and rigid fog. Fog samples the directional key-shadow atlas when aerial shadow
+the background and rigid fog. Directional indirect lighting uses all nine irradiance coefficients.
+With atmosphere disabled and no authored irradiance it uses the scene ambient color in every
+direction. Fog samples the directional key-shadow atlas when aerial shadow
 samples are enabled. `Scene3D.LastShadowPassDiagnostics` reports the directional
 atlas decision and workload on either renderer. HDR orders bloom, tonemap with optional display colour grade,
 palette with optional dither, edges and FXAA. LDR orders palette, edges, bloom and FXAA.
 The native path supports scene MSAA and supersampling. FXAA can run after MSAA or replace an
 unsupported MSAA request. The final post source generates mips before the blit when mip-filtered
-downscale is active. Display lines draw over the blit.
+downscale is active. With queued `DrawDistortion` sprites the renderer accumulates a depth-faded
+offset field and applies it before the other post filters on either route. The field uses half the
+internal dimensions at Full quality and a quarter at Reduced, rounded down to at least one texel.
+Display lines draw over the blit. An active `ScreenTransition` covers the lines and the post image.
+`FrozenCrossfade` captures the previous resolved scene before post on activation, even at zero
+cover. Starting without a resolved source uses black at the same cover. Changing bloom,
+MSAA sample count, mip allocation, internal size, HDR format or the motion attachment of temporal
+rendering (temporal anti-aliasing or the MotionVectors debug view) at activation replaces that
+source. Once captured, the snapshot survives changes to bloom, sample count, mip allocation and the
+motion attachment.
+A change of internal dimensions or color format invalidates it. Preparing a frame applies these
+rules whether or not the frame is recorded, because the managed renderer replaces its targets while
+preparing. A prepared frame the host drops ends the source or the snapshot as a recorded one does.
+The native renderer follows the same history and keeps its images until a record succeeds. A
+refused target binding keeps a snapshot of the same size and format usable. After a size or format
+change the snapshot stays invalid while its replacement binding retries at the next prepare or record. A scene target allocation refused inside a resize has already ended the capture source and
+a snapshot of another size or format, and the next sizing pass rebuilds the incomplete targets
+before anything binds them. `ClearScreenTransition` lets a new crossfade capture again without an
+intervening inactive frame.
 An unresolved grade key or failed optional grade resource uses ordinary tonemap. Read
 `Scene3D.ColorGradeFailure` for the reported failure. A failed look is retried after a different look
 is requested or grading is bypassed and enabled again.
@@ -163,7 +195,7 @@ least two frames and read the last one. A 3D golden bake requires the managed re
   destination pop-in. A teleport is a hard cut, so `HardBlink` defaults to an instant, reveal-only cover (opaque on the
   cut frame) and `CharDissolve` materializes the avatar IN at the destination (no unachievable origin dissolve-out).
   Screen-space effects (`IScreenTransition`) render over the final image via `Scene3D.ScreenTransition` (the scene
-  freezes the PREVIOUS frame for the crossfade, so it shows the origin view, not the post-cut one); the world-space
+  captures the [previous resolved frame](#renderer-selection) when available). The world-space
   `CharDissolve` rides the `Scene3D.DrawSkinned(..., dissolve, edgeWidth, edgeColor)` overload through a dedicated
   pipeline variant. `Scene3D.ClearScreenTransition()` / `Transition.Reset()` cancel a transition on teardown. Remote
   teleports cut for observers automatically (see `KhaozEngine.NetWorld`). Byte-identical when none is active. See

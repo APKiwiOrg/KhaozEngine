@@ -21,6 +21,8 @@ namespace KhaozEngine.Render3D.Rendering
         readonly IGpuResourceLayout _solidLayout, _crossLayout;
         readonly IGpuPipeline _solidPipe, _crossPipe;
         readonly IGpuBuffer _solidBuf, _crossBuf;
+        internal IGpuBuffer SolidBuffer => _solidBuf;
+        internal IGpuBuffer CrossfadeBuffer => _crossBuf;
 
         // The captured pre-teleport frame (a copy of the resolved ColorTex's base level), sized to the render target
         // and rebuilt on resize. Its colour format follows ColorTex (float16 in HDR mode, UNorm in legacy) so the
@@ -33,14 +35,7 @@ namespace KhaozEngine.Render3D.Rendering
         int _w, _h;
         GpuPixelFormat _frozenFmt;
 
-        // FIX-1 frozen-frame lifecycle. _frozenValid: _frozen holds a real previous-frame image safe to sample (false
-        // until the first successful capture, and after any resize). _prevFrozenActive: a crossfade was frozen-style
-        // active LAST BeginFrame, so a false->true edge is "the crossfade just began" (capture once, then). _haveResolvedFrame:
-        // at least one full frame has resolved into ColorTex at the current size since the last (re)allocation, so
-        // ColorTex at the top of THIS frame is a real previous frame and not a blank post-resize target.
-        bool _frozenValid;
-        bool _prevFrozenActive;
-        bool _haveResolvedFrame;
+        (bool Active, bool Valid) _previous, _pending;
 
         public TransitionRenderer(IGpuDevice gd, GpuOutputDescription targetOutput, PreparedPostShaders? prepared = null)
         {
@@ -84,79 +79,74 @@ namespace KhaozEngine.Render3D.Rendering
                 Outputs = outputs,
             });
 
-        /// <summary>(Re)create the frozen capture texture + crossfade resource set to match the render target size.
-        /// Call on construction and whenever the targets resize (alongside <c>PixelPostProcess.BindTargets</c>).</summary>
+        static GpuPixelFormat ColorFormat(bool hdr) =>
+            hdr ? GpuPixelFormat.R16G16B16A16Float : GpuPixelFormat.R8G8B8A8UNorm;
+
+        bool Fits(int width, int height, bool hdr) =>
+            _frozen != null && _w == width && _h == height && _frozenFmt == ColorFormat(hdr);
+
+        bool Fits(RenderResources res) => Fits(res.Width, res.Height, res.HdrColor);
+
+        /// <summary>End a captured snapshot before the scene targets are replaced at another size or color format.</summary>
+        public void NoteSceneTargets(int width, int height, bool hdr)
+        {
+            if (!Fits(width, height, hdr)) _previous.Valid = false;
+        }
+
+        /// <summary>Keep an existing snapshot while its dimensions and color format still match the scene.</summary>
         public void BindTargets(RenderResources res, GpuRetireQueue? retired = null)
         {
-            // Match the frozen capture's colour format to ColorTex so the BeginFrame subresource copy is
-            // format-matched (float16 in HDR mode, UNorm in legacy). The crossfade pipeline samples _frozen and
-            // outputs to the swapchain, so a float16 source needs no pipeline rebuild here (only the OUTPUT format
-            // is baked). The mip count deliberately does NOT follow ColorTex: see the _frozen field.
-            var colorFmt = res.HdrColor ? GpuPixelFormat.R16G16B16A16Float : GpuPixelFormat.R8G8B8A8UNorm;
-            if (_frozen != null && _w == res.Width && _h == res.Height && _frozenFmt == colorFmt) return;
+            if (Fits(res)) return;
+            _previous.Valid = false;
+            var colorFmt = ColorFormat(res.HdrColor);
+            var frozen = _gd.Factory.CreateTexture(new GpuTextureDescription((uint)res.Width, (uint)res.Height,
+                colorFmt, GpuTextureUsage.Sampled | GpuTextureUsage.RenderTarget, 1, 1, 1));
+            IGpuResourceSet crossSet;
+            try
+            {
+                crossSet = _gd.Factory.CreateResourceSet(
+                    new GpuResourceSetDescription(_crossLayout, frozen, _gd.LinearSampler, _crossBuf));
+            }
+            catch
+            {
+                frozen.Dispose();
+                throw;
+            }
             ResourceRetirement.Free(_crossSet, retired);
             ResourceRetirement.Free(_frozen, retired);
+            _frozen = frozen;
+            _crossSet = crossSet;
             _w = res.Width;
             _h = res.Height;
             _frozenFmt = colorFmt;
-            _frozen = _gd.Factory.CreateTexture(new GpuTextureDescription((uint)_w, (uint)_h,
-                colorFmt, GpuTextureUsage.Sampled | GpuTextureUsage.RenderTarget, 1, 1, 1));
-            _crossSet = _gd.Factory.CreateResourceSet(
-                new GpuResourceSetDescription(_crossLayout, _frozen, _gd.LinearSampler, _crossBuf));
-            // The freshly (re)allocated _frozen is blank, and no frame has resolved into the new ColorTex yet: any
-            // capture this frame would snapshot a blank target. Invalidate both so a crossfade beginning right now
-            // falls back to a plain fade until the next frame has actually rendered.
-            _frozenValid = false;
-            _haveResolvedFrame = false;
         }
 
-        /// <summary>Called once at the TOP of the frame (before the model pass overwrites <c>ColorTex</c>). On the
-        /// frame a <see cref="ScreenTransitionStyle.FrozenCrossfade"/> transition FIRST goes active, snapshots the
-        /// still-resident PREVIOUS-frame <c>ColorTex</c> as the frozen image - the origin view, before the teleport cut
-        /// - so the crossfade blends FROM the origin, not from the already-cut destination. A no-op for a solid
-        /// transition or none. If no previous frame is available yet (a crossfade beginning the first frame after a
-        /// resize, when <c>ColorTex</c> is blank), leaves the frozen image invalid so <see cref="Render"/> degrades to
-        /// a plain solid fade.</summary>
+        /// <summary>Capture the previous resolved color on the first active crossfade frame, before scene clear.</summary>
         public void BeginFrame(IGpuCommandList cl, RenderResources res, IScreenTransition? t)
         {
             bool frozenActive = t is { IsActive: true, Style: ScreenTransitionStyle.FrozenCrossfade };
-            if (frozenActive && !_prevFrozenActive)   // rising edge: the crossfade just began this frame
+            bool starting = frozenActive && !_previous.Active;
+            bool fits = Fits(res);
+            bool capture = starting && res.HasResolvedColor && fits;
+            using (Profiling?.Pass(cl, "copy.transition-snapshot", executed: capture) ?? default)
             {
-                if (_haveResolvedFrame)
-                {
-                    // MIP 0 ONLY, never the whole-resource CopyTexture. ColorTex carries a full mip chain whenever
-                    // RenderResources.Mipped is on (Scene3D.WantsMipDownsample: supersampled MatchViewport, or an
-                    // opted-in FixedInternal downscale), while _frozen is always single-mip. A whole copy names
-                    // every subresource on BOTH sides, so the shape mismatch is refused: the native Metal and
-                    // Vulkan backends throw ArgumentException from their RequireMatchingShape, and Direct3D 11's
-                    // CopyResource wants two identical descriptions. Copying the base level is also all the pass
-                    // needs, since the frozen frame is only ever sampled 1:1 by the fullscreen crossfade.
-                    // The extent is the destination's own, which BindTargets sized to ColorTex's mip 0.
-                    using (Profiling?.Pass(cl, "copy.transition-snapshot") ?? default)
-                        cl.CopyTextureSubresource(res.ColorTex, 0, 0, _frozen!, _frozen!.Width, _frozen.Height);
-                    _frozenValid = true;
-                }
-                else
-                {
-                    _frozenValid = false;   // no real previous frame (post-resize / first frame): plain-fade fallback
-                }
+                // The scene can have a mip chain while the snapshot has only its base level.
+                if (capture) cl.CopyTextureSubresource(res.ColorTex, 0, 0, _frozen!, _frozen!.Width, _frozen.Height);
             }
-            if (!(frozenActive && !_prevFrozenActive && _haveResolvedFrame))
-                Profiling?.Pass(cl, "copy.transition-snapshot", executed: false);
-            _prevFrozenActive = frozenActive;
+            _pending = (frozenActive, capture || (frozenActive && fits && _previous.Valid));
         }
 
-        /// <summary>Marks that a full frame has resolved into <c>ColorTex</c> at the current size. Call once per frame
-        /// AFTER <c>ResolveColor</c>, so the NEXT frame's <see cref="BeginFrame"/> knows <c>ColorTex</c> holds a
-        /// real previous frame (not a blank post-resize target).</summary>
-        public void NoteFrameResolved() => _haveResolvedFrame = true;
+        public void NoteFrameRecorded(RenderResources res)
+        {
+            res.HasResolvedColor = true;
+            _previous = _pending;
+        }
 
         /// <summary>Drops any captured frozen-frame state so a later transition starts clean. Called by
         /// <c>Scene3D.ClearScreenTransition</c> when a consumer tears the overlay down mid-transition.</summary>
         public void Reset()
         {
-            _frozenValid = false;
-            _prevFrozenActive = false;
+            _previous = _pending = default;
         }
 
         /// <summary>Draw the active screen transition over <paramref name="target"/> (the final post image). No-op when
@@ -176,7 +166,7 @@ namespace KhaozEngine.Render3D.Rendering
             // A frozen crossfade with a VALID captured frame blends frozen (origin) -> live by the cover weight. Without
             // one (the crossfade began the first frame after a resize, ColorTex blank), degrade to a plain solid-black
             // fade rather than sampling a blank frozen image - still masks the cut, just without the origin crossfade.
-            if (t.Style == ScreenTransitionStyle.FrozenCrossfade && _frozenValid)
+            if (t.Style == ScreenTransitionStyle.FrozenCrossfade && _pending.Valid)
             {
                 var ubo = new CrossfadeUbo { Params = new Vector4(cover, 0f, 0f, 0f) };
                 cl.UpdateBuffer(_crossBuf, 0, in ubo);

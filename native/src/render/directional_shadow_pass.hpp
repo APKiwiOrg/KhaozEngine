@@ -61,7 +61,6 @@ class directional_shadow_pass final : public recording_pass {
     depth_route opaque_;
     depth_route cutout_;
     set_owner interior_;
-    std::map<uint64_t, set_owner> cutout_sets_;
     std::optional<cascade_light_basis> held_light_;
     std::optional<cascade_light_basis> pending_light_;
     cascade_fits previous_{};

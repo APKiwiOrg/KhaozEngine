@@ -144,6 +144,9 @@
     "name": "later-marker-binding-path",
     "json": "{\"formatVersion\":1,\"id\":\"later\",\"markers\":[{\"name\":\"west\"},{\"name\":\"east\"},{\"name\":\"north\",\"Tags\":[\"red\",false]}]}"
   },
+  {"step": 2030, "name": "line-separator-in-comment", "json": "//x\u2028\n{\"formatVersion\":1,\"id\":\"world\"}"},
+  {"step": 2031, "name": "comment-before-colon", "json": "{\"formatVersion\":1,\"id\" /*c*/ :\"world\"}"},
+  {"step": 2032, "name": "comment-after-colon", "json": "{\"formatVersion\":1,\"id\": /*c*/ \"world\"}"},
   {
     "step": 3001,
     "name": "migration-after-each-return",
@@ -229,6 +232,9 @@
   {"step": 4059, "name": "canonical-pad-two", "metadata": true, "json": "{\"formatVersion\":1,\"id\":\"world\",\"foliageLayers\":[{\"id\":\"grass\",\"cellSize\":2,\"width\":1,\"height\":1,\"spacing\":1,\"scaleMin\":1,\"scaleMax\":1,\"archetypes\":[{\"id\":\"oak\",\"weight\":1}],\"density\":\"AQ==\"}]}"},
   {"step": 4060, "name": "nonzero-pad-two", "metadata": true, "json": "{\"formatVersion\":1,\"id\":\"world\",\"foliageLayers\":[{\"id\":\"grass\",\"cellSize\":2,\"width\":1,\"height\":1,\"spacing\":1,\"scaleMin\":1,\"scaleMax\":1,\"archetypes\":[{\"id\":\"oak\",\"weight\":1}],\"density\":\"AR==\"}]}"},
   {"step": 4061, "name": "density-whitespace", "metadata": true, "json": "{\"formatVersion\":1,\"id\":\"world\",\"foliageLayers\":[{\"id\":\"grass\",\"cellSize\":2,\"width\":1,\"height\":1,\"spacing\":1,\"scaleMin\":1,\"scaleMax\":1,\"archetypes\":[{\"id\":\"oak\",\"weight\":1}],\"density\":\" A\\tQ =\\r=\\n\"}]}"},
+  {"step": 4062, "name": "paragraph-separator-in-marker-comment", "json": "{\"formatVersion\":1,\"id\":\"world\",\"markers\":[//x\u2029\n{\"name\":\"gate\"}]}", "metadata": true},
+  {"step": 4063, "name": "comment-before-marker-colon", "json": "{\"formatVersion\":1,\"id\":\"world\",\"markers\":[{\"name\"/*c*/:\"gate\"}]}", "metadata": true},
+  {"step": 4064, "name": "marker-block-comment", "json": "{\"formatVersion\":1,\"id\":\"world\",\"markers\":[/*x\u2029*/{\"name\":/*c*/\"gate\"}]}", "metadata": true},
   {"step": 5001,"name": "raw-noncanonical-all-layers","file": "regions/r_-1_0.json","region": {"formatVersion": 1,"id": "world","planeCount": 3,"regions": [{"rx": -1,"rz": 0,"hash": "6D0B59E090F271EE769DEC6D6E3731AAE84DDC96868D25FCF813B4A04DAE5687"}]}},
   {"step": 5002,"name": "hash-before-json","json": "{\"rx\":-1,","region": {"formatVersion": 1,"id": "world","planeCount": 1,"regions": [{"rx": -1,"rz": 0,"hash": "ABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB"}]}},
   {"step": 5003,"name": "matching-torn-json","json": "{\"rx\":-1,","region": {"formatVersion": 1,"id": "world","planeCount": 1,"regions": [{"rx": -1,"rz": 0,"hash": "1cc4505221fc74cea6394c7f858e100b838e715284c2187c0f8a3590c64d65b9"}]}},
@@ -329,5 +335,9 @@
   {"step": 5098,"name": "bound-invalid-escape","json": "{\"planes\":[{\"heights\":\"\\x\"}],\"rx\":\"invalid\"}","region": {"formatVersion": 1,"id": "world","planeCount": 1,"regions": [{"rx": -1,"rz": 0,"hash": "5940641c947467cbff4bc2226dd39044c26cf7c2ed8adbe4baf4f07d786f4505"}]}},
   {"step": 5099,"name": "line-separator-in-block-comment-and-text","json": "{/* \u2028 */\"extra\":\"\u2029\",\"rx\":\"invalid\"}","region": {"formatVersion": 1,"id": "world","planeCount": 1,"regions": [{"rx": -1,"rz": 0,"hash": "d420aaf3b135883cb50d8c1bb8fb6ab676618607be0c677d0b3830a21c7bba8b"}]}},
   {"step": 5100,"name": "carriage-return-ends-line-comment","json": "{\"rx\":-1,// c\r\"rz\":\"invalid\"}","region": {"formatVersion": 1,"id": "world","planeCount": 1,"regions": [{"rx": -1,"rz": 0,"hash": "d8583ee125b5dfcb4521ca78ae53f9872331c62ade0eba21974b4bb1560394fc"}]}},
+  {"step": 5101, "name": "line-separator-in-comment-with-valid-body", "json": "//x\u2028\n{\"rx\":-1,\"planes\":[null]}", "region": {"formatVersion": 1, "id": "world", "planeCount": 1, "regions": [{"rx": -1, "rz": 0, "hash": "a14e70fadf858c7643e45fbd6b417157bb9b72ba76160e29d5f323b47dbbf58d"}]}},
+  {"step": 5102, "name": "comment-before-colon-with-valid-body", "json": "{\"rx\" /*c*/ :-1,\"planes\":[null]}", "region": {"formatVersion": 1, "id": "world", "planeCount": 1, "regions": [{"rx": -1, "rz": 0, "hash": "35f581092265c26a04cdb88b9e11637e481ee0c74eb7788a12b482a02e383f2e"}]}},
+  {"step": 5103, "name": "paragraph-separator-in-nested-comment", "json": "{\"rx\":-1,\"planes\":[null],\"markers\":[{\"name\"://x\u2029\n\"gate\",\"x\":-1}]}", "region": {"formatVersion": 1, "id": "world", "planeCount": 1, "regions": [{"rx": -1, "rz": 0, "hash": "7de5d595d3728bf633cd90ba514a873dd885866e98b4bf6dd2594ce4566327ed"}]}},
+  {"step": 5104, "name": "separator-in-string-and-block", "json": "{\"rx\":/*x\u2028*/-1,\"planes\":[null],\"markers\":[{\"name\":\"//x\u2029\",\"x\":-1}]}", "region": {"formatVersion": 1, "id": "world", "planeCount": 1, "regions": [{"rx": -1, "rz": 0, "hash": "945cf7549a89288cb1eb3fb16fe3610cf662c4e42755b3e7e4d2cc5ac38b7ea2"}]}},
   {"schemaCases": "schema-cases.json"}
 ]

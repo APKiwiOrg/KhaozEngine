@@ -39,7 +39,6 @@ struct malformed final : std::exception {};
 
 struct member {
     node value;
-    unsigned remaining = 64;
 
     void require(value_kind kind) const {
         if (value.kind() != kind)
@@ -75,7 +74,7 @@ struct member {
             auto& slot = result.emplace_back();
             if (element.kind() == value_kind::null)
                 return;
-            const member item{element, remaining - 1};
+            const member item{element};
             if constexpr (std::is_same_v<T, manifest_text>)
                 item.read(slot);
             else
@@ -86,12 +85,7 @@ struct member {
     template <class Visit> void members(const Visit& visit) const {
         require(value_kind::object);
         value.for_each_member(
-            [&](std::string_view name, node child) { visit(folded_member_name(name), member{child, remaining - 1}); });
-    }
-
-    void skip() const {
-        if (!within_json_depth(value, remaining))
-            throw malformed{};
+            [&](std::string_view name, node child) { visit(folded_member_name(name), member{child}); });
     }
 
     void read(plane_dto& plane) const {
@@ -99,7 +93,6 @@ struct member {
             for (std::size_t i = 0; i < layer_names.size(); ++i)
                 if (key == folded_member_name(layer_names[i]))
                     return field.read(plane[i]);
-            field.skip();
         });
     }
 
@@ -120,12 +113,8 @@ struct member {
                     field.read(item.archetype_id);
                 else if (key == "rotation")
                     field.read(item.rotation);
-                else
-                    field.skip();
             } else if (key == "name")
                 field.read(item.name);
-            else
-                field.skip();
         });
     }
 
@@ -144,8 +133,6 @@ struct member {
                 field.read(dto.objects);
             else if (key == "markers")
                 field.read(dto.markers);
-            else
-                field.skip();
         });
     }
 };

@@ -1,6 +1,7 @@
 #include "json_reader.hpp"
 
 #include "common/fp_scope.hpp"
+#include "token_reader.hpp"
 
 #include <algorithm>
 #include <system_error>
@@ -120,6 +121,14 @@ void reader::doc_deleter::operator()(yyjson_doc* document) const noexcept { yyjs
 
 bool reader::read(std::string_view text, const std::function<void(const fp::FpScope&, node)>& visit) {
     const fp::FpScope document_fp;
+    // yyjson accepts comments before colons and Unicode line separators inside single-line comments.
+    try {
+        token_reader tokens(text);
+        while (tokens.read() != token::end) {
+        }
+    } catch (const read_error&) {
+        return false;
+    }
     const reader decoded(text);
     if (!decoded.document_) {
         return false;

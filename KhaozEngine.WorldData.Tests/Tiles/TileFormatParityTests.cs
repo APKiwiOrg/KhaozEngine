@@ -16,7 +16,7 @@ namespace KhaozEngine.Tests.WorldData;
 
 public sealed class TileFormatParityTests
 {
-    private const int SchemaCaseCount = 110;
+    private const int SchemaCaseCount = 115;
 
     internal static TileCommand[] Cases(string root)
     {

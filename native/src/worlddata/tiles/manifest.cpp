@@ -297,20 +297,6 @@ bool manifest_blank(std::string_view text) {
     return true;
 }
 
-bool within_json_depth(node value, unsigned remaining) {
-    if (value.kind() != value_kind::array && value.kind() != value_kind::object)
-        return true;
-    if (remaining == 0)
-        return false;
-    bool valid = true;
-    const auto check = [&](auto, node child) { valid = valid && within_json_depth(child, remaining - 1); };
-    if (value.kind() == value_kind::array)
-        value.for_each_element(check);
-    else
-        value.for_each_member(check);
-    return valid;
-}
-
 namespace {
 
 std::optional<std::u16string> marker_key(const manifest_text& name) {
@@ -366,10 +352,6 @@ khaoz_status parse_manifest_header(const fp::FpScope& scope, manifest_input inpu
     khaoz_status status = KHAOZ_ERROR_INVALID_ARGUMENT;
     try {
         const bool parsed = json::reader::read(input.utf8, [&](const fp::FpScope&, node root) {
-            if (!within_json_depth(root, 64)) {
-                refusal.set(input, KHAOZ_TILES_REASON_MANIFEST_JSON_MALFORMED);
-                return;
-            }
             if (!admit_manifest_root(input, root, refusal))
                 return;
             manifest decoded;

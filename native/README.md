@@ -1192,12 +1192,16 @@ Math calls preserve those controls and may raise IEEE status flags. The managed
 [committed math trace digest](../KhaozEngine.WorldData.Tests/Goldens/math.trace.sha256) on all four
 shipping RIDs.
 
-The internal JSON reader uses yyjson to accept comments and trailing commas. Nodes and their
-text views borrow the document during the read callback. Number nodes preserve their original
-tokens. Within that callback, fast_float rounds complete JSON numbers directly to the requested
-IEEE width on every RID, including signed zero, subnormals and signed infinity. Malformed tokens
-and valid numeric prefixes followed by extra input have distinct statuses and leave the
-destination unchanged. Object and array traversal visit each member or element in source order.
+The internal JSON reader checks syntax with a [shared token reader](src/worlddata/json/token_reader.cpp)
+before yyjson builds the document. It follows System.Text.Json with comments skipped, trailing
+commas allowed and a maximum depth of 64. Only whitespace can separate a property name from its
+colon. A raw U+2028 or U+2029 in a single-line comment is invalid. Both are allowed in strings
+and block comments. Nodes and their text views borrow the document during the read callback.
+Number nodes preserve their original tokens. Within that callback, fast_float rounds complete
+JSON numbers directly to the requested IEEE width on every RID, including signed zero,
+subnormals and signed infinity. Malformed tokens and valid numeric prefixes followed by extra
+input have distinct statuses and leave the destination unchanged. Object and array traversal
+visit each member or element in source order.
 Use the array visitor for a full pass because indexed access can walk from the first element.
 Lookup chooses last-wins or duplicate refusal and uses either exact names or .NET ordinal
 case-insensitive matching for ASCII keys.
@@ -1213,19 +1217,20 @@ The [generator](scripts/generate-ordinal-fold.cs) records the runtime version an
 accepted by `StringComparer.OrdinalIgnoreCase`. The WorldData test compares the compiled fold against
 that comparer for every Unicode scalar in a child process with invariant globalization enabled.
 
-The region reader reports malformed JSON with the path the managed reader gives. After yyjson refuses
-the bytes or a member fails to bind, a [forward scan](src/worlddata/tiles/region_scan.cpp) follows
-System.Text.Json through the file with the region read options. It converts mapped members as it
-reaches them, skips other members without decoding their text and stops at the first failure in token
-order. The scan only names that failure and builds no region.
+Manifest and catalog syntax failures carry the source and the nullable path from the managed
+document parse. The region reader reports the serializer's path. If syntax checking, document parsing
+or binding fails, a [forward scan](src/worlddata/tiles/region_scan.cpp) uses the same token reader
+to follow the serializer through the file. It converts mapped members as it reaches them, skips
+other values without decoding their text and stops at the first failure in token order. The scan
+builds no region.
 
-yyjson decodes every string, so it refuses an unpaired surrogate escape or ill-formed UTF-8 in a skipped
-member or in an unmapped name. The managed reader never decodes that text and loads the file. When the
-scan reads such a file to its end, the region is bound again from a copy with that text blanked. The copy
-keeps every token and every mapped value, so the region equals the managed one. The same fault in the
-text of a mapped member still refuses the file with that member's path. An unpaired surrogate escape in
-the name of a member of a mapped object refuses it with the object's path, because the serializer
-unescapes each such name to look it up.
+yyjson decodes every string, so it refuses unpaired surrogate escapes and ill-formed UTF-8 inside
+skipped values, including names nested in those values. The managed reader skips that text unread.
+On a mapped object the serializer looks up each member name. Raw ill-formed UTF-8 in an unmapped
+name can pass, but an unpaired surrogate escape in a name fails while unescaping it for lookup and
+reports the object's path. Either fault in a mapped string value reports the member's path.
+When the scan reaches the end of a file that yyjson refused, the region reader binds a copy with
+only the unread text blanked. The copy keeps every token and every mapped value.
 
 Each document read and write callback runs with round-to-nearest and subnormals enabled.
 The numeric helpers require the active FP scope. The reader passes it to the callback

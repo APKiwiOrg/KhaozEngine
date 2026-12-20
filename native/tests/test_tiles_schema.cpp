@@ -96,7 +96,7 @@ TEST_CASE("CatalogSchemaMatchesFrozenRows" * doctest::test_suite("tiles_schema")
             });
             replay_schema(scope, step, unhex(get(entry, "input").string()), unhex(get(entry, "expected").string()));
         });
-        CHECK(next == 6111);
+        CHECK(next == 6116);
     }));
 }
 

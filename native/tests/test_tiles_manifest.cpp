@@ -131,7 +131,7 @@ TEST_CASE("ManifestHeaderMatchesFrozenOriginalAndMigratedRows" * doctest::test_s
             const auto expected = unhex(find(entry, "expected").string());
             check_row(scope, step, {tag, text.string(), "world.json"}, expected);
         });
-        CHECK(next == 2030);
+        CHECK(next == 2033);
         CHECK(migrated);
     }));
 }

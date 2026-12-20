@@ -323,15 +323,11 @@ class validator {
 khaoz_status validate_catalog_schema(const fp::FpScope& scope, byte_span bytes, const source_name& source,
                                      schema_report& result) {
     result = {};
-    bool valid_depth = false;
     const void* data = bytes.data();
     const auto input = bytes.empty() ? text{} : text(static_cast<const char*>(data), bytes.size());
-    const bool parsed = json::reader::read(input, [&](const fp::FpScope&, node root) {
-        valid_depth = within_json_depth(root, 64);
-        if (valid_depth)
-            validator(scope).evaluate(root, result);
-    });
-    if (!parsed || !valid_depth) {
+    const bool parsed =
+        json::reader::read(input, [&](const fp::FpScope&, node root) { validator(scope).evaluate(root, result); });
+    if (!parsed) {
         result.refusal.reason = KHAOZ_TILES_REASON_CATALOG_JSON_MALFORMED;
         result.refusal.cause = manifest_cause::json;
     } else if (!result.findings.empty()) {

@@ -9,6 +9,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     json/js_escape.cpp
     json/json_reader.cpp
     json/json_writer.cpp
+    json/token_reader.cpp
     store/change_set.cpp
     store/document.cpp
     store/product_cache.cpp

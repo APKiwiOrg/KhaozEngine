@@ -1,15 +1,14 @@
 #include "region_scan.hpp"
 
+#include "../json/token_reader.hpp"
 #include "abi/utf8.hpp"
 #include "manifest_input.hpp"
 
 #include <algorithm>
 #include <array>
-#include <bitset>
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
 #include <span>
 #include <system_error>
 #include <utility>
@@ -17,219 +16,9 @@
 namespace khaoz::worlddata::tiles {
 namespace {
 
-struct failed final : std::exception {};
-
-enum class token : std::uint8_t {
-    none,
-    start_object,
-    end_object,
-    start_array,
-    end_array,
-    name,
-    string,
-    number,
-    null,
-    boolean,
-    end
-};
-
-constexpr bool one_of(char value, std::string_view set) { return set.find(value) != std::string_view::npos; }
-constexpr bool is_digit(char value) { return value >= '0' && value <= '9'; }
-
-// Utf8JsonReader over one final block with the region read options: comments skipped, trailing commas
-// allowed and 64 levels. A failure belongs to the read that would have produced the next token.
-class token_reader {
-  public:
-    explicit token_reader(std::string_view text) : text_(text) {}
-
-    [[nodiscard]] std::string_view text() const { return value_; }
-    [[nodiscard]] bool escaped() const { return escaped_; }
-    [[nodiscard]] std::size_t depth() const { return depth_; }
-
-    token read() {
-        skip_trivia();
-        if (pos_ == text_.size()) {
-            if (depth_ != 0 || last_ == token::none)
-                throw failed{};
-            return token::end;
-        }
-        const char marker = text_[pos_];
-        if (last_ == token::none || last_ == token::name)
-            return value(marker);
-        if (last_ == token::start_object)
-            return marker == '}' ? close(marker) : name(marker);
-        if (last_ == token::start_array)
-            return marker == ']' ? close(marker) : value(marker);
-        if (depth_ == 0)
-            throw failed{};
-        if (marker == '}' || marker == ']')
-            return close(marker);
-        if (marker != ',')
-            throw failed{};
-        ++pos_;
-        skip_trivia();
-        if (pos_ == text_.size())
-            throw failed{};
-        const char next = text_[pos_];
-        if (objects_[depth_ - 1])
-            return next == '}' ? close(next) : name(next);
-        return next == ']' ? close(next) : value(next);
-    }
-
-  private:
-    void skip_spaces() {
-        while (pos_ < text_.size() && one_of(text_[pos_], " \t\r\n"))
-            ++pos_;
-    }
-
-    void skip_trivia() {
-        for (skip_spaces(); pos_ < text_.size() && text_[pos_] == '/'; skip_spaces())
-            skip_comment();
-    }
-
-    void skip_comment() {
-        const auto body = text_.substr(pos_ + 1);
-        if (body.starts_with('*')) {
-            const auto end = body.find("*/", 1);
-            if (end == std::string_view::npos)
-                throw failed{};
-            pos_ += end + 3;
-            return;
-        }
-        if (!body.starts_with('/'))
-            throw failed{};
-        const auto end = body.find_first_of("\r\n", 1);
-        const auto line = body.substr(1, end == std::string_view::npos ? end : end - 1);
-        // The reader refuses U+2028 and U+2029 inside a line comment.
-        if (line.find("\xE2\x80\xA8") != std::string_view::npos || line.find("\xE2\x80\xA9") != std::string_view::npos)
-            throw failed{};
-        if (end == std::string_view::npos) {
-            pos_ = text_.size();
-            return;
-        }
-        pos_ += end + 2;
-        if (body[end] == '\r' && pos_ < text_.size() && text_[pos_] == '\n')
-            ++pos_;
-    }
-
-    token value(char marker) {
-        if (marker == '"') {
-            string();
-            return last_ = token::string;
-        }
-        if (marker == '{' || marker == '[') {
-            if (depth_ == objects_.size())
-                throw failed{};
-            objects_[depth_++] = marker == '{';
-            ++pos_;
-            return last_ = marker == '{' ? token::start_object : token::start_array;
-        }
-        if (marker == '-' || is_digit(marker)) {
-            number();
-            return last_ = token::number;
-        }
-        if (literal("null"))
-            return last_ = token::null;
-        if (literal("true") || literal("false"))
-            return last_ = token::boolean;
-        throw failed{};
-    }
-
-    token name(char marker) {
-        if (marker != '"')
-            throw failed{};
-        string();
-        // Only whitespace may sit between a name and its colon. A comment there is a failure.
-        skip_spaces();
-        if (pos_ == text_.size() || text_[pos_] != ':')
-            throw failed{};
-        ++pos_;
-        return last_ = token::name;
-    }
-
-    token close(char marker) {
-        const bool object = marker == '}';
-        if (depth_ == 0 || objects_[depth_ - 1] != object)
-            throw failed{};
-        --depth_;
-        ++pos_;
-        return last_ = object ? token::end_object : token::end_array;
-    }
-
-    bool literal(std::string_view word) {
-        if (!text_.substr(pos_).starts_with(word))
-            return false;
-        pos_ += word.size();
-        return true;
-    }
-
-    void string() {
-        const auto start = ++pos_;
-        escaped_ = false;
-        for (;; ++pos_) {
-            if (pos_ == text_.size())
-                throw failed{};
-            const auto unit = static_cast<unsigned char>(text_[pos_]);
-            if (unit == '"')
-                break;
-            if (unit < 0x20)
-                throw failed{};
-            if (unit != '\\')
-                continue;
-            escaped_ = true;
-            ++pos_;
-            if (pos_ == text_.size() || !one_of(text_[pos_], "\"\\/bfnrtu"))
-                throw failed{};
-            if (text_[pos_] != 'u')
-                continue;
-            const auto digits = text_.substr(pos_ + 1, 4);
-            if (digits.size() != 4 || digits.find_first_not_of("0123456789abcdefABCDEF") != std::string_view::npos)
-                throw failed{};
-            pos_ += 4;
-        }
-        value_ = text_.substr(start, pos_ - start);
-        ++pos_;
-    }
-
-    void number() {
-        const auto start = pos_;
-        const auto at = [&](char wanted) { return pos_ < text_.size() && text_[pos_] == wanted; };
-        const auto digits = [&] {
-            if (pos_ == text_.size() || !is_digit(text_[pos_]))
-                throw failed{};
-            while (pos_ < text_.size() && is_digit(text_[pos_]))
-                ++pos_;
-        };
-        if (at('-'))
-            ++pos_;
-        if (at('0'))
-            ++pos_;
-        else
-            digits();
-        if (at('.')) {
-            ++pos_;
-            digits();
-        }
-        if (at('e') || at('E')) {
-            ++pos_;
-            if (at('+') || at('-'))
-                ++pos_;
-            digits();
-        }
-        // A number inside a container must be followed by a delimiter, so the end of the input fails it there.
-        if (pos_ == text_.size() ? depth_ != 0 : !one_of(text_[pos_], ",}] \n\r\t/"))
-            throw failed{};
-        value_ = text_.substr(start, pos_ - start);
-    }
-
-    std::string_view text_;
-    std::string_view value_;
-    std::size_t pos_ = 0;
-    std::size_t depth_ = 0;
-    std::bitset<64> objects_;
-    token last_ = token::none;
-    bool escaped_ = false;
-};
+using json::read_error;
+using json::token;
+using json::token_reader;
 
 void append_scalar(std::string& text, std::uint32_t scalar) {
     const auto unit = [&](std::uint32_t bits) { text.push_back(static_cast<char>(bits)); };
@@ -254,7 +43,7 @@ std::uint32_t hex_unit(std::string_view digits) {
     std::uint32_t unit = 0;
     for (const char digit : digits) {
         const auto code = static_cast<std::uint32_t>(static_cast<unsigned char>(digit));
-        unit = unit * 16U + (is_digit(digit) ? code - std::uint32_t{'0'} : (code | 0x20U) - std::uint32_t{'a'} + 10U);
+        unit = unit * 16U + (digit <= '9' ? code - std::uint32_t{'0'} : (code | 0x20U) - std::uint32_t{'a'} + 10U);
     }
     return unit;
 }
@@ -279,10 +68,10 @@ std::string unescape(std::string_view raw) {
         i += 4;
         if (scalar >= 0xD800U && scalar <= 0xDFFFU) {
             if (scalar >= 0xDC00U || !raw.substr(i + 1).starts_with("\\u"))
-                throw failed{};
+                throw read_error{};
             const auto low = hex_unit(raw.substr(i + 3, 4));
             if (low < 0xDC00U || low > 0xDFFFU)
-                throw failed{};
+                throw read_error{};
             scalar = 0x10000U + ((scalar - 0xD800U) << 10U) + (low - 0xDC00U);
             i += 6;
         }
@@ -363,7 +152,7 @@ class region_walk {
                 object(root, region_members);
             reader_.read();
             reading.unread = std::move(unread_);
-        } catch (const failed&) {
+        } catch (const read_error&) {
             reading.failure = std::move(path_);
         }
         return reading;
@@ -372,7 +161,7 @@ class region_walk {
   private:
     void object(token first, std::span<const member_shape> members) {
         if (first != token::start_object)
-            throw failed{};
+            throw read_error{};
         const auto parent = path_.size();
         while (reader_.read() != token::end_object) {
             const auto name = reader_.escaped() ? unescape(reader_.text()) : std::string(reader_.text());
@@ -434,7 +223,7 @@ class region_walk {
         if (first == token::null)
             return;
         if (first != token::start_array)
-            throw failed{};
+            throw read_error{};
         const auto parent = path_.size();
         for (std::size_t count = 0;; ++count) {
             path_.resize(parent);
@@ -449,23 +238,23 @@ class region_walk {
 
     template <class Integer> void integer(token first) const {
         if (first != token::number)
-            throw failed{};
+            throw read_error{};
         Integer parsed{};
         const auto digits = reader_.text();
         const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), parsed);
         if (error != std::errc{} || end != digits.data() + digits.size())
-            throw failed{};
+            throw read_error{};
     }
 
     void text(token first) const {
         if (first == token::null)
             return;
         if (first != token::string)
-            throw failed{};
+            throw read_error{};
         const bool well_formed =
             reader_.escaped() ? abi::valid_utf8(unescape(reader_.text())) : abi::valid_utf8(reader_.text());
         if (!well_formed)
-            throw failed{};
+            throw read_error{};
     }
 
     token_reader reader_;

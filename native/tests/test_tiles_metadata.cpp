@@ -186,7 +186,7 @@ TEST_CASE("IndexedMetadataMatchesFrozenRows" * doctest::test_suite("tiles_metada
             REQUIRE(sides.at(1).string() == "native-metadata");
             replay_metadata(scope, step, unhex(get(entry, "input").string()), unhex(get(entry, "expected").string()));
         });
-        CHECK(next == 4062);
+        CHECK(next == 4065);
     }));
 }
 

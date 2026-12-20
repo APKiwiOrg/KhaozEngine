@@ -66,7 +66,6 @@ struct refusal_detail {
              std::optional<std::string_view> path = std::nullopt);
 };
 
-[[nodiscard]] bool within_json_depth(json::node value, unsigned remaining);
 [[nodiscard]] std::string folded_member_name(std::string_view key);
 [[nodiscard]] bool is_manifest_file_input(manifest_input_tag tag) noexcept;
 [[nodiscard]] bool admit_manifest_root(manifest_input input, json::node root, refusal_detail& refusal);

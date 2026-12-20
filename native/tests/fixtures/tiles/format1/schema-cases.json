@@ -108,5 +108,10 @@
   {"step": 6107, "name": "negative-decimal-below-double", "schema": true, "json": "{\"materials\":[{\"id\":1,\"name\":\"a\",\"color\":\"#fF00ee\",\"feather\":{\"breakup\":-1e-400}}]}"},
   {"step": 6108, "name": "non-numeric-bounds", "schema": true, "json": "{\"materials\":[{\"id\":1,\"name\":\"a\",\"color\":\"#fF00ee\",\"heightBlendSharpness\":null,\"feather\":{\"widthMetres\":\"x\",\"breakup\":false},\"steep\":{\"material\":true,\"fromDegrees\":null,\"toDegrees\":\"\"}}]}"},
   {"step": 6109, "name": "exponent-wrap", "schema": true, "json": "{\"materials\":[{\"id\":1,\"name\":\"a\",\"color\":\"#fF00ee\",\"tilesPerMetre\":1e4294967293}]}"},
-  {"step": 6110, "name": "interleaved-duplicates", "schema": true, "json": "{\"archetypes\":[{\"id\":\"a\",\"name\":\"A\",\"meshRef\":\"m\",\"extra\":1,\"collisionKind\":false,\"extra\":2,\"other\":3,\"extra\":4}]}"}
+  {"step": 6110, "name": "interleaved-duplicates", "schema": true, "json": "{\"archetypes\":[{\"id\":\"a\",\"name\":\"A\",\"meshRef\":\"m\",\"extra\":1,\"collisionKind\":false,\"extra\":2,\"other\":3,\"extra\":4}]}"},
+  {"step": 6111, "name": "line-separator-in-comment", "json": "//x\u2028\n{}", "schema": true},
+  {"step": 6112, "name": "paragraph-separator-in-comment", "json": "//x\u2029\n{}", "schema": true},
+  {"step": 6113, "name": "comment-before-colon", "json": "{\"$schema\" /*c*/ :\"text\"}", "schema": true},
+  {"step": 6114, "name": "separators-in-string", "json": "{\"$schema\": \"//x\u2028\u2029\"}", "schema": true},
+  {"step": 6115, "name": "separators-in-block-comment", "json": "{\"$schema\": /*x\u2028\u2029*/ \"text\"}", "schema": true}
 ]

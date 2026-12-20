@@ -914,7 +914,7 @@ return owning results.
 KhaozEngine.TileWorld -> KhaozEngine.Primitives      (the foundation leaf, declared like every sibling package)
 KhaozEngine.TileWorld -> KhaozEngine.Serialization   (Jsonc for the JSONC-tolerant manifest and catalog reads)
 KhaozEngine.TileWorld -> KhaozEngine.Content         (JsonSchemaValidator against the embedded catalog schema)
-KhaozEngine.TileWorld -> KhaozEngine.Native          (correctly rounded trigonometry)
+KhaozEngine.TileWorld -> KhaozEngine.Native          (correctly rounded trigonometry, comparison-only worldstore and tiles mirror)
 KhaozEngine.Foundation -> KhaozEngine.TileWorld      (umbrella ProjectReference, like every other Foundation package)
 ```
 
@@ -1198,12 +1198,18 @@ changes and product stamps to other native domains through
 [`khaoz/worlddata/read.hpp`](../native/src/worlddata/include/khaoz/worlddata/read.hpp).
 The renderer reads terrain chunk samples through this C++ interface.
 The [`worldstore`](../native/include/khaoz/khaoz_worldstore.h),
-[`worldmath`](../native/include/khaoz/khaoz_worldmath.h) and
-[`terrain`](../native/include/khaoz/khaoz_terrain.h) areas are its C ABI.
+[`worldmath`](../native/include/khaoz/khaoz_worldmath.h),
+[`terrain`](../native/include/khaoz/khaoz_terrain.h) and comparison-only
+[`tiles`](../native/include/khaoz/khaoz_tiles.h) areas form its C ABI.
 `KhaozEngine.Terrain` references `KhaozEngine.Native` for terrain sampling and document edits.
-CORE-MATH, yyjson and fast_float are vendored in the native build.
+CORE-MATH, yyjson, fast_float and HACL* are vendored in the native build.
+World data's [shared SHA-256 codec](../native/src/worlddata/common/sha256.hpp) uses the scalar HACL*
+implementation through a private C adapter. Its [base64 codec](../native/src/worlddata/common/base64.hpp)
+uses the same alphabet, padding and whitespace rules as `Convert.FromBase64String`.
 See the [native vendor inventory](../native/third_party/README.md) for their pins and licences.
 `KhaozEngine.TileWorld` references `KhaozEngine.Native` for correctly rounded `worldmath` trigonometry.
+Its internal comparison mirror also calls the `worldstore` and `tiles` exports. Only comparison tests reach
+that mirror, and no TileWorld read routes through it yet.
 TileWorld.Physics uses TileWorld's shared yaw conversion through its existing friend access.
 [`KhaozEngine.WorldData.Tests`](../KhaozEngine.WorldData.Tests/KhaozEngine.WorldData.Tests.csproj)
 references MapDoc and TileWorld for their production JSON options and Terrain for public sampling parity.

@@ -1,0 +1,625 @@
+#ifndef KHAOZ_TILES_H
+#define KHAOZ_TILES_H
+
+#include "khaoz_worldstore.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct khaoz_tiles_byte_view {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    const uint8_t* bytes;
+    uint32_t count;
+    uint32_t reserved;
+} khaoz_tiles_byte_view;
+
+typedef struct khaoz_tiles_digest256 {
+    uint8_t bytes[32];
+} khaoz_tiles_digest256;
+
+enum khaoz_tiles_refusal_family {
+    KHAOZ_TILES_FAMILY_WORLD = 1,
+    KHAOZ_TILES_FAMILY_FOLIAGE = 2,
+    KHAOZ_TILES_FAMILY_CLEARANCE = 3,
+    KHAOZ_TILES_FAMILY_ADMISSION = 4,
+    KHAOZ_TILES_FAMILY_INPUT_CONTRACT = 5
+};
+
+enum khaoz_tiles_scalar_presence {
+    KHAOZ_TILES_HAS_REGION = 1,
+    KHAOZ_TILES_HAS_PLANE = 2,
+    KHAOZ_TILES_HAS_OBJECT_ID = 4
+};
+
+typedef struct khaoz_tiles_refusal {
+    uint8_t present;
+    uint8_t family;
+    uint8_t has_reason;
+    uint8_t reserved;
+    uint32_t reason;
+    uint64_t scalar_presence;
+    int32_t rx;
+    int32_t rz;
+    int32_t plane;
+    uint32_t reserved2;
+    int64_t object_id;
+    khaoz_worldstore_token detail;
+} khaoz_tiles_refusal;
+
+/* A reason value of zero is present when has_reason is one. */
+enum khaoz_tiles_refusal_reason {
+    KHAOZ_TILES_REASON_REGION_MISSING = 0,
+    KHAOZ_TILES_REASON_REGION_NOT_LOADED = 1,
+    KHAOZ_TILES_REASON_REGION_DIRTY = 2,
+    KHAOZ_TILES_REASON_MANIFEST_REGION_DUPLICATE = 3,
+    KHAOZ_TILES_REASON_MANIFEST_REGION_HASH_MISSING = 4,
+    KHAOZ_TILES_REASON_REGION_HASH_MISMATCH = 5,
+    KHAOZ_TILES_REASON_REGION_PLANE_COUNT_MISMATCH = 6,
+    KHAOZ_TILES_REASON_REGION_OBJECT_OUTSIDE_BOUNDS = 7,
+    KHAOZ_TILES_REASON_REGION_OBJECT_PLANE_OUTSIDE_RANGE = 8,
+    KHAOZ_TILES_REASON_REGION_MARKER_OUTSIDE_BOUNDS = 9,
+    KHAOZ_TILES_REASON_REGION_MARKER_PLANE_OUTSIDE_RANGE = 10,
+    KHAOZ_TILES_REASON_REGION_COORDINATE_MISMATCH = 11,
+    KHAOZ_TILES_REASON_REGION_FILE_EMPTY = 12,
+    KHAOZ_TILES_REASON_REGION_JSON_MALFORMED = 13,
+    KHAOZ_TILES_REASON_OBJECT_MISSING = 14,
+    KHAOZ_TILES_REASON_OBJECT_ID_DUPLICATE = 15,
+    KHAOZ_TILES_REASON_OBJECT_INDEX_STALE = 16,
+    KHAOZ_TILES_REASON_MARKER_MISSING = 17,
+    KHAOZ_TILES_REASON_MARKER_NAME_IN_UNLOADED_REGION = 18,
+    KHAOZ_TILES_REASON_LAYER_BASE64_MALFORMED = 19,
+    KHAOZ_TILES_REASON_LAYER_BYTE_COUNT_MISMATCH = 20,
+    KHAOZ_TILES_REASON_SCHEMA_RESOURCE_MISSING = 21,
+    KHAOZ_TILES_REASON_WORLD_VALIDATION_FAILED = 22,
+    KHAOZ_TILES_REASON_WORLD_STALE_REGION_DELETE_FAILED = 23,
+    KHAOZ_TILES_REASON_MANIFEST_READ_FAILED = 24,
+    KHAOZ_TILES_REASON_MANIFEST_NOT_OBJECT = 25,
+    KHAOZ_TILES_REASON_MANIFEST_JSON_MALFORMED = 26,
+    KHAOZ_TILES_REASON_MANIFEST_FORMAT_VERSION_MISSING = 27,
+    KHAOZ_TILES_REASON_MANIFEST_FORMAT_VERSION_NOT_INTEGER = 28,
+    KHAOZ_TILES_REASON_MANIFEST_FORMAT_VERSION_UNSUPPORTED = 29,
+    KHAOZ_TILES_REASON_MANIFEST_MIGRATION_MISSING = 30,
+    KHAOZ_TILES_REASON_MANIFEST_MIGRATION_RETURNED_NULL = 31,
+    KHAOZ_TILES_REASON_MANIFEST_EMPTY = 32,
+    KHAOZ_TILES_REASON_MANIFEST_PLANE_COUNT_INVALID = 33,
+    KHAOZ_TILES_REASON_MANIFEST_TILE_SIZE_INVALID = 34,
+    KHAOZ_TILES_REASON_MANIFEST_ID_MISSING = 35,
+    KHAOZ_TILES_REASON_REGION_READ_FAILED = 36,
+    KHAOZ_TILES_REASON_PREFAB_SIZE_NON_POSITIVE = 37,
+    KHAOZ_TILES_REASON_PREFAB_PLANE_COUNT_NON_POSITIVE = 38,
+    KHAOZ_TILES_REASON_PREFAB_PLANE_COUNT_MISMATCH = 39,
+    KHAOZ_TILES_REASON_PREFAB_LAYER_COUNT_MISMATCH = 40,
+    KHAOZ_TILES_REASON_PREFAB_OBJECT_OUTSIDE_BOUNDS = 41,
+    KHAOZ_TILES_REASON_PREFAB_OBJECT_PLANE_OUTSIDE_RANGE = 42,
+    KHAOZ_TILES_REASON_PREFAB_MARKER_OUTSIDE_BOUNDS = 43,
+    KHAOZ_TILES_REASON_PREFAB_MARKER_PLANE_OUTSIDE_RANGE = 44,
+    KHAOZ_TILES_REASON_PREFAB_EMPTY = 45,
+    KHAOZ_TILES_REASON_PREFAB_JSON_MALFORMED = 46,
+    KHAOZ_TILES_REASON_PREFAB_READ_FAILED = 47,
+    KHAOZ_TILES_REASON_CATALOG_JSON_MALFORMED = 48,
+    KHAOZ_TILES_REASON_CATALOG_SCHEMA_MISMATCH = 49,
+    KHAOZ_TILES_REASON_CATALOG_READ_FAILED = 50,
+    KHAOZ_TILES_REASON_CATALOG_MATERIAL_ID_RESERVED = 51,
+    KHAOZ_TILES_REASON_CATALOG_MATERIAL_DUPLICATE = 52,
+    KHAOZ_TILES_REASON_CATALOG_ARCHETYPE_ID_MISSING = 53,
+    KHAOZ_TILES_REASON_CATALOG_ARCHETYPE_DUPLICATE = 54,
+    KHAOZ_TILES_REASON_CATALOG_WALK_SURFACE_NULL = 55,
+    KHAOZ_TILES_REASON_CATALOG_COLLISION_HEIGHT_INVALID = 56,
+    KHAOZ_TILES_REASON_CATALOG_WALK_SURFACE_NON_FINITE = 57,
+    KHAOZ_TILES_REASON_CATALOG_WALK_SURFACE_BOUNDS_UNORDERED = 58,
+    KHAOZ_TILES_REASON_CATALOG_ARCHETYPE_MISSING = 59,
+    KHAOZ_TILES_REASON_STEEP_SELF_REFERENCE = 60,
+    KHAOZ_TILES_REASON_STEEP_COMPANION_MISSING = 61,
+    KHAOZ_TILES_REASON_STEEP_COMPANION_WATER = 62,
+    KHAOZ_TILES_REASON_STEEP_FROM_OUTSIDE_RIGHT_ANGLE = 63,
+    KHAOZ_TILES_REASON_STEEP_TO_OUTSIDE_RIGHT_ANGLE = 64,
+    KHAOZ_TILES_REASON_STEEP_BAND_UNORDERED = 65,
+    KHAOZ_TILES_REASON_STEEP_COSINES_COLLAPSED = 66,
+    KHAOZ_TILES_REASON_PGM_READ_FAILED = 67,
+    KHAOZ_TILES_REASON_PGM_MAGIC_UNSUPPORTED = 68,
+    KHAOZ_TILES_REASON_PGM_DIMENSIONS_NON_POSITIVE = 69,
+    KHAOZ_TILES_REASON_PGM_MAX_VALUE_OUTSIDE_RANGE = 70,
+    KHAOZ_TILES_REASON_PGM_RASTER_DELIMITER_MISSING = 71,
+    KHAOZ_TILES_REASON_PGM_RASTER_TRUNCATED = 72,
+    KHAOZ_TILES_REASON_PGM_HEADER_SEPARATOR_MISSING = 73,
+    KHAOZ_TILES_REASON_PGM_HEADER_INTEGER_MALFORMED = 74,
+    KHAOZ_TILES_REASON_PGM_HEADER_INTEGER_OVERFLOW = 75,
+    KHAOZ_TILES_REASON_CLEARANCE_MESH_ROOT_ROOTED = 76,
+    KHAOZ_TILES_REASON_CLEARANCE_MESH_ROOT_BACKSLASH = 77,
+    KHAOZ_TILES_REASON_CLEARANCE_CELL_SIZE_OUTSIDE_RANGE = 78,
+    KHAOZ_TILES_REASON_CLEARANCE_WAIVER_TAG_BLANK = 79,
+    KHAOZ_TILES_REASON_CLEARANCE_RULE_DUPLICATE = 80,
+    KHAOZ_TILES_REASON_CLEARANCE_MESH_ROOT_REQUIRED = 81,
+    KHAOZ_TILES_REASON_CLEARANCE_RULE_MISSING = 82,
+    KHAOZ_TILES_REASON_CLEARANCE_RULE_NULL = 83,
+    KHAOZ_TILES_REASON_CLEARANCE_RULE_NAME_BLANK = 84,
+    KHAOZ_TILES_REASON_CLEARANCE_TOLERANCE_INVALID = 85,
+    KHAOZ_TILES_REASON_CLEARANCE_TAGS_EMPTY = 86,
+    KHAOZ_TILES_REASON_CLEARANCE_TAG_BLANK = 87,
+    KHAOZ_TILES_REASON_CLEARANCE_RULES_NULL = 88,
+    KHAOZ_TILES_REASON_CLEARANCE_MESH_ROOT_NULL = 89,
+    KHAOZ_TILES_REASON_CLEARANCE_BLOCK_MISSING = 90,
+    KHAOZ_TILES_REASON_FOLIAGE_ID_BLANK = 91,
+    KHAOZ_TILES_REASON_FOLIAGE_PLANE_NEGATIVE = 92,
+    KHAOZ_TILES_REASON_FOLIAGE_ORIGIN_NON_FINITE = 93,
+    KHAOZ_TILES_REASON_FOLIAGE_CELL_SIZE_INVALID = 94,
+    KHAOZ_TILES_REASON_FOLIAGE_DIMENSIONS_NON_POSITIVE = 95,
+    KHAOZ_TILES_REASON_FOLIAGE_SAMPLE_LIMIT_EXCEEDED = 96,
+    KHAOZ_TILES_REASON_FOLIAGE_DENSITY_LENGTH_MISMATCH = 97,
+    KHAOZ_TILES_REASON_FOLIAGE_SPACING_INVALID = 98,
+    KHAOZ_TILES_REASON_FOLIAGE_SCALE_RANGE_INVALID = 99,
+    KHAOZ_TILES_REASON_FOLIAGE_ROOT_OFFSET_NON_FINITE = 100,
+    KHAOZ_TILES_REASON_FOLIAGE_DOOR_CLEARANCE_INVALID = 101,
+    KHAOZ_TILES_REASON_FOLIAGE_EDGE_FADE_INVALID = 102,
+    KHAOZ_TILES_REASON_FOLIAGE_ARCHETYPES_EMPTY = 103,
+    KHAOZ_TILES_REASON_FOLIAGE_ARCHETYPE_ID_BLANK = 104,
+    KHAOZ_TILES_REASON_FOLIAGE_ARCHETYPE_DUPLICATE = 105,
+    KHAOZ_TILES_REASON_FOLIAGE_WEIGHT_INVALID = 106,
+    KHAOZ_TILES_REASON_FOLIAGE_TOTAL_WEIGHT_NON_FINITE = 107,
+    KHAOZ_TILES_REASON_FOLIAGE_UNDERLAY_VOID = 108,
+    KHAOZ_TILES_REASON_FOLIAGE_LAYER_NULL = 109,
+    KHAOZ_TILES_REASON_FOLIAGE_ARCHETYPES_NULL = 110,
+    KHAOZ_TILES_REASON_FOLIAGE_ARCHETYPE_NULL = 111,
+    KHAOZ_TILES_REASON_FOLIAGE_LAYER_DUPLICATE = 112,
+    KHAOZ_TILES_REASON_FOLIAGE_PLANE_OUTSIDE_WORLD = 113,
+    KHAOZ_TILES_REASON_FOLIAGE_DENSITY_NULL = 114,
+    KHAOZ_TILES_REASON_FOLIAGE_LAYER_MISSING = 115,
+    KHAOZ_TILES_REASON_FOLIAGE_CATALOG_ARCHETYPE_MISSING = 116,
+    KHAOZ_TILES_REASON_FOLIAGE_CATALOG_UNDERLAY_MISSING = 117,
+    KHAOZ_TILES_REASON_CATALOG_EDIT_HEIGHT_INVALID = 118,
+    KHAOZ_TILES_REASON_CATALOG_EDIT_JSON_MALFORMED = 119,
+    KHAOZ_TILES_REASON_CATALOG_EDIT_READ_FAILED = 120,
+    KHAOZ_TILES_REASON_CATALOG_EDIT_NOT_OBJECT = 121,
+    KHAOZ_TILES_REASON_CATALOG_EDIT_ARCHETYPES_MISSING = 122,
+    KHAOZ_TILES_REASON_CATALOG_EDIT_ARCHETYPE_DUPLICATE = 123,
+    KHAOZ_TILES_REASON_CATALOG_EDIT_HEIGHT_DUPLICATE = 124,
+    KHAOZ_TILES_REASON_SESSION_OPEN_FAILED = 125,
+    KHAOZ_TILES_REASON_SESSION_WORLD_EXISTS = 126,
+    KHAOZ_TILES_REASON_SESSION_NOT_OPEN = 127,
+    KHAOZ_TILES_REASON_SESSION_CLEARANCE_FAILED = 128,
+    KHAOZ_TILES_REASON_PREFAB_DIRECTORY_MISSING = 129,
+    KHAOZ_TILES_REASON_GROUND_MATERIAL_LAYER_LIMIT_EXCEEDED = 130,
+    KHAOZ_TILES_REASON_GROUND_MATERIAL_TEXTURE_SIZE_MISMATCH = 131,
+    KHAOZ_TILES_REASON_GROUND_MATERIAL_TEXTURE_SOURCE_MISSING = 132,
+    KHAOZ_TILES_REASON_COLOUR_NULL = 133,
+    KHAOZ_TILES_REASON_COLOUR_SHAPE_INVALID = 134,
+    KHAOZ_TILES_REASON_COLOUR_DIGIT_INVALID = 135,
+    KHAOZ_TILES_REASON_COLLIDER_COLLISION_HEIGHT_MISSING = 136,
+    KHAOZ_TILES_REASON_CATALOG_COLLISION_BOX_KIND_UNSUPPORTED = 137,
+    KHAOZ_TILES_REASON_CATALOG_COLLISION_BOX_NULL = 138,
+    KHAOZ_TILES_REASON_CATALOG_COLLISION_BOX_NON_FINITE = 139,
+    KHAOZ_TILES_REASON_CATALOG_COLLISION_BOX_BOUNDS_UNORDERED = 140,
+    KHAOZ_TILES_REASON_GROUND_MATERIAL_HEIGHT_SHARPNESS_WITHOUT_HEIGHT = 141,
+    KHAOZ_TILES_REASON_GROUND_MATERIAL_HEIGHT_SHARPNESS_OUTSIDE_RANGE = 142,
+    KHAOZ_TILES_REASON_GROUND_MATERIAL_FEATHER_WIDTH_INVALID = 143,
+    KHAOZ_TILES_REASON_GROUND_MATERIAL_FEATHER_BREAKUP_OUTSIDE_RANGE = 144,
+    KHAOZ_TILES_REASON_GROUND_MATERIAL_ANTI_TILING_UNDEFINED = 145,
+};
+
+/* Detail uses a little-endian u32 count followed by (u16 tag, u8 type, u8 present, u32 byte length, payload). */
+/* Rows use a u32 count and u32 byte length before each ordered payload. */
+enum khaoz_tiles_wire_type {
+    KHAOZ_TILES_WIRE_BOOL = 1,
+    KHAOZ_TILES_WIRE_U16 = 3,
+    KHAOZ_TILES_WIRE_I32 = 7,
+    KHAOZ_TILES_WIRE_I64 = 8,
+    KHAOZ_TILES_WIRE_F32 = 9,
+    KHAOZ_TILES_WIRE_UTF8 = 11,
+    KHAOZ_TILES_WIRE_BYTES = 12,
+    KHAOZ_TILES_WIRE_ROWS = 15,
+    KHAOZ_TILES_WIRE_RAW_UTF16_LE = 16,
+    KHAOZ_TILES_WIRE_REGION_COORD = 17,
+    KHAOZ_TILES_WIRE_TILE_COORD = 18
+};
+
+/* Text is UTF-8 or raw UTF-16LE. Absent fields carry zero bytes. Coordinates are consecutive i32 values. */
+enum khaoz_tiles_refusal_field {
+    KHAOZ_TILES_FIELD_SOURCE = 1,                    /* text */
+    KHAOZ_TILES_FIELD_FIELD = 2,                     /* text */
+    KHAOZ_TILES_FIELD_EXPECTED_HASH = 3,             /* text */
+    KHAOZ_TILES_FIELD_ACTUAL_HASH = 4,               /* text */
+    KHAOZ_TILES_FIELD_FIRST_SOURCE = 5,              /* text */
+    KHAOZ_TILES_FIELD_SCHEMA_FIELDS = 6,             /* rows */
+    KHAOZ_TILES_FIELD_SCHEMA_FINDINGS = 7,           /* rows */
+    KHAOZ_TILES_FIELD_INNER_CAUSE = 8,               /* rows */
+    KHAOZ_TILES_FIELD_TILE_X = 9,                    /* i32 */
+    KHAOZ_TILES_FIELD_TILE_Z = 10,                   /* i32 */
+    KHAOZ_TILES_FIELD_WORLD_DIRECTORY = 11,          /* text */
+    KHAOZ_TILES_FIELD_ACTUAL_PLANE_COUNT = 12,       /* i32 */
+    KHAOZ_TILES_FIELD_EXPECTED_PLANE_COUNT = 13,     /* i32 */
+    KHAOZ_TILES_FIELD_ARCHETYPE_ID = 14,             /* text */
+    KHAOZ_TILES_FIELD_COLLISION_KIND = 15,           /* i32 */
+    KHAOZ_TILES_FIELD_ARCHETYPE_IDS = 16,            /* rows */
+    KHAOZ_TILES_FIELD_TILE = 17,                     /* tile coord */
+    KHAOZ_TILES_FIELD_PLANE_COUNT = 18,              /* i32 */
+    KHAOZ_TILES_FIELD_MARKER_NAME = 19,              /* text */
+    KHAOZ_TILES_FIELD_ACTUAL_REGION = 20,            /* region coord */
+    KHAOZ_TILES_FIELD_TILE_SIZE = 21,                /* f32 */
+    KHAOZ_TILES_FIELD_FORMAT_VERSION = 22,           /* i32 */
+    KHAOZ_TILES_FIELD_SUPPORTED_FORMAT_VERSION = 23, /* i32 */
+    KHAOZ_TILES_FIELD_MIGRATION_FROM = 24,           /* i32 */
+    KHAOZ_TILES_FIELD_MIGRATION_TO = 25,             /* i32 */
+    KHAOZ_TILES_FIELD_LAYER_NAME = 26,               /* text */
+    KHAOZ_TILES_FIELD_ACTUAL_BYTE_COUNT = 27,        /* i32 */
+    KHAOZ_TILES_FIELD_EXPECTED_BYTE_COUNT = 28,      /* i32 */
+    KHAOZ_TILES_FIELD_RESOURCE_NAME = 29,            /* text */
+    KHAOZ_TILES_FIELD_WORLD_ID = 30,                 /* text */
+    KHAOZ_TILES_FIELD_ISSUE_COUNT = 31,              /* i32 */
+    KHAOZ_TILES_FIELD_ISSUES = 32,                   /* rows */
+    KHAOZ_TILES_FIELD_PREFAB_NAME = 33,              /* text */
+    KHAOZ_TILES_FIELD_WIDTH = 34,                    /* i32 */
+    KHAOZ_TILES_FIELD_HEIGHT = 35,                   /* i32 */
+    KHAOZ_TILES_FIELD_ACTUAL_COUNT = 36,             /* i32 */
+    KHAOZ_TILES_FIELD_EXPECTED_COUNT = 37,           /* i32 */
+    KHAOZ_TILES_FIELD_MATERIAL_ID = 38,              /* u16 */
+    KHAOZ_TILES_FIELD_MATERIAL_NAME = 39,            /* text */
+    KHAOZ_TILES_FIELD_MATERIAL_COUNT = 40,           /* i32 */
+    KHAOZ_TILES_FIELD_MAXIMUM_MATERIAL_COUNT = 41,   /* i32 */
+    KHAOZ_TILES_FIELD_REFERENCE_MATERIAL_ID = 42,    /* u16 */
+    KHAOZ_TILES_FIELD_REFERENCE_MATERIAL_NAME = 43,  /* text */
+    KHAOZ_TILES_FIELD_EXPECTED_WIDTH = 44,           /* i32 */
+    KHAOZ_TILES_FIELD_EXPECTED_HEIGHT = 45,          /* i32 */
+    KHAOZ_TILES_FIELD_TEXTURE_PATH = 46,             /* text */
+    KHAOZ_TILES_FIELD_COLOUR_TEXT = 47,              /* text */
+    KHAOZ_TILES_FIELD_CHARACTER_INDEX = 48,          /* i32 */
+    KHAOZ_TILES_FIELD_CHARACTER = 49,                /* u16 */
+    KHAOZ_TILES_FIELD_SURFACE_INDEX = 50,            /* i32 */
+    KHAOZ_TILES_FIELD_COLLISION_BOX_INDEX = 51,      /* i32 */
+    KHAOZ_TILES_FIELD_VALUE = 52,                    /* f32 */
+    KHAOZ_TILES_FIELD_MIN_FIELD = 53,                /* text */
+    KHAOZ_TILES_FIELD_MAX_FIELD = 54,                /* text */
+    KHAOZ_TILES_FIELD_MINIMUM = 55,                  /* f32 */
+    KHAOZ_TILES_FIELD_MAXIMUM = 56,                  /* f32 */
+    KHAOZ_TILES_FIELD_COMPANION_MATERIAL_ID = 57,    /* u16 */
+    KHAOZ_TILES_FIELD_COMPANION_MATERIAL_NAME = 58,  /* text */
+    KHAOZ_TILES_FIELD_FROM_DEGREES = 59,             /* f32 */
+    KHAOZ_TILES_FIELD_TO_DEGREES = 60,               /* f32 */
+    KHAOZ_TILES_FIELD_FROM_IS_DEFAULT = 61,          /* bool */
+    KHAOZ_TILES_FIELD_TO_IS_DEFAULT = 62,            /* bool */
+    KHAOZ_TILES_FIELD_EXPECTED_MAGIC = 63,           /* text */
+    KHAOZ_TILES_FIELD_ACTUAL_MAGIC = 64,             /* bytes */
+    KHAOZ_TILES_FIELD_MAX_VALUE = 65,                /* i32 */
+    KHAOZ_TILES_FIELD_BYTE_OFFSET = 66,              /* i32 */
+    KHAOZ_TILES_FIELD_BITS_PER_SAMPLE = 67,          /* i32 */
+    KHAOZ_TILES_FIELD_REQUIRED_BYTE_COUNT = 68,      /* i64 */
+    KHAOZ_TILES_FIELD_AVAILABLE_BYTE_COUNT = 69,     /* i64 */
+    KHAOZ_TILES_FIELD_PARSED_VALUE = 70,             /* i64 */
+    KHAOZ_TILES_FIELD_MESH_ROOT = 71,                /* text */
+    KHAOZ_TILES_FIELD_RESOLVED_MESH_ROOT = 72,       /* text */
+    KHAOZ_TILES_FIELD_OVERLAPS = 73,                 /* rows */
+    KHAOZ_TILES_FIELD_CELL_SIZE = 74,                /* f32 */
+    KHAOZ_TILES_FIELD_WAIVER_TAG = 75,               /* text */
+    KHAOZ_TILES_FIELD_RULE_NAME = 76,                /* text */
+    KHAOZ_TILES_FIELD_RULE_COUNT = 77,               /* i32 */
+    KHAOZ_TILES_FIELD_RULE_INDEX = 78,               /* i32 */
+    KHAOZ_TILES_FIELD_TOLERANCE = 79,                /* f32 */
+    KHAOZ_TILES_FIELD_TAG_COUNT = 80,                /* i32 */
+    KHAOZ_TILES_FIELD_TAG_INDEX = 81,                /* i32 */
+    KHAOZ_TILES_FIELD_TAG = 82,                      /* text */
+    KHAOZ_TILES_FIELD_REQUIRED_TOOLS = 83,           /* rows */
+    KHAOZ_TILES_FIELD_LAYER_ID = 84,                 /* text */
+    KHAOZ_TILES_FIELD_LAYER_INDEX = 85,              /* i32 */
+    KHAOZ_TILES_FIELD_ORIGIN_X = 86,                 /* f32 */
+    KHAOZ_TILES_FIELD_ORIGIN_Z = 87,                 /* f32 */
+    KHAOZ_TILES_FIELD_SAMPLE_COUNT = 88,             /* i64 */
+    KHAOZ_TILES_FIELD_MAXIMUM_SAMPLE_COUNT = 89,     /* i32 */
+    KHAOZ_TILES_FIELD_SPACING = 90,                  /* f32 */
+    KHAOZ_TILES_FIELD_SCALE_MIN = 91,                /* f32 */
+    KHAOZ_TILES_FIELD_SCALE_MAX = 92,                /* f32 */
+    KHAOZ_TILES_FIELD_ROOT_OFFSET = 93,              /* f32 */
+    KHAOZ_TILES_FIELD_DOOR_CLEARANCE = 94,           /* f32 */
+    KHAOZ_TILES_FIELD_EDGE_FADE = 95,                /* f32 */
+    KHAOZ_TILES_FIELD_ARCHETYPE_COUNT = 96,          /* i32 */
+    KHAOZ_TILES_FIELD_ARCHETYPE_INDEX = 97,          /* i32 */
+    KHAOZ_TILES_FIELD_WEIGHT = 98,                   /* f32 */
+    KHAOZ_TILES_FIELD_TOTAL_WEIGHT = 99,             /* f32 */
+    KHAOZ_TILES_FIELD_PARAM_NAME = 100,              /* text */
+    KHAOZ_TILES_FIELD_FOLIAGE_EXPECTED_COUNT = 101,  /* i64 */
+};
+
+enum khaoz_tiles_action { KHAOZ_TILES_KEEP = 0, KHAOZ_TILES_REMOVE = 1, KHAOZ_TILES_UPSERT = 2 };
+enum khaoz_tiles_patch_tag { KHAOZ_TILES_TRUSTED_LIVE = 2 };
+enum khaoz_tiles_selection { KHAOZ_TILES_NONE = 0, KHAOZ_TILES_BUILDING = 1, KHAOZ_TILES_COMPLETE = 2 };
+enum khaoz_tiles_membership {
+    KHAOZ_TILES_UNKNOWN = 0,
+    KHAOZ_TILES_RESIDENT = 1,
+    KHAOZ_TILES_UNLOADED = 2,
+    KHAOZ_TILES_ABSENT = 3
+};
+enum khaoz_tiles_operation {
+    KHAOZ_TILES_FIELDS = 1,
+    KHAOZ_TILES_REGION = 2,
+    KHAOZ_TILES_WORLD_IDENTITY = 3,
+    KHAOZ_TILES_CATALOG = 4,
+    KHAOZ_TILES_RESIDENTS = 5,
+    KHAOZ_TILES_MANIFEST = 6,
+    KHAOZ_TILES_MEMBERSHIP = 7,
+    KHAOZ_TILES_CATALOG_IDENTITY = 8
+};
+enum khaoz_tiles_admission_reason {
+    KHAOZ_TILES_WRONG_FAMILY = 1,
+    KHAOZ_TILES_WRONG_LINEAGE = 2,
+    KHAOZ_TILES_WRONG_BINDING = 3,
+    KHAOZ_TILES_INCOMPLETE_SCOPE = 4,
+    KHAOZ_TILES_UNCOVERED_FIELD = 5,
+    KHAOZ_TILES_STALE_BASE = 6,
+    KHAOZ_TILES_MISSING_CANONICAL = 7,
+    KHAOZ_TILES_CATALOG_UNAVAILABLE = 8,
+    KHAOZ_TILES_CATALOG_NOT_BUILDING = 9,
+    KHAOZ_TILES_CATALOG_ORDINAL = 10,
+    KHAOZ_TILES_CATALOG_INCOMPLETE = 11,
+    KHAOZ_TILES_CANONICAL_MISMATCH = 12,
+    KHAOZ_TILES_HASH_CASE_MISMATCH = 13
+};
+
+typedef struct khaoz_tiles_read_context {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    uint64_t expected_lineage;
+    uint64_t expected_binding;
+} khaoz_tiles_read_context;
+
+typedef struct khaoz_tiles_patch_region {
+    int32_t rx;
+    int32_t rz;
+    const uint8_t* rows;
+    const uint8_t* canonical;
+    uint32_t row_bytes;
+    uint32_t canonical_bytes;
+    uint32_t ordinal;
+    uint8_t action;
+    uint8_t source_action;
+    uint8_t cause;
+    uint8_t reserved;
+} khaoz_tiles_patch_region;
+
+typedef struct khaoz_tiles_patch_desc {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    uint64_t lineage;
+    uint64_t expected_base;
+    uint64_t prior_binding;
+    const uint8_t* header;
+    const uint8_t* catalog;
+    const khaoz_tiles_patch_region* regions;
+    uint32_t header_bytes;
+    uint32_t catalog_bytes;
+    uint32_t region_count;
+    uint8_t tag;
+    uint8_t all_residents;
+    uint8_t catalog_action;
+    uint8_t catalog_covered;
+    /* order_cause is a khaoz_worldstore_change_cause. It is required with all_residents and refused without it. */
+    uint8_t has_order_cause;
+    uint8_t order_cause;
+    uint8_t reserved[6];
+} khaoz_tiles_patch_desc;
+
+typedef struct khaoz_tiles_publication_info {
+    uint64_t lineage;
+    uint64_t generation;
+    uint64_t binding;
+    uint32_t selection;
+    uint32_t reserved;
+} khaoz_tiles_publication_info;
+
+typedef struct khaoz_tiles_requirement {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    khaoz_tiles_read_context context;
+    int32_t rx;
+    int32_t rz;
+    int32_t plane;
+    uint8_t operation;
+    uint8_t layers;
+    uint8_t objects;
+    uint8_t markers;
+} khaoz_tiles_requirement;
+
+typedef struct khaoz_tiles_admission_result {
+    uint64_t generation;
+    uint32_t membership;
+    uint8_t admitted;
+    uint8_t canonical_valid;
+    uint16_t reserved;
+} khaoz_tiles_admission_result;
+
+enum khaoz_tiles_file_tag { KHAOZ_TILES_ORIGINAL = 0, KHAOZ_TILES_MIGRATED_ORIGINAL = 1 };
+enum khaoz_tiles_input_failure {
+    KHAOZ_TILES_DUPLICATE_ROOT = 1,
+    KHAOZ_TILES_UNICODE_DECODE = 3,
+    KHAOZ_TILES_ARGUMENT_NULL = 4,
+    KHAOZ_TILES_NULL_REFERENCE = 5,
+    KHAOZ_TILES_INVALID_OPERATION = 6
+};
+
+typedef struct khaoz_tiles_region_coord {
+    int32_t rx;
+    int32_t rz;
+} khaoz_tiles_region_coord;
+
+enum khaoz_tiles_identity_kind {
+    KHAOZ_TILES_IDENTITY_WORLD = 1,
+    KHAOZ_TILES_IDENTITY_CATALOGS = 2,
+    KHAOZ_TILES_IDENTITY_COMBINED = 3
+};
+
+typedef struct khaoz_tiles_canonical_desc {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    khaoz_worldstore_token lease;
+    uint64_t expected_lineage;
+    khaoz_tiles_region_coord key;
+    uint64_t revision;
+    khaoz_tiles_byte_view canonical;
+} khaoz_tiles_canonical_desc;
+
+/* Raw and invariant-lower UTF-16 share a code-unit count. Present distinguishes empty from null. */
+typedef struct khaoz_tiles_hash_case {
+    khaoz_tiles_region_coord key;
+    const uint16_t* raw;
+    const uint16_t* lower;
+    uint32_t count;
+    uint32_t present;
+} khaoz_tiles_hash_case;
+
+typedef struct khaoz_tiles_manifest_desc {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    const uint8_t* path;
+    const uint8_t* bytes;
+    uint32_t path_bytes;
+    uint32_t count;
+    uint32_t tag;
+    uint32_t reserved;
+} khaoz_tiles_manifest_desc;
+
+typedef struct khaoz_tiles_region_input {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    const uint8_t* path;
+    const uint8_t* bytes;
+    uint32_t path_bytes;
+    uint32_t count;
+    khaoz_tiles_region_coord requested;
+} khaoz_tiles_region_input;
+
+typedef struct khaoz_tiles_manifest_buffers {
+    uint8_t* rows;
+    uint8_t* loaded;
+    uint32_t row_capacity;
+    uint32_t loaded_capacity;
+} khaoz_tiles_manifest_buffers;
+
+typedef struct khaoz_tiles_manifest_counts {
+    uint64_t lineage;
+    uint32_t rows_written;
+    uint32_t rows_required;
+    uint32_t loaded_written;
+    uint32_t loaded_required;
+} khaoz_tiles_manifest_counts;
+
+typedef struct khaoz_tiles_region_buffers {
+    uint8_t* rows;
+    uint8_t* hash;
+    uint32_t row_capacity;
+    uint32_t hash_capacity;
+} khaoz_tiles_region_buffers;
+
+typedef struct khaoz_tiles_region_counts {
+    uint64_t lineage;
+    uint64_t revision;
+    khaoz_tiles_region_coord key;
+    uint32_t rows_written;
+    uint32_t rows_required;
+    uint32_t hash_written;
+    uint32_t hash_required;
+    uint32_t canonical_valid;
+    uint32_t verified_original;
+} khaoz_tiles_region_counts;
+
+typedef struct khaoz_tiles_catalog_source {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    const uint8_t* name;
+    const uint8_t* bytes;
+    uint32_t name_bytes;
+    uint32_t count;
+    uint32_t is_file;
+    uint32_t reserved;
+} khaoz_tiles_catalog_source;
+
+typedef struct khaoz_tiles_catalog_buffers {
+    uint8_t* materials;
+    uint8_t* archetypes;
+    uint32_t material_capacity;
+    uint32_t archetype_capacity;
+} khaoz_tiles_catalog_buffers;
+
+typedef struct khaoz_tiles_catalog_counts {
+    uint64_t lineage;
+    uint64_t binding;
+    uint32_t materials_written;
+    uint32_t materials_required;
+    uint32_t archetypes_written;
+    uint32_t archetypes_required;
+} khaoz_tiles_catalog_counts;
+
+/* Append decoded UTF-8 in ordinal order. A failed append requires another begin, including for an empty set. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_begin_catalog(khaoz_worldstore_token document, uint32_t source_count,
+                                                            khaoz_tiles_publication_info* info,
+                                                            khaoz_tiles_refusal* refusal);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_load_catalog_source(khaoz_worldstore_token document, uint32_t ordinal,
+                                                                  const khaoz_tiles_catalog_source* source,
+                                                                  khaoz_tiles_publication_info* info,
+                                                                  khaoz_tiles_refusal* refusal);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_finish_catalog(khaoz_worldstore_token document,
+                                                             khaoz_tiles_publication_info* info,
+                                                             khaoz_tiles_refusal* refusal);
+/* Concatenate materials (including the frame count) and archetypes for one catalog row stream. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_copy_catalog(khaoz_worldstore_token lease,
+                                                           const khaoz_tiles_read_context* context,
+                                                           khaoz_tiles_catalog_buffers* buffers,
+                                                           khaoz_tiles_catalog_counts* counts,
+                                                           khaoz_tiles_refusal* refusal);
+
+/* A fresh document accepts decoded manifest UTF-8. Regions use raw file bytes and the indexed hash. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_manifest(khaoz_worldstore_token document,
+                                                            const khaoz_tiles_manifest_desc* desc,
+                                                            khaoz_tiles_publication_info* info,
+                                                            khaoz_tiles_refusal* refusal);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_original_region(khaoz_worldstore_token document,
+                                                                   const khaoz_tiles_region_input* input,
+                                                                   khaoz_tiles_publication_info* info,
+                                                                   khaoz_tiles_refusal* refusal);
+/* Disjoint buffers receive complete row streams only. A short span reports all required sizes without writes. */
+/* Loaded flags correspond to known region slots in manifest order. A verified hash is 64 lowercase ASCII bytes. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_copy_manifest(khaoz_worldstore_token lease,
+                                                            khaoz_tiles_manifest_buffers* buffers,
+                                                            khaoz_tiles_manifest_counts* counts,
+                                                            khaoz_tiles_refusal* refusal);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_region(khaoz_worldstore_token lease, khaoz_tiles_region_coord key,
+                                                          khaoz_tiles_region_buffers* buffers,
+                                                          khaoz_tiles_region_counts* counts,
+                                                          khaoz_tiles_refusal* refusal);
+
+/* Region rows carry layer and list coverage. Ordinals count resident upserts in enumeration order. */
+/* Source upserts resolve against the indexed header. Causes are khaoz_worldstore_change_cause values. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_apply_patch(khaoz_worldstore_token document,
+                                                          const khaoz_tiles_patch_desc* desc,
+                                                          khaoz_tiles_publication_info* info,
+                                                          khaoz_tiles_refusal* refusal);
+/* Field operations select one plane and a six-bit layer mask, with independent object and marker flags. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_check_admission(khaoz_worldstore_token lease,
+                                                              const khaoz_tiles_requirement* requirement,
+                                                              khaoz_tiles_admission_result* result,
+                                                              khaoz_tiles_refusal* refusal);
+
+/* Bind a detached managed write to the unchanged original body on the producing lease. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_set_canonical(khaoz_worldstore_token document,
+                                                            const khaoz_tiles_canonical_desc* desc,
+                                                            khaoz_tiles_refusal* refusal);
+/* Supply one casing pair per unloaded key for world and combined, none for catalogs. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_identity(khaoz_worldstore_token lease,
+                                                            const khaoz_tiles_read_context* context, uint32_t kind,
+                                                            const khaoz_tiles_hash_case* unloaded, uint32_t count,
+                                                            khaoz_tiles_digest256* digest,
+                                                            khaoz_tiles_refusal* refusal);
+
+/* Hashes exactly count bytes of borrowed input. A disjoint digest is cleared on a transport error. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_hash_bytes(const khaoz_tiles_byte_view* input,
+                                                         khaoz_tiles_digest256* digest);
+
+/* A null/zero probe and any short buffer report required bytes with no destination writes. */
+/* The destination and required count must occupy disjoint storage. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_refusal(khaoz_worldstore_token detail, uint8_t* dst,
+                                                           uint32_t capacity, uint32_t* required);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_release_refusal(khaoz_worldstore_token detail);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

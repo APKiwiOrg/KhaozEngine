@@ -44,6 +44,26 @@ public sealed class TileWorldSource
         Tags = m.Tags is null ? null : new List<string>(m.Tags),
     };
 
+    internal (Dictionary<RegionCoord, string> Known, Dictionary<string, TileMarker> Markers) CopyIndex()
+    {
+        var markers = new Dictionary<string, TileMarker>(_markers.Count, StringComparer.Ordinal);
+        foreach (var (name, marker) in _markers) markers.Add(name, Copy(marker));
+        return (new(_known), markers);
+    }
+
+    internal bool MatchesIndex(List<TileWorldManifestMarker> rows)
+    {
+        if (_markers.Count != rows.Count) return false;
+        int i = 0;
+        foreach (var (_, marker) in _markers)
+        {
+            var row = rows[i++];
+            if (row.Name != marker.Name || row.X != marker.X || row.Z != marker.Z || row.Plane != marker.Plane ||
+                !TileRegionImage.SameTags(row.Tags, marker.Tags)) return false;
+        }
+        return true;
+    }
+
     /// <summary>
     /// A marker by name, out of the manifest's index, with NO region read. What a client uses to find the spawn
     /// before it has streamed anything: <see cref="TileWorldDocument.FindMarker"/> walks LOADED regions only, so
@@ -65,16 +85,7 @@ public sealed class TileWorldSource
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         options ??= new TileWorldLoadOptions();
         TileWorldManifest m = TileWorldFile.ReadManifest(directory, options);
-        var doc = new TileWorldDocument
-        {
-            Id = m.Id,
-            DisplayName = m.DisplayName,
-            TileSize = m.TileSize,
-            PlaneCount = m.PlaneCount,
-            PlaneHeight = m.PlaneHeight,
-            NextObjectId = m.NextObjectId,
-        };
-        doc.CatalogPaths.AddRange(m.CatalogPaths);
+        var doc = CreateDocument(m);
         foreach (TileFoliageLayerDto layer in m.FoliageLayers ?? new List<TileFoliageLayerDto>())
             doc.SetFoliageLayer(TileWorldFile.FoliageFromDto(layer));
         if (m.Clearance is not null) doc.SetClearance(TileWorldFile.ClearanceFromDto(m.Clearance));
@@ -88,8 +99,45 @@ public sealed class TileWorldSource
                 { SourceName = TileWorldFile.ManifestPath(directory), Region = c };
             doc.UnloadedRegionHashes[c] = r.Hash;
         }
+        return new TileWorldSource(directory, doc, known, MarkerIndex(m.Markers));
+    }
+
+    internal static TileWorldSource FromRows(string directory, TileManifestRows header, IReadOnlyList<TileRegionRows> loaded)
+    {
+        var m = header.Manifest;
+        var doc = CreateDocument(m);
+        if (m.FoliageLayers is { } layers) doc.AttachFoliageRows(layers);
+        if (m.Clearance is { } clearance) doc.SetClearance(TileClearanceSettings.FromRows(clearance));
+        foreach (var body in loaded) doc.AttachRegion(body.Region);
+        var known = new Dictionary<RegionCoord, string>(m.Regions.Count);
+        foreach (var row in m.Regions)
+        {
+            var key = new RegionCoord(row.Rx, row.Rz);
+            known.Add(key, row.Hash);
+            if (doc.GetRegion(key) is null) doc.UnloadedRegionHashes.Add(key, row.Hash);
+        }
+        return new TileWorldSource(directory, doc, known, MarkerIndex(m.Markers));
+    }
+
+    static TileWorldDocument CreateDocument(TileWorldManifest m)
+    {
+        var doc = new TileWorldDocument
+        {
+            Id = m.Id,
+            DisplayName = m.DisplayName,
+            TileSize = m.TileSize,
+            PlaneCount = m.PlaneCount,
+            PlaneHeight = m.PlaneHeight,
+            NextObjectId = m.NextObjectId,
+        };
+        doc.CatalogPaths.AddRange(m.CatalogPaths);
+        return doc;
+    }
+
+    static Dictionary<string, TileMarker> MarkerIndex(List<TileWorldManifestMarker> rows)
+    {
         var markers = new Dictionary<string, TileMarker>(StringComparer.Ordinal);
-        foreach (TileWorldManifestMarker mk in m.Markers)
+        foreach (TileWorldManifestMarker mk in rows)
             markers[mk.Name] = new TileMarker
             {
                 Name = mk.Name,
@@ -98,7 +146,7 @@ public sealed class TileWorldSource
                 Plane = mk.Plane,
                 Tags = mk.Tags is null ? null : new List<string>(mk.Tags),
             };
-        return new TileWorldSource(directory, doc, known, markers);
+        return markers;
     }
 
     /// <summary>Materialises the region, checking its bytes against the manifest hash. Null when the manifest
@@ -147,6 +195,7 @@ public sealed class TileWorldSource
             throw new TileWorldException(TileWorldRefusal.RegionDirty,
                 $"region {c} has unsaved changes and cannot be unloaded")
             { Region = c };
+        Document.TileTracking?.Record(c, TileTransition.Compare);
         // Hashed from the region, not read out of _known, which is the manifest as it stood at Open. A region
         // that was loaded, edited and saved has new bytes on disk and a new hash in the manifest, while _known
         // still holds the old one. Recording that stale hash here would put it back into the next save's
@@ -169,6 +218,7 @@ public sealed class TileWorldSource
         // it was never in the manifest we read, so without this it would be permanently unknown to this source
         // even though the save put it in the manifest on disk.
         _known[c] = hash;
+        Document.TileTracking?.Record(c, TileTransition.Unload);
         return true;
     }
 
@@ -181,6 +231,7 @@ public sealed class TileWorldSource
         bool known = _known.Remove(c);
         if (!loaded && !unloaded && !known) return false;
         RemoveIndexedMarkers(c);
+        Document.TileTracking?.Record(c, TileTransition.Delete);
         return true;
     }
 

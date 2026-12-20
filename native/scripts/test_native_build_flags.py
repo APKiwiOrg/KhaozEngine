@@ -41,7 +41,7 @@ class ReleaseFloatingPointFlags(unittest.TestCase):
                 "arguments": ["clang++", "-ffp-contract=off", "-c", "worlddata.cpp"],
             }
             for target in ("khaoz_native_worlddata_objects", "khaoz_core_math",
-                           "khaoz_yyjson", "khaoz_native_worlddata_tests")
+                           "khaoz_yyjson", "khaoz_native_worlddata_tests", "khaoz_native_tiles_catalog_failure_tests")
         ]
         audit = AUDIT["audit_release_fp"]
         audit("linux-x64", entries, ("worlddata",))

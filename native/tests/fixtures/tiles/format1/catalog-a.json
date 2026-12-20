@@ -1,0 +1,15 @@
+{
+  "materials": [
+    {"id":9,"name":"岩","color":"#8090aa","texture":"a","normalTexture":"n","roughnessTexture":"r","heightTexture":"h",
+     "heightBlendSharpness":8,"tilesPerMetre":0.25,"feather":{"widthMetres":1.5,"breakup":0},"antiTiling":"Rotate","steep":{"material":2}},
+    {"id":2,"name":"Base","color":"#ff0011","feather":{}}
+  ],
+  "archetypes": [
+    {"id":"É樹","name":"Deck","meshRef":"m","lodMeshRef":"far","sizeX":3,"sizeZ":2,"collisionKind":"Diagonal",
+     "isRoof":true,"interactive":true,"yawOffsetDegrees":-0.0,"tags":["y","x","y"],"collisionHeight":1.25,
+     "walkSurfaces":[{"height":2,"minX":-1,"maxZ":4},{"height":-1,"minZ":0,"maxZ":3}],
+     "collisionBoxes":[{"minX":-1,"maxX":4,"minY":-2,"maxY":3,"minZ":0,"maxZ":5,"yawDegrees":35},
+                       {"minX":0,"maxX":1,"maxY":1,"minZ":0,"maxZ":1}]},
+    {"id":"B","name":"Empty","meshRef":"m","lodMeshRef":"","walkSurfaces":[],"collisionBoxes":[],"tags":[]}
+  ]
+}

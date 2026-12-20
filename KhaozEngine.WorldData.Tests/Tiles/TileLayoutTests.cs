@@ -1,0 +1,287 @@
+using System;
+using System.Globalization;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using KhaozEngine.Native.Interop;
+using KhaozEngine.Tests.Native;
+using KhaozEngine.TileWorld;
+using Xunit;
+using static KhaozEngine.Native.Interop.KhaozNative;
+using static KhaozEngine.Native.Interop.khaoz_status_code;
+using static KhaozEngine.Native.Interop.khaoz_tiles_scalar_presence;
+
+namespace KhaozEngine.Tests.WorldData;
+
+public sealed unsafe class TileLayoutTests
+{
+    [NativeFact]
+    public void RecordsMatchC11Layout()
+    {
+        Assert.Equal(KHAOZ_NATIVE_ABI_VERSION, khaoz_native_abi_version());
+        CheckLayout<khaoz_tiles_byte_view>(24, 8,
+            (nameof(khaoz_tiles_byte_view.byte_size), 0), (nameof(khaoz_tiles_byte_view.abi_version), 4),
+            (nameof(khaoz_tiles_byte_view.bytes), 8), (nameof(khaoz_tiles_byte_view.count), 16),
+            (nameof(khaoz_tiles_byte_view.reserved), 20));
+        CheckLayout<khaoz_tiles_digest256>(32, 1, (nameof(khaoz_tiles_digest256.bytes), 0));
+        CheckVocabulary<khaoz_tiles_action>(3, "41cd208fac2c412a1dc18b5de636476c3a219d604fe9ad37b920f766724dc1f5");
+        CheckVocabulary<khaoz_tiles_patch_tag>(1, "24daddf1b78aa4a642375fe54e3e86d5831e4338dcec884f79e4a8caceb013d5");
+        CheckVocabulary<khaoz_tiles_selection>(3, "78803fdd71d7a732c8f0418fc1094cd7506f8bfebaa5cd387845a760c70e424e");
+        CheckVocabulary<khaoz_tiles_membership>(4, "93b59b4f2ddd4051ac791da1c1be0e3b9d20df710d7710ef7378a9d026788061");
+        CheckVocabulary<khaoz_tiles_operation>(8, "e357b9b34042e658cf2b8ef8ae2e01c27d39b28f50abc1e735954f57af8e62cf");
+        CheckLayout<khaoz_tiles_canonical_desc>(64, 8,
+            (nameof(khaoz_tiles_canonical_desc.byte_size), 0),
+            (nameof(khaoz_tiles_canonical_desc.abi_version), 4),
+            (nameof(khaoz_tiles_canonical_desc.lease), 8),
+            (nameof(khaoz_tiles_canonical_desc.expected_lineage), 16),
+            (nameof(khaoz_tiles_canonical_desc.key), 24),
+            (nameof(khaoz_tiles_canonical_desc.revision), 32),
+            (nameof(khaoz_tiles_canonical_desc.canonical), 40));
+        CheckLayout<khaoz_tiles_hash_case>(32, 8,
+            (nameof(khaoz_tiles_hash_case.key), 0),
+            (nameof(khaoz_tiles_hash_case.raw), 8),
+            (nameof(khaoz_tiles_hash_case.lower), 16),
+            (nameof(khaoz_tiles_hash_case.count), 24),
+            (nameof(khaoz_tiles_hash_case.present), 28));
+        CheckVocabulary<khaoz_tiles_admission_reason>(13, "437038ff87da4b2b3853ea252baf353a829f04cd3d67276ac403dabcca12e6cb");
+        CheckVocabulary<khaoz_tiles_identity_kind>(3, "95bf4b1182fa8b77ea1894fe1a88fb646c56fa1e4d7bb6576f2e0c157b34dbfa");
+        CheckVocabulary<khaoz_tiles_file_tag>(2, "b523260e8f99b8d80479707d61d7f06376d39fe7cee166b8aa00363d227ac992");
+        CheckVocabulary<khaoz_tiles_input_failure>(5, "b9a4dd136fff59832d52e47fc0e00ac8ce7bc8379c019de9f3de07105e3f0ddc");
+        CheckLayout<khaoz_tiles_catalog_source>(40, 8,
+            (nameof(khaoz_tiles_catalog_source.byte_size), 0),
+            (nameof(khaoz_tiles_catalog_source.abi_version), 4),
+            (nameof(khaoz_tiles_catalog_source.name), 8),
+            (nameof(khaoz_tiles_catalog_source.bytes), 16),
+            (nameof(khaoz_tiles_catalog_source.name_bytes), 24),
+            (nameof(khaoz_tiles_catalog_source.count), 28),
+            (nameof(khaoz_tiles_catalog_source.is_file), 32),
+            (nameof(khaoz_tiles_catalog_source.reserved), 36));
+        CheckLayout<khaoz_tiles_catalog_buffers>(24, 8,
+            (nameof(khaoz_tiles_catalog_buffers.materials), 0),
+            (nameof(khaoz_tiles_catalog_buffers.archetypes), 8),
+            (nameof(khaoz_tiles_catalog_buffers.material_capacity), 16),
+            (nameof(khaoz_tiles_catalog_buffers.archetype_capacity), 20));
+        CheckLayout<khaoz_tiles_catalog_counts>(32, 8,
+            (nameof(khaoz_tiles_catalog_counts.lineage), 0),
+            (nameof(khaoz_tiles_catalog_counts.binding), 8),
+            (nameof(khaoz_tiles_catalog_counts.materials_written), 16),
+            (nameof(khaoz_tiles_catalog_counts.materials_required), 20),
+            (nameof(khaoz_tiles_catalog_counts.archetypes_written), 24),
+            (nameof(khaoz_tiles_catalog_counts.archetypes_required), 28));
+        CheckLayout<khaoz_tiles_region_coord>(8, 4,
+            (nameof(khaoz_tiles_region_coord.rx), 0),
+            (nameof(khaoz_tiles_region_coord.rz), 4));
+        CheckLayout<khaoz_tiles_manifest_desc>(40, 8,
+            (nameof(khaoz_tiles_manifest_desc.byte_size), 0),
+            (nameof(khaoz_tiles_manifest_desc.abi_version), 4),
+            (nameof(khaoz_tiles_manifest_desc.path), 8),
+            (nameof(khaoz_tiles_manifest_desc.bytes), 16),
+            (nameof(khaoz_tiles_manifest_desc.path_bytes), 24),
+            (nameof(khaoz_tiles_manifest_desc.count), 28),
+            (nameof(khaoz_tiles_manifest_desc.tag), 32),
+            (nameof(khaoz_tiles_manifest_desc.reserved), 36));
+        CheckLayout<khaoz_tiles_region_input>(40, 8,
+            (nameof(khaoz_tiles_region_input.byte_size), 0),
+            (nameof(khaoz_tiles_region_input.abi_version), 4),
+            (nameof(khaoz_tiles_region_input.path), 8),
+            (nameof(khaoz_tiles_region_input.bytes), 16),
+            (nameof(khaoz_tiles_region_input.path_bytes), 24),
+            (nameof(khaoz_tiles_region_input.count), 28),
+            (nameof(khaoz_tiles_region_input.requested), 32));
+        CheckLayout<khaoz_tiles_manifest_buffers>(24, 8,
+            (nameof(khaoz_tiles_manifest_buffers.rows), 0),
+            (nameof(khaoz_tiles_manifest_buffers.loaded), 8),
+            (nameof(khaoz_tiles_manifest_buffers.row_capacity), 16),
+            (nameof(khaoz_tiles_manifest_buffers.loaded_capacity), 20));
+        CheckLayout<khaoz_tiles_manifest_counts>(24, 8,
+            (nameof(khaoz_tiles_manifest_counts.lineage), 0),
+            (nameof(khaoz_tiles_manifest_counts.rows_written), 8),
+            (nameof(khaoz_tiles_manifest_counts.rows_required), 12),
+            (nameof(khaoz_tiles_manifest_counts.loaded_written), 16),
+            (nameof(khaoz_tiles_manifest_counts.loaded_required), 20));
+        CheckLayout<khaoz_tiles_region_buffers>(24, 8,
+            (nameof(khaoz_tiles_region_buffers.rows), 0),
+            (nameof(khaoz_tiles_region_buffers.hash), 8),
+            (nameof(khaoz_tiles_region_buffers.row_capacity), 16),
+            (nameof(khaoz_tiles_region_buffers.hash_capacity), 20));
+        CheckLayout<khaoz_tiles_region_counts>(48, 8,
+            (nameof(khaoz_tiles_region_counts.lineage), 0),
+            (nameof(khaoz_tiles_region_counts.revision), 8),
+            (nameof(khaoz_tiles_region_counts.key), 16),
+            (nameof(khaoz_tiles_region_counts.rows_written), 24),
+            (nameof(khaoz_tiles_region_counts.rows_required), 28),
+            (nameof(khaoz_tiles_region_counts.hash_written), 32),
+            (nameof(khaoz_tiles_region_counts.hash_required), 36),
+            (nameof(khaoz_tiles_region_counts.canonical_valid), 40),
+            (nameof(khaoz_tiles_region_counts.verified_original), 44));
+        CheckLayout<khaoz_tiles_read_context>(24, 8,
+            (nameof(khaoz_tiles_read_context.byte_size), 0),
+            (nameof(khaoz_tiles_read_context.abi_version), 4),
+            (nameof(khaoz_tiles_read_context.expected_lineage), 8),
+            (nameof(khaoz_tiles_read_context.expected_binding), 16));
+        CheckLayout<khaoz_tiles_patch_region>(40, 8,
+            (nameof(khaoz_tiles_patch_region.rx), 0),
+            (nameof(khaoz_tiles_patch_region.rz), 4),
+            (nameof(khaoz_tiles_patch_region.rows), 8),
+            (nameof(khaoz_tiles_patch_region.canonical), 16),
+            (nameof(khaoz_tiles_patch_region.row_bytes), 24),
+            (nameof(khaoz_tiles_patch_region.canonical_bytes), 28),
+            (nameof(khaoz_tiles_patch_region.ordinal), 32),
+            (nameof(khaoz_tiles_patch_region.action), 36),
+            (nameof(khaoz_tiles_patch_region.source_action), 37),
+            (nameof(khaoz_tiles_patch_region.cause), 38),
+            (nameof(khaoz_tiles_patch_region.reserved), 39));
+        CheckLayout<khaoz_tiles_patch_desc>(80, 8,
+            (nameof(khaoz_tiles_patch_desc.byte_size), 0),
+            (nameof(khaoz_tiles_patch_desc.abi_version), 4),
+            (nameof(khaoz_tiles_patch_desc.lineage), 8),
+            (nameof(khaoz_tiles_patch_desc.expected_base), 16),
+            (nameof(khaoz_tiles_patch_desc.prior_binding), 24),
+            (nameof(khaoz_tiles_patch_desc.header), 32),
+            (nameof(khaoz_tiles_patch_desc.catalog), 40),
+            (nameof(khaoz_tiles_patch_desc.regions), 48),
+            (nameof(khaoz_tiles_patch_desc.header_bytes), 56),
+            (nameof(khaoz_tiles_patch_desc.catalog_bytes), 60),
+            (nameof(khaoz_tiles_patch_desc.region_count), 64),
+            (nameof(khaoz_tiles_patch_desc.tag), 68),
+            (nameof(khaoz_tiles_patch_desc.all_residents), 69),
+            (nameof(khaoz_tiles_patch_desc.catalog_action), 70),
+            (nameof(khaoz_tiles_patch_desc.catalog_covered), 71),
+            (nameof(khaoz_tiles_patch_desc.has_order_cause), 72),
+            (nameof(khaoz_tiles_patch_desc.order_cause), 73),
+            (nameof(khaoz_tiles_patch_desc.reserved), 74));
+        CheckLayout<khaoz_tiles_publication_info>(32, 8,
+            (nameof(khaoz_tiles_publication_info.lineage), 0),
+            (nameof(khaoz_tiles_publication_info.generation), 8),
+            (nameof(khaoz_tiles_publication_info.binding), 16),
+            (nameof(khaoz_tiles_publication_info.selection), 24),
+            (nameof(khaoz_tiles_publication_info.reserved), 28));
+        CheckLayout<khaoz_tiles_requirement>(48, 8,
+            (nameof(khaoz_tiles_requirement.byte_size), 0),
+            (nameof(khaoz_tiles_requirement.abi_version), 4),
+            (nameof(khaoz_tiles_requirement.context), 8),
+            (nameof(khaoz_tiles_requirement.rx), 32),
+            (nameof(khaoz_tiles_requirement.rz), 36),
+            (nameof(khaoz_tiles_requirement.plane), 40),
+            (nameof(khaoz_tiles_requirement.operation), 44),
+            (nameof(khaoz_tiles_requirement.layers), 45),
+            (nameof(khaoz_tiles_requirement.objects), 46),
+            (nameof(khaoz_tiles_requirement.markers), 47));
+        CheckLayout<khaoz_tiles_admission_result>(16, 8,
+            (nameof(khaoz_tiles_admission_result.generation), 0),
+            (nameof(khaoz_tiles_admission_result.membership), 8),
+            (nameof(khaoz_tiles_admission_result.admitted), 12),
+            (nameof(khaoz_tiles_admission_result.canonical_valid), 13),
+            (nameof(khaoz_tiles_admission_result.reserved), 14));
+        CheckLayout<khaoz_tiles_refusal>(48, 8,
+            (nameof(khaoz_tiles_refusal.present), 0), (nameof(khaoz_tiles_refusal.family), 1),
+            (nameof(khaoz_tiles_refusal.has_reason), 2), (nameof(khaoz_tiles_refusal.reserved), 3),
+            (nameof(khaoz_tiles_refusal.reason), 4), (nameof(khaoz_tiles_refusal.scalar_presence), 8),
+            (nameof(khaoz_tiles_refusal.rx), 16), (nameof(khaoz_tiles_refusal.rz), 20),
+            (nameof(khaoz_tiles_refusal.plane), 24), (nameof(khaoz_tiles_refusal.reserved2), 28),
+            (nameof(khaoz_tiles_refusal.object_id), 32), (nameof(khaoz_tiles_refusal.detail), 40));
+    }
+
+    [Fact]
+    public void RefusalNumbersStayFrozen()
+    {
+        CheckVocabulary<khaoz_tiles_refusal_family>(5, "85a47536303d3e2d62b89dbf885ad1a4c17f50701f93129a74da0aafce30b915");
+        CheckVocabulary<khaoz_tiles_scalar_presence>(3, "45a5d44c004723c0e3394e000917418c31a4fc3e0a06d7e0c026d9bc4ca38f2e");
+        CheckVocabulary<khaoz_tiles_refusal_reason>(146, "26d2745a5bc990614e387ae2bb8328b51649837aeb4493b9deb16b5c847886fa");
+        CheckVocabulary<khaoz_tiles_wire_type>(11, "8cf772ec9985be1fdc2da02ec969a857ba8c0fd1f8fc6499ed232ad2bd33f061");
+        CheckVocabulary<khaoz_tiles_refusal_field>(101, "afbf8f2a69d17742c249bcb7438b1335a8420b4d068feb76b0df5cc94ebeb7b6");
+
+        Assert.Equal(
+            Enum.GetValues<khaoz_tiles_refusal_reason>().Select(value => (value.ToString(), (int)value)),
+            Enum.GetValues<TileWorldRefusal>().Select(value => (
+                "KHAOZ_TILES_REASON_" + Regex.Replace(value.ToString(), "(?<=[a-z0-9])(?=[A-Z])", "_").ToUpperInvariant(),
+                (int)value)));
+    }
+
+    [Fact]
+    public void ReasonZeroAndZeroIdentifiersArePresentOnlyWithTheirFlags()
+    {
+        TileNativeRefusal.ThrowIfFailed((int)KHAOZ_OK, default);
+        var refusal = new khaoz_tiles_refusal
+        {
+            present = 1,
+            family = (byte)khaoz_tiles_refusal_family.KHAOZ_TILES_FAMILY_WORLD,
+            reason = 0,
+            scalar_presence = (ulong)(KHAOZ_TILES_HAS_REGION | KHAOZ_TILES_HAS_PLANE | KHAOZ_TILES_HAS_OBJECT_ID),
+        };
+        Assert.Throws<InvalidOperationException>(() => TileNativeRefusal.ThrowIfFailed((int)KHAOZ_OK, refusal));
+        refusal.has_reason = 1;
+        var present = Assert.Throws<TileWorldException>(() => TileNativeRefusal.ThrowIfFailed((int)KHAOZ_OK, refusal));
+        Assert.Equal(TileWorldRefusal.RegionMissing, present.Reason);
+        Assert.Equal(new RegionCoord(0, 0), present.Region);
+        Assert.Equal(0, present.Plane);
+        Assert.Equal(0L, present.ObjectId);
+
+        refusal.scalar_presence = 0;
+        var absent = Assert.Throws<TileWorldException>(() => TileNativeRefusal.ThrowIfFailed((int)KHAOZ_OK, refusal));
+        Assert.Equal(TileWorldRefusal.RegionMissing, absent.Reason);
+        Assert.Null(absent.Region);
+        Assert.Null(absent.Plane);
+        Assert.Null(absent.ObjectId);
+    }
+
+    [NativeFact]
+    public void DisposedLeaseStaysLiveUntilBorrowEnds()
+    {
+        var description = new khaoz_worldstore_document_desc
+        {
+            byte_size = (uint)sizeof(khaoz_worldstore_document_desc),
+            abi_version = KHAOZ_NATIVE_ABI_VERSION,
+        };
+        ulong documentToken;
+        Assert.Equal((int)KHAOZ_OK, khaoz_worldstore_create_document(&description, &documentToken));
+        using var document = TileStoreHandle.AdoptDocument(documentToken);
+        khaoz_worldstore_lease_info info;
+        Assert.Equal((int)KHAOZ_OK, khaoz_worldstore_lease_current(documentToken, &info));
+        using var lease = TileStoreHandle.AdoptLease(info.lease);
+        document.Dispose();
+
+        var counts = lease.Borrow(token =>
+        {
+            lease.Dispose();
+            khaoz_worldstore_change_counts borrowedCounts;
+            Assert.Equal((int)KHAOZ_OK, khaoz_worldstore_read_changes(token, token, null, 0, &borrowedCounts));
+            return borrowedCounts;
+        });
+
+        Assert.Equal(0u, counts.written);
+        Assert.Equal(0u, counts.required);
+        Assert.Equal((int)KHAOZ_ERROR_STALE_HANDLE,
+            khaoz_worldstore_read_changes(info.lease, info.lease, null, 0, &counts));
+    }
+
+    private static void CheckLayout<T>(int size, int alignment, params (string Field, int Offset)[] fields)
+        where T : unmanaged
+    {
+        Assert.Equal(size, sizeof(T));
+        AlignmentProbe<T> probe = default;
+        Assert.Equal(alignment, Unsafe.ByteOffset(ref probe.Prefix, ref Unsafe.As<T, byte>(ref probe.Value)));
+        Assert.NotEmpty(fields);
+        foreach (var (field, offset) in fields)
+            Assert.Equal(offset, Marshal.OffsetOf<T>(field));
+    }
+
+    private static void CheckVocabulary<T>(int count, string hash) where T : struct, Enum
+    {
+        var values = Enum.GetValues<T>();
+        Assert.Equal(count, values.Length);
+        string lines = string.Concat(values.Select(value =>
+            string.Create(CultureInfo.InvariantCulture, $"{value}={Convert.ToInt32(value, CultureInfo.InvariantCulture)}\n")));
+        Assert.Equal(hash, Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(lines))));
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct AlignmentProbe<T> where T : unmanaged
+    {
+        public byte Prefix;
+        public T Value;
+    }
+}

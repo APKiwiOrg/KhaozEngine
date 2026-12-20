@@ -84,8 +84,8 @@ namespace KhaozEngine.Tests.Render3D
 
             Vector4 triplanar = tail[TileGroundMaterialConfig.TriplanarIndex];
             Vector4 band = tail[TileGroundMaterialConfig.SteepBandIndex];
-            Assert.Equal(PortableCosBits(45f), BitConverter.SingleToUInt32Bits(triplanar.X));
-            Assert.Equal(PortableCosBits(60f), BitConverter.SingleToUInt32Bits(triplanar.Y));
+            Assert.Equal(PortableCosBits(TileGroundSteepShading.TriplanarStartDegrees), BitConverter.SingleToUInt32Bits(triplanar.X));
+            Assert.Equal(PortableCosBits(TileGroundSteepShading.TriplanarFullDegrees), BitConverter.SingleToUInt32Bits(triplanar.Y));
             Assert.Equal(PortableCosBits(55f), BitConverter.SingleToUInt32Bits(band.Y));
             Assert.Equal(PortableCosBits(40f), BitConverter.SingleToUInt32Bits(band.Z));
         }

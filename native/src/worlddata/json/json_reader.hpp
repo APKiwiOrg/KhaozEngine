@@ -1,7 +1,10 @@
 #pragma once
 
+#include "token_reader.hpp"
+
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -16,6 +19,8 @@ class FpScope;
 
 namespace khaoz::worlddata::json {
 
+struct invalid_text final : std::exception {};
+
 enum class value_kind : std::uint8_t { missing, null, boolean, number, string, array, object };
 
 enum class number_status : std::uint8_t { parsed, malformed, partial };
@@ -24,24 +29,29 @@ enum class name_matching : std::uint8_t { exact, ordinal_ignore_case_ascii };
 enum class lookup_status : std::uint8_t { found, missing, duplicate };
 
 struct lookup_result;
+struct text_marks;
 
 class node {
   public:
     [[nodiscard]] value_kind kind() const noexcept;
-    [[nodiscard]] lookup_result find(std::string_view key, duplicate_policy duplicates,
-                                     name_matching matching) const noexcept;
+    [[nodiscard]] lookup_result find(std::string_view key, duplicate_policy duplicates, name_matching matching) const;
     void for_each_member(const std::function<void(std::string_view, node)>& visit) const;
+    void for_each_member_node(const std::function<void(node, node)>& visit) const;
+    void for_each_element(const std::function<void(std::size_t, node)>& visit) const;
     [[nodiscard]] node at(std::size_t index) const noexcept;
     [[nodiscard]] std::size_t size() const noexcept;
-    [[nodiscard]] std::string_view string() const noexcept;
+    [[nodiscard]] bool document_has_invalid_text() const noexcept { return marks_ != nullptr; }
+    [[nodiscard]] text_fault fault() const noexcept;
+    [[nodiscard]] std::string_view string() const;
     [[nodiscard]] std::string_view number_text() const noexcept;
     [[nodiscard]] std::optional<bool> boolean() const noexcept;
 
   private:
     friend class reader;
-    explicit node(const yyjson_val* value) noexcept;
+    node(const yyjson_val* value, const text_marks* marks) noexcept;
 
     const yyjson_val* value_;
+    const text_marks* marks_;
 };
 
 struct lookup_result {
@@ -54,7 +64,7 @@ class reader {
     [[nodiscard]] static bool read(std::string_view text, const std::function<void(const fp::FpScope&, node)>& visit);
 
   private:
-    explicit reader(std::string_view text) noexcept;
+    reader() = default;
 
     struct doc_deleter {
         void operator()(yyjson_doc* document) const noexcept;

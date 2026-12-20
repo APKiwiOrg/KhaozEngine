@@ -1,0 +1,18 @@
+file(REMOVE tiles.actual.bin)
+execute_process(COMMAND "${test_executable}" --khaoz-expect-cases=1 --test-suite=tiles_trace
+                RESULT_VARIABLE result OUTPUT_VARIABLE output)
+if(NOT result STREQUAL "0")
+    message(FATAL_ERROR "TileWorld replay failed (${result})\n${output}")
+endif()
+file(SHA256 tiles.actual.bin digest)
+file(STRINGS fixtures/tiles/tiles.sha256 expected REGEX "^all ")
+if(NOT "all ${digest}" STREQUAL expected)
+    message(FATAL_ERROR "TileWorld trace output digest differs")
+endif()
+string(REGEX MATCHALL "KETT [^\r\n]+" records "${output}")
+list(LENGTH records count)
+if(NOT count EQUAL 1)
+    message(FATAL_ERROR "Expected one TileWorld success record")
+endif()
+# CTest otherwise truncates successful JUnit output after 1024 bytes.
+message("CTEST_FULL_OUTPUT\n${records}")

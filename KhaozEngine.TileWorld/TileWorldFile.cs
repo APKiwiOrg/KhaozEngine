@@ -139,6 +139,7 @@ public static partial class TileWorldFile
         // not-dirty plus a file plus a prior hash, and carry that stale hash forward over the new bytes.
         // The manifest would be permanently wrong, and every later load would refuse the world.
         foreach (TileRegion region in written) region.Dirty = false;
+        doc.TileTracking?.RecordSaved(written);
     }
 
     /// <summary>Loads the manifest and every region, hash-checked. Manifest admission failures carry the

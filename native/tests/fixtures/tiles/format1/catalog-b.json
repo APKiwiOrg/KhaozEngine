@@ -1,0 +1,7 @@
+{
+  "materials": [{"id":1,"name":"Sea","color":"#0000ff","kind":"Water","antiTiling":"Offset"}],
+  "archetypes": [
+    {"id":"é樹","name":"Tree","meshRef":"b","lodMeshRef":"\u3000","collisionKind":"WallCorner"},
+    {"id":"A","name":"Gate","meshRef":"g"}
+  ]
+}

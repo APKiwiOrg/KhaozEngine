@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <fstream>
 #include <iterator>
+#include <ostream>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -320,6 +321,19 @@ TEST_SUITE("worlddata_json") {
         }));
         CHECK_FALSE(
             reader::read("[1, 02]", [](const khaoz::fp::FpScope&, node) { FAIL("Invalid JSON reached the visitor"); }));
+        constexpr auto deferred = R"(["______","\ud800","\\ud800",{"\udc00":1},{"key":"\udfff"},-0.25])";
+        REQUIRE(reader::read(deferred, [](const khaoz::fp::FpScope&, node root) {
+            CHECK(root.at(0).string() == "______");
+            CHECK_THROWS_AS(static_cast<void>(root.at(1).string()), invalid_text);
+            CHECK(root.at(2).string() == R"(\ud800)");
+            CHECK_THROWS_AS(
+                static_cast<void>(root.at(3).find("______", duplicate_policy::refuse, name_matching::exact)),
+                invalid_text);
+            const auto item = root.at(4).find("key", duplicate_policy::refuse, name_matching::exact);
+            REQUIRE(item.status == lookup_status::found);
+            CHECK_THROWS_AS(static_cast<void>(item.value.string()), invalid_text);
+            CHECK(root.at(5).number_text() == "-0.25");
+        }));
     }
 
     TEST_CASE("JsonDocumentsRestoreTheCallerFloatingPointEnvironment") {

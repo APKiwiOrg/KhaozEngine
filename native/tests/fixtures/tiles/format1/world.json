@@ -1,0 +1,31 @@
+﻿{
+  "formatVersion": 1,
+  "id": "one-region",
+  "displayName": "World",
+  "tileSize": 0.10000000149011612,
+  "planeCount": 2,
+  "planeHeight": -0.0,
+  "nextObjectId": 9007199254740993,
+  "catalogPaths": [
+    "second.json",
+    "first.json"
+  ],
+  "regions": [
+    {
+      "rx": -17,
+      "rz": 4,
+      "hash": "D3-NormalizeLater"
+    }
+  ],
+  "markers": [
+    {
+      "name": "spawn",
+      "x": -2,
+      "z": 7,
+      "plane": 1,
+      "tags": [
+        "start"
+      ]
+    }
+  ]
+}

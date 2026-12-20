@@ -1228,8 +1228,8 @@ texture and returns packed top-left-origin rows.
 The `assets` ABI area mirrors textures, materials, meshes and grade looks into the renderer.
 Render3D packs each active nonidentity grade into the 256 × 128 binary16 atlas when the look
 changes and registers it under a facade key. The Post block carries only that key and live strength.
-The key is a hash of the look's samples, so no prepared or recorded view changes the next key and
-two different looks never share one.
+The key is a hash of the look's samples, so no prepared or recorded view changes the next key.
+Looks with equal samples share the key and the atlas a successful record published.
 The grade variant binds the resolved atlas when its program, pipeline and bindings are ready. The
 [grade fallback](../KhaozEngine.Render3D/README.md#renderer-selection) writes zero grade strength.
 The grade request and its failure are staged with the record. A successful record publishes them

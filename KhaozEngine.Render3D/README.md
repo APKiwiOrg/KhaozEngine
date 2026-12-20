@@ -125,8 +125,9 @@ renderer changes its grade while rendering. A view that is prepared and never re
 look beside the recorded one. The next preparation reuses that atlas for the same look, retries
 it when the build failed and discards it for any other look. A record the renderer refuses
 publishes no grade failure.
-A preparation that throws fixes nothing for its frame. The next successful preparation is the
-frame's first view and consumes a `CameraCut` request once.
+A preparation that throws fixes nothing for its frame. When it was the frame's first view, the next
+successful preparation becomes the first view and consumes a `CameraCut` request once. A retry after
+a later view throws keeps the first view's latch.
 The host framebuffer must match the color formats, depth format and sample count declared when
 the scene was created. A mismatch raises `NativeRendererRefusal.HostTargetMismatch` before
 recording and identifies the field and host target token.

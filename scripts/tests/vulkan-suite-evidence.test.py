@@ -699,12 +699,24 @@ class HostedLinuxProfileTests(unittest.TestCase):
             with self.subTest(arch=arch), tempfile.TemporaryDirectory() as directory:
                 self.run_profile(Path(directory), True, arch=arch, mode="window")
 
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            script = self.launcher.read_text()
+            start = script.index("  sudo apt-get update\n")
+            end = script.index('  sudo apt-get "${apt_options[@]}" update', start)
+            runner = script[start:end]
+            late = root / "late-install.sh"
+            late.write_text(script.replace(runner, "").replace("  packages+=", runner + "  packages+="))
+            for manifest in self.launcher.parent.glob("linux-*.sha256"):
+                (root / manifest.name).symlink_to(manifest)
+            self.run_profile(root, True, mode="window", late=late)
+
     def test_headless_profile_uses_the_snapshot_or_signed_ports_on_failure(self):
         for snapshot_available in (True, False):
             with self.subTest(snapshot_available=snapshot_available), tempfile.TemporaryDirectory() as directory:
                 self.run_profile(Path(directory), snapshot_available)
 
-    def run_profile(self, root, snapshot_available, *, arch="arm64", mode="--headless"):
+    def run_profile(self, root, snapshot_available, *, arch="arm64", mode="--headless", late=None):
         commands = root / "commands"
         commands.mkdir()
         apt = commands / "sudo"
@@ -725,6 +737,8 @@ if sources is None:
         packages = {{arg for arg in args[args.index("install")+1:] if not arg.startswith("-")}}
         assert packages == {{"cmake", "ninja-build", "libsdl3-dev", "libx11-dev", "weston", "xauth", "xvfb"}}, packages
         (root / "window-packages").touch()
+        for name in ("libvulkan1", "libvulkan-dev"):
+            (root / name).write_text("runner")
     sys.exit(0)
 assert "Dir::Etc::sourceparts=-" in args
 index = Path(sources).read_text()
@@ -746,6 +760,9 @@ if "install" in args:
         if os.environ["FIXTURE_ARCH"] == "amd64":
             assert "APT::Architecture-Variants=amd64v3" in args
     assert "--reinstall" in args
+    for package in packages:
+        name, version = package.split("=")
+        (root / name).write_text(version)
     with (root / "installed").open("a") as output:
         print(*packages, sep=chr(10), file=output)
 """)
@@ -757,6 +774,14 @@ if "install" in args:
         verify.write_text("""#!/bin/sh
 if [ "$1" = --strict ] && [ "$2" = --check ]; then
   test -f "$RUNNER_TEMP/installed" || exit 1
+  if [ "$FIXTURE_MODE" = window ]; then
+    for package in libvulkan1 libvulkan-dev; do
+      if [ "$(cat "$RUNNER_TEMP/$package")" != 1.4.341.0-1 ]; then
+        touch "$RUNNER_TEMP/unverified-pins"
+        exit 1
+      fi
+    done
+  fi
   basename "$3" > "$RUNNER_TEMP/manifest"
 fi
 """)
@@ -768,8 +793,12 @@ fi
                        "RUNNER_TEMP": str(root), "GITHUB_ENV": str(root / "github.env")}
         environment["FIXTURE_SNAPSHOT_AVAILABLE"] = str(int(snapshot_available))
         environment.update(FIXTURE_MODE=mode, FIXTURE_ARCH=arch)
-        result = subprocess.run(["bash", str(self.launcher), arch, mode], cwd=SCRIPTS.parent,
+        result = subprocess.run(["bash", str(late or self.launcher), arch, mode], cwd=SCRIPTS.parent,
                                 env=environment, capture_output=True, text=True)
+        if late:
+            self.assertNotEqual(0, result.returncode)
+            self.assertTrue((root / "unverified-pins").exists())
+            return
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         installed = root / "installed"
         self.assertTrue(installed.is_file())

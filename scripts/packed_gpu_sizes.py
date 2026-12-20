@@ -180,7 +180,7 @@ def collect(feed, digest, rows, *, local_rid=None, before=NO_BASELINE, new_packa
         report["publishes"][rid] = pair["modes"]
     report["comparison"] = None
     if before is not NO_BASELINE:
-        require(isinstance(before, dict) and before.get("schema") == report["schema"]
+        require(isinstance(before, dict) and type(before.get("schema")) is int and before["schema"] == report["schema"]
                 and isinstance(before.get("package"), dict) and before["package"].get("id") == NATIVE,
                 "BASELINE_IDENTITY", schema=before.get("schema") if isinstance(before, dict) else None)
         for field, value in (("package.sha256", before["package"].get("sha256")),

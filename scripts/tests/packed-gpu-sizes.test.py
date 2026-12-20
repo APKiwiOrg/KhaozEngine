@@ -146,10 +146,12 @@ class DesktopSizeTests(unittest.TestCase):
         control = self.report()
         self.assertIsNone(control["comparison"])
         baseline = self.root / "before.json"
-        for field in ("valid", "null", "package.sha256", "manifest_sha256"):
+        for field in ("valid", "null", "schema", "package.sha256", "manifest_sha256"):
             with self.subTest(field=field):
                 before = deepcopy(control)
-                if field == "package.sha256":
+                if field == "schema":
+                    before["schema"] = True
+                elif field == "package.sha256":
                     before["package"]["sha256"] = "x"
                 elif field == "manifest_sha256":
                     before["manifest_sha256"] = "g" * 64
@@ -165,7 +167,7 @@ class DesktopSizeTests(unittest.TestCase):
                 else:
                     self.assertEqual(22, result.returncode, result.stderr)
                     refusal = json.loads(result.stderr)
-                    if field == "null":
+                    if field in ("null", "schema"):
                         self.assertEqual("BASELINE_IDENTITY", refusal["reason"])
                     else:
                         self.assertEqual("BASELINE_DIGEST", refusal["reason"])

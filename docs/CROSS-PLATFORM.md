@@ -990,8 +990,8 @@ leaves `comparison` null. Use `--new-package` only for a known first addition. I
 the entire archive once and gives per-RID costs without inventing a previous app publish.
 For a replacement, add `--before PATH_TO_PREVIOUS_REPORT` to compute signed after-minus-before
 `comparison.delta` values with the same RID and publish coverage. An explicit baseline must
-be a report object with valid lowercase SHA-256 digests for the Native package and feed
-manifest. A JSON `null` baseline fails the comparison.
+be a report object with integer schema 1 and valid lowercase SHA-256 digests for the Native
+package and feed manifest. A Boolean schema or JSON `null` baseline fails the comparison.
 
 For a Jolt comparison, measure two full builds with identical non-physics inputs, build recipes,
 SDKs, compression and publish options. Keep the raw reports and manifests from both runs.

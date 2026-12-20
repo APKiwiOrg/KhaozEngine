@@ -1,5 +1,6 @@
 #include "common/fp_scope.hpp"
 #include "fp_test_environment.hpp"
+#include "tiles_format_replay.hpp"
 #include "tiles_manifest_frame.hpp"
 #include "worlddata/tiles/catalog_rows.hpp"
 #include "worlddata/tiles/manifest_rows.hpp"
@@ -101,7 +102,10 @@ khaoz_tiles_requirement request(khaoz_tiles_operation operation, uint64_t bindin
     return req;
 }
 
-TEST_CASE("AtomicCoverageAndSelectionMatchPublicationContract" * doctest::test_suite("tiles_patch")) {
+} // namespace
+
+namespace khaoz::worlddata::tiles::trace {
+std::vector<std::string> replay_scope() {
     patch_fixture fixture;
     std::vector<std::string> frames;
     const auto record = [&](const version& snapshot, khaoz_tiles_operation operation, khaoz_status status = KHAOZ_OK,
@@ -187,6 +191,14 @@ TEST_CASE("AtomicCoverageAndSelectionMatchPublicationContract" * doctest::test_s
     record(*partial, KHAOZ_TILES_WORLD_IDENTITY);
     fixture.owner.reset();
     record(*first, KHAOZ_TILES_WORLD_IDENTITY);
+    return frames;
+}
+} // namespace khaoz::worlddata::tiles::trace
+
+namespace {
+TEST_CASE("AtomicCoverageAndSelectionMatchPublicationContract" * doctest::test_suite("tiles_patch")) {
+    const auto frames = trace::replay_scope();
+    REQUIRE(frames.size() == 15);
     std::ifstream file("fixtures/tiles/inventory.json", std::ios::binary);
     REQUIRE(file.is_open());
     const std::string inventory{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};

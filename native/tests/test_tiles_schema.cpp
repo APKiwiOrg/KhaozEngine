@@ -1,3 +1,4 @@
+#include "tiles_format_replay.hpp"
 #include "tiles_manifest_frame.hpp"
 
 #include "abi/utf8.hpp"
@@ -16,13 +17,10 @@
 
 #include <doctest/doctest.h>
 
-namespace {
+namespace khaoz::worlddata::tiles::trace {
 
-using namespace khaoz::worlddata;
-using namespace khaoz::worlddata::tiles;
-using namespace khaoz::worlddata::tiles::trace;
-
-void replay_schema(const khaoz::fp::FpScope& scope, std::uint32_t step, std::string input, std::string_view expected) {
+std::string replay_schema(const khaoz::fp::FpScope& scope, std::uint32_t step, std::string input,
+                          std::string_view expected) {
     if (!khaoz::abi::valid_utf8(input))
         throw std::invalid_argument("A catalog schema fixture must contain strict UTF-8.");
     row_reader reader(std::as_bytes(std::span(expected)));
@@ -50,7 +48,16 @@ void replay_schema(const khaoz::fp::FpScope& scope, std::uint32_t step, std::str
         FAIL_CHECK("Schema step ", step, " ordinal ", diff->ordinal, " expected ", describe(diff->expected), " got ",
                    describe(diff->actual));
     }
+    return actual;
 }
+
+} // namespace khaoz::worlddata::tiles::trace
+
+namespace {
+
+using namespace khaoz::worlddata;
+using namespace khaoz::worlddata::tiles;
+using namespace khaoz::worlddata::tiles::trace;
 
 TEST_CASE("CatalogSchemaMatchesFrozenRows" * doctest::test_suite("tiles_schema")) {
     replay_catalog_steps(catalog_phase::constraints, [](const khaoz::fp::FpScope& scope, std::uint32_t step,

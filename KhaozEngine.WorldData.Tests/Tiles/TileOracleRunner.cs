@@ -56,9 +56,28 @@ internal static class TileOracleRunner
         ];
     }
 
-    internal static TileCommand[] Common() => TileOracleInput.Common();
+    internal static TileCommand[] Common(string? root = null) =>
+    [
+        .. TileOracleInput.Common(),
+        .. FormatCases(root ?? FixtureRoot).Concat(LiveOracle.Cases())
+            .Where(c => c.Opcode != TileOpcode.Migration || c.Step == 3001).OrderBy(c => c.Step),
+        .. ResidencyOracle.Cases(),
+    ];
 
-    internal static TileOpcode[] CommonFamilies() => [TileOpcode.Protocol];
+    internal static TileRow[] Portable(TileCommand command)
+    {
+        var rows = Evaluate(command);
+        // Known-source ownership, Dirty and unload refusal belong to the managed writer.
+        return command.Opcode is TileOpcode.Edit or TileOpcode.Unload or TileOpcode.Delete or TileOpcode.Reload
+            ? [rows[1], rows[3], rows[4], rows[5]] : rows;
+    }
+
+    internal static TileOpcode[] CommonFamilies() =>
+    [
+        TileOpcode.Protocol, TileOpcode.Manifest, TileOpcode.Migration, TileOpcode.Metadata, TileOpcode.Region,
+        TileOpcode.Catalog, TileOpcode.Live, TileOpcode.Identity, TileOpcode.Edit, TileOpcode.Unload,
+        TileOpcode.Delete, TileOpcode.Reload,
+    ];
 
     internal static TileCommand[] FormatCases(string root)
     {
@@ -123,12 +142,9 @@ internal static class TileOracleRunner
         foreach (TileCommand command in TileOracleInput.W0cCases())
             yield return command;
         foreach (TileCommand command in FormatCases(root))
-            yield return command;
-        foreach (TileCommand command in LiveOracle.Cases())
-            yield return command;
+            if (command.Opcode == TileOpcode.Migration && command.Step != 3001)
+                yield return command;
         foreach (TileCommand command in PublicationOracle.Cases())
-            yield return command;
-        foreach (TileCommand command in ResidencyOracle.Cases())
             yield return command;
         foreach (TileCommand command in BridgeCases())
             yield return command;
@@ -183,8 +199,11 @@ internal static class TileOracleRunner
     internal static bool OriginalReadback(TileCommand command) =>
         command.Opcode is TileOpcode.Metadata or TileOpcode.Region || command.Step is 2002 or 3001;
 
-    internal static string[] PendingSides(TileCommand command) =>
+    internal static string[] ExecutingSides(TileCommand command) =>
+        command.Opcode == TileOpcode.Protocol ? ["managed", "native"] :
         IsBridge(command) ? ["managed-contract", "managed-bridge"] :
+        command.Opcode is TileOpcode.Edit or TileOpcode.Unload or TileOpcode.Delete or TileOpcode.Reload
+            ? ["managed", "native-patch"] :
         command.Opcode == TileOpcode.Identity ? ["managed", "native-identity"] :
         command.Opcode == TileOpcode.Scope ? ["managed-contract", "native-patch"] :
         command.Opcode == TileOpcode.Live ? ["managed", "native-live"] :
@@ -241,7 +260,7 @@ internal static class TileOracleRunner
 
     internal static string Hash(ReadOnlySpan<byte> bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
 
-    private static string HashFrames(IEnumerable<byte[]> frames)
+    internal static string HashFrames(IEnumerable<byte[]> frames)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         foreach (byte[] frame in frames)

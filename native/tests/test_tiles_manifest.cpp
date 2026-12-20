@@ -1,3 +1,4 @@
+#include "tiles_format_replay.hpp"
 #include "tiles_manifest_frame.hpp"
 
 #include "common/fp_scope.hpp"
@@ -62,7 +63,12 @@ void add_header(manifest_frame& rows, const manifest& m) {
         }
 }
 
-void check_row(const khaoz::fp::FpScope& scope, std::uint32_t step, manifest_input input, std::string_view expected) {
+} // namespace
+
+namespace khaoz::worlddata::tiles::trace {
+
+std::string replay_header(const khaoz::fp::FpScope& scope, std::uint32_t step, manifest_input input,
+                          std::string_view expected) {
     manifest decoded;
     refusal_detail detail;
     const auto status = parse_manifest_header(scope, input, decoded, detail);
@@ -92,7 +98,12 @@ void check_row(const khaoz::fp::FpScope& scope, std::uint32_t step, manifest_inp
         FAIL_CHECK("Manifest step ", step, " at ordinal ", mismatch->ordinal, " expected ",
                    describe(mismatch->expected), " got ", describe(mismatch->actual));
     }
+    return bytes;
 }
+
+} // namespace khaoz::worlddata::tiles::trace
+
+namespace {
 
 TEST_CASE("ManifestHeaderMatchesFrozenOriginalAndMigratedRows" * doctest::test_suite("tiles_manifest")) {
     std::ifstream stream("fixtures/tiles/inventory.json", std::ios::binary);
@@ -102,11 +113,11 @@ TEST_CASE("ManifestHeaderMatchesFrozenOriginalAndMigratedRows" * doctest::test_s
         return object.find(key, json::duplicate_policy::refuse, json::name_matching::exact).value;
     };
     REQUIRE(json::reader::read(inventory, [&](const khaoz::fp::FpScope& scope, json::node root) {
-        const auto pending = find(root, "pending");
-        REQUIRE(pending.kind() == json::value_kind::array);
+        const auto common = find(root, "common");
+        REQUIRE(common.kind() == json::value_kind::array);
         std::uint32_t next = 2001;
         bool migrated = false;
-        pending.for_each_element([&](std::size_t, json::node entry) {
+        common.for_each_element([&](std::size_t, json::node entry) {
             const auto text = find(entry, "nativeInput");
             if (text.kind() == json::value_kind::missing)
                 return;
@@ -127,7 +138,7 @@ TEST_CASE("ManifestHeaderMatchesFrozenOriginalAndMigratedRows" * doctest::test_s
                 migrated = true;
             }
             const auto expected = unhex(find(entry, "expected").string());
-            check_row(scope, step, {tag, text.string(), "world.json"}, expected);
+            replay_header(scope, step, {tag, text.string(), "world.json"}, expected);
         });
         CHECK(next == 2043);
         CHECK(migrated);

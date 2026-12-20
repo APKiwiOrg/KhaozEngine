@@ -1,0 +1,109 @@
+#include "tiles_format_replay.hpp"
+
+#include "common/fp_scope.hpp"
+#include "tiles_manifest_frame.hpp"
+#include "worlddata/tiles/byte_codec.hpp"
+
+#include <iostream>
+#include <sstream>
+
+namespace khaoz::worlddata::tiles::trace {
+namespace {
+std::string fixture(const char* name) {
+    std::ifstream file(std::string("fixtures/tiles/") + name, std::ios::binary);
+    REQUIRE(file.is_open());
+    return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+}
+
+std::string digest(std::string_view bytes) { return digest_hex(sha256(std::as_bytes(std::span(bytes)))); }
+
+json::node member(json::node value, std::string_view key) {
+    const auto result = value.find(key, json::duplicate_policy::refuse, json::name_matching::exact);
+    REQUIRE(result.status == json::lookup_status::found);
+    return result.value;
+}
+
+std::pair<std::size_t, std::string> scope_frames(json::node inventory) {
+    const auto frames = replay_scope();
+    REQUIRE(frames.size() == 15);
+    std::string bytes;
+    std::size_t count = 0;
+    member(inventory, "pending").for_each_element([&](std::size_t, json::node entry) {
+        if (member(entry, "opcode").number_text() != "10")
+            return;
+        REQUIRE(member(entry, "step").number_text() == std::to_string(9001 + count));
+        REQUIRE(unhex(member(entry, "input").string()) == std::string(1, static_cast<char>(count + 1)));
+        const auto expected = unhex(member(entry, "expected").string());
+        row_reader reader(std::as_bytes(std::span(expected)));
+        compare_frame(read_frame(reader), frames.at(count));
+        reader.end();
+        bytes += frames.at(count++);
+    });
+    REQUIRE(count == frames.size());
+    return {count, digest(bytes)};
+}
+
+} // namespace
+
+void row_sink::append(const tile_command& step, const std::string& actual) {
+    compare_frame(step.expected, actual);
+    auto& [count, data] = families[step.input.opcode];
+    ++count;
+    data += actual;
+    bytes += actual;
+    digests += "step " + std::to_string(step.input.step) + " " + digest(actual) + "\n";
+}
+
+TEST_CASE("TileWorld commands match the frozen portable trace" * doctest::test_suite("tiles_trace")) {
+    const auto inputs = fixture("tiles.trace");
+    const auto golden = fixture("tiles.expected");
+    const auto inventory = fixture("inventory.json");
+    const auto commands = read_commands(std::as_bytes(std::span(inputs)));
+    const auto frames = read_rows(std::as_bytes(std::span(golden)));
+    REQUIRE_FALSE(commands.empty());
+    REQUIRE(commands.size() == frames.size());
+    row_sink sink;
+    std::pair<std::size_t, std::string> kernel;
+    const bool parsed = json::reader::read(inventory, [&](const fp::FpScope& scope, json::node root) {
+        const auto entries = member(root, "common");
+        REQUIRE(entries.size() == commands.size());
+        const auto canonical = member(root, "residencyCanonical");
+        entries.for_each_element([&](std::size_t i, json::node entry) {
+            const auto& input = commands.at(i);
+            CAPTURE(input.step);
+            REQUIRE(member(entry, "step").number_text() == std::to_string(input.step));
+            REQUIRE(member(entry, "opcode").number_text() == std::to_string(input.opcode));
+            REQUIRE(frames.at(i).step == input.step);
+            REQUIRE((i == 0 || input.step > commands[i - 1].step));
+            replay_format({scope, input, frames.at(i), entry, canonical}, sink);
+        });
+        kernel = scope_frames(root);
+    });
+    REQUIRE(parsed);
+
+    const std::array required{1U, 3U, 4U, 5U, 6U, 7U, 8U, 9U, 11U, 12U, 13U, 14U};
+    REQUIRE(sink.families.size() == required.size());
+    std::ostringstream receipt;
+    receipt << R"(KETT {"schema":)" << schema << R"(,"inventory":")" << digest(inventory)
+            << R"(","side":"native","case":"worlddata.TilesTrace","families":{)";
+    for (const auto opcode : required) {
+        const auto& [count, data] = sink.families.at(opcode);
+        REQUIRE(count > 0);
+        const auto hash = digest(data);
+        sink.digests += "family " + std::to_string(opcode) + " " + hash + "\n";
+        if (opcode != required.front())
+            receipt << ',';
+        receipt << '"' << opcode << R"(":{"count":)" << count << R"(,"digest":")" << hash << R"("})";
+    }
+    const auto all = digest(sink.bytes);
+    sink.digests += "all " + all + "\n";
+    REQUIRE(sink.digests == fixture("tiles.sha256"));
+    std::ofstream output("tiles.actual.bin", std::ios::binary | std::ios::trunc);
+    output << sink.bytes;
+    output.close();
+    REQUIRE(output.good());
+    receipt << R"(},"all":")" << all << R"(","kernel":{"10":{"count":)" << kernel.first << R"(,"digest":")"
+            << kernel.second << R"("}},"companions":{"scope":"passed"}})";
+    std::cout << receipt.str() << '\n';
+}
+} // namespace khaoz::worlddata::tiles::trace

@@ -9,15 +9,18 @@ import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
 
+from native_stage import domain_set
+
 ROOT = Path(__file__).resolve().parents[2]
 LOADER_PROJECT = "KhaozEngine.Native.Tests/KhaozEngine.Native.Tests.csproj"
 SHOWCASE_PROJECT = "KhaozEngine.Showcase.Tests/KhaozEngine.Showcase.Tests.csproj"
+WORLD_PROJECT = "KhaozEngine.WorldData.Tests/KhaozEngine.WorldData.Tests.csproj"
 REQUIRED_SUITES = {
     LOADER_PROJECT: "loader",
     "KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj": "managed-render-steep",
     "KhaozEngine.TileWorld.Tests/KhaozEngine.TileWorld.Tests.csproj": "managed-tileworld",
     SHOWCASE_PROJECT: "showcase-physics",
-    "KhaozEngine.WorldData.Tests/KhaozEngine.WorldData.Tests.csproj": "managed-worlddata",
+    WORLD_PROJECT: "managed-worlddata",
 }
 JOBS = ("build", "physics")
 
@@ -41,7 +44,16 @@ def managed_projects(root, job=None):
     return [project for project, label in projects.items() if job in (None, label)]
 
 
-def run_managed_tests(projects, library, fixtures=None):
+def run_managed_tests(projects, library, fixtures=None, *, job="build"):
+    cache = (fixtures or library) / "CMakeCache.txt"
+    if job == "build" and (fixtures or cache.exists()):
+        entries = [line.partition("=")[2] for line in cache.read_text(encoding="utf-8").splitlines()
+                   if line.startswith("KHAOZ_NATIVE_DOMAINS:STRING=")]
+        if len(entries) != 1:
+            raise ValueError("Expected the fixture build's KHAOZ_NATIVE_DOMAINS cache entry")
+        if "worlddata" in domain_set(entries[0]) and (
+                projects.count(WORLD_PROJECT) != 1 or REQUIRED_SUITES.get(WORLD_PROJECT) != "managed-worlddata"):
+            raise ValueError("Worlddata requires the registered WorldData project and suite")
     if not projects:
         return
 
@@ -74,7 +86,7 @@ def main():
         projects = managed_projects(ROOT, args.job)
         if projects:
             (ROOT / "local-feed").mkdir(exist_ok=True)
-        run_managed_tests(projects, args.library, args.fixtures)
+        run_managed_tests(projects, args.library, args.fixtures, job=args.job)
     except (OSError, subprocess.CalledProcessError, ET.ParseError, KeyError, ValueError) as error:
         parser.exit(1, f"Managed native tests refused: {error}\n")
 

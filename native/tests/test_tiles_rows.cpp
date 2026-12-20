@@ -1,3 +1,4 @@
+#include "tiles_format_replay.hpp"
 #include "tiles_trace_rows.hpp"
 
 #include "worlddata/tiles/byte_codec.hpp"
@@ -28,15 +29,19 @@ std::string fixture(const char* path) {
 
 byte_span as_bytes(std::string_view text) { return std::as_bytes(std::span(text.data(), text.size())); }
 
+void word(std::string& frame, std::uint32_t value) {
+    for (unsigned i = 0; i < 4; ++i)
+        frame.push_back(static_cast<char>((value >> (i * 8u)) & 0xffu));
+}
+
+} // namespace
+
+namespace khaoz::worlddata::tiles::trace {
+
 std::string copy_bytes(byte_span bytes) {
     std::string result(bytes.size(), '\0');
     std::ranges::copy(bytes, std::as_writable_bytes(std::span{result}).begin());
     return result;
-}
-
-void word(std::string& frame, std::uint32_t value) {
-    for (unsigned i = 0; i < 4; ++i)
-        frame.push_back(static_cast<char>((value >> (i * 8u)) & 0xffu));
 }
 
 std::string protocol(const command& input) {
@@ -101,16 +106,21 @@ void compare_frame(const frame& expected, const std::string& actual_bytes) {
          describe(difference->expected), ", got ", describe(difference->actual));
 }
 
+} // namespace khaoz::worlddata::tiles::trace
+
+namespace {
+
 TEST_CASE("TileWorld protocol rows match ordered fields before frame digests" * doctest::test_suite("tiles_rows")) {
     const auto trace = fixture("tiles.trace");
     const auto expected = fixture("tiles.expected");
     const auto commands = read_commands(as_bytes(trace));
     const auto rows = read_rows(as_bytes(expected));
-    REQUIRE(commands.size() == 2);
+    REQUIRE(std::ranges::count(commands, 1U, &command::opcode) == 2);
+    REQUIRE(commands.size() >= 2);
     REQUIRE(rows.size() == commands.size());
 
     std::string frames, digests;
-    for (std::size_t i = 0; i < commands.size(); ++i) {
+    for (std::size_t i = 0; i < 2; ++i) {
         const auto& input = commands[i];
         REQUIRE(input.step == i + 1);
         const auto actual = protocol(input);
@@ -120,8 +130,9 @@ TEST_CASE("TileWorld protocol rows match ordered fields before frame digests" * 
         frames += actual;
     }
     const auto digest = tiles::digest_hex(sha256(as_bytes(frames)));
-    digests.append("family 1 ").append(digest).append("\nall ").append(digest).append("\n");
-    CHECK(fixture("tiles.sha256") == digests);
+    const auto golden = fixture("tiles.sha256");
+    CHECK(golden.starts_with(digests));
+    CHECK(golden.find("\nfamily 1 " + digest + "\n") != std::string::npos);
     CHECK_FALSE(fixture("format1/cases.json").empty());
 }
 
@@ -142,7 +153,7 @@ TEST_CASE("TileWorld readers refuse corrupted framing" * doctest::test_suite("ti
     }
     SUBCASE("trailing data") {
         const auto rows = read_rows(as_bytes(expected));
-        REQUIRE(rows.size() == 2);
+        REQUIRE(rows.size() >= 2);
         const auto& row = rows.front();
         auto frame_bytes = copy_bytes(row.bytes);
         frame_bytes.push_back('\0');
@@ -153,7 +164,7 @@ TEST_CASE("TileWorld readers refuse corrupted framing" * doctest::test_suite("ti
     }
     SUBCASE("missing middle field identifies both sides of the first discontinuity") {
         const auto rows = read_rows(as_bytes(expected));
-        REQUIRE(rows.size() == 2);
+        REQUIRE(rows.size() >= 2);
         const auto& frame = rows[0];
         REQUIRE(frame.fields.size() == 14);
         const auto payload = frame.fields[6].bytes;
@@ -183,7 +194,7 @@ TEST_CASE("TileWorld readers refuse corrupted framing" * doctest::test_suite("ti
     }
     SUBCASE("malformed payloads retain the exact field location and bytes") {
         const auto rows = read_rows(as_bytes(expected));
-        REQUIRE(rows.size() == 2);
+        REQUIRE(rows.size() >= 2);
         REQUIRE(rows[0].fields.size() == 14);
         REQUIRE(rows[1].fields.size() == 2);
         const auto offset = [&](byte_span payload) {
@@ -219,7 +230,7 @@ TEST_CASE("TileWorld readers refuse corrupted framing" * doctest::test_suite("ti
     SUBCASE("row comparison reports a decoded mismatch before a later parse error") {
         const auto rows = read_rows(as_bytes(expected));
         const auto commands = read_commands(as_bytes(trace));
-        REQUIRE(rows.size() == 2);
+        REQUIRE(rows.size() >= 2);
         REQUIRE(commands.size() == rows.size());
         const auto& row = rows.front();
         REQUIRE(row.fields.size() == 14);

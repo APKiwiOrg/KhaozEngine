@@ -1,5 +1,6 @@
 #include "common/fp_scope.hpp"
 #include "fp_test_environment.hpp"
+#include "tiles_format_replay.hpp"
 #include "tiles_manifest_frame.hpp"
 #include "worlddata/store/document_registry.hpp"
 #include "worlddata/tiles/byte_codec.hpp"
@@ -254,9 +255,9 @@ TEST_CASE("CompletedEmptySelectionDoesNotAdmitHeldPrefixOrAnotherBinding" * doct
     CHECK(store.read(first, 2) == digest);
 }
 
-void check_success(identity_store& store, const RetainedLease& held, const trace::frame& frame,
-                   std::optional<float> yaw, std::string_view lower,
-                   std::span<const khaoz_tiles_hash_case> pairs = {}) {
+std::string check_success(identity_store& store, const RetainedLease& held, const trace::frame& frame,
+                          std::optional<float> yaw, std::string_view lower,
+                          std::span<const khaoz_tiles_hash_case> pairs = {}) {
     trace::manifest_frame actual;
     actual.number(1, trace::field_type::f32, yaw);
     actual.text(2, lower);
@@ -264,10 +265,11 @@ void check_success(identity_store& store, const RetainedLease& held, const trace
     actual.digest(4, store.read(held, 2));
     actual.digest(5, store.read(held, 3, pairs));
     const auto bytes = actual.encode(frame.step);
-    CHECK_FALSE(trace::first_difference(frame, std::as_bytes(std::span(bytes))).has_value());
+    trace::compare_frame(frame, bytes);
+    return bytes;
 }
 
-void check_live_identity(identity_store& store, const trace::frame& frame, std::string_view payload) {
+std::string check_live_identity(identity_store& store, const trace::frame& frame, std::string_view payload) {
     manifest header;
     header.format_version = 1;
     header.plane_count = 1;
@@ -318,8 +320,8 @@ void check_live_identity(identity_store& store, const trace::frame& frame, std::
         actual.signed_word(7, store.refusal.rx);
         actual.signed_word(8, store.refusal.rz);
         auto bytes = actual.encode(frame.step);
-        CHECK_FALSE(trace::first_difference(frame, std::as_bytes(std::span(bytes))).has_value());
-        return;
+        trace::compare_frame(frame, bytes);
+        return bytes;
     }
     std::shared_ptr<const version> snapshot;
     REQUIRE(acquire_leased_version(held.token, snapshot) == KHAOZ_OK);
@@ -336,9 +338,9 @@ void check_live_identity(identity_store& store, const trace::frame& frame, std::
         {{{-1, 0}, abc.data(), small.data(), 3, 1},
          {{3, -1}, units.data(), folded.data(), static_cast<uint32_t>(units.size()), 1}}};
     REQUIRE(units.size() == folded.size());
-    check_success(store, held, frame, yaw, lower_text, pairs);
+    auto bytes = check_success(store, held, frame, yaw, lower_text, pairs);
     if (frame.step != 8002)
-        return;
+        return bytes;
     const auto saved = pairs[0];
     pairs[0] = pairs[1];
     CHECK(store.read(held, 1, pairs).empty());
@@ -353,6 +355,7 @@ void check_live_identity(identity_store& store, const trace::frame& frame, std::
     CHECK(store.read(held, 1, pairs).empty());
     CHECK(store.refusal.reason == KHAOZ_TILES_HASH_CASE_MISMATCH);
     CHECK(store.refusal.rx == -1);
+    return bytes;
 }
 
 TEST_CASE("SchemeTwoMatchesFrozenIdentityRows" * doctest::test_suite("tiles_identity")) {
@@ -364,7 +367,7 @@ TEST_CASE("SchemeTwoMatchesFrozenIdentityRows" * doctest::test_suite("tiles_iden
     };
     uint32_t next = 8001;
     REQUIRE(json::reader::read(inventory, [&](const khaoz::fp::FpScope&, json::node root) {
-        get(root, "pending").for_each_element([&](size_t, json::node entry) {
+        get(root, "common").for_each_element([&](size_t, json::node entry) {
             if (get(entry, "opcode").number_text() != "9")
                 return;
             REQUIRE(get(entry, "step").number_text() == std::to_string(next));
@@ -380,19 +383,25 @@ TEST_CASE("SchemeTwoMatchesFrozenIdentityRows" * doctest::test_suite("tiles_iden
             CAPTURE(frame.step);
             REQUIRE(frame.step == next++);
             REQUIRE(reader.remaining().empty());
-            identity_store store;
-            if (frame.step != 8001)
-                return check_live_identity(store, frame, input);
-            store.original(input);
-            RetainedLease original, held;
-            auto revision = store.retain(original);
-            REQUIRE(store.attach(original, 0, revision, canonical_a) == 0);
-            store.begin();
-            store.finish();
-            store.retain(held);
-            check_success(store, held, frame, std::nullopt, hex_hash(canonical_a));
+            trace::replay_identity(frame, input);
         });
     }));
     CHECK(next == 8008);
 }
 } // namespace
+
+namespace khaoz::worlddata::tiles::trace {
+std::string replay_identity(const frame& row, std::string_view input) {
+    identity_store store;
+    if (row.step != 8001)
+        return check_live_identity(store, row, input);
+    store.original(input);
+    RetainedLease original, held;
+    const auto revision = store.retain(original);
+    REQUIRE(store.attach(original, 0, revision, canonical_a) == 0);
+    store.begin();
+    store.finish();
+    store.retain(held);
+    return check_success(store, held, row, std::nullopt, hex_hash(canonical_a));
+}
+} // namespace khaoz::worlddata::tiles::trace

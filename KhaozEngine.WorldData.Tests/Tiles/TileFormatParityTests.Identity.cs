@@ -23,7 +23,13 @@ public sealed partial class TileFormatParityTests
     public void IdentitiesMatchFrozenSchemeTwoRows(uint step)
     {
         var command = Case(step);
-        TileOracleTests.CheckPending(command);
+        TileOracleTests.CheckFixture(command);
+        ReplayIdentity(command);
+    }
+
+    internal static TileRowFrame ReplayIdentity(TileCommand command)
+    {
+        uint step = command.Step;
         if (step == 8001)
         {
             string raw = TileOracleRunner.Hash(command.Payload);
@@ -42,8 +48,7 @@ public sealed partial class TileFormatParityTests
             Assert.Empty(reader.CopyRegion(default).Region.Objects);
             Assert.Same(region, reader.EnsureLoaded(default));
             Assert.NotEqual(unloaded, reader.Identity(KHAOZ_TILES_IDENTITY_WORLD));
-            CompareIdentities(command, reader.Identity, canonical, null);
-            return;
+            return CompareIdentities(command, reader.Identity, canonical, null);
         }
 
         using var store = new IdentityStore();
@@ -56,9 +61,8 @@ public sealed partial class TileFormatParityTests
             store.Publish(doc, null, TileReadScope.Full);
             var failure = Assert.Throws<TileWorldException>(() => store.Read(KHAOZ_TILES_IDENTITY_WORLD));
             Assert.Equal(key, failure.Region);
-            AssertRows(command, [new(6, TileFieldType.U32, (uint)failure.Reason!.Value),
+            return TileOracleTests.AssertRows(command, [new(6, TileFieldType.U32, (uint)failure.Reason!.Value),
                 new(7, TileFieldType.I32, (uint)key.Rx), new(8, TileFieldType.I32, unchecked((uint)key.Rz))]);
-            return;
         }
 
         var catalog = TileWorldCatalogs.LoadJson("""
@@ -74,13 +78,13 @@ public sealed partial class TileFormatParityTests
         string lower = doc.UnloadedRegionHashes[key].ToLowerInvariant();
         doc.UnloadedRegionHashes[key] = "changed after capture";
         var yaw = TileCatalogRows.Decode(image.Catalog).Archetypes[1].Value.YawOffsetDegrees;
-        CompareIdentities(command, store.Read, lower, BitConverter.SingleToUInt32Bits(yaw));
+        return CompareIdentities(command, store.Read, lower, BitConverter.SingleToUInt32Bits(yaw));
     }
 
-    private static void CompareIdentities(TileCommand input, Func<khaoz_tiles_identity_kind, string> read,
+    private static TileRowFrame CompareIdentities(TileCommand input, Func<khaoz_tiles_identity_kind, string> read,
         string lower, uint? yaw)
     {
-        AssertRows(input, [
+        return TileOracleTests.AssertRows(input, [
             new(1, TileFieldType.F32, yaw.GetValueOrDefault(), Present: yaw.HasValue),
             TileRow.String(2, TileFieldType.Utf8, lower),
             new(3, TileFieldType.Sha256, Bytes: Convert.FromHexString(read(KHAOZ_TILES_IDENTITY_WORLD))),

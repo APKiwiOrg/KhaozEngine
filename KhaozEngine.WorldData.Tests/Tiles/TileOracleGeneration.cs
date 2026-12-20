@@ -53,11 +53,11 @@ public sealed class TileOracleGeneration
         SourceInventory.VerifyExcerpts(source, File.ReadAllText(Path.Combine(root, SourceInventory.WitnessFile)));
         Assert.Null(TileOracleDependencies.Check());
 
-        TileCommand[] common = TileOracleRunner.Common();
+        TileCommand[] common = TileOracleRunner.Common(fixtures);
         TileCommand[] pending = TileOracleRunner.Pending(fixtures).ToArray();
         CheckInventory(common, pending);
 
-        TileRowFrame[] frames = common.Select(Frame).ToArray();
+        TileRowFrame[] frames = common.Select(command => Frame(command, portable: true)).ToArray();
         byte[] trace = Stream(common.Length, writer =>
         {
             foreach (TileCommand command in common)
@@ -253,8 +253,8 @@ public sealed class TileOracleGeneration
             originalReadback = new
             {
                 executingSides = new[] { "managed-original", "native-format" },
-                steps = pending.Where(TileOracleRunner.OriginalReadback).Select(command => command.Step),
-                catalogSteps = pending.Where(TileOracleRunner.CatalogReadback).Select(command => command.Step),
+                steps = common.Where(TileOracleRunner.OriginalReadback).Select(command => command.Step),
+                catalogSteps = common.Where(TileOracleRunner.CatalogReadback).Select(command => command.Step),
                 catalogFiles = cases.RootElement.EnumerateArray()
                     .Where(row => row.TryGetProperty("catalog", out _) && row.TryGetProperty("fileHex", out _))
                     .Select(row => new { step = row.GetProperty("step").GetUInt32(), raw = row.GetProperty("fileHex").GetString() }),
@@ -262,23 +262,50 @@ public sealed class TileOracleGeneration
                 orderedFileMerge = new { duplicateStep = duplicate.GetProperty("step").GetUInt32(), third,
                     sha256 = TileOracleRunner.Hash(File.ReadAllBytes(Path.Combine(fixtures, "format1", third))) },
             },
-            common = common.Select(command => new
+            companions = new
             {
-                step = command.Step,
-                opcode = (uint)command.Opcode,
-                executingSides = new[] { "managed", "native" },
-                input = Convert.ToHexStringLower(command.Payload),
-            }),
-            pending = pending.Select(command => new
-            {
-                step = command.Step,
-                opcode = (uint)command.Opcode,
-                executingSides = TileOracleRunner.PendingSides(command),
-                nativeInput = TileOracleRunner.NativeHeaderInput(command),
-                liveCanonical = command.Opcode == TileOpcode.Live ? LiveOracle.Canonical(command.Step) : null,
-                input = Convert.ToHexStringLower(command.Payload),
-                expected = Convert.ToHexStringLower(Frame(command).Bytes),
-            }),
+                managed = new
+                {
+                    callbacks = "TileTraceTests.TileTraceMatchesGolden",
+                    residency = "TileTraceTests.TileTraceMatchesGolden",
+                    selection = "TileBridgeTests.EqualCatalogsSwitchClearAndReselectOnOneLineage",
+                    capture = "TileBridgeTests.FailedCaptureCannotServeAnOldMatchOrReplayTheCommittedBase",
+                    unchanged = "TileBridgeTests.UnchangedReaderFinishesWhileTheSlowWriterHoldsTheGate",
+                    retirement = "TileBridgeTests.RetirementBetweenComparisonAndBorrowRetriesTheNewPublication",
+                    directEdit = "TileBridgeTests.CleanSaveDoesNotHideDirectChangesAndNarrowReadsCannotExpandThroughAFullHit",
+                    height = "TileBridgeTests.HeightOnlyBorrowStillDeniesCopyAndIdentityAfterNullMarkerRepair",
+                    recapture = "TileBridgeTests.MatchingRecaptureAdoptsThePendingGenerationExactlyOnce",
+                    adoption = "TileBridgeTests.FailedAdoptionKeepsTheCommitPendingUntilTheNextReadFinishesItOnce",
+                    repair = "TileBridgeTests.FurtherEditAfterFailureKeepsTheSwitchedCatalogAndOldBorrowSeparate",
+                    sparse = "TileBridgeTests.KnownOnlyDeletionSurvivesScopedAdoptionAndFailedFullCapture",
+                    reload = "TileResidencyTests.KeyedReloadRequiresHeaderAndRemovesTheAdoptedSourceWithResidencyCause",
+                    layout = "TileLayoutTests.RecordsMatchC11Layout",
+                    refusal = "TilePatchTests.PartialHeightRefusalRetainsFieldAcrossShortRetryAndReleasesEvenWhenTranslationFails",
+                    lineage = "TilePatchTests.EqualGenerationsAndEqualCatalogsDoNotSubstituteForRetainedOwner",
+                    missing = "TileFormatParityTests.ReuseAndMissPrecedeFileIoAndFailedLoadKeepsThePublishedBody",
+                    owner = "TileFormatParityTests.DuplicateOwnerWinsBeforeBrokenThirdCatalog",
+                },
+                native = new
+                {
+                    scope = "TilesPatch", format = "TilesFormat", restart = "TilesCatalogFailure",
+                    layout = "TilesLayout", refusal = "TilesWire",
+                },
+            },
+            residencyCanonical = new[] { ResidencyOracle.Canonical(1), ResidencyOracle.Canonical(9) },
+            common = common.Select(Entry),
+            pending = pending.Select(Entry),
+        };
+
+        static object Entry(TileCommand command) => new
+        {
+            step = command.Step,
+            opcode = (uint)command.Opcode,
+            executingSides = TileOracleRunner.ExecutingSides(command),
+            nativeInput = TileOracleRunner.NativeHeaderInput(command),
+            liveCanonical = command.Opcode == TileOpcode.Live ? LiveOracle.Canonical(command.Step) : null,
+            liveInput = command.Opcode == TileOpcode.Live ? Convert.ToHexStringLower(Frame(command).Bytes.AsSpan(4)) : null,
+            input = Convert.ToHexStringLower(command.Payload),
+            expected = Convert.ToHexStringLower(Frame(command).Bytes),
         };
         string json = JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true, NewLine = "\n", DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull }) + "\n";
         Assert.DoesNotContain('\r', json);
@@ -298,9 +325,9 @@ public sealed class TileOracleGeneration
         Assert.All(all, command => Assert.True(TileOracleRunner.InFamily(command.Step, command.Opcode)));
     }
 
-    private static TileRowFrame Frame(TileCommand command)
+    private static TileRowFrame Frame(TileCommand command, bool portable = false)
     {
-        TileRow[] rows = TileOracleRunner.Evaluate(command);
+        TileRow[] rows = portable ? TileOracleRunner.Portable(command) : TileOracleRunner.Evaluate(command);
         using var buffer = new MemoryStream();
         using var writer = new BinaryWriter(buffer);
         writer.Write(command.Step);

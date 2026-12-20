@@ -62,13 +62,25 @@ public sealed class TileResidencyTests
     public void TrackedSourceMatchesFrozenResidencyRows(uint step)
     {
         var command = Assert.Single(Cases(), item => item.Step == step);
-        TileOracleTests.CheckPending(command);
+        TileOracleTests.CheckFixture(command);
+        ReplayResidency(command, publish: false);
+    }
+
+    internal static TileRowFrame ReplayResidency(TileCommand command, bool publish)
+    {
+        uint step = command.Step;
         using var files = new TileFormatParityTests.ManifestFile([]);
         var source = Open(files.Directory);
         var doc = source.Document;
         var journal = doc.StartTileTracking();
         Assert.Same(journal, doc.StartTileTracking());
-        Capture(journal, doc, TileReadScope.Full).Adopt();
+        using var mirror = publish ? doc.NativeMirror : null;
+        if (publish)
+        {
+            using var initial = TileNativeMirror.Read(doc, null, TileReadScope.Full);
+            Assert.Equal((uint)KHAOZ_TILES_UNLOADED, initial.Admit(KHAOZ_TILES_MEMBERSHIP, A).membership);
+        }
+        else Capture(journal, doc, TileReadScope.Full).Adopt();
         TileRegion? deleted = null;
         TileWorldRefusal? reason = null;
         RegionCoord? refusedRegion = null;
@@ -130,6 +142,21 @@ public sealed class TileResidencyTests
         Assert.Equal(source.IsKnown(A) && region is null ? Replace : Clear, entry.Source);
         Assert.Equal(command.Payload.Contains(Move) || command.Payload.Contains(Delete)
             ? KHAOZ_WORLDSTORE_EDIT : KHAOZ_WORLDSTORE_RESIDENCY, entry.Cause);
+        if (!publish) return actual;
+
+        using var read = TileNativeMirror.Read(doc, null, TileReadScope.Full);
+        var header = read.CopyManifestForTests();
+        var membership = read.Admit(KHAOZ_TILES_MEMBERSHIP, A);
+        bool loaded = membership.membership == (uint)KHAOZ_TILES_RESIDENT;
+        int? x = loaded ? Assert.Single(read.CopyRegion(A).Markers).X : null;
+        int? indexed = header.Markers.SingleOrDefault(m => m.Name == "gate")?.X;
+        string? hash = header.Regions.SingleOrDefault(r => r.Rx == A.Rx && r.Rz == A.Rz)?.Hash;
+        return TileRowCodec.EncodeFrame(step, [
+            new(2, TileFieldType.Bool, loaded ? 1u : 0u),
+            new(4, TileFieldType.I32, (uint)x.GetValueOrDefault(), Present: x.HasValue),
+            new(5, TileFieldType.I32, (uint)indexed.GetValueOrDefault(), Present: indexed.HasValue),
+            TileRow.String(6, TileFieldType.Utf8, hash),
+        ]);
     }
 
     [Fact]

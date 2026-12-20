@@ -78,7 +78,7 @@ public sealed class TileOracleTests
         TileCommand[] commands = TileRowCodec.ReadCommands(Fixture("tiles.trace"));
         TileRowFrame[] expected = TileRowCodec.ReadRows(Fixture("tiles.expected"));
         TileOracleRunner.CheckSteps(TileOracleRunner.Common(), commands, expected);
-        TileRowFrame[] actual = commands.Select(command => TileRowCodec.EncodeFrame(command.Step, TileOracleRunner.Evaluate(command))).ToArray();
+        TileRowFrame[] actual = commands.Select(command => TileRowCodec.EncodeFrame(command.Step, TileOracleRunner.Portable(command))).ToArray();
         Assert.All(expected.Select((frame, i) => (frame, i)),
             row => Assert.Null(TileRowCodec.FirstDifference(row.frame, actual[row.i])));
         Assert.Equal(File.ReadAllText(Path.Combine(TileOracleRunner.FixtureRoot, "tiles.sha256")),
@@ -162,7 +162,7 @@ public sealed class TileOracleTests
     [InlineData(1005u)]
     [InlineData(1006u)]
     public void W0cWitnessMatchesFrozenRows(uint step) =>
-        CheckPending(Assert.Single(TileOracleRunner.Pending(TileOracleRunner.FixtureRoot), command => command.Step == step));
+        CheckFixture(Assert.Single(TileOracleRunner.Pending(TileOracleRunner.FixtureRoot), command => command.Step == step));
 
     [Theory]
     [InlineData("duplicate")]
@@ -189,12 +189,12 @@ public sealed class TileOracleTests
                 break;
             case "missing":
                 trace = trace[..(header + commandSize)];
-                trace[28] = 1;
+                System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(trace.AsSpan(28), 1);
                 break;
             case "extra":
                 trace = [.. trace, .. trace[header..(header + commandSize)]];
-                trace[28] = 3;
-                trace[header + 2 * commandSize] = 3;
+                System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(trace.AsSpan(28), (uint)expected.Length + 1);
+                trace[^commandSize] = 3;
                 break;
             case "reordered":
                 trace = [.. trace[..header], .. trace[(header + commandSize)..], .. trace[header..(header + commandSize)]];
@@ -204,26 +204,56 @@ public sealed class TileOracleTests
             TileOracleRunner.CheckSteps(TileOracleRunner.Common(), TileRowCodec.ReadCommands(trace), expected));
     }
 
-    internal static void CheckPending(TileCommand command)
+    internal static TileRowFrame AssertEncoded(TileCommand command, byte[] fields)
+    {
+        byte[] frame = new byte[sizeof(uint) + fields.Length];
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(frame, command.Step);
+        fields.CopyTo(frame, sizeof(uint));
+        return CompareFrame(command, TileRowCodec.DecodeFrame(frame));
+    }
+
+    internal static TileRowFrame AssertRows(TileCommand command, TileRow[] actual) =>
+        CompareFrame(command, TileRowCodec.EncodeFrame(command.Step, actual));
+
+    private static TileRowFrame CompareFrame(TileCommand command, TileRowFrame actual)
+    {
+        var expected = TileRowCodec.EncodeFrame(command.Step, TileOracleRunner.Evaluate(command));
+        Assert.Null(TileRowCodec.FirstDifference(expected, actual));
+        return actual;
+    }
+
+    internal static void CheckFixture(TileCommand command)
     {
         using var inventory = JsonDocument.Parse(Fixture("inventory.json"));
-        JsonElement pending = Assert.Single(inventory.RootElement.GetProperty("pending").EnumerateArray(),
+        JsonElement entry = Assert.Single(inventory.RootElement.GetProperty("pending").EnumerateArray()
+            .Concat(inventory.RootElement.GetProperty("common").EnumerateArray()),
             row => row.GetProperty("step").GetUInt32() == command.Step);
-        Assert.Equal((uint)command.Opcode, pending.GetProperty("opcode").GetUInt32());
-        Assert.Equal(TileOracleRunner.PendingSides(command),
-            pending.GetProperty("executingSides").EnumerateArray().Select(side => side.GetString()));
-        Assert.Equal(command.Payload, Convert.FromHexString(pending.GetProperty("input").GetString()!));
+        CheckFixture(command, entry);
+    }
+
+    internal static void CheckFixture(TileCommand command, JsonElement entry)
+    {
+        Assert.Equal(command.Step, entry.GetProperty("step").GetUInt32());
+        Assert.Equal((uint)command.Opcode, entry.GetProperty("opcode").GetUInt32());
+        Assert.Equal(TileOracleRunner.ExecutingSides(command),
+            entry.GetProperty("executingSides").EnumerateArray().Select(side => side.GetString()));
+        Assert.Equal(command.Payload, Convert.FromHexString(entry.GetProperty("input").GetString()!));
         string? nativeInput = TileOracleRunner.NativeHeaderInput(command);
         if (nativeInput is null)
-            Assert.False(pending.TryGetProperty("nativeInput", out _));
+            Assert.False(entry.TryGetProperty("nativeInput", out _));
         else
-            Assert.Equal(nativeInput, pending.GetProperty("nativeInput").GetString());
+            Assert.Equal(nativeInput, entry.GetProperty("nativeInput").GetString());
         if (command.Opcode == TileOpcode.Live && LiveOracle.Canonical(command.Step) is { } canonical)
-            Assert.Equal(canonical, pending.GetProperty("liveCanonical").GetString());
+            Assert.Equal(canonical, entry.GetProperty("liveCanonical").GetString());
         else
-            Assert.False(pending.TryGetProperty("liveCanonical", out _));
-        TileRowFrame expected = TileRowCodec.DecodeFrame(Convert.FromHexString(pending.GetProperty("expected").GetString()!));
-        Assert.Null(TileRowCodec.FirstDifference(expected, TileRowCodec.EncodeFrame(command.Step, TileOracleRunner.Evaluate(command))));
+            Assert.False(entry.TryGetProperty("liveCanonical", out _));
+        TileRowFrame expected = TileRowCodec.DecodeFrame(Convert.FromHexString(entry.GetProperty("expected").GetString()!));
+        var actual = TileRowCodec.EncodeFrame(command.Step, TileOracleRunner.Evaluate(command));
+        Assert.Null(TileRowCodec.FirstDifference(expected, actual));
+        if (command.Opcode == TileOpcode.Live)
+            Assert.Equal(actual.Bytes[4..], Convert.FromHexString(entry.GetProperty("liveInput").GetString()!));
+        else
+            Assert.False(entry.TryGetProperty("liveInput", out _));
     }
 
     private static byte[] Fixture(string name) => File.ReadAllBytes(Path.Combine(TileOracleRunner.FixtureRoot, name));

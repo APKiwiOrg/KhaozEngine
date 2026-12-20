@@ -72,7 +72,7 @@ public sealed unsafe class TilePatchTests
     {
         var commands = PublicationOracle.Cases();
         Assert.Equal(15, commands.Length);
-        Assert.All(commands, TileOracleTests.CheckPending);
+        Assert.All(commands, TileOracleTests.CheckFixture);
     }
 
     [NativeFact]

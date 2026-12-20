@@ -1,3 +1,4 @@
+#include "tiles_format_replay.hpp"
 #include "tiles_manifest_frame.hpp"
 
 #include "common/fp_scope.hpp"
@@ -48,7 +49,12 @@ std::string refusal_frame(std::uint32_t step, const refusal_detail& r, khaoz_sta
     return rows.encode(step);
 }
 
-void replay_region(const khaoz::fp::FpScope& scope, std::uint32_t step, std::string input, std::string_view expected) {
+} // namespace
+
+namespace khaoz::worlddata::tiles::trace {
+
+std::string replay_region(const khaoz::fp::FpScope& scope, std::uint32_t step, std::string input,
+                          std::string_view expected) {
     row_reader reader(std::as_bytes(std::span(expected)));
     const auto wanted = read_frame(reader);
     reader.end();
@@ -120,7 +126,12 @@ void replay_region(const khaoz::fp::FpScope& scope, std::uint32_t step, std::str
         FAIL_CHECK("Region step ", step, " ordinal ", diff->ordinal, " expected ", describe(diff->expected), " got ",
                    describe(diff->actual));
     }
+    return actual;
 }
+
+} // namespace khaoz::worlddata::tiles::trace
+
+namespace {
 
 TEST_CASE("RawRegionMatchesFrozenRows" * doctest::test_suite("tiles_regions")) {
     std::ifstream stream("fixtures/tiles/inventory.json", std::ios::binary);
@@ -131,7 +142,7 @@ TEST_CASE("RawRegionMatchesFrozenRows" * doctest::test_suite("tiles_regions")) {
     };
     REQUIRE(json::reader::read(inventory, [&](const khaoz::fp::FpScope& scope, json::node root) {
         std::uint32_t next = 5001;
-        get(root, "pending").for_each_element([&](std::size_t, json::node entry) {
+        get(root, "common").for_each_element([&](std::size_t, json::node entry) {
             if (get(entry, "opcode").number_text() != "6")
                 return;
             const auto step = next++;

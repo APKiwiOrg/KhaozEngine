@@ -12,6 +12,7 @@ using KhaozEngine.Tests.WorldData.Tiles.Oracle;
 using KhaozEngine.TileWorld;
 using Xunit;
 using static KhaozEngine.Tests.WorldData.Tiles.Oracle.MetadataOracle;
+using static KhaozEngine.Tests.WorldData.TileOracleTests;
 
 namespace KhaozEngine.Tests.WorldData;
 
@@ -27,11 +28,16 @@ public sealed partial class TileFormatParityTests
     public void OriginalExportsMatchFrozenRows(uint step)
     {
         var command = Case(step);
-        TileOracleTests.CheckPending(command);
+        TileOracleTests.CheckFixture(command);
+        ReplayOriginal(command);
+    }
+
+    internal static TileRowFrame ReplayOriginal(TileCommand command)
+    {
+        uint step = command.Step;
         if (command.Opcode == TileOpcode.Region)
         {
-            CompareRegion(command, native: true);
-            return;
+            return CompareRegion(command, native: true);
         }
         bool migration = command.Opcode == TileOpcode.Migration;
         using var fixture = new ManifestFile(migration ? command.Payload[1..] : command.Payload);
@@ -44,20 +50,17 @@ public sealed partial class TileFormatParityTests
             if (failure is OriginalOperationFailure { Reason: khaoz_tiles_input_failure.KHAOZ_TILES_NULL_REFERENCE })
             {
                 AssertInputFailure(failure, khaoz_tiles_input_failure.KHAOZ_TILES_NULL_REFERENCE);
-                AssertRows(command, ManifestOracle.Refused(untyped: 5));
-                return;
+                return AssertRows(command, ManifestOracle.Refused(untyped: 5));
             }
             Assert.IsNotType<NullReferenceException>(failure);
             if (failure is OriginalOperationFailure)
             {
                 AssertInputFailure(failure, khaoz_tiles_input_failure.KHAOZ_TILES_UNICODE_DECODE);
-                AssertRows(command, ManifestOracle.Refused(untyped: ManifestOracle.UnicodeDecodeFailure));
-                return;
+                return AssertRows(command, ManifestOracle.Refused(untyped: ManifestOracle.UnicodeDecodeFailure));
             }
             if (failure.GetType() == typeof(InvalidOperationException))
                 Assert.Throws<InvalidOperationException>(() => TileMigrationAdapter.Prepare(fixture.Path, options));
-            AssertRows(command, MetadataRefusal(failure, fixture.Path));
-            return;
+            return AssertRows(command, MetadataRefusal(failure, fixture.Path));
         }
         Assert.NotNull(reader);
         var copy = reader.CopyManifest();
@@ -67,7 +70,7 @@ public sealed partial class TileFormatParityTests
         if (command.Opcode == TileOpcode.Metadata)
         {
             byte[] expected = TileRowCodec.Encode(TileOracleRunner.Evaluate(command));
-            Assert.Equal(expected, (copy.Rows with { SourceName = "world.json" }).Encode());
+            var observed = AssertEncoded(command, (copy.Rows with { SourceName = "world.json" }).Encode());
             if (step == 4001)
             {
                 copy.Rows.Manifest.Markers[0].Tags!.Clear();
@@ -84,13 +87,13 @@ public sealed partial class TileFormatParityTests
                 Assert.Equal(new[] { "b", "a", "b" }, owned.Clearance!.Rules[0].SubjectTags);
                 Assert.Equal(expected, (reader.CopyManifest().Rows with { SourceName = "world.json" }).Encode());
             }
-            return;
+            return observed;
         }
         var rows = new List<TileRow>();
         AddHeader(rows, copy.Rows.Manifest);
         if (migration)
             ManifestOracle.AddPrepared(rows, Encoding.UTF8.GetString(TileMigrationAdapter.Prepare(fixture.Path, options).Utf8));
-        AssertRows(command, rows.ToArray());
+        return AssertRows(command, rows.ToArray());
     }
 
     private static void AssertInputFailure(Exception failure, khaoz_tiles_input_failure expected)
@@ -135,7 +138,13 @@ public sealed partial class TileFormatParityTests
     public void CatalogSchemaMatchesFrozenRows(uint step)
     {
         TileCommand command = Case(step);
-        TileOracleTests.CheckPending(command);
+        TileOracleTests.CheckFixture(command);
+        ReplaySchema(command);
+    }
+
+    internal static TileRowFrame ReplaySchema(TileCommand command)
+    {
+        uint step = command.Step;
         string json = CatalogSchemaOracle.Decode(command.Payload);
         Assert.Equal(command.Payload, Encoding.UTF8.GetBytes(json));
         if (step == 6116)
@@ -146,16 +155,14 @@ public sealed partial class TileFormatParityTests
         {
             Assert.IsType<InvalidOperationException>(failure);
             Assert.Throws<InvalidOperationException>(() => TileWorldCatalogs.LoadJson(json, CatalogSchemaOracle.Source));
-            AssertRows(command, CatalogSchemaOracle.UnicodeFailure());
-            return;
+            return AssertRows(command, CatalogSchemaOracle.UnicodeFailure());
         }
         if (failure is null && report!.IsValid)
         {
             Assert.Empty(report.Findings);
             if (step is 6001 or 6119)
                 _ = TileWorldCatalogs.LoadJson(json, CatalogSchemaOracle.Source);
-            AssertRows(command, CatalogSchemaOracle.Rows(null, null, null, 0, null, null));
-            return;
+            return AssertRows(command, CatalogSchemaOracle.Rows(null, null, null, 0, null, null));
         }
 
         var refused = Assert.Throws<TileWorldException>(() => TileWorldCatalogs.LoadJson(json, CatalogSchemaOracle.Source));
@@ -175,7 +182,7 @@ public sealed partial class TileFormatParityTests
         {
             S(173, finding.InstanceLocation), S(174, finding.Keyword), S(175, finding.PropertyName),
         }).ToList();
-        AssertRows(command, CatalogSchemaOracle.Rows((uint)refused.Reason!.Value, refused.SourceName, refused.Field,
+        return AssertRows(command, CatalogSchemaOracle.Rows((uint)refused.Reason!.Value, refused.SourceName, refused.Field,
             (byte)(refused.InnerException is JsonException ? 1 : 0), refused.SchemaFields?.ToList(), findings));
     }
 
@@ -202,7 +209,13 @@ public sealed partial class TileFormatParityTests
     private static void CompareCatalog(uint step, bool native = false)
     {
         TileCommand command = Case(step);
-        TileOracleTests.CheckPending(command);
+        TileOracleTests.CheckFixture(command);
+        ReplayCatalog(command, native);
+    }
+
+    internal static TileRowFrame ReplayCatalog(TileCommand command, bool native)
+    {
+        uint step = command.Step;
         int length = (int)command.Word(0);
         bool files = command.Payload[4] != 0;
         byte[] first = command.Payload[5..(5 + length)], second = command.Payload[(5 + length)..];
@@ -244,8 +257,7 @@ public sealed partial class TileFormatParityTests
         if (failure is NullReferenceException or OriginalOperationFailure)
         {
             if (native) AssertInputFailure(failure, khaoz_tiles_input_failure.KHAOZ_TILES_NULL_REFERENCE);
-            AssertRows(command, CatalogOracle.NullEntry());
-            return;
+            return AssertRows(command, CatalogOracle.NullEntry());
         }
         if (failure is not null)
         {
@@ -256,18 +268,17 @@ public sealed partial class TileFormatParityTests
                 if (e.Reason == TileWorldRefusal.CatalogJsonMalformed) Assert.IsAssignableFrom<JsonException>(e.InnerException);
                 var findings = e.SchemaFindings?.SelectMany(f => new[]
                     { S(173, f.InstanceLocation), S(174, f.Keyword), S(175, f.PropertyName) }).ToList();
-                AssertRows(command, CatalogSchemaOracle.Rows(reason, Relative(e.SourceName), e.Field,
+                return AssertRows(command, CatalogSchemaOracle.Rows(reason, Relative(e.SourceName), e.Field,
                     (byte)(e.InnerException is JsonException ? 1 : 0), e.SchemaFields?.ToList(), findings));
             }
             else
             {
                 Assert.Null(e.InnerException);
-                AssertRows(command, CatalogOracle.Failure(reason, Relative(e.SourceName)!, e.MaterialId, e.MaterialName,
+                return AssertRows(command, CatalogOracle.Failure(reason, Relative(e.SourceName)!, e.MaterialId, e.MaterialName,
                     Relative(e.FirstSourceName), e.ArchetypeId, (int?)e.CollisionKind, e.SurfaceIndex, e.CollisionBoxIndex,
                     e.Field, e.Value, e.MinField, e.MaxField, e.Minimum, e.Maximum, e.CompanionMaterialId,
                     e.CompanionMaterialName, e.FromDegrees, e.ToDegrees, e.FromIsDefault, e.ToIsDefault));
             }
-            return;
         }
         if (reader is not null)
         {
@@ -293,9 +304,10 @@ public sealed partial class TileFormatParityTests
             snapshot.Materials.Select(row => row with { SourceName = Relative(row.SourceName)! }).ToArray(),
             snapshot.Archetypes.Select(row => row with { SourceName = Relative(row.SourceName)! }).ToArray());
         var expected = TileRowCodec.Encode(TileOracleRunner.Evaluate(command));
-        Assert.Equal(expected, rows.Encode());
+        var observed = AssertEncoded(command, rows.Encode());
         Assert.Equal(expected, TileCatalogRows.Decode(expected).Encode());
         Assert.Throws<InvalidDataException>(() => TileCatalogRows.Decode(expected[..^1]));
+        return observed;
     }
 
     [Fact]
@@ -336,13 +348,19 @@ public sealed partial class TileFormatParityTests
     public void OriginalManifestMatchesFrozenRows(uint step)
     {
         TileCommand command = Case(step);
-        TileOracleTests.CheckPending(command);
+        TileOracleTests.CheckFixture(command);
+        ReplayHeader(command);
+    }
+
+    internal static TileRowFrame ReplayHeader(TileCommand command)
+    {
+        uint step = command.Step;
         using var fixture = new ManifestFile(command.Payload);
         var options = new TileWorldLoadOptions();
 
         var rows = new List<TileRow>();
         Exception? failure = Record.Exception(() => AddHeader(rows, TileWorldFile.ReadManifest(fixture.Directory, options)));
-        AssertRows(command, failure is null ? rows.ToArray() : Refusal(failure, fixture.Path));
+        var observed = AssertRows(command, failure is null ? rows.ToArray() : Refusal(failure, fixture.Path));
 
         // Only root names are decoded at admission. Native binding checks the remaining text.
         if (step is 2039 or 2040 || failure is ArgumentException || failure is TileWorldException
@@ -362,6 +380,7 @@ public sealed partial class TileFormatParityTests
             Assert.Equal(fixture.Path, prepared.SourceName);
             Assert.Equal(Encoding.UTF8.GetBytes(File.ReadAllText(fixture.Path)), prepared.Utf8);
         }
+        return observed;
     }
 
     public static IEnumerable<object[]> RegionSteps() => TileOracleRunner.FormatCases(TileOracleRunner.FixtureRoot)
@@ -372,11 +391,11 @@ public sealed partial class TileFormatParityTests
     public void RawRegionMatchesFrozenRows(uint step)
     {
         var command = Case(step);
-        TileOracleTests.CheckPending(command);
+        TileOracleTests.CheckFixture(command);
         CompareRegion(command, native: false);
     }
 
-    private static void CompareRegion(TileCommand command, bool native)
+    private static TileRowFrame CompareRegion(TileCommand command, bool native)
     {
         uint step = command.Step;
         int end = 4 + (int)command.Word(0);
@@ -395,15 +414,13 @@ public sealed partial class TileFormatParityTests
             if (failure is NullReferenceException or OriginalOperationFailure { Reason: khaoz_tiles_input_failure.KHAOZ_TILES_NULL_REFERENCE })
             {
                 if (native) AssertInputFailure(failure, khaoz_tiles_input_failure.KHAOZ_TILES_NULL_REFERENCE);
-                AssertRows(command, RegionOracle.Refused(null, untyped: RegionOracle.NullReference));
-                return;
+                return AssertRows(command, RegionOracle.Refused(null, untyped: RegionOracle.NullReference));
             }
             if (failure is InvalidOperationException)
             {
                 if (native) AssertInputFailure(failure, khaoz_tiles_input_failure.KHAOZ_TILES_INVALID_OPERATION);
                 else Assert.IsType<InvalidOperationException>(failure);
-                AssertRows(command, RegionOracle.Refused(null, untyped: RegionOracle.InvalidOperation));
-                return;
+                return AssertRows(command, RegionOracle.Refused(null, untyped: RegionOracle.InvalidOperation));
             }
             var e = Assert.IsType<TileWorldException>(failure);
             Assert.Equal(path, e.SourceName);
@@ -412,13 +429,12 @@ public sealed partial class TileFormatParityTests
             {
                 null => 0, JsonException => 1, FormatException => 5, _ => throw failure,
             };
-            AssertRows(command, RegionOracle.Refused((uint)e.Reason.Value, e.Region is { } r
+            return AssertRows(command, RegionOracle.Refused((uint)e.Reason.Value, e.Region is { } r
                 ? new ManifestOracle.Region { Rx = r.Rx, Rz = r.Rz } : null, e.Field,
                 e.ActualHash, e.ExpectedHash, e.ActualRegion?.Rx, e.ActualRegion?.Rz,
                 e.ActualPlaneCount, e.ExpectedPlaneCount, e.ObjectId, e.ArchetypeId, e.MarkerName,
                 e.Tile?.X, e.Tile?.Z, e.Tile?.Plane, e.Plane, e.PlaneCount, e.LayerName,
                 e.ActualByteCount, e.ExpectedByteCount, cause));
-            return;
         }
 
         Assert.NotNull(region);
@@ -430,7 +446,7 @@ public sealed partial class TileFormatParityTests
             Assert.Equal(TileWorldHash.OfWorld(detached), reader.Identity(khaoz_tiles_identity_kind.KHAOZ_TILES_IDENTITY_WORLD));
         }
         byte[] expected = TileRowCodec.Encode(TileOracleRunner.Evaluate(command));
-        Assert.Equal(expected, TileRegionRows.Stage(region).Encode());
+        var observed = AssertEncoded(command, TileRegionRows.Stage(region).Encode());
         var decoded = TileRegionRows.Decode(expected);
         Assert.Throws<InvalidDataException>(() => TileRegionRows.Decode(expected[..^1]));
         Assert.Equal(expected, decoded.Encode());
@@ -442,6 +458,7 @@ public sealed partial class TileFormatParityTests
             Assert.Equal(new short[4096], decoded.Region.Planes[2].Heights);
             Assert.NotEqual(command.Payload[end..], TileRegionFile.WriteCanonical(decoded.Region));
         }
+        return observed;
     }
 
     [Fact]
@@ -473,7 +490,7 @@ public sealed partial class TileFormatParityTests
     public void IndexedMetadataMatchesFrozenRows(uint step)
     {
         TileCommand command = Case(step);
-        TileOracleTests.CheckPending(command);
+        TileOracleTests.CheckFixture(command);
         using var fixture = new ManifestFile(command.Payload);
         TileWorldSource? source = null;
         Exception? failure = Record.Exception(() => { source = TileWorldSource.Open(fixture.Directory); });
@@ -643,10 +660,12 @@ public sealed partial class TileFormatParityTests
     [InlineData(3002u)]
     [InlineData(3003u)]
     [InlineData(3004u)]
-    public void MigrationBoundaryMatchesFrozenOrderAndCallbackIdentity(uint step)
+    public void MigrationBoundaryMatchesFrozenOrderAndCallbackIdentity(uint step) => ReplayMigration(step);
+
+    internal static void ReplayMigration(uint step)
     {
         TileCommand command = Case(step);
-        TileOracleTests.CheckPending(command);
+        TileOracleTests.CheckFixture(command);
         using var fixture = new ManifestFile(command.Payload[1..]);
         var sentinel = new JsonException();
         TileWorldLoadOptions options = Options(command.Payload[0], sentinel);
@@ -740,12 +759,6 @@ public sealed partial class TileFormatParityTests
             Assert.IsAssignableFrom<JsonException>(refused.InnerException);
         return ManifestOracle.Refused((uint)refused.Reason.Value, refused.Field, refused.FormatVersion,
             refused.SupportedFormatVersion, refused.PlaneCount, refused.TileSize, refused.MigrationFrom, refused.MigrationTo);
-    }
-
-    private static void AssertRows(TileCommand command, TileRow[] actual)
-    {
-        var expected = TileRowCodec.EncodeFrame(command.Step, TileOracleRunner.Evaluate(command));
-        Assert.Null(TileRowCodec.FirstDifference(expected, TileRowCodec.EncodeFrame(command.Step, actual)));
     }
 
     private static void AddHeader(List<TileRow> rows, TileWorldManifest m) => ManifestOracle.AddHeader(rows, new()

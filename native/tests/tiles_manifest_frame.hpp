@@ -104,7 +104,7 @@ template <class Replay> void replay_catalog_steps(catalog_phase phase, Replay re
     };
     REQUIRE(json::reader::read(inventory, [&](const khaoz::fp::FpScope& scope, json::node root) {
         std::uint32_t next = phase == catalog_phase::typed ? 6201U : 6001U;
-        get(root, "pending").for_each_element([&](std::size_t, json::node entry) {
+        get(root, "common").for_each_element([&](std::size_t, json::node entry) {
             if (get(entry, "opcode").number_text() != "7")
                 return;
             const auto sides = get(entry, "executingSides");

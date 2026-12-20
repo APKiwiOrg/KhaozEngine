@@ -58,9 +58,7 @@ internal static class ResidencyOracle
                     throw new InvalidOperationException();
             }
         }
-        string canonical = indexed == 1
-            ? """{"rx":0,"rz":0,"planes":[null],"objects":[],"markers":[{"name":"gate","x":1,"z":2,"plane":0,"tags":["north"]}]}"""
-            : """{"rx":0,"rz":0,"planes":[null],"objects":[],"markers":[{"name":"gate","x":9,"z":2,"plane":0,"tags":["north"]}]}""";
+        string canonical = Canonical(indexed);
         string hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)));
         return
         [
@@ -75,4 +73,8 @@ internal static class ResidencyOracle
             new(9, TileFieldType.I32, 0, Present: refused),
         ];
     }
+
+    internal static string Canonical(uint indexed) => indexed == 1
+            ? """{"rx":0,"rz":0,"planes":[null],"objects":[],"markers":[{"name":"gate","x":1,"z":2,"plane":0,"tags":["north"]}]}"""
+            : """{"rx":0,"rz":0,"planes":[null],"objects":[],"markers":[{"name":"gate","x":9,"z":2,"plane":0,"tags":["north"]}]}""";
 }

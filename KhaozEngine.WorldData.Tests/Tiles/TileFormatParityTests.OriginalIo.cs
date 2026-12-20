@@ -94,7 +94,7 @@ public sealed partial class TileFormatParityTests
     public void DuplicateOwnerWinsBeforeBrokenThirdCatalog()
     {
         var command = Case(6202);
-        TileOracleTests.CheckPending(command);
+        TileOracleTests.CheckFixture(command);
         using var directory = new ManifestFile("""{"formatVersion":1,"id":"catalogs"}"""u8.ToArray());
         using var reader = TileOriginalReader.Read(directory.Directory, null);
         int split = 5 + (int)command.Word(0);
@@ -160,7 +160,7 @@ public sealed partial class TileFormatParityTests
         Assert.Equal(new uint[] { 4001, 5105, 6201, 6205 },
             readback.GetProperty("materializationSteps").EnumerateArray().Select(id => id.GetUInt32()));
         var command = Case(5105);
-        TileOracleTests.CheckPending(command);
+        TileOracleTests.CheckFixture(command);
         int end = 4 + (int)command.Word(0);
         var manifest = JsonNode.Parse(command.Payload[4..end])!;
         var other = new RegionCoord(1, 0);

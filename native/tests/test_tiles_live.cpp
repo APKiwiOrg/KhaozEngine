@@ -1,4 +1,5 @@
 #include "common/fp_scope.hpp"
+#include "tiles_format_replay.hpp"
 #include "tiles_manifest_frame.hpp"
 #include "worlddata/tiles/catalog_rows.hpp"
 #include "worlddata/tiles/live_input.hpp"
@@ -15,12 +16,10 @@
 
 #include <doctest/doctest.h>
 
-namespace {
-using namespace khaoz::worlddata;
-using namespace khaoz::worlddata::tiles;
+namespace khaoz::worlddata::tiles::trace {
 
-void replay_live(const khaoz::fp::FpScope& scope, std::uint32_t step, std::string_view bytes,
-                 std::optional<std::string_view> canonical) {
+std::string replay_live(const khaoz::fp::FpScope& scope, std::uint32_t step, std::string_view bytes,
+                        std::optional<std::string_view> canonical) {
     live_view input;
     const live_region_view item{{0, 0}, bytes, canonical};
     if (step == 7001 || step == 7010)
@@ -40,7 +39,7 @@ void replay_live(const khaoz::fp::FpScope& scope, std::uint32_t step, std::strin
         const auto& header = required_row(patch.header);
         CHECK(file_text(header.id) == "");
         CHECK(header.clearance_action == block_action::clear);
-        CHECK(encode_manifest_rows(header) == bytes);
+        return encode_manifest_rows(header);
     } else if (input.catalog) {
         REQUIRE(patch.catalog.has_value());
         const auto& rows = required_row(patch.catalog).rows();
@@ -48,7 +47,7 @@ void replay_live(const khaoz::fp::FpScope& scope, std::uint32_t step, std::strin
         CHECK(rows.material_index.contains(9));
         CHECK(rows.materials[0].id == 2);
         CHECK(rows.archetype_index.contains(u"oak"));
-        CHECK(encode_catalog_rows(rows) == bytes);
+        return encode_catalog_rows(rows);
     } else {
         REQUIRE(patch.regions.size() == 1);
         const auto& result = patch.regions.front();
@@ -64,9 +63,15 @@ void replay_live(const khaoz::fp::FpScope& scope, std::uint32_t step, std::strin
             CHECK_FALSE(body.markers_covered);
             CHECK_FALSE(result.canonical.has_value());
         }
-        CHECK(encode_region_rows(body) == bytes);
+        return encode_region_rows(body);
     }
 }
+
+} // namespace khaoz::worlddata::tiles::trace
+
+namespace {
+using namespace khaoz::worlddata;
+using namespace khaoz::worlddata::tiles;
 
 TEST_CASE("TrustedRowsMatchFrozenInputs" * doctest::test_suite("tiles_live")) {
     std::ifstream file("fixtures/tiles/inventory.json", std::ios::binary);
@@ -77,7 +82,7 @@ TEST_CASE("TrustedRowsMatchFrozenInputs" * doctest::test_suite("tiles_live")) {
     };
     REQUIRE(json::reader::read(inventory, [&](const khaoz::fp::FpScope& scope, json::node root) {
         std::uint32_t next = 7001;
-        get(root, "pending").for_each_element([&](std::size_t, json::node entry) {
+        get(root, "common").for_each_element([&](std::size_t, json::node entry) {
             if (get(entry, "opcode").number_text() != "8")
                 return;
             const auto step = next++;
@@ -103,7 +108,8 @@ TEST_CASE("TrustedRowsMatchFrozenInputs" * doctest::test_suite("tiles_live")) {
             } else {
                 REQUIRE(payload.kind() == json::value_kind::missing);
             }
-            replay_live(scope, step, std::string_view(expected).substr(4), canonical);
+            const auto rows = std::string_view(expected).substr(4);
+            CHECK(trace::replay_live(scope, step, rows, canonical) == rows);
         });
         CHECK(next == 7011);
     }));

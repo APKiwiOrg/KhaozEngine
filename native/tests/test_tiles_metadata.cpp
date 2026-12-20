@@ -1,3 +1,4 @@
+#include "tiles_format_replay.hpp"
 #include "tiles_manifest_frame.hpp"
 
 #include "common/fp_scope.hpp"
@@ -115,7 +116,12 @@ void check_marker_encodings(std::string_view rows) {
     CHECK_FALSE(copy.find_marker("\xef\xbf\xbd").has_value());
 }
 
-void replay_metadata(const khaoz::fp::FpScope& scope, std::uint32_t step, std::string text, std::string_view expected) {
+} // namespace
+
+namespace khaoz::worlddata::tiles::trace {
+
+std::string replay_metadata(const khaoz::fp::FpScope& scope, std::uint32_t step, std::string text,
+                            std::string_view expected) {
     row_reader reader(std::as_bytes(std::span(expected)));
     const auto wanted = read_frame(reader);
     reader.end();
@@ -162,7 +168,12 @@ void replay_metadata(const khaoz::fp::FpScope& scope, std::uint32_t step, std::s
         FAIL_CHECK("Metadata step ", step, " at ordinal ", diff->ordinal, " expected ", show(diff->expected), " got ",
                    show(diff->actual));
     }
+    return actual;
 }
+
+} // namespace khaoz::worlddata::tiles::trace
+
+namespace {
 
 TEST_CASE("IndexedMetadataMatchesFrozenRows" * doctest::test_suite("tiles_metadata")) {
     std::ifstream stream("fixtures/tiles/inventory.json", std::ios::binary);
@@ -172,9 +183,9 @@ TEST_CASE("IndexedMetadataMatchesFrozenRows" * doctest::test_suite("tiles_metada
         return object.find(key, json::duplicate_policy::refuse, json::name_matching::exact).value;
     };
     REQUIRE(json::reader::read(inventory, [&](const khaoz::fp::FpScope& scope, json::node root) {
-        const auto pending = get(root, "pending");
+        const auto common = get(root, "common");
         std::uint32_t next = 4001;
-        pending.for_each_element([&](std::size_t, json::node entry) {
+        common.for_each_element([&](std::size_t, json::node entry) {
             if (get(entry, "opcode").number_text() != "5")
                 return;
             const auto step = next++;

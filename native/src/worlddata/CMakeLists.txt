@@ -78,6 +78,8 @@ set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_terrain_field.cpp" "${PROJECT_SOURCE_DIR}/tests/test_terrain_queries.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_terrain_scatter.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_wire.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_format.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_tiles_trace.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/tiles_format_replay.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_identity.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_patch.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_live.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_catalog.cpp"
@@ -132,6 +134,8 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_metadata.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_regions.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_format.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_trace.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/tiles_format_replay.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_identity.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_patch.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_live.cpp"
@@ -157,7 +161,10 @@ if(BUILD_TESTING)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/tiles/${fixture}"
                        "${PROJECT_BINARY_DIR}/fixtures/tiles/${fixture}" COPYONLY)
     endforeach()
-    set_tests_properties(worlddata.TilesRows PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    add_test(NAME worlddata.TilesTrace COMMAND "${CMAKE_COMMAND}"
+        "-Dtest_executable=$<TARGET_FILE:khaoz_native_tests>"
+        -P "${PROJECT_SOURCE_DIR}/tests/check-tiles-trace.cmake")
+    set_tests_properties(worlddata.TilesRows worlddata.TilesTrace PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     khaoz_add_doctest(worlddata.TilesHandles 6 --test-suite=tiles_handles)
     khaoz_add_doctest(worlddata.TilesManifest 3 --test-suite=tiles_manifest)
     khaoz_add_doctest(worlddata.TilesMetadata 3 --test-suite=tiles_metadata)

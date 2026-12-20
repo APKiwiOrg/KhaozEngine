@@ -1460,6 +1460,14 @@ Math calls preserve those controls and may raise IEEE status flags. The managed
 [committed math trace digest](../KhaozEngine.WorldData.Tests/Goldens/math.trace.sha256) on all four
 shipping RIDs.
 
+On each shipping RID, `worlddata.TilesTrace` and [TileTraceMatchesGolden](../KhaozEngine.WorldData.Tests/Tiles/TileTraceTests.cs)
+replay the [same TileWorld commands](tests/fixtures/tiles/inventory.json). Both compare fields before
+hashing the ordered result frames. Resident transitions share membership, live and indexed marker
+positions and unloaded hashes. The managed runner also checks source ownership, dirty state, unload
+refusals and migration callbacks. Native publication and admission contracts have a separate digest
+because they have no managed file-format equivalent. The test gates validate the single `KETT`
+record attached to each runner and the named companion results before printing the verified record.
+
 The internal JSON reader checks syntax with a [shared token reader](src/worlddata/json/token_reader.cpp)
 before yyjson builds the document. It follows System.Text.Json with comments skipped, trailing
 commas allowed and a maximum depth of 64. Only whitespace can separate a property name from its
@@ -1863,8 +1871,8 @@ Both jobs set `KE_NATIVE_TESTS=1` and use the filter
 The staged Jolt canary must pass. The Linux Vulkan candidate
 gate runs cases marked `VulkanFixture=Required` with its dedicated loader fixture. The Linux Vulkan
 candidate step and the macOS `Test: native Metal renderer programs` step require a passing real-bundle
-renderer warm-up. An empty
-registration runs no managed tests. Each listed project must produce a passing, nonempty result
+renderer warm-up. The build job requires the WorldData test project
+when the fixture build includes `worlddata`. Each listed project must produce a passing, nonempty result
 with no skips. Suites with required witnesses check their names in the TRX so a passing unrelated
 case cannot hide an omitted witness.
 

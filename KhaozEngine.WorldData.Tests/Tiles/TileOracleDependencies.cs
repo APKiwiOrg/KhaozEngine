@@ -26,6 +26,7 @@ internal static class TileOracleDependencies
             if (control is null)
             {
                 walker.Root(typeof(TileOracleRunner).FullName!, nameof(TileOracleRunner.Evaluate));
+                walker.Root(typeof(TileOracleRunner).FullName!, nameof(TileOracleRunner.Portable));
                 walker.Root(typeof(TileOracleInput).FullName!, null);
                 walker.Root(typeof(PublicationOracle).FullName!, null);
                 walker.Root(typeof(ResidencyOracle).FullName!, null);

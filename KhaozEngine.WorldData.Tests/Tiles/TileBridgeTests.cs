@@ -39,7 +39,7 @@ public sealed class TileBridgeTests
         khaoz_tiles_admission_reason? denial = null)
     {
         var command = Assert.Single(TileOracleRunner.BridgeCases(), item => item.Step == step);
-        TileOracleTests.CheckPending(command);
+        TileOracleTests.CheckFixture(command);
         var expected = TileRowCodec.EncodeFrame(step, TileOracleRunner.Evaluate(command));
         var actual = TileRowCodec.EncodeFrame(step,
         [

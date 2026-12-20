@@ -1,3 +1,4 @@
+#include "tiles_format_replay.hpp"
 #include "tiles_manifest_frame.hpp"
 
 #include "common/fp_scope.hpp"
@@ -51,7 +52,12 @@ std::string catalog_failure(std::uint32_t step, const refusal_detail& r, khaoz_s
     return rows.encode(step);
 }
 
-void replay_catalog(const khaoz::fp::FpScope& scope, std::uint32_t step, std::string input, std::string_view expected) {
+} // namespace
+
+namespace khaoz::worlddata::tiles::trace {
+
+std::string replay_catalog(const khaoz::fp::FpScope& scope, std::uint32_t step, std::string input,
+                           std::string_view expected) {
     row_reader reader(std::as_bytes(std::span(expected)));
     const auto wanted = read_frame(reader);
     reader.end();
@@ -112,7 +118,12 @@ void replay_catalog(const khaoz::fp::FpScope& scope, std::uint32_t step, std::st
         CHECK(encode_catalog_rows(decoded) == expected.substr(4));
         CHECK_FALSE(decode_catalog_rows(expected.substr(4, expected.size() - 5), decoded));
     }
+    return actual;
 }
+
+} // namespace khaoz::worlddata::tiles::trace
+
+namespace {
 
 TEST_CASE("CatalogSourcesMatchFrozenRows" * doctest::test_suite("tiles_catalog")) {
     replay_catalog_steps(catalog_phase::typed, replay_catalog);

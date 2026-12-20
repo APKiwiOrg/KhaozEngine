@@ -25,7 +25,13 @@ public sealed class TileLiveProjectionTests
     public void ProjectionMatchesFrozenRows(uint step)
     {
         var command = LiveOracle.Cases().Single(c => c.Step == step);
-        TileOracleTests.CheckPending(command);
+        TileOracleTests.CheckFixture(command);
+        ReplayLive(command);
+    }
+
+    internal static TileRowFrame ReplayLive(TileCommand command)
+    {
+        uint step = command.Step;
         var doc = new TileWorldDocument { PlaneCount = 1 };
         TileWorldCatalogs? catalog = null;
         TileReadScope scope = TileReadScope.Full;
@@ -68,9 +74,10 @@ public sealed class TileLiveProjectionTests
         var image = TileLiveImage.Capture(doc, catalog, scope);
         Assert.Equal(TileLiveIssue.None, image.Issue);
         var expected = TileRowCodec.Encode(TileOracleRunner.Evaluate(command));
+        byte[] observed;
         if (step is 7001 or 7010)
         {
-            Assert.Equal(expected, image.Header.ToArray());
+            observed = image.Header.ToArray();
             Assert.Equal(expected, TileManifestRows.Decode(expected).Encode());
         }
         else if (step == 7002)
@@ -78,7 +85,7 @@ public sealed class TileLiveProjectionTests
             var rows = TileCatalogRows.Decode(image.Catalog);
             Assert.Equal(9, Assert.Single(rows.Materials).Key);
             Assert.Equal(2, rows.Materials[0].Value.Id);
-            Assert.Equal(expected, rows.Encode());
+            observed = rows.Encode();
         }
         else
         {
@@ -92,7 +99,7 @@ public sealed class TileLiveProjectionTests
                 Assert.True(region.Canonical.IsEmpty);
                 Assert.Null(Assert.Single(doc.GetRegion(default)!.Markers));
             }
-            Assert.Equal(expected, region.Rows.ToArray());
+            observed = region.Rows.ToArray();
             Assert.Equal(expected, decoded.Encode());
             string? canonical = LiveOracle.Canonical(step);
             Assert.Equal(canonical is not null, region.CanonicalValid);
@@ -101,6 +108,7 @@ public sealed class TileLiveProjectionTests
             if (step == 7008) Assert.NotNull(doc.GetRegion(default)!.Planes[0].Settings);
         }
         Assert.True(image.Matches(doc, catalog, scope));
+        return TileOracleTests.AssertEncoded(command, observed);
     }
 
     private static TileWorldCatalogs EditedCatalog()

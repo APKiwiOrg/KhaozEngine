@@ -253,7 +253,7 @@ TEST_CASE("OriginalRowsMatchFrozenMetadataAndNoncanonicalRegion" * doctest::test
     };
     unsigned checked = 0;
     REQUIRE(json::reader::read(inventory, [&](const khaoz::fp::FpScope&, json::node root) {
-        get(root, "pending").for_each_element([&](size_t, json::node entry) {
+        get(root, "common").for_each_element([&](size_t, json::node entry) {
             auto step = get(entry, "step").number_text();
             if (step != "4001" && step != "5001")
                 return;

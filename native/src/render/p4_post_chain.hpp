@@ -4,8 +4,6 @@
 
 namespace khaoz::render {
 
-class distortion_pass;
-
 class post_uniform_upload final : public recording_pass {
   public:
     post_uniform_upload() : recording_pass(recording_slot::frame_begin) {}
@@ -28,8 +26,8 @@ class post_uniform_upload final : public recording_pass {
 
 class p4_post_chain final : public recording_pass {
   public:
-    p4_post_chain(const post_uniform_upload& uniforms, distortion_pass& distortion)
-        : recording_pass(recording_slot::post_chain), uniforms_(uniforms), distortion_(distortion) {}
+    explicit p4_post_chain(const post_uniform_upload& uniforms)
+        : recording_pass(recording_slot::post_chain), uniforms_(uniforms) {}
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
@@ -55,7 +53,6 @@ class p4_post_chain final : public recording_pass {
                                            std::span<const gfx::resource_binding> bindings);
 
     const post_uniform_upload& uniforms_;
-    distortion_pass& distortion_;
     std::array<draw, 9> draws_{};
     std::size_t draw_count_{};
 };

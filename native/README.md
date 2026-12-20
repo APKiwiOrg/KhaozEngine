@@ -863,22 +863,27 @@ basis and inverse of the original unjittered display matrix. Native rebases posi
 packs the 192-byte field uniform with the display matrix, frame time and clear red depth marker,
 and uploads one instance stream. The field pass clears RG16F to zero and blends additively
 against resolved scene depth. Full uses divisor 2 and Reduced uses 4. Divide each internal extent
-by the divisor with integer truncation and clamp to at least one texel. A new target generation
-or divisor stages the field, framebuffer and both accumulation and apply sets together. Only a
-successful record replaces that group or retires it for an empty queue. Applying the field counts
-as the first ping write, including for edge and blit flips.
+by the divisor with integer truncation and clamp to at least one texel. The field is a named
+pass target. A divisor change replaces it and an empty queue releases it, each with its framebuffer
+and both accumulation and apply sets, in the record's copy of the target cache. Only a successful
+record publishes that copy. Applying the field counts as the first ping write, including for edge
+and blit flips.
 
 Transition settings (kind 8) carry active state, style, cover, reset generation and RGBA.
 An explicit Transition requirement needs active settings and a supported style. A rising
 FrozenCrossfade copies mip zero of the previous resolved color into a single-mip texture
 before the opaque clear. A changed reset generation starts a fresh capture. A new capture
-requires the same target generation that held the last successful frame. Changing bloom,
-sample count or mip allocation replaces the source even at the same dimensions and format.
-An existing snapshot only needs the same internal size and color format. Without a valid
-snapshot the overlay uses black at the requested cover. Positive cover draws an alpha-blended fullscreen pass
-after the display lines. The prepared images include the selected 16-byte transition uniform,
-distortion frame, instances and apply parameters. Only a successful record advances capture
-history and consumes the pending copy.
+requires that every packet prepared since the last successful record kept its target key. Changing
+bloom, sample count or mip allocation replaces the source even at the same dimensions and format.
+An existing snapshot needs every packet prepared since its capture to keep the internal size and
+color format. Both rules follow each prepared packet, recorded or not, because the managed renderer
+replaces its targets while preparing. The images follow successful records only, so a dropped
+packet ends the history and leaves every image in place. Without a valid snapshot the overlay uses
+black at the requested cover. Positive cover draws an alpha-blended fullscreen pass after the
+display lines. The prepared images include the selected 16-byte transition uniform, distortion
+frame, instances and apply parameters. Only a successful record marks the source resolved, advances
+the crossfade state and consumes the pending copy. A refused record releases the snapshot image it
+created.
 
 Bloom allocates two single-mip targets in the chain color format at ceil-half resolution.
 The bright pass reads mip zero because only that level contains the current scene. It releases
@@ -974,10 +979,13 @@ intervening slot. Draws can bind several sets with their individual slot and dyn
 
 Viewport targets, framebuffer aliases and resource sets share a generation keyed by size, color and
 depth formats, sample count, mip allocation, bloom allocation and optional motion, lit visibility and
-ambient outputs. The recorder keeps the last successful generation until all passes finish recording
-against its candidate. A refusal leaves the previous resolved color available for capture if the
-caller returns to the original settings. Passes request framebuffers by attachment handles and sets by name, pipeline layout and bindings. A pass can also
-declare named targets sized from the viewport. Its target descriptions stay fixed for that generation.
+ambient outputs. Each record works on a copy of the target cache that shares every image, framebuffer
+and set with the published cache. Creating, replacing or releasing an entry changes the copy alone,
+and the recorder publishes it after every pass records. A refusal discards the copy, so the published
+cache still records the earlier frame without another allocation and its resolved color still holds
+that frame. Passes request framebuffers by attachment handles and sets by name, pipeline layout and
+bindings. A pass can also declare named targets sized from the viewport. Asking for another
+description replaces the target with the framebuffers and sets built over it.
 A generation change replaces these resources, and GPU commands retain the previous resources through
 submission completion. A pass can keep persistent textures, such as shadow atlases, in its own state.
 Each pass declares which owned handles to abandon during registry shutdown, when the GPU registry

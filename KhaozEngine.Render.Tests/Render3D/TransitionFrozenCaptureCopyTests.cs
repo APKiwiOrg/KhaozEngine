@@ -60,6 +60,22 @@ namespace KhaozEngine.Tests.Render3D
 
             internal void BeginCapture() => _transitions.BeginFrame(Recorded, Resources, _dissolve);
 
+            internal void RecordFrame()
+            {
+                Recorded.Clear();
+                BeginCapture();
+                _transitions.Render(Recorded, Resources, Resources.ModelFB, _dissolve);
+                _transitions.NoteFrameRecorded(Resources);
+            }
+
+            internal bool Uploaded(bool crossfade)
+            {
+                IGpuBuffer buffer = crossfade ? _transitions.CrossfadeBuffer : _transitions.SolidBuffer;
+                foreach (var upload in Recorded.Uploads)
+                    if (ReferenceEquals(upload.Buffer, buffer)) return true;
+                return false;
+            }
+
             internal RenderResources Resources { get; }
 
             internal RecordingGpuCommandList Recorded { get; }
@@ -125,6 +141,24 @@ namespace KhaozEngine.Tests.Render3D
             h.Recorded.Clear();
             h.BeginCapture();
             Assert.Same(h.Resources.ColorTex, Assert.Single(h.Recorded.TextureCopies).Source);
+        }
+
+        /// <summary>
+        /// A snapshot is drawn only while it fits the scene. A resize the snapshot was never rebound for, which a
+        /// refused target binding leaves behind, draws the fallback and copies nothing into the stale image.
+        /// </summary>
+        [Fact]
+        public void AResizedSceneDrawsTheFallbackUntilTheSnapshotIsRebound()
+        {
+            using var h = new CaptureHarness(mipped: false);
+            h.RecordFrame();
+            Assert.True(h.Uploaded(crossfade: true));
+
+            h.Resources.Resize(W + 8, H, mipped: false, sampleCount: 1, bloomEnabled: false, hdrColor: false);
+            h.RecordFrame();
+            Assert.Empty(h.Recorded.TextureCopies);
+            Assert.True(h.Uploaded(crossfade: false));
+            Assert.False(h.Uploaded(crossfade: true));
         }
 
         /// <summary>

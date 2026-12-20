@@ -419,7 +419,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads")
         scissor_handoff = ("KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests."
                            "ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)")
-        for suite, expected_count in (("metal-native-renderer", 145), ("vulkan-native-renderer", 146)):
+        for suite, expected_count in (("metal-native-renderer", 147), ("vulkan-native-renderer", 148)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertIn(scissor_handoff, cases)
@@ -451,9 +451,17 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
             "DisablingShadowsReleasesMaskedAlbedoAfterCompletion(discardRecord: True)",
             "KhaozEngine.Tests.Gpu.NativeGradeFaultTests.GradeSetRefusalKeepsPlainToneUntilTheLookChanges(extent: 64)",
-            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FailedTargetReplacementKeepsTheResolvedOrigin(extent: 32)",
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            "RefusedTargetReplacementKeepsTheGenerationAndEndsTheCaptureSource(extent: 32)",
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FailedFieldReplacementKeepsFullQuality(fault: 75)",
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FailedFieldReplacementKeepsFullQuality(fault: 106)",
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            "RefusedQueueWithdrawalKeepsTheRecordedBindings(withdrawalFault: 109)",
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FailedFirstCaptureReleasesItsSnapshot(extent: 32)",
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            "RefusedResizeBindingFallsBackOnBothRenderers(resized: 40, retried: 40)",
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            "RefusedResizeBindingFallsBackOnBothRenderers(resized: 40, retried: 32)",
             "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
             "FailedAtlasReplacementKeepsTheLiveProfileAndReceiverImage(resolution: 512, cascades: 2)",
             "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."

@@ -399,6 +399,7 @@ void prepared_frame_storage::prepare(const frame_packet& packet, khaoz_gpu_backe
         staging_.images.tone[3] = 0.0F;
     static_assert(std::is_nothrow_swappable_v<prepared_frame>);
     std::swap(live_, staging_);
+    previous_ = live_.images.transition.prepared;
 }
 
 } // namespace khaoz::render

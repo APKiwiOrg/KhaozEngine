@@ -119,14 +119,16 @@ namespace KhaozEngine.Render3D
             {
                 // Outgoing targets, bindings and pipelines share the scene completion queue.
                 _res.Resize(tw, th, wantMips, samples, bloom, Post.Hdr.Enabled, motion, pings, visibility);
+                _transitions.NoteSceneTargets(_res);
                 if (!_frameResolves) _post.BindTargets(_res, _retired);   // a resolving frame keeps _post on the display targets
-                _transitions.BindTargets(_res, _retired);
             }
             else
             {
                 _res.EnsurePings(pings);
                 _res.EnsureBloom(bloom);
             }
+            // A binding refused above leaves the resize done, so the snapshot rebinds on its own at the next call.
+            _transitions.BindTargets(_res, _retired);
             // A device refusal can leave the new framebuffers published before their pipelines are ready.
             // Retry the output rebuild even when the next frame has exactly the same size and settings.
             if (_mrtOutputsPending)

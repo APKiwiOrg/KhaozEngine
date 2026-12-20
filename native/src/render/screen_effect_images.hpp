@@ -24,6 +24,7 @@ struct distortion_images {
     bool image(uint32_t kind, std::span<const std::byte>& bytes) const noexcept;
 };
 
+// A prepare moves the source and can clear resolved and frozen_valid. Only a recorded frame sets them.
 struct transition_history {
     frame_target_key source{};
     uint32_t reset_generation{};
@@ -33,6 +34,7 @@ struct transition_history {
 };
 
 struct transition_image {
+    transition_history prepared;
     transition_history next;
     std::array<float, 4> uniform{};
     bool active{};

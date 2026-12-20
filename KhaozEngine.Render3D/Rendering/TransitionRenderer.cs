@@ -79,21 +79,44 @@ namespace KhaozEngine.Render3D.Rendering
                 Outputs = outputs,
             });
 
+        static GpuPixelFormat ColorFormat(RenderResources res) =>
+            res.HdrColor ? GpuPixelFormat.R16G16B16A16Float : GpuPixelFormat.R8G8B8A8UNorm;
+
+        bool Fits(RenderResources res) =>
+            _frozen != null && _w == res.Width && _h == res.Height && _frozenFmt == ColorFormat(res);
+
+        /// <summary>End a captured snapshot once the scene has another size or color format.</summary>
+        public void NoteSceneTargets(RenderResources res)
+        {
+            if (!Fits(res)) _previous.Valid = false;
+        }
+
         /// <summary>Keep an existing snapshot while its dimensions and color format still match the scene.</summary>
         public void BindTargets(RenderResources res, GpuRetireQueue? retired = null)
         {
-            var colorFmt = res.HdrColor ? GpuPixelFormat.R16G16B16A16Float : GpuPixelFormat.R8G8B8A8UNorm;
-            if (_frozen != null && _w == res.Width && _h == res.Height && _frozenFmt == colorFmt) return;
+            if (Fits(res)) return;
+            _previous.Valid = false;
+            var colorFmt = ColorFormat(res);
+            var frozen = _gd.Factory.CreateTexture(new GpuTextureDescription((uint)res.Width, (uint)res.Height,
+                colorFmt, GpuTextureUsage.Sampled | GpuTextureUsage.RenderTarget, 1, 1, 1));
+            IGpuResourceSet crossSet;
+            try
+            {
+                crossSet = _gd.Factory.CreateResourceSet(
+                    new GpuResourceSetDescription(_crossLayout, frozen, _gd.LinearSampler, _crossBuf));
+            }
+            catch
+            {
+                frozen.Dispose();
+                throw;
+            }
             ResourceRetirement.Free(_crossSet, retired);
             ResourceRetirement.Free(_frozen, retired);
+            _frozen = frozen;
+            _crossSet = crossSet;
             _w = res.Width;
             _h = res.Height;
             _frozenFmt = colorFmt;
-            _frozen = _gd.Factory.CreateTexture(new GpuTextureDescription((uint)_w, (uint)_h,
-                colorFmt, GpuTextureUsage.Sampled | GpuTextureUsage.RenderTarget, 1, 1, 1));
-            _crossSet = _gd.Factory.CreateResourceSet(
-                new GpuResourceSetDescription(_crossLayout, _frozen, _gd.LinearSampler, _crossBuf));
-            _previous.Valid = false;
         }
 
         /// <summary>Capture the previous resolved color on the first active crossfade frame, before scene clear.</summary>
@@ -101,13 +124,14 @@ namespace KhaozEngine.Render3D.Rendering
         {
             bool frozenActive = t is { IsActive: true, Style: ScreenTransitionStyle.FrozenCrossfade };
             bool starting = frozenActive && !_previous.Active;
-            bool capture = starting && res.HasResolvedColor;
+            bool fits = Fits(res);
+            bool capture = starting && res.HasResolvedColor && fits;
             using (Profiling?.Pass(cl, "copy.transition-snapshot", executed: capture) ?? default)
             {
                 // The scene can have a mip chain while the snapshot has only its base level.
                 if (capture) cl.CopyTextureSubresource(res.ColorTex, 0, 0, _frozen!, _frozen!.Width, _frozen.Height);
             }
-            _pending = (frozenActive, capture || (frozenActive && _previous.Valid));
+            _pending = (frozenActive, capture || (frozenActive && fits && _previous.Valid));
         }
 
         public void NoteFrameRecorded(RenderResources res)

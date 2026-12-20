@@ -88,8 +88,13 @@ Display lines draw over the blit. An active `ScreenTransition` covers the lines 
 cover. Starting without a resolved source uses black at the same cover. Changing bloom,
 MSAA sample count, mip allocation, internal size or HDR format at activation replaces that
 source. Once captured, the snapshot survives changes to bloom, sample count and mip allocation.
-A change of internal dimensions or color format invalidates it. `ClearScreenTransition` lets a
-new crossfade capture again without an intervening inactive frame.
+A change of internal dimensions or color format invalidates it. Preparing a frame applies these
+rules whether or not the frame is recorded, because the managed renderer replaces its targets while
+preparing. A prepared frame the host drops ends the source or the snapshot as a recorded one does.
+The native renderer follows the same history and keeps its images until a record succeeds. A
+refused target binding leaves the snapshot unbound, and its binding retries at the next prepare or
+record. `ClearScreenTransition` lets a new crossfade capture again without an intervening inactive
+frame.
 An unresolved grade key or failed optional grade resource uses ordinary tonemap. Read
 `Scene3D.ColorGradeFailure` for the reported failure. A failed look is retried after a different look
 is requested or grading is bypassed and enabled again.

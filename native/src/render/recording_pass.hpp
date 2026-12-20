@@ -39,6 +39,7 @@ class recording_pass {
     virtual void prepare(pass_context& context) = 0;
     virtual void record(pass_context& context) = 0;
     virtual void publish() noexcept {}
+    virtual void discard() noexcept {}
     virtual void abandon() noexcept = 0;
 
   private:

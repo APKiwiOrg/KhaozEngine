@@ -28,9 +28,15 @@ khaoz_render_record_results frame_recording::record(renderer_state& renderer, co
     steps.reserve(passes_.size());
     for (const auto& pass : passes_)
         steps.push_back({pass->slot(), pass->access(context)});
-    record_slots(
-        steps, [&](size_t index) { passes_[index]->prepare(context); }, [&] { renderer.assets.ensure_material_sets(); },
-        [&](size_t index) { passes_[index]->record(context); });
+    try {
+        record_slots(
+            steps, [&](size_t index) { passes_[index]->prepare(context); },
+            [&] { renderer.assets.ensure_material_sets(); }, [&](size_t index) { passes_[index]->record(context); });
+    } catch (...) {
+        for (const auto& pass : passes_)
+            pass->discard();
+        throw;
+    }
     pending.scene_raster_samples = targets.raster_sample_count();
     pending.recorded = true;
     diagnostics_ = std::move(pending);

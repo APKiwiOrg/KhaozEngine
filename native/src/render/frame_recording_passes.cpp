@@ -39,10 +39,8 @@ pass_list production_passes(directional_shadow_pass*& shadows, point_shadow_pass
     passes.push_back(std::make_unique<sky_background_pass>());
     passes.push_back(std::make_unique<p1_starfield>());
     passes.push_back(std::make_unique<p4_scene_resolve>(scene_resolve_stage::color));
-    auto distortion = std::make_unique<distortion_pass>();
-    auto& field = *distortion;
-    passes.push_back(std::move(distortion));
-    passes.push_back(std::make_unique<p4_post_chain>(uniforms, field));
+    passes.push_back(std::make_unique<distortion_pass>());
+    passes.push_back(std::make_unique<p4_post_chain>(uniforms));
     passes.push_back(std::make_unique<p4_downsample>());
     passes.push_back(std::make_unique<p1_blit>(buffers));
     passes.push_back(std::make_unique<p1_lines>());

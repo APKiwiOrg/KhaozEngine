@@ -37,12 +37,12 @@ pass_access distortion_pass::access(const pass_context& context) const {
 
 void distortion_pass::prepare(pass_context& context) {
     const auto& images = context.frame.images.distortion;
-    const auto& targets = context.targets;
-    pending_.reset();
-    replace_ = images.instances.empty() || !live_ || live_->generation != targets.generation() ||
-               live_->divisor != images.divisor;
-    if (images.instances.empty())
+    auto& targets = context.targets;
+    if (images.instances.empty()) {
+        targets.release_pass_texture(distortion_field);
+        targets.release_resource_sets(distortion_field);
         return;
+    }
 
     const gfx::pipeline_desc desc{
         .streams = sprite_stream, .attributes = sprite_attributes, .colors = field_color, .depth_clip = false};
@@ -50,31 +50,15 @@ void distortion_pass::prepare(pass_context& context) {
     const auto gpu = context.renderer.gpu;
     uniform_.ensure(gpu);
     vertices_.ensure(gpu, static_cast<uint32_t>(images.instances.size()));
-    if (!replace_)
-        return;
-
     const auto extent = [divisor = images.divisor](uint32_t value) { return std::max(1U, value / divisor); };
     const auto& key = targets.layout().key();
-    auto candidate = std::make_unique<field>();
-    candidate->generation = targets.generation();
-    candidate->divisor = images.divisor;
-    candidate->texture = gpu.create_texture(
-        {extent(key.width), extent(key.height), gfx::pixel_format::rg16_float, render_target | sampled});
-    candidate->framebuffer = gpu.create_framebuffer(std::array{candidate->texture.borrow()});
+    const auto field = targets.pass_texture(distortion_field, {extent(key.width), extent(key.height),
+                                                               gfx::pixel_format::rg16_float, render_target | sampled});
+    framebuffer_ = targets.framebuffer(std::array{field});
     const auto depth = targets.texture(frame_target::depth_color);
     const auto point = context.renderer.rigid.point_sampler();
-    candidate->accumulation =
-        gpu.create_set(pipeline_->layout(0), std::array{uniform_.binding(), binding{depth.id()}, binding{point.id()}});
-    pending_ = std::move(candidate);
-}
-
-gfx::set_handle distortion_pass::prepare_apply(gfx::device gpu, gfx::layout_handle layout,
-                                               const std::array<binding, 3>& inputs) {
-    auto& target = selected();
-    if (pending_)
-        target.apply =
-            gpu.create_set(layout, std::array{inputs[0], binding{target.texture.borrow().id()}, inputs[1], inputs[2]});
-    return target.apply.borrow();
+    set_ = targets.resource_set(distortion_field, pipeline_->layout(0),
+                                std::array{uniform_.binding(), binding{depth.id()}, binding{point.id()}});
 }
 
 void distortion_pass::record(pass_context& context) {
@@ -84,10 +68,9 @@ void distortion_pass::record(pass_context& context) {
     const auto& commands = context.commands;
     upload(commands, uniform_.buffer(), images.frame);
     upload(commands, vertices_.storage.borrow(), images.instances);
-    const auto& target = selected();
-    commands.set_framebuffer(target.framebuffer.borrow());
+    commands.set_framebuffer(framebuffer_);
     commands.clear_color(0, {});
-    bind(commands, *pipeline_, target.accumulation.borrow());
+    bind(commands, *pipeline_, set_);
     commands.set_vertex_buffer(0, vertices_.storage.borrow());
     commands.draw(6, static_cast<uint32_t>(images.instances.size()));
     ++context.result.recorded_pass_count;
@@ -95,23 +78,7 @@ void distortion_pass::record(pass_context& context) {
     ++context.result.scene_draw_count;
 }
 
-void distortion_pass::publish() noexcept {
-    if (replace_)
-        live_ = std::move(pending_);
-}
-
-void distortion_pass::field::abandon() noexcept {
-    apply.abandon();
-    accumulation.abandon();
-    framebuffer.abandon();
-    texture.abandon();
-}
-
 void distortion_pass::abandon() noexcept {
-    if (pending_)
-        pending_->abandon();
-    if (live_)
-        live_->abandon();
     uniform_.abandon();
     vertices_.storage.abandon();
 }
@@ -123,12 +90,11 @@ pass_access transition_snapshot::access(const pass_context& context) const {
 void transition_snapshot::prepare(pass_context& context) {
     const auto& key = context.targets.layout().key();
     const gfx::texture_desc desc{key.width, key.height, key.output.color, render_target | sampled};
-    pending_.reset();
-    replace_ = live_ && live_->description != desc;
-    if (context.frame.images.transition.capture && (!live_ || replace_)) {
+    discard();
+    const bool stale = live_ && live_->description != desc;
+    if (context.frame.images.transition.capture && (!live_ || stale))
         pending_ = std::make_unique<snapshot>(desc, context.renderer.gpu.create_texture(desc));
-        replace_ = true;
-    }
+    replace_ = stale || pending_ != nullptr;
 }
 
 gfx::texture_handle transition_snapshot::texture() const noexcept {
@@ -147,6 +113,12 @@ void transition_snapshot::record(pass_context& context) {
 void transition_snapshot::publish() noexcept {
     if (replace_)
         live_ = std::move(pending_);
+    replace_ = false;
+}
+
+void transition_snapshot::discard() noexcept {
+    pending_.reset();
+    replace_ = false;
 }
 
 void transition_snapshot::abandon() noexcept {

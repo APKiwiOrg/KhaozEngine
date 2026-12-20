@@ -129,6 +129,9 @@ P4_EFFECTS_CASES = {
 } | {
     EFFECTS_CLASS + f'CrossfadeRequiresAnUnchangedResolvedSource(change: "{change}")'
     for change in ("bloom", "msaa", "mips", "bloom_after")
+} | {
+    EFFECTS_CLASS + f'DroppedPreparationEndsTheCrossfadeHistory(change: "{change}", droppedBefore: {frame})'
+    for change, frame in (("bloom", 1), ("size", 2))
 }
 ATMOSPHERE_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererAtmosphereTests."
 P4_ENVIRONMENT_CASES = {
@@ -593,9 +596,18 @@ REQUIRED = {
         "KhaozEngine.Tests.Gpu.CandidateFrameBoundaryParityTests.IdlePresentLatchesCounterLossLikeTheControl",
     },
     "managed-gpu-render-faults": {
-        "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FailedTargetReplacementKeepsTheResolvedOrigin(extent: 32)",
+        "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+        "RefusedTargetReplacementKeepsTheGenerationAndEndsTheCaptureSource(extent: 32)",
         "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FailedFieldReplacementKeepsFullQuality(fault: 75)",
         "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FailedFieldReplacementKeepsFullQuality(fault: 106)",
+        "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+        "RefusedQueueWithdrawalKeepsTheRecordedBindings(withdrawalFault: 109)",
+        "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FailedFirstCaptureReleasesItsSnapshot(extent: 32)",
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f"RefusedResizeBindingFallsBackOnBothRenderers(resized: 40, retried: {retried})"
+            for retried in (40, 32)
+        ),
         "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
         "RefusedMaterialSamplerKeepsBothReceiverSetsUntilRequestChanges(requested: 4)",
         *(

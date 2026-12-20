@@ -68,12 +68,17 @@ void transition_image::pack(const frame_target_key& targets, const khaoz_render_
     const auto& source = previous.source;
     const bool snapshot_fits =
         source.width == targets.width && source.height == targets.height && source.output.color == targets.output.color;
+    // The managed renderer replaces its color target and snapshot while preparing, recorded or not.
+    prepared = previous;
+    prepared.source = targets;
+    prepared.resolved = previous.resolved && source == targets;
+    prepared.frozen_valid = previous.frozen_valid && snapshot_fits;
     active = settings.active != 0;
     const bool frozen = active && settings.style == KHAOZ_RENDER_TRANSITION_FROZEN_CROSSFADE;
     supported = settings.active == 1 && (settings.style == KHAOZ_RENDER_TRANSITION_SOLID || frozen);
     const bool continuing = previous.frozen_active && previous.reset_generation == settings.reset_generation;
-    capture = frozen && !continuing && previous.resolved && source == targets;
-    const bool valid = capture || (frozen && continuing && snapshot_fits && previous.frozen_valid);
+    capture = frozen && !continuing && prepared.resolved;
+    const bool valid = capture || (frozen && continuing && prepared.frozen_valid);
     next = {targets, settings.reset_generation, true, frozen, valid};
     draw = active && settings.cover > 0.0F;
     if (valid)

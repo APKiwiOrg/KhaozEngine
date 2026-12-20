@@ -566,8 +566,13 @@ sizes, queue changes and HDR and LDR filter order. The combined row draws a mapp
 directional irradiance, 4x MSAA, distortion and a frozen crossfade. Transition rows check capture,
 reset and the solid fallback against the managed uploads and final image. They change bloom,
 sample count and mip allocation at activation and change bloom during an existing crossfade.
-The Vulkan fault suite checks that a refused target change preserves the previous resolved
-color and that refused field replacements preserve the prior distortion quality.
+Two more rows drop a prepared frame, one that enables bloom before activation and one that
+resizes during a crossfade. The Vulkan fault suite checks that a refused target change keeps the
+previous target generation recordable while its prepared packet still ends the capture source, and
+that refused field replacements preserve the prior distortion quality. It also checks that a
+refused queue withdrawal leaves the earlier frame recordable without another descriptor allocation,
+that a failed first capture releases its snapshot and that both renderers fall back to black after
+a refused resize binding.
 The managed suite includes the CPU comparison tests and excludes the candidate renderer GPU rows.
 
 Paired parity uses one candidate device and two instances of the same scene in one process. The

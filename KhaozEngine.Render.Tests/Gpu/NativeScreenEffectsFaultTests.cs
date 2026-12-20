@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
@@ -12,34 +13,36 @@ namespace KhaozEngine.Tests.Gpu;
 [Trait("VulkanFixture", "Required")]
 public sealed class NativeScreenEffectsFaultTests
 {
+    private const byte ObserveSetupTexture = 55;
     private const byte FailNextImageCreation = 75;
     private const byte FailNextDescriptorAllocation = 106;
+    private const byte FailFourthDescriptorAllocation = 109;
+
+    static readonly Color Orange = new(.8f, .2f, .1f, 1f);
+    static readonly Color Blue = new(.1f, .2f, .9f, 1f);
+    static readonly byte[] Black = [0, 0, 0, 255];
 
     [NativeRendererFaultTheory]
     [InlineData(32)]
-    public void FailedTargetReplacementKeepsTheResolvedOrigin(int extent)
+    public void RefusedTargetReplacementKeepsTheGenerationAndEndsTheCaptureSource(int extent)
     {
-        Run(extent, (scene, record, readPixels) =>
-        {
-            scene.Post.BackgroundColor = new Color(.8f, .2f, .1f, 1f);
-            scene.Begin();
-            record();
-            var origin = readPixels();
-            Assert.Equal((byte)204, origin[0]);
-            Assert.Equal((byte)51, origin[1]);
+        using var gpu = NativeRendererParityTests.OpenCandidate();
+        using var rig = new Rig(gpu, extent);
+        var scene = rig.Scene;
+        scene.Post.BackgroundColor = Orange;
+        rig.Record();
+        Assert.Equal((byte)204, rig.Pixels()[0]);
 
-            scene.Post.Hdr.Enabled = true;
-            scene.Begin();
-            record(FailNextDescriptorAllocation, expectRefusal: true);
+        scene.Post.Hdr.Enabled = true;
+        rig.RecordRefused(FailNextDescriptorAllocation);
 
-            scene.Post.Hdr.Enabled = false;
-            scene.Post.BackgroundColor = new Color(.1f, .2f, .9f, 1f);
-            scene.ScreenTransition = new CameraDissolve();
-            scene.ScreenTransition.Begin();
-            scene.Begin();
-            record();
-            Assert.Equal(origin, readPixels());
-        });
+        scene.Post.Hdr.Enabled = false;
+        scene.Post.BackgroundColor = Blue;
+        scene.ScreenTransition = new CameraDissolve();
+        scene.ScreenTransition.Begin();
+        rig.Record(fault: FailNextImageCreation);
+        Assert.Equal(Black, rig.Pixels()[..4]);
+        rig.Close();
     }
 
     [NativeRendererFaultTheory]
@@ -47,70 +50,204 @@ public sealed class NativeScreenEffectsFaultTests
     [InlineData(FailNextDescriptorAllocation)]
     public void FailedFieldReplacementKeepsFullQuality(byte fault)
     {
-        Run(32, (scene, record, _) =>
-        {
-            Draw(DistortionQuality.Full);
-            record();
-            Draw(DistortionQuality.Reduced);
-            record(fault, expectRefusal: true);
-            Draw(DistortionQuality.Full);
-            record(fault);
-
-            void Draw(DistortionQuality quality)
-            {
-                scene.Begin();
-                scene.DistortionQuality = quality;
-                scene.DrawDistortion(new DistortionSprite { Size = 1f, Strength = .6f, Shape = DistortionShape.Lens });
-            }
-        });
+        using var gpu = NativeRendererParityTests.OpenCandidate();
+        using var rig = new Rig(gpu, 32);
+        rig.Record(Lens(DistortionQuality.Full));
+        rig.RecordRefused(fault, Lens(DistortionQuality.Reduced));
+        rig.Record(Lens(DistortionQuality.Full), fault);
+        rig.Close();
     }
 
-    delegate void RecordFrame(byte? fault = null, bool expectRefusal = false);
-
-    static unsafe void Run(int extent, Action<Scene3D, RecordFrame, Func<byte[]>> scenario)
+    [NativeRendererFaultTheory]
+    [InlineData(FailFourthDescriptorAllocation)]
+    public void RefusedQueueWithdrawalKeepsTheRecordedBindings(byte withdrawalFault)
     {
         using var gpu = NativeRendererParityTests.OpenCandidate();
-        var device = Assert.IsType<CppGpuDevice>(gpu.GpuDevice);
-        Assert.True(device.ValidationState.Armed);
-        using var texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
-            (uint)extent, (uint)extent, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
-        using var target = device.Factory.CreateFramebuffer(null, texture);
-        using var scene = new Scene3D(device, target.Outputs, renderer: RendererKind.Native);
-        scene.Post.UseSmoothPreset();
-        scene.Post.RenderScale = RenderScale.MatchViewport;
-        scene.Post.Background = BackgroundMode.Solid;
-        scene.Post.Hdr.Enabled = false;
-        scene.Post.Bloom.Enabled = false;
-        scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
-        nint fixture = NativeLibrary.Load(Environment.GetEnvironmentVariable("KHAOZ_NATIVE_VULKAN_LOADER")!);
-        try
-        {
-            var control = (delegate* unmanaged[Cdecl]<byte, void>)NativeLibrary.GetExport(fixture, "gpu_fixture_control");
-            scenario(scene, Record, () => GpuReadback.ToRgba(device, texture, extent, extent));
-            device.WaitForIdle();
-            Assert.Equal(0u, device.ValidationState.Errors);
+        using var rig = new Rig(gpu, 32);
+        var post = rig.Scene.Post;
+        post.Hdr.Enabled = true;
+        post.Quantize = true;
+        post.Outline = true;
+        post.Quality.AntiAliasing = AntiAliasing.Fxaa;
+        rig.Record(Lens(DistortionQuality.Full));
+        var lens = rig.Pixels();
 
-            void Record(byte? fault, bool expectRefusal)
+        rig.RecordRefused(withdrawalFault);
+        rig.Record(Lens(DistortionQuality.Full), FailNextDescriptorAllocation);
+        Assert.Equal(lens, rig.Pixels());
+        rig.Close();
+    }
+
+    [NativeRendererFaultTheory]
+    [InlineData(32)]
+    public void FailedFirstCaptureReleasesItsSnapshot(int extent)
+    {
+        using var gpu = NativeRendererParityTests.OpenCandidate();
+        using var other = NativeRendererParityTests.OpenCandidate();
+        using var foreignTexture = other.GpuDevice.Factory.CreateTexture(Rig.HostTexture(extent));
+        using var foreignTarget = other.GpuDevice.Factory.CreateFramebuffer(null, foreignTexture);
+        using var rig = new Rig(gpu, extent);
+        var scene = rig.Scene;
+        scene.Post.BackgroundColor = Orange;
+        rig.Record();
+
+        scene.Post.BackgroundColor = Blue;
+        scene.ScreenTransition = new CameraDissolve();
+        scene.ScreenTransition.Begin();
+        rig.Control(ObserveSetupTexture);
+        rig.RecordRefused(host: foreignTarget);
+
+        scene.ClearScreenTransition();
+        rig.Record();
+        Assert.False(rig.ObservedSetupTextureIsLive());
+        rig.Close();
+    }
+
+    [NativeRendererFaultTheory]
+    [InlineData(40, 40)]
+    [InlineData(40, 32)]
+    public void RefusedResizeBindingFallsBackOnBothRenderers(int resized, int retried)
+    {
+        using var gpu = NativeRendererParityTests.OpenCandidate();
+        var native = Fallback(RendererKind.Native);
+        Assert.Equal(Black, native[..4]);
+        Assert.Equal(native, Fallback(RendererKind.Managed));
+
+        byte[] Fallback(RendererKind renderer)
+        {
+            const int extent = 32;
+            using var rig = new Rig(gpu, extent, renderer);
+            var scene = rig.Scene;
+            var post = scene.Post;
+            post.RenderScale = RenderScale.FixedInternal;
+            post.RenderWidth = post.RenderHeight = extent;
+            post.MipFilterFixedInternalDownscale = false;
+            post.BackgroundColor = Orange;
+            rig.Record();
+            var origin = rig.Pixels();
+
+            post.BackgroundColor = Blue;
+            scene.ScreenTransition = new CameraDissolve();
+            scene.ScreenTransition.Begin();
+            rig.Record();
+            Assert.Equal(origin, rig.Pixels());
+
+            post.RenderWidth = post.RenderHeight = resized;
+            rig.RecordRefused(FailNextDescriptorAllocation);
+            post.RenderWidth = post.RenderHeight = retried;
+            rig.Record();
+            var pixels = rig.Pixels();
+            rig.Close();
+            return pixels;
+        }
+    }
+
+    static Action<Scene3D> Lens(DistortionQuality quality) => scene =>
+    {
+        scene.DistortionQuality = quality;
+        scene.DrawDistortion(new DistortionSprite { Size = 1f, Strength = .6f, Shape = DistortionShape.Lens });
+    };
+
+    sealed unsafe class Rig : IDisposable
+    {
+        [StructLayout(LayoutKind.Sequential)]
+        struct SetupLifetime
+        {
+            public byte ClearRecorded, UploadRecorded, Submitted, Live;
+        }
+
+        readonly CppGpuDevice _device;
+        readonly IGpuTexture _texture;
+        readonly IGpuFramebuffer _target;
+        readonly nint _fixture;
+        readonly int _extent;
+        readonly RendererKind _renderer;
+
+        internal Rig(GpuDeviceContext gpu, int extent, RendererKind renderer = RendererKind.Native)
+        {
+            _device = Assert.IsType<CppGpuDevice>(gpu.GpuDevice);
+            Assert.True(_device.ValidationState.Armed);
+            _extent = extent;
+            _renderer = renderer;
+            _texture = _device.Factory.CreateTexture(HostTexture(extent));
+            _target = _device.Factory.CreateFramebuffer(null, _texture);
+            Scene = new Scene3D(_device, _target.Outputs, renderer: renderer);
+            Scene.Post.UseSmoothPreset();
+            Scene.Post.RenderScale = RenderScale.MatchViewport;
+            Scene.Post.Background = BackgroundMode.Solid;
+            Scene.Post.Hdr.Enabled = false;
+            Scene.Post.Bloom.Enabled = false;
+            Scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
+            _fixture = NativeLibrary.Load(Environment.GetEnvironmentVariable("KHAOZ_NATIVE_VULKAN_LOADER")!);
+        }
+
+        internal Scene3D Scene { get; }
+
+        internal static GpuTextureDescription HostTexture(int extent) => GpuTextureDescription.Texture2D(
+            (uint)extent, (uint)extent, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled);
+
+        internal void Control(byte command) =>
+            ((delegate* unmanaged[Cdecl]<byte, void>)NativeLibrary.GetExport(_fixture, "gpu_fixture_control"))(command);
+
+        internal bool ObservedSetupTextureIsLive()
+        {
+            _device.WaitForIdle();
+            SetupLifetime state = default;
+            ((delegate* unmanaged[Cdecl]<SetupLifetime*, void>)NativeLibrary.GetExport(_fixture,
+                "gpu_fixture_setup_texture_state"))(&state);
+            Assert.NotEqual(0, state.ClearRecorded);
+            return state.Live != 0;
+        }
+
+        internal byte[] Pixels() => GpuReadback.ToRgba(_device, _texture, _extent, _extent);
+
+        internal void Record(Action<Scene3D>? draw = null, byte? fault = null)
+        {
+            Scene.Begin();
+            draw?.Invoke(Scene);
+            Scene.PrepareFrame(_extent, _extent);
+            using var commands = _device.Factory.CreateCommandList();
+            using (GpuRecording.Open(_device, commands, nameof(NativeScreenEffectsFaultTests)))
             {
-                scene.PrepareFrame(extent, extent);
-                using var commands = device.Factory.CreateCommandList();
-                using (GpuRecording.Open(device, commands, nameof(NativeScreenEffectsFaultTests)))
-                {
-                    if (fault.HasValue) control(fault.Value);
-                    if (expectRefusal)
-                    {
-                        Assert.False(scene.TryRecordNativeFrame(commands, extent, extent, target, out var failure));
-                        Assert.Equal(NativeRendererRefusal.RecordGpuFailure, failure.ToException().Reason);
-                        return;
-                    }
-                    scene.RenderInternal(commands, extent, extent, target);
-                }
-                device.Submit(commands);
+                if (fault is { } armed) Control(armed);
+                Scene.RenderInternal(commands, _extent, _extent, _target);
+            }
+            _device.Submit(commands);
+        }
+
+        internal void RecordRefused(byte? fault = null, Action<Scene3D>? draw = null, IGpuFramebuffer? host = null)
+        {
+            Scene.Begin();
+            draw?.Invoke(Scene);
+            if (_renderer == RendererKind.Managed)
+            {
+                Control(fault!.Value);
+                var refused = Assert.Throws<VulkanResultException>(() => Scene.PrepareFrame(_extent, _extent));
+                Assert.Equal(VulkanResultRefusal.NativeCallFailed, refused.Reason);
+                return;
+            }
+            Scene.PrepareFrame(_extent, _extent);
+            using var commands = _device.Factory.CreateCommandList();
+            using (GpuRecording.Open(_device, commands, nameof(NativeScreenEffectsFaultTests)))
+            {
+                if (fault is { } armed) Control(armed);
+                Assert.False(Scene.TryRecordNativeFrame(commands, _extent, _extent, host ?? _target, out var failure));
+                Assert.Equal(NativeRendererRefusal.RecordGpuFailure, failure.ToException().Reason);
             }
         }
-        finally
+
+        internal void Close()
         {
-            NativeLibrary.Free(fixture);
+            _device.WaitForIdle();
+            Assert.Equal(0u, _device.ValidationState.Errors);
+        }
+
+        public void Dispose()
+        {
+            Scene.Dispose();
+            _target.Dispose();
+            _texture.Dispose();
+            NativeLibrary.Free(_fixture);
         }
     }
 }

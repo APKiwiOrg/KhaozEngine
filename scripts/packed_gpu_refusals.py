@@ -82,6 +82,11 @@ def check_presentation(headless, window, session, identity):
             and "llvmpipe" in adapter["name"].lower() and adapter["vulkan"]["adapterKey"].startswith("uuid:")
             and adapter["vulkan"]["driver"] and adapter["vulkan"]["presentation"] is None, "PRESENTATION_ADAPTER")
     check_provider(report, "linux-x64")
+    validation = started.get("validation")
+    require(isinstance(validation, dict) and validation.get("apiRequested") is False
+            and validation.get("apiArmed") is False, "VALIDATION_PROFILE")
+    require(validation.get("requestedMode") == validation.get("observedMode") == "Off", "VALIDATION_MODE")
+    require(type(validation.get("errorCount")) is int and validation["errorCount"] == 0, "VALIDATION_ERRORS")
     check_stage(started, "linux-x64", identity["package"]["version"], identity["abi"],
                 Path(headless["image"]["path"]), identity["libraries"]["linux-x64"]["sha256"])
     return dict(device=adapter["name"], driver=adapter["vulkan"]["driver"], adapter_key=adapter["vulkan"]["adapterKey"],
@@ -126,11 +131,9 @@ def refusal(directory, scenario, identity):
                     and row["actualAbi"] is None and row["expectedAbi"] == identity["abi"], "PROBE_RID")
         result["cause"] = "UnsupportedRid"
     elif scenario == "unsupported-device" or (scenario == "d3d11-only" and reason == "EligibleDeviceMissing"):
-        names, rejections = cause.get("candidateNames"), cause.get("candidateRejections")
-        require(state and reason == "EligibleDeviceMissing" and type(cause.get("candidateCount")) is int
-                and isinstance(names, list) and isinstance(rejections, list)
-                and len(names) == len(rejections) == cause["candidateCount"] > 0
-                and all(isinstance(value, str) and value.strip() for value in [*names, *rejections]), "PROBE_ADAPTERS")
+        require(state and reason == "EligibleDeviceMissing" and STARTUP["valid_rejected_candidates"](cause),
+                "PROBE_ADAPTERS")
+        names, rejections = cause["candidateNames"], cause["candidateRejections"]
         if scenario == "unsupported-device":
             require(Path(raw.get("loader") or "").name == "libkhaoz_gpu_wait_fixture.so"
                     and any("llvmpipe" in name.lower() for name in names), "PROBE_ADAPTERS")

@@ -48,7 +48,8 @@ internal static class PackedStartupProbe
             VulkanSupportProbe.NoLoaderResolved, presentation);
         using var output = File.Create(path);
         JsonSerializer.Serialize(output, evidence, ProbeJson.Default.StartupProbeEvidence);
-        return report?.Refusal is null ? 0 : 2;
+        if (report?.Refusal is not null) return 2;
+        return warp is not null || report?.Started?.Validation.MeetsRequest == true ? 0 : 1;
     }
 
     static unsafe void RejectAdapters(string loader)

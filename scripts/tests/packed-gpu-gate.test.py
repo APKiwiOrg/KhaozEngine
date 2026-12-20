@@ -168,6 +168,76 @@ class ReceiptTests(unittest.TestCase):
         self.assertEqual("MISSING_PROBE", result["gaps"][key])
         self.assertEqual("WindowPresentQueueMissing", self.complete["rows"][key]["refusal"])
 
+    def replay_presentation_probe(self, scenario, mutate):
+        def change(directory):
+            path = directory / (scenario + ".json")
+            raw = read_json(path)
+            mutate(raw["report"])
+            session = read_json(directory / "session.json")
+            session["processes"][scenario]["sha256"] = sha256(write(path, raw))
+            write(directory / "session.json", session)
+
+        return self.replay_archive("gpu-packed-refusals-linux-x64", change)
+
+    def test_presentation_headless_control_requires_clean_unarmed_off_validation(self):
+        key = "desktop-packed/refusals/presentation-refused"
+        self.assertEqual("passed", self.complete["outcome"])
+        self.assertEqual("WindowPresentQueueMissing", self.complete["rows"][key]["refusal"])
+        for field, value, reason in (
+                ("validation", None, "VALIDATION_PROFILE"),
+                ("observedMode", "On", "VALIDATION_MODE"),
+                ("errorCount", 1, "VALIDATION_ERRORS")):
+            def mutate(report):
+                started = report["started"]
+                if field == "validation":
+                    del started["validation"]
+                else:
+                    started["validation"][field] = value
+
+            with self.subTest(field=field):
+                result = self.replay_presentation_probe("presentation-headless", mutate)
+                self.assertEqual("refused", result["outcome"])
+                self.assertEqual(reason, result["gaps"][key])
+
+    def test_presentation_rejection_identifies_every_candidate(self):
+        key = "desktop-packed/refusals/presentation-refused"
+        self.assertEqual("passed", self.complete["outcome"])
+        self.assertEqual("WindowPresentQueueMissing", self.complete["rows"][key]["refusal"])
+        for field, value in (("candidateRejections", [" \t "]), ("candidateRejections", "x"),
+                             ("candidateCount", True)):
+            with self.subTest(field=field, value=value):
+                result = self.replay_presentation_probe("presentation-refused",
+                    lambda report: report["refusal"].update({field: value}))
+                self.assertEqual("refused", result["outcome"])
+                self.assertEqual("PRESENTATION_REFUSAL", result["gaps"][key])
+
+    def test_presentation_details_cover_other_rejected_adapters(self):
+        identity = self.campaign.identity
+        probes(self.root, "linux-x64", identity)
+        scenario = "presentation-refused"
+        path = self.root / (scenario + ".json")
+        raw = read_json(path)
+        raw["report"]["refusal"].update(candidateCount=2, candidateNames=["other", "llvmpipe"],
+            candidateRejections=["missing capability", "no present queue"],
+            candidateWindowRefusals=[None, "WindowPresentQueueMissing"])
+        session = read_json(self.root / "session.json")
+
+        def check(record):
+            session["processes"][scenario]["sha256"] = sha256(write(path, record))
+            write(self.root / "session.json", session)
+            return refusal(self.root, scenario, identity)
+
+        self.assertEqual(["other", "llvmpipe"], check(raw)["rejected"])
+        for field, value in (("candidateNames", "  "), ("candidateNames", 1),
+                             ("candidateRejections", None), ("candidateRejections", " "),
+                             ("candidateWindowRefusals", False), ("candidateWindowRefusals", " ")):
+            with self.subTest(field=field, value=value):
+                changed = deepcopy(raw)
+                changed["report"]["refusal"][field][0] = value
+                with self.assertRaises(CellRefusal) as failure:
+                    check(changed)
+                self.assertEqual("PRESENTATION_REFUSAL", failure.exception.reason)
+
     def test_presentation_refusal_requires_the_same_headless_adapter_and_session(self):
         identity = self.campaign.identity
         probes(self.root, "linux-x64", identity)
@@ -186,6 +256,11 @@ class ReceiptTests(unittest.TestCase):
                 ("presentation-headless", ("report", "started", "adapter", "name"), "other", "PRESENTATION_REFUSAL"),
                 ("presentation-headless", ("report", "started", "selectionSource"), "FallbackAfterFailure", "PRESENTATION_REFUSAL"),
                 ("presentation-headless", ("report", "started", "provider", "type"), "other", "WRONG_PROVIDER"),
+                ("presentation-headless", ("report", "started", "validation", "requestedMode"), "On", "VALIDATION_MODE"),
+                ("presentation-headless", ("report", "started", "validation", "apiRequested"), True, "VALIDATION_PROFILE"),
+                ("presentation-headless", ("report", "started", "validation", "apiArmed"), True, "VALIDATION_PROFILE"),
+                ("presentation-headless", ("report", "started", "validation", "errorCount"), False, "VALIDATION_ERRORS"),
+                ("presentation-headless", ("report", "started", "validation", "errorCount"), 0.0, "VALIDATION_ERRORS"),
                 (scenario, ("process",), result["headless_process"], "PROBE_PROCESS_REUSED"),
                 (scenario, ("presentation", "display"), ":77", "PRESENTATION_PROFILE"),
                 (scenario, ("report", "started"), {}, "PROBE_OUTCOME"),

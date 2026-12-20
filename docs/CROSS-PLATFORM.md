@@ -972,9 +972,14 @@ loading a native image. It has a separate PID namespace.
 
 The Linux job also runs a mandatory headless and windowed pair on one Xvfb display.
 The existing test loader reports no presentation support on every queue for this pair.
-The first process must open the C++ lavapipe device headlessly. The second must refuse
-the same named adapter on X11 with `WindowPresentQueueMissing`, a null required extension
-and matching per-adapter reasons. Both receipts must agree with the launch profile, including
+The first process must open the C++ lavapipe device headlessly and meet its validation
+request. Replay requires both validation modes to be `Off`, both API flags to be false
+and an integer error count of zero. The second process must refuse the same named
+adapter on X11 with `WindowPresentQueueMissing` and a null required extension.
+The positive integer candidate count must match the lengths of the name, rejection
+and window refusal lists. Every rejected adapter needs a nonblank name and rejection.
+The matched adapter must carry the queue refusal in its own row.
+Both receipts must agree with the launch profile, including
 the display and the SHA-256 digests of the fixture, ICD manifest and driver. A missing
 profile blocks qualification. Successful window jobs use their own unmodified drivers.
 

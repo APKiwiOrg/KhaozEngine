@@ -58,6 +58,14 @@ def unsupported_rid(args):
             "The underlying native admission did not report the real musl RID")
 
 
+def valid_rejected_candidates(result):
+    count = result.get("candidateCount")
+    names, rejections = result.get("candidateNames"), result.get("candidateRejections")
+    return (type(count) is int and count > 0 and isinstance(names, list) and isinstance(rejections, list)
+            and len(names) == len(rejections) == count
+            and all(isinstance(value, str) and value.strip() for values in (names, rejections) for value in values))
+
+
 def d3d11_only(args):
     overrides = ("KHAOZ_NATIVE_VULKAN_LOADER", "VK_DRIVER_FILES", "VK_ICD_FILENAMES", "VK_ADD_DRIVER_FILES")
     require(not any(os.environ.get(name) for name in overrides), "The D3D11-only session requires system Vulkan discovery")
@@ -76,10 +84,8 @@ def d3d11_only(args):
         require(result["physicalDeviceCount"] == 0, "The Windows session did not enumerate zero Vulkan devices")
     else:
         result = refusal(report, STATE_FAMILY, "EligibleDeviceMissing")
-        require(result["candidateCount"] == len(args.rejected_adapter)
-                and sorted(result["candidateNames"]) == sorted(args.rejected_adapter)
-                and len(result["candidateRejections"]) == result["candidateCount"]
-                and all(result["candidateRejections"]), "The Windows refusal lost the rejected Vulkan adapters")
+        require(valid_rejected_candidates(result) and sorted(result["candidateNames"]) == sorted(args.rejected_adapter),
+                "The Windows refusal lost the rejected Vulkan adapters")
 
 
 def vulkan_window(args):
@@ -114,16 +120,14 @@ def check_presentation(headless, window, adapter, kind, expected):
             and started["adapter"]["name"] == adapter, "The headless witness did not open the expected adapter")
 
     result = refusal(window, STATE_FAMILY, expected)
-    names = result["candidateNames"]
-    reasons = result["candidateWindowRefusals"]
-    rejections = result["candidateRejections"]
+    names = result.get("candidateNames")
+    reasons = result.get("candidateWindowRefusals")
     require(result["windowKind"] == kind and result["requiredExtension"] == PRESENTATION_REASONS[expected],
             "The refusal did not preserve the window kind and extension identifiers")
-    require(names and len(names) == len(reasons) == len(rejections) == result["candidateCount"]
-            and names.count(adapter) == 1,
-            "The refusal did not preserve aligned per-adapter identifiers")
-    require(any(name == adapter and reason == expected and rejection
-                for name, reason, rejection in zip(names, reasons, rejections)),
+    require(valid_rejected_candidates(result) and isinstance(reasons, list) and len(reasons) == len(names)
+            and all(reason is None or (isinstance(reason, str) and reason.strip()) for reason in reasons)
+            and names.count(adapter) == 1, "The refusal did not preserve aligned per-adapter identifiers")
+    require(reasons[names.index(adapter)] == expected,
             "The headless adapter did not refuse the specified presentation requirement")
     return result
 

@@ -140,6 +140,8 @@ def presentation_probe(raw, scenario):
         device=dict(assembly("Gpu.Vulkan"), type="KhaozEngine.Gpu.Vulkan.Internal.Cpp.CppGpuDevice"),
         gpuAssembly=assembly("Gpu"), nativeAssembly=assembly("Native"), qualificationAssembly=assembly("Gpu.Qualification"),
         windowingAssembly=None, nativeModule=raw["image"],
+        validation=dict(apiRequested=False, apiArmed=False, errorCount=0, deviceClass=None,
+                        metalShadersRequested=None, metalShadersArmed=None, requestedMode="Off", observedMode="Off"),
         adapter=dict(name="llvmpipe", software=True, nativeBackend="VulkanNative",
                      vulkan=dict(adapterKey="uuid:" + "5"*32, driver="llvmpipe", presentation=None))))
 

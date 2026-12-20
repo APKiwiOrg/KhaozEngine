@@ -79,6 +79,13 @@ public sealed unsafe class TilePatchTests
             new([], initial), old.generation);
         Assert.Equal(initial.Info.generation, unchanged.Info.generation);
         Assert.Equal(initial.Info.binding, unchanged.Info.binding);
+        Assert.Equal(KHAOZ_TILES_STALE_BASE, Assert.Throws<TileAdmissionException>(() =>
+            TilePatchWriter.Apply(token, image, TileJournalBatch.Empty, old.generation)).Reason);
+        Assert.Equal(KHAOZ_TILES_WRONG_BINDING, Assert.Throws<TileAdmissionException>(() =>
+            TilePatchWriter.Apply(token, image, new([], initial with { Selection = null }), old.generation)).Reason);
+        using var retained = Lease(token, out var afterRefusal);
+        Assert.Equal(old.generation, afterRefusal.generation);
+        Assert.Equal(old.generation, Check(afterRefusal.lease, catalog).generation);
         var replacement = TilePatchWriter.Apply(token, TileLiveImage.Capture(doc, new(), TileReadScope.Full),
             new([], unchanged), old.generation);
         Assert.NotEqual(initial.Info.binding, replacement.Info.binding);

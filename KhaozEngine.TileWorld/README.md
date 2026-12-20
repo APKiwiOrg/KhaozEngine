@@ -8,7 +8,10 @@ Tile placement, collider orientations and steep material validation use correctl
 Clients, servers and tools need the [native library with the worlddata domain](../native/README.md#world-data-domain)
 at run time. A NuGet publish for a supported RID picks it up from `KhaozEngine.Native`.
 Only comparison tests use the native tiles ABI to read original manifests and regions or publish
-detached region and catalog snapshots.
+detached region and catalog snapshots. After the first publication, the comparison writer
+requires the previous commit for the same document and generation. It uses the retained
+catalog reference and frozen rows to keep an unchanged binding. A missing commit or
+missing selection for a complete catalog fails before publication.
 Edits, file access and ordinary queries still use the managed document.
 A sibling of `KhaozEngine.MapDoc`, not an extension of it. See the
 [tile-world design](../docs/design/TILE-WORLD-DESIGN-2026-08-15.md).

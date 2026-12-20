@@ -202,16 +202,87 @@ TEST_CASE("AtomicCoverageAndSelectionMatchPublicationContract" * doctest::test_s
     }));
 }
 
+manifest with_unloaded_b() {
+    manifest m;
+    m.format_version = 1;
+    m.plane_count = 1;
+    m.regions.emplace().emplace_back(manifest_region{1, 0, std::nullopt});
+    return m;
+}
+
+TEST_CASE("ContradictoryLiveMembershipRefusesTheCoordinateWithoutPublication" * doctest::test_suite("tiles_patch")) {
+    khaoz::test::OwnedWorldDocument doc;
+    patch_fixture f;
+    auto& d = f.desc;
+    d.lineage = doc.token;
+    khaoz_tiles_refusal refusal{};
+    REQUIRE(khaoz_tiles_apply_patch(doc.token, &d, &f.info, &refusal) == KHAOZ_OK);
+    REQUIRE(refusal.present == 0);
+    const auto base = f.info.generation;
+    d.expected_base = base;
+    const auto unloaded = encode_manifest_rows(with_unloaded_b());
+    auto& b = f.rows[1];
+    SUBCASE("source removal without a header") {
+        d.all_residents = 0;
+        d.header = nullptr;
+        d.header_bytes = 0;
+        b = {};
+        b.rx = 1;
+        b.source_action = KHAOZ_TILES_REMOVE;
+    }
+    SUBCASE("source removal with a retained resident") {
+        d.all_residents = 0;
+        b = {};
+        b.rx = 1;
+        b.source_action = KHAOZ_TILES_REMOVE;
+    }
+    SUBCASE("unloaded header entry overlaps a resident upsert") {
+        d.header = data_of(unloaded);
+        d.header_bytes = static_cast<uint32_t>(unloaded.size());
+    }
+    SUBCASE("unloaded header entry overlaps an omitted resident") {
+        d.all_residents = 0;
+        d.region_count = 1;
+        d.header = data_of(unloaded);
+        d.header_bytes = static_cast<uint32_t>(unloaded.size());
+    }
+    REQUIRE(khaoz_tiles_apply_patch(doc.token, &d, &f.info, &refusal) == KHAOZ_OK);
+    CHECK(refusal.present == 1);
+    CHECK(refusal.family == KHAOZ_TILES_FAMILY_ADMISSION);
+    CHECK(refusal.has_reason == 1);
+    CHECK(refusal.reason == KHAOZ_TILES_INCOMPLETE_SCOPE);
+    CHECK(refusal.scalar_presence == KHAOZ_TILES_HAS_REGION);
+    CHECK(refusal.rx == 1);
+    CHECK(refusal.rz == 0);
+    CHECK(f.info.generation == 0);
+    khaoz::test::RetainedLease lease;
+    khaoz_worldstore_lease_info head{};
+    REQUIRE(khaoz_worldstore_lease_current(doc.token, &head) == KHAOZ_OK);
+    lease.token = head.lease;
+    CHECK(head.generation == base);
+    auto req = request(KHAOZ_TILES_MEMBERSHIP);
+    req.byte_size = static_cast<uint32_t>(sizeof(req));
+    req.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+    req.context = {static_cast<uint32_t>(sizeof(req.context)), KHAOZ_NATIVE_ABI_VERSION, doc.token, 0};
+    khaoz_tiles_admission_result result{};
+    REQUIRE(khaoz_tiles_check_admission(lease.token, &req, &result, &refusal) == KHAOZ_OK);
+    CHECK(result.admitted == 1);
+    CHECK(result.membership == KHAOZ_TILES_RESIDENT);
+}
+
 TEST_CASE("ResidencyRemovalAndUnloadedDeletePreserveCausesAndRevisions" * doctest::test_suite("tiles_patch")) {
     patch_fixture f;
     REQUIRE(f.apply() == KHAOZ_OK);
     auto loaded = f.owner->lease_current();
     const auto* initial = find_region(*loaded, {1, 0});
     REQUIRE(initial);
-    manifest m;
-    m.format_version = 1;
-    m.plane_count = 1;
-    m.regions.emplace().emplace_back(manifest_region{1, 0, std::nullopt});
+    auto m = with_unloaded_b();
+    auto expected_manifest_cause = change_cause::residency;
+    SUBCASE("residency only") {}
+    SUBCASE("rename and unload") {
+        m.display_name = std::string{"renamed"};
+        expected_manifest_cause = change_cause::edit;
+    }
     const auto unloaded_header = encode_manifest_rows(m);
     f.desc.header = data_of(unloaded_header);
     f.desc.header_bytes = static_cast<uint32_t>(unloaded_header.size());
@@ -227,17 +298,17 @@ TEST_CASE("ResidencyRemovalAndUnloadedDeletePreserveCausesAndRevisions" * doctes
     CHECK(admit(*unloaded, membership).value.membership == KHAOZ_TILES_UNLOADED);
     CHECK_FALSE(find_region(*unloaded, {1, 0}));
     const auto changes = diff(*loaded, *unloaded);
-    const auto changed = [&](block_key key, change_kind kind) {
+    const auto changed = [&](block_key key, change_kind kind, change_cause cause = change_cause::residency) {
         auto it = std::ranges::find(changes, key, &change_entry::key);
         REQUIRE(it != changes.end());
         CHECK(it->kind == kind);
-        CHECK(it->cause == change_cause::residency);
+        CHECK(it->cause == cause);
         CHECK(it->generation == unloaded->generation());
     };
     changed(tile_key(region_kind, {1, 0}), change_kind::removed);
     changed(tile_key(canonical_kind, {1, 0}), change_kind::removed);
     changed(tile_key(order_kind), change_kind::changed);
-    changed(tile_key(manifest_kind), change_kind::changed);
+    changed(tile_key(manifest_kind), change_kind::changed, expected_manifest_cause);
     changed(tile_key(source_kind, {1, 0}), change_kind::added);
     f.desc.header = data_of(f.header);
     f.desc.header_bytes = static_cast<uint32_t>(f.header.size());
@@ -263,6 +334,50 @@ TEST_CASE("ResidencyRemovalAndUnloadedDeletePreserveCausesAndRevisions" * doctes
     REQUIRE(current);
     CHECK(current->generation() > initial->generation());
     CHECK(admit(*loaded, membership).value.membership == KHAOZ_TILES_RESIDENT);
+}
+
+TEST_CASE("ReloadRequiresSourceTombstoneBeforeResidentDeletion" * doctest::test_suite("tiles_patch")) {
+    patch_fixture f;
+    const auto unloaded = encode_manifest_rows(with_unloaded_b());
+    f.desc.header = data_of(unloaded);
+    f.desc.header_bytes = static_cast<uint32_t>(unloaded.size());
+    f.desc.region_count = 1;
+    REQUIRE(f.apply() == KHAOZ_OK);
+    REQUIRE_FALSE(f.error.admission_reason);
+    const auto original = f.owner->lease_current();
+    const auto membership = request(KHAOZ_TILES_MEMBERSHIP);
+    REQUIRE(admit(*original, membership).value.membership == KHAOZ_TILES_UNLOADED);
+    f.desc.header = data_of(f.header);
+    f.desc.header_bytes = static_cast<uint32_t>(f.header.size());
+    f.desc.region_count = 2;
+    auto& b = f.rows[1];
+    b.cause = KHAOZ_WORLDSTORE_RESIDENCY;
+    REQUIRE(f.apply() == KHAOZ_OK);
+    CHECK(f.error.admission_reason == KHAOZ_TILES_INCOMPLETE_SCOPE);
+    CHECK(f.error.rx == 1);
+    CHECK(f.error.rz == 0);
+    REQUIRE(f.owner->lease_current()->generation() == original->generation());
+    b.source_action = KHAOZ_TILES_REMOVE;
+    REQUIRE(f.apply() == KHAOZ_OK);
+    REQUIRE_FALSE(f.error.admission_reason);
+    const auto loaded = f.owner->lease_current();
+    CHECK(admit(*loaded, membership).value.membership == KHAOZ_TILES_RESIDENT);
+    const auto source = tile_key(source_kind, {1, 0});
+    CHECK_FALSE(loaded->find(source));
+    const auto changes = diff(*original, *loaded);
+    const auto removed = std::ranges::find(changes, source, &change_entry::key);
+    REQUIRE(removed != changes.end());
+    CHECK(removed->kind == change_kind::removed);
+    CHECK(removed->cause == change_cause::residency);
+    CHECK(removed->generation == loaded->generation());
+    b = {};
+    b.rx = 1;
+    b.action = KHAOZ_TILES_REMOVE;
+    REQUIRE(f.apply() == KHAOZ_OK);
+    REQUIRE_FALSE(f.error.admission_reason);
+    const auto deleted = f.owner->lease_current();
+    CHECK(admit(*deleted, membership).value.membership == KHAOZ_TILES_ABSENT);
+    CHECK_FALSE(find_region(*deleted, {1, 0}));
 }
 
 TEST_CASE("OtherFamilyCannotPublishOrReadTiles" * doctest::test_suite("tiles_patch")) {

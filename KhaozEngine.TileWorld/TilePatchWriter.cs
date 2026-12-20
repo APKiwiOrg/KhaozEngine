@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Native.Interop.KhaozNative;
+using static KhaozEngine.Native.Interop.khaoz_tiles_admission_reason;
 
 namespace KhaozEngine.TileWorld;
 
@@ -13,8 +14,13 @@ internal static unsafe class TilePatchWriter
         if (image.Issue != TileLiveIssue.None)
             throw new ArgumentException("The image contains unrepresentable inputs.", nameof(image));
         var previous = batch.Previous;
+        if (expectedBase != 0 && previous.Info.lineage == 0)
+            throw new TileAdmissionException(KHAOZ_TILES_STALE_BASE);
         if (previous.Info.lineage != 0 && (previous.Info.lineage != document || previous.Info.generation != expectedBase))
             throw new ArgumentException("The previous publication does not match the patch base.", nameof(batch));
+        bool complete = previous.Info.selection == (uint)khaoz_tiles_selection.KHAOZ_TILES_COMPLETE;
+        if (complete != (previous.Info.binding != 0) || complete != (previous.Selection is not null))
+            throw new TileAdmissionException(KHAOZ_TILES_WRONG_BINDING);
         var entries = Validate(image, batch, out var included);
         var action = image.CatalogAction;
         var selection = action == TileBlockAction.Keep ? previous.Selection : image.Selection;

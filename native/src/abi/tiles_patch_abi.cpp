@@ -27,21 +27,26 @@ template <class T> bool outputs(T* value, khaoz_tiles_refusal* refusal) {
     return valid && other && (a + sizeof(T) <= b || b + sizeof(*refusal) <= a);
 }
 
-khaoz_status denied(khaoz_tiles_refusal& out, khaoz_tiles_admission_reason reason, std::string_view field = {},
-                    const requirement* req = nullptr) {
+khaoz_tiles_refusal admission_failure(khaoz_tiles_admission_reason reason) {
     khaoz_tiles_refusal summary{};
     summary.present = summary.has_reason = 1;
     summary.family = KHAOZ_TILES_FAMILY_ADMISSION;
     summary.reason = reason;
+    return summary;
+}
+
+khaoz_status denied(khaoz_tiles_refusal& out, khaoz_tiles_admission_reason reason, std::string_view field,
+                    const requirement& req) {
+    auto summary = admission_failure(reason);
     if (field.empty())
         return build_refusal(out, summary, {});
-    if (req && (req->operation == KHAOZ_TILES_FIELDS || req->operation == KHAOZ_TILES_REGION)) {
+    if (req.operation == KHAOZ_TILES_FIELDS || req.operation == KHAOZ_TILES_REGION) {
         summary.scalar_presence = KHAOZ_TILES_HAS_REGION;
-        summary.rx = req->rx;
-        summary.rz = req->rz;
-        if (req->layers && field != "objects" && field != "markers") {
+        summary.rx = req.rx;
+        summary.rz = req.rz;
+        if (req.layers && field != "objects" && field != "markers") {
             summary.scalar_presence |= KHAOZ_TILES_HAS_PLANE;
-            summary.plane = req->plane;
+            summary.plane = req.plane;
         }
     }
     const void* bytes = field.data();
@@ -64,7 +69,15 @@ khaoz_status KHAOZ_CALL khaoz_tiles_apply_patch(khaoz_worldstore_token token, co
             return status;
         refusal_detail error;
         const auto status = apply_patch(*owner, scope, {token, *desc, *info}, error);
-        return error.admission_reason ? denied(*refusal, *error.admission_reason) : status;
+        if (!error.admission_reason)
+            return status;
+        auto summary = admission_failure(*error.admission_reason);
+        if (error.rx && error.rz) {
+            summary.scalar_presence = KHAOZ_TILES_HAS_REGION;
+            summary.rx = *error.rx;
+            summary.rz = *error.rz;
+        }
+        return build_refusal(*refusal, summary, {});
     });
 }
 
@@ -88,7 +101,7 @@ khaoz_status KHAOZ_CALL khaoz_tiles_check_admission(khaoz_worldstore_token token
             return status;
         const auto checked = admit(*snapshot, *req);
         if (checked.reason)
-            return denied(*refusal, *checked.reason, checked.field, req);
+            return denied(*refusal, *checked.reason, checked.field, *req);
         *result = checked.value;
         return KHAOZ_OK;
     });

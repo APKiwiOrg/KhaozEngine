@@ -36,8 +36,8 @@ std::string residency(const tile_command& step, std::string_view operations) {
         const auto metadata = encode_manifest_rows(header);
         const auto body = live.empty() ? std::string{} : encode_region_rows(live == moved ? edited : original);
         khaoz_tiles_patch_region row{};
-        row.action = live.empty() ? KHAOZ_TILES_REMOVE : KHAOZ_TILES_UPSERT;
-        row.source_action = unloaded.empty() ? KHAOZ_TILES_REMOVE : KHAOZ_TILES_UPSERT;
+        row.action = static_cast<uint8_t>(live.empty() ? KHAOZ_TILES_REMOVE : KHAOZ_TILES_UPSERT);
+        row.source_action = static_cast<uint8_t>(unloaded.empty() ? KHAOZ_TILES_REMOVE : KHAOZ_TILES_UPSERT);
         row.cause = cause;
         if (!live.empty()) {
             row.rows = data_of(body);

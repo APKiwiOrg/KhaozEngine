@@ -18,6 +18,7 @@ namespace {
 using namespace khaoz::worlddata::tiles;
 
 constexpr auto abi_version = KHAOZ_NATIVE_ABI_VERSION;
+constexpr uint32_t byte_view_size = sizeof(khaoz_tiles_byte_view);
 constexpr khaoz_tiles_refusal missing_region{.present = 1,
                                              .family = KHAOZ_TILES_FAMILY_WORLD,
                                              .has_reason = 1,
@@ -46,7 +47,8 @@ struct owned_detail {
 
 TEST_SUITE("tiles_wire") {
     TEST_CASE("ByteHashAcceptsCountedBytesAndRestoresHostileFp") {
-        const khaoz_tiles_byte_view input{sizeof(input), abi_version, source.data(), source.size(), 0};
+        constexpr auto source_count = static_cast<uint32_t>(source.size());
+        const khaoz_tiles_byte_view input{byte_view_size, abi_version, source.data(), source_count, 0};
         khaoz_tiles_digest256 result{};
         const khaoz::test::RestoreFpEnvironment restore;
         khaoz::test::set_upward_with_flush();
@@ -69,7 +71,7 @@ TEST_SUITE("tiles_wire") {
     }
 
     TEST_CASE("InvalidHashDescriptorClearsDigest") {
-        khaoz_tiles_byte_view input{sizeof(input), abi_version, nullptr, 0, 0};
+        khaoz_tiles_byte_view input{byte_view_size, abi_version, nullptr, 0, 0};
         khaoz_tiles_digest256 digest{};
         REQUIRE(khaoz_tiles_hash_bytes(&input, &digest) == KHAOZ_OK);
         REQUIRE_FALSE(std::ranges::equal(digest.bytes, khaoz_tiles_digest256{}.bytes));
@@ -122,12 +124,13 @@ TEST_SUITE("tiles_wire") {
         auto untouched = expected;
         untouched.fill(0xa5);
         auto dst = untouched;
+        const auto capacity = static_cast<uint32_t>(dst.size());
         required = 0;
-        CHECK(khaoz_tiles_read_refusal(detail, dst.data(), dst.size() - 1, &required) ==
+        CHECK(khaoz_tiles_read_refusal(detail, dst.data(), capacity - 1, &required) ==
               KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
         CHECK(required == expected.size());
         CHECK(dst == untouched);
-        REQUIRE(khaoz_tiles_read_refusal(detail, dst.data(), dst.size(), &required) == KHAOZ_OK);
+        REQUIRE(khaoz_tiles_read_refusal(detail, dst.data(), capacity, &required) == KHAOZ_OK);
         CHECK(required == expected.size());
         CHECK(dst == expected);
 
@@ -138,13 +141,13 @@ TEST_SUITE("tiles_wire") {
 
         const auto wrong_kind = detail ^ (uint64_t{1} << 36u);
         required = 1;
-        CHECK(khaoz_tiles_read_refusal(wrong_kind, dst.data(), dst.size(), &required) == KHAOZ_ERROR_WRONG_KIND);
+        CHECK(khaoz_tiles_read_refusal(wrong_kind, dst.data(), capacity, &required) == KHAOZ_ERROR_WRONG_KIND);
         CHECK(required == 0);
         CHECK(khaoz_tiles_release_refusal(wrong_kind) == KHAOZ_ERROR_WRONG_KIND);
         REQUIRE(khaoz_tiles_release_refusal(detail) == KHAOZ_OK);
         refusal.value.detail = 0;
         required = 1;
-        CHECK(khaoz_tiles_read_refusal(detail, dst.data(), dst.size(), &required) == KHAOZ_ERROR_STALE_HANDLE);
+        CHECK(khaoz_tiles_read_refusal(detail, dst.data(), capacity, &required) == KHAOZ_ERROR_STALE_HANDLE);
         CHECK(required == 0);
         CHECK(dst == expected);
         CHECK(khaoz_tiles_release_refusal(detail) == KHAOZ_ERROR_STALE_HANDLE);

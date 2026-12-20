@@ -5,11 +5,13 @@
 #include "worlddata/tiles/manifest_rows.hpp"
 #include "worlddata/tiles/region_rows.hpp"
 
+#include <algorithm>
 #include <array>
 #include <fstream>
 #include <iterator>
 #include <ostream>
 #include <string>
+#include <string_view>
 
 #include <doctest/doctest.h>
 
@@ -112,15 +114,17 @@ TEST_CASE("LiveCoverageOwnsBytesAndRejectsIncompatibleBodies" * doctest::test_su
     region_block body;
     body.planes.emplace_back().heights = {42};
     auto raw = encode_region_rows(body);
-    std::string canonical = R"({"rx":0,"rz":0,"planes":[{"heights":"KgA="}],"objects":[],"markers":[]})";
+    constexpr std::string_view expected_canonical =
+        R"({"rx":0,"rz":0,"planes":[{"heights":"KgA="}],"objects":[],"markers":[]})";
+    std::string canonical{expected_canonical};
     std::array<live_region_view, 2> entries{{{{}, raw, canonical}, {{1, 0}, {}, {}}}};
     live_view input;
     input.regions = entries;
     patch_image patch;
     refusal_detail refusal;
     REQUIRE(decode_live(scope, input, patch, refusal) == KHAOZ_OK);
-    raw.clear();
-    canonical.clear();
+    std::ranges::fill(raw, '\0');
+    std::ranges::fill(canonical, 'x');
     REQUIRE(patch.regions.size() == 2);
     CHECK_FALSE(patch.regions[1].body.has_value());
     REQUIRE(patch.regions[0].body.has_value());
@@ -128,7 +132,7 @@ TEST_CASE("LiveCoverageOwnsBytesAndRejectsIncompatibleBodies" * doctest::test_su
     REQUIRE(heights.has_value());
     CHECK(required_row(heights).at(0) == 42);
     REQUIRE(patch.regions[0].canonical.has_value());
-    CHECK_FALSE(required_row(patch.regions[0].canonical).empty());
+    CHECK(required_row(patch.regions[0].canonical) == expected_canonical);
 
     body.markers.emplace_back();
     raw = encode_region_rows(body);

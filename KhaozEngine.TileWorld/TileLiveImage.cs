@@ -65,7 +65,7 @@ internal sealed class TileLiveImage
                     Issue = TileLiveIssue.InvalidResident;
                     return;
                 }
-                selected.Add(key, region);
+                selected.TryAdd(key, region);
             }
         }
         foreach (var (key, region) in selected)

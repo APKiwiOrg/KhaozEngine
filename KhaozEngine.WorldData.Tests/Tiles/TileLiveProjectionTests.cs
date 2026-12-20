@@ -10,10 +10,10 @@ using Xunit;
 
 namespace KhaozEngine.Tests.WorldData;
 
-[CollectionDefinition(nameof(TileLiveProjectionTests), DisableParallelization = true)]
-public sealed class TileLiveProjectionCollection;
+[CollectionDefinition("AllocSensitive", DisableParallelization = true)]
+public sealed class AllocSensitiveCollection;
 
-[Collection(nameof(TileLiveProjectionTests))]
+[Collection("AllocSensitive")]
 public sealed class TileLiveProjectionTests
 {
     private static readonly TileReadScope HeightOnly = new([default], Layers: 1, Plane: 0);
@@ -119,6 +119,32 @@ public sealed class TileLiveProjectionTests
         tree.WalkSurfaces = [null!];
         tree.CollisionBoxes = [];
         return catalog;
+    }
+
+    [Fact]
+    public void RepeatedSparseKeysCaptureOnceInFirstSeenOrderAndMatchWithoutAllocation()
+    {
+        var doc = new TileWorldDocument();
+        var missing = new RegionCoord(2, 1);
+        var present = new RegionCoord(-1, 0);
+        doc.GetOrCreateRegion(present).Planes[0].Heights = [37];
+        var distinct = HeightOnly with { Keys = [missing, present] };
+        var repeated = HeightOnly with { Keys = [missing, present, present, missing] };
+        Assert.True(TileLiveImage.Capture(doc, null, distinct).Matches(doc, null, repeated));
+
+        var image = TileLiveImage.Capture(doc, null, repeated);
+        Assert.Equal(2, image.Regions.Length);
+        Assert.Equal(missing, image.Regions[0].Coord);
+        Assert.False(image.Regions[0].Present);
+        Assert.Equal(present, image.Regions[1].Coord);
+        Assert.True(image.Regions[1].Present);
+        Assert.True(image.Matches(doc, null, distinct));
+        bool matched = false;
+        void Compare() => matched = image.Matches(doc, null, repeated);
+        Compare();
+        Assert.True(matched);
+        AllocationMeasurement.NoPerCallAllocation("repeated sparse keys", Compare);
+        Assert.True(matched);
     }
 
     [Fact]

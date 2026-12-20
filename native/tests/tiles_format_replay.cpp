@@ -23,8 +23,8 @@ std::string residency(const tile_command& step, std::string_view operations) {
     header.plane_count = 1;
     region_block original, edited;
     refusal_detail error;
-    const auto canonical = step.canonical.at(0).string();
-    const auto moved = step.canonical.at(1).string();
+    const auto canonical = step.canonical.original;
+    const auto moved = step.canonical.edited;
     REQUIRE(decode_region_body(step.scope, {canonical, "gate", {}}, 1, original, error) == KHAOZ_OK);
     REQUIRE(decode_region_body(step.scope, {moved, "gate", {}}, 1, edited, error) == KHAOZ_OK);
     header.markers = original.markers;

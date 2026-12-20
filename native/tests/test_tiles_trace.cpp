@@ -6,6 +6,7 @@
 
 #include <iostream>
 #include <sstream>
+#include <stdexcept>
 
 namespace khaoz::worlddata::tiles::trace {
 namespace {
@@ -45,6 +46,21 @@ std::pair<std::size_t, std::string> scope_frames(json::node inventory) {
 
 } // namespace
 
+residency_inputs read_residency_inputs(json::node values) {
+    if (values.kind() != json::value_kind::array || values.size() != 2)
+        throw std::runtime_error("Expected original and edited residencyCanonical inputs");
+    residency_inputs inputs;
+    values.for_each_element([&](std::size_t index, json::node value) {
+        if (value.kind() != json::value_kind::string)
+            throw std::runtime_error("Expected a residencyCanonical string");
+        if (index == 0)
+            inputs.original = value.string();
+        else
+            inputs.edited = value.string();
+    });
+    return inputs;
+}
+
 void row_sink::append(const tile_command& step, const std::string& actual) {
     compare_frame(step.expected, actual);
     auto& [count, data] = families[step.input.opcode];
@@ -67,7 +83,7 @@ TEST_CASE("TileWorld commands match the frozen portable trace" * doctest::test_s
     const bool parsed = json::reader::read(inventory, [&](const fp::FpScope& scope, json::node root) {
         const auto entries = member(root, "common");
         REQUIRE(entries.size() == commands.size());
-        const auto canonical = member(root, "residencyCanonical");
+        const auto canonical = read_residency_inputs(member(root, "residencyCanonical"));
         entries.for_each_element([&](std::size_t i, json::node entry) {
             const auto& input = commands.at(i);
             CAPTURE(input.step);

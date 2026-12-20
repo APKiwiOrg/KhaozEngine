@@ -577,7 +577,8 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         cases = (SCRIPTS.parent / "ci/required-ctest/worlddata.txt").read_text().splitlines()
         self.assertEqual([line.strip() for line in cases].count("worlddata.TilesTrace"), 1)
 
-    def test_worlddata_cannot_drop_a_registration_behind_other_passing_cases(self):
+    @patch("sys.stdout", new_callable=StringIO)
+    def test_worlddata_cannot_drop_a_registration_behind_other_passing_cases(self, _output):
         driver = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

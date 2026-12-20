@@ -8,12 +8,18 @@
 
 namespace khaoz::worlddata::tiles::trace {
 
+struct residency_inputs {
+    std::string_view original, edited;
+};
+
+residency_inputs read_residency_inputs(json::node values);
+
 struct tile_command {
     const fp::FpScope& scope;
     const command& input;
     const frame& expected;
     json::node entry;
-    json::node canonical;
+    residency_inputs canonical;
 };
 
 struct row_sink {

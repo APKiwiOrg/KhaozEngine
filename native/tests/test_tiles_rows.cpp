@@ -139,6 +139,16 @@ TEST_CASE("TileWorld protocol rows match ordered fields before frame digests" * 
 TEST_CASE("TileWorld readers refuse corrupted framing" * doctest::test_suite("tiles_rows")) {
     auto trace = fixture("tiles.trace");
     auto expected = fixture("tiles.expected");
+    SUBCASE("residencyCanonical requires exactly two strings") {
+        for (std::string_view invalid : {R"(["original","edited","extra"])", R"(["original"])", R"(["original",null])",
+                                         R"([null,"edited"])", R"({"original":"A","edited":"B"})"}) {
+            CAPTURE(invalid);
+            const bool parsed = json::reader::read(invalid, [](const auto&, json::node values) {
+                CHECK_THROWS_AS(read_residency_inputs(values), std::runtime_error);
+            });
+            REQUIRE(parsed);
+        }
+    }
     SUBCASE("duplicate command step") {
         trace.at(45) = '\1';
         CHECK_THROWS_AS(read_commands(as_bytes(trace)), std::runtime_error);

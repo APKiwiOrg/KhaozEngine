@@ -153,6 +153,7 @@ public sealed class TileOracleGeneration
                 substitutions = new[]
                 {
                     "TileWorldSchema.GetCatalogJson -> frozen O schema text, Jsonc -> O document options",
+                    "Catalog schema input -> strict UTF-8 of the instance text after file decoding",
                     "JsonSchemaValidator.CollectFindings -> ordered location, keyword and property rows (JsonSchema.Net 9.1.3)",
                     "TileWorldCatalogs.LoadJson schema phase -> reason, source, field, cause and first distinct locations",
                 },

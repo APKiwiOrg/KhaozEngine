@@ -16,7 +16,7 @@ namespace KhaozEngine.Tests.WorldData;
 
 public sealed class TileFormatParityTests
 {
-    private const int SchemaCaseCount = 115;
+    private const int SchemaCaseCount = 116;
 
     internal static TileCommand[] Cases(string root)
     {
@@ -79,13 +79,26 @@ public sealed class TileFormatParityTests
     public static IEnumerable<object[]> SchemaSteps() => Cases(TileOracleRunner.FixtureRoot)
         .Where(command => command.Opcode == TileOpcode.Catalog).Select(command => new object[] { command.Step });
 
+    [Fact]
+    public void CatalogSchemaRejectsInvalidUtf8BeforeFreezeAndReplay()
+    {
+        byte[] malformed = Convert.FromHexString("7b2224736368656d61223a22ff227d");
+        var replay = new TileCommand(6116, TileOpcode.Catalog, malformed);
+        Assert.Multiple(
+            () => Assert.Throws<DecoderFallbackException>(() => TileOracleInput.Catalog(replay.Step, malformed)),
+            () => Assert.Throws<DecoderFallbackException>(() => TileOracleRunner.Evaluate(replay)));
+    }
+
     [Theory]
     [MemberData(nameof(SchemaSteps))]
     public void CatalogSchemaMatchesFrozenRows(uint step)
     {
         TileCommand command = Case(step);
         TileOracleTests.CheckPending(command);
-        string json = Encoding.UTF8.GetString(command.Payload);
+        string json = CatalogSchemaOracle.Decode(command.Payload);
+        Assert.Equal(command.Payload, Encoding.UTF8.GetBytes(json));
+        if (step == 6116)
+            Assert.Equal("{\"$schema\":\"\ufffd\"}", json);
         ValidationReport? report = null;
         var failure = Record.Exception(() => { report = JsonSchemaValidator.Validate(json, TileWorldSchema.GetCatalogJson()); });
         if (failure is null && report!.IsValid)

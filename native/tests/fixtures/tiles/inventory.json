@@ -58,7 +58,7 @@
       "first": 6000,
       "last": 6999,
       "commonCount": 0,
-      "pendingCount": 115
+      "pendingCount": 116
     },
     {
       "name": "Live",
@@ -389,9 +389,10 @@
       }
     ],
     "schemaSha256": "6050b5112289a0c9a26c93f39fc1da6c60d5ad468d2c8cdf97b5a409e42d10b1",
-    "casesSha256": "18179d621566bc837ce644099a2bdb4b468ab80e15cf3340e5c39a104b28faa3",
+    "casesSha256": "ee9e1250e84655bec21daa6e3077a59849303eeda0663d4c442e8d56966b7833",
     "substitutions": [
       "TileWorldSchema.GetCatalogJson -\u003E frozen O schema text, Jsonc -\u003E O document options",
+      "Catalog schema input -\u003E strict UTF-8 of the instance text after file decoding",
       "JsonSchemaValidator.CollectFindings -\u003E ordered location, keyword and property rows (JsonSchema.Net 9.1.3)",
       "TileWorldCatalogs.LoadJson schema phase -\u003E reason, source, field, cause and first distinct locations"
     ]
@@ -3688,6 +3689,16 @@
       ],
       "input": "7b2224736368656d61223a202f2a78e280a8e280a92a2f202274657874227d",
       "expected": "e317000007000000650000000401040000000000000066000000040000000000670000000b0000000000680000000b00000000007000000002010100000000aa000000040000000000ac000000040000000000"
+    },
+    {
+      "step": 6116,
+      "opcode": 7,
+      "executingSides": [
+        "managed",
+        "native-schema"
+      ],
+      "input": "7b2224736368656d61223a22efbfbd227d",
+      "expected": "e417000007000000650000000401040000000000000066000000040000000000670000000b0000000000680000000b00000000007000000002010100000000aa000000040000000000ac000000040000000000"
     }
   ]
 }

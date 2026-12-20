@@ -113,5 +113,6 @@
   {"step": 6112, "name": "paragraph-separator-in-comment", "json": "//x\u2029\n{}", "schema": true},
   {"step": 6113, "name": "comment-before-colon", "json": "{\"$schema\" /*c*/ :\"text\"}", "schema": true},
   {"step": 6114, "name": "separators-in-string", "json": "{\"$schema\": \"//x\u2028\u2029\"}", "schema": true},
-  {"step": 6115, "name": "separators-in-block-comment", "json": "{\"$schema\": /*x\u2028\u2029*/ \"text\"}", "schema": true}
+  {"step": 6115, "name": "separators-in-block-comment", "json": "{\"$schema\": /*x\u2028\u2029*/ \"text\"}", "schema": true},
+  {"step": 6116, "name": "encoded-replacement-scalar", "schema": true, "fileHex": "7b2224736368656d61223a22efbfbd227d"}
 ]

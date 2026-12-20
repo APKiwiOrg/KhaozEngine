@@ -1,5 +1,6 @@
 #include "tiles_manifest_frame.hpp"
 
+#include "abi/utf8.hpp"
 #include "common/fp_scope.hpp"
 #include "worlddata/json/json_reader.hpp"
 #include "worlddata/tiles/catalog_schema.hpp"
@@ -10,8 +11,10 @@
 #include <optional>
 #include <ostream>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include <doctest/doctest.h>
 
@@ -47,6 +50,8 @@ std::string schema_frame(std::uint32_t step, const schema_report& report, khaoz_
 }
 
 void replay_schema(const khaoz::fp::FpScope& scope, std::uint32_t step, std::string input, std::string_view expected) {
+    if (!khaoz::abi::valid_utf8(input))
+        throw std::invalid_argument("A catalog schema fixture must contain strict UTF-8.");
     row_reader reader(std::as_bytes(std::span(expected)));
     const auto wanted = read_frame(reader);
     reader.end();
@@ -94,9 +99,16 @@ TEST_CASE("CatalogSchemaMatchesFrozenRows" * doctest::test_suite("tiles_schema")
             sides.for_each_element([](std::size_t index, json::node side) {
                 REQUIRE(side.string() == (index == 0 ? "managed" : "native-schema"));
             });
-            replay_schema(scope, step, unhex(get(entry, "input").string()), unhex(get(entry, "expected").string()));
+            auto input = unhex(get(entry, "input").string());
+            const auto expected = unhex(get(entry, "expected").string());
+            if (step == 6116) {
+                CHECK(input == "{\"$schema\":\"\xef\xbf\xbd\"}");
+                CHECK_THROWS_AS(replay_schema(scope, step, unhex("7b2224736368656d61223a22ff227d"), expected),
+                                std::invalid_argument);
+            }
+            replay_schema(scope, step, std::move(input), expected);
         });
-        CHECK(next == 6116);
+        CHECK(next == 6117);
     }));
 }
 

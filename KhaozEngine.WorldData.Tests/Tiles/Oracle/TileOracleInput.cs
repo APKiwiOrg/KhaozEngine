@@ -36,7 +36,12 @@ internal static class TileOracleInput
     internal static TileCommand Migration(uint id, byte[] bytes) => new(id, TileOpcode.Migration, bytes);
     internal static TileCommand Metadata(uint id, byte[] bytes) => new(id, TileOpcode.Metadata, bytes);
     internal static TileCommand Region(uint id, byte[] bytes) => new(id, TileOpcode.Region, bytes);
-    internal static TileCommand Catalog(uint id, byte[] bytes) => new(id, TileOpcode.Catalog, bytes);
+    internal static TileCommand Catalog(uint id, byte[] bytes)
+    {
+        CatalogSchemaOracle.CheckInput(bytes);
+        return new(id, TileOpcode.Catalog, bytes);
+    }
+
     internal static TileCommand Live(uint id, byte[] bytes) => new(id, TileOpcode.Live, bytes);
     internal static TileCommand Identity(uint id, byte[] bytes) => new(id, TileOpcode.Identity, bytes);
     internal static TileCommand Scope(uint id, byte[] bytes) => new(id, TileOpcode.Scope, bytes);

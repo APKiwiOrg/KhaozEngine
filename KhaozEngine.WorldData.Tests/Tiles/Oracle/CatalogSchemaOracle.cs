@@ -9,6 +9,7 @@ namespace KhaozEngine.Tests.WorldData.Tiles.Oracle;
 
 internal static class CatalogSchemaOracle
 {
+    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     internal const string Source = "catalog.json";
     internal const string Schema = """
         {
@@ -117,13 +118,18 @@ internal static class CatalogSchemaOracle
 
         """;
 
+    internal static void CheckInput(byte[] payload) => _ = StrictUtf8.GetCharCount(payload);
+
+    internal static string Decode(byte[] payload) => StrictUtf8.GetString(payload);
+
     internal static TileRow[] Evaluate(in TileCommand command)
     {
+        string json = Decode(command.Payload);
         var options = new BuildOptions { SchemaRegistry = new SchemaRegistry() };
         var schema = JsonSchema.FromText(Schema, options);
         try
         {
-            using var doc = JsonDocument.Parse(Encoding.UTF8.GetString(command.Payload),
+            using var doc = JsonDocument.Parse(json,
                 new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
             var result = schema.Evaluate(doc.RootElement, new EvaluationOptions { OutputFormat = OutputFormat.List });
             if (result.IsValid) return Rows(null, null, null, 0, null, null);

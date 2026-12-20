@@ -67,6 +67,15 @@ void replay_region(const khaoz::fp::FpScope& scope, std::uint32_t step, std::str
     REQUIRE(entry != nullptr);
     region_block region;
     const region_input raw{bytes, source, {-1, 0}};
+    if (step == 5002 || step == 5003) {
+        const region_input mismatched{bytes, source, {0, 0}};
+        CHECK(parse_region(scope, mismatched, *entry, index.plane_count, region, refusal) ==
+              KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK_FALSE(refusal.reason.has_value());
+        CHECK_FALSE(refusal.actual_hash.has_value());
+        CHECK_FALSE(refusal.field.has_value());
+        CHECK(region.planes.empty());
+    }
     const auto status = parse_region(scope, raw, *entry, index.plane_count, region, refusal);
     if (step == 5001) {
         REQUIRE(status == KHAOZ_OK);
@@ -133,7 +142,7 @@ TEST_CASE("RawRegionMatchesFrozenRows" * doctest::test_suite("tiles_regions")) {
             REQUIRE(sides.at(1).string() == "native-region");
             replay_region(scope, step, unhex(get(entry, "input").string()), unhex(get(entry, "expected").string()));
         });
-        CHECK(next == 5049);
+        CHECK(next == 5066);
     }));
 }
 
@@ -162,6 +171,7 @@ TEST_CASE("RegionRevisionAndPartialCoverageSurviveReadback" * doctest::test_suit
     REQUIRE(decode_region_rows(rows, decoded, revision));
     CHECK(revision == first->generation());
     CHECK(revision != second->generation());
+    REQUIRE(decoded.generation() == 0);
     REQUIRE(decoded.planes.size() == 1);
     CHECK(decoded.planes[0].coverage == 1);
     CHECK_FALSE(decoded.planes[0].heights.has_value());

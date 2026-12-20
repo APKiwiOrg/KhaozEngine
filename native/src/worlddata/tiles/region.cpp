@@ -166,61 +166,117 @@ std::size_t scalar_length(std::string_view text) {
     return text.size();
 }
 
-// yyjson rejects the whole document before binding. On failure only, locate the first failed binding
-// by closing the valid prefix with a boolean, a type no region field accepts. Never materialize this input.
-[[noreturn]] void diagnose_syntax(std::string_view text) {
-    std::string prefix;
-    std::string closers;
-    bool needs_value = false;
-    while (!text.empty() && closers.size() <= 64) {
-        const auto ch = text.front();
-        if (text.starts_with("//")) {
-            text = text.substr(std::min(text.size(), text.find_first_of("\r\n")));
-            continue;
+// yyjson rejects the whole document before binding. Keep the last prefix that can be closed
+// without inventing a member or value, so an earlier DTO failure still wins.
+class binding_prefix {
+  public:
+    explicit binding_prefix(std::string_view text) : pending_(text), unbound_(text.size()) {}
+
+    [[noreturn]] void diagnose() {
+        const auto original = pending_;
+        scan_value();
+        std::string prefix(original.substr(0, original.size() - unbound_));
+        prefix.append(closers_.rbegin(), closers_.rend());
+        if (!prefix.empty()) {
+            static_cast<void>(json::reader::read(prefix, [](const fp::FpScope&, node root) {
+                region_dto dto;
+                member{root, "$"}.read(dto);
+            }));
         }
-        if (text.starts_with("/*")) {
-            const auto end = text.find("*/", 2);
-            if (end == std::string_view::npos)
-                break;
-            text.remove_prefix(end + 2);
-            continue;
-        }
-        if (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n') {
-            text.remove_prefix(1);
-            continue;
-        }
-        if (ch == '[' || ch == '{') {
-            closers.push_back(ch == '[' ? ']' : '}');
-            needs_value = ch == '[';
-        } else if (ch == ']' || ch == '}') {
-            if (closers.empty() || closers.back() != ch)
-                break;
-            closers.pop_back();
-            needs_value = false;
-        } else if (ch == ':' || ch == ',') {
-            needs_value = ch == ':' || (!closers.empty() && closers.back() == ']');
-        } else {
-            const auto token = text.substr(0, scalar_length(text));
-            if (token.empty() || !json::reader::read(token, [](const fp::FpScope&, node) {}))
-                break;
-            prefix.append(token);
-            text.remove_prefix(token.size());
-            needs_value = false;
-            continue;
-        }
-        prefix.push_back(ch);
-        text.remove_prefix(1);
+        throw malformed{path_};
     }
-    if (needs_value)
-        prefix += "false";
-    prefix.append(closers.rbegin(), closers.rend());
-    const auto inspect = [](const fp::FpScope&, node root) {
-        region_dto dto;
-        member{root, "$"}.read(dto);
-    };
-    static_cast<void>(json::reader::read(prefix, inspect));
-    throw malformed{"$"};
-}
+
+  private:
+    void skip_trivia() {
+        while (!pending_.empty()) {
+            if (pending_.starts_with("//")) {
+                pending_.remove_prefix(std::min(pending_.size(), pending_.find_first_of("\r\n")));
+            } else if (pending_.starts_with("/*")) {
+                const auto end = pending_.find("*/", 2);
+                if (end == std::string_view::npos)
+                    return;
+                pending_.remove_prefix(end + 2);
+            } else if (std::string_view(" \t\r\n").find(pending_.front()) != std::string_view::npos) {
+                pending_.remove_prefix(1);
+            } else {
+                return;
+            }
+        }
+    }
+
+    bool take(char symbol) {
+        skip_trivia();
+        if (!pending_.starts_with(symbol))
+            return false;
+        pending_.remove_prefix(1);
+        return true;
+    }
+
+    bool scalar(std::string* name = nullptr) {
+        if (pending_.empty() || (name && pending_.front() != '"'))
+            return false;
+        const auto token = pending_.substr(0, scalar_length(pending_));
+        if (token.empty())
+            return false;
+        // Utf8JsonReader needs a delimiter to finish a number inside a container.
+        if (!closers_.empty() && token.size() == pending_.size() &&
+            std::string_view("-0123456789").find(token.front()) != std::string_view::npos)
+            return false;
+        if (!json::reader::read(token, [&](const fp::FpScope&, node value) {
+                if (name)
+                    name->assign(value.string());
+            }))
+            return false;
+        pending_.remove_prefix(token.size());
+        return true;
+    }
+
+    bool scan_value() {
+        const bool object = take('{');
+        if (!object && !take('[')) {
+            if (!scalar())
+                return false;
+            unbound_ = pending_.size();
+            return true;
+        }
+        if (closers_.size() == 64)
+            return false;
+        const char close = object ? '}' : ']';
+        closers_.push_back(close);
+        unbound_ = pending_.size();
+        const auto parent = path_.size();
+        for (std::size_t index = 0; !take(close); ++index) {
+            if (index != 0) {
+                if (!take(',')) {
+                    if (!object)
+                        path_ += '[' + std::to_string(index) + ']';
+                    return false;
+                }
+                if (take(close))
+                    break;
+            }
+            if (object) {
+                std::string name;
+                if (!scalar(&name) || !take(':'))
+                    return false;
+                path_ += '.' + name;
+            } else {
+                path_ += '[' + std::to_string(index) + ']';
+            }
+            if (!scan_value())
+                return false;
+            path_.resize(parent);
+        }
+        closers_.pop_back();
+        unbound_ = pending_.size();
+        return true;
+    }
+
+    std::string_view pending_;
+    std::size_t unbound_;
+    std::string closers_;
+    std::string path_ = "$";
+};
 
 struct validation {
     const region_input& input;
@@ -361,7 +417,7 @@ khaoz_status decode_region_body(const fp::FpScope&, const region_input& input, i
             accepted = check.materialize(dto, result);
         });
         if (!parsed)
-            diagnose_syntax(input.bytes);
+            binding_prefix(input.bytes).diagnose();
     } catch (const malformed& error) {
         check.fail(KHAOZ_TILES_REASON_REGION_JSON_MALFORMED);
         refusal.cause = manifest_cause::json;

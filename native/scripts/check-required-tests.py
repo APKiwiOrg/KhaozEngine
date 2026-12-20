@@ -191,6 +191,10 @@ P2_POINT_SHADOW_CASES = {
 }
 
 REQUIRED = {
+    "managed-metal-window-qualification": {
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.PublicCandidateOpensABorrowedCocoaWindow",
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AppWindowResizeForwardsTheFramebufferExtent",
+    },
     "vulkan-textured-candidate": TEXTURED_GOLDEN_CASES,
     "vulkan-textured-control": TEXTURED_GOLDEN_CASES,
     "vulkan-paired-renderer": PAIRED_RENDERER_CASES,

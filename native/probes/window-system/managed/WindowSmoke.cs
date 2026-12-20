@@ -4,6 +4,7 @@ using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Primitives;
+using KhaozEngine.Probes.WindowSystem;
 using static KhaozEngine.Native.Interop.khaoz_gpu_presentation_flag;
 using KhaozEngine.Windowing;
 
@@ -54,8 +55,9 @@ sealed class WindowSmoke(AppWindow window, SmokeReceipt receipt, bool minimize)
 
     void Prepare(Frame frame)
     {
-        if (_capture.Frame is { } captured)
+        if (_capture.Frame is { } pixels)
         {
+            var captured = new CapturedFrame(pixels);
             var present = ObservePresent();
             bool attempted = present.Count > _before;
             captured.DriverResult = attempted ? present.Result : null;

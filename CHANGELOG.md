@@ -50,10 +50,12 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Bloom blur uses explicit texture gradients, and physical sky disc feathering runs in a provably uniform
   loop. The SPIR-V derivative guard covers all bundled graphics variants.
 
-- The Metal package includes an internal headless C++ candidate backed by the exact-version
+- The Metal package includes an internal C++ candidate backed by the exact-version
   `KhaozEngine.Native` package. The candidate opens the default Apple device, renders graphics from v3
   bundles with reflected bindings, and passes the two-frame textured-mesh checker with ordinary staging readback.
   An internal command-list hook restores managed scissor handling after native GPU recording on that list.
+- The explicitly selected C++ Metal candidate opens borrowed Cocoa windows through the public GPU
+  provider and stock Silk `AppWindow`, with backing-pixel resize and retryable drawable retirement at close.
   Game and tool registration continues to select Objective-C Metal.
 - **Breaking.** Removed the unused `MetalCandidateOperationUnsupportedException` and its
   `MetalCandidateOperationRefusal` enum after the headless operations gained implementations.

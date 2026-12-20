@@ -24,16 +24,7 @@ namespace KhaozEngine.Gpu
     /// </summary>
     public sealed partial class GpuDeviceContext
     {
-        /// <summary>
-        /// Create a windowed graphics device on the selected backend (via <see cref="GpuBackendSelector"/>) from a
-        /// platform-native window handle. The window/input platform (KhaozEngine.Windowing, on Silk.NET) creates the
-        /// native window and passes its handle here as a <see cref="GpuWindowHandle"/>, so this package needs no
-        /// windowing dependency of its own. The registered provider for the resolved backend builds the device with
-        /// a main swapchain (so <see cref="IGpuDevice.SwapchainFramebuffer"/> is non-null).
-        /// <paramref name="syncToVerticalBlank"/> selects vsync (default true, unchanged) vs immediate
-        /// presentation. The returned context owns the device's disposal: dispose this context, not the underlying
-        /// device.
-        /// </summary>
+        /// <summary>Creates a device with a non-null <see cref="IGpuDevice.SwapchainFramebuffer"/> and the requested VSync on the selected backend. The context owns the device. For a borrowed Cocoa window, create and dispose the context and resize the swapchain on AppKit main while keeping the window and content view alive through any close retry. On definitive close, the C++ Metal candidate keeps a borrowed layer installed and detaches a layer it created.</summary>
         public static GpuDeviceContext CreateForWindow(in GpuWindowHandle window, uint width, uint height,
             bool syncToVerticalBlank = true)
             => CreateForWindow(window, width, height, syncToVerticalBlank, preferredBackend: null);

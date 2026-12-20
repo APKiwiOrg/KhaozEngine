@@ -406,6 +406,7 @@ def cmd_expand(_args):
             continue
         mode = selection if vulkan else metal_selection if metal else ""
         providers = ["control", "candidate"] if mode == "both" else [mode]
+        window_contracts = metal and full and not bake and not render_filter
         for provider in providers:
             evidence = vulkan and compare
             metal_evidence = metal and metal_compare
@@ -417,7 +418,8 @@ def cmd_expand(_args):
             sharded = (leg["backend"] in RENDER_SLICES and full
                        and event in SHARD_EVENTS and not bake and not render_filter)
             if not sharded:
-                entries.append(dict(row, shard="", primary="1", nativeContracts=False))
+                entries.append(dict(row, shard="", primary="1", nativeContracts=False,
+                                    metalWindowContracts=window_contracts))
                 continue
             summaries.append({key: row[key] for key in ("os", "backend", "providerSuffix")} |
                              {"metalCandidate": metal_candidate})
@@ -425,7 +427,8 @@ def cmd_expand(_args):
                 if metal_candidate and shard.startswith("projects-"):
                     continue
                 entries.append(dict(row, shard=shard, primary="1" if shard == REST else "",
-                                    nativeContracts=vulkan and provider == "candidate" and shard == REST))
+                                    nativeContracts=vulkan and provider == "candidate" and shard == REST,
+                                    metalWindowContracts=window_contracts and shard == "render-2"))
     if renderer != "managed" and not native_renderers:
         fail("Select the Vulkan or Metal leg to run native renderer tests")
     entries.extend(native_renderers)
@@ -436,6 +439,8 @@ def cmd_expand(_args):
     print(f"candidate={'true' if candidate else 'false'}")
     metal_candidate = any(entry["provider"] == "candidate" and entry["metalEvidence"] for entry in entries)
     print(f"metal_candidate={'true' if metal_candidate else 'false'}")
+    metal_window_contracts = any(entry.get("metalWindowContracts") for entry in entries)
+    print(f"metal_window_contracts={'true' if metal_window_contracts else 'false'}")
     for entry in entries:
         label = entry["backend"] + (f" / {entry['shard']}" if entry["shard"] else "")
         print(f"  job: {entry['os']} / {label}", file=sys.stderr)

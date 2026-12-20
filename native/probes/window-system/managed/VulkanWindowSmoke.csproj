@@ -5,6 +5,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../managed-shared/*.cs" Link="Shared/%(Filename)%(Extension)" />
     <ProjectReference Include="../../../../KhaozEngine.Windowing/KhaozEngine.Windowing.csproj" />
   </ItemGroup>
   <Import Project="../../../../build/StageNativeAssets.targets" />

@@ -27,6 +27,7 @@ internal sealed unsafe class CppMetalProvider : IGpuBackendProvider, IGpuHeadles
         }
     }
 
+    /// <summary>Opens a borrowed Cocoa NSWindow on AppKit main, where the caller also resizes and disposes the graphics context while keeping the window and content view alive through any close retry. On definitive close, the C++ Metal candidate keeps a borrowed layer installed and detaches a layer it created.</summary>
     public GpuProviderDevice CreateForWindow(in GpuWindowedDeviceRequest request)
         => CppMetalWindowedDevice.Open(CppMetalWindowedDevice.Prepare(new(request)));
 

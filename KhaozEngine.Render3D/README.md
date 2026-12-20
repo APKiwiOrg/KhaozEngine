@@ -37,7 +37,10 @@ Point shadow requests carry their map from the next `Begin`, after a warm-up fra
 reports the last recorded grid and `ResolvedPointShadows` reports the live atlas layout and any degradation.
 Interior cut, skinned casters and foliage retain their respective feature refusals.
 Call `PrepareFrame(width, height)` before opening the host command list, then record against that viewport.
-The first sized native preparation captures the view, settings and queued inputs. Until record succeeds,
+The first sized native preparation captures the view, settings and queued inputs. The first successful
+sized preparation sets `Camera.AspectRatio`, matching managed sizing. A later view restores
+`Camera.AspectRatio`, and every preparation restores `IRenderOriginAware.RenderOrigin` on the active
+camera, until recording succeeds. A throwing preparation leaves both unchanged. Until record succeeds,
 another call at the same size keeps the packet and a different size raises
 `NativeRendererRefusal.FrameNotPrepared`. After recording, a new sized preparation can capture another
 view or viewport in the same `Begin`. It keeps the primary temporal state and diagnostics. Calling

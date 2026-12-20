@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
@@ -300,6 +301,189 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
                 if (state.FrameIndex == 2) Assert.Equal(TemporalResetReason.CameraCutRequested, state.LastReset);
             });
         CheckValidation(gpu.GpuDevice);
+    }
+
+    [NativeRendererCandidateTheory]
+    [InlineData("dropped")]
+    [InlineData("refused")]
+    [InlineData("throwing")]
+    [InlineData("throwing-first")]
+    [InlineData("recorded")]
+    public void LaterViewPublishesCameraAspectOnlyWhenRecorded(string outcome)
+    {
+        using var gpu = OpenCandidate();
+        const int width = 32, height = 32, wide = 64;
+        var device = gpu.GpuDevice;
+        var probes = new Dictionary<Scene3D, (float Aspect, Vector3 Pick, float Ortho)>();
+        bool firstThrow = outcome == "throwing-first";
+        PairedRendererParity.Run(device, "motion_later_aspect_" + outcome, width, height, scene =>
+        {
+            scene.Post.RenderScale = RenderScale.FixedInternal;
+            scene.Post.RenderWidth = width;
+            scene.Post.RenderHeight = height;
+            scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
+            scene.Post.Hdr.Enabled = false;
+            scene.Post.Bloom.Enabled = false;
+            scene.Post.Background = BackgroundMode.Solid;
+            scene.Post.BackgroundColor = new Color(.1f, .1f, .15f, 1f);
+            scene.Camera.Target = Vector3.Zero;
+            scene.Camera.OrthoSize = 6f;
+            return frame =>
+            {
+                if (frame == 1)
+                {
+                    var viewBefore = scene.CurrentFrameView;
+                    if (firstThrow)
+                    {
+                        if (scene.LastFrameRenderer == RendererKind.Native)
+                        {
+                            scene.ScreenTransition = new FailingTransition();
+                            Assert.Throws<InvalidOperationException>(() => scene.PrepareFrame(wide, height));
+                            scene.ScreenTransition = null;
+                        }
+                        Assert.Equal(1f, scene.Camera.AspectRatio);
+                        Assert.Equal(viewBefore, scene.CurrentFrameView);
+                    }
+                    else
+                    {
+                        if (outcome == "refused") scene.DrawBillboard(Vector3.Zero, 1f, Color.White);
+                        if (outcome == "throwing")
+                        {
+                            if (scene.LastFrameRenderer == RendererKind.Native)
+                            {
+                                scene.ScreenTransition = new FailingTransition();
+                                Assert.Throws<InvalidOperationException>(() => scene.PrepareFrame(wide, height));
+                                scene.ScreenTransition = null;
+                            }
+                        }
+                        else
+                        {
+                            scene.PrepareFrame(wide, height);
+                            if (outcome == "refused" && scene.LastFrameRenderer == RendererKind.Native)
+                                Refuse(device, scene, wide, height, NativeRendererFeature.DisplayBillboards);
+                        }
+                        Assert.Equal(1f, scene.Camera.AspectRatio);
+                        Assert.Equal(viewBefore, scene.CurrentFrameView);
+                        if (outcome == "recorded")
+                        {
+                            RecordRepeat(device, scene, wide, height);
+                            Assert.Equal(2f, scene.Camera.AspectRatio);
+                            Assert.NotEqual(viewBefore.ViewProjection, scene.CurrentFrameView.ViewProjection);
+                        }
+                        scene.Begin();
+                    }
+                    float aspect = scene.Camera.AspectRatio;
+                    Vector3 pick = scene.Camera.ScreenToGround(new Vector2(24, 16), width, height);
+                    scene.Camera.Frame(Vector3.Zero, new Vector3(12, 1, 1));
+                    probes[scene] = (aspect, pick, scene.Camera.OrthoSize);
+                }
+                scene.DebugLine(new Vector3(-4, 0, 0), new Vector3(4, 0, 0), Color.White);
+            };
+        }, output, compareGolden: false, frames: 2, compareEveryFrame: true,
+            repeatRender: frame => frame == 1 && !firstThrow,
+            compareUploads: (managed, native, _) =>
+            {
+                if (probes.TryGetValue(managed, out var expected) && probes.TryGetValue(native, out var actual))
+                    Assert.Equal(expected, actual);
+            });
+        Assert.Equal(2, probes.Count);
+        CheckValidation(device);
+    }
+
+    [NativeRendererCandidateTheory]
+    [InlineData("dropped")]
+    [InlineData("refused")]
+    [InlineData("throwing")]
+    [InlineData("dropped-first")]
+    [InlineData("recorded")]
+    public void LaterViewPublishesCameraOriginOnlyWhenRecorded(string outcome)
+    {
+        using var gpu = OpenCandidate();
+        const int width = 64, height = 64;
+        var device = gpu.GpuDevice;
+        var origin = new Vector3(128, 0, 0);
+        bool firstDrop = outcome == "dropped-first";
+        PairedRendererParity.Run(device, "motion_later_origin_" + outcome, width, height, scene =>
+        {
+            scene.Post.RenderScale = RenderScale.FixedInternal;
+            scene.Post.RenderWidth = width;
+            scene.Post.RenderHeight = height;
+            scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
+            scene.Post.Hdr.Enabled = false;
+            scene.Post.Bloom.Enabled = false;
+            scene.Post.Background = BackgroundMode.Solid;
+            scene.RenderOrigin = origin;
+            scene.Camera.Target = origin;
+            scene.Camera.OrthoSize = 6f;
+            var box = scene.LoadMesh(MeshPrimitives.Box(2f));
+            var alternate = new IsoCamera3D { Target = origin, OrthoSize = 6f };
+            var wrapper = new NonAwareCamera(scene.Camera);
+            return frame =>
+            {
+                if (frame == 1)
+                {
+                    scene.CameraOverride = alternate;
+                    if (outcome == "refused") scene.DrawBillboard(origin, 1f, Color.White);
+                    if (outcome == "throwing")
+                    {
+                        if (scene.LastFrameRenderer == RendererKind.Native)
+                        {
+                            scene.ScreenTransition = new FailingTransition();
+                            Assert.Throws<InvalidOperationException>(() => scene.PrepareFrame(width, height / 2));
+                            scene.ScreenTransition = null;
+                        }
+                    }
+                    else
+                    {
+                        scene.PrepareFrame(width, height / 2);
+                        if (outcome == "refused" && scene.LastFrameRenderer == RendererKind.Native)
+                            Refuse(device, scene, width, height / 2, NativeRendererFeature.DisplayBillboards);
+                    }
+                    Assert.Equal(Vector3.Zero, alternate.RenderOrigin);
+                    if (outcome == "recorded")
+                    {
+                        RecordRepeat(device, scene, width, height / 2);
+                        Assert.Equal(origin, alternate.RenderOrigin);
+                        scene.CameraOverride = null;
+                        scene.Begin();
+                        Assert.Equal(Vector3.Zero, alternate.RenderOrigin);
+                        Assert.Equal(origin, scene.Camera.RenderOrigin);
+                    }
+                    else
+                    {
+                        scene.CameraOverride = wrapper;
+                        scene.Begin();
+                        Assert.Equal(Vector3.Zero, scene.Camera.RenderOrigin);
+                    }
+                }
+                scene.Draw(box, Matrix4x4.CreateTranslation(origin));
+            };
+        }, output, compareGolden: false, frames: 2, compareEveryFrame: true,
+            repeatRender: frame => frame == 1 && !firstDrop);
+        CheckValidation(device);
+    }
+
+    static void RecordRepeat(IGpuDevice device, Scene3D scene, int width, int height)
+    {
+        using var texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
+            (uint)width, (uint)height, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
+        using var target = device.Factory.CreateFramebuffer(null, texture);
+        using var commands = device.Factory.CreateCommandList();
+        using (GpuRecording.Open(device, commands, nameof(RecordRepeat)))
+            scene.RenderInternal(commands, width, height, target);
+        device.Submit(commands);
+        device.WaitForIdle();
+    }
+
+    sealed class NonAwareCamera(IIsoCamera3D inner) : IIsoCamera3D
+    {
+        public Matrix4x4 View => inner.View;
+        public Matrix4x4 Projection => inner.Projection;
+        public Matrix4x4 ViewProjection => inner.ViewProjection;
+        public Vector3 Eye => inner.Eye;
+        public Vector3 Forward => inner.Forward;
+        public bool WorldToScreen(Vector3 world, int width, int height, out Vector2 pixel) =>
+            inner.WorldToScreen(world, width, height, out pixel);
     }
 
     sealed class FailingTransition : IScreenTransition

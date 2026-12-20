@@ -50,6 +50,7 @@ public sealed partial class Scene3D
         if (_nativeRenderer is null && _managedFramePacket is null) return;
         _cameraCutRequested |= _pendingNativeCut;
         _pendingNativeCut = false;
+        _preparedOriginCamera = null;
         _nativeRecorded = _viewRecordedThisFrame = false;
         _motionAtBegin = TemporalActive;
         _unpreparedRigid?.Clear();

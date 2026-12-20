@@ -128,6 +128,12 @@ P4_MOTION_CASES = {
     for dropped in ("hdr-off", "replaced", "restored", "refused")
 } | {
     "KhaozEngine.Tests.Gpu.NativeRendererMotionTests.AFailedFirstPreparationLeavesTheCutForItsRetry(width: 96, height: 64)",
+} | {
+    f'KhaozEngine.Tests.Gpu.NativeRendererMotionTests.LaterViewPublishesCameraAspectOnlyWhenRecorded(outcome: "{outcome}")'
+    for outcome in ("dropped", "refused", "throwing", "throwing-first", "recorded")
+} | {
+    f'KhaozEngine.Tests.Gpu.NativeRendererMotionTests.LaterViewPublishesCameraOriginOnlyWhenRecorded(outcome: "{outcome}")'
+    for outcome in ("dropped", "refused", "throwing", "dropped-first", "recorded")
 }
 EFFECTS_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererScreenEffectsTests."
 P4_EFFECTS_CASES = {

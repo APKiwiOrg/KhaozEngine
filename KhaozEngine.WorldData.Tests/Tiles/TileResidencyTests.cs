@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using KhaozEngine.Native.Interop;
 using KhaozEngine.Tests.Native;
 using KhaozEngine.Tests.WorldData.Tiles.Oracle;
 using KhaozEngine.TileWorld;
@@ -407,47 +408,96 @@ public sealed class TileResidencyTests
         var doc = source.Document;
         var journal = doc.StartTileTracking();
         using var owner = Create(out var token);
-        TileCommit commit = default;
-        var held = Lease(token, out var before);
-        (byte Kind, byte Cause)? Publish()
+        using var order = new OrderProbe(doc, journal, token);
+        Assert.Equal(((byte)KHAOZ_WORLDSTORE_ADDED, (byte)KHAOZ_WORLDSTORE_EDIT), order.Publish());
+        Assert.NotNull(source.EnsureLoaded(A));
+        doc.GetOrCreateRegion(new(2, 0));
+        Assert.Equal(((byte)KHAOZ_WORLDSTORE_CHANGED, (byte)KHAOZ_WORLDSTORE_EDIT), order.Publish());
+        doc.SetMarker("gate", 9, 2, 0);
+        Assert.Null(order.Publish());
+        Assert.NotNull(source.EnsureLoaded(B));
+        Assert.Equal(((byte)KHAOZ_WORLDSTORE_CHANGED, (byte)KHAOZ_WORLDSTORE_RESIDENCY), order.Publish());
+        Reverse(doc);
+        Assert.Equal(((byte)KHAOZ_WORLDSTORE_CHANGED, (byte)KHAOZ_WORLDSTORE_EDIT), order.Publish());
+        Assert.True(source.Unload(B));
+        var image = TileLiveImage.Capture(doc, null, TileReadScope.Full);
+        var missing = Assert.Throws<TileAdmissionException>(() => TilePatchWriter.Apply(token, image,
+            journal.CaptureImage(image) with { OrderCause = null, Previous = order.Commit }, order.Generation));
+        Assert.Equal((KHAOZ_TILES_INCOMPLETE_SCOPE, null), (missing.Reason, missing.Region));
+        using (Lease(token, out var unpublished)) Assert.Equal(order.Generation, unpublished.generation);
+        Assert.Equal(((byte)KHAOZ_WORLDSTORE_CHANGED, (byte)KHAOZ_WORLDSTORE_RESIDENCY), order.Publish());
+    }
+
+    [NativeFact]
+    public void ReorderWhileALoadAwaitsFullCoveragePublishesTheOrderAsAnEditAndTheLoadAsResidency()
+    {
+        Check(OnlyA);
+        Check(new([B], TileRegionRows.AllLayers, Objects: true, Markers: true, Header: true));
+
+        static void Check(TileReadScope keyed)
         {
-            var image = TileLiveImage.Capture(doc, null, TileReadScope.Full);
-            commit = TilePatchWriter.Apply(token, image, journal.CaptureImage(image) with { Previous = commit },
-                before.generation);
-            journal.Acknowledge(image, commit.Included.AsSpan());
-            var next = Lease(token, out var after);
-            var order = TileBridgeTests.Changes(before.lease, after.lease).Where(change => change.key.kind == 3).ToArray();
-            held.Dispose();
-            (held, before) = (next, after);
+            using var files = new TileFormatParityTests.ManifestFile([]);
+            var source = Open(files.Directory);
+            var doc = source.Document;
+            Assert.NotNull(source.EnsureLoaded(A));
+            var journal = doc.StartTileTracking();
+            using var owner = Create(out var token);
+            using var order = new OrderProbe(doc, journal, token);
+            order.Publish();
+            Assert.NotNull(source.EnsureLoaded(B));
+            Assert.Null(order.Publish(keyed));
+            bool published = order.Changes.Any(change => change.key.kind == 1 && change.key.x == B.Rx);
+            Assert.Equal(keyed.Keys.Contains(B), published);
+            Assert.Equal([A, B], doc.Regions.Keys);
+            Reverse(doc);
+            Assert.Equal(((byte)KHAOZ_WORLDSTORE_CHANGED, (byte)KHAOZ_WORLDSTORE_EDIT), order.Publish());
+            if (published) return;
+            var loaded = Assert.Single(order.Changes, change => change.key.kind == 1 && change.key.x == B.Rx);
+            Assert.Equal(((byte)KHAOZ_WORLDSTORE_ADDED, (byte)KHAOZ_WORLDSTORE_RESIDENCY), (loaded.kind, loaded.cause));
+        }
+    }
+
+    private static void Reverse(TileWorldDocument doc)
+    {
+        var residents = (IDictionary<RegionCoord, TileRegion>)doc.Regions;
+        var reversed = residents.Reverse().ToArray();
+        residents.Clear();
+        foreach (var (key, region) in reversed) residents.Add(key, region);
+    }
+
+    private sealed class OrderProbe : IDisposable
+    {
+        private readonly TileWorldDocument _doc;
+        private readonly TileResidencyJournal _journal;
+        private readonly ulong _token;
+        private khaoz_worldstore_lease_info _before;
+        private TileStoreHandle _held;
+
+        internal OrderProbe(TileWorldDocument doc, TileResidencyJournal journal, ulong token)
+        {
+            (_doc, _journal, _token) = (doc, journal, token);
+            _held = Lease(token, out _before);
+        }
+
+        internal TileCommit Commit { get; private set; }
+        internal khaoz_worldstore_change[] Changes { get; private set; } = [];
+        internal ulong Generation => _before.generation;
+
+        internal (byte Kind, byte Cause)? Publish(TileReadScope? scope = null)
+        {
+            var image = TileLiveImage.Capture(_doc, null, scope ?? TileReadScope.Full);
+            Commit = TilePatchWriter.Apply(_token, image, _journal.CaptureImage(image) with { Previous = Commit },
+                _before.generation);
+            _journal.Acknowledge(image, Commit.Included.AsSpan());
+            var next = Lease(_token, out var after);
+            Changes = TileBridgeTests.Changes(_before.lease, after.lease);
+            var order = Changes.Where(change => change.key.kind == 3).ToArray();
+            _held.Dispose();
+            (_held, _before) = (next, after);
             return order.Length == 0 ? null : (Assert.Single(order).kind, order[0].cause);
         }
-        try
-        {
-            Publish();
-            Assert.NotNull(source.EnsureLoaded(A));
-            doc.GetOrCreateRegion(new(2, 0));
-            Assert.Equal(((byte)KHAOZ_WORLDSTORE_CHANGED, (byte)KHAOZ_WORLDSTORE_EDIT), Publish());
-            doc.SetMarker("gate", 9, 2, 0);
-            Assert.Null(Publish());
-            Assert.NotNull(source.EnsureLoaded(B));
-            Assert.Equal(((byte)KHAOZ_WORLDSTORE_CHANGED, (byte)KHAOZ_WORLDSTORE_RESIDENCY), Publish());
-            var residents = (IDictionary<RegionCoord, TileRegion>)doc.Regions;
-            var reversed = residents.Reverse().ToArray();
-            residents.Clear();
-            foreach (var (key, region) in reversed) residents.Add(key, region);
-            Assert.Equal(((byte)KHAOZ_WORLDSTORE_CHANGED, (byte)KHAOZ_WORLDSTORE_EDIT), Publish());
-            Assert.True(source.Unload(B));
-            var image = TileLiveImage.Capture(doc, null, TileReadScope.Full);
-            var missing = Assert.Throws<TileAdmissionException>(() => TilePatchWriter.Apply(token, image,
-                journal.CaptureImage(image) with { OrderCause = null, Previous = commit }, before.generation));
-            Assert.Equal((KHAOZ_TILES_INCOMPLETE_SCOPE, null), (missing.Reason, missing.Region));
-            using (Lease(token, out var unpublished)) Assert.Equal(before.generation, unpublished.generation);
-            Assert.Equal(((byte)KHAOZ_WORLDSTORE_CHANGED, (byte)KHAOZ_WORLDSTORE_RESIDENCY), Publish());
-        }
-        finally
-        {
-            held.Dispose();
-        }
+
+        public void Dispose() => _held.Dispose();
     }
 
     [NativeFact]
@@ -474,7 +524,7 @@ public sealed class TileResidencyTests
         });
         Assert.Equal((KHAOZ_TILES_INCOMPLETE_SCOPE, B), (refusal.Reason, refusal.Region));
         Assert.True(first.SharesBaselineForTests(journal));
-        Assert.Equal((1, 0), journal.RetainedForTests);
+        Assert.Equal((1, doc.Regions.Count), journal.RetainedForTests);
         using var retried = TileNativeMirror.Read(doc, null, TileReadScope.Full);
         Assert.NotEqual(0UL, retried.IncludedForTests(B));
         Assert.Equal(0UL, journal.PendingSerialForTests(B));

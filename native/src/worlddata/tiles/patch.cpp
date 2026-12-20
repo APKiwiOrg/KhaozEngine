@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <map>
 #include <set>
 #include <tuple>
 
@@ -52,6 +53,23 @@ bool same_identity(const manifest& a, const manifest& b) {
     return a.id == b.id && a.display_name == b.display_name && a.next_object_id == b.next_object_id &&
            a.catalog_paths == b.catalog_paths && a.schema == b.schema && a.format_version == b.format_version &&
            a.source_name == b.source_name;
+}
+
+// A load or unload shifts positions without reordering the residents that stay.
+bool reordered(const std::vector<region_coord>& lhs, const std::vector<region_coord>& rhs) {
+    std::map<std::pair<int32_t, int32_t>, size_t> rank;
+    for (size_t i = 0; i < rhs.size(); ++i)
+        rank.emplace(std::pair(rhs[i].rx, rhs[i].rz), i);
+    std::optional<size_t> last;
+    for (const auto& coord : lhs) {
+        const auto it = rank.find({coord.rx, coord.rz});
+        if (it == rank.end())
+            continue;
+        if (last && it->second < *last)
+            return true;
+        last = it->second;
+    }
+    return false;
 }
 
 class transaction {
@@ -163,7 +181,7 @@ bool stage_rows(transaction& tx, const version& previous, const khaoz_tiles_patc
         return false;
     };
     std::vector<region_coord> order;
-    // Only the journal knows why order changed across batches. An edit row that changes membership still wins.
+    // Only the journal knows why order changed across batches. An edit row or a reorder of kept residents still wins.
     auto order_cause = static_cast<change_cause>(d.order_cause);
     std::optional<change_cause> source_cause;
     next.all_residents = image.all_residents;
@@ -225,6 +243,10 @@ bool stage_rows(transaction& tx, const version& previous, const khaoz_tiles_patc
                 !touched.contains(tile_key(region_kind, {entry.key.x, entry.key.z})))
                 return false;
         }
+        const auto* listed =
+            dynamic_cast<const tile_block<std::vector<region_coord>>*>(previous.find(tile_key(order_kind)));
+        if (listed && reordered(listed->value, order))
+            order_cause = change_cause::edit;
         tx.set(tile_key(order_kind), std::move(order), order_cause);
     }
     if (image.header) {

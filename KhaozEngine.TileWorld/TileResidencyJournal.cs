@@ -172,6 +172,9 @@ internal sealed class TileResidencyJournal
         foreach (var key in sources) Record(key, TileTransition.Compare, captured);
         CompareOrder(priorResidents, residents, source: false);
         CompareOrder(priorSources, sources, source: true);
+        // A later reorder must be judged against what was last seen, including keys whose load is still pending.
+        if (!priorResidents.AsSpan().SequenceEqual(residents)) _residentOrder = residents;
+        if (!priorSources.AsSpan().SequenceEqual(sources)) _sourceOrder = sources;
     }
 
     internal readonly record struct Adoption(TileLiveIndex Baseline, Dictionary<RegionCoord, Observation> Observed,
@@ -224,13 +227,19 @@ internal sealed class TileResidencyJournal
     private void CompareOrder(RegionCoord[] before, RegionCoord[] after, bool source)
     {
         if (before.AsSpan().SequenceEqual(after)) return;
-        bool Stable(RegionCoord key) =>
-            !_pending.TryGetValue(key, out var change) || !(source ? change.Source : change.Order);
-        var prior = before.Where(Stable).ToArray();
-        var current = after.Where(Stable).ToArray();
+        // Keys that entered or left shift positions without reordering anything. Their own records carry the cause.
+        var retained = new HashSet<RegionCoord>(before);
+        retained.IntersectWith(after);
+        var prior = before.Where(retained.Contains).ToArray();
+        var current = after.Where(retained.Contains).ToArray();
         for (int i = 0; i < current.Length; i++)
-            if (i >= prior.Length || prior[i] != current[i])
+        {
+            if (prior[i] == current[i]) continue;
+            // A key already awaiting coverage keeps its own cause. The reorder edits the order, not that region.
+            if (!source) _orderCause = KHAOZ_WORLDSTORE_EDIT;
+            if (!_pending.TryGetValue(current[i], out var change) || !(source ? change.Source : change.Order))
                 Add(current[i], new(checked(++_serial), source, !source, KHAOZ_WORLDSTORE_EDIT));
+        }
     }
 
     internal ulong Revision => Volatile.Read(ref _serial);

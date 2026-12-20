@@ -267,7 +267,7 @@ public sealed class TileBridgeTests
         Assert.Equal(0UL, mirror.PendingForTests.generation);
         Assert.NotEqual(0UL, doc.TileTracking!.PendingSerialForTests(A));
         Assert.True(initial.SharesBaselineForTests(doc.TileTracking));
-        Assert.Equal((1, 0), doc.TileTracking.RetainedForTests);
+        Assert.Equal((1, doc.UnloadedRegionHashes.Count), doc.TileTracking.RetainedForTests);
         doc.UnloadedRegionHashes.Remove(A);
         doc.GetRegion(A)!.Planes[0].Heights![0] = 37;
         using var repaired = Read(doc, null, Full);

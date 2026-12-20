@@ -42,11 +42,22 @@ and the retry reuses the pending observations. A keyed publication carries the s
 region's change cause and source action even while its position in the global order remains
 pending. An edit wins over a load or unload of the same region in one batch.
 The journal also keeps one net cause for the resident order since the last publication that
-covered it. Loads and unloads alone make it a residency change. Any creation, deletion,
-restore or reorder makes it an edit. The first patch that covers all residents carries that
-cause, and the journal clears it only when that publication is adopted. A patch that covers
-all residents without an order cause fails before publication with
-`KHAOZ_TILES_INCOMPLETE_SCOPE`.
+covered it. Loads and unloads alone make it a residency change. A creation or a restore makes
+it an edit, and so does a deletion that removes a resident directly. Deleting a loaded region
+of a streaming source detaches it first, which is a residency change for the order, and the
+deletion itself is the edit on that region's row. Published in the same batch, that edit row
+still makes the order an edit. If an earlier keyed patch already published the removal, the
+order keeps the journal's cause.
+A change in the relative order of residents the journal has already seen is always an edit,
+even while another region's load or unload still awaits full coverage. To judge that, the
+journal keeps the resident and unloaded coordinates in the order of its last comparison
+whenever they differ from the adopted order. It keeps coordinates only, never region rows.
+A region that enters or leaves shifts the others without reordering them.
+With no pending order transition the cause is an edit. The first publication of a document
+without residents takes that path, because creating its order block is document creation
+and not a load. The first patch that covers all residents carries the cause, and the journal
+clears it only when that publication is adopted. A patch that covers all residents without an
+order cause fails before publication with `KHAOZ_TILES_INCOMPLETE_SCOPE`.
 The writer stages every row and every unloaded hash the header lists with the action and
 cause its batch names. A row or listed hash the batch leaves unnamed, or a resident row whose
 projection keeps instead of upserting, fails before publication with

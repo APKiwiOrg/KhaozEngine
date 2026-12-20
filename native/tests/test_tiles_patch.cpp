@@ -392,6 +392,27 @@ TEST_CASE("ResidentOrderTakesTheDescriptorCauseUnlessAnEditRowChangesMembership"
         REQUIRE(f.apply() == KHAOZ_OK);
         CHECK(order_cause(*initial) == change_cause::edit);
     }
+    SUBCASE("a reorder of retained residents is an edit despite a residency descriptor") {
+        std::swap(f.rows[0], f.rows[1]);
+        f.rows[0].ordinal = 0;
+        f.rows[1].ordinal = 1;
+        f.residents(true, KHAOZ_WORLDSTORE_RESIDENCY);
+        REQUIRE(f.apply() == KHAOZ_OK);
+        CHECK(order_cause(*initial) == change_cause::edit);
+    }
+    SUBCASE("a load ahead of a retained resident keeps a residency descriptor") {
+        remove_b(KHAOZ_WORLDSTORE_RESIDENCY);
+        f.residents(true, KHAOZ_WORLDSTORE_RESIDENCY);
+        REQUIRE(f.apply() == KHAOZ_OK);
+        const auto alone = f.owner->lease_current();
+        f.body<1>(7);
+        b.cause = KHAOZ_WORLDSTORE_RESIDENCY;
+        std::swap(f.rows[0], f.rows[1]);
+        f.rows[0].ordinal = 0;
+        f.rows[1].ordinal = 1;
+        REQUIRE(f.apply() == KHAOZ_OK);
+        CHECK(order_cause(*alone) == change_cause::residency);
+    }
     SUBCASE("an unchanged order publishes nothing") {
         f.residents(true, KHAOZ_WORLDSTORE_RESIDENCY);
         REQUIRE(f.apply() == KHAOZ_OK);

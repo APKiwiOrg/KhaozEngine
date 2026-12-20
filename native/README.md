@@ -1638,9 +1638,16 @@ A patch that covers all residents carries the cause of the resident order block 
 `has_order_cause` and `order_cause`, because an order can change through loads and unloads
 published by earlier scoped patches and only the journal knows that history. Native publishes
 a changed order with that cause. A row with an edit cause that adds or removes a resident in
-the same patch makes it an edit. A missing cause with all residents, a cause without them,
-an unknown value or a nonzero reserved byte returns `KHAOZ_ERROR_INVALID_ARGUMENT` before
-anything is staged.
+the same patch makes it an edit. So does a change in the relative order of residents listed
+both before and after the patch, whatever the descriptor says, because no load or unload can
+reorder the residents that stay. A resident that only enters or leaves shifts the others and
+keeps the descriptor cause. A removal that an earlier scoped patch already published is no
+longer a membership change, so the order takes the descriptor cause there too.
+The first patch that covers all residents creates the order block. The journal sends an edit
+when no residency transition explains its members, as for a document without residents,
+because that block comes from document creation and not from a load. A missing cause with all
+residents, a cause without them, an unknown value or a nonzero reserved byte returns
+`KHAOZ_ERROR_INVALID_ARGUMENT` before anything is staged.
 The managed comparison journal freezes the coordinate and serial of each included
 transition. A scoped patch stages the selected keys with their net actions and causes
 even when it cannot establish global resident order. A load that needs a source hash

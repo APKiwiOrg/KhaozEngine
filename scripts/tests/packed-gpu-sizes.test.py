@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import runpy
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -139,6 +140,49 @@ class DesktopSizeTests(unittest.TestCase):
             self.assertEqual(archive.getinfo(name).compress_size, after["bytes"]["rids"][RID]["compressed"])
             self.assertEqual(self.package.stat().st_size - sum(info.compress_size for info in archive.infolist()),
                              after["bytes"]["archive"]["zip_overhead"])
+
+    def test_explicit_baseline_requires_a_report_and_both_digests(self):
+        self.publish()
+        control = self.report()
+        self.assertIsNone(control["comparison"])
+        baseline = self.root / "before.json"
+        for field in ("valid", "null", "package.sha256", "manifest_sha256"):
+            with self.subTest(field=field):
+                before = deepcopy(control)
+                if field == "package.sha256":
+                    before["package"]["sha256"] = "x"
+                elif field == "manifest_sha256":
+                    before["manifest_sha256"] = "g" * 64
+                baseline.write_text(json.dumps(None if field == "null" else before))
+                output = self.root / f"{field}.json"
+                result = subprocess.run([sys.executable, "-B", SCRIPTS / "run-packed-gpu-sizes.py", "report",
+                                         "--feed", self.feed, "--manifest-sha256", sha256(self.manifest),
+                                         "--rows", self.rows, "--local-rid", RID, "--before", baseline,
+                                         "--output", output], text=True, capture_output=True)
+                if field == "valid":
+                    self.assertEqual(0, result.returncode, result.stderr)
+                    self.assertEqual(0, read_json(output)["comparison"]["delta"]["archive"]["nupkg"])
+                else:
+                    self.assertEqual(22, result.returncode, result.stderr)
+                    refusal = json.loads(result.stderr)
+                    if field == "null":
+                        self.assertEqual("BASELINE_IDENTITY", refusal["reason"])
+                    else:
+                        self.assertEqual("BASELINE_DIGEST", refusal["reason"])
+                        self.assertEqual(field, refusal["identifiers"]["field"])
+                    self.assertFalse(output.exists())
+
+    def test_schema_requires_every_runtime_member_in_the_zip_inventory(self):
+        self.publish()
+        entries = self.report()["entries"]
+        required = set(read_json(SCRIPTS / "packed-gpu-sizes.schema.json")["properties"]["entries"]["required"])
+        self.assertFalse(required - entries.keys())
+        for rid, library in LIBRARIES.items():
+            with self.subTest(rid=rid):
+                path = f"runtimes/{rid}/native/{library}"
+                incomplete = entries.copy()
+                del incomplete[path]
+                self.assertEqual({path}, required - incomplete.keys())
 
     def test_jit_and_aot_keep_the_rest_of_the_output_out_of_native_cost(self):
         rids = {"osx-arm64", "linux-x64", "linux-arm64", "win-x64"}

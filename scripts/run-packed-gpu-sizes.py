@@ -34,9 +34,9 @@ def main():
         if args.command == "publish":
             result = publish_pair(feed, args.manifest_sha256, args.rid, args.cells.resolve())
         else:
-            before = read_json(args.before) if args.before else None
+            options = {"before": read_json(args.before)} if args.before is not None else {}
             result = collect(feed, args.manifest_sha256, args.rows.resolve(), local_rid=args.local_rid,
-                             before=before, new_package=args.new_package)
+                             new_package=args.new_package, **options)
         with args.output.open("x", encoding="utf-8") as output:
             json.dump(result, output, indent=2, sort_keys=True)
             output.write("\n")

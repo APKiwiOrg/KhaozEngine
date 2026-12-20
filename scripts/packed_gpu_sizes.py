@@ -19,6 +19,7 @@ MANAGED = "lib/net10.0/KhaozEngine.Native.dll"
 XML = "lib/net10.0/KhaozEngine.Native.xml"
 DLL = Path(MANAGED).name
 MODES = ("jit", "aot")
+NO_BASELINE = object()
 
 
 def member(archive, name):
@@ -164,7 +165,7 @@ def difference(after, before):
     return {name: difference(value, before[name]) for name, value in after.items()}
 
 
-def collect(feed, digest, rows, *, local_rid=None, before=None, new_package=False):
+def collect(feed, digest, rows, *, local_rid=None, before=NO_BASELINE, new_package=False):
     report = measure(feed, digest)
     selected = [local_rid] if local_rid else sorted(LIBRARIES)
     expected = {f"{rid}.json" for rid in selected}
@@ -178,9 +179,13 @@ def collect(feed, digest, rows, *, local_rid=None, before=None, new_package=Fals
         costs["publishes"][rid] = publish_cost(report, rid, pair)
         report["publishes"][rid] = pair["modes"]
     report["comparison"] = None
-    if before is not None:
-        require(before["schema"] == report["schema"] and before["package"]["id"] == NATIVE,
-                "BASELINE_IDENTITY", schema=before["schema"])
+    if before is not NO_BASELINE:
+        require(isinstance(before, dict) and before.get("schema") == report["schema"]
+                and isinstance(before.get("package"), dict) and before["package"].get("id") == NATIVE,
+                "BASELINE_IDENTITY", schema=before.get("schema") if isinstance(before, dict) else None)
+        for field, value in (("package.sha256", before["package"].get("sha256")),
+                             ("manifest_sha256", before.get("manifest_sha256"))):
+            require(isinstance(value, str) and re.fullmatch("[0-9a-f]{64}", value), "BASELINE_DIGEST", field=field)
         report["comparison"] = {"kind": "replaced", "before_sha256": before["package"]["sha256"],
                                 "before_manifest_sha256": before["manifest_sha256"],
                                 "delta": difference(costs, before["bytes"])}

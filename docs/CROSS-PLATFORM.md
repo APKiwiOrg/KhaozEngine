@@ -961,8 +961,9 @@ original feed manifest and inventory. Keep all three for a baseline. The feed an
 The [schema 1 report](../scripts/packed-gpu-sizes.schema.json) uses integer file lengths in
 bytes. `package`, `source`, `producer` and both manifest and inventory digests identify the
 Product CI nupkg. `tools` records the pack SDK, NuGet writer from the package core properties,
-Python and zlib versions. Each `entries` row records a ZIP path, SHA-256, uncompressed and
-compressed sizes and numeric compression method (0 stored, 8 deflate). `stage` preserves the
+Python and zlib versions. The `entries` object requires all four runtime ZIP paths even for
+a local single-RID publish proof. Each entry records SHA-256, uncompressed and compressed
+sizes and numeric compression method (0 stored, 8 deflate). `stage` preserves the
 producer-validated RID inventories with toolchains, linked images and per-file symbol hashes.
 `publishes` preserves each selected SDK and the relative paths, sizes and hashes under its
 publish directory.
@@ -988,7 +989,9 @@ Use a fresh output path. For a local single-pair proof only, add `--local-rid RI
 leaves `comparison` null. Use `--new-package` only for a known first addition. It charges
 the entire archive once and gives per-RID costs without inventing a previous app publish.
 For a replacement, add `--before PATH_TO_PREVIOUS_REPORT` to compute signed after-minus-before
-`comparison.delta` values with the same RID and publish coverage.
+`comparison.delta` values with the same RID and publish coverage. An explicit baseline must
+be a report object with valid lowercase SHA-256 digests for the Native package and feed
+manifest. A JSON `null` baseline fails the comparison.
 
 For a Jolt comparison, measure two full builds with identical non-physics inputs, build recipes,
 SDKs, compression and publish options. Keep the raw reports and manifests from both runs.

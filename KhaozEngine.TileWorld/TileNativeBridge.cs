@@ -65,7 +65,7 @@ internal sealed unsafe class TileNativeBridge : IDisposable
         {
             if (lease.generation != info.generation)
                 throw new TileAdmissionException(KHAOZ_TILES_STALE_BASE);
-            publication = new(pending.Image, pending.Commit, pending.Batch.HasOmissions, pending.Revision, owner);
+            publication = new(pending.Image, pending.Commit, pending.Revision, owner);
         }
         catch
         {
@@ -75,7 +75,7 @@ internal sealed unsafe class TileNativeBridge : IDisposable
         _published = publication;
         _pending = null;
         _journal.Acknowledge(pending.Commit.Included.AsSpan());
-        pending.Previous?.Lease.Dispose();
+        pending.Previous?.Retire();
         return publication;
     }
 
@@ -84,32 +84,41 @@ internal sealed unsafe class TileNativeBridge : IDisposable
         var current = _published ?? _pending?.Previous;
         _published = null;
         _pending = null;
-        current?.Lease.Dispose();
+        current?.Retire();
         _document.Dispose();
     }
 }
 
-internal sealed class TilePublication(TileLiveImage image, TileCommit commit, bool omissions, ulong revision, TileStoreHandle lease)
+internal sealed class TilePublication(TileLiveImage image, TileCommit commit, ulong revision, TileStoreHandle lease)
 {
     internal TileLiveImage Image { get; } = image;
     internal TileCommit Commit { get; } = commit;
-    internal TileStoreHandle Lease { get; } = lease;
+    private readonly TileBorrowSlot _readers = new();
+
+    internal void Retire() => lease.Dispose();
 
     internal bool Matches(TileWorldDocument doc, TileWorldCatalogs? catalogs, in TileReadScope scope) =>
-        Image.CoversRequest(scope) && (!scope.AllResidents || (!omissions && doc.TileTracking!.Revision == revision)) &&
+        Image.CoversRequest(scope) && (!scope.AllResidents || doc.TileTracking!.Revision == revision) &&
         Image.Matches(doc, catalogs, scope);
 
-    internal bool TryRetain()
+    internal bool TryBorrow(scoped in TileReadScope scope, out TileNativeRead read)
     {
+        var slot = _readers.Acquire(out long stamp);
         bool retained = false;
         try
         {
-            Lease.DangerousAddRef(ref retained);
-            return retained;
+            lease.DangerousAddRef(ref retained);
+            read = new(this, scope, lease, slot, stamp);
+            return true;
         }
         catch (ObjectDisposedException)
         {
+            read = default;
             return false;
+        }
+        finally
+        {
+            if (!retained) slot.TryRelease(stamp);
         }
     }
 }

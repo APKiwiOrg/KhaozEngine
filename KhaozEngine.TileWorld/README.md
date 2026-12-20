@@ -7,6 +7,9 @@ path. In the `Foundation` umbrella, also carried by `Game2D`, `Game3D` and `Serv
 Tile placement, collider orientations and steep material validation use correctly rounded trigonometry.
 Clients, servers and tools need the [native library with the worlddata domain](../native/README.md#world-data-domain)
 at run time. A NuGet publish for a supported RID picks it up from `KhaozEngine.Native`.
+TileWorld is a sibling of `KhaozEngine.MapDoc`. See the
+[tile-world design](../docs/design/TILE-WORLD-DESIGN-2026-08-15.md).
+
 Only comparison tests use the native tiles ABI to read original manifests, regions and catalogs
 or publish detached snapshots. The comparison reader adopts each region or catalog request
 after the full readback succeeds. A failure preserves the previously loaded objects and
@@ -16,6 +19,17 @@ a streaming source and catalog from a retained lease after file removal. It comp
 world, catalog and combined identities on that lease. Preparing a canonical hash trims a
 detached copy and preserves the published region arrays. The native calls reject overlapping
 output storage without overwriting the shared bytes.
+
+## Managed comparison reads
+
+The first internal comparison request starts tracking and creates the document's native
+mirror on demand. Ordinary queries, edits, loads and saves stay on the managed document.
+A reader compares the requested fields against one immutable publication. A full publication
+can serve a narrower request, but that borrow can access only the requested data. Repeating
+an unchanged partial request also avoids the writer lock. For example, a pending unloaded
+region can prevent global resident enumeration while a catalog read remains valid.
+Changing partial coverage requires a fresh comparison.
+
 After the first publication, the comparison writer requires the previous commit for the same
 document and generation. It uses the retained catalog reference and frozen rows to keep an
 unchanged binding. A missing commit or missing selection for a complete catalog fails before
@@ -25,9 +39,14 @@ It shares the captured image's immutable index and keeps separate observations o
 uncovered rows and later changes. A keyed publication carries the selected region's change
 cause and source action even while its position in the global order remains pending.
 An edit wins over a load or unload of the same region in one batch.
-Edits, file access and ordinary queries still use the managed document.
-A sibling of `KhaozEngine.MapDoc`, not an extension of it. See the
-[tile-world design](../docs/design/TILE-WORLD-DESIGN-2026-08-15.md).
+
+If the native commit succeeds but capturing its lease fails, the request fails and the
+commit stays pending. Fresh readers cannot borrow the previous publication. Under the
+writer lock, the next request recaptures the committed generation on the same document
+before publishing any further edits. Adoption swaps in the matching lease before acknowledging
+the included region and serial pairs. The reader then checks current inputs again.
+Existing borrows keep their snapshots through replacement and document disposal. Disposing
+any copy ends that acquisition once. Other borrows remain valid.
 
 ## Coordinates and rotation
 

@@ -1486,6 +1486,8 @@ even when it cannot establish global resident order. A load that needs a source 
 removed requires the header in the same capture. Without it the writer refuses
 `KHAOZ_TILES_INCOMPLETE_SCOPE` with the region coordinate before publication.
 The journal and the published image share one immutable comparison index.
+[Managed comparison reads](../KhaozEngine.TileWorld/README.md#managed-comparison-reads)
+retain the committed version through lease capture and repair.
 Adoption acknowledges only the pairs returned by that commit.
 Newer changes keep their own causes. Retrying a rejected patch combines the outstanding
 entries with later changes before selecting a new batch.

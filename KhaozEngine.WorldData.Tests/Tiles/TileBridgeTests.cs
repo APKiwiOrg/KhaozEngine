@@ -55,36 +55,9 @@ public sealed class TileBridgeTests
     private static void Verify(uint step, in TileNativeRead read, khaoz_tiles_admission_reason? denial = null)
     {
         Assert.Equal(TileLiveIssue.None, read.Reason);
-        var region = Copy(read.LeaseForTests, read.Context.expected_lineage, A);
-        var request = TilePatchTests.Request(default, KHAOZ_TILES_REGION);
-        request.context = read.Context;
-        Assert.Equal(read.Generation, TilePatchTests.Check(read.LeaseForTests, request).generation);
-        Snapshot(step, read.Generation, read.Context.expected_binding, true, region.Planes[0].Heights![0], denial);
-    }
-
-    private static unsafe TileRegion Copy(ulong lease, ulong lineage, RegionCoord key)
-    {
-        var coord = new khaoz_tiles_region_coord { rx = key.Rx, rz = key.Rz };
-        khaoz_tiles_region_buffers buffers = default;
-        khaoz_tiles_region_counts counts;
-        khaoz_tiles_refusal error;
-        int status = khaoz_tiles_read_region(lease, coord, &buffers, &counts, &error);
-        if (status != (int)KHAOZ_ERROR_INSUFFICIENT_CAPACITY) TileNativeRefusal.ThrowIfFailed(status, error);
-        Assert.Equal((int)KHAOZ_ERROR_INSUFFICIENT_CAPACITY, status);
-        Assert.Equal(lineage, counts.lineage);
-        var rows = new byte[counts.rows_required];
-        fixed (byte* dst = rows)
-        {
-            buffers = new() { rows = dst, row_capacity = (uint)rows.Length };
-            status = khaoz_tiles_read_region(lease, coord, &buffers, &counts, &error);
-            TileNativeRefusal.ThrowIfFailed(status, error);
-        }
-        Assert.Equal(lineage, counts.lineage);
-        Assert.Equal((uint)rows.Length, counts.rows_written);
-        var body = TileRegionRows.Decode(rows);
-        Assert.Equal(key, body.Region.Coord);
-        Assert.Equal(counts.revision, body.Revision);
-        return body.Region;
+        var region = read.CopyRegion(A);
+        Assert.Equal(read.Generation, read.Admit(KHAOZ_TILES_REGION, A).generation);
+        Snapshot(step, read.Generation, read.AdmittedBindingForTests, true, region.Planes[0].Heights![0], denial);
     }
 
     internal static unsafe khaoz_worldstore_change[] Changes(ulong from, ulong to)
@@ -98,15 +71,12 @@ public sealed class TileBridgeTests
         return changes;
     }
 
-    private static khaoz_tiles_admission_reason Denial(ulong lease, khaoz_tiles_read_context context,
-        khaoz_tiles_operation operation, RegionCoord key = default)
-    {
-        var request = TilePatchTests.Request(default, operation);
-        request.context = context;
-        request.rx = key.Rx;
-        request.rz = key.Rz;
-        return Assert.Throws<TileAdmissionException>(() => TilePatchTests.Check(lease, request)).Reason;
-    }
+    private static khaoz_tiles_admission_reason Denial(in TileNativeRead read,
+        khaoz_tiles_operation operation, RegionCoord key = default) =>
+        Refused<TileAdmissionException>(read, r => r.Admit(operation, key)).Reason;
+
+    private static khaoz_tiles_admission_reason CatalogDenial(in TileNativeRead read, ulong binding) =>
+        Refused<TileAdmissionException>(read, r => r.CheckCatalogBindingForTests(binding)).Reason;
 
     private static void FailCapture(TileWorldDocument doc, TileWorldCatalogs? catalog, uint? step = null)
     {
@@ -133,16 +103,16 @@ public sealed class TileBridgeTests
         using var second = Read(doc, b, Full);
         Verify(10102, second);
         Assert.Equal(identity, second.ReadIdentity(KHAOZ_TILES_IDENTITY_COMBINED));
-        Assert.Equal(first.Context.expected_lineage, second.Context.expected_lineage);
-        Assert.Equal(KHAOZ_TILES_WRONG_BINDING, Denial(second.LeaseForTests, first.Context, KHAOZ_TILES_CATALOG));
+        Assert.True(first.SharesLineageForTests(second));
+        Assert.Equal(KHAOZ_TILES_WRONG_BINDING, CatalogDenial(second, first.AdmittedBindingForTests));
         using var cleared = Read(doc, null, Full);
         Verify(10103, cleared);
-        Assert.Equal(KHAOZ_TILES_CATALOG_UNAVAILABLE, Denial(cleared.LeaseForTests, cleared.Context, KHAOZ_TILES_CATALOG));
+        Assert.Equal(KHAOZ_TILES_CATALOG_UNAVAILABLE, Denial(cleared, KHAOZ_TILES_CATALOG));
         using var again = Read(doc, a, Full);
         Verify(10104, again);
-        Assert.Equal(first.Context.expected_lineage, again.Context.expected_lineage);
-        Assert.NotEqual(first.Context.expected_binding, again.Context.expected_binding);
-        Assert.NotEqual(second.Context.expected_binding, again.Context.expected_binding);
+        Assert.True(first.SharesLineageForTests(again));
+        Assert.NotEqual(first.AdmittedBindingForTests, again.AdmittedBindingForTests);
+        Assert.NotEqual(second.AdmittedBindingForTests, again.AdmittedBindingForTests);
         mirror.Dispose();
         Assert.Equal(identity, first.ReadIdentity(KHAOZ_TILES_IDENTITY_COMBINED));
         Assert.Equal(second.Generation, second.Admit(KHAOZ_TILES_CATALOG).generation);
@@ -156,11 +126,11 @@ public sealed class TileBridgeTests
         var a = new TileWorldCatalogs();
         var b = new TileWorldCatalogs();
         using var release = new ManualResetEventSlim();
-        var retained = new TaskCompletionSource<khaoz_tiles_read_context>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var retained = new TaskCompletionSource<ulong>(TaskCreationOptions.RunContinuationsAsynchronously);
         var earlier = Task.Run(() =>
         {
             using var old = Read(doc, a, Full);
-            retained.SetResult(old.Context);
+            retained.SetResult(old.AdmittedBindingForTests);
             release.Wait();
             Verify(10101, old);
         });
@@ -171,8 +141,8 @@ public sealed class TileBridgeTests
             FailCapture(doc, b, 10105);
             using var fresh = Read(doc, a, Full);
             Verify(10117, fresh);
-            Assert.NotEqual(old.expected_binding, fresh.Context.expected_binding);
-            Assert.Equal(KHAOZ_TILES_WRONG_BINDING, Denial(fresh.LeaseForTests, old, KHAOZ_TILES_CATALOG));
+            Assert.NotEqual(old, fresh.AdmittedBindingForTests);
+            Assert.Equal(KHAOZ_TILES_WRONG_BINDING, CatalogDenial(fresh, old));
         }
         finally
         {
@@ -190,7 +160,7 @@ public sealed class TileBridgeTests
         var pending = mirror.PendingForTests;
         Assert.NotEqual(0UL, doc.TileTracking!.PendingSerialForTests(A));
         using var current = Read(doc, null, Full);
-        Assert.Equal(pending.lineage, current.Context.expected_lineage);
+        Assert.True(current.MatchesLineageForTests(pending.lineage));
         Assert.Equal(pending.generation, current.Admit(KHAOZ_TILES_REGION, A).generation);
         Assert.Equal(0UL, doc.TileTracking.PendingSerialForTests(A));
     }
@@ -208,7 +178,7 @@ public sealed class TileBridgeTests
         Assert.Equal(pending.binding, mirror.PendingForTests.binding);
         using var recovered = Read(doc, replacement, Full);
         Verify(10116, recovered);
-        Assert.Equal(pending.binding, recovered.Context.expected_binding);
+        Assert.Equal(pending.binding, recovered.AdmittedBindingForTests);
         Assert.Equal(0UL, mirror.PendingForTests.generation);
         Assert.Equal(recovered.Generation, recovered.Admit(KHAOZ_TILES_CATALOG).generation);
     }
@@ -225,7 +195,7 @@ public sealed class TileBridgeTests
         doc.GetRegion(A)!.Planes[0].Heights![0] = 37;
         using var repaired = Read(doc, replacement, Full);
         Verify(10106, repaired);
-        Assert.Equal(pending.binding, repaired.Context.expected_binding);
+        Assert.Equal(pending.binding, repaired.AdmittedBindingForTests);
         Assert.Equal(TileWorldHash.OfWorldAndCatalogs(doc, replacement), repaired.ReadIdentity(KHAOZ_TILES_IDENTITY_COMBINED));
         Verify(10101, old);
     }
@@ -250,7 +220,7 @@ public sealed class TileBridgeTests
         Assert.Equal(restored, current.IncludedForTests(A));
         Assert.Equal(0UL, journal.PendingSerialForTests(A));
         Assert.Equal(initial.Generation + 1, current.Generation);
-        Assert.Equal(17, Copy(current.LeaseForTests, current.Context.expected_lineage, A).Planes[0].Heights![0]);
+        Assert.Equal(17, current.CopyRegion(A).Planes[0].Heights![0]);
     }
 
     [NativeFact]
@@ -273,7 +243,7 @@ public sealed class TileBridgeTests
         using var repaired = Read(doc, null, Full);
         Verify(10109, repaired);
         Assert.Equal(0UL, doc.TileTracking.PendingSerialForTests(A));
-        Assert.Equal(7, Copy(initial.LeaseForTests, initial.Context.expected_lineage, A).Planes[0].Heights![0]);
+        Assert.Equal(7, initial.CopyRegion(A).Planes[0].Heights![0]);
     }
 
     [NativeFact]
@@ -284,10 +254,10 @@ public sealed class TileBridgeTests
         using var body = Read(doc, null, OnlyA);
         using var height = Read(doc, null, Height);
         Assert.True(height.Generation > body.Generation);
-        Assert.Equal(KHAOZ_TILES_UNCOVERED_FIELD, Denial(height.LeaseForTests, height.Context, KHAOZ_TILES_REGION, A));
+        Assert.Equal(KHAOZ_TILES_UNCOVERED_FIELD, Denial(height, KHAOZ_TILES_REGION, A));
         Assert.Equal(body.Generation, body.Admit(KHAOZ_TILES_REGION, A).generation);
         using var repeat = Read(doc, null, new([A], Layers: 1, Plane: 0));
-        Assert.Equal(height.LeaseForTests, repeat.LeaseForTests);
+        Assert.True(height.SharesPublicationForTests(repeat));
     }
 
     [NativeFact]
@@ -308,7 +278,6 @@ public sealed class TileBridgeTests
         using var original = Read(doc, null, Full);
         Verify(10112, original);
         string before = TileWorldHash.OfWorld(doc);
-        ulong lineage = original.Context.expected_lineage;
         var journal = doc.TileTracking!;
         Assert.True(doc.DeleteRegion(B));
         ulong deletion = journal.PendingSerialForTests(B);
@@ -318,8 +287,8 @@ public sealed class TileBridgeTests
         Assert.Equal(deletion, journal.PendingSerialForTests(B));
         Assert.Equal(0UL, journal.PendingSerialForTests(A));
         Assert.True(scoped.IncludedForTests(A) > deletion);
-        Verify(10113, scoped, Denial(scoped.LeaseForTests, scoped.Context, KHAOZ_TILES_MEMBERSHIP, B));
-        Assert.Equal(KHAOZ_TILES_INCOMPLETE_SCOPE, Denial(scoped.LeaseForTests, scoped.Context, KHAOZ_TILES_RESIDENTS));
+        Verify(10113, scoped, Denial(scoped, KHAOZ_TILES_MEMBERSHIP, B));
+        Assert.Equal(KHAOZ_TILES_INCOMPLETE_SCOPE, Denial(scoped, KHAOZ_TILES_RESIDENTS));
         FailCapture(doc, null, 10114);
         ulong removal = mirror.PendingForTests.generation;
         Assert.Equal(deletion, journal.PendingSerialForTests(B));
@@ -328,14 +297,14 @@ public sealed class TileBridgeTests
         Verify(10115, repaired);
         Assert.Equal(0UL, journal.PendingSerialForTests(B));
         Assert.Equal(0UL, journal.PendingSerialForTests(A));
-        Assert.Equal(lineage, repaired.Context.expected_lineage);
+        Assert.True(original.SharesLineageForTests(repaired));
         Assert.Equal(repaired.Generation, repaired.Admit(KHAOZ_TILES_RESIDENTS).generation);
         Assert.Equal((uint)KHAOZ_TILES_ABSENT, repaired.Admit(KHAOZ_TILES_MEMBERSHIP, B).membership);
-        var after = TileOriginalReader.CopyManifest(repaired.LeaseForTests, lineage).Rows.Manifest;
+        var after = repaired.CopyManifestForTests();
         Assert.Empty(after.Regions);
         Assert.Equal("gate", Assert.Single(after.Markers).Name);
         Assert.Equal(TileWorldHash.OfWorld(doc), repaired.ReadIdentity(KHAOZ_TILES_IDENTITY_WORLD));
-        var net = Changes(original.LeaseForTests, repaired.LeaseForTests);
+        var net = repaired.ChangesSinceForTests(original);
         var tombstone = Assert.Single(net, row => row.key.kind == 6 && row.key.x == B.Rx && row.key.z == B.Rz);
         Assert.Equal(((byte)KHAOZ_WORLDSTORE_REMOVED, (byte)KHAOZ_WORLDSTORE_EDIT, removal),
             (tombstone.kind, tombstone.cause, tombstone.generation));
@@ -345,10 +314,10 @@ public sealed class TileBridgeTests
         Assert.DoesNotContain(net, row => row.key.kind == 3);
         Assert.Equal(before, original.ReadIdentity(KHAOZ_TILES_IDENTITY_WORLD));
         Assert.Equal((uint)KHAOZ_TILES_UNLOADED, original.Admit(KHAOZ_TILES_MEMBERSHIP, B).membership);
-        var held = TileOriginalReader.CopyManifest(original.LeaseForTests, lineage).Rows.Manifest;
+        var held = original.CopyManifestForTests();
         Assert.Equal(B.Rx, Assert.Single(held.Regions).Rx);
         Assert.Contains(held.Markers, marker => marker.Name == "dock");
-        Verify(10113, scoped, Denial(scoped.LeaseForTests, scoped.Context, KHAOZ_TILES_MEMBERSHIP, B));
+        Verify(10113, scoped, Denial(scoped, KHAOZ_TILES_MEMBERSHIP, B));
     }
 
     [NativeFact]
@@ -365,21 +334,20 @@ public sealed class TileBridgeTests
         using var full = Read(doc, null, Full);
         Verify(10111, full);
         Assert.Equal(1, full.Admit(KHAOZ_TILES_FIELDS, A, layers: 1).canonical_valid);
-        Assert.Equal("repaired", Assert.Single(Copy(full.LeaseForTests, full.Context.expected_lineage, A).Markers).Name);
+        Assert.Equal("repaired", Assert.Single(full.CopyRegion(A).Markers).Name);
         Assert.Equal(TileWorldHash.OfWorld(doc), full.ReadIdentity(KHAOZ_TILES_IDENTITY_WORLD));
         CheckPartial(partial);
 
         static void CheckPartial(in TileNativeRead read)
         {
-            ulong token = read.LeaseForTests;
-            var context = read.Context;
+            CheckMissingUnderlay(read);
             var fields = read.Admit(KHAOZ_TILES_FIELDS, A, layers: 1);
             Assert.Equal(0, fields.canonical_valid);
             Assert.Equal(read.Generation, fields.generation);
-            var denial = Assert.Throws<TileAdmissionException>(() => Copy(token, context.expected_lineage, A));
-            Snapshot(10110, read.Generation, context.expected_binding, true, denial: denial.Reason);
-            Assert.Equal(KHAOZ_TILES_INCOMPLETE_SCOPE, Assert.Throws<TileAdmissionException>(() =>
-                TileIdentityDigest.Read(token, context, KHAOZ_TILES_IDENTITY_WORLD, null, default)).Reason);
+            var denial = Refused<TileAdmissionException>(read, r => r.CopyRegion(A));
+            Snapshot(10110, read.Generation, read.AdmittedBindingForTests, true, denial: denial.Reason);
+            Assert.Equal(KHAOZ_TILES_INCOMPLETE_SCOPE, Refused<TileAdmissionException>(read, r =>
+                r.ReadIdentity(KHAOZ_TILES_IDENTITY_WORLD)).Reason);
         }
     }
 
@@ -399,18 +367,14 @@ public sealed class TileBridgeTests
         Verify(10109, current);
         using var restricted = Read(doc, null, Height);
         Assert.Equal(current.Generation, restricted.Admit(KHAOZ_TILES_FIELDS, A, layers: 1).generation);
-        Assert.Equal(current.LeaseForTests, restricted.LeaseForTests);
+        Assert.True(current.SharesPublicationForTests(restricted));
         Assert.Equal(KHAOZ_TILES_INCOMPLETE_SCOPE, Assert.Throws<TileAdmissionException>(() =>
         {
             using var narrowed = Read(doc, null, Height);
             narrowed.ReadIdentity(KHAOZ_TILES_IDENTITY_WORLD);
         }).Reason);
-        Assert.Equal(KHAOZ_TILES_INCOMPLETE_SCOPE, Assert.Throws<TileAdmissionException>(() =>
-        {
-            using var narrowed = Read(doc, null, Height);
-            narrowed.Admit(KHAOZ_TILES_FIELDS, A, layers: 2);
-        }).Reason);
-        Assert.Equal(7, Copy(old.LeaseForTests, old.Context.expected_lineage, A).Planes[0].Heights![0]);
+        CheckMissingUnderlay(restricted);
+        Assert.Equal(7, old.CopyRegion(A).Planes[0].Heights![0]);
     }
 
     [NativeFact]
@@ -429,6 +393,120 @@ public sealed class TileBridgeTests
         using var repaired = Read(doc, null, Full);
         Assert.Equal(TileLiveIssue.None, repaired.Reason);
         Assert.Equal(repaired.Generation, repaired.Admit(KHAOZ_TILES_FIELDS, A, plane: 1, layers: 1).generation);
+    }
+
+    private static T Refused<T>(in TileNativeRead read, Action<TileNativeRead> attempt) where T : Exception
+    {
+        try
+        {
+            attempt(read);
+        }
+        catch (T error)
+        {
+            return error;
+        }
+        throw new Xunit.Sdk.XunitException($"Expected {typeof(T).Name}.");
+    }
+
+    private static void CheckMissingUnderlay(in TileNativeRead read)
+    {
+        var failure = Refused<TileAdmissionException>(read, r => r.Admit(KHAOZ_TILES_FIELDS, A, layers: 2));
+        Assert.Equal(KHAOZ_TILES_UNCOVERED_FIELD, failure.Reason);
+        Assert.Equal(A, failure.Region);
+        Assert.Equal(0, failure.Plane);
+        Assert.Equal("underlay", failure.Field);
+    }
+
+    [NativeFact]
+    public void HeightHitCannotCopyAnUnexaminedEditedMarkerFromTheFullSnapshot()
+    {
+        var doc = World();
+        using var mirror = doc.NativeMirror;
+        var marker = doc.SetMarker("gate", 1, 2, 0);
+        using var full = Read(doc, null, Full);
+        marker.X = 9;
+        using var height = Read(doc, null, Height);
+        Assert.Equal(full.Generation, height.Admit(KHAOZ_TILES_FIELDS, A, layers: 1).generation);
+        Assert.Equal(1, Assert.Single(full.CopyRegion(A).Markers).X);
+        Assert.True(full.SharesPublicationForTests(height));
+        Assert.Equal(0, height.Admit(KHAOZ_TILES_FIELDS, A, layers: 1).canonical_valid);
+        Assert.Equal(KHAOZ_TILES_INCOMPLETE_SCOPE, Denial(height, KHAOZ_TILES_REGION, B));
+        Assert.Equal(KHAOZ_TILES_INCOMPLETE_SCOPE,
+            Refused<TileAdmissionException>(height, r => r.CopyManifestForTests()).Reason);
+        Assert.Equal(KHAOZ_TILES_INCOMPLETE_SCOPE,
+            Refused<TileAdmissionException>(height, r => r.ChangesSinceForTests(r)).Reason);
+        var hidden = Refused<TileAdmissionException>(height, r => r.Admit(KHAOZ_TILES_FIELDS, A, markers: true));
+        Assert.Equal(KHAOZ_TILES_UNCOVERED_FIELD, hidden.Reason);
+        Assert.Equal(A, hidden.Region);
+        Assert.Null(hidden.Plane);
+        Assert.Equal("markers", hidden.Field);
+        var denied = Refused<TileAdmissionException>(height, r => r.CopyRegion(A));
+        Assert.Equal(KHAOZ_TILES_UNCOVERED_FIELD, denied.Reason);
+        Assert.Equal(A, denied.Region);
+        Assert.Null(denied.Plane);
+        Assert.Equal("region", denied.Field);
+        using var refreshed = Read(doc, null, Full);
+        Assert.Equal(9, Assert.Single(refreshed.CopyRegion(A).Markers).X);
+    }
+
+    [NativeFact]
+    public void CatalogOnlyRepeatKeepsUnloadedOmissionsWithoutEnteringTheWriter()
+    {
+        using var files = new TileFormatParityTests.ManifestFile([]);
+        var seed = new TileWorldDocument { Id = "bridge", PlaneCount = 1 };
+        seed.GetOrCreateRegion(B);
+        TileWorldFile.Save(seed, files.Directory);
+        var doc = TileWorldSource.Open(files.Directory).Document;
+        var catalog = new TileWorldCatalogs();
+        var scope = new TileReadScope([], AllResidents: true, Catalog: true);
+        using var mirror = doc.NativeMirror;
+        using var initial = Read(doc, catalog, scope);
+        ulong serial = doc.TileTracking!.PendingSerialForTests(B);
+        Assert.NotEqual(0UL, serial);
+        var attempted = mirror.ObserveNextWriterForTests();
+        ulong generation = 0;
+        void Compare()
+        {
+            using var repeat = Read(doc, catalog, scope);
+            generation = repeat.Admit(KHAOZ_TILES_CATALOG).generation;
+        }
+        Compare();
+        Assert.False(attempted.IsCompleted);
+        AllocationMeasurement.NoPerCallAllocation("unchanged catalog with pending source", Compare);
+        Assert.Equal(initial.Generation, generation);
+        using var verified = Read(doc, catalog, scope);
+        Assert.Equal(KHAOZ_TILES_INCOMPLETE_SCOPE,
+            Refused<TileAdmissionException>(verified, r => r.Admit(KHAOZ_TILES_RESIDENTS)).Reason);
+        Assert.False(attempted.IsCompleted);
+        Assert.Equal(serial, doc.TileTracking.PendingSerialForTests(B));
+    }
+
+    [NativeFact]
+    public void DisposingCopiesReleasesOnlyTheirOwnAcquisition()
+    {
+        var doc = World();
+        using var mirror = doc.NativeMirror;
+        var first = Read(doc, null, Full);
+        var copy = first;
+        first.Dispose();
+        Refused<ObjectDisposedException>(copy, r => r.Admit(KHAOZ_TILES_REGION, A));
+        Refused<ObjectDisposedException>(copy, r => r.CopyRegion(A));
+        Refused<ObjectDisposedException>(copy, r => r.ReadIdentity(KHAOZ_TILES_IDENTITY_WORLD));
+        copy.Dispose();
+        using var next = Read(doc, null, Full);
+        Assert.Equal(next.Generation, next.Admit(KHAOZ_TILES_REGION, A).generation);
+        var second = Read(doc, null, Height);
+        var stale = second;
+        second.Dispose();
+        using var retained = Read(doc, null, Full);
+        stale.Dispose();
+        Refused<ObjectDisposedException>(stale, r => r.Admit(KHAOZ_TILES_FIELDS, A, layers: 1));
+        Refused<ObjectDisposedException>(stale, r => _ = r.AdmittedBindingForTests);
+        doc.GetRegion(A)!.Planes[0].Heights![0] = 37;
+        using var replacement = Read(doc, null, Full);
+        Assert.True(replacement.Generation > retained.Generation);
+        next.Dispose();
+        Assert.Equal(retained.Generation, retained.Admit(KHAOZ_TILES_REGION, A).generation);
     }
 
     [NativeFact]
@@ -467,16 +545,23 @@ public sealed class TileBridgeTests
             using var changed = Read(doc, b, Full);
             Verify(10102, changed);
         });
+        Task reader = Task.CompletedTask;
         try
         {
             Assert.Same(held, await Task.WhenAny(held, writer));
-            using var unchanged = Read(doc, a, Full);
-            Verify(10107, unchanged);
+            Task attempted = mirror.ObserveNextWriterForTests();
+            reader = Task.Run(() =>
+            {
+                using var unchanged = Read(doc, a, Full);
+                Assert.False(attempted.IsCompleted);
+                Verify(10107, unchanged);
+            });
+            Assert.Same(reader, await Task.WhenAny(reader, attempted));
         }
         finally
         {
             release.Set();
-            await writer;
+            await Task.WhenAll(writer, reader);
         }
     }
 
@@ -485,19 +570,23 @@ public sealed class TileBridgeTests
     {
         var doc = World();
         using var mirror = doc.NativeMirror;
+        var replacement = new TileWorldCatalogs();
         using (var initial = Read(doc, new(), Full)) Verify(10101, initial);
         using var release = new ManualResetEventSlim();
         Task held = mirror.HoldNextBorrowForTests(release);
         var reader = Task.Run(() =>
         {
             using var read = Read(doc, null, OnlyA);
-            Verify(10108, read);
+            using var selected = Read(doc, replacement, Full);
+            Assert.True(read.SharesPublicationForTests(selected));
+            Assert.Equal(selected.Generation, read.Admit(KHAOZ_TILES_REGION, A).generation);
+            Verify(10108, selected);
         });
         try
         {
             Assert.Same(held, await Task.WhenAny(held, reader));
-            using var replacement = Read(doc, new(), Full);
-            Verify(10102, replacement);
+            using var changed = Read(doc, replacement, Full);
+            Verify(10102, changed);
         }
         finally
         {

@@ -8,6 +8,7 @@ namespace KhaozEngine.Tests.WorldData.Tiles.Oracle;
 
 internal static class RegionOracle
 {
+    internal const byte NullReference = 5, InvalidOperation = 6;
     internal const string Source = "regions/r_-1_0.json";
 
     internal sealed class Body
@@ -64,7 +65,7 @@ internal static class RegionOracle
         if (dto is null) return Refused(12);
         if (dto.Rx != entry.Rx || dto.Rz != entry.Rz)
             return Refused(11, entry, actualRx: dto.Rx, actualRz: dto.Rz);
-        if (dto.Planes is null) return Refused(null);
+        if (dto.Planes is null) return Refused(null, untyped: NullReference);
         if (dto.Planes.Length != header.PlaneCount)
             return Refused(6, entry, actualPlanes: dto.Planes.Length, expectedPlanes: header.PlaneCount);
 
@@ -81,14 +82,15 @@ internal static class RegionOracle
                 ?? Layer(rows, 11, i, "settings", p?.Settings, 4096);
             if (error is not null) return error;
         }
-        if (dto.Objects is null) return Refused(null);
+        if (dto.Objects is null) return Refused(null, untyped: NullReference);
         rows.Add(new(12, TileFieldType.Bool, 1));
         rows.Add(Count(13, dto.Objects.Length));
         foreach (var obj in dto.Objects)
         {
-            if (obj is null) return Refused(null);
-            if (!Contains(entry, obj.X, obj.Z))
-                return Refused(7, entry, objectId: obj.Id, archetype: obj.ArchetypeId, x: obj.X, z: obj.Z, tilePlane: obj.Plane);
+            if (obj is null) return Refused(null, untyped: NullReference);
+            if (!Contains(entry, obj.X, obj.Z, out bool invalidEdge))
+                return invalidEdge ? Refused(null, untyped: InvalidOperation) :
+                    Refused(7, entry, objectId: obj.Id, archetype: obj.ArchetypeId, x: obj.X, z: obj.Z, tilePlane: obj.Plane);
             if ((uint)obj.Plane >= (uint)header.PlaneCount)
                 return Refused(8, entry, objectId: obj.Id, archetype: obj.ArchetypeId, plane: obj.Plane, count: header.PlaneCount);
             rows.Add(new(14, TileFieldType.Bool, 1));
@@ -97,14 +99,15 @@ internal static class RegionOracle
             rows.Add(I(17, obj.X)); rows.Add(I(18, obj.Z)); rows.Add(I(19, obj.Plane)); rows.Add(I(20, obj.Rotation & 3));
             Tags(rows, 21, obj.Tags);
         }
-        if (dto.Markers is null) return Refused(null);
+        if (dto.Markers is null) return Refused(null, untyped: NullReference);
         rows.Add(new(23, TileFieldType.Bool, 1));
         rows.Add(Count(24, dto.Markers.Length));
         foreach (var marker in dto.Markers)
         {
-            if (marker is null) return Refused(null);
-            if (!Contains(entry, marker.X, marker.Z))
-                return Refused(9, entry, marker: marker.Name, x: marker.X, z: marker.Z, tilePlane: marker.Plane);
+            if (marker is null) return Refused(null, untyped: NullReference);
+            if (!Contains(entry, marker.X, marker.Z, out bool invalidEdge))
+                return invalidEdge ? Refused(null, untyped: InvalidOperation) :
+                    Refused(9, entry, marker: marker.Name, x: marker.X, z: marker.Z, tilePlane: marker.Plane);
             if ((uint)marker.Plane >= (uint)header.PlaneCount)
                 return Refused(10, entry, marker: marker.Name, plane: marker.Plane, count: header.PlaneCount);
             rows.Add(new(25, TileFieldType.Bool, 1));
@@ -114,11 +117,12 @@ internal static class RegionOracle
         return rows.ToArray();
     }
 
-    private static bool Contains(ManifestOracle.Region region, int x, int z)
+    private static bool Contains(ManifestOracle.Region region, int x, int z, out bool invalidEdge)
     {
-        int x0 = region.Rx * 64, z0 = region.Rz * 64;
-        int x1 = checked(x0 + 64), z1 = checked(z0 + 64);
-        return x >= x0 && x < x1 && z >= z0 && z < z1;
+        int x0 = unchecked(region.Rx * 64), z0 = unchecked(region.Rz * 64);
+        long x1 = (long)x0 + 64, z1 = (long)z0 + 64;
+        invalidEdge = x1 > int.MaxValue || z1 > int.MaxValue;
+        return !invalidEdge && x >= x0 && x < x1 && z >= z0 && z < z1;
     }
 
     private static TileRow[]? Layer(List<TileRow> rows, uint id, int plane, string name, string? text, int size)
@@ -149,9 +153,9 @@ internal static class RegionOracle
         string? actualHash = null, string? expectedHash = null, int? actualRx = null, int? actualRz = null,
         int? actualPlanes = null, int? expectedPlanes = null, long? objectId = null, string? archetype = null,
         string? marker = null, int? x = null, int? z = null, int? tilePlane = null, int? plane = null, int? count = null,
-        string? layer = null, int? actualBytes = null, int? expectedBytes = null, byte cause = 0)
+        string? layer = null, int? actualBytes = null, int? expectedBytes = null, byte cause = 0, byte untyped = 0)
     {
-        var prefix = ManifestOracle.Refused(reason, field, planeCount: count, untyped: reason.HasValue ? (byte)0 : (byte)5);
+        var prefix = ManifestOracle.Refused(reason, field, planeCount: count, untyped: untyped);
         prefix[2] = S(103, reason.HasValue ? Source : null);
         var rows = new List<TileRow>();
         foreach (var row in prefix) rows.Add(row);

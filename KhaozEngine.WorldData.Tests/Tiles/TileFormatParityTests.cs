@@ -90,11 +90,11 @@ public sealed class TileFormatParityTests
         TileOracleTests.CheckPending(command);
         int end = 4 + (int)command.Word(0);
         using var fixture = new ManifestFile(command.Payload[4..end]);
-        var key = new RegionCoord(-1, 0);
+        var source = TileWorldSource.Open(fixture.Directory);
+        var key = Assert.Single(source.KnownRegions);
         string path = TileWorldFile.RegionPath(fixture.Directory, key);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllBytes(path, command.Payload[end..]);
-        var source = TileWorldSource.Open(fixture.Directory);
         TileRegion? region = null;
         Exception? failure = Record.Exception(() => { region = source.EnsureLoaded(key); });
         if (failure is not null)
@@ -102,7 +102,12 @@ public sealed class TileFormatParityTests
             Assert.False(source.IsLoaded(key));
             if (failure is NullReferenceException)
             {
-                AssertRows(command, RegionOracle.Refused(null));
+                AssertRows(command, RegionOracle.Refused(null, untyped: RegionOracle.NullReference));
+                return;
+            }
+            if (failure.GetType() == typeof(InvalidOperationException))
+            {
+                AssertRows(command, RegionOracle.Refused(null, untyped: RegionOracle.InvalidOperation));
                 return;
             }
             var e = Assert.IsType<TileWorldException>(failure);

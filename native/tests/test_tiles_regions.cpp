@@ -23,8 +23,6 @@ using namespace khaoz::worlddata;
 using namespace khaoz::worlddata::tiles;
 using namespace khaoz::worlddata::tiles::trace;
 
-constexpr std::string_view source = "regions/r_-1_0.json";
-
 std::string refusal_frame(std::uint32_t step, const refusal_detail& r, khaoz_status status) {
     manifest_frame rows;
     add_refusal(rows, status, r);
@@ -63,10 +61,13 @@ void replay_region(const khaoz::fp::FpScope& scope, std::uint32_t step, std::str
     const manifest_input file{manifest_input_tag::original, std::string_view(input).substr(4, header.size()),
                               "world.json"};
     REQUIRE(parse_manifest(scope, file, index, refusal) == KHAOZ_OK);
-    const auto* entry = index.find_region(-1, 0);
+    REQUIRE(index.known.size() == 1);
+    const auto& [rx, rz] = index.known.begin()->first;
+    const auto* entry = index.find_region(rx, rz);
     REQUIRE(entry != nullptr);
     region_block region;
-    const region_input raw{bytes, source, {-1, 0}};
+    const auto source = "regions/r_" + std::to_string(rx) + "_" + std::to_string(rz) + ".json";
+    const region_input raw{bytes, source, {rx, rz}};
     if (step == 5002 || step == 5003) {
         const region_input mismatched{bytes, source, {0, 0}};
         CHECK(parse_region(scope, mismatched, *entry, index.plane_count, region, refusal) ==
@@ -142,7 +143,7 @@ TEST_CASE("RawRegionMatchesFrozenRows" * doctest::test_suite("tiles_regions")) {
             REQUIRE(sides.at(1).string() == "native-region");
             replay_region(scope, step, unhex(get(entry, "input").string()), unhex(get(entry, "expected").string()));
         });
-        CHECK(next == 5066);
+        CHECK(next == 5072);
     }));
 }
 

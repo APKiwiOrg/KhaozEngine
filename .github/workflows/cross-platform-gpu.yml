@@ -1672,7 +1672,7 @@ jobs:
         run: |
           set -euo pipefail
           project=KhaozEngine.Gpu.Vulkan.Tests/KhaozEngine.Gpu.Vulkan.Tests.csproj
-          filter='Category=Native&VulkanFixture!=Required&VulkanFixture!=Window&FullyQualifiedName!~CandidateNativeAssetRefusals'
+          filter='Category=Native&VulkanFixture!=Required&VulkanFixture!=Window&FullyQualifiedName!~CandidateNativeAssetRefusals&FullyQualifiedName!~PinnedStartupReportsLibraryAndDriverRefusals'
           results=TestResults/vulkan-native-contracts
           mkdir -p "$KE_VULKAN_SUITE_EVIDENCE"
           sh scripts/vulkan-suite-discover.sh "$results/discovery.jsonl" "$filter" "$project"

@@ -61,11 +61,14 @@ internal sealed unsafe class TileNativeBridge : IDisposable
         TileNativeRefusal.ThrowIfFailed(status, default);
         var owner = TileStoreHandle.AdoptLease(lease.lease);
         TilePublication publication;
+        TileResidencyJournal.Adoption adoption;
         try
         {
             if (lease.generation != info.generation)
                 throw new TileAdmissionException(KHAOZ_TILES_STALE_BASE);
             publication = new(pending.Image, pending.Commit, pending.Revision, owner);
+            // A failure here must leave the commit pending, so the journal prepares before anything is swapped.
+            adoption = _journal.Prepare(pending.Image, pending.Commit.Included.AsSpan());
         }
         catch
         {
@@ -74,7 +77,7 @@ internal sealed unsafe class TileNativeBridge : IDisposable
         }
         _published = publication;
         _pending = null;
-        _journal.Acknowledge(pending.Image, pending.Commit.Included.AsSpan());
+        _journal.Install(adoption);
         pending.Previous?.Retire();
         return publication;
     }

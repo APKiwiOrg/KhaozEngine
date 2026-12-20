@@ -13,14 +13,14 @@ internal enum TileTransition { Create, Attach, Restore, Detach, Delete, Unload, 
 
 internal sealed class TileResidencyJournal
 {
-    private readonly record struct Observation(TileRegionImage.Observation? Body, bool Unloaded, string? Hash)
+    internal readonly record struct Observation(TileRegionImage.Observation? Body, bool Unloaded, string? Hash)
     {
         internal bool Same(TileRegion? body, bool unloaded, string? hash) =>
             Unloaded == unloaded && Hash == hash &&
             (body is null ? Body is null : Body?.Matches(body) == true);
     }
 
-    private readonly record struct Delta(ulong Serial, bool Source, bool Order, khaoz_worldstore_change_cause Cause)
+    internal readonly record struct Delta(ulong Serial, bool Source, bool Order, khaoz_worldstore_change_cause Cause)
     {
         internal Delta After(Delta earlier) => new(Serial, Source || earlier.Source, Order || earlier.Order,
             earlier.Cause == KHAOZ_WORLDSTORE_EDIT ? KHAOZ_WORLDSTORE_EDIT : Cause);
@@ -35,6 +35,7 @@ internal sealed class TileResidencyJournal
     private RegionCoord[]? _sourceOrder;
     private khaoz_worldstore_change_cause? _orderCause, _capturedOrderCause;
     private ulong _serial;
+    private bool _failAdoption;
 
     internal TileResidencyJournal(TileWorldDocument document, TileLiveIndex? initial = null)
     {
@@ -173,21 +174,47 @@ internal sealed class TileResidencyJournal
         CompareOrder(priorSources, sources, source: true);
     }
 
-    // Only an adopted image becomes the baseline, so a refused patch leaves no second index behind.
-    private void Adopt(in TileReadScope scope, TileLiveIndex adopted)
+    internal readonly record struct Adoption(TileLiveIndex Baseline, Dictionary<RegionCoord, Observation> Observed,
+        Dictionary<RegionCoord, Delta>? Outstanding, RegionCoord[]? ResidentOrder, RegionCoord[]? SourceOrder,
+        bool CoversOrder);
+
+    // Everything that can fail runs here, before the caller gives up its pending commit. Install only assigns.
+    internal Adoption Prepare(TileLiveImage adopted, ReadOnlySpan<TileJournalPair> included)
     {
-        var kept = new Dictionary<RegionCoord, Observation>();
+        var scope = adopted.ScopeFor(_document);
+        bool fail = _failAdoption;
+        _failAdoption = false;
+        Dictionary<RegionCoord, Delta>? outstanding = null;
+        if (_outstanding is not null)
+        {
+            outstanding = new(_outstanding);
+            foreach (var pair in included)
+                if (outstanding.TryGetValue(pair.Key, out var entry) && entry.Serial == pair.Serial)
+                    outstanding.Remove(pair.Key);
+            if (outstanding.Count == 0) outstanding = null;
+        }
+        var kept = new Dictionary<RegionCoord, Observation>(fail ? -1 : 0);
         foreach (var key in _baseline.RegionKeys.Concat(_baseline.SourceKeys).Concat(_observed.Keys))
         {
             var known = Previous(key);
             bool newer = _observed.ContainsKey(key) &&
-                (_pending.ContainsKey(key) || _outstanding?.ContainsKey(key) == true);
-            if (newer || (known != default && !Replaces(adopted.Region(key), known, scope))) kept[key] = known;
+                (_pending.ContainsKey(key) || outstanding?.ContainsKey(key) == true);
+            if (newer || (known != default && !Replaces(adopted.Index.Region(key), known, scope))) kept[key] = known;
         }
-        _residentOrder = scope.AllResidents ? null : _residentOrder ?? _baseline.RegionKeys.ToArray();
-        _sourceOrder = scope.Header ? null : _sourceOrder ?? _baseline.SourceKeys.ToArray();
-        _observed = kept;
-        _baseline = adopted;
+        return new(adopted.Index, kept, outstanding,
+            scope.AllResidents ? null : _residentOrder ?? _baseline.RegionKeys.ToArray(),
+            scope.Header ? null : _sourceOrder ?? _baseline.SourceKeys.ToArray(), scope.AllResidents);
+    }
+
+    // Only an adopted image becomes the baseline, so a refused patch leaves no second index behind.
+    internal void Install(in Adoption prepared)
+    {
+        _outstanding = prepared.Outstanding;
+        if (prepared.CoversOrder) _capturedOrderCause = null;
+        _observed = prepared.Observed;
+        _residentOrder = prepared.ResidentOrder;
+        _sourceOrder = prepared.SourceOrder;
+        _baseline = prepared.Baseline;
     }
 
     private static bool Replaces(TileRegionImage? row, Observation known, in TileReadScope scope) =>
@@ -213,21 +240,12 @@ internal sealed class TileResidencyJournal
 
     internal bool SharesBaselineForTests(TileLiveImage image) => _baseline == image.Index;
 
+    internal void FailNextAdoptionForTests() => _failAdoption = true;
+
     internal ulong PendingSerialForTests(RegionCoord key) =>
         _pending.TryGetValue(key, out var next) ? next.Serial :
         _outstanding?.TryGetValue(key, out var captured) == true ? captured.Serial : 0;
 
-    internal void Acknowledge(TileLiveImage adopted, ReadOnlySpan<TileJournalPair> included)
-    {
-        var scope = adopted.ScopeFor(_document);
-        if (_outstanding is not null)
-        {
-            foreach (var pair in included)
-                if (_outstanding.TryGetValue(pair.Key, out var entry) && entry.Serial == pair.Serial)
-                    _outstanding.Remove(pair.Key);
-            if (_outstanding.Count == 0) _outstanding = null;
-        }
-        if (scope.AllResidents) _capturedOrderCause = null;
-        Adopt(scope, adopted.Index);
-    }
+    internal void Acknowledge(TileLiveImage adopted, ReadOnlySpan<TileJournalPair> included) =>
+        Install(Prepare(adopted, included));
 }

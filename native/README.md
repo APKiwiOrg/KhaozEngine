@@ -1641,12 +1641,16 @@ removed requires the header in the same capture. Without it the writer refuses
 The managed writer sends each row with the action and cause its batch names and never
 supplies one. It sends a row for every unloaded hash the header lists, because a listed hash
 without a row is published as an edit. A staged row or listed hash the batch leaves unnamed,
-or a resident row named without an upsert, gets the same refusal and coordinate, and the
-generation stays where it was.
+or a resident row whose projection keeps instead of upserting, gets the same refusal and
+coordinate, and the generation stays where it was. An acknowledged entry that keeps both
+actions, or any action that clears a resident the image still holds, is an invalid entry and
+fails with an argument error instead.
 The journal and the adopted image share one immutable comparison index.
 [Managed comparison reads](../KhaozEngine.TileWorld/README.md#managed-comparison-reads)
 retain the committed version through lease capture and repair.
 Adoption installs that image's index and acknowledges only the pairs returned by its commit.
+The journal prepares both before the pending commit is cleared, so a failure during adoption
+leaves the commit pending and the next request finishes it.
 Newer changes keep their own causes. A patch that fails before its commit, whether in
 writer validation, as a native refusal or as a failed call, leaves the adopted index in
 place. Its retry combines the outstanding entries with later changes before selecting a

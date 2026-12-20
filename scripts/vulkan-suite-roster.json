@@ -872,6 +872,7 @@
         "KhaozEngine.Tests.WorldData.TileBridgeTests.DisposingCopiesReleasesOnlyTheirOwnAcquisition",
         "KhaozEngine.Tests.WorldData.TileBridgeTests.EqualBytesAfterRecaptureStillAdoptTheNewerSerialForTheSameKey",
         "KhaozEngine.Tests.WorldData.TileBridgeTests.EqualCatalogsSwitchClearAndReselectOnOneLineage",
+        "KhaozEngine.Tests.WorldData.TileBridgeTests.FailedAdoptionKeepsTheCommitPendingUntilTheNextReadFinishesItOnce",
         "KhaozEngine.Tests.WorldData.TileBridgeTests.FailedCaptureCannotServeAnOldMatchOrReplayTheCommittedBase",
         "KhaozEngine.Tests.WorldData.TileBridgeTests.FirstCaptureFailureKeepsTheOriginalLineageAndPendingInventory",
         "KhaozEngine.Tests.WorldData.TileBridgeTests.FurtherEditAfterFailureKeepsTheSwitchedCatalogAndOldBorrowSeparate",

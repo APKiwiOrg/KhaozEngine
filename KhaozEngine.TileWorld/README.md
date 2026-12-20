@@ -48,15 +48,21 @@ cause, and the journal clears it only when that publication is adopted. A patch 
 all residents without an order cause fails before publication with
 `KHAOZ_TILES_INCOMPLETE_SCOPE`.
 The writer stages every row and every unloaded hash the header lists with the action and
-cause its batch names. A row or listed hash the batch leaves unnamed, or a resident row named
-without an upsert, fails before publication with `KHAOZ_TILES_INCOMPLETE_SCOPE` and the region
-coordinate. A comparison that runs without a journal names its own comparison actions.
+cause its batch names. A row or listed hash the batch leaves unnamed, or a resident row whose
+projection keeps instead of upserting, fails before publication with
+`KHAOZ_TILES_INCOMPLETE_SCOPE` and the region coordinate. An acknowledged entry that keeps both
+actions, or any action that clears a resident the image still holds, is an invalid entry and
+fails with an argument error instead. A comparison that runs without a journal names its own
+comparison actions.
 
 If the native commit succeeds but capturing its lease fails, the request fails and the
 commit stays pending. Fresh readers cannot borrow the previous publication. Under the
 writer lock, the next request recaptures the committed generation on the same document
-before publishing any further edits. Adoption swaps in the matching lease before acknowledging
-the included region and serial pairs. The reader then checks current inputs again.
+before publishing any further edits. Adoption cannot half-happen. The journal prepares its new
+baseline, retained observations and order while the commit is still pending, so a failure
+there leaves the commit pending for the next request, with the previous lease still held.
+Swapping in the matching lease, installing the baseline and acknowledging the included region
+and serial pairs then only assign prepared values. The reader then checks current inputs again.
 Existing borrows keep their snapshots through replacement and document disposal. Disposing
 any copy ends that acquisition once. Other borrows remain valid.
 

@@ -166,6 +166,34 @@ public sealed class TileBridgeTests
     }
 
     [NativeFact]
+    public void FailedAdoptionKeepsTheCommitPendingUntilTheNextReadFinishesItOnce()
+    {
+        var doc = World();
+        using var mirror = doc.NativeMirror;
+        using var full = Read(doc, null, Full);
+        var journal = doc.TileTracking!;
+        doc.GetRegion(A)!.Planes[0].Heights![0] = 17;
+        journal.FailNextAdoptionForTests();
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+        {
+            using var unexpected = Read(doc, null, OnlyA);
+        });
+        var pending = mirror.PendingForTests;
+        Assert.NotEqual(0UL, pending.generation);
+        ulong serial = journal.PendingSerialForTests(A);
+        Assert.NotEqual(0UL, serial);
+        Assert.True(full.SharesBaselineForTests(journal));
+        using var scoped = Read(doc, null, OnlyA);
+        Assert.Equal(pending.generation, scoped.Generation);
+        Assert.Equal(0UL, mirror.PendingForTests.generation);
+        Assert.Equal(serial, scoped.IncludedForTests(A));
+        Assert.Equal(0UL, journal.PendingSerialForTests(A));
+        Assert.True(scoped.SharesBaselineForTests(journal));
+        Assert.Equal(17, scoped.CopyRegion(A).Planes[0].Heights![0]);
+        Assert.Equal(7, full.CopyRegion(A).Planes[0].Heights![0]);
+    }
+
+    [NativeFact]
     public void MatchingRecaptureAdoptsThePendingGenerationExactlyOnce()
     {
         var doc = World();

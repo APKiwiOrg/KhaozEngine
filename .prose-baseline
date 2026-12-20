@@ -35,7 +35,7 @@
 # This file is per-repo and is NOT part of the verbatim template layer.
 
 798 CHANGELOG.md
-259 docs/USING-KHAOZENGINE.md
+258 docs/USING-KHAOZENGINE.md
 26 KhaozEngine.NetWorld/README.md
 21 KhaozEngine.Updates/README.md
 20 docs/SECURITY-BASELINE.md
@@ -89,7 +89,6 @@
 1 docs/INDEX.md
 1 docs/CROSS-PLATFORM.md
 1 KhaozEngine.Updates.Tool/README.md
-1 KhaozEngine.Terrain/README.md
 1 KhaozEngine.Simulation/README.md
 1 KhaozEngine.Progression/README.md
 1 KhaozEngine.Persistence/README.md

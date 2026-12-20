@@ -7,8 +7,80 @@ path. In the `Foundation` umbrella, also carried by `Game2D`, `Game3D` and `Serv
 Tile placement, collider orientations and steep material validation use correctly rounded trigonometry.
 Clients, servers and tools need the [native library with the worlddata domain](../native/README.md#world-data-domain)
 at run time. A NuGet publish for a supported RID picks it up from `KhaozEngine.Native`.
-A sibling of `KhaozEngine.MapDoc`, not an extension of it. See the
+TileWorld is a sibling of `KhaozEngine.MapDoc`. See the
 [tile-world design](../docs/design/TILE-WORLD-DESIGN-2026-08-15.md).
+
+Only comparison tests use the native tiles ABI to read original manifests, regions and catalogs
+or publish detached snapshots. The comparison reader adopts each region or catalog request
+after the full readback succeeds. A failure preserves the previously loaded objects and
+catalog selection. Catalogs load separately in caller order. A failed native append requires
+a fresh catalog request, even if allocation failed. The comparison reader can reconstruct
+a streaming source and catalog from a retained lease after file removal. It compares scheme 2
+world, catalog and combined identities on that lease. Preparing a canonical hash trims a
+detached copy and preserves the published region arrays. The native calls reject overlapping
+output storage without overwriting the shared bytes.
+
+## Managed comparison reads
+
+The first internal comparison request starts tracking and creates the document's native
+mirror on demand. Ordinary queries, edits, loads and saves stay on the managed document.
+Each document owns its mirror and residency journal. A comparison borrows one immutable
+version for admission, copy-out and identity reads. Computing the comparison digest leaves
+the document's layer arrays, tag order and dirty flags alone. A direct array or list edit
+on a clean region is visible to the next comparison. A normal save can still reuse that
+region's previous file until the region is marked dirty or the save is forced.
+
+A full publication can serve a narrower request, but that borrow can access only the requested data. Repeating
+an unchanged partial request also avoids the writer lock. For example, a pending unloaded
+region can prevent global resident enumeration while a catalog read remains valid.
+Changing partial coverage requires a fresh comparison.
+
+After the first publication, the comparison writer requires the previous commit for the same
+document and generation. It uses the retained catalog reference and frozen rows to keep an
+unchanged binding. A missing commit or missing selection for a complete catalog fails before
+publication. Comparison tests can start tracking explicitly. The journal takes an initial
+inventory of residents and unloaded hashes, then compares selected bodies even when clean.
+It shares the adopted image's immutable index and keeps separate observations only for
+uncovered rows and changes that no adopted publication covers yet. The shared index changes
+only at adoption. A patch refused before its commit leaves it with the current publication,
+and the retry reuses the pending observations. A keyed publication carries the selected
+region's change cause and source action even while its position in the global order remains
+pending. An edit wins over a load or unload of the same region in one batch.
+The journal also keeps one net cause for the resident order since the last publication that
+covered it. Loads and unloads alone make it a residency change. A creation or a restore makes
+it an edit, and so does a deletion that removes a resident directly. Deleting a loaded region
+of a streaming source detaches it first, which is a residency change for the order, and the
+deletion itself is the edit on that region's row. Published in the same batch, that edit row
+still makes the order an edit. If an earlier keyed patch already published the removal, the
+order keeps the journal's cause.
+A change in the relative order of residents the journal has already seen is always an edit,
+even while another region's load or unload still awaits full coverage. To judge that, the
+journal keeps the resident and unloaded coordinates in the order of its last comparison
+whenever they differ from the adopted order. It keeps coordinates only, never region rows.
+A region that enters or leaves shifts the others without reordering them.
+With no pending order transition the cause is an edit. The first publication of a document
+without residents takes that path, because creating its order block is document creation
+and not a load. The first patch that covers all residents carries the cause, and the journal
+clears it only when that publication is adopted. A patch that covers all residents without an
+order cause fails before publication with `KHAOZ_TILES_INCOMPLETE_SCOPE`.
+The writer stages every row and every unloaded hash the header lists with the action and
+cause its batch names. A row or listed hash the batch leaves unnamed, or a resident row whose
+projection keeps instead of upserting, fails before publication with
+`KHAOZ_TILES_INCOMPLETE_SCOPE` and the region coordinate. An acknowledged entry that keeps both
+actions, or any action that clears a resident the image still holds, is an invalid entry and
+fails with an argument error instead. A comparison that runs without a journal names its own
+comparison actions.
+
+If the native commit succeeds but capturing its lease fails, the request fails and the
+commit stays pending. Fresh readers cannot borrow the previous publication. Under the
+writer lock, the next request recaptures the committed generation on the same document
+before publishing any further edits. Adoption cannot half-happen. The journal prepares its new
+baseline, retained observations and order while the commit is still pending, so a failure
+there leaves the commit pending for the next request, with the previous lease still held.
+Swapping in the matching lease, installing the baseline and acknowledging the included region
+and serial pairs then only assign prepared values. The reader then checks current inputs again.
+Existing borrows keep their snapshots through replacement and document disposal. Disposing
+any copy ends that acquisition once. Other borrows remain valid.
 
 ## Coordinates and rotation
 

@@ -3,12 +3,16 @@
 
 import argparse
 from collections import Counter
+import hashlib
 import json
+import struct
 import xml.etree.ElementTree as ET
 
 from native_source import NATIVE
 from native_stage import domain_set
 
+TILE_FQN = "KhaozEngine.Tests.WorldData.TileTraceTests.TileTraceMatchesGolden"
+TILE_CTEST = "worlddata.TilesTrace"
 LOADER_CLASS = "KhaozEngine.Tests.Native.NativeLoaderTests."
 GPU_CLASS = "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests."
 TEXTURED_GOLDEN_IDENTITIES = {
@@ -261,6 +265,7 @@ REQUIRED = {
         "KhaozEngine.Tests.TileWorld.TileGroundSteepCompanionsTests.An_adjacent_degree_companion_packs_distinct_portable_cosines",
     },
     "managed-worlddata": {
+        TILE_FQN,
         "KhaozEngine.Tests.WorldData.MathTraceTests.MathTraceMatchesGolden",
         "KhaozEngine.Tests.WorldData.PortableMathTests.PortableMathMatchesNativeExports",
         "KhaozEngine.Tests.WorldData.TerrainTraceTests.TerrainTraceMatchesGolden",
@@ -740,7 +745,9 @@ DRIVER_CTEST_PREFIXES = {
 
 def domain_ctest_names(domain, native):
     declaration = native / "ci" / "required-ctest" / f"{domain}.txt"
-    names = (line.strip() for line in declaration.read_text(encoding="utf-8").splitlines())
+    names = [line.strip() for line in declaration.read_text(encoding="utf-8").splitlines()]
+    if domain == "worlddata" and names.count(TILE_CTEST) != 1:
+        raise ValueError("Expected exactly one worlddata.TilesTrace declaration")
     return {name for name in names if name and not name.startswith("#")}
 
 
@@ -777,6 +784,108 @@ def check_textured_golden_proof(root, identity):
             raise ValueError(f"Expected armed validation with a clean teardown for {name}")
 
 
+def distinct_keys(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("Duplicate TileWorld receipt key")
+    return result
+
+
+def tile_digest(frames):
+    return {"count": len(frames), "digest": hashlib.sha256(b"".join(frames)).hexdigest()}
+
+
+def tile_families(directory, inventory):
+    common = inventory["common"]
+    header = b"KETT" + struct.pack("<I", 1) + bytes.fromhex(inventory["control"]) + struct.pack("<I", len(common))
+    trace = (directory / "tiles.trace").read_bytes()
+    golden = (directory / "tiles.expected").read_bytes()
+    if not trace.startswith(header) or not golden.startswith(header) or inventory["commonCount"] != len(common):
+        raise ValueError("TileWorld stream headers differ from the inventory")
+    start = offset = len(header)
+    previous = 0
+    families = {}
+    digests = []
+    for entry in common:
+        step, opcode = entry["step"], entry["opcode"]
+        sides = entry["executingSides"]
+        if len(sides) != 2 or sides[0] != "managed" or sides[1].partition("-")[0] != "native":
+            raise ValueError("Unpaired TileWorld command in common trace")
+        payload = bytes.fromhex(entry["input"])
+        command = struct.pack("<III", step, opcode, len(payload)) + payload
+        if step <= previous or step // 1000 + 1 != opcode or not trace.startswith(command, offset):
+            raise ValueError("TileWorld trace order or input differs from the inventory")
+        offset += len(command)
+        previous = step
+        if int.from_bytes(golden[start:start + 4], "little") != step:
+            raise ValueError("TileWorld golden step differs from the inventory")
+        count = int.from_bytes(golden[start + 4:start + 8], "little")
+        end = start + 8
+        if not count or count > (len(golden) - end) // 10:
+            raise ValueError("Missing TileWorld fields")
+        for _ in range(count):
+            end += 10 + int.from_bytes(golden[end + 6:end + 10], "little")
+            if end > len(golden):
+                raise ValueError("Truncated TileWorld golden")
+        frame = golden[start:end]
+        digests.append(f"step {step} {hashlib.sha256(frame).hexdigest()}")
+        families.setdefault(str(opcode), []).append(frame)
+        start = end
+    required = {str(f["opcode"]): f["commonCount"] for f in inventory["families"] if f["commonCount"]}
+    if (start != len(golden) or offset != len(trace) or not required or
+            {name: len(rows) for name, rows in families.items()} != required):
+        raise ValueError("TileWorld family coverage differs from the inventory")
+    summary = {name: tile_digest(rows) for name, rows in families.items()}
+    digest = hashlib.sha256(golden[len(header):]).hexdigest()
+    digests.extend(f"family {name} {stats['digest']}" for name, stats in summary.items())
+    digests.append(f"all {digest}")
+    if (directory / "tiles.sha256").read_text(encoding="ascii").splitlines() != digests:
+        raise ValueError("TileWorld digest inventory differs from its committed rows")
+    return summary, digest
+
+
+def check_tile_trace(root, side, counts, native):
+    managed = side == "managed"
+    name = TILE_FQN if managed else TILE_CTEST
+    if counts[name] != 1 or any(case.startswith(name + "(") for case in counts):
+        raise ValueError(f"Expected exactly one unsuffixed TileWorld trace case {name}")
+    result_tag, key = ("{*}UnitTestResult", "testName") if managed else ("testcase", "name")
+    output = "{*}Output/{*}StdOut" if managed else "system-out"
+    records = [(case.get(key), line.strip()[5:]) for case in root.findall(".//" + result_tag)
+               for node in case.findall(output) for line in (node.text or "").splitlines()
+               if line.strip().startswith("KETT ")]
+    if len(records) != 1 or records[0][0] != name:
+        raise ValueError(f"Expected one TileWorld receipt from {name}")
+    record = json.loads(records[0][1], object_pairs_hook=distinct_keys)
+    directory = native / "tests/fixtures/tiles"
+    raw = (directory / "inventory.json").read_bytes()
+    inventory = json.loads(raw, object_pairs_hook=distinct_keys)
+    families, digest = tile_families(directory, inventory)
+    expected = {"schema": 1, "case": name, "side": side, "inventory": hashlib.sha256(raw).hexdigest(),
+                "all": digest, "families": families,
+                "companions": {"callbacks": "passed", "residency": "passed"} if managed else {"scope": "passed"}}
+    if not managed:
+        scope = [entry for entry in inventory["pending"] if entry["opcode"] == 10]
+        if [entry["step"] for entry in scope] != list(range(9001, 9016)):
+            raise ValueError("Missing TileWorld publication contract rows")
+        expected["kernel"] = {"10": tile_digest([bytes.fromhex(entry["expected"]) for entry in scope])}
+    if inventory["schema"] != 1 or json.dumps(record, sort_keys=True) != json.dumps(expected, sort_keys=True):
+        raise ValueError(f"Invalid TileWorld receipt from {name}")
+    prefix = "KhaozEngine.Tests.WorldData." if managed else "worlddata."
+    companions = inventory["companions"][side]
+    if managed:
+        for witness in inventory["pending"]:
+            if witness["opcode"] == 2:
+                step = witness["step"]
+                companions[f"w0c{step}"] = f"TileOracleTests.W0cWitnessMatchesFrozenRows(step: {step})"
+    if not record["companions"].keys() <= companions.keys() or any(
+            counts[prefix + case] != 1 for case in companions.values()):
+        raise ValueError(f"Missing or duplicated TileWorld companion for {name}")
+    for role in companions:
+        record["companions"][role] = "passed"
+    print("KETT " + json.dumps(record, separators=(",", ":")), flush=True)
+
+
 def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_cocoa=False):
     if suite not in ("ctest", "ctest-gpu-abi", "ctest-gpu"):
         counters = root.find(".//{*}Counters")
@@ -793,6 +902,7 @@ def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_coc
         raise ValueError("No native test cases executed")
 
     required = set(REQUIRED[suite])
+    trace_side = "managed" if suite == "managed-worlddata" else None
     if suite in ("ctest", "ctest-gpu-abi", "ctest-gpu"):
         selected = domain_set(domains)
         if suite != "ctest" and "gpu" not in selected:
@@ -801,6 +911,9 @@ def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_coc
             required.add("render.Metal.Assets")
         if suite == "ctest" and rid.startswith("osx-") and "gpu" in selected:
             required.update(METAL_GPU_TESTS)
+        if suite == "ctest" and "worlddata" in selected:
+            required.add(TILE_CTEST)
+            trace_side = "native"
         for domain in selected:
             if domain in DRIVER_CTEST_PREFIXES:
                 abi, driver = ctest_groups(domain, native)
@@ -814,6 +927,8 @@ def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_coc
     failed = sorted(name for name, passed in results if not passed)
     if missing or failed or len(results) < len(required):
         raise ValueError(f"Missing or duplicated required cases: {missing}. Failed or skipped cases: {failed}")
+    if trace_side:
+        check_tile_trace(root, trace_side, counts, native)
     if suite in TEXTURED_GOLDEN_IDENTITIES:
         check_textured_golden_proof(root, TEXTURED_GOLDEN_IDENTITIES[suite])
     return len(results)

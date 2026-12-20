@@ -1,10 +1,19 @@
 add_library(khaoz_native_worlddata_objects OBJECT
     "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/tiles_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/tiles_catalog_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/tiles_format_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/tiles_identity_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/tiles_patch_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/worldstore_abi.cpp"
+    common/base64.cpp
+    common/hacl_sha256.c
+    common/sha256.cpp
     json/dotnet_number_text.cpp
     json/js_escape.cpp
     json/json_reader.cpp
     json/json_writer.cpp
+    json/token_reader.cpp
     store/change_set.cpp
     store/document.cpp
     store/product_cache.cpp
@@ -17,7 +26,28 @@ add_library(khaoz_native_worlddata_objects OBJECT
     terrain/noise.cpp
     terrain/queries.cpp
     terrain/scatter.cpp
-    terrain/sculpt.cpp)
+    terrain/sculpt.cpp
+    tiles/admission.cpp
+    tiles/patch.cpp
+    tiles/tile_identity.cpp
+    tiles/catalog_copy.cpp
+    tiles/format_copy.cpp
+    tiles/catalog.cpp
+    tiles/catalog_rows.cpp
+    tiles/catalog_schema.cpp
+    tiles/catalog_validation.cpp
+    tiles/live_input.cpp
+    tiles/manifest.cpp
+    tiles/manifest_input.cpp
+    tiles/manifest_foliage.cpp
+    tiles/manifest_clearance.cpp
+    tiles/manifest_rows.cpp
+    tiles/region.cpp
+    tiles/region_read.cpp
+    tiles/region_rows.cpp
+    tiles/region_scan.cpp
+    tiles/refusal.cpp
+    tiles/wire.cpp)
 set_target_properties(khaoz_native_worlddata_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(khaoz_native_worlddata_objects PRIVATE
     "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}/include")
@@ -27,17 +57,34 @@ target_include_directories(khaoz_native_objects INTERFACE "${CMAKE_CURRENT_SOURC
 if(MSVC)
     set(worlddata_fp_options /fp:precise)
     set(worlddata_fp_environment_options "/FI${PROJECT_SOURCE_DIR}/src/common/fp_environment.hpp")
-    target_compile_options(khaoz_native_worlddata_objects PRIVATE /EHsc)
+    target_compile_options(khaoz_native_worlddata_objects PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/EHsc>")
 else()
     set(worlddata_fp_options -ffp-contract=off)
     set(worlddata_fp_environment_options -frounding-math)
 endif()
 target_compile_options(khaoz_native_worlddata_objects PRIVATE ${worlddata_fp_options})
 set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/tiles_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/tiles_catalog_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/tiles_format_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/tiles_identity_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/tiles_patch_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/worldstore_abi.cpp"
     json/json_reader.cpp json/json_writer.cpp terrain/chunk_samples.cpp
+    tiles/tile_identity.cpp tiles/patch.cpp tiles/catalog_copy.cpp
+    tiles/format_copy.cpp tiles/live_input.cpp tiles/catalog.cpp tiles/catalog_validation.cpp tiles/catalog_schema.cpp tiles/manifest.cpp
+    tiles/manifest_foliage.cpp tiles/manifest_clearance.cpp tiles/region.cpp tiles/region_read.cpp
     "${PROJECT_SOURCE_DIR}/tests/test_worlddata_json.cpp" "${PROJECT_SOURCE_DIR}/tests/test_terrain_chunk_samples.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_terrain_field.cpp" "${PROJECT_SOURCE_DIR}/tests/test_terrain_queries.cpp"
-    "${PROJECT_SOURCE_DIR}/tests/test_terrain_scatter.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_terrain_scatter.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_wire.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_tiles_format.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_tiles_trace.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/tiles_format_replay.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_tiles_identity.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_tiles_patch.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_tiles_live.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_catalog.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_tiles_regions.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_schema.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_tiles_manifest.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_metadata.cpp"
     APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
 
 set(worlddata_vendor "${PROJECT_SOURCE_DIR}/third_party")
@@ -50,6 +97,27 @@ target_include_directories(khaoz_native_worlddata_objects SYSTEM PRIVATE "${worl
 target_link_libraries(khaoz_native_worlddata_objects PRIVATE khaoz_yyjson)
 target_link_libraries(khaoz_native_objects INTERFACE $<LINK_ONLY:khaoz_yyjson>)
 
+set(hacl_root "${worlddata_vendor}/hacl")
+set(hacl_include_dirs
+    "${hacl_root}/include"
+    "${hacl_root}/karamel/include"
+    "${hacl_root}/karamel/krmllib/dist/minimal")
+set(hacl_definitions KRML_VERIFIED_UINT128=1)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    list(APPEND hacl_definitions _DEFAULT_SOURCE=1)
+endif()
+add_library(khaoz_hacl STATIC "${hacl_root}/src/Hacl_Hash_SHA2.c")
+set_target_properties(khaoz_hacl PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(khaoz_hacl SYSTEM PRIVATE ${hacl_include_dirs})
+target_compile_definitions(khaoz_hacl PRIVATE ${hacl_definitions})
+target_compile_options(khaoz_hacl PRIVATE ${worlddata_fp_options})
+target_include_directories(khaoz_native_worlddata_objects SYSTEM PRIVATE
+    "$<$<COMPILE_LANGUAGE:C>:${hacl_include_dirs}>")
+target_compile_definitions(khaoz_native_worlddata_objects PRIVATE
+    "$<$<COMPILE_LANGUAGE:C>:${hacl_definitions}>")
+target_link_libraries(khaoz_native_worlddata_objects PRIVATE khaoz_hacl)
+target_link_libraries(khaoz_native_objects INTERFACE $<LINK_ONLY:khaoz_hacl>)
+
 if(BUILD_TESTING)
     add_library(khaoz_native_worlddata_tests OBJECT
         "${PROJECT_SOURCE_DIR}/tests/test_worldstore.cpp"
@@ -58,7 +126,22 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_terrain_field.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_terrain_queries.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_terrain_scatter.cpp"
-        "${PROJECT_SOURCE_DIR}/tests/test_terrain_trace.cpp")
+        "${PROJECT_SOURCE_DIR}/tests/test_terrain_trace.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_codecs.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_rows.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_handles.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_manifest.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_metadata.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_regions.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_format.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_trace.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/tiles_format_replay.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_identity.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_patch.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_live.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_catalog.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_schema.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_wire.cpp")
     target_include_directories(khaoz_native_worlddata_tests PRIVATE
         "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/include" "${CMAKE_CURRENT_SOURCE_DIR}/include")
     target_link_libraries(khaoz_native_worlddata_tests PRIVATE
@@ -70,6 +153,50 @@ if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE $<TARGET_OBJECTS:khaoz_native_worlddata_tests>)
     khaoz_add_doctest(worlddata.Store 17 --test-suite=worldstore)
     khaoz_add_doctest(worlddata.Math 3 --test-suite=math)
+    khaoz_add_doctest(worlddata.TilesCodecs 7 --test-suite=tiles_codecs)
+    khaoz_add_doctest(worlddata.TilesRows 2 --test-suite=tiles_rows)
+    file(GLOB_RECURSE tiles_fixtures CONFIGURE_DEPENDS
+        RELATIVE "${PROJECT_SOURCE_DIR}/tests/fixtures/tiles" "${PROJECT_SOURCE_DIR}/tests/fixtures/tiles/*")
+    foreach(fixture IN LISTS tiles_fixtures)
+        configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/tiles/${fixture}"
+                       "${PROJECT_BINARY_DIR}/fixtures/tiles/${fixture}" COPYONLY)
+    endforeach()
+    add_test(NAME worlddata.TilesTrace COMMAND "${CMAKE_COMMAND}"
+        "-Dtest_executable=$<TARGET_FILE:khaoz_native_tests>"
+        -P "${PROJECT_SOURCE_DIR}/tests/check-tiles-trace.cmake")
+    set_tests_properties(worlddata.TilesRows worlddata.TilesTrace PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    khaoz_add_doctest(worlddata.TilesHandles 6 --test-suite=tiles_handles)
+    khaoz_add_doctest(worlddata.TilesManifest 3 --test-suite=tiles_manifest)
+    khaoz_add_doctest(worlddata.TilesMetadata 3 --test-suite=tiles_metadata)
+    khaoz_add_doctest(worlddata.TilesRegions 2 --test-suite=tiles_regions)
+    khaoz_add_doctest(worlddata.TilesSchema 1 --test-suite=tiles_schema)
+    khaoz_add_doctest(worlddata.TilesCatalog 2 --test-suite=tiles_catalog)
+    khaoz_add_doctest(worlddata.TilesLive 2 --test-suite=tiles_live)
+    khaoz_add_doctest(worlddata.TilesIdentity 5 --test-suite=tiles_identity)
+    khaoz_add_doctest(worlddata.TilesPatch 8 --test-suite=tiles_patch)
+    khaoz_add_doctest(worlddata.TilesFormat 6 --test-suite=tiles_format)
+    set_tests_properties(worlddata.TilesIdentity worlddata.TilesFormat worlddata.TilesPatch worlddata.TilesLive worlddata.TilesCatalog worlddata.TilesManifest worlddata.TilesMetadata worlddata.TilesRegions worlddata.TilesSchema
+                         PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    khaoz_add_doctest(worlddata.TilesWire 5 --test-suite=tiles_wire)
+
+    add_executable(khaoz_native_tiles_layout_fixture "${PROJECT_SOURCE_DIR}/tests/tiles_layout_fixture.c")
+    target_link_libraries(khaoz_native_tiles_layout_fixture PRIVATE khaoz_native khaoz_native_warnings)
+    if(CMAKE_CXX_FLAGS MATCHES "(^| )-fsanitize=([^ ]*,)?undefined(,| |$)")
+        set_property(TARGET khaoz_native_tiles_layout_fixture PROPERTY LINKER_LANGUAGE CXX)
+    endif()
+    set_target_properties(khaoz_native_tiles_layout_fixture PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:khaoz_native>")
+    add_test(NAME worlddata.TilesLayout COMMAND khaoz_native_tiles_layout_fixture)
+    add_executable(khaoz_native_tiles_ordinal_fixture "${PROJECT_SOURCE_DIR}/tests/tiles_ordinal_fixture.cpp")
+    target_include_directories(khaoz_native_tiles_ordinal_fixture PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    target_link_libraries(khaoz_native_tiles_ordinal_fixture PRIVATE khaoz_native_objects khaoz_native_warnings)
+    target_compile_options(khaoz_native_tiles_ordinal_fixture PRIVATE ${worlddata_fp_options})
+    if(MSVC)
+        target_compile_options(khaoz_native_tiles_ordinal_fixture PRIVATE /EHsc)
+    endif()
+    set_target_properties(khaoz_native_tiles_ordinal_fixture PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:khaoz_native>")
+
     foreach(fixture numbers-float.txt numbers-double.txt number-read.txt member-read.txt strings.txt
                     canonical-compact.json canonical-indented.json)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/json/${fixture}"
@@ -99,6 +226,17 @@ if(BUILD_TESTING)
         -P "${PROJECT_SOURCE_DIR}/tests/check-terrain-trace.cmake")
     set_tests_properties(worlddata.TerrainTrace PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
 
+    add_executable(khaoz_native_tiles_catalog_failure_tests
+        "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_catalog_failure.cpp")
+    target_include_directories(khaoz_native_tiles_catalog_failure_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    target_link_libraries(khaoz_native_tiles_catalog_failure_tests PRIVATE
+        khaoz_native_objects khaoz_native_doctest khaoz_native_warnings Threads::Threads)
+    target_compile_options(khaoz_native_tiles_catalog_failure_tests PRIVATE ${worlddata_fp_options})
+    if(MSVC)
+        target_compile_options(khaoz_native_tiles_catalog_failure_tests PRIVATE /EHsc)
+    endif()
+    khaoz_add_doctest(worlddata.TilesCatalogFailure 1 TARGET khaoz_native_tiles_catalog_failure_tests
+        --test-suite=tiles_catalog_failure)
 
     add_executable(khaoz_native_terrain_chunk_tests
         "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp" "${PROJECT_SOURCE_DIR}/tests/test_terrain_chunk_samples.cpp")

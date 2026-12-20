@@ -13,14 +13,17 @@ namespace KhaozEngine.Tests.Native;
 public static class NativeTestProcess
 {
     public static Task<string> Run(Assembly entryAssembly, IReadOnlyDictionary<string, string?> environment,
-        string? nativeFixture, params string[] args)
-        => Run(entryAssembly, environment, nativeFixture, isolate: nativeFixture is not null, args);
+        string? nativeFixture, params string[] args) =>
+        RunChild(entryAssembly, environment, nativeFixture, nativeFixture is not null, args);
 
     public static Task<string> RunWithNativeAsset(Assembly entryAssembly, IReadOnlyDictionary<string, string?> environment,
-        string? nativeAsset, params string[] args)
-        => Run(entryAssembly, environment, nativeAsset, isolate: true, args);
+        string? nativeAsset, params string[] args) =>
+        RunChild(entryAssembly, environment, nativeAsset, true, args);
 
-    private static async Task<string> Run(Assembly entryAssembly, IReadOnlyDictionary<string, string?> environment,
+    public static Task<string> RunWithoutLibrary(Assembly entryAssembly, params string[] args) =>
+        RunChild(entryAssembly, new Dictionary<string, string?>(), null, true, args);
+
+    private static async Task<string> RunChild(Assembly entryAssembly, IReadOnlyDictionary<string, string?> environment,
         string? nativeFixture, bool isolate, string[] args)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));

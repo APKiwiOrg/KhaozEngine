@@ -32,7 +32,7 @@ DOMAINS = {
     ),
     "worlddata": DomainTargets(
         frozenset({"khaoz_native_worlddata_objects.dir", CORE_MATH, "khaoz_yyjson.dir"}),
-        frozenset({"khaoz_native_worlddata_tests.dir", TERRAIN_CHUNK_TESTS}),
+        frozenset({"khaoz_native_worlddata_tests.dir", TERRAIN_CHUNK_TESTS, "khaoz_native_tiles_catalog_failure_tests.dir"}),
     ),
 }
 TARGET_DOMAIN = {target: domain for domain, (required, tests) in DOMAINS.items() for target in required | tests}

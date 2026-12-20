@@ -1,0 +1,10 @@
+HACL* SHA-2 from Cryspen HACL Packages 0.6.0
+https://github.com/cryspen/hacl-packages
+
+Generated HACL* C source and headers
+Copyright (c) 2016-2020 INRIA, CMU and Microsoft Corporation
+The MIT terms in third_party/hacl/LICENSE apply to these files.
+
+KaRaMeL support headers
+Copyright (c) INRIA and Microsoft Corporation. All rights reserved.
+Licensed under the Apache License, Version 2.0, in third_party/hacl/LICENSE-APACHE.

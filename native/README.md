@@ -1514,7 +1514,12 @@ between RIDs. Checkpoint bytes are local to the native build that wrote them. Th
 
 ## World data domain
 
-Select `worlddata` to build the `worldstore` ABI, the internal C++ block store and the `worldmath` and `terrain` ABIs.
+Select `worlddata` to build the `worldstore` ABI, the internal C++ block store and the `worldmath`, `terrain` and `tiles` ABIs.
+
+The [tiles ABI](include/khaoz/khaoz_tiles.h) hashes counted bytes and exposes checked, owned refusal
+details. A semantic refusal uses `KHAOZ_OK` with its presence flag set. Transport errors use the core
+status codes. Detail reads report the required byte count without copying a prefix into a short buffer.
+The caller releases the detail token after reading or discarding the refusal.
 World math uses the vendored CORE-MATH routines to round single- and double-precision
 exp, sin, cos, acos, pow and log2 to nearest. Callers use the default FP controls.
 Math calls preserve those controls and may raise IEEE status flags. The managed
@@ -1522,14 +1527,257 @@ Math calls preserve those controls and may raise IEEE status flags. The managed
 [committed math trace digest](../KhaozEngine.WorldData.Tests/Goldens/math.trace.sha256) on all four
 shipping RIDs.
 
-The internal JSON reader uses yyjson to accept comments and trailing commas. Nodes and their
-text views borrow the document during the read callback. Number nodes preserve their original
-tokens. Within that callback, fast_float rounds complete JSON numbers directly to the requested
-IEEE width on every RID, including signed zero, subnormals and signed infinity. Malformed tokens
-and valid numeric prefixes followed by extra input have distinct statuses and leave the
-destination unchanged. Object traversal visits every member in source order. Lookup chooses
-last-wins or duplicate refusal and uses either exact names or .NET ordinal case-insensitive
-matching for ASCII keys.
+On each shipping RID, `worlddata.TilesTrace` and [TileTraceMatchesGolden](../KhaozEngine.WorldData.Tests/Tiles/TileTraceTests.cs)
+replay the [same TileWorld commands](tests/fixtures/tiles/inventory.json). Both compare fields before
+hashing the ordered result frames. Resident transitions share membership, live and indexed marker
+positions and unloaded hashes. The managed runner also checks source ownership, dirty state, unload
+refusals and migration callbacks. Native publication and admission contracts have a separate digest
+because they have no managed file-format equivalent. The test gates validate the single `KETT`
+record attached to each runner and the named companion results before printing the verified record.
+
+The two little-endian streams start with `KETT`, the schema version, the 20 raw bytes of the
+control commit and a common step count. A command carries a step, opcode and byte-counted payload.
+Each result repeats the step and gives the field count. Each field has an id, type, presence flag,
+byte length and value. Types and presence use one byte each. Other framing integers use four.
+An absent field has no payload. Scalar text is strict UTF-8. Type `0x10` preserves literal UTF-16LE
+code units without a BOM, including unpaired surrogates. Floating-point values preserve their bits
+and the sign of zero. Only generated NaNs use a canonical representation in the digest.
+The [digest list](tests/fixtures/tiles/tiles.sha256) covers each result frame, each family's frames
+and the whole ordered sequence, excluding file headers. World data uses the scalar HACL* SHA-256
+implementation. The [vendor pin](third_party/README.md) and [file checksums](third_party/hacl/files.sha256)
+identify the source. The [worlddata notices](notices/worlddata.json) include the attribution and
+both licence files.
+
+The [format comparison](../KhaozEngine.WorldData.Tests/Tiles/TileFormatCorpus.cs) checks the original
+format 1 reader and a trusted live publication against frozen control rows and a separately loaded
+managed world. It removes the reader's input copy before reconstructing a streaming source. Forced
+saves go to empty directories. Dirty-only saves start from separate copies so clean files and
+markers in unloaded regions can survive. The [fixture inventory](tests/fixtures/tiles/inventory.json)
+names the public inputs, migration callbacks, expected rows and save checks. Standalone prefab
+files stay in the managed tests.
+
+For a local corpus, the diagnostic `TilePrivateCorpusTests.CompareSuppliedCorpus` takes absolute
+paths in `M5_TILE_CORPUS` and `M5_TILE_OUT`. Supply a readable tree containing at least one
+`world.json` and its regions and catalogs, with no links. Use a new output path outside the input
+tree. The diagnostic writes the compared trees and a `receipt.json` with relative paths, source
+bytes, hashes, decoded rows, validation findings and identities. Keep that output with the input's
+private evidence. The normal test runs exclude diagnostics.
+
+The internal JSON reader checks syntax with a [shared token reader](src/worlddata/json/token_reader.cpp)
+before yyjson builds the document. It follows System.Text.Json with comments skipped, trailing
+commas allowed and a maximum depth of 64. Only whitespace can separate a property name from its
+colon. A raw U+2028 or U+2029 in a single-line comment is invalid. Both are allowed in strings
+and block comments. Nodes and their text views borrow the document during the read callback.
+Number nodes preserve their original tokens. Within that callback, fast_float rounds complete
+JSON numbers directly to the requested IEEE width on every RID, including signed zero,
+subnormals and signed infinity. Malformed tokens and valid numeric prefixes followed by extra
+input have distinct statuses and leave the destination unchanged. Object and array traversal
+visit each member or element in source order.
+Use the array visitor for a full pass because indexed access can walk from the first element.
+Lookup chooses last-wins or duplicate refusal and uses either exact names or .NET ordinal
+case-insensitive matching for ASCII keys.
+
+The TileWorld manifest reader uses [ordinal casing from .NET 10 with invariant globalization](src/worlddata/tiles/ordinal_fold_table.inc)
+so every native build compares Unicode member names the same way. Original roots reject duplicate
+keys, including unknown extensions. Migrated roots bind in source order. The managed loader uses
+the host's ICU data when ICU is enabled. It can treat a case pair newer than that data as distinct
+even when the native reader reports a duplicate. For example, ICU 74 treats U+1C89 and U+1C8A as
+distinct. A newer ICU can also recognize a pair missing from .NET's bundled data.
+
+The [generator](scripts/generate-ordinal-fold.cs) records the runtime version and keeps only mappings
+accepted by `StringComparer.OrdinalIgnoreCase`. The WorldData test compares the compiled fold against
+that comparer for every Unicode scalar in a child process with invariant globalization enabled.
+
+The token reader marks unpaired surrogate escapes and ill-formed UTF-8 in strings and property
+names. When a document has marks, the [JSON reader](src/worlddata/json/json_reader.cpp) gives
+yyjson a same-length copy with only the marked spans blanked. In-situ parsing preserves each
+string's byte position, so a checked read can identify a mark even when another string has the
+same spelling. This keeps syntax checks independent of when a managed loader decodes text.
+
+- Manifest and world metadata reads materialize root names during the format version lookup.
+  A duplicate or an invalid name fails there in source order. After version admission,
+  `JsonSerializer.ReadFromNode` writes the whole document before DTO binding. Any remaining
+  invalid text fails then, including text in unknown members.
+- Catalog schema evaluation reads property names on objects it checks and decodes strings for
+  length, pattern and enum constraints. A type check alone leaves the text unread. Unknown
+  properties produce `additionalProperties` findings without decoding their values. A string
+  can therefore pass the schema and fail later during typed deserialization. The
+  [catalog reader](src/worlddata/tiles/catalog.cpp) binds members in source order. A later
+  duplicate can replace an earlier value or fail conversion, even though the schema pointer
+  checked only the first exact spelling.
+- Regions arrive as bytes. The serializer skips unmapped values, including nested names.
+  An unmatched name with ill-formed raw UTF-8 can pass lookup. An unpaired surrogate escape
+  in a name fails during unescaping at the object's path. Either fault in a mapped string
+  fails at the member's path. On a syntax or binding failure, a [forward scan](src/worlddata/tiles/region_scan.cpp)
+  uses the same token reader to recover the first failure in serializer order without building a region.
+
+Manifest and catalog syntax failures carry the source and nullable path from the managed
+document parse. A Unicode decoding failure during root lookup, node serialization or catalog
+schema evaluation escapes the managed loader as `InvalidOperationException` without a JSON path.
+The native readers preserve that distinction.
+
+The internal catalog reader validates materials and archetypes before resolving steep
+companions within that source. Steep checks run in material ID order, then relief checks run
+in the same order. A failed merge leaves the previous catalog intact. Material IDs are
+unsigned 16-bit keys and archetype IDs use ordinal comparison. The row codec keeps authored
+order, lookup keys, editable IDs and file or label provenance separately. Decoded effective
+rows cannot be passed off as validated file inputs.
+
+The internal [live decoder](src/worlddata/tiles/live_input.cpp) accepts detached rows from
+[TileLiveImage](../KhaozEngine.TileWorld/TileLiveImage.cs). Only tests request this projection.
+It preserves resident order, catalog provenance, editable IDs, raw float bits and untrimmed
+layers. A sparse request can sample the same coordinate repeatedly. Capture emits one row
+per coordinate in first-seen order, including missing residents.
+A scoped row covers only its selected planes, layers and lists. An omitted layer has
+no field, a covered null layer has an absent field and an authored empty array has a present
+field with zero bytes. An absent resident has a key without a body. Metadata and catalog
+actions distinguish omitted, cleared and replaced values.
+
+Canonical bytes belong to the same captured body as the raw rows. The managed writer runs
+only on a detached complete copy with no null object or marker slots. The native decoder
+owns the supplied bytes and rejects a canonical payload on an incomplete body. An omitted
+list therefore cannot become an empty list for identity. Matching uses the frozen raw values
+because trimming, sorting and masking turns can hide changes that affect a read.
+
+Only comparison tests use the original TileWorld reader. The managed caller decodes the
+manifest with `File.ReadAllText` and runs migrations before `khaoz_tiles_read_manifest`
+publishes a fresh document without a catalog. The input tag distinguishes original text
+from a serialized migration result. `khaoz_tiles_read_original_region` takes the requested
+key, source path and raw bytes. It resolves the key, nullable hash and plane count from that
+document and checks the raw SHA-256 before parsing. A mismatch preserves the expected
+spelling. Loading every region does not open the catalogs.
+
+Catalog loading is a separate request. `khaoz_tiles_begin_catalog` declares the source count
+and publishes a building selection with binding zero. `khaoz_tiles_load_catalog_source` takes
+exactly the next zero-based ordinal. The managed caller reads each file with `File.ReadAllText`
+and sends UTF-8 of the decoded text, preserving BOM detection and replacement characters.
+It waits for validation and merge before opening the next file. The single writer consumes
+permission to append or finish on the live document token before attempting an append.
+Only a successful append restores it. Any append failure, including overlapping storage or an
+allocation failure, requires a new begin. Invalidation needs no allocation or publication
+and leaves leased versions unchanged. A premature finish leaves the prefix incomplete.
+Only `khaoz_tiles_finish_catalog` at the declared count publishes a complete selection and
+fresh binding, even for zero files.
+A live patch cannot take over a building selection.
+
+`khaoz_tiles_copy_catalog` checks lineage and binding on the supplied lease. A retained
+prefix stays ineligible for catalog products and identity after completion. The material
+buffer starts with the total field count and the archetype buffer starts at field 29.
+Concatenate them in that order to decode one [catalog frame](src/worlddata/tiles/catalog_rows.cpp).
+Both capacities must suffice before either buffer is written. Schema refusal fields and
+findings are length-prefixed rows. Each location uses field 171. A finding carries its
+location, keyword and nullable property name in fields 173 to 175.
+
+The comparison reader stages each request in a private document. It replays the prepared
+manifest and the original resident bytes in publication order, so it never rereads a
+previous file or reruns a migration. Only after all requested bodies have been copied
+successfully does it adopt the document, lease and detached regions together. A failed
+readback or a missing file discards the entire attempt. The next load starts from the
+last adopted inputs and reuses the existing managed region objects. It replays an accepted
+catalog from retained source text and provenance after the resident bytes, preserving
+region revisions. A replacement request adopts the new selection only after readback.
+The reader can reconstruct a streaming source and catalog from one lease without file IO.
+The caller supplies the directory for subsequent explicit loads and saves.
+
+`khaoz_tiles_copy_manifest` returns the [manifest rows](src/worlddata/tiles/manifest_rows.cpp)
+and one loaded flag per known entry in manifest order. `khaoz_tiles_read_region` requires a
+complete body. Its [region rows](src/worlddata/tiles/region_rows.cpp) and counts identify
+the same immutable body revision, which can predate the document generation. A verified
+source digest describes the raw file independently of canonical validity. Both operations
+return the document lineage. Probe with zero capacities, then fill all disjoint spans on
+the same lease. A short span reports every required size and leaves all destinations untouched.
+
+The comparison reader attaches canonical region bytes before adopting a staged document.
+It writes a complete detached copy with the managed region writer. Under the document's
+single-writer contract, `khaoz_tiles_set_canonical` checks the producing lease, lineage,
+coordinate, immutable body and block revision. It decodes the bytes and compares them
+with the trimmed and stably sorted original, including tags and list slots. Only then
+does it publish the SHA-256 digest against that revision. Edits to other blocks leave
+the pair valid. A live patch supplies its own detached write alongside the captured
+rows, including values that an original file could not load.
+
+`khaoz_tiles_read_identity` computes scheme 2 on a single lease. World identity needs
+complete world coverage and each resident's canonical digest. Each unloaded entry
+takes its original UTF-16 hash and the invariant lowercase spelling from the same
+managed capture. The reader checks the keys, presence and raw code units against the
+lease. A null hash reports the region before hashing. Catalog identity needs the
+exact completed selection and an empty hash span. Combined identity checks both
+requirements. The scheme spells nonfinite numbers independently of the JSON writer.
+
+Every tiles export checks each output against the other outputs and all input storage
+before writing. This includes descriptors, read contexts, arrays and nested spans such as
+file names, source bytes, patch rows, canonical bytes and hash text. Destination buffers
+must also be disjoint from one another. An overlap returns `KHAOZ_ERROR_INVALID_ARGUMENT`
+and leaves the shared storage untouched. Disjoint valid output records are still cleared,
+including counts, digests and refusals.
+
+Input failures without a world reason use `khaoz_tiles_input_failure` in the input contract
+family. An inner cause is one length-prefixed row containing a byte for JSON (1), foliage (2),
+clearance (3), null argument (4) or format (5), followed by a little-endian u32 world reason
+for foliage and clearance or zero otherwise. The enclosing detail owns the identifiers.
+
+`khaoz_tiles_apply_patch` accepts trusted live rows, the intended document token and its
+expected base generation. Region ordinals count resident upserts in enumeration order.
+The live header lists hashes only for unloaded regions and carries a copy of the
+streaming source's marker index. Reloading a region requires a resident upsert
+and an explicit removal of its source hash in the same patch. A source-only deletion
+needs a header that omits the key and cannot leave a resident at that coordinate.
+Conflicting membership evidence returns an admission refusal with
+`KHAOZ_TILES_INCOMPLETE_SCOPE` and the region coordinate. The previous version stays current.
+Original file loads retain their own verification hashes independently of this live index.
+
+Each key has one net cause. A manifest identity edit such as a rename takes precedence
+over a simultaneous residency change on the manifest. The resident and source keys keep
+their own causes. An unchanged comparison retains the generation.
+A patch that covers all residents carries the cause of the resident order block in
+`has_order_cause` and `order_cause`, because an order can change through loads and unloads
+published by earlier scoped patches and only the journal knows that history. Native publishes
+a changed order with that cause. A row with an edit cause that adds or removes a resident in
+the same patch makes it an edit. So does a change in the relative order of residents listed
+both before and after the patch, whatever the descriptor says, because no load or unload can
+reorder the residents that stay. A resident that only enters or leaves shifts the others and
+keeps the descriptor cause. A removal that an earlier scoped patch already published is no
+longer a membership change, so the order takes the descriptor cause there too.
+The first patch that covers all residents creates the order block. The journal sends an edit
+when no residency transition explains its members, as for a document without residents,
+because that block comes from document creation and not from a load. A missing cause with all
+residents, a cause without them, an unknown value or a nonzero reserved byte returns
+`KHAOZ_ERROR_INVALID_ARGUMENT` before anything is staged.
+The managed comparison journal freezes the coordinate and serial of each included
+transition. A scoped patch stages the selected keys with their net actions and causes
+even when it cannot establish global resident order. A load that needs a source hash
+removed requires the header in the same capture. Without it the writer refuses
+`KHAOZ_TILES_INCOMPLETE_SCOPE` with the region coordinate before publication.
+The managed writer sends each row with the action and cause its batch names and never
+supplies one. It sends a row for every unloaded hash the header lists, because a listed hash
+without a row is published as an edit. A staged row or listed hash the batch leaves unnamed,
+or a resident row whose projection keeps instead of upserting, gets the same refusal and
+coordinate, and the generation stays where it was. An acknowledged entry that keeps both
+actions, or any action that clears a resident the image still holds, is an invalid entry and
+fails with an argument error instead.
+The journal and the adopted image share one immutable comparison index.
+[Managed comparison reads](../KhaozEngine.TileWorld/README.md#managed-comparison-reads)
+retain the committed version through lease capture and repair.
+Adoption installs that image's index and acknowledges only the pairs returned by its commit.
+The journal prepares both before the pending commit is cleared, so a failure during adoption
+leaves the commit pending and the next request finishes it.
+Newer changes keep their own causes. A patch that fails before its commit, whether in
+writer validation, as a native refusal or as a failed call, leaves the adopted index in
+place. Its retry combines the outstanding entries with later changes before selecting a
+new batch.
+The native writer stages the complete patch before creating drafts and publishes data,
+canonical overrides and read coverage in one worldstore version. Complete canonical
+content is bound to its resident block revision. A partial replacement drops that override.
+
+`khaoz_tiles_check_admission` checks a single lease against the original document token
+and the operation's dependencies. A scoped refresh withdraws global access even if
+the selected raw bytes match. An unexamined region cannot establish absence. An
+uncovered field returns an admission refusal with the field identifier in its owned
+detail. Document-only operations ignore the catalog binding. A catalog read requires
+a complete selection and its exact binding. The writer keeps a binding only when the
+catalog reference and all projected rows match. Replacing the selection allocates a
+new binding even for equal rows. Clearing it returns binding zero. A retained lease
+keeps its own coverage and selection after the document is destroyed.
 
 Each document read and write callback runs with round-to-nearest and subnormals enabled.
 The numeric helpers require the active FP scope. The reader passes it to the callback
@@ -1704,7 +1952,8 @@ in the test project. Pass `KhaozNativeLibPath` as the build directory or the ver
 `runtimes/<rid>/native` in the same output, so a child launched from that output can resolve it.
 Physics test projects require the host library with the `physics` domain. Test projects whose
 restored references reach Terrain, TileWorld or MapDoc also require `worlddata`. The build checks
-the actual exports before compiling, and a no-build run checks the copies in the test output. The Audio, BugReports.Client, Native, Physics.Jolt and Render test projects copy
+the actual exports before compiling, and a no-build run checks the copies in the test output. The Audio,
+BugReports.Client, Native, Physics.Jolt, Render and WorldData test projects copy
 test-only fixtures. Set `KhaozNativeFixturePath` to the native build directory when
 `KhaozNativeLibPath` points to a separate verified stage. Physics lanes set `KhaozNativeLibraryOnly=true`
 to copy the shipping library alone and leave fixture-dependent native tests in the native RID suites.
@@ -1724,8 +1973,8 @@ Both jobs set `KE_NATIVE_TESTS=1` and use the filter
 The staged Jolt canary must pass. The Linux Vulkan candidate
 gate runs cases marked `VulkanFixture=Required` with its dedicated loader fixture. The Linux Vulkan
 candidate step and the macOS `Test: native Metal renderer programs` step require a passing real-bundle
-renderer warm-up. An empty
-registration runs no managed tests. Each listed project must produce a passing, nonempty result
+renderer warm-up. The build job requires the WorldData test project
+when the fixture build includes `worlddata`. Each listed project must produce a passing, nonempty result
 with no skips. Suites with required witnesses check their names in the TRX so a passing unrelated
 case cannot hide an omitted witness.
 

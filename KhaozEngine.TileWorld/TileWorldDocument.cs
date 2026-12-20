@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 
 namespace KhaozEngine.TileWorld;
 
@@ -33,6 +34,12 @@ public sealed partial class TileWorldDocument
 
     readonly Dictionary<RegionCoord, TileRegion> _regions = new();
     readonly Dictionary<long, TileRegion> _objectIndex = new();
+    private TileNativeMirror? _nativeMirror;
+    internal TileNativeMirror NativeMirror => LazyInitializer.EnsureInitialized(ref _nativeMirror, static () => new());
+    internal TileResidencyJournal? TileTracking { get; private set; }
+
+    internal TileResidencyJournal StartTileTracking() => TileTracking ??= new(this);
+    internal TileResidencyJournal StartTileTracking(TileLiveIndex initial) => TileTracking ??= new(this, initial);
 
     /// <summary>Every region currently in memory, keyed by coordinate.</summary>
     public IReadOnlyDictionary<RegionCoord, TileRegion> Regions => _regions;
@@ -64,6 +71,7 @@ public sealed partial class TileWorldDocument
             throw new TileWorldException(TileWorldRefusal.RegionNotLoaded, UnloadedMessage(c)) { Region = c };
         r = new TileRegion(c, PlaneCount) { Dirty = true };
         _regions.Add(c, r);
+        TileTracking?.Record(c, TileTransition.Create);
         return r;
     }
 
@@ -77,6 +85,7 @@ public sealed partial class TileWorldDocument
             throw new TileWorldException(TileWorldRefusal.RegionPlaneCountMismatch, $"region {region.Coord}: has {region.Planes.Length} planes, the document has {PlaneCount}")
             { Region = region.Coord, ActualPlaneCount = region.Planes.Length, ExpectedPlaneCount = PlaneCount };
         Attach(region);
+        TileTracking?.Record(region.Coord, TileTransition.Attach);
     }
 
     /// <summary>Puts a region this document previously held back where it was, the undo of a region delete.
@@ -91,6 +100,7 @@ public sealed partial class TileWorldDocument
             throw new TileWorldException(TileWorldRefusal.RegionPlaneCountMismatch, $"region {region.Coord}: cannot restore a region with {region.Planes.Length} planes into a document with {PlaneCount}")
             { Region = region.Coord, ActualPlaneCount = region.Planes.Length, ExpectedPlaneCount = PlaneCount };
         Attach(region);
+        TileTracking?.Record(region.Coord, TileTransition.Restore);
     }
 
     void Attach(TileRegion region)
@@ -115,6 +125,7 @@ public sealed partial class TileWorldDocument
         if (Source is not null) return Source.DeleteRegion(c);
         bool loaded = DetachRegion(c);
         bool unloaded = UnloadedRegionHashes.Remove(c);
+        if (unloaded) TileTracking?.Record(c, TileTransition.Delete);
         return loaded || unloaded;
     }
 
@@ -124,6 +135,7 @@ public sealed partial class TileWorldDocument
     {
         if (!_regions.Remove(c, out TileRegion? r)) return false;
         foreach (TileObject o in r.Objects) _objectIndex.Remove(o.Id);
+        TileTracking?.Record(c, Source is null ? TileTransition.Delete : TileTransition.Detach);
         return true;
     }
 

@@ -1,0 +1,11 @@
+{
+  "formatVersion": 0,
+  "id": "stream",
+  "planeCount": 1,
+  "nextObjectId": 8,
+  "catalogPaths": ["catalog-a.json", "catalog-b.json"],
+  "regions": [
+    {"rx": 0, "rz": 0, "hash": "7a251f4fa75695c809a343235cf0d9f857f83370fd4d4726a87d8e44bf042d42"}
+  ],
+  "markers": [{"name": "start", "x": 4, "tags": ["home"]}]
+}

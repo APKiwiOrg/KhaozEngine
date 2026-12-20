@@ -70,6 +70,7 @@ class prepared_frame_storage {
     prepared_frame live_;
     prepared_frame staging_;
     transition_history previous_;
+    std::optional<int64_t> prepared_index_;
     std::optional<temporal_latch> last_;
     motion_submissions submissions_;
 };

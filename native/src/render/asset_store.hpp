@@ -50,6 +50,7 @@ class asset_store {
     void unpublish_grade_look(resource_token token);
     void read_grade_atlas(resource_token token, void* pixels, uint32_t pixel_bytes) const;
     [[nodiscard]] gfx::texture_handle grade_atlas(uint64_t caller_key) const noexcept;
+    [[nodiscard]] resource_token grade_look(uint64_t caller_key) const noexcept;
     resource_token create_material(const khaoz_assets_material_desc& desc);
     resource_token create_mesh(const khaoz_assets_mesh_desc& desc);
     resource_token set_anisotropy(int32_t requested);

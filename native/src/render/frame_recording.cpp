@@ -31,6 +31,7 @@ khaoz_render_record_results frame_recording::record(renderer_state& renderer, co
     pass_context context{renderer, frame, commands, target, outputs_, targets, pipelines_, pending};
 
     context.history = &history;
+    context.grade = staged_grade(renderer, frame.post);
     std::vector<recording_step> steps;
     steps.reserve(passes_.size());
     for (const auto& pass : passes_)
@@ -52,6 +53,7 @@ khaoz_render_record_results frame_recording::record(renderer_state& renderer, co
             passes_[i]->publish();
     history_ = std::move(history);
     targets_ = std::move(candidate);
+    renderer.grade = context.grade;
     return context.result;
 }
 

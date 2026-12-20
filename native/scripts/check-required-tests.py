@@ -126,6 +126,8 @@ P4_MOTION_CASES = {
 } | {
     f'KhaozEngine.Tests.Gpu.NativeRendererMotionTests.DroppedSecondViewLeavesTheRecordedGradeLook(dropped: "{dropped}")'
     for dropped in ("hdr-off", "replaced", "restored", "refused")
+} | {
+    "KhaozEngine.Tests.Gpu.NativeRendererMotionTests.AFailedFirstPreparationLeavesTheCutForItsRetry(width: 96, height: 64)",
 }
 EFFECTS_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererScreenEffectsTests."
 P4_EFFECTS_CASES = {
@@ -142,6 +144,9 @@ P4_EFFECTS_CASES = {
 } | {
     EFFECTS_CLASS + f'DroppedPreparationEndsTheCrossfadeHistory(change: "{change}", droppedBefore: {frame})'
     for change, frame in (("bloom", 1), ("motion", 1), ("size", 2))
+} | {
+    EFFECTS_CLASS + f'DroppedLaterViewKeepsTheCrossfadeHistory(change: "{change}", droppedBefore: {frame})'
+    for change, frame in (("bloom", 1), ("size", 2))
 }
 ATMOSPHERE_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererAtmosphereTests."
 P4_ENVIRONMENT_CASES = {
@@ -636,6 +641,10 @@ REQUIRED = {
             for lose_device in ("False", "True")
         ),
         "KhaozEngine.Tests.Gpu.NativeGradeFaultTests.GradeSetRefusalKeepsPlainToneUntilTheLookChanges(extent: 64)",
+        *(
+            f'KhaozEngine.Tests.Gpu.NativeGradeFaultTests.AnUnrecordedGradeFailureLeavesLaterLooksGraded(failure: "{failure}")'
+            for failure in ("build", "record")
+        ),
         "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
         "FailedAtlasReplacementKeepsTheLiveProfileAndReceiverImage(resolution: 512, cascades: 2)",
         "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."

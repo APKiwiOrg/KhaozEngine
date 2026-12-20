@@ -136,11 +136,14 @@ internal sealed class NativeSceneAssets(NativeRendererHandle renderer)
     // The recorded look keeps its atlas and failure until another view records, as the managed post chain does at render.
     internal void PrepareGradeLook(ulong key, ColorGradeLut? look, GpuRetireQueue retire)
     {
-        if (key == _preparedGrade.Key && ReferenceEquals(look, _preparedGrade.Look)) return;
+        bool repeated = key == _preparedGrade.Key && ReferenceEquals(look, _preparedGrade.Look);
+        // Managed first builds a look while rendering, so a build failure that no record published is tried again.
+        if (repeated && (_preparedGrade.Failure is null || _preparedGrade == _recordedGrade)) return;
         if (_preparedGrade.Token != _recordedGrade.Token) RetireGradeLook(_preparedGrade.Token, retire);
-        if (key == _recordedGrade.Key && ReferenceEquals(look, _recordedGrade.Look))
+        // Equal samples share one key, so another look object with the recorded samples keeps the recorded atlas.
+        if (key == _recordedGrade.Key && (ReferenceEquals(look, _recordedGrade.Look) || _recordedGrade.Token != 0))
         {
-            _preparedGrade = _recordedGrade;
+            _preparedGrade = _recordedGrade with { Look = look };
             return;
         }
         _preparedGrade = new(look, key, 0, null);

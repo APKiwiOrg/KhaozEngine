@@ -105,9 +105,11 @@ MSAA sample count, mip allocation, internal size, HDR format or the motion attac
 rendering (temporal anti-aliasing or the MotionVectors debug view) at activation replaces that
 source. Once captured, the snapshot survives changes to bloom, sample count, mip allocation and the
 motion attachment.
-A change of internal dimensions or color format invalidates it. Preparing a frame applies these
-rules whether or not the frame is recorded, because the managed renderer replaces its targets while
-preparing. A prepared frame the host drops ends the source or the snapshot as a recorded one does.
+A change of internal dimensions or color format invalidates it. The first sized preparation of a
+frame applies these rules whether or not the frame is recorded, because the managed renderer
+replaces its targets while preparing. A prepared frame the host drops ends the source or the
+snapshot as a recorded one does. A later view prepared in the same frame applies them only when it
+is recorded, because the managed renderer sizes that view while rendering it.
 The native renderer follows the same history and keeps its images until a record succeeds. A
 refused target binding keeps a snapshot of the same size and format usable. After a size or format
 change the snapshot stays invalid while its replacement binding retries at the next prepare or record. A scene target allocation refused inside a resize has already ended the capture source and
@@ -117,10 +119,14 @@ intervening inactive frame.
 An unresolved grade key or failed optional grade resource uses ordinary tonemap. Read
 `Scene3D.ColorGradeFailure` for the reported failure. A failed look is retried after a different look
 is requested or grading is bypassed and enabled again.
-The grade key, its atlas and the reported failure follow recorded views only, because the managed
+The grade key comes from the look's samples, so it never depends on which views were prepared or
+recorded. The atlas and the reported failure follow recorded views only, because the managed
 renderer changes its grade while rendering. A view that is prepared and never recorded builds its
-look beside the recorded one and drops it at the next preparation, so the next recorded view keeps
-its key, atlas and failure.
+look beside the recorded one. The next preparation reuses that atlas for the same look, retries
+it when the build failed and discards it for any other look. A record the renderer refuses
+publishes no grade failure.
+A preparation that throws fixes nothing for its frame. The next successful preparation is the
+frame's first view and consumes a `CameraCut` request once.
 The host framebuffer must match the color formats, depth format and sample count declared when
 the scene was created. A mismatch raises `NativeRendererRefusal.HostTargetMismatch` before
 recording and identifies the field and host target token.

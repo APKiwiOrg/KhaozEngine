@@ -21,6 +21,16 @@ public sealed partial class Scene3D
     bool SubmissionTemporalActive =>
         _nativeRenderer is null || _viewRecordedThisFrame ? TemporalActive : TemporalRequested;
 
+    // A preparation that fails fixes nothing, so its retry is the frame's first view and consumes the cut request once.
+    void ReleaseFrameViewLatch()
+    {
+        _frameViewLatchedThisFrame = false;
+        _frameTemporalActive = false;
+        _framePhaseCount = TemporalJitter.NativePhaseCount;
+        _frameDisplayOverInternal = 1f;
+        _frameDebugView = SceneDebugView.None;
+    }
+
     NativeInactiveMotionRows InactiveMotionRows() =>
         new(_firstActiveMotionRow < 0 ? int.MaxValue : _firstActiveMotionRow, _lateInactiveMotionRows);
 

@@ -426,7 +426,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads")
         scissor_handoff = ("KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests."
                            "ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)")
-        for suite, expected_count in (("metal-native-renderer", 163), ("vulkan-native-renderer", 164)):
+        for suite, expected_count in (("metal-native-renderer", 166), ("vulkan-native-renderer", 167)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertIn(scissor_handoff, cases)
@@ -458,6 +458,11 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
             "DisablingShadowsReleasesMaskedAlbedoAfterCompletion(discardRecord: True)",
             "KhaozEngine.Tests.Gpu.NativeGradeFaultTests.GradeSetRefusalKeepsPlainToneUntilTheLookChanges(extent: 64)",
+            *(
+                "KhaozEngine.Tests.Gpu.NativeGradeFaultTests."
+                f'AnUnrecordedGradeFailureLeavesLaterLooksGraded(failure: "{failure}")'
+                for failure in ("build", "record")
+            ),
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
             "RefusedTargetReplacementKeepsTheGenerationAndEndsTheCaptureSource(extent: 32)",
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FailedFieldReplacementKeepsFullQuality(fault: 75)",

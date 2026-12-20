@@ -150,19 +150,22 @@ public sealed partial class NativeSceneRendererTests
 
         scene.Begin();
         var keyed = draw with { Motion = MotionKey.From(5) };
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        scene.Draw(in keyed);
-        long drawBytes = GC.GetAllocatedBytesForCurrentThread() - before;
-        before = GC.GetAllocatedBytesForCurrentThread();
-        scene.PrepareFrame(Width, Height);
-        long prepareBytes = GC.GetAllocatedBytesForCurrentThread() - before;
-        long recordBytes;
+        long drawBytes, prepareBytes, recordBytes;
         bool recorded;
-        using (GpuRecording.Open(device, commands, nameof(AssertWarmFrameAllocation)))
+        using (AllocationRegion.Start("a warm native frame whose first keyed draw is inactive"))
         {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            scene.Draw(in keyed);
+            drawBytes = GC.GetAllocatedBytesForCurrentThread() - before;
             before = GC.GetAllocatedBytesForCurrentThread();
-            recorded = scene.TryRecordNativeFrame(commands, Width, Height, target, out _);
-            recordBytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            scene.PrepareFrame(Width, Height);
+            prepareBytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            using (GpuRecording.Open(device, commands, nameof(AssertWarmFrameAllocation)))
+            {
+                before = GC.GetAllocatedBytesForCurrentThread();
+                recorded = scene.TryRecordNativeFrame(commands, Width, Height, target, out _);
+                recordBytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            }
         }
 
         Assert.True(recorded);

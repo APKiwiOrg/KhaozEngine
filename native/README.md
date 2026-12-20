@@ -1075,9 +1075,12 @@ unported attachment still refuses at record, after its prepare has ended the sou
 bloom, sample count, mip allocation or an attachment replaces the source even at the same
 dimensions and format.
 An existing snapshot needs every packet prepared since its capture to keep the internal size and
-color format. Both rules follow each prepared packet, recorded or not, because the managed renderer
-replaces its targets while preparing. The images follow successful records only, so a dropped
-packet ends the history and leaves every image in place. Without a valid snapshot the overlay uses
+color format. Both rules follow the first packet prepared with a new `frame_index`, recorded or
+not, because the managed renderer replaces its targets at the first sized preparation of a frame.
+A later packet with the same `frame_index` is another view of that frame. Managed sizes it while
+rendering, so its target change takes effect only when its record succeeds. A prepare that fails
+leaves the index unclaimed for its retry. The images follow successful records only, so a dropped
+first packet ends the history and leaves every image in place. Without a valid snapshot the overlay uses
 black at the requested cover. Positive cover draws an alpha-blended fullscreen pass after the
 display lines. The prepared images include the selected 16-byte transition uniform, distortion
 frame, instances and apply parameters. Only a successful record marks the source resolved, advances
@@ -1225,9 +1228,13 @@ texture and returns packed top-left-origin rows.
 The `assets` ABI area mirrors textures, materials, meshes and grade looks into the renderer.
 Render3D packs each active nonidentity grade into the 256 × 128 binary16 atlas when the look
 changes and registers it under a facade key. The Post block carries only that key and live strength.
-The key counts recorded looks, so a view that never records leaves the next key unchanged.
+The key is a hash of the look's samples, so no prepared or recorded view changes the next key and
+two different looks never share one.
 The grade variant binds the resolved atlas when its program, pipeline and bindings are ready. The
 [grade fallback](../KhaozEngine.Render3D/README.md#renderer-selection) writes zero grade strength.
+The grade request and its failure are staged with the record. A successful record publishes them
+and a refused record discards them. A failure stays latched while the same registered look is
+requested, and a look registered again under that key is tried again.
 The recorded grade failure diagnostic reports its native status and reason. The packed tone diagnostic keeps the strength
 resolved at the last successful prepare, even after the look is unpublished. Unpublishing revokes the
 key immediately, and the host retires the asset token after the last submission that could sample it.

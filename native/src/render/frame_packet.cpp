@@ -413,7 +413,10 @@ void prepared_frame_storage::prepare(const frame_packet& packet, khaoz_gpu_backe
         staging_.images.tone[3] = 0.0F;
     static_assert(std::is_nothrow_swappable_v<prepared_frame>);
     std::swap(live_, staging_);
-    previous_ = live_.images.transition.prepared;
+    // Managed sizes its targets at the first sized preparation of a frame and at render for any later view.
+    if (prepared_index_ != packet.view.frame_index)
+        previous_ = live_.images.transition.prepared;
+    prepared_index_ = packet.view.frame_index;
 }
 
 } // namespace khaoz::render

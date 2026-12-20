@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using System.Runtime.InteropServices;
 
 namespace KhaozEngine.Render3D;
 
@@ -38,4 +39,22 @@ public sealed class ColorGradeLut
     }
 
     internal ReadOnlySpan<Vector3> Samples => _samples;
+
+    ulong _packetKey;
+
+    /// <summary>A nonzero key derived from the samples, so every scene and renderer names one look alike. Zero for identity.</summary>
+    internal ulong PacketKey
+    {
+        get
+        {
+            if (_packetKey == 0 && _samples is not null)
+            {
+                ulong hash = 14695981039346656037UL;
+                foreach (byte value in MemoryMarshal.AsBytes(_samples.AsSpan()))
+                    hash = unchecked((hash ^ value) * 1099511628211UL);
+                _packetKey = hash == 0 ? 1 : hash;
+            }
+            return _packetKey;
+        }
+    }
 }

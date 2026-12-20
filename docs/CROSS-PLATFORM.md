@@ -567,7 +567,11 @@ directional irradiance, 4x MSAA, distortion and a frozen crossfade. Transition r
 reset and the solid fallback against the managed uploads and final image. They change bloom,
 sample count and mip allocation at activation and change bloom during an existing crossfade.
 Three more rows drop a prepared frame: one enables bloom and one selects the MotionVectors debug
-view before activation, and one resizes during a crossfade. The Vulkan fault suite checks that a
+view before activation, and one resizes during a crossfade. Two rows drop a later view of the
+previous frame with bloom or another size and check that the crossfade keeps its origin.
+The Vulkan grade fault rows fail an atlas build on a dropped view and refuse a record after the
+grade set failed, then check that the next look is graded with no reported failure.
+The Vulkan fault suite checks that a
 refused target change keeps the previous target generation recordable while its prepared packet
 still ends the capture source, and that refused field replacements preserve the prior distortion
 quality. It also checks that a refused queue withdrawal leaves the earlier frame recordable without
@@ -578,7 +582,8 @@ return to the old one.
 The MotionVectors pairs check each frame of keyed rigid movement, camera travel, cuts, origin
 rebasing, resize, a repeated render and temporal off and on. The skipped-view cases compare
 unprepared, dropped and refused submissions, including motion changes between draw and prepare
-and a keyed draw made after a dropped view. The dropped-grade cases drop a second view with HDR
+and a keyed draw made after a dropped view. A further pair makes the first preparation throw
+and checks that its retry applies one camera cut. The dropped-grade cases drop a second view with HDR
 off or another look and check that the next view keeps the recorded key and atlas.
 The pairs check packet digests, temporal diagnostics, the raster matrix, motion uploads and display
 pixels. Native target tests check history across dropped views, refused replacements, scene HDR

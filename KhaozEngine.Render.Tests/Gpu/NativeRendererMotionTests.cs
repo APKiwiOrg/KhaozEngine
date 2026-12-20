@@ -266,6 +266,55 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
         CheckValidation(device);
     }
 
+    [NativeRendererCandidateTheory]
+    [InlineData(96, 64)]
+    public void AFailedFirstPreparationLeavesTheCutForItsRetry(int width, int height)
+    {
+        using var gpu = OpenCandidate();
+        PairedRendererParity.Run(gpu.GpuDevice, "motion_failed_preparation", width, height, scene =>
+        {
+            scene.Post.UseSmoothPreset();
+            scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
+            scene.Post.RenderScale = RenderScale.MatchViewport;
+            scene.Post.Background = BackgroundMode.Solid;
+            scene.Camera.Target = Vector3.Zero;
+            scene.Camera.OrthoSize = 8;
+            scene.DebugView = SceneDebugView.MotionVectors;
+            var mesh = scene.LoadMesh(MeshPrimitives.Box());
+            return frame =>
+            {
+                scene.Draw(new RigidInstanceDraw(mesh, Matrix4x4.CreateTranslation(frame, 0, 0)) { Motion = MotionKey.From(5) });
+                if (frame != 1) return;
+                scene.CameraCut();
+                if (scene.LastFrameRenderer != RendererKind.Native) return;
+                scene.ScreenTransition = new FailingTransition();
+                Assert.Throws<InvalidOperationException>(() => scene.PrepareFrame(width, height));
+                scene.ScreenTransition = null;
+            };
+        }, output, compareGolden: false, frames: 3, compareEveryFrame: true,
+            compareUploads: (managed, native, trace) =>
+            {
+                Compare(managed, native, trace);
+                var state = native.LastTemporalDiagnostics;
+                Assert.Equal(state.FrameIndex == 3, state.HistoryValid);
+                if (state.FrameIndex == 2) Assert.Equal(TemporalResetReason.CameraCutRequested, state.LastReset);
+            });
+        CheckValidation(gpu.GpuDevice);
+    }
+
+    sealed class FailingTransition : IScreenTransition
+    {
+        public TransitionPhase Phase => TransitionPhase.Idle;
+        public bool IsActive => false;
+        public float Cover => 0;
+        public ScreenTransitionStyle Style => throw new InvalidOperationException();
+        public Color Color => default;
+        public void Begin() { }
+        public void Update(float dt, bool destinationReady) { }
+        public event Action? Swapped { add { } remove { } }
+        public event Action? Completed { add { } remove { } }
+    }
+
     static void Compare(Scene3D managed, Scene3D native, RecordingGpuCommandList trace)
     {
         Assert.Equal(managed.LastTemporalDiagnostics, native.LastTemporalDiagnostics);

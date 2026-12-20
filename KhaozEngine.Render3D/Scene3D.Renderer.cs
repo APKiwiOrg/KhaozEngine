@@ -81,7 +81,7 @@ public sealed partial class Scene3D
             RecordManagedFrame(commands, width, height, target);
             _profiling?.ThrowIfFailed();
             _transitions.NoteFrameRecorded(_res);
-            CommitRecordedPacket();
+            _deliveredDrawCount = _packetDrawCount;
             return;
         }
 
@@ -100,16 +100,27 @@ public sealed partial class Scene3D
 
         RequireClosedForPreparation();
         bool first = !_frameViewLatchedThisFrame;
-        LatchResolveForRender();
-        var (internalWidth, internalHeight) = ComputeTargetSize(Post, width, height);
-        Camera.AspectRatio = (float)width / height;
-        LatchFrameViewAtSize(width, height, internalWidth, internalHeight);
-        var inputs = FramePacketInputs(width, height);
-        var (settings, features) = CaptureNativeFrameSettings(width, height);
-        native.Prepare(in _currentFrameView, in inputs, _instances.Items, CapturePacketVisibility(), in settings,
-            features, CollectionsMarshal.AsSpan(_lineVerts), CollectionsMarshal.AsSpan(_lights),
-            CaptureNativePointClusterView(), CaptureScreenEffects());
-        _preparedNativeEnvironment = settings.Environment;
+        _framePrepared = false;
+        try
+        {
+            LatchResolveForRender();
+            var (internalWidth, internalHeight) = ComputeTargetSize(Post, width, height);
+            Camera.AspectRatio = (float)width / height;
+            LatchFrameViewAtSize(width, height, internalWidth, internalHeight);
+            var inputs = FramePacketInputs(width, height);
+            var (settings, features) = CaptureNativeFrameSettings(width, height);
+            var look = PacketGradeLook;
+            native.Assets.PrepareGradeLook(look?.PacketKey ?? 0, look, _retired);
+            native.Prepare(in _currentFrameView, in inputs, _instances.Items, CapturePacketVisibility(), in settings,
+                features, CollectionsMarshal.AsSpan(_lineVerts), CollectionsMarshal.AsSpan(_lights),
+                CaptureNativePointClusterView(), CaptureScreenEffects());
+            _preparedNativeEnvironment = settings.Environment;
+        }
+        catch
+        {
+            if (first) ReleaseFrameViewLatch();
+            throw;
+        }
         if (first)
         {
             _pendingNativeCut = _cameraCutRequested;
@@ -130,7 +141,7 @@ public sealed partial class Scene3D
         failure = native.Record(commands, target, _retired);
         if (failure.Status != 0) return false;
         _nativeRecorded = _viewRecordedThisFrame = true;
-        CommitRecordedPacket();
+        _deliveredDrawCount = _packetDrawCount;
         NativeEnvironmentPacket.PublishLighting(Post, in _preparedNativeEnvironment);
         PublishNativeFrameStats(failure.RecordResults);
         return true;

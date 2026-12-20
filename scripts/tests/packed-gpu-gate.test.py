@@ -230,7 +230,9 @@ class ReceiptTests(unittest.TestCase):
         self.assertEqual(["other", "llvmpipe"], check(raw)["rejected"])
         for field, value in (("candidateNames", "  "), ("candidateNames", 1),
                              ("candidateRejections", None), ("candidateRejections", " "),
-                             ("candidateWindowRefusals", False), ("candidateWindowRefusals", " ")):
+                             ("candidateWindowRefusals", False), ("candidateWindowRefusals", " "),
+                             ("candidateWindowRefusals", "WindowSwapchainExtensionMissing"),
+                             ("candidateWindowRefusals", "UnknownWindowReason")):
             with self.subTest(field=field, value=value):
                 changed = deepcopy(raw)
                 changed["report"]["refusal"][field][0] = value

@@ -127,6 +127,9 @@ def check_presentation(headless, window, adapter, kind, expected):
     require(valid_rejected_candidates(result) and isinstance(reasons, list) and len(reasons) == len(names)
             and all(reason is None or (isinstance(reason, str) and reason.strip()) for reason in reasons)
             and names.count(adapter) == 1, "The refusal did not preserve aligned per-adapter identifiers")
+    # The selector folds distinct window causes into WindowAdaptersRejected, so one cause covers every admitted adapter.
+    require(all(reason is None or reason == expected for reason in reasons),
+            "Another adapter refused the surface for a different reason than the single refusal")
     require(reasons[names.index(adapter)] == expected,
             "The headless adapter did not refuse the specified presentation requirement")
     return result

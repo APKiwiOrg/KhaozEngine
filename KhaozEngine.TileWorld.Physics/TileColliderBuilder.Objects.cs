@@ -124,7 +124,7 @@ static partial class TileColliderBuilder
             bool quarterTurn = (cos == 0f && MathF.Abs(sin) == 1f) || (sin == 0f && MathF.Abs(cos) == 1f);
             Quaternion orientation = quarterTurn
                 ? Quaternion.Identity
-                : Quaternion.CreateFromAxisAngle(Vector3.UnitY, TileObjectPlacement.YawRadians(archetype, o.Rotation));
+                : TileObjectPlacement.YawOrientation(TileObjectPlacement.YawRadians(archetype, o.Rotation));
 
             foreach (TileWalkSurface? surface in surfaces)
             {

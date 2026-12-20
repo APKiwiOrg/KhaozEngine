@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Silk.NET.Core.Loader;
 using Silk.NET.Vulkan;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal
@@ -80,12 +81,12 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// it. The probe reports the requirement when the loader is missing or below the version floor.
         /// </para>
         /// </summary>
-        internal static string? MissingRequirement()
+        internal static string? MissingRequirement(LibraryLoader? loader = null)
         {
             Vk vk;
             try
             {
-                vk = Vk.GetApi();
+                vk = VulkanInstanceBinding.Open(loader);
             }
             catch (Exception ex)
             {
@@ -94,6 +95,12 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 return NoLoaderResolved + " (" + ex.GetType().Name + ": " + ex.Message + ")";
             }
 
+            using (vk)
+                return Probe(vk);
+        }
+
+        static string? Probe(Vk vk)
+        {
             if (!VulkanInstanceVersion.TryQuery(vk, out Result versionResult, out uint loaderVersion, out string? missing))
                 return missing;
 
@@ -145,6 +152,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
             try
             {
+                vk.CurrentInstance = instance;
                 return MissingRequirementAcrossDevices(vk, instance);
             }
             finally

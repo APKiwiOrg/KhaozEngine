@@ -16,10 +16,19 @@ Installs the `ke-mapedit` command. This README ships inside the tool's nupkg (`P
 
 ## Wiring into an MCP client
 
-Register it as an MCP server. Repo-local, for development against the tool's own source:
+For a source checkout, create the repository's `local-feed` directory before the first restore.
+From the checkout root, resolve a verified host library with the `worlddata` domain:
 
 ```bash
-claude mcp add ke-mapedit -- dotnet run --project /path/to/KhaozEngine.MapEdit.Tool -c Debug
+python3 -B scripts/resolve-native-stage.py --host --world-data --allow-local-build
+```
+
+Use `python` on Windows. Replace `/path/to/verified/host-library-directory` in either source
+registration with the absolute directory printed by the resolver. The build stages that library
+alongside the tool for terrain queries.
+
+```bash
+claude mcp add ke-mapedit -- dotnet run --project /path/to/KhaozEngine.MapEdit.Tool -c Debug "-p:KhaozNativeLibPath=/path/to/verified/host-library-directory"
 ```
 
 Against the packaged tool, once installed globally:
@@ -41,7 +50,10 @@ Equivalent `.mcp.json` entry (repo-local form):
   "mcpServers": {
     "ke-mapedit": {
       "command": "dotnet",
-      "args": ["run", "--project", "/path/to/KhaozEngine.MapEdit.Tool", "-c", "Debug"]
+      "args": [
+        "run", "--project", "/path/to/KhaozEngine.MapEdit.Tool", "-c", "Debug",
+        "-p:KhaozNativeLibPath=/path/to/verified/host-library-directory"
+      ]
     }
   }
 }

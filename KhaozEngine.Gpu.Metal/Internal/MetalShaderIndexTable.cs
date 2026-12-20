@@ -31,14 +31,15 @@ namespace KhaozEngine.Gpu.Metal.Internal
         /// memory of it.</summary>
         internal IReadOnlyList<GpuResourceLayoutDescription> Layouts => _layouts;
 
-        internal MetalShaderIndexTable WithActiveComputeArguments(HashSet<MetalIndexTableEntry> active)
+        internal MetalShaderIndexTable WithActiveArguments(
+            IReadOnlySet<(MetalShaderStage Stage, MetalIndexTableEntry Argument)> active)
         {
             var entries = new Dictionary<MetalIndexTableKey, MetalIndexTableEntry>();
             foreach (var entry in _entries)
-                if (active.Contains(entry.Value)) entries.Add(entry.Key, entry.Value);
+                if (active.Contains((entry.Key.Stage, entry.Value))) entries.Add(entry.Key, entry.Value);
 
-            foreach (MetalIndexTableEntry argument in active.Except(entries.Values))
-                throw MetalComputeBindingReflection.UnknownArgument((uint)argument.Index, (uint)argument.Space);
+            foreach (var (stage, argument) in active.Except(entries.Select(entry => (entry.Key.Stage, entry.Value))))
+                throw MetalPipelineBindingReflection.UnknownArgument(stage, (uint)argument.Index, (uint)argument.Space);
 
             return entries.Count == _entries.Count ? this : new MetalShaderIndexTable(entries, _layouts);
         }
@@ -46,7 +47,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
         /// <summary>The number of binding and stage pairs recorded in the table.</summary>
         internal int Count => _entries.Count;
 
-        /// <summary>Build the table for a compiled program from its bundled bindings, every binding visible to both stages.</summary>
+        /// <summary>Build the declared graphics binding table before Metal resolves which stages use each argument.</summary>
         internal static MetalShaderIndexTable FromEntries(IReadOnlyList<GpuShaderBinding> bindings, string label)
             => FromEntries(bindings, label, [MetalShaderStage.Vertex, MetalShaderStage.Fragment]);
 

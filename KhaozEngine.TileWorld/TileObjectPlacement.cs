@@ -1,17 +1,10 @@
 using System;
 using System.Numerics;
+using KhaozEngine.Native;
 
 namespace KhaozEngine.TileWorld;
 
-/// <summary>
-/// Where a placed <see cref="TileObject"/>'s mesh sits in world metres and which way it turns: the ONE transform the
-/// prop renderer draws with, the model pick tests, and <see cref="TileWalkSurfaces"/> reads a deck through. It lives
-/// here rather than beside the renderer so a GPU-free head (the tile netcode's presenter, a server tool) reaches the
-/// same numbers the picture was drawn at, instead of carrying a second copy of the placement rule that drifts.
-/// <para>The local-to-world transform is <c>Matrix4x4.CreateRotationY(YawRadians(...)) *
-/// Matrix4x4.CreateTranslation(AnchorPosition(...))</c> at scale 1, exactly the matrix a prop draw builds from its
-/// placement, and <see cref="LocalToWorld"/> returns it.</para>
-/// </summary>
+/// <summary>Shares tile object anchors and yaw across rendering, model picking and walk-surface queries.</summary>
 public static class TileObjectPlacement
 {
     /// <summary>Degrees of yaw one quarter turn of <see cref="TileObject.Rotation"/> adds.</summary>
@@ -45,13 +38,21 @@ public static class TileObjectPlacement
         return new Vector3(cx, doc.HeightAt(cx, cz, o.Plane), cz);
     }
 
-    /// <summary>The instance's model matrix: its mesh-local metres to world metres, rotation about +Y by
-    /// <see cref="YawRadians"/> and then translation to <see cref="AnchorPosition"/>, at scale 1. The matrix a prop
-    /// draw, a silhouette hull and a target outline are all drawn with.</summary>
-    /// <exception cref="ArgumentNullException">Any argument is null.</exception>
+    /// <summary>Rotates by <see cref="YawRadians"/> and translates to <see cref="AnchorPosition"/> at unit scale.</summary>
     public static Matrix4x4 LocalToWorld(TileWorldDocument doc, TileObjectArchetype archetype, TileObject o) =>
-        Matrix4x4.CreateRotationY(YawRadians(archetype, (o ?? throw new ArgumentNullException(nameof(o))).Rotation))
+        RotationY(YawRadians(archetype, (o ?? throw new ArgumentNullException(nameof(o))).Rotation))
         * Matrix4x4.CreateTranslation(AnchorPosition(doc, archetype, o));
+
+    private static Matrix4x4 RotationY(float yawRadians)
+    {
+        float sin = PortableMath.Sin(yawRadians);
+        float cos = PortableMath.Cos(yawRadians);
+        return new Matrix4x4(
+            cos, 0f, -sin, 0f,
+            0f,  1f, 0f,   0f,
+            sin, 0f, cos,  0f,
+            0f,  0f, 0f,   1f);
+    }
 
     // The planar half of AnchorPosition, with no height read. A caller that culls by position first (the walk
     // surface query) pays the four-corner lattice sample only for the objects that survive the cull.
@@ -63,11 +64,7 @@ public static class TileObjectPlacement
         worldZ = TileWorldSpace.WorldZ(o.Z + sizeZ / 2f, tileSize);
     }
 
-    // Cosine and sine of the YawRadians rotation, as CreateRotationY builds them, with one refinement: a total turn
-    // that is a whole number of quarter turns answers the exact axis rather than MathF.Cos(-pi/2), which is 4e-8
-    // off zero. That error is under a micrometre on any mesh, but it decides which side of an inclusive edge a
-    // point exactly ON the edge falls, and a deck edge sits exactly on a tile corner often enough to matter.
-    // Local to world is x' = x cos + z sin, z' = z cos - x sin, the row-vector rotation Vector3.Transform applies.
+    // Exact quarter-turn axes keep points on an inclusive deck edge when the radian approximation would move them.
     internal static void PlanarBasis(TileObjectArchetype archetype, int rotation, out float cos, out float sin) =>
         PlanarBasis(rotation * (double)DegreesPerRotation + archetype.YawOffsetDegrees, YawRadians(archetype, rotation),
             out cos, out sin);
@@ -89,7 +86,16 @@ public static class TileObjectPlacement
                 default: cos = 0f; sin = 1f; return;
             }
         }
-        cos = MathF.Cos(yawRadians);
-        sin = MathF.Sin(yawRadians);
+        cos = PortableMath.Cos(yawRadians);
+        sin = PortableMath.Sin(yawRadians);
+    }
+
+    internal static Quaternion YawOrientation(float yawRadians)
+    {
+        float halfYaw = yawRadians * 0.5f;
+        float sin = PortableMath.Sin(halfYaw);
+        float cos = PortableMath.Cos(halfYaw);
+        // Multiplying the unused axis components preserves the signed zeros of CreateFromAxisAngle.
+        return new Quaternion(Vector3.UnitY * sin, cos);
     }
 }

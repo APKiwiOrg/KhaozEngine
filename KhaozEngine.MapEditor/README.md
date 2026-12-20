@@ -1368,10 +1368,8 @@ through `EditCompanionLayerCommand` (deep clone). Renaming a companion layer thr
 `RenameCompanionLayerCommand` does NOT cascade, unlike a scatter-layer rename: nothing else references a
 companion layer by name, so it just renames the one layer. Removing one likewise needs no reject guard.
 
-`HostKinds` filters which of the host layer's placements grow companions: an empty or absent list now
-matches every host placement in the layer (see `KhaozEngine.Terrain`'s `PropScatter.GenerateCompanions` for
-the full semantics change), so leaving it empty is no longer a silent "grow nothing" trap. **Host-swap UX**:
-changing the `HostLayer` `ChoiceRow` swaps the host in one whole-value edit, and when the current `HostKinds`
+An empty or absent `HostKinds` list matches every placement in the host layer.
+When the `HostLayer` changes and the current `HostKinds`
 is non-empty and has zero intersection with the new host layer's placeable kit ids, that same edit also
 clears `HostKinds` back to empty (match-all) and leaves a "host kinds cleared to match all hosts" note in the
 status strip, so a host swap that would otherwise leave every companion silently orphaned is caught and

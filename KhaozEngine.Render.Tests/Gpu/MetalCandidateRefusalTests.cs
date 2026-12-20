@@ -11,7 +11,6 @@ using KhaozEngine.Gpu.Metal.Internal;
 using KhaozEngine.Gpu.Metal.Internal.Cpp;
 using KhaozEngine.Gpu.TestKit;
 using Xunit;
-using static KhaozEngine.Gpu.Metal.MetalCandidateOperationRefusal;
 
 namespace KhaozEngine.Tests.Gpu;
 

@@ -356,11 +356,7 @@ def parse_filter(text):
 SCHEDULED_EVENTS = ("schedule", "workflow_dispatch")
 SHARD_EVENTS = (*SCHEDULED_EVENTS, "merge_group")
 FULL_FILTER = "Category!=LiveSocket&Category!=Diagnostic"
-GOLDEN_FILTER = (
-    "(FullyQualifiedName~Golden|FullyQualifiedName~FoliageGpuTests"
-    "|FullyQualifiedName=KhaozEngine.Tests.Gpu.BloomGpuTests.Bloom_reads_the_current_frame_before_mip_filtered_downscale)"
-    "&Category!=Diagnostic"
-)
+GOLDEN_FILTER = "(FullyQualifiedName~Golden|FullyQualifiedName~FoliageGpuTests|FullyQualifiedName=KhaozEngine.Tests.Gpu.BloomGpuTests.Bloom_reads_the_current_frame_before_mip_filtered_downscale)&Category!=Diagnostic"
 
 
 def full_suite_trigger(leg, event):
@@ -736,8 +732,23 @@ def cmd_native_renderer_filter(args):
     print(selection)
 
 
+def cmd_headless_scopes(_args):
+    print(f"shards={json.dumps([*shards('vulkan-native'), 'sync'], separators=(',', ':'))}")
+
+
+def cmd_diagnostic_scopes(args):
+    [selection] = args
+    render = [name for name, _ in render_slices("vulkan-native")]
+    picked = [name.strip() for name in selection.split(",")]
+    if len(set(picked)) != len(picked) or not set(picked) <= set(render):
+        fail(f"a diagnostic takes distinct Vulkan render shards from {', '.join(render)}")
+    print(f"diagnostic={json.dumps(picked, separators=(',', ':'))}")
+
+
 COMMANDS = {
     "comparison-filter": cmd_comparison_filter,
+    "diagnostic-scopes": cmd_diagnostic_scopes,
+    "headless-scopes": cmd_headless_scopes,
     "managed-renderer-filter": cmd_managed_renderer_filter,
     "native-renderer-filter": cmd_native_renderer_filter,
     "expand": cmd_expand,

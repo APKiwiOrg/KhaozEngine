@@ -39,13 +39,10 @@ internal static unsafe class TilePatchWriter
             uint ordinal = 0;
             foreach (var region in image.Regions)
             {
-                var key = region.Coord;
-                if (!entries.Remove(key, out var entry))
-                    throw new TileAdmissionException(KHAOZ_TILES_INCOMPLETE_SCOPE) { Region = key };
+                entries.Remove(region.Coord, out var entry);
                 ref var row = ref rows[count++];
                 row = Delta(entry);
                 if (!region.Present) continue;
-                row.action = (byte)TileBlockAction.Replace;
                 row.ordinal = ordinal++;
                 row.rows = data + offset;
                 row.row_bytes = (uint)region.Rows.Length;
@@ -96,13 +93,15 @@ internal static unsafe class TilePatchWriter
             Select(entry.Action, acknowledge: true);
             pairs.Add(new(entry.Key, entry.Serial));
         }
-        if (batch.Projections.IsDefault)
-        {
-            // Standalone comparison drivers can supply hand-authored entries without starting a journal.
-            foreach (var row in image.Regions) selected.TryAdd(row.Coord, TilePatchAction.Compare(row));
-        }
-        else
-            foreach (var action in batch.Projections) Select(action, acknowledge: false);
+        foreach (var action in batch.Projections.AsSpan()) Select(action, acknowledge: false);
+        // The batch names every row and listed source. Native would publish an unnamed one as an edit.
+        foreach (var row in image.Regions)
+            if (!selected.TryGetValue(row.Coord, out var named) ||
+                (row.Present && named.Resident != TileBlockAction.Replace))
+                throw new TileAdmissionException(KHAOZ_TILES_INCOMPLETE_SCOPE) { Region = row.Coord };
+        foreach (var key in image.Index.SourceKeys)
+            if (!selected.ContainsKey(key))
+                throw new TileAdmissionException(KHAOZ_TILES_INCOMPLETE_SCOPE) { Region = key };
         included = pairs.MoveToImmutable();
         return selected;
 
@@ -116,8 +115,7 @@ internal static unsafe class TilePatchWriter
             if (!selected.TryAdd(entry.Key, entry) || !Enum.IsDefined(entry.Cause) ||
                 entry.Resident > TileBlockAction.Replace || entry.Source > TileBlockAction.Replace ||
                 (region is null && !image.AllResidents && (acknowledge || !known)) ||
-                (acknowledge && entry.Resident == TileBlockAction.Keep && entry.Source == TileBlockAction.Keep &&
-                    (!resident || !image.AllResidents || image.Header.IsEmpty)) ||
+                (acknowledge && entry.Resident == TileBlockAction.Keep && entry.Source == TileBlockAction.Keep) ||
                 (entry.Resident == TileBlockAction.Replace && (!resident || (acknowledge && !region!.Complete))) ||
                 (entry.Resident == TileBlockAction.Clear && resident) ||
                 (entry.Source != TileBlockAction.Keep &&

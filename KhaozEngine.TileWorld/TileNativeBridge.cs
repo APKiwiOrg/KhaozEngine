@@ -74,7 +74,7 @@ internal sealed unsafe class TileNativeBridge : IDisposable
         }
         _published = publication;
         _pending = null;
-        _journal.Acknowledge(pending.Commit.Included.AsSpan());
+        _journal.Acknowledge(pending.Image, pending.Commit.Included.AsSpan());
         pending.Previous?.Retire();
         return publication;
     }

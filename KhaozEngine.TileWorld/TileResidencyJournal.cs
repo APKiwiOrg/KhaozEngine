@@ -97,7 +97,7 @@ internal sealed class TileResidencyJournal
         bool publishOrder = scope.AllResidents;
         foreach (var (key, delta) in _pending)
         {
-            if (Covered(key, delta, scope)) continue;
+            if (Covered(delta, image.Index.Region(key), scope)) continue;
             publishOrder = false;
             break;
         }
@@ -110,7 +110,7 @@ internal sealed class TileResidencyJournal
             var state = Previous(key);
             var source = !delta.Source ? Keep : state.Unloaded ? Replace : Clear;
             var entry = new TileJournalEntry(key, delta.Serial, state.Body is null ? Clear : Replace, source, delta.Cause);
-            if ((delta.Order && !publishOrder) || !Covered(key, delta, scope))
+            if ((delta.Order && !publishOrder) || !Covered(delta, image.Index.Region(key), scope))
             {
                 // Staging a selected row does not prove global order or the rest of its body.
                 if (image.Index.Region(key) is not null || (scope.Header && state.Unloaded))
@@ -123,6 +123,9 @@ internal sealed class TileResidencyJournal
         }
         foreach (var region in image.Regions)
             if (!_pending.ContainsKey(region.Coord)) projections.Add(TilePatchAction.Compare(region));
+        foreach (var key in image.Index.SourceKeys)
+            if (!_pending.ContainsKey(key) && image.Index.Region(key) is null)
+                projections.Add(TilePatchAction.Compare(key));
 
         var batch = new TileJournalBatch(entries.ToImmutable())
         {
@@ -133,12 +136,9 @@ internal sealed class TileResidencyJournal
         return batch;
     }
 
-    private bool Covered(RegionCoord key, Delta delta, in TileReadScope scope)
-    {
-        if (delta.Source && !scope.Header) return false;
-        var row = _baseline.Region(key);
-        return (scope.AllResidents || row is not null) && row is not { Present: true, Complete: false };
-    }
+    private static bool Covered(Delta delta, TileRegionImage? row, in TileReadScope scope) =>
+        (!delta.Source || scope.Header) && (scope.AllResidents || row is not null) &&
+        row is not { Present: true, Complete: false };
 
     private void CompareCurrent(in TileReadScope scope, TileLiveIndex captured)
     {
@@ -146,7 +146,7 @@ internal sealed class TileResidencyJournal
         var sources = _document.UnloadedRegionHashes.Keys.ToArray();
         var priorResidents = _residentOrder ?? _baseline.RegionKeys.ToArray();
         var priorSources = _sourceOrder ?? _baseline.SourceKeys.ToArray();
-        foreach (var key in priorResidents.Concat(priorSources))
+        foreach (var key in priorResidents.Concat(priorSources).Concat(_observed.Keys).ToArray())
             if (!_document.Regions.ContainsKey(key) && !_document.UnloadedRegionHashes.ContainsKey(key) &&
                 Previous(key) != default)
                 Record(key, TileTransition.Delete);
@@ -158,18 +158,28 @@ internal sealed class TileResidencyJournal
         foreach (var key in sources) Record(key, TileTransition.Compare, captured);
         CompareOrder(priorResidents, residents, source: false);
         CompareOrder(priorSources, sources, source: true);
-
-        // A partial image can replace only its complete observations. Keep the uncovered rows by reference.
-        var uncovered = new Dictionary<RegionCoord, Observation>();
-        foreach (var key in residents)
-            if (captured.Region(key)?.Baseline is null) uncovered.Add(key, Previous(key));
-        if (!scope.Header)
-            foreach (var key in sources) uncovered[key] = Previous(key);
-        _observed = uncovered;
-        _residentOrder = scope.AllResidents ? null : residents;
-        _sourceOrder = scope.Header ? null : sources;
-        _baseline = captured;
     }
+
+    // Only an adopted image becomes the baseline, so a refused patch leaves no second index behind.
+    private void Adopt(in TileReadScope scope, TileLiveIndex adopted)
+    {
+        var kept = new Dictionary<RegionCoord, Observation>();
+        foreach (var key in _baseline.RegionKeys.Concat(_baseline.SourceKeys).Concat(_observed.Keys))
+        {
+            var known = Previous(key);
+            bool newer = _observed.ContainsKey(key) &&
+                (_pending.ContainsKey(key) || _outstanding?.ContainsKey(key) == true);
+            if (newer || (known != default && !Replaces(adopted.Region(key), known, scope))) kept[key] = known;
+        }
+        _residentOrder = scope.AllResidents ? null : _residentOrder ?? _baseline.RegionKeys.ToArray();
+        _sourceOrder = scope.Header ? null : _sourceOrder ?? _baseline.SourceKeys.ToArray();
+        _observed = kept;
+        _baseline = adopted;
+    }
+
+    private static bool Replaces(TileRegionImage? row, Observation known, in TileReadScope scope) =>
+        (scope.Header || !known.Unloaded) && (known.Body is null ||
+            (row is null ? scope.AllResidents : row.Baseline is not null || !row.Present));
 
     private void CompareOrder(RegionCoord[] before, RegionCoord[] after, bool source)
     {
@@ -194,12 +204,16 @@ internal sealed class TileResidencyJournal
         _pending.TryGetValue(key, out var next) ? next.Serial :
         _outstanding?.TryGetValue(key, out var captured) == true ? captured.Serial : 0;
 
-    internal void Acknowledge(ReadOnlySpan<TileJournalPair> included)
+    internal void Acknowledge(TileLiveImage adopted, ReadOnlySpan<TileJournalPair> included)
     {
-        if (_outstanding is null) return;
-        foreach (var pair in included)
-            if (_outstanding.TryGetValue(pair.Key, out var entry) && entry.Serial == pair.Serial)
-                _outstanding.Remove(pair.Key);
-        if (_outstanding.Count == 0) _outstanding = null;
+        var scope = adopted.ScopeFor(_document);
+        if (_outstanding is not null)
+        {
+            foreach (var pair in included)
+                if (_outstanding.TryGetValue(pair.Key, out var entry) && entry.Serial == pair.Serial)
+                    _outstanding.Remove(pair.Key);
+            if (_outstanding.Count == 0) _outstanding = null;
+        }
+        Adopt(scope, adopted.Index);
     }
 }

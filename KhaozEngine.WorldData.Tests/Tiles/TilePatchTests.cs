@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Immutable;
 using System.Linq;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Tests.Native;
@@ -39,6 +40,18 @@ public sealed unsafe class TilePatchTests
         byte_size = (uint)sizeof(khaoz_tiles_requirement), abi_version = KHAOZ_NATIVE_ABI_VERSION,
         operation = (byte)operation, context = commit.Context,
     };
+
+    internal static TileJournalBatch Standalone(TileLiveImage image, TileCommit previous = default,
+        params TileJournalEntry[] entries)
+    {
+        var compared = ImmutableArray.CreateBuilder<TilePatchAction>();
+        foreach (var row in image.Regions)
+            if (!Array.Exists(entries, entry => entry.Key == row.Coord)) compared.Add(TilePatchAction.Compare(row));
+        foreach (var key in image.Index.SourceKeys)
+            if (image.Index.Region(key) is null && !Array.Exists(entries, entry => entry.Key == key))
+                compared.Add(TilePatchAction.Compare(key));
+        return new([.. entries], previous) { Projections = compared.ToImmutable() };
+    }
 
     internal static khaoz_tiles_admission_result Check(ulong lease, khaoz_tiles_requirement request)
     {
@@ -110,7 +123,7 @@ public sealed unsafe class TilePatchTests
         var doc = new TileWorldDocument { PlaneCount = 1 };
         doc.GetOrCreateRegion(default).Markers.Add(null!);
         var image = TileLiveImage.Capture(doc, null, new([default], Layers: 1, Plane: 0));
-        var commit = TilePatchWriter.Apply(token, image, TileJournalBatch.Empty, 0);
+        var commit = TilePatchWriter.Apply(token, image, Standalone(image), 0);
         using var held = Lease(token, out var info);
         var req = Request(commit, KHAOZ_TILES_FIELDS);
         req.layers = 1;
@@ -185,7 +198,7 @@ public sealed unsafe class TilePatchTests
         var applied = TilePatchWriter.Apply(token, image, new([first, last]), 0);
         Assert.Equal(new TileJournalPair[] { new(a, 2), new(b, 9) }, applied.Included.ToArray());
         Assert.Equal(KHAOZ_TILES_STALE_BASE, Assert.Throws<TileAdmissionException>(() =>
-            TilePatchWriter.Apply(token, image, TileJournalBatch.Empty, 0)).Reason);
+            TilePatchWriter.Apply(token, image, Standalone(image), 0)).Reason);
         using var held = Lease(token, out var info);
         Assert.Equal(applied.Info.generation, info.generation);
     }

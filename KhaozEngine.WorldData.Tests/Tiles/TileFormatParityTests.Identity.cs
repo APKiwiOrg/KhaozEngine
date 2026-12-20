@@ -174,7 +174,8 @@ public sealed partial class TileFormatParityTests
             TileJournalEntry? entry = null)
         {
             var image = TileLiveImage.Capture(doc, catalog, scope);
-            var batch = new TileJournalBatch(entry.HasValue ? [entry.Value] : [], _commit);
+            var batch = entry is { } named
+                ? TilePatchTests.Standalone(image, _commit, named) : TilePatchTests.Standalone(image, _commit);
             _commit = _owner.Borrow(token => TilePatchWriter.Apply(token, image, batch, _commit.Info.generation));
             return _image = image;
         }

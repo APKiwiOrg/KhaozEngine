@@ -12,6 +12,9 @@ internal readonly record struct TilePatchAction(RegionCoord Key, TileBlockAction
     internal static TilePatchAction Compare(TileRegionImage region) => new(region.Coord,
         region.Present ? TileBlockAction.Replace : TileBlockAction.Keep, TileBlockAction.Keep,
         khaoz_worldstore_change_cause.KHAOZ_WORLDSTORE_EDIT);
+
+    internal static TilePatchAction Compare(RegionCoord source) => new(source, TileBlockAction.Keep,
+        TileBlockAction.Keep, khaoz_worldstore_change_cause.KHAOZ_WORLDSTORE_EDIT);
 }
 
 internal readonly record struct TileJournalEntry(RegionCoord Key, ulong Serial, TileBlockAction Resident,

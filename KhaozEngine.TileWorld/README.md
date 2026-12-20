@@ -35,10 +35,16 @@ document and generation. It uses the retained catalog reference and frozen rows 
 unchanged binding. A missing commit or missing selection for a complete catalog fails before
 publication. Comparison tests can start tracking explicitly. The journal takes an initial
 inventory of residents and unloaded hashes, then compares selected bodies even when clean.
-It shares the captured image's immutable index and keeps separate observations only for
-uncovered rows and later changes. A keyed publication carries the selected region's change
-cause and source action even while its position in the global order remains pending.
-An edit wins over a load or unload of the same region in one batch.
+It shares the adopted image's immutable index and keeps separate observations only for
+uncovered rows and changes that no adopted publication covers yet. The shared index changes
+only at adoption. A patch refused before its commit leaves it with the current publication,
+and the retry reuses the pending observations. A keyed publication carries the selected
+region's change cause and source action even while its position in the global order remains
+pending. An edit wins over a load or unload of the same region in one batch.
+The writer stages every row and every unloaded hash the header lists with the action and
+cause its batch names. A row or listed hash the batch leaves unnamed, or a resident row named
+without an upsert, fails before publication with `KHAOZ_TILES_INCOMPLETE_SCOPE` and the region
+coordinate. A comparison that runs without a journal names its own comparison actions.
 
 If the native commit succeeds but capturing its lease fails, the request fails and the
 commit stays pending. Fresh readers cannot borrow the previous publication. Under the

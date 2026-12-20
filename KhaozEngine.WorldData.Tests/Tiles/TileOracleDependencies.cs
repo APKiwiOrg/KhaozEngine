@@ -30,6 +30,7 @@ internal static class TileOracleDependencies
                 walker.Root(typeof(ManifestOracle.Header).FullName!, null);
                 walker.Root(typeof(ManifestOracle.Region).FullName!, null);
                 walker.Root(typeof(ManifestOracle.Marker).FullName!, null);
+                foreach (Type dto in RegionDtos) walker.Root(dto.FullName!, null);
                 foreach (Type dto in MetadataDtos) walker.Root(dto.FullName!, null);
             }
             else
@@ -169,7 +170,9 @@ internal static class TileOracleDependencies
                         return;
                     if (sourceType == typeof(MetadataOracle).FullName && AllowedMetadataCall(target, genericArguments))
                         return;
-                    if ((MetadataDtos.Any(dto => dto.FullName == sourceType) ||
+                    if (sourceType == typeof(RegionOracle).FullName && AllowedRegionCall(target, genericArguments))
+                        return;
+                    if ((RegionDtos.Any(dto => dto.FullName == sourceType) || MetadataDtos.Any(dto => dto.FullName == sourceType) ||
                         sourceType == typeof(ManifestOracle.Header).FullName || sourceType == typeof(ManifestOracle.Region).FullName ||
                         sourceType == typeof(ManifestOracle.Marker).FullName) &&
                         target == "System.Runtime:System.Object::.ctor()->System.Void")
@@ -307,6 +310,31 @@ internal static class TileOracleDependencies
         "System.Numerics.Vectors:System.Numerics.Matrix4x4::CreateTranslation(System.Numerics.Vector3)->System.Numerics.Matrix4x4",
         "System.Numerics.Vectors:System.Numerics.Matrix4x4::op_Multiply(System.Numerics.Matrix4x4,System.Numerics.Matrix4x4)->System.Numerics.Matrix4x4",
         "System.Numerics.Vectors:System.Numerics.Matrix4x4::.ctor(System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single)->System.Void",
+    };
+
+    private static readonly Type[] RegionDtos =
+        [typeof(RegionOracle.Body), typeof(RegionOracle.Layers), typeof(RegionOracle.Placement)];
+
+    private static bool AllowedRegionCall(string target, ImmutableArray<TypeName> arguments)
+    {
+        if (arguments.Length == 0)
+            return RegionCalls.Contains(target) || SharedDtoCalls.Contains(target) ||
+                (target.StartsWith("System.Text.Json:", StringComparison.Ordinal) && ManifestCalls.Contains(target));
+        return arguments.Length == 1 &&
+            target == "System.Text.Json:System.Text.Json.JsonSerializer::Deserialize(System.ReadOnlySpan`1[System.Byte],System.Text.Json.JsonSerializerOptions)->!!0<1>" &&
+            arguments[0].Assembly == typeof(RegionOracle).Assembly.GetName().Name &&
+            (arguments[0].Name == typeof(RegionOracle.Body).FullName || arguments[0].Name == typeof(ManifestOracle.Header).FullName);
+    }
+
+    private static readonly HashSet<string> RegionCalls = new(StringComparer.Ordinal)
+    {
+        "System.Runtime:System.ReadOnlySpan`1::.ctor(System.Byte[],System.Int32,System.Int32)->System.Void",
+        "System.Security.Cryptography:System.Security.Cryptography.SHA256::HashData(System.ReadOnlySpan`1[System.Byte])->System.Byte[]",
+        "System.Runtime:System.Convert::ToHexStringLower(System.Byte[])->System.String",
+        "System.Runtime:System.Convert::FromBase64String(System.String)->System.Byte[]",
+        "System.Runtime:System.String::Equals(System.String,System.String,System.StringComparison)->System.Boolean",
+        "System.Runtime:System.Nullable`1::.ctor(System.Int64)->System.Void",
+        "System.Runtime:System.Nullable`1::GetValueOrDefault()->System.Int64",
     };
 
     private static readonly Type[] MetadataDtos =

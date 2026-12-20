@@ -37,6 +37,24 @@ internal static class SourceInventory
             "b1efbd40b068f6c17177048d07f2308bf3dcab9e4561855409f566be6ee3247f"),
     ];
 
+    internal static readonly Pin[] RegionSources =
+    [
+        new("KhaozEngine.TileWorld/TileRegionFile.cs", "bb385dc83380498bb44a2082dc69e4cec36d38c3",
+            "807474239a48e2db14bacefc0fa885df83488efe58f17d57e09aafaf6bed47a2"),
+        new("KhaozEngine.TileWorld/TileLayerCodec.cs", "1d638404559147cf3fbe84d9b62c619febdee46e",
+            "f59a363c6eaf1600dc52981f616ea41ba84d0434508a4baa1c261106b9a9b811"),
+        new("KhaozEngine.TileWorld/TileCoords.cs", "4d8e0f9ead7dbbc427dc0d14cfc4babb480993c9",
+            "eb9a409bca4941709901f875a396db1de29789260590175f439892a429709972"),
+        new("KhaozEngine.TileWorld/TileRegion.cs", "cbfd40a3880594e7e04d560e59aa6f1c98b2b229",
+            "eebb56efadf13d91d94b231fa113293aea4112922479c0e87354d701c936f21b"),
+        new("KhaozEngine.TileWorld/TileLayers.cs", "a5133db25ea3b6f397d786937f7cb02e5e0ed406",
+            "169b721b9e4a2745081bc03ef6352a2812969dc914d21c053740e83a44aafd62"),
+        new("KhaozEngine.TileWorld/TileObject.cs", "7a271c5e09ab43199f9f9190b1fdc9f3dfabff96",
+            "1d3309db45878ef8061c19026d92bd849b53d77cf94a7d2fac48b9d1daa55858"),
+        new("KhaozEngine.TileWorld/TileWorldHash.cs", "519c30219f92383388e863a9be164001285fc0ed",
+            "a115fa0de82b50e847905f003f6499a01d5a74079b6f2a859ece44e5b25cd4b8"),
+    ];
+
     internal static readonly Pin[] Sources =
     [
         new("KhaozEngine.TileWorld/TileObjectPlacement.cs", "fb00c06019e4bc1f1be246c1ce94db6e53234e59",
@@ -64,6 +82,7 @@ internal static class SourceInventory
         new("KhaozEngine.TileWorld/TileWorldLoadOptions.cs", "a50d281ba762fd5654ceb0632c6846f1afcae748",
             "651b04c749a876267beabe88ac9a2388d5480eb356a0f2e6571e3eb265afc43c"),
         .. MetadataSources,
+        .. RegionSources,
     ];
 
     internal static void VerifyExcerpts(IReadOnlyList<string[]> source, string witness)

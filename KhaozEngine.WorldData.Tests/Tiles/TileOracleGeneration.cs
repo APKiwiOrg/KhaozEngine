@@ -123,6 +123,22 @@ public sealed class TileOracleGeneration
                     "TileWorldSource.Open -> ordinal index rows, family and BCL exceptions -> cause and typed identifiers",
                 },
             },
+            regionOracle = new
+            {
+                sources = SourceInventory.Sources.Where(pin => SourceInventory.RegionSources.Contains(pin) ||
+                    pin.Path.EndsWith("/TileWorldManifest.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileWorldSource.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileWorldRefusal.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileWorldException.cs", StringComparison.Ordinal))
+                    .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+                substitutions = new[]
+                {
+                    "u32 manifest length, one pinned manifest entry, then original region bytes",
+                    "TileRegionFileDto, TileRegionPlaneDto, TileObjectDto and TileMarkerDto -> Body, Layers, Placement and ManifestOracle.Marker",
+                    "EnsureLoaded and Parse -> raw SHA-256 then ordered typed rows, unregistered revision zero",
+                    "TileLayerCodec -> checked little-endian byte rows, TileRect -> checked exclusive bounds",
+                },
+            },
             common = common.Select(command => new
             {
                 step = command.Step,

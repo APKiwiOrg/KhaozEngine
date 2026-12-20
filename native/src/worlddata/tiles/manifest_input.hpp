@@ -21,10 +21,16 @@ struct manifest_input {
     std::string_view source_name;
 };
 
-enum class manifest_cause : std::uint8_t { none, json, foliage, clearance, argument_null };
+enum class manifest_cause : std::uint8_t { none, json, foliage, clearance, argument_null, format };
 
 struct refusal_detail {
-    enum class untyped_failure : std::uint8_t { none, duplicate_root_key, argument_null = 4, null_reference = 5 };
+    enum class untyped_failure : std::uint8_t {
+        none,
+        duplicate_root_key,
+        argument_null = 4,
+        null_reference = 5,
+        invalid_operation = 6
+    };
 
     std::optional<khaoz_tiles_refusal_reason> reason;
     std::optional<std::string> source_name;
@@ -51,10 +57,16 @@ struct refusal_detail {
     std::optional<float> minimum, maximum, tolerance;
     std::optional<std::int32_t> rule_count, rule_index, tag_count, tag_index;
 
+    std::optional<std::string> actual_hash, expected_hash, marker_name, layer_name;
+    std::optional<std::int32_t> actual_rx, actual_rz, actual_plane_count, expected_plane_count;
+    std::optional<std::int64_t> object_id;
+    std::optional<std::int32_t> tile_x, tile_z, tile_plane, actual_byte_count, expected_byte_count;
+
     void set(manifest_input input, khaoz_tiles_refusal_reason code,
              std::optional<std::string_view> path = std::nullopt);
 };
 
+[[nodiscard]] bool within_json_depth(json::node value, unsigned remaining);
 [[nodiscard]] std::string folded_member_name(std::string_view key);
 [[nodiscard]] bool is_manifest_file_input(manifest_input_tag tag) noexcept;
 [[nodiscard]] bool admit_manifest_root(manifest_input input, json::node root, refusal_detail& refusal);

@@ -2,6 +2,7 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
+using System.Numerics;
 using System.Text;
 
 namespace KhaozEngine.TileWorld;
@@ -145,7 +146,7 @@ internal sealed record TileManifestRows(TileWorldManifest Manifest, string Sourc
         return new(m, source, foliage, clearance);
     }
 
-    private sealed class Writer(Stream data) : BinaryWriter(data, Utf8, leaveOpen: true)
+    internal sealed class Writer(Stream data) : BinaryWriter(data, Utf8, leaveOpen: true)
     {
         internal uint Fields { get; private set; }
         private void Header(uint id, byte type, int size, bool present = true)
@@ -157,11 +158,21 @@ internal sealed record TileManifestRows(TileWorldManifest Manifest, string Sourc
         internal void Bool(uint id, bool value) { Header(id, 1, 1); Write(value); }
         internal void U16(uint id, ushort value) { Header(id, 3, 2); Write(value); }
         internal void U32(uint id, uint value) { Header(id, 4, 4); Write(value); }
+        internal void U64(uint id, ulong value) { Header(id, 5, 8); Write(value); }
+        internal void U8(uint id, byte value) { Header(id, 2, 1); Write(value); }
         internal void Count(uint id, int count) => U32(id, checked((uint)count));
         internal void Int(uint id, int value) { Header(id, 7, 4); Write(value); }
         internal void Long(uint id, long value) { Header(id, 8, 8); Write(value); }
         internal void Float(uint id, float value) { Header(id, 9, 4); Write(value); }
         internal void Bytes(uint id, byte[] value) { Header(id, 12, value.Length); Write(value); }
+
+        internal void Layer<T>(uint id, T[]? values) where T : unmanaged, IBinaryInteger<T>
+        {
+            if (values is null) { Header(id, 12, 0, false); return; }
+            if (values is byte[] bytes) { Bytes(id, bytes); return; }
+            Header(id, 12, checked(values.Length * 2));
+            foreach (T value in values) Write(ushort.CreateTruncating(value));
+        }
 
         internal void Text(uint id, string? value)
         {
@@ -208,7 +219,7 @@ internal sealed record TileManifestRows(TileWorldManifest Manifest, string Sourc
         }
     }
 
-    private ref struct Reader
+    internal ref struct Reader
     {
         private ReadOnlySpan<byte> _data;
         private uint _remaining;
@@ -242,6 +253,8 @@ internal sealed record TileManifestRows(TileWorldManifest Manifest, string Sourc
             { 0 => false, 1 => true, _ => throw new InvalidDataException() };
         internal ushort U16(uint id) => BinaryPrimitives.ReadUInt16LittleEndian(Take(id, 3, 2));
         internal uint U32(uint id) => BinaryPrimitives.ReadUInt32LittleEndian(Take(id, 4, 4));
+        internal ulong U64(uint id) => BinaryPrimitives.ReadUInt64LittleEndian(Take(id, 5, 8));
+        internal byte U8(uint id) => Take(id, 2, 1)[0];
         internal int Count(uint id)
         {
             uint n = U32(id);
@@ -252,6 +265,18 @@ internal sealed record TileManifestRows(TileWorldManifest Manifest, string Sourc
         internal float Float(uint id) => BinaryPrimitives.ReadSingleLittleEndian(Take(id, 9, 4));
         internal byte[] Bytes(uint id) => Take(id, 12).ToArray();
         internal string RequiredText(uint id) => Text(id) ?? throw new InvalidDataException();
+
+        internal T[]? Layer<T>(uint id) where T : unmanaged, IBinaryInteger<T>
+        {
+            var bytes = Take(id, 12, out bool present);
+            if (!present) return null;
+            if (typeof(T) == typeof(byte)) return (T[])(object)bytes.ToArray();
+            if ((bytes.Length & 1) != 0) throw new InvalidDataException();
+            var result = new T[bytes.Length / 2];
+            for (int i = 0; i < result.Length; i++)
+                result[i] = T.CreateTruncating(BinaryPrimitives.ReadUInt16LittleEndian(bytes[(2 * i)..]));
+            return result;
+        }
 
         internal string? Text(uint id)
         {

@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -26,6 +27,15 @@ public sealed class TileFormatParityTests
                 : item.TryGetProperty("fileHex", out var hex)
                     ? Convert.FromHexString(hex.GetString()!)
                     : Encoding.UTF8.GetBytes(item.GetProperty("json").GetString()!);
+            if (item.TryGetProperty("region", out var header))
+            {
+                byte[] manifest = Encoding.UTF8.GetBytes(header.GetRawText());
+                var payload = new byte[4 + manifest.Length + bytes.Length];
+                BinaryPrimitives.WriteInt32LittleEndian(payload, manifest.Length);
+                manifest.CopyTo(payload, 4);
+                bytes.CopyTo(payload, 4 + manifest.Length);
+                return TileOracleInput.Region(step, payload);
+            }
             if (item.TryGetProperty("metadata", out _))
                 return TileOracleInput.Metadata(step, bytes);
             return item.TryGetProperty("migration", out var action)
@@ -67,6 +77,85 @@ public sealed class TileFormatParityTests
             Assert.Equal(fixture.Path, prepared.SourceName);
             Assert.Equal(Encoding.UTF8.GetBytes(File.ReadAllText(fixture.Path)), prepared.Utf8);
         }
+    }
+
+    public static IEnumerable<object[]> RegionSteps() => Cases(TileOracleRunner.FixtureRoot)
+        .Where(command => command.Opcode == TileOpcode.Region).Select(command => new object[] { command.Step });
+
+    [Theory]
+    [MemberData(nameof(RegionSteps))]
+    public void RawRegionMatchesFrozenRows(uint step)
+    {
+        TileCommand command = Case(step);
+        TileOracleTests.CheckPending(command);
+        int end = 4 + (int)command.Word(0);
+        using var fixture = new ManifestFile(command.Payload[4..end]);
+        var key = new RegionCoord(-1, 0);
+        string path = TileWorldFile.RegionPath(fixture.Directory, key);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllBytes(path, command.Payload[end..]);
+        var source = TileWorldSource.Open(fixture.Directory);
+        TileRegion? region = null;
+        Exception? failure = Record.Exception(() => { region = source.EnsureLoaded(key); });
+        if (failure is not null)
+        {
+            Assert.False(source.IsLoaded(key));
+            if (failure is NullReferenceException)
+            {
+                AssertRows(command, RegionOracle.Refused(null));
+                return;
+            }
+            var e = Assert.IsType<TileWorldException>(failure);
+            Assert.Equal(path, e.SourceName);
+            Assert.NotNull(e.Reason);
+            byte cause = e.InnerException switch
+            {
+                null => 0, JsonException => 1, FormatException => 5, _ => throw failure,
+            };
+            AssertRows(command, RegionOracle.Refused((uint)e.Reason.Value, e.Region is { } r
+                ? new ManifestOracle.Region { Rx = r.Rx, Rz = r.Rz } : null, e.Field,
+                e.ActualHash, e.ExpectedHash, e.ActualRegion?.Rx, e.ActualRegion?.Rz,
+                e.ActualPlaneCount, e.ExpectedPlaneCount, e.ObjectId, e.ArchetypeId, e.MarkerName,
+                e.Tile?.X, e.Tile?.Z, e.Tile?.Plane, e.Plane, e.PlaneCount, e.LayerName,
+                e.ActualByteCount, e.ExpectedByteCount, cause));
+            return;
+        }
+
+        Assert.NotNull(region);
+        byte[] expected = TileRowCodec.Encode(TileOracleRunner.Evaluate(command));
+        Assert.Equal(expected, TileRegionRows.Stage(region).Encode());
+        var decoded = TileRegionRows.Decode(expected);
+        Assert.Throws<InvalidDataException>(() => TileRegionRows.Decode(expected[..^1]));
+        Assert.Equal(expected, decoded.Encode());
+        if (step == 5001)
+        {
+            Assert.Equal(short.MinValue, decoded.Region.Planes[0].Heights![0]);
+            Assert.Equal((ushort)32768, decoded.Region.Planes[0].Underlay![^1]);
+            Assert.Null(decoded.Region.Planes[1].Heights);
+            Assert.Equal(new short[4096], decoded.Region.Planes[2].Heights);
+            Assert.NotEqual(command.Payload[end..], TileRegionFile.WriteCanonical(decoded.Region));
+        }
+    }
+
+    [Fact]
+    public void PartialRegionRowsOmitUnexaminedLayersAndLists()
+    {
+        var region = new TileRegion(new(-1, 0), 1);
+        region.Planes[0].Overlay = [42];
+        region.Objects.Add(new() { Rotation = -9, Tags = ["\ud800"] });
+        region.Markers.Add(null!);
+        var rows = new TileRegionRows(region, ulong.MaxValue, [1], true, false);
+        var bytes = rows.Encode();
+        var copy = TileRegionRows.Decode(bytes);
+        Assert.Equal(ulong.MaxValue, copy.Revision);
+        Assert.Equal(new byte[] { 1 }, copy.LayerCoverage);
+        Assert.Null(copy.Region.Planes[0].Heights);
+        Assert.Null(copy.Region.Planes[0].Overlay);
+        Assert.False(copy.MarkersCovered);
+        Assert.Equal(-9, Assert.Single(copy.Region.Objects).Rotation);
+        Assert.Equal("\ud800", Assert.Single(copy.Region.Objects[0].Tags!));
+        Assert.Equal(bytes, copy.Encode());
+        Assert.Throws<InvalidDataException>(() => (rows with { LayerCoverage = [64] }).Encode());
     }
 
     public static IEnumerable<object[]> MetadataSteps() => Cases(TileOracleRunner.FixtureRoot)

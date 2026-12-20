@@ -297,8 +297,6 @@ bool manifest_blank(std::string_view text) {
     return true;
 }
 
-namespace {
-
 bool within_json_depth(node value, unsigned remaining) {
     if (value.kind() != value_kind::array && value.kind() != value_kind::object)
         return true;
@@ -312,6 +310,8 @@ bool within_json_depth(node value, unsigned remaining) {
         value.for_each_member(check);
     return valid;
 }
+
+namespace {
 
 std::optional<std::u16string> marker_key(const manifest_text& name) {
     if (const auto* raw = std::get_if<std::u16string>(&name))

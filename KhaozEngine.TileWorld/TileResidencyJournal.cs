@@ -13,20 +13,11 @@ internal enum TileTransition { Create, Attach, Restore, Detach, Delete, Unload, 
 
 internal sealed class TileResidencyJournal
 {
-    private readonly record struct Observation(TileRegion? Body, TileRegionRows? Rows, bool Unloaded, string? Hash)
+    private readonly record struct Observation(TileRegionImage.Observation? Body, bool Unloaded, string? Hash)
     {
         internal bool Same(TileRegion? body, bool unloaded, string? hash) =>
-            Body == body && Unloaded == unloaded && Hash == hash &&
-            (body is null || TileRegionImage.Matches(Rows!, body, TileReadScope.Full));
-
-        internal static TileRegionRows? Freeze(TileRegion? body)
-        {
-            if (body is null) return null;
-            var staged = TileRegionRows.Stage(body);
-            for (int i = 0; i < body.Planes.Length; i++)
-                if (body.Planes[i] is null) staged.LayerCoverage[i] = 0;
-            return TileRegionRows.Decode(staged.Encode());
-        }
+            Unloaded == unloaded && Hash == hash &&
+            (body is null ? Body is null : Body?.Matches(body) == true);
     }
 
     private readonly record struct Delta(ulong Serial, bool Source, bool Order, khaoz_worldstore_change_cause Cause)
@@ -36,34 +27,44 @@ internal sealed class TileResidencyJournal
     }
 
     private readonly TileWorldDocument _document;
-    private readonly Dictionary<RegionCoord, Observation> _observed = [];
-    private readonly Dictionary<RegionCoord, Delta> _pending = [];
-    private readonly Dictionary<RegionCoord, Delta> _outstanding = [];
-    private RegionCoord[] _residentOrder;
-    private RegionCoord[] _sourceOrder;
+    private TileLiveIndex _baseline = TileLiveIndex.Empty;
+    private Dictionary<RegionCoord, Observation> _observed = [];
+    private Dictionary<RegionCoord, Delta> _pending = [];
+    private Dictionary<RegionCoord, Delta>? _outstanding;
+    private RegionCoord[]? _residentOrder;
+    private RegionCoord[]? _sourceOrder;
     private ulong _serial;
 
-    internal TileResidencyJournal(TileWorldDocument document)
+    internal TileResidencyJournal(TileWorldDocument document, TileLiveIndex? initial = null)
     {
         _document = document;
         _residentOrder = document.Regions.Keys.ToArray();
         _sourceOrder = document.UnloadedRegionHashes.Keys.ToArray();
         foreach (var key in _residentOrder)
             Record(key, document.Source?.IsKnown(key) == true && document.GetRegion(key)?.Dirty == false
-                ? TileTransition.Attach : TileTransition.Create);
+                ? TileTransition.Attach : TileTransition.Create, initial);
         foreach (var key in _sourceOrder)
             Record(key, TileTransition.Unload);
     }
 
-    internal void Record(RegionCoord key, TileTransition transition)
+    private Observation Previous(RegionCoord key)
     {
-        _observed.TryGetValue(key, out var old);
+        if (_observed.TryGetValue(key, out var change)) return change;
+        bool unloaded = _baseline.TryGetSource(key, out var hash);
+        return new(_baseline.Region(key)?.Baseline, unloaded, hash);
+    }
+
+    internal void Record(RegionCoord key, TileTransition transition) => Record(key, transition, null);
+
+    private void Record(RegionCoord key, TileTransition transition, TileLiveIndex? captured)
+    {
+        var old = Previous(key);
         var body = _document.GetRegion(key);
         bool unloaded = _document.UnloadedRegionHashes.TryGetValue(key, out var hash);
         if (transition == TileTransition.Compare && old.Same(body, unloaded, hash)) return;
 
-        if (body is null && !unloaded) _observed.Remove(key);
-        else _observed[key] = new(body, Observation.Freeze(body), unloaded, hash);
+        var snapshot = body is null ? null : captured?.Region(key)?.Baseline ?? TileRegionImage.Observation.Freeze(body);
+        _observed[key] = new(snapshot, unloaded, hash);
         bool order = (old.Body is null) != (body is null);
         bool source = old.Unloaded || unloaded || transition == TileTransition.Delete ||
             (transition is TileTransition.Attach or TileTransition.Create && _document.Source?.IsKnown(key) == true);
@@ -80,15 +81,18 @@ internal sealed class TileResidencyJournal
     private void Add(RegionCoord key, Delta next) =>
         _pending[key] = _pending.TryGetValue(key, out var earlier) ? next.After(earlier) : next;
 
-    internal TileJournalBatch Capture(in TileReadScope scope)
-    {
-        if (!scope.IsValid) throw new ArgumentException("Inconsistent tile read scope.", nameof(scope));
+    internal TileJournalBatch Capture(in TileReadScope scope) =>
+        CaptureImage(TileLiveImage.Capture(_document, null, scope));
 
+    internal TileJournalBatch CaptureImage(TileLiveImage image)
+    {
+        var scope = image.ScopeFor(_document);
         // A new capture before adoption abandons the previous attempt. Its edits still take precedence.
-        foreach (var (key, earlier) in _outstanding)
-            _pending[key] = _pending.TryGetValue(key, out var next) ? next.After(earlier) : earlier;
-        _outstanding.Clear();
-        CompareCurrent(scope);
+        if (_outstanding is not null)
+            foreach (var (key, earlier) in _outstanding)
+                _pending[key] = _pending.TryGetValue(key, out var next) ? next.After(earlier) : earlier;
+        _outstanding = null;
+        CompareCurrent(scope, image.Index);
 
         bool publishOrder = scope.AllResidents;
         foreach (var (key, delta) in _pending)
@@ -98,44 +102,73 @@ internal sealed class TileResidencyJournal
             break;
         }
         var entries = ImmutableArray.CreateBuilder<TileJournalEntry>();
+        var projections = ImmutableArray.CreateBuilder<TilePatchAction>();
+        var remaining = new Dictionary<RegionCoord, Delta>();
+        var outstanding = new Dictionary<RegionCoord, Delta>();
         foreach (var (key, delta) in _pending)
         {
-            if ((delta.Order && !publishOrder) || !Covered(key, delta, scope)) continue;
-            _observed.TryGetValue(key, out var state);
+            var state = Previous(key);
             var source = !delta.Source ? Keep : state.Unloaded ? Replace : Clear;
-            entries.Add(new(key, delta.Serial, state.Body is null ? Clear : Replace, source, delta.Cause));
-            _outstanding.Add(key, delta);
+            var entry = new TileJournalEntry(key, delta.Serial, state.Body is null ? Clear : Replace, source, delta.Cause);
+            if ((delta.Order && !publishOrder) || !Covered(key, delta, scope))
+            {
+                // Staging a selected row does not prove global order or the rest of its body.
+                if (image.Index.Region(key) is not null || (scope.Header && state.Unloaded))
+                    projections.Add(entry.Action);
+                remaining.Add(key, delta);
+                continue;
+            }
+            entries.Add(entry);
+            outstanding.Add(key, delta);
         }
-        foreach (var key in _outstanding.Keys) _pending.Remove(key);
-        return new(entries.ToImmutable()) { HasOmissions = _pending.Count != 0 };
+        foreach (var region in image.Regions)
+            if (!_pending.ContainsKey(region.Coord)) projections.Add(TilePatchAction.Compare(region));
+
+        var batch = new TileJournalBatch(entries.ToImmutable())
+        {
+            Projections = projections.ToImmutable(), HasOmissions = remaining.Count != 0,
+        };
+        _pending = remaining;
+        _outstanding = outstanding.Count == 0 ? null : outstanding;
+        return batch;
     }
 
     private bool Covered(RegionCoord key, Delta delta, in TileReadScope scope)
     {
         if (delta.Source && !scope.Header) return false;
-        if (!scope.AllResidents && !scope.Keys.AsSpan().Contains(key)) return false;
-        if (!_observed.TryGetValue(key, out var state) || state.Body is not { } body) return true;
-        return scope.Objects && scope.Markers && scope.Layers == TileRegionRows.AllLayers &&
-            (scope.Plane < 0 || (scope.Plane == 0 && body.Planes.Length == 1)) &&
-            body.Coord == key && Array.TrueForAll(body.Planes, static plane => plane is not null);
+        var row = _baseline.Region(key);
+        return (scope.AllResidents || row is not null) && row is not { Present: true, Complete: false };
     }
 
-    private void CompareCurrent(in TileReadScope scope)
+    private void CompareCurrent(in TileReadScope scope, TileLiveIndex captured)
     {
         var residents = _document.Regions.Keys.ToArray();
         var sources = _document.UnloadedRegionHashes.Keys.ToArray();
-        foreach (var key in _observed.Keys.ToArray())
-            if (!_document.Regions.ContainsKey(key) && !_document.UnloadedRegionHashes.ContainsKey(key))
+        var priorResidents = _residentOrder ?? _baseline.RegionKeys.ToArray();
+        var priorSources = _sourceOrder ?? _baseline.SourceKeys.ToArray();
+        foreach (var key in priorResidents.Concat(priorSources))
+            if (!_document.Regions.ContainsKey(key) && !_document.UnloadedRegionHashes.ContainsKey(key) &&
+                Previous(key) != default)
                 Record(key, TileTransition.Delete);
 
         foreach (var key in residents)
-            if (scope.AllResidents || !_observed.ContainsKey(key)) Record(key, TileTransition.Compare);
-        foreach (var key in scope.Keys.AsSpan()) Record(key, TileTransition.Compare);
-        foreach (var key in sources) Record(key, TileTransition.Compare);
-        CompareOrder(_residentOrder, residents, source: false);
-        CompareOrder(_sourceOrder, sources, source: true);
-        _residentOrder = residents;
-        _sourceOrder = sources;
+            if (scope.AllResidents || Previous(key).Body is null)
+                Record(key, TileTransition.Compare, captured);
+        foreach (var key in scope.Keys.AsSpan()) Record(key, TileTransition.Compare, captured);
+        foreach (var key in sources) Record(key, TileTransition.Compare, captured);
+        CompareOrder(priorResidents, residents, source: false);
+        CompareOrder(priorSources, sources, source: true);
+
+        // A partial image can replace only its complete observations. Keep the uncovered rows by reference.
+        var uncovered = new Dictionary<RegionCoord, Observation>();
+        foreach (var key in residents)
+            if (captured.Region(key)?.Baseline is null) uncovered.Add(key, Previous(key));
+        if (!scope.Header)
+            foreach (var key in sources) uncovered[key] = Previous(key);
+        _observed = uncovered;
+        _residentOrder = scope.AllResidents ? null : residents;
+        _sourceOrder = scope.Header ? null : sources;
+        _baseline = captured;
     }
 
     private void CompareOrder(RegionCoord[] before, RegionCoord[] after, bool source)
@@ -152,14 +185,21 @@ internal sealed class TileResidencyJournal
 
     internal ulong Revision => Volatile.Read(ref _serial);
 
+    internal (int Observations, int OrderKeys) RetainedForTests =>
+        (_observed.Count, (_residentOrder?.Length ?? 0) + (_sourceOrder?.Length ?? 0));
+
+    internal bool SharesBaselineForTests(TileLiveImage image) => _baseline == image.Index;
+
     internal ulong PendingSerialForTests(RegionCoord key) =>
         _pending.TryGetValue(key, out var next) ? next.Serial :
-        _outstanding.TryGetValue(key, out var captured) ? captured.Serial : 0;
+        _outstanding?.TryGetValue(key, out var captured) == true ? captured.Serial : 0;
 
     internal void Acknowledge(ReadOnlySpan<TileJournalPair> included)
     {
+        if (_outstanding is null) return;
         foreach (var pair in included)
             if (_outstanding.TryGetValue(pair.Key, out var entry) && entry.Serial == pair.Serial)
                 _outstanding.Remove(pair.Key);
+        if (_outstanding.Count == 0) _outstanding = null;
     }
 }

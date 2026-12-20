@@ -5,11 +5,28 @@ namespace KhaozEngine.TileWorld;
 
 internal sealed class TileRegionImage
 {
+    internal sealed class Observation(TileRegion original, TileRegionRows rows)
+    {
+        private readonly WeakReference<TileRegion> _identity = new(original);
+
+        internal bool Matches(TileRegion region) => _identity.TryGetTarget(out var target) && region == target &&
+            TileRegionImage.Matches(rows, region, TileReadScope.Full);
+
+        internal static Observation Freeze(TileRegion body)
+        {
+            var staged = TileRegionRows.Stage(body);
+            for (int i = 0; i < body.Planes.Length; i++)
+                if (body.Planes[i] is null) staged.LayerCoverage[i] = 0;
+            return new(body, TileRegionRows.Decode(staged.Encode()));
+        }
+    }
+
     private readonly TileRegionRows? _frozen;
     private readonly byte[]? _rows;
     private readonly byte[]? _canonical;
 
     internal RegionCoord Coord { get; }
+    internal Observation? Baseline { get; }
     internal bool Present => _frozen is not null;
     internal ReadOnlySpan<byte> Rows => _rows;
     internal bool Complete => _frozen is { ObjectsCovered: true, MarkersCovered: true } &&
@@ -25,6 +42,7 @@ internal sealed class TileRegionImage
         for (int i = 0; i < layers.Length; i++) layers[i] = scope.LayerMask(i);
         _rows = new TileRegionRows(region, 0, layers, scope.Objects, scope.Markers).Encode();
         _frozen = TileRegionRows.Decode(_rows);
+        if (Complete) Baseline = new(region, _frozen);
         if (_frozen.CanonicalWritable)
             _canonical = TileRegionFile.WriteCanonical(TileRegionRows.Decode(_rows).Region);
     }

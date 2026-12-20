@@ -87,7 +87,7 @@ public sealed class TileBridgeTests
         return body.Region;
     }
 
-    private static unsafe khaoz_worldstore_change[] Changes(ulong from, ulong to)
+    internal static unsafe khaoz_worldstore_change[] Changes(ulong from, ulong to)
     {
         khaoz_worldstore_change_counts counts;
         Assert.Equal((int)KHAOZ_ERROR_INSUFFICIENT_CAPACITY, khaoz_worldstore_read_changes(from, to, null, 0, &counts));

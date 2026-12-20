@@ -36,14 +36,14 @@ internal sealed class TileNativeMirror : IDisposable
         lock (_writer)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            var journal = doc.StartTileTracking();
             var bridge = _bridge;
             var current = bridge is { HasPending: true } ? bridge.CapturePending() : bridge?.Published;
             if (current is null || !current.Matches(doc, catalogs, scope))
             {
                 var image = TileLiveImage.Capture(doc, catalogs, scope);
+                var journal = doc.StartTileTracking(image.Index);
                 if (image.Issue != TileLiveIssue.None) return new(image.Issue);
-                var batch = journal.Capture(scope);
+                var batch = journal.CaptureImage(image);
                 if (bridge is null)
                 {
                     bridge = new(journal);

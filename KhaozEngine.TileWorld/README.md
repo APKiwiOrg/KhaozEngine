@@ -21,8 +21,10 @@ document and generation. It uses the retained catalog reference and frozen rows 
 unchanged binding. A missing commit or missing selection for a complete catalog fails before
 publication. Comparison tests can start tracking explicitly. The journal takes an initial
 inventory of residents and unloaded hashes, then compares selected bodies even when clean.
-It keeps edits and streaming changes pending until the adopted lease covers them. An edit
-wins over a load or unload of the same region in one batch.
+It shares the captured image's immutable index and keeps separate observations only for
+uncovered rows and later changes. A keyed publication carries the selected region's change
+cause and source action even while its position in the global order remains pending.
+An edit wins over a load or unload of the same region in one batch.
 Edits, file access and ordinary queries still use the managed document.
 A sibling of `KhaozEngine.MapDoc`, not an extension of it. See the
 [tile-world design](../docs/design/TILE-WORLD-DESIGN-2026-08-15.md).

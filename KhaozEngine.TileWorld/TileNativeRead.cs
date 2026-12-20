@@ -26,6 +26,7 @@ internal unsafe ref struct TileNativeRead
     private readonly TilePublication Current => _publication ?? throw new InvalidOperationException("No active tile borrow.");
     private readonly ulong Lease => unchecked((ulong)(nuint)Current.Lease.DangerousGetHandle());
     internal readonly ulong LeaseForTests => Lease;
+    internal readonly bool SharesBaselineForTests(TileResidencyJournal journal) => journal.SharesBaselineForTests(Current.Image);
 
     internal readonly ulong IncludedForTests(RegionCoord key)
     {

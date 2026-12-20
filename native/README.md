@@ -1481,8 +1481,12 @@ Each key has one net cause. A manifest identity edit such as a rename takes prec
 over a simultaneous residency change on the manifest. The resident and source keys keep
 their own causes. An unchanged comparison retains the generation.
 The managed comparison journal freezes the coordinate and serial of each included
-transition. A scoped patch leaves uncovered transitions pending and cannot establish
-global resident order. Adoption acknowledges only the pairs returned by that commit.
+transition. A scoped patch stages the selected keys with their net actions and causes
+even when it cannot establish global resident order. A load that needs a source hash
+removed requires the header in the same capture. Without it the writer refuses
+`KHAOZ_TILES_INCOMPLETE_SCOPE` with the region coordinate before publication.
+The journal and the published image share one immutable comparison index.
+Adoption acknowledges only the pairs returned by that commit.
 Newer changes keep their own causes. Retrying a rejected patch combines the outstanding
 entries with later changes before selecting a new batch.
 The native writer stages the complete patch before creating drafts and publishes data,

@@ -71,6 +71,8 @@ internal static class ResidencyOracle
             new(5, TileFieldType.I32, indexed, Present: known),
             TileRow.String(6, TileFieldType.Utf8, known && !resident ? hash : null),
             new(7, TileFieldType.U32, 2, Present: refused),
+            new(8, TileFieldType.I32, 0, Present: refused),
+            new(9, TileFieldType.I32, 0, Present: refused),
         ];
     }
 }

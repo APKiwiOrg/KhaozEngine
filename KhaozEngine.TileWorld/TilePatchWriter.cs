@@ -31,7 +31,7 @@ internal static unsafe class TilePatchWriter
         foreach (var region in image.Regions)
             size = checked(size + region.Rows.Length + region.Canonical.Length);
         var bytes = new byte[size];
-        var rows = new khaoz_tiles_patch_region[checked(image.Regions.Length + entries.Count)];
+        var rows = new khaoz_tiles_patch_region[entries.Count];
         fixed (byte* data = bytes, header = image.Header, selected = catalog)
         fixed (khaoz_tiles_patch_region* input = rows)
         {
@@ -40,9 +40,10 @@ internal static unsafe class TilePatchWriter
             foreach (var region in image.Regions)
             {
                 var key = region.Coord;
-                entries.Remove(key, out var entry);
+                if (!entries.Remove(key, out var entry))
+                    throw new TileAdmissionException(KHAOZ_TILES_INCOMPLETE_SCOPE) { Region = key };
                 ref var row = ref rows[count++];
-                row = Delta(key, entry);
+                row = Delta(entry);
                 if (!region.Present) continue;
                 row.action = (byte)TileBlockAction.Replace;
                 row.ordinal = ordinal++;
@@ -56,8 +57,8 @@ internal static unsafe class TilePatchWriter
                 region.Canonical.CopyTo(bytes.AsSpan(offset));
                 offset += region.Canonical.Length;
             }
-            foreach (var (key, entry) in entries)
-                rows[count++] = Delta(key, entry);
+            foreach (var entry in entries.Values)
+                rows[count++] = Delta(entry);
 
             var desc = new khaoz_tiles_patch_desc
             {
@@ -78,45 +79,50 @@ internal static unsafe class TilePatchWriter
         }
     }
 
-    private static khaoz_tiles_patch_region Delta(RegionCoord key, TileJournalEntry entry) => new()
+    private static khaoz_tiles_patch_region Delta(TilePatchAction entry) => new()
     {
-        rx = key.Rx, rz = key.Rz, cause = (byte)entry.Cause,
+        rx = entry.Key.Rx, rz = entry.Key.Rz, cause = (byte)entry.Cause,
         action = (byte)entry.Resident, source_action = (byte)entry.Source,
     };
 
-    private static Dictionary<RegionCoord, TileJournalEntry> Validate(TileLiveImage image, in TileJournalBatch batch,
+    private static Dictionary<RegionCoord, TilePatchAction> Validate(TileLiveImage image, in TileJournalBatch batch,
         out ImmutableArray<TileJournalPair> included)
     {
-        var selected = new Dictionary<RegionCoord, TileJournalEntry>();
-        if (batch.Entries.IsDefaultOrEmpty)
-        {
-            included = [];
-            return selected;
-        }
-        var pairs = ImmutableArray.CreateBuilder<TileJournalPair>(batch.Entries.Length);
-        var covered = new Dictionary<RegionCoord, TileRegionImage>();
-        foreach (var row in image.Regions) covered.Add(row.Coord, row);
-        var known = new HashSet<RegionCoord>();
-        if (!image.Header.IsEmpty)
-            foreach (var row in TileManifestRows.Decode(image.Header).Manifest.Regions)
-                known.Add(new(row.Rx, row.Rz));
+        var selected = new Dictionary<RegionCoord, TilePatchAction>();
+        var pairs = ImmutableArray.CreateBuilder<TileJournalPair>(batch.Entries.AsSpan().Length);
         foreach (var entry in batch.Entries.AsSpan())
         {
-            bool seen = covered.TryGetValue(entry.Key, out var region);
-            bool resident = region?.Present == true;
-            if (!selected.TryAdd(entry.Key, entry) || entry.Serial == 0 || !Enum.IsDefined(entry.Cause) ||
-                entry.Resident > TileBlockAction.Replace || entry.Source > TileBlockAction.Replace ||
-                (!seen && !image.AllResidents) ||
-                (entry.Resident == TileBlockAction.Keep && entry.Source == TileBlockAction.Keep &&
-                    (!resident || !image.AllResidents || image.Header.IsEmpty)) ||
-                (entry.Resident == TileBlockAction.Replace && (!resident || !region!.Complete)) ||
-                (entry.Resident == TileBlockAction.Clear && resident) ||
-                (entry.Source != TileBlockAction.Keep && (image.Header.IsEmpty ||
-                    known.Contains(entry.Key) != (entry.Source == TileBlockAction.Replace))))
-                throw new ArgumentException("Journal entry does not match captured coverage.", nameof(batch));
+            if (entry.Serial == 0) throw new ArgumentException("Missing journal serial.", nameof(batch));
+            Select(entry.Action, acknowledge: true);
             pairs.Add(new(entry.Key, entry.Serial));
         }
+        if (batch.Projections.IsDefault)
+        {
+            // Standalone comparison drivers can supply hand-authored entries without starting a journal.
+            foreach (var row in image.Regions) selected.TryAdd(row.Coord, TilePatchAction.Compare(row));
+        }
+        else
+            foreach (var action in batch.Projections) Select(action, acknowledge: false);
         included = pairs.MoveToImmutable();
         return selected;
+
+        void Select(TilePatchAction entry, bool acknowledge)
+        {
+            var region = image.Index.Region(entry.Key);
+            bool known = image.Index.TryGetSource(entry.Key, out _);
+            bool resident = region?.Present == true;
+            if (entry.Source != TileBlockAction.Keep && image.Header.IsEmpty)
+                throw new TileAdmissionException(KHAOZ_TILES_INCOMPLETE_SCOPE) { Region = entry.Key };
+            if (!selected.TryAdd(entry.Key, entry) || !Enum.IsDefined(entry.Cause) ||
+                entry.Resident > TileBlockAction.Replace || entry.Source > TileBlockAction.Replace ||
+                (region is null && !image.AllResidents && (acknowledge || !known)) ||
+                (acknowledge && entry.Resident == TileBlockAction.Keep && entry.Source == TileBlockAction.Keep &&
+                    (!resident || !image.AllResidents || image.Header.IsEmpty)) ||
+                (entry.Resident == TileBlockAction.Replace && (!resident || (acknowledge && !region!.Complete))) ||
+                (entry.Resident == TileBlockAction.Clear && resident) ||
+                (entry.Source != TileBlockAction.Keep &&
+                    known != (entry.Source == TileBlockAction.Replace)))
+                throw new ArgumentException("Journal entry does not match captured coverage.", nameof(batch));
+        }
     }
 }

@@ -39,6 +39,7 @@ public sealed partial class TileWorldDocument
     internal TileResidencyJournal? TileTracking { get; private set; }
 
     internal TileResidencyJournal StartTileTracking() => TileTracking ??= new(this);
+    internal TileResidencyJournal StartTileTracking(TileLiveIndex initial) => TileTracking ??= new(this, initial);
 
     /// <summary>Every region currently in memory, keyed by coordinate.</summary>
     public IReadOnlyDictionary<RegionCoord, TileRegion> Regions => _regions;

@@ -4,6 +4,7 @@ from copy import deepcopy
 import hashlib
 import json
 from pathlib import Path
+import shutil
 import sys
 import tempfile
 import unittest
@@ -12,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from ci_product_pr_routes import desktop_packed_window_matrix
 from packed_gpu_assets import CellRefusal
 from packed_gpu_window import PROFILES, check_window_receipt, read_window_receipt
+from packed_gpu_window_launch import manifest_image
 
 VERSION = "25.0.0"
 DIGEST = "a" * 64
@@ -248,6 +250,45 @@ class WindowRosterTests(unittest.TestCase):
         self.assertEqual({name: rid for name, (rid, _) in roster.items()},
                          {name: profile.rid for name, profile in PROFILES.items()})
 
+
+class ManifestImageTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root)
+        self.icds = self.root / "icd.d"
+        self.icds.mkdir()
+        self.env = {"LD_LIBRARY_PATH": str(self.root / "search")}
+
+    def manifest(self, library):
+        path = self.icds / "lvp_icd.json"
+        path.write_text(json.dumps({"ICD": {"library_path": library, "api_version": "1.3.0"}}))
+        return path
+
+    def library(self, directory, name, contents):
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / name
+        path.write_bytes(contents)
+        return path
+
+    def test_library_path_follows_the_vulkan_loader_rules(self):
+        absolute = self.library(self.root / "drivers", "libabsolute_lvp.so", b"absolute")
+        relative = self.library(self.icds / "lib", "librelative_lvp.so", b"relative")
+        searched = self.library(self.root / "search", "libsearched_lvp.so", b"searched")
+        self.library(self.icds, "libsearched_lvp.so", b"decoy beside the manifest")
+        for library, expected in ((str(absolute), absolute), ("lib/librelative_lvp.so", relative),
+                                  ("libsearched_lvp.so", searched)):
+            with self.subTest(library=library):
+                image = manifest_image(self.manifest(library), "ICD", self.env)
+                self.assertEqual(str(expected.resolve()), image["path"])
+                self.assertEqual(hashlib.sha256(expected.read_bytes()).hexdigest(), image["sha256"])
+
+    def test_an_unresolved_bare_library_is_a_profile_refusal(self):
+        self.library(self.root / "search", "libsearched_lvp.so", b"searched")
+        manifest_image(self.manifest("libsearched_lvp.so"), "ICD", self.env)
+        absent = "libke_absent_" + hashlib.sha256(str(self.root).encode()).hexdigest()[:12] + ".so"
+        with self.assertRaises(CellRefusal) as failure:
+            manifest_image(self.manifest(absent), "ICD", self.env)
+        self.assertEqual("VULKAN_PROFILE", failure.exception.reason)
 
 if __name__ == "__main__":
     unittest.main()

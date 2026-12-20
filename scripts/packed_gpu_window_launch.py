@@ -3,6 +3,8 @@
 import os
 from pathlib import Path
 import re
+import subprocess
+import sysconfig
 from uuid import uuid4
 
 from packed_gpu_assets import read_json, require, sha256
@@ -28,9 +30,35 @@ def image_record(path):
     return {"path": str(image), "sha256": sha256(image)}
 
 
-def manifest_image(path, section):
+def manifest_image(path, section, env=None):
     require(path.is_file(), "VULKAN_PROFILE", manifest=str(path))
-    return image_record(path.parent / read_json(path)[section]["library_path"])
+    library = Path(read_json(path)[section]["library_path"])
+    if library.is_absolute():
+        return image_record(library)
+    if len(library.parts) > 1:
+        return image_record(path.parent / library)
+    # The Vulkan loader gives a bare file name to the system library search, never the manifest folder.
+    # https://github.com/KhronosGroup/Vulkan-Loader/blob/main/docs/LoaderDriverInterface.md#driver-manifest-file-format
+    return image_record(system_library(library.name, os.environ if env is None else env, path))
+
+
+def system_library(name, env, manifest):
+    multiarch = sysconfig.get_config_var("MULTIARCH")
+    roots = [Path(root, multiarch) for root in ("/lib", "/usr/lib") if multiarch] + [Path("/lib"), Path("/usr/lib")]
+    searched = [Path(directory) for directory in env.get("LD_LIBRARY_PATH", "").split(os.pathsep) if directory]
+    candidates = [directory / name for directory in searched] + linker_cache(name) + [root / name for root in roots]
+    found = next((candidate for candidate in candidates if candidate.is_file()), None)
+    require(found is not None, "VULKAN_PROFILE", manifest=str(manifest), library=name)
+    return found
+
+
+def linker_cache(name):
+    try:
+        listing = subprocess.run(["ldconfig", "-p"], capture_output=True, text=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return []
+    return [Path(line.split(" => ", 1)[1].strip()) for line in listing.splitlines()
+            if " => " in line and line.split()[0] == name]
 
 
 def window_launch_env(profile, env, upstream):

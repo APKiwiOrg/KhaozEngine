@@ -162,7 +162,7 @@ def refusal(directory, scenario, identity):
 def presentation_environment(env, upstream):
     display = {}
     configure_linux_session(PROFILES["linux-x64-x11"], env, upstream, display)
-    driver = manifest_image(Path(env["VK_DRIVER_FILES"]), "ICD")
+    driver = manifest_image(Path(env["VK_DRIVER_FILES"]), "ICD", env)
     env.update(KE_WINDOW_PROVIDER="silk", KE_GPU_FIXTURE_NO_PRESENT_QUEUE="1", KE_PACKED_WINDOW_DRIVER=driver["path"])
     return dict(display=display["display"], sessionType="x11", provider="silk", denyPresent="1",
                 loaderSha256=sha256(Path(env["KHAOZ_NATIVE_VULKAN_LOADER"])),

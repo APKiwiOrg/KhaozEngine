@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using KhaozEngine.Content;
 using KhaozEngine.Tests.WorldData.Tiles.Oracle;
 using KhaozEngine.TileWorld;
 using Xunit;
@@ -15,11 +16,24 @@ namespace KhaozEngine.Tests.WorldData;
 
 public sealed class TileFormatParityTests
 {
+    private const int SchemaCaseCount = 110;
+
     internal static TileCommand[] Cases(string root)
     {
         string directory = Path.Combine(root, "format1");
         using var cases = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(directory, "cases.json")));
-        return cases.RootElement.EnumerateArray().Select(item =>
+        IEnumerable<JsonElement> Expand(JsonElement item)
+        {
+            if (!item.TryGetProperty("schemaCases", out var name))
+            {
+                yield return item;
+                yield break;
+            }
+            using var schema = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(directory, name.GetString()!)));
+            foreach (var entry in schema.RootElement.EnumerateArray()) yield return entry;
+        }
+
+        return cases.RootElement.EnumerateArray().SelectMany(Expand).Select(item =>
         {
             uint step = item.GetProperty("step").GetUInt32();
             byte[] bytes = item.TryGetProperty("file", out var file)
@@ -27,6 +41,8 @@ public sealed class TileFormatParityTests
                 : item.TryGetProperty("fileHex", out var hex)
                     ? Convert.FromHexString(hex.GetString()!)
                     : Encoding.UTF8.GetBytes(item.GetProperty("json").GetString()!);
+            if (item.TryGetProperty("schema", out _))
+                return TileOracleInput.Catalog(step, bytes);
             if (item.TryGetProperty("region", out var header))
             {
                 byte[] manifest = Encoding.UTF8.GetBytes(header.GetRawText());
@@ -42,6 +58,64 @@ public sealed class TileFormatParityTests
                 ? TileOracleInput.Migration(step, [action.GetByte(), .. bytes])
                 : TileOracleInput.Manifest(step, bytes);
         }).ToArray();
+    }
+
+    [Fact]
+    public void CatalogSchemaAndCasesMatchReviewedInventory()
+    {
+        string root = TileOracleRunner.FixtureRoot;
+        using var inventory = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(root, "inventory.json")));
+        var pins = inventory.RootElement.GetProperty("catalogSchemaOracle");
+        string hash = pins.GetProperty("schemaSha256").GetString()!;
+        Assert.Equal(SourceInventory.CatalogSchemaSources[0].Sha256, hash);
+        Assert.Equal(hash, TileOracleRunner.Hash(Encoding.UTF8.GetBytes(CatalogSchemaOracle.Schema.ReplaceLineEndings("\n"))));
+        Assert.Equal(hash, TileOracleRunner.Hash(Encoding.UTF8.GetBytes(TileWorldSchema.GetCatalogJson().ReplaceLineEndings("\n"))));
+        Assert.Equal(pins.GetProperty("casesSha256").GetString(),
+            TileOracleRunner.Hash(File.ReadAllBytes(Path.Combine(root, "format1", "schema-cases.json"))));
+        Assert.Equal(Enumerable.Range(6001, SchemaCaseCount).Select(step => (uint)step),
+            SchemaSteps().Select(row => (uint)row[0]));
+    }
+
+    public static IEnumerable<object[]> SchemaSteps() => Cases(TileOracleRunner.FixtureRoot)
+        .Where(command => command.Opcode == TileOpcode.Catalog).Select(command => new object[] { command.Step });
+
+    [Theory]
+    [MemberData(nameof(SchemaSteps))]
+    public void CatalogSchemaMatchesFrozenRows(uint step)
+    {
+        TileCommand command = Case(step);
+        TileOracleTests.CheckPending(command);
+        string json = Encoding.UTF8.GetString(command.Payload);
+        ValidationReport? report = null;
+        var failure = Record.Exception(() => { report = JsonSchemaValidator.Validate(json, TileWorldSchema.GetCatalogJson()); });
+        if (failure is null && report!.IsValid)
+        {
+            Assert.Empty(report.Findings);
+            if (step == 6001)
+                _ = TileWorldCatalogs.LoadJson(json, CatalogSchemaOracle.Source);
+            AssertRows(command, CatalogSchemaOracle.Rows(null, null, null, 0, null, null));
+            return;
+        }
+
+        var refused = Assert.Throws<TileWorldException>(() => TileWorldCatalogs.LoadJson(json, CatalogSchemaOracle.Source));
+        if (failure is not null)
+        {
+            Assert.Equal(TileWorldRefusal.CatalogJsonMalformed, refused.Reason);
+            Assert.Equal(Assert.IsAssignableFrom<JsonException>(failure).Path, refused.Field);
+            Assert.IsAssignableFrom<JsonException>(refused.InnerException);
+        }
+        else
+        {
+            Assert.Equal(TileWorldRefusal.CatalogSchemaMismatch, refused.Reason);
+            Assert.Equal(report!.Findings, refused.SchemaFindings);
+            Assert.Null(refused.InnerException);
+        }
+        var findings = refused.SchemaFindings?.SelectMany(finding => new[]
+        {
+            S(173, finding.InstanceLocation), S(174, finding.Keyword), S(175, finding.PropertyName),
+        }).ToList();
+        AssertRows(command, CatalogSchemaOracle.Rows((uint)refused.Reason!.Value, refused.SourceName, refused.Field,
+            (byte)(refused.InnerException is JsonException ? 1 : 0), refused.SchemaFields?.ToList(), findings));
     }
 
     public static IEnumerable<object[]> OriginalSteps() => Cases(TileOracleRunner.FixtureRoot)

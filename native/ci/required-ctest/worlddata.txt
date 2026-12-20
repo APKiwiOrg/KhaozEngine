@@ -16,3 +16,4 @@ worlddata.TilesLayout
 worlddata.TilesManifest
 worlddata.TilesMetadata
 worlddata.TilesRegions
+worlddata.TilesSchema

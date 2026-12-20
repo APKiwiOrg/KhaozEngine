@@ -119,11 +119,31 @@ internal static class TileOracleDependencies
                         break;
                     default:
                         if (operation == OpCodes.Constrained)
-                            throw new ForbiddenAccess(caller, operation.Name!);
+                        {
+                            // The two JsonPointer structs compile ToString as a constrained call to Object.
+                            if (owner.Name != typeof(CatalogSchemaOracle).FullName || !PointerText(ref il))
+                                throw new ForbiddenAccess(caller, operation.Name!);
+                            break;
+                        }
                         il.Offset += OperandSize(operation.OperandType);
                         break;
                 }
             }
+        }
+
+        private bool PointerText(ref BlobReader il)
+        {
+            TypeName receiver = _types.Name(_metadata, MetadataTokens.EntityHandle(il.ReadInt32()));
+            if (receiver.Assembly != "JsonPointer.Net" ||
+                receiver.Name is not ("Json.Pointer.JsonPointer" or "Json.Pointer.JsonPointerSegment") ||
+                il.ReadByte() != OpCodes.Callvirt.Value) return false;
+            EntityHandle token = MetadataTokens.EntityHandle(il.ReadInt32());
+            if (token.Kind != HandleKind.MemberReference) return false;
+            MemberReference reference = _metadata.GetMemberReference((MemberReferenceHandle)token);
+            TypeName owner = _types.Name(_metadata, reference.Parent);
+            return Member(owner, _metadata.GetString(reference.Name)) +
+                Signature(reference.DecodeMethodSignature(_types, owner.Arguments)) ==
+                "System.Runtime:System.Object::ToString()->System.String";
         }
 
         private void VisitInitializer(TypeDefinitionHandle type)
@@ -169,6 +189,9 @@ internal static class TileOracleDependencies
                     if (sourceType == typeof(ManifestOracle).FullName && AllowedManifestCall(target, genericArguments))
                         return;
                     if (sourceType == typeof(MetadataOracle).FullName && AllowedMetadataCall(target, genericArguments))
+                        return;
+                    if (sourceType == typeof(CatalogSchemaOracle).FullName && genericArguments.Length == 0 &&
+                        (CatalogSchemaCalls.Contains(target) || SharedDtoCalls.Contains(target)))
                         return;
                     if (sourceType == typeof(RegionOracle).FullName && AllowedRegionCall(target, genericArguments))
                         return;
@@ -310,6 +333,50 @@ internal static class TileOracleDependencies
         "System.Numerics.Vectors:System.Numerics.Matrix4x4::CreateTranslation(System.Numerics.Vector3)->System.Numerics.Matrix4x4",
         "System.Numerics.Vectors:System.Numerics.Matrix4x4::op_Multiply(System.Numerics.Matrix4x4,System.Numerics.Matrix4x4)->System.Numerics.Matrix4x4",
         "System.Numerics.Vectors:System.Numerics.Matrix4x4::.ctor(System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single)->System.Void",
+    };
+
+    private static readonly HashSet<string> CatalogSchemaCalls = new(StringComparer.Ordinal)
+    {
+        "JsonSchema.Net:Json.Schema.BuildOptions::.ctor()->System.Void",
+        "JsonSchema.Net:Json.Schema.SchemaRegistry::.ctor()->System.Void",
+        "JsonSchema.Net:Json.Schema.BuildOptions::set_SchemaRegistry(Json.Schema.SchemaRegistry)->System.Void",
+        "JsonSchema.Net:Json.Schema.JsonSchema::FromText(System.String,Json.Schema.BuildOptions,System.Uri,System.Nullable`1[System.Text.Json.JsonDocumentOptions])->Json.Schema.JsonSchema",
+        "JsonSchema.Net:Json.Schema.EvaluationOptions::.ctor()->System.Void",
+        "JsonSchema.Net:Json.Schema.EvaluationOptions::set_OutputFormat(Json.Schema.OutputFormat)->System.Void",
+        "JsonSchema.Net:Json.Schema.JsonSchema::Evaluate(System.Text.Json.JsonElement,Json.Schema.EvaluationOptions)->Json.Schema.EvaluationResults",
+        "JsonSchema.Net:Json.Schema.EvaluationResults::get_IsValid()->System.Boolean",
+        "JsonSchema.Net:Json.Schema.EvaluationResults::get_Errors()->System.Collections.Generic.Dictionary`2[System.String,System.String]",
+        "JsonSchema.Net:Json.Schema.EvaluationResults::get_Details()->System.Collections.Generic.List`1[Json.Schema.EvaluationResults]",
+        "JsonSchema.Net:Json.Schema.EvaluationResults::get_InstanceLocation()->Json.Pointer.JsonPointer",
+        "JsonSchema.Net:Json.Schema.EvaluationResults::get_EvaluationPath()->Json.Pointer.JsonPointer",
+        "JsonPointer.Net:Json.Pointer.JsonPointer::get_SegmentCount()->System.Int32",
+        "JsonPointer.Net:Json.Pointer.JsonPointer::GetParent(System.Int32)->System.Nullable`1[Json.Pointer.JsonPointer]",
+        "JsonPointer.Net:Json.Pointer.JsonPointer::Evaluate(System.Text.Json.JsonElement)->System.Nullable`1[System.Text.Json.JsonElement]",
+        "JsonPointer.Net:Json.Pointer.JsonPointer::GetSegment(System.Int32)->Json.Pointer.JsonPointerSegment",
+        "JsonPointer.Net:Json.Pointer.JsonPointerSegment::Equals(System.String)->System.Boolean",
+        "System.Text.Json:System.Text.Json.JsonDocumentOptions::set_CommentHandling(System.Text.Json.JsonCommentHandling)->System.Void",
+        "System.Text.Json:System.Text.Json.JsonDocumentOptions::set_AllowTrailingCommas(System.Boolean)->System.Void",
+        "System.Text.Json:System.Text.Json.JsonDocument::Parse(System.String,System.Text.Json.JsonDocumentOptions)->System.Text.Json.JsonDocument",
+        "System.Text.Json:System.Text.Json.JsonDocument::get_RootElement()->System.Text.Json.JsonElement",
+        "System.Text.Json:System.Text.Json.JsonElement::get_ValueKind()->System.Text.Json.JsonValueKind",
+        "System.Text.Json:System.Text.Json.JsonException::get_Path()->System.String",
+        "System.Runtime:System.IDisposable::Dispose()->System.Void",
+        "System.Runtime:System.Text.Encoding::get_UTF8()->System.Text.Encoding",
+        "System.Runtime:System.Text.Encoding::GetString(System.Byte[])->System.String",
+        "System.Runtime:System.Nullable`1::GetValueOrDefault()->System.UInt32",
+        "System.Runtime:System.Nullable`1::GetValueOrDefault()->Json.Pointer.JsonPointer",
+        "System.Runtime:System.Nullable`1::GetValueOrDefault()->System.Text.Json.JsonElement",
+        "System.Runtime:System.String::Replace(System.String,System.String,System.StringComparison)->System.String",
+        "System.Runtime:System.String::op_Equality(System.String,System.String)->System.Boolean",
+        "System.Collections:System.Collections.Generic.Dictionary`2::get_Count()->System.Int32",
+        "System.Collections:System.Collections.Generic.Dictionary`2::get_Keys()->System.Collections.Generic.Dictionary`2+KeyCollection[System.String,System.String]",
+        "System.Collections:System.Collections.Generic.Dictionary`2+KeyCollection::CopyTo(System.String[],System.Int32)->System.Void",
+        "System.Collections:System.Collections.Generic.List`1::Contains(System.String)->System.Boolean",
+        "System.Collections:System.Collections.Generic.List`1::Add(System.String)->System.Void",
+        "System.Collections:System.Collections.Generic.List`1::get_Count()->System.Int32",
+        "System.Collections:System.Collections.Generic.List`1::get_Item(System.Int32)->System.String",
+        "System.Collections:System.Collections.Generic.List`1::get_Item(System.Int32)->Json.Schema.EvaluationResults",
+        "System.Collections:System.Collections.Generic.List`1::get_Item(System.Int32)->KhaozEngine.Tests.WorldData.TileRow",
     };
 
     private static readonly Type[] RegionDtos =

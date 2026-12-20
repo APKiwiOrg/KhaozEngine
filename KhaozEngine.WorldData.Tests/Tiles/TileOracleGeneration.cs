@@ -74,6 +74,8 @@ public sealed class TileOracleGeneration
                 writer.Write(frame.Bytes);
         });
 
+        Assert.Equal(SourceInventory.CatalogSchemaSources[0].Sha256,
+            TileOracleRunner.Hash(Encoding.UTF8.GetBytes(CatalogSchemaOracle.Schema.ReplaceLineEndings("\n"))));
         var manifest = new
         {
             control = SourceInventory.Control,
@@ -137,6 +139,22 @@ public sealed class TileOracleGeneration
                     "TileRegionFileDto, TileRegionPlaneDto, TileObjectDto and TileMarkerDto -> Body, Layers, Placement and ManifestOracle.Marker",
                     "EnsureLoaded and Parse -> raw SHA-256 then ordered typed rows, unregistered revision zero",
                     "TileLayerCodec -> checked little-endian byte rows, TileRect -> checked exclusive bounds",
+                },
+            },
+            catalogSchemaOracle = new
+            {
+                sources = SourceInventory.Sources.Where(pin => SourceInventory.CatalogSchemaSources.Contains(pin) ||
+                    pin.Path.EndsWith("/Jsonc.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileWorldRefusal.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileWorldException.cs", StringComparison.Ordinal))
+                    .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+                schemaSha256 = SourceInventory.CatalogSchemaSources[0].Sha256,
+                casesSha256 = TileOracleRunner.Hash(File.ReadAllBytes(Path.Combine(fixtures, "format1", "schema-cases.json"))),
+                substitutions = new[]
+                {
+                    "TileWorldSchema.GetCatalogJson -> frozen O schema text, Jsonc -> O document options",
+                    "JsonSchemaValidator.CollectFindings -> ordered location, keyword and property rows (JsonSchema.Net 9.1.3)",
+                    "TileWorldCatalogs.LoadJson schema phase -> reason, source, field, cause and first distinct locations",
                 },
             },
             common = common.Select(command => new

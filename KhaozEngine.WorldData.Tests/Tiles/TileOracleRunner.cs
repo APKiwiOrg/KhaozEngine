@@ -14,6 +14,7 @@ internal static class TileOracleRunner
 
     internal static TileRow[] Evaluate(in TileCommand input) => input.Opcode switch
     {
+        TileOpcode.Catalog => CatalogSchemaOracle.Evaluate(input),
         TileOpcode.Region => RegionOracle.Evaluate(input),
         TileOpcode.Protocol => Protocol(input.Payload[0]),
         TileOpcode.W0c => TileOracleWitness.Evaluate(input),
@@ -60,6 +61,7 @@ internal static class TileOracleRunner
     }
 
     internal static string[] PendingSides(TileCommand command) =>
+        command.Opcode == TileOpcode.Catalog ? ["managed", "native-schema"] :
         command.Opcode == TileOpcode.Region ? ["managed", "native-region"] :
         command.Opcode == TileOpcode.Metadata ? ["managed", "native-metadata"] :
         HasNativeHeaderInput(command)

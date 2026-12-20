@@ -55,6 +55,22 @@ internal static class SourceInventory
             "a115fa0de82b50e847905f003f6499a01d5a74079b6f2a859ece44e5b25cd4b8"),
     ];
 
+    internal static readonly Pin[] CatalogSchemaSources =
+    [
+        new("KhaozEngine.TileWorld/tileworld.catalog.schema.json", "bb40a36eea85029ce7ed04addb16f82497cf2491",
+            "6050b5112289a0c9a26c93f39fc1da6c60d5ad468d2c8cdf97b5a409e42d10b1"),
+        new("KhaozEngine.TileWorld/TileWorldCatalogs.cs", "889d71ce35e7499930218d3d50ae03b2dd746bfb",
+            "243364361421034d57069dfb2cc86a7a19b9fe0a3e87cf9ff4650ad3edbef2ca"),
+        new("KhaozEngine.TileWorld/TileWorldSchema.cs", "0a41a5fd230a0f663c0c9e86849222c933b98eac",
+            "c8a6371870d4f42b9404ceecfa41e9d31c6171287a4aa82bf3934f47ffb86f67"),
+        new("KhaozEngine.Content/JsonSchemaValidator.cs", "be6806cc5a5be3772b069391e5489664e4b60e2f",
+            "6dac8a0b23582afc856d1ad415062e7dbdc97d453a24b38a9517cfcacb083563"),
+        new("KhaozEngine.Content/JsonSchemaFinding.cs", "b906fc79771561c6ab3eaa93b193520e0dbe6fd3",
+            "6587b3381f53ce3ca8a064780fe9c71242890ca40b754967f504e8acc94ae15a"),
+        new("KhaozEngine.Content/ValidationReport.cs", "70b44b8473cc9403e8fdfc08d084053e542b421e",
+            "8741d6e858bcbc1b2273ee7f6f40bf58fa66e0ee3f8299e2e26d34811076b768"),
+    ];
+
     internal static readonly Pin[] Sources =
     [
         new("KhaozEngine.TileWorld/TileObjectPlacement.cs", "fb00c06019e4bc1f1be246c1ce94db6e53234e59",
@@ -83,6 +99,7 @@ internal static class SourceInventory
             "651b04c749a876267beabe88ac9a2388d5480eb356a0f2e6571e3eb265afc43c"),
         .. MetadataSources,
         .. RegionSources,
+        .. CatalogSchemaSources,
     ];
 
     internal static void VerifyExcerpts(IReadOnlyList<string[]> source, string witness)

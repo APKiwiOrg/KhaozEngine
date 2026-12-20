@@ -9,7 +9,9 @@
 #include <algorithm>
 #include <array>
 #include <cfenv>
+#include <cstring>
 #include <ostream>
+#include <type_traits>
 
 namespace {
 using namespace khaoz::worlddata;
@@ -92,10 +94,30 @@ TEST_CASE("PatchAndManifestRequireDisjointPublicationOutputs" * doctest::test_su
         alignas(khaoz_tiles_publication_info) alignas(khaoz_tiles_refusal)
             std::array<std::byte, offset + sizeof(khaoz_tiles_refusal)>
                 storage{};
+        storage.fill(std::byte{0xA5});
+        const auto before = storage;
         void* first = storage.data();
         void* second = storage.data() + offset;
         CHECK(submit(static_cast<khaoz_tiles_publication_info*>(first), static_cast<khaoz_tiles_refusal*>(second)) ==
               KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(storage == before);
+    };
+    const auto verify_input = [&](const auto& input, auto submit) {
+        using input_type = std::remove_cvref_t<decltype(input)>;
+        constexpr size_t offset = alignof(khaoz_tiles_publication_info);
+        alignas(input_type) alignas(khaoz_tiles_publication_info)
+            std::array<std::byte, offset + sizeof(input_type) + sizeof(khaoz_tiles_publication_info)>
+                storage{};
+        std::memcpy(storage.data(), &input, sizeof(input_type));
+        const auto before = storage;
+        khaoz_tiles_refusal error{};
+        error.present = 1;
+        const void* described = storage.data();
+        void* published = storage.data() + offset;
+        CHECK(submit(static_cast<const input_type*>(described), static_cast<khaoz_tiles_publication_info*>(published),
+                     &error) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(storage == before);
+        CHECK(error.present == 0);
     };
     SUBCASE("patch") {
         khaoz_tiles_patch_desc patch{};
@@ -103,6 +125,9 @@ TEST_CASE("PatchAndManifestRequireDisjointPublicationOutputs" * doctest::test_su
         patch.abi_version = KHAOZ_NATIVE_ABI_VERSION;
         patch.lineage = doc.token;
         patch.tag = KHAOZ_TILES_TRUSTED_LIVE;
+        verify_input(patch, [&](auto desc, auto info, auto error) {
+            return khaoz_tiles_apply_patch(doc.token, desc, info, error);
+        });
         verify([&](auto info, auto error) { return khaoz_tiles_apply_patch(doc.token, &patch, info, error); });
     }
     SUBCASE("manifest") {
@@ -115,6 +140,9 @@ TEST_CASE("PatchAndManifestRequireDisjointPublicationOutputs" * doctest::test_su
                                              length(json),
                                              KHAOZ_TILES_ORIGINAL,
                                              0};
+        verify_input(desc, [&](auto input, auto info, auto error) {
+            return khaoz_tiles_read_manifest(doc.token, input, info, error);
+        });
         verify([&](auto info, auto error) { return khaoz_tiles_read_manifest(doc.token, &desc, info, error); });
     }
 }

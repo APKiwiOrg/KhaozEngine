@@ -1413,6 +1413,11 @@ source digest describes the raw file independently of canonical validity. Both o
 return the document lineage. Probe with zero capacities, then fill all disjoint spans on
 the same lease. A short span reports every required size and leaves all destinations untouched.
 
+The patch, admission, original-input and copy exports check their descriptor and output
+records for shared storage before writing. Each valid output record that overlaps no other
+argument is cleared. Overlap returns `KHAOZ_ERROR_INVALID_ARGUMENT` and leaves the shared
+storage unwritten.
+
 Input failures without a world reason use `khaoz_tiles_input_failure` in the input contract
 family. An inner cause is one length-prefixed row containing a byte for JSON (1), foliage (2),
 clearance (3), null argument (4) or format (5), followed by a little-endian u32 world reason

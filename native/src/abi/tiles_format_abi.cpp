@@ -135,8 +135,8 @@ std::string_view view(const void* data, uint32_t size) {
 template <class Input, class Read>
 khaoz_status read_file(khaoz_worldstore_token token, const Input* input, khaoz_tiles_publication_info* info,
                        khaoz_tiles_refusal* refusal, Read read) {
-    if (!clear_outputs(info, refusal) || !valid_span(input, 1) || output_range(input).intersects(output_range(info)) ||
-        output_range(input).intersects(output_range(refusal)) || input->byte_size != sizeof(Input))
+    if (!clear_outputs(info, refusal, {output_range(input)}) || !valid_span(input, 1) ||
+        input->byte_size != sizeof(Input))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     if (input->abi_version != KHAOZ_NATIVE_ABI_VERSION)
         return KHAOZ_ERROR_UNSUPPORTED;
@@ -155,9 +155,7 @@ khaoz_status read_file(khaoz_worldstore_token token, const Input* input, khaoz_t
 
 template <class B, class C, class Copy>
 khaoz_status read_copy(khaoz_worldstore_token token, B* buffers, C* counts, khaoz_tiles_refusal* refusal, Copy copy) {
-    if (!clear_outputs(counts, refusal) || !valid_span(buffers, 1) ||
-        output_range(buffers).intersects(output_range(counts)) ||
-        output_range(buffers).intersects(output_range(refusal)))
+    if (!clear_outputs(counts, refusal, {output_range(buffers)}) || !valid_span(buffers, 1))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     const auto valid = [&](uint8_t* ptr, uint32_t capacity) {
         const output_range span(ptr, capacity);

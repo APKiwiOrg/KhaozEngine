@@ -47,7 +47,7 @@ khaoz_status denied(khaoz_tiles_refusal& out, khaoz_tiles_admission_reason reaso
 khaoz_status KHAOZ_CALL khaoz_tiles_apply_patch(khaoz_worldstore_token token, const khaoz_tiles_patch_desc* desc,
                                                 khaoz_tiles_publication_info* info, khaoz_tiles_refusal* refusal) {
     const khaoz::fp::FpScope scope;
-    if (!clear_outputs(info, refusal))
+    if (!clear_outputs(info, refusal, {output_range(desc)}))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     return khaoz::abi::guard([&]() -> khaoz_status {
         if (const auto status = descriptor(desc); status != KHAOZ_OK)
@@ -73,7 +73,7 @@ khaoz_status KHAOZ_CALL khaoz_tiles_check_admission(khaoz_worldstore_token token
                                                     khaoz_tiles_admission_result* result,
                                                     khaoz_tiles_refusal* refusal) {
     const khaoz::fp::FpScope scope;
-    if (!clear_outputs(result, refusal))
+    if (!clear_outputs(result, refusal, {output_range(req)}))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     return khaoz::abi::guard([&]() -> khaoz_status {
         if (const auto status = descriptor(req); status != KHAOZ_OK)

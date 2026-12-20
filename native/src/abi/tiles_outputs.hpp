@@ -2,6 +2,9 @@
 
 #include "worlddata/tiles/wire.hpp"
 
+#include <algorithm>
+#include <initializer_list>
+
 namespace khaoz::worlddata::tiles {
 
 struct output_range {
@@ -14,14 +17,24 @@ struct output_range {
     }
 };
 
-template <class T> [[nodiscard]] bool clear_outputs(T* value, khaoz_tiles_refusal* refusal) noexcept {
+// A typed write into storage shared with another argument ends that object's lifetime, so overlap is settled first.
+template <class T>
+[[nodiscard]] bool clear_outputs(T* value, khaoz_tiles_refusal* refusal,
+                                 std::initializer_list<output_range> inputs = {}) noexcept {
     const bool valid = valid_span(value, 1);
     const bool other = valid_span(refusal, 1);
-    if (valid)
+    const bool shared = valid && other && output_range(value).intersects(output_range(refusal));
+    const auto writable = [&](bool usable, output_range target) {
+        return usable && !shared &&
+               std::ranges::none_of(inputs, [&](output_range input) { return target.intersects(input); });
+    };
+    const bool clear_value = writable(valid, output_range(value));
+    const bool clear_refusal = writable(other, output_range(refusal));
+    if (clear_value)
         *value = {};
-    if (other)
+    if (clear_refusal)
         *refusal = {};
-    return valid && other && !output_range(value).intersects(output_range(refusal));
+    return clear_value && clear_refusal;
 }
 
 } // namespace khaoz::worlddata::tiles

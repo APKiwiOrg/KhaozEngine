@@ -150,7 +150,7 @@ enum khaoz_render_rigid_flags {
     KHAOZ_RENDER_RIGID_EARLY_CULLED = 1u << 6u,
     /* Keeps the upload row and omits it from main-pass draws. */
     KHAOZ_RENDER_RIGID_MAIN_PASS_CULLED = 1u << 7u,
-    /* The key can read a previous transform but was submitted while temporal rendering was off. */
+    /* A key submitted while motion was off can still read history. Omit this bit in wholly inactive frames. */
     KHAOZ_RENDER_RIGID_SKIP_MOTION_WRITE = 1u << 8u
 };
 
@@ -885,7 +885,9 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
 /* permits post, quality, feature, directional shadow settings, shadow capture and environment (kind 6) records, */
 /* rigid and display line streams, point-light rows (kind 12), a cluster-view record (kind 13), */
 /* palette rows (kind 14), point shadow settings (kind 15), distortion rows and settings (16 and 17), */
-/* temporal settings (18), prior rigid submissions missing a preparation (19) and motion debug (7). */
+/* temporal settings (18), prior rigid submissions missing a successful record (19) and motion debug (7). */
+/* Kind 19 replays the entire eligible generation from the preceding Begin when a packet was dropped, */
+/* refused or followed by further submissions. Eligibility is fixed at draw submission. */
 /* BACKGROUND_SKY requires ENVIRONMENT_SKY. BACKGROUND_ATMOSPHERE requires both ENVIRONMENT_SKY and */
 /* ENVIRONMENT_ATMOSPHERE. Missing matching producer settings are refused at record with FEATURE_UNPORTED */
 /* for Sky (2) or Atmosphere (3). The environment disc count is bounded by MAX_SKY_DISCS (8). When */

@@ -46,13 +46,6 @@ rigid_image pack_instance(const khaoz_render_rigid_instance& source, const khaoz
     return image;
 }
 
-std::size_t mesh_bucket(uint64_t mesh, std::size_t mask) noexcept {
-    mesh ^= mesh >> 33U;
-    mesh *= UINT64_C(0xff51afd7ed558ccd);
-    mesh ^= mesh >> 33U;
-    return static_cast<std::size_t>(mesh) & mask;
-}
-
 } // namespace
 
 void packed_rigid_instances::reserve(uint32_t count) {
@@ -77,7 +70,7 @@ void packed_rigid_instances::pack(std::span<const std::byte> records, const khao
     bool reduce_absolute = std::ranges::any_of(view.render_origin, [](float axis) { return axis != 0.0F; });
     for (std::size_t i = 0; i < count; ++i) {
         auto source = read_instance(records, i);
-        auto bucket = mesh_bucket(source.mesh_key, mask);
+        auto bucket = frame_key_bucket(source.mesh_key, mask);
         while (buckets_[bucket] != empty_bucket && runs[buckets_[bucket]].mesh_key != source.mesh_key)
             bucket = (bucket + 1) & mask;
         auto& slot = buckets_[bucket];

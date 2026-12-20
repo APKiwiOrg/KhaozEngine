@@ -1018,20 +1018,31 @@ acos. Native checks absolute eye travel and origin jumps and rebases the previou
 one-cell steps. The raster matrix includes jitter. Overlay and motion matrices omit it.
 The recorded temporal diagnostic holds the primary view's reset reason even on a later valid frame.
 
-Set `active_at_begin` from the request at Begin. The first packet of a new index advances the
-submitted keys independently of recording. Begin with motion off clears the prior keys. A keyed
-draw made while motion is off sets `RIGID_SKIP_MOTION_WRITE`. A shadow-only draw never writes a
-key. The last submission wins, including culled draws and exact integer anchors. If a Begin ends
-with submissions missing from its last packet, supply its complete keyed submission stream in
-kind 19 on the next frame. The temporal diagnostic reports the motion upload byte count separately from the instance
-stream and identifies the visibility attachment. The motion frame is 144 bytes. Per-instance float slots index the
-compact previous matrix upload, with -1 for camera-only motion.
+Set `active_at_begin` from the request at Begin. Beginning with motion off clears prior keys.
+Eligibility follows the request when each draw was submitted. In a frame with motion or mixed
+submissions, a keyed draw made while motion was off sets `RIGID_SKIP_MOTION_WRITE`. A wholly
+inactive frame keeps its original rigid rows. Shadow-only draws never write keys. The last
+eligible submission wins, including culled draws and exact integer anchors.
+
+Only a successful record delivers the packet's submissions. If a frame ended with eligible draws
+that were never recorded, supply its complete eligible stream in kind 19 on the next active Begin.
+This covers a dropped preparation, a refused record and draws submitted after the last recorded
+packet. The primary view and its camera history still come from the last recorded frame. The key
+tables retain their entry and bucket storage across frames. A successful record with motion off
+retires the motion uniform, slots and previous matrix buffer together. A refused change retains
+the live buffers and their capacities.
+
+The temporal diagnostic reports motion upload bytes separately from the instance stream and
+identifies the visibility attachment. The motion frame is 144 bytes. Per-instance float slots
+index the compact previous matrix upload, with -1 for camera-only motion.
 
 The history owner stages two display-size RGBA16F color and confidence pairs and two internal
 R32F previous depth images. Repeated resolve indices keep their pair. A new index reads the
-previous write. A size or format change replaces the targets and disabling resolve releases them.
-A dropped preparation can invalidate the contents. Only successful recording publishes images,
-slot selection and generation. The motion-only route allocates no resolve history.
+previous write. A change of device, internal or display extent, or history detail replaces the
+targets. Switching scene HDR reports DeviceReset and advances the pair on the same fixed-format
+images. Disabling resolve releases the targets. Only a successful record publishes these changes.
+Dropped preparations and refused records leave the prior temporal view, validity, generation and
+pair intact. The motion-only route allocates no resolve history.
 
 A nonempty distortion sprite stream (kind 16) requires distortion settings (kind 17).
 Rows are 48 bytes in queue order with absolute positions. The producer supplies the camera

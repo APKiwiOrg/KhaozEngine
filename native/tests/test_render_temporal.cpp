@@ -1,14 +1,15 @@
 #include "render/frame_packet.hpp"
+#include "render/p1_recording_passes.hpp"
 #include "render/temporal_history.hpp"
 #include "render_assets_fixture.hpp"
-
-#include <memory>
-#include <stdexcept>
-#include <utility>
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <span>
+#include <stdexcept>
+#include <utility>
 
 namespace khaoz::render {
 namespace {
@@ -151,10 +152,10 @@ namespace {
 class history_user final : public recording_pass {
   public:
     history_user() : recording_pass(recording_slot::after_opaque) {}
-    pass_access access(const pass_context& context) const override {
-        return {.active = context.frame.temporal.primary.resolves};
-    }
+    pass_access access(const pass_context&) const override { return {}; }
     void prepare(pass_context& context) override {
+        if (!context.frame.temporal.primary.resolves)
+            return;
         const auto& slot = context.history->write();
         const auto& previous = context.history->read();
         CHECK(slot.color.borrow().id() != previous.color.borrow().id());
@@ -166,6 +167,8 @@ class history_user final : public recording_pass {
     void record(pass_context& context) override {
         if (refuse)
             throw std::runtime_error("Refused after preparing the history targets");
+        if (!context.frame.temporal.resolve())
+            return;
         context.commands.set_framebuffer(context.history->write().resolve.borrow());
         context.commands.clear_color(0, {1, 0, 0, 1});
         context.commands.clear_color(1, {0, 1, 0, 1});
@@ -178,90 +181,208 @@ class history_user final : public recording_pass {
     gfx::texture_handle write;
 };
 
+struct temporal_recorder {
+    test::assets_fixture scene;
+    renderer_state& renderer;
+    gfx::owned_handle<gfx::object_kind::commands> list;
+    p1_frame_upload* upload{};
+    history_user* probe{};
+    prepared_frame_storage frames;
+    frame_packet packet;
+
+    explicit temporal_recorder(khaoz_gpu_handle device)
+        : scene(device), renderer(test::resolve(scene.renderer)), list(renderer.gpu.create_commands()) {
+        pass_list passes;
+        auto buffers = std::make_unique<p1_frame_upload>();
+        upload = buffers.get();
+        passes.push_back(std::move(buffers));
+        auto observer = std::make_unique<history_user>();
+        probe = observer.get();
+        passes.push_back(std::move(observer));
+        khaoz_render_renderer_desc desc{};
+        desc.host_color_count = 1;
+        desc.host_color_formats[0] = KHAOZ_GPU_FORMAT_RGBA8_UNORM;
+        desc.host_depth_format = KHAOZ_RENDER_NO_DEPTH;
+        desc.host_sample_count = 1;
+        renderer.recording = frame_recording{desc, std::move(passes), recorded_diagnostics_readers};
+        packet.view.internal_width = 16;
+        packet.view.internal_height = 12;
+        packet.view.display_width = 32;
+        packet.view.display_height = 24;
+        packet.view.view_projection[0] = 1.0F;
+        packet.temporal.active_at_begin = 1;
+        packet.quality.flags = KHAOZ_RENDER_QUALITY_MOTION;
+    }
+
+    khaoz_render_temporal_diagnostics record() {
+        frames.prepare(packet, KHAOZ_GPU_BACKEND_VULKAN);
+        const auto gpu = renderer.gpu;
+        const gfx::recorder commands{gpu.borrow(), list.borrow()};
+        auto& recording = renderer.recording;
+        commands.begin();
+        if (probe->refuse) {
+            CHECK_THROWS_AS(recording.record(renderer, frames.current(), list.borrow(), {}), std::runtime_error);
+        } else {
+            recording.record(renderer, frames.current(), list.borrow(), {});
+            frames.note_recorded();
+        }
+        commands.end();
+        gpu.submit(list.borrow());
+        REQUIRE(gpu.drain());
+        khaoz_render_temporal_diagnostics result{};
+        uint32_t written{};
+        khaoz_render_refusal failure{};
+        REQUIRE(recording.copy_diagnostics({&result, sizeof(result), KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL, written},
+                                           failure) == KHAOZ_OK);
+        REQUIRE(written == sizeof(result));
+        return result;
+    }
+};
+
 } // namespace
 
 TEST_SUITE("RenderTargetPipelines") {
     TEST_CASE("OnlySuccessfulRecordsPublishHistoryPairsAndTargetGenerations") {
         khaoz::gpu::test::headless host;
         {
-            test::assets_fixture scene{host.id};
-            auto& renderer = test::resolve(scene.renderer);
-            const auto gpu = renderer.gpu;
-            const auto list = gpu.create_commands();
-            const gfx::recorder commands{gpu.borrow(), list.borrow()};
-            pass_list passes;
-            auto observer = std::make_unique<history_user>();
-            auto& probe = *observer;
-            passes.push_back(std::move(observer));
-            khaoz_render_renderer_desc desc{};
-            desc.host_color_count = 1;
-            desc.host_color_formats[0] = KHAOZ_GPU_FORMAT_RGBA8_UNORM;
-            desc.host_depth_format = KHAOZ_RENDER_NO_DEPTH;
-            desc.host_sample_count = 1;
-            frame_recording recording{desc, std::move(passes), recorded_diagnostics_readers};
-            prepared_frame_storage frames;
-            motion_packet packet;
+            temporal_recorder fixture{host.id};
+            auto& packet = fixture.packet;
+            auto& probe = *fixture.probe;
             packet.quality.flags |= KHAOZ_RENDER_QUALITY_TEMPORAL_RESOLVE;
-            packet.view.internal_width = 16;
-            packet.view.internal_height = 12;
-            const auto record = [&] {
-                packet.prepare(frames);
-                commands.begin();
-                if (probe.refuse) {
-                    CHECK_THROWS_AS(recording.record(renderer, frames.current(), list.borrow(), {}),
-                                    std::runtime_error);
-                } else {
-                    recording.record(renderer, frames.current(), list.borrow(), {});
-                    frames.note_recorded();
-                }
-                commands.end();
-                gpu.submit(list.borrow());
-                REQUIRE(gpu.drain());
-                khaoz_render_temporal_diagnostics result{};
-                uint32_t written{};
-                khaoz_render_refusal failure{};
-                REQUIRE(recording.copy_diagnostics({&result, sizeof(result), KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL, written},
-                                                   failure) == KHAOZ_OK);
-                REQUIRE(written == sizeof(result));
-                return result;
-            };
-            auto state = record();
+            khaoz_render_rigid_instance row{};
+            row.motion_key = 5;
+            packet.rigid = std::as_bytes(std::span{&row, 1});
+            packet.results.rigid_instance_count = 1;
+            auto state = fixture.record();
             CHECK(state.allocated == 1);
             CHECK(state.read_index == 0);
             CHECK(state.write_index == 1);
             const auto first_write = probe.write;
-            CHECK(record().write_index == 1);
+            CHECK(fixture.record().write_index == 1);
             CHECK(probe.write.id() == first_write.id());
-            ++packet.view.frame_index;
-            state = record();
-            CHECK(state.read_index == 1);
-            CHECK(state.write_index == 0);
-            CHECK(probe.read.id() == first_write.id());
             const auto generation = state.generation;
             ++packet.view.frame_index;
-            ++packet.view.display_width;
-            probe.refuse = true;
-            CHECK(record().generation == generation);
-            CHECK(probe.read.id() != first_write.id());
-            probe.refuse = false;
-            --packet.view.display_width;
-            state = record();
-            CHECK(state.generation == generation);
-            CHECK(state.history_valid == 0);
-            CHECK(state.last_reset == KHAOZ_RENDER_RESET_RESIZE);
-            CHECK(probe.write.id() == first_write.id());
+            SUBCASE("A scene HDR switch resets the view and retains the fixed history formats") {
+                packet.post.flags = KHAOZ_RENDER_POST_HDR;
+                state = fixture.record();
+                CHECK(state.history_valid == 0);
+                CHECK(state.last_reset == KHAOZ_RENDER_RESET_DEVICE);
+                CHECK(state.generation == generation);
+                CHECK(state.read_index == 1);
+                CHECK(state.write_index == 0);
+                CHECK(probe.read.id() == first_write.id());
+            }
+            SUBCASE("Changing the detail grid replaces the pair") {
+                packet.temporal.history_detail = 1;
+                state = fixture.record();
+                CHECK(state.last_reset == KHAOZ_RENDER_RESET_DETAIL);
+                CHECK(state.generation == generation + 1);
+                CHECK(state.read_index == 0);
+                CHECK(probe.write.id() != first_write.id());
+            }
+            SUBCASE("Unrecorded views preserve the pair and previous camera") {
+                state = fixture.record();
+                CHECK(state.read_index == 1);
+                CHECK(state.write_index == 0);
+                CHECK(probe.read.id() == first_write.id());
+                const auto prior = packet.view.frame_index;
+                ++packet.view.frame_index;
+                row.transform[12] = 1.0F;
+                auto dropped = packet;
+                dropped.view.view_projection[0] = 5.0F;
+                SUBCASE("Dropped resize") {
+                    --dropped.view.display_width;
+                    fixture.frames.prepare(dropped, KHAOZ_GPU_BACKEND_VULKAN);
+                }
+                SUBCASE("Dropped resolve-off view") {
+                    dropped.quality.flags = 0;
+                    fixture.frames.prepare(dropped, KHAOZ_GPU_BACKEND_VULKAN);
+                }
+                SUBCASE("Refused replacement") {
+                    ++packet.view.display_width;
+                    probe.refuse = true;
+                    CHECK(fixture.record().generation == generation);
+                    CHECK(probe.read.id() != first_write.id());
+                    probe.refuse = false;
+                    --packet.view.display_width;
+                }
+                ++packet.view.frame_index;
+                packet.view.render_origin[0] = 128.0F;
+                packet.previous_rigid = dropped.rigid;
+                state = fixture.record();
+                CHECK(state.generation == generation);
+                CHECK(state.history_valid == 1);
+                CHECK(state.last_reset == KHAOZ_RENDER_RESET_FIRST_FRAME);
+                CHECK(state.read_index == 0);
+                CHECK(state.write_index == 1);
+                CHECK(probe.write.id() == first_write.id());
+                const auto& current = fixture.frames.current();
+                const auto& previous = current.temporal.primary.previous;
+                REQUIRE(previous.has_value());
+                if (previous) {
+                    CHECK(previous->frame_index == prior);
+                    CHECK(previous->view_projection[12] == 128.0F);
+                }
+                REQUIRE(current.images.motion.transforms.size() == 1);
+                CHECK(current.images.motion.transforms.front()[12] == -127.0F);
+                ++packet.view.frame_index;
+                packet.previous_rigid = {};
+                ++packet.view.display_width;
+                state = fixture.record();
+                CHECK(state.generation == generation + 1);
+                CHECK(state.read_index == 0);
+                CHECK(state.last_reset == KHAOZ_RENDER_RESET_RESIZE);
+                ++packet.view.frame_index;
+                packet.quality.flags = KHAOZ_RENDER_QUALITY_MOTION;
+                state = fixture.record();
+                CHECK(state.allocated == 0);
+                CHECK(state.resolve_index == -1);
+                CHECK(state.generation == generation + 2);
+            }
+        }
+        host.verify_and_close();
+    }
+
+    TEST_CASE("MotionUploadBuffersRetireOnlyOnSuccessfulWithdrawal") {
+        khaoz::gpu::test::headless host;
+        {
+            temporal_recorder fixture{host.id};
+            auto& packet = fixture.packet;
+            std::array<khaoz_render_rigid_instance, 65> rows{};
+            for (auto& row : rows)
+                row.motion_key = 5;
+            packet.rigid = std::as_bytes(std::span{rows});
+            packet.results.rigid_instance_count = static_cast<uint32_t>(rows.size());
+            fixture.record();
             ++packet.view.frame_index;
-            ++packet.view.display_width;
-            state = record();
-            CHECK(state.generation == generation + 1);
-            CHECK(state.read_index == 0);
-            CHECK(state.last_reset == KHAOZ_RENDER_RESET_RESIZE);
+            fixture.record();
+            const auto& upload = *fixture.upload;
+            const auto handles = [&] {
+                const auto* motion = upload.motion();
+                REQUIRE(motion != nullptr);
+                return std::array{motion->frame.buffer().id(), motion->slots.storage.borrow().id(),
+                                  motion->transforms.borrow().id()};
+            };
+            const auto live = handles();
+            for (const auto handle : live)
+                REQUIRE(handle != 0);
+            REQUIRE(upload.motion()->capacity >= rows.size());
+            ++packet.view.frame_index;
+            packet.quality.flags = 0;
+            fixture.probe->refuse = true;
+            fixture.record();
+            CHECK(handles() == live);
+            fixture.probe->refuse = false;
+            fixture.record();
+            CHECK(upload.motion() == nullptr);
             ++packet.view.frame_index;
             packet.quality.flags = KHAOZ_RENDER_QUALITY_MOTION;
-            state = record();
-            CHECK(state.allocated == 0);
-            CHECK(state.resolve_index == -1);
-            CHECK(state.generation == generation + 2);
+            fixture.record();
+            const auto fresh = handles();
+            for (std::size_t i = 0; i < fresh.size(); ++i) {
+                CHECK(fresh[i] != 0);
+                CHECK(fresh[i] != live[i]);
+            }
         }
         host.verify_and_close();
     }

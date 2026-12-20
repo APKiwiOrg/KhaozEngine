@@ -36,8 +36,12 @@ void temporal_history::prepare(gfx::device gpu, const temporal_frame& frame,
         index_ = -1;
     } else if (frame.resolve()) {
         const auto extent = [](int32_t n) { return static_cast<uint32_t>(std::max(1, n)); };
-        const history_extent size{extent(diagnostics.display_width), extent(diagnostics.display_height),
-                                  extent(diagnostics.internal_width), extent(diagnostics.internal_height), primary.hdr};
+        const history_extent size{extent(diagnostics.display_width),
+                                  extent(diagnostics.display_height),
+                                  extent(diagnostics.internal_width),
+                                  extent(diagnostics.internal_height),
+                                  gpu.borrow().id(),
+                                  primary.settings.history_detail};
         if (!targets_ || targets_->extent != size) {
             targets_ = std::make_shared<targets>(gpu, size);
             ++generation_;

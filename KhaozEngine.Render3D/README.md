@@ -47,7 +47,10 @@ view or viewport in the same `Begin`. It keeps the primary temporal state and di
 It activates jitter and a single-sample motion target. An MSAA request then resolves to FXAA. The first
 view fixes the jitter sequence, debug mode and primary dimensions. Each later view uses its own camera
 and internal size with that frame's previous view. `LastTemporalDiagnostics` reports the first view's
-jitter, submitted keys, collisions and reset state. The motion view needs no resolve history textures.
+jitter, submitted keys, collisions and reset state. A dropped or refused preparation leaves camera
+history intact. Eligible draws still supply the previous transforms at the next active `Begin`,
+even if motion turned off after submission. A successful motion-off record releases the GPU motion
+buffers. The motion view needs no resolve history textures.
 Temporal anti-aliasing and the other debug views still raise `FeatureUnported` at record.
 Create, prepare, record and dispose the native scene on the same thread. The host owns the device,
 command list, framebuffer and submission. If managed draws follow on the same list, rebind the

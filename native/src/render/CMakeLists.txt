@@ -113,7 +113,7 @@ if(BUILD_TESTING)
             set(portable PORTABLE "${PROJECT_BINARY_DIR}/gpu-ctest/CTestTestfile.cmake")
         endif()
 
-        khaoz_add_doctest(render.Device.TargetPipelines 5 ${portable} --test-suite=RenderTargetPipelines)
+        khaoz_add_doctest(render.Device.TargetPipelines 6 ${portable} --test-suite=RenderTargetPipelines)
         khaoz_add_doctest(render.Device.MaterialGenerations 2 ${portable} --test-suite=RenderMaterialGenerations)
         khaoz_add_doctest(render.Device.RecordingPass 4 ${portable} --test-suite=RenderRecordingPass)
         khaoz_add_doctest(render.Device.PointCasterIndex 1 ${portable} --test-suite=RenderPointCasterIndex)
@@ -125,7 +125,7 @@ if(BUILD_TESTING)
         set_tests_properties(render.Device.Assets PROPERTIES LABELS gpu-driver)
         khaoz_add_doctest(render.Device.Lifetime 8 ${portable} --test-suite=RenderDevice)
         khaoz_add_doctest(render.Device.FramePacket 18 ${portable} --test-suite=RenderPacket)
-        khaoz_add_doctest(render.Device.FrameStorage 2 ${portable} TARGET khaoz_render_frame_storage_tests
+        khaoz_add_doctest(render.Device.FrameStorage 3 ${portable} TARGET khaoz_render_frame_storage_tests
             --test-suite=RenderFrameStorage)
         khaoz_add_doctest(render.Device.Gfx 6 ${portable} --test-suite=RenderGfx)
         khaoz_add_doctest(render.Device.Programs 7 ${portable} --test-suite=RenderPrograms)

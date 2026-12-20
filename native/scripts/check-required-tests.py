@@ -120,6 +120,9 @@ P4_POST_CASES = {
 P4_MOTION_CASES = {
     f'KhaozEngine.Tests.Gpu.NativeRendererMotionTests.MotionMatchesTheFirstViewAndSubmittedKeys(sceneName: "{scene}")'
     for scene in ("rigid", "camera", "cut", "rebase", "resize", "repeat", "toggle")
+} | {
+    f'KhaozEngine.Tests.Gpu.NativeRendererMotionTests.PreviousMotionFollowsSubmissionAcrossASkippedView(middle: "{middle}")'
+    for middle in ("active", "disabled", "refused")
 }
 EFFECTS_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererScreenEffectsTests."
 P4_EFFECTS_CASES = {

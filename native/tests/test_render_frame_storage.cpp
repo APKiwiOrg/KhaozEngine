@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <new>
+#include <span>
 #include <vector>
 
 namespace {
@@ -22,6 +23,7 @@ enum class allocation_match_mode : std::uint8_t {
 };
 thread_local allocation_match_mode fail_mode{allocation_match_mode::exact};
 thread_local std::size_t watched_count{};
+thread_local std::size_t released_count{};
 
 struct packet_fixture {
     khaoz_render_packet_header header{KHAOZ_RENDER_PACKET_VERSION, sizeof(header), sizeof(packet_fixture), 3};
@@ -136,6 +138,8 @@ void* operator new(std::size_t size) {
 }
 
 void operator delete(void* memory) noexcept {
+    if (watch_allocations && memory != nullptr)
+        ++released_count;
     if (auto found = std::ranges::find(allocations, memory); found != allocations.end())
         *found = nullptr;
     // NOLINTNEXTLINE(cppcoreguidelines-avoid-malloc): Match this executable's replacement allocation.
@@ -274,4 +278,40 @@ TEST_CASE("FailedPrepareLeavesTheLastSuccessfulFramePublished" * doctest::test_s
     CHECK_FALSE(tracking_overflow);
     CHECK(watched_count == 0);
     CHECK(std::ranges::all_of(allocations, [](auto* memory) { return memory == nullptr; }));
+}
+
+TEST_CASE("WarmKeyedFramesReuseMotionEntries" * doctest::test_suite("RenderFrameStorage")) {
+    using namespace khaoz::render;
+    prepared_frame_storage frames;
+    frame_packet packet;
+    packet.view.internal_width = packet.view.internal_height = 16;
+    packet.quality.flags = KHAOZ_RENDER_QUALITY_MOTION;
+    packet.temporal.active_at_begin = 1;
+    std::array<khaoz_render_rigid_instance, 4> rows{};
+    rows[0].motion_key = rows[3].motion_key = 1;
+    rows[1].motion_key = 2;
+    rows[2].motion_key = UINT64_C(0x100000000);
+    rows[3].transform[12] = 7.0F;
+    packet.rigid = std::as_bytes(std::span{rows});
+    packet.results.rigid_instance_count = 4;
+    const auto record = [&] {
+        ++packet.view.frame_index;
+        frames.prepare(packet, KHAOZ_GPU_BACKEND_VULKAN);
+        frames.note_recorded();
+    };
+    record();
+    record();
+    record();
+    rows[1].motion_key = 5;
+    watched_count = released_count = 0;
+    watch_allocations = true;
+    record();
+    watch_allocations = false;
+    CHECK(watched_count == 0);
+    CHECK(released_count == 0);
+    const auto& image = frames.current().images.motion;
+    REQUIRE(image.transforms.size() == 3);
+    CHECK(image.transforms[0][12] == 7.0F);
+    CHECK(image.slots[1] == -1.0F);
+    CHECK(frames.current().temporal.primary.diagnostics.collisions == 1);
 }

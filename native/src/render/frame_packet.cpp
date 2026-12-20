@@ -408,27 +408,12 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_m
 void prepared_frame_storage::prepare(const frame_packet& packet, khaoz_gpu_backend backend, mesh_material_lookup lookup,
                                      bool grade_resolved) {
     packet.pack(staging_, backend, lookup, previous_, last_ ? &*last_ : nullptr);
-    auto& temporal = staging_.temporal;
-    if (interrupted_ && temporal.resolve() && temporal.primary.previous) {
-        temporal.primary.previous.reset();
-        temporal.primary.diagnostics.history_valid = 0;
-        temporal.primary.diagnostics.last_reset = KHAOZ_RENDER_RESET_RESIZE;
-    }
     submissions_.prepare(packet, staging_);
     if (!grade_resolved)
         staging_.images.tone[3] = 0.0F;
     static_assert(std::is_nothrow_swappable_v<prepared_frame>);
     std::swap(live_, staging_);
     previous_ = live_.images.transition.prepared;
-    // Dropping a preparation can invalidate the history without publishing its replacement images.
-    if (last_ && last_->resolves && live_.temporal.first) {
-        const auto& next = live_.temporal.primary;
-        const auto& a = last_->view;
-        const auto& b = next.view;
-        interrupted_ |= !next.resolves || next.hdr != last_->hdr || a.internal_width != b.internal_width ||
-                        a.internal_height != b.internal_height || a.display_width != b.display_width ||
-                        a.display_height != b.display_height;
-    }
 }
 
 } // namespace khaoz::render

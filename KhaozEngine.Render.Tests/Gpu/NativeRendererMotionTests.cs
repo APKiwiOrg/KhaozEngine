@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using KhaozEngine.Gpu;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Render3D;
 using static KhaozEngine.Native.Interop.khaoz_render_image_kind;
@@ -113,6 +114,85 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
             },
             compareUploads: Compare);
         CheckValidation(gpu.GpuDevice);
+    }
+
+    [NativeRendererCandidateTheory]
+    [InlineData("active")]
+    [InlineData("disabled")]
+    [InlineData("refused")]
+    public void PreviousMotionFollowsSubmissionAcrossASkippedView(string middle)
+    {
+        using var gpu = OpenCandidate();
+        const int width = 96, height = 64;
+        var device = gpu.GpuDevice;
+        Run(prepare: false);
+        Run(prepare: true);
+        CheckValidation(device);
+
+        void Run(bool prepare)
+        {
+            PairedRendererParity.Run(device, $"motion_skip_{middle}_{prepare}", width, height, scene =>
+            {
+                scene.Post.UseSmoothPreset();
+                scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
+                scene.Post.RenderScale = RenderScale.MatchViewport;
+                scene.Post.Background = BackgroundMode.Solid;
+                scene.Camera.Target = Vector3.Zero;
+                scene.Camera.OrthoSize = 8;
+                scene.DebugView = SceneDebugView.MotionVectors;
+                var mesh = scene.LoadMesh(MeshPrimitives.Box());
+                return frame =>
+                {
+                    if (frame == 1)
+                    {
+                        Draw(5, 1);
+                        if (middle != "active")
+                        {
+                            scene.DebugView = SceneDebugView.None;
+                            Draw(7, -1);
+                            if (middle == "refused") scene.DebugView = SceneDebugView.History;
+                        }
+                        if (prepare)
+                        {
+                            scene.PrepareFrame(width, height);
+                            if (middle == "refused" && scene.LastFrameRenderer == RendererKind.Native)
+                                Refuse(scene);
+                        }
+                        scene.DebugView = SceneDebugView.MotionVectors;
+                        scene.Begin();
+                    }
+                    Draw(5, frame * 2);
+                    if (middle != "active") Draw(7, -2);
+                };
+
+                void Draw(ulong key, float x) =>
+                    scene.Draw(new RigidInstanceDraw(mesh, Matrix4x4.CreateTranslation(x, 0, 0)) { Motion = MotionKey.From(key) });
+            }, output, compareGolden: false, frames: 2, compareEveryFrame: true,
+                compareUploads: (managed, native, trace) =>
+                {
+                    Compare(managed, native, trace);
+                    if (native.LastTemporalDiagnostics.FrameIndex != 3) return;
+                    Assert.True(native.LastTemporalDiagnostics.HistoryValid);
+                    Span<byte> table = stackalloc byte[64];
+                    Assert.Equal(table.Length, native.CopyNativePackedImage(KHAOZ_RENDER_IMAGE_MOTION_TRANSFORMS, table));
+                    Assert.Equal(1f, MemoryMarshal.Read<Matrix4x4>(table).M41);
+                });
+        }
+
+        void Refuse(Scene3D scene)
+        {
+            using var texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
+                width, height, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
+            using var target = device.Factory.CreateFramebuffer(null, texture);
+            using var commands = device.Factory.CreateCommandList();
+            using (GpuRecording.Open(device, commands, nameof(PreviousMotionFollowsSubmissionAcrossASkippedView)))
+            {
+                Assert.False(scene.TryRecordNativeFrame(commands, width, height, target, out var failure));
+                var refusal = failure.ToException();
+                Assert.Equal(NativeRendererRefusal.FeatureUnported, refusal.Reason);
+                Assert.Equal(NativeRendererFeature.DebugView, refusal.Feature);
+            }
+        }
     }
 
     static void Compare(Scene3D managed, Scene3D native, RecordingGpuCommandList trace)

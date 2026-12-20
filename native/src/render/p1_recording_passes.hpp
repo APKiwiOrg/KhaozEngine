@@ -2,6 +2,8 @@
 
 #include "recording_pass.hpp"
 
+#include <memory>
+
 namespace khaoz::render {
 
 class directional_shadow_pass;
@@ -30,20 +32,33 @@ template <uint32_t Bytes> class pass_uniform {
     gfx::owned_handle<gfx::object_kind::buffer> buffer_;
 };
 
+struct motion_buffers {
+    pass_uniform<sizeof(motion_images::frame)> frame;
+    p1_vertex_buffer slots{sizeof(float), 256};
+    gfx::owned_handle<gfx::object_kind::buffer> transforms;
+    uint32_t capacity{};
+
+    void abandon() noexcept;
+};
+
 struct p1_frame_upload final : recording_pass {
     p1_frame_upload() : recording_pass(recording_slot::frame_begin) {}
 
     pass_access access(const pass_context&) const override { return {}; }
     void prepare(pass_context& context) override;
     void record(pass_context& context) override;
+    void publish() noexcept override;
+    void discard() noexcept override;
     void abandon() noexcept override;
+    [[nodiscard]] const motion_buffers* motion() const noexcept { return replace_ ? pending_.get() : live_.get(); }
 
     pass_uniform<sizeof(packed_frame_images::final)> blit;
     p1_vertex_buffer instances{sizeof(rigid_image), 64};
-    pass_uniform<sizeof(motion_images::frame)> motion_frame;
-    p1_vertex_buffer motion_slots{sizeof(float), 256};
-    gfx::owned_handle<gfx::object_kind::buffer> previous_transforms;
-    uint32_t previous_capacity{};
+
+  private:
+    std::unique_ptr<motion_buffers> live_;
+    std::unique_ptr<motion_buffers> pending_;
+    bool replace_{};
 };
 
 class p1_opaque final : public recording_pass {

@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <stdexcept>
+#include <utility>
 
 namespace khaoz::render {
 namespace {
@@ -72,16 +73,23 @@ void p1_frame_upload::prepare(pass_context& context) {
     blit.ensure(gpu);
     const auto& images = context.frame.images;
     instances.ensure(gpu, static_cast<uint32_t>(images.rigid.images.size()));
-    if (!images.has_motion)
+    if (!images.has_motion) {
+        replace_ = live_ != nullptr;
         return;
-    motion_frame.ensure(gpu);
-    motion_slots.ensure(gpu, static_cast<uint32_t>(images.motion.slots.size()));
-    const auto count = static_cast<uint32_t>(images.motion.transforms.size());
-    if (previous_capacity == 0 || count > previous_capacity) {
-        const auto capacity = std::max({64U, count, std::min(UINT32_MAX / 64U, previous_capacity * 2U)});
-        previous_transforms = gpu.create_buffer(capacity * 64U, gfx::buffer_usage::structured_read);
-        previous_capacity = capacity;
     }
+    const auto slots = static_cast<uint32_t>(images.motion.slots.size());
+    const auto count = static_cast<uint32_t>(images.motion.transforms.size());
+    if (live_ && slots <= live_->slots.capacity && count <= live_->capacity)
+        return;
+    const auto old_slots = live_ ? live_->slots.capacity : 0U;
+    const auto old_count = live_ ? live_->capacity : 0U;
+    const auto grow = [](uint32_t old, uint32_t needed) { return needed <= old ? old : std::max(needed, old * 2U); };
+    pending_ = std::make_unique<motion_buffers>();
+    pending_->frame.ensure(gpu);
+    pending_->slots.ensure(gpu, grow(old_slots, slots));
+    pending_->capacity = std::max(64U, grow(old_count, count));
+    pending_->transforms = gpu.create_buffer(pending_->capacity * 64U, gfx::buffer_usage::structured_read);
+    replace_ = true;
 }
 
 void p1_frame_upload::record(pass_context& context) {
@@ -90,20 +98,39 @@ void p1_frame_upload::record(pass_context& context) {
     if (!images.rigid.images.empty())
         upload(context.commands, instances.storage.borrow(), images.rigid.images);
     if (images.has_motion) {
-        upload(context.commands, motion_frame.buffer(), images.motion.frame);
+        const auto& buffers = *motion();
+        upload(context.commands, buffers.frame.buffer(), images.motion.frame);
         if (!images.motion.slots.empty())
-            upload(context.commands, motion_slots.storage.borrow(), images.motion.slots);
+            upload(context.commands, buffers.slots.storage.borrow(), images.motion.slots);
         if (!images.motion.transforms.empty())
-            upload(context.commands, previous_transforms.borrow(), images.motion.transforms);
+            upload(context.commands, buffers.transforms.borrow(), images.motion.transforms);
     }
+}
+
+void p1_frame_upload::publish() noexcept {
+    if (replace_)
+        live_ = std::move(pending_);
+    replace_ = false;
+}
+
+void p1_frame_upload::discard() noexcept {
+    pending_.reset();
+    replace_ = false;
+}
+
+void motion_buffers::abandon() noexcept {
+    frame.abandon();
+    slots.storage.abandon();
+    transforms.abandon();
 }
 
 void p1_frame_upload::abandon() noexcept {
     blit.abandon();
     instances.storage.abandon();
-    motion_frame.abandon();
-    motion_slots.storage.abandon();
-    previous_transforms.abandon();
+    if (live_)
+        live_->abandon();
+    if (pending_)
+        pending_->abandon();
 }
 
 pass_access p1_opaque::access(const pass_context& context) const {
@@ -147,10 +174,10 @@ void p1_opaque::prepare(pass_context& context) {
                                          output.lit_visibility ? "visibility4" : ""};
     pipeline_ = &context.pipeline(request, desc, renderer.rigid.layout(renderer.programs));
     if (output.motion) {
-        const gfx::resource_binding transforms{buffers_.previous_transforms.borrow().id(), 0,
-                                               buffers_.previous_capacity * 64U};
+        const auto& motion_upload = *buffers_.motion();
+        const gfx::resource_binding transforms{motion_upload.transforms.borrow().id(), 0, motion_upload.capacity * 64U};
         motion_set_ = context.targets.resource_set("model.rigid-motion", pipeline_->layout(1),
-                                                   std::array{buffers_.motion_frame.binding(), transforms});
+                                                   std::array{motion_upload.frame.binding(), transforms});
     }
 
     std::array<gfx::texture_handle, frame_target_layout::max_color_count> colors{};
@@ -215,7 +242,7 @@ void p1_opaque::draw_rigid(pass_context& context) const {
         commands.set_vertex_buffer(1, buffers_.instances.storage.borrow());
         if (context.frame.images.has_motion) {
             commands.set_resource_set(1, motion_set_);
-            commands.set_vertex_buffer(2, buffers_.motion_slots.storage.borrow());
+            commands.set_vertex_buffer(2, buffers_.motion()->slots.storage.borrow());
         }
         commands.set_index_buffer(mesh->indices, mesh->index_format);
         uint32_t start = 0;

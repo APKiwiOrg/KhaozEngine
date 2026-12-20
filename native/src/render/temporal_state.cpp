@@ -4,8 +4,10 @@
 #include "frame_packet.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstring>
+#include <utility>
 
 namespace khaoz::render {
 namespace {
@@ -133,22 +135,70 @@ void temporal_frame::latch(const frame_packet& packet, khaoz_render_frame_view& 
     }
 }
 
-uint32_t motion_submissions::collect(generation& output, std::span<const std::byte> rows) {
-    uint32_t submitted = 0;
+namespace {
+
+constexpr auto row_bytes = sizeof(khaoz_render_rigid_instance);
+
+bool eligible(const khaoz_render_rigid_instance& row) noexcept {
+    return row.motion_key != 0 && (row.flags & KHAOZ_RENDER_RIGID_SHADOW_ONLY) == 0 &&
+           (row.flags & KHAOZ_RENDER_RIGID_SKIP_MOTION_WRITE) == 0;
+}
+
+} // namespace
+
+uint32_t motion_submissions::generation::reserve(std::span<const std::byte> rows) {
+    uint32_t count = 0;
     while (!rows.empty()) {
         khaoz_render_rigid_instance row{};
-        std::memcpy(&row, rows.data(), sizeof(row));
-        rows = rows.subspan(sizeof(row));
-        if (row.motion_key == 0 || (row.flags & KHAOZ_RENDER_RIGID_SHADOW_ONLY) != 0 ||
-            (row.flags & KHAOZ_RENDER_RIGID_SKIP_MOTION_WRITE) != 0)
+        std::memcpy(&row, rows.data(), row_bytes);
+        rows = rows.subspan(row_bytes);
+        count += static_cast<uint32_t>(eligible(row));
+    }
+    if (count > entries_.size())
+        entries_.resize(count);
+    const auto buckets = count == 0 ? 0U : std::bit_ceil(std::size_t{count} * 2);
+    if (buckets > buckets_.size())
+        buckets_.resize(buckets);
+    return count;
+}
+
+std::size_t motion_submissions::generation::bucket(uint64_t key) const noexcept {
+    auto slot = frame_key_bucket(key, mask_);
+    while (buckets_[slot] != UINT32_MAX && entries_[buckets_[slot]].key != key)
+        slot = (slot + 1) & mask_;
+    return slot;
+}
+
+const motion_submissions::pose* motion_submissions::generation::find(uint64_t key) const noexcept {
+    if (used_ == 0 || key == 0)
+        return nullptr;
+    const auto index = buckets_[bucket(key)];
+    return index == UINT32_MAX ? nullptr : &entries_[index];
+}
+
+void motion_submissions::generation::collect(std::span<const std::byte> rows, uint32_t count) noexcept {
+    used_ = 0;
+    if (count == 0)
+        return;
+    const auto buckets = std::bit_ceil(std::size_t{count} * 2);
+    mask_ = buckets - 1;
+    std::fill_n(buckets_.begin(), buckets, UINT32_MAX);
+    while (!rows.empty()) {
+        khaoz_render_rigid_instance row{};
+        std::memcpy(&row, rows.data(), row_bytes);
+        rows = rows.subspan(row_bytes);
+        if (!eligible(row))
             continue;
-        ++submitted;
-        auto& item = output[row.motion_key];
+        auto& index = buckets_[bucket(row.motion_key)];
+        if (index == UINT32_MAX) {
+            index = used_++;
+            entries_[index].key = row.motion_key;
+        }
+        auto& item = entries_[index];
         std::ranges::copy(row.transform, item.world.begin());
         item.anchored = (row.flags & KHAOZ_RENDER_RIGID_ANCHORED) != 0;
         item.anchor = {row.anchor_x, row.anchor_y, row.anchor_z};
     }
-    return submitted;
 }
 
 void motion_submissions::prepare(const frame_packet& packet, prepared_frame& frame) {
@@ -158,50 +208,56 @@ void motion_submissions::prepare(const frame_packet& packet, prepared_frame& fra
     auto& motion = frame.images.motion;
     motion.slots.clear();
     motion.transforms.clear();
-    pending_.clear();
-    const auto count = state.active() ? collect(pending_, packet.rigid) : 0U;
-    if (state.first && state.active()) {
-        d.keyed_rigid = count;
-        d.collisions = count - static_cast<uint32_t>(pending_.size());
-    }
+    const auto& keys = frame.images.rigid.motion_keys;
     const bool advance = index_ != view.frame_index;
-    const bool carry = packet.temporal.active_at_begin != 0 && index_ &&
-                       static_cast<uint64_t>(*index_) + 1U == static_cast<uint64_t>(view.frame_index);
-    generation missed;
-    if (advance && packet.temporal.active_at_begin != 0 && !packet.previous_rigid.empty())
-        collect(missed, packet.previous_rigid);
-    auto& incoming = carry && packet.previous_rigid.empty() ? current_ : missed;
+    const bool swap_at_begin = packet.temporal.active_at_begin != 0;
+    const auto replay = advance && swap_at_begin ? packet.previous_rigid : std::span<const std::byte>{};
+
+    // Finish all growth before overwriting the submissions of a still-recordable packet.
+    motion.slots.reserve(keys.size());
+    motion.transforms.reserve(keys.size());
+    const auto count = state.active() ? pending_.reserve(packet.rigid) : 0U;
+    const auto missed = replay_.reserve(replay);
+    pending_.collect(packet.rigid, count);
+    replay_.collect(replay, missed);
+    prepared_index_ = view.frame_index;
+    carry_ = swap_at_begin && replay.empty() && index_ &&
+             static_cast<uint64_t>(*index_) + 1U == static_cast<uint64_t>(view.frame_index);
+    if (!state.active())
+        return;
+    if (state.first) {
+        d.keyed_rigid = count;
+        d.collisions = count - pending_.size();
+    }
+    const auto& incoming = carry_ ? current_ : replay_;
     const auto& prior = advance ? incoming : previous_;
-    if (state.active()) {
-        const auto& previous = state.primary.previous;
-        std::ranges::copy(view.view_projection, motion.frame.begin());
-        std::ranges::copy(previous ? previous->view_projection : view.view_projection, motion.frame.begin() + 16);
-        motion.frame[32] = previous ? 1.0F : 0.0F;
-        const auto& keys = frame.images.rigid.motion_keys;
-        motion.slots.reserve(keys.size());
-        motion.transforms.reserve(keys.size());
-        for (const auto key : keys) {
-            const auto found = prior.find(key);
-            if (!previous || found == prior.end()) {
-                motion.slots.push_back(-1.0F);
-                continue;
-            }
-            motion.slots.push_back(static_cast<float>(motion.transforms.size()));
-            const auto& source = found->second;
-            auto& world = motion.transforms.emplace_back(source.world);
-            for (std::size_t axis = 0; axis < 3; ++axis) {
-                const auto local = world[12 + axis];
-                const auto origin = view.render_origin[axis];
-                world[12 + axis] =
-                    source.anchored ? anchor_relative(source.anchor[axis], origin, local) : local - origin;
-            }
+    const auto& previous = state.primary.previous;
+    std::ranges::copy(view.view_projection, motion.frame.begin());
+    std::ranges::copy(previous ? previous->view_projection : view.view_projection, motion.frame.begin() + 16);
+    motion.frame[32] = previous ? 1.0F : 0.0F;
+    for (const auto key : keys) {
+        const auto* source = previous ? prior.find(key) : nullptr;
+        if (source == nullptr) {
+            motion.slots.push_back(-1.0F);
+            continue;
+        }
+        motion.slots.push_back(static_cast<float>(motion.transforms.size()));
+        auto& world = motion.transforms.emplace_back(source->world);
+        for (std::size_t axis = 0; axis < 3; ++axis) {
+            const auto local = world[12 + axis];
+            const auto origin = view.render_origin[axis];
+            world[12 + axis] = source->anchored ? anchor_relative(source->anchor[axis], origin, local) : local - origin;
         }
     }
-    if (advance) {
-        previous_.swap(incoming);
-        index_ = view.frame_index;
-    }
-    current_.swap(pending_);
+}
+
+void motion_submissions::note_recorded() noexcept {
+    if (!prepared_index_)
+        return;
+    if (index_ != prepared_index_)
+        std::swap(previous_, carry_ ? current_ : replay_);
+    std::swap(current_, pending_);
+    index_ = std::exchange(prepared_index_, std::nullopt);
 }
 
 uint32_t motion_images::bytes() const noexcept {

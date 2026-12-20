@@ -59,8 +59,8 @@ class prepared_frame_storage {
     void prepare(const frame_packet& packet, khaoz_gpu_backend backend, mesh_material_lookup lookup = {},
                  bool grade_resolved = false);
     void note_recorded() noexcept {
+        submissions_.note_recorded();
         last_ = live_.temporal.primary;
-        interrupted_ = false;
         previous_ = live_.images.transition.next;
         live_.images.transition.capture = false;
     }
@@ -72,7 +72,6 @@ class prepared_frame_storage {
     transition_history previous_;
     std::optional<temporal_latch> last_;
     motion_submissions submissions_;
-    bool interrupted_{};
 };
 
 bool read_frame_packet(const void* packet, uint32_t size, frame_packet& frame, khaoz_render_refusal& refusal) noexcept;

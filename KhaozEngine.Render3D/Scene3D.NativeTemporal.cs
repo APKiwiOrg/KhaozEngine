@@ -10,11 +10,19 @@ namespace KhaozEngine.Render3D;
 public sealed partial class Scene3D
 {
     bool _motionAtBegin, _nativeRecorded, _pendingNativeCut;
-    int _packetDrawCount;
+    int _packetDrawCount, _deliveredDrawCount;
+    bool _hasActiveMotionRows;
     HashSet<int>? _inactiveMotionRows;
     List<NativeRigidDraw>? _unpreparedRigid;
     Vector3 _preparedForward;
     long? _publishedTemporalFrame;
+
+    void NotePacketMotion(in RigidInstanceDraw draw)
+    {
+        if (draw.Motion.IsNone || draw.ShadowOnly || (_nativeRenderer is null && _managedFramePacket is null)) return;
+        if (TemporalActive) _hasActiveMotionRows = true;
+        else (_inactiveMotionRows ??= new()).Add(_instances.Items.Count - 1);
+    }
 
     void BeginPacketMotion()
     {
@@ -25,8 +33,8 @@ public sealed partial class Scene3D
         _motionAtBegin = TemporalActive;
         _unpreparedRigid?.Clear();
         var items = _instances.Items;
-        // Keys submitted after the last packet (including a Begin with no render) still seed this frame.
-        if (_motionAtBegin && items.Count != _packetDrawCount)
+        // Begin swaps all eligible submissions, even when the host skipped a prepared view or its record failed.
+        if (_motionAtBegin && _hasActiveMotionRows && items.Count != _deliveredDrawCount)
         {
             for (int i = 0; i < items.Count; i++)
             {
@@ -37,7 +45,8 @@ public sealed partial class Scene3D
             }
         }
         _inactiveMotionRows?.Clear();
-        _packetDrawCount = 0;
+        _hasActiveMotionRows = false;
+        _packetDrawCount = _deliveredDrawCount = 0;
     }
 
     khaoz_render_quality_flags TemporalQualityFlags()

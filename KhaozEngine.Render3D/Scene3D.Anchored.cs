@@ -81,8 +81,7 @@ public sealed partial class Scene3D
             throw StaleCoverage(stage.Owner.Request);
         bool cut = absolute.CutInsideInteriors && RelevantInteriorCut(absolute.Mesh, absolute.World);
         _instances.Add(in absolute, cut, anchored);
-        if (!draw.Motion.IsNone && !draw.ShadowOnly && !TemporalActive && (_nativeRenderer is not null || _managedFramePacket is not null))
-            (_inactiveMotionRows ??= new()).Add(_instances.Items.Count - 1);
+        NotePacketMotion(in draw);
         if (_nativeRenderer is null)
         {
             if (anchored is { } local && !draw.Motion.IsNone && !draw.ShadowOnly && TemporalActive)

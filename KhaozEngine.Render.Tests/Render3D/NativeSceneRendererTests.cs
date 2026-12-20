@@ -97,12 +97,18 @@ public sealed partial class NativeSceneRendererTests
 
     static void AssertFrame(IGpuDevice device)
     {
+        AssertAnchoredFrame(device, MotionKey.None);
+        AssertAnchoredFrame(device, MotionKey.From(5));
+    }
+
+    static void AssertAnchoredFrame(IGpuDevice device, MotionKey motion)
+    {
         using var texture = MakeTarget(device);
         using var target = device.Factory.CreateFramebuffer(null, texture);
         using var commands = device.Factory.CreateCommandList();
         using var scene = new Scene3D(device, target.Outputs, renderer: RendererKind.Native);
         var mesh = scene.LoadMesh(MeshPrimitives.Box());
-        var draw = new RigidInstanceDraw(mesh, Matrix4x4.CreateTranslation(.25f, 0, 2));
+        var draw = new RigidInstanceDraw(mesh, Matrix4x4.CreateTranslation(.25f, 0, 2)) { Motion = motion };
         var anchor = new RenderAnchor(16_777_217, 0, 0);
         scene.Begin();
         scene.DrawAnchored(in draw, anchor);

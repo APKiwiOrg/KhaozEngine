@@ -13,7 +13,8 @@ struct history_extent {
     uint32_t height;
     uint32_t internal_width;
     uint32_t internal_height;
-    bool hdr;
+    gfx::token device;
+    uint32_t detail;
     bool operator==(const history_extent&) const = default;
 };
 

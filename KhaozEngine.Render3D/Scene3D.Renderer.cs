@@ -57,7 +57,7 @@ public sealed partial class Scene3D
             Temporal = CaptureTemporalPacket(),
             DebugView = _frameViewLatchedThisFrame ? _frameDebugView : _debugView,
             PreviousRigid = _unpreparedRigid,
-            InactiveMotionRows = _inactiveMotionRows,
+            InactiveMotionRows = TemporalActive || _hasActiveMotionRows ? _inactiveMotionRows : null,
         };
 
     void CaptureManagedFrameDigest(int width, int height)
@@ -81,6 +81,7 @@ public sealed partial class Scene3D
             RecordManagedFrame(commands, width, height, target);
             _profiling?.ThrowIfFailed();
             _transitions.NoteFrameRecorded(_res);
+            _deliveredDrawCount = _packetDrawCount;
             return;
         }
 
@@ -129,6 +130,7 @@ public sealed partial class Scene3D
         failure = native.Record(commands, target, _retired);
         if (failure.Status != 0) return false;
         _nativeRecorded = true;
+        _deliveredDrawCount = _packetDrawCount;
         NativeEnvironmentPacket.PublishLighting(Post, in _preparedNativeEnvironment);
         PublishNativeFrameStats(failure.RecordResults);
         return true;

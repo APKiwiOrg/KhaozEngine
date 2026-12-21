@@ -82,6 +82,7 @@ set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/tests/tiles_format_replay.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_identity.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_lineage.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_tiles_contract.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_patch.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_live.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_catalog.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_regions.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_schema.cpp"
@@ -139,6 +140,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/tiles_format_replay.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_identity.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_lineage.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_contract.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_patch.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_live.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_catalog.cpp"
@@ -175,10 +177,11 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesCatalog 2 --test-suite=tiles_catalog)
     khaoz_add_doctest(worlddata.TilesLive 2 --test-suite=tiles_live)
     khaoz_add_doctest(worlddata.TilesLineage 4 --test-suite=tiles_lineage)
+    khaoz_add_doctest(worlddata.TilesContract 6 --test-suite=tiles_contract)
     khaoz_add_doctest(worlddata.TilesIdentity 5 --test-suite=tiles_identity)
     khaoz_add_doctest(worlddata.TilesPatch 8 --test-suite=tiles_patch)
     khaoz_add_doctest(worlddata.TilesFormat 6 --test-suite=tiles_format)
-    set_tests_properties(worlddata.TilesLineage worlddata.TilesIdentity worlddata.TilesFormat worlddata.TilesPatch worlddata.TilesLive worlddata.TilesCatalog worlddata.TilesManifest worlddata.TilesMetadata worlddata.TilesRegions worlddata.TilesSchema
+    set_tests_properties(worlddata.TilesContract worlddata.TilesLineage worlddata.TilesIdentity worlddata.TilesFormat worlddata.TilesPatch worlddata.TilesLive worlddata.TilesCatalog worlddata.TilesManifest worlddata.TilesMetadata worlddata.TilesRegions worlddata.TilesSchema
                          PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     khaoz_add_doctest(worlddata.TilesWire 5 --test-suite=tiles_wire)
 

@@ -1930,6 +1930,54 @@ Acceptance reads all five remaining channels and returns the normalized normal,
 root position, model index, scale, yaw and rank. The caller clips to its area,
 samples the surface, notifies observers and builds instance matrices.
 
+### Tile region read interface v1
+
+[`khaoz/worlddata/tiles_read.hpp`](src/worlddata/include/khaoz/worlddata/tiles_read.hpp)
+declares the internal C++ contract alongside the terrain reader in `khaoz/worlddata/read.hpp`.
+The [worked reader](tests/test_tiles_contract.cpp) consumes example rows. The read, cache
+and lattice operations have declarations only. There is no renderer C export or change to
+the managed TileWorld routes.
+
+`read_region_products` takes a single version lease and a request for signed region
+`(rx, rz)`, plane, channel mask, expected document lineage and exact catalog binding.
+Before any lookup, including a cache hit, the contract requires a complete resident
+publication of the right family, lineage and binding. A zero mask or unknown bit is
+invalid. A refusal identifies the request, reason and offending block key when present.
+An absent plane, missing target, wrong family, wrong lineage, incomplete coverage,
+wrong catalog, managed-only input and reentry have distinct reasons. Failure clears
+every slot in the caller's fixed `tile_region_products` aggregate.
+
+Each requested slot independently retains an immutable channel and all storage behind
+its spans. Disabled slots are empty. Keep the handle while using any row or text.
+Retiring masked channels or destroying the document leaves retained handles valid.
+Products never own a version. The reader contract allows no callbacks or steady-state
+allocation. Use each channel's generation for reuse. Stamp every inspected block,
+including selectors, competing owners, never-present inputs and removal tombstones.
+Change sets distinguish removal from modification and residency from edits.
+
+A region covers 64 by 64 tiles. Its signed integer tile origin and float32 metres per
+tile define the local frame. East is +X, up is +Y and north is negative world Z.
+Subtract origins in widened integer arithmetic before float conversion and scaling.
+Keep Y absolute in metres. Use corners directly and average the two endpoint positions
+for an edge midpoint. For a distant anchor add half the rotated footprint to the raw
+tile delta before scaling. Legacy world-space queries retain their own arithmetic.
+
+| Mask | Rows and indexing |
+| --- | --- |
+| Height 1 | 67 by 67 corners from -1 through 65, core 0 through 64. Read `(z+1)*67+x+1` for a corner or axial normal tap. Legacy height uses signed 16-bit centimetres and float32 metres. Strict availability distinguishes a resolved owner, a missing owner and a known unloaded blocker. Preserve source plane, source centimetres, authorship and up to four unique inspected regions in owner, west, south, southwest order. A miss names the primary owner unless a known unloaded candidate blocked the search. |
+| Ground 2 | 66 by 66 cells from -1 through 64 at `(z+1)*66+x+1`. Underlay and overlay are lookup keys. Keep settings, authored shape, raw rotation, effective cut, split and drawability. A diagonal still forces the split without an overlay. Slice the triangle span by element offset and count. Each triangle has ordered A/B/C lattice labels and local positions, overlay flag, source tile and ordinal. Void cells have zero triangles. Request a neighbour on the same lease for taps past either halo. |
+| Walk 4 | One descriptor per source region, plane, anchor object and surface slot. Keep original ordinals through holes, signed 64-bit object id, archetype lookup key, anchor tile, rotated dimensions in tiles, effective local bounds, local and legacy planar positions, anchor Y, local height and absolute top in metres, yaw cosine and sine, roof and validity. Stamp all anchor height samples even outside reach. |
+| Reach 8 | Ordered unique references to `(rx, rz, plane, object_slot, surface_slot)`. Resolve Walk on the same lease and deduplicate that tuple across windows. An overhanging deck belongs to its source. Stamp catalog reach, missing selectors and every candidate dependency. Test exact intersection inside a conservative neighbourhood. Without a proven bound, stamp complete membership and scan sparse residents. |
+| Water 16 | Each region-clipped body carries absolute float32 surface Y in metres and a rectangle offset and count in elements. Signed world-tile rectangles use x, z, width and height with exclusive far edges. Stamp drawable ground, underlay material and every rim tap across seams. |
+| Materials 32 | Binary search sorted lookup keys. The editable record id is separate. Rows carry kind, name, color, texture paths, source name and file provenance, scale, relief, feather, anti-tiling, steep companion and threshold presence. Catalog value edits leave id-only Ground reusable. |
+
+Materials and Walk each own literal UTF-16LE bytes. A text range has a presence flag
+and zero-based byte offset and length, with no terminator. Absence requires two zeros.
+Present empty text has zero length and a valid offset. Check both values for evenness
+and their widened sum against the span size before dividing by two for code units.
+World data owns shared geometry, collision-facing bounds and source residency. The
+renderer owns mesh packing, LOD, water optics, render residency and job scheduling.
+
 ## Managed loader
 
 `NativeLibraryGate` probes the app-local `runtimes/<rid>/native` asset first. On glibc Linux it

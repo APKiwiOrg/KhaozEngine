@@ -23,5 +23,6 @@ worlddata.TilesLive
 worlddata.TilesPatch
 worlddata.TilesFormat
 worlddata.TilesLineage
+worlddata.TilesContract
 worlddata.TilesIdentity
 worlddata.TilesTrace

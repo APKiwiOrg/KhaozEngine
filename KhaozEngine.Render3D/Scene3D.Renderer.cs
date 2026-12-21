@@ -1,5 +1,4 @@
 using System;
-using System.Numerics;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
 using KhaozEngine.Native.Interop;
@@ -13,11 +12,7 @@ public sealed partial class Scene3D
     readonly NativeSceneRenderer? _nativeRenderer;
     NativeFramePacketWriter? _managedFramePacket;
     khaoz_render_environment_settings _preparedNativeEnvironment;
-    float _preparedCameraAspect;
-    FrameView _preparedFrameView;
     IIsoCamera3D? _preparedOriginCamera;
-    bool _preparedResolveThisRender;
-    bool _preparedInternalChainKept;
 
     /// <summary>The renderer that last attempted recording, including a native refusal, or null before recording.</summary>
     public RendererKind? LastFrameRenderer { get; private set; }
@@ -98,87 +93,55 @@ public sealed partial class Scene3D
     void PrepareNativeFrame(NativeSceneRenderer native, int width, int height)
     {
         native.RequireOwnerThread();
-        if (_framePrepared && !_nativeRecorded)
+        if (_viewRecordedThisFrame)
+        {
+            native.NoteViewport(width, height);
+            return;
+        }
+        if (_framePrepared)
         {
             native.RequirePreparedViewport(_framePrepared, width, height);
             return;
         }
 
         RequireClosedForPreparation();
-        bool first = !_frameViewLatchedThisFrame;
-        _framePrepared = false;
-        _preparedOriginCamera = null;
-        float savedAspect = Camera.AspectRatio;
-        float proposedAspect = (float)width / height;
-        IIsoCamera3D preparedCamera = ActiveCamera;
-        IRenderOriginAware? preparedOriginCamera = preparedCamera as IRenderOriginAware;
-        Vector3 savedCameraOrigin = preparedOriginCamera?.RenderOrigin ?? default;
-        IRenderOriginAware? savedLastOriginCamera = _lastOriginCamera;
-        FrameView savedFrameView = _currentFrameView;
-        bool savedFrameResolves = _frameResolves;
-        bool savedResolveThisRender = _resolveThisRender;
-        bool savedInternalChainKept = _internalChainKept;
-        int savedLatchedDisplayWidth = _latchedDisplayWidth;
-        int savedLatchedDisplayHeight = _latchedDisplayHeight;
-        bool savedFrameHasDisplayArea = _frameHasDisplayArea;
-        bool prepared = false;
+        var saved = new NativeViewState(this, ActiveCamera);
         try
         {
-            LatchResolveForRender();
-            var (internalWidth, internalHeight) = ComputeTargetSize(Post, width, height);
-            Camera.AspectRatio = proposedAspect;
-            LatchFrameViewAtSize(width, height, internalWidth, internalHeight);
-            var inputs = FramePacketInputs(width, height);
-            var (settings, features) = CaptureNativeFrameSettings(width, height);
-            var visibility = CapturePacketVisibility();
-            var clusters = CaptureNativePointClusterView();
-            var effects = CaptureScreenEffects();
-            var look = PacketGradeLook;
-            native.Assets.PrepareGradeLook(look?.PacketKey ?? 0, look, _retired);
-            native.Prepare(in _currentFrameView, in inputs, _instances.Items, visibility, in settings,
-                features, CollectionsMarshal.AsSpan(_lineVerts), CollectionsMarshal.AsSpan(_lights),
-                clusters, effects);
-            _preparedNativeEnvironment = settings.Environment;
-            _preparedCameraAspect = proposedAspect;
-            _preparedFrameView = _currentFrameView;
-            _preparedOriginCamera = preparedOriginCamera is not null ? preparedCamera : null;
-            _preparedResolveThisRender = _resolveThisRender;
-            _preparedInternalChainKept = _internalChainKept;
-            prepared = true;
+            CaptureNativeView(native, width, height, in saved, first: true);
         }
         catch
         {
-            _frameResolves = savedFrameResolves;
-            _resolveThisRender = savedResolveThisRender;
-            _internalChainKept = savedInternalChainKept;
-            _latchedDisplayWidth = savedLatchedDisplayWidth;
-            _latchedDisplayHeight = savedLatchedDisplayHeight;
-            _frameHasDisplayArea = savedFrameHasDisplayArea;
-            if (first) ReleaseFrameViewLatch();
+            saved.Restore(this);
             throw;
         }
-        finally
-        {
-            // Keep managed first-preparation sizing for Camera.AspectRatio while restoring later views
-            // and every view's RenderOrigin until recording succeeds.
-            if (!prepared || !first)
-            {
-                Camera.AspectRatio = savedAspect;
-                _currentFrameView = savedFrameView;
-                _resolveThisRender = savedResolveThisRender;
-                _internalChainKept = savedInternalChainKept;
-            }
-            if (preparedOriginCamera is not null) preparedOriginCamera.RenderOrigin = savedCameraOrigin;
-            _lastOriginCamera = savedLastOriginCamera;
-        }
-        if (first)
-        {
-            _pendingNativeCut = _cameraCutRequested;
-            _cameraCutRequested = false;
-        }
-        _packetDrawCount = _instances.Items.Count;
-        _nativeRecorded = false;
+        _pendingNativeCut = _cameraCutRequested;
+        _cameraCutRequested = false;
         _framePrepared = true;
+    }
+
+    void CaptureNativeView(NativeSceneRenderer native, int width, int height, in NativeViewState saved, bool first)
+    {
+        IIsoCamera3D camera = ActiveCamera;
+        LatchResolveForRender();
+        var (internalWidth, internalHeight) = ComputeTargetSize(Post, width, height);
+        Camera.AspectRatio = (float)width / height;
+        LatchFrameViewAtSize(width, height, internalWidth, internalHeight);
+        var inputs = FramePacketInputs(width, height);
+        var (settings, features) = CaptureNativeFrameSettings(width, height);
+        var visibility = CapturePacketVisibility();
+        var clusters = CaptureNativePointClusterView();
+        var effects = CaptureScreenEffects();
+        // Managed pushes the origin onto the camera only while drawing, so a first view hands it back before native claims the frame.
+        if (first) saved.ReturnOrigin(this);
+        var look = PacketGradeLook;
+        native.Assets.PrepareGradeLook(look?.PacketKey ?? 0, look, _retired);
+        native.Prepare(in _currentFrameView, in inputs, _instances.Items, visibility, in settings,
+            features, CollectionsMarshal.AsSpan(_lineVerts), CollectionsMarshal.AsSpan(_lights),
+            clusters, effects);
+        _preparedNativeEnvironment = settings.Environment;
+        _packetDrawCount = _instances.Items.Count;
+        if (first) _preparedOriginCamera = camera is IRenderOriginAware ? camera : null;
     }
 
     internal bool TryRecordNativeFrame(IGpuCommandList commands, int width, int height, IGpuFramebuffer target,
@@ -188,14 +151,29 @@ public sealed partial class Scene3D
         native.RequireOwnerThread();
         native.RequirePreparedViewport(_framePrepared, width, height);
         LastFrameRenderer = RendererKind.Native;
-        failure = native.Record(commands, target, _retired);
-        if (failure.Status != 0) return false;
-        Camera.AspectRatio = _preparedCameraAspect;
-        _currentFrameView = _preparedFrameView;
-        _resolveThisRender = _preparedResolveThisRender;
-        _internalChainKept = _preparedInternalChainKept;
-        if (_preparedOriginCamera is not null) ApplyOriginToCamera(_preparedOriginCamera);
-        _nativeRecorded = _viewRecordedThisFrame = true;
+        bool later = _viewRecordedThisFrame;
+        var saved = new NativeViewState(this, later ? ActiveCamera : _preparedOriginCamera);
+        try
+        {
+            if (later) CaptureNativeView(native, width, height, in saved, first: false);
+            else
+            {
+                Camera.AspectRatio = (float)width / height;
+                if (_preparedOriginCamera is not null) ApplyOriginToCamera(_preparedOriginCamera);
+            }
+            failure = native.Record(commands, target, _retired);
+        }
+        catch
+        {
+            saved.Restore(this);
+            throw;
+        }
+        if (failure.Status != 0)
+        {
+            saved.Restore(this);
+            return false;
+        }
+        _viewRecordedThisFrame = true;
         _deliveredDrawCount = _packetDrawCount;
         NativeEnvironmentPacket.PublishLighting(Post, in _preparedNativeEnvironment);
         PublishNativeFrameStats(failure.RecordResults);

@@ -1078,7 +1078,9 @@ An existing snapshot needs every packet prepared since its capture to keep the i
 color format. Both rules follow the first packet prepared with a new `frame_index`, recorded or
 not, because the managed renderer replaces its targets at the first sized preparation of a frame.
 A later packet with the same `frame_index` is another view of that frame. Managed sizes it while
-rendering, so its target change takes effect only when its record succeeds. A prepare that fails
+rendering, so its target change takes effect only when its record succeeds. Render3D prepares such
+a packet in the call that records it, from the scene as it stands at the draw, and the staging
+covers a record that is then refused. A prepare that fails
 leaves the index unclaimed for its retry. The images follow successful records only, so a dropped
 first packet ends the history and leaves every image in place. Without a valid snapshot the overlay uses
 black at the requested cover. Positive cover draws an alpha-blended fullscreen pass after the

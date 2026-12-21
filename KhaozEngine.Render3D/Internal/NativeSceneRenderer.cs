@@ -64,6 +64,8 @@ internal sealed class NativeSceneRenderer : IDisposable
         _viewport = (inputs.ViewportWidth, inputs.ViewportHeight);
     }
 
+    internal void NoteViewport(int width, int height) => _viewport = (width, height);
+
     internal void RequirePreparedViewport(bool prepared, int width, int height)
     {
         if (!prepared || _viewport != (width, height))

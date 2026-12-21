@@ -21,7 +21,7 @@ namespace KhaozEngine.Render3D
         // Whether this frame has already been prepared. Cleared by Begin, which is what makes it PER FRAME.
         bool _framePrepared;
 
-        /// <summary>Prepare after submissions with the host list closed. Native views can prepare again after a successful record.</summary>
+        /// <summary>Prepare the frame's first view after submissions with the host list closed. A later native view notes its viewport here and prepares when drawn.</summary>
         public void PrepareFrame(int viewportWidth, int viewportHeight)
         {
             if (viewportWidth <= 0) throw new ArgumentOutOfRangeException(nameof(viewportWidth));

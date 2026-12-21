@@ -189,7 +189,7 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
 
     }
 
-    static void Refuse(IGpuDevice device, Scene3D scene, int width, int height, NativeRendererFeature feature)
+    internal static void Refuse(IGpuDevice device, Scene3D scene, int width, int height, NativeRendererFeature feature)
     {
         using var texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
             (uint)width, (uint)height, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
@@ -315,7 +315,8 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
         const int width = 32, height = 32, wide = 64;
         var device = gpu.GpuDevice;
         var probes = new Dictionary<Scene3D, (float Aspect, Vector3 Pick, float Ortho)>();
-        bool firstThrow = outcome == "throwing-first";
+        var repeats = new Dictionary<Scene3D, RepeatView>();
+        bool firstThrow = outcome == "throwing-first", repeatCompared = false;
         PairedRendererParity.Run(device, "motion_later_aspect_" + outcome, width, height, scene =>
         {
             scene.Post.RenderScale = RenderScale.FixedInternal;
@@ -352,7 +353,8 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
                             if (scene.LastFrameRenderer == RendererKind.Native)
                             {
                                 scene.ScreenTransition = new FailingTransition();
-                                Assert.Throws<InvalidOperationException>(() => scene.PrepareFrame(wide, height));
+                                scene.PrepareFrame(wide, height);
+                                Assert.Throws<InvalidOperationException>(() => RecordRepeat(device, scene, wide, height));
                                 scene.ScreenTransition = null;
                             }
                         }
@@ -366,7 +368,9 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
                         Assert.Equal(viewBefore, scene.CurrentFrameView);
                         if (outcome == "recorded")
                         {
-                            RecordRepeat(device, scene, wide, height);
+                            scene.Camera.Target = new Vector3(1, 0, 0);
+                            scene.DebugLine(new Vector3(0, 0, -4), new Vector3(0, 0, 4), Color.White);
+                            repeats[scene] = RecordRepeat(device, scene, wide, height);
                             Assert.Equal(2f, scene.Camera.AspectRatio);
                             Assert.NotEqual(viewBefore.ViewProjection, scene.CurrentFrameView.ViewProjection);
                         }
@@ -385,8 +389,10 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
             {
                 if (probes.TryGetValue(managed, out var expected) && probes.TryGetValue(native, out var actual))
                     Assert.Equal(expected, actual);
+                repeatCompared |= CompareRepeats(device, "motion_later_aspect_repeat", repeats, managed, native, wide, height, output);
             });
         Assert.Equal(2, probes.Count);
+        Assert.Equal(outcome == "recorded", repeatCompared);
         CheckValidation(device);
     }
 
@@ -402,7 +408,8 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
         const int width = 64, height = 64;
         var device = gpu.GpuDevice;
         var origin = new Vector3(128, 0, 0);
-        bool firstDrop = outcome == "dropped-first";
+        var repeats = new Dictionary<Scene3D, RepeatView>();
+        bool firstDrop = outcome == "dropped-first", repeatCompared = false;
         PairedRendererParity.Run(device, "motion_later_origin_" + outcome, width, height, scene =>
         {
             scene.Post.RenderScale = RenderScale.FixedInternal;
@@ -429,7 +436,8 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
                         if (scene.LastFrameRenderer == RendererKind.Native)
                         {
                             scene.ScreenTransition = new FailingTransition();
-                            Assert.Throws<InvalidOperationException>(() => scene.PrepareFrame(width, height / 2));
+                            scene.PrepareFrame(width, height / 2);
+                            Assert.Throws<InvalidOperationException>(() => RecordRepeat(device, scene, width, height / 2));
                             scene.ScreenTransition = null;
                         }
                     }
@@ -442,7 +450,8 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
                     Assert.Equal(Vector3.Zero, alternate.RenderOrigin);
                     if (outcome == "recorded")
                     {
-                        RecordRepeat(device, scene, width, height / 2);
+                        scene.Draw(box, Matrix4x4.CreateTranslation(origin + new Vector3(2, 0, 1)));
+                        repeats[scene] = RecordRepeat(device, scene, width, height / 2);
                         Assert.Equal(origin, alternate.RenderOrigin);
                         scene.CameraOverride = null;
                         scene.Begin();
@@ -459,20 +468,38 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
                 scene.Draw(box, Matrix4x4.CreateTranslation(origin));
             };
         }, output, compareGolden: false, frames: 2, compareEveryFrame: true,
-            repeatRender: frame => frame == 1 && !firstDrop);
+            repeatRender: frame => frame == 1 && !firstDrop,
+            compareUploads: (managed, native, _) => repeatCompared |= CompareRepeats(device,
+                "motion_later_origin_repeat", repeats, managed, native, width, height / 2, output));
+        Assert.Equal(outcome == "recorded", repeatCompared);
         CheckValidation(device);
     }
 
-    static void RecordRepeat(IGpuDevice device, Scene3D scene, int width, int height)
+    internal readonly record struct RepeatView(ulong Digest, byte[] Pixels);
+
+    internal static RepeatView RecordRepeat(IGpuDevice device, Scene3D scene, int width, int height)
     {
         using var texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
-            (uint)width, (uint)height, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
+            (uint)width, (uint)height, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
         using var target = device.Factory.CreateFramebuffer(null, texture);
         using var commands = device.Factory.CreateCommandList();
         using (GpuRecording.Open(device, commands, nameof(RecordRepeat)))
             scene.RenderInternal(commands, width, height, target);
         device.Submit(commands);
         device.WaitForIdle();
+        return new(PacketDigest(scene), GpuReadback.ToRgba(device, texture, width, height));
+    }
+
+    internal static ulong PacketDigest(Scene3D scene) =>
+        Assert.IsType<ulong>(scene.LastNativePacketDigest ?? scene.LastManagedPacketDigest);
+
+    internal static bool CompareRepeats(IGpuDevice device, string name, Dictionary<Scene3D, RepeatView> repeats,
+        Scene3D managed, Scene3D native, int width, int height, ITestOutputHelper output)
+    {
+        if (!repeats.Remove(managed, out var expected) || !repeats.Remove(native, out var actual)) return false;
+        PairedPixelComparison.AssertWithinBar(expected.Digest, actual.Digest, expected.Pixels, actual.Pixels, width, height,
+            name, GoldenCompare.GoldenBackendToken(device.Backend), GoldenCompare.EvidenceDir(), output);
+        return true;
     }
 
     sealed class NonAwareCamera(IIsoCamera3D inner) : IIsoCamera3D
@@ -486,7 +513,7 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
             inner.WorldToScreen(world, width, height, out pixel);
     }
 
-    sealed class FailingTransition : IScreenTransition
+    internal sealed class FailingTransition : IScreenTransition
     {
         public TransitionPhase Phase => TransitionPhase.Idle;
         public bool IsActive => false;
@@ -499,7 +526,7 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
         public event Action? Completed { add { } remove { } }
     }
 
-    static void Compare(Scene3D managed, Scene3D native, RecordingGpuCommandList trace)
+    internal static void Compare(Scene3D managed, Scene3D native, RecordingGpuCommandList trace)
     {
         Assert.Equal(managed.LastTemporalDiagnostics, native.LastTemporalDiagnostics);
         khaoz_render_temporal_diagnostics state = default;

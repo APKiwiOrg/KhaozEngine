@@ -122,6 +122,7 @@ public sealed class NativeGradeFaultTests
             int graded = 1;
             if (failure == "build")
             {
+                scene.Begin();
                 control(FailNextImageCreation);
                 scene.PrepareFrame(extent, extent);
             }

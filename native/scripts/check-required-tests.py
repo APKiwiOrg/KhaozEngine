@@ -135,6 +135,19 @@ P4_MOTION_CASES = {
     f'KhaozEngine.Tests.Gpu.NativeRendererMotionTests.LaterViewPublishesCameraOriginOnlyWhenRecorded(outcome: "{outcome}")'
     for outcome in ("dropped", "refused", "throwing", "dropped-first", "recorded")
 }
+LATER_VIEW_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererLaterViewTests."
+P4_MOTION_CASES |= {
+    LATER_VIEW_CLASS + f'FollowCameraAnswersOnlyTheViewsThatAreDrawn(outcome: "{outcome}")'
+    for outcome in ("dropped", "recorded")
+} | {
+    LATER_VIEW_CLASS + f'AThrowingOriginSetterFixesNothingForTheFirstView(phase: "{phase}")'
+    for phase in ("prepare", "record")
+} | {
+    LATER_VIEW_CLASS + f'TwoViewsRecordIntoOneOpenCommandList(sceneName: "{scene}")'
+    for scene in ("lit", "motion")
+} | {
+    LATER_VIEW_CLASS + "ALaterDrawNeedsTheNotedViewport(noted: 32, other: 48)",
+}
 EFFECTS_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererScreenEffectsTests."
 P4_EFFECTS_CASES = {
     EFFECTS_CLASS + 'DistortionMatchesManagedAndGolden(fixture: "Golden3D_Distortion")',

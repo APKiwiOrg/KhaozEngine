@@ -9,7 +9,7 @@ namespace KhaozEngine.Render3D;
 
 public sealed partial class Scene3D
 {
-    bool _motionAtBegin, _nativeRecorded, _viewRecordedThisFrame, _pendingNativeCut;
+    bool _motionAtBegin, _viewRecordedThisFrame, _pendingNativeCut;
     int _packetDrawCount, _deliveredDrawCount;
     int _firstActiveMotionRow = -1;
     HashSet<int>? _lateInactiveMotionRows;
@@ -20,16 +20,6 @@ public sealed partial class Scene3D
     // Managed fixes a frame's temporal state at its first render, so a native view that never records fixes nothing.
     bool SubmissionTemporalActive =>
         _nativeRenderer is null || _viewRecordedThisFrame ? TemporalActive : TemporalRequested;
-
-    // A preparation that fails fixes nothing, so its retry is the frame's first view and consumes the cut request once.
-    void ReleaseFrameViewLatch()
-    {
-        _frameViewLatchedThisFrame = false;
-        _frameTemporalActive = false;
-        _framePhaseCount = TemporalJitter.NativePhaseCount;
-        _frameDisplayOverInternal = 1f;
-        _frameDebugView = SceneDebugView.None;
-    }
 
     NativeInactiveMotionRows InactiveMotionRows() =>
         new(_firstActiveMotionRow < 0 ? int.MaxValue : _firstActiveMotionRow, _lateInactiveMotionRows);
@@ -51,7 +41,7 @@ public sealed partial class Scene3D
         _cameraCutRequested |= _pendingNativeCut;
         _pendingNativeCut = false;
         _preparedOriginCamera = null;
-        _nativeRecorded = _viewRecordedThisFrame = false;
+        _viewRecordedThisFrame = false;
         _motionAtBegin = TemporalActive;
         _unpreparedRigid?.Clear();
         var items = _instances.Items;

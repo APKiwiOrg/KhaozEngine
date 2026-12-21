@@ -49,15 +49,19 @@ internal static class PairedRendererParity
 
                 Prepare(comparisonScene, drawComparison, frame);
                 managedDigest = Assert.IsType<ulong>(managedScene.LastManagedPacketDigest);
-                if (comparisonRenderer == RendererKind.Native)
+                bool native = comparisonRenderer == RendererKind.Native;
+                // A native view after the frame's first captures its packet when drawn, as a managed one does.
+                bool digestAtDraw = !native || repeatRender?.Invoke(frame) == true;
+                if (!digestAtDraw)
                 {
                     comparisonDigest = Assert.IsType<ulong>(comparisonScene.LastNativePacketDigest);
                     PairedPixelComparison.RequireMatchingPackets(managedDigest, comparisonDigest);
                 }
                 Record(comparisonScene, comparisonTarget);
-                if (comparisonRenderer == RendererKind.Managed)
+                if (digestAtDraw)
                 {
-                    comparisonDigest = Assert.IsType<ulong>(comparisonScene.LastManagedPacketDigest);
+                    comparisonDigest = Assert.IsType<ulong>(native
+                        ? comparisonScene.LastNativePacketDigest : comparisonScene.LastManagedPacketDigest);
                     PairedPixelComparison.RequireMatchingPackets(managedDigest, comparisonDigest);
                 }
                 if (compareEveryFrame)

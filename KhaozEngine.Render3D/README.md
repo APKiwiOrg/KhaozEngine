@@ -37,21 +37,34 @@ Point shadow requests carry their map from the next `Begin`, after a warm-up fra
 reports the last recorded grid and `ResolvedPointShadows` reports the live atlas layout and any degradation.
 Interior cut, skinned casters and foliage retain their respective feature refusals.
 Call `PrepareFrame(width, height)` before opening the host command list, then record against that viewport.
-The first sized native preparation captures the view, settings and queued inputs. The first successful
-sized preparation sets `Camera.AspectRatio`, matching managed sizing. A later view restores
-`Camera.AspectRatio`, and every preparation restores `IRenderOriginAware.RenderOrigin` on the active
-camera, until recording succeeds. A throwing preparation leaves both unchanged. Until record succeeds,
-another call at the same size keeps the packet and a different size raises
-`NativeRendererRefusal.FrameNotPrepared`. After recording, a new sized preparation can capture another
-view or viewport in the same `Begin`. It keeps the primary temporal state and diagnostics. Calling
+The first sized native preparation of a `Begin` captures the view, settings and queued inputs and
+sets `Camera.AspectRatio`, matching managed sizing. It hands `IRenderOriginAware.RenderOrigin` on
+the active camera back as it found it, and the record applies the origin before it draws, as a
+managed draw does. A preparation that throws leaves the aspect, the origin and the frame's latches
+unchanged. Until that view records, another call at the same size keeps the packet and a different
+size raises `NativeRendererRefusal.FrameNotPrepared`.
+
+Once a view has recorded, `PrepareFrame(width, height)` only notes the viewport of the next view,
+as the managed renderer's repeat call does. It reads no camera, captures nothing and does not need
+a closed command list. Drawing that view captures the scene as it stands at the draw, prepares
+and records in one step, so a camera or queue change made after `PrepareFrame` is drawn. A repeat
+draw at the noted size needs no further `PrepareFrame`, and a draw at any other size raises
+`FrameNotPrepared`. Several views of one `Begin` can record into the same open command list. A
+later view keeps the primary temporal state and diagnostics.
+
+A draw that throws or that the renderer refuses restores `Camera.AspectRatio`, the camera's
+`RenderOrigin`, the frame view and the latches, and delivers nothing. It cannot undo what a
+camera did when its matrices were read, such as a follow camera's boom response, which a managed
+draw of that view causes too. If the camera's origin setter throws during that restore, the scene
+still restores its own state, logs the second failure and reports the first. Calling
 `PrepareFrame()` without a size does nothing for a native scene.
 
 `SceneDebugView.MotionVectors` displays rigid motion after the final blit and before display lines.
 It activates jitter and a single-sample motion target. An MSAA request then resolves to FXAA. The first
 view fixes the jitter sequence, debug mode and primary dimensions. Each later view uses its own camera
 and internal size with that frame's previous view. `LastTemporalDiagnostics` reports the first view's
-jitter, submitted keys, collisions and reset state. A dropped or refused preparation leaves camera
-history intact. Eligible draws still supply the previous transforms at the next active `Begin`,
+jitter, submitted keys, collisions and reset state. A dropped preparation or a refused draw leaves
+camera history intact. Eligible draws still supply the previous transforms at the next active `Begin`,
 even if motion turned off after submission. A view fixes the frame's temporal request for later
 draws only once it records, as the managed renderer fixes it at its first render. A successful
 motion-off record releases the GPU motion buffers. The motion view needs no resolve history textures.
@@ -111,8 +124,8 @@ motion attachment.
 A change of internal dimensions or color format invalidates it. The first sized preparation of a
 frame applies these rules whether or not the frame is recorded, because the managed renderer
 replaces its targets while preparing. A prepared frame the host drops ends the source or the
-snapshot as a recorded one does. A later view prepared in the same frame applies them only when it
-is recorded, because the managed renderer sizes that view while rendering it.
+snapshot as a recorded one does. A later view of the same frame applies them only when its draw
+records, because the managed renderer sizes that view while rendering it.
 The native renderer follows the same history and keeps its images until a record succeeds. A
 refused target binding keeps a snapshot of the same size and format usable. After a size or format
 change the snapshot stays invalid while its replacement binding retries at the next prepare or record. A scene target allocation refused inside a resize has already ended the capture source and
@@ -124,13 +137,14 @@ An unresolved grade key or failed optional grade resource uses ordinary tonemap.
 is requested or grading is bypassed and enabled again.
 The grade key comes from the look's samples, so it never depends on which views were prepared or
 recorded. The atlas and the reported failure follow recorded views only, because the managed
-renderer changes its grade while rendering. A view that is prepared and never recorded builds its
-look beside the recorded one. The next preparation reuses that atlas for the same look, retries
-it when the build failed and discards it for any other look. A record the renderer refuses
+renderer changes its grade while rendering. A first view that is prepared and never recorded, or
+a later view whose draw is refused, builds its look beside the recorded one. The next capture
+reuses that atlas for the same look, retries it when the build failed and discards it for any
+other look. A record the renderer refuses
 publishes no grade failure.
-A preparation that throws fixes nothing for its frame. When it was the frame's first view, the next
-successful preparation becomes the first view and consumes a `CameraCut` request once. A retry after
-a later view throws keeps the first view's latch.
+A first preparation that throws fixes nothing for its frame. The next successful preparation
+becomes the first view and consumes a `CameraCut` request once. A later view whose draw throws
+keeps the first view's latch.
 The host framebuffer must match the color formats, depth format and sample count declared when
 the scene was created. A mismatch raises `NativeRendererRefusal.HostTargetMismatch` before
 recording and identifies the field and host target token.
@@ -355,8 +369,8 @@ least two frames and read the last one. A 3D golden bake requires the managed re
   bound-water frame needs a second `Begin` for another viewport. Only a managed frame that queues bound
   water freezes its inputs at preparation. On the managed renderer, a frame with no bound water keeps the legacy
   late binding on either form, so its targets may still resize and its clipmap program may still be created while
-  recording. A native scene takes a fresh packet on the first sized preparation after each recording, as the
-  [Render3D renderer contract describes](README.md#renderer-selection). The
+  recording. A native scene captures its first view at the first sized preparation of a `Begin` and each
+  later view when it is drawn, as the [Render3D renderer contract describes](README.md#renderer-selection). The
   no-argument form costs nothing on a frame that queues no water. The viewport form always sizes the targets and
   opens `device.water.prepare`. `Render3DSurface.Render` records inside the frame's open list and calls the
   no-argument form, so bound water must already be prepared at the frame's size. On a WINDOWED host,

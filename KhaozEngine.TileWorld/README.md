@@ -35,6 +35,11 @@ an unchanged partial request also avoids the writer lock. For example, a pending
 region can prevent global resident enumeration while a catalog read remains valid.
 Changing partial coverage requires a fresh comparison.
 
+The comparison bridge keeps the document token private to its single writer. Reads
+and pending commits share the document's lineage, an ID that grants no write access.
+The writer uses the token to obtain the current lease and checks the lineage on each
+receipt, including when it retries a failed capture.
+
 After the first publication, the comparison writer requires the previous commit for the same
 document and generation. It uses the retained catalog reference and frozen rows to keep an
 unchanged binding. A missing commit or missing selection for a complete catalog fails before

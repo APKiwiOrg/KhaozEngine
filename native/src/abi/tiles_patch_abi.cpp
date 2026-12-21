@@ -1,9 +1,9 @@
 #include "abi_guard.hpp"
 #include "common/fp_scope.hpp"
 #include "tiles_outputs.hpp"
-#include "worlddata/store/document_registry.hpp"
 #include "worlddata/tiles/patch.hpp"
 #include "worlddata/tiles/refusal.hpp"
+#include "worldstore_document.hpp"
 
 namespace {
 using namespace khaoz::worlddata;
@@ -67,11 +67,11 @@ khaoz_status KHAOZ_CALL khaoz_tiles_apply_patch(khaoz_worldstore_token token, co
     return khaoz::abi::guard([&]() -> khaoz_status {
         if (const auto status = descriptor(desc); status != KHAOZ_OK)
             return status;
-        std::shared_ptr<document> owner;
+        std::shared_ptr<registered_document> owner;
         if (const auto status = acquire_document(token, owner); status != KHAOZ_OK)
             return status;
         refusal_detail error;
-        const auto status = apply_patch(*owner, scope, {token, *desc, *info}, error);
+        const auto status = apply_patch(owner->data, scope, {owner->lineage, *desc, *info}, error);
         if (!error.admission_reason)
             return status;
         auto summary = admission_failure(*error.admission_reason);

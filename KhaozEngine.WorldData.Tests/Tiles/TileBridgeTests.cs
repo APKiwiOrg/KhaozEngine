@@ -152,12 +152,16 @@ public sealed class TileBridgeTests
     }
 
     [NativeFact]
-    public void FirstCaptureFailureKeepsTheOriginalLineageAndPendingInventory()
+    public unsafe void FirstCaptureFailureKeepsTheOriginalLineageAndPendingInventory()
     {
         var doc = World();
         using var mirror = doc.NativeMirror;
         FailCapture(doc, null);
         var pending = mirror.PendingForTests;
+        khaoz_worldstore_lease_info lease;
+        int status = khaoz_worldstore_lease_current(pending.lineage, &lease);
+        if (status == (int)KHAOZ_OK) khaoz_worldstore_release_lease(lease.lease);
+        Assert.Equal((int)KHAOZ_ERROR_WRONG_KIND, status);
         Assert.NotEqual(0UL, doc.TileTracking!.PendingSerialForTests(A));
         using var current = Read(doc, null, Full);
         Assert.True(current.MatchesLineageForTests(pending.lineage));

@@ -12,7 +12,7 @@ internal sealed unsafe class TileNativeBridge : IDisposable
 
     private readonly TileStoreHandle _document;
     private readonly TileResidencyJournal _journal;
-    private readonly ulong _lineage;
+    private readonly ulong _writerToken;
     private volatile TilePublication? _published;
     private Pending? _pending;
     private bool _failCapture;
@@ -32,7 +32,7 @@ internal sealed unsafe class TileNativeBridge : IDisposable
         ulong token;
         TileNativeRefusal.ThrowIfFailed(khaoz_worldstore_create_document(&desc, &token), default);
         _document = TileStoreHandle.AdoptDocument(token);
-        _lineage = token;
+        _writerToken = token;
     }
 
     internal TilePublication Publish(in TileLiveImage image, in TileJournalBatch batch, ulong expectedBase)
@@ -41,7 +41,7 @@ internal sealed unsafe class TileNativeBridge : IDisposable
         ulong revision = _journal.Revision;
         var previous = _published;
         var input = batch with { Previous = previous?.Commit ?? default };
-        var commit = TilePatchWriter.Apply(_lineage, image, input, expectedBase);
+        var commit = TilePatchWriter.Apply(_writerToken, image, input, expectedBase);
         // The native head has advanced. Keep the receipt even if adopting the handle runs out of memory.
         _published = null;
         _pending = new(image, batch, commit, revision, previous);
@@ -52,8 +52,10 @@ internal sealed unsafe class TileNativeBridge : IDisposable
     {
         var pending = _pending ?? throw new InvalidOperationException();
         var info = pending.Commit.Info;
-        if (info.lineage != _lineage) throw new TileAdmissionException(KHAOZ_TILES_WRONG_LINEAGE);
-        var document = _failCapture ? 0UL : _lineage;
+        if (info.lineage == 0 || info.lineage == _writerToken ||
+            (pending.Previous is { } previous && info.lineage != previous.Commit.Info.lineage))
+            throw new TileAdmissionException(KHAOZ_TILES_WRONG_LINEAGE);
+        var document = _failCapture ? 0UL : _writerToken;
         _failCapture = false;
         khaoz_worldstore_lease_info lease;
         int status = khaoz_worldstore_lease_current(document, &lease);

@@ -81,7 +81,7 @@ khaoz_status send(output rows, output extra) {
 }
 } // namespace
 
-khaoz_status stage_manifest(document& owner, const fp::FpScope& scope, uint64_t token, manifest_input input,
+khaoz_status stage_manifest(document& owner, const fp::FpScope& scope, uint64_t lineage, manifest_input input,
                             khaoz_tiles_publication_info& info, refusal_detail& error) {
     const auto current = owner.lease_current();
     if (current->generation() != 0)
@@ -90,7 +90,7 @@ khaoz_status stage_manifest(document& owner, const fp::FpScope& scope, uint64_t 
     if (auto status = parse_manifest(scope, input, header, error); status != KHAOZ_OK)
         return status;
     admission state;
-    state.lineage = token;
+    state.lineage = lineage;
     state.header = state.clearance = state.foliage = state.all_residents = true;
     for (const auto& row : required_row(header.regions)) {
         const auto& item = required_row(row);
@@ -123,13 +123,13 @@ khaoz_status stage_manifest(document& owner, const fp::FpScope& scope, uint64_t 
     return KHAOZ_OK;
 }
 
-khaoz_status stage_region(document& owner, const fp::FpScope& scope, uint64_t token, region_input input,
+khaoz_status stage_region(document& owner, const fp::FpScope& scope, uint64_t lineage, region_input input,
                           khaoz_tiles_publication_info& info, refusal_detail& error) {
     const auto current = owner.lease_current();
     const auto* old = inspect(*current, KHAOZ_TILES_MANIFEST, {}, error);
     if (!old)
         return KHAOZ_ERROR_INVALID_ARGUMENT;
-    if (old->lineage != token)
+    if (old->lineage != lineage)
         return denied(error, KHAOZ_TILES_WRONG_LINEAGE);
     const auto* header = part<manifest>(*current, manifest_kind);
     const auto* geometry = part<manifest>(*current, geometry_kind);
@@ -150,7 +150,7 @@ khaoz_status stage_region(document& owner, const fp::FpScope& scope, uint64_t to
     auto next = *old;
     auto& fields = next.regions.at(tile_key(region_kind, coord));
     if (fields.verified_original) {
-        info = {token, current->generation(), next.binding, next.selection, 0};
+        info = {lineage, current->generation(), next.binding, next.selection, 0};
         return KHAOZ_OK;
     }
     if (fields.membership != KHAOZ_TILES_UNLOADED)

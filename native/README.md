@@ -1707,8 +1707,14 @@ family. An inner cause is one length-prefixed row containing a byte for JSON (1)
 clearance (3), null argument (4) or format (5), followed by a little-endian u32 world reason
 for foliage and clearance or zero otherwise. The enclosing detail owns the identifiers.
 
-`khaoz_tiles_apply_patch` accepts trusted live rows, the intended document token and its
-expected base generation. Region ordinals count resident upserts in enumeration order.
+`khaoz_tiles_apply_patch` takes the writer's document token and trusted live rows.
+On an unpublished document, set both `expected_base` and `lineage` to zero. Once the
+document has a publication, supply its generation and lineage, including after a manifest
+load. The native writer takes the new publication's lineage from the registered document.
+Replaying a patch with both fields zero after a live publication returns
+`KHAOZ_TILES_STALE_BASE`. A current nonzero base with missing lineage, or a foreign
+lineage, returns `KHAOZ_TILES_WRONG_LINEAGE`.
+Region ordinals count resident upserts in enumeration order.
 The live header lists hashes only for unloaded regions and carries a copy of the
 streaming source's marker index. Reloading a region requires a resident upsert
 and an explicit removal of its source hash in the same patch. A source-only deletion
@@ -1760,7 +1766,7 @@ The native writer stages the complete patch before creating drafts and publishes
 canonical overrides and read coverage in one worldstore version. Complete canonical
 content is bound to its resident block revision. A partial replacement drops that override.
 
-`khaoz_tiles_check_admission` checks a single lease against the original document token
+`khaoz_tiles_check_admission` checks a single lease against the document's read lineage
 and the operation's dependencies. A scoped refresh withdraws global access even if
 the selected raw bytes match. An unexamined region cannot establish absence. An
 uncovered field returns an admission refusal with the field identifier in its owned
@@ -1808,6 +1814,13 @@ and publication reuses an existing matching product if another caller publishes 
 build leaves no new history. Builders borrow the snapshot and can return products that outlive it.
 
 Create a document with a sized descriptor carrying the library ABI version.
+Keep its token with the single writer. Only that token can publish, acquire the current
+lease or destroy the document. Each document also gets a nonzero 36-bit lineage from a
+separate process-wide sequence. It carries no token tag. A failed registration consumes
+its reserved lineage and exhaustion returns `KHAOZ_ERROR_UNSUPPORTED` without wrapping.
+Tile publication receipts, read contexts and copy counts use this lineage to identify the
+owner. Passing it as a document token returns `KHAOZ_ERROR_WRONG_KIND`. This separation
+prevents accidental writes through a reader within the process.
 `khaoz_worldstore_lease_current` returns a lease token and its generation.
 `khaoz_worldstore_read_changes` takes two live leases from the same document.
 On a short read, the required count is reported in rows and the destination is left

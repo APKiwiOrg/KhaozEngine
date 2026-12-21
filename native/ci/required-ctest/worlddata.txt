@@ -22,5 +22,6 @@ worlddata.TilesCatalogFailure
 worlddata.TilesLive
 worlddata.TilesPatch
 worlddata.TilesFormat
+worlddata.TilesLineage
 worlddata.TilesIdentity
 worlddata.TilesTrace

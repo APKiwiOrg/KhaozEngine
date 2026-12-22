@@ -403,29 +403,6 @@ public sealed partial class CandidateTests
     }
 
     [Fact]
-    public void AvailablePipelineCompilerReportKeepsTheNativeIdentity()
-    {
-        var construction = KhaozEngine.Gpu.Vulkan.Internal.VulkanPipelineDiagnostics.DisabledIdentity;
-        var captured = construction with
-        {
-            PipelineSha256 = new(new string('a', 64), "test-pipeline/1", GpuDiagnosticStatus.Available, null),
-            DiagnosticConfigurationSha256 = new(new string('b', 64), "test-capture/1", GpuDiagnosticStatus.Available, null),
-        };
-        var payload = JsonSerializer.SerializeToUtf8Bytes(new GpuPipelineCompilerReport(
-            captured, GpuDiagnosticStatus.Available, null, []));
-        var native = new khaoz_gpu_diagnostic_read_result
-        {
-            status = (uint)GpuDiagnosticStatus.Available,
-            written_bytes = (uint)payload.Length,
-        };
-
-        var report = CppGpuDiagnosticPipeline.MaterializeCompilerReport(construction, in native, payload);
-        Assert.Equal(GpuDiagnosticStatus.Available, report.Status);
-        Assert.Equal(captured.PipelineSha256, report.Identity.PipelineSha256);
-        Assert.Equal(captured.DiagnosticConfigurationSha256, report.Identity.DiagnosticConfigurationSha256);
-    }
-
-    [Fact]
     public void TimestampLossRefusalUsesTheTimestampFamily()
     {
         var native = new khaoz_gpu_refusal { reason = (uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_DEVICE_LOST };

@@ -406,6 +406,7 @@ REQUIRED = {
             'PinnedAdapterResolvesCompletedFrameTimestamps(candidate: True)',
             "ControlTimestampHostWaitSurfacesLatchedStrictValidation",
             "PipelineDiagnosticReadReportsCaptureWasNotRequested",
+            "AvailableCompilerReportReadsWithoutReflectionSerialization",
             "FrozenCompilerCaptureMatchesTheControlOnThePinnedAdapter",
             'BudgetedDiagnosticAdmissionMatchesTheControl(scenario: "capture-off")',
             'BudgetedDiagnosticAdmissionMatchesTheControl(scenario: "attempts-1")',

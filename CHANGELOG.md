@@ -185,6 +185,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - The C++ Vulkan candidate reports CPU adapters such as SwiftShader as software in device diagnostics, matching the managed Vulkan provider.
 - The C++ Vulkan and Metal candidates serialize graphics pipeline witnesses in headless NativeAOT publishes
   using the same JSON format as JIT.
+- The C++ Vulkan candidate returns pipeline compiler reports in NativeAOT publishes instead of throwing `InvalidOperationException`.
 - Headless frame loops on the opt-in C++ Vulkan candidate retire completed work at `Present()`
   and report device loss found there through `Diagnostics.IsDeviceLost`. [Vulkan](KhaozEngine.Gpu.Vulkan/README.md#layering)
 - The headless C++ Vulkan candidate exposes all nine device counter readings. A lock-free snapshot

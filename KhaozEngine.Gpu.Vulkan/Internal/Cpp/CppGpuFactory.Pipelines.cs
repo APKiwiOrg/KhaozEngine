@@ -55,7 +55,7 @@ internal sealed unsafe partial class CppGpuFactory
         var identity = VulkanPipelineIdentity.CandidateGraphics(shaders.DiagnosticIdentity, descriptions, spec);
         var construction = device.PipelineEvidence.Construction(identity, (Silk.NET.Vulkan.PipelineCreateFlags)
             device.DiagnosticConfiguration.PipelineCaptureFlags);
-        var witnessJson = GpuPipelineWitnessJson.Serialize(construction);
+        var witnessJson = GpuPipelineDiagnosticJson.SerializeWitness(construction);
 
         fixed (ulong* layoutList = handles)
         fixed (khaoz_gpu_vertex_binding* bindingList = bindings)

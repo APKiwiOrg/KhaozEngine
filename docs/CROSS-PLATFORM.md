@@ -1000,7 +1000,8 @@ returns the typed `WrongProvider` reason, pin and both provider identities.
 Per-RID artifacts keep the restore, publish, startup, asset and negative receipts.
 
 The NativeAOT cells treat trim and AOT diagnostics as errors. The Vulkan and Metal
-candidates use source-generated JSON for their graphics pipeline witnesses in both modes.
+candidates use source-generated JSON for their graphics pipeline witnesses in both modes. The Vulkan
+candidate reads pipeline compiler reports through the same source-generated context.
 
 Vulkan headless cells request `On` (`KE_VULKAN_VALIDATION=1`). The receipt compares the
 parsed mode with the device diagnostic configuration and checks arming and errors separately.

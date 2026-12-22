@@ -21,9 +21,15 @@
           Condition="'$(StagePlatformFixture)' == 'true' and '$(KhaozNativeLibraryOnly)' != 'true'">
     <PropertyGroup>
       <KhaozNativeFixturePath Condition="'$(KhaozNativeFixturePath)' == ''">$(KhaozNativeLibPath)</KhaozNativeFixturePath>
-      <_PlatformFixture>$(KhaozNativeFixturePath)/$(_KhaozNativePrefix)khaoz_native_platform_fixture$(_KhaozNativeExtension)</_PlatformFixture>
     </PropertyGroup>
-    <Copy Condition="Exists('$(_PlatformFixture)')" SourceFiles="$(_PlatformFixture)"
+    <ItemGroup>
+      <_PlatformFixture Include="$(KhaozNativeFixturePath)/$(_KhaozNativePrefix)khaoz_native_platform_fixture$(_KhaozNativeExtension)" />
+      <_PlatformFixture Include="$(KhaozNativeFixturePath)/$(_KhaozNativePrefix)khaoz_native_platform_partial_fixture$(_KhaozNativeExtension)" />
+      <_PlatformFixture Include="$(KhaozNativeFixturePath)/$(_KhaozNativePrefix)khaoz_native_stale_abi_fixture$(_KhaozNativeExtension)" />
+      <_PlatformFixture Include="$(KhaozNativeFixturePath)/$(_KhaozNativePrefix)khaoz_native_missing_export_fixture$(_KhaozNativeExtension)" />
+      <_PlatformFixture Include="$(KhaozNativeFixturePath)/$(_KhaozNativePrefix)khaoz_native_diagnostics_fixture$(_KhaozNativeExtension)" />
+    </ItemGroup>
+    <Copy Condition="Exists('%(_PlatformFixture.Identity)')" SourceFiles="@(_PlatformFixture)"
           DestinationFolder="$(TargetDir)PlatformTestAssets">
       <Output TaskParameter="CopiedFiles" ItemName="FileWrites" />
     </Copy>

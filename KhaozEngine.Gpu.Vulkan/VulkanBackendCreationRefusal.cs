@@ -43,4 +43,6 @@ public enum VulkanBackendCreationRefusal
     WindowAdapterSelectionDeclined,
     /// <summary>Refuses a window whose adapter cannot prove matching presentation completion.</summary>
     WindowPresentCompletionUnavailable,
+    /// <summary>Refuses a platform window that cannot lease itself to a GPU device.</summary>
+    PlatformWindowLeaseUnavailable,
 }

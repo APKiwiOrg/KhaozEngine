@@ -2,6 +2,7 @@
 
 #include "platform_gestures.hpp"
 #include "platform_icons.hpp"
+#include "platform_window_lease.hpp"
 
 #include <SDL3/SDL.h>
 
@@ -62,6 +63,7 @@ class Window {
 
     GestureHook gestures;
     WindowIcons icons;
+    WindowLease lease;
     void route_gesture(const khaoz_platform_event& event);
     khaoz_platform_metrics metrics();
     void route(const SDL_Event& event, uint32_t event_modifiers);
@@ -137,9 +139,24 @@ class Runtime {
 
 Runtime& runtime();
 
+// Covers a whole platform call, including SDL calls made after it released the runtime mutex.
+class OwnerCall {
+  public:
+    OwnerCall() { active_ = true; }
+    ~OwnerCall() { active_ = false; }
+    OwnerCall(const OwnerCall&) = delete;
+    OwnerCall& operator=(const OwnerCall&) = delete;
+
+    static bool active() { return active_; }
+
+  private:
+    static inline thread_local bool active_{};
+};
+
 khaoz_status native_handles(SDL_Window* window, khaoz_platform_native_handles& handles);
 #ifdef __APPLE__
 void configure_cocoa_input_preferences();
+void* cocoa_content_view(void* window);
 #endif
 bool fullscreen_unsettled_after_sync(bool unsettled, bool synced, std::string_view driver);
 khaoz_status show_window(Window& window, bool activate, khaoz_platform_result& result);

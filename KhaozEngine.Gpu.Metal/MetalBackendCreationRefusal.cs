@@ -33,7 +33,7 @@ public enum MetalBackendCreationRefusal
     InvalidWindowHandles,
     /// <summary>The prepared request contains invalid windowed device options.</summary>
     InvalidWindowedOptions,
-    /// <summary>The platform-owned window requires a native platform lease.</summary>
+    /// <summary>Refuses a platform window that cannot lease itself to a GPU device.</summary>
     PlatformWindowLeaseUnavailable,
     /// <summary>The Cocoa presentation target already belongs to a live GPU device.</summary>
     PresentationTargetInUse,

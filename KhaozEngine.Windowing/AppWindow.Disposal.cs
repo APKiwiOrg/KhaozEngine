@@ -55,6 +55,7 @@ public sealed partial class AppWindow
         PrepareForDisposal();
         if (UsesNativeWindow) BeginNativeDisposal();
 
+        Exception? closeFailure = null;
         _disposing = true;
         try
         {
@@ -65,13 +66,21 @@ public sealed partial class AppWindow
             }
             if (_disposalPhase == DisposalPhase.Gpu)
             {
-                CloseGpu();
+                closeFailure = CloseGpu();
                 _disposalPhase = DisposalPhase.Window;
             }
 
             if (UsesNativeWindow) DestroyNativeWindow();
             else _window?.Dispose();
             _disposalPhase = DisposalPhase.Complete;
+        }
+        catch (NativeWindowException refusal) when (refusal.Reason == WindowPlatformFailureReason.WindowLeased)
+        {
+            // Only the GPU close returns the lease, so the next call repeats it.
+            _disposalPhase = DisposalPhase.Gpu;
+            HideWindowDuringClose();
+            if (closeFailure is null) throw;
+            throw new NativeWindowException(refusal.Reason, refusal.Message, closeFailure);
         }
         finally { _disposing = false; }
 
@@ -94,7 +103,7 @@ public sealed partial class AppWindow
         try { _cl?.Dispose(); } catch { }
     }
 
-    void CloseGpu()
+    Exception? CloseGpu()
     {
         try { _gpu?.Dispose(); }
         catch (GpuDiagnosticFailureException failure)
@@ -110,8 +119,10 @@ public sealed partial class AppWindow
             }
             if (surfaceFailure)
                 _disposalFailure ??= ExceptionDispatchInfo.Capture(failure);
+            return failure;
         }
-        catch { }
+        catch (Exception failure) { return failure; }
+        return null;
     }
 
     void HideWindowDuringClose()

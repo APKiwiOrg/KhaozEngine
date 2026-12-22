@@ -79,6 +79,16 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
         Assert.True(after.generation > before.generation);
         Assert.True(after.sequence > before.sequence);
 
+        VerifyHiddenFrame(host, app);
+    }
+
+    [SupportedOSPlatform("macos")]
+    static void VerifyHiddenFrame(MetalWindowFrameFixture host, AppWindow app)
+    {
+        var device = Assert.IsType<CppMetalWindowDevice>(app.GpuDevice);
+        var framebuffer = Assert.IsAssignableFrom<IGpuFramebuffer>(device.SwapchainFramebuffer);
+        Assert.Equal((uint)app.FramebufferWidth, framebuffer.Width);
+        Assert.Equal((uint)app.FramebufferHeight, framebuffer.Height);
         uint pitch = (framebuffer.Width * 4 + 255) & ~255u;
         using var readback = device.Factory.CreateBuffer(new(pitch * framebuffer.Height, GpuBufferUsage.Staging));
         using var commands = device.Factory.CreateCommandList();
@@ -93,6 +103,6 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
         Assert.Equal(0ul, device.ReadPresentation().acquisitions);
         byte[] red = [0, 0, 255, 255];
         foreach (var row in ReadBuffer(device, readback).Chunk((int)pitch))
-            Assert.All(row.Take(pixels.X * 4).Chunk(4), pixel => Assert.Equal(red, pixel));
+            Assert.All(row.Take(app.FramebufferWidth * 4).Chunk(4), pixel => Assert.Equal(red, pixel));
     }
 }

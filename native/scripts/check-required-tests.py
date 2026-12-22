@@ -399,6 +399,8 @@ REQUIRED = {
     "managed-metal-window-qualification": {
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.PublicCandidateOpensABorrowedCocoaWindow",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AppWindowResizeForwardsTheFramebufferExtent",
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.SdlAppWindowResizeForwardsTheFramebufferExtent",
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.SdlAppWindowKeepsItsWindowUntilNativeCloseFinishes",
         "KhaozEngine.Tests.Gpu.QualificationStartupTests.PinnedCandidateStartsOnTheBorrowedCocoaWindow",
     },
     "vulkan-textured-candidate": TEXTURED_GOLDEN_CASES,
@@ -638,6 +640,14 @@ REQUIRED = {
             "TimestampLossRefusalUsesTheTimestampFamily",
             "CandidateWireUsesHostDrawableReadiness(ready: False)",
             "CandidateWireUsesHostDrawableReadiness(ready: True)",
+            "CandidateLeasesAPlatformWindowInsteadOfPreparingItsHandles(platformWindow: 0)",
+            "CandidateLeasesAPlatformWindowInsteadOfPreparingItsHandles(platformWindow: 41)",
+            "CandidatePlatformWindowRefusalNamesTheRealWindowKind"
+            "(reason: 132, expected: PlatformWindowLeaseUnavailable)",
+            "CandidatePlatformWindowRefusalNamesTheRealWindowKind"
+            "(reason: 128, expected: WindowOwnerThreadRequired)",
+            "CandidatePlatformWindowRefusalNamesTheRealWindowKind"
+            "(reason: 126, expected: InvalidWindowHandles)",
             'CandidateMissingWindowExtensionIdentifiesTheRequiredExtension(missing: 1, extension: "VK_KHR_surface")',
             'CandidateMissingWindowExtensionIdentifiesTheRequiredExtension(missing: 2, extension: "VK_KHR_wayland_surface")',
             "CandidateRefusalIdentifiesTheWindowAdapterRule"
@@ -933,6 +943,9 @@ COCOA_TESTS = {
     "gpu.Metal.MetalCocoaPendingResizeExcludesTheNextAcquireUntilApplied",
     "gpu.Metal.MetalCocoaCaptureRequestDuringPresentGatesTheNextAcquire",
     "gpu.Metal.MetalCocoaCaptureRefusesTheOrphanAndCopiesAfterRestore",
+    "platform.CocoaGestureNormalization",
+    "platform.CocoaPlatformWindowServesDevicesOpenedBeforeItsFirstPump",
+    "platform.CocoaPlatformWindowServesDevicesOpenedAfterAPump",
 }
 
 METAL_GPU_TESTS = {

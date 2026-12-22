@@ -189,6 +189,8 @@ void device::service_frame_trace(const khaoz_gpu_trace_arm_desc* arm) {
             trace_.start_if_ready(*queue_.get(), *arm);
         return;
     }
+    if (!trace_.holds_submission())
+        return;
     std::shared_ptr<const present_receipt> present;
     std::shared_ptr<completion_signal> writer;
     {

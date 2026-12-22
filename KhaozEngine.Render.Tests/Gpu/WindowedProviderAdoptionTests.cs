@@ -42,27 +42,66 @@ namespace KhaozEngine.Tests.Gpu
 
         private sealed class OwnerThreadProvider : IGpuBackendProvider, IGpuWindowHostPreparation
         {
+            internal GpuWindowHostRequest? Prepared { get; private set; }
+            internal Exception? CreationThrows { get; init; }
+
             public bool IsSupported() => true;
 
             public GpuProviderDevice CreateHeadless() => throw new NotSupportedException();
 
             public GpuProviderDevice CreateForWindow(in GpuWindowedDeviceRequest request) => throw new NotSupportedException();
 
-            public GpuWindowHostRequest PrepareWindow(in GpuWindowHostRequest request) => request;
+            public GpuWindowHostRequest PrepareWindow(in GpuWindowHostRequest request)
+            {
+                Prepared = request;
+                return request;
+            }
 
             public GpuProviderDevice CreateForPreparedWindow(in GpuWindowHostRequest request)
             {
                 Assert.False(GpuDeviceContext.LifecycleGateHeldForTests);
+                Assert.Equal(Prepared, request);
+                if (CreationThrows is not null) throw CreationThrows;
                 return new GpuProviderDevice(new RecordingGpuDevice(NativeKind), default, null);
             }
         }
 
-        [Fact]
-        public void CreateForWindow_RunsPreparedHostAdmissionOutsideTheLifecycleGate()
+        static GpuWindowHostRequest HostRequest(nint platformWindow)
+            => new(new(new(GpuWindowKind.X11, 7, 9), 640, 480, true), PlatformWindow: platformWindow);
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(41)]
+        public void CreateForWindow_RunsPreparedHostAdmissionOutsideTheLifecycleGate(int platformWindow)
         {
-            using var provider = new BackendProviderScope(NativeKind, new OwnerThreadProvider());
-            using var context = GpuDeviceContext.CreateForWindow(default, 640, 480, true, NativeKind);
+            var provider = new OwnerThreadProvider();
+            var host = HostRequest(platformWindow);
+            using var environment = new EnvScope(GpuBackendSelector.EnvVarName, null);
+            using var scope = new BackendProviderScope(NativeKind, provider);
+            using var context = platformWindow == 0
+                ? GpuDeviceContext.CreateForWindow(host.Device.Window, 640, 480, true, NativeKind)
+                : GpuDeviceContext.CreateForWindow(in host, NativeKind);
             Assert.Equal(NativeKind, context.Backend);
+            Assert.Equal(host, provider.Prepared);
+        }
+
+        [Fact]
+        public void CreateForWindow_GivesTheFallbackProviderTheHandlesOfAPlatformWindow()
+        {
+            GpuBackendKind fallback = GpuBackendSelector.ProbeOS(GpuBackendSelector.DetectOS());
+            GpuBackendKind requested = fallback == NativeKind ? GpuBackendKind.VulkanNative : NativeKind;
+            var candidate = new OwnerThreadProvider { CreationThrows = new NotSupportedException() };
+            var managed = new FakeBackendProvider(fallback);
+            var host = HostRequest(41);
+
+            using var environment = new EnvScope(GpuBackendSelector.EnvVarName, null);
+            using var first = new BackendProviderScope(requested, candidate);
+            using var second = new BackendProviderScope(fallback, managed);
+            using var context = GpuDeviceContext.CreateForWindow(in host, requested);
+
+            Assert.Equal(host, candidate.Prepared);
+            Assert.Equal(host.Device, managed.LastRequest);
+            Assert.Equal(fallback, context.Backend);
         }
 
         /// <summary>

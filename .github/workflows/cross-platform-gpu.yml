@@ -708,10 +708,10 @@ jobs:
         shell: bash
         run: |
           "$CMAKE_EXE" -S native -B "$RUNNER_TEMP/metal-window-fixture" --preset macos-arm64 \
-            -DBUILD_TESTING=ON -DKHAOZ_NATIVE_DOMAINS=gpu -DCMAKE_MAKE_PROGRAM="$NINJA_EXE"
+            -DBUILD_TESTING=ON "-DKHAOZ_NATIVE_DOMAINS=gpu;platform" -DCMAKE_MAKE_PROGRAM="$NINJA_EXE"
           "$CMAKE_EXE" --build "$RUNNER_TEMP/metal-window-fixture" --target khaoz_native khaoz_gpu_window_fixture --parallel 3
           python3 -B native/scripts/check-native-abi.py --binary osx-arm64 \
-            "$RUNNER_TEMP/metal-window-fixture/libkhaoz_native.dylib" --domains gpu
+            "$RUNNER_TEMP/metal-window-fixture/libkhaoz_native.dylib" "--domains=gpu;platform"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: metal-cocoa-test-fixture

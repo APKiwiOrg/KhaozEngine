@@ -22,6 +22,7 @@ void window_trace::start_if_ready(MTL::CommandQueue& queue, const khaoz_gpu_trac
     if (unsubmitted_.use_count() != 1)
         return;
     starting_ = true;
+    holds_submission_.store(false);
     lock.unlock();
     const struct start_reservation {
         std::unique_lock<std::mutex>& lock;

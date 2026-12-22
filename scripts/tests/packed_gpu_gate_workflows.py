@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from functools import lru_cache
+from graphlib import CycleError, TopologicalSorter
 import itertools
 import json
 import math
@@ -23,11 +24,13 @@ ABSENT_EVENTS = {"action", "label", "merge_group", "pull_request"}
 RUN_ONLY = {"ref", "ref_name", "repository", "run_attempt", "run_id", "sha", "token", "workspace"}
 SCRATCH = "<runner.temp>"
 EXECUTE = object()
+PLAN_SECONDS = 120
 
 
 class Unreadable(Exception):
     def __init__(self, file, where, construct):
-        super().__init__(f"{file}: {where}: cannot read {construct}")
+        super().__init__(f"{file}: {where}: the Gate 3 roster reader (scripts/tests/packed_gpu_gate_workflows.py) "
+                         f'cannot read {construct}. See "Gate 3 receipt" in docs/CROSS-PLATFORM.md.')
         self.file, self.where, self.construct = file, where, construct
 
 
@@ -43,8 +46,10 @@ class Unknown:
 
 @dataclass(frozen=True)
 class Step:
-    name: str
+    """A step or an upload. When only the run settles whether it runs, `runs` is None and `condition` says on what."""
+    name: str | None
     runs: bool | None
+    condition: str | bool
 
 
 @dataclass(frozen=True)
@@ -314,11 +319,13 @@ def string(value):
     raise Unsupported(f"{type(value).__name__} as text")
 
 
-def number(value):
-    if isinstance(value, str):
-        value = value.strip()
-        return float(value or 0) if re.fullmatch(r"(-?\d+(\.\d+)?)?", value) else math.nan
-    return float(value or 0)
+def number(value, exact):
+    if not isinstance(value, str) or re.fullmatch(r"(-?\d+(\.\d+)?)?", value):
+        return float(value or 0)
+    # GitHub reads more forms as numbers than a plain decimal.
+    if exact or re.match(r"[-+.\d\s]|infinity", value, re.I):
+        raise Unsupported(value)
+    return math.nan
 
 
 def equal(left, right):
@@ -326,7 +333,8 @@ def equal(left, right):
         raise Unsupported("a comparison with an object")
     if isinstance(left, str) and isinstance(right, str):
         return left.lower() == right.lower()
-    return number(left) == number(right)
+    exact = any(type(side) in (int, float) for side in (left, right))
+    return number(left, exact) == number(right, exact)
 
 
 def contains(items, item):
@@ -358,7 +366,7 @@ class Context:
     def attempt(self, action, *arguments):
         try:
             return action(*arguments)
-        except (Unsupported, json.JSONDecodeError, IndexError, TypeError) as error:
+        except (Unsupported, json.JSONDecodeError, IndexError, OSError, TypeError) as error:
             raise Unreadable(self.call.file, self.job, str(error)) from error
 
     def value(self, text):
@@ -374,7 +382,7 @@ class Context:
     def condition(self, text):
         if isinstance(text, bool):
             return ("value", text)
-        whole = TEMPLATE.fullmatch(text.strip())
+        whole = TEMPLATE.fullmatch(text)
         if not whole and "${{" in text:
             raise Unreadable(self.call.file, self.job, text)
         return self.attempt(parse, whole[1] if whole else text)
@@ -444,11 +452,12 @@ class Context:
         elif head == "inputs" and len(rest) == 1 and rest[0] in self.call.inputs:
             return self.call.inputs[rest[0]]
         elif head == "matrix" and len(rest) == 1 and self.matrix is not None:
-            return self.matrix.get(rest[0])
-        elif head == "env" and len(rest) == 1 and rest[0] not in self.step.get("env", {}):
+            if rest[0] in self.matrix or rest[0].lower() not in map(str.lower, self.matrix):
+                return self.matrix.get(rest[0])
+        elif head == "env" and len(rest) == 1 and self.step and rest[0] not in self.step.get("env", {}):
             for scope in (self.call.jobs[self.job], self.call.document):
-                if rest[0] in scope.get("env", {}):
-                    value = self.resolve(scope["env"][rest[0]])
+                if rest[0] in scope.get("env", {}) and not self.call.exports(self.job, rest[0]):
+                    value = Context(self.call, self.job, self.matrix).resolve(scope["env"][rest[0]])
                     return value if isinstance(value, Unknown) else string(value)
         elif head == "needs" and len(rest) > 1 and rest[0] in self.call.needs(self.job):
             if rest[1:] == ("result",):
@@ -472,9 +481,11 @@ class Context:
         if planned is not EXECUTE or runs is None or "run" not in step or step.get("shell") not in SHELLS:
             raise Unsupported(f"steps.{step['id']}.outputs.{name}")
         current, self.step, self.scratch = self.step, step, SCRATCH
+        outer = Context(self.call, self.job, self.matrix)
+        outer.scratch = SCRATCH
         try:
-            scopes = (self.call.document, self.call.jobs[self.job], step)
-            env = {key: self.text(value) for scope in scopes for key, value in scope.get("env", {}).items()}
+            scopes = ((outer, self.call.document), (outer, self.call.jobs[self.job]), (self, step))
+            env = {key: reader.text(value) for reader, scope in scopes for key, value in scope.get("env", {}).items()}
             return execute(self.call.dispatch.root, step.get("shell"), self.text(step["run"]),
                            tuple(env.items())).get(name)
         finally:
@@ -489,10 +500,13 @@ def execute(root, shell, script, env):
         output.touch()
         source.write_text(script)
         values = {name: value.replace(SCRATCH, scratch) for name, value in env}
-        runner = {name: os.environ[name] for name in ("HOME", "PATH")} | {
-            "RUNNER_TEMP": scratch, "GITHUB_OUTPUT": str(output), "GITHUB_STEP_SUMMARY": str(Path(scratch, "summary")),
-            "PYTHONDONTWRITEBYTECODE": "1"}
-        result = subprocess.run([*SHELLS[shell], str(source)], cwd=root, env=runner | values, capture_output=True, text=True)
+        runner = {"PATH": os.environ["PATH"], "HOME": scratch, "RUNNER_TEMP": scratch, "GITHUB_OUTPUT": str(output),
+                  "GITHUB_STEP_SUMMARY": str(Path(scratch, "summary")), "PYTHONDONTWRITEBYTECODE": "1"}
+        try:
+            result = subprocess.run([*SHELLS[shell], str(source)], cwd=root, env=runner | values, text=True,
+                                    capture_output=True, stdin=subprocess.DEVNULL, timeout=PLAN_SECONDS)
+        except subprocess.TimeoutExpired as error:
+            raise Unsupported(f"a planning step that takes over {PLAN_SECONDS} seconds") from error
         lines = output.read_text().splitlines()
     if result.returncode or not all(re.match(r"[\w-]+=", line) for line in lines):
         raise Unsupported(f"a planning step that exits {result.returncode}: {(result.stderr or result.stdout)[-300:]}")
@@ -510,7 +524,7 @@ class Call:
         self.check_keys("the workflow", self.document, WORKFLOW_KEYS, ("on", "jobs"))
         self.jobs = self.document["jobs"]
         self.inputs = self.bind(trigger, given)
-        self.ran, self.contexts = {}, {}
+        self.ran, self.contexts, self.writers = {}, {}, {}
         for job, entry in self.jobs.items():
             if "uses" in (entry or {}):
                 self.check_keys(job, entry, CALL_KEYS)
@@ -519,6 +533,10 @@ class Call:
             for name in self.needs(job):
                 if name not in self.jobs:
                     raise Unreadable(file, job, name)
+        try:
+            TopologicalSorter({job: self.needs(job) for job in self.jobs}).prepare()
+        except CycleError as error:
+            raise Unreadable(file, error.args[1][0], "a cycle of needs") from error
 
     def check_keys(self, where, mapping, keys, required=()):
         if not isinstance(mapping, dict):
@@ -541,7 +559,8 @@ class Call:
             if name not in given and spec.get("required"):
                 raise Unreadable(self.file, trigger, name)
             value = given.get(name, spec.get("default", False if spec["type"] == "boolean" else ""))
-            if spec["type"] not in ("string", "boolean", "choice") or value not in spec.get("options", [value]):
+            if (spec["type"] not in ("string", "boolean", "choice") or value not in spec.get("options", [value])
+                    or spec["type"] == "boolean" and not isinstance(value, (bool, Unknown))):
                 raise Unreadable(self.file, name, value)
             values[name] = value if spec["type"] == "boolean" or isinstance(value, Unknown) else string(value)
         return values
@@ -549,6 +568,18 @@ class Call:
     def needs(self, job):
         needs = self.jobs[job].get("needs", [])
         return [needs] if isinstance(needs, str) else needs
+
+    def exports(self, job, name):
+        """Whether a step of the job, or a repository file it names, may write this name to GITHUB_ENV."""
+        if job not in self.writers:
+            texts, root = [], self.dispatch.root
+            for step in self.jobs[job]["steps"]:
+                action = step.get("uses", "")
+                text = (root / action / "action.yml").read_text() if action.startswith("./") else step.get("run", "")
+                files = (root / path for path in re.findall(r"[\w.-]+(?:/[\w.-]+)+", text))
+                texts += [text, *(file.read_text(errors="replace") for file in files if file.is_file())]
+            self.writers[job] = [text for text in texts if "GITHUB_ENV" in text]
+        return any(re.search(rf"\b{name}\b", text) for text in self.writers[job])
 
     def runs(self, job):
         if job not in self.ran:
@@ -583,8 +614,7 @@ class Call:
         matrix = Context(self, job).value(strategy["matrix"])
         if not isinstance(matrix, dict):
             raise Unreadable(self.file, job, strategy["matrix"])
-        if "include" in matrix or "exclude" in matrix:
-            self.check_keys(job, matrix, {"include"})
+        self.check_keys(job, matrix, {"include"} if "include" in matrix else matrix.keys() - {"exclude"})
         rows = matrix.get("include")
         if "include" not in matrix and all(isinstance(values, list) for values in matrix.values()):
             rows = [dict(zip(matrix, values)) for values in itertools.product(*matrix.values())]
@@ -611,15 +641,17 @@ class Call:
         for step in self.jobs[context.job]["steps"]:
             self.check_keys(context.job, step, STEP_KEYS, () if "uses" in step else ("run",))
             context.step = step
-            runs = context.holds(context.condition(step.get("if", True)))
+            condition = step.get("if", True)
+            runs = context.holds(context.condition(condition))
             action = step.get("uses", "")
             name = step.get("name") or "Run " + (action or step["run"].strip().split("\n")[0])
-            steps.append(Step(context.text(name), runs))
+            steps.append(Step(context.text(name), runs, condition))
             if action.startswith("actions/upload-artifact@") and runs is not False:
                 given = step.get("with") or {}
                 self.check_keys(context.job, given, given, ("name",))
                 archive = context.value(given["name"])
-                uploads.append(None if isinstance(archive, Unknown) else context.attempt(string, archive))
+                name = None if isinstance(archive, Unknown) else context.attempt(string, archive)
+                uploads.append(Step(name, runs, condition))
             if "id" in step:
                 context.steps[step["id"]] = step, runs
         return tuple(steps), tuple(uploads)

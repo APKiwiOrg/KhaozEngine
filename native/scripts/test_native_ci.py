@@ -1,5 +1,6 @@
 """Check required native results and the selected domain through the lint wiring."""
 
+from collections import Counter
 from contextlib import contextmanager
 import hashlib
 from io import BytesIO, StringIO
@@ -72,16 +73,65 @@ def results(suite, names, skipped=None):
     return root
 
 
-def trace_report(side, names, skipped=None, change=None, target=None):
+PRODUCT_STEPS = [
+    "opcode\tsegment\tstep\toperation\tcase\tpair\tphase",
+    "15\t14001\t14001\tregion-of\tsigned-seam\t-\tcontrol",
+    "15\t14001\t14002\tarea\tbelow-limit\tarea-edge\tbefore",
+    "15\t14001\t14003\tarea\tat-limit\tarea-edge\tafter",
+    "15\t14100\t14100\tread-corner\tlegacy-owner\t-\tcontrol",
+    "",
+]
+
+
+def tile_faults():
+    """Name each single corruption of a loaded inventory."""
+    def step(value):
+        return lambda inventory: next(
+            entry for entry in inventory["common"] + inventory["pending"] if entry["step"] == value)
+
+    def flip(entry, name, digit):
+        text = list(entry[name])
+        text[digit] = "0" if text[digit] == "1" else "1"
+        entry[name] = "".join(text)
+
+    first, second, header, patch = step(1), step(2), step(2001), step(10001)
+    witness, repeat = step(1001), step(1002)
+    return {
+        "control": lambda r: r.update(control="0" + r["control"][1:]),
+        "tree": lambda r: r.update(tree="0" + r["tree"][1:]),
+        "schema": lambda r: r.update(schema=2),
+        "opcode version": lambda r: r.update(opcodeVersion=2),
+        "unused family name": lambda r: r["families"][23].update(name="Channel"),
+        "unused family bound": lambda r: r["families"][23].update(last=24999),
+        "family common count": lambda r: r["families"][23].update(commonCount=1),
+        "family pending count": lambda r: r["families"][1].update(pendingCount=5),
+        "total count": lambda r: r.update(commonCount=429),
+        "partial registry": lambda r: r["families"].pop(),
+        "duplicate common step": lambda r: second(r).update(step=1),
+        "duplicate pending step": lambda r: repeat(r).update(step=1001),
+        "pending opcode": lambda r: witness(r).update(opcode=3),
+        "pending payload": lambda r: flip(witness(r), "input", 1),
+        "paired payload": lambda r: flip(header(r), "input", 1),
+        "native input": lambda r: header(r).update(nativeInput="{}"),
+        "native side": lambda r: header(r).update(executingSides=["managed", "native-metadata"]),
+        "managed only": lambda r: first(r).update(executingSides=["managed"]),
+        "swapped sides": lambda r: first(r).update(executingSides=["native", "managed"]),
+        "unprojected frame byte": lambda r: flip(patch(r), "expected", 37),
+        "projected frame byte": lambda r: flip(patch(r), "expected", 59),
+        "pending frame byte": lambda r: flip(witness(r), "expected", -1),
+    }
+
+
+def trace_report(side, names, skipped=None, change=None, target=None, tiles=TILES):
     managed = side == "managed"
     case = MANAGED_TRACE if managed else NATIVE_TRACE
     report = results("managed" if managed else "ctest", names, skipped)
     if case not in names:
         return report
-    raw = (TILES / "inventory.json").read_bytes()
+    raw = (tiles / "inventory.json").read_bytes()
     fixture = json.loads(raw)
-    counts = {str(row["opcode"]): row["commonCount"] for row in fixture["families"] if row["commonCount"]}
-    hashes = [line.split() for line in (TILES / "tiles.sha256").read_text().splitlines()]
+    hashes = [line.split() for line in (tiles / "tiles.sha256").read_text().splitlines()]
+    counts = Counter(str(int(row[1]) // 1000 + 1) for row in hashes if row[0] == "step")
     record = {
         "case": case, "side": side, "schema": 1, "inventory": hashlib.sha256(raw).hexdigest(),
         "families": {row[1]: {"count": counts[row[1]], "digest": row[2]} for row in hashes if row[0] == "family"},
@@ -668,6 +718,71 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             for fault, report in faults.items():
                 with self.subTest(side=side, fault=fault), self.assertRaises(ValueError):
                     CHECK_RESULTS(report, suite, domains)
+
+    @patch("sys.stdout", new_callable=StringIO)
+    def test_worlddata_refuses_a_corrupted_declaration_behind_a_matching_receipt(self, _output):
+        with tempfile.TemporaryDirectory() as temp:
+            native = Path(temp)
+            tiles = native / "tests/fixtures/tiles"
+            shutil.copytree(TILES, tiles)
+            (native / "ci").mkdir()
+            shutil.copytree(SCRIPTS.parent / "ci/required-ctest", native / "ci/required-ctest")
+            original = (tiles / "inventory.json").read_bytes()
+            for side, suite, domains in (("native", "ctest", "worlddata"), ("managed", "managed-worlddata", "")):
+                names = trace_cases(side)
+
+                def check():
+                    return CHECK_RESULTS(trace_report(side, names, tiles=tiles), suite, domains, native)
+
+                for fault, corrupt in tile_faults().items():
+                    inventory = json.loads(original)
+                    (tiles / "inventory.json").write_text(json.dumps(inventory))
+                    self.assertEqual(check(), len(names))
+                    corrupt(inventory)
+                    (tiles / "inventory.json").write_text(json.dumps(inventory))
+                    with self.subTest(side=side, fault=fault), self.assertRaises(ValueError):
+                        check()
+                (tiles / "inventory.json").write_bytes(original)
+                (tiles / "required-product-steps.tsv").write_text("\n".join(PRODUCT_STEPS))
+                with self.subTest(side=side, fault="missing product step"), self.assertRaises(ValueError):
+                    check()
+                shutil.copy(TILES / "required-product-steps.tsv", tiles)
+                self.assertEqual(check(), len(names))
+
+    def test_reviewed_product_steps_refuse_a_broken_record(self):
+        read = REQUIRED_TEST_GATE["tile_products"]
+        self.assertEqual([step for step, *_ in read("\n".join(PRODUCT_STEPS))], [14001, 14002, 14003, 14100])
+        self.assertEqual(read((TILES / "required-product-steps.tsv").read_text()), [])
+        header, control, before, after, corner, end = PRODUCT_STEPS
+        filled = [f"15\t14001\t{step}\tarea\tcase\t-\tcontrol" for step in range(14001, 14101)]
+        self.assertEqual(len(read("\n".join([header, *filled[:-1], end]))), 99)
+        faults = {
+            "no header": [control, end],
+            "renamed column": [header.replace("case", "name"), control, end],
+            "no final newline": [header, control],
+            "carriage return": [header, control + "\r", end],
+            "blank record": [header, control, "", end],
+            "missing column": [header, control.removesuffix("\tcontrol"), end],
+            "unknown opcode": [header, control.replace("15\t", "16\t"), end],
+            "unknown segment": [header, control.replace("14001", "14002"), end],
+            "skipped segment": [header, corner, end],
+            "padded step": [header, control.replace("\t14001\tregion", "\t014001\tregion"), end],
+            "missing step": [header, control, after.replace("14003", "14004"), end],
+            "repeated step": [header, control, control, end],
+            "reordered pair": [header, control, after.replace("14003", "14002"), before.replace("14002", "14003"), end],
+            "past the segment": [header, *filled, end],
+            "unknown phase": [header, control.replace("control", "during"), end],
+            "paired control": [header, control.replace("\t-\t", "\tarea-edge\t"), end],
+            "unnamed pair": [header, control, *(row.replace("area-edge", "-") for row in (before, after)), end],
+            "open pair": [header, control, before, end],
+            "split pair": [header, control, before, control.replace("\t14001\tregion", "\t14003\tregion"), end],
+            "changed operation": [header, control, before, after.replace("\tarea\t", "\tfloor-mod\t"), end],
+            "reused pair": [header, control, before, after, before.replace("14002", "14004"),
+                            after.replace("14003", "14005"), end],
+        }
+        for fault, lines in faults.items():
+            with self.subTest(fault=fault), self.assertRaises(ValueError):
+                read("\n".join(lines))
 
     def test_portable_trig_witnesses_must_appear_in_the_registered_project_results(self):
         runner = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))

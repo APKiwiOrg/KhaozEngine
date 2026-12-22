@@ -1539,6 +1539,46 @@ implementation. The [vendor pin](third_party/README.md) and [file checksums](thi
 identify the source. The [worlddata notices](notices/worlddata.json) include the attribution and
 both licence files.
 
+Before a runner replays a command, and before the CI gate accepts a receipt, a validator compares the
+whole inventory with its own registry. The registries are written by hand in
+[C++](tests/tiles_inventory.hpp), [C#](../KhaozEngine.WorldData.Tests/Tiles/TileInventory.cs) and
+[Python](scripts/check-required-tests.py). None of them reads its values from another, from the inventory
+or from the fixture generator, so a wrong declaration fails even when a receipt hash was recomputed over
+it. Each registry fixes:
+
+- The control commit and tree, the schema and `opcodeVersion` 1.
+- All 24 families in opcode order, with their names, inclusive step ranges and exact common and pending
+  counts, zeros included.
+- The active families, which are the ones with common steps.
+- Every retained step with its opcode and ordered executing sides, 430 common and 41 pending.
+- One SHA-256 over the retained common records and one over the pending records. A record is the u32 step
+  and opcode, the input bytes, the full expected frame and then the optional `nativeInput`,
+  `liveCanonical` and `liveInput` strings in UTF-8. A u32 byte length precedes each block, and a presence
+  byte precedes the length of each optional string. The digests cover the fields that never reach a stream.
+
+The validator also matches every common entry with the streams by step, opcode, input bytes and complete
+result frame. Edit, Unload, Delete and Reload frames keep only fields 2, 4, 5 and 6 for that comparison,
+because the managed writer owns the others. Every other frame is compared whole.
+
+Steps after the retained set come from the reviewed
+[product step list](tests/fixtures/tiles/required-product-steps.tsv), which has no records yet. Write and
+review its records before generating any fixture. A step that later disappears from the inventory and both
+streams together then still fails. The list is tab separated with LF line endings and holds one record per
+step in payload order.
+
+| Column | Value |
+| --- | --- |
+| `opcode` | Family number. |
+| `segment` | First step of a registered segment. Segments land in registered order without a gap, start at their first step and stay inside their hundred. |
+| `step` | Command step, contiguous within its segment. |
+| `operation`, `case` | Names in printable ASCII without spaces. |
+| `pair` | Edit pair id, or `-` for a control. |
+| `phase` | `control`, `before` or `after`. The two rows of a pair are adjacent, share the segment and operation, and use an id that no other pair has. |
+
+A product entry in the inventory repeats `operation`, `case`, `pair` and `phase` from its record. Its
+executing sides are `managed` and `native-` followed by the lowercase family name. The first segment of a
+family also adds the opcode to the active list in each language.
+
 The [format comparison](../KhaozEngine.WorldData.Tests/Tiles/TileFormatCorpus.cs) checks the original
 format 1 reader and a trusted live publication against frozen control rows and a separately loaded
 managed world. It removes the reader's input copy before reconstructing a streaming source. Forced

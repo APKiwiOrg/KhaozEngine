@@ -25,4 +25,5 @@ worlddata.TilesFormat
 worlddata.TilesLineage
 worlddata.TilesContract
 worlddata.TilesIdentity
+worlddata.TilesInventory
 worlddata.TilesTrace

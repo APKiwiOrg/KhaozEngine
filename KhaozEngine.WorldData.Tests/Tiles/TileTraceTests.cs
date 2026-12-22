@@ -19,19 +19,24 @@ public sealed class TileTraceTests(ITestOutputHelper output)
         Assert.Null(TileOracleDependencies.Check());
         var commands = TileRowCodec.ReadCommands(File.ReadAllBytes(Path.Combine(FixtureRoot, "tiles.trace")));
         var expected = TileRowCodec.ReadRows(File.ReadAllBytes(Path.Combine(FixtureRoot, "tiles.expected")));
-        CheckSteps(Common(), commands, expected);
+        var common = Common();
+        CheckSteps(common, commands, expected);
         byte[] inventory = File.ReadAllBytes(Path.Combine(FixtureRoot, "inventory.json"));
         using var document = JsonDocument.Parse(inventory);
-        var entries = document.RootElement.GetProperty("common").EnumerateArray().ToArray();
-        Assert.Equal(commands.Length, entries.Length);
+        var pending = Pending(FixtureRoot).ToArray();
+        TileInventory.Validate(document.RootElement, common, pending);
+        CheckFixtures("common", commands);
+        CheckFixtures("pending", pending);
+        for (int i = 0; i < commands.Length; i++)
+        {
+            var frozen = TileRowCodec.EncodeFrame(commands[i].Step, Portable(commands[i]));
+            Assert.Null(TileRowCodec.FirstDifference(expected[i], frozen));
+        }
+
         var actual = new TileRowFrame[commands.Length];
         for (int i = 0; i < commands.Length; i++)
         {
-            var command = commands[i];
-            TileOracleTests.CheckFixture(command, entries[i]);
-            var frozen = TileRowCodec.EncodeFrame(command.Step, Portable(command));
-            Assert.Null(TileRowCodec.FirstDifference(expected[i], frozen));
-            actual[i] = Replay(command);
+            actual[i] = Replay(commands[i]);
             Assert.Null(TileRowCodec.FirstDifference(expected[i], actual[i]));
         }
         Assert.Equal(File.ReadAllText(Path.Combine(FixtureRoot, "tiles.sha256")), Digests(commands, actual));
@@ -53,6 +58,13 @@ public sealed class TileTraceTests(ITestOutputHelper output)
             all = HashFrames(actual.Select(row => row.Bytes)),
             companions = new { callbacks = "passed", residency = "passed" },
         }));
+
+        void CheckFixtures(string group, TileCommand[] steps)
+        {
+            var entries = document.RootElement.GetProperty(group).EnumerateArray().ToArray();
+            Assert.Equal(steps.Length, entries.Length);
+            for (int i = 0; i < steps.Length; i++) TileOracleTests.CheckFixture(steps[i], entries[i]);
+        }
     }
 
     private static TileRowFrame Replay(TileCommand command) => command.Opcode switch

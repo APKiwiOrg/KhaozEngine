@@ -5,14 +5,60 @@ import argparse
 from collections import Counter
 import hashlib
 import json
+from pathlib import Path
 import struct
+import sys
 import xml.etree.ElementTree as ET
 
+# Callers load this file with runpy, which leaves this folder off the import path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from native_source import NATIVE
 from native_stage import domain_set
 
 TILE_FQN = "KhaozEngine.Tests.WorldData.TileTraceTests.TileTraceMatchesGolden"
 TILE_CTEST = "worlddata.TilesTrace"
+TILE_CONTROL = "40ea63a26253e5a403e07a9e9f2bac171584e76d"
+TILE_TREE = "3b4e191b6492f79e6927414efc2c15cbb841d71a"
+TILE_FAMILIES = (
+    "Protocol", "W0c", "Manifest", "Migration", "Metadata", "Region", "Catalog", "Live", "Identity", "Scope", "Edit",
+    "Unload", "Delete", "Reload", "Coordinates", "Ground", "Collision", "Pathfinder", "Placement", "Walk", "Boxes",
+    "Water", "Clearance", "Channels",
+)
+TILE_ACTIVE = (1, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14)
+TILE_RESIDENCY = (11, 12, 13, 14)
+# Opcode, first step, last step, then the executing sides in order.
+TILE_COMMON = (
+    (1, 1, 2, "managed", "native"),
+    (3, 2001, 2042, "managed", "native-header"),
+    (4, 3001, 3001, "managed", "native-header"),
+    (4, 3005, 3006, "managed", "native-header"),
+    (5, 4001, 4069, "managed", "native-metadata"),
+    (6, 5001, 5105, "managed", "native-region"),
+    (7, 6001, 6127, "managed", "native-schema"),
+    (7, 6201, 6255, "managed", "native-catalog"),
+    (8, 7001, 7010, "managed", "native-live"),
+    (9, 8001, 8007, "managed", "native-identity"),
+    (11, 10001, 10003, "managed", "native-patch"),
+    (12, 11001, 11003, "managed", "native-patch"),
+    (13, 12001, 12002, "managed", "native-patch"),
+    (14, 13001, 13002, "managed", "native-patch"),
+)
+TILE_PENDING = (
+    (2, 1001, 1006, "managed"),
+    (4, 3002, 3004, "managed"),
+    (10, 9001, 9015, "managed-contract", "native-patch"),
+    (11, 10101, 10117, "managed-contract", "managed-bridge"),
+)
+TILE_COMMON_DIGEST = "2569ee9f2e8912328f2f315e69d72c1166f3a789a05f0a24bc22ebf413387e1d"
+TILE_PENDING_DIGEST = "006fd8867e3464a6c058d9c627ece7a247754245655400b9547ce8f03b6cc63d"
+TILE_SEGMENTS = (
+    14001, 14100, 15001, 15100, 15200, 15300, 16001, 16100, 16200, 16300, 17001, 17100, 18001, 19001, 19100, 20001,
+    20100, 20200, 21001, 21100, 22001, 22100, 22200, 22300, 22400, 22500,
+)
+TILE_STEP_LIST = "required-product-steps.tsv"
+TILE_STEP_FIELDS = ("opcode", "segment", "step", "operation", "case", "pair", "phase")
+TILE_FIELD_WIDTHS = {1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 2, 7: 4, 8: 8, 9: 4, 10: 8, 11: None, 12: None, 13: 32, 14: 1,
+                     16: None}
 LOADER_CLASS = "KhaozEngine.Tests.Native.NativeLoaderTests."
 GPU_CLASS = "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests."
 TEXTURED_GOLDEN_IDENTITIES = {
@@ -782,46 +828,162 @@ def tile_digest(frames):
     return {"count": len(frames), "digest": hashlib.sha256(b"".join(frames)).hexdigest()}
 
 
+def tile_products(text):
+    """Read the reviewed product steps in payload order, refusing a list that breaks its own registration."""
+    header, *lines = text.split("\n")
+    if header != "\t".join(TILE_STEP_FIELDS) or not lines or lines.pop():
+        raise ValueError("Invalid TileWorld product step header or final line")
+    products = []
+    landed = step = 0
+    pairs = set()
+    before = None
+    for line in lines:
+        fields = line.split("\t")
+        if len(fields) != len(TILE_STEP_FIELDS) or any(
+                not field or any(not "!" <= unit <= "~" for unit in field) for field in fields):
+            raise ValueError(f"Invalid TileWorld product step record: {line}")
+        _, segment, _, operation, case, pair, phase = fields
+        if landed < len(TILE_SEGMENTS) and segment == str(TILE_SEGMENTS[landed]):
+            step = TILE_SEGMENTS[landed]
+            landed += 1
+        elif landed and step % 100 != 99:
+            step += 1
+        else:
+            raise ValueError(f"TileWorld product step has no registered segment: {line}")
+        if fields[:3] != [str(number) for number in (step // 1000 + 1, TILE_SEGMENTS[landed - 1], step)]:
+            raise ValueError(f"TileWorld product step is outside its reviewed segment: {line}")
+        edit = (segment, operation, pair)
+        if before:
+            valid = phase == "after" and edit == before
+            before = None
+        elif phase == "before":
+            valid = pair != "-" and pair not in pairs
+            pairs.add(pair)
+            before = edit
+        else:
+            valid = phase == "control" and pair == "-"
+        if not valid:
+            raise ValueError(f"TileWorld product step breaks its edit pair: {line}")
+        products.append((step, step // 1000 + 1, operation, case, pair, phase))
+    if before:
+        raise ValueError("TileWorld product steps end inside an edit pair")
+    return products
+
+
+def tile_word(data, offset):
+    if offset + 4 > len(data):
+        raise ValueError("Truncated TileWorld frame")
+    return int.from_bytes(data[offset:offset + 4], "little")
+
+
+def tile_frame(data, start=0):
+    """Decode one result frame into its step, encoded fields and end offset."""
+    step, count = tile_word(data, start), tile_word(data, start + 4)
+    if not count:
+        raise ValueError("Missing TileWorld fields")
+    fields = []
+    end = start + 8
+    for _ in range(count):
+        size = tile_word(data, end + 6)
+        kind, presence = data[end + 4:end + 6]
+        value = data[end + 10:end + 10 + size]
+        if kind not in TILE_FIELD_WIDTHS or presence > 1 or len(value) != size:
+            raise ValueError(f"Malformed TileWorld field at step {step}")
+        width = TILE_FIELD_WIDTHS[kind] if presence else 0
+        if width not in (None, size) or presence and (kind == 1 and value[0] > 1 or kind == 16 and size % 2):
+            raise ValueError(f"Malformed TileWorld value at step {step}")
+        if kind == 11:
+            value.decode("utf-8")
+        fields.append(data[end:end + 10 + size])
+        end += 10 + size
+    return step, fields, end
+
+
+def tile_portable(entry):
+    """Decode a declared frame and return the bytes that both runners share."""
+    data = bytes.fromhex(entry["expected"])
+    step, fields, end = tile_frame(data)
+    if end != len(data) or step != entry["step"]:
+        raise ValueError(f"TileWorld expected frame differs from step {entry['step']}")
+    if entry["opcode"] not in TILE_RESIDENCY:
+        return data
+    shared = [field for field in fields if tile_word(field, 0) in (2, 4, 5, 6)]
+    return struct.pack("<II", step, len(shared)) + b"".join(shared)
+
+
+def tile_record(entry):
+    """Encode one retained identity with its unprojected frame and native replay inputs."""
+    record = struct.pack("<II", entry["step"], entry["opcode"])
+    for data in (bytes.fromhex(entry["input"]), bytes.fromhex(entry["expected"])):
+        record += struct.pack("<I", len(data)) + data
+    for name in ("nativeInput", "liveCanonical", "liveInput"):
+        text = entry.get(name)
+        data = (text or "").encode("utf-8")
+        record += struct.pack("<BI", text is not None, len(data)) + data
+    return record
+
+
+def tile_steps(runs):
+    return [[step, opcode, sides] for opcode, first, last, *sides in runs for step in range(first, last + 1)]
+
+
+def check_tile_declarations(inventory, products):
+    """Compare every declaration with the registry above before any stream is read."""
+    retained, pending = tile_steps(TILE_COMMON), tile_steps(TILE_PENDING)
+    common = retained + [[step, opcode, ["managed", "native-" + TILE_FAMILIES[opcode - 1].lower()]]
+                         for step, opcode, *_ in products]
+    paired, held = (Counter(opcode for _, opcode, _ in steps) for steps in (common, pending))
+    if tuple(paired) != TILE_ACTIVE:
+        raise ValueError("TileWorld product steps differ from the active families")
+    declared = {key: inventory[key] for key in ("control", "tree", "schema", "opcodeVersion", "families", "commonCount")}
+    for group in ("common", "pending"):
+        declared[group] = [[entry["step"], entry["opcode"], entry["executingSides"]] for entry in inventory[group]]
+    expected = {
+        "control": TILE_CONTROL, "tree": TILE_TREE, "schema": 1, "opcodeVersion": 1, "commonCount": len(common),
+        "families": [{"name": name, "opcode": opcode, "first": max(1, (opcode - 1) * 1000), "last": opcode * 1000 - 1,
+                      "commonCount": paired[opcode], "pendingCount": held[opcode]}
+                     for opcode, name in enumerate(TILE_FAMILIES, 1)],
+        "common": common, "pending": pending,
+    }
+    for key, value in expected.items():
+        if json.dumps(declared[key], sort_keys=True) != json.dumps(value, sort_keys=True):
+            raise ValueError(f"TileWorld {key} differs from its registration")
+    for entry, (_, _, *reviewed) in zip(inventory["common"][len(retained):], products):
+        if [entry.get(key) for key in TILE_STEP_FIELDS[3:]] != reviewed:
+            raise ValueError(f"TileWorld step {entry['step']} differs from its reviewed record")
+    for entries, digest in ((inventory["common"][:len(retained)], TILE_COMMON_DIGEST),
+                            (inventory["pending"], TILE_PENDING_DIGEST)):
+        if hashlib.sha256(b"".join(map(tile_record, entries))).hexdigest() != digest:
+            raise ValueError("Retained TileWorld records differ from their reviewed bytes")
+
+
 def tile_families(directory, inventory):
+    check_tile_declarations(inventory, tile_products((directory / TILE_STEP_LIST).read_bytes().decode("ascii")))
     common = inventory["common"]
-    header = b"KETT" + struct.pack("<I", 1) + bytes.fromhex(inventory["control"]) + struct.pack("<I", len(common))
+    header = b"KETT" + struct.pack("<I", 1) + bytes.fromhex(TILE_CONTROL) + struct.pack("<I", len(common))
     trace = (directory / "tiles.trace").read_bytes()
     golden = (directory / "tiles.expected").read_bytes()
-    if not trace.startswith(header) or not golden.startswith(header) or inventory["commonCount"] != len(common):
-        raise ValueError("TileWorld stream headers differ from the inventory")
+    if not trace.startswith(header) or not golden.startswith(header):
+        raise ValueError("TileWorld stream headers differ from the registration")
     start = offset = len(header)
-    previous = 0
     families = {}
     digests = []
     for entry in common:
         step, opcode = entry["step"], entry["opcode"]
-        sides = entry["executingSides"]
-        if len(sides) != 2 or sides[0] != "managed" or sides[1].partition("-")[0] != "native":
-            raise ValueError("Unpaired TileWorld command in common trace")
         payload = bytes.fromhex(entry["input"])
         command = struct.pack("<III", step, opcode, len(payload)) + payload
-        if step <= previous or step // 1000 + 1 != opcode or not trace.startswith(command, offset):
+        if not trace.startswith(command, offset):
             raise ValueError("TileWorld trace order or input differs from the inventory")
         offset += len(command)
-        previous = step
-        if int.from_bytes(golden[start:start + 4], "little") != step:
-            raise ValueError("TileWorld golden step differs from the inventory")
-        count = int.from_bytes(golden[start + 4:start + 8], "little")
-        end = start + 8
-        if not count or count > (len(golden) - end) // 10:
-            raise ValueError("Missing TileWorld fields")
-        for _ in range(count):
-            end += 10 + int.from_bytes(golden[end + 6:end + 10], "little")
-            if end > len(golden):
-                raise ValueError("Truncated TileWorld golden")
+        _, _, end = tile_frame(golden, start)
         frame = golden[start:end]
+        if frame != tile_portable(entry):
+            raise ValueError(f"TileWorld golden frame differs from the inventory at step {step}")
         digests.append(f"step {step} {hashlib.sha256(frame).hexdigest()}")
         families.setdefault(str(opcode), []).append(frame)
         start = end
-    required = {str(f["opcode"]): f["commonCount"] for f in inventory["families"] if f["commonCount"]}
-    if (start != len(golden) or offset != len(trace) or not required or
-            {name: len(rows) for name, rows in families.items()} != required):
-        raise ValueError("TileWorld family coverage differs from the inventory")
+    if start != len(golden) or offset != len(trace):
+        raise ValueError("Trailing TileWorld stream data")
     summary = {name: tile_digest(rows) for name, rows in families.items()}
     digest = hashlib.sha256(golden[len(header):]).hexdigest()
     digests.extend(f"family {name} {stats['digest']}" for name, stats in summary.items())
@@ -852,11 +1014,9 @@ def check_tile_trace(root, side, counts, native):
                 "all": digest, "families": families,
                 "companions": {"callbacks": "passed", "residency": "passed"} if managed else {"scope": "passed"}}
     if not managed:
-        scope = [entry for entry in inventory["pending"] if entry["opcode"] == 10]
-        if [entry["step"] for entry in scope] != list(range(9001, 9016)):
-            raise ValueError("Missing TileWorld publication contract rows")
-        expected["kernel"] = {"10": tile_digest([bytes.fromhex(entry["expected"]) for entry in scope])}
-    if inventory["schema"] != 1 or json.dumps(record, sort_keys=True) != json.dumps(expected, sort_keys=True):
+        scope = [bytes.fromhex(entry["expected"]) for entry in inventory["pending"] if entry["opcode"] == 10]
+        expected["kernel"] = {"10": tile_digest(scope)}
+    if json.dumps(record, sort_keys=True) != json.dumps(expected, sort_keys=True):
         raise ValueError(f"Invalid TileWorld receipt from {name}")
     prefix = "KhaozEngine.Tests.WorldData." if managed else "worlddata."
     companions = inventory["companions"][side]

@@ -1,6 +1,7 @@
 #include "tiles_format_replay.hpp"
 
 #include "common/fp_scope.hpp"
+#include "tiles_inventory.hpp"
 #include "tiles_manifest_frame.hpp"
 #include "worlddata/tiles/byte_codec.hpp"
 
@@ -82,6 +83,7 @@ TEST_CASE("TileWorld commands match the frozen portable trace" * doctest::test_s
     const auto legacy = fixture("format1/legacy.json");
     std::pair<std::size_t, std::string> kernel;
     const bool parsed = json::reader::read(inventory, [&](const fp::FpScope& scope, json::node root) {
+        REQUIRE(valid_inventory(root, commands, frames));
         const auto entries = member(root, "common");
         REQUIRE(entries.size() == commands.size());
         const auto canonical = read_residency_inputs(member(root, "residencyCanonical"));
@@ -103,18 +105,17 @@ TEST_CASE("TileWorld commands match the frozen portable trace" * doctest::test_s
     });
     REQUIRE(parsed);
 
-    const std::array required{1U, 3U, 4U, 5U, 6U, 7U, 8U, 9U, 11U, 12U, 13U, 14U};
-    REQUIRE(sink.families.size() == required.size());
+    REQUIRE(sink.families.size() == required_opcodes.size());
     REQUIRE(sink.families.at(4).first == 3);
     std::ostringstream receipt;
     receipt << R"(KETT {"schema":)" << schema << R"(,"inventory":")" << digest(inventory)
             << R"(","side":"native","case":"worlddata.TilesTrace","families":{)";
-    for (const auto opcode : required) {
+    for (const auto opcode : required_opcodes) {
         const auto& [count, data] = sink.families.at(opcode);
         REQUIRE(count > 0);
         const auto hash = digest(data);
         sink.digests += "family " + std::to_string(opcode) + " " + hash + "\n";
-        if (opcode != required.front())
+        if (opcode != required_opcodes.front())
             receipt << ',';
         receipt << '"' << opcode << R"(":{"count":)" << count << R"(,"digest":")" << hash << R"("})";
     }

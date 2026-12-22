@@ -15,6 +15,7 @@ TILE_FQN = "KhaozEngine.Tests.WorldData.TileTraceTests.TileTraceMatchesGolden"
 TILE_CTEST = "worlddata.TilesTrace"
 LOADER_CLASS = "KhaozEngine.Tests.Native.NativeLoaderTests."
 GPU_CLASS = "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests."
+COMPUTE_REFUSAL_CLASS = "KhaozEngine.Tests.Gpu.VulkanCandidate.SharedComputeRecordingRefusalTests."
 TEXTURED_GOLDEN_IDENTITIES = {
     "vulkan-textured-candidate": ("candidate", "CppVulkanProvider", "CppGpuDevice"),
     "vulkan-textured-control": ("control", "VulkanBackendProvider", "VulkanGpuDevice"),
@@ -458,6 +459,30 @@ REQUIRED = {
             'PinnedStartupReportsLibraryAndDriverRefusals(scenario: "no-compatible-driver")',
             'PinnedVulkanHeadlessStartupReportsTheAdapter(validation: "on")',
             'PinnedVulkanHeadlessStartupReportsTheAdapter(validation: "off")',
+            "PipelineCompilerReportPreservesNativeAvailability(status: Unsupported, reason: NotRequested)",
+            "PipelineCompilerReportPreservesNativeAvailability(status: Invalid, reason: QueryFailed)",
+            "TimestampLossRefusalUsesTheTimestampFamily",
+            "CandidateWireUsesHostDrawableReadiness(ready: False)",
+            "CandidateWireUsesHostDrawableReadiness(ready: True)",
+            'CandidateMissingWindowExtensionIdentifiesTheRequiredExtension(missing: 1, extension: "VK_KHR_surface")',
+            'CandidateMissingWindowExtensionIdentifiesTheRequiredExtension(missing: 2, extension: "VK_KHR_wayland_surface")',
+            "CandidateRefusalIdentifiesTheWindowAdapterRule"
+            '(reason: 134, expected: WindowSwapchainExtensionMissing, extension: "VK_KHR_swapchain")',
+            "CandidateRefusalIdentifiesTheWindowAdapterRule"
+            "(reason: 135, expected: WindowPresentQueueMissing, extension: null)",
+            "CandidateRefusalIdentifiesTheWindowAdapterRule"
+            "(reason: 136, expected: WindowSurfaceProfileUnsupported, extension: null)",
+        )
+    } | {
+        COMPUTE_REFUSAL_CLASS + case for case in (
+            'DispatchLimitKeepsTheRejectedAxisAndCount(axis: 0, parameter: "groupCountX", count: 33)',
+            'DispatchLimitKeepsTheRejectedAxisAndCount(axis: 1, parameter: "groupCountY", count: 17)',
+            'DispatchLimitKeepsTheRejectedAxisAndCount(axis: 2, parameter: "groupCountZ", count: 9)',
+            "DynamicBindingRefusalKeepsDrawDiagnostics(backend: VulkanNative, outside: False)",
+            "DynamicBindingRefusalKeepsDrawDiagnostics(backend: VulkanNative, outside: True)",
+            "DynamicBindingRefusalKeepsDrawDiagnostics(backend: MetalNative, outside: False)",
+            "DynamicBindingRefusalKeepsDrawDiagnostics(backend: MetalNative, outside: True)",
+            "MissingComputePipelineKeepsBackendAndCommand",
         )
     },
     "managed-gpu-wait": {

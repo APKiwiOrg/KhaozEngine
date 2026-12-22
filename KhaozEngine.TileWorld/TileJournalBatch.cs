@@ -33,9 +33,5 @@ internal readonly record struct TileJournalBatch(ImmutableArray<TileJournalEntry
 internal readonly record struct TileCommit(khaoz_tiles_publication_info Info, ImmutableArray<TileJournalPair> Included,
     TileCatalogImage? Selection)
 {
-    internal unsafe khaoz_tiles_read_context Context => new()
-    {
-        byte_size = (uint)sizeof(khaoz_tiles_read_context), abi_version = KHAOZ_NATIVE_ABI_VERSION,
-        expected_lineage = Info.lineage, expected_binding = Info.binding,
-    };
+    internal khaoz_tiles_read_context Context => TileNativeWriter.ContextOf(Info);
 }

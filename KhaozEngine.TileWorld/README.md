@@ -102,10 +102,11 @@ place, because the live map reuses the slots of removed keys and the copy has no
 The first publication holds the whole map, including every edit made before the mirror started. After
 that `EnsureRegion`, `RemoveRegion`, `Or` and `Clear` mark a region just before they change it. A call
 that changes nothing marks nothing. The next read sends each marked region once, as its current flags
-or as a removal, and the key order that the live dictionary enumerates at that moment. A region that
-is back to its published state keeps the native generation. A read of an unchanged map borrows the
-current publication without the writer lock. Reads can run at the same time. An edit and a read of
-the same map need ordering by the caller, as the public methods do.
+or as a removal, and the key order that the live dictionary enumerates at that moment. When every
+region and the key order are back to their published state, the native generation stays the same. A
+read of an unchanged map borrows the current publication without the writer lock. Reads can run at
+the same time. An edit and a read of the same map need ordering by the caller, as the public methods
+do.
 
 A refused patch keeps every mark for the next read. When the patch commits but its lease cannot be
 captured, the read fails and the commit stays pending with the revision of the map that it holds. The

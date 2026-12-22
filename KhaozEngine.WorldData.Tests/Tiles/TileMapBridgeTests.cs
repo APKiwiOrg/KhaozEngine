@@ -60,7 +60,7 @@ public sealed class TileMapBridgeTests
         {
             attempt(read);
         }
-        catch (T)
+        catch (T error) when (error.GetType() == typeof(T))
         {
             return;
         }
@@ -271,6 +271,16 @@ public sealed class TileMapBridgeTests
         Assert.Equal(initial.Generation + 1, emptied.Generation);
         Assert.Equal(TileCollisionFlags.None, At(emptied.Copy(), Post));
         AssertHolds(TileMapParityTests.Capture(map), emptied);
+
+        // Same regions and flags, but the freed slots give the keys another order.
+        map.RemoveRegion(A);
+        map.RemoveRegion(B);
+        map.EnsureRegion(A);
+        map.EnsureRegion(B);
+        using var reordered = Read(map);
+        Assert.Equal([B, A], reordered.Copy().Regions);
+        Assert.Equal(emptied.Generation + 1, reordered.Generation);
+        AssertHolds(TileMapParityTests.Capture(map), reordered);
         AssertHolds(original, restored);
     }
 

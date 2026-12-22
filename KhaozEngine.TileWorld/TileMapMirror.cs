@@ -13,7 +13,7 @@ internal sealed class TileMapPublication(khaoz_tiles_publication_info info, ulon
     private readonly TileSharedLease _lease = new(lease);
 
     internal khaoz_tiles_publication_info Info { get; } = info;
-    internal khaoz_tiles_read_context Context { get; } = new TileCommit(info, [], null).Context;
+    internal khaoz_tiles_read_context Context { get; } = TileNativeWriter.ContextOf(info);
     internal ulong Revision { get; } = revision;
 
     internal void Retire() => _lease.Retire();

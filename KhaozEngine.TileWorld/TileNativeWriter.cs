@@ -42,5 +42,12 @@ internal sealed unsafe class TileNativeWriter : IDisposable
         throw new TileAdmissionException(KHAOZ_TILES_STALE_BASE);
     }
 
+    /// <summary>The context that admits a read of exactly this commit's lineage and binding.</summary>
+    internal static khaoz_tiles_read_context ContextOf(in khaoz_tiles_publication_info commit) => new()
+    {
+        byte_size = (uint)sizeof(khaoz_tiles_read_context), abi_version = KHAOZ_NATIVE_ABI_VERSION,
+        expected_lineage = commit.lineage, expected_binding = commit.binding,
+    };
+
     public void Dispose() => _document.Dispose();
 }

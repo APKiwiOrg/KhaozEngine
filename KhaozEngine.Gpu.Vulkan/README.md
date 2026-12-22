@@ -100,8 +100,8 @@ reasoning is what makes the code readable. Nothing selects it any more.
 
 ## Windowed candidate
 
-The C++ candidate's application comparison uses the existing Silk.NET GLFW host on X11, Wayland and Win32.
-The [hosted profile table](../docs/CROSS-PLATFORM.md#vulkan-window-system-qualification) records the driver
+The C++ candidate's application comparison runs on the Silk.NET GLFW host and on the engine's SDL host, on X11,
+Wayland and Win32. The [hosted profile table](../docs/CROSS-PLATFORM.md#vulkan-window-system-qualification) records the driver
 pairs that require matched `AppWindow` receipts. Public registration selects the managed provider.
 The `desktop-packed` harness pins `vulkan-native` and calls `CandidateStartup.RegisterPinned()` before
 opening a device. This selects the C++ implementation shipped in `KhaozEngine.Native` with window
@@ -120,6 +120,8 @@ unavailable until shown so construction can return before the first configure.
 
 The Silk comparison witnesses positive framebuffer publication on show, presentable generations across resize,
 restore and VSync changes, Win32 iconification and restore, and final GPU close with the borrowed host still live.
+The SDL comparison witnesses the same on a leased window, the generations each step costs, a close right after an
+unfinished present, and a second window in the same process.
 The M4 lease publishes a new sequence on restore, expose and pixel size changes, including same-size restore.
 An `AppWindow` on the SDL host passes its platform window token, and the candidate leases that window through
 the platform registry instead of borrowing its handles. A resize or a restore from minimized takes one presentation

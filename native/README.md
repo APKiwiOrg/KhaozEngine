@@ -505,11 +505,16 @@ zero extent and same-size restore. The hosted Windows job temporarily registers 
 manifest at a time and the pinned Khronos validation manifest in the 64-bit registry because
 the elevated loader ignores path overrides. The loader witness uses a headless instance and
 device, so it can prove the manifest, loaded driver DLL and active validation layer even when WSI
-discovery refuses. The same session then runs the [matched AppWindow comparison](../docs/CROSS-PLATFORM.md#vulkan-window-system-qualification).
+discovery refuses. The same session then runs the [matched AppWindow comparison](../docs/CROSS-PLATFORM.md#vulkan-window-system-qualification)
+on the Silk host and on the engine's SDL host. Both C++ probes link the provisioned SDL3. The engine's SDL host is the
+vendored SDL3 linked statically in `khaoz_native`, so it needs a library with the platform domain. The verified stage
+has it, and a job without a stage builds one with the GPU and platform domains for diagnostics.
 Profile qualification requires both native probes and the application comparison against the verified Product CI RID
-part. The Windows profiles also require the loader witness under the same registration. Every pinned profile must qualify.
-The artifacts include both provider receipts and the expected run record. Replay with `compare_receipts.py` and pass the
-profile, window kind, managed receipt, candidate receipt and expected run record in that order.
+part. The Windows profiles also require the loader witness under the same registration, and the log of each AppWindow
+process must name the pinned manifest. Every pinned profile must qualify.
+The artifacts include both provider receipts of each host and the expected run record. Replay with `compare_receipts.py`
+and pass the profile, window kind, managed receipt, candidate receipt and expected run record in that order. The SDL
+receipts have `-sdl` before the provider in their names and need `--host sdl`.
 
 On macOS, `khaoz_gpu_device_create_v2` can open a headless Metal device and command queue on the
 system default GPU. Its frame depth freezes at creation. Requests for native diagnostic capture or

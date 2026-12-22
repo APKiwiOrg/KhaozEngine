@@ -1,4 +1,4 @@
-"""Run both providers in fresh processes inside the already provisioned session."""
+"""Run both providers on both window hosts, each in a fresh process inside the provisioned session."""
 
 import argparse
 import hashlib
@@ -10,7 +10,7 @@ import subprocess
 import sys
 import uuid
 
-from compare_receipts import compare
+from compare_receipts import qualify
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "scripts"))
@@ -20,17 +20,20 @@ from native_source import source_identity
 from native_stage import LIBRARIES, abi_version
 
 
+WINDOW_PROVIDERS = {"silk": "silk", "sdl": "native"}
+
+
 def hash_file(path):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def run_provider(binary, root, suffix, kind, provider, provenance):
+def run_provider(binary, root, suffix, kind, host, provider, provenance):
     path = root / f"profile-{suffix}-{provider}.json"
     log = root / f"profile-{suffix}-{provider}-app.txt"
     path.unlink(missing_ok=True)
     env = dict(os.environ, KE_GRAPHICS_BACKEND="vulkan-native", KE_VULKAN_VALIDATION="sync",
-               KE_WINDOW_PROVIDER="silk", KE_VULKAN_PIPELINE_CACHE="off", KE_VULKAN_SPIRV_CACHE="off")
+               KE_WINDOW_PROVIDER=WINDOW_PROVIDERS[host], KE_VULKAN_PIPELINE_CACHE="off", KE_VULKAN_SPIRV_CACHE="off")
     for key in ("KE_MAX_FRAMES", "KE_VULKAN_DEVICE", "KE_VULKAN_ACQUIRE", "KE_WINDOW_MONITOR"):
         env.pop(key, None)
     command = ["dotnet", str(binary), provider, kind, str(path)]
@@ -108,11 +111,15 @@ def main():
         print(f"stage unavailable for qualification: {error}", flush=True)
     expected = dict(provenance, abi=abi_version(), stage=qualification)
     (root / f"profile-{args.profile}-expected.json").write_text(json.dumps(expected, indent=2) + "\n", encoding="utf-8")
-    control, candidate = [run_provider(binary, root, args.profile, args.kind, provider, provenance)
-                          for provider in ("managed", "cpp")]
-    failures = compare(control, candidate, args.profile, args.kind, args.kind == "Win32", expected)
-    print(f"profile={args.profile} comparison={' '.join(failures) if failures else 'qualified'}", flush=True)
-    return int(bool(failures))
+
+    def run(host, provider):
+        suffix = args.profile if host == "silk" else f"{args.profile}-{host}"
+        return run_provider(binary, root, suffix, args.kind, host, provider, provenance)
+
+    results = qualify(run, args.profile, args.kind, expected)
+    for host, failures in results.items():
+        print(f"profile={args.profile} host={host} comparison={' '.join(failures) if failures else 'qualified'}", flush=True)
+    return int(any(results.values()))
 
 
 if __name__ == "__main__":

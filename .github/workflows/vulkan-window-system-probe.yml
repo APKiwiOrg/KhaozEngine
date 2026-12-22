@@ -78,9 +78,15 @@ jobs:
           cmake --build "$RUNNER_TEMP/wsi"
           cmake -S native -B "$RUNNER_TEMP/wsi-candidate" -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DBUILD_TESTING=OFF -DKHAOZ_NATIVE_DOMAINS=gpu -DKHAOZ_NATIVE_BUILD_WINDOW_PROBE=ON
-          targets=(window-system-candidate)
-          if [[ -z "$WSI_STAGE" ]]; then targets+=(khaoz_native); fi
-          cmake --build "$RUNNER_TEMP/wsi-candidate" --target "${targets[@]}"
+          cmake --build "$RUNNER_TEMP/wsi-candidate" --target window-system-candidate
+          # The probe links the provisioned SDL3, so the library with the vendored one is its own build.
+          if [[ -z "$WSI_STAGE" ]]; then
+            sudo apt-get update
+            sudo bash native/scripts/install-linux-build-packages.sh platform ubuntu
+            cmake -S native -B "$RUNNER_TEMP/wsi-native" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+              -DBUILD_TESTING=OFF "-DKHAOZ_NATIVE_DOMAINS=gpu;platform"
+            cmake --build "$RUNNER_TEMP/wsi-native" --target khaoz_native
+          fi
           loader=$(ldd "$RUNNER_TEMP/wsi/window-system-probe" | awk '$1 == "libvulkan.so.1" && $2 == "=>" {print $3}')
           test -n "$loader"
           test "$(readlink -f "$loader")" = "$KE_WSI_VULKAN_LOADER"
@@ -97,9 +103,12 @@ jobs:
           native/probes/window-system/build-windows-witness.ps1 "$env:RUNNER_TEMP/wsi"
           cmake -S native -B "$env:RUNNER_TEMP/wsi-candidate" -G Ninja -DCMAKE_BUILD_TYPE=Release `
             -DBUILD_TESTING=OFF -DKHAOZ_NATIVE_DOMAINS=gpu -DKHAOZ_NATIVE_BUILD_WINDOW_PROBE=ON "-DSDL3_DIR=$env:SDL3_DIR"
-          $targets = @('window-system-candidate')
-          if (-not $env:WSI_STAGE) { $targets += 'khaoz_native' }
-          cmake --build "$env:RUNNER_TEMP/wsi-candidate" --target @targets
+          cmake --build "$env:RUNNER_TEMP/wsi-candidate" --target window-system-candidate
+          if (-not $env:WSI_STAGE) {
+            cmake -S native -B "$env:RUNNER_TEMP/wsi-native" -G Ninja -DCMAKE_BUILD_TYPE=Release `
+              -DBUILD_TESTING=OFF "-DKHAOZ_NATIVE_DOMAINS=gpu;platform"
+            cmake --build "$env:RUNNER_TEMP/wsi-native" --target khaoz_native
+          }
           Get-FileHash "$env:RUNNER_TEMP/wsi/window-system-probe.exe", "$env:RUNNER_TEMP/wsi-candidate/window-system-candidate.exe" |
             Format-List | Out-File "$env:RUNNER_TEMP/profile-inputs.txt" -Append
       - name: Build AppWindow smoke
@@ -110,7 +119,7 @@ jobs:
         run: |
           mkdir -p local-feed
           dotnet build native/probes/window-system/managed/VulkanWindowSmoke.csproj -c Release \
-            -p:KhaozNativeLibPath="${WSI_STAGE:-$RUNNER_TEMP/wsi-candidate}" -o "$RUNNER_TEMP/wsi-managed"
+            -p:KhaozNativeLibPath="${WSI_STAGE:-$RUNNER_TEMP/wsi-native}" -o "$RUNNER_TEMP/wsi-managed"
           python_cmd=python3
           if [[ "$RUNNER_OS" == Windows ]]; then python_cmd=python; fi
           "$python_cmd" -B -m unittest discover -s native/probes/window-system -p test_compare_receipts.py

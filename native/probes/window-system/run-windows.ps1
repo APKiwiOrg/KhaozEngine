@@ -51,7 +51,7 @@ try {
                     python -B "$PSScriptRoot/run-managed.py" Win32 "win32-$profile" $Root |
                         Tee-Object -FilePath (Join-Path $Root "profile-win32-$profile-comparison.txt")
                     $receipt.Comparison = $LASTEXITCODE
-                    foreach ($provider in @('managed', 'cpp')) {
+                    foreach ($provider in @('managed', 'cpp', 'sdl-managed', 'sdl-cpp')) {
                         $appLog = Join-Path $Root "profile-win32-$profile-$provider-app.txt"
                         $receipt.Loader = $receipt.Loader -and
                             (Test-DriverManifest (Get-Content -LiteralPath $appLog -Raw) $manifest)

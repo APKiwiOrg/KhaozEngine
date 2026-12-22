@@ -656,6 +656,8 @@ until the new extent applies. A shared event holds a later writer while the earl
 completes on the same queue. Run
 `MetalCandidateWindowFrameGpuTests` with `KE_GPU_TESTS=1`, `MTL_DEBUG_LAYER=1` and
 `KE_METAL_WINDOW_FIXTURE_LIBRARY` set to the Apple build's `libkhaoz_gpu_window_fixture.dylib`.
+Configure that build with `KHAOZ_NATIVE_DOMAINS=gpu;platform`, because the SDL rows run on the vendored
+SDL3 linked into the fixture.
 A fresh process enters the managed candidate on the
 AppKit main thread. For the fixture-owned layer, a command buffer proxy forwards the Metal present
 call and records the drawable and queue used for scheduling. Independent GPU gates distinguish the last writer's
@@ -667,7 +669,10 @@ candidate processes. The public entry point opens a borrowed Cocoa window agains
 binary built alongside the window fixture, independently of the hosted physics stage. The hidden
 stock AppWindow starts at its open-time backing pixels, forwards
 the Silk framebuffer resize, advances the presentation sequence and reads back the resized
-fallback texture through the fixture. The standalone roster requires both results on each leg.
+fallback texture through the fixture. The SDL resize row does the same on a leased platform window.
+The SDL close row holds GPU work, checks that the unfinished close keeps the window and its lease,
+then closes, checks that the window is gone and opens another in the same process. The standalone
+roster requires each of these results on each leg.
 
 ### Metal Cocoa window-system probe
 
@@ -754,16 +759,20 @@ following window systems and pinned software ICDs. The Linux probe and packed wi
 window dependencies and a fixed snapshot supplies the verified Vulkan packages.
 The native probe verifies surface admission and matching
 present completion. Each row also requires a matched `AppWindow` receipt from the managed control
-and the C++ candidate before it qualifies for application use.
+and the C++ candidate on each of its two window hosts before it qualifies for application use.
 
-| Window system | Hosted desktop | Pinned software ICD | Application host |
+| Window system | Hosted desktop | Pinned software ICD | Application hosts |
 | --- | --- | --- | --- |
-| X11 | Ubuntu x64 and arm64, Xvfb | Mesa lavapipe 26.2.4 | Silk.NET GLFW, Xlib |
-| Wayland | Ubuntu x64 and arm64, Weston nested on Xvfb | Mesa lavapipe 26.2.4 | Silk.NET GLFW, Wayland |
-| Win32 | Windows x64 desktop | Mesa lavapipe 26.2.4 | Silk.NET GLFW, HWND |
-| Win32 | Windows x64 desktop | SwiftShader 5.0.0.1 | Silk.NET GLFW, HWND |
+| X11 | Ubuntu x64 and arm64, Xvfb | Mesa lavapipe 26.2.4 | Silk.NET GLFW and engine SDL3, Xlib |
+| Wayland | Ubuntu x64 and arm64, Weston nested on Xvfb | Mesa lavapipe 26.2.4 | Silk.NET GLFW and engine SDL3, Wayland |
+| Win32 | Windows x64 desktop | Mesa lavapipe 26.2.4 | Silk.NET GLFW and engine SDL3, HWND |
+| Win32 | Windows x64 desktop | SwiftShader 5.0.0.1 | Silk.NET GLFW and engine SDL3, HWND |
 
-Both providers run in separate processes under the same session and pinned ICD. Weston runs nested under Xvfb to supply
+Each profile runs four `AppWindow` processes under the same session and pinned ICD, one per provider and host.
+`KE_WINDOW_PROVIDER` selects the host. On Silk both providers borrow the native handles. On SDL the managed control
+uses the window's native handles and the C++ candidate leases the platform window. The engine's SDL host is the
+vendored SDL3 linked statically in `khaoz_native`. The two standalone native probes run a separate provisioned
+SDL3, from the runner's archives on Linux and a pinned SDL release on Windows. Weston runs nested under Xvfb to supply
 a seat. The bundled GLFW crashes during startup on compositors without one. Wayland clients receive
 only the Wayland socket.
 [GLFW issue #2517](https://github.com/glfw/glfw/issues/2517)
@@ -776,6 +785,23 @@ Each provider must report the KHR or EXT swapchain maintenance extension it enab
 queue idle fallback is for older drivers and cannot qualify on the pinned profiles.
 The checker compares the active mode against the supported modes of that generation, including the preference for mailbox or
 immediate when VSync is off. Silk keeps the borrowed host live through final GPU close.
+
+Each receipt names its window host and GPU route. The host comes from the running window. For the route the smoke
+asks for a second lease on the open window, which is refused only while the GPU holds the first. The checker refuses
+a receipt from another host or route, so an SDL row cannot pass on Silk or on borrowed handles. Both SDL receipts
+repeat the Silk steps and checks and add three:
+
+- The frame that closes the loop queues its present and the window is disposed without waiting for it. The close must
+  finish with no validation errors, and the platform must report the window destroyed.
+- A second `AppWindow` opens in the same process after the first one closed, presents one verified frame and closes
+  the same way.
+- The C++ candidate records the swapchain generations each step costs, counted until 30 more frames are presented. The
+  initial show, a resize, a restore, the VSync change and a return from minimized each cost 1 or 2, because the system
+  can deliver the expose in a later pump. Another 30 presented frames with no change cost 0. The SDL host does not
+  report its exposes, so the receipt has no count of them and an expose in the idle stretch fails the row.
+
+A missing, crashed or refused SDL run fails its profile like a Silk one.
+
 The managed smoke reads the latched device loss after disposal returns or throws, including after
 a failed frame. A frame failure occupies `error`, any latched loss records its first Vulkan call
 and numeric result in `deviceLoss`, and a disposal exception goes in `cleanupError`. For a close-only

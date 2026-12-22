@@ -243,6 +243,18 @@ public sealed class SilkWindowLifecycleTests
         Assert.Equal((480, 360), (window.WindowWidth, window.WindowHeight));
     }
 
+    [Fact]
+    public void ServicingTheWindowOutsideRunPublishesAPendingResize()
+    {
+        var host = new Host { ResizeDuringEvents = true };
+        using var window = host.Open();
+        window.Show();
+
+        window.ServiceWindow();
+
+        Assert.Equal((800u, 600u), host.Drawable);
+    }
+
     [Theory]
     [InlineData(WindowState.Normal, WindowBorder.Resizable)]
     [InlineData(WindowState.Normal, WindowBorder.Hidden)]
@@ -287,6 +299,7 @@ public sealed class SilkWindowLifecycleTests
         internal GpuBackendKind Backend { get; init; } = GpuBackendKind.VulkanNative;
         internal bool HideFails { get; init; }
         internal bool ResizeWhileHiding { get; init; }
+        internal bool ResizeDuringEvents { get; init; }
         internal bool RenderOneFrame { get; init; }
         internal bool RefreshDuringEvents { get; init; }
         internal bool RefreshReturned { get; private set; }
@@ -343,6 +356,7 @@ public sealed class SilkWindowLifecycleTests
                 case "Close": _closing = true; return null;
                 case "DoEvents":
                     _inRenderLoop = true;
+                    if (ResizeDuringEvents) ResizeFramebuffer(800, 600);
                     if (RefreshDuringEvents && !_refreshing && _loopStep is not null)
                     {
                         _refreshing = true;

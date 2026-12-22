@@ -41,11 +41,14 @@ sealed class MetalWindow : IDisposable
             };
             Require(App.BackendSelection.WasPinnedByEnvironment && App.Backend == GpuBackendKind.MetalNative &&
                 receipt.ActualProvider == receipt.Provider && App.WindowHandleKind == GpuWindowKind.Cocoa,
-                "The stock window did not open with the explicitly selected Cocoa Metal provider.");
+                "The window did not open with the explicitly selected Cocoa Metal provider.");
+            var opened = new WindowRoute(PlatformWindow.Host(App), PlatformWindow.Route(App));
+            (receipt.WindowHost, receipt.WindowRoute) = opened;
+            Require(opened.Serves(Program.RequestedHost, Candidate),
+                $"The {receipt.Provider} provider opened on the {opened.Host} host by {opened.Route}.");
             _source = (IGpuSwapchainCapture)App.GpuDevice;
             _framebuffer = App.GpuDevice.SwapchainFramebuffer ?? throw new InvalidOperationException("Missing framebuffer.");
-            var handle = App.SilkWindow.Native?.Cocoa ?? throw new InvalidOperationException("Missing Cocoa window.");
-            Witness = new(handle);
+            Witness = new(App.PresentationHandle.Handle);
         }
         catch
         {
@@ -214,7 +217,7 @@ sealed class MetalWindow : IDisposable
         var clock = Stopwatch.StartNew();
         do
         {
-            App.SilkWindow.DoEvents();
+            App.ServiceWindow();
             CocoaWindowWitness.Pump();
             if (condition()) return true;
         } while (clock.Elapsed < timeout);
@@ -247,7 +250,7 @@ sealed class MetalWindow : IDisposable
 
     internal int FinishClose() => CocoaOwnerClose.Finish(App, () =>
     {
-        App.SilkWindow.DoEvents();
+        App.ServiceWindow();
         CocoaWindowWitness.Pump();
     });
 

@@ -1,4 +1,5 @@
 using System;
+using KhaozEngine.Gpu;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Windowing;
 using static KhaozEngine.Native.Interop.KhaozNative;
@@ -15,7 +16,9 @@ static unsafe class PlatformWindow
         nint token = window.NativeWindowForTests;
         if (token == 0) return "borrowed-handles";
 
-        // The lease refuses first. Metal cannot take the windows of these systems, so a free one opens no driver.
+        // The lease refuses first. The backend is one that cannot take this window, so a free one opens no driver.
+        var backend = window.WindowHandleKind == GpuWindowKind.Cocoa
+            ? khaoz_gpu_backend.KHAOZ_GPU_BACKEND_VULKAN : khaoz_gpu_backend.KHAOZ_GPU_BACKEND_METAL;
         var request = new khaoz_gpu_device_windowed_desc
         {
             size = (uint)sizeof(khaoz_gpu_device_windowed_desc),
@@ -32,7 +35,7 @@ static unsafe class PlatformWindow
             {
                 size = (uint)sizeof(khaoz_gpu_device_diagnostic_desc),
                 version = KHAOZ_GPU_DESCRIPTOR_VERSION,
-                backend = (uint)khaoz_gpu_backend.KHAOZ_GPU_BACKEND_METAL,
+                backend = (uint)backend,
                 legacy = new khaoz_gpu_device_desc
                 {
                     size = (uint)sizeof(khaoz_gpu_device_desc),
@@ -46,7 +49,8 @@ static unsafe class PlatformWindow
         return (khaoz_gpu_reason)refusal.reason switch
         {
             khaoz_gpu_reason.KHAOZ_GPU_REASON_WINDOW_PLATFORM_LEASE_UNAVAILABLE => "platform-window",
-            khaoz_gpu_reason.KHAOZ_GPU_REASON_WINDOW_KIND_UNSUPPORTED => "borrowed-handles",
+            khaoz_gpu_reason.KHAOZ_GPU_REASON_WINDOW_KIND_UNSUPPORTED or
+                khaoz_gpu_reason.KHAOZ_GPU_REASON_WINDOW_COCOA_UNAVAILABLE => "borrowed-handles",
             var reason => throw new InvalidOperationException($"The window lease answered with {reason}."),
         };
     }

@@ -7,11 +7,12 @@ import re
 import runpy
 
 from packed_gpu_assets import contained_file, read_json, require, sha256
-from packed_gpu_window import PROFILES
+from packed_gpu_window import PROFILES, check_window_host
 
 WSI_CHECK = runpy.run_path(str(Path(__file__).resolve().parents[1] / "native/probes/window-system/compare_receipts.py"))
 COCOA = ("cpp-retina-resize", "cpp-in-flight-close", "managed-retina-resize", "managed-in-flight-close")
 COCOA_ASSEMBLIES = {"MetalWindowSmoke", "KhaozEngine.Gpu", "KhaozEngine.Gpu.Metal", "KhaozEngine.Native", "KhaozEngine.Windowing"}
+INVALID = (KeyError, ValueError, TypeError, OSError, IndexError, AttributeError)
 
 
 def window_pair(profile, expected, managed, cpp):
@@ -183,10 +184,11 @@ def cocoa_assemblies(recorded, commit):
     return {name: dict(commit=entry["commit"], sha256=entry["sha256"]) for name, entry in recorded.items()}
 
 
-def cocoa(name, receipt, library, commit):
+def cocoa(name, receipt, library, commit, host):
     provider, scenario = name.split("-", 1)
     require(receipt["actualProvider"] == receipt["provider"] == provider and receipt["scenario"] == scenario
             and receipt["loadedNative"] == library, "BINARY_IDENTITY")
+    check_window_host(receipt, host, provider)
     assemblies = cocoa_assemblies(receipt.get("assemblies"), commit)
     deferred = (name == "managed-in-flight-close" and receipt["passed"] is False
                 and receipt["stage"] == "control-retirement" and bool(receipt["error"]))
@@ -238,6 +240,17 @@ def one_build(results):
     return results
 
 
+def cocoa_captures(directory, library, commit, host):
+    """Check the four captures of one host by the file names MetalWindowSmoke gives them."""
+    results = {}
+    for name in COCOA:
+        try:
+            results[name] = cocoa(name, read_json(directory / f"metal-{name}.json"), library, commit, host)
+        except INVALID as error:
+            results[name] = refused(name, getattr(error, "reason", "INVALID_RECEIPT"))
+    return one_build(results)
+
+
 class Physical:
     def __init__(self, index):
         self.index = index
@@ -260,10 +273,11 @@ class Physical:
                 require(digest == entry["sha256"], "RECEIPT_DIGEST")
                 receipt = read_json(path)
                 if name in COCOA:
-                    result = cocoa(name, receipt, identity["libraries"]["osx-arm64"], identity["source"]["commit"])
+                    result = cocoa(name, receipt, identity["libraries"]["osx-arm64"], identity["source"]["commit"],
+                                   "silk")
                 else:
                     result = physical_vulkan(name, receipt, identity["libraries"])
                 results[name] = dict(result, receipt_sha256=digest)
-            except (KeyError, ValueError, TypeError, OSError, IndexError, AttributeError) as error:
+            except INVALID as error:
                 results[name] = refused(name, getattr(error, "reason", "INVALID_RECEIPT"))
         return one_build(results)

@@ -742,12 +742,29 @@ directory must be an absolute path.
 dotnet build native/probes/window-system/managed-metal/MetalWindowSmoke.csproj -c Release --no-incremental -p:KhaozNativeLibPath=VERIFIED_LIBRARY_DIRECTORY
 ```
 
-Set `KE_WINDOW_PROVIDER=silk`, `KE_GRAPHICS_BACKEND=metal-native`, `KE_METAL_REQUIRED=1` and
-`MTL_DEBUG_LAYER=1`, then start that built executable four times. `dotnet run` builds again and marks
-the smoke as unqualified. Pass `cpp retina-resize RECEIPT_DIRECTORY` and
-`cpp in-flight-close RECEIPT_DIRECTORY` in separate processes. Use `managed` in place of
-`cpp` for the Objective-C control. Leave the smoke window visible and unobscured. It moves
-the window when a connected display has a different backing scale.
+Set `KE_WINDOW_PROVIDER` to `silk` or `native`, and set `KE_GRAPHICS_BACKEND=metal-native`,
+`KE_METAL_REQUIRED=1` and `MTL_DEBUG_LAYER=1`. Then start that built executable four times for each
+window host. `dotnet run` builds again and marks the smoke as unqualified. Pass
+`cpp retina-resize RECEIPT_DIRECTORY` and `cpp in-flight-close RECEIPT_DIRECTORY` in separate
+processes. Use `managed` in place of `cpp` for the Objective-C control. Leave the smoke window
+visible and unobscured. It moves the window when a connected display has a different backing scale.
+
+Both hosts run the same scenarios with the same witness and checks. The receipt reads its host and
+route from the opened window. The run stops when they differ from this table.
+
+| `KE_WINDOW_PROVIDER` | `windowHost` | `windowRoute` for `cpp` | `windowRoute` for `managed` |
+| --- | --- | --- | --- |
+| `silk` | `silk` | `borrowed-handles` | `borrowed-handles` |
+| `native` | `sdl` | `platform-window` | `borrowed-handles` |
+
+File names are the same on both hosts, so give each host its own receipt directory.
+[Gate 3](#gate-3-receipt) takes the Silk set only. Check a set with the commit the smoke was built
+from. A receipt from the other host is refused with `WINDOW_HOST` and one on the wrong route with
+`WINDOW_ROUTE`.
+
+```sh
+python3 -B scripts/check-metal-window-receipts.py --host sdl --receipts RECEIPT_DIRECTORY --library VERIFIED_LIBRARY_DIRECTORY/libkhaoz_native.dylib --commit COMMIT
+```
 
 Both providers wait until the window is shown before presenting. Each qualification scenario
 waits for an occlusion-visible window on a screen and presents one settle drawable immediately
@@ -1459,8 +1476,9 @@ The index has this shape, with one observation shown.
 ```
 
 Include `cpp-retina-resize`, `cpp-in-flight-close`, `managed-retina-resize` and
-`managed-in-flight-close`. The index does not vouch for the code that ran. The collector compares
-each receipt's `assemblies` with the gate's commit and keeps them in the row. It refuses an absent
+`managed-in-flight-close` from the Silk window host. A receipt from the SDL host gives `WINDOW_HOST`,
+because those captures form a [separate set](#metal-physical-cocoa-checks). The index does not
+vouch for the code that ran. The collector compares each receipt's `assemblies` with the gate's commit and keeps them in the row. It refuses an absent
 or malformed record with `MANAGED_RECORD`, so a receipt from an older smoke or from a build marked
 `.unqualified` is refused. A record without the smoke or the Gpu, Gpu.Metal, Windowing or
 Native assembly gives `MANAGED_MISSING`. An assembly from another commit gives `MANAGED_SOURCE`, even

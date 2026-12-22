@@ -44,7 +44,7 @@ def close_events(host, candidate, deferred):
             dict(attempt="control-retirement", outcome="unqualified" if deferred else "qualified", drain=drain)]
 
 
-def observation(scenario, image, provider="cpp", *, commit="a" * 40, deferred=False, moved=False):
+def observation(scenario, image, provider="cpp", *, host="silk", commit="a" * 40, deferred=False, moved=False):
     resize, candidate = scenario == "retina-resize", provider == "cpp"
     frames = [measured("first-visible" if resize else "before-close", 2, (320, 240), 2, "ff0000ff", candidate)]
     if not deferred:
@@ -57,6 +57,7 @@ def observation(scenario, image, provider="cpp", *, commit="a" * 40, deferred=Fa
                     drawable=dict(callback(0), serial=1, drawable=0, held=0, completed=0, drainReleased=0, alive=0,
                                   atPresent=dict(sampled=1))) for row in frames[:1 if resize else 2]]
     return dict(os="macOS 15.0", gpu="Apple M2", provider=provider, actualProvider=provider, scenario=scenario,
+                windowHost=host, windowRoute="platform-window" if host == "sdl" and candidate else "borrowed-handles",
                 passed=not deferred, stage="control-retirement" if deferred else "complete",
                 error="late" if deferred else None, diagnosticCloseError=None, debugDevice=True,
                 deviceClass="MTLDebugDevice", loadedNative=image,

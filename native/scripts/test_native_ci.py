@@ -471,7 +471,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads")
         scissor_handoff = ("KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests."
                            "ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)")
-        for suite, expected_count in (("metal-native-renderer", 148), ("vulkan-native-renderer", 149)):
+        for suite, expected_count in (("metal-native-renderer", 196), ("vulkan-native-renderer", 197)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertIn(scissor_handoff, cases)
@@ -503,10 +503,19 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
             "DisablingShadowsReleasesMaskedAlbedoAfterCompletion(discardRecord: True)",
             "KhaozEngine.Tests.Gpu.NativeGradeFaultTests.GradeSetRefusalKeepsPlainToneUntilTheLookChanges(extent: 64)",
+            *(
+                "KhaozEngine.Tests.Gpu.NativeGradeFaultTests."
+                f'{method}(failure: "{failure}")'
+                for method in ("AnUnrecordedGradeFailureLeavesLaterLooksGraded",
+                               "AGradeFailureThatCannotBeLoggedKeepsTheView")
+                for failure in ("build", "record")
+            ),
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
             "RefusedTargetReplacementKeepsTheGenerationAndEndsTheCaptureSource(extent: 32)",
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FailedFieldReplacementKeepsFullQuality(fault: 75)",
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FailedFieldReplacementKeepsFullQuality(fault: 106)",
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.RefusedDecalGrowthKeepsTheRecordedStream(fault: 76)",
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.RefusedDecalGrowthKeepsTheRecordedStream(fault: 106)",
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
             "RefusedQueueWithdrawalKeepsTheRecordedBindings(withdrawalFault: 109)",
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FailedFirstCaptureReleasesItsSnapshot(extent: 32)",

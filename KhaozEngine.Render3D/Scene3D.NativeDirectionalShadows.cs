@@ -40,7 +40,7 @@ public sealed partial class Scene3D
 
         if (shadows.Mode == ShadowMode.Off)
             return new(Post, aa, mipDownsample, shadowCapture: in domain, gradeLookKey: lookKey,
-                pointShadow: in pointShadow, environment: in environment);
+                pointShadow: in pointShadow, environment: in environment, temporal: TemporalQualityFlags());
         var layout = _nativeRenderer is null
             ? new ShadowLayoutRequest(_model.ShadowMap.Resolution, _model.ShadowMap.CascadeCount)
             : NativeShadowLayout;
@@ -76,7 +76,7 @@ public sealed partial class Scene3D
             ? ShadowLightHold.AngleBetween(_heldLightDir, live)
             : float.PositiveInfinity;
         NativeShadowMath.Write(ref shadow, _currentFrameView.ViewProjection, direction, holdAngle);
-        return new(Post, aa, mipDownsample, in shadow, in domain, lookKey, in pointShadow, in environment);
+        return new(Post, aa, mipDownsample, in shadow, in domain, lookKey, in pointShadow, in environment, TemporalQualityFlags());
     }
 
     static void WriteCaptureDomain(ref khaoz_render_shadow_capture domain, ShadowCaptureDomain capture)

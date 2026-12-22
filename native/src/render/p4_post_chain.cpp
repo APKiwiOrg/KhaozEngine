@@ -156,7 +156,7 @@ void p4_post_chain::prepare_tone(pass_context& context, gfx::texture_handle outp
                                  const std::array<binding, 3>& bindings) {
     auto& targets = context.targets;
     const auto target = targets.framebuffer(std::array{output});
-    auto& grade = context.renderer.grade;
+    auto& grade = context.grade;
     const auto atlas = context.renderer.assets.grade_atlas(grade.look_key);
     if (atlas.id() != 0 && !grade.failure) {
         try {

@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <new>
+#include <span>
 #include <vector>
 
 namespace {
@@ -22,6 +23,7 @@ enum class allocation_match_mode : std::uint8_t {
 };
 thread_local allocation_match_mode fail_mode{allocation_match_mode::exact};
 thread_local std::size_t watched_count{};
+thread_local std::size_t released_count{};
 
 struct packet_fixture {
     khaoz_render_packet_header header{KHAOZ_RENDER_PACKET_VERSION, sizeof(header), sizeof(packet_fixture), 3};
@@ -136,6 +138,8 @@ void* operator new(std::size_t size) {
 }
 
 void operator delete(void* memory) noexcept {
+    if (watch_allocations && memory != nullptr)
+        ++released_count;
     if (auto found = std::ranges::find(allocations, memory); found != allocations.end())
         *found = nullptr;
     // NOLINTNEXTLINE(cppcoreguidelines-avoid-malloc): Match this executable's replacement allocation.
@@ -274,4 +278,89 @@ TEST_CASE("FailedPrepareLeavesTheLastSuccessfulFramePublished" * doctest::test_s
     CHECK_FALSE(tracking_overflow);
     CHECK(watched_count == 0);
     CHECK(std::ranges::all_of(allocations, [](auto* memory) { return memory == nullptr; }));
+}
+
+TEST_CASE("AFailedFirstPrepareLeavesItsFrameForTheRetry" * doctest::test_suite("RenderFrameStorage")) {
+    using namespace khaoz::render;
+    prepared_frame_storage frames;
+    frame_packet packet;
+    packet.view.internal_width = packet.view.internal_height = 32;
+    packet.quality.flags = KHAOZ_RENDER_QUALITY_MOTION;
+    packet.temporal.active_at_begin = 1;
+    packet.temporal.cut_distance = 1.0F;
+    std::array<khaoz_render_rigid_instance, 64> rows{};
+    packet.rigid = std::as_bytes(std::span{rows}.first(1));
+    packet.results.rigid_instance_count = 1;
+    packet.view.frame_index = 1;
+    frames.prepare(packet, KHAOZ_GPU_BACKEND_VULKAN);
+    frames.note_recorded();
+    const auto recorded = packet;
+
+    packet.view.frame_index = 2;
+    packet.view.camera_cut = 1;
+    packet.post.flags |= KHAOZ_RENDER_POST_BLOOM;
+    packet.rigid = std::as_bytes(std::span{rows});
+    packet.results.rigid_instance_count = static_cast<uint32_t>(rows.size());
+    fail_size = sizeof(rows) / 4;
+    fail_mode = allocation_match_mode::at_least;
+    CHECK_THROWS_AS(frames.prepare(packet, KHAOZ_GPU_BACKEND_VULKAN), std::bad_alloc);
+    const bool fault_consumed = fail_size == 0;
+    fail_size = 0;
+    fail_mode = allocation_match_mode::exact;
+    REQUIRE(fault_consumed);
+    CHECK(frames.current().view.frame_index == 1);
+
+    frames.prepare(packet, KHAOZ_GPU_BACKEND_VULKAN);
+    const auto& retried = frames.current().temporal.primary.diagnostics;
+    CHECK(frames.current().temporal.first);
+    CHECK(retried.history_valid == 0);
+    CHECK(retried.last_reset == KHAOZ_RENDER_RESET_CUT_REQUESTED);
+
+    packet = recorded;
+    packet.view.frame_index = 3;
+    packet.transition.active = 1;
+    packet.transition.style = KHAOZ_RENDER_TRANSITION_FROZEN_CROSSFADE;
+    packet.transition.cover = 1.0F;
+    packet.transition.reset_generation = 1;
+    frames.prepare(packet, KHAOZ_GPU_BACKEND_VULKAN);
+    std::span<const std::byte> overlay;
+    REQUIRE(frames.current().images.transition.image(KHAOZ_RENDER_IMAGE_TRANSITION_CROSSFADE, overlay));
+    CHECK(overlay.empty());
+    CHECK(frames.current().temporal.primary.diagnostics.history_valid == 1);
+}
+
+TEST_CASE("WarmKeyedFramesReuseMotionEntries" * doctest::test_suite("RenderFrameStorage")) {
+    using namespace khaoz::render;
+    prepared_frame_storage frames;
+    frame_packet packet;
+    packet.view.internal_width = packet.view.internal_height = 16;
+    packet.quality.flags = KHAOZ_RENDER_QUALITY_MOTION;
+    packet.temporal.active_at_begin = 1;
+    std::array<khaoz_render_rigid_instance, 4> rows{};
+    rows[0].motion_key = rows[3].motion_key = 1;
+    rows[1].motion_key = 2;
+    rows[2].motion_key = UINT64_C(0x100000000);
+    rows[3].transform[12] = 7.0F;
+    packet.rigid = std::as_bytes(std::span{rows});
+    packet.results.rigid_instance_count = 4;
+    const auto record = [&] {
+        ++packet.view.frame_index;
+        frames.prepare(packet, KHAOZ_GPU_BACKEND_VULKAN);
+        frames.note_recorded();
+    };
+    record();
+    record();
+    record();
+    rows[1].motion_key = 5;
+    watched_count = released_count = 0;
+    watch_allocations = true;
+    record();
+    watch_allocations = false;
+    CHECK(watched_count == 0);
+    CHECK(released_count == 0);
+    const auto& image = frames.current().images.motion;
+    REQUIRE(image.transforms.size() == 3);
+    CHECK(image.transforms[0][12] == 7.0F);
+    CHECK(image.slots[1] == -1.0F);
+    CHECK(frames.current().temporal.primary.diagnostics.collisions == 1);
 }

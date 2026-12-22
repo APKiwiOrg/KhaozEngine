@@ -127,53 +127,77 @@ internal sealed class NativeSceneAssets(NativeRendererHandle renderer)
         if (old != 0) retire.Retire(new AssetRetirement(renderer, old));
     }
 
-    ulong _gradeKey;
-    ulong _gradeToken;
+    readonly record struct GradeLook(ColorGradeLut? Look, ulong Key, ulong Token, Exception? Failure);
 
-    internal Exception? ColorGradeFailure { get; private set; }
+    GradeLook _recordedGrade, _preparedGrade;
 
+    internal Exception? ColorGradeFailure => _recordedGrade.Failure;
+
+    // The recorded look keeps its atlas and failure until another view records, as the managed post chain does at render.
     internal void PrepareGradeLook(ulong key, ColorGradeLut? look, GpuRetireQueue retire)
     {
-        if (key == _gradeKey) return;
-        RetireGradeLook(retire);
-        _gradeKey = key;
-        ColorGradeFailure = null;
+        bool repeated = key == _preparedGrade.Key && ReferenceEquals(look, _preparedGrade.Look);
+        // Managed first builds a look while rendering, so a build failure that no record published is tried again.
+        if (repeated && (_preparedGrade.Failure is null || _preparedGrade == _recordedGrade)) return;
+        if (_preparedGrade.Token != _recordedGrade.Token) RetireGradeLook(_preparedGrade.Token, retire);
+        // Equal samples share one key, so another look object with the recorded samples keeps the recorded atlas.
+        if (key == _recordedGrade.Key && (ReferenceEquals(look, _recordedGrade.Look) || _recordedGrade.Token != 0))
+        {
+            _preparedGrade = _recordedGrade with { Look = look };
+            return;
+        }
+        _preparedGrade = new(look, key, 0, null);
         if (look is null) return;
         try
         {
-            _gradeToken = renderer.CreateGradeLook(key, ColorGradeTonemap.PackAtlas(look.Samples));
+            ulong token = renderer.CreateGradeLook(key, ColorGradeTonemap.PackAtlas(look.Samples));
+            _preparedGrade = _preparedGrade with { Token = token };
         }
         catch (Exception error)
         {
-            LatchGradeFailure(error);
+            _preparedGrade = _preparedGrade with { Failure = error };
+            ReportGradeFailure(error);
         }
+    }
+
+    internal void CommitGradeLook(GpuRetireQueue retire)
+    {
+        if (_recordedGrade.Token != _preparedGrade.Token) RetireGradeLook(_recordedGrade.Token, retire);
+        _recordedGrade = _preparedGrade;
     }
 
     internal void ObserveGradeFailure(GpuRetireQueue retire)
     {
-        if (_gradeToken == 0 || renderer.ReadRecordedGradeFailure() is not { } failure) return;
-        RetireGradeLook(retire);
-        LatchGradeFailure(failure);
+        ulong token = _recordedGrade.Token;
+        if (token == 0 || renderer.ReadRecordedGradeFailure() is not { } failure) return;
+        _preparedGrade = _recordedGrade = _recordedGrade with { Token = 0, Failure = failure };
+        RetireGradeLook(token, retire);
+        ReportGradeFailure(failure);
     }
 
-    void RetireGradeLook(GpuRetireQueue retire)
+    void RetireGradeLook(ulong token, GpuRetireQueue retire)
     {
-        if (_gradeToken == 0) return;
-        renderer.UnpublishGradeLook(_gradeToken);
-        retire.Retire(new AssetRetirement(renderer, _gradeToken));
-        _gradeToken = 0;
+        if (token == 0) return;
+        renderer.UnpublishGradeLook(token);
+        retire.Retire(new AssetRetirement(renderer, token));
     }
 
-    void LatchGradeFailure(Exception failure)
+    static void ReportGradeFailure(Exception failure)
     {
-        ColorGradeFailure = failure;
-        Log.For<NativeSceneAssets>().Error($"Could not prepare the colour grade. {failure.Message}");
+        try
+        {
+            Log.For<NativeSceneAssets>().Error($"Could not prepare the colour grade. {failure.Message}");
+        }
+        catch
+        {
+            // A caller-supplied clock can throw while reporting.
+        }
     }
 
     internal bool ReadGradeAtlas(Span<byte> destination)
     {
-        if (_gradeToken == 0) return false;
-        renderer.ReadGradeAtlas(_gradeToken, destination);
+        if (_preparedGrade.Token == 0) return false;
+        renderer.ReadGradeAtlas(_preparedGrade.Token, destination);
         return true;
     }
 
@@ -181,9 +205,7 @@ internal sealed class NativeSceneAssets(NativeRendererHandle renderer)
     {
         _meshes.Clear();
         _textures.Clear();
-        _gradeToken = 0;
-        _gradeKey = 0;
-        ColorGradeFailure = null;
+        _recordedGrade = _preparedGrade = default;
     }
 
     sealed class AssetRetirement(NativeRendererHandle owner, ulong token, ulong material = 0) : IDisposable

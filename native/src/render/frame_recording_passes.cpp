@@ -1,6 +1,7 @@
 #include "frame_recording.hpp"
 
 #include "directional_shadow_pass.hpp"
+#include "ground_decal_pass.hpp"
 #include "p1_recording_passes.hpp"
 #include "p4_environment_passes.hpp"
 #include "p4_output_passes.hpp"
@@ -27,6 +28,9 @@ pass_list production_passes(directional_shadow_pass*& shadows, point_shadow_pass
     auto post_upload = std::make_unique<post_uniform_upload>();
     const auto& uniforms = *post_upload;
     passes.push_back(std::move(post_upload));
+    auto decal_upload = std::make_unique<ground_decal_upload>();
+    const auto& decals = *decal_upload;
+    passes.push_back(std::move(decal_upload));
     auto shadow = std::make_unique<directional_shadow_pass>(buffers);
     shadows = shadow.get();
     passes.push_back(std::move(shadow));
@@ -35,14 +39,18 @@ pass_list production_passes(directional_shadow_pass*& shadows, point_shadow_pass
     passes.push_back(std::move(point));
     passes.push_back(std::make_unique<point_light_pass>(point_shadows));
     passes.push_back(std::make_unique<p1_opaque>(buffers, shadows, point_shadows));
+    passes.push_back(std::make_unique<p4_scene_resolve>(scene_resolve_stage::blob_depth));
+    passes.push_back(std::make_unique<ground_decal_pass>(decal_stage::blob_shadows, decals));
     passes.push_back(std::make_unique<p4_scene_resolve>(scene_resolve_stage::depth_normal));
     passes.push_back(std::make_unique<sky_background_pass>());
     passes.push_back(std::make_unique<p1_starfield>());
+    passes.push_back(std::make_unique<ground_decal_pass>(decal_stage::ground_decals, decals));
     passes.push_back(std::make_unique<p4_scene_resolve>(scene_resolve_stage::color));
     passes.push_back(std::make_unique<distortion_pass>());
     passes.push_back(std::make_unique<p4_post_chain>(uniforms));
     passes.push_back(std::make_unique<p4_downsample>());
     passes.push_back(std::make_unique<p1_blit>(buffers));
+    passes.push_back(std::make_unique<motion_vectors_view>());
     passes.push_back(std::make_unique<p1_lines>());
     passes.push_back(std::make_unique<transition_overlay>(frozen));
     return passes;

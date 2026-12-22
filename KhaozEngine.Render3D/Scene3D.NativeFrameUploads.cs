@@ -35,6 +35,7 @@ public sealed partial class Scene3D
         KHAOZ_RENDER_IMAGE_DISTORTION_APPLY => _post.DistortionApplyBuffer,
         KHAOZ_RENDER_IMAGE_TRANSITION_SOLID => _transitions.SolidBuffer,
         KHAOZ_RENDER_IMAGE_TRANSITION_CROSSFADE => _transitions.CrossfadeBuffer,
+        KHAOZ_RENDER_IMAGE_DECAL_FRAME => _decalRenderer.FrameBuffer,
         KHAOZ_RENDER_IMAGE_SKY => _sky.UniformBuffer,
         KHAOZ_RENDER_IMAGE_ATMOSPHERE => _atmosphere.Bindings.Uniforms,
         _ => null,

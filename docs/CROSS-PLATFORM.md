@@ -567,19 +567,59 @@ directional irradiance, 4x MSAA, distortion and a frozen crossfade. Transition r
 reset and the solid fallback against the managed uploads and final image. They change bloom,
 sample count and mip allocation at activation and change bloom during an existing crossfade.
 Three more rows drop a prepared frame: one enables bloom and one selects the MotionVectors debug
-view before activation, and one resizes during a crossfade. The Vulkan fault suite checks that a
+view before activation, and one resizes during a crossfade. Two rows drop a later view of the
+previous frame with bloom or another size and check that the crossfade keeps its origin.
+The decal cases compare the four decal goldens, a sparkling decal 100 km out on X and Z under two
+render origins, and queues of blobs and decals that grow, shrink and empty in HDR, LDR, 4x MSAA,
+atmosphere fog and MotionVectors frames. Each frame compares the frame blocks and instance bytes
+with the managed uploads. Two more pairs draw other blobs and decals in a second view of another
+size in the same open command list.
+Two combined pairs draw one scene through the whole image pipeline: a floor with real tangents, normal,
+roughness and emissive maps, atmosphere irradiance, directional and then blob shadows, ground decals,
+distortion, a frozen crossfade, bloom, a grade look, edges and FXAA. One runs at 4x MSAA. The other
+shows keyed models in the MotionVectors view and returns to the lit 4x MSAA image for its last frame.
+Both draw a wider second view, and both first check that a flat normal map, zeroed directional
+irradiance lanes and either shadow mode switched off change the image.
+The Vulkan grade fault rows fail an atlas build on a dropped first view and refuse a record after the
+grade set failed, then check that the next look is graded with no reported failure. Two more rows
+make the log clock throw while each failure is reported. They check that the view still draws, that
+its camera cut resets one frame and that the next look is graded.
+The Vulkan fault suite checks that a
 refused target change keeps the previous target generation recordable while its prepared packet
 still ends the capture source, and that refused field replacements preserve the prior distortion
-quality. It also checks that a refused queue withdrawal leaves the earlier frame recordable without
+quality. It checks that a refused decal buffer or binding drops the larger instance buffer and leaves
+the recorded one in use.
+It also checks that a refused queue withdrawal leaves the earlier frame recordable without
 another descriptor allocation,
 that a failed first capture releases its snapshot and that both renderers fall back to black after
 a resize refused at its first image or at its post binding, on a retry at the new size and on a
 return to the old one.
+The MotionVectors pairs check each frame of keyed rigid movement, camera travel, cuts, origin
+rebasing, resize, a repeated render and temporal off and on. The skipped-view cases compare
+unprepared, dropped and refused submissions, including motion changes between draw and prepare,
+a keyed draw made after a dropped view and a refused keyed skinned draw. A further pair makes the
+first preparation throw and checks that its retry applies one camera cut. The dropped-grade cases
+drop a second view with HDR off or another look and check that the next view keeps the recorded key
+and atlas.
+The later-view cases note a second viewport and then drop, refuse, throw or record its draw. They
+check the camera aspect, picking, render origin and frame view, and compare the recorded repeat's
+own packet and image after a camera and queue change made between `PrepareFrame` and the draw.
+A follow camera with an obstructed second view checks that only a drawn view moves its boom. A
+camera whose origin setter throws while the first view is prepared or recorded checks the retry
+and the next frame. One case checks the typed refusal of a later draw at a size that was not
+noted. Two more pairs record two views of one `Begin` into the same open command list, one with
+shadows, point lights, bloom, a second grade look, distortion and a wider second target, one with
+keyed motion and a frozen crossfade.
+The pairs check packet digests, temporal diagnostics, the raster matrix, motion uploads and display
+pixels. Native target tests check history across dropped views, refused replacements, scene HDR
+changes and detail changes, plus motion buffer retirement and reactivation. The allocation fixture
+checks that warm keyed frames reuse entry storage.
 The managed suite includes the CPU comparison tests and excludes the candidate renderer GPU rows.
 
 Paired parity uses one candidate device and two instances of the same scene in one process. The
 managed run writes a frame packet for comparison and the native run returns its digest from prepare.
-Each frame must match digests before native recording and full-resolution RGBA8 comparison.
+A frame's first view must match digests before native recording. A later view captures its packet
+when drawn, so its digests are compared after the draw and before the full-resolution RGBA8 comparison.
 The packed-image cases compare native prepare output against the managed renderer's actual uploads.
 The harness also compares two managed captures on the same device to verify both readbacks and the pixel bar. The
 initial bar is 2/255 per channel with at most 0.1% of pixels above 1/255. Failures of the pixel bar

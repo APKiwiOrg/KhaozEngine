@@ -10,7 +10,19 @@ using KhaozEngine.Render3D.Rendering;
 namespace KhaozEngine.Render3D.Internal;
 
 internal readonly record struct NativeFrameViewInputs(int ViewportX, int ViewportY, int ViewportWidth, int ViewportHeight,
-    int DisplayWidth, int DisplayHeight, Vector3 CameraPosition, bool CameraCut, float EffectTimeSeconds);
+    int DisplayWidth, int DisplayHeight, Vector3 CameraPosition, bool CameraCut, float EffectTimeSeconds)
+{
+    internal khaoz_render_temporal_settings? Temporal { get; init; }
+    internal SceneDebugView DebugView { get; init; }
+    internal NativeInactiveMotionRows InactiveMotion { get; init; }
+    internal List<NativeRigidDraw>? PreviousRigid { get; init; }
+}
+
+/// <summary>The keyed rows submitted while motion was off: every row before the first active one, then the listed late rows.</summary>
+internal readonly record struct NativeInactiveMotionRows(int LeadingEnd, HashSet<int>? Late)
+{
+    internal bool Contains(int row) => row < LeadingEnd || Late?.Contains(row) == true;
+}
 
 internal readonly ref struct NativeRigidVisibility(ReadOnlySpan<bool> retained, ReadOnlySpan<bool> mainPass)
 {
@@ -19,7 +31,7 @@ internal readonly ref struct NativeRigidVisibility(ReadOnlySpan<bool> retained, 
 }
 
 internal readonly record struct NativeRigidDraw(ulong MeshKey, RigidInstanceDraw Draw, RenderAnchor? Anchor = null,
-    bool EarlyCulled = false, bool MainPassCulled = false);
+    bool EarlyCulled = false, bool MainPassCulled = false, bool SkipMotionWrite = false);
 
 internal sealed unsafe class NativeFramePacketWriter
 {
@@ -37,7 +49,8 @@ internal sealed unsafe class NativeFramePacketWriter
         IReadOnlyList<SceneInstances.Instance> instances, NativeRigidVisibility visibility,
         in NativeFrameSettings settings, NativeFrameFeatures features, ReadOnlySpan<LineRenderer.LineVertex> lines,
         out ulong digest, ReadOnlySpan<ModelRenderer.PointLightData> lights = default,
-        in khaoz_render_point_cluster_view pointClusterView = default, NativeScreenEffects effects = default)
+        in khaoz_render_point_cluster_view pointClusterView = default, NativeScreenEffects effects = default,
+        NativeGroundDecals decals = default)
     {
         _rigid.Clear();
         for (int i = 0; i < instances.Count; i++)
@@ -64,11 +77,12 @@ internal sealed unsafe class NativeFramePacketWriter
             bool earlyCulled = !visibility.Retained.IsEmpty && !visibility.Retained[i];
             bool mainPassCulled = !earlyCulled && !draw.ShadowOnly
                 && !visibility.MainPass.IsEmpty && !visibility.MainPass[i];
-            _rigid.Add(new(meshKey, draw, instance.Anchored?.Anchor, earlyCulled, mainPassCulled));
+            bool skipMotionWrite = !draw.Motion.IsNone && !draw.ShadowOnly && inputs.InactiveMotion.Contains(i);
+            _rigid.Add(new(meshKey, draw, instance.Anchored?.Anchor, earlyCulled, mainPassCulled, skipMotionWrite));
         }
 
         return Write(in view, in inputs, CollectionsMarshal.AsSpan(_rigid), out digest, settings, features, lines,
-            lights, in pointClusterView, effects);
+            lights, in pointClusterView, effects, decals);
     }
 
     /// <summary>Writes one frame into pinned storage borrowed until the next write.</summary>
@@ -76,10 +90,11 @@ internal sealed unsafe class NativeFramePacketWriter
         ReadOnlySpan<NativeRigidDraw> draws, out ulong digest, in NativeFrameSettings settings = default,
         NativeFrameFeatures features = default, ReadOnlySpan<LineRenderer.LineVertex> lines = default,
         ReadOnlySpan<ModelRenderer.PointLightData> lights = default,
-        in khaoz_render_point_cluster_view pointClusterView = default, NativeScreenEffects effects = default)
+        in khaoz_render_point_cluster_view pointClusterView = default, NativeScreenEffects effects = default,
+        NativeGroundDecals decals = default)
     {
         var input = new NativeFramePacketBlocks.Inputs(in view, in inputs, draws, in settings, features, lines,
-            lights, in pointClusterView, effects);
+            lights, in pointClusterView, effects, decals);
         int headerBytes = sizeof(khaoz_render_packet_header);
         Span<int> rows = stackalloc int[NativeFramePacketBlocks.RegistryCount];
         int blockCount = NativeFramePacketBlocks.Select(rows, in input);

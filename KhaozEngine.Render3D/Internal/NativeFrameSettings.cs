@@ -25,7 +25,7 @@ internal readonly struct NativeFrameSettings
         bool mipDownsample = false, in khaoz_render_shadow_settings shadow = default,
         in khaoz_render_shadow_capture shadowCapture = default, ulong gradeLookKey = 0,
         in khaoz_render_point_shadow_settings pointShadow = default,
-        in khaoz_render_environment_settings environment = default)
+        in khaoz_render_environment_settings environment = default, khaoz_render_quality_flags temporal = 0)
     {
         Post = CapturePost(settings, gradeLookKey);
         _palette = settings.Quantize ? settings.ActivePalette.Colors : null;
@@ -34,7 +34,7 @@ internal readonly struct NativeFrameSettings
             render_scale = (uint)settings.EffectiveRenderScale,
             pixelated = settings.Pixelated ? 1u : 0u,
             sample_count = aa.Mode == AntiAliasingMode.Msaa ? (uint)aa.MsaaSamples : 1u,
-            flags = (aa.UsesFxaa ? (uint)KHAOZ_RENDER_QUALITY_FXAA : 0u)
+            flags = (uint)temporal | (aa.UsesFxaa ? (uint)KHAOZ_RENDER_QUALITY_FXAA : 0u)
                 | (mipDownsample ? (uint)KHAOZ_RENDER_QUALITY_MIP_DOWNSAMPLE : 0u),
         };
         Shadow = shadow;

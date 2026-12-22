@@ -385,14 +385,8 @@ khaoz_status KHAOZ_CALL khaoz_render_prepare(khaoz_renderer_token renderer, cons
                     const auto mesh = static_cast<const khaoz::render::asset_store*>(context)->mesh_for_packet(key);
                     return mesh ? mesh->material : khaoz::render::rigid_material_image{};
                 }};
-            const auto grade_key = khaoz::render::requests_color_grade(frame.post) ? frame.post.grade_look_key : 0;
-            auto& grade = entry.state->grade;
-            const bool changed_grade = grade_key != grade.look_key;
-            const bool grade_resolved =
-                (changed_grade || !grade.failure) && entry.state->assets.grade_atlas(grade_key).id() != 0;
-            entry.frames.prepare(frame, backend, lookup, grade_resolved);
-            if (changed_grade)
-                grade = {.look_key = grade_key};
+            const auto grade = khaoz::render::staged_grade(*entry.state, frame.post);
+            entry.frames.prepare(frame, backend, lookup, grade.look != 0 && !grade.failure);
             *results = entry.frames.current().results;
             return KHAOZ_OK;
         });

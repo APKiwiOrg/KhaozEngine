@@ -86,6 +86,7 @@ constexpr std::array key_inputs{
 struct crossfade_frames {
     history_packet packet;
     prepared_frame_storage storage;
+    int64_t frame{};
 
     crossfade_frames() {
         packet.view.internal_width = 32;
@@ -93,6 +94,12 @@ struct crossfade_frames {
     }
 
     void prepare() {
+        ++frame;
+        prepare_another_view();
+    }
+
+    void prepare_another_view() {
+        packet.view.frame_index = frame;
         frame_packet parsed;
         khaoz_render_refusal error{};
         REQUIRE(read_frame_packet(&packet, sizeof(packet), parsed, error));
@@ -190,6 +197,39 @@ TEST_SUITE("RenderPackers") {
             held.prepare();
             CHECK(held.draws_the_origin() != input.ends_snapshot);
             CHECK(held.draws_the_fallback() == input.ends_snapshot);
+        }
+    }
+
+    TEST_CASE("ALaterViewOfAFrameChangesTheCrossfadeHistoryOnlyWhenItRecords") {
+        for (const auto& input : key_inputs) {
+            const std::string name{input.name};
+            CAPTURE(name);
+            for (const bool recorded : {false, true}) {
+                CAPTURE(recorded);
+                crossfade_frames edge;
+                edge.record();
+                const auto first = edge.packet;
+                input.change(edge.packet);
+                edge.prepare_another_view();
+                if (recorded)
+                    edge.storage.note_recorded();
+                edge.packet = first;
+                edge.begin_crossfade();
+                edge.prepare();
+                CHECK(edge.draws_the_origin() != recorded);
+                CHECK(edge.draws_the_fallback() == recorded);
+            }
+
+            crossfade_frames held;
+            held.record();
+            held.begin_crossfade();
+            held.record();
+            const auto captured = held.packet;
+            input.change(held.packet);
+            held.prepare_another_view();
+            held.packet = captured;
+            held.prepare();
+            CHECK(held.draws_the_origin());
         }
     }
 }

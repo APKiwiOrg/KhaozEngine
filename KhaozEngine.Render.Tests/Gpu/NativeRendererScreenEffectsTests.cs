@@ -227,13 +227,23 @@ public sealed class NativeRendererScreenEffectsTests(ITestOutputHelper output)
     [InlineData("bloom", 1)]
     [InlineData("motion", 1)]
     [InlineData("size", 2)]
-    public void DroppedPreparationEndsTheCrossfadeHistory(string change, int droppedBefore)
+    public void DroppedPreparationEndsTheCrossfadeHistory(string change, int droppedBefore) =>
+        DropAPreparationAroundACrossfade(change, droppedBefore, laterView: false);
+
+    [NativeRendererCandidateTheory]
+    [InlineData("bloom", 1)]
+    [InlineData("size", 2)]
+    public void DroppedLaterViewKeepsTheCrossfadeHistory(string change, int droppedBefore) =>
+        DropAPreparationAroundACrossfade(change, droppedBefore, laterView: true);
+
+    void DropAPreparationAroundACrossfade(string change, int droppedBefore, bool laterView)
     {
         using var gpu = OpenCandidate();
         const int extent = 32;
         int current = 0;
         byte[]? origin = null;
-        PairedRendererParity.Run(gpu.GpuDevice, "crossfade_dropped_" + change, extent, extent, scene =>
+        string name = (laterView ? "crossfade_later_view_" : "crossfade_dropped_") + change;
+        PairedRendererParity.Run(gpu.GpuDevice, name, extent, extent, scene =>
         {
             var post = scene.Post;
             post.UseSmoothPreset();
@@ -271,6 +281,7 @@ public sealed class NativeRendererScreenEffectsTests(ITestOutputHelper output)
                 else post.RenderWidth = post.RenderHeight = dropped ? 40 : extent;
             }
         }, output, compareGolden: false, frames: 4, compareEveryFrame: true,
+            repeatRender: frame => laterView && frame == droppedBefore,
             captureComparison: pixels =>
             {
                 if (current == 0)
@@ -294,10 +305,10 @@ public sealed class NativeRendererScreenEffectsTests(ITestOutputHelper output)
             });
         CheckValidation(gpu.GpuDevice);
 
-        bool ExpectFallback() => current >= droppedBefore && current < 3;
+        bool ExpectFallback() => !laterView && current >= droppedBefore && current < 3;
     }
 
-    static void CompareUploads(Scene3D managed, Scene3D native, RecordingGpuCommandList trace)
+    internal static void CompareUploads(Scene3D managed, Scene3D native, RecordingGpuCommandList trace)
     {
         Compare(KHAOZ_RENDER_IMAGE_DISTORTION_FRAME, 192);
         Compare(KHAOZ_RENDER_IMAGE_DISTORTION_INSTANCES, null);

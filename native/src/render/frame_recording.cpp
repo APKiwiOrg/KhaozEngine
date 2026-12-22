@@ -21,9 +21,17 @@ khaoz_render_record_results frame_recording::record(renderer_state& renderer, co
     commands.require_recording();
     auto candidate = targets_;
     auto& targets = candidate.ensure(renderer.gpu, frame.target_key());
+    auto history = history_;
+    auto temporal = frame.temporal.primary.diagnostics;
+    history.prepare(renderer.gpu, frame.temporal, temporal);
+    temporal.motion_upload_bytes = frame.images.has_motion ? frame.images.motion.bytes() : 0U;
+    temporal.lit_visibility = targets.layout().key().output.lit_visibility ? 1U : 0U;
     recorded_frame_diagnostics pending;
+    pending.publish(KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL, std::as_bytes(std::span{&temporal, 1}));
     pass_context context{renderer, frame, commands, target, outputs_, targets, pipelines_, pending};
 
+    context.history = &history;
+    context.grade = staged_grade(renderer, frame.post);
     std::vector<recording_step> steps;
     steps.reserve(passes_.size());
     for (const auto& pass : passes_)
@@ -43,13 +51,16 @@ khaoz_render_record_results frame_recording::record(renderer_state& renderer, co
     for (std::size_t i = 0; i < passes_.size(); ++i)
         if (steps[i].access.active)
             passes_[i]->publish();
+    history_ = std::move(history);
     targets_ = std::move(candidate);
+    renderer.grade = context.grade;
     return context.result;
 }
 
 void frame_recording::abandon() noexcept {
     for (const auto& pass : passes_)
         pass->abandon();
+    history_.abandon();
     targets_.abandon();
     pipelines_.abandon();
 }

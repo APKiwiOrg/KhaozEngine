@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <stdexcept>
+#include <utility>
 
 namespace khaoz::render {
 namespace {
@@ -17,14 +18,16 @@ using enum gfx::vertex_format;
 
 constexpr std::array rigid_writes{recording_target{color}, recording_target{normal}, recording_target{depth_color},
                                   recording_target{depth}};
+constexpr std::array motion_writes{rigid_writes[0], rigid_writes[1],          rigid_writes[2],
+                                   rigid_writes[3], recording_target{motion}, recording_target{lit_visibility}};
 constexpr std::array ms_rigid_writes{ms_scene_color, ms_scene_normal, ms_scene_depth_color, recording_target{depth}};
 constexpr std::array starfield_reads{recording_target{color}, recording_target{depth}};
 constexpr std::array starfield_writes{recording_target{color}};
 constexpr std::array ms_starfield_reads{ms_scene_color, recording_target{depth}};
 constexpr std::array ms_starfield_writes{ms_scene_color};
 constexpr std::array scene_color{color};
-constexpr std::array rigid_streams{gfx::vertex_stream{64}, gfx::vertex_stream{128, 1}};
-constexpr std::array<gfx::vertex_attribute, 15> rigid_attributes{{
+constexpr std::array rigid_streams{gfx::vertex_stream{64}, gfx::vertex_stream{128, 1}, gfx::vertex_stream{4, 1}};
+constexpr std::array<gfx::vertex_attribute, 16> rigid_attributes{{
     {0, 0, float3},
     {0, 12, float3},
     {0, 24, float4},
@@ -40,6 +43,7 @@ constexpr std::array<gfx::vertex_attribute, 15> rigid_attributes{{
     {1, 112, float1},
     {1, 116, float2},
     {1, 124, float1},
+    {2, 0, float1},
 }};
 
 void enable_depth(gfx::pipeline_desc& pipeline, gfx::compare comparison, bool write) {
@@ -67,7 +71,25 @@ void p1_vertex_buffer::ensure(gfx::device gpu, uint32_t count) {
 void p1_frame_upload::prepare(pass_context& context) {
     const auto gpu = context.renderer.gpu;
     blit.ensure(gpu);
-    instances.ensure(gpu, static_cast<uint32_t>(context.frame.images.rigid.images.size()));
+    const auto& images = context.frame.images;
+    instances.ensure(gpu, static_cast<uint32_t>(images.rigid.images.size()));
+    if (!images.has_motion) {
+        replace_ = live_ != nullptr;
+        return;
+    }
+    const auto slots = static_cast<uint32_t>(images.motion.slots.size());
+    const auto count = static_cast<uint32_t>(images.motion.transforms.size());
+    if (live_ && slots <= live_->slots.capacity && count <= live_->capacity)
+        return;
+    const auto old_slots = live_ ? live_->slots.capacity : 0U;
+    const auto old_count = live_ ? live_->capacity : 0U;
+    const auto grow = [](uint32_t old, uint32_t needed) { return needed <= old ? old : std::max(needed, old * 2U); };
+    pending_ = std::make_unique<motion_buffers>();
+    pending_->frame.ensure(gpu);
+    pending_->slots.ensure(gpu, grow(old_slots, slots));
+    pending_->capacity = std::max(64U, grow(old_count, count));
+    pending_->transforms = gpu.create_buffer(pending_->capacity * 64U, gfx::buffer_usage::structured_read);
+    replace_ = true;
 }
 
 void p1_frame_upload::record(pass_context& context) {
@@ -75,15 +97,47 @@ void p1_frame_upload::record(pass_context& context) {
     upload(context.commands, blit.buffer(), images.final);
     if (!images.rigid.images.empty())
         upload(context.commands, instances.storage.borrow(), images.rigid.images);
+    if (images.has_motion) {
+        const auto& buffers = *motion();
+        upload(context.commands, buffers.frame.buffer(), images.motion.frame);
+        if (!images.motion.slots.empty())
+            upload(context.commands, buffers.slots.storage.borrow(), images.motion.slots);
+        if (!images.motion.transforms.empty())
+            upload(context.commands, buffers.transforms.borrow(), images.motion.transforms);
+    }
+}
+
+void p1_frame_upload::publish() noexcept {
+    if (replace_)
+        live_ = std::move(pending_);
+    replace_ = false;
+}
+
+void p1_frame_upload::discard() noexcept {
+    pending_.reset();
+    replace_ = false;
+}
+
+void motion_buffers::abandon() noexcept {
+    frame.abandon();
+    slots.storage.abandon();
+    transforms.abandon();
 }
 
 void p1_frame_upload::abandon() noexcept {
     blit.abandon();
     instances.storage.abandon();
+    if (live_)
+        live_->abandon();
+    if (pending_)
+        pending_->abandon();
 }
 
 pass_access p1_opaque::access(const pass_context& context) const {
-    const auto& writes = context.targets.layout().key().output.samples > 1 ? ms_rigid_writes : rigid_writes;
+    const auto& output = context.targets.layout().key().output;
+    std::span<const recording_target> writes = output.samples > 1 ? ms_rigid_writes : rigid_writes;
+    if (output.motion)
+        writes = std::span{motion_writes}.first(output.lit_visibility ? 6U : 5U);
     const bool directional = shadows_ != nullptr && has_directional_shadow(context.frame.shadow);
     const bool point = !context.frame.images.point_lights.records.empty();
     static constexpr std::array combined_shadows{directional_shadow_target.front(), point_shadow_target.front()};
@@ -110,11 +164,21 @@ pass_access p1_opaque::access(const pass_context& context) const {
 void p1_opaque::prepare(pass_context& context) {
     const auto& layout = context.targets.layout();
     const frame_outputs outputs{layout, layout.opaque_colors(), true};
-    gfx::pipeline_desc desc{.streams = rigid_streams, .attributes = rigid_attributes};
+    const auto& output = layout.key().output;
+    gfx::pipeline_desc desc{.streams = std::span{rigid_streams}.first(output.motion ? 3U : 2U),
+                            .attributes = std::span{rigid_attributes}.first(output.motion ? 16U : 15U)};
     outputs.apply(desc);
     enable_depth(desc, gfx::compare::less_equal, true);
     auto& renderer = context.renderer;
-    pipeline_ = &context.pipeline({"model.rigid", {}}, desc, renderer.rigid.layout(renderer.programs));
+    const frame_pipeline_request request{output.motion ? "model.rigid-motion" : "model.rigid",
+                                         output.lit_visibility ? "visibility4" : ""};
+    pipeline_ = &context.pipeline(request, desc, renderer.rigid.layout(renderer.programs));
+    if (output.motion) {
+        const auto& motion_upload = *buffers_.motion();
+        const gfx::resource_binding transforms{motion_upload.transforms.borrow().id(), 0, motion_upload.capacity * 64U};
+        motion_set_ = context.targets.resource_set("model.rigid-motion", pipeline_->layout(1),
+                                                   std::array{motion_upload.frame.binding(), transforms});
+    }
 
     std::array<gfx::texture_handle, frame_target_layout::max_color_count> colors{};
     std::ranges::transform(layout.opaque_colors(), colors.begin(),
@@ -130,9 +194,13 @@ void p1_opaque::record(pass_context& context) {
     const auto& images = frame.images;
     commands.set_framebuffer(framebuffer_);
     const auto& clear = frame.post.clear_color;
-    const auto attachment_count = context.targets.layout().opaque_colors().size();
-    for (uint32_t attachment = 0; attachment < attachment_count; ++attachment)
+    for (uint32_t attachment = 0; attachment < 3; ++attachment)
         commands.clear_color(attachment, {clear[0], clear[1], clear[2], 0.0F});
+    if (images.has_motion) {
+        commands.clear_color(3, {65504.0F, 65504.0F, 0.0F, 0.0F});
+        if (context.targets.layout().key().output.lit_visibility)
+            commands.clear_color(4, {1.0F, 1.0F, 1.0F, 1.0F});
+    }
     commands.clear_depth(1.0F);
     const bool directional = shadows_ != nullptr && has_directional_shadow(frame.shadow);
     const auto point_tail = point_shadows_ != nullptr ? point_shadows_->receiver_tail() : std::span<const float>{};
@@ -172,6 +240,10 @@ void p1_opaque::draw_rigid(pass_context& context) const {
         commands.set_resource_set(0, mesh->material_set);
         commands.set_vertex_buffer(0, mesh->vertices);
         commands.set_vertex_buffer(1, buffers_.instances.storage.borrow());
+        if (context.frame.images.has_motion) {
+            commands.set_resource_set(1, motion_set_);
+            commands.set_vertex_buffer(2, buffers_.motion()->slots.storage.borrow());
+        }
         commands.set_index_buffer(mesh->indices, mesh->index_format);
         uint32_t start = 0;
         while (start < run.count) {

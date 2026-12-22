@@ -3,6 +3,7 @@
 #include "common/fp_scope.hpp"
 #include "fp_test_environment.hpp"
 #include "tiles_format_replay.hpp"
+#include "tiles_ground_checks.hpp"
 #include "tiles_inventory.hpp"
 #include "tiles_manifest_frame.hpp"
 #include "tiles_outcome_rows.hpp"
@@ -61,11 +62,12 @@ namespace {
 using namespace khaoz::worlddata::tiles;
 namespace test = khaoz::test;
 using test::all_zero;
+using test::position_words;
+using test::raw_position;
+using test::tile_index;
 
 constexpr std::size_t tile_count = 4096;
 constexpr float metres_per_tile = 1.3F;
-
-constexpr std::size_t tile_index(std::size_t x, std::size_t z) { return z * 64 + x; }
 
 /// Soil on the listed tiles, void elsewhere and no other layer.
 region_block soil_at(region_coord coord, const std::vector<std::size_t>& tiles) {
@@ -81,12 +83,6 @@ struct drawn_tile {
     std::int32_t x, z;
     std::string_view labels;
 };
-
-using position_words = std::array<std::uint32_t, 3>;
-
-template <class Position> position_words raw_position(const Position& at) {
-    return {std::bit_cast<std::uint32_t>(at.x), std::bit_cast<std::uint32_t>(at.y), std::bit_cast<std::uint32_t>(at.z)};
-}
 
 template <class Position> std::vector<position_words> raw_positions(const std::vector<Position>& positions) {
     std::vector<position_words> words;
@@ -138,24 +134,13 @@ test::product_input one_tile_world() {
     return input;
 }
 
-/// The storage of one mesh call, where any two arguments can share bytes.
+/// Where each argument of one mesh call lies in an arena.
 struct mesh_storage {
     static constexpr std::uint32_t vertices = 6;
     static constexpr std::size_t context = 0, buffers = 128, positions = 256, indices = 384, counts = 512,
                                  outcome = 640, refusal = 768, bytes = 896;
     static constexpr std::size_t positions_end = positions + vertices * sizeof(khaoz_tiles_vec3),
                                  indices_end = indices + vertices * sizeof(std::int32_t);
-
-    std::vector<std::byte> data = std::vector<std::byte>(bytes, std::byte{0xa5});
-
-    template <class T> [[nodiscard]] T* at(std::size_t offset) {
-        void* place = &data.at(offset);
-        return static_cast<T*>(place);
-    }
-    template <class T> void put(std::size_t offset, const T& value) {
-        REQUIRE(offset + sizeof(T) <= bytes);
-        std::memcpy(&data.at(offset), &value, sizeof(T));
-    }
 };
 
 struct mesh_room {
@@ -253,30 +238,32 @@ TEST_SUITE("tiles_mesh") {
             CAPTURE(tried.records[0]);
             CAPTURE(tried.records[1]);
             CAPTURE(tried.records[2]);
-            storage call;
+            test::arena call(storage::bytes);
             call.put(storage::context, world.context);
             call.put(storage::buffers, khaoz_tiles_mesh_buffers{call.at<khaoz_tiles_vec3>(tried.positions),
                                                                 call.at<std::int32_t>(tried.indices), storage::vertices,
                                                                 storage::vertices});
-            auto wanted = call.data;
+            auto wanted = call;
             for (std::size_t i = 0; i < sizes.size(); ++i)
                 if (tried.clears.at(i))
-                    std::memset(&wanted.at(tried.records.at(i)), 0, sizes.at(i));
+                    wanted.clear(tried.records.at(i), sizes.at(i));
             if (expected == KHAOZ_OK) {
                 const auto positions = flat_positions(one_tile);
                 const auto indices = counted(positions.size());
                 const khaoz_tiles_mesh_counts counts{storage::vertices, storage::vertices, storage::vertices,
                                                      storage::vertices};
-                std::memcpy(&wanted.at(storage::positions), positions.data(), std::span(positions).size_bytes());
-                std::memcpy(&wanted.at(storage::indices), indices.data(), std::span(indices).size_bytes());
-                std::memcpy(&wanted.at(storage::counts), &counts, sizeof(counts));
+                for (std::size_t i = 0; i < positions.size(); ++i) {
+                    wanted.put(storage::positions + i * sizeof(khaoz_tiles_vec3), positions[i]);
+                    wanted.put(storage::indices + i * sizeof(std::int32_t), indices[i]);
+                }
+                wanted.put(storage::counts, counts);
             }
             CHECK(khaoz_tiles_read_ground_mesh(world.lease.token, call.at<khaoz_tiles_read_context>(storage::context),
                                                {0, 0}, 0, call.at<khaoz_tiles_mesh_buffers>(storage::buffers),
                                                call.at<khaoz_tiles_mesh_counts>(tried.records[0]),
                                                call.at<khaoz_tiles_product_outcome>(tried.records[1]),
                                                call.at<khaoz_tiles_refusal>(tried.records[2])) == expected);
-            CHECK((call.data == wanted));
+            CHECK((call.bytes() == wanted.bytes()));
         };
         check({}, KHAOZ_OK);
 

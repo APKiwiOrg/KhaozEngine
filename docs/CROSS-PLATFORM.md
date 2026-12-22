@@ -789,16 +789,23 @@ immediate when VSync is off. Silk keeps the borrowed host live through final GPU
 Each receipt names its window host and GPU route. The host comes from the running window. For the route the smoke
 asks for a second lease on the open window, which is refused only while the GPU holds the first. The checker refuses
 a receipt from another host or route, so an SDL row cannot pass on Silk or on borrowed handles. Both SDL receipts
-repeat the Silk steps and checks and add three:
+repeat the Silk steps and checks and add these:
 
-- The frame that closes the loop queues its present and the window is disposed without waiting for it. The close must
-  finish with no validation errors, and the platform must report the window destroyed.
+- The close starts with unfinished GPU work after a queued present. The smoke submits buffer copies once the last
+  present returned, reads their fence and disposes the window directly after. The checker requires the copies
+  unfinished at that read, a close with no validation errors and a window the platform reports destroyed. The copies
+  are sized to finish inside the one second the C++ close waits for submitted work.
+- The receipt records whether the last frame's own submission had finished when its present returned, because a
+  software driver can finish it inside that call. The row therefore proves nothing about an unfinished present. The
+  native test `WindowFrameCloseRetainsTheWindowWhenPresentDrainIsInconclusive` holds a present open and proves that
+  close.
 - A second `AppWindow` opens in the same process after the first one closed, presents one verified frame and closes
   the same way.
 - The C++ candidate records the swapchain generations each step costs, counted until 30 more frames are presented. The
-  initial show, a resize, a restore, the VSync change and a return from minimized each cost 1 or 2, because the system
-  can deliver the expose in a later pump. Another 30 presented frames with no change cost 0. The SDL host does not
-  report its exposes, so the receipt has no count of them and an expose in the idle stretch fails the row.
+  initial show, a resize, a restore and a return from minimized each cost 1 or 2, because the system can deliver the
+  expose in a later pump. The VSync change moves nothing on screen and costs exactly 1. Another 30 presented frames
+  with no change cost 0. The SDL host does not report its exposes, so the receipt has no count of them and an expose
+  in the idle stretch fails the row.
 
 A missing, crashed or refused SDL run fails its profile like a Silk one.
 

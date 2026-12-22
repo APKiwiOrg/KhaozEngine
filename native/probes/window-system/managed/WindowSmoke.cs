@@ -28,7 +28,7 @@ sealed class WindowSmoke
     readonly Step[] _steps;
     readonly bool _minimize;
     readonly string _closing;
-    readonly bool _sdl;
+    readonly ClosingLoad? _load;
     readonly GenerationLedger? _ledger;
     readonly WindowCapture _capture = new();
     readonly IGpuSwapchainCapture _source;
@@ -48,8 +48,8 @@ sealed class WindowSmoke
         _framebuffer = window.GpuDevice.SwapchainFramebuffer
             ?? throw new InvalidOperationException("The device did not expose a swapchain framebuffer.");
         Operation = steps[0].Phase;
-        _sdl = record.WindowHost == "sdl";
-        if (!_sdl) return;
+        if (record.WindowHost != "sdl") return;
+        window.AddCaptureTap(_load = new(window.GpuDevice));
         // The default policy would hold an unfocused window to 15 Hz.
         window.BackgroundThrottle = window.BackgroundThrottle with { ThrottleWhenUnfocused = false };
         if (record != receipt || window.GpuDevice is not CppGpuWindowDevice cpp) return;
@@ -65,18 +65,20 @@ sealed class WindowSmoke
 
     internal string Operation { get; private set; }
 
-    internal void Run()
+    internal IGpuFence? Run()
     {
         SetOperation(Operation);
         _source.SwapchainCopySourceRequested = true;
         _window.AddCaptureTap(_capture);
         _window.RendererInitializesSwapchain = true;
         _window.Run(Record, Prepare);
+        bool submissionFinished = _load?.FrameFinished ?? false;
         if (_record.Frames.Count != _steps.Length)
             throw new InvalidOperationException("Window closed before every step reported a real present.");
-        if (!_sdl) return;
+        if (_load is null) return null;
         var closing = ObservePresent();
-        _record.LastPresent = new(closing.Count - _before, closing.Result);
+        _record.LastPresent = new(closing.Count - _before, closing.Result, submissionFinished);
+        return _load.Submit();
     }
 
     void Record(Frame frame)
@@ -120,17 +122,20 @@ sealed class WindowSmoke
             var current = Presentation();
             if (!_ledger!.Settle(current.generation, current.presents)) return;
             _settling = false;
-            _generation = current.generation;
             Advance();
         }
 
         if (_step == _steps.Length)
         {
-            // A capped loop idles after the closing present, which would let it finish before the close.
-            if (_sdl && _window.FrameCap != FrameCap.Uncapped)
+            if (_load is not null)
             {
-                _window.FrameCap = FrameCap.Uncapped;
-                return;
+                // A capped loop idles after the closing present, which would hide whether that call finished the frame.
+                if (_window.FrameCap != FrameCap.Uncapped)
+                {
+                    _window.FrameCap = FrameCap.Uncapped;
+                    return;
+                }
+                _load.WatchesFrame = true;
             }
             SetOperation(_closing);
             _before = ObservePresent().Count;
@@ -177,6 +182,8 @@ sealed class WindowSmoke
     {
         if (++_step == _steps.Length) return;
         SetOperation(_steps[_step].Phase);
+        // The boundary after the captured frame can already have made a generation that predates this change.
+        _generation = ObservePresent().Generation;
         switch (_step)
         {
             case 1: _window.Resize(480, 360); break;

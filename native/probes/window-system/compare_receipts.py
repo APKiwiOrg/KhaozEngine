@@ -130,6 +130,8 @@ def check_window(window, provider, kind, host):
     if host == "sdl":
         present = record(window.get("lastPresent"))
         if present.get("presents") != 1 or present.get("driverResult") not in ACCEPTED:
+            yield "last-present"
+        if record(window.get("closingWork")).get("finishedAtClose") is not False:
             yield "pending-close"
         if window.get("windowGone") is not True:
             yield "window-gone"
@@ -151,14 +153,14 @@ def check_successor(window, provider, kind, host):
 
 
 def check_generation_costs(costs, minimize):
-    """Hold the lease to one generation per change, one more for a late expose and none while idle."""
+    """Allow one generation per change, one more where an expose can arrive late, and none while idle."""
     steps = ["initial", "resized", "restored", "idle", "immediate"] + ["unminimized"] * minimize
     costs = costs if isinstance(costs, list) else []
     if [cost.get("step") for cost in costs] != steps:
         yield "generation-costs"
         return
     for cost in costs:
-        least, most = (0, 0) if cost["step"] == "idle" else (1, 2)
+        least, most = {"idle": (0, 0), "immediate": (1, 1)}.get(cost["step"], (1, 2))
         generations = cost.get("generations")
         if not integer(cost.get("frames"), COST_FRAMES) or not integer(generations, least) or generations > most:
             yield f"generation-cost:{cost['step']}"

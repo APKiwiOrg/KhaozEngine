@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Linq;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan.Internal;
@@ -14,19 +15,26 @@ sealed class WindowSession(string provider, string kind, WindowRecord record)
     VulkanValidationPump? _pump;
     bool _layer;
 
-    internal SmokeClose Run(Func<AppWindow> open, Action<AppWindow> exercise, Func<string> operation)
+    internal SmokeClose Run(Func<AppWindow> open, Func<AppWindow, IGpuFence?> exercise, Func<string> operation)
     {
         var observed = new ConcurrentBag<VulkanValidationPump>();
         VulkanValidationPump.TestPumps = observed;
         nint token = 0;
+        bool? finished = null;
+        long started = 0;
         try
         {
             SmokeClose close = SmokeRun.Run(open, window =>
             {
                 token = window.NativeWindowForTests;
                 Identify(window, observed);
-                exercise(window);
+                if (exercise(window) is not { } work) return;
+                // SmokeRun disposes the window next, so nothing may follow this read.
+                finished = work.Signaled;
+                started = Stopwatch.GetTimestamp();
             }, operation, () => _pump?.TestClosed == true);
+            if (finished is { } early)
+                record.ClosingWork = new(early, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
             record.Closed = close.Closed;
             if (token != 0) record.WindowGone = PlatformWindow.IsGone(token);
             return close;

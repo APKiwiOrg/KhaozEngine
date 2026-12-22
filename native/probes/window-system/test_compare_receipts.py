@@ -1,6 +1,7 @@
 import copy
 import hashlib
 import unittest
+from unittest.mock import patch
 
 from compare_receipts import compare, qualify
 
@@ -56,9 +57,10 @@ def receipt(provider, host="silk"):
         ],
     }
     if host == "sdl":
-        row.update(windowGone=True, lastPresent={"presents": 1, "driverResult": 0})
+        row.update(windowGone=True, lastPresent={"presents": 1, "driverResult": 0, "submissionFinished": True},
+                   closingWork={"finishedAtClose": False, "closeMilliseconds": 250.5})
         shared = ("actualProvider", "pinned", "windowKind", "windowHandleTag", "windowHost", "windowRoute",
-                  "windowGone", "lastPresent", "closed", "validation")
+                  "windowGone", "lastPresent", "closingWork", "closed", "validation")
         row["successor"] = copy.deepcopy({key: row[key] for key in shared})
         row["successor"]["frames"] = [frame(1, "successor", 320, 240, True, "0000ffff")]
         if provider == "cpp":
@@ -270,10 +272,8 @@ class SdlHostTests(unittest.TestCase):
         for rule, key, value in cases:
             with self.subTest(provider=provider, rule=rule, field=key, value=value):
                 self.assertEqual(self.check(), [])
-                original = target[key]
-                target[key] = value
-                self.assertEqual(self.check(), [f"{provider}:{rule}"])
-                target[key] = original
+                with patch.dict(target, {key: value}):
+                    self.assertEqual(self.check(), [f"{provider}:{rule}"])
 
     def test_a_pair_qualifies_only_on_the_host_it_ran_on(self):
         self.assertEqual(self.check(), [])
@@ -290,13 +290,18 @@ class SdlHostTests(unittest.TestCase):
                      ("window-route", "windowRoute", wrong_route), ("window-route", "windowRoute", None)]
             self.assert_each_breaks(provider, self.pair[provider], cases)
 
-    def test_close_under_the_last_present_leaves_no_window(self):
+    def test_close_starts_with_unfinished_work_and_leaves_no_window(self):
         cases = [("window-gone", "windowGone", False), ("window-gone", "windowGone", None),
-                 ("pending-close", "lastPresent", None),
-                 ("pending-close", "lastPresent", {"presents": 0, "driverResult": 0}),
-                 ("pending-close", "lastPresent", {"presents": 1, "driverResult": -1000001004})]
+                 ("last-present", "lastPresent", None),
+                 ("last-present", "lastPresent", {"presents": 0, "driverResult": 0}),
+                 ("last-present", "lastPresent", {"presents": 1, "driverResult": -1000001004}),
+                 ("pending-close", "closingWork", None), ("pending-close", "closingWork", {}),
+                 ("pending-close", "closingWork", {"finishedAtClose": None}),
+                 ("pending-close", "closingWork", {"finishedAtClose": True})]
         for provider, row in self.pair.items():
             self.assert_each_breaks(provider, row, cases)
+            row["lastPresent"]["submissionFinished"] = False
+            self.assertEqual(self.check(), [])
 
     def test_a_fresh_window_must_present_and_close(self):
         for provider, row in self.pair.items():
@@ -307,7 +312,9 @@ class SdlHostTests(unittest.TestCase):
                 ("successor:provider", "pinned", False), ("successor:window", "windowKind", "Wayland"),
                 ("successor:window-host", "windowHost", "silk"), ("successor:validation", "validation", dirty),
                 ("successor:close", "closed", False), ("successor:window-gone", "windowGone", False),
-                ("successor:pending-close", "lastPresent", None), ("successor:roster", "frames", [])])
+                ("successor:last-present", "lastPresent", None),
+                ("successor:pending-close", "closingWork", {"finishedAtClose": True}),
+                ("successor:roster", "frames", [])])
             self.assert_each_breaks(provider, window["frames"][0], [
                 ("successor:capture", "digest", "c" * 64), ("successor:present", "present", "missing"),
                 ("successor:transition", "width", 480), ("successor:generation", "generation", 0)])
@@ -315,12 +322,12 @@ class SdlHostTests(unittest.TestCase):
     def test_each_step_costs_what_the_lease_promises(self):
         costs = {row["step"]: row for row in self.pair["cpp"]["generationCosts"]}
         for step, row in costs.items():
-            refused = [1] if step == "idle" else [0, 3]
+            refused = {"idle": [1], "immediate": [0, 2]}.get(step, [0, 3])
             cases = [("generations", value) for value in (*refused, None)] + [("frames", 29)]
             self.assert_each_breaks("cpp", row, [(f"generation-cost:{step}", key, value) for key, value in cases])
         self.assert_each_breaks("cpp", self.pair["cpp"], [
             ("generation-costs", "generationCosts", value) for value in (None, list(costs.values())[:-1])])
-        for step in ("initial", "resized", "restored", "immediate"):
+        for step in ("initial", "resized", "restored"):
             costs[step]["generations"] = 2
         self.assertEqual(self.check(), [])
 

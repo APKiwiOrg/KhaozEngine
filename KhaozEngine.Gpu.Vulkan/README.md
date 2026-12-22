@@ -120,8 +120,9 @@ unavailable until shown so construction can return before the first configure.
 
 The Silk comparison witnesses positive framebuffer publication on show, presentable generations across resize,
 restore and VSync changes, Win32 iconification and restore, and final GPU close with the borrowed host still live.
-The SDL comparison witnesses the same on a leased window, the generations each step costs, a close right after an
-unfinished present, and a second window in the same process.
+The SDL comparison witnesses the same on a leased window, the generations each step costs, a close that starts with
+unfinished GPU work after a queued present, and a second window in the same process. A close under a present that is
+still held is proven by the native test `WindowFrameCloseRetainsTheWindowWhenPresentDrainIsInconclusive`.
 The M4 lease publishes a new sequence on restore, expose and pixel size changes, including same-size restore.
 An `AppWindow` on the SDL host passes its platform window token, and the candidate leases that window through
 the platform registry instead of borrowing its handles. A resize or a restore from minimized takes one presentation

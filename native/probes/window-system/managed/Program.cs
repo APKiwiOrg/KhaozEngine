@@ -52,7 +52,7 @@ static class Program
         AppWindow OpenWindow() => new("Vulkan window qualification", 320, 240, PresentMode.Vsync,
             FrameCap.Hz(physical ? 240 : 60), GpuBackendKind.VulkanNative);
 
-        void Exercise(AppWindow window)
+        IGpuFence? Exercise(AppWindow window)
         {
             ReceiptFile.Save(args[2], receipt);
             if (physical)
@@ -60,15 +60,17 @@ static class Program
                 operation = "physical-window";
                 Console.WriteLine("operation=physical-window");
                 new PhysicalWindowSmoke(window).Run();
+                operation = "close";
+                Console.WriteLine("operation=close");
+                ReceiptFile.Save(args[2], receipt);
+                return null;
             }
-            else
-            {
-                smoke = WindowSmoke.Transitions(window, receipt, minimize);
-                smoke.Run();
-            }
+            smoke = WindowSmoke.Transitions(window, receipt, minimize);
+            var work = smoke.Run();
             operation = "close";
-            if (physical) Console.WriteLine("operation=close");
-            ReceiptFile.Save(args[2], receipt);
+            // The SDL window has to close while its work runs, so that receipt is written after the close.
+            if (work is null) ReceiptFile.Save(args[2], receipt);
+            return work;
         }
 
         int RunSuccessor()

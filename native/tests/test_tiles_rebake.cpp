@@ -39,6 +39,13 @@ class prior_map {
     [[nodiscard]] const product_publication& publication() const noexcept { return publication_; }
     khaoz_status release() { return publication_.lease.release(); }
 
+    /// Publishes the map without its first region and leaves the lease as the last owner of this version.
+    void supersede() {
+        const auto first = input_.order.front();
+        document_.publish({{{first, std::nullopt}}, {input_.order.begin() + 1, input_.order.end()}, input_.planes});
+        publication_.snapshot.reset();
+    }
+
     void check_unchanged() const {
         CHECK((copy_map(publication_.lease.token, publication_.context) == expected_copy(input_)));
         CHECK(head_generation(document_.token()) == publication_.snapshot->generation());
@@ -416,6 +423,9 @@ TEST_SUITE("tiles_rebake") {
         prior_map prior(clear_map(1, {east, home}));
         const auto lease = world.lease.token;
         const auto request = rebake_request(prior, {63, 0, 1, 1});
+        prior.supersede();
+        CHECK(document.publish(world_of({soil(home)})).snapshot->generation() > world.snapshot->generation());
+        world.snapshot.reset();
         bake_answer raced{};
         {
             std::barrier start(2);

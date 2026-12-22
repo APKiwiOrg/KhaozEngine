@@ -1308,10 +1308,11 @@ It works out from the workflow files which jobs each of the seven dispatches run
 row with the jobs of its own route. A step or upload whose condition is false on that route does not
 count. A required step or archive whose condition waits for a result of the run fails too, unless the
 test's `OPEN` table lists it with that exact condition. The test also reports a `Diagnose:` job, a
-required archive that two jobs upload and a required job on a runner GitHub does not host, because the
-collector refuses all three.
+required archive that two jobs upload and a required job on a runner missing from its `HOSTED` table.
+The collector refuses the first two and any runner GitHub does not host. When a job moves to another
+GitHub-hosted label, add the label to that table.
 
-A workflow construct the test cannot read, in any job of these workflows, fails with the file and the
+A workflow construct the test cannot read, in any job a dispatch runs, fails with the file and the
 construct. Write it in a form the [reader](../scripts/tests/packed_gpu_gate_workflows.py) knows, or
 teach the reader GitHub's exact behaviour and compare its job list with a real run again.
 

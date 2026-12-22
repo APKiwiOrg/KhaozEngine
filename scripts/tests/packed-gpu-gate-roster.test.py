@@ -70,7 +70,7 @@ def mismatches(workflows=WORKFLOWS, root=ROOT):
         if row.runner and row.runner != job.runner:
             found.add((row.key, "runner", row.runner))
         if job.runner not in HOSTED:
-            found.add((row.key, "unhosted runner", job.runner))
+            found.add((row.key, "unlisted runner", job.runner))
     return found
 
 
@@ -131,7 +131,7 @@ class RosterTests(unittest.TestCase):
              {("product/package", "shared archive", "khaoz-native-package")}),
             ("required job on a runner GitHub does not host",
              ("desktop-packed-qualification.yml", "desktop-sizes", "runs-on: ubuntu-26.04", "runs-on: self-hosted"),
-             {("desktop-packed/sizes", "unhosted runner", "self-hosted")}),
+             {("desktop-packed/sizes", "unlisted runner", "self-hosted")}),
             ("diagnostic job added", ("metal-packed-qualification.yml", "verdict", "  verdict:\n",
                                       "  heap:\n    name: 'Diagnose: heap'\n    runs-on: macos-15\n    steps:\n"
                                       "      - run: make\n\n  verdict:\n"),
@@ -227,6 +227,7 @@ jobs:
         for file in ("scripts/mode.sh", ".github/actions/mode/action.yml"):
             (self.root / file).parent.mkdir(parents=True)
             (self.root / file).write_text(writer)
+        (self.root / "scripts/print.sh").write_text("echo MODE=slow")
         self.assertEqual(["plan", "Build linux-x64", "publish / package"], self.names(self.ENTRY))
         condition, setup, rid = "if: github.event_name == 'workflow_dispatch'", "run: make setup", "rid: [linux-x64]"
         for label, old, new, refused in (
@@ -241,6 +242,9 @@ jobs:
             ("missing step", "id: setup", "id: prepare", ("entry.yml", "build", "steps.setup.outcome")),
             ("env a step writes", setup, "run: " + writer, ("entry.yml", "build", "env.MODE")),
             ("env a script writes", setup, "run: sh scripts/mode.sh", ("entry.yml", "build", "env.MODE")),
+            ("env a script writes from the workspace", setup, 'run: sh "$GITHUB_WORKSPACE/scripts/mode.sh"',
+             ("entry.yml", "build", "env.MODE")),
+            ("env a script prints", setup, 'run: sh scripts/print.sh >> "$GITHUB_ENV"', ("entry.yml", "build", "env.MODE")),
             ("env an action writes", setup, "uses: ./.github/actions/mode", ("entry.yml", "build", "env.MODE")),
             ("env outside a step", condition, "if: env.MODE == 'fast'", ("entry.yml", "build", "env.MODE")),
             ("number that is not a plain decimal", condition, "if: \"'1e1' == 10\"", ("entry.yml", "build", "1e1")),

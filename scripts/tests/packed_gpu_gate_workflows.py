@@ -569,16 +569,17 @@ class Call:
         needs = self.jobs[job].get("needs", [])
         return [needs] if isinstance(needs, str) else needs
 
+    def source(self, step):
+        """What a step runs, with the repository files it names."""
+        root, action = self.dispatch.root, step.get("uses", "")
+        text = (root / action / "action.yml").read_text() if action.startswith("./") else step.get("run", "")
+        paths = re.findall(r"[\w.-]+(?:/[\w.-]+)+", text.replace("GITHUB_WORKSPACE", ""))
+        return "\n".join([text, *((root / path).read_text(errors="replace") for path in paths if (root / path).is_file())])
+
     def exports(self, job, name):
-        """Whether a step of the job, or a repository file it names, may write this name to GITHUB_ENV."""
+        """Whether a step of the job may write this name to GITHUB_ENV."""
         if job not in self.writers:
-            texts, root = [], self.dispatch.root
-            for step in self.jobs[job]["steps"]:
-                action = step.get("uses", "")
-                text = (root / action / "action.yml").read_text() if action.startswith("./") else step.get("run", "")
-                files = (root / path for path in re.findall(r"[\w.-]+(?:/[\w.-]+)+", text))
-                texts += [text, *(file.read_text(errors="replace") for file in files if file.is_file())]
-            self.writers[job] = [text for text in texts if "GITHUB_ENV" in text]
+            self.writers[job] = [text for text in map(self.source, self.jobs[job]["steps"]) if "GITHUB_ENV" in text]
         return any(re.search(rf"\b{name}\b", text) for text in self.writers[job])
 
     def runs(self, job):

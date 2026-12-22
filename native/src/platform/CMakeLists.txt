@@ -73,7 +73,8 @@ target_sources(khaoz_native_objects PRIVATE
     platform_native_handles.cpp
     platform_posted_input.cpp
     platform_runtime.cpp
-    platform_window.cpp)
+    platform_window.cpp
+    platform_window_lease.cpp)
 target_link_libraries(khaoz_native_objects PRIVATE SDL3::SDL3-static)
 target_link_libraries(khaoz_native PRIVATE SDL3::SDL3-static)
 
@@ -83,6 +84,14 @@ elseif(WIN32)
     target_sources(khaoz_native_objects PRIVATE platform_gestures_win32.cpp platform_icons_win32.cpp)
     target_link_libraries(khaoz_native_objects PRIVATE comctl32)
     target_link_libraries(khaoz_native PRIVATE comctl32)
+endif()
+
+if("gpu" IN_LIST KHAOZ_NATIVE_DOMAINS)
+    target_sources(khaoz_native_objects PRIVATE platform_window_host.cpp)
+    target_compile_definitions(khaoz_native_objects PRIVATE KHAOZ_PLATFORM_WINDOW_LEASE)
+    if(APPLE)
+        target_sources(khaoz_native_objects PRIVATE platform_cocoa_window.mm)
+    endif()
 endif()
 
 if(BUILD_TESTING)

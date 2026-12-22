@@ -121,8 +121,8 @@ unavailable until shown so construction can return before the first configure.
 The Silk comparison witnesses positive framebuffer publication on show, presentable generations across resize,
 restore and VSync changes, Win32 iconification and restore, and final GPU close with the borrowed host still live.
 The M4 lease publishes a new sequence on restore, expose and pixel size changes, including same-size restore.
-The native platform-handle tag is reserved for M4. M4 owns SDL lease acquisition through the platform
-registry, refusal to destroy a leased window, and gating `SDL_Quit` on the last lease. If GPU close is
+The native platform-handle tag leases an SDL window through the platform registry. The platform refuses to
+destroy a leased window, so `SDL_Quit` cannot run before the last lease returns. If GPU close is
 inconclusive, `AppWindow.Dispose` keeps the window and GPU context alive and propagates the Vulkan
 close result. See [retrying window disposal](../KhaozEngine.Windowing/README.md#retrying-window-disposal).
 T8 owns Cocoa main-thread content-view and Metal layer handling and keeps SDL's view and backing layer

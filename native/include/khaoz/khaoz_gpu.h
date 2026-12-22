@@ -211,7 +211,7 @@ enum khaoz_gpu_reason {
     /* Private host mismatches set expected_kind to the required kind and leave invalid_value zero. */
     KHAOZ_GPU_REASON_WINDOW_KIND = 125,
     /* actual_kind: window tag. invalid_value: backend. */
-    /* The pair is incomplete, unrepresentable or fails host validation. */
+    /* The pair is incomplete, unrepresentable or fails host validation, or the platform token names no live window. */
     KHAOZ_GPU_REASON_WINDOW_HANDLES = 126,
     /* actual_kind: wire window kind, invalid_value: GPU backend. */
     KHAOZ_GPU_REASON_WINDOW_KIND_UNSUPPORTED = 127,
@@ -224,6 +224,8 @@ enum khaoz_gpu_reason {
     /* actual_kind: private host kind. */
     KHAOZ_GPU_REASON_WINDOW_SURFACE_UNAVAILABLE = 131,
     /* actual_kind: platform token tag. invalid_value: GPU backend at dispatch, zero for private host refusals. */
+    /* The window has no presentation handles or is already leased, or a platform call is active on this thread. */
+    /* A library without the platform domain refuses every platform token. */
     KHAOZ_GPU_REASON_WINDOW_PLATFORM_LEASE_UNAVAILABLE = 132,
     /* actual_kind carries the window kind. invalid_value is 1 for VK_KHR_surface and 2 for platform WSI. */
     KHAOZ_GPU_REASON_WINDOW_INSTANCE_EXTENSION = 133,
@@ -1467,6 +1469,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_commands_copy_swapchain_color(khaoz_
 /* Cocoa Metal requires an NSWindow on the AppKit main thread. A native open returns a device with exclusive custody. */
 /* WINDOW_ADMISSION_ONLY checks reversible attachment, returns the lease and writes a zero device token. */
 /* Reserve raw Cocoa handles for hosts that allow GPU attachment. Platform-owned windows use the platform tag. */
+/* A platform token leases its window through definitive close. Any failed open returns the lease. */
+/* The live window replaces the width, height and DRAWABLE_AVAILABLE of a platform request. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_create_windowed(const khaoz_gpu_device_windowed_desc* request,
                                                                    khaoz_gpu_handle* device,
                                                                    khaoz_gpu_refusal* refusal);

@@ -119,6 +119,11 @@ synchronization succeeds, which shows the backend drained or cancelled that requ
 because SDL's X11 synchronization drops a request once it times out and a later success says nothing
 about it. A settled windowed refusal clears SDL's requested display mode.
 
+`khaoz_platform_window_destroy` refuses with `KHAOZ_PLATFORM_REASON_WINDOW_LEASED` while a GPU device
+holds a [platform window lease](#gpu-domain), and changes nothing. Pump, poll, metrics and
+the other controls keep working on a leased window. The window stays registered, so the platform session
+cannot end under a live lease. Destroy succeeds once the device closes.
+
 Clipboard calls use SDL text transport on the UI owner thread. Clipboard reads return the number of UTF-8
 bytes including NUL and copy nothing if the caller's buffer is too small. A fresh SDL error accompanying
 an empty read returns an operation failure. Win32 window icons and class icons
@@ -236,10 +241,12 @@ before calling. The legacy describe entry keeps its original output layout.
 options before handing the request to a backend. It takes framebuffer pixels, initial VSync, and a separate
 drawable-availability flag. Reserved fields must be zero. The window record carries an HWND and its HINSTANCE,
 an Xlib Display and XID, a Wayland display and surface, a Cocoa window, or a checked platform window token.
-Vulkan Cocoa and Metal Cocoa on non-Apple platforms return typed unavailable results. Checked platform
-tokens also return a typed unavailable result. On macOS, Metal Cocoa accepts two or three frames in
-flight, with zero selecting the default of three. On Win32 and Linux the foreign Vulkan route creates
-a surface from a private instance and admits a device against that surface.
+Vulkan Cocoa and Metal Cocoa on non-Apple platforms return typed unavailable results. A platform token
+takes a platform window lease, described below, and reports
+`KHAOZ_GPU_REASON_WINDOW_PLATFORM_LEASE_UNAVAILABLE` in a library built without the platform domain.
+On macOS, Metal Cocoa accepts two or three frames in flight, with zero selecting the default of three.
+On Win32 and Linux the foreign Vulkan route creates a surface from a private instance and admits a device
+against that surface.
 It requires the two instance WSI extensions, Vulkan's existing device requirements, `VK_KHR_swapchain`,
 a presenting queue, a color format the engine can express, and a present mode. It prefers a graphics
 and compute family that also presents, even when that family comes later. Otherwise it opens separate
@@ -326,6 +333,33 @@ A same-size restore can advance the sequence. A hidden Wayland host stays unavai
 show/configure. The surface operations use the GPU instance's loader and allocator, with a provider destroy
 hook or the instance's destroy command. The lease rolls back a published hold or destroyable surface on
 failure. Providers clean up unpublished work. Only success transfers the resource into its GPU owner.
+
+The platform domain resolves a `KHAOZ_GPU_WINDOW_PLATFORM` token to a private host in
+[`platform_window_host.cpp`](src/platform/platform_window_host.cpp), which builds when both domains are
+selected. The host reports the window's own system, so backend dispatch, instance extensions, surface
+creation and later refusals match a borrowed window of that kind. SDL's Vulkan functions stay unused
+because SDL can load a different Vulkan loader from the one that created the instance. The live window
+supplies the pixel extent and drawable availability in place of the request's width, height and drawable
+flag.
+
+The lease is exclusive to its window and lasts from admission through definitive close. An admission-only
+or failed open returns it before the call returns. An unknown or destroyed token reports
+`KHAOZ_GPU_REASON_WINDOW_HANDLES`, and a call off the platform owner thread reports
+`KHAOZ_GPU_REASON_WINDOW_THREAD`. A window with no presentation handles, a window that is already leased
+and a call from inside a platform operation report `KHAOZ_GPU_REASON_WINDOW_PLATFORM_LEASE_UNAVAILABLE`.
+Lease hooks run on the platform owner thread without the platform runtime mutex, because SDL can call back
+while a platform call holds it.
+
+The drawable is available while the window is shown, not minimized and has a positive pixel size. A read
+advances the sequence once if the size, scale or availability changed since the previous read, or if a
+pump delivered restore or expose events. Those changes share one advance because Vulkan recreates its
+swapchain for each new sequence.
+
+On macOS the lease lends SDL's content view. SDL keeps the view, its event handling and the window. Open
+a GPU device before the first `khaoz_platform_pump` that follows the window's creation or the close of its
+previous device. AppKit gives a view with no device its own backing layer during a pump, and an open that
+finds that layer reports `KHAOZ_GPU_REASON_WINDOW_COCOA_LAYER_UNAVAILABLE` and returns the lease. An open
+device is unaffected by later pumps.
 
 The C++ Metal candidate admits Cocoa attachments on the AppKit main thread. A foreign caller
 supplies a live `NSWindow` and permits reversible attachment to its content view. An existing

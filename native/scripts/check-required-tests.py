@@ -720,6 +720,9 @@ COCOA_TESTS = {
     "gpu.Metal.MetalCocoaPendingResizeExcludesTheNextAcquireUntilApplied",
     "gpu.Metal.MetalCocoaCaptureRequestDuringPresentGatesTheNextAcquire",
     "gpu.Metal.MetalCocoaCaptureRefusesTheOrphanAndCopiesAfterRestore",
+    "platform.CocoaGestureNormalization",
+    "platform.CocoaPlatformWindowServesDevicesOpenedBeforeItsFirstPump",
+    "platform.CocoaPlatformWindowRefusesAFirstDeviceAfterItsFirstPump",
 }
 
 METAL_GPU_TESTS = {

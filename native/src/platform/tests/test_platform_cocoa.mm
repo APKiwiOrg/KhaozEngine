@@ -1,9 +1,13 @@
 #include "platform/platform_gestures_cocoa.hpp"
 #include "platform_replay.hpp"
+#if defined(KHAOZ_PLATFORM_WINDOW_LEASE)
+#include "platform_lease.hpp"
+#endif
 
 #include <algorithm>
 #include <span>
 
+#import <QuartzCore/CAMetalLayer.h>
 #import <objc/runtime.h>
 
 namespace {
@@ -18,6 +22,17 @@ void require_hosted_cocoa() {
     REQUIRE(std::string_view(driver) == "cocoa");
     select_driver("cocoa");
 }
+
+#if defined(KHAOZ_PLATFORM_WINDOW_LEASE)
+using khaoz::platform::test::lease_request;
+using khaoz::platform::test::request_lease;
+using khaoz::platform::test::require_destroy_refused;
+
+void select_background_cocoa() {
+    REQUIRE(SDL_SetHintWithPriority(SDL_HINT_MAC_BACKGROUND_APP, "1", SDL_HINT_OVERRIDE));
+    select_driver("cocoa");
+}
+#endif
 
 NSWindow* cocoa_window(const Window& window) {
     khaoz_platform_native_handles handles{};
@@ -215,6 +230,98 @@ TEST_SUITE("platform") {
             }));
         }
     }
+
+#if defined(KHAOZ_PLATFORM_WINDOW_LEASE)
+    TEST_CASE("CocoaPlatformWindowServesDevicesOpenedBeforeItsFirstPump") {
+        select_background_cocoa();
+        @autoreleasepool {
+            Window window;
+            window.create("Cocoa lease");
+            NSWindow* native = cocoa_window(window);
+            NSView* view = native.contentView;
+            NSResponder* next = view.nextResponder;
+            const auto check_sdl_hosting = [&] {
+                CHECK((native.contentView == view));
+                CHECK((view.nextResponder == next));
+                CHECK((view.layer == nil));
+                CHECK_FALSE(view.wantsLayer);
+            };
+            check_sdl_hosting();
+            {
+                const auto attempt = request_lease(window.handle);
+                REQUIRE(attempt.status == KHAOZ_OK);
+                const auto target = attempt.lease->cocoa_target();
+                CHECK(target.kind == khaoz::gpu::cocoa_target_kind::content_view);
+                CHECK(target.target == (__bridge void*)view);
+            }
+
+            auto request = lease_request(window.handle);
+            request.flags |= KHAOZ_GPU_WINDOW_ADMISSION_ONLY;
+            khaoz_gpu_handle device = 1;
+            REQUIRE(khaoz_gpu_device_create_windowed(&request, &device, nullptr) == KHAOZ_OK);
+            CHECK(device == 0);
+            check_sdl_hosting();
+
+            request.flags = 0;
+            khaoz_platform_result result{};
+            for (int32_t open = 0; open < 2; ++open) {
+                CAPTURE(open);
+                khaoz_platform_metrics metrics{};
+                REQUIRE(khaoz_platform_window_metrics(window.handle, &metrics, &result) == KHAOZ_OK);
+                REQUIRE(khaoz_gpu_device_create_windowed(&request, &device, nullptr) == KHAOZ_OK);
+                khaoz_gpu_presentation_snapshot presentation{};
+                presentation.size = sizeof(presentation);
+                presentation.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+                REQUIRE(khaoz_gpu_device_read_presentation(device, &presentation, nullptr) == KHAOZ_OK);
+                CHECK(presentation.width == static_cast<uint32_t>(metrics.drawable_width));
+                CHECK(presentation.height == static_cast<uint32_t>(metrics.drawable_height));
+
+                CALayer* metal = view.layer;
+                REQUIRE([metal isKindOfClass:[CAMetalLayer class]]);
+                pump();
+                [view updateLayer];
+                REQUIRE(khaoz_platform_window_set_size(window.handle, 80 + open, 60, &result) == KHAOZ_OK);
+                pump();
+                REQUIRE(khaoz_platform_window_metrics(window.handle, &metrics, &result) == KHAOZ_OK);
+                CHECK(metrics.bounds.width == 80 + open);
+                CHECK((view.layer == metal));
+                CHECK((native.contentView == view));
+                CHECK((view.nextResponder == next));
+                require_destroy_refused(window.handle);
+                REQUIRE(khaoz_gpu_device_destroy(device, nullptr) == KHAOZ_OK);
+                check_sdl_hosting();
+            }
+            CHECK(khaoz_platform_window_destroy(std::exchange(window.handle, nullptr), &result) == KHAOZ_OK);
+        }
+    }
+
+    TEST_CASE("CocoaPlatformWindowRefusesAFirstDeviceAfterItsFirstPump") {
+        select_background_cocoa();
+        @autoreleasepool {
+            Window pumped;
+            pumped.create("Cocoa pumped before open");
+            pump();
+            Window fresh;
+            fresh.create("Cocoa opened before pump");
+            khaoz_gpu_handle device = 1;
+            auto request = lease_request(fresh.handle);
+            request.flags |= KHAOZ_GPU_WINDOW_ADMISSION_ONLY;
+            REQUIRE(khaoz_gpu_device_create_windowed(&request, &device, nullptr) == KHAOZ_OK);
+
+            request.window.window = lease_request(pumped.handle).window.window;
+            khaoz_gpu_refusal refusal{};
+            device = 1;
+            CHECK(khaoz_gpu_device_create_windowed(&request, &device, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
+            CHECK(device == 0);
+            CHECK(refusal.reason == KHAOZ_GPU_REASON_WINDOW_COCOA_LAYER_UNAVAILABLE);
+            CHECK(refusal.actual_kind == KHAOZ_GPU_WINDOW_COCOA);
+            CHECK(refusal.invalid_value == KHAOZ_GPU_BACKEND_METAL);
+            CHECK(request_lease(pumped.handle).status == KHAOZ_OK);
+            khaoz_platform_result result{};
+            CHECK(khaoz_platform_window_destroy(std::exchange(pumped.handle, nullptr), &result) == KHAOZ_OK);
+        }
+    }
+#endif
 
     TEST_CASE("CocoaGestureNormalization") {
         using khaoz::platform::CocoaGestureInput;

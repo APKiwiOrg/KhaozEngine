@@ -11,9 +11,10 @@ using vulkan::open_windowed_gpu_device;
 
 class opened_window {
   public:
-    explicit opened_window(frame_driver& driver, bool vsync = true)
+    explicit opened_window(frame_driver& driver, bool vsync = true,
+                           std::unique_ptr<window_lease> lease = window_driver::lease())
         : token(open_windowed_gpu_device(driver.admission.request(), {.frames_in_flight = 3, .window_vsync = vsync},
-                                         window_driver::lease(), window_driver::loader)) {
+                                         std::move(lease), window_driver::loader)) {
         REQUIRE(token != 0);
     }
 

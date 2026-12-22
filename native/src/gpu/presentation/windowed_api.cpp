@@ -1,6 +1,7 @@
 #include "windowed_api.hpp"
 
 #include "gpu/dispatch.hpp"
+#include "platform_window_host.hpp"
 #if defined(__APPLE__)
 #include "gpu/metal/cocoa_frame_drawable.hpp"
 #endif
@@ -22,6 +23,18 @@ bool valid_window_pair(const khaoz_gpu_borrowed_window_desc& window) {
     if (window.kind == KHAOZ_GPU_WINDOW_XLIB && !std::in_range<uint32_t>(window.window))
         return false;
     return window.kind == KHAOZ_GPU_WINDOW_COCOA ? window.display_or_module == 0 : window.display_or_module != 0;
+}
+
+window_host requested_window_host(const khaoz_gpu_borrowed_window_desc& window, drawable_pixels pixels,
+                                  uint32_t backend) {
+    if (window.kind != KHAOZ_GPU_WINDOW_PLATFORM)
+        return borrowed_window_host(window, pixels);
+#if defined(KHAOZ_PLATFORM_WINDOW_LEASE)
+    return platform_window_host(window, backend);
+#else
+    refuse_window(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_WINDOW_PLATFORM_LEASE_UNAVAILABLE,
+                  "The platform window lease is unavailable", {.kind = window.kind, .backend = backend});
+#endif
 }
 
 khaoz_gpu_handle open_windowed_device(const khaoz_gpu_device_windowed_desc& request, device_open_options options,
@@ -69,13 +82,9 @@ khaoz_status create_windowed_device(const khaoz_gpu_device_windowed_desc* input,
         if (!valid_window_pair(window))
             refuse_window(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_WINDOW_HANDLES, "Invalid window handle pair",
                           {.kind = window.kind, .backend = startup.backend});
-        if (window.kind == KHAOZ_GPU_WINDOW_PLATFORM)
-            refuse_window(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_WINDOW_PLATFORM_LEASE_UNAVAILABLE,
-                          "The platform window lease is unavailable",
-                          {.kind = window.kind, .backend = startup.backend});
         options.window_vsync = (request.flags & abi_u32(KHAOZ_GPU_WINDOW_VSYNC)) != 0;
         options.window_admission_only = (request.flags & abi_u32(KHAOZ_GPU_WINDOW_ADMISSION_ONLY)) != 0;
-        const auto host = borrowed_window_host(window, {request.width, request.height, drawable, 0});
+        const auto host = requested_window_host(window, {request.width, request.height, drawable, 0}, startup.backend);
         token = open(request, options, std::make_unique<window_lease>(host, host.kind));
     });
 }

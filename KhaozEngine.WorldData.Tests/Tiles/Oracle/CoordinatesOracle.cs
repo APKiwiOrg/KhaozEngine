@@ -157,14 +157,14 @@ internal static class CoordinatesOracle
         return [new(1, TileFieldType.U64, (ulong)total), new(2, TileFieldType.U8, (ulong)(total >> 64))];
     }
 
-    private static int FloorDiv(int a, int b)
+    internal static int FloorDiv(int a, int b)
     {
         int q = a / b;
         if ((a % b != 0) && ((a < 0) != (b < 0))) q--;
         return q;
     }
 
-    private static int FloorMod(int a, int b)
+    internal static int FloorMod(int a, int b)
     {
         int m = a % b;
         return m < 0 ? m + b : m;

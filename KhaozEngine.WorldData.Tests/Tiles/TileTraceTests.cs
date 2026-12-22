@@ -80,6 +80,7 @@ public sealed class TileTraceTests(ITestOutputHelper output)
         TileOpcode.Edit or TileOpcode.Unload or TileOpcode.Delete or TileOpcode.Reload =>
             TileResidencyTests.ReplayResidency(command, publish: true),
         TileOpcode.Coordinates => TileCoordinatesRows.Replay(command),
+        TileOpcode.Collision => TileMapParityTests.Replay(command),
         _ => throw new InvalidDataException($"Unregistered TileWorld step {command.Step}."),
     };
 }

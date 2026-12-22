@@ -1642,6 +1642,22 @@ replay also compares the operation number with the name in the inventory entry.
 | 5 `square-sum` | Tile x, z, goal x, z | Low u64, u8 carry, then the order against the previous group, absent for the first |
 | 6 `area` | Inclusive corners x0, z0, x1, z1 | Low u64, u8 carry |
 
+Steps 16001 to 16008 replay the [flag map kernel](src/worlddata/tiles/collision_map.hpp). The native side
+publishes every patch of a step on one document and reads each version only after the last publication, so an
+earlier read has to survive the later ones. The managed side applies the same patches to the shipping
+`TileCollisionMap` and reads it after each one.
+
+Their payload is a u32 operation, the i32 plane count, the counted tiles to read as x, z and plane, and then
+patches to the end. A patch holds the counted regions to remove, the counted regions to write and the counted
+final key order. A written region replaces every plane. It lists its nonzero flags as an index and the raw bits,
+and the index counts tiles by plane, then Z, then X. The listed order is input to the kernel, and the managed
+replay checks that its own map reaches the same order.
+
+| Operation | Result fields after each patch |
+| --- | --- |
+| 1 `flags-at` | For each tile, whether its region is stored (1) and its u16 flags (2) |
+| 2 `key-order` | The same, then the key count (3) and the x (4) and z (5) of each region in key order |
+
 The [format comparison](../KhaozEngine.WorldData.Tests/Tiles/TileFormatCorpus.cs) checks the original
 format 1 reader and a trusted live publication against frozen control rows and a separately loaded
 managed world. It removes the reader's input copy before reconstructing a streaming source. Forced
@@ -1870,6 +1886,33 @@ borrow. It checks the borrow's slot, stamp and requested scope on every use. Onl
 `TileReadScope.Full` gets the pair, even when a narrower request was served by a complete cached publication.
 `TileProductOutcome` rebuilds the managed exception from the enums. No export returns a product yet, and only
 comparison tests ask for the lease.
+
+A collision [flag map](src/worlddata/tiles/collision_map.hpp) is a registered document of its own, with its own
+lineage and no catalog binding. It stores one block of u16 flags per region, by plane, then Z, then X, with 4096
+tiles in a plane, and one block with the plane count and the key order. That order is the enumeration order of the
+managed dictionary, which gives a new key the slot of the last removed one. The keys alone cannot give it, so the
+writer sends it and nothing sorts it.
+
+`apply_map_patch` takes the document and its registered lineage. The first patch has a zero lineage and
+generation, and each later one names the publication it replaces. A denied patch returns `KHAOZ_OK` with one of
+these reasons, checked in this order:
+
+| Reason | Cause |
+| --- | --- |
+| `KHAOZ_TILES_WRONG_FAMILY` | The document holds a tile world |
+| `KHAOZ_TILES_WRONG_LINEAGE` | The patch, the published map and the writer do not share one lineage |
+| `KHAOZ_TILES_STALE_BASE` | The generation is not the published one |
+
+A patch returns `KHAOZ_ERROR_INVALID_ARGUMENT` when its plane count is below one or differs from the published map,
+when a region appears twice or has other than 4096 flags per plane, or when the final order and the stored regions
+do not match one to one. Every check runs before the first draft, and a failure while drafting discards the drafts,
+so the publication stays as it was. Unchanged regions keep their blocks. A patch that changes nothing keeps the
+generation, and removing a region that the map does not hold changes nothing.
+
+`admit_map` checks the family, the lineage and then the zero binding before any map block is read. A world lease
+fails the family check even with its own lineage, and a map lease fails the same check in both world admissions. A
+tile in a region without storage or on a plane outside the map reads as `Blocked`. No C export reads or writes a
+map yet.
 
 Input failures without a world reason use `khaoz_tiles_input_failure` in the input contract
 family. An inner cause is one length-prefixed row containing a byte for JSON (1), foliage (2),

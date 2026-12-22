@@ -13,3 +13,11 @@ opcode	segment	step	operation	case	pair	phase
 15	14001	14012	square-sum	maximal-and-carry-edges	-	control
 15	14001	14013	area	below-limit	area-edge	before
 15	14001	14014	area	at-limit	area-edge	after
+17	16001	16001	flags-at	empty-map-at-origin-and-limits	-	control
+17	16001	16002	flags-at	stored-region-and-four-absent-sides	-	control
+17	16001	16003	flags-at	two-planes-and-invalid-planes	-	control
+17	16001	16004	flags-at	raw-bits-and-limit-tile-then-replaced-region	-	control
+17	16001	16005	flags-at	clear-tile	wall-bit	before
+17	16001	16006	flags-at	clear-tile-then-east-wall	wall-bit	after
+17	16001	16007	key-order	three-inserted	slot-reuse	before
+17	16001	16008	key-order	three-inserted-then-two-removed-three-added	slot-reuse	after

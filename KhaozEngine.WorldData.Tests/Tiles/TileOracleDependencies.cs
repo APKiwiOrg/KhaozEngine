@@ -33,6 +33,7 @@ internal static class TileOracleDependencies
                 walker.Root(typeof(IdentityOracle).FullName!, null);
                 walker.Root(typeof(LiveOracle).FullName!, null);
                 walker.Root(typeof(CoordinatesOracle).FullName!, null);
+                walker.Root(typeof(MapOracle).FullName!, null);
                 walker.Root(typeof(TileOutcomeRows).FullName!, null);
                 walker.Root(typeof(ManifestOracle.Header).FullName!, null);
                 walker.Root(typeof(ManifestOracle.Region).FullName!, null);
@@ -209,6 +210,8 @@ internal static class TileOracleDependencies
                         genericArguments.Length == 0 && Utf8HashCalls.Contains(target))
                         return;
                     if (sourceType == typeof(CoordinatesOracle).FullName && genericArguments.Length == 0 && CoordinatesCalls.Contains(target))
+                        return;
+                    if (sourceType == typeof(MapOracle).FullName && AllowedMapCall(target, genericArguments))
                         return;
                     if (sourceType == typeof(TileOutcomeRows).FullName && genericArguments.Length == 0 && OutcomeCalls.Contains(target))
                         return;
@@ -493,6 +496,26 @@ internal static class TileOracleDependencies
         "System.Runtime:System.UInt128::op_Explicit(System.UInt128)->System.UInt64",
         "System.Runtime:System.UInt128::op_Equality(System.UInt128,System.UInt128)->System.Boolean",
         "System.Runtime:System.UInt128::op_LessThan(System.UInt128,System.UInt128)->System.Boolean",
+    };
+
+    private static bool AllowedMapCall(string target, ImmutableArray<TypeName> arguments) => arguments.Length == 0
+        ? MapCalls.Contains(target)
+        : target == "System.Runtime:System.Array::Empty()->!!0[]<1>" && arguments is [var element] &&
+            element == new TypeName("System.UInt32[]");
+
+    private static readonly HashSet<string> MapCalls = new(StringComparer.Ordinal)
+    {
+        "System.Collections:System.Collections.Generic.Dictionary`2::.ctor()->System.Void",
+        "System.Collections:System.Collections.Generic.Dictionary`2::get_Count()->System.Int32",
+        "System.Collections:System.Collections.Generic.Dictionary`2::ContainsKey(KhaozEngine.Tests.WorldData.Tiles.Oracle.MapOracle+RegionCoord)->System.Boolean",
+        "System.Collections:System.Collections.Generic.Dictionary`2::Add(KhaozEngine.Tests.WorldData.Tiles.Oracle.MapOracle+RegionCoord,System.UInt16[][])->System.Void",
+        "System.Collections:System.Collections.Generic.Dictionary`2::Remove(KhaozEngine.Tests.WorldData.Tiles.Oracle.MapOracle+RegionCoord)->System.Boolean",
+        "System.Collections:System.Collections.Generic.Dictionary`2::TryGetValue(KhaozEngine.Tests.WorldData.Tiles.Oracle.MapOracle+RegionCoord,System.UInt16[][]&)->System.Boolean",
+        "System.Collections:System.Collections.Generic.Dictionary`2::get_Keys()->System.Collections.Generic.Dictionary`2+KeyCollection[KhaozEngine.Tests.WorldData.Tiles.Oracle.MapOracle+RegionCoord,System.UInt16[][]]",
+        "System.Collections:System.Collections.Generic.Dictionary`2+KeyCollection::CopyTo(KhaozEngine.Tests.WorldData.Tiles.Oracle.MapOracle+RegionCoord[],System.Int32)->System.Void",
+        "System.Collections:System.Collections.Generic.List`1::.ctor()->System.Void",
+        "System.Collections:System.Collections.Generic.List`1::Add(KhaozEngine.Tests.WorldData.TileRow)->System.Void",
+        "System.Collections:System.Collections.Generic.List`1::ToArray()->KhaozEngine.Tests.WorldData.TileRow[]",
     };
 
     private static readonly HashSet<string> RegionCalls = new(StringComparer.Ordinal)

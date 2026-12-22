@@ -12,6 +12,7 @@
 namespace khaoz::worlddata::tiles::trace {
 
 void replay_coordinates(const tile_command& step, row_sink& sink);
+void replay_map(const tile_command& step, row_sink& sink);
 
 namespace {
 std::string fixture(const char* name) {
@@ -52,6 +53,8 @@ void replay(const tile_command& step, row_sink& sink) {
     switch (step.input.step / 100) {
     case 140:
         return replay_coordinates(step, sink);
+    case 160:
+        return replay_map(step, sink);
     default:
         return replay_format(step, sink);
     }

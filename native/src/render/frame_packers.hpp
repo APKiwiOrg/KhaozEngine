@@ -7,6 +7,7 @@
 #include "post_filter_images.hpp"
 #include "rigid_material_image.hpp"
 #include "screen_effect_images.hpp"
+#include "temporal_resolve_images.hpp"
 #include "temporal_state.hpp"
 
 #include <array>
@@ -82,6 +83,7 @@ struct packed_frame_images {
     packed_rigid_instances rigid;
     motion_images motion;
     bool has_motion{};
+    temporal_resolve_images temporal_resolve;
     post_filter_images filters;
     environment_images environment;
     distortion_images distortion;

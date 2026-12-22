@@ -11,10 +11,17 @@ void post_route::add(post_filter filter) noexcept {
     source_ = destination;
 }
 
+bool post_route::runs(post_filter filter) const noexcept {
+    return std::ranges::find(hops(), filter, &post_hop::filter) != hops().end();
+}
+
 void post_route::prepare(const khaoz_render_post_settings& post, const khaoz_render_quality_settings& quality,
-                         bool distortion) noexcept {
+                         bool distortion, const khaoz_render_temporal_resolve_settings* resolve) noexcept {
     count_ = 0;
     source_ = frame_target::color;
+    const bool outline = (post.flags & KHAOZ_RENDER_POST_OUTLINE) != 0;
+    const bool sharpen = resolve != nullptr && resolve->sharpness > 0.0F;
+    outlines_before_resolve_ = outline && resolve != nullptr;
     const bool hdr = (post.flags & KHAOZ_RENDER_POST_HDR) != 0;
     const bool bloom = (post.flags & KHAOZ_RENDER_POST_BLOOM) != 0;
     if (distortion)
@@ -24,10 +31,12 @@ void post_route::prepare(const khaoz_render_post_settings& post, const khaoz_ren
             add(post_filter::bloom);
         add(post_filter::tone);
     }
+    if (sharpen)
+        add(post_filter::sharpen);
     if ((post.flags & KHAOZ_RENDER_POST_QUANTIZE) != 0)
         add(post_filter::palette);
     edge_flips_mrt_ = count_ % 2 != 0;
-    if ((post.flags & KHAOZ_RENDER_POST_OUTLINE) != 0)
+    if (outline && resolve == nullptr)
         add(post_filter::edge);
     if (!hdr && bloom)
         add(post_filter::bloom);
@@ -35,13 +44,13 @@ void post_route::prepare(const khaoz_render_post_settings& post, const khaoz_ren
         add(post_filter::fxaa);
 }
 
-void bloom_filter_images::pack(const khaoz_render_frame_view& view, const khaoz_render_post_settings& post) noexcept {
+void bloom_filter_images::pack(uint32_t width, uint32_t height, const khaoz_render_post_settings& post) noexcept {
     bright = {post.bloom_threshold, post.bloom_knee <= 0.0F ? 0.0F : post.bloom_knee, 0.0F, 0.0F};
     composite = {post.bloom_intensity, 0.0F, 0.0F, 0.0F};
     constexpr auto max_radius = KHAOZ_RENDER_BLOOM_WEIGHT_COUNT - 1u;
     const auto radius = std::min(post.bloom_radius, max_radius);
-    const float x = 1.0F / static_cast<float>(bloom_extent(static_cast<uint32_t>(view.internal_width)));
-    const float y = 1.0F / static_cast<float>(bloom_extent(static_cast<uint32_t>(view.internal_height)));
+    const float x = 1.0F / static_cast<float>(bloom_extent(width));
+    const float y = 1.0F / static_cast<float>(bloom_extent(height));
     horizontal = {x, y, 0.0F, 0.0F, static_cast<float>(radius), 1.0F};
     for (std::size_t i = 0; i <= radius; ++i)
         horizontal[8 + i * 4] = post.bloom_weights[i];
@@ -52,12 +61,18 @@ void bloom_filter_images::pack(const khaoz_render_frame_view& view, const khaoz_
 
 void post_filter_images::pack(const khaoz_render_frame_view& view, const khaoz_render_post_settings& post,
                               const khaoz_render_quality_settings& quality, std::span<const std::byte> colors,
-                              bool distortion) noexcept {
-    route.prepare(post, quality, distortion);
+                              bool distortion, const khaoz_render_temporal_resolve_settings* resolve) noexcept {
+    route.prepare(post, quality, distortion, resolve);
+    // The history and the chain images of a resolving view are display size, never smaller than one texel.
+    const auto width =
+        static_cast<uint32_t>(resolve != nullptr ? std::max(1, view.display_width) : view.internal_width);
+    const auto height =
+        static_cast<uint32_t>(resolve != nullptr ? std::max(1, view.display_height) : view.internal_height);
+    const std::array<float, 4> texel{1.0F / static_cast<float>(width), 1.0F / static_cast<float>(height)};
     for (const auto& hop : route.hops()) {
         switch (hop.filter) {
         case post_filter::bloom:
-            bloom.pack(view, post);
+            bloom.pack(width, height, post);
             break;
         case post_filter::palette: {
             palette.fill(0.0F);
@@ -69,7 +84,10 @@ void post_filter_images::pack(const khaoz_render_frame_view& view, const khaoz_r
             break;
         }
         case post_filter::fxaa:
-            fxaa = {1.0F / static_cast<float>(view.internal_width), 1.0F / static_cast<float>(view.internal_height)};
+            fxaa = texel;
+            break;
+        case post_filter::sharpen:
+            sharpen = {texel[0], texel[1], resolve != nullptr ? resolve->sharpness : 0.0F, 0.0F};
             break;
         default:
             break;
@@ -104,11 +122,15 @@ bool post_filter_images::image(uint32_t kind, std::span<const std::byte>& bytes)
         owner = post_filter::fxaa;
         bytes = std::as_bytes(std::span{fxaa});
         break;
+    case KHAOZ_RENDER_IMAGE_SHARPEN:
+        owner = post_filter::sharpen;
+        bytes = std::as_bytes(std::span{sharpen});
+        break;
     default:
         return false;
     }
 
-    if (std::ranges::find(route.hops(), owner, &post_hop::filter) == route.hops().end())
+    if (!route.runs(owner))
         bytes = {};
     return true;
 }

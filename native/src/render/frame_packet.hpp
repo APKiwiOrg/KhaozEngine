@@ -14,6 +14,7 @@ struct prepared_frame {
     khaoz_render_shadow_capture shadow_capture{};
     khaoz_render_point_shadow_settings point_shadow{};
     khaoz_render_environment_settings environment{};
+    khaoz_render_temporal_resolve_settings temporal_resolve{};
     khaoz_render_prepare_results results{};
     packed_frame_images images;
     temporal_frame temporal;
@@ -40,6 +41,7 @@ struct frame_packet {
         defaults.detail_fallback = 1;
         return defaults;
     }();
+    khaoz_render_temporal_resolve_settings temporal_resolve{};
     std::span<const std::byte> previous_rigid;
     std::span<const std::byte> rigid;
     std::span<const std::byte> lines;
@@ -61,12 +63,9 @@ class prepared_frame_storage {
   public:
     void prepare(const frame_packet& packet, khaoz_gpu_backend backend, mesh_material_lookup lookup = {},
                  bool grade_resolved = false);
-    void note_recorded() noexcept {
-        submissions_.note_recorded();
-        last_ = live_.temporal.primary;
-        previous_ = live_.images.transition.next;
-        live_.images.transition.capture = false;
-    }
+    void note_recorded() noexcept { note_recorded(live_.temporal.primary.diagnostics); }
+    // A record can clear the validity its packet proposed. Later views and the next frame follow what was recorded.
+    void note_recorded(const khaoz_render_temporal_diagnostics& recorded) noexcept;
     [[nodiscard]] const prepared_frame& current() const noexcept { return live_; }
 
   private:

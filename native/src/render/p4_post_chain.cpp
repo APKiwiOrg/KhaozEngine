@@ -48,6 +48,9 @@ void post_uniform_upload::prepare(pass_context& context) {
         case post_filter::fxaa:
             fxaa.ensure(gpu);
             break;
+        case post_filter::sharpen:
+            sharpen.ensure(gpu);
+            break;
         }
     }
 }
@@ -80,6 +83,9 @@ void post_uniform_upload::record(pass_context& context) {
         case post_filter::fxaa:
             upload(context.commands, fxaa.buffer(), images.filters.fxaa);
             break;
+        case post_filter::sharpen:
+            upload(context.commands, sharpen.buffer(), images.filters.sharpen);
+            break;
         }
     }
 }
@@ -90,6 +96,7 @@ void post_uniform_upload::abandon() noexcept {
     edge.abandon();
     palette.abandon();
     fxaa.abandon();
+    sharpen.abandon();
     bright.abandon();
     horizontal.abandon();
     vertical.abandon();
@@ -148,6 +155,12 @@ void p4_post_chain::prepare_hop(pass_context& context, const post_hop& hop) {
         break;
     case post_filter::fxaa:
         add_draw(context, {"post.fxaa", {}}, "post.fxaa", output, std::array{input, linear, uniforms_.fxaa.binding()});
+        break;
+    case post_filter::sharpen:
+        if (point_clamp_.borrow().id() == 0)
+            point_clamp_ = context.renderer.gpu.create_sampler({});
+        add_draw(context, {"temporal.sharpen", {}}, "temporal.sharpen", output,
+                 std::array{input, binding{point_clamp_.borrow().id()}, uniforms_.sharpen.binding()});
         break;
     }
 }

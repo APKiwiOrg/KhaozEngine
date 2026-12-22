@@ -43,7 +43,7 @@ struct transition_image {
     bool capture{};
 
     void pack(const frame_target_key& targets, const khaoz_render_transition_settings& settings,
-              const transition_history& previous) noexcept;
+              const transition_history& previous, bool resolving = false) noexcept;
     bool image(uint32_t kind, std::span<const std::byte>& bytes) const noexcept;
 };
 

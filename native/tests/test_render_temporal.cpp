@@ -1,5 +1,6 @@
 #include "render/frame_packet.hpp"
 #include "render/p1_recording_passes.hpp"
+#include "render/post_chain_targets.hpp"
 #include "render/temporal_history.hpp"
 #include "render_assets_fixture.hpp"
 
@@ -9,7 +10,9 @@
 #include <memory>
 #include <span>
 #include <stdexcept>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 namespace khaoz::render {
 namespace {
@@ -161,10 +164,15 @@ class history_user final : public recording_pass {
         CHECK(slot.color.borrow().id() != previous.color.borrow().id());
         CHECK(slot.confidence.borrow().id() != previous.confidence.borrow().id());
         CHECK(slot.depth.borrow().id() != previous.depth.borrow().id());
+        CHECK(slot.visibility.borrow().id() != previous.visibility.borrow().id());
         read = previous.color.borrow();
         write = slot.color.borrow();
+        if (context.frame.temporal.resolve())
+            visibility = context.history->visibility();
     }
     void record(pass_context& context) override {
+        if (context.frame.temporal.resolve())
+            context.history->store_visibility(lit, jitter);
         if (refuse)
             throw std::runtime_error("Refused after preparing the history targets");
         if (!context.frame.temporal.resolve())
@@ -177,6 +185,9 @@ class history_user final : public recording_pass {
     }
     void abandon() noexcept override {}
     bool refuse{};
+    bool lit{};
+    std::array<float, 2> jitter{};
+    visibility_read visibility;
     gfx::texture_handle read;
     gfx::texture_handle write;
 };
@@ -224,7 +235,7 @@ struct temporal_recorder {
             CHECK_THROWS_AS(recording.record(renderer, frames.current(), list.borrow(), {}), std::runtime_error);
         } else {
             recording.record(renderer, frames.current(), list.borrow(), {});
-            frames.note_recorded();
+            frames.note_recorded(recording.recorded_temporal());
         }
         commands.end();
         gpu.submit(list.borrow());
@@ -339,6 +350,125 @@ TEST_SUITE("RenderTargetPipelines") {
                 CHECK(state.resolve_index == -1);
                 CHECK(state.generation == generation + 2);
             }
+        }
+        host.verify_and_close();
+    }
+
+    TEST_CASE("ACertificateServesTheNextRecordedFrameUntilHistoryOrItsImagesReset") {
+        khaoz::gpu::test::headless host;
+        {
+            temporal_recorder fixture{host.id};
+            auto& packet = fixture.packet;
+            auto& probe = *fixture.probe;
+            packet.quality.flags |= KHAOZ_RENDER_QUALITY_TEMPORAL_RESOLVE;
+            const auto resolve = [&](bool lit, float jitter) {
+                probe.lit = lit;
+                probe.jitter = {jitter, -jitter};
+                fixture.record();
+                ++packet.view.frame_index;
+                return probe.visibility;
+            };
+            CHECK_FALSE(resolve(true, 0.25F).ready);
+
+            SUBCASE("A refused store changes neither the slot nor the jitter") {
+                probe.refuse = true;
+                resolve(false, 0.5F);
+                probe.refuse = false;
+            }
+            SUBCASE("A later view of another size stores nothing") {
+                --packet.view.frame_index;
+                ++packet.view.display_width;
+                ++packet.view.internal_width;
+                fixture.record();
+                --packet.view.display_width;
+                --packet.view.internal_width;
+                ++packet.view.frame_index;
+            }
+            const auto lit = resolve(false, 0.75F);
+            CHECK(lit.ready);
+            CHECK(lit.fully_lit);
+            CHECK(lit.jitter == std::array{0.25F, -0.25F});
+            const auto shadowed = resolve(true, 0.125F);
+            CHECK(shadowed.ready);
+            CHECK_FALSE(shadowed.fully_lit);
+            CHECK(shadowed.jitter == std::array{0.75F, -0.75F});
+
+            packet.view.camera_cut = 1;
+            const auto cut = resolve(true, 0.5F);
+            packet.view.camera_cut = 0;
+            CHECK_FALSE(cut.ready);
+            CHECK_FALSE(cut.fully_lit);
+            CHECK(cut.jitter == std::array{0.125F, -0.125F});
+            CHECK(resolve(true, 0.5F).fully_lit);
+            ++packet.view.display_width;
+            const auto resized = resolve(true, 0.5F);
+            CHECK_FALSE(resized.ready);
+            CHECK(resized.jitter == std::array{0.0F, 0.0F});
+        }
+        host.verify_and_close();
+    }
+
+    TEST_CASE("ARecordThatReplacesTheHistoryResetsMotionAndEveryFollowingView") {
+        khaoz::gpu::test::headless host;
+        {
+            temporal_recorder fixture{host.id};
+            auto& packet = fixture.packet;
+            std::array<khaoz_render_rigid_instance, 2> rows{};
+            rows[0].motion_key = 5;
+            packet.rigid = std::as_bytes(std::span{rows});
+            packet.results.rigid_instance_count = static_cast<uint32_t>(rows.size());
+            fixture.record();
+            constexpr uint32_t frame_bytes = sizeof(motion_images::frame);
+            constexpr uint32_t slot_bytes = sizeof(float) * 2;
+            ++packet.view.frame_index;
+            CHECK(fixture.record().motion_upload_bytes == frame_bytes + slot_bytes + 64);
+
+            ++packet.view.frame_index;
+            packet.quality.flags |= KHAOZ_RENDER_QUALITY_TEMPORAL_RESOLVE;
+            const auto replaced = fixture.record();
+            CHECK(replaced.history_valid == 0);
+            CHECK(replaced.last_reset == KHAOZ_RENDER_RESET_RESIZE);
+            CHECK(replaced.motion_upload_bytes == frame_bytes + slot_bytes);
+            const auto& packed = fixture.frames.current().images.motion;
+            CHECK(packed.reads_history());
+            const auto uploaded = packed.without_history();
+            CHECK_FALSE(uploaded.reads_history());
+            CHECK(uploaded.slots == std::vector{-1.0F, -1.0F});
+            CHECK(uploaded.frame[0] == 1.0F);
+            CHECK(uploaded.frame[16] == 1.0F);
+
+            CHECK(fixture.record().history_valid == 0);
+            CHECK_FALSE(fixture.frames.current().images.motion.reads_history());
+            ++packet.view.frame_index;
+            const auto next = fixture.record();
+            CHECK(next.history_valid == 1);
+            CHECK(next.last_reset == KHAOZ_RENDER_RESET_RESIZE);
+        }
+        host.verify_and_close();
+    }
+
+    TEST_CASE("DisplayImagesOutliveLaterViewsAndLeaveWithTheResolve") {
+        khaoz::gpu::test::headless host;
+        {
+            const gfx::device gpu{gfx::device_handle{host.id}};
+            constexpr std::string_view name = "fixture.display";
+            constexpr gfx::texture_desc image{8, 6, gfx::pixel_format::rgba8_unorm,
+                                              gfx::texture_usage::sampled | gfx::texture_usage::render_target};
+            display_post_targets display;
+            temporal_frame frame;
+            frame.first = frame.primary.resolves = true;
+            display.prepare(gpu, frame);
+            const auto recorded = display.resources().ensure_image(name, image).id();
+            auto candidate = display;
+            frame.first = false;
+            candidate.prepare(gpu, frame);
+            REQUIRE(candidate.resources().holds(name));
+            CHECK(candidate.resources().image(name).id() == recorded);
+            frame.first = true;
+            frame.primary.resolves = false;
+            candidate.prepare(gpu, frame);
+            CHECK_FALSE(candidate.resources().holds(name));
+            CHECK(display.resources().holds(name));
         }
         host.verify_and_close();
     }

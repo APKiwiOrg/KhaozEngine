@@ -18,6 +18,7 @@ class post_uniform_upload final : public recording_pass {
     pass_uniform<sizeof(packed_frame_images::edge)> edge;
     pass_uniform<sizeof(post_filter_images::palette)> palette;
     pass_uniform<sizeof(post_filter_images::fxaa)> fxaa;
+    pass_uniform<sizeof(post_filter_images::sharpen)> sharpen;
     pass_uniform<sizeof(bloom_filter_images::bright)> bright;
     pass_uniform<sizeof(bloom_filter_images::horizontal)> horizontal;
     pass_uniform<sizeof(bloom_filter_images::vertical)> vertical;
@@ -32,7 +33,7 @@ class p4_post_chain final : public recording_pass {
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
     void record(pass_context& context) override;
-    void abandon() noexcept override {}
+    void abandon() noexcept override { point_clamp_.abandon(); }
 
   private:
     void prepare_hop(pass_context& context, const post_hop& hop);
@@ -53,6 +54,8 @@ class p4_post_chain final : public recording_pass {
                                            std::span<const gfx::resource_binding> bindings);
 
     const post_uniform_upload& uniforms_;
+    // The sharpen ring repeats the edge at the frame border, where the shared point sampler wraps.
+    gfx::owned_handle<gfx::object_kind::sampler> point_clamp_;
     std::array<draw, 9> draws_{};
     std::size_t draw_count_{};
 };

@@ -43,8 +43,8 @@ struct effects_packet {
 constexpr uint64_t feature_bit(uint32_t id) { return UINT64_C(1) << (id - 1); }
 
 struct history_packet {
-    khaoz_render_packet_header header{KHAOZ_RENDER_PACKET_VERSION, sizeof(header), sizeof(history_packet), 5};
-    std::array<khaoz_render_packet_block, 5> blocks{{
+    khaoz_render_packet_header header{KHAOZ_RENDER_PACKET_VERSION, sizeof(header), sizeof(history_packet), 6};
+    std::array<khaoz_render_packet_block, 6> blocks{{
         {KHAOZ_RENDER_BLOCK_FRAME_VIEW, offsetof(history_packet, view), sizeof(view), 1, sizeof(view), 0},
         {KHAOZ_RENDER_BLOCK_POST_SETTINGS, offsetof(history_packet, post), sizeof(post), 1, sizeof(post), 0},
         {KHAOZ_RENDER_BLOCK_QUALITY_SETTINGS, offsetof(history_packet, quality), sizeof(quality), 1, sizeof(quality),
@@ -53,12 +53,37 @@ struct history_packet {
          sizeof(required), 0},
         {KHAOZ_RENDER_BLOCK_TRANSITION_SETTINGS, offsetof(history_packet, transition), sizeof(transition), 1,
          sizeof(transition), 0},
+        {KHAOZ_RENDER_BLOCK_TEMPORAL_RESOLVE_SETTINGS, offsetof(history_packet, resolve), sizeof(resolve), 1,
+         sizeof(resolve), 0},
     }};
     khaoz_render_frame_view view{};
     khaoz_render_post_settings post{};
     khaoz_render_quality_settings quality{};
     khaoz_render_required_features required{};
     khaoz_render_transition_settings transition{};
+    khaoz_render_temporal_resolve_settings resolve{};
+};
+
+struct bloom_frame {
+    bool resolves;
+    bool bloom;
+    bool internal_bloom;
+};
+
+struct bloom_change {
+    std::string_view name;
+    bloom_frame before;
+    bloom_frame after;
+    bool keeps_color;
+};
+
+// Managed keeps the scene color across a bloom switch while a frame resolves, and otherwise compares what it allocated.
+constexpr std::array bloom_changes{
+    bloom_change{"switched while resolving", {true, false, false}, {true, true, false}, true},
+    bloom_change{"resolve turned on", {false, true, true}, {true, true, false}, true},
+    bloom_change{"resolve turned off", {true, true, false}, {false, true, true}, false},
+    bloom_change{"resolve turned off after a later view", {true, true, true}, {false, true, true}, true},
+    bloom_change{"switched without a resolve", {false, false, false}, {false, true, true}, false},
 };
 
 struct key_input {
@@ -197,6 +222,28 @@ TEST_SUITE("RenderPackers") {
             held.prepare();
             CHECK(held.draws_the_origin() != input.ends_snapshot);
             CHECK(held.draws_the_fallback() == input.ends_snapshot);
+        }
+    }
+
+    TEST_CASE("TheCrossfadeSourceFollowsTheInternalBloomManagedAllocates") {
+        for (const auto& change : bloom_changes) {
+            const std::string name{change.name};
+            CAPTURE(name);
+            crossfade_frames edge;
+            const auto configure = [&](const bloom_frame& frame) {
+                edge.packet.quality.flags = KHAOZ_RENDER_QUALITY_MOTION;
+                if (frame.resolves)
+                    edge.packet.quality.flags |= KHAOZ_RENDER_QUALITY_TEMPORAL_RESOLVE;
+                edge.packet.post.flags = frame.bloom ? KHAOZ_RENDER_POST_BLOOM : 0U;
+                edge.packet.resolve.internal_bloom = frame.internal_bloom ? 1U : 0U;
+            };
+            configure(change.before);
+            edge.record();
+            configure(change.after);
+            edge.begin_crossfade();
+            edge.record();
+            CHECK(edge.draws_the_origin() == change.keeps_color);
+            CHECK(edge.draws_the_fallback() != change.keeps_color);
         }
     }
 

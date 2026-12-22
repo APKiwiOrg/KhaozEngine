@@ -161,7 +161,14 @@ TEST_SUITE("RenderTargetPipelines") {
 
             const auto multisample_generation = multisample.generation();
             key.mip_downsample = true;
-            CHECK(cache.ensure(gpu, key).generation() > multisample_generation);
+            const auto& mipped = cache.ensure(gpu, key);
+            const auto mipped_generation = mipped.generation();
+            CHECK(mipped_generation > multisample_generation);
+            const auto kept = mipped.attachment(frame_target::color).id();
+            key.bloom = true;
+            const auto& bloomed = cache.ensure(gpu, key);
+            CHECK(bloomed.generation() == mipped_generation);
+            CHECK(bloomed.attachment(frame_target::color).id() == kept);
         }
         host.verify_and_close();
     }
@@ -209,6 +216,13 @@ TEST_SUITE("RenderTargetPipelines") {
             published = std::move(candidate);
             CHECK(replaced != set);
             CHECK(published.ensure(context.gpu, p1_key).resource_set(set_name, layout, second).id() == replaced);
+
+            pass_resources alternating{context.gpu};
+            const auto even = alternating.resource_set(set_name, layout, first, 0).id();
+            const auto odd = alternating.resource_set(set_name, layout, second, 1).id();
+            CHECK(odd != even);
+            CHECK(alternating.resource_set(set_name, layout, first, 0).id() == even);
+            CHECK(alternating.resource_set(set_name, layout, second, 1).id() == odd);
         }
         host.verify_and_close();
     }

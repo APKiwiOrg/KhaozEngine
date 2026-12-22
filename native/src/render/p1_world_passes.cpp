@@ -77,8 +77,8 @@ void p1_frame_upload::prepare(pass_context& context) {
         replace_ = live_ != nullptr;
         return;
     }
-    const auto slots = static_cast<uint32_t>(images.motion.slots.size());
-    const auto count = static_cast<uint32_t>(images.motion.transforms.size());
+    const auto slots = static_cast<uint32_t>(context.motion->slots.size());
+    const auto count = static_cast<uint32_t>(context.motion->transforms.size());
     if (live_ && slots <= live_->slots.capacity && count <= live_->capacity)
         return;
     const auto old_slots = live_ ? live_->slots.capacity : 0U;
@@ -99,11 +99,11 @@ void p1_frame_upload::record(pass_context& context) {
         upload(context.commands, instances.storage.borrow(), images.rigid.images);
     if (images.has_motion) {
         const auto& buffers = *motion();
-        upload(context.commands, buffers.frame.buffer(), images.motion.frame);
-        if (!images.motion.slots.empty())
-            upload(context.commands, buffers.slots.storage.borrow(), images.motion.slots);
-        if (!images.motion.transforms.empty())
-            upload(context.commands, buffers.transforms.borrow(), images.motion.transforms);
+        upload(context.commands, buffers.frame.buffer(), context.motion->frame);
+        if (!context.motion->slots.empty())
+            upload(context.commands, buffers.slots.storage.borrow(), context.motion->slots);
+        if (!context.motion->transforms.empty())
+            upload(context.commands, buffers.transforms.borrow(), context.motion->transforms);
     }
 }
 

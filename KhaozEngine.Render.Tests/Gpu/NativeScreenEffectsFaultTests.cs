@@ -276,7 +276,9 @@ public sealed partial class NativeScreenEffectsFaultTests
         internal void Close()
         {
             _device.WaitForIdle();
-            Assert.Equal(0u, _device.ValidationState.Errors);
+            uint errors = _device.ValidationState.Errors;
+            Assert.True(errors == 0, $"{errors} validation error(s). Recent lines of this process:{Environment.NewLine}"
+                + string.Join(Environment.NewLine, GpuValidationConsoleLogging.Recent.Snapshot()));
         }
 
         public void Dispose()

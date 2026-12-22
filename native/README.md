@@ -905,7 +905,9 @@ Product CI tests the driver-free GPU ABI on every RID. A hosted Linux x64 job us
 shipping binary, native test binaries from the qualified Linux build and managed candidate
 tests from the product build. The tests run with the Khronos validation layer armed and check
 for zero validation errors. The pump's lines would otherwise be discarded, so an armed candidate test
-process prints warnings and errors to the console and a failed zero-error check lists the latest ones. The timeout fixture holds work behind a real timeline semaphore
+process prints warnings and errors to the console and a failed zero-error check lists the latest ones.
+The screen effects fault tests list them the same way, and the job uploads every render TRX, so a
+hosted failure keeps its messages. The timeout fixture holds work behind a real timeline semaphore
 so the first wait is inconclusive regardless of driver speed.
 
 The textured-scene Vulkan proof runs `Golden3D_TexturedMesh` and its bundled-shader companion

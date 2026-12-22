@@ -855,6 +855,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         self.assertIn('"/TestCaseFilter:$grade|$shadow|$atmosphere|$effects"', step)
         self.assertIn("'/Logger:trx;LogFileName=render-faults.trx'", step)
         self.assertIn('"$results/render-faults.trx" --suite managed-gpu-render-faults', step)
+        self.assertIn("${{ runner.temp }}/gpu-results/render-*.trx", linux.split("name: vulkan-textured-results", 1)[1])
         self.assertLess(linux.index("- name: 'Test: native GPU scene preflight'"), linux.index(name))
 
     def test_metal_renderer_programs_run_in_the_metal_gpu_job_on_native_runs(self):

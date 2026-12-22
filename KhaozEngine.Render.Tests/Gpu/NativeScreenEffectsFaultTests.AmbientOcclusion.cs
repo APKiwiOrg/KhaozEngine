@@ -30,7 +30,6 @@ public sealed partial class NativeScreenEffectsFaultTests
     [InlineData(DelayPipelineFailure, 4)]
     public void RefusedOcclusionDrawsTheOrdinaryFrameUntilAResize(byte fault, int creation)
     {
-        using var gpu = NativeRendererParityTests.OpenCandidate();
         var native = Views(RendererKind.Native);
         var managed = Views(RendererKind.Managed);
         Assert.Equal(managed.Select(view => view.State), native.Select(view => view.State));
@@ -42,6 +41,7 @@ public sealed partial class NativeScreenEffectsFaultTests
         List<OcclusionView> Views(RendererKind renderer)
         {
             const int extent = 32, resized = 41;
+            using var gpu = OpenForOneRenderer();
             using var rig = new Rig(gpu, extent, renderer);
             var occlusion = new OcclusionScene(rig, extent);
             occlusion.Draw(enabled: false);
@@ -65,9 +65,11 @@ public sealed partial class NativeScreenEffectsFaultTests
     [InlineData("attachments")]
     public void RefusedOcclusionOutlivesALaterViewThatDoesNotRecord(string release)
     {
-        using var gpu = NativeRendererParityTests.OpenCandidate();
         var clock = new NativeGradeFaultTests.FailingClock();
-        using var logs = new LogManager(new LoggerOptions { Clock = clock, Synchronous = true });
+        using var logs = new LogManager(new LoggerOptions
+        {
+            Clock = clock, Synchronous = true, Sinks = { GpuValidationConsoleLogging.Recent },
+        });
         using var logScope = Log.Use(logs);
         var native = Views(RendererKind.Native);
         var managed = Views(RendererKind.Managed);
@@ -77,6 +79,7 @@ public sealed partial class NativeScreenEffectsFaultTests
         List<OcclusionView> Views(RendererKind renderer)
         {
             const int extent = 32;
+            using var gpu = OpenForOneRenderer();
             using var rig = new Rig(gpu, extent, renderer);
             var scene = rig.Scene;
             var occlusion = new OcclusionScene(rig, extent);
@@ -115,6 +118,10 @@ public sealed partial class NativeScreenEffectsFaultTests
             return occlusion.Views;
         }
     }
+
+    // Validation layer 1.3.275 ignores a finished host wait on a timeline semaphore. A second renderer on the same
+    // device reuses the memory the first one freed, which that layer reports as a write-after-read hazard.
+    static GpuDeviceContext OpenForOneRenderer() => NativeRendererParityTests.OpenCandidate();
 
     readonly record struct OcclusionState(AmbientOcclusionStatus Status, long TextureBytes, int DrawCalls,
         TemporalDiagnostics Temporal);

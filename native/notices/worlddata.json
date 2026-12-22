@@ -9,6 +9,13 @@
       "third_party/fast_float/LICENSE-MIT"
     ]
   },
+  "hacl": {
+    "all": [
+      "notices/worlddata-hacl.txt",
+      "third_party/hacl/LICENSE",
+      "third_party/hacl/LICENSE-APACHE"
+    ]
+  },
   "yyjson": {
     "all": [
       "third_party/yyjson/LICENSE"

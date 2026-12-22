@@ -1,0 +1,67 @@
+#pragma once
+
+#include "../store/version.hpp"
+#include "region.hpp"
+
+namespace khaoz::worlddata::tiles {
+
+enum tile_kind : uint8_t {
+    geometry_kind = 0,
+    region_kind = 1,
+    catalog_kind = 2,
+    order_kind = 3,
+    flags_kind = 4,
+    manifest_kind = 5,
+    source_kind = 6,
+    clearance_kind = 7,
+    foliage_kind = 8,
+    admission_kind = 9,
+    canonical_kind = 10,
+    map_kind = 11
+};
+
+constexpr block_key tile_key(tile_kind kind, region_coord coord = {}) { return {2, kind, coord.rx, coord.rz, 0}; }
+
+enum class family : uint8_t { tiles, map };
+
+struct coverage {
+    uint32_t membership = KHAOZ_TILES_UNKNOWN;
+    std::vector<uint8_t> planes;
+    bool objects = false, markers = false, canonical = false, verified_original = false;
+
+    bool whole() const;
+    bool operator==(const coverage&) const = default;
+};
+
+struct catalog_attempt {
+    uint32_t count, next;
+    bool operator==(const catalog_attempt&) const = default;
+};
+
+struct admission {
+    tiles::family family = family::tiles;
+    uint64_t lineage = 0, binding = 0, last_binding = 0;
+    uint32_t selection = KHAOZ_TILES_NONE;
+    std::optional<catalog_attempt> attempt;
+    bool all_residents = false, header = false, clearance = false, foliage = false, catalog = false;
+    std::map<block_key, coverage> regions;
+    bool operator==(const admission&) const = default;
+};
+
+template <class T> struct tile_block final : block {
+    T value{};
+};
+using admission_block = tile_block<admission>;
+using requirement = khaoz_tiles_requirement;
+
+struct admission_result {
+    khaoz_tiles_admission_result value{};
+    std::optional<khaoz_tiles_admission_reason> reason;
+    std::string_view field;
+};
+
+[[nodiscard]] const admission* admission_of(const version& snapshot);
+[[nodiscard]] const region_block* find_region(const version& snapshot, region_coord coord);
+[[nodiscard]] admission_result admit(const version& snapshot, const requirement& req);
+
+} // namespace khaoz::worlddata::tiles

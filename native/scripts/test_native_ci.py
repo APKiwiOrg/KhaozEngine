@@ -2,7 +2,7 @@
 
 from contextlib import contextmanager
 import hashlib
-from io import BytesIO
+from io import BytesIO, StringIO
 import json
 import os
 from pathlib import Path
@@ -39,6 +39,11 @@ LOADER_NAMES = [
         "LayoutComparisonUsesNativeSizeAndOffsets(fixture: 1, matches: False)",
     )
 ]
+WORLD_PROJECT = "KhaozEngine.WorldData.Tests/KhaozEngine.WorldData.Tests.csproj"
+WORLD_CLASS = "KhaozEngine.Tests.WorldData."
+MANAGED_TRACE = WORLD_CLASS + "TileTraceTests.TileTraceMatchesGolden"
+NATIVE_TRACE = "worlddata.TilesTrace"
+TILES = SCRIPTS.parent / "tests/fixtures/tiles"
 CTEST_NAMES = ["abi.AbiHeaderIsC11", "khaoz_native_abi"]
 TILEWORLD_TRIG_NAMES = (
     "KhaozEngine.Tests.TileWorld.GroundMaterialSteepTests.The_validator_reports_when_a_steep_bands_portable_cosines_collapse",
@@ -65,6 +70,46 @@ def results(suite, names, skipped=None):
             if name == skipped:
                 ET.SubElement(case, "skipped")
     return root
+
+
+def trace_report(side, names, skipped=None, change=None, target=None):
+    managed = side == "managed"
+    case = MANAGED_TRACE if managed else NATIVE_TRACE
+    report = results("managed" if managed else "ctest", names, skipped)
+    if case not in names:
+        return report
+    raw = (TILES / "inventory.json").read_bytes()
+    fixture = json.loads(raw)
+    counts = {str(row["opcode"]): row["commonCount"] for row in fixture["families"] if row["commonCount"]}
+    hashes = [line.split() for line in (TILES / "tiles.sha256").read_text().splitlines()]
+    record = {
+        "case": case, "side": side, "schema": 1, "inventory": hashlib.sha256(raw).hexdigest(),
+        "families": {row[1]: {"count": counts[row[1]], "digest": row[2]} for row in hashes if row[0] == "family"},
+        "all": hashes[-1][1],
+        "companions": {"callbacks": "passed", "residency": "passed"} if managed else {"scope": "passed"},
+    }
+    if not managed:
+        scope = [bytes.fromhex(r["expected"]) for r in fixture["pending"] if r["opcode"] == 10]
+        record["kernel"] = {"10": {"count": len(scope), "digest": hashlib.sha256(b"".join(scope)).hexdigest()}}
+    if change:
+        change(record)
+    if managed:
+        result = report.find(f"UnitTestResult[@testName='{target or case}']")
+        stdout = ET.SubElement(ET.SubElement(result, "Output"), "StdOut")
+    else:
+        result = report.find(f"testcase[@name='{target or case}']")
+        stdout = ET.SubElement(result, "system-out")
+    stdout.text = "KETT " + json.dumps(record)
+    return report
+
+
+def trace_cases(side):
+    if side == "native":
+        return CTEST_NAMES + (SCRIPTS.parent / "ci/required-ctest/worlddata.txt").read_text().splitlines()
+    companions = json.loads((TILES / "inventory.json").read_bytes())["companions"]["managed"]
+    witnesses = {WORLD_CLASS + f"TileOracleTests.W0cWitnessMatchesFrozenRows(step: {step})" for step in range(1001, 1007)}
+    return sorted({WORLD_CLASS + case for case in companions.values()} | witnesses |
+                  REQUIRED_TEST_GATE["REQUIRED"]["managed-worlddata"])
 
 
 class NativeCiTests(unittest.TestCase):
@@ -515,14 +560,16 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         with self.assertRaises(ValueError):
             CHECK_RESULTS(results(suite, [case], skipped=case), suite)
 
-    def test_worlddata_requires_math_and_terrain_cases_in_the_managed_run(self):
+    @patch("sys.stdout", new_callable=StringIO)
+    def test_worlddata_requires_math_and_terrain_cases_in_the_managed_run(self, _output):
         run_managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["run_managed_tests"]
-        project = "KhaozEngine.WorldData.Tests/KhaozEngine.WorldData.Tests.csproj"
+        project = WORLD_PROJECT
         abi = [
             "KhaozEngine.Tests.WorldData.WorldstoreAbiTests.DocumentLeaseAndReleaseRoundTrip",
             "KhaozEngine.Tests.WorldData.WorldstoreAbiTests.ChangesBetweenLeasesOfAnEmptyDocumentAreEmpty",
         ]
         worlddata_cases = [
+            "KhaozEngine.Tests.WorldData.TileTraceTests.TileTraceMatchesGolden",
             "KhaozEngine.Tests.WorldData.MathTraceTests.MathTraceMatchesGolden",
             "KhaozEngine.Tests.WorldData.PortableMathTests.PortableMathMatchesNativeExports",
             "KhaozEngine.Tests.WorldData.TerrainTraceTests.TerrainTraceMatchesGolden",
@@ -531,16 +578,101 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         def write_report(args, **kwargs):
             directory = Path(args[args.index("--results-directory") + 1])
             directory.mkdir()
-            ET.ElementTree(results("managed", names)).write(directory / "native.trx")
+            ET.ElementTree(trace_report("managed", names)).write(directory / "native.trx")
 
         with tempfile.TemporaryDirectory() as temp, patch("subprocess.run", side_effect=write_report):
             root = Path(temp)
+            (root / "CMakeCache.txt").write_text("KHAOZ_NATIVE_DOMAINS:STRING=worlddata\n")
+            companions = sorted(set(trace_cases("managed")) - set(worlddata_cases))
+            names = abi + worlddata_cases + companions
+            run_managed([project], root, root)
             for missing in worlddata_cases:
-                names = abi + [case for case in worlddata_cases if case != missing]
+                names = abi + companions + [case for case in worlddata_cases if case != missing]
                 with self.subTest(missing=missing), self.assertRaises(ValueError):
                     run_managed([project], root, root)
-            names = abi + worlddata_cases
-            run_managed([project], root, root)
+
+    def test_worlddata_registers_both_trace_runners_once(self):
+        driver = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))
+        project = WORLD_PROJECT
+        self.assertEqual(driver["managed_projects"](SCRIPTS.parents[1]).count(project), 1)
+        self.assertEqual(driver["managed_projects"](SCRIPTS.parents[1], "build").count(project), 1)
+        self.assertEqual(driver["REQUIRED_SUITES"][project], "managed-worlddata")
+        self.assertIn(MANAGED_TRACE, REQUIRED_TEST_GATE["REQUIRED"]["managed-worlddata"])
+        cases = (SCRIPTS.parent / "ci/required-ctest/worlddata.txt").read_text().splitlines()
+        self.assertEqual([line.strip() for line in cases].count("worlddata.TilesTrace"), 1)
+
+    @patch("sys.stdout", new_callable=StringIO)
+    def test_worlddata_cannot_drop_a_registration_behind_other_passing_cases(self, _output):
+        driver = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            native = root / "native"
+            roster = native / "ci/required-ctest/worlddata.txt"
+            roster.parent.mkdir(parents=True)
+            cases = trace_cases("native")
+            for copies in (0, 2):
+                declarations = [name for name in cases if name != NATIVE_TRACE] + [NATIVE_TRACE] * copies
+                roster.write_text("\n".join(declarations))
+                with self.subTest(copies=copies), self.assertRaises(ValueError):
+                    CHECK_RESULTS(trace_report("native", cases), "ctest", "worlddata", native)
+            (root / "CMakeCache.txt").write_text("KHAOZ_NATIVE_DOMAINS:STRING=physics;worlddata\n")
+            registry = native / "ci/managed-tests.txt"
+            registry.write_text("Other.Tests/Other.Tests.csproj\n")
+            projects = driver["managed_projects"](root, "build")
+
+            def write_report(args, **kwargs):
+                directory = Path(args[args.index("--results-directory") + 1])
+                directory.mkdir()
+                ET.ElementTree(results("managed", ["UnrelatedPassingFact"])).write(directory / "native.trx")
+
+            with patch("subprocess.run", side_effect=write_report):
+                with self.assertRaises(ValueError):
+                    driver["run_managed_tests"](projects, root, root)
+                (root / "CMakeCache.txt").write_text("KHAOZ_NATIVE_DOMAINS:STRING=physics\n")
+                driver["run_managed_tests"](projects, root, root)
+
+    @patch("sys.stdout", new_callable=StringIO)
+    def test_worlddata_requires_the_exact_result_and_its_own_complete_receipt(self, _output):
+        for side, case, suite, domains in (("native", NATIVE_TRACE, "ctest", "worlddata"),
+                                          ("managed", MANAGED_TRACE, "managed-worlddata", "")):
+            names = trace_cases(side) + ["UnrelatedPassingFact"]
+            valid = trace_report(side, names)
+            self.assertEqual(CHECK_RESULTS(valid, suite, domains), len(names))
+            companions = json.loads((TILES / "inventory.json").read_bytes())["companions"][side]
+            prefix = WORLD_CLASS if side == "managed" else "worlddata."
+            required = {case, *(prefix + name for name in companions.values())}
+            if side == "managed":
+                required.update(name for name in names if ".W0cWitnessMatchesFrozenRows(" in name)
+            for missing in required:
+                with self.subTest(missing=missing), self.assertRaises(ValueError):
+                    CHECK_RESULTS(trace_report(side, [x for x in names if x != missing]), suite, domains)
+            duplicate = trace_report(side, names)
+            output = duplicate.find(".//StdOut" if side == "managed" else ".//system-out")
+            output.text += "\n" + output.text
+            faults = {
+                "empty": results(suite, names),
+                "unrelated": trace_report(side, names, target="UnrelatedPassingFact"),
+                "duplicate": duplicate,
+                "extra case": trace_report(side, names + [case]),
+                "theory": trace_report(side, names + [case + "(step: 1)"]),
+                "bad schema": trace_report(side, names, change=lambda r: r.update(schema=2)),
+                "other side": trace_report(side, names, change=lambda r: r.update(side="other")),
+                "no family": trace_report(side, names, change=lambda r: r["families"].pop("1")),
+                "skipped": trace_report(side, names, skipped=case),
+                "no side": trace_report(side, names, change=lambda r: r.pop("side")),
+                "wrong case": trace_report(side, names, change=lambda r: r.update(case=case + "(step: 1)")),
+                "wrong inventory": trace_report(side, names, change=lambda r: r.update(inventory="0" * 64)),
+                "empty family": trace_report(side, names, change=lambda r: r["families"]["1"].update(count=0)),
+                "wrong count": trace_report(side, names, change=lambda r: r["families"]["1"].update(count=3)),
+                "wrong family": trace_report(side, names, change=lambda r: r["families"]["1"].update(digest="0" * 64)),
+                "wrong digest": trace_report(side, names, change=lambda r: r.update(all="0" * 64)),
+                "no companion": trace_report(side, names, change=lambda r: r.update(companions={})),
+            }
+            if side == "native":
+                faults["wrong kernel"] = trace_report(side, names, change=lambda r: r["kernel"]["10"].update(digest="0" * 64))
+            for fault, report in faults.items():
+                with self.subTest(side=side, fault=fault), self.assertRaises(ValueError):
+                    CHECK_RESULTS(report, suite, domains)
 
     def test_portable_trig_witnesses_must_appear_in_the_registered_project_results(self):
         runner = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))
@@ -556,6 +688,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
 
         with tempfile.TemporaryDirectory() as temp, patch("subprocess.run", side_effect=write_report):
             root = Path(temp)
+            (root / "CMakeCache.txt").write_text("KHAOZ_NATIVE_DOMAINS:STRING=render\n")
             registered = runner["managed_projects"](SCRIPTS.parents[1])
             for project, cases in cases_by_project.items():
                 self.assertIn(project, registered)
@@ -611,6 +744,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
 
         with tempfile.TemporaryDirectory() as temp, patch("subprocess.run", side_effect=vstest):
             root = Path(temp)
+            (root / "CMakeCache.txt").write_text("KHAOZ_NATIVE_DOMAINS:STRING=render\n")
             run_managed(["KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj"], root, root)
 
     def test_added_area_drives_lint_prerequisites_and_sanitizer_configuration(self):

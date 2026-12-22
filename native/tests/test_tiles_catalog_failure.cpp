@@ -1,0 +1,99 @@
+#include "khaoz/khaoz_tiles.h"
+#include "worldstore_test_document.hpp"
+
+#include <cstdlib>
+#include <new>
+#include <string_view>
+
+namespace {
+thread_local bool reject_catalog_allocations = false;
+
+struct fail_catalog_allocations {
+    fail_catalog_allocations() { reject_catalog_allocations = true; }
+    ~fail_catalog_allocations() { reject_catalog_allocations = false; }
+};
+} // namespace
+
+void* operator new(std::size_t size) {
+    if (reject_catalog_allocations)
+        throw std::bad_alloc{};
+    // NOLINTNEXTLINE(cppcoreguidelines-avoid-malloc): This executable isolates allocation failure during append.
+    if (auto* memory = std::malloc(size ? size : 1))
+        return memory;
+    throw std::bad_alloc{};
+}
+
+void operator delete(void* memory) noexcept {
+    // NOLINTNEXTLINE(cppcoreguidelines-avoid-malloc): Match this executable's scalar allocation.
+    std::free(memory);
+}
+
+void operator delete(void* memory, std::size_t) noexcept { ::operator delete(memory); }
+
+namespace {
+const uint8_t* catalog_bytes(const void* text) { return static_cast<const uint8_t*>(text); }
+
+TEST_CASE("FailedCatalogAppendCannotResumeWithoutCleanupMemory" * doctest::test_suite("tiles_catalog_failure")) {
+    khaoz::test::OwnedWorldDocument owner;
+    khaoz_tiles_publication_info info{};
+    khaoz_tiles_refusal refusal{};
+    constexpr std::string_view header = R"({"formatVersion":1,"id":"world"})";
+    const khaoz_tiles_manifest_desc desc{static_cast<uint32_t>(sizeof(desc)),
+                                         KHAOZ_NATIVE_ABI_VERSION,
+                                         catalog_bytes("world"),
+                                         catalog_bytes(header.data()),
+                                         5,
+                                         static_cast<uint32_t>(header.size()),
+                                         KHAOZ_TILES_ORIGINAL,
+                                         0};
+    REQUIRE(khaoz_tiles_read_manifest(owner.token, &desc, &info, &refusal) == KHAOZ_OK);
+    REQUIRE_FALSE(refusal.present);
+    constexpr std::string_view json = R"({"materials":[{"id":1,"name":"soil","color":"#123456"}]})";
+    const khaoz_tiles_catalog_source source{static_cast<uint32_t>(sizeof(source)),
+                                            KHAOZ_NATIVE_ABI_VERSION,
+                                            catalog_bytes("soil"),
+                                            catalog_bytes(json.data()),
+                                            4,
+                                            static_cast<uint32_t>(json.size()),
+                                            1,
+                                            0};
+    const auto append = [&] { return khaoz_tiles_load_catalog_source(owner.token, 0, &source, &info, &refusal); };
+    const auto append_without_memory = [&] {
+        const fail_catalog_allocations fail;
+        return append();
+    };
+    const auto begin = [&](uint32_t count) {
+        REQUIRE(khaoz_tiles_begin_catalog(owner.token, count, &info, &refusal) == KHAOZ_OK);
+        REQUIRE_FALSE(refusal.present);
+    };
+    const auto rejected = [&] {
+        CHECK(refusal.present == 1);
+        CHECK(refusal.family == KHAOZ_TILES_FAMILY_ADMISSION);
+        CHECK(refusal.reason == KHAOZ_TILES_CATALOG_NOT_BUILDING);
+        CHECK(info.binding == 0);
+    };
+    SUBCASE("extra append to an empty request") {
+        begin(0);
+        const auto status = append_without_memory();
+        CHECK(status == KHAOZ_OK);
+        CHECK(refusal.reason == KHAOZ_TILES_CATALOG_ORDINAL);
+    }
+    SUBCASE("allocation failure during a valid append") {
+        begin(1);
+        const auto status = append_without_memory();
+        CHECK(status == KHAOZ_ERROR_OUT_OF_MEMORY);
+        CHECK_FALSE(refusal.present);
+        REQUIRE(append() == KHAOZ_OK);
+        rejected();
+    }
+    REQUIRE(khaoz_tiles_finish_catalog(owner.token, &info, &refusal) == KHAOZ_OK);
+    rejected();
+    begin(1);
+    REQUIRE(append() == KHAOZ_OK);
+    REQUIRE_FALSE(refusal.present);
+    REQUIRE(khaoz_tiles_finish_catalog(owner.token, &info, &refusal) == KHAOZ_OK);
+    REQUIRE_FALSE(refusal.present);
+    CHECK(info.selection == KHAOZ_TILES_COMPLETE);
+    CHECK(info.binding != 0);
+}
+} // namespace

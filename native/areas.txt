@@ -9,6 +9,7 @@ platform platform
 render render
 shapes physics
 terrain worlddata
+tiles worlddata
 world physics
 worldmath worlddata
 worldstore worlddata

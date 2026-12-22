@@ -2,6 +2,7 @@
   <PropertyGroup>
     <!-- FloatUlp steps without a JIT-visible subnormal constant (#1832, KEFP001). -->
     <KhaozFloatUlp>true</KhaozFloatUlp>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <PackageId>KhaozEngine.TileWorld</PackageId>
     <Version>$(KhaozEngineVersion)</Version>
     <PackageReadmeFile>README.md</PackageReadmeFile>

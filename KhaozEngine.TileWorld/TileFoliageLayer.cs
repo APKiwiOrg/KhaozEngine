@@ -38,6 +38,29 @@ public sealed class TileFoliageLayer
     public float DoorClearance { get; }
     public float EdgeFade { get; }
 
+    internal TileFoliageLayer(TileFoliageLayerDto row)
+    {
+        Id = row.Id;
+        Plane = row.Plane;
+        OriginX = row.OriginX;
+        OriginZ = row.OriginZ;
+        CellSize = row.CellSize;
+        Width = row.Width;
+        Height = row.Height;
+        _density = (byte[])row.Density.Clone();
+        Seed = row.Seed;
+        Spacing = row.Spacing;
+        ScaleMin = row.ScaleMin;
+        ScaleMax = row.ScaleMax;
+        RootOffset = row.RootOffset;
+        _archetypes = Array.AsReadOnly(row.Archetypes.Select(a => new TileFoliageArchetype(a.Id, a.Weight)).ToArray());
+        _allowedUnderlays = Array.AsReadOnly(row.AllowedUnderlays!.ToArray());
+        ExcludeIndoors = row.ExcludeIndoors;
+        ExcludeSolidObjects = row.ExcludeSolidObjects;
+        DoorClearance = row.DoorClearance;
+        EdgeFade = row.EdgeFade;
+    }
+
     public TileFoliageLayer(
         string id,
         int plane,

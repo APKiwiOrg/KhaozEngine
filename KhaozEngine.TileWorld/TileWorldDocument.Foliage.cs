@@ -51,6 +51,11 @@ public sealed partial class TileWorldDocument
         return false;
     }
 
+    internal void AttachFoliageRows(IReadOnlyList<TileFoliageLayerDto> layers)
+    {
+        foreach (var row in layers) _foliageLayers.Add(new TileFoliageLayer(row));
+    }
+
     internal void ValidateFoliageLayers()
     {
         var ids = new HashSet<string>(StringComparer.Ordinal);

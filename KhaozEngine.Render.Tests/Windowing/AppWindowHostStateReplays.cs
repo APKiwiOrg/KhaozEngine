@@ -51,11 +51,15 @@ public sealed partial class AppWindowDisposalTests
         {
             ReplayScaledDisplays(window);
             uint id = Window("host state replay");
+            ReplayMaximizedWindow(window, id);
             Fullscreen(id, true);
             Assert.Equal(WindowMode.Windowed, window.WindowMode);
             Assert.Equal(HostWindowState.Fullscreen, window.HostState.State);
             Fullscreen(id, false);
             Minimized(id, true);
+            Assert.Equal(HostWindowState.Minimized, window.HostState.State);
+            window.WindowMode = WindowMode.BorderlessFullscreen;
+            window.MoveToMonitor(0);
             Assert.Equal(HostWindowState.Minimized, window.HostState.State);
         }
     }
@@ -72,20 +76,52 @@ public sealed partial class AppWindowDisposalTests
         window.Resize(windowed.Width, windowed.Height);
 
         window.WindowMode = WindowMode.BorderlessFullscreen;
-        Covers(monitors[0]);
+        AssertCovers(monitors[0], window);
         window.WindowMode = WindowMode.Windowed;
         Assert.Equal(windowed, (window.WindowX, window.WindowY, window.WindowWidth, window.WindowHeight));
 
         window.WindowMode = WindowMode.BorderlessFullscreen;
         window.MoveToMonitor(1);
-        Covers(monitors[1]);
+        AssertCovers(monitors[1], window);
         window.WindowMode = WindowMode.Windowed;
         Assert.Equal((400, 300), (window.WindowWidth, window.WindowHeight));
         Assert.Equal(1, window.CurrentMonitorIndex);
-
-        void Covers(MonitorInfo monitor) => Assert.Equal((monitor.X, monitor.Y, monitor.Width, monitor.Height),
-            (window.WindowX, window.WindowY, window.WindowWidth, window.WindowHeight));
     }
+
+    static void ReplayMaximizedWindow(AppWindow window, uint id)
+    {
+        var monitors = window.Monitors;
+        var windowed = (X: 60, Y: 40, Width: 400, Height: 300);
+        window.MoveTo(windowed.X, windowed.Y);
+        window.Resize(windowed.Width, windowed.Height);
+
+        Maximize(id);
+        window.WindowMode = WindowMode.BorderlessFullscreen;
+        AssertCovers(monitors[0], window);
+        window.WindowMode = WindowMode.Windowed;
+        Assert.Equal(windowed, (window.WindowX, window.WindowY, window.WindowWidth, window.WindowHeight));
+
+        Maximize(id);
+        window.WindowMode = WindowMode.ExclusiveFullscreen;
+        window.MoveToMonitor(0);
+        AssertCovers(monitors[0], window);
+        window.WindowMode = WindowMode.Windowed;
+        Assert.Equal((windowed.Width, windowed.Height), (window.WindowWidth, window.WindowHeight));
+
+        Maximize(id);
+        window.MoveToMonitor(1);
+        Assert.Equal(WindowPlacement.CenterOn(monitors[1], windowed.Width, windowed.Height), (window.WindowX, window.WindowY));
+
+        window.WindowMode = WindowMode.BorderlessFullscreen;
+        Maximize(id);
+        window.MoveToMonitor(0);
+        AssertCovers(monitors[0], window);
+        window.WindowMode = WindowMode.Windowed;
+    }
+
+    static void AssertCovers(MonitorInfo monitor, AppWindow window) =>
+        Assert.Equal((monitor.X, monitor.Y, monitor.Width, monitor.Height),
+            (window.WindowX, window.WindowY, window.WindowWidth, window.WindowHeight));
 
     static void ReplayWin32States(AppWindow window)
     {
@@ -99,6 +135,32 @@ public sealed partial class AppWindowDisposalTests
             Assert.Equal(state, window.HostState.State);
             if (state != HostWindowState.Minimized) Assert.Equal(WindowBorderTarget.Resizable, window.HostState.Border);
         }
+
+        var framed = (HostWindowState.Normal, WindowBorderTarget.Resizable);
+        var size = (Width: 480, Height: 320);
+        window.Resize(size.Width, size.Height);
+        int monitor = window.CurrentMonitorIndex;
+        foreach (var mode in new[] { WindowMode.BorderlessFullscreen, WindowMode.ExclusiveFullscreen })
+        {
+            MaximizeWin32(window);
+            window.WindowMode = mode;
+            AssertCovers(window.Monitors[monitor], window);
+            window.WindowMode = WindowMode.Windowed;
+            Assert.Equal(framed, window.HostState);
+            Assert.Equal(size, (window.WindowWidth, window.WindowHeight));
+        }
+
+        MaximizeWin32(window);
+        window.MoveToMonitor(monitor);
+        Assert.Equal(framed, window.HostState);
+        Assert.Equal(size, (window.WindowWidth, window.WindowHeight));
+        Assert.Equal(WindowPlacement.CenterOn(window.Monitors[monitor], size.Width, size.Height), (window.WindowX, window.WindowY));
+    }
+
+    static void MaximizeWin32(AppWindow window)
+    {
+        ShowWindow(Win32Handle(window), 3);
+        Assert.Equal(HostWindowState.Maximized, window.HostState.State);
     }
 
     // WS_CAPTION and WS_THICKFRAME. The taskbar stays above a window that covers its monitor with either one.

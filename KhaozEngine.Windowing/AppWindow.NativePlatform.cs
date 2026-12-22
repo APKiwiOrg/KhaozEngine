@@ -187,6 +187,8 @@ public sealed partial class AppWindow
     {
         if (plan.State == WindowStateTarget.Fullscreen) return;
         ulong interval = _nativeFullscreenInterval;
+        RestoreMaximizedNativeWindow();
+        if (interval != _nativeFullscreenInterval) return;
         SetNativeWindowBorder(plan.Border != WindowBorderTarget.Hidden);
         if (interval != _nativeFullscreenInterval) return;
         if (plan.Border == WindowBorderTarget.Hidden && plan.SetPosition)
@@ -198,6 +200,20 @@ public sealed partial class AppWindow
         }
         if (plan.SetSize) SetWindowSize(plan.Width, plan.Height);
         if (plan.SetPosition && interval == _nativeFullscreenInterval) SetWindowPosition(plan.X, plan.Y);
+    }
+
+    // SDL drops a size or position asked of a maximized window.
+    unsafe void RestoreMaximizedNativeWindow()
+    {
+        var metrics = ReadNativeMetrics();
+        if (HasNativeFlag(metrics, khaoz_platform_window_flag.KHAOZ_PLATFORM_WINDOW_MINIMIZED) ||
+            HasNativeFlag(metrics, khaoz_platform_window_flag.KHAOZ_PLATFORM_WINDOW_FULLSCREEN)) return;
+        khaoz_platform_result result;
+        try
+        {
+            CheckNative(khaoz_platform_window_restore(NativeWindow, &result), result, "restore window");
+        }
+        finally { RefreshNativeFullscreen(); }
     }
 
     unsafe void SetNativeWindowBorder(bool bordered)

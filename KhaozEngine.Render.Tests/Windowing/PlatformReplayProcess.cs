@@ -144,6 +144,7 @@ internal static class PlatformReplayProcess
     }
 
     internal static void Minimized(uint window, bool minimized) => Assert.Equal(1, SetMinimized(window, minimized ? 1 : 0));
+    internal static void Maximize(uint window) => Assert.Equal(1, SetMaximized(window));
     internal static void Lease(nint window, bool held) => Assert.Equal(1, SetLease(window, held ? 1 : 0));
     internal static void DeferFullscreenEntry(bool accepted) => Assert.Equal(1, SetDeferredFullscreenEntry(accepted ? FullscreenReply.Accept : FullscreenReply.Decline));
     internal static void RestoreCompositorBounds(uint window, int x, int y, int width, int height) =>
@@ -276,6 +277,9 @@ internal static class PlatformReplayProcess
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_minimized", CallingConvention = CallingConvention.Cdecl)]
     static extern int SetMinimized(uint window, int minimized);
+
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_maximize", CallingConvention = CallingConvention.Cdecl)]
+    static extern int SetMaximized(uint window);
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_lease", CallingConvention = CallingConvention.Cdecl)]
     static extern int SetLease(nint window, int held);

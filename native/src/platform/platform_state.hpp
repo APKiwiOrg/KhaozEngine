@@ -160,6 +160,7 @@ void* cocoa_content_view(void* window);
 #endif
 bool fullscreen_unsettled_after_sync(bool unsettled, bool synced, std::string_view driver);
 khaoz_status show_window(Window& window, bool activate, khaoz_platform_result& result);
+khaoz_status restore_window(Window& window, khaoz_platform_result& result);
 khaoz_status set_fullscreen(Window& window, bool enabled, khaoz_platform_result& result);
 khaoz_status displays(uint32_t* ids, uint32_t capacity, uint32_t& required, khaoz_platform_result& result);
 khaoz_status display(uint32_t id, char* name, uint32_t capacity, khaoz_platform_display& result);

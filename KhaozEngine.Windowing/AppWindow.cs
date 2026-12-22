@@ -220,6 +220,7 @@ namespace KhaozEngine.Windowing
             IReadOnlyList<MonitorInfo> monitors = Monitors;
             if (index < 0 || index >= monitors.Count) return;
             MonitorInfo m = monitors[index];
+            if (UsesNativeWindow) RestoreMaximizedNativeWindow();
             var (x, y) = WindowPlacement.CenterOn(m, WindowWidth, WindowHeight);
             if (_windowMode == WindowMode.BorderlessFullscreen)
             {

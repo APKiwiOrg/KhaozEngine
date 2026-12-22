@@ -522,6 +522,9 @@ Wayland leaves placement to the compositor. An OS fullscreen entry, including th
 reports `ExclusiveFullscreen` in `WindowMode` and `CurrentDisplay`. Leaving restores the previous
 mode. Windowed exits use the compositor's restored bounds, with any explicit `Resize` or `MoveTo`
 request made during fullscreen applied to that geometry. Borderless exits cover the current monitor.
+Assigning windowed or borderless mode, or calling `MoveToMonitor`, first restores a maximized window, because
+SDL ignores a size or position requested while a window is maximized. Borderless then covers the whole
+monitor, and windowed returns at the remembered size. A minimized window stays minimized.
 SDL synchronizes visible fullscreen requests and settles a hidden request in `Show()`. When the compositor
 or window manager stops responding, the engine waits as SDL does. If SDL declines entry, the previous
 mode and border apply and SDL releases the requested display mode. If synchronization fails, the window

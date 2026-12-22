@@ -215,7 +215,7 @@ khaoz_status KHAOZ_CALL khaoz_platform_window_minimize(khaoz_platform_window* wi
 }
 
 khaoz_status KHAOZ_CALL khaoz_platform_window_restore(khaoz_platform_window* window, khaoz_platform_result* result) {
-    return window_control(window, result, SDL_RestoreWindow);
+    return owner_window_operation(window, result, khaoz::platform::restore_window);
 }
 
 khaoz_status KHAOZ_CALL khaoz_platform_window_set_bordered(khaoz_platform_window* window, uint32_t bordered,

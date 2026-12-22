@@ -94,6 +94,13 @@ khaoz_status show_window(Window& window, bool activate, khaoz_platform_result& r
     return deferred_fullscreen ? settle_fullscreen(window, result) : KHAOZ_OK;
 }
 
+khaoz_status restore_window(Window& window, khaoz_platform_result& result) {
+    // SDL's Windows and X11 drivers activate the window even when it has nothing to restore.
+    if ((SDL_GetWindowFlags(window.native) & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED)) == 0)
+        return KHAOZ_OK;
+    return SDL_RestoreWindow(window.native) ? KHAOZ_OK : sdl_failure(result);
+}
+
 khaoz_status set_fullscreen(Window& window, bool enabled, khaoz_platform_result& result) {
     SDL_Window* native = window.native;
     if (enabled) {

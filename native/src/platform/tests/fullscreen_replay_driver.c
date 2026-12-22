@@ -40,13 +40,20 @@ static SDL_DisplayID covering_display(SDL_Window* window) {
 }
 
 // SDL's Win32 driver keeps the size it asks for, and takes the size Windows suggests when a move reaches another scale.
+// It drops both requests while the window is maximized.
 static void resize_across_scales(SDL_VideoDevice* device, SDL_Window* window) {
     (void)device;
+    if ((window->flags & SDL_WINDOW_MAXIMIZED) != 0) {
+        window->last_size_pending = false;
+        return;
+    }
     SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, window->pending.w, window->pending.h);
     SDL_SetNumberProperty(SDL_GetWindowProperties(window), scaled_display, covering_display(window));
 }
 
 static bool move_across_scales(SDL_VideoDevice* device, SDL_Window* window) {
+    if ((window->flags & SDL_WINDOW_MAXIMIZED) != 0)
+        return true;
     const SDL_PropertiesID properties = SDL_GetWindowProperties(window);
     const SDL_DisplayID before =
         (SDL_DisplayID)SDL_GetNumberProperty(properties, scaled_display, covering_display(window));
@@ -59,6 +66,29 @@ static bool move_across_scales(SDL_VideoDevice* device, SDL_Window* window) {
                             (int)((float)window->h * ratio));
     }
     return true;
+}
+
+static void maximize_above_taskbar(SDL_VideoDevice* device, SDL_Window* window) {
+    (void)device;
+    const int taskbar = 48;
+    SDL_Rect bounds;
+    if (!SDL_GetDisplayBounds(covering_display(window), &bounds))
+        return;
+    SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_MAXIMIZED, 0, 0);
+    SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_MOVED, bounds.x, bounds.y);
+    SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, bounds.w, bounds.h - taskbar);
+}
+
+static void restore_floating(SDL_VideoDevice* device, SDL_Window* window) {
+    (void)device;
+    const SDL_Rect bounds = window->floating;
+    SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESTORED, 0, 0);
+    SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_MOVED, bounds.x, bounds.y);
+    SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, bounds.w, bounds.h);
+}
+
+KHAOZ_API int KHAOZ_CALL ke_platform_fixture_maximize(SDL_WindowID id) {
+    return SDL_MaximizeWindow(SDL_GetWindowFromID(id)) ? 1 : 0;
 }
 
 KHAOZ_API int KHAOZ_CALL ke_platform_fixture_add_scaled_display(float scale) {
@@ -78,6 +108,8 @@ KHAOZ_API int KHAOZ_CALL ke_platform_fixture_add_scaled_display(float scale) {
     SDL_VideoDevice* device = SDL_GetVideoDevice();
     device->SetWindowSize = resize_across_scales;
     device->SetWindowPosition = move_across_scales;
+    device->MaximizeWindow = maximize_above_taskbar;
+    device->RestoreWindow = restore_floating;
     return 1;
 }
 

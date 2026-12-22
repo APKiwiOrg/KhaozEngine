@@ -32,6 +32,55 @@ KHAOZ_API int KHAOZ_CALL ke_platform_fixture_enable_fullscreen_controls(void) {
     return 1;
 }
 
+static const char scaled_display[] = "khaoz.fixture.scaled_display";
+
+static SDL_DisplayID covering_display(SDL_Window* window) {
+    const SDL_Rect bounds = {window->x, window->y, window->w, window->h};
+    return SDL_GetDisplayForRect(&bounds);
+}
+
+// SDL's Win32 driver keeps the size it asks for, and takes the size Windows suggests when a move reaches another scale.
+static void resize_across_scales(SDL_VideoDevice* device, SDL_Window* window) {
+    (void)device;
+    SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, window->pending.w, window->pending.h);
+    SDL_SetNumberProperty(SDL_GetWindowProperties(window), scaled_display, covering_display(window));
+}
+
+static bool move_across_scales(SDL_VideoDevice* device, SDL_Window* window) {
+    const SDL_PropertiesID properties = SDL_GetWindowProperties(window);
+    const SDL_DisplayID before =
+        (SDL_DisplayID)SDL_GetNumberProperty(properties, scaled_display, covering_display(window));
+    set_position(device, window);
+    const SDL_DisplayID after = covering_display(window);
+    SDL_SetNumberProperty(properties, scaled_display, after);
+    if (after != before) {
+        const float ratio = SDL_GetDisplayContentScale(after) / SDL_GetDisplayContentScale(before);
+        SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, (int)((float)window->w * ratio),
+                            (int)((float)window->h * ratio));
+    }
+    return true;
+}
+
+KHAOZ_API int KHAOZ_CALL ke_platform_fixture_add_scaled_display(float scale) {
+    const char* driver = SDL_GetCurrentVideoDriver();
+    if (driver == NULL || SDL_strcmp(driver, "offscreen") != 0)
+        return 0;
+
+    const SDL_DisplayMode* desktop = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay());
+    if (desktop == NULL)
+        return 0;
+    const SDL_DisplayMode mode = {.format = desktop->format, .w = desktop->w, .h = desktop->h};
+    SDL_VideoDisplay* added = SDL_GetVideoDisplay(SDL_AddBasicVideoDisplay(&mode));
+    if (added == NULL)
+        return 0;
+    SDL_SetDisplayContentScale(added, scale);
+
+    SDL_VideoDevice* device = SDL_GetVideoDevice();
+    device->SetWindowSize = resize_across_scales;
+    device->SetWindowPosition = move_across_scales;
+    return 1;
+}
+
 static const char pending_entry[] = "khaoz.fixture.pending_entry";
 static const char pending_exit[] = "khaoz.fixture.pending_exit";
 static const char enter_at_resize[] = "khaoz.fixture.enter_at_resize";

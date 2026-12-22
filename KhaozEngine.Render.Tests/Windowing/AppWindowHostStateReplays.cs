@@ -49,6 +49,7 @@ public sealed partial class AppWindowDisposalTests
         if (OperatingSystem.IsWindows()) ReplayWin32States(window);
         else
         {
+            ReplayScaledDisplays(window);
             uint id = Window("host state replay");
             Fullscreen(id, true);
             Assert.Equal(WindowMode.Windowed, window.WindowMode);
@@ -57,6 +58,33 @@ public sealed partial class AppWindowDisposalTests
             Minimized(id, true);
             Assert.Equal(HostWindowState.Minimized, window.HostState.State);
         }
+    }
+
+    static void ReplayScaledDisplays(AppWindow window)
+    {
+        AddScaledDisplay(1.5f);
+        var monitors = window.Monitors;
+        Assert.Equal(2, monitors.Count);
+        window.Resize(400, 300);
+        // The window is on the first display, and grown in place it would lie mostly on the second.
+        var windowed = (X: monitors[1].X - 300, Y: 40, Width: 400, Height: 300);
+        window.MoveTo(windowed.X, windowed.Y);
+        window.Resize(windowed.Width, windowed.Height);
+
+        window.WindowMode = WindowMode.BorderlessFullscreen;
+        Covers(monitors[0]);
+        window.WindowMode = WindowMode.Windowed;
+        Assert.Equal(windowed, (window.WindowX, window.WindowY, window.WindowWidth, window.WindowHeight));
+
+        window.WindowMode = WindowMode.BorderlessFullscreen;
+        window.MoveToMonitor(1);
+        Covers(monitors[1]);
+        window.WindowMode = WindowMode.Windowed;
+        Assert.Equal((400, 300), (window.WindowWidth, window.WindowHeight));
+        Assert.Equal(1, window.CurrentMonitorIndex);
+
+        void Covers(MonitorInfo monitor) => Assert.Equal((monitor.X, monitor.Y, monitor.Width, monitor.Height),
+            (window.WindowX, window.WindowY, window.WindowWidth, window.WindowHeight));
     }
 
     static void ReplayWin32States(AppWindow window)

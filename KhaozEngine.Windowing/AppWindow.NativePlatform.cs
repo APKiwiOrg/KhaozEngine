@@ -189,6 +189,13 @@ public sealed partial class AppWindow
         ulong interval = _nativeFullscreenInterval;
         SetNativeWindowBorder(plan.Border != WindowBorderTarget.Hidden);
         if (interval != _nativeFullscreenInterval) return;
+        if (plan.Border == WindowBorderTarget.Hidden && plan.SetPosition)
+        {
+            // Windows rescales a window that moves to a display of another scale, so it grows on the one it covers.
+            // The move after the size stays, because an X11 panel can hold the smaller window off the origin.
+            SetWindowPosition(plan.X, plan.Y);
+            if (interval != _nativeFullscreenInterval) return;
+        }
         if (plan.SetSize) SetWindowSize(plan.Width, plan.Height);
         if (plan.SetPosition && interval == _nativeFullscreenInterval) SetWindowPosition(plan.X, plan.Y);
     }

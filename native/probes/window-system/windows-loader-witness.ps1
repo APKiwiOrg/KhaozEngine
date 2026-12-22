@@ -6,6 +6,29 @@ function Get-ManifestLibrary {
     [IO.Path]::GetFullPath($library, (Split-Path -Parent $Manifest))
 }
 
+function Invoke-WithVulkanManifest {
+    param([Microsoft.Win32.RegistryKey]$Key, [string]$RegistryManifest, [scriptblock]$Action)
+    $previous = @{}
+    foreach ($name in $Key.GetValueNames()) {
+        $previous[$name] = @{
+            Value = $Key.GetValue($name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+            Kind = $Key.GetValueKind($name)
+        }
+    }
+    try {
+        foreach ($name in $previous.Keys) {
+            $Key.SetValue($name, 1, [Microsoft.Win32.RegistryValueKind]::DWord)
+        }
+        $Key.SetValue($RegistryManifest, 0, [Microsoft.Win32.RegistryValueKind]::DWord)
+        & $Action
+    } finally {
+        if (-not $previous.ContainsKey($RegistryManifest)) { $Key.DeleteValue($RegistryManifest, $false) }
+        foreach ($name in $previous.Keys) {
+            $Key.SetValue($name, $previous[$name].Value, $previous[$name].Kind)
+        }
+    }
+}
+
 function Test-DriverManifest {
     param([string]$Log, [string]$Expected)
     $found = @([regex]::Matches($Log, '(?im)Found ICD manifest file (.+?), version [^\r\n]+') |

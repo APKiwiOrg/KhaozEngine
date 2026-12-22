@@ -8,6 +8,26 @@ import sys
 GPU_SEGMENTS = {'map-editor', 'render', 'tile-edit', 'world-map-gui'}
 PRODUCT_HOLD = 'ci/product-only'
 GPU_HOLD = 'ci/gpu-by-dispatch'
+DESKTOP_PACKED_WINDOW_JOBS = {
+    'linux-x64': ('ubuntu-26.04', ('linux-x64-x11', 'linux-x64-wayland')),
+    'linux-arm64': ('ubuntu-26.04-arm', ('linux-arm64-x11', 'linux-arm64-wayland')),
+    'win-x64': ('windows-2025', ('win32-lavapipe', 'win32-swiftshader')),
+    'osx-arm64': ('macos-26', ('cocoa',)),
+}
+DESKTOP_PACKED_SIZES = {
+    'desktop-packed-qualification.yml': ('Package: desktop-sizes', 'desktop-publish-sizes-*', 'desktop-sizes.json'),
+    'gpu-packed-cell.yml': ('desktop-publish-sizes-${{ inputs.rid }}', 'run-packed-gpu-sizes.py publish'),
+}
+DESKTOP_PACKED_SHOWCASE = {
+    'desktop-packed-qualification.yml': ('showcase-packed-win-x64', 'showcase-packed-win-x64.yml'),
+    'showcase-packed-win-x64.yml': ('Test: Windows packed Showcase', 'showcase-packed-win-x64', 'windows-latest'),
+}
+DESKTOP_PACKED_GOLDENS = {
+    'desktop-packed-qualification.yml': ('windows-goldens',),
+    'vulkan-headless-qualification.yml': ('windows-packed-vulkan-goldens', 'windows-packed-vulkan-inputs'),
+    'windows-packed-vulkan-goldens.yml': ('Test: Windows packed Vulkan goldens', 'windows-packed-vulkan-goldens'),
+}
+DESKTOP_PACKED_GOLDEN_RECEIPT = 'packed-goldens.json'
 # GitHub reports the literal display name of a skipped matrix before expansion.
 FULL_PR_NON_TEST_SKIPS = (
     'Terrain format / Scope',
@@ -16,8 +36,14 @@ FULL_PR_NON_TEST_SKIPS = (
     'GPU / Verify native stage for the Metal candidate',
     'GPU / Vulkan sync workflow', 'GPU / vulkan-window-system-probe', 'GPU / metal-window-system-probe',
     'GPU / vulkan-headless-linux-arm64', 'GPU / vulkan-headless-windows', 'GPU / metal-packed-macos-15',
+    'GPU / desktop-packed',
 )
 UNSHARDED_SUITE_SKIP = 'GPU / ${{ matrix.os }} / ${{ matrix.backend }}${{ matrix.providerSuffix }} / full suite'
+
+
+def desktop_packed_window_matrix():
+    return [{'rid': rid, 'runner': runner, 'profiles': ' '.join(profiles)}
+            for rid, (runner, profiles) in DESKTOP_PACKED_WINDOW_JOBS.items()]
 
 
 def full_non_test_skips(event):

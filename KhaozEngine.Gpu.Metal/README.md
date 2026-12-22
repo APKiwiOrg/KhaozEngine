@@ -97,6 +97,12 @@ capacity or driver error details.
 `TextureFormatUsage` carries the requested `Format` and `Usage`.
 `SamplerBorderColor` carries the requested sampler description in `Sampler`.
 The managed test support selects it only with `KE_METAL_TEST_PROVIDER=candidate`.
+The non-packable friend assembly `KhaozEngine.Gpu.Qualification` selects the C++ candidate
+shipped in `KhaozEngine.Native` for [desktop qualification](../docs/CROSS-PLATFORM.md#desktop-candidate-startup-qualification).
+The `desktop-packed` dispatch pins `metal-native` and calls `CandidateStartup.RegisterPinned()`
+before creating a device. The [Gate 3 receipt](../docs/CROSS-PLATFORM.md#gate-3-receipt) separates
+macOS 15 headless proof and macOS 26 Cocoa readback from physical display and retirement
+observations. Stock registration stays on Objective-C. Windows retains D3D11 through Gate 4.
 
 ### Cocoa host ownership
 

@@ -182,6 +182,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   matching the managed provider for those capabilities. It supports timestamp pools on graphics queues
   with usable counters and budgeted graphics compiler reads when the selected device supports capture.
   [Vulkan](KhaozEngine.Gpu.Vulkan/README.md#layering)
+- The C++ Vulkan candidate reports CPU adapters such as SwiftShader as software in device diagnostics, matching the managed Vulkan provider.
+- The C++ Vulkan and Metal candidates serialize graphics pipeline witnesses in headless NativeAOT publishes
+  using the same JSON format as JIT.
 - Headless frame loops on the opt-in C++ Vulkan candidate retire completed work at `Present()`
   and report device loss found there through `Diagnostics.IsDeviceLost`. [Vulkan](KhaozEngine.Gpu.Vulkan/README.md#layering)
 - The headless C++ Vulkan candidate exposes all nine device counter readings. A lock-free snapshot
@@ -483,6 +486,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - New renderer performance units require the bundled recipe shader hashes and compiled control work identities
   in their authorizations. The recipe identity includes the embedded Render2D, Render3D and renderer tooling
   bundles. Archived GLSL-era baselines remain verifiable offline with their original identities.
+- Fixed `AutomationHost.Dispose` hanging on macOS 27.3 while its listener waited for a connection. The listener
+  now accepts with a cancellable call that disposal cancels before it stops the listener. (Closes #2221)
 
 ## 24.11.0
 

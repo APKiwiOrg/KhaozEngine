@@ -818,3 +818,4 @@ fi
 echo ""
 echo "passed: $pass   failed: $fail"
 [ "$fail" -eq 0 ]
+TMPDIR="$TMPROOT" python3 -B "$here/desktop-feed.test.py"

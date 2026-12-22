@@ -1,0 +1,34 @@
+{
+  "format": "khaoz-shader-bundle",
+  "version": 3,
+  "slangc": "2026.23",
+  "programs": [
+    {
+      "id": "packed-compute",
+      "variant": "",
+      "kind": "compute",
+      "computePreciseMath": false,
+      "bindings": [
+        {
+          "name": "Witness",
+          "set": 0,
+          "binding": 0,
+          "kind": "StructuredBufferReadWrite",
+          "metal": 0,
+          "hlsl": 0
+        }
+      ],
+      "workgroupSize": [
+        1,
+        1,
+        1
+      ],
+      "compute": {
+        "entryPoint": "computeMain",
+        "spirv": "AwIjBwADAQAAACgAEgAAAAAAAAARAAIAAQAAAA4AAwAAAAAAAQAAAA8ABQAFAAAAAgAAAG1haW4AAAAAEAAGAAIAAAARAAAAAQAAAAEAAAABAAAAAwADAAsAAAABAAAABQAHAAsAAABSV1N0cnVjdHVyZWRCdWZmZXIAAAYABgALAAAAAAAAAF9fbWVtYmVyMAAAAAUABAAOAAAAV2l0bmVzcwAFAAUAAgAAAGNvbXB1dGVNYWluAEcABAAMAAAABgAAAAQAAABHAAMACwAAAAMAAABIAAUACwAAAAAAAAAjAAAAAAAAAEcABAAOAAAAIQAAAAAAAABHAAQADgAAACIAAAAAAAAAEwACAAEAAAAhAAMAAwAAAAEAAAAVAAQABQAAACAAAAABAAAAKwAEAAUAAAAGAAAAAAAAABUABAAHAAAAIAAAAAAAAAArAAQABwAAAAgAAAAAAAAAIAAEAAkAAAACAAAABwAAAB0AAwAMAAAABwAAAB4AAwALAAAADAAAACAABAANAAAAAgAAAAsAAAArAAQABwAAAA8AAAARAAAAOwAEAA0AAAAOAAAAAgAAADYABQABAAAAAgAAAAAAAAADAAAA+AACAAQAAABBAAYACQAAAAoAAAAOAAAABgAAAAgAAAA+AAMACgAAAA8AAAD9AAEAOAABAA==",
+        "msl": "#include <metal_stdlib>\n#include <metal_math>\n#include <metal_texture>\nusing namespace metal;\n[[kernel]] void computeMain(uint32_t device* Witness_0 [[buffer(0)]])\n{\n    Witness_0[(0U)>>2] = as_type<uint32_t>(17U);\n    return;\n}\n\n",
+        "hlsl": "#pragma pack_matrix(column_major)\n#ifdef SLANG_HLSL_ENABLE_NVAPI\n#include \"nvHLSLExtns.h\"\n#endif\n\n#ifndef __DXC_VERSION_MAJOR\n// warning X3557: loop doesn't seem to do anything, forcing loop to unroll\n#pragma warning(disable : 3557)\n#endif\n\nRWByteAddressBuffer Witness_0 : register(u0);\n\n[numthreads(1, 1, 1)]\nvoid computeMain()\n{\n    Witness_0.Store(0U, 17U);\n    return;\n}\n\n"
+      }
+    }
+  ]
+}

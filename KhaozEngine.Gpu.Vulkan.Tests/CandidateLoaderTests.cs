@@ -119,6 +119,14 @@ public sealed partial class CandidateTests
 
     public static int Main(string[] args)
     {
+        if (args is ["qualification", var scenario]) return VerifyQualificationRefusal(scenario);
+        if (args is ["qualification-headless", var validation]) return VerifyQualificationHeadless(validation == "on");
+        if (args is ["window-mixed-adapter-fixture", var expectedAdapter])
+            return VerifyWindowFrameFixture(WindowFrameFixture.MixedSoftwareAdapters, device =>
+            {
+                Assert.Equal(expectedAdapter, device.Capabilities.DeviceName);
+                Assert.True(device.Diagnostics.SoftwareAdapter);
+            });
         if (args.Length != 1) return 2;
         if (args[0].StartsWith("version-", StringComparison.Ordinal))
             return VerifyInstanceVersion(args[0]);

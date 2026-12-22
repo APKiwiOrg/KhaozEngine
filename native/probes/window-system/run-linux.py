@@ -45,6 +45,21 @@ def run_wayland(command):
 
 
 def main():
+    if "--" in sys.argv[1:]:
+        separator = sys.argv.index("--")
+        parser = argparse.ArgumentParser(description="Run a command in a qualified Vulkan WSI session.")
+        parser.add_argument("window_system", choices=("x11", "wayland"))
+        parser.add_argument("--inside-xvfb", action="store_true", help=argparse.SUPPRESS)
+        session = parser.parse_args(sys.argv[1:separator])
+        command = sys.argv[separator + 1:]
+        if not command:
+            parser.error("A command is required after --")
+        if session.window_system == "x11":
+            return run_x11(command)
+        if session.inside_xvfb:
+            return run_wayland(command)
+        return run_x11([sys.executable, "-B", str(Path(__file__).resolve()), "wayland", "--inside-xvfb", "--", *command])
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("window_system", choices=("x11", "wayland"))
     parser.add_argument("binary", type=Path)

@@ -748,8 +748,11 @@ the screens, and a refresh rate of zero means the display mode supplied no rate.
 
 ### Vulkan window-system qualification
 
-The dispatch-only [window-system probe](../.github/workflows/vulkan-window-system-probe.yml) pins the
-following software ICD and compositor pairs. The native probe verifies surface admission and matching
+The dispatch-only [window-system probe](../.github/workflows/vulkan-window-system-probe.yml) uses the
+following window systems and pinned software ICDs. The Linux probe and packed window jobs share
+[the same installer](../native/probes/window-system/setup-linux.sh). The runner's archives supply
+window dependencies and a fixed snapshot supplies the verified Vulkan packages.
+The native probe verifies surface admission and matching
 present completion. Each row also requires a matched `AppWindow` receipt from the managed control
 and the C++ candidate before it qualifies for application use.
 
@@ -788,6 +791,38 @@ the target desktop with its actual window-system tag and hardware ICD. Use V to 
 change colour, F11 to toggle borderless fullscreen and Escape to close. Move the window between physical
 monitors or change the display's refresh or scaling while it runs. Record the active driver, adapter and
 validation state with the receipt. [Vulkan host lease and support boundary](../KhaozEngine.Gpu.Vulkan/README.md#windowed-candidate)
+
+### Desktop candidate startup qualification
+
+The internal, non-packable `KhaozEngine.Gpu.Qualification` assembly registers the C++ candidate in
+the existing GPU API slot before the first device or support probe. Set `KE_GRAPHICS_BACKEND` to
+`vulkan-native` or `metal-native` and call `CandidateStartup.RegisterPinned()` at process startup.
+An existing registration retains its slot. A later explicit registration also takes precedence.
+Use `OpenHeadless()` for a headless device or pass the normal hidden `AppWindow` constructor to
+`OpenWindow()`. Both take the ordinary environment-pinned creation route. The window mode enables
+Vulkan presentation and uses Metal's borrowed Cocoa route with `KE_WINDOW_PROVIDER=silk`.
+
+[`DesktopGpuStartupSmoke`](../native/gpu-smoke/startup/DesktopGpuStartupSmoke.csproj) accepts
+`headless` or `window` followed by the JSON report path. A qualified start exits 0 after checking
+the registered provider object, exact device type, managed and native API, and environment selection. The report
+records the managed assembly identities, runtime mode, adapter identity and reported capabilities.
+It records the Vulkan layer's armed state and startup error count. Metal reports the actual device class and
+validation arming. The Metal runtime reports validation diagnostics through its own output, so the startup
+receipt leaves its error count empty. A validation profile that fails its startup check writes the evidence
+and exits 1.
+It gets the native module path from the validated handle on Windows and the ABI export address
+on Unix, resolves the canonical path and reports the image's SHA-256 and both ABI versions.
+A typed creation refusal exits 2 and reports its exception family, reason and identifiers, including
+the native loader cause when present. An offscreen driver with no presentation handles reports
+`NativeWindowHandleException` with `NoNativeHandles`.
+
+[`check-hosted-startup.py`](../native/gpu-smoke/startup/check-hosted-startup.py) runs each startup in
+a fresh process. `unsupported-rid` checks the Vulkan wrapper and native gate on `linux-musl-x64`.
+`d3d11-only` opens the Windows WARP control and checks the specific Vulkan refusal under the same
+host setup. `presentation` first opens the headless adapter, then checks its presentation refusal,
+window kind and per-adapter findings in a separate window process. `vulkan-window` verifies the
+positive presentation route for the requested window kind. It requires zero validation errors and
+checks the armed state against `KE_VULKAN_VALIDATION` or an explicit `--validation` setting.
 
 ### Dedicated hosted headless qualification
 
@@ -844,8 +879,10 @@ was lost in some shards, which the receipt reported as missing validation teardo
 A native fault in the managed control's test host can surface far from its cause. Dispatch
 `cross-platform-gpu.yml` with `legs=vulkan-headless-windows` and `vulkanHeapDiagnostic` set to the
 render shards to examine, such as `render-10,render-12`. `renderTestFilter` narrows them. This
-dispatch runs no qualification job and produces no receipt. It needs no `productCiRunId`, because it
-takes the newest successful Product CI stage with the checkout's native inputs.
+dispatch takes the newest successful Product CI stage with the checkout's native inputs.
+Its `CI passed` verdict requires a successful scope and page heap matrix and reports
+the result as diagnostic only. Qualification still requires the normal dispatch and
+its paired receipts.
 
 Each shard runs the managed control twice, each time on its own runner, with the page heap armed
 for `testhost.exe` through Image File Execution Options. The `full` job puts an inaccessible page
@@ -871,6 +908,436 @@ receipt identifies the producer run and attempt, uploaded package and stage, Nat
 Metal nupkg digests, and the app-local dylib loaded by the candidate. The clean consumer links
 to the exact Native package, opens a validation device, compiles Metal shaders, draws a
 triangle, reads all 16 pixels as exact green RGBA8 and disposes with no device loss.
+
+#### Desktop qualification feed
+
+Create the feed from a clean checkout at the commit of a full Product CI branch dispatch. Use a
+successful attempt with the native builds, pack and tests completed, and run the producer while
+its artifacts are retained. The output directory must be new and outside the checkout and shared
+`local-feed` directories.
+
+```sh
+python3 -B scripts/qualify-desktop-feed.py --run RUN_ID --attempt ATTEMPT --branch BRANCH --output PRIVATE_FEED
+```
+
+The producer takes exactly the `osx-arm64`, `win-x64`, `linux-x64` and `linux-arm64` stages
+from that attempt. It checks each artifact ID and transport digest against its successful
+producer's job log. It compares the assembled stage with the pack job's inventory and validates
+the uploaded `KhaozEngine.Native` nupkg and archive receipt against that stage. The cumulative
+pack runs once in a clean snapshot of the same commit with an explicit private `KHAOZENGINE_FEED`.
+Use the same .NET SDK as the pack job to reproduce the overlapping package contents.
+
+The output publishes only after all checks pass. It contains one nupkg per engine package at
+the pinned version, the four-RID `inventory.json` and a `manifest.json`. The manifest records
+the checkout commit, repository and native input trees, native ABI, domain set and inventory
+SHA-256. It records the repository, workflow, branch, run and attempt, each stage and package
+artifact's upload job, ID and transport digest, the measured ZIP length for each stage,
+the native pack job's SDK version, and the ID, version, filename, SHA-256 and
+origin of every nupkg. The Native entry uses the uploaded Product CI bytes. Managed entries
+come from the cumulative pack and have no separate upload IDs.
+
+Manifest schema 2 records the uploaded and cumulative-pack nupkg digests and comparison
+outcomes for Native, Physics and Physics.Jolt under `package_comparisons`. If the ZIP bytes
+differ, the producer compares the uncompressed contents by entry path. It accepts ZIP
+container differences when every entry and its contents match. It refuses differences in
+members or their contents. Physics and Physics.Jolt in the feed come from the cumulative
+pack, with their Product CI digests retained in the comparison records.
+
+The feed requires the Metal and Vulkan adapters, Gpu, Windowing, Render3D, the packaged Jolt
+smoke root and their engine dependency packages even when no produced nuspec names one of
+those packages. The required set is declared in the producer. Each required package must
+carry its named managed assembly under `lib/net10.0/`. The GPU adapters must both pin
+the exact Native version, and every in-engine dependency must be present at the feed's version.
+
+On refusal, the producer exits 21 and writes a final JSON diagnostic with `reason` and
+`identifiers` to stderr. A wrong attempt (`KHAOZ_FEED_WRONG_ATTEMPT`), mixed run
+(`KHAOZ_FEED_MIXED_RUN`), wrong branch (`KHAOZ_FEED_WRONG_BRANCH`) or stale checkout or
+tree (`KHAOZ_FEED_STALE_TREE`) identifies the selected and observed provenance. Wrong RID
+(`KHAOZ_FEED_WRONG_RID`), partial stage (`KHAOZ_FEED_PARTIAL_STAGE`) and extra assets
+(`KHAOZ_FEED_EXTRA_ASSETS`) identify the affected RIDs, jobs or paths. A same-version
+substitution (`KHAOZ_FEED_SAME_VERSION_SUBSTITUTION`) identifies the package, archive digests
+and differing members when the repack contents differ. Missing required packages or
+assemblies report `KHAOZ_FEED_MISSING_ASSETS`. An output inside the checkout or either
+`local-feed` reports `KHAOZ_FEED_PRIVATE_FEED`. An existing output path reports
+`KHAOZ_FEED_OUTPUT_EXISTS`.
+
+#### Packed desktop GPU cells
+
+Dispatch `cross-platform-gpu.yml` with `legs=desktop-packed`, `productCiRunId` and
+`productCiAttempt` from a successful full Product CI dispatch on the same commit.
+`desktop-feed` produces one qualified feed and hands its manifest digest and archives
+to every GitHub-hosted headless, refusal, window, golden, Showcase and size job.
+The packed consumers set `DisableImplicitLibraryPacksFolder=true` on the SDK command
+because the SDK can append its local `library-packs` folder even after NuGet.Config clears
+inherited sources. Restore must list exactly the qualified feed and nuget.org.
+
+| Job | Runner | GPU profile |
+| --- | --- | --- |
+| `gpu-packed-osx-arm64` | `macos-15` ARM64 | C++ Metal with API validation |
+| `gpu-packed-win-x64` | `windows-latest` x64 | C++ Vulkan on pinned lavapipe and the validation layer, selected in the 64-bit registry |
+| `gpu-packed-linux-x64` | `ubuntu-24.04` | C++ Vulkan on the pinned x64 lavapipe profile |
+| `gpu-packed-linux-arm64` | `ubuntu-26.04-arm` | C++ Vulkan on the pinned arm64 lavapipe profile |
+
+Each job publishes and runs separate headless Release JIT and NativeAOT cells. Each
+cell starts with an empty NuGet cache and SDK home. Every `KhaozEngine.*` package
+restores from the qualified feed at its exact version. Public SDK packs and external
+dependencies use nuget.org. The runner checks the cache origins, nupkg digests and
+resolved assets before publishing without restore. It verifies the cached and published
+native notices against the authenticated package member. The JIT process uses a runtime-only
+host. NativeAOT runs the published executable directly. Neither launch uses native
+library path overrides or player-side build or shader tools.
+
+The schema 1 receipt records the pinned provider, device and assemblies, process
+architecture, dynamic-code status, and the loaded native module's path, SHA-256 and
+ABI. The GPU proof requires the packaged `scaledCopy` shader's exact green 4 by 4
+render, a compute dispatch with readback value 17, completed fences for both operations
+and disposal, including Vulkan validation errors delivered while the device closes.
+A device that reports timestamps unavailable must refuse timestamp pool
+creation with the typed reason. Each mode also checks the structured results of a
+substituted native image, a missing compute witness and a fresh process with a
+qualification-only mismatch provider registered in the pinned slot. That process
+returns the typed `WrongProvider` reason, pin and both provider identities.
+Per-RID artifacts keep the restore, publish, startup, asset and negative receipts.
+
+The NativeAOT cells treat trim and AOT diagnostics as errors. The Vulkan and Metal
+candidates use source-generated JSON for their graphics pipeline witnesses in both modes.
+
+Vulkan headless cells request `On` (`KE_VULKAN_VALIDATION=1`). The receipt compares the
+parsed mode with the device diagnostic configuration and checks arming and errors separately.
+The packed window cells request synchronization validation. Product CI requests `Sync`
+on the textured pair and sanitized textured draw, and `Strict` on the paired sanitizer renderer.
+The Linux native package smoke has separate headless SDK JIT and hosted NativeAOT steps.
+Both must run on each Linux RID.
+
+#### Packed startup refusals
+
+The `gpu-packed-refusals` jobs use separate runners from the successful GPU cells. They
+restore and publish the same feed into clean JIT workspaces. Every probe runs in a new
+process. Its record carries the launch session, feed digest, runtime RID, package version
+and loaded library digest and ABI when loading is possible. Each session binds the Native
+nupkg and published image to the manifest, the raw receipt digests and the exit codes.
+
+Linux x64 exercises a missing loader, a loader with no compatible ICD, and lavapipe with
+the test loader's adapter rejection enabled. The last case requires named rejected adapters
+and matching reasons. The host processes must have distinct IDs. An isolated Alpine
+runtime runs the same managed publish to verify the nested `UnsupportedRid` refusal before
+loading a native image. It has a separate PID namespace.
+
+For the adapter rejection and the presentation pair, the job lists the files installed
+by `mesa-vulkan-drivers:amd64`. The launcher copies the package's ICD manifest into
+the private workspace and sets `library_path` to the single listed absolute
+`libvulkan_lvp.so` path. The source manifest stays unchanged. The fixture's system
+loader reads the copy through `VK_DRIVER_FILES`. The presentation probes hash that
+manifest and the same driver through `KE_PACKED_WINDOW_DRIVER`. Missing or ambiguous
+package entries fail the profile.
+
+The Linux job also runs a mandatory headless and windowed pair on one Xvfb display.
+The existing test loader reports no presentation support on every queue for this pair.
+The first process must open the C++ lavapipe device headlessly and meet its validation
+request. Replay requires both validation modes to be `Off`, both API flags to be false
+and an integer error count of zero. The second process must refuse the same named
+adapter on X11 with `WindowPresentQueueMissing` and a null required extension.
+The positive integer candidate count must match the lengths of the name, rejection
+and window refusal lists. Every rejected adapter needs a nonblank name and rejection.
+The matched adapter must carry the queue refusal in its own row.
+Both receipts must agree with the launch profile, including
+the display and the SHA-256 digests of the fixture, ICD manifest and driver. A missing
+profile blocks qualification. Successful window jobs use their own unmodified drivers.
+
+A fresh Windows runner leaves system Vulkan discovery intact.
+In the same session a pinned Direct3D 11 WARP control must succeed, then the pinned Vulkan
+candidate must refuse with a specific unsupported requirement, zero physical devices or
+an identified set of rejected adapters. A machine that opens Vulkan cannot qualify this
+case. Neither a separate WARP job nor the hardware player verdict can replace it.
+
+#### Packed desktop sizes
+
+The dispatch-only `desktop-sizes` job requires all four headless jobs. Each runner measures
+its successful JIT and NativeAOT publishes in place. The collector verifies the feed manifest
+SHA-256 from the producer, checks all four pairs against that feed and requires the exact Native
+ZIP member set. The seven-day `desktop-sizes` artifact contains `desktop-sizes.json` and the
+original feed manifest and inventory. Keep all three for a baseline. The feed and per-RID
+`desktop-publish-sizes-<rid>` handoffs last one day.
+
+The [schema 1 report](../scripts/packed-gpu-sizes.schema.json) uses integer file lengths in
+bytes. `package`, `source`, `producer` and both manifest and inventory digests identify the
+Product CI nupkg. `tools` records the pack SDK, NuGet writer from the package core properties,
+Python and zlib versions. The `entries` object requires all four runtime ZIP paths even for
+a local single-RID publish proof. Each entry records SHA-256, uncompressed and compressed
+sizes and numeric compression method (0 stored, 8 deflate). `stage` preserves the
+producer-validated RID inventories with toolchains, linked images and per-file symbol hashes.
+`publishes` preserves each selected SDK and the relative paths, sizes and hashes under its
+publish directory.
+
+| Byte group | Accounting |
+| --- | --- |
+| `bytes.archive` | Count the four-RID nupkg once. Sum central directory uncompressed sizes for the extracted cost. Separate the managed DLL, XML and third-party notices. Metadata includes all remaining non-runtime entries such as the nuspec, targets, README and licence. ZIP overhead is file length minus the sum of compressed entry lengths. |
+| `bytes.rids` | Use each runtime member's compressed length and the stripped file length checked against the inventory size and SHA-256. `managed_and_native` adds the managed DLL once for the single-RID runtime comparison. |
+| `symbols` and `stage_transport` in each RID | Sum every symbol file validated by the stage producer, including the whole dSYM bundle, Windows PDB or ELF debug companion. The transport length measures the separate authenticated ZIP with the image, symbols and inventory. A symbol file in the runtime nupkg fails qualification. |
+| `bytes.publishes` | `attributable` sums the actual published image and adjacent notices plus the separate Native DLL for JIT only. NativeAOT links managed code into the executable. Its separate managed charge is zero. `output` counts all files in the publish directory once, including the app, framework files and any debug output. It excludes the external JIT host, caches, negative copies and evidence. |
+
+To repeat the measurement, use the producer digest and the same qualified feed. Run the
+first command on each headless runner with the cell parent containing `jit/` and `aot/`.
+Collect the four JSON files in an otherwise empty directory for the second command.
+
+```sh
+python3 -B scripts/run-packed-gpu-sizes.py publish --feed "$FEED" --manifest-sha256 "$DIGEST" --rid "$RID" --cells "$CELLS" --output "$ROWS/$RID.json"
+python3 -B scripts/run-packed-gpu-sizes.py report --feed "$FEED" --manifest-sha256 "$DIGEST" --rows "$ROWS" --output desktop-sizes.json
+```
+
+Use a fresh output path. For a local single-pair proof only, add `--local-rid RID` to
+`report`. The archive and symbol inventory still cover all four RIDs. An omitted baseline
+leaves `comparison` null. Use `--new-package` only for a known first addition. It charges
+the entire archive once and gives per-RID costs without inventing a previous app publish.
+For a replacement, add `--before PATH_TO_PREVIOUS_REPORT` to compute signed after-minus-before
+`comparison.delta` values with the same RID and publish coverage. An explicit baseline must
+be a report object with integer schema 1 and valid lowercase SHA-256 digests for the Native
+package and feed manifest. A Boolean schema or JSON `null` baseline fails the comparison.
+
+For a Jolt comparison, measure two full builds with identical non-physics inputs, build recipes,
+SDKs, compression and publish options. Keep the raw reports and manifests from both runs.
+When unrelated inputs differ, label the result as a whole-package delta. A diagnostic build
+with fewer domains cannot qualify the shipping candidate.
+
+#### Packed Windows Vulkan goldens
+
+The same `legs=desktop-packed` dispatch requires `windows-packed-vulkan-goldens` on
+`windows-latest`. It uses the single `qualified-desktop-feed` artifact and starts after the Windows
+S9 managed bake. The feed and bake stage must agree on the Product CI run and attempt, checkout,
+native image and ABI. The bake builds the test shader fixtures once and passes them with its
+receipt in `windows-packed-vulkan-inputs`.
+
+The job compiles the Render golden host and test support in an isolated workspace. The engine
+dependencies, including Render3D, Gpu, both Vulkan implementations and Native, resolve from the
+qualified archives at the manifest version. The build verifies the final C# compiler reference
+paths and hashes against the restored archive members. The test process checks the load context,
+path and hash of engine assemblies already loaded and those it loads later. It also checks the
+loaded native image path, hash and ABI.
+Only the Render tests, their test support projects and the qualification helper build from source.
+
+The managed control and C++ candidate run in separate processes under the same pinned lavapipe,
+loader, validation layer and 64-bit registry scope as S9. Both use the same golden selection as
+the managed bake, with its frozen grids and the existing comparison tolerance. The job compares
+the case identities, outcomes and failure details to that bake and requires the selected roster
+rows to pass. `windows-packed-vulkan-goldens` retains the loader witness, package and native
+identity, discovery, TRX and validation evidence. Its `packed-goldens.json` separates the
+golden verdict from matched non-required failures and approved differential skips.
+
+Dispatch `legs=vulkan-headless-windows` separately for the full source suite, including the
+cross-backend guard and the sync leg.
+
+#### Packed desktop window profiles
+
+The `gpu-packed-window` matrix in the same dispatch runs seven independent Release
+cells from the same feed and isolated restore. Each window receipt declares
+`framework-dependent-jit`. The Silk.NET window path triggers trim and single-file
+diagnostics in NativeAOT. The SDL3 window provider work tracks removal of that
+dependency. [Window NativeAOT issue](https://github.com/APKiwiOrg/KhaozEngine/issues/2195)
+
+| Profile | Hosted runner | Window system and driver |
+| --- | --- | --- |
+| `linux-x64-x11` and `linux-x64-wayland` | `ubuntu-26.04` | Xlib on Xvfb and Wayland on nested Weston, Mesa lavapipe 26.2.4 |
+| `linux-arm64-x11` and `linux-arm64-wayland` | `ubuntu-26.04-arm` | Xlib on Xvfb and Wayland on nested Weston, Mesa lavapipe 26.2.4 |
+| `win32-lavapipe` and `win32-swiftshader` | `windows-2025` | HWND with Mesa lavapipe 26.2.4 or SwiftShader 5.0.0.1, one ICD per 64-bit registry profile |
+| `cocoa` | `macos-26` arm64 | Silk Cocoa and C++ Metal with API validation |
+
+Each cell opens a real stock `AppWindow` with the exact pinned C++ provider. It clears
+the window to red, resizes it from 320 by 240 to 480 by 360 through
+`AppWindow.Resize`, and clears the resized image to blue. The public capture tap
+checks every RGBA pixel and reports both logical and framebuffer extents, the requested
+and applied VSync settings, and definitive window and device disposal. The checker binds
+the receipt to the launched session, the driver, the authenticated packages and the
+loaded native module. Vulkan reports the selected present mode separately. An
+Immediate request falls back to FIFO when the surface offers only FIFO. The
+receipt requires the requested native surface, synchronization validation, one
+maintenance present-fence extension, accepted queue presents and zero validation
+errors through close. For each Windows ICD, the loader witness must prove device
+creation and the validation layer's manifest and module inside the same registry
+scope as the player. The player's separate loader log must identify only the
+selected ICD manifest.
+
+The packed launcher accepts explicit driver and layer paths only. POSIX paths are
+absolute or contain a slash relative to the manifest directory. Windows accepts
+drive-qualified absolute paths with either separator and UNC paths. A Windows
+path starting with `/` and containing a backslash fails even when it normalizes
+to a UNC path. The pinned loader treats that spelling as relative to the manifest
+directory. It joins relative paths only when they contain a backslash, including
+a leading `.\`. Bare names, Windows slash-only relative paths, drive-relative paths
+and rooted paths without a drive also fail. The launcher reports these paths with
+`VULKAN_PROFILE` and the manifest and library identifiers. Receipts never infer
+the image from the parent's library search path, the linker cache or default
+directories.
+
+The `gpu-packed-window-<rid>` artifacts retain each profile's
+restore, publish, player, loader witness and checker evidence.
+
+The hosted Cocoa receipt keeps `displayedPresentation` at `pending-physical-witness`.
+It qualifies window creation, rendering, public resize, screenshot pixels,
+VSync configuration and definitive close under API validation. Displayed presentation
+timing requires the separate physical Cocoa check on an owner-visible Mac.
+
+#### Packed Windows Showcase
+
+The dispatch-only `showcase-packed-win-x64` job on `windows-latest` publishes a self-contained
+Release win-x64 JIT player from the same feed. Only the Showcase head and private qualification
+helper build from source. The isolated build checks the exact engine packages, localization
+analyzer and generated IDs, compiler references, published dependencies, room assets, native
+image and notices. The stock head keeps its normal backend registrations.
+
+The private head checks the pinned player and feed manifests, Native archive and inventory,
+published files, loaded assemblies and native ABI before window creation. It registers the C++
+Vulkan candidate before constructing the app and verifies the selected provider and live device
+on the normal Silk Win32 window. It refuses loader overrides and forced ICDs. Startup refusals
+and capture failures leave structured reasons in `showcase.json`. The first refused assembly
+identity survives unloading. The player checks it before opening and again at receipt completion.
+
+The bounded hosted run uses the Win32 cell's pinned lavapipe, validation layer, registry scope
+and loader witness. Only this profile requires software rendering. It sets `KE_SHOWCASE_ROOM=3D`,
+requires actual overworld entry and a rendered world pass, drives the same screenshot action as
+F12 and closes after an accepted present and completed save. A room miss, timeout, incorrect
+decoded dimensions, insufficient color variation in the central half of the image, mismatched
+file hash, validation error or incomplete disposal fails the job. The launchable artifact is
+`showcase-packed-win-x64`. The separate `showcase-packed-win-x64-evidence` artifact includes
+`handoff.json`, the hosted receipt, loader logs and build checks. Screenshots stay local.
+
+For the physical check, extract the player into a writable directory on a Windows x64 machine
+with a hardware Vulkan 1.3 driver. Use the same checkout and qualified feed as the Windows
+goldens. In Windows Git Bash replace `<player-dir>` with the absolute extraction directory
+(for example `C:/KhaozEngine/qualification/player`). Replace each other placeholder with the
+same-named field of the verified job's `handoff.json`. Keep the digest values from that independent
+artifact. Do not regenerate them from the install being tested.
+
+```bash
+KE_WINDOW_PROVIDER=silk KE_GRAPHICS_BACKEND=vulkan-native '<player-dir>/KhaozEngine.Showcase.exe' --profile hardware --provider cpp-vulkan --engine-commit '<commit>' --native-package '<nativePackage>' --package-sha256 '<packageSha256>' --manifest-sha256 '<manifestSha256>' --player-sha256 '<playerSha256>'
+```
+
+Leave `KE_MAX_FRAMES`, `KE_SHOWCASE_ROOM`, `KE_RUNTIME_IMAGE_CODEC` and driver overrides unset.
+The hardware profile starts at the menu and refuses software devices. Enter the 3D overworld,
+walk, orbit the camera and check the textured props and UI. Stay in the room. Take one F12
+screenshot at each step below, waiting for the saved toast before continuing. Keep moving
+between checks.
+
+1. Take the initial shot, drag-resize the window and take another.
+2. Use the Windows title bar to maximize and then restore. Capture both states.
+3. Cycle F10 three times, capturing 1280 by 720, 1600 by 900 and 1024 by 640.
+4. Toggle F7 off and on, capturing both.
+5. Cycle F9 through borderless fullscreen, exclusive fullscreen and windowed, capturing each.
+6. Close normally. Inspect all twelve images and record `pass` or `fail` in the receipt's
+   `ownerVerdict` field. The hosted run always leaves it `pending`.
+
+The receipt and images are under `checks/<launch>/` beside the executable. The receipt records
+Windows build, .NET runtime, player path and file hashes, feed, archive and loaded module
+identities, adapter and driver, capabilities, graphics and present queues, and supported and
+selected present modes. Each requested action is paired with its observed state, window coordinates,
+logical points, framebuffer pixels, swapchain extent, world frame, queue result and image hashes.
+The Win32 window, framebuffer and acquired swapchain sizes must agree before the recorder scales
+the capture. F10 targets window coordinates, which differ from logical points on a scaled display.
+Adjacent captures give the before and after sizes. Borderless fullscreen must have a hidden border
+in normal window state and cover the monitor rectangle measured before F9. Unknown monitor
+geometry fails the check. The checker also requires the maximized window state, restored dimensions,
+clean close, zero errors and a passing owner verdict.
+
+Each image must have its own file and a plain filename in the receipt. Two distinct files may
+show identical pixels. The checker decodes the recorder's PNGs directly and uses the verified
+player's native image decoder for JPEGs. It checks the actual dimensions, color variation and
+encoded and decoded hashes. Run the checker with x64 Python on Windows from the matching checkout
+using the original player directory, receipt path and independent handoff digest.
+
+```bash
+python -B scripts/run-packed-gpu-showcase.py check --player '<player-dir>' --receipt '<receipt-path>' --player-sha256 '<playerSha256>'
+```
+
+The hosted Showcase must request and observe `Sync` and show the synchronization feature
+on the actual Vulkan instance. Windows validates the capture and records the SHA-256 of
+the entire raw receipt. Local replay verifies both modes and the same world, swapchain
+and presentation outcomes, then checks the digest without loading a Windows decoder.
+
+### Gate 3 receipt
+
+Gate 3 covers presentation and distribution. The API pin and the implementation selection
+are separate. The packed hosts register the C++ provider explicitly. Stock Vulkan and Metal
+registration stays in place and Windows keeps D3D11 as its default through Gate 4. Windows
+hardware acceptance uses the [packaged Showcase](#packed-windows-showcase) separately.
+
+Freeze a clean branch commit and run a full Product CI workflow dispatch. Keep the
+managed startup refusals, wait fixtures, textured controls and sanitizer results with
+the native stages and smoke results. Once it passes,
+dispatch `cross-platform-gpu.yml` six times on that same branch and commit. Leave all filters
+and heap diagnostics empty. Run the collector promptly while the one-day handoff archives
+are retained. A new commit needs a fresh set.
+
+| `legs` | Other inputs and evidence |
+| --- | --- |
+| `all` | Set `bake=false`, `renderer=managed`, `tier=push`, `vulkanImplementation=both` and `metalImplementation=both`. Include the strict, sync, Metal API debug, Cocoa contract and D3D11 WARP rows. |
+| `vulkan-headless-linux-arm64` and `vulkan-headless-windows` | Supply `productCiRunId`. Keep each managed reference, grid inventory, full pair and summary. |
+| `metal-packed-macos-15` | The resolver must select the same Product CI package and stage. |
+| `vulkan-window-system-probe` | Require both providers on all six profiles with verified stages and present fences. |
+| `desktop-packed` | Supply `productCiRunId` and `productCiAttempt`. Keep the complete feed, eight headless publishes, [isolated startup refusals](#packed-startup-refusals), seven window cells, sizes, Windows golden receipt and launchable player. |
+
+Run the [local collector](../scripts/run-packed-gpu-gate.py) in the frozen checkout with
+authenticated GitHub CLI access. Replace each capitalized argument with its run ID or private
+file path. Keep both files outside the repository.
+
+```sh
+python3 -B scripts/run-packed-gpu-gate.py --product PRODUCT --all MATRIX --vulkan-headless-linux-arm64 ARM --vulkan-headless-windows WINDOWS --metal-packed-macos-15 METAL --vulkan-window-system-probe WSI --desktop-packed PACKED --physical PRIVATE_INDEX --output MANIFEST
+```
+
+Pass `--before PREVIOUS_SIZE_REPORT` for signed changes against a full four-RID baseline
+or `--new-package` for a first addition. Without either, the receipt reports absolute bytes
+and identifies the missing comparison.
+
+The first pass can omit `--physical`. When hosted verification succeeds the refused manifest
+includes the exact `identity.source`, `identity.package` and per-RID library digests needed
+for physical capture. Record the source and package used at capture time in the private index.
+Keep the raw files beside it. Supply their relative filenames and independent SHA-256 digests.
+The index has this shape, with one observation shown.
+
+```json
+{
+  "source": {"commit": "COMMIT", "tree": "TREE", "native_inputs": "NATIVE_TREE"},
+  "package": {"id": "KhaozEngine.Native", "version": "VERSION", "sha256": "ARCHIVE_SHA256"},
+  "observations": {
+    "cpp-retina-resize": {"file": "resize.json", "sha256": "RECEIPT_SHA256"}
+  }
+}
+```
+
+Include `cpp-retina-resize`, `cpp-in-flight-close`, `managed-retina-resize` and
+`managed-in-flight-close`. Hosted macOS can prove scheduling, drawable identity and readback.
+Only physical Cocoa proves display. The startup settle drawable may have a zero timestamp.
+Each measured phase requires a positive timestamp and matching capture bytes, dimensions,
+color and digest. Resize must advance acquisition and the candidate frame sequence.
+An observed backing-scale transition requires a third blue frame at a different scale
+with the same point size. Only the explicit absence of a second display permits two frames.
+The candidate must retain the host attachment until the exact held drawable retires and
+detach on definitive retry. A managed drain that completed before its presented handler
+remains explicitly unqualified only when both drain snapshots have a live attachment,
+disposal hides the window and preserves the borrowed layer, and the released drawable
+is complete, still alive and awaiting its callback. An uncalled drawable must have empty
+handler evidence, including zero reported ID, presented time and observation time.
+Each acquisition on a window advances the serial and uses a distinct drawable ID.
+The held acquisition follows the measured before-close frame. Its identity stays fixed
+through retirement. ID zero is valid and a reopened window starts a new sequence.
+
+Optional Vulkan physical smoke keys combine the provider,
+RID and window kind, for example `cpp-win-x64-Win32` or `managed-linux-arm64-Wayland`.
+Keep physical monitor and DPI observations separate from the hosted profiles. If the source,
+package or loaded native image changes, repeat the named observation against the final bytes.
+Never upload this index or the physical receipts.
+
+Schema 1 lists the required rows, run and job attempts, archive IDs and digests, provider
+counts, recorded exceptions, validation tier and remaining gaps. The collector replays the
+rosters against discovery, TRX and device records. An injected validation error counts only
+under its fixture purpose. Any extra error fails. Matched failures and approved provider
+skips remain visible on the differential routes. The packed golden verdict is separate.
+For each Windows scene, the collector bounds the channel difference between the frozen
+Vulkan grid and the live WARP render. It adds the observed worst WARP delta from its
+committed grid to the largest distance between that grid and the frozen Vulkan grid,
+plus 0.0001 for the two four-decimal roundings. Every bound must fit the separate 0.20
+portability limit. The 0.01 per-backend checks remain in force.
+
+Exit 0 records a complete gate. Exit 22 writes a refused manifest with the affected rows.
+Re-run the same command with the missing evidence or replacement run IDs.
 
 ### Vulkan provider comparison
 

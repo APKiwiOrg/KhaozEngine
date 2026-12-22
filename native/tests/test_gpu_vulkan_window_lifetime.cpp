@@ -10,6 +10,41 @@ using namespace khaoz::vulkan;
 
 TEST_SUITE("GpuVulkanWindowLifetime") {
 
+    TEST_CASE("VulkanSeparatesAdapterIdentityFromDeviceSoftwareDiagnostics") {
+        frame_driver frames;
+        auto& driver = frames.admission;
+        driver.first_presents = true;
+        bool llvmpipe = false;
+        bool software = false;
+        SUBCASE("discrete hardware") {}
+        SUBCASE("integrated hardware") { driver.first_device_type = VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU; }
+        SUBCASE("CPU device without llvmpipe") {
+            driver.first_device_type = VK_PHYSICAL_DEVICE_TYPE_CPU;
+            driver.first_driver_id = VK_DRIVER_ID_GOOGLE_SWIFTSHADER;
+            software = true;
+        }
+        SUBCASE("Mesa llvmpipe driver without CPU device type") {
+            driver.first_driver_id = VK_DRIVER_ID_MESA_LLVMPIPE;
+            llvmpipe = true;
+            software = true;
+        }
+
+        auto request = driver.request();
+        request.selection_context = &llvmpipe;
+        request.select_adapter = [](const khaoz_gpu_adapter* adapters, uint32_t size, void* context) -> int32_t {
+            REQUIRE(size == 2);
+            CHECK((adapters[0].software_adapter != 0) == *static_cast<const bool*>(context));
+            return 0;
+        };
+        const auto token =
+            open_windowed_gpu_device(request, {.frames_in_flight = 3}, driver.lease(), window_driver::loader);
+        REQUIRE(token != 0);
+        khaoz_gpu_device_info description{};
+        CHECK(khaoz_gpu_device_describe(token, &description, nullptr) == KHAOZ_OK);
+        CHECK((description.software_adapter != 0) == software);
+        CHECK(khaoz_gpu_device_destroy(token, nullptr) == KHAOZ_OK);
+    }
+
     TEST_CASE("WindowSelectionRanksOnlyAdmittedAdapters") {
         window_driver driver;
         SUBCASE("both eligible") { driver.first_presents = true; }

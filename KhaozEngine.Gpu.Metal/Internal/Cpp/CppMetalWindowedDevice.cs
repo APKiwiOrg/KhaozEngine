@@ -36,16 +36,17 @@ internal static unsafe class CppMetalWindowedDevice
         return host;
     }
 
-    internal static GpuProviderDevice Open(in GpuWindowHostRequest host)
-        => Open(in host, khaoz_gpu_device_create_windowed);
+    internal static GpuProviderDevice Open(in GpuWindowHostRequest host, bool observeIdentity = false)
+        => Open(in host, khaoz_gpu_device_create_windowed, observeIdentity);
 
     internal static GpuProviderDevice OpenFixture(in GpuWindowHostRequest host, NativeCreate create)
         => Open(Prepare(in host), create);
 
-    static GpuProviderDevice Open(in GpuWindowHostRequest host, NativeCreate create)
+    static GpuProviderDevice Open(in GpuWindowHostRequest host, NativeCreate create, bool observeIdentity = false)
     {
         NativeGpuApi.Require();
         var request = BuildRequest(in host);
+        using var observation = CppMetalIdentity.Observe(ref request.startup.legacy, observeIdentity);
         ulong token;
         khaoz_gpu_refusal refusal;
         int status = create(&request, &token, &refusal);
@@ -54,7 +55,7 @@ internal static unsafe class CppMetalWindowedDevice
 
         try
         {
-            var device = new CppMetalWindowDevice(token);
+            var device = new CppMetalWindowDevice(token) { ObservedIdentity = observation.Identity };
             device.InitializePresentation();
             return new(device, null, null);
         }

@@ -16,6 +16,10 @@ public static class NativeTestProcess
         string? nativeFixture, params string[] args) =>
         RunChild(entryAssembly, environment, nativeFixture, nativeFixture is not null, args);
 
+    public static Task<string> RunWithNativeAsset(Assembly entryAssembly, IReadOnlyDictionary<string, string?> environment,
+        string? nativeAsset, params string[] args) =>
+        RunChild(entryAssembly, environment, nativeAsset, true, args);
+
     public static Task<string> RunWithoutLibrary(Assembly entryAssembly, params string[] args) =>
         RunChild(entryAssembly, new Dictionary<string, string?>(), null, true, args);
 

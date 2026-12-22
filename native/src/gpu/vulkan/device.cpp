@@ -336,7 +336,7 @@ khaoz_gpu_device_info device::describe() const {
     description.adapter_name[sizeof(description.adapter_name) - 1] = '\0';
     description.validation_armed = validation_.armed;
     description.validation_errors = validation_.errors.load(std::memory_order_relaxed);
-    description.software_adapter = physical.llvmpipe;
+    description.software_adapter = physical.properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU || physical.llvmpipe;
     description.device_lost = is_lost();
     description.sampler_anisotropy = sampler_anisotropy;
     description.sampler_lod_bias = sampler_lod_bias;

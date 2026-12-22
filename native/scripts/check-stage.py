@@ -16,8 +16,9 @@ def merge(parts, stage, domains, source, native=NATIVE):
     expected = {f"khaoz-native-stage-{rid}": rid for rid in LIBRARIES}
     actual = {path.name for path in parts.iterdir()}
     if actual != set(expected):
-        raise ValueError(f"Native stage parts differ: missing {sorted(set(expected) - actual)}, "
-                         f"extra {sorted(actual - set(expected))}")
+        missing, extra = sorted(set(expected) - actual), sorted(actual - set(expected))
+        raise StageRefusal("PART_SET", f"Native stage parts differ: missing {missing}, extra {extra}",
+                           missing=missing, extra=extra)
     entries = {}
     for name, rid in expected.items():
         part = parts / name

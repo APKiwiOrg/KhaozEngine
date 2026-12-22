@@ -55,6 +55,7 @@ internal unsafe partial class CppMetalDevice : IGpuDevice, IGpuFencedReadback, I
     }
 
     internal ulong Identity { get; }
+    internal MetalDeviceIdentity ObservedIdentity { get; init; }
     internal GpuEffectiveDiagnosticConfiguration? FrozenDiagnosticConfiguration { get; }
     public GpuEffectiveDiagnosticConfiguration DiagnosticConfiguration => FrozenDiagnosticConfiguration
         ?? throw new InvalidOperationException("This device did not use explicit frozen diagnostic settings.");

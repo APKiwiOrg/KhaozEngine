@@ -1941,6 +1941,11 @@ gpu_fixture_last_attachment_initialization(gpu_fixture_attachment_initialization
 
 namespace {
 
+VKAPI_ATTR VkResult VKAPI_CALL no_present_queue(VkPhysicalDevice, uint32_t, VkSurfaceKHR, VkBool32* supported) {
+    *supported = VK_FALSE;
+    return VK_SUCCESS;
+}
+
 PFN_vkVoidFunction instance_dispatch(VkInstance instance, const char* name) {
     const std::string_view symbol{name};
     if (symbol == "vkEnumerateInstanceVersion") {
@@ -1986,6 +1991,11 @@ PFN_vkVoidFunction instance_dispatch(VkInstance instance, const char* name) {
     if (symbol == "vkGetPhysicalDeviceFeatures2")
         return entry_point<PFN_vkVoidFunction>(features);
     if (instance != VK_NULL_HANDLE) {
+        if (symbol == "vkGetPhysicalDeviceSurfaceSupportKHR") {
+            const auto* deny = std::getenv("KE_GPU_FIXTURE_NO_PRESENT_QUEUE");
+            if (deny != nullptr && std::string_view{deny} == "1")
+                return entry_point<PFN_vkVoidFunction>(no_present_queue);
+        }
         if (symbol == "vkGetDeviceProcAddr")
             return entry_point<PFN_vkVoidFunction>(device_dispatch);
         if (const auto intercepted = device_interception(symbol); intercepted != nullptr) {

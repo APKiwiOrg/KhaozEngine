@@ -1959,6 +1959,14 @@ package.
 
 ### GPU backend packages and decision P2
 
+The Vulkan and Metal adapters reach their C++ candidates through the GPU C ABI in the
+same-version `KhaozEngine.Native` package. The backend token still chooses the API. Stock
+registration keeps the managed Vulkan and Objective-C Metal implementations. The unpackaged
+`KhaozEngine.Gpu.Qualification` host registers a candidate before the first probe, preserves an
+existing registration and refuses a provider mismatch. The `desktop-packed` dispatch verifies
+that choice against exact feed bytes. The [Gate 3 receipt](CROSS-PLATFORM.md#gate-3-receipt)
+joins the same-tree evidence. D3D11 remains available and the Windows default through Gate 4.
+
 The Direct3D 11, Vulkan and Metal backends consume the compiled graphics and compute records defined
 by `KhaozEngine.Gpu`. Vulkan loads bundled SPIR-V, Metal compiles bundled MSL and Direct3D 11 passes
 bundled HLSL to FXC. Each backend uses the bundle's binding table and validated compute workgroup

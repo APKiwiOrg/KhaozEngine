@@ -20,9 +20,10 @@ LIBRARIES = {
 
 
 class StageRefusal(ValueError):
-    def __init__(self, reason, detail):
+    def __init__(self, reason, detail, **identifiers):
         super().__init__(detail)
         self.reason = f"KHAOZ_STAGE_{reason}"
+        self.identifiers = identifiers
 
 
 def abi_version(native=NATIVE):
@@ -83,9 +84,11 @@ def check_entry(rid, entry, domains, abi, recipe):
             not re.fullmatch(r"[0-9a-f]{40}", identity) for identity in source.values()):
         raise ValueError(f"{rid} has invalid source provenance")
     if type(entry["abi"]) is not int or entry["abi"] != abi:
-        raise StageRefusal("ABI", f"{rid} does not match requested ABI {abi}")
+        raise StageRefusal("ABI", f"{rid} does not match requested ABI {abi}",
+                           rid=rid, expected=abi, actual=entry["abi"])
     if entry["domains"] != domains:
-        raise StageRefusal("DOMAINS", f"{rid} does not match requested domains {domains}")
+        raise StageRefusal("DOMAINS", f"{rid} does not match requested domains {domains}",
+                           rid=rid, expected=domains, actual=entry["domains"])
     inputs = entry["notice_inputs"]
     if (not isinstance(inputs, list) or any(
             not isinstance(name, str) or "\\" in name or ".." in PurePosixPath(name).parts
@@ -105,9 +108,11 @@ def check_entry(rid, entry, domains, abi, recipe):
            for field in ("compile_database_sha256", "build_library_sha256")):
         raise ValueError(f"{rid} is missing qualified build digests")
     if mismatch := toolchain_mismatch(recipe["toolchain"], toolchain):
-        raise StageRefusal("BUILD_RECIPE", f"{rid} recorded {mismatch} differs from the native build recipe")
+        raise StageRefusal("BUILD_RECIPE", f"{rid} recorded {mismatch} differs from the native build recipe",
+                           rid=rid, field=mismatch)
     if toolchain.get("worldmath_llvm") != worldmath_llvm_identity(rid, domains, recipe):
-        raise StageRefusal("BUILD_RECIPE", f"{rid} recorded LLVM provenance differs from the native build recipe")
+        raise StageRefusal("BUILD_RECIPE", f"{rid} recorded LLVM provenance differs from the native build recipe",
+                           rid=rid, field="worldmath_llvm")
     if not isinstance(facts["dependencies"], list) or not facts["dependencies"]:
         raise ValueError(f"{rid} is missing runtime imports")
     if rid == "osx-arm64" and facts["minimum_os"] != "15.0":
@@ -121,7 +126,8 @@ def check_entry(rid, entry, domains, abi, recipe):
 def inventory_files(rid, entry):
     library = entry["library"]
     if library["path"] != library_path(rid):
-        raise StageRefusal("LIBRARY_PATH", f"{rid} declares a library outside its RID path: {library['path']}")
+        raise StageRefusal("LIBRARY_PATH", f"{rid} declares a library outside its RID path: {library['path']}",
+                           rid=rid, expected=library_path(rid), actual=library["path"])
     symbols = entry["symbols"]
     symbol_paths = {asset["path"] for asset in symbols}
     primary = symbol_path(rid)
@@ -139,9 +145,14 @@ def inventory_files(rid, entry):
 
 
 def validate(stage, domains, expected_rids, source, require_current_commit=False, native=NATIVE):
-    entries = read_inventory(stage)
+    try:
+        entries = read_inventory(stage)
+    except FileNotFoundError as error:
+        raise StageRefusal("FILE_SET", f"Stage inventory is missing: {stage}",
+                           missing=["inventory.json"], extra=[], rids=sorted(expected_rids)) from error
     if set(entries) != expected_rids:
-        raise StageRefusal("RID_SET", f"Expected RIDs {sorted(expected_rids)}, found {sorted(entries)}")
+        raise StageRefusal("RID_SET", f"Expected RIDs {sorted(expected_rids)}, found {sorted(entries)}",
+                           expected=sorted(expected_rids), actual=sorted(entries))
     abi = abi_version(native)
     recipe = read_recipe(native)["shipping"]
     files = {}
@@ -149,9 +160,11 @@ def validate(stage, domains, expected_rids, source, require_current_commit=False
         check_entry(rid, entry, domains, abi, recipe[rid])
         provenance = entry["source"]
         if provenance["native_inputs"] != source["native_inputs"]:
-            raise StageRefusal("NATIVE_INPUTS", f"{rid} native inputs do not match the packing tree")
+            raise StageRefusal("NATIVE_INPUTS", f"{rid} native inputs do not match the packing tree",
+                               rid=rid, expected=source, actual=provenance)
         if require_current_commit and provenance != source:
-            raise ValueError(f"{rid} does not belong to this build commit and tree")
+            raise StageRefusal("SOURCE", f"{rid} does not belong to this build commit and tree",
+                               rid=rid, expected=source, actual=provenance)
         files.update(inventory_files(rid, entry))
 
     built_from = next(iter(entries.values()))["source"]
@@ -167,23 +180,27 @@ def validate(stage, domains, expected_rids, source, require_current_commit=False
     for path in stage.rglob("*"):
         relative = path.relative_to(stage).as_posix()
         if path.is_symlink() or not (path.is_file() or (path.is_dir() and relative in expected_dirs)):
-            raise ValueError(f"Unexpected stage entry: {relative}")
+            raise StageRefusal("FILE_SET", f"Unexpected stage entry: {relative}", missing=[], extra=[relative])
         if path.is_file():
             actual_files.add(relative)
     if expected_files != actual_files:
-        raise StageRefusal("FILE_SET", f"Stage files differ: missing {sorted(expected_files - actual_files)}, "
-                         f"extra {sorted(actual_files - expected_files)}")
+        missing, extra = sorted(expected_files - actual_files), sorted(actual_files - expected_files)
+        raise StageRefusal("FILE_SET", f"Stage files differ: missing {missing}, extra {extra}",
+                           missing=missing, extra=extra)
     if NOTICE_FILE in expected_files and (stage / NOTICE_FILE).read_bytes() != notices:
-        raise StageRefusal("NOTICE_CONTENT", "Staged third-party notices differ from the selected domain notices")
+        raise StageRefusal("NOTICE_CONTENT", "Staged third-party notices differ from the selected domain notices",
+                           path=NOTICE_FILE, domains=domains)
     for relative, asset in files.items():
         actual = describe_asset(stage, relative)
         if type(asset["size"]) is not int or asset["size"] <= 0 or asset["size"] != actual["size"]:
-            raise StageRefusal("ASSET_SIZE", f"Size mismatch: {relative}")
+            raise StageRefusal("ASSET_SIZE", f"Size mismatch: {relative}", path=relative,
+                               expected=asset["size"], actual=actual["size"])
         if asset != actual:
-            raise StageRefusal("ASSET_DIGEST", f"SHA-256 or metadata mismatch: {relative}")
+            raise StageRefusal("ASSET_DIGEST", f"SHA-256 or metadata mismatch: {relative}", path=relative,
+                               expected=asset, actual=actual)
     for rid in entries:
         try:
             check_binary_identity(rid, stage / library_path(rid))
         except ValueError as error:
-            raise StageRefusal("BINARY_IDENTITY", str(error)) from error
+            raise StageRefusal("BINARY_IDENTITY", str(error), rid=rid, path=library_path(rid)) from error
     return entries

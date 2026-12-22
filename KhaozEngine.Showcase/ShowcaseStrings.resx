@@ -60,6 +60,8 @@
   </resheader>
   <data name="Hub.Title" xml:space="preserve"><value>KhaozEngine Showcase</value></data>
   <data name="Hub.Subtitle" xml:space="preserve"><value>Interactive tours of the engine's systems</value></data>
+  <data name="Screenshot.Saved" xml:space="preserve"><value>Screenshot saved</value></data>
+  <data name="Screenshot.Failed" xml:space="preserve"><value>Could not save screenshot</value></data>
   <data name="Hub.Hint" xml:space="preserve"><value>Arrows select  Enter opens  Esc leaves a room</value></data>
   <data name="Hub.EngineVersion" xml:space="preserve"><value>KhaozEngine {0}</value></data>
   <data name="Room.Gui2D.Title" xml:space="preserve"><value>2D &amp; GUI</value></data>

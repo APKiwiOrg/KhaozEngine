@@ -9,10 +9,7 @@ import tarfile
 import tempfile
 
 NATIVE = Path(__file__).resolve().parents[1]
-BUILD_OUTPUTS = (
-    "/native/bin/", "/native/obj/", "/native/out/",
-    "/native/smoke/bin/", "/native/smoke/obj/", "__pycache__/",
-)
+BUILD_OUTPUTS = ("/native/out/", "__pycache__/")
 
 
 def git_command(native):
@@ -64,14 +61,20 @@ def verify_contents(root, tracked):
 def pack_source_identity(native=NATIVE):
     source = source_identity(native)
     git = git_command(native)
+    tracked = committed_files(native, source["commit"])
+    project_directories = {name.rsplit("/", 1)[0] for name in tracked if name.endswith(".csproj")}
+    managed_outputs = tuple(os.fsencode(f"{directory}/{folder}/")
+                            for directory in sorted(project_directories) for folder in ("bin", "obj"))
     untracked = subprocess.check_output(
         [*git, "ls-files", "--others", "-z", *(f"--exclude={path}" for path in BUILD_OUTPUTS), "--", "native"])
     staged = subprocess.check_output(
         [*git, "diff", "--cached", "--name-only", "-z", source["commit"], "--", "native"])
-    if untracked or staged:
-        changes = (untracked + staged).rstrip(b"\0").replace(b"\0", b"\n")
-        raise ValueError(f"Native inputs must match the committed tree:\n{os.fsdecode(changes)}")
-    verify_contents(native.parent.resolve(), committed_files(native, source["commit"]))
+    changes = [path for path in untracked.split(b"\0") if path and not path.startswith(managed_outputs)]
+    changes.extend(path for path in staged.split(b"\0") if path)
+    if changes:
+        paths = os.fsdecode(b"\n".join(changes))
+        raise ValueError(f"Native inputs must match the committed tree:\n{paths}")
+    verify_contents(native.parent.resolve(), tracked)
     if source_identity(native) != source:
         raise ValueError("Native pack provenance changed while checking the working tree")
     return source

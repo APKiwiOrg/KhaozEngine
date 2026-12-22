@@ -6476,7 +6476,7 @@
       "step": 15202,
       "opcode": 16,
       "operation": "sample-ground",
-      "case": "level-seam-clamped-up-at-two-points-with-one-free-point-beside-it-and-clamped-down-at-two-then-a-west-and-a-south-tile-one-nanometre-inside-their-far-vertex-clamped-down-and-each-followed-by-that-vertex-on-its-own-tile-then-the-origin-at-all-four-signed-zeros",
+      "case": "level-diagonal-clamped-up-at-two-points-with-one-free-point-beside-it-and-clamped-down-at-two-on-a-second-tile-then-one-nanometre-inside-the-far-vertex-of-the-last-tile-of-the-west-and-of-the-south-region-clamped-down-and-each-followed-by-that-vertex-on-its-own-tile-past-the-seam-then-the-origin-at-all-four-signed-zeros",
       "pair": "-",
       "phase": "control",
       "executingSides": [
@@ -6490,7 +6490,7 @@
       "step": 15203,
       "opcode": 16,
       "operation": "sample-ground",
-      "case": "half-metre-tiles-with-ground-at-both-ends-of-the-tile-range-east-then-north-at-its-last-float-its-end-one-float-past-its-start-and-one-float-before-then-nan-and-both-infinities-on-each-axis-then-planes-0-1-2-minus-1-maximum-and-minimum",
+      "case": "half-metre-tiles-with-ground-at-both-ends-of-the-tile-range-east-then-north-at-its-last-float-its-end-one-float-past-its-start-and-one-float-before-then-nan-and-both-infinities-on-each-axis-then-plane-0-plane-1-lifted-over-unallocated-heights-and-planes-2-minus-1-maximum-and-minimum-at-plane-count-2",
       "pair": "-",
       "phase": "control",
       "executingSides": [
@@ -6504,7 +6504,7 @@
       "step": 15204,
       "opcode": 16,
       "operation": "sample-ground",
-      "case": "drawn-void-nodraw-and-drawn-tiles-and-an-unallocated-plane-then-void-nodraw-and-failing-drawn-tiles-over-empty-heights-overlay-and-cut-layers-a-region-drawn-on-plane-0-and-failing-without-plane-1-a-missing-region-on-both-planes-and-an-underlay-that-draws-one-tile-and-fails-past-its-end",
+      "case": "drawn-void-nodraw-and-drawn-tiles-and-an-unallocated-plane-then-void-nodraw-and-failing-drawn-tiles-over-empty-heights-overlay-and-cut-layers-a-region-drawn-on-plane-0-and-failing-without-plane-1-a-missing-region-on-both-planes-and-an-underlay-that-draws-one-tile-at-zero-over-unallocated-heights-and-fails-past-its-end",
       "pair": "-",
       "phase": "control",
       "executingSides": [

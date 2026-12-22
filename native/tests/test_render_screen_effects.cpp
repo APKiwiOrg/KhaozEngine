@@ -234,7 +234,7 @@ TEST_SUITE("RenderPackers") {
                 edge.packet.quality.flags = KHAOZ_RENDER_QUALITY_MOTION;
                 if (frame.resolves)
                     edge.packet.quality.flags |= KHAOZ_RENDER_QUALITY_TEMPORAL_RESOLVE;
-                edge.packet.post.flags = frame.bloom ? KHAOZ_RENDER_POST_BLOOM : 0U;
+                edge.packet.post.flags = frame.bloom ? uint32_t{KHAOZ_RENDER_POST_BLOOM} : 0U;
                 edge.packet.resolve.internal_bloom = frame.internal_bloom ? 1U : 0U;
             };
             configure(change.before);

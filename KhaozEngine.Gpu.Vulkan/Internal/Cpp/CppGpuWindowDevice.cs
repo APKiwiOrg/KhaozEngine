@@ -10,7 +10,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 
 internal sealed unsafe class CppGpuWindowDevice(ulong handle, CppValidationDelivery? validation,
     GpuPipelineDiagnosticRequest diagnostics, VulkanValidationMode validationMode)
-    : CppGpuDevice(handle, validation, diagnostics, validationMode, frameFixture: true), IGpuSwapchainCapture
+    : CppGpuDevice(handle, validation, diagnostics, validationMode, frameFixture: true), IGpuSwapchainCapture,
+        IGpuWindowHostResume
 {
     public bool SwapchainCopySourceRequested
     {
@@ -58,6 +59,8 @@ internal sealed unsafe class CppGpuWindowDevice(ulong handle, CppValidationDeliv
         Check(status, in refusal, operation, destinationRefused ? nameof(destination) : nameof(commands),
             destinationRefused ? "texture" : "command list");
     }
+
+    void IGpuWindowHostResume.ResumePresentation() => Present();
 
     static bool HasFlag(khaoz_gpu_presentation_snapshot frame, khaoz_gpu_presentation_flag flag)
         => (frame.flags & (uint)flag) != 0;

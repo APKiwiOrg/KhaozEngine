@@ -342,6 +342,22 @@ def validate_public_header(include_root, path, contents):
     return guard, fixture_export_line
 
 
+def check_c_assertions(include_root, target, checks):
+    clang = os.environ.get("CLANG") or "clang"
+    subprocess.run(
+        [clang, "-x", "c", "-std=c11", "-pedantic-errors", "-ffreestanding", f"--target={target}",
+         "-fsyntax-only", "-I", include_root, "-"],
+        input="\n".join(checks) + "\n", check=True, capture_output=True, text=True,
+    )
+
+
+def check_platform_reasons(include_root, target):
+    check_c_assertions(include_root, target, [
+        '#include "khaoz/khaoz_platform.h"',
+        '_Static_assert(KHAOZ_PLATFORM_REASON_WINDOW_LEASED == 11, "platform-reason-window-leased");',
+    ])
+
+
 def check_gpu_call_layouts(include_root, target):
     layouts = {
         "khaoz_gpu_device_desc_v2": (64, {"legacy": 0, "frames_in_flight": 56, "reserved": 60}),
@@ -608,12 +624,7 @@ def check_gpu_call_layouts(include_root, target):
         "KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_STORAGE_IMAGES": 11,
     }.items():
         checks.append(f'_Static_assert({identifier} == {value}, "gpu-refusal-identifier: {identifier}");')
-    clang = os.environ.get("CLANG") or "clang"
-    subprocess.run(
-        [clang, "-x", "c", "-std=c11", "-pedantic-errors", "-ffreestanding", f"--target={target}",
-         "-fsyntax-only", "-I", include_root, "-"],
-        input="\n".join(checks) + "\n", check=True, capture_output=True, text=True,
-    )
+    check_c_assertions(include_root, target, checks)
 
 
 def generated_exports(path):
@@ -668,6 +679,8 @@ def source_check(root, exports):
         declarations.update(target_declarations)
         if "gpu" in exports:
             check_gpu_call_layouts(include_root, target)
+        if "platform" in exports:
+            check_platform_reasons(include_root, target)
     for path, kind, name in sorted(declarations):
         require_engine_name(path, name, ENGINE_CONSTANT if kind == "EnumConstantDecl" else ENGINE_NAME)
 

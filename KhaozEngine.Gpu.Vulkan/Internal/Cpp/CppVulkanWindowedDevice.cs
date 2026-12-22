@@ -44,6 +44,7 @@ internal static unsafe partial class CppVulkanWindowedDevice
                 => VulkanBackendCreationRefusal.WindowKindUnsupported,
             KHAOZ_GPU_REASON_WINDOW_HANDLES => VulkanBackendCreationRefusal.InvalidWindowHandles,
             KHAOZ_GPU_REASON_WINDOW_THREAD => VulkanBackendCreationRefusal.WindowOwnerThreadRequired,
+            KHAOZ_GPU_REASON_WINDOW_PLATFORM_LEASE_UNAVAILABLE => VulkanBackendCreationRefusal.PlatformWindowLeaseUnavailable,
             KHAOZ_GPU_REASON_WINDOW_PRESENTATION_UNAVAILABLE => VulkanBackendCreationRefusal.CandidateHeadlessOnly,
             KHAOZ_GPU_REASON_WINDOW_SURFACE_UNAVAILABLE => VulkanBackendCreationRefusal.WindowSurfaceUnavailable,
             KHAOZ_GPU_REASON_DESCRIPTOR or KHAOZ_GPU_REASON_INVALID_ARGUMENT
@@ -73,6 +74,7 @@ internal static unsafe partial class CppVulkanWindowedDevice
         khaoz_gpu_device_diagnostic_desc startup)
     {
         var window = host.Device.Window;
+        bool platform = host.PlatformWindow != 0;
         return new khaoz_gpu_device_windowed_desc
         {
             size = (uint)sizeof(khaoz_gpu_device_windowed_desc),
@@ -84,9 +86,9 @@ internal static unsafe partial class CppVulkanWindowedDevice
             {
                 size = (uint)sizeof(khaoz_gpu_borrowed_window_desc),
                 version = KHAOZ_GPU_DESCRIPTOR_VERSION,
-                kind = WireKind(window.Kind),
-                window = (nuint)window.Handle,
-                display_or_module = (nuint)window.Display,
+                kind = platform ? (uint)KHAOZ_GPU_WINDOW_PLATFORM : WireKind(window.Kind),
+                window = (nuint)(platform ? host.PlatformWindow : window.Handle),
+                display_or_module = platform ? 0 : (nuint)window.Display,
             },
             startup = startup,
         };

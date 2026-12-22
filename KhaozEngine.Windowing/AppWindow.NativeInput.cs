@@ -45,16 +45,11 @@ public sealed partial class AppWindow
                 PumpNativeWindows();
                 if (!Exists) break;
 
-                var m = _nativeMetrics;
-                var size = (m.drawable_width, m.drawable_height);
-                if (!_minimized && size.drawable_width > 0 && size.drawable_height > 0 && size != _nativeSwapchainSize)
-                {
-                    _device.ResizeSwapchain((uint)size.drawable_width, (uint)size.drawable_height);
-                    _nativeSwapchainSize = size;
-                }
+                ServiceNativePresentation();
 
+                var m = _nativeMetrics;
                 double now = clock.Elapsed.TotalSeconds;
-                RunFrame(now - previous, NativeInput, size.drawable_width, size.drawable_height,
+                RunFrame(now - previous, NativeInput, m.drawable_width, m.drawable_height,
                     m.bounds.width, m.bounds.height, m.content_scale_x, m.content_scale_y, clock, onPrepare, record);
                 previous = now;
             }

@@ -1,6 +1,9 @@
 #include "gpu/dispatch.hpp"
 #include "gpu/presentation/foreign_vulkan_window.hpp"
 #include "gpu/presentation/windowed_api.hpp"
+#if defined(KHAOZ_PLATFORM_WINDOW_LEASE)
+#include "gpu_platform_window.hpp"
+#endif
 
 #include <doctest/doctest.h>
 
@@ -9,6 +12,8 @@
 #include <cstring>
 #include <ostream>
 #include <string_view>
+#include <thread>
+#include <utility>
 
 namespace {
 using namespace khaoz::gpu;
@@ -161,6 +166,56 @@ struct instance_scope {
     }
 };
 
+#if defined(KHAOZ_PLATFORM_WINDOW_LEASE)
+using khaoz::gpu::test::fake_surface_lease;
+using khaoz::platform::test::lease_request;
+using khaoz::platform::test::LeaseAttempt;
+using khaoz::platform::test::PresentableWindow;
+using khaoz::platform::test::request_lease;
+using khaoz::platform::test::require_destroy_refused;
+using khaoz::platform::test::select_driver;
+
+struct refusal_shape {
+    khaoz_status status;
+    khaoz_gpu_reason reason;
+};
+
+void check_refused(const LeaseAttempt& attempt, refusal_shape expected) {
+    CHECK(attempt.status == expected.status);
+    CHECK(attempt.lease == nullptr);
+    CHECK(attempt.refusal.reason == expected.reason);
+    CHECK(attempt.refusal.actual_kind == KHAOZ_GPU_WINDOW_PLATFORM);
+    CHECK(attempt.refusal.invalid_value == KHAOZ_GPU_BACKEND_METAL);
+}
+
+constexpr refusal_shape unleasable{KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_WINDOW_PLATFORM_LEASE_UNAVAILABLE};
+constexpr refusal_shape unknown_token{KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_WINDOW_HANDLES};
+
+// Requests a lease from the first SDL callback that runs inside a platform call.
+class nested_request {
+  public:
+    explicit nested_request(khaoz_platform_window* target) : target_(target) {
+        REQUIRE(SDL_AddEventWatch(watch, this));
+    }
+    ~nested_request() { SDL_RemoveEventWatch(watch, this); }
+    nested_request(const nested_request&) = delete;
+    nested_request& operator=(const nested_request&) = delete;
+
+    LeaseAttempt attempt;
+    bool requested{};
+
+  private:
+    static bool SDLCALL watch(void* context, SDL_Event*) {
+        auto& self = *static_cast<nested_request*>(context);
+        if (!std::exchange(self.requested, true))
+            self.attempt = request_lease(self.target_);
+        return true;
+    }
+
+    khaoz_platform_window* target_;
+};
+#endif
+
 } // namespace
 
 TEST_SUITE("GpuWindowedContract") {
@@ -207,6 +262,19 @@ TEST_SUITE("GpuWindowedContract") {
         SUBCASE("drawable without extent") {
             reject(request_for(), [](request& value) { value.width = 0; }, KHAOZ_GPU_REASON_INVALID_ARGUMENT);
         }
+#if defined(KHAOZ_PLATFORM_WINDOW_LEASE)
+        SUBCASE("platform drawable without extent") {
+            select_driver();
+            PresentableWindow window;
+            window.create("live extent");
+            auto unsized = lease_request(window.handle);
+            unsized.width = unsized.height = 0;
+            const auto attempt = request_lease(unsized);
+            REQUIRE(attempt.status == KHAOZ_OK);
+            CHECK(attempt.lease->drawable().width == 64);
+            CHECK(attempt.lease->drawable().height == 48);
+        }
+#endif
     }
 
     TEST_CASE("WindowedRejectsUnknownKindAndIncorrectHandlePairs") {
@@ -340,11 +408,221 @@ TEST_SUITE("GpuWindowedContract") {
             check_route(KHAOZ_GPU_WINDOW_COCOA, KHAOZ_GPU_BACKEND_METAL, KHAOZ_GPU_REASON_WINDOW_COCOA_UNAVAILABLE);
         }
 #endif
+#if !defined(KHAOZ_PLATFORM_WINDOW_LEASE)
         SUBCASE("Platform") {
             check_route(KHAOZ_GPU_WINDOW_PLATFORM, KHAOZ_GPU_BACKEND_VULKAN,
                         KHAOZ_GPU_REASON_WINDOW_PLATFORM_LEASE_UNAVAILABLE);
         }
+#endif
     }
+
+#if defined(KHAOZ_PLATFORM_WINDOW_LEASE)
+    TEST_CASE("PlatformWindowReportsItsSystem") {
+        auto kind = KHAOZ_GPU_WINDOW_COCOA;
+        // Neither backend can present to the kind it is paired with, so no real surface call sees these handles.
+        auto backend = KHAOZ_GPU_BACKEND_VULKAN;
+        auto refusal_reason = KHAOZ_GPU_REASON_WINDOW_COCOA_UNAVAILABLE;
+        SUBCASE("Cocoa") {}
+        SUBCASE("Win32") { kind = KHAOZ_GPU_WINDOW_WIN32; }
+        SUBCASE("Xlib") { kind = KHAOZ_GPU_WINDOW_XLIB; }
+        SUBCASE("Wayland") { kind = KHAOZ_GPU_WINDOW_WAYLAND; }
+        if (kind != KHAOZ_GPU_WINDOW_COCOA) {
+            backend = KHAOZ_GPU_BACKEND_METAL;
+            refusal_reason = KHAOZ_GPU_REASON_WINDOW_KIND_UNSUPPORTED;
+        }
+        select_driver();
+        PresentableWindow window;
+        window.create("native system", kind);
+        {
+            const auto attempt = request_lease(window.handle);
+            REQUIRE(attempt.status == KHAOZ_OK);
+            const auto& host = attempt.lease->host();
+            CHECK(host.kind == kind);
+            CHECK(host.window == khaoz::platform::test::published_window);
+            CHECK(host.display_or_module ==
+                  (kind == KHAOZ_GPU_WINDOW_COCOA ? 0 : khaoz::platform::test::published_display));
+        }
+
+        const auto platform = lease_request(window.handle, backend);
+        auto borrowed = request_for(kind);
+        borrowed.startup.backend = backend;
+        khaoz_gpu_refusal expected{};
+        khaoz_gpu_refusal refused{};
+        khaoz_gpu_handle device = 1;
+        const auto status = khaoz_gpu_device_create_windowed(&borrowed, &device, &expected);
+        device = 1;
+        CHECK(khaoz_gpu_device_create_windowed(&platform, &device, &refused) == status);
+        CHECK(status == KHAOZ_ERROR_UNSUPPORTED);
+        CHECK(device == 0);
+        CHECK(refused.reason == refusal_reason);
+        CHECK(refused.reason == expected.reason);
+        CHECK(refused.actual_kind == kind);
+        CHECK(refused.invalid_value == expected.invalid_value);
+        CHECK(request_lease(window.handle).status == KHAOZ_OK);
+    }
+
+    TEST_CASE("PlatformWindowRefusesAnUnleasableRequest") {
+        select_driver();
+        PresentableWindow window;
+        window.create("lease target");
+        REQUIRE(request_lease(window.handle).status == KHAOZ_OK);
+
+        SUBCASE("a token that was never issued") {
+            auto request = lease_request(window.handle);
+            request.window.window += 1000;
+            check_refused(request_lease(request), unknown_token);
+        }
+        SUBCASE("a token with a display handle") {
+            auto request = lease_request(window.handle);
+            request.window.display_or_module = 2;
+            check_refused(request_lease(request), unknown_token);
+        }
+        SUBCASE("a destroyed window") {
+            PresentableWindow other;
+            other.create("destroyed");
+            REQUIRE(request_lease(other.handle).status == KHAOZ_OK);
+            khaoz_platform_result result{};
+            auto* const token = std::exchange(other.handle, nullptr);
+            REQUIRE(khaoz_platform_window_destroy(token, &result) == KHAOZ_OK);
+            check_refused(request_lease(token), unknown_token);
+        }
+        SUBCASE("another thread") {
+            LeaseAttempt attempt;
+            std::thread peer([&] { attempt = request_lease(window.handle); });
+            peer.join();
+            check_refused(attempt, {KHAOZ_ERROR_WRONG_OWNER, KHAOZ_GPU_REASON_WINDOW_THREAD});
+        }
+        SUBCASE("a window with no presentation handles") {
+            khaoz::platform::test::Window headless;
+            headless.create("no handles");
+            check_refused(request_lease(headless.handle), unleasable);
+        }
+        SUBCASE("a window that is already leased") {
+            const auto held = request_lease(window.handle);
+            REQUIRE(held.status == KHAOZ_OK);
+            check_refused(request_lease(window.handle), unleasable);
+            CHECK(held.lease->host().kind == KHAOZ_GPU_WINDOW_XLIB);
+        }
+        SUBCASE("a callback inside a platform call") {
+            PresentableWindow other;
+            other.create("callback source");
+            khaoz_platform_result result{};
+            nested_request nested{window.handle};
+            SUBCASE("after the call released the runtime lock") {
+                REQUIRE(khaoz_platform_window_show(other.handle, 0, &result) == KHAOZ_OK);
+            }
+            SUBCASE("while the call holds the runtime lock") {
+                REQUIRE(khaoz_platform_window_destroy(std::exchange(other.handle, nullptr), &result) == KHAOZ_OK);
+            }
+            REQUIRE(nested.requested);
+            check_refused(nested.attempt, unleasable);
+        }
+        CHECK(request_lease(window.handle).status == KHAOZ_OK);
+    }
+
+    TEST_CASE("PlatformHostsResolvedTogetherShareOneLease") {
+        select_driver();
+        PresentableWindow window;
+        window.create("exclusive");
+        const auto first = platform_window_host(lease_request(window.handle).window, KHAOZ_GPU_BACKEND_VULKAN);
+        const auto second = platform_window_host(lease_request(window.handle).window, KHAOZ_GPU_BACKEND_VULKAN);
+        {
+            const window_lease held{first, first.kind};
+            khaoz_gpu_refusal refusal{};
+            CHECK(call(&refusal, [&] { const window_lease refused{second, second.kind}; }) == KHAOZ_ERROR_UNSUPPORTED);
+            CHECK(refusal.reason == KHAOZ_GPU_REASON_WINDOW_PLATFORM_LEASE_UNAVAILABLE);
+            CHECK(refusal.actual_kind == KHAOZ_GPU_WINDOW_PLATFORM);
+            require_destroy_refused(window.handle);
+        }
+        const window_lease next{second, second.kind};
+        CHECK(next.host().window == first.window);
+    }
+
+    TEST_CASE("PlatformWindowsLeaseIndependently") {
+        select_driver();
+        PresentableWindow first;
+        PresentableWindow second;
+        first.create("first lease");
+        second.create("second lease", KHAOZ_GPU_WINDOW_WAYLAND);
+        auto first_attempt = request_lease(first.handle);
+        const auto second_attempt = request_lease(second.handle);
+        REQUIRE(first_attempt.status == KHAOZ_OK);
+        REQUIRE(second_attempt.status == KHAOZ_OK);
+        CHECK(second_attempt.lease->host().kind == KHAOZ_GPU_WINDOW_WAYLAND);
+
+        first_attempt.lease.reset();
+        check_refused(request_lease(second.handle), unleasable);
+        require_destroy_refused(second.handle);
+        CHECK(request_lease(first.handle).status == KHAOZ_OK);
+        khaoz_platform_result result{};
+        CHECK(khaoz_platform_window_destroy(std::exchange(first.handle, nullptr), &result) == KHAOZ_OK);
+        CHECK(second_attempt.lease->drawable().width == 64);
+    }
+
+    TEST_CASE("PlatformWindowReturnsTheLeaseOfAnUnfinishedOpen") {
+        select_driver();
+        PresentableWindow window;
+        window.create("unfinished open");
+        test::frame_driver driver;
+        device_open_options options{.frames_in_flight = 3};
+        auto expected = KHAOZ_OK;
+        SUBCASE("admission only") { options.window_admission_only = true; }
+        SUBCASE("the backend fails after creating its surface") {
+            driver.admission.fail_timeline = true;
+            expected = KHAOZ_ERROR_OUT_OF_MEMORY;
+        }
+        khaoz_gpu_handle device{};
+        const auto status = call(nullptr, [&] {
+            device = khaoz::vulkan::open_windowed_gpu_device(
+                driver.admission.request(), options, fake_surface_lease(window.handle), test::window_driver::loader);
+        });
+        CHECK(status == expected);
+        CHECK(device == 0);
+        CHECK(request_lease(window.handle).status == KHAOZ_OK);
+        khaoz_platform_result result{};
+        CHECK(khaoz_platform_window_destroy(std::exchange(window.handle, nullptr), &result) == KHAOZ_OK);
+    }
+
+    TEST_CASE("PlatformWindowStaysLeasedThroughDefinitiveClose") {
+        select_driver();
+        PresentableWindow window;
+        window.create("leased device");
+        khaoz_platform_result result{};
+        for (unsigned open = 0; open < 3; ++open) {
+            CAPTURE(open);
+            if (open == 2) {
+                REQUIRE(khaoz_platform_window_destroy(std::exchange(window.handle, nullptr), &result) == KHAOZ_OK);
+                select_driver();
+                window.create("fresh window");
+            }
+            REQUIRE(khaoz_platform_window_hide(window.handle, &result) == KHAOZ_OK);
+            test::frame_driver driver;
+            test::opened_window device{driver, true, fake_surface_lease(window.handle)};
+            CHECK((device.snapshot().flags & KHAOZ_GPU_PRESENTATION_DRAWABLE) == 0);
+            check_refused(request_lease(window.handle), unleasable);
+            require_destroy_refused(window.handle);
+
+            REQUIRE(khaoz_platform_window_show(window.handle, 0, &result) == KHAOZ_OK);
+            device.present();
+            const auto shown = device.snapshot();
+            CHECK((shown.flags & KHAOZ_GPU_PRESENTATION_DRAWABLE) != 0);
+            device.submit(device.record_clear(shown.framebuffer));
+            driver.hold_next_present = true;
+            device.present();
+            CHECK(device.snapshot().generation == shown.generation);
+            CHECK(device.snapshot().presents == shown.presents + 1);
+
+            khaoz_gpu_refusal pending{};
+            CHECK(device.close(&pending) == KHAOZ_ERROR_FAULTED);
+            CHECK(pending.reason == KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE);
+            CHECK(pending.actual_kind == KHAOZ_GPU_WINDOW_XLIB);
+            require_destroy_refused(window.handle);
+            driver.complete_present();
+            REQUIRE(device.close() == KHAOZ_OK);
+        }
+        CHECK(khaoz_platform_window_destroy(std::exchange(window.handle, nullptr), &result) == KHAOZ_OK);
+    }
+#endif
 
 #if defined(__APPLE__)
     TEST_CASE("CocoaMetalAdmissionRequiresTheProcessMainThread") {

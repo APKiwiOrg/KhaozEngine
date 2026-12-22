@@ -119,6 +119,11 @@ synchronization succeeds, which shows the backend drained or cancelled that requ
 because SDL's X11 synchronization drops a request once it times out and a later success says nothing
 about it. A settled windowed refusal clears SDL's requested display mode.
 
+`khaoz_platform_window_destroy` refuses with `KHAOZ_PLATFORM_REASON_WINDOW_LEASED` while a GPU device
+holds a [platform window lease](#gpu-domain), and changes nothing. Pump, poll, metrics and
+the other controls keep working on a leased window. The window stays registered, so the platform session
+cannot end under a live lease. Destroy succeeds once the device closes.
+
 Clipboard calls use SDL text transport on the UI owner thread. Clipboard reads return the number of UTF-8
 bytes including NUL and copy nothing if the caller's buffer is too small. A fresh SDL error accompanying
 an empty read returns an operation failure. Win32 window icons and class icons
@@ -236,10 +241,12 @@ before calling. The legacy describe entry keeps its original output layout.
 options before handing the request to a backend. It takes framebuffer pixels, initial VSync, and a separate
 drawable-availability flag. Reserved fields must be zero. The window record carries an HWND and its HINSTANCE,
 an Xlib Display and XID, a Wayland display and surface, a Cocoa window, or a checked platform window token.
-Vulkan Cocoa and Metal Cocoa on non-Apple platforms return typed unavailable results. Checked platform
-tokens also return a typed unavailable result. On macOS, Metal Cocoa accepts two or three frames in
-flight, with zero selecting the default of three. On Win32 and Linux the foreign Vulkan route creates
-a surface from a private instance and admits a device against that surface.
+Vulkan Cocoa and Metal Cocoa on non-Apple platforms return typed unavailable results. A platform token
+takes a platform window lease, described below, and reports
+`KHAOZ_GPU_REASON_WINDOW_PLATFORM_LEASE_UNAVAILABLE` in a library built without the platform domain.
+On macOS, Metal Cocoa accepts two or three frames in flight, with zero selecting the default of three.
+On Win32 and Linux the foreign Vulkan route creates a surface from a private instance and admits a device
+against that surface.
 It requires the two instance WSI extensions, Vulkan's existing device requirements, `VK_KHR_swapchain`,
 a presenting queue, a color format the engine can express, and a present mode. It prefers a graphics
 and compute family that also presents, even when that family comes later. Otherwise it opens separate
@@ -327,6 +334,32 @@ show/configure. The surface operations use the GPU instance's loader and allocat
 hook or the instance's destroy command. The lease rolls back a published hold or destroyable surface on
 failure. Providers clean up unpublished work. Only success transfers the resource into its GPU owner.
 
+The platform domain resolves a `KHAOZ_GPU_WINDOW_PLATFORM` token to a private host in
+[`platform_window_host.cpp`](src/platform/platform_window_host.cpp), which builds when both domains are
+selected. The host reports the window's own system, so backend dispatch, instance extensions, surface
+creation and later refusals match a borrowed window of that kind. SDL's Vulkan functions stay unused
+because SDL can load a different Vulkan loader from the one that created the instance. The live window
+supplies the pixel extent and drawable availability in place of the request's width, height and drawable
+flag.
+
+The lease is exclusive to its window and lasts from admission through definitive close. An admission-only
+or failed open returns it before the call returns. An unknown or destroyed token reports
+`KHAOZ_GPU_REASON_WINDOW_HANDLES`, and a call off the platform owner thread reports
+`KHAOZ_GPU_REASON_WINDOW_THREAD`. A window with no presentation handles, a window that is already leased
+and a call from inside a platform operation report `KHAOZ_GPU_REASON_WINDOW_PLATFORM_LEASE_UNAVAILABLE`.
+Lease hooks run on the platform owner thread without the platform runtime mutex, because SDL can call back
+while a platform call holds it.
+
+The drawable is available while the window is shown, not minimized and has a positive pixel size. A read
+advances the sequence once if the size, scale or availability changed since the previous read, or if a
+pump delivered restore or expose events. Those changes share one advance because Vulkan recreates its
+swapchain for each new sequence.
+
+On macOS the lease lends SDL's content view. SDL keeps the view, its event handling and the window. A GPU
+device can open before or after the window's first pump, and again after an earlier device closes. During a
+pump AppKit can give a view with no device its own backing layer, which the attachment replaces as the next
+paragraph describes. An open device is unaffected by later pumps.
+
 The C++ Metal candidate admits Cocoa attachments on the AppKit main thread. A foreign caller
 supplies a live `NSWindow` and permits reversible attachment to its content view. An existing
 `CAMetalLayer` is retained. The candidate installs its own layer when the view has no backing
@@ -377,8 +410,10 @@ After scheduling present, the boundary queries the pending arm without reserving
 allocation. Offscreen recording can continue while that query runs. If an arm exists, the boundary
 reserves allocation only when no unsubmitted Metal buffer exists, then claims the arm and starts the
 trace. An existing buffer leaves the arm pending. The trace includes command buffers created and
-committed between the boundaries, including split frame work. The next boundary waits for the
-scheduled present buffer and stops the trace without asking for another arm. Both callbacks run outside
+committed between the boundaries, including split frame work. The first boundary after a submitted
+command list waits for the scheduled present buffer and stops the trace without asking for another arm.
+A boundary with nothing submitted since the start, such as the one that resumes presentation after a
+restore, leaves the trace running. Close stops it either way. Both callbacks run outside
 internal locks while the queue reservation protects present from reentry and close. Run traces in a
 process launched with `MTL_CAPTURE_ENABLED=1`, separately from Metal API validation.
 
@@ -483,11 +518,16 @@ zero extent and same-size restore. The hosted Windows job temporarily registers 
 manifest at a time and the pinned Khronos validation manifest in the 64-bit registry because
 the elevated loader ignores path overrides. The loader witness uses a headless instance and
 device, so it can prove the manifest, loaded driver DLL and active validation layer even when WSI
-discovery refuses. The same session then runs the [matched AppWindow comparison](../docs/CROSS-PLATFORM.md#vulkan-window-system-qualification).
+discovery refuses. The same session then runs the [matched AppWindow comparison](../docs/CROSS-PLATFORM.md#vulkan-window-system-qualification)
+on the Silk host and on the engine's SDL host. Both C++ probes link the provisioned SDL3. The engine's SDL host is the
+vendored SDL3 linked statically in `khaoz_native`, so it needs a library with the platform domain. The verified stage
+has it, and a job without a stage builds one with the GPU and platform domains for diagnostics.
 Profile qualification requires both native probes and the application comparison against the verified Product CI RID
-part. The Windows profiles also require the loader witness under the same registration. Every pinned profile must qualify.
-The artifacts include both provider receipts and the expected run record. Replay with `compare_receipts.py` and pass the
-profile, window kind, managed receipt, candidate receipt and expected run record in that order.
+part. The Windows profiles also require the loader witness under the same registration, and the log of each AppWindow
+process must name the pinned manifest. Every pinned profile must qualify.
+The artifacts include both provider receipts of each host and the expected run record. Replay with `compare_receipts.py`
+and pass the profile, window kind, managed receipt, candidate receipt and expected run record in that order. The SDL
+receipts have `-sdl` before the provider in their names and need `--host sdl`.
 
 On macOS, `khaoz_gpu_device_create_v2` can open a headless Metal device and command queue on the
 system default GPU. Its frame depth freezes at creation. Requests for native diagnostic capture or
@@ -2053,8 +2093,11 @@ test-only fixtures. Set `KhaozNativeFixturePath` to the native build directory w
 to copy the shipping library alone and leave fixture-dependent native tests in the native RID suites.
 The Render platform replays run on the child process's main thread. They load the test fixture
 built with the shipping platform objects and SDL event injectors. The offscreen presentation
-refusal also runs against the staged shipping library. The capture replay uses SDL's headless
-dummy driver, which supports relative mouse mode.
+refusal also runs against the staged shipping library. The startup refusals run with no library or against
+`khaoz_native_stale_abi_fixture`, `khaoz_native_missing_export_fixture`, `khaoz_native_diagnostics_fixture`,
+which has only the core exports, and `khaoz_native_platform_partial_fixture`, which is the platform fixture
+without its metrics export. Their provider failure control runs against `khaoz_native_platform_fixture`. The
+capture replay uses SDL's headless dummy driver, which supports relative mouse mode.
 
 List a test project in [managed-tests.txt](ci/managed-tests.txt) using one repository-relative
 project path per line. Each RID's native build runs the listed projects against its staged shipping
@@ -2154,6 +2197,8 @@ jobs builds once, runs CTest and runs registered managed tests against the stage
 CTest JUnit results must include each required case, with no skipped or failed results.
 Register filtered wrappers through `khaoz_add_doctest` with `nonempty` or an exact case count.
 Each selected optional domain declares its required CTest results in `ci/required-ctest/<domain>.txt`.
+The platform window lease rows need `gpu` and `platform` together, because the lease builds only when both
+domains are selected.
 The required GPU roster is independent of CTest registration. Both ABI and driver groups
 must contain cases, and their filters are case-sensitive. Driver-free jobs require the `gpu.Abi.` cases,
 and the staged Vulkan job requires the `gpu.Device.` and `gpu.Wait.` cases.

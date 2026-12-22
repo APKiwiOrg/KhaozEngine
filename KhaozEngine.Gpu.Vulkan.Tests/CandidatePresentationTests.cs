@@ -130,12 +130,34 @@ public sealed partial class CandidateTests
             Assert.NotEqual(0u, restored.flags & (uint)khaoz_gpu_presentation_flag.KHAOZ_GPU_PRESENTATION_DRAWABLE);
             Assert.Equal(initial.width, framebuffer.Width);
             Assert.Equal(initial.height, framebuffer.Height);
+            VerifyHostResume(device, framebuffer);
             return 0;
         }
         finally
         {
             end();
         }
+    }
+
+    static void VerifyHostResume(CppGpuDevice device, IGpuFramebuffer framebuffer)
+    {
+        const uint drawable = (uint)khaoz_gpu_presentation_flag.KHAOZ_GPU_PRESENTATION_DRAWABLE;
+        var (width, height) = (framebuffer.Width, framebuffer.Height);
+        device.ResizeSwapchain(0, 0);
+        device.Present();
+        var suspended = device.ReadPresentation();
+        Assert.Equal(0u, suspended.flags & drawable);
+
+        device.ResizeSwapchain(width, height);
+        Assert.IsAssignableFrom<IGpuWindowHostResume>(device).ResumePresentation();
+        var resumed = device.ReadPresentation();
+        Assert.Equal(drawable, resumed.flags & drawable);
+        Assert.Equal((suspended.generation + 1, suspended.presents), (resumed.generation, resumed.presents));
+
+        using var first = RecordClear(device, framebuffer);
+        device.Submit(first);
+        device.Present();
+        Assert.Equal(resumed.presents + 1, device.ReadPresentation().presents);
     }
 
     static void VerifyWindowCapture(IGpuDevice device)

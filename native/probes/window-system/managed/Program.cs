@@ -1,45 +1,12 @@
 using System;
-using System.Collections.Concurrent;
-using System.Collections.Generic;
-using System.Globalization;
-using System.Linq;
 using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan;
-using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Probes.WindowSystem;
 using KhaozEngine.Windowing;
 
 namespace KhaozEngine.Probes.VulkanWindow;
-
-sealed class SmokeReceipt(string provider)
-{
-    public string Provider { get; } = provider;
-    public string? ActualProvider { get; set; }
-    public bool Pinned { get; set; }
-    public string? WindowKind { get; set; }
-    public int WindowHandleTag { get; set; }
-    public string? Minimize { get; set; }
-    public object? MinimizeObservation { get; set; }
-    public uint Abi => LoadedNative?.Abi ?? 0;
-    public NativeImage? LoadedNative { get; set; }
-    public VulkanWindowInstanceFeatures? InstanceFeatures { get; set; }
-    public VulkanWindowDeviceFeatures? DeviceFeatures { get; set; }
-    public uint DriverVersion { get; set; }
-    public uint DriverId { get; set; }
-    public uint ApiVersion { get; set; }
-    public string? DriverUuid { get; set; }
-    public string? DeviceUuid { get; set; }
-    public uint? GraphicsQueue { get; set; }
-    public uint? PresentQueue { get; set; }
-    public bool Closed { get; set; }
-    public object? Validation { get; set; }
-    public SmokeFailure? Error { get; set; }
-    public SmokeFailure? CleanupError { get; set; }
-    public SmokeFailure? DeviceLoss { get; set; }
-    public List<CapturedFrame> Frames { get; } = [];
-}
 
 static class Program
 {
@@ -56,35 +23,20 @@ static class Program
         logger.Sinks.Add(new ConsoleSink());
         Log.Configure(logger);
         var receipt = new SmokeReceipt(args[0]);
-        var observed = new ConcurrentBag<VulkanValidationPump>();
-        VulkanValidationPump.TestPumps = observed;
         bool minimize = args[1] == "Win32";
         receipt.Minimize = minimize ? "pending" : "unavailable-in-session";
         WindowSmoke? smoke = null;
         string operation = "open";
-        VulkanValidationPump? pump = null;
-        bool layer = false;
         try
         {
-            SmokeClose close = SmokeRun.Run(Open, Exercise,
-                () => operation == "close" ? operation : smoke?.Operation ?? operation, () => pump?.TestClosed == true);
-            receipt.Closed = close.Closed;
+            SmokeClose close = new WindowSession(args[0], args[1], receipt).Run(Open, Exercise,
+                () => operation == "close" ? operation : smoke?.Operation ?? operation);
             receipt.Error = close.Error;
             receipt.CleanupError = close.CleanupError;
             receipt.DeviceLoss = close.DeviceLoss;
-            return close.ExitCode;
+            return close.ExitCode != 0 || physical || receipt.WindowHost != "sdl" ? close.ExitCode : RunSuccessor();
         }
-        finally
-        {
-            receipt.Validation = new
-            {
-                mode = pump?.Mode.ToString(),
-                layer = layer ? VulkanValidation.LayerName : null,
-                closed = pump?.TestClosed ?? false,
-                errors = pump?.ErrorCount
-            };
-            ReceiptFile.Save(args[2], receipt);
-        }
+        finally { ReceiptFile.Save(args[2], receipt); }
 
         AppWindow Open()
         {
@@ -94,68 +46,44 @@ static class Program
                 GpuBackendProviders.Register(GpuBackendKind.VulkanNative, new CppVulkanProvider(qualifyWindows: true));
             else
                 KhaozEngineVulkan.Register();
-
-            return new AppWindow("Vulkan window qualification", 320, 240, PresentMode.Vsync,
-                FrameCap.Hz(physical ? 240 : 60), GpuBackendKind.VulkanNative);
+            return OpenWindow();
         }
 
-        void Exercise(AppWindow window)
-        {
-            receipt.WindowKind = window.WindowHandleKind.ToString();
-            receipt.WindowHandleTag = (int)window.WindowHandleKind;
-            receipt.Pinned = window.BackendSelection.WasPinnedByEnvironment
-                && window.Backend == GpuBackendKind.VulkanNative;
-            switch (window.GpuDevice)
-            {
-                case VulkanGpuDevice managed:
-                    receipt.ActualProvider = "managed";
-                    var driver = managed.WindowDriver!;
-                    receipt.DeviceUuid = driver.DeviceUuid;
-                    receipt.DriverUuid = driver.DriverUuid;
-                    receipt.DriverVersion = driver.Version;
-                    receipt.DriverId = driver.DriverId;
-                    receipt.ApiVersion = driver.ApiVersion;
-                    receipt.GraphicsQueue = receipt.PresentQueue = managed.GraphicsQueueFamily;
-                    receipt.InstanceFeatures = managed.WindowInstanceFeatures;
-                    receipt.DeviceFeatures = managed.WindowDeviceFeatures;
-                    layer = managed.EnabledValidationPump is not null;
-                    break;
-                case CppGpuWindowDevice cpp:
-                    receipt.ActualProvider = "cpp";
-                    receipt.DeviceUuid = cpp.DiagnosticConfiguration.AdapterKey["uuid:".Length..];
-                    receipt.DriverVersion = uint.Parse(cpp.DiagnosticConfiguration.Driver.Split('=')[1],
-                        CultureInfo.InvariantCulture);
-                    var observation = cpp.ReadPresentationObservation();
-                    receipt.GraphicsQueue = observation.graphics_queue_family;
-                    receipt.PresentQueue = observation.present_queue_family;
-                    ReadOnlySpan<byte> driverUuid = observation.driver_uuid;
-                    receipt.DriverUuid = Convert.ToHexStringLower(driverUuid);
-                    receipt.DriverId = observation.driver_id;
-                    receipt.ApiVersion = observation.api_version;
-                    receipt.InstanceFeatures = WindowFeatures.ReadInstance(observation);
-                    receipt.DeviceFeatures = WindowFeatures.ReadDevice(observation);
-                    layer = cpp.ValidationState.Armed;
-                    break;
-            }
-            pump = observed.SingleOrDefault(p => p.TestPurpose == VulkanTestPurpose.Suite);
-            if (!receipt.Pinned || receipt.Provider != receipt.ActualProvider || receipt.WindowKind != args[1])
-                throw new InvalidOperationException("The requested provider and actual window route disagreed.");
+        AppWindow OpenWindow() => new("Vulkan window qualification", 320, 240, PresentMode.Vsync,
+            FrameCap.Hz(physical ? 240 : 60), GpuBackendKind.VulkanNative);
 
+        IGpuFence? Exercise(AppWindow window)
+        {
             ReceiptFile.Save(args[2], receipt);
             if (physical)
             {
                 operation = "physical-window";
                 Console.WriteLine("operation=physical-window");
                 new PhysicalWindowSmoke(window).Run();
+                operation = "close";
+                Console.WriteLine("operation=close");
+                ReceiptFile.Save(args[2], receipt);
+                return null;
             }
-            else
-            {
-                smoke = new(window, receipt, minimize);
-                smoke.Run();
-            }
+            smoke = WindowSmoke.Transitions(window, receipt, minimize);
+            var work = smoke.Run();
             operation = "close";
-            if (physical) Console.WriteLine("operation=close");
+            // The SDL window has to close while its work runs, so that receipt is written after the close.
+            if (work is null) ReceiptFile.Save(args[2], receipt);
+            return work;
+        }
+
+        int RunSuccessor()
+        {
             ReceiptFile.Save(args[2], receipt);
+            Console.WriteLine("operation=successor");
+            receipt.Successor = new WindowRecord();
+            SmokeClose close = new WindowSession(args[0], args[1], receipt.Successor).Run(OpenWindow,
+                window => WindowSmoke.Successor(window, receipt).Run(), () => "successor");
+            receipt.Error = close.Error is { } error ? error with { Operation = "successor" } : null;
+            receipt.CleanupError = close.CleanupError;
+            receipt.DeviceLoss = close.DeviceLoss;
+            return close.ExitCode;
         }
     }
 }

@@ -132,11 +132,13 @@ It uses the same budget as Cocoa close and leaves ownership intact. A pending co
 owner a retryable close outcome. The drain reports a latched device fault as a `MetalQueueException`.
 During window disposal, `AppWindow` saves that failure ahead of managed cleanup and reports it once
 after definitive Cocoa close returns the lease and the window is destroyed.
-`IGpuCloseDrain` represents the submitted-work drain on the M4 window lifecycle. A
-platform-owned host must supply its own lease to the presentation adapter. The borrowed
-Cocoa path instead acquires the content-view lease from the supplied `NSWindow`. Both
-lease models keep custody through a retryable close. The public Metal window path reports
-`PlatformWindowLeaseUnavailable` for a platform-owned window until it can supply that lease.
+`IGpuCloseDrain` represents the submitted-work drain on the M4 window lifecycle. An
+`AppWindow` on the SDL host passes its platform window token, and the device leases that
+window with its content view. The borrowed Cocoa path instead acquires the content-view
+lease from the supplied `NSWindow`. Both lease models keep custody through a retryable
+close. `PlatformWindowLeaseUnavailable` reports a platform window that another device
+leases, a window with no presentation handles, a call from inside a platform operation or a
+native library built without the platform domain.
 `WaitForIdle` waits for submitted render, transfer and setup commands. Definitive close also
 waits for the scheduled present buffers and drawable retirement.
 The typed presentation refusals carry the affected token when available. A stale frame includes
@@ -410,8 +412,9 @@ a host callback during that present. An unarmed boundary allows offscreen record
 Beginning a command list reserves its recording segment, and Metal allocates the command buffer
 when work needs it. An already allocated, unsubmitted buffer leaves the arm pending until a later
 boundary. When the boundary can start a trace, it claims the arm while command buffer allocation is
-reserved, because Metal captures only buffers created after capture starts. The second boundary
-waits for the scheduled present buffer before stopping and leaves any new arm pending. Run trace
+reserved, because Metal captures only buffers created after capture starts. The first boundary after a
+submitted command list waits for the scheduled present buffer before stopping and leaves any new arm
+pending. A boundary with nothing submitted since the start keeps the trace. Run trace
 checks apart from the API validation process. [Apple's programmatic capture contract](https://developer.apple.com/documentation/xcode/capturing-a-metal-workload-programmatically).
 
 
@@ -1432,6 +1435,7 @@ These backend policies use required reason enums and preserve the BCL base type,
 | `MetalBackendCreationArgumentException`, `MetalBackendCreationRefusal.ContentViewMissing` | Refuses a Cocoa window that has no content view. | `ParamName`, `WindowKind` |
 | `MetalBackendCreationUnsupportedException`, `MetalBackendCreationRefusal.MachineUnsupported` | Refuses Metal creation when the machine probe reports a missing requirement. | `MissingRequirement`, `Backend` |
 | `MetalBackendCreationStateException`, `MetalBackendCreationRefusal.NativeLayerUnavailable` | Refuses creation when a CAMetalLayer cannot be materialized. | `Detail`, `NativeClass` |
+| `MetalBackendCreationUnsupportedException`, `MetalBackendCreationRefusal.PlatformWindowLeaseUnavailable` | Refuses a platform window that cannot lease itself to a GPU device. | `WindowKind`, `Backend`, `Operation` |
 | `MetalBackendCreationStateException`, `MetalBackendCreationRefusal.PresentationTargetInUse` | Refuses a competing native Cocoa presentation open. | `WindowKind`, `Operation` |
 | `MetalBackendCreationPlatformException`, `MetalBackendCreationRefusal.NativeResourceUnavailableOnPlatform` | Refuses constructing a native Metal resource on another platform. | `ResourceKind`, `RequiredOperatingSystem` |
 | `MetalBackendCreationPlatformException`, `MetalBackendCreationRefusal.OperatingSystemUnsupported` | Refuses native Metal creation off macOS. | `CreationPath`, `RequiredOperatingSystem` |

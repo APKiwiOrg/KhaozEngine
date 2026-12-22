@@ -475,7 +475,11 @@ The `KE_WINDOW_FOCUS` run override applies to either factory.
 
 For desktop qualification, set `KE_WINDOW_PROVIDER=native` before constructing the first window.
 The switch selects the SDL3 window and input provider for the process while the game continues to read
-`InputState`. See the [native desktop provider](../KhaozEngine.Windowing/README.md#native-desktop-provider).
+`InputState`. A missing or incompatible native library throws `NativeWindowException` with reason
+`WindowPlatformFailureReason.BackendUnavailable` before a window exists. Its `BackendFailure` record gives the
+status, the runtime identifier, the expected ABI and the library's ABI. An exception from opening the GPU device
+closes the window and reaches the caller unchanged.
+See the [native desktop provider](../KhaozEngine.Windowing/README.md#native-desktop-provider).
 
 **Stock GLFW on macOS.** The keyboard part works: GLFW only calls `[NSApp activateIgnoringOtherApps]` and
 `makeKeyAndOrderFront` from the focus path that both false hints skip, leaving a plain `orderFront`, so the

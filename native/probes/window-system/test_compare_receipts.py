@@ -1,17 +1,27 @@
 import copy
 import hashlib
 import unittest
+from unittest.mock import patch
 
-from compare_receipts import compare
+from compare_receipts import compare, qualify
 
 
-def receipt(provider):
-    return {
+def frame(generation, phase, width, height, vsync, rgba):
+    return {"phase": phase, "width": width, "height": height, "vsync": vsync,
+            "present": "accepted", "driverResult": 0, "presentMode": 2, "supportedPresentModes": [2],
+            "generation": generation, "rowPitch": width * 4, "order": "BGRA", "rgba": rgba,
+            "digest": hashlib.sha256(bytes.fromhex(rgba) * (width * height)).hexdigest(), "uniform": True}
+
+
+def receipt(provider, host="silk"):
+    row = {
         "provider": provider,
         "actualProvider": provider,
         "pinned": True,
         "windowKind": "X11",
         "windowHandleTag": 2,
+        "windowHost": host,
+        "windowRoute": "platform-window" if (host, provider) == ("sdl", "cpp") else "borrowed-handles",
         "profile": "linux-arm64-x11",
         "session": "same-session",
         "commit": "f" * 40,
@@ -40,16 +50,29 @@ def receipt(provider):
         "minimize": "unavailable-in-session",
         "error": None,
         "frames": [
-            {"phase": phase, "width": width, "height": height, "vsync": vsync,
-             "present": "accepted", "driverResult": 0, "presentMode": 2, "supportedPresentModes": [2], "generation": generation, "rowPitch": width * 4, "order": "BGRA", "rgba": rgba,
-             "digest": hashlib.sha256(bytes.fromhex(rgba) * (width * height)).hexdigest(), "uniform": True}
-            for generation, phase, width, height, vsync, rgba in [
-                (1, "initial", 320, 240, True, "ff0000ff"),
-                (2, "resized", 480, 360, True, "0000ffff"),
-                (3, "restored", 320, 240, True, "ff0000ff"),
-                (4, "immediate", 320, 240, False, "0000ffff")]
+            frame(1, "initial", 320, 240, True, "ff0000ff"),
+            frame(2, "resized", 480, 360, True, "0000ffff"),
+            frame(3, "restored", 320, 240, True, "ff0000ff"),
+            frame(4, "immediate", 320, 240, False, "0000ffff"),
         ],
     }
+    if host == "sdl":
+        row.update(windowGone=True, lastPresent={"presents": 1, "driverResult": 0, "submissionFinished": True},
+                   closingWork={"finishedAtClose": False, "closeMilliseconds": 250.5})
+        shared = ("actualProvider", "pinned", "windowKind", "windowHandleTag", "windowHost", "windowRoute",
+                  "windowGone", "lastPresent", "closingWork", "closed", "validation")
+        row["successor"] = copy.deepcopy({key: row[key] for key in shared})
+        row["successor"]["frames"] = [frame(1, "successor", 320, 240, True, "0000ffff")]
+        if provider == "cpp":
+            row["generationCosts"] = [{"step": step, "generations": int(step != "idle"), "frames": 30}
+                                      for step in ("initial", "resized", "restored", "idle", "immediate")]
+    return row
+
+
+def run_record(row):
+    expected = copy.deepcopy({key: row[key] for key in
+                              ("commit", "nativeInputs", "abi", "profile", "session", "os", "compositor", "artifacts")})
+    return dict(expected, stage=stage(expected, "linux-arm64"))
 
 
 def stage(expected, rid):
@@ -65,10 +88,7 @@ class ComparisonTests(unittest.TestCase):
         self.control = receipt("managed")
         self.candidate = receipt("cpp")
         self.candidate["deviceFeatures"]["presentFence"] = "VK_EXT_swapchain_maintenance1"
-        self.expected = {key: self.control[key] for key in
-                         ("commit", "nativeInputs", "abi", "profile", "session", "os", "compositor", "artifacts")}
-        self.expected = copy.deepcopy(self.expected)
-        self.expected["stage"] = stage(self.expected, "linux-arm64")
+        self.expected = run_record(self.control)
 
     def check(self, candidate):
         return compare(self.control, candidate, "linux-arm64-x11", "X11", False, self.expected)
@@ -156,6 +176,8 @@ class ComparisonTests(unittest.TestCase):
             row["loadedNative"]["rid"] = "win-x64"
             row["instanceFeatures"]["surfaceExtension"] = "VK_KHR_win32_surface"
         self.assertEqual(compare(self.control, self.candidate, "win32-lavapipe", "Win32", True, self.expected), [])
+        sized = dict(self.candidate, minimizeObservation={"width": 320, "height": 240, "renderSuppressed": True})
+        self.assertEqual(compare(self.control, sized, "win32-lavapipe", "Win32", True, self.expected), [])
         missing_minimize = dict(self.candidate, minimizeObservation=None)
         self.assertEqual(compare(self.control, missing_minimize, "win32-lavapipe", "Win32", True, self.expected), ["cpp:minimize"])
         missing_restore = dict(self.candidate, frames=self.candidate["frames"][:-1])
@@ -237,6 +259,120 @@ class ComparisonTests(unittest.TestCase):
                 failures = compare(managed, cpp, "linux-arm64-x11", "X11", False, self.expected)
                 self.assertIn(f"{provider}:resized", failures)
                 self.assertIn(f"{other}:validation", failures)
+
+
+class SdlHostTests(unittest.TestCase):
+    def setUp(self):
+        self.pair = {provider: receipt(provider, "sdl") for provider in ("managed", "cpp")}
+        self.expected = run_record(self.pair["managed"])
+
+    def check(self, host="sdl"):
+        return compare(self.pair["managed"], self.pair["cpp"], "linux-arm64-x11", "X11", False, self.expected, host)
+
+    def assert_each_breaks(self, provider, target, cases):
+        """Break one fact at a time and require exactly the named refusal."""
+        for rule, key, value in cases:
+            with self.subTest(provider=provider, rule=rule, field=key, value=value):
+                self.assertEqual(self.check(), [])
+                with patch.dict(target, {key: value}):
+                    self.assertEqual(self.check(), [f"{provider}:{rule}"])
+
+    def test_a_pair_qualifies_only_on_the_host_it_ran_on(self):
+        self.assertEqual(self.check(), [])
+        self.assertEqual(self.check("silk"), ["managed:window-host", "cpp:window-host", "cpp:window-route"])
+        silk = [receipt(provider) for provider in ("managed", "cpp")]
+        self.assertEqual(compare(*silk, "linux-arm64-x11", "X11", False, self.expected), [])
+        failures = compare(*silk, "linux-arm64-x11", "X11", False, self.expected, "sdl")
+        for refusal in ("managed:window-host", "cpp:window-host", "cpp:window-route", "cpp:successor"):
+            self.assertIn(refusal, failures)
+
+    def test_host_and_route_come_from_the_receipt(self):
+        for provider, wrong_route in (("managed", "platform-window"), ("cpp", "borrowed-handles")):
+            cases = [("window-host", "windowHost", "silk"), ("window-host", "windowHost", None),
+                     ("window-route", "windowRoute", wrong_route), ("window-route", "windowRoute", None)]
+            self.assert_each_breaks(provider, self.pair[provider], cases)
+
+    def test_close_starts_with_unfinished_work_and_leaves_no_window(self):
+        cases = [("window-gone", "windowGone", False), ("window-gone", "windowGone", None),
+                 ("last-present", "lastPresent", None),
+                 ("last-present", "lastPresent", {"presents": 0, "driverResult": 0}),
+                 ("last-present", "lastPresent", {"presents": 1, "driverResult": -1000001004}),
+                 ("pending-close", "closingWork", None), ("pending-close", "closingWork", {}),
+                 ("pending-close", "closingWork", {"finishedAtClose": None}),
+                 ("pending-close", "closingWork", {"finishedAtClose": True})]
+        for provider, row in self.pair.items():
+            self.assert_each_breaks(provider, row, cases)
+            row["lastPresent"]["submissionFinished"] = False
+            self.assertEqual(self.check(), [])
+
+    def test_a_fresh_window_must_present_and_close(self):
+        for provider, row in self.pair.items():
+            self.assert_each_breaks(provider, row, [("successor", "successor", None)])
+            window = row["successor"]
+            dirty = dict(window["validation"], errors=1)
+            self.assert_each_breaks(provider, window, [
+                ("successor:provider", "pinned", False), ("successor:window", "windowKind", "Wayland"),
+                ("successor:window-host", "windowHost", "silk"), ("successor:validation", "validation", dirty),
+                ("successor:close", "closed", False), ("successor:window-gone", "windowGone", False),
+                ("successor:last-present", "lastPresent", None),
+                ("successor:pending-close", "closingWork", {"finishedAtClose": True}),
+                ("successor:roster", "frames", [])])
+            self.assert_each_breaks(provider, window["frames"][0], [
+                ("successor:capture", "digest", "c" * 64), ("successor:present", "present", "missing"),
+                ("successor:transition", "width", 480), ("successor:generation", "generation", 0)])
+
+    def test_each_step_costs_what_the_lease_promises(self):
+        costs = {row["step"]: row for row in self.pair["cpp"]["generationCosts"]}
+        for step, row in costs.items():
+            refused = {"idle": [1], "immediate": [0, 2]}.get(step, [0, 3])
+            cases = [("generations", value) for value in (*refused, None)] + [("frames", 29)]
+            self.assert_each_breaks("cpp", row, [(f"generation-cost:{step}", key, value) for key, value in cases])
+        self.assert_each_breaks("cpp", self.pair["cpp"], [
+            ("generation-costs", "generationCosts", value) for value in (None, list(costs.values())[:-1])])
+        for step in ("initial", "resized", "restored"):
+            costs[step]["generations"] = 2
+        self.assertEqual(self.check(), [])
+
+    def test_win32_restore_from_minimized_has_its_own_cost(self):
+        for provider, row in self.pair.items():
+            row.update(profile="win32-lavapipe", windowKind="Win32", windowHandleTag=1, minimize="observed",
+                       minimizeObservation={"width": 0, "height": 0, "renderSuppressed": True})
+            row["successor"].update(windowKind="Win32", windowHandleTag=1)
+            row["loadedNative"]["rid"] = "win-x64"
+            row["instanceFeatures"]["surfaceExtension"] = "VK_KHR_win32_surface"
+            row["frames"].append(frame(5, "unminimized", 320, 240, False, "ff0000ff"))
+        self.expected.update(profile="win32-lavapipe", stage=stage(self.expected, "win-x64"))
+
+        def check():
+            return compare(self.pair["managed"], self.pair["cpp"], "win32-lavapipe", "Win32", True, self.expected, "sdl")
+
+        self.assertEqual(check(), ["cpp:generation-costs"])
+        self.pair["cpp"]["generationCosts"].append({"step": "unminimized", "generations": 1, "frames": 30})
+        self.assertEqual(check(), [])
+        for provider, row in self.pair.items():
+            observed = row["minimizeObservation"]
+            for key in ("width", "height"):
+                with self.subTest(provider=provider, dimension=key):
+                    row["minimizeObservation"] = dict(observed, **{key: 1})
+                    self.assertEqual(check(), [f"{provider}:minimize"])
+            row["minimizeObservation"] = observed
+
+    def test_a_profile_needs_both_pairs(self):
+        rows = {(host, provider): receipt(provider, host) for host in ("silk", "sdl") for provider in ("managed", "cpp")}
+
+        def failures():
+            return qualify(lambda host, provider: rows[host, provider], "linux-arm64-x11", "X11", self.expected)
+
+        self.assertEqual(failures(), {"silk": [], "sdl": []})
+        for key in rows:
+            for broken in ({"provider": key[1], "error": {"operation": "open", "type": "missing-receipt"}},
+                           dict(rows[key], processExit="timeout")):
+                with self.subTest(run=key, broken=broken.get("processExit")):
+                    whole, rows[key] = rows[key], broken
+                    result = failures()
+                    self.assertTrue(result.pop(key[0]))
+                    self.assertEqual(list(result.values()), [[]])
+                    rows[key] = whole
 
 
 if __name__ == "__main__":

@@ -304,6 +304,8 @@ public sealed class MetalWindowCaptureGpuTests
             Assert.False(GpuFrameCapture.IsArmed);
             Assert.False(host.TraceActiveAtPresent());
             Assert.Equal(enabled, TraceActive());
+            device.Present();
+            Assert.Equal(enabled, TraceActive());
 
             commands.Begin();
             commands.CopyBuffer(staging, 0, destination, 0, 16);
@@ -323,6 +325,15 @@ public sealed class MetalWindowCaptureGpuTests
                 Assert.True(GpuFrameCapture.TryConsume(out string remaining));
                 Assert.Equal(next, remaining);
             }
+        });
+        RunTraceCase((path, enabled) =>
+        {
+            GpuFrameCapture.ArmNext(path);
+            device.Present();
+            device.Present();
+            Assert.Equal(enabled, TraceActive());
+            device.Dispose();
+            Assert.False(TraceActive());
         });
     }
 

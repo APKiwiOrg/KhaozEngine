@@ -63,6 +63,7 @@ TILE_LANDED = (
     (15100, 15105),
     (16001, 16008),
     (16100, 16114),
+    (16200, 16209),
 )
 TILE_COMPANIONS = {
     "managed": {
@@ -101,6 +102,9 @@ TILE_COMPANIONS = {
         "mapCopy": "TileMapParityTests.CopiesKeepTheLiveKeyOrderAndFlagsAfterLaterPatchesAndTeardown",
         "farWall": "TileMovementParityTests.DestinationWallStopsAnOtherwiseOpenStep",
         "everyFlag": "TileMovementParityTests.EachFlagNearABodyAnswersAsTheLiveMap",
+        "hiddenGround": "TileBakeParityTests.FullBakeRetainsHiddenGroundAndDropsSpill",
+        "liveBake": "TileBakeParityTests.EveryKindAndTurnAlongTheSeamsMatchesTheLiveBake",
+        "failedBake": "TileBakeParityTests.FailedBakesNameTheirRegionAndLeaveTheWorldReadable",
     },
     "native": {
         "scope": "TilesPatch",
@@ -114,6 +118,7 @@ TILE_COMPANIONS = {
         "mesh": "TilesMesh",
         "map": "TilesMapAbi",
         "movement": "TilesMovement",
+        "bake": "TilesBake",
     },
 }
 TILE_REPLAY_INPUTS = ("nativeInput", "liveCanonical", "liveInput")

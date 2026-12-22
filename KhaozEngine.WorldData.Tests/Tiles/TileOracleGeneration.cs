@@ -344,6 +344,29 @@ public sealed class TileOracleGeneration
                     "ArgumentOutOfRangeException -> fields 900 and 901, EdgeFlag message left out",
                 },
             },
+            bakeOracle = new
+            {
+                sources = SourceInventory.Sources.Where(pin => SourceInventory.MovementSources.Contains(pin) ||
+                    SourceInventory.CollisionSources.Contains(pin) ||
+                    pin.Path.EndsWith("/TileWorldCatalogs.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileObject.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileWorldDocument.Tiles.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileCoords.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileLayers.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileRegion.cs", StringComparison.Ordinal))
+                    .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+                substitutions = new[]
+                {
+                    "Command payload -> the worlds of the cell steps, each with its archetypes and the objects of each region, then one mode per bake",
+                    "TileCollisionMap -> the mapOracle dictionary and writes, its Or plane refusal left out behind the plane checks before it",
+                    "GetUnderlay and GetSettings -> the frozen copies in cellsOracle, groundBlocked callback left out",
+                    "TileObject -> five words or null, TileObjectArchetype -> Archetype, ids -> one UTF-16 unit, 0 empty and -1 null",
+                    "TileDirection -> u8, TileCollisionFlags -> raw bits, TileRect -> Rect, (dx, dz) and corner tuples -> Offset and Corner",
+                    "Result map -> runs of equal flags per region in key order, EnsureRegion calls -> add operations in call order",
+                    "ArgumentOutOfRange, IndexOutOfRange, NullReference and InvalidOperation exceptions -> fields 900 and 901",
+                },
+            },
             publicationContract = new
             {
                 sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||
@@ -411,6 +434,9 @@ public sealed class TileOracleGeneration
                     mapCopy = "TileMapParityTests.CopiesKeepTheLiveKeyOrderAndFlagsAfterLaterPatchesAndTeardown",
                     farWall = "TileMovementParityTests.DestinationWallStopsAnOtherwiseOpenStep",
                     everyFlag = "TileMovementParityTests.EachFlagNearABodyAnswersAsTheLiveMap",
+                    hiddenGround = "TileBakeParityTests.FullBakeRetainsHiddenGroundAndDropsSpill",
+                    liveBake = "TileBakeParityTests.EveryKindAndTurnAlongTheSeamsMatchesTheLiveBake",
+                    failedBake = "TileBakeParityTests.FailedBakesNameTheirRegionAndLeaveTheWorldReadable",
                 },
                 native = new
                 {
@@ -419,6 +445,7 @@ public sealed class TileOracleGeneration
                     lattice = "TilesLattice", cells = "TilesCells", mesh = "TilesMesh",
                     map = "TilesMapAbi",
                     movement = "TilesMovement",
+                    bake = "TilesBake",
                 },
             },
             residencyCanonical = new[] { ResidencyOracle.Canonical(1), ResidencyOracle.Canonical(9) },

@@ -214,6 +214,45 @@ public sealed unsafe class TileLayoutTests
             (nameof(khaoz_tiles_map_counts.keys_required), 8),
             (nameof(khaoz_tiles_map_counts.flags_written), 12),
             (nameof(khaoz_tiles_map_counts.flags_required), 16));
+        CheckLayout<khaoz_tiles_tile_rect>(16, 4,
+            (nameof(khaoz_tiles_tile_rect.x), 0),
+            (nameof(khaoz_tiles_tile_rect.z), 4),
+            (nameof(khaoz_tiles_tile_rect.width), 8),
+            (nameof(khaoz_tiles_tile_rect.height), 12));
+        CheckLayout<khaoz_tiles_collision_request>(64, 8,
+            (nameof(khaoz_tiles_collision_request.byte_size), 0),
+            (nameof(khaoz_tiles_collision_request.abi_version), 4),
+            (nameof(khaoz_tiles_collision_request.prior_map), 8),
+            (nameof(khaoz_tiles_collision_request.prior_context), 16),
+            (nameof(khaoz_tiles_collision_request.dirty), 40),
+            (nameof(khaoz_tiles_collision_request.plane), 56),
+            (nameof(khaoz_tiles_collision_request.mode), 60),
+            (nameof(khaoz_tiles_collision_request.reserved), 61));
+        CheckLayout<khaoz_tiles_collision_region>(16, 4,
+            (nameof(khaoz_tiles_collision_region.key), 0),
+            (nameof(khaoz_tiles_collision_region.flag_offset), 8),
+            (nameof(khaoz_tiles_collision_region.flag_count), 12));
+        CheckLayout<khaoz_tiles_collision_operation>(12, 4,
+            (nameof(khaoz_tiles_collision_operation.key), 0),
+            (nameof(khaoz_tiles_collision_operation.action), 8),
+            (nameof(khaoz_tiles_collision_operation.reserved), 9));
+        CheckLayout<khaoz_tiles_collision_buffers>(40, 8,
+            (nameof(khaoz_tiles_collision_buffers.regions), 0),
+            (nameof(khaoz_tiles_collision_buffers.flags), 8),
+            (nameof(khaoz_tiles_collision_buffers.operations), 16),
+            (nameof(khaoz_tiles_collision_buffers.region_capacity), 24),
+            (nameof(khaoz_tiles_collision_buffers.flag_capacity), 28),
+            (nameof(khaoz_tiles_collision_buffers.operation_capacity), 32),
+            (nameof(khaoz_tiles_collision_buffers.reserved), 36));
+        CheckLayout<khaoz_tiles_collision_counts>(28, 4,
+            (nameof(khaoz_tiles_collision_counts.plane_count), 0),
+            (nameof(khaoz_tiles_collision_counts.regions_written), 4),
+            (nameof(khaoz_tiles_collision_counts.regions_required), 8),
+            (nameof(khaoz_tiles_collision_counts.flags_written), 12),
+            (nameof(khaoz_tiles_collision_counts.flags_required), 16),
+            (nameof(khaoz_tiles_collision_counts.operations_written), 20),
+            (nameof(khaoz_tiles_collision_counts.operations_required), 24));
+        CheckVocabulary<khaoz_tiles_collision_mode>(2, "ffb7cee27fedcf1bce6e9b970bc3d468a32562b796a433be76efe3b6934d3a49");
         CheckVocabulary<khaoz_tiles_outcome_kind>(5, "b1574bb1c0c57190e26f295c99073b22fbf3dd23c6dd3f5158108e3d7ffb878b");
         CheckVocabulary<khaoz_tiles_outcome_parameter>(9, "6033aa164c1f40b5a9b93b0f6449f8f470511efa74b18d88a332672235824950");
         CheckVocabulary<khaoz_tiles_outcome_field>(10, "6494f4980ed5c1987b56ebd8f42032e46c058176c6f0f96a0644443ae1230479");

@@ -1,4 +1,5 @@
 khaoz_tiles_apply_patch
+khaoz_tiles_bake_collision
 khaoz_tiles_begin_catalog
 khaoz_tiles_can_stand
 khaoz_tiles_can_step
@@ -12,6 +13,7 @@ khaoz_tiles_is_drawable
 khaoz_tiles_lattice_position
 khaoz_tiles_load_catalog_source
 khaoz_tiles_patch_collision_map
+khaoz_tiles_read_collision
 khaoz_tiles_read_corner
 khaoz_tiles_read_ground_mesh
 khaoz_tiles_read_identity
@@ -20,6 +22,7 @@ khaoz_tiles_read_map
 khaoz_tiles_read_original_region
 khaoz_tiles_read_refusal
 khaoz_tiles_read_region
+khaoz_tiles_release_collision
 khaoz_tiles_release_refusal
 khaoz_tiles_sample_bilinear
 khaoz_tiles_set_canonical

@@ -189,28 +189,30 @@ internal static class CellsOracle
     internal static Cells[] Worlds(in TileCommand input, ref int at)
     {
         var worlds = new Cells[Next(input, ref at)];
-        for (int i = 0; i < worlds.Length; i++)
-        {
-            int planeCount = Next(input, ref at);
-            float planeHeight = Real(input, ref at), tileSize = Real(input, ref at);
-            var regions = new Region[Next(input, ref at)];
-            var ground = new Ground[regions.Length][];
-            for (int region = 0; region < regions.Length; region++)
-            {
-                Key coord = Coord(input, ref at);
-                var heights = new Layers[Next(input, ref at)];
-                ground[region] = new Ground[heights.Length];
-                for (int plane = 0; plane < heights.Length; plane++)
-                {
-                    heights[plane] = new(Centimetres(Values(input, ref at)), -1);
-                    ground[region][plane] = new(Values(input, ref at), Values(input, ref at), Values(input, ref at),
-                        Values(input, ref at), Values(input, ref at));
-                }
-                regions[region] = new(coord, heights);
-            }
-            worlds[i] = new(new(planeCount, planeHeight, tileSize, new Key[0], regions), ground);
-        }
+        for (int i = 0; i < worlds.Length; i++) worlds[i] = ReadWorld(input, ref at);
         return worlds;
+    }
+
+    internal static Cells ReadWorld(in TileCommand input, ref int at)
+    {
+        int planeCount = Next(input, ref at);
+        float planeHeight = Real(input, ref at), tileSize = Real(input, ref at);
+        var regions = new Region[Next(input, ref at)];
+        var ground = new Ground[regions.Length][];
+        for (int region = 0; region < regions.Length; region++)
+        {
+            Key coord = Coord(input, ref at);
+            var heights = new Layers[Next(input, ref at)];
+            ground[region] = new Ground[heights.Length];
+            for (int plane = 0; plane < heights.Length; plane++)
+            {
+                heights[plane] = new(Centimetres(Values(input, ref at)), -1);
+                ground[region][plane] = new(Values(input, ref at), Values(input, ref at), Values(input, ref at),
+                    Values(input, ref at), Values(input, ref at));
+            }
+            regions[region] = new(coord, heights);
+        }
+        return new(new(planeCount, planeHeight, tileSize, new Key[0], regions), ground);
     }
 
     private static int[]? Values(in TileCommand input, ref int at)
@@ -322,7 +324,7 @@ internal static class CellsOracle
     private static int ValueAt(int[]? layer, int x, int z) =>
         layer is null ? 0 : layer[FloorMod(z, Size) * Size + FloorMod(x, Size)];
 
-    private static int GetUnderlay(Cells world, int x, int z, int plane) => ValueAt(PlaneAt(world, x, z, plane).Underlay, x, z);
+    internal static int GetUnderlay(Cells world, int x, int z, int plane) => ValueAt(PlaneAt(world, x, z, plane).Underlay, x, z);
 
     private static int GetOverlay(Cells world, int x, int z, int plane) => ValueAt(PlaneAt(world, x, z, plane).Overlay, x, z);
 
@@ -330,7 +332,7 @@ internal static class CellsOracle
 
     private static int GetOverlayRotation(Cells world, int x, int z, int plane) => ValueAt(PlaneAt(world, x, z, plane).Rotation, x, z);
 
-    private static int GetSettings(Cells world, int x, int z, int plane) => ValueAt(PlaneAt(world, x, z, plane).Settings, x, z);
+    internal static int GetSettings(Cells world, int x, int z, int plane) => ValueAt(PlaneAt(world, x, z, plane).Settings, x, z);
 
     private static bool IsDrawable(Cells world, int x, int z, int plane) =>
         GetUnderlay(world, x, z, plane) != 0 && (GetSettings(world, x, z, plane) & NoDraw) == 0;

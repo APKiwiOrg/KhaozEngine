@@ -788,6 +788,64 @@ typedef struct khaoz_tiles_map_counts {
     uint32_t flags_required;
 } khaoz_tiles_map_counts;
 
+typedef struct khaoz_tiles_tile_rect {
+    int32_t x;
+    int32_t z;
+    int32_t width;
+    int32_t height;
+} khaoz_tiles_tile_rect;
+
+/* A full bake derives every region from the world alone. An incremental one starts from a prior flag map. */
+enum khaoz_tiles_collision_mode { KHAOZ_TILES_COLLISION_FULL = 0, KHAOZ_TILES_COLLISION_INCREMENTAL = 1 };
+
+/* Only an incremental request uses the prior map, its context, the dirty rectangle and the plane. They are zero in a */
+/* full one. */
+typedef struct khaoz_tiles_collision_request {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    khaoz_worldstore_token prior_map;
+    khaoz_tiles_read_context prior_context;
+    khaoz_tiles_tile_rect dirty;
+    int32_t plane;
+    uint8_t mode;
+    uint8_t reserved[3];
+} khaoz_tiles_collision_request;
+
+/* The flags of one region in the flat array, by plane, then Z, then X. */
+typedef struct khaoz_tiles_collision_region {
+    khaoz_tiles_region_coord key;
+    uint32_t flag_offset;
+    uint32_t flag_count;
+} khaoz_tiles_collision_region;
+
+/* One change to the region dictionary of the managed map. KHAOZ_TILES_UPSERT adds a region, and KHAOZ_TILES_REMOVE */
+/* drops one. */
+typedef struct khaoz_tiles_collision_operation {
+    khaoz_tiles_region_coord key;
+    uint8_t action;
+    uint8_t reserved[3];
+} khaoz_tiles_collision_operation;
+
+typedef struct khaoz_tiles_collision_buffers {
+    khaoz_tiles_collision_region* regions;
+    uint16_t* flags;
+    khaoz_tiles_collision_operation* operations;
+    uint32_t region_capacity;
+    uint32_t flag_capacity;
+    uint32_t operation_capacity;
+    uint32_t reserved;
+} khaoz_tiles_collision_buffers;
+
+typedef struct khaoz_tiles_collision_counts {
+    int32_t plane_count;
+    uint32_t regions_written;
+    uint32_t regions_required;
+    uint32_t flags_written;
+    uint32_t flags_required;
+    uint32_t operations_written;
+    uint32_t operations_required;
+} khaoz_tiles_collision_counts;
+
 /* Append decoded UTF-8 in ordinal order. A failed append requires another begin, including for an empty set. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_begin_catalog(khaoz_worldstore_token document, uint32_t source_count,
                                                             khaoz_tiles_publication_info* info,
@@ -903,6 +961,21 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_ground_mesh(
     khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, khaoz_tiles_region_coord region,
     int32_t plane, const khaoz_tiles_mesh_buffers* buffers, khaoz_tiles_mesh_counts* counts,
     khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+
+/* Bakes the ground of every resident region, then every object, with the exact catalog of the context. The result is */
+/* a handle that needs neither the lease nor the document. It is zero after a refusal, an outcome or an error. */
+/* An incremental request is not supported yet. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_bake_collision(
+    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_collision_request* request,
+    khaoz_worldstore_token* result, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+/* Copies the regions in map order, their flags and the operations in the order they were made. A short array reports */
+/* every required count and leaves all three arrays as they are. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_collision(khaoz_worldstore_token result,
+                                                             const khaoz_tiles_collision_buffers* buffers,
+                                                             khaoz_tiles_collision_counts* counts,
+                                                             khaoz_tiles_refusal* refusal);
+/* Release each result once. A read that has already found the result still finishes. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_release_collision(khaoz_worldstore_token result);
 
 /* Hashes exactly count bytes of borrowed input. A disjoint digest is cleared on a transport error. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_hash_bytes(const khaoz_tiles_byte_view* input,

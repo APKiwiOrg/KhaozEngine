@@ -15,7 +15,8 @@ internal static class TileWorldReplay
     internal delegate List<TileRow> Answers(in TileNativeRead read, TileWorldDocument? live);
 
     /// <summary>Answers every query against the live document at once, then again on each world after the later ones are published.</summary>
-    internal static TileRowFrame Run<TWorld>(TileCommand command, TWorld[] worlds, Action<TileWorldDocument, TWorld> apply, Answers answer)
+    internal static TileRowFrame Run<TWorld>(TileCommand command, TWorld[] worlds, Action<TileWorldDocument, TWorld> apply, Answers answer,
+        Func<TileWorldCatalogs>? catalogs = null)
     {
         var rows = new List<TileRow>[worlds.Length];
         var document = new TileWorldDocument();
@@ -27,7 +28,7 @@ internal static class TileWorldReplay
         {
             if (world == worlds.Length) return;
             apply(document, worlds[world]);
-            using var read = Read(document, null);
+            using var read = Read(document, catalogs?.Invoke());
             Assert.NotEmpty(answer(read, document));
             Publish(world + 1);
             rows[world] = answer(read, live: null);

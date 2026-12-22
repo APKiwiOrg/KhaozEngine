@@ -6142,7 +6142,7 @@
       "step": 16100,
       "opcode": 17,
       "operation": "can-step",
-      "case": "west-1x1-open-own-wall-mirror-wall-blocked-target-every-other-bit-with-blocked-origin-2x2-open-cross-wall-behind-lane-wall-ahead-its-mirror-lane-wall-behind-then-absent-region-open-limit-wrap-and-walled-limit-wrap-on-plane-1",
+      "case": "west-1x1-open-own-wall-mirror-wall-blocked-target-every-other-bit-with-blocked-origin-2x2-open-own-cross-wall-behind-lane-wall-ahead-its-mirror-lane-wall-behind-from-both-sides-then-absent-region-open-limit-wrap-and-mirror-walled-limit-wrap-on-plane-1",
       "pair": "-",
       "phase": "control",
       "executingSides": [
@@ -6156,7 +6156,7 @@
       "step": 16101,
       "opcode": 17,
       "operation": "can-step",
-      "case": "east-1x1-open-own-wall-mirror-wall-blocked-target-every-other-bit-with-blocked-origin-2x2-open-cross-wall-behind-lane-wall-ahead-its-mirror-lane-wall-behind-then-absent-region-open-limit-wrap-and-walled-limit-wrap-on-plane-1",
+      "case": "east-1x1-open-own-wall-mirror-wall-blocked-target-every-other-bit-with-blocked-origin-2x2-open-own-cross-wall-behind-lane-wall-ahead-its-mirror-lane-wall-behind-from-both-sides-then-absent-region-open-limit-wrap-and-mirror-walled-limit-wrap-on-plane-1",
       "pair": "-",
       "phase": "control",
       "executingSides": [
@@ -6170,7 +6170,7 @@
       "step": 16102,
       "opcode": 17,
       "operation": "can-step",
-      "case": "south-1x1-open-own-wall-mirror-wall-blocked-target-every-other-bit-with-blocked-origin-2x2-open-cross-wall-behind-lane-wall-ahead-its-mirror-lane-wall-behind-then-absent-region-open-limit-wrap-and-walled-limit-wrap-on-plane-1",
+      "case": "south-1x1-open-own-wall-mirror-wall-blocked-target-every-other-bit-with-blocked-origin-2x2-open-own-cross-wall-behind-lane-wall-ahead-its-mirror-lane-wall-behind-from-both-sides-then-absent-region-open-limit-wrap-and-mirror-walled-limit-wrap-on-plane-1",
       "pair": "-",
       "phase": "control",
       "executingSides": [
@@ -6184,7 +6184,7 @@
       "step": 16103,
       "opcode": 17,
       "operation": "can-step",
-      "case": "north-1x1-open-own-wall-mirror-wall-blocked-target-every-other-bit-with-blocked-origin-2x2-open-cross-wall-behind-lane-wall-ahead-its-mirror-lane-wall-behind-then-absent-region-open-limit-wrap-and-walled-limit-wrap-on-plane-1",
+      "case": "north-1x1-open-own-wall-mirror-wall-blocked-target-every-other-bit-with-blocked-origin-2x2-open-own-cross-wall-behind-lane-wall-ahead-its-mirror-lane-wall-behind-from-both-sides-then-absent-region-open-limit-wrap-and-mirror-walled-limit-wrap-on-plane-1",
       "pair": "-",
       "phase": "control",
       "executingSides": [
@@ -6198,7 +6198,7 @@
       "step": 16104,
       "opcode": 17,
       "operation": "can-step",
-      "case": "southwest-1x1-open-own-corner-mirror-corner-own-and-mirror-wall-of-each-leg-blocked-target-and-both-sides-every-other-bit-with-blocked-origin-2x2-open-own-corner-under-last-tile-then-absent-regions-open-limit-wrap-and-cornered-limit-wrap-on-plane-1",
+      "case": "southwest-1x1-open-own-corner-mirror-corner-own-and-mirror-wall-of-each-leg-blocked-target-and-both-sides-every-other-bit-with-blocked-origin-2x2-open-own-corner-under-last-tile-then-absent-regions-open-limit-wrap-and-mirror-cornered-limit-wrap-on-plane-1",
       "pair": "-",
       "phase": "control",
       "executingSides": [
@@ -6212,7 +6212,7 @@
       "step": 16105,
       "opcode": 17,
       "operation": "can-step",
-      "case": "southeast-1x1-open-own-corner-mirror-corner-own-and-mirror-wall-of-each-leg-blocked-target-and-both-sides-every-other-bit-with-blocked-origin-2x2-open-own-corner-under-last-tile-then-absent-regions-open-limit-wrap-and-cornered-limit-wrap-on-plane-1",
+      "case": "southeast-1x1-open-own-corner-mirror-corner-own-and-mirror-wall-of-each-leg-blocked-target-and-both-sides-every-other-bit-with-blocked-origin-2x2-open-own-corner-under-last-tile-then-absent-regions-open-limit-wrap-and-mirror-cornered-limit-wrap-on-plane-1",
       "pair": "-",
       "phase": "control",
       "executingSides": [
@@ -6226,7 +6226,7 @@
       "step": 16106,
       "opcode": 17,
       "operation": "can-step",
-      "case": "northwest-1x1-open-own-corner-mirror-corner-own-and-mirror-wall-of-each-leg-blocked-target-and-both-sides-every-other-bit-with-blocked-origin-2x2-open-own-corner-under-last-tile-then-absent-regions-open-limit-wrap-and-cornered-limit-wrap-on-plane-1",
+      "case": "northwest-1x1-open-own-corner-mirror-corner-own-and-mirror-wall-of-each-leg-blocked-target-and-both-sides-every-other-bit-with-blocked-origin-2x2-open-own-corner-under-last-tile-then-absent-regions-open-limit-wrap-and-mirror-cornered-limit-wrap-on-plane-1",
       "pair": "-",
       "phase": "control",
       "executingSides": [
@@ -6240,7 +6240,7 @@
       "step": 16107,
       "opcode": 17,
       "operation": "can-step",
-      "case": "northeast-1x1-open-own-corner-mirror-corner-own-and-mirror-wall-of-each-leg-blocked-target-and-both-sides-every-other-bit-with-blocked-origin-2x2-open-own-corner-under-last-tile-then-absent-regions-open-limit-wrap-and-cornered-limit-wrap-on-plane-1",
+      "case": "northeast-1x1-open-own-corner-mirror-corner-own-and-mirror-wall-of-each-leg-blocked-target-and-both-sides-every-other-bit-with-blocked-origin-2x2-open-own-corner-under-last-tile-then-absent-regions-open-limit-wrap-and-mirror-cornered-limit-wrap-on-plane-1",
       "pair": "-",
       "phase": "control",
       "executingSides": [
@@ -6282,7 +6282,7 @@
       "step": 16110,
       "opcode": 17,
       "operation": "can-step",
-      "case": "directions-8-and-255-on-a-clear-tile-and-8-on-absent-and-plane-minus-1-then-both-with-sizes-0-and-minus-1-then-northeast-at-sizes-1-and-2",
+      "case": "direction-8-at-size-1-and-255-at-size-2-on-a-clear-tile-and-8-on-absent-and-plane-minus-1-then-8-at-size-0-and-255-at-size-minus-1-then-northeast-at-sizes-1-and-2",
       "pair": "-",
       "phase": "control",
       "executingSides": [
@@ -6310,7 +6310,7 @@
       "step": 16112,
       "opcode": 17,
       "operation": "can-stand",
-      "case": "held-as-before-then-each-inner-2x2-edge-walled-from-each-side-a-3x3-center-wall-every-outer-bit-under-one-2x2-and-the-1x1-and-a-wall-in-the-2x2-across-the-limits",
+      "case": "open-2x2-at-eight-places-3x3-2x2-1x1-a-blocked-corner-across-the-limits-and-into-an-absent-region-then-each-inner-2x2-edge-walled-from-each-side-a-3x3-center-wall-every-outer-bit-under-one-2x2-and-the-1x1-and-a-wall-in-the-2x2-across-the-limits-with-the-blocked-corner-and-absent-region-still-refused",
       "pair": "internal-edge",
       "phase": "after",
       "executingSides": [
@@ -6338,7 +6338,7 @@
       "step": 16114,
       "opcode": 17,
       "operation": "can-step",
-      "case": "held-open-then-one-west-wall-past-the-seam-with-another-row-still-open",
+      "case": "open-seam-east-back-west-northeast-2x2-east-and-east-on-another-row-then-all-but-the-other-row-refused-by-one-west-wall-past-the-seam",
       "pair": "entering-wall",
       "phase": "after",
       "executingSides": [

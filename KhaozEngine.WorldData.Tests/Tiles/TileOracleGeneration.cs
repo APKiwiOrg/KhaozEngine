@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -56,6 +57,10 @@ public sealed class TileOracleGeneration
         TileCommand[] common = TileOracleRunner.Common(fixtures);
         TileCommand[] pending = TileOracleRunner.Pending(fixtures).ToArray();
         CheckInventory(common, pending);
+        TileProductStep[] products = TileInventory.Reviewed(fixtures);
+        Assert.Equal(products.Select(product => product.Step),
+            common.Where(TileOracleRunner.IsProduct).Select(command => command.Step));
+        var reviewed = products.ToDictionary(product => product.Step);
 
         TileRowFrame[] frames = common.Select(command => Frame(command, portable: true)).ToArray();
         byte[] trace = Stream(common.Length, writer =>
@@ -235,6 +240,21 @@ public sealed class TileOracleGeneration
                     "TileWorldException -> optional RegionDirty reason, absent bodies retain no live fields",
                 },
             },
+            coordinatesOracle = new
+            {
+                sources = SourceInventory.Sources.Where(pin => SourceInventory.CoordinateSources.Contains(pin) ||
+                    pin.Path.EndsWith("/TileCoords.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileCollisionBoxes.cs", StringComparison.Ordinal))
+                    .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+                substitutions = new[]
+                {
+                    "Command payload -> u32 operation, then i32 or f32 operands in repeated groups",
+                    "TileRegion.Size -> 64, RegionCoord and TileRect members -> locals over one moved and grown region",
+                    "TileRect.Edge InvalidOperationException and Create ArgumentOutOfRangeException -> absent fields",
+                    "TilePathfinder.NearestReachable squared distance -> low 64 bits, carry and order against the previous row",
+                    "TileCollisionBoxes inclusive corner total -> low 64 bits and carry",
+                },
+            },
             publicationContract = new
             {
                 sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||
@@ -301,10 +321,14 @@ public sealed class TileOracleGeneration
             pending = pending.Select(Entry),
         };
 
-        static object Entry(TileCommand command) => new
+        object Entry(TileCommand command) => new
         {
             step = command.Step,
             opcode = (uint)command.Opcode,
+            operation = reviewed.GetValueOrDefault(command.Step)?.Operation,
+            @case = reviewed.GetValueOrDefault(command.Step)?.Case,
+            pair = reviewed.GetValueOrDefault(command.Step)?.Pair,
+            phase = reviewed.GetValueOrDefault(command.Step)?.Phase,
             executingSides = TileOracleRunner.ExecutingSides(command),
             nativeInput = TileOracleRunner.NativeHeaderInput(command),
             liveCanonical = command.Opcode == TileOpcode.Live ? LiveOracle.Canonical(command.Step) : null,

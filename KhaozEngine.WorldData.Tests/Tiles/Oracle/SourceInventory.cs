@@ -91,6 +91,14 @@ internal static class SourceInventory
             "1e477cb32f420bc10eb1fee496c4c219e477c2f0ff256b877a792423441154f2"),
     ];
 
+    internal static readonly Pin[] CoordinateSources =
+    [
+        new("KhaozEngine.TileWorld/TileWorldSpace.cs", "270f0877f26eb4369242b4b015420e8be4908bcf",
+            "4da046a66e8b9491291dc5a08e3afc626fdbbb699df2227a57a2d6b898756029"),
+        new("KhaozEngine.TileWorld/TilePathfinder.cs", "e8b254f3ecc2208cc23357fdc453f36abab873db",
+            "d3a501aed4b27f921f415791154cebd9dfd9a2a83d2c1a50a08e248042af61ea"),
+    ];
+
     internal static readonly Pin[] Sources =
     [
         new("KhaozEngine.TileWorld/TileObjectPlacement.cs", "fb00c06019e4bc1f1be246c1ce94db6e53234e59",
@@ -121,6 +129,7 @@ internal static class SourceInventory
         .. RegionSources,
         .. CatalogSchemaSources,
         .. CatalogSources,
+        .. CoordinateSources,
     ];
 
     internal static void VerifyExcerpts(IReadOnlyList<string[]> source, string witness)

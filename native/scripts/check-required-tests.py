@@ -24,7 +24,7 @@ TILE_FAMILIES = (
     "Unload", "Delete", "Reload", "Coordinates", "Ground", "Collision", "Pathfinder", "Placement", "Walk", "Boxes",
     "Water", "Clearance", "Channels",
 )
-TILE_ACTIVE = (1, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14)
+TILE_ACTIVE = (1, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15)
 TILE_RESIDENCY = (11, 12, 13, 14)
 # Opcode, first step, last step, then the executing sides in order.
 TILE_COMMON = (
@@ -56,7 +56,9 @@ TILE_SEGMENTS = (
     20100, 20200, 21001, 21100, 22001, 22100, 22200, 22300, 22400, 22500,
 )
 # First and last step of each landed segment, one per line.
-TILE_LANDED = ()
+TILE_LANDED = (
+    (14001, 14014),
+)
 TILE_COMPANIONS = {
     "managed": {
         "callbacks": "TileTraceTests.TileTraceMatchesGolden",
@@ -90,6 +92,7 @@ TILE_COMPANIONS = {
         "refusal": "TilesWire",
     },
 }
+TILE_REPLAY_INPUTS = ("nativeInput", "liveCanonical", "liveInput")
 TILE_STEP_LIST = "required-product-steps.tsv"
 TILE_STEP_FIELDS = ("opcode", "segment", "step", "operation", "case", "pair", "phase")
 TILE_FIELD_WIDTHS = {1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 2, 7: 4, 8: 8, 9: 4, 10: 8, 11: None, 12: None, 13: 32, 14: 1,
@@ -972,7 +975,7 @@ def tile_record(entry):
     """Encode one retained identity with its unprojected frame and native replay inputs."""
     record = struct.pack("<II", entry["step"], entry["opcode"])
     record += tile_block(bytes.fromhex(entry["input"])) + tile_block(bytes.fromhex(entry["expected"]))
-    for name in ("nativeInput", "liveCanonical", "liveInput"):
+    for name in TILE_REPLAY_INPUTS:
         text = entry.get(name)
         record += bytes([text is not None]) + tile_block((text or "").encode("utf-8"))
     return record
@@ -1005,7 +1008,7 @@ def check_tile_declarations(inventory, products):
         if json.dumps(declared[key], sort_keys=True) != json.dumps(value, sort_keys=True):
             raise ValueError(f"TileWorld {key} differs from its registration")
     for entry, (_, _, *reviewed) in zip(inventory["common"][len(retained):], products):
-        if [entry.get(key) for key in TILE_STEP_FIELDS[3:]] != reviewed:
+        if [entry.get(key) for key in TILE_STEP_FIELDS[3:]] != reviewed or not entry.keys().isdisjoint(TILE_REPLAY_INPUTS):
             raise ValueError(f"TileWorld step {entry['step']} differs from its reviewed record")
     records = b"".join(map(tile_record, inventory["common"][:len(retained)]))
     records += b"".join(tile_block(text.encode("utf-8")) for text in inventory["residencyCanonical"])

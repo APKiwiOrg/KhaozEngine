@@ -24,6 +24,7 @@ internal static class TileOracleRunner
         TileOpcode.Edit or TileOpcode.Unload or TileOpcode.Delete or TileOpcode.Reload => ResidencyOracle.Evaluate(input),
         TileOpcode.Scope => PublicationOracle.Evaluate(input),
         TileOpcode.Live => LiveOracle.Evaluate(input),
+        TileOpcode.Coordinates => CoordinatesOracle.Evaluate(input),
         TileOpcode.Region => RegionOracle.Evaluate(input),
         TileOpcode.Protocol => Protocol(input.Payload[0]),
         TileOpcode.W0c => TileOracleWitness.Evaluate(input),
@@ -63,6 +64,7 @@ internal static class TileOracleRunner
         .. FormatCases(root ?? FixtureRoot).Concat(LiveOracle.Cases())
             .Where(c => c.Opcode != TileOpcode.Migration || HasNativeHeaderInput(c)).OrderBy(c => c.Step),
         .. ResidencyOracle.Cases(),
+        .. CoordinatesOracle.Cases(),
     ];
 
     internal static TileRow[] Portable(TileCommand command)
@@ -77,7 +79,7 @@ internal static class TileOracleRunner
     [
         TileOpcode.Protocol, TileOpcode.Manifest, TileOpcode.Migration, TileOpcode.Metadata, TileOpcode.Region,
         TileOpcode.Catalog, TileOpcode.Live, TileOpcode.Identity, TileOpcode.Edit, TileOpcode.Unload,
-        TileOpcode.Delete, TileOpcode.Reload,
+        TileOpcode.Delete, TileOpcode.Reload, TileOpcode.Coordinates,
     ];
 
     internal static int SourceVersion(TileCommand command)
@@ -212,8 +214,11 @@ internal static class TileOracleRunner
         command.Opcode is TileOpcode.Metadata or TileOpcode.Region || command.Step == 2002 ||
         command.Opcode == TileOpcode.Migration && HasNativeHeaderInput(command);
 
+    internal static bool IsProduct(TileCommand command) => command.Opcode >= TileOpcode.Coordinates;
+
     internal static string[] ExecutingSides(TileCommand command) =>
         command.Opcode == TileOpcode.Protocol ? ["managed", "native"] :
+        IsProduct(command) ? ["managed", "native-" + command.Opcode.ToString().ToLowerInvariant()] :
         IsBridge(command) ? ["managed-contract", "managed-bridge"] :
         command.Opcode is TileOpcode.Edit or TileOpcode.Unload or TileOpcode.Delete or TileOpcode.Reload
             ? ["managed", "native-patch"] :

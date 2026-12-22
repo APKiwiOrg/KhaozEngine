@@ -183,6 +183,16 @@ public sealed class TileOracleTests
     [InlineData("projected frame byte")]
     [InlineData("pending frame byte")]
     [InlineData("residency input")]
+    [InlineData("product side")]
+    [InlineData("product operation")]
+    [InlineData("product case")]
+    [InlineData("product pair")]
+    [InlineData("product phase")]
+    [InlineData("product payload")]
+    [InlineData("product frame byte")]
+    [InlineData("product native input")]
+    [InlineData("product live canonical")]
+    [InlineData("product live input")]
     public void InventoryRefusesEachCorruptedDeclaration(string fault)
     {
         TileCommand[] common = TileOracleRunner.Common();
@@ -223,6 +233,16 @@ public sealed class TileOracleTests
             case "projected frame byte": Flip(Entry(10001), "expected", 59); break;
             case "pending frame byte": Flip(Entry(1001), "expected", ^1); break;
             case "residency input": inventory["residencyCanonical"]![0] = inventory["residencyCanonical"]![1]!.GetValue<string>(); break;
+            case "product side": Entry(14013)["executingSides"] = new JsonArray("managed", "native-ground"); break;
+            case "product operation": Entry(14013)["operation"] = "square-sum"; break;
+            case "product case": Entry(14013)["case"] = "at-limit"; break;
+            case "product pair": Entry(14013)["pair"] = "area-corner"; break;
+            case "product phase": Entry(14013)["phase"] = "after"; break;
+            case "product payload": Flip(Entry(14013), "input", ^1); break;
+            case "product frame byte": Flip(Entry(14013), "expected", ^1); break;
+            case "product native input": Entry(14013)["nativeInput"] = "{}"; break;
+            case "product live canonical": Entry(14013)["liveCanonical"] = "{}"; break;
+            case "product live input": Entry(14013)["liveInput"] = "00"; break;
             default: throw new ArgumentOutOfRangeException(nameof(fault));
         }
 
@@ -259,8 +279,35 @@ public sealed class TileOracleTests
         }
         Assert.Throws<InvalidDataException>(Validate);
 
-        void Validate() => TileInventory.Validate(inventory.RootElement, commands, pending, golden, []);
+        void Validate() => TileInventory.Validate(inventory.RootElement, commands, pending, golden, Reviewed());
     }
+
+    [Fact]
+    public void InventoryRefusesAReviewedRowMissingFromEveryRebuiltFixture()
+    {
+        TileProductStep[] reviewed = Reviewed();
+        int row = Array.FindIndex(reviewed, step => step.Phase == "after");
+        TileCommand[] commands = TileRowCodec.ReadCommands(Fixture("tiles.trace"));
+        int dropped = Array.FindIndex(commands, command => command.Step == reviewed[row].Step);
+        TileOpcode opcode = commands[dropped].Opcode;
+        TileCommand[] pending = TileOracleRunner.Pending(TileOracleRunner.FixtureRoot).ToArray();
+        TileRowFrame[] golden = TileRowCodec.ReadRows(Fixture("tiles.expected"));
+        JsonNode inventory = JsonNode.Parse(Fixture("inventory.json"))!;
+        inventory["common"]!.AsArray().RemoveAt(dropped);
+        commands = Without(commands, dropped);
+        inventory["commonCount"] = commands.Length;
+        inventory["families"]![(int)opcode - 1]!["commonCount"] = commands.Count(command => command.Opcode == opcode);
+
+        Validate(Without(reviewed, row));
+        Assert.Throws<InvalidDataException>(() => Validate(reviewed));
+
+        void Validate(TileProductStep[] products) => TileInventory.Validate(JsonSerializer.SerializeToElement(inventory),
+            commands, pending, Without(golden, dropped), products);
+
+        static T[] Without<T>(T[] rows, int index) => [.. rows[..index], .. rows[(index + 1)..]];
+    }
+
+    private static TileProductStep[] Reviewed() => TileInventory.Reviewed(TileOracleRunner.FixtureRoot);
 
     private const string ProductHeader = "opcode\tsegment\tstep\toperation\tcase\tpair\tphase";
     private const string ProductBefore = "15\t14001\t14002\tarea\tbelow-limit\tarea-edge\tbefore";
@@ -283,14 +330,17 @@ public sealed class TileOracleTests
         Assert.Equal(reviewed, ReadSteps([new(14100, 14100), new(14001, 14003)], lines));
         Assert.Equal(reviewed[3..], ReadSteps([new(14100, 14100)], ProductHeader, ProductCorner));
         Assert.Equal(99, ReadSteps([new(14001, 14099)], [ProductHeader, .. FilledSegment(99)]).Length);
+        Assert.Empty(ReadSteps([], ProductHeader));
 
         using var inventory = JsonDocument.Parse(Fixture("inventory.json"));
         TileCommand[] common = TileOracleRunner.Common();
         TileCommand[] pending = TileOracleRunner.Pending(TileOracleRunner.FixtureRoot).ToArray();
         TileRowFrame[] golden = TileRowCodec.ReadRows(Fixture("tiles.expected"));
-        TileInventory.Validate(inventory.RootElement, common, pending, golden, ReadSteps([], ProductHeader));
+        TileProductStep[] shipped = Reviewed();
+        TileProductStep unlisted = shipped[^1] with { Step = shipped[^1].Step + 1 };
+        TileInventory.Validate(inventory.RootElement, common, pending, golden, shipped);
         Assert.Throws<InvalidDataException>(() =>
-            TileInventory.Validate(inventory.RootElement, common, pending, golden, steps));
+            TileInventory.Validate(inventory.RootElement, common, pending, golden, [.. shipped, unlisted]));
     }
 
     [Theory]

@@ -34,7 +34,9 @@ inline constexpr std::array<std::string_view, 24> family_names{
     "Identity",  "Scope",      "Edit",      "Unload",    "Delete",   "Reload", "Coordinates", "Ground",
     "Collision", "Pathfinder", "Placement", "Walk",      "Boxes",    "Water",  "Clearance",   "Channels"};
 
-inline constexpr std::array required_opcodes{1U, 3U, 4U, 5U, 6U, 7U, 8U, 9U, 11U, 12U, 13U, 14U};
+inline constexpr std::array required_opcodes{1U, 3U, 4U, 5U, 6U, 7U, 8U, 9U, 11U, 12U, 13U, 14U, 15U};
+
+inline constexpr std::array<std::string_view, 3> replay_inputs{"nativeInput", "liveCanonical", "liveInput"};
 
 struct step_run {
     std::uint32_t opcode, first, last;
@@ -74,7 +76,11 @@ struct segment_run {
 };
 
 // First and last step of each landed segment, one per line.
-inline std::vector<segment_run> landed_segments() { return {}; }
+inline std::vector<segment_run> landed_segments() {
+    return {
+        {14001, 14014},
+    };
+}
 
 struct landed_step {
     std::uint32_t segment, step;
@@ -228,7 +234,10 @@ inline bool valid_review(json::node entry, const product_step& product) {
         return is_text(inventory_member(entry, key), value);
     };
     return matches("operation", product.operation) && matches("case", product.scenario) &&
-           matches("pair", product.pair) && matches("phase", product.phase);
+           matches("pair", product.pair) && matches("phase", product.phase) &&
+           std::ranges::all_of(replay_inputs, [&](std::string_view key) {
+               return inventory_member(entry, key).kind() == json::value_kind::missing;
+           });
 }
 
 inline void append_block(std::string& record, std::string_view bytes) {
@@ -242,7 +251,7 @@ inline std::string retained_record(json::node entry, const registered_step& row)
     write_little(record, row.opcode);
     append_block(record, unhex(inventory_member(entry, "input").string()));
     append_block(record, unhex(inventory_member(entry, "expected").string()));
-    for (const std::string_view key : {"nativeInput", "liveCanonical", "liveInput"}) {
+    for (const auto key : replay_inputs) {
         const auto text = inventory_member(entry, key);
         record.push_back(text.kind() == json::value_kind::string ? '\1' : '\0');
         append_block(record, text.string());

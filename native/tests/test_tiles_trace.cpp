@@ -10,6 +10,9 @@
 #include <stdexcept>
 
 namespace khaoz::worlddata::tiles::trace {
+
+void replay_coordinates(const tile_command& step, row_sink& sink);
+
 namespace {
 std::string fixture(const char* name) {
     std::ifstream file(std::string("fixtures/tiles/") + name, std::ios::binary);
@@ -43,6 +46,15 @@ std::pair<std::size_t, std::string> scope_frames(json::node inventory) {
     });
     REQUIRE(count == frames.size());
     return {count, digest(bytes)};
+}
+
+void replay(const tile_command& step, row_sink& sink) {
+    switch (step.input.step / 100) {
+    case 140:
+        return replay_coordinates(step, sink);
+    default:
+        return replay_format(step, sink);
+    }
 }
 
 } // namespace
@@ -99,7 +111,7 @@ TEST_CASE("TileWorld commands match the frozen portable trace" * doctest::test_s
                 REQUIRE(std::to_integer<unsigned>(input.payload.front()) == input.step - 3000);
                 REQUIRE(copy_bytes(input.payload.subspan(1)) == legacy);
             }
-            replay_format({scope, input, frames.at(i), entry, canonical}, sink);
+            replay({scope, input, frames.at(i), entry, canonical}, sink);
         });
         kernel = scope_frames(root);
     });

@@ -2,6 +2,7 @@
 
 #include "common/fp_scope.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -65,7 +66,7 @@ constexpr std::array corruptions{
     corruption{"unused family bound", R"("Channels")", "23999", "24999"},
     corruption{"family common count", R"("Channels")", R"("commonCount": 0)", R"("commonCount": 1)"},
     corruption{"family pending count", R"("W0c")", R"("pendingCount": 6)", R"("pendingCount": 5)"},
-    corruption{"total count", R"("families")", R"("commonCount": 430)", R"("commonCount": 429)"},
+    corruption{"total count", "],\n  \"commonCount\"", ": ", ": 1"},
     corruption{"partial registry", R"("families")", last_family, ""},
     corruption{"duplicate common step", R"("common": [)", R"("step": 2,)", R"("step": 1,)"},
     corruption{"duplicate pending step", R"("pending": [)", R"("step": 1002,)", R"("step": 1001,)"},
@@ -84,19 +85,33 @@ constexpr std::array corruptions{
                "112700000900000001000000010101000000010200000001010100000000"},
     corruption{"pending frame byte", R"("pending": [)", R"(1f00000001010100000000")", R"(1f00000001010100000001")"},
     corruption{"residency input", R"("residencyCanonical": [)", R"(x\u0022:1,)", R"(x\u0022:9,)"},
+    corruption{"product side", R"("step": 14013,)", "native-coordinates", "native-ground"},
+    corruption{"product operation", R"("step": 14013,)", R"("operation": "area")", R"("operation": "square-sum")"},
+    corruption{"product case", R"("step": 14013,)", "below-limit", "at-limit"},
+    corruption{"product pair", R"("step": 14013,)", "area-edge", "area-corner"},
+    corruption{"product phase", R"("step": 14013,)", R"("phase": "before")", R"("phase": "after")"},
+    corruption{"product payload", R"("step": 14013,)", R"("input": "06)", R"("input": "05)"},
+    corruption{"product frame byte", R"("step": 14013,)", R"(0800000000000000ffffffff)", R"(0800000001000000ffffffff)"},
+    corruption{"product native input", R"("step": 14013,)", R"("input")", R"("nativeInput": "{}", "input")"},
+    corruption{"product live canonical", R"("step": 14013,)", R"("input")", R"("liveCanonical": "{}", "input")"},
+    corruption{"product live input", R"("step": 14013,)", R"("input")", R"("liveInput": "00", "input")"},
 };
+
+void replace_after(std::string& text, std::string_view anchor, std::string_view original, std::string_view changed) {
+    const auto start = text.find(anchor);
+    REQUIRE(start != std::string::npos);
+    const auto offset = text.find(original, start);
+    REQUIRE(offset != std::string::npos);
+    text.replace(offset, original.size(), changed);
+}
 
 TEST_CASE("TileWorld inventory refuses each corrupted declaration" * doctest::test_suite("tiles_inventory")) {
     const staged_inventory staged;
     REQUIRE(staged.accepts(staged.declarations));
     for (const auto& edit : corruptions) {
         CAPTURE(edit.fault);
-        const auto start = staged.declarations.find(edit.anchor);
-        REQUIRE(start != std::string::npos);
-        const auto offset = staged.declarations.find(edit.original, start);
-        REQUIRE(offset != std::string::npos);
         auto corrupted = staged.declarations;
-        corrupted.replace(offset, edit.original.size(), edit.changed);
+        replace_after(corrupted, edit.anchor, edit.original, edit.changed);
         CHECK_FALSE(staged.accepts(corrupted));
     }
 }
@@ -116,6 +131,52 @@ TEST_CASE("TileWorld inventory refuses streams that differ from its records" * d
     SUBCASE("expected frame byte") { golden.bytes = bytes; }
     SUBCASE("expected frame step") { golden.step = 3; }
     CHECK_FALSE(staged.accepts(staged.declarations));
+}
+
+void drop_record(std::string& stream, byte_span record, std::size_t header) {
+    constexpr std::size_t count_offset = 28;
+    const auto bytes = std::as_bytes(std::span(stream));
+    const auto offset = static_cast<std::size_t>(record.data() - bytes.data());
+    std::string count;
+    write_little(count, row_reader(bytes.subspan(count_offset, 4)).word() - 1);
+    stream.replace(count_offset, count.size(), count);
+    stream.erase(offset - header, record.size() + header);
+}
+
+TEST_CASE("TileWorld inventory refuses a reviewed row missing from every rebuilt fixture" *
+          doctest::test_suite("tiles_inventory")) {
+    staged_inventory staged;
+    const auto list = staged_inventory::read("required-product-steps.tsv");
+    const auto reviewed = read_product_steps(list, landed_segments());
+    REQUIRE(reviewed.has_value());
+    if (!reviewed)
+        return;
+    const auto after = std::ranges::find(*reviewed, "after", &product_step::phase);
+    REQUIRE(after != reviewed->end());
+    const auto step = after->step, opcode = step / 1000 + 1;
+    const auto row = std::ranges::find(staged.commands, step, &command::step) - staged.commands.begin();
+    const auto family = std::ranges::count(staged.commands, opcode, &command::opcode);
+    const auto count = staged.commands.size();
+
+    const auto entry = "\n      \"step\": " + std::to_string(step) + ',';
+    const auto start = staged.declarations.rfind(",\n", staged.declarations.find(entry));
+    REQUIRE(start != std::string::npos);
+    const std::string_view entry_end = "\n    }";
+    staged.declarations.erase(start, staged.declarations.find(entry_end, start) + entry_end.size() - start);
+    const auto total = [](std::size_t value) { return "\"commonCount\": " + std::to_string(value); };
+    replace_after(staged.declarations, '"' + std::string(family_names.at(opcode - 1)) + '"',
+                  total(static_cast<std::size_t>(family)), total(static_cast<std::size_t>(family) - 1));
+    replace_after(staged.declarations, "\n  \"commonCount\"", total(count), total(count - 1));
+
+    drop_record(staged.trace, staged.commands.at(static_cast<std::size_t>(row)).payload, 12);
+    drop_record(staged.golden, staged.frames.at(static_cast<std::size_t>(row)).bytes, 0);
+    staged.commands = read_commands(std::as_bytes(std::span(staged.trace)));
+    staged.frames = read_rows(std::as_bytes(std::span(staged.golden)));
+
+    auto shortened = *reviewed;
+    shortened.erase(shortened.begin() + (after - reviewed->begin()));
+    CHECK(staged.accepts(staged.declarations, shortened));
+    CHECK_FALSE(staged.accepts(staged.declarations, *reviewed));
 }
 
 using step_lines = std::vector<std::string>;

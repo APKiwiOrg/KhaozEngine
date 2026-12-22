@@ -47,6 +47,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     tiles/region_rows.cpp
     tiles/region_scan.cpp
     tiles/refusal.cpp
+    tiles/tile_math.cpp
     tiles/wire.cpp)
 set_target_properties(khaoz_native_worlddata_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(khaoz_native_worlddata_objects PRIVATE
@@ -71,13 +72,14 @@ set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_patch_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/worldstore_abi.cpp"
     json/json_reader.cpp json/json_writer.cpp terrain/chunk_samples.cpp
-    tiles/tile_identity.cpp tiles/patch.cpp tiles/catalog_copy.cpp
+    tiles/tile_identity.cpp tiles/tile_math.cpp tiles/patch.cpp tiles/catalog_copy.cpp
     tiles/format_copy.cpp tiles/live_input.cpp tiles/catalog.cpp tiles/catalog_validation.cpp tiles/catalog_schema.cpp tiles/manifest.cpp
     tiles/manifest_foliage.cpp tiles/manifest_clearance.cpp tiles/region.cpp tiles/region_read.cpp
     "${PROJECT_SOURCE_DIR}/tests/test_worlddata_json.cpp" "${PROJECT_SOURCE_DIR}/tests/test_terrain_chunk_samples.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_terrain_field.cpp" "${PROJECT_SOURCE_DIR}/tests/test_terrain_queries.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_terrain_scatter.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_wire.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_format.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_tiles_coordinates.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_inventory.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_trace.cpp"
     "${PROJECT_SOURCE_DIR}/tests/tiles_format_replay.cpp"
@@ -137,6 +139,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_metadata.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_regions.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_format.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_coordinates.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_inventory.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_trace.cpp"
         "${PROJECT_SOURCE_DIR}/tests/tiles_format_replay.cpp"
@@ -171,7 +174,8 @@ if(BUILD_TESTING)
         "-Dtest_executable=$<TARGET_FILE:khaoz_native_tests>"
         -P "${PROJECT_SOURCE_DIR}/tests/check-tiles-trace.cmake")
     set_tests_properties(worlddata.TilesRows worlddata.TilesTrace PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
-    khaoz_add_doctest(worlddata.TilesInventory 3 --test-suite=tiles_inventory)
+    khaoz_add_doctest(worlddata.TilesInventory 4 --test-suite=tiles_inventory)
+    khaoz_add_doctest(worlddata.TilesCoordinates 2 --test-suite=tiles_coordinates)
     khaoz_add_doctest(worlddata.TilesHandles 6 --test-suite=tiles_handles)
     khaoz_add_doctest(worlddata.TilesManifest 3 --test-suite=tiles_manifest)
     khaoz_add_doctest(worlddata.TilesMetadata 3 --test-suite=tiles_metadata)

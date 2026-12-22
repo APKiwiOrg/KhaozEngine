@@ -39,7 +39,10 @@ internal static class TileInventory
     // First and last step of each landed segment, one per line.
     private static readonly TileSegmentRun[] Landed =
     [
+        new(14001, 14014),
     ];
+
+    private static readonly string[] ReplayInputs = ["nativeInput", "liveCanonical", "liveInput"];
 
     private static readonly Registered[] RetainedCommon =
     [
@@ -70,8 +73,13 @@ internal static class TileInventory
     private sealed record Registered(uint Step, uint Opcode, string[] Sides);
 
     internal static void Validate(JsonElement inventory, TileCommand[] common, TileCommand[] pending) =>
-        Validate(inventory, common, pending, TileRowCodec.ReadRows(Staged("tiles.expected")),
-            ReadProductSteps(Encoding.UTF8.GetString(Staged("required-product-steps.tsv")), Landed));
+        Validate(inventory, common, pending,
+            TileRowCodec.ReadRows(File.ReadAllBytes(Path.Combine(TileOracleRunner.FixtureRoot, "tiles.expected"))),
+            Reviewed(TileOracleRunner.FixtureRoot));
+
+    /// <summary>Reads the committed product step list against the landed segments.</summary>
+    internal static TileProductStep[] Reviewed(string root) =>
+        ReadProductSteps(Encoding.UTF8.GetString(File.ReadAllBytes(Path.Combine(root, "required-product-steps.tsv"))), Landed);
 
     internal static void Validate(JsonElement inventory, TileCommand[] common, TileCommand[] pending,
         TileRowFrame[] golden, TileProductStep[] products)
@@ -100,7 +108,8 @@ internal static class TileInventory
         {
             JsonElement entry = entries[RetainedCommon.Length + i];
             Require(IsText(entry, "operation", products[i].Operation) && IsText(entry, "case", products[i].Case) &&
-                IsText(entry, "pair", products[i].Pair) && IsText(entry, "phase", products[i].Phase),
+                IsText(entry, "pair", products[i].Pair) && IsText(entry, "phase", products[i].Phase) &&
+                !ReplayInputs.Any(name => entry.TryGetProperty(name, out _)),
                 $"reviewed record at step {products[i].Step}");
         }
         Require(Digest(entries[..RetainedCommon.Length], RetainedCommon, Rows(inventory, "residencyCanonical")) == CommonDigest,
@@ -200,7 +209,7 @@ internal static class TileInventory
             writer.Write(registered[i].Opcode);
             Block(Hex(entries[i], "input"));
             Block(Hex(entries[i], "expected"));
-            foreach (string name in (string[])["nativeInput", "liveCanonical", "liveInput"])
+            foreach (string name in ReplayInputs)
             {
                 bool present = entries[i].TryGetProperty(name, out JsonElement text);
                 writer.Write(present);
@@ -237,8 +246,6 @@ internal static class TileInventory
     }
 
     private static byte[] Hex(JsonElement entry, string name) => Convert.FromHexString(entry.GetProperty(name).GetString()!);
-
-    private static byte[] Staged(string name) => File.ReadAllBytes(Path.Combine(TileOracleRunner.FixtureRoot, name));
 
     private static JsonElement[] Rows(JsonElement owner, string name) =>
         owner.TryGetProperty(name, out JsonElement rows) && rows.ValueKind == JsonValueKind.Array

@@ -1572,7 +1572,7 @@ their results. It holds the 22 managed and 5 native names and needs one passing 
 the six W0c witness cases.
 
 No validator compares `engineFormat`, `formatCasesSha256`, `oracleApi`, `originalReadback`,
-`publicationContract` or the eight `*Oracle` source records. Other managed tests check
+`publicationContract` or the `*Oracle` source records. Other managed tests check
 `formatCasesSha256`, the two hashes in `catalogSchemaOracle` and parts of `engineFormat` and
 `originalReadback`. The rest documents where the frozen rows came from.
 
@@ -1581,7 +1581,7 @@ result frame. Edit, Unload, Delete and Reload frames keep only fields 2, 4, 5 an
 because the managed writer owns the others. Every other frame is compared whole.
 
 Steps after the retained set come from the reviewed
-[product step list](tests/fixtures/tiles/required-product-steps.tsv), which has no records yet. Write and
+[product step list](tests/fixtures/tiles/required-product-steps.tsv). Write and
 review its records before generating any fixture. The list is tab separated with LF line endings and holds
 one record per step in payload order.
 
@@ -1599,9 +1599,32 @@ from the list, the inventory and both streams together still fails, because the 
 | `pair` | Edit pair id, or `-` for a control. |
 | `phase` | `control`, `before` or `after`. The two rows of a pair are adjacent, share the segment and operation, and use an id that no other pair has. |
 
-A product entry in the inventory repeats `operation`, `case`, `pair` and `phase` from its record. Its
-executing sides are `managed` and `native-` followed by the lowercase family name. The first segment of a
-family also adds the opcode to the active list in each language.
+A product entry in the inventory repeats `operation`, `case`, `pair` and `phase` from its record. The
+generator copies them from the list and stops when the list and the oracle's cases name different steps. Its
+executing sides are `managed` and `native-` followed by the lowercase family name. No digest covers product
+entries, so an entry that carries `nativeInput`, `liveCanonical` or `liveInput` is refused. The first segment
+of a family also adds the opcode to the active list in each language.
+
+Steps 14001 to 14014 replay the [tile coordinate arithmetic](src/worlddata/tiles/tile_math.hpp). It has no C
+export, so the native side calls the C++ functions and the managed side calls the shipping `TileCoords` and
+`TileWorldSpace` conversions, with `BigInteger` for the wide values. Regions floor, tile offsets and region
+origins wrap, and a rectangle whose origin, size or far edge leaves the signed 32-bit range is refused. A
+float converts to an integer as in C#: toward zero, saturating, with NaN as zero. Squared distances and
+inclusive rectangle areas can pass 2^64, so `wide65` keeps one carry bit and compares it before the low 64
+bits. It is exact for differences up to 2^32 - 1 and extents up to 2^32.
+
+A Coordinates payload is a u32 operation followed by 32-bit operands. A command can repeat the operand group,
+and each group adds its fields to the result in order. The native replay also compares the operation number
+with the name in the inventory entry.
+
+| Operation | Operands of one group | Result fields |
+| --- | --- | --- |
+| 1 `region-of` | Tile x, z | Region x, z, then local x, z |
+| 2 `region-rect` | Region x, z, offset x, z, margin | Moved region x, z, origin x, z, far edge x, z, then the rectangle grown by the margin. A refused edge or rectangle is absent. |
+| 3 `truncate` | f32 value | i32 value |
+| 4 `tile-space` | f32 tile x, z, tile size | World x, z, then tile x, z back in f32 and in f64 |
+| 5 `square-sum` | Tile x, z, goal x, z | Low u64, u8 carry, then the order against the previous group, absent for the first |
+| 6 `area` | Inclusive corners x0, z0, x1, z1 | Low u64, u8 carry |
 
 The [format comparison](../KhaozEngine.WorldData.Tests/Tiles/TileFormatCorpus.cs) checks the original
 format 1 reader and a trusted live publication against frozen control rows and a separately loaded

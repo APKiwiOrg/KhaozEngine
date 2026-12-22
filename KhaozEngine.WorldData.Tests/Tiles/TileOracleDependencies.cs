@@ -32,6 +32,7 @@ internal static class TileOracleDependencies
                 walker.Root(typeof(ResidencyOracle).FullName!, null);
                 walker.Root(typeof(IdentityOracle).FullName!, null);
                 walker.Root(typeof(LiveOracle).FullName!, null);
+                walker.Root(typeof(CoordinatesOracle).FullName!, null);
                 walker.Root(typeof(ManifestOracle.Header).FullName!, null);
                 walker.Root(typeof(ManifestOracle.Region).FullName!, null);
                 walker.Root(typeof(ManifestOracle.Marker).FullName!, null);
@@ -200,6 +201,8 @@ internal static class TileOracleDependencies
                         return;
                     if ((sourceType == typeof(IdentityOracle).FullName || sourceType == typeof(ResidencyOracle).FullName) &&
                         genericArguments.Length == 0 && Utf8HashCalls.Contains(target))
+                        return;
+                    if (sourceType == typeof(CoordinatesOracle).FullName && genericArguments.Length == 0 && CoordinatesCalls.Contains(target))
                         return;
                     if (sourceType == typeof(LiveOracle).FullName && genericArguments.Length == 0 && SharedDtoCalls.Contains(target))
                         return;
@@ -457,6 +460,22 @@ internal static class TileOracleDependencies
         "System.Runtime:System.Text.Encoding::GetBytes(System.String)->System.Byte[]",
         "System.Security.Cryptography:System.Security.Cryptography.SHA256::HashData(System.Byte[])->System.Byte[]",
         "System.Runtime:System.Convert::ToHexStringLower(System.Byte[])->System.String",
+    };
+
+    private static readonly HashSet<string> CoordinatesCalls = new(StringComparer.Ordinal)
+    {
+        "System.Runtime:System.Math::Abs(System.Int64)->System.Int64",
+        "System.Runtime:System.Int128::op_Implicit(System.Int64)->System.Int128",
+        "System.Runtime:System.Int128::op_Multiply(System.Int128,System.Int128)->System.Int128",
+        "System.Runtime:System.Int128::op_RightShift(System.Int128,System.Int32)->System.Int128",
+        "System.Runtime:System.Int128::op_Explicit(System.Int128)->System.UInt64",
+        "System.Runtime:System.UInt128::op_Implicit(System.UInt64)->System.UInt128",
+        "System.Runtime:System.UInt128::op_Multiply(System.UInt128,System.UInt128)->System.UInt128",
+        "System.Runtime:System.UInt128::op_Addition(System.UInt128,System.UInt128)->System.UInt128",
+        "System.Runtime:System.UInt128::op_RightShift(System.UInt128,System.Int32)->System.UInt128",
+        "System.Runtime:System.UInt128::op_Explicit(System.UInt128)->System.UInt64",
+        "System.Runtime:System.UInt128::op_Equality(System.UInt128,System.UInt128)->System.Boolean",
+        "System.Runtime:System.UInt128::op_LessThan(System.UInt128,System.UInt128)->System.Boolean",
     };
 
     private static readonly HashSet<string> RegionCalls = new(StringComparer.Ordinal)

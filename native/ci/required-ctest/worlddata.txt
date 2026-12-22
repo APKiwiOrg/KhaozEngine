@@ -31,6 +31,7 @@ worlddata.TilesProductRead
 worlddata.TilesLattice
 worlddata.TilesCells
 worlddata.TilesMesh
+worlddata.TilesGroundRay
 worlddata.TilesMap
 worlddata.TilesMapAbi
 worlddata.TilesMovement

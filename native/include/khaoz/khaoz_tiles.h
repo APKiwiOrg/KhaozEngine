@@ -643,6 +643,24 @@ typedef struct khaoz_tiles_lattice_request {
     uint8_t reserved[3];
 } khaoz_tiles_lattice_request;
 
+/* World metres on one plane. The direction need not have unit length. The limit is measured along it. */
+typedef struct khaoz_tiles_ray_request {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    int32_t plane;
+    khaoz_tiles_vec3 origin;
+    khaoz_tiles_vec3 direction;
+    float max_metres;
+} khaoz_tiles_ray_request;
+
+typedef struct khaoz_tiles_ray_hit {
+    khaoz_tiles_tile_coord tile;
+    khaoz_tiles_vec3 point;
+    float distance_metres;
+    uint8_t found;
+    uint8_t reserved[3];
+} khaoz_tiles_ray_hit;
+
 enum khaoz_tiles_identity_kind {
     KHAOZ_TILES_IDENTITY_WORLD = 1,
     KHAOZ_TILES_IDENTITY_CATALOGS = 2,
@@ -903,6 +921,12 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_ground_mesh(
     khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, khaoz_tiles_region_coord region,
     int32_t plane, const khaoz_tiles_mesh_buffers* buffers, khaoz_tiles_mesh_counts* counts,
     khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+/* The first ground along a ray, from either side and on NoDraw tiles too. A miss leaves a clear hit without an */
+/* outcome. Tiles are read in ray order until one is hit, so a plane outside the document leaves an outcome only once */
+/* the ray reads a tile. A zero direction and a negative or NaN limit read none. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_raycast_ground(
+    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_ray_request* request,
+    khaoz_tiles_ray_hit* hit, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
 
 /* Hashes exactly count bytes of borrowed input. A disjoint digest is cleared on a transport error. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_hash_bytes(const khaoz_tiles_byte_view* input,

@@ -1679,7 +1679,7 @@ it. Each registry fixes:
 - The product segments that have landed, each with its first and last step.
 
 The gate alone fixes `companions`, in the Python registry, because it is the only consumer that requires
-their results. It holds the 43 managed and 11 native names and needs one passing result for each, and for
+their results. It holds the 45 managed and 12 native names and needs one passing result for each, and for
 the six W0c witness cases.
 
 No validator compares `engineFormat`, `formatCasesSha256`, `oracleApi`, `originalReadback`,
@@ -1784,6 +1784,16 @@ lease and compares it with `TileGroundTriangles.Build`.
 | Operation | Query | Result fields |
 | --- | --- | --- |
 | 4 `build-mesh` | Region x, z, plane | 1 position count, 2 index count, then 3 to 5 for each position in metres and 6 for each index |
+
+Steps 15300 to 15309 replay the [ground ray](src/worlddata/tiles/ground_ray.hpp) with the payload of steps 15001 to
+15015 and one more operation. The native side calls the kernel. The managed side calls the C export and compares it
+with `TileRaycast.Pick`.
+
+| Operation | Query | Result fields |
+| --- | --- | --- |
+| 7 `raycast-ground` | f32 origin x, y, z, f32 direction x, y, z, f32 limit in metres, plane | 1 found, 2 to 4 the tile x, z and plane, 5 to 7 the point in metres, 8 the distance in metres |
+
+Fields 2 to 8 are absent after a miss.
 
 Steps 16001 to 16008 replay the [flag map kernel](src/worlddata/tiles/collision_map.hpp) and its two
 [C exports](src/abi/tiles_map_abi.cpp). The native side publishes every patch of a step on one document through
@@ -2109,6 +2119,30 @@ managed one, so a key outside the tile range reads the region it wraps to.
 A region that is missing or draws nothing is a mesh with both counts zero. The first read that fails ends the whole
 mesh with an outcome and zero counts. When either array is too short, the call reports both required counts and fills
 neither, so two null arrays with zero capacities ask for the sizes.
+
+`khaoz_tiles_raycast_ground` answers `TileRaycast.Pick` without a tile filter. Its
+[kernel](src/worlddata/tiles/ground_ray.hpp) walks the tiles under the ray and tests the triangles that
+`describe_ground` places in each, from both sides and with `NoDraw` tiles included. Vertices are placed from tile
+(0, 0), as in the managed pick, because a nearer origin gives other bits far away.
+
+| Rule | Value |
+| --- | --- |
+| Direction | Need not have unit length. A squared length below 1e-12 is a miss. One past the float range leaves no direction, so the ray reads its first tile and finds nothing. |
+| Step to the next tile | The axis whose crossing comes first. Two equal crossings step Z. |
+| Vertical ray | Below 1e-6 on both axes of the unit direction, divided by the tile size. It tests only its first tile. |
+| Axis without crossings | Below 1e-9 in the same units |
+| End of the walk | A crossing past the limit, or 100,000 tiles. The limit itself is inside. |
+| Triangle | A determinant below 1e-9 is parallel. Each edge has a slack of 1e-5, so a point can lie just outside the tile. |
+| Answer | The nearest triangle of the first tile that has one within the limit. A later tile never replaces it. |
+
+Layers are read only for a tile that the ray reaches, so what the walk meets first decides between a miss, a hit and an
+outcome. A plane outside the document is an outcome at the first tile. A zero direction and a negative or NaN limit
+read no tile and miss on any plane. A NaN or infinite origin or direction is not refused. The walk starts on the tile
+that the C# conversion gives and finds nothing.
+
+[vector_math.hpp](src/worlddata/tiles/vector_math.hpp) repeats the .NET 10 `Vector3` dot product, cross product, length
+and normalization with the same rounding steps. No product is fused with a sum, on any processor. The dot product adds
+x and y, then z and a zero, and the zero decides the sign of a hit at distance zero.
 
 A collision [flag map](src/worlddata/tiles/collision_map.hpp) is a registered document of its own, with its own
 lineage and no catalog binding. It stores one block of u16 flags per region, by plane, then Z, then X, with 4096

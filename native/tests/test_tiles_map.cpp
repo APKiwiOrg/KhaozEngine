@@ -10,7 +10,6 @@
 
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cstdint>
 #include <deque>
 #include <memory>
@@ -82,8 +81,6 @@ class map_document {
 
 namespace khaoz::worlddata::tiles::trace {
 namespace {
-
-std::int32_t integer(row_reader& input) { return std::bit_cast<std::int32_t>(input.word()); }
 
 std::vector<region_coord> read_regions(row_reader& input) {
     std::vector<region_coord> regions;

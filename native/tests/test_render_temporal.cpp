@@ -1,6 +1,8 @@
 #include "gpu_shader_fixture.hpp"
+#include "render/ambient_occlusion_pass.hpp"
 #include "render/frame_packet.hpp"
 #include "render/gfx/readback.hpp"
+#include "render/ground_decal_pass.hpp"
 #include "render/p1_recording_passes.hpp"
 #include "render/post_chain_targets.hpp"
 #include "render/temporal_history.hpp"
@@ -252,13 +254,13 @@ struct packet_recorder {
         packet.quality.flags = KHAOZ_RENDER_QUALITY_MOTION;
     }
 
-    void run(pass_list passes) const {
+    void run(pass_list passes, ambient_occlusion_pass* ambient_occlusion = nullptr) const {
         khaoz_render_renderer_desc desc{};
         desc.host_color_count = 1;
         desc.host_color_formats[0] = KHAOZ_GPU_FORMAT_RGBA8_UNORM;
         desc.host_depth_format = KHAOZ_RENDER_NO_DEPTH;
         desc.host_sample_count = 1;
-        renderer.recording = frame_recording{desc, std::move(passes), recorded_diagnostics_readers};
+        renderer.recording = frame_recording{desc, std::move(passes), recorded_diagnostics_readers, ambient_occlusion};
     }
 
     template <class Diagnostic> Diagnostic diagnostics(uint32_t kind) const {
@@ -366,6 +368,44 @@ void register_resolve_programs(khaoz_renderer_token renderer) {
     add("temporal.resolve", "checked", checked);
     add("temporal.resolve", "certified", std::span{checked}.first(9));
     add("temporal.depth-store", {}, store);
+}
+
+// Registers no occlusion program, so every ambient occlusion request meets a refusal.
+struct resolve_recorder : packet_recorder {
+    const resolved_scene* targets{};
+
+    explicit resolve_recorder(khaoz_gpu_handle device) : packet_recorder(device) {
+        register_resolve_programs(scene.renderer);
+        auto cleared = std::make_unique<resolved_scene>();
+        targets = cleared.get();
+        auto uniforms = std::make_unique<temporal_uniform_upload>();
+        auto resolve = std::make_unique<temporal_resolve_pass>(*uniforms, nullptr);
+        auto decals = std::make_unique<ground_decal_upload>();
+        auto occlusion = std::make_unique<ambient_occlusion_pass>(*decals);
+        auto* requested = occlusion.get();
+        pass_list passes;
+        passes.push_back(std::move(uniforms));
+        passes.push_back(std::move(decals));
+        passes.push_back(std::move(cleared));
+        passes.push_back(std::move(occlusion));
+        passes.push_back(std::make_unique<temporal_opaque_copy>());
+        passes.push_back(std::move(resolve));
+        run(std::move(passes), requested);
+
+        packet.quality.flags |= KHAOZ_RENDER_QUALITY_TEMPORAL_RESOLVE;
+        packet.temporal.history_detail = KHAOZ_RENDER_HISTORY_DISPLAY;
+        packet.temporal_resolve.entry = KHAOZ_RENDER_TEMPORAL_ENTRY_FUSED;
+        for (const auto lane : {0, 5, 10, 15})
+            packet.view.view[lane] = packet.view.projection[lane] = packet.view.view_projection[lane] = 1.0F;
+    }
+
+    khaoz_render_temporal_resolve_diagnostics resolved() const {
+        return diagnostics<khaoz_render_temporal_resolve_diagnostics>(KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL_RESOLVE);
+    }
+};
+
+template <class Diagnostic> bool same_bytes(const Diagnostic& a, const Diagnostic& b) {
+    return std::ranges::equal(std::as_bytes(std::span{&a, 1}), std::as_bytes(std::span{&b, 1}));
 }
 
 } // namespace
@@ -633,38 +673,67 @@ TEST_SUITE("RenderTargetPipelines") {
     TEST_CASE("AResolveWithoutTheVisibilityAttachmentStoresAFullyLitMask") {
         khaoz::gpu::test::headless host;
         {
-            packet_recorder fixture{host.id};
-            register_resolve_programs(fixture.scene.renderer);
-            pass_list passes;
-            auto scene = std::make_unique<resolved_scene>();
-            const auto& stored = scene->stored;
-            auto uniforms = std::make_unique<temporal_uniform_upload>();
-            auto resolve = std::make_unique<temporal_resolve_pass>(*uniforms, nullptr);
-            passes.push_back(std::move(uniforms));
-            passes.push_back(std::move(scene));
-            passes.push_back(std::make_unique<temporal_opaque_copy>());
-            passes.push_back(std::move(resolve));
-            fixture.run(std::move(passes));
-
-            auto& packet = fixture.packet;
-            packet.quality.flags |= KHAOZ_RENDER_QUALITY_TEMPORAL_RESOLVE;
-            packet.temporal.history_detail = KHAOZ_RENDER_HISTORY_DISPLAY;
-            packet.temporal_resolve.entry = KHAOZ_RENDER_TEMPORAL_ENTRY_FUSED;
-            for (const auto lane : {0, 5, 10, 15})
-                packet.view.view[lane] = packet.view.projection[lane] = packet.view.view_projection[lane] = 1.0F;
+            resolve_recorder fixture{host.id};
             for (uint32_t frame = 0; frame < 3; ++frame) {
                 CHECK(fixture.record().lit_visibility == 0);
-                const auto state = fixture.diagnostics<khaoz_render_temporal_resolve_diagnostics>(
-                    KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL_RESOLVE);
+                const auto state = fixture.resolved();
                 const uint32_t follows = frame == 0 ? 0U : 1U;
                 CHECK(state.visibility_fully_lit == 1);
                 CHECK(state.visibility_ready == follows);
                 CHECK(state.certified == follows);
                 const auto mask =
-                    gfx::read_r8(fixture.renderer.gpu, stored,
+                    gfx::read_r8(fixture.renderer.gpu, fixture.targets->stored,
                                  {16, 12, gfx::pixel_format::r8_unorm, gfx::texture_usage::render_target});
                 REQUIRE(mask.size() == size_t{16} * 12);
                 CHECK(std::ranges::all_of(mask, [](uint8_t texel) { return texel == 255; }));
+                ++fixture.packet.view.frame_index;
+            }
+        }
+        host.verify_and_close();
+    }
+
+    TEST_CASE("ARepeatedRecordKeepsTheHistoryOfARefusedOcclusionRequest") {
+        khaoz::gpu::test::headless host;
+        {
+            resolve_recorder fixture{host.id};
+            auto& packet = fixture.packet;
+            khaoz_render_rigid_instance row{};
+            row.motion_key = 5;
+            packet.rigid = std::as_bytes(std::span{&row, 1});
+            packet.results.rigid_instance_count = 1;
+            const auto compare_settings = [&](float strength) {
+                packet.temporal.ao_radius = packet.temporal.ao_strength = strength;
+            };
+            // A refused frame compares zero settings, so its history is valid only if the last frame recorded those.
+            for (const bool valid : {true, false}) {
+                CAPTURE(valid);
+                compare_settings(valid ? 0.0F : 0.5F);
+                for (int frame = 0; frame < 2; ++frame) {
+                    fixture.record();
+                    ++packet.view.frame_index;
+                }
+                compare_settings(0.5F);
+                packet.ambient_occlusion.radius = packet.ambient_occlusion.strength = 0.5F;
+                const auto first = fixture.record();
+                const auto first_resolve = fixture.resolved();
+                const auto refusal = fixture.diagnostics<khaoz_render_ambient_occlusion_failure>(
+                    KHAOZ_RENDER_DIAGNOSTIC_AMBIENT_OCCLUSION_FAILURE);
+                CHECK(refusal.reason == KHAOZ_RENDER_REASON_PROGRAM_UNKNOWN);
+                const uint32_t expected = valid ? 1U : 0U;
+                CHECK(first.history_valid == expected);
+                CHECK(first.motion_upload_bytes == sizeof(motion_images::frame) + sizeof(float) + (valid ? 64U : 0U));
+                CHECK(first_resolve.history_readable == expected);
+                CHECK(first_resolve.certified == expected);
+                CHECK(fixture.frames.current().images.temporal_resolve.readable() == valid);
+
+                CHECK(same_bytes(fixture.record_prepared(), first));
+                CHECK(same_bytes(fixture.resolved(), first_resolve));
+                CHECK_FALSE(fixture.frames.current().images.ambient_occlusion.requested);
+
+                packet.ambient_occlusion = {};
+                compare_settings(0.0F);
+                ++packet.view.frame_index;
+                CHECK(fixture.record().history_valid == 1);
                 ++packet.view.frame_index;
             }
         }

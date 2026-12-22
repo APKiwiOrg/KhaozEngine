@@ -17,14 +17,16 @@ namespace {
 constexpr uint64_t feature_bit(uint32_t id) { return UINT64_C(1) << (id - 1); }
 
 struct ao_packet {
-    khaoz_render_packet_header header{KHAOZ_RENDER_PACKET_VERSION, sizeof(header), sizeof(ao_packet), 7};
-    std::array<khaoz_render_packet_block, 7> blocks{{
+    khaoz_render_packet_header header{KHAOZ_RENDER_PACKET_VERSION, sizeof(header), sizeof(ao_packet), 8};
+    std::array<khaoz_render_packet_block, 8> blocks{{
         {KHAOZ_RENDER_BLOCK_FRAME_VIEW, offsetof(ao_packet, view), sizeof(view), 1, sizeof(view), 0},
         {KHAOZ_RENDER_BLOCK_POST_SETTINGS, offsetof(ao_packet, post), sizeof(post), 1, sizeof(post), 0},
         {KHAOZ_RENDER_BLOCK_QUALITY_SETTINGS, offsetof(ao_packet, quality), sizeof(quality), 1, sizeof(quality), 0},
         {KHAOZ_RENDER_BLOCK_REQUIRED_FEATURES, offsetof(ao_packet, required), sizeof(required), 1, sizeof(required), 0},
         {KHAOZ_RENDER_BLOCK_TEMPORAL_SETTINGS, offsetof(ao_packet, temporal), sizeof(temporal), 1, sizeof(temporal), 0},
         {KHAOZ_RENDER_BLOCK_RIGID_INSTANCES, offsetof(ao_packet, rigid), sizeof(rigid), 1, sizeof(rigid), 0},
+        {KHAOZ_RENDER_BLOCK_TEMPORAL_RESOLVE_SETTINGS, offsetof(ao_packet, resolve), sizeof(resolve), 1,
+         sizeof(resolve), 0},
         {KHAOZ_RENDER_BLOCK_AMBIENT_OCCLUSION, offsetof(ao_packet, ao), sizeof(ao), 1, sizeof(ao), 0},
     }};
     khaoz_render_frame_view view{};
@@ -33,6 +35,7 @@ struct ao_packet {
     khaoz_render_required_features required{};
     khaoz_render_temporal_settings temporal{};
     khaoz_render_rigid_instance rigid{};
+    khaoz_render_temporal_resolve_settings resolve{};
     khaoz_render_ambient_occlusion ao{};
 
     ao_packet() {
@@ -84,6 +87,12 @@ TEST_SUITE("RenderAmbientOcclusion") {
         packet = valid;
         packet.quality.flags = KHAOZ_RENDER_QUALITY_MOTION | KHAOZ_RENDER_QUALITY_MOTION_VISIBILITY;
         CHECK(packet.refusal() == 0);
+        packet.quality.flags |= KHAOZ_RENDER_QUALITY_TEMPORAL_RESOLVE;
+        packet.temporal.history_detail = KHAOZ_RENDER_HISTORY_DISPLAY;
+        packet.resolve.entry = KHAOZ_RENDER_TEMPORAL_ENTRY_SPLIT;
+        CHECK(packet.refusal() == 0);
+        packet.temporal.history_detail = KHAOZ_RENDER_HISTORY_FINE;
+        CHECK(packet.refusal() == KHAOZ_RENDER_FEATURE_TEMPORAL);
 
         packet = valid;
         --packet.header.block_count;

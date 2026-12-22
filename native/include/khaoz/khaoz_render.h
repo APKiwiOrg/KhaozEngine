@@ -1037,7 +1037,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
 /* quantization. Bloom uses POST_BLOOM and FXAA uses QUALITY_FXAA. A grade request carries HDR, a nonzero look */
 /* caller key and strength in (0, 1]. An unresolved key or refused optional grade preparation selects plain */
 /* tonemap. An explicit post requirement without matching settings is refused at record. */
-/* AmbientOcclusion (11) requires a positive finite radius, a strength in (0, 1], HDR, one sample and a frame */
+/* AmbientOcclusion (11) requires a positive finite radius, a strength in (0, 1], HDR and one sample, with or */
 /* without a temporal resolve. When the device refuses its images, framebuffers, sets or pipelines, that */
 /* record uses the ordinary opaque output and reports diagnostic kind 17. A driver that runs out of memory, */
 /* host memory included, refuses in the same way. Only device loss and a failed allocation of the library */
@@ -1104,7 +1104,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_r
 /* device with five color attachments. Anything else refuses with Temporal. DebugView (33) accepts only */
 /* DEBUG_MOTION_VECTORS with motion enabled. Use one frame_index per Begin across repeated views. */
 /* Recording a prepared packet that resolves again repeats its first record. It writes the same history */
-/* pair and uses the validity, visibility certificate and previous jitter that record used. */
+/* pair and uses the validity, visibility certificate and previous jitter that record used. A repeat keeps */
+/* the ordinary output of a refused ambient occlusion request, which only the first record reports. */
 /* RECORD_GPU_FAILURE identifies the renderer and device, carries the GPU reason in descriptor_value, */
 /* and stores the target and command list tokens in expected and actual. Results are zeroed on refusal. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_record(khaoz_renderer_token renderer, khaoz_gpu_handle host_command_list,

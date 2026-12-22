@@ -15,7 +15,8 @@ class frame_recording {
   public:
     explicit frame_recording(const khaoz_render_renderer_desc& desc);
     frame_recording(const khaoz_render_renderer_desc& desc, pass_list passes,
-                    std::span<const recorded_diagnostic_reader> readers);
+                    std::span<const recorded_diagnostic_reader> readers,
+                    ambient_occlusion_pass* ambient_occlusion = nullptr);
 
     khaoz_render_record_results record(renderer_state& renderer, const prepared_frame& frame,
                                        gfx::command_handle commands, gfx::framebuffer_handle target);

@@ -301,6 +301,11 @@ COMBINED_RENDERER_CASES = {
     'KhaozEngine.Tests.Gpu.NativeRendererWave5Tests.DecalsAndMotionMatchManagedThroughTheImagePipeline'
     f'(row: "{row}")'
     for row in ("lit", "motion")
+} | {
+    'KhaozEngine.Tests.Gpu.NativeRendererWave6Tests.OccludedFramesResolveLikeManaged'
+    f'(preset: {preset}, entry: "{entry}", outline: {outline})'
+    for preset, entry, outline in (("Native", "split", "False"), ("Native", "fused", "True"),
+                                   ("Quality", "split", "True"), ("Performance", "fused", "False"))
 }
 P2_POINT_LIGHT_CASES = {
     f"KhaozEngine.Tests.Gpu.NativePointLightTests.{case}(hdr: {hdr})"
@@ -789,6 +794,11 @@ REQUIRED = {
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
             f'RefusedOcclusionOutlivesALaterViewThatDoesNotRecord(release: "{release}")'
             for release in ("request", "attachments")
+        ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f"RefusedOcclusionResolvesTheHistoryOfAFrameWithoutIt(survives: {survives})"
+            for survives in ("True", "False")
         ),
         "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
         "RefusedMaterialSamplerKeepsBothReceiverSetsUntilRequestChanges(requested: 4)",

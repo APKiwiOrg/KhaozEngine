@@ -1,6 +1,6 @@
 #pragma once
 
-#include "temporal_state.hpp"
+#include "temporal_resolve_images.hpp"
 
 #include <optional>
 
@@ -14,9 +14,14 @@ class ambient_occlusion_fallback {
     void apply(prepared_frame& frame) noexcept;
 
   private:
+    struct history_images {
+        motion_images motion;
+        temporal_resolve_images resolve;
+    };
+
     temporal_frame temporal_;
     // Present only when history is valid on one side of the refusal and not on the other.
-    std::optional<motion_images> motion_;
+    std::optional<history_images> images_;
 };
 
 } // namespace khaoz::render

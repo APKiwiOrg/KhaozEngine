@@ -13,8 +13,10 @@ const frame_pipeline& pass_context::pipeline(frame_pipeline_request request, con
 }
 
 frame_recording::frame_recording(const khaoz_render_renderer_desc& desc, pass_list passes,
-                                 std::span<const recorded_diagnostic_reader> readers)
-    : outputs_(desc), passes_(std::move(passes)), readers_(readers.begin(), readers.end()) {}
+                                 std::span<const recorded_diagnostic_reader> readers,
+                                 ambient_occlusion_pass* ambient_occlusion)
+    : outputs_(desc), ambient_occlusion_(ambient_occlusion), passes_(std::move(passes)),
+      readers_(readers.begin(), readers.end()) {}
 
 khaoz_render_record_results frame_recording::record(renderer_state& renderer, const prepared_frame& prepared,
                                                     gfx::command_handle list, gfx::framebuffer_handle target) {
@@ -26,7 +28,7 @@ khaoz_render_record_results frame_recording::record(renderer_state& renderer, co
     const auto open = [&](const prepared_frame& source) {
         return pass_context{renderer, source, commands, target, outputs_, targets, pipelines_, pending};
     };
-    // The refusal changes the reset reason, the motion upload and the attachments, so it is settled before any of them.
+    // The refusal changes the history validity, its uploads and the attachments, so it is settled before any of them.
     std::optional<prepared_frame> fallback;
     if (ambient_occlusion_ != nullptr) {
         auto probe = open(prepared);

@@ -1104,9 +1104,9 @@ attachments in one pass, so a device with fewer takes only the fused entry. Any 
 refuses with Temporal (10) before the command list is touched, so it never turns into a Display
 image. Such a view records in this order after the opaque pass:
 
-1. Blob shadows, then the background. A view that does not resolve draws its background after the
-   depth and normal resolve instead.
-2. The opaque copy of scene color, which holds the background and no ground decal.
+1. Blob shadows, the two ambient occlusion draws, then the background. A view that does not resolve draws
+   its background after the depth and normal resolve instead.
+2. The opaque copy of scene color, which holds the occluded scene and the background but no ground decal.
 3. Ground decals and the distortion field.
 4. With an outline, the outlined scene color and the outlined opaque copy, into the two scene pings.
 5. The resolve. The split entry prepares at the internal size into four images and the next previous
@@ -1166,9 +1166,8 @@ and the frame block turns fog on when atmosphere is active.
 Ambient occlusion settings (kind 23) carry the radius, the strength and the inverse of the jittered
 projection with a flag that says whether one exists. The producer inverts that matrix for the same
 reason as the decal one. AmbientOcclusion (11) needs a positive finite radius, a strength above zero and
-at most one, HDR, one sample and a frame that does not resolve. Render3D leaves the block out of a frame
-the managed renderer would not serve, and the temporal settings carry the same effective radius and
-strength, both zero without the block.
+at most one, HDR and one sample. Render3D leaves the block out of a frame the managed renderer would not
+serve, and the temporal settings carry the same effective radius and strength, both zero without the block.
 
 The opaque pass then adds an RGBA16F image of indirect diffuse light after its other color attachments
 and clears it to zero. Blob shadows draw with `decal.ground` variant `ambient-blob`, which dims that
@@ -1179,9 +1178,9 @@ attachment stays. Both images are pass images of the current targets and stay ou
 so switching ambient occlusion on or off keeps scene color and the source of a crossfade.
 
 Record creates the images, uniform, framebuffers, sets and pipelines before any pass prepares. If the
-GPU refuses one, the frame records the ordinary opaque output. Its reset reason, motion upload and
-recorded settings are the ones a frame without ambient occlusion has, because history compares what was
-drawn. `KHAOZ_RENDER_DIAGNOSTIC_AMBIENT_OCCLUSION_FAILURE` returns that refusal. Native tries
+GPU refuses one, the frame records the ordinary opaque output. Its reset reason, motion upload, resolve
+uniform and recorded settings are the ones a frame without ambient occlusion has, because history compares
+what was drawn. `KHAOZ_RENDER_DIAGNOSTIC_AMBIENT_OCCLUSION_FAILURE` returns that refusal. Native tries
 again whenever a packet asks, so the caller decides how long to hold a refused request. A driver that runs
 out of memory is such a refusal, host memory included. Only device loss and a failed allocation of the
 library itself refuse the record.

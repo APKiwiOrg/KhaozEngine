@@ -32,7 +32,7 @@ internal static class PairedResolveState
 
         var resolve = managed.TemporalResolveRendererForTests!;
         var expected = resolve.LastUniforms;
-        Assert.Equal(MemoryMarshal.AsBytes(new ReadOnlySpan<TemporalResolveUniforms>(in expected)).ToArray(), packed);
+        Assert.Equal(UniformBytes(expected), packed);
         // The managed motion buffers exist only once a frame drew a rigid row.
         if (Packed(native, KHAOZ_RENDER_IMAGE_MOTION_SLOTS).Length != 0) NativeRendererMotionTests.Compare(managed, native, trace);
         else
@@ -72,6 +72,16 @@ internal static class PairedResolveState
         Assert.Equal(bytes.Length, written);
         return state;
     }
+
+    /// <summary>The resolve uniforms of the last view, empty when it did not resolve.</summary>
+    internal static byte[] Uniforms(Scene3D scene)
+    {
+        if (scene.LastFrameRenderer == RendererKind.Native) return Packed(scene, KHAOZ_RENDER_IMAGE_TEMPORAL_RESOLVE);
+        return scene.ResolvedLastRenderForTests ? UniformBytes(scene.TemporalResolveRendererForTests!.LastUniforms) : [];
+    }
+
+    static byte[] UniformBytes(TemporalResolveUniforms uniforms) =>
+        MemoryMarshal.AsBytes(new ReadOnlySpan<TemporalResolveUniforms>(in uniforms)).ToArray();
 
     static byte[] Packed(Scene3D native, khaoz_render_image_kind kind)
     {

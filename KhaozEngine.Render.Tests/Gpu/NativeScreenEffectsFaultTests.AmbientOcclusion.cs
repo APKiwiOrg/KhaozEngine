@@ -130,6 +130,48 @@ public sealed partial class NativeScreenEffectsFaultTests
         }
     }
 
+    [NativeRendererFaultTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RefusedOcclusionResolvesTheHistoryOfAFrameWithoutIt(bool survives)
+    {
+        var native = Views(RendererKind.Native);
+        var managed = Views(RendererKind.Managed);
+        Assert.Equal(managed.Select(view => view.State), native.Select(view => view.State));
+        Assert.Equal(managed.Select(view => view.Pixels), native.Select(view => view.Pixels));
+        Assert.Equal(managed.Select(view => view.ResolveUniforms), native.Select(view => view.ResolveUniforms));
+
+        var before = survives ? Disabled : Active;
+        Assert.Equal([before, before, Disabled, ResourceUnavailable, ResourceUnavailable, Disabled, Active, Active],
+            native.Select(view => view.State.Status));
+        // A frame keeps its history only when it compares the settings the last one recorded.
+        Assert.Equal([false, true, true, survives, true, true, false, true],
+            native.Select(view => view.State.Temporal.HistoryValid));
+        Assert.Equal(survives ? TemporalResetReason.FirstFrame : TemporalResetReason.AmbientOcclusion,
+            native[3].State.Temporal.LastReset);
+
+        List<OcclusionView> Views(RendererKind renderer)
+        {
+            const int extent = 48;
+            using var gpu = OpenForOneRenderer();
+            using var rig = new Rig(gpu, extent, renderer);
+            var occlusion = new OcclusionScene(rig, extent);
+            NativeRendererResolveTests.Resolving(rig.Scene, TemporalUpscale.Native);
+            rig.Scene.Post.Quality.Shadows.Mode = ShadowMode.Off;
+            occlusion.Draw(enabled: !survives);
+            occlusion.Draw(enabled: !survives);
+            // The later view frees the occlusion images, so the next frame has to ask the device for them.
+            occlusion.Draw(enabled: false, later: true);
+            occlusion.Refuse(DelayImageFailure, creation: 1);
+            occlusion.Draw(enabled: true);
+            occlusion.Draw(enabled: false);
+            occlusion.Draw(enabled: true);
+            occlusion.Draw(enabled: true);
+            rig.Close();
+            return occlusion.Views;
+        }
+    }
+
     // Validation layer 1.3.275 ignores a finished host wait on a timeline semaphore. A second renderer on the same
     // device reuses the memory the first one freed, which that layer reports as a write-after-read hazard.
     static GpuDeviceContext OpenForOneRenderer(byte? arm = null) =>
@@ -138,7 +180,7 @@ public sealed partial class NativeScreenEffectsFaultTests
     readonly record struct OcclusionState(AmbientOcclusionStatus Status, long TextureBytes, int DrawCalls,
         TemporalDiagnostics Temporal);
 
-    readonly record struct OcclusionView(OcclusionState State, byte[] Pixels);
+    readonly record struct OcclusionView(OcclusionState State, byte[] Pixels, byte[] ResolveUniforms);
 
     sealed class OcclusionScene
     {
@@ -170,7 +212,7 @@ public sealed partial class NativeScreenEffectsFaultTests
             arm?.Invoke();
             _rig.RecordView();
             Views.Add(new(new(scene.EffectiveAmbientOcclusion, scene.AmbientOcclusionTextureBytes,
-                scene.LastFrameStats.DrawCalls, scene.LastTemporalDiagnostics), _rig.Pixels()));
+                scene.LastFrameStats.DrawCalls, scene.LastTemporalDiagnostics), _rig.Pixels(), PairedResolveState.Uniforms(scene)));
         }
 
         internal Exception Refuse(byte fault, int creation, bool later = false)

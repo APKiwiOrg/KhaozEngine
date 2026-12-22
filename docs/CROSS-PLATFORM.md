@@ -588,6 +588,10 @@ distortion, a frozen crossfade, bloom, a grade look, edges and FXAA. One runs at
 shows keyed models in the MotionVectors view and returns to the lit 4x MSAA image for its last frame.
 Both draw a wider second view, and both first check that a flat normal map, zeroed directional
 irradiance lanes and either shadow mode switched off change the image.
+Four more combined pairs resolve a moving contact under a sky with a blob and ground decals: they switch
+ambient occlusion on, change its strength, cut the camera and switch it off again, with a wider later view
+between two frames. They cover both resolve entries, three presets and outlines, and compare the reset
+reasons and the resolve uniforms of every frame.
 The Vulkan grade fault rows fail an atlas build on a dropped first view and refuse a record after the
 grade set failed, then check that the next look is graded with no reported failure. Two more rows
 make the log clock throw while each failure is reported. They check that the view still draws, that
@@ -601,7 +605,8 @@ It also checks that a refused queue withdrawal leaves the earlier frame recordab
 another descriptor allocation,
 that a refused ambient occlusion image, buffer, binding or pipeline draws the ordinary frame on both
 renderers without a history reset and is held until a resize, another attachment count or a new request,
-also when a later view or a second size meets the refusal,
+also when a later view or a second size meets the refusal. On a resolving frame the refusal decides whether
+history survives, and both renderers resolve the frame without the request. It also checks
 that a failed first capture releases its snapshot and that both renderers fall back to black after
 a resize refused at its first image or at its post binding, on a retry at the new size and on a
 return to the old one.
@@ -635,8 +640,9 @@ both renderers take the fused entry without the visibility attachment.
 The pairs check packet digests, temporal diagnostics, the raster matrix, motion uploads and display
 pixels. Native target tests check history across dropped views, refused replacements, scene HDR
 changes and detail changes, plus motion buffer retirement and reactivation. They record one prepared
-packet twice, read the lit mask a resolve stores without the visibility attachment, and refuse a split
-entry on a device limited to four color attachments. The allocation fixture
+packet twice, also after a refused ambient occlusion request, read the lit mask a resolve stores without
+the visibility attachment, and refuse a split entry on a device limited to four color attachments. The
+allocation fixture
 checks that warm keyed frames reuse entry storage.
 The managed suite includes the CPU comparison tests and excludes the candidate renderer GPU rows.
 

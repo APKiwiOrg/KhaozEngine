@@ -10,7 +10,7 @@ namespace khaoz::render {
 void ambient_occlusion_fallback::prepare(const frame_packet& packet, prepared_frame& frame,
                                          motion_submissions& submissions, const temporal_latch* last) {
     temporal_ = {};
-    motion_.reset();
+    images_.reset();
     if (!frame.images.ambient_occlusion.requested) {
         submissions.prepare(packet, frame);
         return;
@@ -26,17 +26,18 @@ void ambient_occlusion_fallback::prepare(const frame_packet& packet, prepared_fr
     if (splits) {
         // Grow here, because a failed second pack would leave the submissions ahead of the published frame.
         const auto rows = frame.images.rigid.motion_keys.size();
-        motion_.emplace();
-        motion_->slots.reserve(rows);
-        motion_->transforms.reserve(rows);
+        images_.emplace();
+        images_->motion.slots.reserve(rows);
+        images_->motion.transforms.reserve(rows);
+        images_->resolve.pack(temporal_, frame.view, frame.post, packet.temporal_resolve);
     }
     submissions.prepare(packet, frame);
     if (splits) {
         std::swap(temporal_, frame.temporal);
-        std::swap(*motion_, motion);
+        std::swap(images_->motion, motion);
         submissions.prepare(packet, frame);
         std::swap(temporal_, frame.temporal);
-        std::swap(*motion_, motion);
+        std::swap(images_->motion, motion);
     }
     auto& state = temporal_.primary.diagnostics;
     state.keyed_rigid = frame.temporal.primary.diagnostics.keyed_rigid;
@@ -46,14 +47,17 @@ void ambient_occlusion_fallback::prepare(const frame_packet& packet, prepared_fr
 void ambient_occlusion_fallback::apply(prepared_frame& frame) noexcept {
     static_assert(std::is_nothrow_copy_assignable_v<temporal_frame>);
     static_assert(std::is_nothrow_move_assignable_v<motion_images>);
+    static_assert(std::is_nothrow_copy_assignable_v<temporal_resolve_images>);
     if (!frame.images.ambient_occlusion.requested)
         return;
     frame.images.ambient_occlusion = {};
     frame.required_features &= ~(UINT64_C(1) << (static_cast<uint32_t>(KHAOZ_RENDER_FEATURE_AMBIENT_OCCLUSION) - 1U));
     frame.temporal = temporal_;
-    if (motion_)
-        frame.images.motion = std::move(*motion_);
-    motion_.reset();
+    if (images_) {
+        frame.images.motion = std::move(images_->motion);
+        frame.images.temporal_resolve = images_->resolve;
+    }
+    images_.reset();
 }
 
 } // namespace khaoz::render

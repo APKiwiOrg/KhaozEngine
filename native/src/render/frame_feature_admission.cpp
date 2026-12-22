@@ -36,7 +36,7 @@ bool requests_ambient_occlusion(const prepared_frame& frame) noexcept {
 
 bool draws_ambient_occlusion(const prepared_frame& frame) noexcept {
     return frame.images.ambient_occlusion.valid && (frame.post.flags & KHAOZ_RENDER_POST_HDR) != 0 &&
-           frame.quality.sample_count <= 1 && !frame.temporal.primary.resolves;
+           frame.quality.sample_count <= 1;
 }
 
 bool requests_grade(const prepared_frame& frame) noexcept { return requests_color_grade(frame.post); }

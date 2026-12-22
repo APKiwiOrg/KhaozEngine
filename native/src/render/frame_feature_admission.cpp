@@ -35,7 +35,7 @@ bool requests_ambient_occlusion(const prepared_frame& frame) noexcept {
 }
 
 bool draws_ambient_occlusion(const prepared_frame& frame) noexcept {
-    return requests_ambient_occlusion(frame) && (frame.post.flags & KHAOZ_RENDER_POST_HDR) != 0 &&
+    return frame.images.ambient_occlusion.valid && (frame.post.flags & KHAOZ_RENDER_POST_HDR) != 0 &&
            frame.quality.sample_count <= 1 && !frame.temporal.primary.resolves;
 }
 

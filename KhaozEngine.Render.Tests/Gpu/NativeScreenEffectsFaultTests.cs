@@ -384,6 +384,12 @@ public sealed partial class NativeScreenEffectsFaultTests
         {
             Scene.Begin();
             draw?.Invoke(Scene);
+            RecordView(fault);
+        }
+
+        // A second call without a new Begin records a later view of the frame.
+        internal void RecordView(byte? fault = null)
+        {
             Scene.PrepareFrame(_extent, _extent);
             using var commands = _device.Factory.CreateCommandList();
             using (GpuRecording.Open(_device, commands, nameof(NativeScreenEffectsFaultTests)))

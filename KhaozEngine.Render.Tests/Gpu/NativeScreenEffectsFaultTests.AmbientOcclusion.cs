@@ -19,44 +19,55 @@ public sealed partial class NativeScreenEffectsFaultTests
     private const byte DelayPipelineFailure = 112;
 
     [NativeRendererFaultTheory]
-    [InlineData(DelayImageFailure, 1)]
-    [InlineData(DelayImageFailure, 2)]
-    [InlineData(FailNextBufferCreation, 1)]
-    [InlineData(DelayDescriptorFailure, 1)]
-    [InlineData(DelayDescriptorFailure, 2)]
-    [InlineData(DelayPipelineFailure, 1)]
-    [InlineData(DelayPipelineFailure, 2)]
-    [InlineData(DelayPipelineFailure, 3)]
-    [InlineData(DelayPipelineFailure, 4)]
-    public void RefusedOcclusionDrawsTheOrdinaryFrameUntilAResize(byte fault, int creation)
+    [InlineData(DelayImageFailure, 1, "first view")]
+    [InlineData(DelayImageFailure, 2, "first view")]
+    [InlineData(FailNextBufferCreation, 1, "first view")]
+    [InlineData(FailNextBufferCreation, 1, "later view")]
+    [InlineData(FailNextBufferCreation, 1, "two sizes")]
+    [InlineData(DelayDescriptorFailure, 1, "first view")]
+    [InlineData(DelayDescriptorFailure, 2, "first view")]
+    [InlineData(DelayPipelineFailure, 1, "first view")]
+    [InlineData(DelayPipelineFailure, 2, "first view")]
+    [InlineData(DelayPipelineFailure, 3, "first view")]
+    [InlineData(DelayPipelineFailure, 4, "first view")]
+    public void RefusedOcclusionDrawsTheOrdinaryFrameUntilAResize(byte fault, int creation, string refused)
     {
+        const int extent = 32, resized = 41;
+        bool later = refused == "later view";
+        int[] refusals = refused switch { "later view" => [resized], "two sizes" => [extent, resized], _ => [extent] };
         var native = Views(RendererKind.Native);
         var managed = Views(RendererKind.Managed);
         Assert.Equal(managed.Select(view => view.State), native.Select(view => view.State));
         Assert.Equal(managed.Select(view => view.Pixels), native.Select(view => view.Pixels));
-        Assert.Equal([Disabled, Disabled, ResourceUnavailable, ResourceUnavailable, Active, Active],
+        Assert.Equal([Disabled, Disabled, .. Enumerable.Repeat(ResourceUnavailable, refusals.Length * 2), Active, Active],
             native.Select(view => view.State.Status));
         Assert.True(native[2].State.Temporal.HistoryValid);
 
         List<OcclusionView> Views(RendererKind renderer)
         {
-            const int extent = 32, resized = 41;
             using var gpu = OpenForOneRenderer();
             using var rig = new Rig(gpu, extent, renderer);
             var occlusion = new OcclusionScene(rig, extent);
             occlusion.Draw(enabled: false);
             occlusion.Draw(enabled: false);
-            var failure = occlusion.Refuse(fault, creation);
-            occlusion.Draw(enabled: true);
-            Assert.Same(failure, rig.Scene.AmbientOcclusionFailure);
+            foreach (int size in refusals)
+            {
+                Size(size);
+                var failure = occlusion.Refuse(fault, creation, later);
+                occlusion.Draw(enabled: true, later: later);
+                Assert.Same(failure, rig.Scene.AmbientOcclusionFailure);
+            }
 
-            rig.Scene.Post.RenderWidth = rig.Scene.Post.RenderHeight = resized;
+            int served = refusals[^1] == extent ? resized : extent;
+            Size(served);
             occlusion.Draw(enabled: true);
             Assert.Null(rig.Scene.AmbientOcclusionFailure);
-            Assert.Equal(OpaqueAmbientOcclusion.PayloadBytes(resized, resized), rig.Scene.AmbientOcclusionTextureBytes);
+            Assert.Equal(OpaqueAmbientOcclusion.PayloadBytes(served, served), rig.Scene.AmbientOcclusionTextureBytes);
             occlusion.Draw(enabled: true);
             rig.Close();
             return occlusion.Views;
+
+            void Size(int size) => rig.Scene.Post.RenderWidth = rig.Scene.Post.RenderHeight = size;
         }
     }
 
@@ -147,25 +158,27 @@ public sealed partial class NativeScreenEffectsFaultTests
 
         internal List<OcclusionView> Views { get; } = [];
 
-        internal void Draw(bool enabled, Action? arm = null)
+        internal void Draw(bool enabled, Action? arm = null, bool later = false)
         {
             var scene = _rig.Scene;
             scene.Post.AmbientOcclusion.Enabled = enabled;
-            _rig.Record(_ =>
+            if (!later)
             {
+                scene.Begin();
                 _draw(0);
-                arm?.Invoke();
-            });
+            }
+            arm?.Invoke();
+            _rig.RecordView();
             Views.Add(new(new(scene.EffectiveAmbientOcclusion, scene.AmbientOcclusionTextureBytes,
                 scene.LastFrameStats.DrawCalls, scene.LastTemporalDiagnostics), _rig.Pixels()));
         }
 
-        internal Exception Refuse(byte fault, int creation)
+        internal Exception Refuse(byte fault, int creation, bool later = false)
         {
             Draw(enabled: true, () =>
             {
                 for (int i = 0; i < creation; i++) _rig.Control(fault);
-            });
+            }, later);
             Assert.Equal(ResourceUnavailable, _rig.Scene.EffectiveAmbientOcclusion);
             var failure = _rig.Scene.AmbientOcclusionFailure;
             Assert.NotNull(failure);

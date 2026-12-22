@@ -1165,9 +1165,10 @@ and the frame block turns fog on when atmosphere is active.
 
 Ambient occlusion settings (kind 23) carry the radius, the strength and the inverse of the jittered
 projection with a flag that says whether one exists. The producer inverts that matrix for the same
-reason as the decal one. AmbientOcclusion (11) needs a positive strength, HDR, one sample and a frame that
-does not resolve. Render3D leaves the block out of a frame the managed renderer would not serve, and
-the temporal settings carry the same effective radius and strength, both zero without the block.
+reason as the decal one. AmbientOcclusion (11) needs a positive finite radius, a strength above zero and
+at most one, HDR, one sample and a frame that does not resolve. Render3D leaves the block out of a frame
+the managed renderer would not serve, and the temporal settings carry the same effective radius and
+strength, both zero without the block.
 
 The opaque pass then adds an RGBA16F image of indirect diffuse light after its other color attachments
 and clears it to zero. Blob shadows draw with `decal.ground` variant `ambient-blob`, which dims that
@@ -1181,8 +1182,9 @@ Record creates the images, uniform, framebuffers, sets and pipelines before any 
 GPU refuses one, the frame records the ordinary opaque output. Its reset reason, motion upload and
 recorded settings are the ones a frame without ambient occlusion has, because history compares what was
 drawn. `KHAOZ_RENDER_DIAGNOSTIC_AMBIENT_OCCLUSION_FAILURE` returns that refusal. Native tries
-again whenever a packet asks, so the caller decides how long to hold a refused request. Device loss and a
-failed host allocation refuse the record.
+again whenever a packet asks, so the caller decides how long to hold a refused request. A driver that runs
+out of memory is such a refusal, host memory included. Only device loss and a failed allocation of the
+library itself refuse the record.
 
 Transition settings (kind 8) carry active state, style, cover, reset generation and RGBA.
 An explicit Transition requirement needs active settings and a supported style. A rising

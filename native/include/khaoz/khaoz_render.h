@@ -1037,9 +1037,11 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
 /* quantization. Bloom uses POST_BLOOM and FXAA uses QUALITY_FXAA. A grade request carries HDR, a nonzero look */
 /* caller key and strength in (0, 1]. An unresolved key or refused optional grade preparation selects plain */
 /* tonemap. An explicit post requirement without matching settings is refused at record. */
-/* AmbientOcclusion (11) requires HDR, one sample and a frame without a temporal resolve. When the device */
-/* refuses its images, framebuffers, sets or pipelines, that record uses the ordinary opaque output and */
-/* reports diagnostic kind 17. Device loss and host allocation failure refuse the record instead. */
+/* AmbientOcclusion (11) requires a positive finite radius, a strength in (0, 1], HDR, one sample and a frame */
+/* without a temporal resolve. When the device refuses its images, framebuffers, sets or pipelines, that */
+/* record uses the ordinary opaque output and reports diagnostic kind 17. A driver that runs out of memory, */
+/* host memory included, refuses in the same way. Only device loss and a failed allocation of the library */
+/* itself refuse the record. */
 /* PointLights (16) requires */
 /* a nonempty light stream. Supply the backend-corrected raster inverse, the camera forward and the fused */
 /* policy in kind 13. For perspective supply log(far / near) and 23 interior split depths. An absent inverse */

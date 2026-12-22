@@ -7,6 +7,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <new>
 #include <span>
 
@@ -93,6 +94,28 @@ TEST_SUITE("RenderAmbientOcclusion") {
         packet.required.bits = 0;
         CHECK(packet.refusal() == 0);
         CHECK_FALSE(packet.prepare().images.ambient_occlusion.requested);
+
+        packet.request(1.0F);
+        CHECK(packet.refusal() == 0);
+        constexpr float nan = std::numeric_limits<float>::quiet_NaN();
+        constexpr float infinity = std::numeric_limits<float>::infinity();
+        constexpr std::array<std::array<float, 2>, 8> refused{{
+            {1.0F, -0.5F},
+            {1.0F, 1.5F},
+            {1.0F, nan},
+            {1.0F, infinity},
+            {0.0F, 0.5F},
+            {-1.0F, 0.5F},
+            {nan, 0.5F},
+            {infinity, 0.5F},
+        }};
+        for (const auto& settings : refused) {
+            CAPTURE(settings[0]);
+            CAPTURE(settings[1]);
+            packet.ao.radius = settings[0];
+            packet.ao.strength = settings[1];
+            CHECK(packet.refusal() == KHAOZ_RENDER_FEATURE_AMBIENT_OCCLUSION);
+        }
     }
 
     TEST_CASE("TheUniformUsesUnjitteredScalesAndIsAbsentWithoutAnInverse") {

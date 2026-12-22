@@ -14,13 +14,13 @@ struct creation_refusal {
     uint32_t gpu_reason;
 
     [[nodiscard]] bool falls_back() const noexcept {
-        // A driver names its reason when it runs out of memory. A failed host allocation has none.
-        const bool host_allocation = status == KHAOZ_ERROR_OUT_OF_MEMORY && gpu_reason == KHAOZ_GPU_REASON_NONE;
-        return !host_allocation && gpu_reason != KHAOZ_GPU_REASON_DEVICE_LOST;
+        // A driver names its reason when it runs out of host or device memory. A failed allocation of our own has none.
+        const bool own_allocation = status == KHAOZ_ERROR_OUT_OF_MEMORY && gpu_reason == KHAOZ_GPU_REASON_NONE;
+        return !own_allocation && gpu_reason != KHAOZ_GPU_REASON_DEVICE_LOST;
     }
 };
 
-// Reports a refusal the frame can record without. Device loss and host allocation failure still escape.
+// Reports a refusal the frame can record without. Device loss and a failed allocation of our own still escape.
 template <typename Create> [[nodiscard]] std::optional<creation_refusal> refused_creation(const Create& create) {
     try {
         create();

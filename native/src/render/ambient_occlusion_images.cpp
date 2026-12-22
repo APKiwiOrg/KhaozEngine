@@ -10,6 +10,8 @@ void ambient_occlusion_image::pack(const khaoz_render_ambient_occlusion& setting
     constexpr float projection_kind_epsilon = 1e-5F;
     frame = {};
     requested = settings.strength != 0.0F;
+    valid = settings.strength > 0.0F && settings.strength <= 1.0F && settings.radius > 0.0F &&
+            std::isfinite(settings.radius);
     draws = requested && settings.has_inverse_projection != 0;
     if (!draws)
         return;

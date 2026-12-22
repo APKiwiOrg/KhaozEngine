@@ -601,6 +601,7 @@ It also checks that a refused queue withdrawal leaves the earlier frame recordab
 another descriptor allocation,
 that a refused ambient occlusion image, buffer, binding or pipeline draws the ordinary frame on both
 renderers without a history reset and is held until a resize, another attachment count or a new request,
+also when a later view or a second size meets the refusal,
 that a failed first capture releases its snapshot and that both renderers fall back to black after
 a resize refused at its first image or at its post binding, on a retry at the new size and on a
 return to the old one.

@@ -11,6 +11,7 @@ namespace khaoz::render {
 struct ambient_occlusion_image {
     std::array<float, 40> frame{};
     bool requested{};
+    bool valid{};
     bool draws{};
 
     void pack(const khaoz_render_ambient_occlusion& settings, const khaoz_render_frame_view& view,

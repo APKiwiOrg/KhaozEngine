@@ -123,6 +123,9 @@ inline constexpr std::array frame_packet_blocks{
     frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_DECAL_SETTINGS,
                        .stride = sizeof(khaoz_render_decal_settings),
                        .payload = packet_member<&frame_packet::decal_settings>()},
+    frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_AMBIENT_OCCLUSION,
+                       .stride = sizeof(khaoz_render_ambient_occlusion),
+                       .payload = packet_member<&frame_packet::ambient_occlusion>()},
 };
 
 } // namespace khaoz::render

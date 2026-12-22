@@ -86,6 +86,10 @@ PIN_SIZE(ground_decal, 168);
 PIN_FIELD(ground_decal, shape, 80);
 PIN_FIELD(ground_decal, edge_thickness, 96);
 PIN_SIZE(decal_settings, 72);
+PIN_SIZE(ambient_occlusion, 80);
+PIN_FIELD(ambient_occlusion, radius, 64);
+PIN_FIELD(ambient_occlusion, strength, 68);
+PIN_FIELD(ambient_occlusion, has_inverse_projection, 72);
 PIN_SIZE(palette_entry, 16);
 static_assert(sizeof(khaoz_render_debug_settings) == 4);
 PIN_SIZE(temporal_settings, 56);
@@ -365,6 +369,7 @@ frame_target_key prepared_frame::target_key() const noexcept {
         return ((required_features >> (static_cast<uint32_t>(feature) - 1)) & 1U) != 0;
     };
     // The key holds every input that makes managed Resize replace scene color, the attachments native refuses included.
+    // Ambient occlusion only adds images beside the kept scene color, so it stays out.
     const bool motion = temporal.active() || declares(KHAOZ_RENDER_FEATURE_TEMPORAL);
     const bool visibility = (quality.flags & KHAOZ_RENDER_QUALITY_MOTION_VISIBILITY) != 0;
     return {.width = static_cast<uint32_t>(view.internal_width),
@@ -400,6 +405,7 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_m
     frame.images.transition.pack(frame.target_key(), transition, previous);
     frame.images.distortion.pack(view, post, frame.images.display_view_projection, distortion, distortion_sprites);
     frame.images.decals.pack(*this, std::span{frame.images.model}.first<16>(), frame.images.environment.has_atmosphere);
+    frame.images.ambient_occlusion.pack(ambient_occlusion, view, post);
     frame.images.point_lights.pack(point_lights, point_cluster_view, view, frame.images.model,
                                    point_shadow.enabled != 0);
     frame.images.rigid.pack(rigid, view, lookup,
@@ -413,8 +419,9 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_m
 
 void prepared_frame_storage::prepare(const frame_packet& packet, khaoz_gpu_backend backend, mesh_material_lookup lookup,
                                      bool grade_resolved) {
-    packet.pack(staging_, backend, lookup, previous_, last_ ? &*last_ : nullptr);
-    submissions_.prepare(packet, staging_);
+    const auto* last = last_ ? &*last_ : nullptr;
+    packet.pack(staging_, backend, lookup, previous_, last);
+    staging_.without_ambient_occlusion.prepare(packet, staging_, submissions_, last);
     if (!grade_resolved)
         staging_.images.tone[3] = 0.0F;
     static_assert(std::is_nothrow_swappable_v<prepared_frame>);

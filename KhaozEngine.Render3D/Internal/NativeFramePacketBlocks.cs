@@ -118,6 +118,9 @@ internal sealed unsafe class NativeFramePacketBlocks
         Block.Of<khaoz_render_decal_settings>(KHAOZ_RENDER_BLOCK_DECAL_SETTINGS,
             static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, in input.Decals.Settings),
             present: static (in Inputs input) => !input.Decals.IsEmpty),
+        Block.Of<khaoz_render_ambient_occlusion>(KHAOZ_RENDER_BLOCK_AMBIENT_OCCLUSION,
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, in input.Settings.AmbientOcclusion),
+            present: static (in Inputs input) => input.Settings.AmbientOcclusion.strength != 0),
     ];
 
     private BlockRevision<khaoz_render_post_settings> _postRevision;

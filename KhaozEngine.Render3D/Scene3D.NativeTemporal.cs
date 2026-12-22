@@ -85,7 +85,7 @@ public sealed partial class Scene3D
         var detail = fallback == TemporalHistoryDetailFallback.None && temporal.HistoryDetail == TemporalHistoryDetail.Fine
             ? TemporalHistoryDetail.Fine : TemporalHistoryDetail.Display;
         var ao = Post.AmbientOcclusion;
-        bool hasAo = ao.Enabled && ao.Strength != 0;
+        bool hasAo = PacketAmbientOcclusion() == AmbientOcclusionStatus.Active;
         return new khaoz_render_temporal_settings()
         {
             active_at_begin = _motionAtBegin ? 1u : 0u,

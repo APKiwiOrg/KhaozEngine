@@ -5,6 +5,7 @@
 
 namespace khaoz::render {
 
+class ambient_occlusion_pass;
 class directional_shadow_pass;
 class atmosphere_pass;
 class point_shadow_pass;
@@ -26,6 +27,9 @@ class frame_recording {
         return diagnostics_.copy(output, refusal, readers_);
     }
     [[nodiscard]] std::optional<recorded_lut> atmosphere_lut(uint32_t kind) const noexcept;
+    [[nodiscard]] bool ambient_occlusion_refused() const noexcept {
+        return diagnostics_.ambient_occlusion_failure.has_value();
+    }
     void abandon() noexcept;
 
   private:
@@ -36,6 +40,7 @@ class frame_recording {
     directional_shadow_pass* shadows_{};
     atmosphere_pass* atmosphere_{};
     point_shadow_pass* point_shadows_{};
+    ambient_occlusion_pass* ambient_occlusion_{};
     pass_list passes_;
     std::vector<recorded_diagnostic_reader> readers_;
     recorded_frame_diagnostics diagnostics_;

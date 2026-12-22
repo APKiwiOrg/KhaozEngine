@@ -1,5 +1,6 @@
 #include "frame_recording.hpp"
 
+#include "ambient_occlusion_pass.hpp"
 #include "directional_shadow_pass.hpp"
 #include "ground_decal_pass.hpp"
 #include "p1_recording_passes.hpp"
@@ -14,7 +15,7 @@ namespace khaoz::render {
 namespace {
 
 pass_list production_passes(directional_shadow_pass*& shadows, point_shadow_pass*& point_shadows,
-                            atmosphere_pass*& atmosphere) {
+                            atmosphere_pass*& atmosphere, ambient_occlusion_pass*& ambient_occlusion) {
     pass_list passes;
     auto snapshot = std::make_unique<transition_snapshot>();
     const auto& frozen = *snapshot;
@@ -29,7 +30,7 @@ pass_list production_passes(directional_shadow_pass*& shadows, point_shadow_pass
     const auto& uniforms = *post_upload;
     passes.push_back(std::move(post_upload));
     auto decal_upload = std::make_unique<ground_decal_upload>();
-    const auto& decals = *decal_upload;
+    auto& decals = *decal_upload;
     passes.push_back(std::move(decal_upload));
     auto shadow = std::make_unique<directional_shadow_pass>(buffers);
     shadows = shadow.get();
@@ -41,6 +42,9 @@ pass_list production_passes(directional_shadow_pass*& shadows, point_shadow_pass
     passes.push_back(std::make_unique<p1_opaque>(buffers, shadows, point_shadows));
     passes.push_back(std::make_unique<p4_scene_resolve>(scene_resolve_stage::blob_depth));
     passes.push_back(std::make_unique<ground_decal_pass>(decal_stage::blob_shadows, decals));
+    auto occlusion = std::make_unique<ambient_occlusion_pass>(decals);
+    ambient_occlusion = occlusion.get();
+    passes.push_back(std::move(occlusion));
     passes.push_back(std::make_unique<p4_scene_resolve>(scene_resolve_stage::depth_normal));
     passes.push_back(std::make_unique<sky_background_pass>());
     passes.push_back(std::make_unique<p1_starfield>());
@@ -59,7 +63,7 @@ pass_list production_passes(directional_shadow_pass*& shadows, point_shadow_pass
 } // namespace
 
 frame_recording::frame_recording(const khaoz_render_renderer_desc& desc)
-    : outputs_(desc), passes_(production_passes(shadows_, point_shadows_, atmosphere_)),
+    : outputs_(desc), passes_(production_passes(shadows_, point_shadows_, atmosphere_, ambient_occlusion_)),
       readers_(recorded_diagnostics_readers) {}
 
 std::optional<recorded_lut> frame_recording::atmosphere_lut(uint32_t kind) const noexcept {

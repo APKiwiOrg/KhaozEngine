@@ -137,6 +137,8 @@ public sealed class FrameViewConsumerSweepTests
             "the native cluster split inputs use the raster matrix and the unjittered projection kind"),
         new("Scene3D.NativeGroundDecals.cs", "return new(", 1, Snapshot + @"\.JitteredViewProjection\b", RasterForbidden,
             "native blob and ground decals unproject with the jittered raster matrix they are drawn with"),
+        new("Scene3D.NativeAmbientOcclusion.cs", "Matrix4x4.Invert(", 1, Snapshot + @"\.JitteredProjection\b", RasterForbidden,
+            "native ambient occlusion rebuilds view positions with the jittered projection the depth was drawn with"),
         new(ManagedRecorder, "_model.SetFrameUniforms(", 1, @"\bvp\b", RasterForbidden,
             "the frame block the model, splat, tile ground, foliage and skinned pipelines rasterise with"),
         new(ManagedRecorder, "RecordWaterCausticsAndLightClusters(", 1, @"\bvp\b", RasterForbidden,

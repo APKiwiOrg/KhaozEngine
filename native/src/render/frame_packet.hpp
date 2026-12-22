@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ambient_occlusion_fallback.hpp"
 #include "frame_packers.hpp"
 
 #include <optional>
@@ -17,10 +18,12 @@ struct prepared_frame {
     khaoz_render_prepare_results results{};
     packed_frame_images images;
     temporal_frame temporal;
+    ambient_occlusion_fallback without_ambient_occlusion;
     uint64_t required_features{};
 
     [[nodiscard]] frame_target_key target_key() const noexcept;
     uint32_t first_unported_feature() const noexcept;
+    void drop_ambient_occlusion() noexcept { without_ambient_occlusion.apply(*this); }
 };
 
 struct frame_packet {
@@ -51,6 +54,7 @@ struct frame_packet {
     std::span<const std::byte> shadow_blobs;
     std::span<const std::byte> ground_decals;
     khaoz_render_decal_settings decal_settings{};
+    khaoz_render_ambient_occlusion ambient_occlusion{};
     khaoz_render_point_cluster_view point_cluster_view{};
 
     void pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_material_lookup lookup = {},
@@ -61,7 +65,9 @@ class prepared_frame_storage {
   public:
     void prepare(const frame_packet& packet, khaoz_gpu_backend backend, mesh_material_lookup lookup = {},
                  bool grade_resolved = false);
-    void note_recorded() noexcept {
+    void note_recorded(bool ambient_occlusion_refused = false) noexcept {
+        if (ambient_occlusion_refused)
+            live_.drop_ambient_occlusion();
         submissions_.note_recorded();
         last_ = live_.temporal.primary;
         previous_ = live_.images.transition.next;

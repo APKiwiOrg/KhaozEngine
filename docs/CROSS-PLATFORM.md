@@ -574,6 +574,14 @@ render origins, and queues of blobs and decals that grow, shrink and empty in HD
 atmosphere fog and MotionVectors frames. Each frame compares the frame blocks and instance bytes
 with the managed uploads. Two more pairs draw other blobs and decals in a second view of another
 size in the same open command list.
+The ambient occlusion cases compare a contact scene in perspective and orthographic views, a scene with
+directional shadows, atmosphere fog and directional irradiance, blobs with ground decals, a projection
+without an inverse, and odd internal sizes through resizes. Each frame compares the uniform bytes,
+effective status and texture bytes with the managed renderer. Motion cases switch the request on, change
+it and carry it into LDR, and compare the reset reasons. LDR, MSAA, zero strength and full attachment
+cases check that a request nobody can serve leaves the ordinary frame. Other pairs toggle it around two
+crossfades, drop, refuse, throw and record a later view of another size, and draw two occluded views
+into one open command list.
 Two combined pairs draw one scene through the whole image pipeline: a floor with real tangents, normal,
 roughness and emissive maps, atmosphere irradiance, directional and then blob shadows, ground decals,
 distortion, a frozen crossfade, bloom, a grade look, edges and FXAA. One runs at 4x MSAA. The other
@@ -591,6 +599,8 @@ quality. It checks that a refused decal buffer or binding drops the larger insta
 the recorded one in use.
 It also checks that a refused queue withdrawal leaves the earlier frame recordable without
 another descriptor allocation,
+that a refused ambient occlusion image, buffer, binding or pipeline draws the ordinary frame on both
+renderers without a history reset and is held until a resize, another attachment count or a new request,
 that a failed first capture releases its snapshot and that both renderers fall back to black after
 a resize refused at its first image or at its post binding, on a retry at the new size and on a
 return to the old one.

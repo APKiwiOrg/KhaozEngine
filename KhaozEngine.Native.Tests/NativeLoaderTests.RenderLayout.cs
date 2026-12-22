@@ -133,6 +133,16 @@ public sealed partial class NativeLoaderTests
                 [nameof(khaoz_render_decal_settings.inverse_view_projection),
                  nameof(khaoz_render_decal_settings.quality),
                  nameof(khaoz_render_decal_settings.fused_transforms)]);
+            CheckNativeLayout<khaoz_render_ambient_occlusion>(native, ref member,
+                [nameof(khaoz_render_ambient_occlusion.inverse_projection),
+                 nameof(khaoz_render_ambient_occlusion.radius),
+                 nameof(khaoz_render_ambient_occlusion.strength),
+                 nameof(khaoz_render_ambient_occlusion.has_inverse_projection),
+                 nameof(khaoz_render_ambient_occlusion.reserved)]);
+            CheckNativeLayout<khaoz_render_ambient_occlusion_failure>(native, ref member,
+                [nameof(khaoz_render_ambient_occlusion_failure.status),
+                 nameof(khaoz_render_ambient_occlusion_failure.reason),
+                 nameof(khaoz_render_ambient_occlusion_failure.gpu_reason)]);
             CheckNativeLayout<khaoz_render_transition_settings>(native, ref member,
                 [nameof(khaoz_render_transition_settings.active),
                  nameof(khaoz_render_transition_settings.style),

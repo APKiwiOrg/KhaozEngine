@@ -139,7 +139,8 @@ enum khaoz_render_block_kind {
     KHAOZ_RENDER_BLOCK_PREVIOUS_RIGID = 19,
     KHAOZ_RENDER_BLOCK_SHADOW_BLOBS = 20,
     KHAOZ_RENDER_BLOCK_GROUND_DECALS = 21,
-    KHAOZ_RENDER_BLOCK_DECAL_SETTINGS = 22
+    KHAOZ_RENDER_BLOCK_DECAL_SETTINGS = 22,
+    KHAOZ_RENDER_BLOCK_AMBIENT_OCCLUSION = 23
 };
 
 enum khaoz_render_rigid_flags {
@@ -509,6 +510,16 @@ typedef struct khaoz_render_decal_settings {
     uint32_t fused_transforms;
 } khaoz_render_decal_settings;
 
+/* Present only when the device can serve the request. Zero strength asks for nothing. The inverse is of the jittered */
+/* projection. Without one the opaque pass keeps its extra attachment and neither ambient occlusion draw runs. */
+typedef struct khaoz_render_ambient_occlusion {
+    float inverse_projection[16];
+    float radius;
+    float strength;
+    uint32_t has_inverse_projection;
+    uint32_t reserved;
+} khaoz_render_ambient_occlusion;
+
 enum khaoz_render_transition_style { KHAOZ_RENDER_TRANSITION_SOLID = 0, KHAOZ_RENDER_TRANSITION_FROZEN_CROSSFADE = 1 };
 
 /* Increment reset_generation when clearing a transition between two active records. */
@@ -793,7 +804,8 @@ enum khaoz_render_image_kind {
     KHAOZ_RENDER_IMAGE_MOTION_TRANSFORMS = 28,
     KHAOZ_RENDER_IMAGE_DECAL_FRAME = 29, /* A 256-byte slot for blobs, then one for ground decals. */
     KHAOZ_RENDER_IMAGE_BLOB_DECAL_INSTANCES = 30,
-    KHAOZ_RENDER_IMAGE_GROUND_DECAL_INSTANCES = 31
+    KHAOZ_RENDER_IMAGE_GROUND_DECAL_INSTANCES = 31,
+    KHAOZ_RENDER_IMAGE_AMBIENT_OCCLUSION = 32
 };
 
 enum khaoz_render_diagnostic_kind {
@@ -813,7 +825,8 @@ enum khaoz_render_diagnostic_kind {
     KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_TRANSMITTANCE = 13,
     KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_MULTIPLE_SCATTERING = 14,
     KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_SKY_VIEW = 15,
-    KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL = 16
+    KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL = 16,
+    KHAOZ_RENDER_DIAGNOSTIC_AMBIENT_OCCLUSION_FAILURE = 17
 };
 
 typedef struct khaoz_render_atmosphere_counts {
@@ -834,11 +847,19 @@ typedef struct khaoz_render_grade_failure {
     uint32_t gpu_reason; /* Nested khaoz_gpu_reason, or zero. */
 } khaoz_render_grade_failure;
 
+/* Optional creation failure from a successful record that fell back to the ordinary opaque output. */
+/* The temporal diagnostics of that record compare zero ambient occlusion settings. */
+typedef struct khaoz_render_ambient_occlusion_failure {
+    khaoz_status status;
+    uint32_t reason;     /* RECORD_GPU_FAILURE, or the program lookup's khaoz_render_reason. */
+    uint32_t gpu_reason; /* Nested khaoz_gpu_reason, or zero. */
+} khaoz_render_ambient_occlusion_failure;
+
 typedef struct khaoz_render_record_results {
     uint32_t recorded_pass_count;
     uint32_t recorded_draw_count;
-    uint32_t scene_draw_count;             /* Rigid geometry, decals, background and display lines. */
-    uint32_t drawn_rigid_instance_count;   /* Instances submitted to indexed draws. */
+    uint32_t scene_draw_count;           /* Rigid geometry, decals, ambient occlusion, background and display lines. */
+    uint32_t drawn_rigid_instance_count; /* Instances submitted to indexed draws. */
     uint32_t visible_rigid_instance_count; /* Main-pass visibility includes retained stale keys. */
     uint32_t culled_rigid_instance_count;
     uint32_t shadow_only_rigid_instance_count;
@@ -960,7 +981,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
 /* rigid and display line streams, point-light rows (kind 12), a cluster-view record (kind 13), */
 /* palette rows (kind 14), point shadow settings (kind 15), distortion rows and settings (16 and 17), */
 /* temporal settings (18), prior rigid submissions missing a successful record (19), motion debug (7), */
-/* shadow blobs (20), ground decals (21) and their settings (22). */
+/* shadow blobs (20), ground decals (21) and their settings (22), and ambient occlusion (23). */
 /* Kind 19 replays the entire eligible generation from the preceding Begin when a packet was dropped, */
 /* refused or followed by further submissions. Eligibility is fixed at draw submission. */
 /* BACKGROUND_SKY requires ENVIRONMENT_SKY. BACKGROUND_ATMOSPHERE requires both ENVIRONMENT_SKY and */
@@ -972,6 +993,9 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
 /* quantization. Bloom uses POST_BLOOM and FXAA uses QUALITY_FXAA. A grade request carries HDR, a nonzero look */
 /* caller key and strength in (0, 1]. An unresolved key or refused optional grade preparation selects plain */
 /* tonemap. An explicit post requirement without matching settings is refused at record. */
+/* AmbientOcclusion (11) requires HDR, one sample and a frame without a temporal resolve. When the device */
+/* refuses its images, framebuffers, sets or pipelines, that record uses the ordinary opaque output and */
+/* reports diagnostic kind 17. Device loss and host allocation failure refuse the record instead. */
 /* PointLights (16) requires */
 /* a nonempty light stream. Supply the backend-corrected raster inverse, the camera forward and the fused */
 /* policy in kind 13. For perspective supply log(far / near) and 23 interior split depths. An absent inverse */

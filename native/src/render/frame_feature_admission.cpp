@@ -30,6 +30,15 @@ template <decal_stage Stage> bool draws_decals(const prepared_frame& frame) noex
     return has_decals<Stage>(frame) && frame.images.decals.supported;
 }
 
+bool requests_ambient_occlusion(const prepared_frame& frame) noexcept {
+    return frame.images.ambient_occlusion.requested;
+}
+
+bool draws_ambient_occlusion(const prepared_frame& frame) noexcept {
+    return requests_ambient_occlusion(frame) && (frame.post.flags & KHAOZ_RENDER_POST_HDR) != 0 &&
+           frame.quality.sample_count <= 1 && !frame.temporal.primary.resolves;
+}
+
 bool requests_grade(const prepared_frame& frame) noexcept { return requests_color_grade(frame.post); }
 
 bool requests_fxaa(const prepared_frame& frame) noexcept {
@@ -59,6 +68,10 @@ constexpr std::array frame_feature_rules{
                 return frame.temporal.active() &&
                        frame.temporal.primary.diagnostics.debug_mode == KHAOZ_RENDER_DEBUG_MOTION_VECTORS;
             }},
+    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_AMBIENT_OCCLUSION,
+                       .implied_by = requests_ambient_occlusion,
+                       .producer = "ao.horizon and ao.composite",
+                       .available_for = draws_ambient_occlusion},
     frame_feature_rule{
         .feature = KHAOZ_RENDER_FEATURE_DISTORTION,
         .implied_by = [](const prepared_frame& frame) noexcept { return !frame.images.distortion.instances.empty(); },

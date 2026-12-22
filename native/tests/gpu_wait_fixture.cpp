@@ -183,6 +183,7 @@ bool advertise_next_four_samples{};
 bool advertise_four_samples{};
 unsigned images_until_failure{};
 unsigned buffers_until_failure{};
+unsigned pipelines_until_failure{};
 khaoz::gpu::test::mipmap_observer mipmaps;
 khaoz::gpu::test::portability_profile portability;
 khaoz::gpu::test::pipeline_executable_profile executables;
@@ -785,6 +786,7 @@ VKAPI_ATTR VkResult VKAPI_CALL create_instance(const VkInstanceCreateInfo* desc,
         images_until_failure = 0;
         buffers_until_failure = 0;
         descriptors_until_failure = 0;
+        pipelines_until_failure = 0;
         if (std::exchange(fail_instance_creation, false))
             return VK_ERROR_INITIALIZATION_FAILED;
     }
@@ -843,9 +845,19 @@ VKAPI_ATTR void VKAPI_CALL destroy_instance(VkInstance instance, const VkAllocat
     trampoline<PFN_vkDestroyInstance>("vkDestroyInstance")(instance, allocator);
 }
 
+bool refuse_creation(unsigned& remaining) {
+    std::lock_guard lock(control);
+    if (remaining == 0)
+        return false;
+    --remaining;
+    return remaining == 0;
+}
+
 VKAPI_ATTR VkResult VKAPI_CALL create_graphics(VkDevice device, VkPipelineCache cache, uint32_t count,
                                                const VkGraphicsPipelineCreateInfo* infos,
                                                const VkAllocationCallbacks* allocator, VkPipeline* result) {
+    if (refuse_creation(pipelines_until_failure))
+        return VK_ERROR_OUT_OF_DEVICE_MEMORY;
     const auto status =
         executables.create_graphics(find<PFN_vkCreateGraphicsPipelines>(device, "vkCreateGraphicsPipelines"), device,
                                     cache, {infos, count}, allocator, result);
@@ -1276,14 +1288,6 @@ VKAPI_ATTR VkResult VKAPI_CALL query_results(VkDevice device, VkQueryPool pool, 
                                                                             stride, flags);
 }
 
-bool refuse_creation(unsigned& remaining) {
-    std::lock_guard lock(control);
-    if (remaining == 0)
-        return false;
-    --remaining;
-    return remaining == 0;
-}
-
 VKAPI_ATTR VkResult VKAPI_CALL create_image(VkDevice device, const VkImageCreateInfo* desc,
                                             const VkAllocationCallbacks* allocation, VkImage* result) {
     if (refuse_creation(images_until_failure))
@@ -1702,6 +1706,15 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
         break;
     case gpu_fixture_command::fail_fourth_descriptor_allocation:
         descriptors_until_failure = 4;
+        break;
+    case gpu_fixture_command::delay_image_failure:
+        ++images_until_failure;
+        break;
+    case gpu_fixture_command::delay_descriptor_failure:
+        ++descriptors_until_failure;
+        break;
+    case gpu_fixture_command::delay_pipeline_failure:
+        ++pipelines_until_failure;
         break;
     case gpu_fixture_command::witness_recorded_commands:
         recorded_commands.arm(true);

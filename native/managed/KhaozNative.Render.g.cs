@@ -127,6 +127,7 @@ internal enum khaoz_render_block_kind
     KHAOZ_RENDER_BLOCK_SHADOW_BLOBS = 20,
     KHAOZ_RENDER_BLOCK_GROUND_DECALS = 21,
     KHAOZ_RENDER_BLOCK_DECAL_SETTINGS = 22,
+    KHAOZ_RENDER_BLOCK_AMBIENT_OCCLUSION = 23,
 }
 
 internal enum khaoz_render_rigid_flags
@@ -1110,6 +1111,28 @@ internal partial struct khaoz_render_decal_settings
     }
 }
 
+internal partial struct khaoz_render_ambient_occlusion
+{
+    [NativeTypeName("float[16]")]
+    public _inverse_projection_e__FixedBuffer inverse_projection;
+
+    public float radius;
+
+    public float strength;
+
+    [NativeTypeName("uint32_t")]
+    public uint has_inverse_projection;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+
+    [InlineArray(16)]
+    public partial struct _inverse_projection_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
 internal enum khaoz_render_transition_style
 {
     KHAOZ_RENDER_TRANSITION_SOLID = 0,
@@ -1830,6 +1853,7 @@ internal enum khaoz_render_image_kind
     KHAOZ_RENDER_IMAGE_DECAL_FRAME = 29,
     KHAOZ_RENDER_IMAGE_BLOB_DECAL_INSTANCES = 30,
     KHAOZ_RENDER_IMAGE_GROUND_DECAL_INSTANCES = 31,
+    KHAOZ_RENDER_IMAGE_AMBIENT_OCCLUSION = 32,
 }
 
 internal enum khaoz_render_diagnostic_kind
@@ -1850,6 +1874,7 @@ internal enum khaoz_render_diagnostic_kind
     KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_MULTIPLE_SCATTERING = 14,
     KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_SKY_VIEW = 15,
     KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL = 16,
+    KHAOZ_RENDER_DIAGNOSTIC_AMBIENT_OCCLUSION_FAILURE = 17,
 }
 
 internal partial struct khaoz_render_atmosphere_counts
@@ -1874,6 +1899,18 @@ internal partial struct khaoz_render_prepare_results
 }
 
 internal partial struct khaoz_render_grade_failure
+{
+    [NativeTypeName("khaoz_status")]
+    public int status;
+
+    [NativeTypeName("uint32_t")]
+    public uint reason;
+
+    [NativeTypeName("uint32_t")]
+    public uint gpu_reason;
+}
+
+internal partial struct khaoz_render_ambient_occlusion_failure
 {
     [NativeTypeName("khaoz_status")]
     public int status;

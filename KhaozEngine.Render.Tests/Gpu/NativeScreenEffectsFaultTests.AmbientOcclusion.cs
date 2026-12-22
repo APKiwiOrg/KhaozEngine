@@ -1,0 +1,169 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using KhaozEngine.Diagnostics;
+using KhaozEngine.Gpu;
+using KhaozEngine.Primitives;
+using KhaozEngine.Render3D;
+using KhaozEngine.Render3D.Rendering;
+using Xunit;
+using static KhaozEngine.Render3D.AmbientOcclusionStatus;
+
+namespace KhaozEngine.Tests.Gpu;
+
+public sealed partial class NativeScreenEffectsFaultTests
+{
+    private const byte DelayImageFailure = 110;
+    private const byte DelayDescriptorFailure = 111;
+    private const byte DelayPipelineFailure = 112;
+
+    [NativeRendererFaultTheory]
+    [InlineData(DelayImageFailure, 1)]
+    [InlineData(DelayImageFailure, 2)]
+    [InlineData(FailNextBufferCreation, 1)]
+    [InlineData(DelayDescriptorFailure, 1)]
+    [InlineData(DelayDescriptorFailure, 2)]
+    [InlineData(DelayPipelineFailure, 1)]
+    [InlineData(DelayPipelineFailure, 2)]
+    [InlineData(DelayPipelineFailure, 3)]
+    [InlineData(DelayPipelineFailure, 4)]
+    public void RefusedOcclusionDrawsTheOrdinaryFrameUntilAResize(byte fault, int creation)
+    {
+        using var gpu = NativeRendererParityTests.OpenCandidate();
+        var native = Views(RendererKind.Native);
+        var managed = Views(RendererKind.Managed);
+        Assert.Equal(managed.Select(view => view.State), native.Select(view => view.State));
+        Assert.Equal(managed.Select(view => view.Pixels), native.Select(view => view.Pixels));
+        Assert.Equal([Disabled, Disabled, ResourceUnavailable, ResourceUnavailable, Active, Active],
+            native.Select(view => view.State.Status));
+        Assert.True(native[2].State.Temporal.HistoryValid);
+
+        List<OcclusionView> Views(RendererKind renderer)
+        {
+            const int extent = 32, resized = 41;
+            using var rig = new Rig(gpu, extent, renderer);
+            var occlusion = new OcclusionScene(rig, extent);
+            occlusion.Draw(enabled: false);
+            occlusion.Draw(enabled: false);
+            var failure = occlusion.Refuse(fault, creation);
+            occlusion.Draw(enabled: true);
+            Assert.Same(failure, rig.Scene.AmbientOcclusionFailure);
+
+            rig.Scene.Post.RenderWidth = rig.Scene.Post.RenderHeight = resized;
+            occlusion.Draw(enabled: true);
+            Assert.Null(rig.Scene.AmbientOcclusionFailure);
+            Assert.Equal(OpaqueAmbientOcclusion.PayloadBytes(resized, resized), rig.Scene.AmbientOcclusionTextureBytes);
+            occlusion.Draw(enabled: true);
+            rig.Close();
+            return occlusion.Views;
+        }
+    }
+
+    [NativeRendererFaultTheory]
+    [InlineData("request")]
+    [InlineData("attachments")]
+    public void RefusedOcclusionOutlivesALaterViewThatDoesNotRecord(string release)
+    {
+        using var gpu = NativeRendererParityTests.OpenCandidate();
+        var clock = new NativeGradeFaultTests.FailingClock();
+        using var logs = new LogManager(new LoggerOptions { Clock = clock, Synchronous = true });
+        using var logScope = Log.Use(logs);
+        var native = Views(RendererKind.Native);
+        var managed = Views(RendererKind.Managed);
+        Assert.Equal(managed.Select(view => view.State), native.Select(view => view.State));
+        Assert.Equal(managed.Select(view => view.Pixels), native.Select(view => view.Pixels));
+
+        List<OcclusionView> Views(RendererKind renderer)
+        {
+            const int extent = 32;
+            using var rig = new Rig(gpu, extent, renderer);
+            var scene = rig.Scene;
+            var occlusion = new OcclusionScene(rig, extent);
+            occlusion.Draw(enabled: false);
+            clock.Fails = true;
+            var failure = occlusion.Refuse(DelayImageFailure, creation: 1);
+            clock.Fails = false;
+
+            // A resize and an ended request would each release the hold if this view recorded.
+            scene.Post.AmbientOcclusion.Enabled = false;
+            scene.Post.RenderWidth = extent * 2;
+            scene.DrawBillboard(Vector3.Zero, 1f, Color.White);
+            scene.PrepareFrame(extent, extent);
+            if (renderer == RendererKind.Native) rig.RefuseLaterView(NativeRendererFeature.DisplayBillboards);
+            Assert.Equal(ResourceUnavailable, scene.EffectiveAmbientOcclusion);
+            Assert.Same(failure, scene.AmbientOcclusionFailure);
+            scene.Post.RenderWidth = extent;
+
+            scene.Post.AmbientOcclusion.RadiusMeters = .7f;
+            occlusion.Draw(enabled: true);
+            Assert.Equal(ResourceUnavailable, scene.EffectiveAmbientOcclusion);
+            Assert.Same(failure, scene.AmbientOcclusionFailure);
+
+            if (release == "request")
+            {
+                occlusion.Draw(enabled: false);
+                Assert.Equal(Disabled, scene.EffectiveAmbientOcclusion);
+                Assert.Null(scene.AmbientOcclusionFailure);
+            }
+            else
+                scene.ForceTemporalForTests = false;
+            occlusion.Draw(enabled: true);
+            Assert.Equal(Active, scene.EffectiveAmbientOcclusion);
+            Assert.Null(scene.AmbientOcclusionFailure);
+            rig.Close();
+            return occlusion.Views;
+        }
+    }
+
+    readonly record struct OcclusionState(AmbientOcclusionStatus Status, long TextureBytes, int DrawCalls,
+        TemporalDiagnostics Temporal);
+
+    readonly record struct OcclusionView(OcclusionState State, byte[] Pixels);
+
+    sealed class OcclusionScene
+    {
+        readonly Rig _rig;
+        readonly Action<int> _draw;
+
+        internal OcclusionScene(Rig rig, int extent)
+        {
+            _rig = rig;
+            var post = rig.Scene.Post;
+            _draw = NativeRendererAmbientOcclusionTests.Contact(rig.Scene, ortho: false);
+            post.Hdr.Enabled = true;
+            post.RenderScale = RenderScale.FixedInternal;
+            post.RenderWidth = post.RenderHeight = extent;
+            rig.Scene.ForceTemporalForTests = true;
+        }
+
+        internal List<OcclusionView> Views { get; } = [];
+
+        internal void Draw(bool enabled, Action? arm = null)
+        {
+            var scene = _rig.Scene;
+            scene.Post.AmbientOcclusion.Enabled = enabled;
+            _rig.Record(_ =>
+            {
+                _draw(0);
+                arm?.Invoke();
+            });
+            Views.Add(new(new(scene.EffectiveAmbientOcclusion, scene.AmbientOcclusionTextureBytes,
+                scene.LastFrameStats.DrawCalls, scene.LastTemporalDiagnostics), _rig.Pixels()));
+        }
+
+        internal Exception Refuse(byte fault, int creation)
+        {
+            Draw(enabled: true, () =>
+            {
+                for (int i = 0; i < creation; i++) _rig.Control(fault);
+            });
+            Assert.Equal(ResourceUnavailable, _rig.Scene.EffectiveAmbientOcclusion);
+            var failure = _rig.Scene.AmbientOcclusionFailure;
+            Assert.NotNull(failure);
+            if (_rig.Scene.LastFrameRenderer == RendererKind.Native)
+                Assert.Equal(NativeRendererRefusal.RecordGpuFailure, Assert.IsType<NativeRendererException>(failure).Reason);
+            return failure;
+        }
+    }
+}

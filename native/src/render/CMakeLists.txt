@@ -3,6 +3,9 @@ if(NOT "gpu" IN_LIST KHAOZ_NATIVE_DOMAINS)
 endif()
 
 add_library(khaoz_render_objects OBJECT
+    ambient_occlusion_fallback.cpp
+    ambient_occlusion_images.cpp
+    ambient_occlusion_pass.cpp
     asset_store.cpp
     assets_abi.cpp
     directional_cascade_images.cpp
@@ -60,7 +63,7 @@ if(MSVC)
 else()
     set(render_packer_fp -fno-fast-math -ffp-contract=off)
 endif()
-set_source_files_properties(temporal_state.cpp frame_packers.cpp ground_decal_images.cpp screen_effect_images.cpp rigid_packer.cpp environment_images.cpp directional_cascade_images.cpp directional_cascade_math.cpp
+set_source_files_properties(temporal_state.cpp ambient_occlusion_images.cpp frame_packers.cpp ground_decal_images.cpp screen_effect_images.cpp rigid_packer.cpp environment_images.cpp directional_cascade_images.cpp directional_cascade_math.cpp
     directional_shadow_casters.cpp point_cluster_grid.cpp point_cluster_ranges.cpp point_light_clusters.cpp
     point_light_images.cpp point_caster_index.cpp point_shadow_geometry.cpp point_shadow_casters.cpp point_shadow_pass.cpp
     PROPERTIES COMPILE_OPTIONS "${render_packer_fp}")
@@ -71,6 +74,7 @@ target_link_libraries(khaoz_native_objects INTERFACE $<TARGET_OBJECTS:khaoz_rend
 
 if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE
+        "${PROJECT_SOURCE_DIR}/tests/test_render_ambient_occlusion.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_assets.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_directional_cascades.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_environment_packet.cpp"
@@ -106,6 +110,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(render.Cpu.RigidBindingTable 2 --test-suite=RenderRigidBindingTable)
     khaoz_add_doctest(render.Cpu.Packers 13 --test-suite=RenderPackers)
     khaoz_add_doctest(render.Cpu.GroundDecals 3 --test-suite=RenderGroundDecals)
+    khaoz_add_doctest(render.Cpu.AmbientOcclusion 4 --test-suite=RenderAmbientOcclusion)
     khaoz_add_doctest(render.Cpu.PointLights 4 --test-suite=RenderPointLights)
     khaoz_add_doctest(render.Cpu.PointShadows 4 --test-suite=RenderPointShadows)
     khaoz_add_doctest(render.Cpu.DirectionalCascades 5 --test-suite=RenderDirectionalCascades)

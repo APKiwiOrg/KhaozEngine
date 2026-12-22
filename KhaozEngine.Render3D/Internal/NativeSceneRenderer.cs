@@ -85,6 +85,8 @@ internal sealed class NativeSceneRenderer : IDisposable
         return result;
     }
 
+    internal NativeRendererException? ReadAmbientOcclusionFailure() => _renderer.ReadRecordedAmbientOcclusionFailure();
+
     internal int CopyPackedImage(khaoz_render_image_kind kind, Span<byte> destination) =>
         _renderer.CopyPackedImage(kind, destination);
 

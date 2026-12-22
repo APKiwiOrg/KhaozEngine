@@ -61,6 +61,13 @@ struct p1_frame_upload final : recording_pass {
     bool replace_{};
 };
 
+struct opaque_target {
+    const frame_pipeline* pipeline{};
+    gfx::framebuffer_handle framebuffer;
+};
+
+[[nodiscard]] opaque_target prepare_opaque_target(pass_context& context);
+
 class p1_opaque final : public recording_pass {
   public:
     explicit p1_opaque(const p1_frame_upload& buffers, const directional_shadow_pass* shadows = nullptr,
@@ -79,8 +86,7 @@ class p1_opaque final : public recording_pass {
     const directional_shadow_pass* shadows_;
     const point_shadow_pass* point_shadows_;
     gfx::set_handle motion_set_;
-    gfx::framebuffer_handle framebuffer_;
-    const frame_pipeline* pipeline_{};
+    opaque_target target_;
 };
 
 class p1_starfield final : public recording_pass {

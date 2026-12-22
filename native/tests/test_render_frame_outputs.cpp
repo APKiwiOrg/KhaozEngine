@@ -86,6 +86,16 @@ TEST_SUITE("RenderOutputLayout") {
         check(depth, d32s8, gfx::texture_usage::depth_stencil);
         check(ping_a, rgba16, sampled_target);
         check(ping_b, rgba16, sampled_target);
+
+        // The bundled variants are named after the attachment slots they add.
+        CHECK(frame_output_signature{}.model_variant().empty());
+        CHECK(frame_output_signature{.ambient = true}.model_variant() == "ambient3");
+        CHECK(frame_output_signature{.motion = true, .ambient = true}.model_variant() == "ambient4");
+        CHECK(frame_output_signature{.lit_visibility = true, .ambient = true}.model_variant() ==
+              "visibility3-ambient4");
+        const frame_output_signature full{.motion = true, .lit_visibility = true, .ambient = true};
+        CHECK(full.model_variant() == "visibility4-ambient5");
+        CHECK(frame_target_layout{{13, 9, full}}.opaque_colors().back() == ambient);
     }
 
     TEST_CASE("OutputRoutesMatchRasterSamplesAndKeepOnlyBlitSourcesMipped") {

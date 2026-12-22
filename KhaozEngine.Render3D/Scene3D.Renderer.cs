@@ -127,6 +127,7 @@ public sealed partial class Scene3D
         var (internalWidth, internalHeight) = ComputeTargetSize(Post, width, height);
         Camera.AspectRatio = (float)width / height;
         LatchFrameViewAtSize(width, height, internalWidth, internalHeight);
+        ConfigureNativeAmbientOcclusion();
         var inputs = FramePacketInputs(width, height);
         var (settings, features) = CaptureNativeFrameSettings(width, height);
         var visibility = CapturePacketVisibility();
@@ -177,6 +178,7 @@ public sealed partial class Scene3D
         _viewRecordedThisFrame = true;
         _deliveredDrawCount = _packetDrawCount;
         NativeEnvironmentPacket.PublishLighting(Post, in _preparedNativeEnvironment);
+        PublishNativeAmbientOcclusionRefusal(native);
         PublishNativeFrameStats(failure.RecordResults);
         return true;
     }

@@ -1,5 +1,6 @@
 #include "frame_recording.hpp"
 
+#include "ambient_occlusion_pass.hpp"
 #include "renderer_state.hpp"
 
 #include <utility>
@@ -15,20 +16,34 @@ frame_recording::frame_recording(const khaoz_render_renderer_desc& desc, pass_li
                                  std::span<const recorded_diagnostic_reader> readers)
     : outputs_(desc), passes_(std::move(passes)), readers_(readers.begin(), readers.end()) {}
 
-khaoz_render_record_results frame_recording::record(renderer_state& renderer, const prepared_frame& frame,
+khaoz_render_record_results frame_recording::record(renderer_state& renderer, const prepared_frame& prepared,
                                                     gfx::command_handle list, gfx::framebuffer_handle target) {
     const gfx::recorder commands{renderer.gpu.borrow(), list};
     commands.require_recording();
     auto candidate = targets_;
-    auto& targets = candidate.ensure(renderer.gpu, frame.target_key());
+    auto& targets = candidate.ensure(renderer.gpu, prepared.target_key());
+    recorded_frame_diagnostics pending;
+    const auto open = [&](const prepared_frame& source) {
+        return pass_context{renderer, source, commands, target, outputs_, targets, pipelines_, pending};
+    };
+    // The refusal changes the reset reason, the motion upload and the attachments, so it is settled before any of them.
+    std::optional<prepared_frame> fallback;
+    if (ambient_occlusion_ != nullptr) {
+        auto probe = open(prepared);
+        pending.ambient_occlusion_failure = ambient_occlusion_->reserve(probe);
+        if (pending.ambient_occlusion_failure) {
+            fallback = prepared;
+            fallback->drop_ambient_occlusion();
+        }
+    }
+    const auto& frame = fallback ? *fallback : prepared;
     auto history = history_;
     auto temporal = frame.temporal.primary.diagnostics;
     history.prepare(renderer.gpu, frame.temporal, temporal);
     temporal.motion_upload_bytes = frame.images.has_motion ? frame.images.motion.bytes() : 0U;
     temporal.lit_visibility = targets.layout().key().output.lit_visibility ? 1U : 0U;
-    recorded_frame_diagnostics pending;
     pending.publish(KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL, std::as_bytes(std::span{&temporal, 1}));
-    pass_context context{renderer, frame, commands, target, outputs_, targets, pipelines_, pending};
+    auto context = open(frame);
 
     context.history = &history;
     context.grade = staged_grade(renderer, frame.post);

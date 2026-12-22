@@ -15,7 +15,8 @@ public sealed partial class Scene3D
     public AmbientOcclusionStatus EffectiveAmbientOcclusion { get; private set; }
 
     /// <summary>The additional texture payload for the effective AO path, excluding driver overhead.</summary>
-    public long AmbientOcclusionTextureBytes => _res.AmbientOcclusion?.TextureBytes ?? 0;
+    public long AmbientOcclusionTextureBytes =>
+        _nativeRenderer is null ? _res.AmbientOcclusion?.TextureBytes ?? 0 : _nativeAoBytes;
 
     /// <summary>The error from the last refused AO resource request, if any.</summary>
     public Exception? AmbientOcclusionFailure { get; private set; }
@@ -25,13 +26,16 @@ public sealed partial class Scene3D
         _nativeRenderer is { } native ? native.Assets.ColorGradeFailure
             : (_frameResolves && !_resolveThisRender ? _laterRenderPost : _post)?.ColorGradeFailure;
 
-    AmbientOcclusionStatus RequestedAmbientOcclusion()
+    AmbientOcclusionStatus RequestedAmbientOcclusion() =>
+        RequestedAmbientOcclusion(_res.HdrColor, _res.Msaa, _res.ModelFB.Outputs.Colour.Length);
+
+    AmbientOcclusionStatus RequestedAmbientOcclusion(bool hdr, bool msaa, int colorAttachments)
     {
         if (!Post.AmbientOcclusion.Enabled || Post.AmbientOcclusion.Strength == 0f)
             return AmbientOcclusionStatus.Disabled;
-        if (!_res.HdrColor) return AmbientOcclusionStatus.RequiresHdr;
-        if (_res.Msaa) return AmbientOcclusionStatus.RequiresSingleSample;
-        if (_res.ModelFB.Outputs.Colour.Length >= _gd.Capabilities.MaxColorAttachments)
+        if (!hdr) return AmbientOcclusionStatus.RequiresHdr;
+        if (msaa) return AmbientOcclusionStatus.RequiresSingleSample;
+        if (colorAttachments >= _gd.Capabilities.MaxColorAttachments)
             return AmbientOcclusionStatus.InsufficientColorAttachments;
         return AmbientOcclusionStatus.Active;
     }
@@ -88,6 +92,11 @@ public sealed partial class Scene3D
         _failedAoLayout = AmbientOcclusionLayout();
         AmbientOcclusionFailure = failure;
         EffectiveAmbientOcclusion = AmbientOcclusionStatus.ResourceUnavailable;
+        ReportAmbientOcclusionRefusal(failure);
+    }
+
+    static void ReportAmbientOcclusionRefusal(Exception failure)
+    {
         try
         {
             Log.For<Scene3D>().Error($"Could not prepare ambient occlusion. {failure.Message}");

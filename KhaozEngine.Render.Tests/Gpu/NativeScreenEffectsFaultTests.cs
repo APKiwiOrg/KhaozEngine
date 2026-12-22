@@ -11,7 +11,7 @@ namespace KhaozEngine.Tests.Gpu;
 
 [Collection("GraphicsBackendGlobalState")]
 [Trait("VulkanFixture", "Required")]
-public sealed class NativeScreenEffectsFaultTests
+public sealed partial class NativeScreenEffectsFaultTests
 {
     private const byte ObserveSetupTexture = 55;
     private const byte FailNextImageCreation = 75;
@@ -269,6 +269,9 @@ public sealed class NativeScreenEffectsFaultTests
                 Assert.Equal(NativeRendererRefusal.RecordGpuFailure, failure.ToException().Reason);
             }
         }
+
+        internal void RefuseLaterView(NativeRendererFeature feature) =>
+            NativeRendererMotionTests.Refuse(_device, Scene, _extent, _extent, feature);
 
         internal void Close()
         {

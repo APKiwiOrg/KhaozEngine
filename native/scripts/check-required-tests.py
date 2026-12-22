@@ -230,6 +230,23 @@ P2_DECAL_CASES = {
 } | {
     DECAL_CLASS + "DistantSparklingDecalKeepsItsPhaseWhenTheRenderOriginMoves(shift: 3.125)",
 }
+OCCLUSION_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererAmbientOcclusionTests."
+P2_OCCLUSION_CASES = {
+    OCCLUSION_CLASS + f'OcclusionMatchesManaged(sceneName: "{scene}")'
+    for scene in ("contact", "contact_ortho", "lit", "blobs", "sizes", "singular")
+} | {
+    OCCLUSION_CLASS + f'MotionFramesCompareTheEffectiveRequest(view: "{view}")' for view in ("vectors", "lit")
+} | {
+    OCCLUSION_CLASS + f'AnUnservedRequestDrawsTheOrdinaryFrame(request: "{request}", unserved: {status})'
+    for request, status in (("ldr", "RequiresHdr"), ("msaa", "RequiresSingleSample"), ("zero", "Disabled"),
+                            ("attachments", "InsufficientColorAttachments"))
+} | {
+    OCCLUSION_CLASS + f'OnlyARecordedLaterViewMovesTheOcclusionStatus(outcome: "{outcome}")'
+    for outcome in ("dropped", "refused", "throwing", "recorded")
+} | {
+    OCCLUSION_CLASS + "ToggledOcclusionKeepsTheCrossfadeSource(extent: 32)",
+    OCCLUSION_CLASS + "TwoViewsOccludeIntoOneOpenCommandList(width: 160, wide: 224)",
+}
 COMBINED_RENDERER_CASES = {
     'KhaozEngine.Tests.Gpu.NativeDirectionalShadowTests.MsaaPreservesDirectionalShadows(samples: 4)',
 } | {
@@ -682,6 +699,17 @@ REQUIRED = {
             for retried in (40, 32)
             for fault in (75, 106)
         ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f"RefusedOcclusionDrawsTheOrdinaryFrameUntilAResize(fault: {fault}, creation: {creation})"
+            for fault, creations in ((76, 1), (110, 2), (111, 2), (112, 4))
+            for creation in range(1, creations + 1)
+        ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f'RefusedOcclusionOutlivesALaterViewThatDoesNotRecord(release: "{release}")'
+            for release in ("request", "attachments")
+        ),
         "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
         "RefusedMaterialSamplerKeepsBothReceiverSetsUntilRequestChanges(requested: 4)",
         *(
@@ -793,7 +821,8 @@ METAL_GPU_TESTS = {
 NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER_CASES | P1_PACKED_IMAGE_CASES
                                   | P1_RIGID_ROW_CASES | P1_FRAME_CASES | P2_DIRECTIONAL_SHADOW_CASES | P4_OUTPUT_CASES | P4_POST_CASES
                                   | P2_POINT_LIGHT_CASES | P2_POINT_SHADOW_CASES | COMBINED_RENDERER_CASES
-                                  | P4_ENVIRONMENT_CASES | P2_MATERIAL_CASES | P2_DECAL_CASES | P4_EFFECTS_CASES | P4_MOTION_CASES
+                                  | P4_ENVIRONMENT_CASES | P2_MATERIAL_CASES | P2_DECAL_CASES | P2_OCCLUSION_CASES
+                                  | P4_EFFECTS_CASES | P4_MOTION_CASES
                                   | REQUIRED["managed-gpu-render-programs"])
 REQUIRED["metal-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-metal-render-packet"]
 REQUIRED["vulkan-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-gpu-render-packet"]

@@ -36,6 +36,9 @@ Native rigid draws support clustered point lights and point shadows through both
 Point shadow requests carry their map from the next `Begin`, after a warm-up frame. `PointLightClusters`
 reports the last recorded grid and `ResolvedPointShadows` reports the live atlas layout and any degradation.
 Blob shadows and ground decals draw natively in HDR, LDR, 4x MSAA, atmosphere fog and motion frames.
+Contact ambient occlusion draws natively in the lit and MotionVectors views. The native renderer creates its
+GPU resources while it records, so a refusal shows in `EffectiveAmbientOcclusion` after the draw and not after
+`PrepareFrame`. A later view that does not record leaves the status, failure and texture bytes alone.
 Interior cut, skinned casters and foliage retain their respective feature refusals.
 Call `PrepareFrame(width, height)` before opening the host command list, then record against that viewport.
 The first sized native preparation of a `Begin` captures the view, settings and queued inputs and
@@ -1206,7 +1209,8 @@ least two frames and read the last one. A 3D golden bake requires the managed re
   compute loss at half resolution and apply it before Native TAA resolves the shaded opaque scene.
   AO requires HDR, a single-sample scene target and a spare MRT attachment. Read
   `scene.EffectiveAmbientOcclusion`, `AmbientOcclusionFailure` and `AmbientOcclusionTextureBytes`
-  for the effective path, resource failure and texture payload. Off by default.
+  for the effective path, resource failure and texture payload. A refused request is held until the
+  internal size or the attachment count changes or the request is switched off. Off by default.
 - **Display colour grade.** Set `scene.Post.ColorGrade.Look = new ColorGradeLut(samples)` and
   optionally set `Strength` from 0 to 1. Supply 32 cubed normalized display RGB samples
   (`Vector3`), with red changing fastest, then green, then blue. The renderer trilinearly samples

@@ -2,17 +2,23 @@
 
 from copy import deepcopy
 import hashlib
+import importlib
 import json
 from pathlib import Path
 import runpy
+import shutil
 import struct
 import sys
 import unittest
+from unittest.mock import patch
 import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from packed_gpu_assets import CellRefusal, sha256
 from packed_gpu_showcase_receipt import check_activity, check_device, check_receipt
+from packed_gpu_window import WINDOW_HOSTS
+
+RUNNER = importlib.import_module("run-packed-gpu-showcase")
 
 
 def scene(path, width, height):
@@ -175,6 +181,46 @@ class ShowcaseEvidenceTests(unittest.TestCase):
                     with self.assertRaises(CellRefusal) as error:
                         check(changed, host)
                     self.assertEqual(reason, error.exception.reason)
+
+    def test_hosted_run_needs_a_checked_receipt_from_every_window_host(self):
+        evidence = self.root / "evidence"
+        files = {"silk": ("showcase.json", "hosted.json", "window.log"),
+                 "sdl": ("showcase-sdl.json", "hosted-sdl.json", "window-sdl.log")}
+
+        def run(changes):
+            shutil.rmtree(evidence, ignore_errors=True)
+            evidence.mkdir()
+
+            def player(work, feed, manifest_hash, host):
+                receipt, witness, log = (evidence / name for name in files[host])
+                log.touch()
+                receipt.write_text(json.dumps(dict(windowHost=host)))
+                witness.write_text(json.dumps(dict(receiptSha256=sha256(receipt))))
+                changes.get(host, lambda *_: None)(receipt, witness)
+
+            with patch.object(RUNNER, "run_host", player):
+                RUNNER.hosted(self.root, None, None)
+
+        def refuse(receipt, witness):
+            raise CellRefusal("PLAYER_EXIT", code=1)
+
+        def answer_as_another_host(receipt, witness):
+            receipt.write_text(json.dumps(dict(windowHost="other")))
+            witness.write_text(json.dumps(dict(receiptSha256=sha256(receipt))))
+
+        self.assertEqual(["silk", "sdl"], list(WINDOW_HOSTS))
+        run({})
+        for host in files:
+            for name, change in (("refused", refuse), ("other host", answer_as_another_host),
+                                 ("no loader log", lambda *_: (evidence / files[host][2]).unlink()),
+                                 ("no receipt", lambda receipt, _: receipt.unlink()),
+                                 ("unchecked receipt", lambda _, witness: witness.unlink()),
+                                 ("changed receipt", lambda receipt, _: receipt.write_text(json.dumps(dict(windowHost=host, x=1))))):
+                with self.subTest(host=host, name=name):
+                    with self.assertRaises(CellRefusal) as error:
+                        run({host: change})
+                    self.assertEqual(("HOSTED_RECEIPTS", dict(hosts=[host])),
+                                     (error.exception.reason, error.exception.identifiers))
 
     def test_hardware_captures_need_distinct_files_even_when_the_pixels_match(self):
         report = self.activity()

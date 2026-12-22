@@ -17,10 +17,20 @@ from packed_gpu_window_launch import window_launch_env
 from packed_gpu_workspace import SYSTEM_ENV, process_env
 
 
-def hosted(work, feed, manifest_hash, host):
-    evidence, publish, run = work / "evidence", work / "player", work / f"run-{host}"
+REFUSALS = (CellRefusal, ValueError, KeyError, TypeError, OSError, subprocess.TimeoutExpired)
+
+
+def record(error):
+    return error.record() if isinstance(error, CellRefusal) else {"reason": "SHOWCASE_INPUT", "detail": str(error)}
+
+
+def evidence_file(evidence, stem, host, extension="json"):
     # Gate 3 reads the Silk files by their plain names.
-    suffix = "" if host == "silk" else f"-{host}"
+    return evidence / (stem + ("" if host == "silk" else f"-{host}") + f".{extension}")
+
+
+def run_host(work, feed, manifest_hash, host):
+    evidence, publish, run = work / "evidence", work / "player", work / f"run-{host}"
     check_hash(feed / "manifest.json", manifest_hash, "FEED_MANIFEST_HASH")
     handoff = read_json(evidence / "handoff.json")
     check_hash(publish / "player.json", handoff["playerSha256"], "PLAYER_MANIFEST")
@@ -36,18 +46,38 @@ def hosted(work, feed, manifest_hash, host):
                "--engine-commit", handoff["commit"], "--native-package", handoff["nativePackage"],
                "--package-sha256", handoff["packageSha256"], "--manifest-sha256", manifest_hash,
                "--player-sha256", handoff["playerSha256"]]
-    with (evidence / f"window{suffix}.log").open("w", encoding="utf-8") as log:
+    with evidence_file(evidence, "window", host, "log").open("w", encoding="utf-8") as log:
         result = subprocess.run(command, cwd=work / "player-cwd", env=env,
                                 stdout=log, stderr=subprocess.STDOUT, timeout=300)
     receipt = run / "checks" / session["launch"] / "showcase.json"
     if receipt.is_file():
-        shutil.copyfile(receipt, evidence / f"showcase{suffix}.json")
+        shutil.copyfile(receipt, evidence_file(evidence, "showcase", host))
     require(result.returncode == 0 and receipt.is_file(), "PLAYER_EXIT", code=result.returncode)
     report = check_receipt(receipt, publish, handoff["playerSha256"], host=host, hosted=True, images=images,
                            launch=session["launch"])
-    (evidence / f"hosted{suffix}.json").write_text(json.dumps({"launch": session["launch"], "images": images,
+    evidence_file(evidence, "hosted", host).write_text(json.dumps({"launch": session["launch"], "images": images,
         "receiptSha256": sha256(receipt), "capture": report["captures"][0]["image"]["sha256"]}), encoding="utf-8")
     print(f"Hosted lavapipe verified on the {host} window host. Windows hardware verdict pending.")
+
+
+def checked(evidence, host):
+    """Whether the host left a receipt that passed. Its witness is written after the check."""
+    receipt, witness = (evidence_file(evidence, stem, host) for stem in ("showcase", "hosted"))
+    log = evidence_file(evidence, "window", host, "log")
+    return (all(path.is_file() for path in (receipt, witness, log)) and read_json(witness)["receiptSha256"] == sha256(receipt)
+            and read_json(receipt)["windowHost"] == host)
+
+
+def hosted(work, feed, manifest_hash):
+    refused = set()
+    for host in WINDOW_HOSTS:
+        try:
+            run_host(work, feed, manifest_hash, host)
+        except REFUSALS as error:
+            refused.add(host)
+            print(json.dumps(dict(record(error), host=host)), file=sys.stderr)
+    unchecked = [host for host in WINDOW_HOSTS if host in refused or not checked(work / "evidence", host)]
+    require(not unchecked, "HOSTED_RECEIPTS", hosts=unchecked)
 
 
 def main():
@@ -58,8 +88,6 @@ def main():
         command.add_argument("--feed", type=Path, required=True)
         command.add_argument("--manifest-sha256", required=True)
         command.add_argument("--work", type=Path, required=True)
-        if phase == "hosted":
-            command.add_argument("--host", choices=WINDOW_HOSTS, required=True, help="The window host to run")
     check = verbs.add_parser("check")
     check.add_argument("--host", choices=WINDOW_HOSTS, required=True, help="The window host the receipt must name")
     check.add_argument("--receipt", type=Path, required=True)
@@ -75,15 +103,12 @@ def main():
         print(json.dumps({"playerSha256": sha256(work / "player/player.json"), "commit": player["commit"],
                           "assemblies": len(player["managed"]), "files": len(player["files"])}))
     else:
-        hosted(args.work.resolve(), args.feed.resolve(), args.manifest_sha256, args.host)
+        hosted(args.work.resolve(), args.feed.resolve(), args.manifest_sha256)
 
 
 if __name__ == "__main__":
     try:
         main()
-    except CellRefusal as error:
-        print(json.dumps(error.record()), file=sys.stderr)
-        sys.exit(21)
-    except (ValueError, KeyError, TypeError, OSError, subprocess.TimeoutExpired) as error:
-        print(json.dumps({"reason": "SHOWCASE_INPUT", "detail": str(error)}), file=sys.stderr)
+    except REFUSALS as error:
+        print(json.dumps(record(error)), file=sys.stderr)
         sys.exit(21)

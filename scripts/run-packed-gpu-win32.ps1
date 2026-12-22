@@ -40,27 +40,20 @@ try {
                 $result.LoaderObserved = $result.LoaderExit -eq 0 -and
                     (Test-LoaderWitness $transcript $manifest $driverLibrary $layer $layerLibrary)
                 if (-not $result.LoaderObserved) { return }
-                $cell = @("$PSScriptRoot/run-packed-gpu-cell.py", $env:KE_PACKED_FEED,
+                $command = @("$PSScriptRoot/run-packed-gpu-cell.py", $env:KE_PACKED_FEED,
                     (Join-Path $env:KE_PACKED_FEED 'manifest.json'), 'win-x64', 'jit', '--work', $work, '--window', $profile)
-                $runs = @(@{ Command = $cell; Log = 'window.log' })
+                $filter = 'window.log'
                 if ($Showcase) {
-                    $player = @("$PSScriptRoot/run-packed-gpu-showcase.py", 'hosted', '--work', $work,
-                        '--feed', $env:KE_PACKED_FEED, '--manifest-sha256', $env:KE_PACKED_MANIFEST, '--host')
-                    $runs = @(@{ Command = $player + 'silk'; Log = 'window.log' }
-                              @{ Command = $player + 'sdl'; Log = 'window-sdl.log' })
+                    $command = @("$PSScriptRoot/run-packed-gpu-showcase.py", 'hosted', '--work', $work,
+                        '--feed', $env:KE_PACKED_FEED, '--manifest-sha256', $env:KE_PACKED_MANIFEST)
+                    $filter = 'window*.log'
                 }
-                $result.Exit = 0
-                $result.ManifestObserved = $true
-                foreach ($run in $runs) {
-                    $command = $run.Command
-                    python -B @command
-                    if ($LASTEXITCODE -ne 0) { $result.Exit = $LASTEXITCODE }
-                    $log = Join-Path $work "evidence/$($run.Log)"
-                    if (-not ((Test-Path -LiteralPath $log) -and
-                            (Test-DriverManifest (Get-Content -LiteralPath $log -Raw) $manifest))) {
-                        $result.ManifestObserved = $false
-                    }
-                }
+                python -B @command
+                $result.Exit = $LASTEXITCODE
+                $logs = @(Get-ChildItem -Path (Join-Path $work 'evidence') -Filter $filter -ErrorAction SilentlyContinue)
+                $observed = @($logs | Where-Object {
+                    Test-DriverManifest (Get-Content -LiteralPath $_.FullName -Raw) $manifest })
+                $result.ManifestObserved = $logs.Count -gt 0 -and $observed.Count -eq $logs.Count
             }
         }
         $result.Profile = $profile

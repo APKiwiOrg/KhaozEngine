@@ -1365,8 +1365,9 @@ between checks.
 5. Cycle F9 through borderless fullscreen, exclusive fullscreen and windowed, capturing each.
    In both fullscreen modes, look at the screen itself. If any part of the taskbar shows, the run
    is a `fail`. The images and the receipt cannot show it.
-6. Close normally. Inspect all twelve images and record `pass` or `fail` in the receipt's
-   `ownerVerdict` field. The hosted run always leaves it `pending`.
+6. Close normally. After the last F9 the title bar can be above the screen. Then close with Alt+F4.
+   That alone does not fail the run. Inspect all twelve images and record `pass` or `fail` in the
+   receipt's `ownerVerdict` field. The hosted run always leaves it `pending`.
 
 The receipt and images are under `checks/<launch>/` beside the executable. Each run gets its own
 launch directory, and `windowHost` in its `showcase.json` says which host it is. The receipt records
@@ -1504,8 +1505,8 @@ through retirement. ID zero is valid and a reopened window starts a new sequence
 
 Optional Vulkan physical smoke keys combine the provider,
 RID and window kind, for example `cpp-win-x64-Win32` or `managed-linux-arm64-Wayland`.
-Keep physical monitor and DPI observations separate from the hosted profiles. If the source,
 They come from the Silk window host as well. The other host gives `WINDOW_HOST`.
+Keep physical monitor and DPI observations separate from the hosted profiles. If the source,
 package or loaded native image changes, repeat the named observation against the final bytes.
 Never upload this index or the physical receipts.
 

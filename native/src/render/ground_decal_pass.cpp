@@ -103,8 +103,9 @@ void ground_decal_upload::ensure_layout(gfx::device gpu) {
 }
 
 void ground_decal_upload::reserve_ambient_blobs(pass_context& context) {
+    constexpr decal_run blobs{KHAOZ_RENDER_DECAL_ALPHA, false, 0, 0};
     ensure_layout(context.renderer.gpu);
-    static_cast<void>(decal_pipeline(context, {.blend = KHAOZ_RENDER_DECAL_ALPHA}, layout(), true));
+    static_cast<void>(decal_pipeline(context, blobs, layout(), true));
     static_cast<void>(decal_framebuffer(context, true));
 }
 

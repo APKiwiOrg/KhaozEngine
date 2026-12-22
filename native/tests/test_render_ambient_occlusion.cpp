@@ -41,12 +41,12 @@ struct ao_packet {
         quality.sample_count = 1;
         required.bits = feature_bit(KHAOZ_RENDER_FEATURE_AMBIENT_OCCLUSION);
         rigid.motion_key = 5;
-        request(1.0F, 0.5F);
+        request(0.5F);
         ao.has_inverse_projection = 1;
     }
 
-    void request(float radius, float strength) {
-        ao.radius = temporal.ao_radius = radius;
+    void request(float strength) {
+        ao.radius = temporal.ao_radius = strength == 0.0F ? 0.0F : 1.0F;
         ao.strength = temporal.ao_strength = strength;
     }
 
@@ -137,7 +137,7 @@ TEST_SUITE("RenderAmbientOcclusion") {
         prepared_frame_storage frames;
         const auto next = [&](float strength) -> const khaoz_render_temporal_diagnostics& {
             ++packet.view.frame_index;
-            packet.request(strength == 0.0F ? 0.0F : 1.0F, strength);
+            packet.request(strength);
             packet.required.bits = 0;
             packet.prepare(frames);
             return frames.current().temporal.primary.diagnostics;
@@ -188,33 +188,32 @@ TEST_SUITE("RenderAmbientOcclusion") {
             });
         };
         CHECK_FALSE(refused_creation([] {}));
-        const auto refusal = refuse(KHAOZ_ERROR_OUT_OF_MEMORY, KHAOZ_GPU_REASON_DRIVER);
-        REQUIRE(refusal);
-        CHECK(refusal->status == KHAOZ_ERROR_OUT_OF_MEMORY);
-        CHECK(refusal->reason == KHAOZ_RENDER_REASON_RECORD_GPU_FAILURE);
-        CHECK(refusal->gpu_reason == KHAOZ_GPU_REASON_DRIVER);
+        const auto refusal = refuse(KHAOZ_ERROR_OUT_OF_MEMORY, KHAOZ_GPU_REASON_DRIVER).value_or(creation_refusal{});
+        CHECK(refusal.status == KHAOZ_ERROR_OUT_OF_MEMORY);
+        CHECK(refusal.reason == KHAOZ_RENDER_REASON_RECORD_GPU_FAILURE);
+        CHECK(refusal.gpu_reason == KHAOZ_GPU_REASON_DRIVER);
 
         CHECK_THROWS_AS(static_cast<void>(refuse(KHAOZ_ERROR_OUT_OF_MEMORY, KHAOZ_GPU_REASON_NONE)), gfx::error);
         CHECK_THROWS_AS(static_cast<void>(refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DEVICE_LOST)), gfx::error);
         CHECK_THROWS_AS(static_cast<void>(refused_creation([] { throw std::bad_alloc{}; })), std::bad_alloc);
 
-        const auto refuse_program = [](khaoz_status status, uint32_t reason, uint32_t gpu_reason) {
+        const auto refuse_program = [](const creation_refusal& cause) {
             return refused_creation([&] {
-                khaoz_render_program_refusal refusal{};
-                refusal.render.reason = reason;
-                refusal.gpu_refusal.reason = gpu_reason;
-                throw frame_program_failure{status, refusal};
+                khaoz_render_program_refusal error{};
+                error.render.reason = cause.reason;
+                error.gpu_refusal.reason = cause.gpu_reason;
+                throw frame_program_failure{cause.status, error};
             });
         };
         const auto program =
-            refuse_program(KHAOZ_ERROR_INTERNAL, KHAOZ_RENDER_REASON_PROGRAM_CREATION, KHAOZ_GPU_REASON_SHADER_MODULE);
-        REQUIRE(program);
-        CHECK(program->reason == KHAOZ_RENDER_REASON_PROGRAM_CREATION);
-        CHECK(program->gpu_reason == KHAOZ_GPU_REASON_SHADER_MODULE);
-        CHECK_THROWS_AS(
-            static_cast<void>(refuse_program(KHAOZ_ERROR_OUT_OF_MEMORY, KHAOZ_RENDER_REASON_PROGRAM_HOST_ALLOCATION,
-                                             KHAOZ_GPU_REASON_NONE)),
-            frame_program_failure);
+            refuse_program({KHAOZ_ERROR_INTERNAL, KHAOZ_RENDER_REASON_PROGRAM_CREATION, KHAOZ_GPU_REASON_SHADER_MODULE})
+                .value_or(creation_refusal{});
+        CHECK(program.status == KHAOZ_ERROR_INTERNAL);
+        CHECK(program.reason == KHAOZ_RENDER_REASON_PROGRAM_CREATION);
+        CHECK(program.gpu_reason == KHAOZ_GPU_REASON_SHADER_MODULE);
+        const creation_refusal host_allocation{KHAOZ_ERROR_OUT_OF_MEMORY, KHAOZ_RENDER_REASON_PROGRAM_HOST_ALLOCATION,
+                                               KHAOZ_GPU_REASON_NONE};
+        CHECK_THROWS_AS(static_cast<void>(refuse_program(host_allocation)), frame_program_failure);
     }
 }
 

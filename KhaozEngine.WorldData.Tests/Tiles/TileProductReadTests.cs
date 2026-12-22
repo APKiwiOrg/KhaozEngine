@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Tests.Native;
+using KhaozEngine.Tests.WorldData.Tiles.Oracle;
 using KhaozEngine.TileWorld;
 using Xunit;
 using static KhaozEngine.Native.Interop.KhaozNative;
@@ -195,6 +196,7 @@ public sealed class TileProductReadTests
         AssertSameFailure(() => layers.GetUnderlay(64, 0, 1), Argument(KHAOZ_TILES_PARAMETER_PLANE));
         layers.PlaneCount = 2;
         Assert.Equal(0, layers.GetUnderlay(64, 0, 1));
+        AssertSameFailure(() => layers.GetUnderlay(0, 0, 1), Argument(KHAOZ_TILES_PARAMETER_P));
         AssertSameFailure(() => layers.CornerHeightCm(0, 0, 1), Argument(KHAOZ_TILES_PARAMETER_P));
 
         var holes = NullSlots();
@@ -227,6 +229,21 @@ public sealed class TileProductReadTests
         {
             kind = (byte)KHAOZ_TILES_OUTCOME_ARGUMENT_OUT_OF_RANGE, parameter = (byte)parameter,
         };
+    }
+
+    [Fact]
+    public void FailedQueryRowsHoldTheExactExceptionKindAndItsParameterName()
+    {
+        Assert.Equal("0700000002000000" + "8403000002010100000001" + "850300000b01090000006d6178526164697573",
+            Frame(new ArgumentOutOfRangeException("maxRadius")));
+        Assert.Equal("0700000002000000" + "8403000002010100000004" + "850300000b0000000000",
+            Frame(new InvalidOperationException()));
+        Exception[] others = [new ObjectDisposedException("map"), new ArgumentNullException("plane"), new InvalidDataException()];
+        foreach (var other in others)
+            Assert.Same(other, Assert.ThrowsAny<Exception>(() => TileOutcomeRows.Failure(other)));
+
+        static string Frame(Exception error) =>
+            Convert.ToHexStringLower(TileRowCodec.EncodeFrame(7, TileOutcomeRows.Failure(error)).Bytes);
     }
 
     [Fact]

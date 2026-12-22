@@ -33,6 +33,7 @@ internal static class TileOracleDependencies
                 walker.Root(typeof(IdentityOracle).FullName!, null);
                 walker.Root(typeof(LiveOracle).FullName!, null);
                 walker.Root(typeof(CoordinatesOracle).FullName!, null);
+                walker.Root(typeof(TileOutcomeRows).FullName!, null);
                 walker.Root(typeof(ManifestOracle.Header).FullName!, null);
                 walker.Root(typeof(ManifestOracle.Region).FullName!, null);
                 walker.Root(typeof(ManifestOracle.Marker).FullName!, null);
@@ -115,8 +116,13 @@ internal static class TileOracleDependencies
                     case OperandType.InlineField:
                         VisitField(method, caller, operation, MetadataTokens.EntityHandle(il.ReadInt32()));
                         break;
-                    case OperandType.InlineSig:
                     case OperandType.InlineTok:
+                        // The outcome rows compare exact exception types, which compile to type tokens.
+                        if (owner.Name != typeof(TileOutcomeRows).FullName ||
+                            MetadataTokens.EntityHandle(il.ReadInt32()).Kind != HandleKind.TypeReference)
+                            throw new ForbiddenAccess(caller, operation.Name!);
+                        break;
+                    case OperandType.InlineSig:
                         throw new ForbiddenAccess(caller, operation.Name!);
                     case OperandType.InlineSwitch:
                         int entries = il.ReadInt32();
@@ -203,6 +209,8 @@ internal static class TileOracleDependencies
                         genericArguments.Length == 0 && Utf8HashCalls.Contains(target))
                         return;
                     if (sourceType == typeof(CoordinatesOracle).FullName && genericArguments.Length == 0 && CoordinatesCalls.Contains(target))
+                        return;
+                    if (sourceType == typeof(TileOutcomeRows).FullName && genericArguments.Length == 0 && OutcomeCalls.Contains(target))
                         return;
                     if (sourceType == typeof(LiveOracle).FullName && genericArguments.Length == 0 && SharedDtoCalls.Contains(target))
                         return;
@@ -460,6 +468,15 @@ internal static class TileOracleDependencies
         "System.Runtime:System.Text.Encoding::GetBytes(System.String)->System.Byte[]",
         "System.Security.Cryptography:System.Security.Cryptography.SHA256::HashData(System.Byte[])->System.Byte[]",
         "System.Runtime:System.Convert::ToHexStringLower(System.Byte[])->System.String",
+    };
+
+    private static readonly HashSet<string> OutcomeCalls = new(StringComparer.Ordinal)
+    {
+        "System.Runtime:System.Exception::GetType()->System.Type",
+        "System.Runtime:System.Type::GetTypeFromHandle(System.RuntimeTypeHandle)->System.Type",
+        "System.Runtime:System.Type::op_Equality(System.Type,System.Type)->System.Boolean",
+        "System.Runtime:System.ArgumentException::get_ParamName()->System.String",
+        "System.Runtime:System.Runtime.ExceptionServices.ExceptionDispatchInfo::Throw(System.Exception)->System.Void",
     };
 
     private static readonly HashSet<string> CoordinatesCalls = new(StringComparer.Ordinal)

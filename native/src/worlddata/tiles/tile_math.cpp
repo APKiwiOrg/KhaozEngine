@@ -10,8 +10,6 @@ namespace khaoz::worlddata::tiles {
 
 namespace {
 
-constexpr std::int32_t region_size = 64;
-
 std::int32_t floor_divide(std::int32_t value, std::int32_t divisor) noexcept {
     return value / divisor - (value % divisor < 0 ? 1 : 0);
 }
@@ -28,7 +26,7 @@ std::uint64_t magnitude(std::int64_t value) noexcept {
 } // namespace
 
 region_coord region_of(std::int32_t x, std::int32_t z) noexcept {
-    return {floor_divide(x, region_size), floor_divide(z, region_size)};
+    return {floor_divide(x, region_edge), floor_divide(z, region_edge)};
 }
 
 std::int32_t floor_mod(std::int32_t value, std::int32_t divisor) noexcept {

@@ -1542,6 +1542,21 @@ byte length and value. Types and presence use one byte each. Other framing integ
 An absent field has no payload. Scalar text is strict UTF-8. Type `0x10` preserves literal UTF-16LE
 code units without a BOM, including unpaired surrogates. Floating-point values preserve their bits
 and the sign of zero. Only generated NaNs use a canonical representation in the digest.
+
+A product query that fails emits these two fields in place of its product fields. A query that succeeds emits
+neither.
+
+| Field | Type | Value |
+| --- | --- | --- |
+| 900 | U8 | The `khaoz_tiles_outcome_kind` value, 1 to 4 |
+| 901 | UTF-8 | The managed parameter name, absent when the exception carries none |
+
+The frame leaves out key, plane and index, because the managed exceptions carry nothing else that both sides can
+compare. Live tests check those. The oracle and the managed replay both call
+[TileOutcomeRows](../KhaozEngine.WorldData.Tests/Tiles/Oracle/TileOutcomeRows.cs), which accepts the four exact
+exception types and rethrows any other. The native replay uses
+[tiles_outcome_rows.hpp](tests/tiles_outcome_rows.hpp).
+
 The [digest list](tests/fixtures/tiles/tiles.sha256) covers each result frame, each family's frames
 and the whole ordered sequence, excluding file headers. World data uses the scalar HACL* SHA-256
 implementation. The [vendor pin](third_party/README.md) and [file checksums](third_party/hacl/files.sha256)
@@ -1796,8 +1811,8 @@ ignores the catalog and the settings. A catalog need adds the exact selection, a
 settings to that. The check stops at the first gap in this order:
 
 1. Family, then lineage.
-2. Coverage of all residents, header coverage, the geometry block, then an order block that lists every resident
-   exactly once.
+2. Coverage of all residents, header coverage, the geometry block, then an order block that names only residents
+   and is as long as the resident set.
 3. Each resident by signed `(rx, rz)`: body, objects, markers, then planes ascending with their layers in mask
    bit order. Both the recorded coverage and the stored block must hold the field. An unknown membership is
    refused at its own key.
@@ -1810,6 +1825,9 @@ settings to that. The check stops at the first gap in this order:
 | `KHAOZ_TILES_INCOMPLETE_SCOPE` | Omitted global coverage, a missing global block or an unknown membership. | The region of an unknown membership |
 | `KHAOZ_TILES_UNCOVERED_FIELD` | A missing resident field. | Region, plane for a layer, and the field name in the owned detail |
 | `KHAOZ_TILES_CATALOG_UNAVAILABLE`, `KHAOZ_TILES_WRONG_BINDING` | No complete selection, or a different one. | None |
+
+Admission does not look for a repeated key in the order block. A full patch refuses duplicate region rows and
+rebuilds the block from the resident ones, so no publication can hold a repeat. The checks allocate nothing.
 
 Settings that the publication omits are refused. Settings that it covers and clears are valid and leave
 `product_view::clearance` null. Canonical bytes are not required. The scan reads the captured planes, so a later
@@ -1824,20 +1842,28 @@ managed checks in the managed order and only when a product reaches the value:
 | --- | --- | --- |
 | Document plane, before the region lookup | `check_plane` | Argument out of range, `plane` |
 | Region plane | `plane_at` | Argument out of range, `p` |
-| Layer element | `layer_value`, or `tile_value` for the whole getter | Index out of range at the row-major tile index |
+| Ground, overlay or settings element | `layer_value`, or `tile_value` for the whole getter | Index out of range at the row-major tile index |
+| Stored height at a resolved corner | `stored_height` | The region plane check, then index out of range at the row-major corner index |
 | Object slot | `object_at` | Null reference at the original slot |
 | `TileRect.X1`, `TileRect.Z1` | `rect_x1`, `rect_z1` | Invalid operation, with the axis as the field |
 | Any other argument check | `fail_argument` | Argument out of range with the named parameter |
 
-An unallocated layer reads as zero. A short layer fails only past its end, extra elements stay unread and a null
-object fails only where its slot is read. Null walk surface and collision box slots are skipped by the products
-that enumerate them. The first recorded failure is kept.
+An unallocated layer reads as zero, except for heights. `tile_value` and `layer_value` do not accept heights,
+because the document has no plain getter for them. `CornerHeightCm` falls back to the west, south and southwest
+regions, and lifts plane 0 when the plane has no heights. `stored_height` does neither. Its caller resolves the
+owning region and index first. For an unallocated layer it returns no value and records no failure, and the caller
+applies the lift.
+
+A short layer fails only past its end, extra elements stay unread and a null object fails only where its slot is
+read. Null walk surface and collision box slots are skipped by the products that enumerate them. The first recorded
+failure is kept.
 
 Product exports share [tiles_product_io.hpp](src/abi/tiles_product_io.hpp). `clear_product_records` settles every
 overlap between inputs, destinations and output records before the first write, for any number of arrays. It then
-clears each record that shares no storage. `read_product` admits the lease, evaluates and delivers. A refusal skips
-the evaluation and a failure skips the delivery, so neither leaves a partial payload. `copy_product` reports every
-required count and fills all arrays or none.
+clears each record that shares no storage. `read_product` admits a world lease and passes it to `deliver_product`,
+which evaluates, records a failure or delivers. A refusal skips the evaluation and a failure skips the delivery, so
+neither leaves a partial payload. A read of another document family admits its own lease and calls `deliver_product`
+directly. `copy_product` reports every required count and fills all arrays or none.
 
 On the managed side `TileNativeRead.ProductLease` hands out the raw lease and context for one call inside the
 borrow. It checks the borrow's slot, stamp and requested scope on every use. Only a borrow requested with

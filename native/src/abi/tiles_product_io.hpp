@@ -164,14 +164,10 @@ struct product_request {
     product_need need;
 };
 
-/// Evaluates on one admitted version. A refusal skips evaluation, and a reached failure skips delivery.
+/// Evaluates on an admitted owner of any document family. A reached failure is recorded and skips delivery.
 template <class Evaluate, class Deliver>
-[[nodiscard]] khaoz_status read_product(const product_request& request, khaoz_tiles_product_outcome& outcome,
-                                        khaoz_tiles_refusal& refusal, Evaluate evaluate, Deliver deliver) {
-    std::shared_ptr<const version> owner;
-    if (const auto status = acquire_product(request.lease, request.context, request.need, owner, refusal);
-        status != KHAOZ_OK || !owner)
-        return status;
+[[nodiscard]] khaoz_status deliver_product(const std::shared_ptr<const version>& owner,
+                                           khaoz_tiles_product_outcome& outcome, Evaluate evaluate, Deliver deliver) {
     product_outcome failure;
     const auto product = evaluate(owner, failure);
     if (failure.failed()) {
@@ -179,6 +175,17 @@ template <class Evaluate, class Deliver>
         return KHAOZ_OK;
     }
     return deliver(product);
+}
+
+/// Admits a world lease, then delivers its product. A refusal skips evaluation.
+template <class Evaluate, class Deliver>
+[[nodiscard]] khaoz_status read_product(const product_request& request, khaoz_tiles_product_outcome& outcome,
+                                        khaoz_tiles_refusal& refusal, Evaluate evaluate, Deliver deliver) {
+    std::shared_ptr<const version> owner;
+    if (const auto status = acquire_product(request.lease, request.context, request.need, owner, refusal);
+        status != KHAOZ_OK || !owner)
+        return status;
+    return deliver_product(owner, outcome, std::move(evaluate), std::move(deliver));
 }
 
 } // namespace khaoz::worlddata::tiles

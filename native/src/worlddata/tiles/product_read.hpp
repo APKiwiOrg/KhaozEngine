@@ -5,6 +5,7 @@
 #include "khaoz/worlddata/tiles_read.hpp"
 #include "tile_math.hpp"
 
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -81,12 +82,20 @@ void fail_argument(product_outcome& outcome, khaoz_tiles_outcome_parameter param
 [[nodiscard]] const region_object* object_at(const region_block& body, std::size_t slot,
                                              product_outcome& outcome) noexcept;
 
-template <class T> struct tile_layer {
+/// Records a failure for an index past the end of a present layer.
+[[nodiscard]] bool check_element(const region_block& body, std::int32_t plane, khaoz_tiles_outcome_field layer,
+                                 std::int32_t index, std::size_t count, product_outcome& outcome) noexcept;
+
+/// The height a plane stores at a resolved corner. Nothing means an unallocated layer unless a failure is recorded.
+[[nodiscard]] std::optional<std::int16_t> stored_height(const region_block& body, std::int32_t plane,
+                                                        std::int32_t index, product_outcome& outcome) noexcept;
+
+/// A layer with a plain getter. Heights, the only signed layer, need the corner's owner and the plane lift.
+template <std::unsigned_integral T> struct tile_layer {
     std::optional<std::vector<T>> region_plane::* values;
     khaoz_tiles_outcome_field field;
 };
 
-inline constexpr tile_layer<std::int16_t> heights_layer{&region_plane::heights, KHAOZ_TILES_OUTCOME_FIELD_HEIGHTS};
 inline constexpr tile_layer<std::uint16_t> underlay_layer{&region_plane::underlay, KHAOZ_TILES_OUTCOME_FIELD_UNDERLAY};
 inline constexpr tile_layer<std::uint16_t> overlay_layer{&region_plane::overlay, KHAOZ_TILES_OUTCOME_FIELD_OVERLAY};
 inline constexpr tile_layer<std::uint8_t> overlay_shape_layer{&region_plane::overlay_shape,
@@ -106,17 +115,12 @@ template <class T>
     if (!data)
         return {};
     const auto& values = data->*layer.values;
-    if (!values)
+    if (!values || !check_element(body, plane, layer.field, index, values->size(), outcome))
         return {};
-    const auto slot = static_cast<std::size_t>(index);
-    if (slot < values->size())
-        return (*values)[slot];
-    fail(outcome,
-         {KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE, KHAOZ_TILES_PARAMETER_NONE, layer.field, body.coord, plane, index});
-    return {};
+    return (*values)[static_cast<std::size_t>(index)];
 }
 
-/// The managed document getter for one layer: document plane, region, region plane, then element.
+/// The managed getter of an unsigned layer: document plane, region, region plane, then element.
 template <class T>
 [[nodiscard]] T tile_value(const product_view& view, tile_coord tile, tile_layer<T> layer, product_outcome& outcome) {
     if (!check_plane(view, tile.plane, outcome))

@@ -12,6 +12,9 @@ class FpScope;
 
 namespace khaoz::worlddata::tiles {
 
+/// Tiles along one side of a region.
+inline constexpr std::int32_t region_edge = 64;
+
 struct tile_rect {
     std::int32_t x, z, width, height;
     bool operator==(const tile_rect&) const = default;

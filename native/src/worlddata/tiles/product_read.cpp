@@ -25,17 +25,15 @@ product_check uncovered(region_coord region, std::string_view field, std::option
     return result;
 }
 
-bool lists_every_resident(resident_order order, const admission& state) {
-    std::ranges::sort(order, {}, [](region_coord coord) { return std::pair(coord.rx, coord.rz); });
-    auto listed = order.begin();
-    for (const auto& [key, fields] : state.regions) {
-        if (fields.membership != KHAOZ_TILES_RESIDENT)
-            continue;
-        if (listed == order.end() || tile_key(region_kind, *listed) != key)
-            return false;
-        ++listed;
-    }
-    return listed == order.end();
+// A full patch rebuilds the list from unique resident rows, so a repeated key cannot be published.
+bool lists_the_residents(const resident_order& order, const admission& state) {
+    const auto resident = [&](region_coord coord) {
+        const auto found = state.regions.find(tile_key(region_kind, coord));
+        return found != state.regions.end() && found->second.membership == KHAOZ_TILES_RESIDENT;
+    };
+    const auto residents = std::ranges::count_if(
+        state.regions, [](const auto& entry) { return entry.second.membership == KHAOZ_TILES_RESIDENT; });
+    return std::cmp_equal(order.size(), residents) && std::ranges::all_of(order, resident);
 }
 
 product_check check_resident(const version& snapshot, region_coord coord, const coverage& fields) {
@@ -87,7 +85,7 @@ product_check admit_product(const version& snapshot, const khaoz_tiles_read_cont
     if (!tile_part<manifest>(snapshot, geometry_kind))
         return deny(KHAOZ_TILES_INCOMPLETE_SCOPE, "geometry");
     const auto* order = tile_part<resident_order>(snapshot, order_kind);
-    if (!order || !lists_every_resident(*order, *state))
+    if (!order || !lists_the_residents(*order, *state))
         return deny(KHAOZ_TILES_INCOMPLETE_SCOPE, "order");
 
     for (const auto& [key, fields] : state->regions) {
@@ -180,6 +178,24 @@ const region_plane* plane_at(const region_block& body, std::int32_t plane, produ
     return nullptr;
 }
 
+bool check_element(const region_block& body, std::int32_t plane, khaoz_tiles_outcome_field layer, std::int32_t index,
+                   std::size_t count, product_outcome& outcome) noexcept {
+    if (static_cast<std::size_t>(index) < count)
+        return true;
+    fail(outcome,
+         {KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE, KHAOZ_TILES_PARAMETER_NONE, layer, body.coord, plane, index});
+    return false;
+}
+
+std::optional<std::int16_t> stored_height(const region_block& body, std::int32_t plane, std::int32_t index,
+                                          product_outcome& outcome) noexcept {
+    const auto* data = plane_at(body, plane, outcome);
+    if (!data || !data->heights ||
+        !check_element(body, plane, KHAOZ_TILES_OUTCOME_FIELD_HEIGHTS, index, data->heights->size(), outcome))
+        return std::nullopt;
+    return (*data->heights)[static_cast<std::size_t>(index)];
+}
+
 const region_object* object_at(const region_block& body, std::size_t slot, product_outcome& outcome) noexcept {
     const auto* item = slot < body.objects.size() ? &body.objects[slot] : nullptr;
     if (item && *item)
@@ -191,8 +207,7 @@ const region_object* object_at(const region_block& body, std::size_t slot, produ
 }
 
 std::int32_t local_index(tile_coord tile) noexcept {
-    constexpr std::int32_t edge = 64;
-    return floor_mod(tile.z, edge) * edge + floor_mod(tile.x, edge);
+    return floor_mod(tile.z, region_edge) * region_edge + floor_mod(tile.x, region_edge);
 }
 
 std::int32_t rect_x1(const tile_rect& rect, std::optional<region_coord> region, product_outcome& outcome) noexcept {

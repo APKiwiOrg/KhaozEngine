@@ -1,5 +1,6 @@
 #include "abi/tiles_product_io.hpp"
 #include "doctest_shared_ptr.hpp"
+#include "tiles_outcome_rows.hpp"
 #include "tiles_product_fixture.hpp"
 #include "worlddata/store/document.hpp"
 #include "worlddata/tiles/product_read.hpp"
@@ -20,6 +21,11 @@ using namespace khaoz::worlddata::tiles;
 namespace test = khaoz::test;
 
 constexpr region_coord origin{0, 0};
+
+template <class T>
+concept plain_layer = requires { typename tile_layer<T>; };
+static_assert(plain_layer<std::uint8_t> && plain_layer<std::uint16_t>);
+static_assert(!plain_layer<decltype(region_plane::heights)::value_type::value_type>);
 
 struct gap {
     khaoz_tiles_admission_reason reason;
@@ -88,6 +94,9 @@ TEST_SUITE("tiles_product_read") {
         const auto body = [&](region_coord coord) -> region_block& {
             return writer->draft<region_block>(tile_key(region_kind, coord), change_cause::edit);
         };
+        const auto order = [&]() -> std::vector<region_coord>& {
+            return writer->draft<tile_block<std::vector<region_coord>>>(tile_key(order_kind), change_cause::edit).value;
+        };
         const auto remove = [&](tile_kind kind, region_coord coord = {}) {
             writer->remove(tile_key(kind, coord), change_cause::edit);
         };
@@ -109,11 +118,8 @@ TEST_SUITE("tiles_product_read") {
             {[&] { fields(west).planes.pop_back(); }, {KHAOZ_TILES_UNCOVERED_FIELD, "heights", west, 1}},
             {[&] { fields({-2, 9}).membership = KHAOZ_TILES_UNKNOWN; },
              {KHAOZ_TILES_INCOMPLETE_SCOPE, "membership", region_coord{-2, 9}, {}}},
-            {[&] {
-                 writer->draft<tile_block<std::vector<region_coord>>>(tile_key(order_kind), change_cause::edit)
-                     .value.back() = west;
-             },
-             {KHAOZ_TILES_INCOMPLETE_SCOPE, "order", {}, {}}},
+            {[&] { order().pop_back(); }, {KHAOZ_TILES_INCOMPLETE_SCOPE, "order", {}, {}}},
+            {[&] { order().push_back({5, 5}); }, {KHAOZ_TILES_INCOMPLETE_SCOPE, "order", {}, {}}},
             {[&] { remove(geometry_kind); }, {KHAOZ_TILES_INCOMPLETE_SCOPE, "geometry", {}, {}}},
             {[&] { state().header = false; }, {KHAOZ_TILES_INCOMPLETE_SCOPE, "header", {}, {}}},
             {[&] { state().all_residents = false; }, {KHAOZ_TILES_INCOMPLETE_SCOPE, "residents", {}, {}}},
@@ -310,16 +316,24 @@ TEST_SUITE("tiles_product_read") {
         auto input = test::short_layer_world();
         const auto one_plane = world.publish(input);
         const auto view = product_view_of(*one_plane.snapshot, product_need::world);
+        const auto* body = view.resident(origin);
+        REQUIRE(body);
         product_outcome outcome;
-        CHECK(tile_value(view, {0, 0, 0}, heights_layer, outcome) == 1);
+        CHECK(stored_height(*body, 0, 0, outcome) == std::int16_t{1});
+        CHECK_FALSE(stored_height(test::empty_region(origin, 2), 1, 0, outcome));
         CHECK(tile_value(view, {63, 63, 0}, settings_layer, outcome) == 0);
         CHECK(tile_value(view, {63, 63, 0}, underlay_layer, outcome) == 0);
-        CHECK(tile_value(view, {64, 0, 0}, heights_layer, outcome) == 0);
+        CHECK(tile_value(view, {64, 0, 0}, underlay_layer, outcome) == 0);
         CHECK_FALSE(outcome.failed());
 
         const auto reached = [&](const product_view& from, tile_coord tile, const auto& layer) {
             product_outcome failure;
             CHECK(tile_value(from, tile, layer, failure) == 0);
+            return failure;
+        };
+        const auto reached_height = [](const region_block& from, std::int32_t plane, std::int32_t index) {
+            product_outcome failure;
+            CHECK_FALSE(stored_height(from, plane, index, failure));
             return failure;
         };
         const product_outcome second_height{KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE,
@@ -328,7 +342,7 @@ TEST_SUITE("tiles_product_read") {
                                             origin,
                                             0,
                                             1};
-        CHECK(reached(view, {1, 0, 0}, heights_layer) == second_height);
+        CHECK(reached_height(*body, 0, 1) == second_height);
         const auto shape = reached(view, {0, 0, 0}, overlay_shape_layer);
         CHECK(shape == product_outcome{KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE, KHAOZ_TILES_PARAMETER_NONE,
                                        KHAOZ_TILES_OUTCOME_FIELD_OVERLAY_SHAPE, origin, 0, 0});
@@ -351,20 +365,25 @@ TEST_SUITE("tiles_product_read") {
                                    plane,
                                    std::nullopt};
         };
-        CHECK(reached(view, {64, 0, 1}, heights_layer) == document_plane(1));
-        CHECK(reached(view, {0, 0, -1}, heights_layer) == document_plane(-1));
+        CHECK(reached(view, {64, 0, 1}, underlay_layer) == document_plane(1));
+        CHECK(reached(view, {0, 0, -1}, underlay_layer) == document_plane(-1));
 
         input.header.plane_count = 2;
         const auto two_planes = world.publish(input);
         check_admitted(two_planes, product_need::world);
         const auto edited = product_view_of(*two_planes.snapshot, product_need::world);
-        CHECK(reached(edited, {0, 0, 1}, heights_layer) ==
-              product_outcome{KHAOZ_TILES_OUTCOME_ARGUMENT_OUT_OF_RANGE, KHAOZ_TILES_PARAMETER_P,
-                              KHAOZ_TILES_OUTCOME_FIELD_NONE, origin, 1, std::nullopt});
-        CHECK(reached(view, {0, 0, 1}, heights_layer) == document_plane(1));
-        CHECK_FALSE(reached(edited, {64, 0, 1}, heights_layer).failed());
+        const product_outcome region_plane_one{KHAOZ_TILES_OUTCOME_ARGUMENT_OUT_OF_RANGE,
+                                               KHAOZ_TILES_PARAMETER_P,
+                                               KHAOZ_TILES_OUTCOME_FIELD_NONE,
+                                               origin,
+                                               1,
+                                               std::nullopt};
+        CHECK(reached(edited, {0, 0, 1}, underlay_layer) == region_plane_one);
+        CHECK(reached_height(*body, 1, 0) == region_plane_one);
+        CHECK(reached(view, {0, 0, 1}, underlay_layer) == document_plane(1));
+        CHECK_FALSE(reached(edited, {64, 0, 1}, underlay_layer).failed());
 
-        static_cast<void>(tile_value(view, {1, 0, 0}, heights_layer, outcome));
+        static_cast<void>(stored_height(*body, 0, 1, outcome));
         static_cast<void>(tile_value(view, {0, 0, 0}, overlay_shape_layer, outcome));
         CHECK(outcome == second_height);
     }
@@ -377,7 +396,7 @@ TEST_SUITE("tiles_product_read") {
         const auto* body = view.resident(origin);
         REQUIRE(body);
         product_outcome outcome;
-        CHECK(tile_value(view, {63, 63, 0}, heights_layer, outcome) == 12);
+        CHECK(stored_height(*body, 0, 4095, outcome) == std::int16_t{12});
         CHECK_FALSE(outcome.failed());
         CHECK(object_at(*body, 0, outcome) == nullptr);
         CHECK(outcome == product_outcome{KHAOZ_TILES_OUTCOME_NULL_REFERENCE, KHAOZ_TILES_PARAMETER_NONE,
@@ -537,20 +556,21 @@ TEST_SUITE("tiles_product_read") {
         std::uint32_t written = 0, required = 0;
         khaoz_tiles_product_outcome outcome{};
         khaoz_tiles_refusal refusal{};
+        const auto first_heights = [](std::int32_t count) {
+            return [count](const std::shared_ptr<const version>& owner, product_outcome& failure) {
+                std::vector<std::int16_t> values;
+                values.reserve(static_cast<std::size_t>(count));
+                for (std::int32_t x = 0; x < count; ++x)
+                    values.push_back(stored_height(*find_region(*owner, origin), 0, x, failure).value_or(0));
+                return values;
+            };
+        };
+        const auto deliver = [&](const std::vector<std::int16_t>& values) {
+            return copy_product({{values, heights.data(), 2, {written, required}}});
+        };
         const auto run = [&](std::int32_t count) {
-            return read_product(
-                {publication.lease.token, &context, product_need::world}, outcome, refusal,
-                [&](const std::shared_ptr<const version>& owner, product_outcome& failure) {
-                    const auto view = product_view_of(*owner, product_need::world);
-                    std::vector<std::int16_t> values;
-                    values.reserve(static_cast<std::size_t>(count));
-                    for (std::int32_t x = 0; x < count; ++x)
-                        values.push_back(tile_value(view, {x, 0, 0}, heights_layer, failure));
-                    return values;
-                },
-                [&](const std::vector<std::int16_t>& values) {
-                    return copy_product({{values, heights.data(), 2, {written, required}}});
-                });
+            return read_product({publication.lease.token, &context, product_need::world}, outcome, refusal,
+                                first_heights(count), deliver);
         };
         SUBCASE("delivery") {
             CHECK(run(1) == KHAOZ_OK);
@@ -575,5 +595,44 @@ TEST_SUITE("tiles_product_read") {
             CHECK(heights == std::array<std::int16_t, 2>{-7, -7});
             CHECK(required == 0);
         }
+        SUBCASE("admitted map owner") {
+            std::shared_ptr<document> writer;
+            REQUIRE(acquire_document(world.token(), writer) == KHAOZ_OK);
+            writer->draft<admission_block>(tile_key(admission_kind), change_cause::edit).value.family = family::map;
+            khaoz_tiles_publication_info info{};
+            info.generation = writer->publish()->generation();
+            const test::product_publication map(world.token(), info);
+            CHECK(deliver_product(map.snapshot, outcome, first_heights(2), deliver) == KHAOZ_OK);
+            CHECK(outcome.kind == KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE);
+            CHECK(written == 0);
+            outcome = {};
+            CHECK(deliver_product(map.snapshot, outcome, first_heights(1), deliver) == KHAOZ_OK);
+            CHECK(heights == std::array<std::int16_t, 2>{1, -7});
+            CHECK(all_zero(outcome));
+        }
+    }
+
+    TEST_CASE("AFailedQueryWritesItsKindAndManagedParameterName") {
+        const auto frame = [](const product_outcome& outcome) {
+            trace::manifest_frame rows;
+            CHECK(trace::add_failure(rows, outcome) == outcome.failed());
+            return rows.encode(7);
+        };
+        product_outcome outcome;
+        CHECK(frame(outcome) == trace::unhex("0700000000000000"));
+        fail_argument(outcome, KHAOZ_TILES_PARAMETER_MAX_RADIUS);
+        CHECK(frame(outcome) == trace::unhex("0700000002000000"
+                                             "8403000002010100000001"
+                                             "850300000b01090000006d6178526164697573"));
+        CHECK(frame({KHAOZ_TILES_OUTCOME_INVALID_OPERATION, KHAOZ_TILES_PARAMETER_NONE,
+                     KHAOZ_TILES_OUTCOME_FIELD_X_FAR_EDGE, origin, std::nullopt, std::nullopt}) ==
+              trace::unhex("0700000002000000"
+                           "8403000002010100000004"
+                           "850300000b0000000000"));
+
+        constexpr std::array<std::string_view, 8> names{"plane", "p",         "agentSize", "d",
+                                                        "n",     "maxRadius", "start",     "planeCount"};
+        for (std::size_t i = 0; i < names.size(); ++i)
+            CHECK(trace::parameter_name(static_cast<khaoz_tiles_outcome_parameter>(i + 1)) == names.at(i));
     }
 }

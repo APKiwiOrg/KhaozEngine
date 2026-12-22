@@ -173,6 +173,8 @@ class product_document {
     oak.key = std::string("oak");
     oak.id = std::string("oak");
     oak.source_name = std::string("fixture");
+    oak.name = std::string("tree");
+    oak.mesh_ref = std::string("tree.glb");
     oak.size_x = 2;
     oak.collision = tiles::collision_kind::solid;
     auto& decks = oak.walk_surfaces.emplace();

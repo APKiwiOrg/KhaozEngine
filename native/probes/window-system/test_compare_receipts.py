@@ -176,6 +176,8 @@ class ComparisonTests(unittest.TestCase):
             row["loadedNative"]["rid"] = "win-x64"
             row["instanceFeatures"]["surfaceExtension"] = "VK_KHR_win32_surface"
         self.assertEqual(compare(self.control, self.candidate, "win32-lavapipe", "Win32", True, self.expected), [])
+        sized = dict(self.candidate, minimizeObservation={"width": 320, "height": 240, "renderSuppressed": True})
+        self.assertEqual(compare(self.control, sized, "win32-lavapipe", "Win32", True, self.expected), [])
         missing_minimize = dict(self.candidate, minimizeObservation=None)
         self.assertEqual(compare(self.control, missing_minimize, "win32-lavapipe", "Win32", True, self.expected), ["cpp:minimize"])
         missing_restore = dict(self.candidate, frames=self.candidate["frames"][:-1])
@@ -347,6 +349,13 @@ class SdlHostTests(unittest.TestCase):
         self.assertEqual(check(), ["cpp:generation-costs"])
         self.pair["cpp"]["generationCosts"].append({"step": "unminimized", "generations": 1, "frames": 30})
         self.assertEqual(check(), [])
+        for provider, row in self.pair.items():
+            observed = row["minimizeObservation"]
+            for key in ("width", "height"):
+                with self.subTest(provider=provider, dimension=key):
+                    row["minimizeObservation"] = dict(observed, **{key: 1})
+                    self.assertEqual(check(), [f"{provider}:minimize"])
+            row["minimizeObservation"] = observed
 
     def test_a_profile_needs_both_pairs(self):
         rows = {(host, provider): receipt(provider, host) for host in ("silk", "sdl") for provider in ("managed", "cpp")}

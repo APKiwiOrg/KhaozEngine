@@ -166,6 +166,14 @@ def check_generation_costs(costs, minimize):
             yield f"generation-cost:{cost['step']}"
 
 
+def minimize_observed(observation, host):
+    """The SDL host reports no drawable while its window is minimized."""
+    observation = record(observation)
+    extent = [observation.get(key) for key in ("width", "height")]
+    return (observation.get("renderSuppressed") is True and all(integer(value, 0) for value in extent)
+            and (host != "sdl" or extent == [0, 0]))
+
+
 def check_receipt(receipt, provider, profile, kind, minimize, expected, host):
     if type(receipt.get("processExit")) is not int or receipt["processExit"] != 0:
         yield "process-exit"
@@ -192,8 +200,7 @@ def check_receipt(receipt, provider, profile, kind, minimize, expected, host):
         yield "queues"
     minimized = receipt.get("minimizeObservation")
     if (receipt.get("minimize") != ("observed" if minimize else "unavailable-in-session")
-            or (minimize and (not isinstance(minimized, dict) or minimized.get("renderSuppressed") is not True
-                              or not all(integer(minimized.get(key), 0) for key in ("width", "height"))))
+            or (minimize and not minimize_observed(minimized, host))
             or (not minimize and minimized is not None)):
         yield "minimize"
 

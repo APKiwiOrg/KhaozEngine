@@ -806,7 +806,7 @@ Use `OpenHeadless()` for a headless device or pass the normal hidden `AppWindow`
 Vulkan presentation and uses Metal's borrowed Cocoa route with `KE_WINDOW_PROVIDER=silk`.
 
 [`DesktopGpuStartupSmoke`](../native/gpu-smoke/startup/DesktopGpuStartupSmoke.csproj) accepts
-`headless` or `window` followed by the JSON report path. A qualified start exits 0 after checking
+`headless` followed by the JSON report path. A qualified start exits 0 after checking
 the registered provider object, exact device type, managed and native API, and environment selection. The report
 records the managed assembly identities, runtime mode, adapter identity and reported capabilities.
 It records the Vulkan layer's armed state and startup error count. Metal reports the actual device class and
@@ -816,16 +816,19 @@ and exits 1.
 It gets the native module path from the validated handle on Windows and the ABI export address
 on Unix, resolves the canonical path and reports the image's SHA-256 and both ABI versions.
 A typed creation refusal exits 2 and reports its exception family, reason and identifiers, including
-the native loader cause when present. An offscreen driver with no presentation handles reports
-`NativeWindowHandleException` with `NoNativeHandles`.
+the native loader cause when present. For `OpenWindow()`, an offscreen driver with no presentation
+handles reports `NativeWindowHandleException` with `NoNativeHandles`.
 
-[`check-hosted-startup.py`](../native/gpu-smoke/startup/check-hosted-startup.py) runs each startup in
-a fresh process. `unsupported-rid` checks the Vulkan wrapper and native gate on `linux-musl-x64`.
-`d3d11-only` opens the Windows WARP control and checks the specific Vulkan refusal under the same
-host setup. `presentation` first opens the headless adapter, then checks its presentation refusal,
-window kind and per-adapter findings in a separate window process. `vulkan-window` verifies the
-positive presentation route for the requested window kind. It requires zero validation errors and
-checks the armed state against `KE_VULKAN_VALIDATION` or an explicit `--validation` setting.
+The [packed startup refusals](#packed-startup-refusals) and
+[window profiles](#packed-desktop-window-profiles) qualify the hosted startup cases. Each runs in a fresh
+process from the packaged feed. Gate 3 requires them by the names below.
+
+| Startup case | Required `desktop-packed` check |
+| --- | --- |
+| Unsupported runtime on `linux-musl-x64`, through both the Vulkan wrapper and the native gate | `refusals/unsupported-rid` |
+| Windows session where only Direct3D 11 opens, with its WARP control | `refusals/d3d11-only` |
+| Adapter that opens headlessly and refuses X11 presentation, with per-adapter findings | `refusals/presentation-refused` |
+| Vulkan window on Win32, X11 or Wayland with armed validation and zero errors | `window/win32-*` and `window/linux-*` |
 
 ### Dedicated hosted headless qualification
 

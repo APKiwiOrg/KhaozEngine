@@ -369,7 +369,7 @@ def check_tooling_and_census_routes(matcher, rules):
         'scripts/PackedGoldenTestIdentity.cs', 'scripts/run-packed-gpu-goldens.py',
         'scripts/tests/packed-gpu-goldens.test.py', '.github/workflows/windows-packed-vulkan-goldens.yml',
         'scripts/packed_gpu_sizes.py', 'scripts/run-packed-gpu-sizes.py', 'scripts/packed-gpu-sizes.schema.json',
-        'scripts/packed_gpu_refusals.py', 'scripts/tests/packed_gpu_gate_cells.py',
+        'scripts/packed_gpu_refusals.py', 'scripts/packed_gpu_startup.py', 'scripts/tests/packed_gpu_gate_cells.py',
         'scripts/tests/packed_gpu_gate_cocoa.py', 'scripts/tests/packed_gpu_gate_campaign.py',
         'scripts/tests/packed_gpu_gate_samples.py',
         'scripts/packed_gpu_gate.py', 'scripts/packed_gpu_gate_host.py', 'scripts/packed_gpu_gate_routes.py',

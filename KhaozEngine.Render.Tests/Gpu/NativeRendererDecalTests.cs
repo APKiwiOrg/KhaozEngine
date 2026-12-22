@@ -169,7 +169,7 @@ public sealed class NativeRendererDecalTests(ITestOutputHelper output)
         };
     }
 
-    static GroundDecal Decal(int index, int frame)
+    internal static GroundDecal Decal(int index, int frame)
     {
         var shape = (DecalShape)(index % 5);
         float turn = index * 2.4f, reach = .5f + index % 4 * .75f;
@@ -212,7 +212,7 @@ public sealed class NativeRendererDecalTests(ITestOutputHelper output)
         };
     }
 
-    static void CompareDecalUploads(Scene3D managed, Scene3D native, RecordingGpuCommandList trace)
+    internal static void CompareDecalUploads(Scene3D managed, Scene3D native, RecordingGpuCommandList trace)
     {
         var frameBuffer = managed.ManagedFrameUploadBuffer(KHAOZ_RENDER_IMAGE_DECAL_FRAME);
         var passes = new Queue<int>(Enumerable.Range(0, trace.Uploads.Count)

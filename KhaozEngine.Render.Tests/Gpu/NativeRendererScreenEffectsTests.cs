@@ -308,7 +308,7 @@ public sealed class NativeRendererScreenEffectsTests(ITestOutputHelper output)
         bool ExpectFallback() => !laterView && current >= droppedBefore && current < 3;
     }
 
-    static void CompareUploads(Scene3D managed, Scene3D native, RecordingGpuCommandList trace)
+    internal static void CompareUploads(Scene3D managed, Scene3D native, RecordingGpuCommandList trace)
     {
         Compare(KHAOZ_RENDER_IMAGE_DISTORTION_FRAME, 192);
         Compare(KHAOZ_RENDER_IMAGE_DISTORTION_INSTANCES, null);

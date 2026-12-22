@@ -240,6 +240,10 @@ COMBINED_RENDERER_CASES = {
     'KhaozEngine.Tests.Gpu.NativeRendererWave3Tests.PointShadowsAndSkyMatchManagedWithPostFilters'
     f'(hdr: {hdr})'
     for hdr in ("True", "False")
+} | {
+    'KhaozEngine.Tests.Gpu.NativeRendererWave5Tests.DecalsAndMotionMatchManagedThroughTheImagePipeline'
+    f'(row: "{row}")'
+    for row in ("lit", "motion")
 }
 P2_POINT_LIGHT_CASES = {
     f"KhaozEngine.Tests.Gpu.NativePointLightTests.{case}(hdr: {hdr})"

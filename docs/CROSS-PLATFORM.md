@@ -574,6 +574,12 @@ render origins, and queues of blobs and decals that grow, shrink and empty in HD
 atmosphere fog and MotionVectors frames. Each frame compares the frame blocks and instance bytes
 with the managed uploads. Two more pairs draw other blobs and decals in a second view of another
 size in the same open command list.
+Two combined pairs draw one scene through the whole image pipeline: a floor with real tangents, normal,
+roughness and emissive maps, atmosphere irradiance, directional and then blob shadows, ground decals,
+distortion, a frozen crossfade, bloom, a grade look, edges and FXAA. One runs at 4x MSAA. The other
+shows keyed models in the MotionVectors view and returns to the lit 4x MSAA image for its last frame.
+Both draw a wider second view, and both first check that a flat normal map, zeroed directional
+irradiance lanes and either shadow mode switched off change the image.
 The Vulkan grade fault rows fail an atlas build on a dropped first view and refuse a record after the
 grade set failed, then check that the next look is graded with no reported failure. Two more rows
 make the log clock throw while each failure is reported. They check that the view still draws, that

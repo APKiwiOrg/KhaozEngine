@@ -143,8 +143,17 @@ namespace KhaozEngine.Tests.Gpu
             Inner.UpdateBuffer(b, offsetBytes, in data);
         }
 
+        /// <summary>Edits a copy of each span upload before it is recorded and forwarded.</summary>
+        internal Action<IGpuBuffer, byte[]>? MapUpload { get; init; }
+
         public void UpdateBuffer<T>(IGpuBuffer b, uint offsetBytes, ReadOnlySpan<T> data) where T : unmanaged
         {
+            if (MapUpload is { } map)
+            {
+                byte[] mapped = MemoryMarshal.AsBytes(data).ToArray();
+                map(b, mapped);
+                data = MemoryMarshal.Cast<byte, T>(mapped);
+            }
             _uploads.Add(new Upload(b, offsetBytes, (uint)(data.Length * Unsafe.SizeOf<T>()),
                 CapturePayloads ? MemoryMarshal.AsBytes(data).ToArray() : null, _draws, _framebufferBinds));
             Inner.UpdateBuffer(b, offsetBytes, data);

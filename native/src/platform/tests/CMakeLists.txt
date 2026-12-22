@@ -20,7 +20,7 @@ if("gpu" IN_LIST KHAOZ_NATIVE_DOMAINS)
         PlatformWindowReturnsTheLeaseOfAnUnfinishedOpen PlatformWindowStaysLeasedThroughDefinitiveClose)
     if(APPLE)
         list(APPEND lease_cases CocoaPlatformWindowServesDevicesOpenedBeforeItsFirstPump
-             CocoaPlatformWindowRefusesAFirstDeviceAfterItsFirstPump)
+             CocoaPlatformWindowServesDevicesOpenedAfterAPump)
     endif()
     foreach(case IN LISTS lease_cases)
         khaoz_add_doctest(platform.${case} 1 --test-suite=platform --test-case=${case})

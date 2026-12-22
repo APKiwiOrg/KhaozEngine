@@ -497,7 +497,7 @@ A registered C++ GPU candidate receives the SDL window itself and holds an exclu
 [lease](../native/README.md#gpu-domain) on it until the device's close is definitive. Each window has its own
 lease. The managed Vulkan, Metal and Direct3D 11 providers take the window's native handles instead, so a
 failed candidate can fall back to one of them on the same window. `AppWindow` opens the device in its
-constructor before it pumps events, which the current Cocoa attachment needs.
+constructor, before it pumps events.
 
 One blocking `Run` pumps SDL once per iteration and takes a separate input snapshot for each
 live window. Only the active window runs frame callbacks. The candidate feeds the same

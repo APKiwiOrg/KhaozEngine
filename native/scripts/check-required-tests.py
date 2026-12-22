@@ -812,7 +812,7 @@ COCOA_TESTS = {
     "gpu.Metal.MetalCocoaCaptureRefusesTheOrphanAndCopiesAfterRestore",
     "platform.CocoaGestureNormalization",
     "platform.CocoaPlatformWindowServesDevicesOpenedBeforeItsFirstPump",
-    "platform.CocoaPlatformWindowRefusesAFirstDeviceAfterItsFirstPump",
+    "platform.CocoaPlatformWindowServesDevicesOpenedAfterAPump",
 }
 
 METAL_GPU_TESTS = {

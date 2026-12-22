@@ -354,8 +354,7 @@ typedef struct khaoz_platform_poll_result {
 } khaoz_platform_poll_result;
 
 /* Create a hidden window on the UI owner thread with committed UTF-8 text enabled on focus. */
-/* The current Cocoa attachment needs its GPU device opened before the first pump after window creation or device */
-/* close. khaoz_platform_pump, a fullscreen change and a show with a deferred fullscreen request all pump. */
+/* A GPU device can open on the window before or after a pump, and again after an earlier device closes. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_platform_window_create(const khaoz_platform_window_settings* settings,
                                                                khaoz_platform_window** window,
                                                                khaoz_platform_result* result);

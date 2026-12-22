@@ -8,6 +8,7 @@
 #include <span>
 
 #import <QuartzCore/CAMetalLayer.h>
+#import <QuartzCore/CATransaction.h>
 #import <objc/runtime.h>
 
 namespace {
@@ -295,30 +296,36 @@ TEST_SUITE("platform") {
         }
     }
 
-    TEST_CASE("CocoaPlatformWindowRefusesAFirstDeviceAfterItsFirstPump") {
+    TEST_CASE("CocoaPlatformWindowServesDevicesOpenedAfterAPump") {
         select_background_cocoa();
         @autoreleasepool {
-            Window pumped;
-            pumped.create("Cocoa pumped before open");
-            pump();
-            Window fresh;
-            fresh.create("Cocoa opened before pump");
-            khaoz_gpu_handle device = 1;
-            auto request = lease_request(fresh.handle);
-            request.flags |= KHAOZ_GPU_WINDOW_ADMISSION_ONLY;
-            REQUIRE(khaoz_gpu_device_create_windowed(&request, &device, nullptr) == KHAOZ_OK);
-
-            request.window.window = lease_request(pumped.handle).window.window;
-            khaoz_gpu_refusal refusal{};
-            device = 1;
-            CHECK(khaoz_gpu_device_create_windowed(&request, &device, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
-            CHECK(device == 0);
-            CHECK(refusal.reason == KHAOZ_GPU_REASON_WINDOW_COCOA_LAYER_UNAVAILABLE);
-            CHECK(refusal.actual_kind == KHAOZ_GPU_WINDOW_COCOA);
-            CHECK(refusal.invalid_value == KHAOZ_GPU_BACKEND_METAL);
-            CHECK(request_lease(pumped.handle).status == KHAOZ_OK);
+            Window window;
+            window.create("Cocoa pumped lease");
+            NSWindow* native = cocoa_window(window);
+            NSView* view = native.contentView;
+            const auto request = lease_request(window.handle);
             khaoz_platform_result result{};
-            CHECK(khaoz_platform_window_destroy(std::exchange(pumped.handle, nullptr), &result) == KHAOZ_OK);
+            for (int32_t open = 0; open < 2; ++open) {
+                CAPTURE(open);
+                pump();
+                // A pump can skip the display pass in which AppKit gives the view its layer.
+                [native displayIfNeeded];
+                [CATransaction flush];
+                REQUIRE((view.layer != nil));
+                REQUIRE_FALSE([view.layer isKindOfClass:[CAMetalLayer class]]);
+
+                khaoz_gpu_handle device{};
+                khaoz_gpu_refusal refusal{};
+                const auto status = khaoz_gpu_device_create_windowed(&request, &device, &refusal);
+                CAPTURE(refusal.reason);
+                REQUIRE(status == KHAOZ_OK);
+                CHECK([view.layer isKindOfClass:[CAMetalLayer class]]);
+                require_destroy_refused(window.handle);
+                REQUIRE(khaoz_gpu_device_destroy(device, nullptr) == KHAOZ_OK);
+                CHECK_FALSE([view.layer isKindOfClass:[CAMetalLayer class]]);
+                CHECK_FALSE(view.wantsLayer);
+            }
+            CHECK(khaoz_platform_window_destroy(std::exchange(window.handle, nullptr), &result) == KHAOZ_OK);
         }
     }
 #endif

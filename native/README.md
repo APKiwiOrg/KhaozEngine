@@ -355,13 +355,10 @@ advances the sequence once if the size, scale or availability changed since the 
 pump delivered restore or expose events. Those changes share one advance because Vulkan recreates its
 swapchain for each new sequence.
 
-On macOS the lease lends SDL's content view. SDL keeps the view, its event handling and the window. The
-current Cocoa attachment needs its GPU device opened before the first pump that follows the window's
-creation or the close of its previous device. `khaoz_platform_pump` pumps, and so do a fullscreen change
-and a show with a deferred fullscreen request, because SDL's Cocoa synchronization waits by pumping. AppKit
-gives a view with no device its own backing layer during a pump, and an open that finds that layer reports
-`KHAOZ_GPU_REASON_WINDOW_COCOA_LAYER_UNAVAILABLE` and returns the lease. An open device is unaffected by
-later pumps.
+On macOS the lease lends SDL's content view. SDL keeps the view, its event handling and the window. A GPU
+device can open before or after the window's first pump, and again after an earlier device closes. During a
+pump AppKit can give a view with no device its own backing layer, which the attachment replaces as the next
+paragraph describes. An open device is unaffected by later pumps.
 
 The C++ Metal candidate admits Cocoa attachments on the AppKit main thread. A foreign caller
 supplies a live `NSWindow` and permits reversible attachment to its content view. An existing

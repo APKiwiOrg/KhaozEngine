@@ -203,14 +203,14 @@ TEST_CASE("FarGroundKeepsAuthoredSplitAcrossCatalogReplacement" * doctest::test_
     constexpr ground_vertex cut_sw{lattice_point::Sw, {6, 3, -4}}, cut_se{lattice_point::Se, {8, 3, -4}};
     constexpr ground_vertex cut_nw{lattice_point::Nw, {6, 3, -6}}, cut_ne{lattice_point::Ne, {8, 3, -6}};
     constexpr tile_coord halo_tile{origin.x - 1, origin.z + 2, 1}, cut_tile{origin.x + 3, origin.z + 2, 1};
-    const std::array<ground_triangle, 6> triangles{{{halo_sw, halo_se, halo_nw, true, halo_tile, 0},
-                                                    {halo_se, halo_ne, halo_nw, true, halo_tile, 1},
+    const std::array<ground_triangle, 6> triangles{{{halo_sw, halo_se, halo_ne, true, halo_tile, 0},
+                                                    {halo_sw, halo_ne, halo_nw, true, halo_tile, 1},
                                                     {sw, se, nw, true, tile, 0},
                                                     {se, ne, nw, true, tile, 1},
                                                     {cut_sw, cut_se, cut_nw, false, cut_tile, 0},
                                                     {cut_se, cut_ne, cut_nw, true, cut_tile, 1}}};
     auto cells = std::make_unique<std::array<cell_desc, 4356>>();
-    (*cells)[198] = {2, 0, 0, tile_cut::Full, 0, tile_cut::Full, false, true, 0, 2};
+    (*cells)[198] = {2, 0, 0, tile_cut::Full, 0, tile_cut::Full, true, true, 0, 2};
     (*cells)[199] = {7, 2, tile_setting::NoDraw, tile_cut::CornerQuarter, 6, tile_cut::Full, false, false, 0, 0};
     (*cells)[200] = {7, 0, tile_setting::FeatherOverlay, tile_cut::DiagonalHalf, 5, tile_cut::Full, false, true, 2, 2};
     (*cells)[202] = {7, 2, 0, tile_cut::DiagonalHalf, 1, tile_cut::DiagonalHalf, false, true, 4, 2};
@@ -363,7 +363,7 @@ TEST_CASE("OverhangingDeckResolvesBySourceTupleAcrossWindows" * doctest::test_su
                .roof = false,
                .valid = true};
     const walk_channel walk{10, origin, rows, keys};
-    const std::array<surface_source, 4> local{{{deck.region, 1, 6, 3}, rows[0].source, deck, rows[4].source}};
+    const std::array<surface_source, 3> local{rows[0].source, deck, rows[4].source};
     const std::array<surface_source, 1> overhang{deck};
     const reach_channel home{11, local}, east{12, overhang};
     CHECK(std::ranges::is_sorted(walk.surfaces, {}, [](const auto& row) { return source_order(row.source); }));
@@ -378,7 +378,7 @@ TEST_CASE("OverhangingDeckResolvesBySourceTupleAcrossWindows" * doctest::test_su
         CHECK(std::ranges::count(home.sources, row.source) == 0);
     }
     REQUIRE(std::ranges::count(home.sources, east.sources.front()) == 1);
-    CHECK(home.sources[2] == east.sources[0]);
+    CHECK(home.sources[1] == east.sources[0]);
     const auto found = std::ranges::find(walk.surfaces, east.sources.front(), &walk_descriptor::source);
     REQUIRE(found != walk.surfaces.end());
     REQUIRE(found->valid);

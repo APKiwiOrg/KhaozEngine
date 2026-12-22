@@ -27060,8 +27060,9 @@ still leaves a file naming a dead port, so a bridge checks the file's `pid` is a
 `Log` is the diagnostic hook, null and silent by default. It receives a message and an optional exception when a
 connection or acceptance ends for a reason other than shutdown. An accept that reports `SocketError.Interrupted`
 resumes while the listener is running. Other accept failures stop further acceptance for that host instance and
-are reported, while established clients keep their independent serving loops. Disposing the host stops acceptance
-quietly and closes those clients. The hook runs on a socket thread, so do not block in it. A throwing hook is contained.
+are reported, while established clients keep their independent serving loops. Disposing the host cancels the pending
+accept, stops acceptance quietly and closes those clients. The hook runs on a socket thread, so do not block in it.
+A throwing hook is contained.
 
 Two bounds sit ahead of the token check, because the token travels inside the request line. A line past
 `AutomationHost.MaxRequestLineBytes` (64 KiB) is refused and the connection closes, without the rest of it ever being

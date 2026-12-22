@@ -84,9 +84,10 @@ line, an expired read deadline. A serving error is reported before its serving t
 While running, an accept that throws `SocketError.Interrupted` resumes acceptance.
 Other accept failures end acceptance for that host instance. Neither failure closes established clients, whose
 serving loops remain independent. Disposing the host closes those clients and stops acceptance without retrying or
-reporting a terminal fault. The hook takes a message and an optional exception, because half of what is worth
-reporting is a deliberate close rather than a throw. It is called from a socket thread, so it must not block, and
-a throw from it is swallowed.
+reporting a terminal fault. The accept is a cancellable wait that disposal cancels before it stops the listener,
+because on macOS 27.3 stopping a listener can hang while a thread blocks inside its accept call. The hook
+takes a message and an optional exception, because half of what is worth reporting is a deliberate close rather
+than a throw. It is called from a socket thread, so it must not block, and a throw from it is swallowed.
 
 ## The protocol
 

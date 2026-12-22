@@ -22,4 +22,5 @@ khaoz_tiles_read_refusal
 khaoz_tiles_read_region
 khaoz_tiles_release_refusal
 khaoz_tiles_sample_bilinear
+khaoz_tiles_sample_ground
 khaoz_tiles_set_canonical

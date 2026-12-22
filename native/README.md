@@ -1677,7 +1677,7 @@ it. Each registry fixes:
 - The product segments that have landed, each with its first and last step.
 
 The gate alone fixes `companions`, in the Python registry, because it is the only consumer that requires
-their results. It holds the 35 managed and 11 native names and needs one passing result for each, and for
+their results. It holds the 37 managed and 12 native names and needs one passing result for each, and for
 the six W0c witness cases.
 
 No validator compares `engineFormat`, `formatCasesSha256`, `oracleApi`, `originalReadback`,
@@ -1782,6 +1782,18 @@ lease and compares it with `TileGroundTriangles.Build`.
 | Operation | Query | Result fields |
 | --- | --- | --- |
 | 4 `build-mesh` | Region x, z, plane | 1 position count, 2 index count, then 3 to 5 for each position in metres and 6 for each index |
+
+Steps 15200 to 15207 replay the [drawn ground sample](src/worlddata/tiles/ground_height.hpp) with the payload of steps
+15001 to 15015 and two more operations. The native side calls the kernels. The managed side calls the C exports and
+compares them with `TileGroundHeight.TrySample` and `HeightAt`.
+
+| Operation | Query | Result fields |
+| --- | --- | --- |
+| 5 `sample-ground` | f32 world x, z, plane | 1 found, 2 height in metres |
+| 6 `sample-both` | f32 world x, z, plane | The fields of operation 5, then 3 the bilinear height in metres |
+
+A miss has a height of zero. In operation 6 the two samples fail apart, and fields 900 and 901 replace only the fields
+of the one that failed.
 
 Steps 16001 to 16008 replay the [flag map kernel](src/worlddata/tiles/collision_map.hpp) and its two
 [C exports](src/abi/tiles_map_abi.cpp). The native side publishes every patch of a step on one document through
@@ -2107,6 +2119,27 @@ managed one, so a key outside the tile range reads the region it wraps to.
 A region that is missing or draws nothing is a mesh with both counts zero. The first read that fails ends the whole
 mesh with an outcome and zero counts. When either array is too short, the call reports both required counts and fills
 neither, so two null arrays with zero capacities ask for the sizes.
+
+`khaoz_tiles_sample_ground` answers `TileGroundHeight.TrySample` and shares its records with
+`khaoz_tiles_sample_bilinear`. Its [kernel](src/worlddata/tiles/ground_height.hpp) takes the triangles of the tile under
+the point from `describe_ground`, so the height follows the split and the effective cut that the ground is drawn with.
+The bilinear height crosses both. They also part ways where there is no ground to stand on:
+
+| Query | `khaoz_tiles_sample_ground` | `khaoz_tiles_sample_bilinear` |
+| --- | --- | --- |
+| Plane outside the document | A miss | An outcome that names `plane` |
+| NaN, infinity or a tile outside the signed 32-bit range | A miss | A height from the tile that the C# conversion gives, which can be NaN |
+| Missing region, void tile or `NoDraw` tile | A miss | A height from the corners |
+| A layer that ends before the read | An outcome | An outcome when a corner needs the layer |
+
+A miss has `found` 0, a height of zero and no outcome. The first two rows are settled before any layer is read. The
+range check applies to the tile coordinate and its upper bound is exclusive, because the largest signed value rounds up
+to 2147483648 as a float. The largest float inside is 2147483520.
+
+The point gets three weights in every triangle, from the lattice labels in tile units. The triangle whose least weight
+is highest wins and a tie keeps the earlier one. That order is part of the answer, because two triangles can give one
+point of their shared edge different bits. Rounding can also carry the sum past the vertices, so the height is clamped
+to the lowest and the highest vertex of its triangle.
 
 A collision [flag map](src/worlddata/tiles/collision_map.hpp) is a registered document of its own, with its own
 lineage and no catalog binding. It stores one block of u16 flags per region, by plane, then Z, then X, with 4096

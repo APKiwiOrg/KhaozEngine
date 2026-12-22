@@ -882,6 +882,11 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_corner(
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_sample_bilinear(
     khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_height_request* request,
     khaoz_tiles_height_result* result, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+/* The height of the triangle drawn under the point. A plane outside the document, a point outside the signed tile */
+/* range and a tile that draws nothing are misses without an outcome. A read that fails leaves an outcome. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_sample_ground(
+    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_height_request* request,
+    khaoz_tiles_height_result* result, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_is_drawable(khaoz_worldstore_token lease,
                                                           const khaoz_tiles_read_context* context,
                                                           khaoz_tiles_tile_coord tile, uint8_t* drawable,

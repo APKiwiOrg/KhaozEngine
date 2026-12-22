@@ -54,25 +54,3 @@ khaoz_status KHAOZ_CALL khaoz_tiles_read_corner(khaoz_worldstore_token lease, co
         return read_product({lease, context, product_need::world}, *outcome, *refusal, evaluate, deliver);
     });
 }
-
-khaoz_status KHAOZ_CALL khaoz_tiles_sample_bilinear(
-    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_height_request* request,
-    khaoz_tiles_height_result* result, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal) {
-    const khaoz::fp::FpScope scope;
-    return khaoz::abi::guard([&]() -> khaoz_status {
-        const std::array inputs{output_range(context), output_range(request)};
-        if (!clear_product_records(inputs, {}, result, outcome, refusal))
-            return KHAOZ_ERROR_INVALID_ARGUMENT;
-        if (const auto status = check_descriptor(request); status != KHAOZ_OK)
-            return status;
-        const auto evaluate = [&](const std::shared_ptr<const version>& owner, product_outcome& failure) {
-            return sample_bilinear(scope, *owner, {request->world_x, request->world_z, request->plane}, failure);
-        };
-        const auto deliver = [&](const height_result& height) -> khaoz_status {
-            result->height_metres = height.metres;
-            result->found = height.found ? 1 : 0;
-            return KHAOZ_OK;
-        };
-        return read_product({lease, context, product_need::world}, *outcome, *refusal, evaluate, deliver);
-    });
-}

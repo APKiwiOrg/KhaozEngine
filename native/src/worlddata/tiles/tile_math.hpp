@@ -50,6 +50,11 @@ struct wide65 {
 /// Truncates toward zero, saturates past the signed 32-bit range and maps NaN to zero.
 [[nodiscard]] std::int32_t truncate_i32(float value) noexcept;
 
+/// The IEEE 754-2019 minimum, as MathF.Min: NaN when either side is, and negative zero below positive zero.
+[[nodiscard]] float minimum_f32(float left, float right) noexcept;
+/// The matching maximum, as MathF.Max.
+[[nodiscard]] float maximum_f32(float left, float right) noexcept;
+
 /// Exact for differences up to 2^32 - 1 in magnitude.
 [[nodiscard]] wide65 square_sum(std::int64_t dx, std::int64_t dz) noexcept;
 

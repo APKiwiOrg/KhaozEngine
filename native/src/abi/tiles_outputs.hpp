@@ -34,6 +34,12 @@ template <class T> [[nodiscard]] bool sized_descriptor(const T* value) noexcept 
     return valid_span(value, 1) && value->byte_size == sizeof(T);
 }
 
+template <class T> [[nodiscard]] khaoz_status check_descriptor(const T* value) noexcept {
+    if (!sized_descriptor(value))
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    return value->abi_version == KHAOZ_NATIVE_ABI_VERSION ? KHAOZ_OK : KHAOZ_ERROR_UNSUPPORTED;
+}
+
 // A typed write into storage shared with another argument ends that object's lifetime, so overlap is settled first.
 template <class T, class Overlap>
 [[nodiscard]] bool clear_disjoint_outputs(T* value, khaoz_tiles_refusal* refusal, Overlap overlaps_input) noexcept {

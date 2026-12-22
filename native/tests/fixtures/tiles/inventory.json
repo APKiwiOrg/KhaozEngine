@@ -1107,14 +1107,18 @@
       "canonical": "TileFormatParityTests.CanonicalTreeSurvivesIndependentReconstruction",
       "migrated": "TileFormatParityTests.LegacyTreeRestoresPlaneHeightBeforeReconstruction",
       "normalized": "TileFormatParityTests.NoncanonicalLayersNormalizeOnForcedSave",
-      "streaming": "TileFormatParityTests.ComparisonReadsPreserveDirtyOnlySavesAndRollback"
+      "streaming": "TileFormatParityTests.ComparisonReadsPreserveDirtyOnlySavesAndRollback",
+      "productScope": "TileProductReadTests.NarrowBorrowCannotSpendFullCoverage",
+      "productRefresh": "TileProductReadTests.EarlierPairStaysOnItsPublicationAcrossRefreshAndDisposal",
+      "productAccess": "TileProductReadTests.ValuesThatFailOnlyWhenReachedLeaveTheirWorldAdmissible"
     },
     "native": {
       "scope": "TilesPatch",
       "format": "TilesFormat",
       "restart": "TilesCatalogFailure",
       "layout": "TilesLayout",
-      "refusal": "TilesWire"
+      "refusal": "TilesWire",
+      "product": "TilesProductRead"
     }
   },
   "residencyCanonical": [

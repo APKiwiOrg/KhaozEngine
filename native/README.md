@@ -1568,7 +1568,7 @@ it. Each registry fixes:
 - The product segments that have landed, each with its first and last step.
 
 The gate alone fixes `companions`, in the Python registry, because it is the only consumer that requires
-their results. It holds the 22 managed and 5 native names and needs one passing result for each, and for
+their results. It holds the 25 managed and 6 native names and needs one passing result for each, and for
 the six W0c witness cases.
 
 No validator compares `engineFormat`, `formatCasesSha256`, `oracleApi`, `originalReadback`,
@@ -1788,6 +1788,61 @@ file names, source bytes, patch rows, canonical bytes and hash text. Destination
 must also be disjoint from one another. An overlap returns `KHAOZ_ERROR_INVALID_ARGUMENT`
 and leaves the shared storage untouched. Disjoint valid output records are still cleared,
 including counts, digests and refusals.
+
+Derived tile products have one [admission path](src/worlddata/tiles/product_read.hpp). A product reads a
+version only after `admit_product` has checked the whole publication for one of three needs. A world need
+ignores the catalog and the settings. A catalog need adds the exact selection, and a clearance need adds the
+settings to that. The check stops at the first gap in this order:
+
+1. Family, then lineage.
+2. Coverage of all residents, header coverage, the geometry block, then an order block that lists every resident
+   exactly once.
+3. Each resident by signed `(rx, rz)`: body, objects, markers, then planes ascending with their layers in mask
+   bit order. Both the recorded coverage and the stored block must hold the field. An unknown membership is
+   refused at its own key.
+4. For a catalog or clearance need, a complete selection with its block, then its exact binding.
+5. For a clearance need, settings coverage.
+
+| Reason | Gap | Identifiers |
+| --- | --- | --- |
+| `KHAOZ_TILES_WRONG_FAMILY`, `KHAOZ_TILES_WRONG_LINEAGE` | Another document. | None |
+| `KHAOZ_TILES_INCOMPLETE_SCOPE` | Omitted global coverage, a missing global block or an unknown membership. | The region of an unknown membership |
+| `KHAOZ_TILES_UNCOVERED_FIELD` | A missing resident field. | Region, plane for a layer, and the field name in the owned detail |
+| `KHAOZ_TILES_CATALOG_UNAVAILABLE`, `KHAOZ_TILES_WRONG_BINDING` | No complete selection, or a different one. | None |
+
+Settings that the publication omits are refused. Settings that it covers and clears are valid and leave
+`product_view::clearance` null. Canonical bytes are not required. The scan reads the captured planes, so a later
+`PlaneCount` edit does not make a resident incomplete.
+
+An admitted read can still reach a value that the managed read throws on. That result is a
+`khaoz_tiles_product_outcome` and never a refusal. It gives the exception kind, the managed parameter name, the
+layer, list or far edge, and the key, plane and index with a presence bit for each. The checked accessors make the
+managed checks in the managed order and only when a product reaches the value:
+
+| Managed read | Accessor | Failure |
+| --- | --- | --- |
+| Document plane, before the region lookup | `check_plane` | Argument out of range, `plane` |
+| Region plane | `plane_at` | Argument out of range, `p` |
+| Layer element | `layer_value`, or `tile_value` for the whole getter | Index out of range at the row-major tile index |
+| Object slot | `object_at` | Null reference at the original slot |
+| `TileRect.X1`, `TileRect.Z1` | `rect_x1`, `rect_z1` | Invalid operation, with the axis as the field |
+| Any other argument check | `fail_argument` | Argument out of range with the named parameter |
+
+An unallocated layer reads as zero. A short layer fails only past its end, extra elements stay unread and a null
+object fails only where its slot is read. Null walk surface and collision box slots are skipped by the products
+that enumerate them. The first recorded failure is kept.
+
+Product exports share [tiles_product_io.hpp](src/abi/tiles_product_io.hpp). `clear_product_records` settles every
+overlap between inputs, destinations and output records before the first write, for any number of arrays. It then
+clears each record that shares no storage. `read_product` admits the lease, evaluates and delivers. A refusal skips
+the evaluation and a failure skips the delivery, so neither leaves a partial payload. `copy_product` reports every
+required count and fills all arrays or none.
+
+On the managed side `TileNativeRead.ProductLease` hands out the raw lease and context for one call inside the
+borrow. It checks the borrow's slot, stamp and requested scope on every use. Only a borrow requested with
+`TileReadScope.Full` gets the pair, even when a narrower request was served by a complete cached publication.
+`TileProductOutcome` rebuilds the managed exception from the enums. No export returns a product yet, and only
+comparison tests ask for the lease.
 
 Input failures without a world reason use `khaoz_tiles_input_failure` in the input contract
 family. An inner cause is one length-prefixed row containing a byte for JSON (1), foliage (2),

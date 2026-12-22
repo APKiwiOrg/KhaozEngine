@@ -27,4 +27,5 @@ worlddata.TilesContract
 worlddata.TilesIdentity
 worlddata.TilesInventory
 worlddata.TilesCoordinates
+worlddata.TilesProductRead
 worlddata.TilesTrace

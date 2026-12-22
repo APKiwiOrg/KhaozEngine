@@ -176,6 +176,20 @@ public sealed unsafe class TileLayoutTests
             (nameof(khaoz_tiles_admission_result.admitted), 12),
             (nameof(khaoz_tiles_admission_result.canonical_valid), 13),
             (nameof(khaoz_tiles_admission_result.reserved), 14));
+        CheckLayout<khaoz_tiles_product_outcome>(24, 4,
+            (nameof(khaoz_tiles_product_outcome.kind), 0),
+            (nameof(khaoz_tiles_product_outcome.parameter), 1),
+            (nameof(khaoz_tiles_product_outcome.field), 2),
+            (nameof(khaoz_tiles_product_outcome.reserved), 3),
+            (nameof(khaoz_tiles_product_outcome.presence), 4),
+            (nameof(khaoz_tiles_product_outcome.rx), 8),
+            (nameof(khaoz_tiles_product_outcome.rz), 12),
+            (nameof(khaoz_tiles_product_outcome.plane), 16),
+            (nameof(khaoz_tiles_product_outcome.index), 20));
+        CheckVocabulary<khaoz_tiles_outcome_kind>(5, "b1574bb1c0c57190e26f295c99073b22fbf3dd23c6dd3f5158108e3d7ffb878b");
+        CheckVocabulary<khaoz_tiles_outcome_parameter>(9, "6033aa164c1f40b5a9b93b0f6449f8f470511efa74b18d88a332672235824950");
+        CheckVocabulary<khaoz_tiles_outcome_field>(10, "6494f4980ed5c1987b56ebd8f42032e46c058176c6f0f96a0644443ae1230479");
+        CheckVocabulary<khaoz_tiles_outcome_presence>(3, "1b2c0b7d10cd3d57ebbf72313996a95c7a9727e13d3aa1854c8078fb8697d116");
         CheckLayout<khaoz_tiles_refusal>(48, 8,
             (nameof(khaoz_tiles_refusal.present), 0), (nameof(khaoz_tiles_refusal.family), 1),
             (nameof(khaoz_tiles_refusal.has_reason), 2), (nameof(khaoz_tiles_refusal.reserved), 3),

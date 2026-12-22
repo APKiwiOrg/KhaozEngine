@@ -426,6 +426,57 @@ typedef struct khaoz_tiles_admission_result {
     uint16_t reserved;
 } khaoz_tiles_admission_result;
 
+/* What the managed call throws at the first failing value of an admitted read. This is never a refusal. */
+enum khaoz_tiles_outcome_kind {
+    KHAOZ_TILES_OUTCOME_NONE = 0,
+    KHAOZ_TILES_OUTCOME_ARGUMENT_OUT_OF_RANGE = 1,
+    KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE = 2,
+    KHAOZ_TILES_OUTCOME_NULL_REFERENCE = 3,
+    KHAOZ_TILES_OUTCOME_INVALID_OPERATION = 4
+};
+/* The managed parameter name of an argument failure. */
+enum khaoz_tiles_outcome_parameter {
+    KHAOZ_TILES_PARAMETER_NONE = 0,
+    KHAOZ_TILES_PARAMETER_PLANE = 1,
+    KHAOZ_TILES_PARAMETER_P = 2,
+    KHAOZ_TILES_PARAMETER_AGENT_SIZE = 3,
+    KHAOZ_TILES_PARAMETER_D = 4,
+    KHAOZ_TILES_PARAMETER_N = 5,
+    KHAOZ_TILES_PARAMETER_MAX_RADIUS = 6,
+    KHAOZ_TILES_PARAMETER_START = 7,
+    KHAOZ_TILES_PARAMETER_PLANE_COUNT = 8
+};
+enum khaoz_tiles_outcome_field {
+    KHAOZ_TILES_OUTCOME_FIELD_NONE = 0,
+    KHAOZ_TILES_OUTCOME_FIELD_HEIGHTS = 1,
+    KHAOZ_TILES_OUTCOME_FIELD_UNDERLAY = 2,
+    KHAOZ_TILES_OUTCOME_FIELD_OVERLAY = 3,
+    KHAOZ_TILES_OUTCOME_FIELD_OVERLAY_SHAPE = 4,
+    KHAOZ_TILES_OUTCOME_FIELD_OVERLAY_ROTATION = 5,
+    KHAOZ_TILES_OUTCOME_FIELD_SETTINGS = 6,
+    KHAOZ_TILES_OUTCOME_FIELD_OBJECTS = 7,
+    KHAOZ_TILES_OUTCOME_FIELD_X_FAR_EDGE = 8,
+    KHAOZ_TILES_OUTCOME_FIELD_Z_FAR_EDGE = 9
+};
+enum khaoz_tiles_outcome_presence {
+    KHAOZ_TILES_OUTCOME_HAS_KEY = 1,
+    KHAOZ_TILES_OUTCOME_HAS_PLANE = 2,
+    KHAOZ_TILES_OUTCOME_HAS_INDEX = 4
+};
+
+/* An identifier counts only with its presence bit, zero included. Index is a layer element or an object slot. */
+typedef struct khaoz_tiles_product_outcome {
+    uint8_t kind;
+    uint8_t parameter;
+    uint8_t field;
+    uint8_t reserved;
+    uint32_t presence;
+    int32_t rx;
+    int32_t rz;
+    int32_t plane;
+    int32_t index;
+} khaoz_tiles_product_outcome;
+
 enum khaoz_tiles_file_tag { KHAOZ_TILES_ORIGINAL = 0, KHAOZ_TILES_MIGRATED_ORIGINAL = 1 };
 enum khaoz_tiles_input_failure {
     KHAOZ_TILES_DUPLICATE_ROOT = 1,

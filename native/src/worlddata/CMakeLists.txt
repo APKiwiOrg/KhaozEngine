@@ -29,6 +29,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     terrain/sculpt.cpp
     tiles/admission.cpp
     tiles/patch.cpp
+    tiles/product_read.cpp
     tiles/tile_identity.cpp
     tiles/catalog_copy.cpp
     tiles/format_copy.cpp
@@ -147,6 +148,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_lineage.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_contract.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_patch.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_product_read.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_live.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_catalog.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_schema.cpp"
@@ -188,6 +190,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesIdentity 5 --test-suite=tiles_identity)
     khaoz_add_doctest(worlddata.TilesPatch 8 --test-suite=tiles_patch)
     khaoz_add_doctest(worlddata.TilesFormat 6 --test-suite=tiles_format)
+    khaoz_add_doctest(worlddata.TilesProductRead 12 --test-suite=tiles_product_read)
     set_tests_properties(worlddata.TilesInventory worlddata.TilesContract worlddata.TilesLineage worlddata.TilesIdentity worlddata.TilesFormat worlddata.TilesPatch worlddata.TilesLive worlddata.TilesCatalog worlddata.TilesManifest worlddata.TilesMetadata worlddata.TilesRegions worlddata.TilesSchema
                          PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     khaoz_add_doctest(worlddata.TilesWire 5 --test-suite=tiles_wire)

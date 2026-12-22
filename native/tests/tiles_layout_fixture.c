@@ -176,6 +176,16 @@ CHECK_OFFSET(khaoz_tiles_admission_result, membership, 8);
 CHECK_OFFSET(khaoz_tiles_admission_result, admitted, 12);
 CHECK_OFFSET(khaoz_tiles_admission_result, canonical_valid, 13);
 CHECK_OFFSET(khaoz_tiles_admission_result, reserved, 14);
+CHECK_LAYOUT(khaoz_tiles_product_outcome, 24, 4);
+CHECK_OFFSET(khaoz_tiles_product_outcome, kind, 0);
+CHECK_OFFSET(khaoz_tiles_product_outcome, parameter, 1);
+CHECK_OFFSET(khaoz_tiles_product_outcome, field, 2);
+CHECK_OFFSET(khaoz_tiles_product_outcome, reserved, 3);
+CHECK_OFFSET(khaoz_tiles_product_outcome, presence, 4);
+CHECK_OFFSET(khaoz_tiles_product_outcome, rx, 8);
+CHECK_OFFSET(khaoz_tiles_product_outcome, rz, 12);
+CHECK_OFFSET(khaoz_tiles_product_outcome, plane, 16);
+CHECK_OFFSET(khaoz_tiles_product_outcome, index, 20);
 
 _Static_assert(KHAOZ_TILES_UNKNOWN == 0 && KHAOZ_TILES_RESIDENT == 1 && KHAOZ_TILES_UNLOADED == 2 &&
                    KHAOZ_TILES_ABSENT == 3,
@@ -195,6 +205,24 @@ _Static_assert(KHAOZ_TILES_KEEP == 0 && KHAOZ_TILES_REMOVE == 1 && KHAOZ_TILES_U
                    KHAOZ_TILES_TRUSTED_LIVE == 2 && KHAOZ_TILES_NONE == 0 && KHAOZ_TILES_BUILDING == 1 &&
                    KHAOZ_TILES_COMPLETE == 2,
                "publication tags");
+_Static_assert(KHAOZ_TILES_OUTCOME_NONE == 0 && KHAOZ_TILES_OUTCOME_ARGUMENT_OUT_OF_RANGE == 1 &&
+                   KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE == 2 && KHAOZ_TILES_OUTCOME_NULL_REFERENCE == 3 &&
+                   KHAOZ_TILES_OUTCOME_INVALID_OPERATION == 4,
+               "outcome kinds");
+_Static_assert(KHAOZ_TILES_PARAMETER_NONE == 0 && KHAOZ_TILES_PARAMETER_PLANE == 1 && KHAOZ_TILES_PARAMETER_P == 2 &&
+                   KHAOZ_TILES_PARAMETER_AGENT_SIZE == 3 && KHAOZ_TILES_PARAMETER_D == 4 &&
+                   KHAOZ_TILES_PARAMETER_N == 5 && KHAOZ_TILES_PARAMETER_MAX_RADIUS == 6 &&
+                   KHAOZ_TILES_PARAMETER_START == 7 && KHAOZ_TILES_PARAMETER_PLANE_COUNT == 8,
+               "outcome parameters");
+_Static_assert(KHAOZ_TILES_OUTCOME_FIELD_NONE == 0 && KHAOZ_TILES_OUTCOME_FIELD_HEIGHTS == 1 &&
+                   KHAOZ_TILES_OUTCOME_FIELD_UNDERLAY == 2 && KHAOZ_TILES_OUTCOME_FIELD_OVERLAY == 3 &&
+                   KHAOZ_TILES_OUTCOME_FIELD_OVERLAY_SHAPE == 4 && KHAOZ_TILES_OUTCOME_FIELD_OVERLAY_ROTATION == 5 &&
+                   KHAOZ_TILES_OUTCOME_FIELD_SETTINGS == 6 && KHAOZ_TILES_OUTCOME_FIELD_OBJECTS == 7 &&
+                   KHAOZ_TILES_OUTCOME_FIELD_X_FAR_EDGE == 8 && KHAOZ_TILES_OUTCOME_FIELD_Z_FAR_EDGE == 9,
+               "outcome fields");
+_Static_assert(KHAOZ_TILES_OUTCOME_HAS_KEY == 1 && KHAOZ_TILES_OUTCOME_HAS_PLANE == 2 &&
+                   KHAOZ_TILES_OUTCOME_HAS_INDEX == 4,
+               "outcome presence bits");
 _Static_assert(KHAOZ_TILES_FAMILY_WORLD == 1 && KHAOZ_TILES_FAMILY_FOLIAGE == 2 && KHAOZ_TILES_FAMILY_CLEARANCE == 3 &&
                    KHAOZ_TILES_FAMILY_ADMISSION == 4 && KHAOZ_TILES_FAMILY_INPUT_CONTRACT == 5,
                "refusal family tags");

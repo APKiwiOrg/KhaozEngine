@@ -596,6 +596,79 @@ internal partial struct khaoz_tiles_admission_result
     public ushort reserved;
 }
 
+internal enum khaoz_tiles_outcome_kind
+{
+    KHAOZ_TILES_OUTCOME_NONE = 0,
+    KHAOZ_TILES_OUTCOME_ARGUMENT_OUT_OF_RANGE = 1,
+    KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE = 2,
+    KHAOZ_TILES_OUTCOME_NULL_REFERENCE = 3,
+    KHAOZ_TILES_OUTCOME_INVALID_OPERATION = 4,
+}
+
+internal enum khaoz_tiles_outcome_parameter
+{
+    KHAOZ_TILES_PARAMETER_NONE = 0,
+    KHAOZ_TILES_PARAMETER_PLANE = 1,
+    KHAOZ_TILES_PARAMETER_P = 2,
+    KHAOZ_TILES_PARAMETER_AGENT_SIZE = 3,
+    KHAOZ_TILES_PARAMETER_D = 4,
+    KHAOZ_TILES_PARAMETER_N = 5,
+    KHAOZ_TILES_PARAMETER_MAX_RADIUS = 6,
+    KHAOZ_TILES_PARAMETER_START = 7,
+    KHAOZ_TILES_PARAMETER_PLANE_COUNT = 8,
+}
+
+internal enum khaoz_tiles_outcome_field
+{
+    KHAOZ_TILES_OUTCOME_FIELD_NONE = 0,
+    KHAOZ_TILES_OUTCOME_FIELD_HEIGHTS = 1,
+    KHAOZ_TILES_OUTCOME_FIELD_UNDERLAY = 2,
+    KHAOZ_TILES_OUTCOME_FIELD_OVERLAY = 3,
+    KHAOZ_TILES_OUTCOME_FIELD_OVERLAY_SHAPE = 4,
+    KHAOZ_TILES_OUTCOME_FIELD_OVERLAY_ROTATION = 5,
+    KHAOZ_TILES_OUTCOME_FIELD_SETTINGS = 6,
+    KHAOZ_TILES_OUTCOME_FIELD_OBJECTS = 7,
+    KHAOZ_TILES_OUTCOME_FIELD_X_FAR_EDGE = 8,
+    KHAOZ_TILES_OUTCOME_FIELD_Z_FAR_EDGE = 9,
+}
+
+internal enum khaoz_tiles_outcome_presence
+{
+    KHAOZ_TILES_OUTCOME_HAS_KEY = 1,
+    KHAOZ_TILES_OUTCOME_HAS_PLANE = 2,
+    KHAOZ_TILES_OUTCOME_HAS_INDEX = 4,
+}
+
+internal partial struct khaoz_tiles_product_outcome
+{
+    [NativeTypeName("uint8_t")]
+    public byte kind;
+
+    [NativeTypeName("uint8_t")]
+    public byte parameter;
+
+    [NativeTypeName("uint8_t")]
+    public byte field;
+
+    [NativeTypeName("uint8_t")]
+    public byte reserved;
+
+    [NativeTypeName("uint32_t")]
+    public uint presence;
+
+    [NativeTypeName("int32_t")]
+    public int rx;
+
+    [NativeTypeName("int32_t")]
+    public int rz;
+
+    [NativeTypeName("int32_t")]
+    public int plane;
+
+    [NativeTypeName("int32_t")]
+    public int index;
+}
+
 internal enum khaoz_tiles_file_tag
 {
     KHAOZ_TILES_ORIGINAL = 0,

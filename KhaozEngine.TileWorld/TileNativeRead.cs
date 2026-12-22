@@ -85,6 +85,17 @@ internal readonly unsafe ref struct TileNativeRead
         }
     }
 
+    /// <summary>The raw lease and context for one product call. Both are valid only while this full borrow lasts.</summary>
+    internal ulong ProductLease(out khaoz_tiles_read_context context)
+    {
+        context = default;
+        ulong lease = Lease;
+        // A cached full image can serve a narrower request, so only the requested scope releases the pair.
+        if (_scope != TileReadScope.Full) throw new TileAdmissionException(KHAOZ_TILES_INCOMPLETE_SCOPE);
+        context = Context;
+        return lease;
+    }
+
     internal bool SharesBaselineForTests(TileResidencyJournal journal) => journal.SharesBaselineForTests(Current.Image);
     internal bool SharesPublicationForTests(in TileNativeRead other) => Current == other.Current;
     internal bool SharesLineageForTests(in TileNativeRead other) => Context.expected_lineage == other.Context.expected_lineage;

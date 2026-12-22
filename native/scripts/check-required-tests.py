@@ -83,6 +83,9 @@ TILE_COMPANIONS = {
         "migrated": "TileFormatParityTests.LegacyTreeRestoresPlaneHeightBeforeReconstruction",
         "normalized": "TileFormatParityTests.NoncanonicalLayersNormalizeOnForcedSave",
         "streaming": "TileFormatParityTests.ComparisonReadsPreserveDirtyOnlySavesAndRollback",
+        "productScope": "TileProductReadTests.NarrowBorrowCannotSpendFullCoverage",
+        "productRefresh": "TileProductReadTests.EarlierPairStaysOnItsPublicationAcrossRefreshAndDisposal",
+        "productAccess": "TileProductReadTests.ValuesThatFailOnlyWhenReachedLeaveTheirWorldAdmissible",
     },
     "native": {
         "scope": "TilesPatch",
@@ -90,6 +93,7 @@ TILE_COMPANIONS = {
         "restart": "TilesCatalogFailure",
         "layout": "TilesLayout",
         "refusal": "TilesWire",
+        "product": "TilesProductRead",
     },
 }
 TILE_REPLAY_INPUTS = ("nativeInput", "liveCanonical", "liveInput")

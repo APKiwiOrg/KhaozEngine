@@ -309,11 +309,14 @@ public sealed class TileOracleGeneration
                     migrated = "TileFormatParityTests.LegacyTreeRestoresPlaneHeightBeforeReconstruction",
                     normalized = "TileFormatParityTests.NoncanonicalLayersNormalizeOnForcedSave",
                     streaming = "TileFormatParityTests.ComparisonReadsPreserveDirtyOnlySavesAndRollback",
+                    productScope = "TileProductReadTests.NarrowBorrowCannotSpendFullCoverage",
+                    productRefresh = "TileProductReadTests.EarlierPairStaysOnItsPublicationAcrossRefreshAndDisposal",
+                    productAccess = "TileProductReadTests.ValuesThatFailOnlyWhenReachedLeaveTheirWorldAdmissible",
                 },
                 native = new
                 {
                     scope = "TilesPatch", format = "TilesFormat", restart = "TilesCatalogFailure",
-                    layout = "TilesLayout", refusal = "TilesWire",
+                    layout = "TilesLayout", refusal = "TilesWire", product = "TilesProductRead",
                 },
             },
             residencyCanonical = new[] { ResidencyOracle.Canonical(1), ResidencyOracle.Canonical(9) },

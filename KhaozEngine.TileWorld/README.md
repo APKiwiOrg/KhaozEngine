@@ -33,7 +33,9 @@ region's previous file until the region is marked dirty or the save is forced.
 A full publication can serve a narrower request, but that borrow can access only the requested data. Repeating
 an unchanged partial request also avoids the writer lock. For example, a pending unloaded
 region can prevent global resident enumeration while a catalog read remains valid.
-Changing partial coverage requires a fresh comparison.
+Changing partial coverage requires a fresh comparison. A product call needs the raw lease
+and its context. Only a borrow requested with full coverage hands them out, and each use checks
+that the borrow is still active.
 
 The comparison bridge keeps the document token private to its single writer. Reads
 and pending commits share the document's lineage, an ID that grants no write access.

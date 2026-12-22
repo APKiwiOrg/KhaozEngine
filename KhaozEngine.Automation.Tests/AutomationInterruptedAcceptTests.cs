@@ -73,6 +73,7 @@ public class AutomationInterruptedAcceptTests
     }
 
     [Fact]
+    [Trait("Issue", "2221")]
     public async Task DisposeUnblocksPendingAcceptAndClosesClientsWithoutReportingAFault()
     {
         var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -94,6 +95,9 @@ public class AutomationInterruptedAcceptTests
         Assert.Null(await connection.ReadLine());
         Assert.Equal(2, Volatile.Read(ref attempts));
         Assert.Empty(log.Items);
+        using var late = new TcpClient();
+        var refused = Assert.Throws<SocketException>(() => late.Connect(IPAddress.Loopback, listener.Port));
+        Assert.Equal(SocketError.ConnectionRefused, refused.SocketErrorCode);
     }
 
     [Fact]

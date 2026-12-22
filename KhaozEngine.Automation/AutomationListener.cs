@@ -40,8 +40,7 @@ namespace KhaozEngine.Automation
 
         internal Task AcceptLoopCompletion => _acceptLoop.Completion;
 
-        /// <summary>AutomationLoopbackTests injects an accept-socket failure without setting the stopping flag,
-        /// so the real accept loop must report the unexpected endpoint loss.</summary>
+        /// <summary>Stops the socket without cancelling, so the accept loop must report the loss.</summary>
         internal void StopAcceptSocketForTests() => _listener.Stop();
 
         /// <summary>Bind loopback on an ephemeral port and start accepting. Throws if the bind fails, because a host
@@ -173,7 +172,7 @@ namespace KhaozEngine.Automation
             while (Volatile.Read(ref _inFlight) > 0 && elapsed.Elapsed < timeout) Thread.Sleep(1);
         }
 
-        /// <summary>Cancel the pending accept, then drop every live connection, which unblocks each serving thread's read.</summary>
+        /// <summary>Cancel the pending accept, stop the listener, then drop every live connection to unblock its serving thread.</summary>
         public void Dispose()
         {
             _stopping.Cancel();

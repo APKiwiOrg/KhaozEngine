@@ -39,6 +39,7 @@ internal static class TileOracleDependencies
                 walker.Root(typeof(DrawnOracle).FullName!, null);
                 walker.Root(typeof(MapOracle).FullName!, null);
                 walker.Root(typeof(MovementOracle).FullName!, null);
+                walker.Root(typeof(BakeOracle).FullName!, null);
                 walker.Root(typeof(TileOutcomeRows).FullName!, null);
                 walker.Root(typeof(ManifestOracle.Header).FullName!, null);
                 walker.Root(typeof(ManifestOracle.Region).FullName!, null);
@@ -230,7 +231,7 @@ internal static class TileOracleDependencies
                         return;
                     if (sourceType == typeof(MapOracle).FullName && AllowedMapCall(target, genericArguments))
                         return;
-                    if (sourceType == typeof(MovementOracle).FullName && (genericArguments.Length == 0
+                    if ((sourceType == typeof(MovementOracle).FullName || sourceType == typeof(BakeOracle).FullName) && (genericArguments.Length == 0
                         ? MovementCalls.Contains(target) : AllowedMapCall(target, genericArguments)))
                         return;
                     if (sourceType == typeof(TileOutcomeRows).FullName && genericArguments.Length == 0 && OutcomeCalls.Contains(target))

@@ -64,6 +64,7 @@ TILE_LANDED = (
     (15200, 15207),
     (16001, 16008),
     (16100, 16114),
+    (16200, 16209),
 )
 TILE_COMPANIONS = {
     "managed": {
@@ -112,6 +113,9 @@ TILE_COMPANIONS = {
         "mapBorrow": "TileMapBridgeTests.EndedMapReadsCannotReleaseAnotherBorrow",
         "mapRefresh": "TileMapBridgeTests.ReadersThatWaitForARefreshShareItsPublication",
         "mapRetry": "TileMapBridgeTests.ReaderCaughtByAnEditRetriesOnTheNewPublication",
+        "hiddenGround": "TileBakeParityTests.FullBakeRetainsHiddenGroundAndDropsSpill",
+        "liveBake": "TileBakeParityTests.EveryKindAndTurnAlongTheSeamsMatchesTheLiveBake",
+        "failedBake": "TileBakeParityTests.FailedBakesNameTheirRegionAndLeaveTheWorldReadable",
     },
     "native": {
         "scope": "TilesPatch",
@@ -126,6 +130,7 @@ TILE_COMPANIONS = {
         "drawn": "TilesDrawn",
         "map": "TilesMapAbi",
         "movement": "TilesMovement",
+        "bake": "TilesBake",
     },
 }
 TILE_REPLAY_INPUTS = ("nativeInput", "liveCanonical", "liveInput")

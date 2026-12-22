@@ -1679,7 +1679,7 @@ it. Each registry fixes:
 - The product segments that have landed, each with its first and last step.
 
 The gate alone fixes `companions`, in the Python registry, because it is the only consumer that requires
-their results. It holds the 45 managed and 12 native names and needs one passing result for each, and for
+their results. It holds the 48 managed and 13 native names and needs one passing result for each, and for
 the six W0c witness cases.
 
 No validator compares `engineFormat`, `formatCasesSha256`, `oracleApi`, `originalReadback`,
@@ -1834,6 +1834,29 @@ A query with a bad size or direction emits fields 900 and 901 instead. The case 
 | lane, cross wall, lane wall | The track of one tile of a 2x2 body, a wall across it, and a wall between the two lanes |
 | ahead, behind | On the tiles that a 2x2 body enters, and on the ones that it leaves |
 | limit wrap | A step from the signed 32-bit limit to the opposite edge of the world |
+
+Steps 16200 to 16209 replay the [full bake](src/worlddata/tiles/collision_bake.hpp). Their payload is a u32 operation, a
+u32 world count, the worlds and then one u32 mode per bake, which is always 0. Every world answers all bakes in order. A
+world of these steps is a world of the cell steps with two more blocks:
+
+| Block | Values |
+| --- | --- |
+| Archetypes | Their count, then for each one its key, collision kind, size x and size z |
+| Objects | For each region in order the count of its slots, then for each slot 0 for a null object, or 1 and the key, x, z, plane and turn |
+
+A key is one UTF-16 unit. An object can also hold 0 for empty text and -1 for null. Kinds, sizes and turns are raw
+values. Operation 5 `bake-collision` emits these fields, or fields 900 and 901 when the bake fails:
+
+| Field | Value |
+| --- | --- |
+| 1, 2 | Plane count and region count |
+| 3, 4 | Region x and z, for each region in map order, followed by its flag runs |
+| 5, 6 | Length and u16 bits of one run of equal flags. The flags of a region go by plane, then Z, then X, and a run can cross into the next plane. |
+| 7 | Operation count |
+| 8, 9, 10 | Action, region x and region z of each operation, in order |
+
+The native side asks the kernel. The managed side asks the exports and compares each world with the shipping
+`TileCollisionBaker` while it is live. An archetype that keeps its id is edited on the live catalogs.
 
 The [format comparison](../KhaozEngine.WorldData.Tests/Tiles/TileFormatCorpus.cs) checks the original
 format 1 reader and a trusted live publication against frozen control rows and a separately loaded
@@ -2058,7 +2081,8 @@ which evaluates, records a failure or delivers. A refusal skips the evaluation a
 neither leaves a partial payload. A read of another document family admits its own lease, then calls
 `deliver_product` directly if it can end in an outcome. `khaoz_tiles_read_map` cannot, so it calls `copy_product`
 alone. `copy_product` reports every required count and fills all arrays or none. A flag map read admits its lease
-with `acquire_map` in [tiles_map_io.hpp](src/abi/tiles_map_io.hpp).
+with `acquire_map` in [tiles_map_io.hpp](src/abi/tiles_map_io.hpp). A product that is too large to compute twice is
+delivered into a [handle table](src/abi/tiles_handles.hpp) and copied from there.
 
 On the managed side `TileNativeRead.ProductLease` hands out the raw lease and context for one call inside the
 borrow. It checks the borrow's slot, stamp and requested scope on every use. Only a borrow requested with
@@ -2205,6 +2229,40 @@ An admitted call with a size below 1 ends in an argument outcome for `agentSize`
 read. The rules in [movement.hpp](src/worlddata/tiles/movement.hpp) take a `collision_map_view`, return a plain
 bool, allocate nothing and expect the caller to settle those two checks, so a native search can ask them for every
 step. Only comparison tests call the two exports.
+
+`khaoz_tiles_bake_collision` repeats `TileCollisionBaker.Bake` without a custom ground rule, which stays managed. It
+needs the exact catalog of the context. The [kernel](src/worlddata/tiles/collision_bake.hpp) adds and bakes every
+resident region in captured order and only then applies the objects by region and slot. That order decides which failure
+is reported when a world holds more than one.
+
+| Reached value | Outcome |
+| --- | --- |
+| A plane count below 1, before anything else | Argument out of range, `planeCount` |
+| A region in the last signed row or column, when its ground is baked | Invalid operation with the region and the axis, Z first |
+| A plane the region lacks, a short underlay or short settings under an underlay | The outcome of the [checked accessor](#world-data-domain) |
+| A null object | Null reference with the region and the slot |
+| A footprint whose far edge leaves the signed range | Invalid operation with the region that lists the object and the axis |
+
+- A tile is blocked when it has no underlay or when its settings carry `Blocked`. The settings of a tile without
+  underlay stay unread, and `NoDraw` alone leaves the tile open.
+- A solid blocks its turned footprint and a diagonal blocks its anchor. A wall and a wall corner set the bits on their
+  own tile and the mirrored bits on the tiles behind them. That one step wraps in 32 bits.
+- An object is skipped before its plane is looked at when its archetype is missing, and after that when the document does
+  not have its plane. Other collision kinds block nothing.
+- A flag outside the resident regions is dropped. No footprint and no mirrored bit adds a region.
+- The origin of a region key past the tile range wraps, as in the managed bake. Its ground then goes to the region that
+  owns those tiles, and its own flags stay clear.
+
+The result is the first product with a handle of its own. It holds copies only, so it outlives the lease, the document
+and later edits. `khaoz_tiles_read_collision` copies the regions in map order with their range in the flat flags, the
+flags, and the operations that lead from an empty map to that order. A full bake only adds regions. A refusal, an
+outcome or an error leaves the handle zero. `khaoz_tiles_release_collision` retires it once. A read that has already
+found the result finishes, and every later one gets `KHAOZ_ERROR_STALE_HANDLE`. A world whose flags would need more than
+32 bits to count returns `KHAOZ_ERROR_UNSUPPORTED` before the bake allocates anything.
+
+A full request leaves the prior map, its context, the dirty rectangle, the plane and the reserved bytes zero. A request
+with `KHAOZ_TILES_COLLISION_INCREMENTAL` returns `KHAOZ_ERROR_UNSUPPORTED` before it looks at the lease. Only comparison
+tests call the three exports.
 
 Input failures without a world reason use `khaoz_tiles_input_failure` in the input contract
 family. An inner cause is one length-prefixed row containing a byte for JSON (1), foliage (2),

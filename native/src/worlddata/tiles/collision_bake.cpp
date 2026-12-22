@@ -1,0 +1,193 @@
+#include "collision_bake.hpp"
+
+#include "collision_map.hpp"
+#include "movement.hpp"
+
+#include <array>
+#include <map>
+#include <span>
+#include <stdexcept>
+#include <utility>
+
+namespace khaoz::worlddata::tiles {
+namespace {
+
+using namespace collision_flag;
+
+/// The bit on an object's own tile, the step to the tile behind that wall or corner and the bit there.
+struct mirrored_bit {
+    std::uint16_t own;
+    std::int32_t dx, dz;
+    std::uint16_t mirror;
+};
+
+/// Indexed by quarter turn. The wall corner of a turn stands between the wall of that turn and the next one.
+constexpr std::array walls{mirrored_bit{wall_w, -1, 0, wall_e}, mirrored_bit{wall_n, 0, 1, wall_s},
+                           mirrored_bit{wall_e, 1, 0, wall_w}, mirrored_bit{wall_s, 0, -1, wall_n}};
+constexpr std::array corners{mirrored_bit{corner_nw, -1, 1, corner_se}, mirrored_bit{corner_ne, 1, 1, corner_sw},
+                             mirrored_bit{corner_se, 1, -1, corner_nw}, mirrored_bit{corner_sw, -1, -1, corner_ne}};
+
+void add_bits(std::uint16_t& flags, std::uint16_t bits) noexcept { flags = static_cast<std::uint16_t>(flags | bits); }
+
+/// A result under construction. A mark outside its regions is dropped, as in the managed map.
+class flag_canvas {
+  public:
+    explicit flag_canvas(const product_view& view) {
+        const auto count = view.order.size();
+        result_.plane_count = view.geometry.plane_count;
+        result_.regions.reserve(count);
+        result_.flags.reserve(count * static_cast<std::size_t>(result_.plane_count) * plane_tiles);
+        result_.operations.reserve(count);
+    }
+
+    [[nodiscard]] std::int32_t plane_count() const noexcept { return result_.plane_count; }
+
+    void add(region_coord region) {
+        const auto offset = result_.flags.size();
+        const auto count = static_cast<std::size_t>(result_.plane_count) * plane_tiles;
+        result_.flags.resize(offset + count);
+        result_.regions.push_back({region, offset, count});
+        result_.operations.push_back({region, KHAOZ_TILES_UPSERT});
+        offsets_.emplace(tile_key(flags_kind, region), offset);
+    }
+
+    /// The flags of one valid plane, or nothing when the region has no storage.
+    [[nodiscard]] std::span<std::uint16_t> layer(region_coord region, std::int32_t plane) {
+        const auto found = offsets_.find(tile_key(flags_kind, region));
+        if (found == offsets_.end())
+            return {};
+        return std::span(result_.flags)
+            .subspan(found->second + static_cast<std::size_t>(plane) * plane_tiles, plane_tiles);
+    }
+
+    void mark(tile_coord tile, std::uint16_t bits) {
+        const auto flags = layer(region_of(tile.x, tile.z), tile.plane);
+        if (!flags.empty())
+            add_bits(flags[static_cast<std::size_t>(local_index(tile))], bits);
+    }
+
+    [[nodiscard]] collision_result finish() && { return std::move(result_); }
+
+  private:
+    collision_result result_;
+    std::map<block_key, std::size_t> offsets_;
+};
+
+bool ground_blocked(const region_block& body, std::int32_t plane, std::int32_t index, product_outcome& outcome) {
+    return layer_value(body, plane, underlay_layer, index, outcome) == 0 ||
+           (layer_value(body, plane, settings_layer, index, outcome) & tile_setting::Blocked) != 0;
+}
+
+void bake_ground(const product_view& view, region_coord region, std::int32_t plane, flag_canvas& canvas,
+                 product_outcome& outcome) {
+    const tile_rect area{wrap_multiply(region.rx, region_edge), wrap_multiply(region.rz, region_edge), region_edge,
+                         region_edge};
+    static_cast<void>(rect_z1(area, region, outcome));
+    static_cast<void>(rect_x1(area, region, outcome));
+    // The origin of a key past the tile range wraps, so its tiles belong to another region or to none.
+    const auto home = region_of(area.x, area.z);
+    const auto* body = view.resident(home);
+    if (outcome.failed() || !body)
+        return;
+    const auto flags = canvas.layer(home, plane);
+    for (std::int32_t index = 0; index < region_edge * region_edge; ++index) {
+        const bool blocked = ground_blocked(*body, plane, index, outcome);
+        if (outcome.failed())
+            return;
+        if (blocked && !flags.empty())
+            add_bits(flags[static_cast<std::size_t>(index)], blocked_flags);
+    }
+}
+
+void mark_both(flag_canvas& canvas, tile_coord tile, const mirrored_bit& bit) {
+    canvas.mark(tile, bit.own);
+    canvas.mark({wrap_add(tile.x, bit.dx), wrap_add(tile.z, bit.dz), tile.plane}, bit.mirror);
+}
+
+void block_area(flag_canvas& canvas, const tile_rect& area, std::int32_t plane, region_coord region,
+                product_outcome& outcome) {
+    const auto z1 = rect_z1(area, region, outcome);
+    // The managed loop reads the X edge only when it has a row.
+    if (outcome.failed() || area.z >= z1)
+        return;
+    const auto x1 = rect_x1(area, region, outcome);
+    if (outcome.failed())
+        return;
+    for (auto z = area.z; z < z1; ++z)
+        for (auto x = area.x; x < x1; ++x)
+            canvas.mark({x, z, plane}, blocked_flags);
+}
+
+void apply_object(const catalog_data& catalog, const region_object& object, region_coord region, flag_canvas& canvas,
+                  product_outcome& outcome) {
+    const auto* archetype = find_archetype(catalog, object.archetype_id);
+    if (!archetype || static_cast<std::uint32_t>(object.plane) >= static_cast<std::uint32_t>(canvas.plane_count()))
+        return;
+    const tile_coord anchor{object.x, object.z, object.plane};
+    const auto turn = static_cast<std::uint32_t>(object.rotation) % walls.size();
+    switch (archetype->collision) {
+    case collision_kind::none:
+        break;
+    case collision_kind::solid:
+        block_area(canvas, footprint(*archetype, object), object.plane, region, outcome);
+        break;
+    case collision_kind::diagonal:
+        canvas.mark(anchor, blocked_flags);
+        break;
+    case collision_kind::wall:
+        mark_both(canvas, anchor, walls.at(turn));
+        break;
+    case collision_kind::wall_corner:
+        mark_both(canvas, anchor, walls.at(turn));
+        mark_both(canvas, anchor, walls.at((turn + 1) % walls.size()));
+        mark_both(canvas, anchor, corners.at(turn));
+        break;
+    }
+}
+
+void apply_objects(const product_view& view, region_coord region, flag_canvas& canvas, product_outcome& outcome) {
+    const auto* body = view.resident(region);
+    if (!body)
+        throw std::logic_error("A bake needs an admitted version");
+    for (std::size_t slot = 0; slot < body->objects.size() && !outcome.failed(); ++slot)
+        if (const auto* object = object_at(*body, slot, outcome))
+            apply_object(*view.catalog, *object, region, canvas, outcome);
+}
+
+} // namespace
+
+tile_dimensions rotated_dimensions(const catalog_archetype& archetype, std::int32_t rotation) noexcept {
+    if (rotation % 2 == 0)
+        return {archetype.size_x, archetype.size_z};
+    return {archetype.size_z, archetype.size_x};
+}
+
+tile_rect footprint(const catalog_archetype& archetype, const region_object& object) noexcept {
+    const auto size = rotated_dimensions(archetype, object.rotation);
+    return {object.x, object.z, size.x, size.z};
+}
+
+collision_result bake_collision(const fp::FpScope&, const version& snapshot, product_outcome& outcome) {
+    const auto view = product_view_of(snapshot, product_need::catalog);
+    if (view.geometry.plane_count < 1) {
+        fail_argument(outcome, KHAOZ_TILES_PARAMETER_PLANE_COUNT);
+        return {};
+    }
+    flag_canvas canvas(view);
+    for (const auto region : view.order) {
+        canvas.add(region);
+        for (std::int32_t plane = 0; plane < canvas.plane_count(); ++plane) {
+            bake_ground(view, region, plane, canvas, outcome);
+            if (outcome.failed())
+                return {};
+        }
+    }
+    for (const auto region : view.order) {
+        apply_objects(view, region, canvas, outcome);
+        if (outcome.failed())
+            return {};
+    }
+    return std::move(canvas).finish();
+}
+
+} // namespace khaoz::worlddata::tiles

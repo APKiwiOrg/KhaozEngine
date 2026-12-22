@@ -101,10 +101,16 @@ internal static class MapOracle
         at += (int)keys * 2 * sizeof(uint);
     }
 
-    private static void AddKeys(List<TileRow> rows, Dictionary<RegionCoord, ushort[][]> regions)
+    internal static RegionCoord[] Keys(Dictionary<RegionCoord, ushort[][]> regions)
     {
         var keys = new RegionCoord[regions.Count];
         regions.Keys.CopyTo(keys, 0);
+        return keys;
+    }
+
+    private static void AddKeys(List<TileRow> rows, Dictionary<RegionCoord, ushort[][]> regions)
+    {
+        RegionCoord[] keys = Keys(regions);
         rows.Add(new(3, TileFieldType.U32, (uint)keys.Length));
         for (int i = 0; i < keys.Length; i++)
         {
@@ -113,13 +119,16 @@ internal static class MapOracle
         }
     }
 
-    private static void EnsureRegion(Dictionary<RegionCoord, ushort[][]> regions, int planeCount, RegionCoord c)
+    internal static void EnsureRegion(Dictionary<RegionCoord, ushort[][]> regions, int planeCount, RegionCoord c)
     {
         if (regions.ContainsKey(c)) return;
         var planes = new ushort[planeCount][];
         for (int p = 0; p < planeCount; p++) planes[p] = new ushort[TileCount];
         regions.Add(c, planes);
     }
+
+    internal static ushort[][] Storage(Dictionary<RegionCoord, ushort[][]> regions, RegionCoord c) =>
+        regions.TryGetValue(c, out ushort[][]? planes) ? planes : throw new InvalidOperationException();
 
     internal static ushort Get(Dictionary<RegionCoord, ushort[][]> regions, int planeCount, int x, int z, int plane)
     {
@@ -128,7 +137,7 @@ internal static class MapOracle
         return planes[plane][Index(x, z)];
     }
 
-    private static void Or(Dictionary<RegionCoord, ushort[][]> regions, int x, int z, int plane, ushort flags)
+    internal static void Or(Dictionary<RegionCoord, ushort[][]> regions, int x, int z, int plane, ushort flags)
     {
         if (!regions.TryGetValue(Of(x, z), out ushort[][]? planes)) return;
         planes[plane][Index(x, z)] |= flags;

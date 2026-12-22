@@ -6487,7 +6487,7 @@
       "step": 15303,
       "opcode": 16,
       "operation": "raycast-ground",
-      "case": "soil-met-on-its-edge-behind-a-void-tile-with-the-limit-one-float-below-at-and-one-float-past-that-crossing-down-with-the-limit-one-float-below-and-at-the-distance-down-from-on-the-ground-with-limits-0-and-minus-1-down-with-nan-and-infinite-limits-down-on-missing-plane-1-with-limits-minus-1-and-nan-then-a-slope-on-tile-99999-met-from-tile-0-and-out-of-reach-from-tile-minus-1",
+      "case": "soil-met-on-its-edge-behind-a-void-tile-with-the-limit-one-float-below-at-and-one-float-past-that-crossing-down-with-the-limit-one-float-below-and-at-the-distance-down-from-on-the-ground-with-limits-0-and-minus-1-down-with-nan-and-infinite-limits-down-on-missing-plane-1-with-limits-minus-1-and-nan-then-level-with-a-200000-metre-limit-onto-a-slope-on-tile-99999-from-tile-0-and-stopped-one-tile-short-of-it-by-the-100000-tile-guard-from-tile-minus-1",
       "pair": "-",
       "phase": "control",
       "executingSides": [
@@ -6515,7 +6515,7 @@
       "step": 15305,
       "opcode": 16,
       "operation": "raycast-ground",
-      "case": "down-on-void-and-over-two-void-tiles-onto-soil-down-on-lifted-plane-1-ground-and-on-void-beside-it-down-in-a-missing-region-then-out-of-it-onto-soil-with-empty-settings-and-on-plane-1-into-that-region-without-the-plane-onto-soil-ahead-of-then-past-it-into-the-end-of-short-heights-and-of-a-short-underlay-nan-east-on-plane-0-and-missing-plane-2-then-infinite-east-on-plane-0-and-missing-plane-minus-1",
+      "case": "down-on-void-and-over-two-void-tiles-onto-soil-down-on-lifted-plane-1-ground-and-on-void-beside-it-down-in-a-missing-region-then-out-of-it-onto-soil-with-empty-settings-and-on-plane-1-into-that-region-without-the-plane-onto-soil-ahead-of-then-past-it-into-the-end-of-short-heights-and-of-a-short-underlay-down-from-a-nan-east-coordinate-on-plane-0-and-missing-plane-2-then-from-an-infinite-one-on-plane-0-and-missing-plane-minus-1",
       "pair": "-",
       "phase": "control",
       "executingSides": [

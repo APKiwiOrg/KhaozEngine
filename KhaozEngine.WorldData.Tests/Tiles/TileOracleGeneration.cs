@@ -125,6 +125,7 @@ public sealed class TileOracleGeneration
             mapOracle = TileOracleProvenance.Map,
             movementOracle = TileOracleProvenance.Movement,
             bakeOracle = TileOracleProvenance.Bake,
+            rebakeOracle = TileOracleProvenance.Rebake,
             pathOracle = TileOracleProvenance.Paths,
             publicationContract = TileOracleProvenance.PublicationContract,
             originalReadback = new
@@ -193,6 +194,10 @@ public sealed class TileOracleGeneration
                     hiddenGround = "TileBakeParityTests.FullBakeRetainsHiddenGroundAndDropsSpill",
                     liveBake = "TileBakeParityTests.EveryKindAndTurnAlongTheSeamsMatchesTheLiveBake",
                     failedBake = "TileBakeParityTests.FailedBakesNameTheirRegionAndLeaveTheWorldReadable",
+                    onePlane = "TileRebakeParityTests.RebakeTouchesOnlyTheRequestedPlaneOfExistingKeys",
+                    liveRebake = "TileRebakeParityTests.EveryRebakeAlongTheSeamsMatchesTheLiveOne",
+                    freeSlot = "TileRebakeParityTests.ReplayedOperationsGiveTheLiveOrderThroughAnEarlierFreeSlot",
+                    failedRebake = "TileRebakeParityTests.FailedRebakesKeepThePriorMapThatTheLiveOneHasHalfChanged",
                 },
                 native = new
                 {
@@ -204,6 +209,7 @@ public sealed class TileOracleGeneration
                     map = "TilesMapAbi",
                     movement = "TilesMovement",
                     bake = "TilesBake",
+                    rebake = "TilesRebake",
                     path = "TilesPath",
                 },
             },

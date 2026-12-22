@@ -66,6 +66,7 @@ TILE_LANDED = (
     (16001, 16008),
     (16100, 16114),
     (16200, 16209),
+    (16300, 16308),
     (17001, 17012),
 )
 TILE_COMPANIONS = {
@@ -120,6 +121,10 @@ TILE_COMPANIONS = {
         "hiddenGround": "TileBakeParityTests.FullBakeRetainsHiddenGroundAndDropsSpill",
         "liveBake": "TileBakeParityTests.EveryKindAndTurnAlongTheSeamsMatchesTheLiveBake",
         "failedBake": "TileBakeParityTests.FailedBakesNameTheirRegionAndLeaveTheWorldReadable",
+        "onePlane": "TileRebakeParityTests.RebakeTouchesOnlyTheRequestedPlaneOfExistingKeys",
+        "liveRebake": "TileRebakeParityTests.EveryRebakeAlongTheSeamsMatchesTheLiveOne",
+        "freeSlot": "TileRebakeParityTests.ReplayedOperationsGiveTheLiveOrderThroughAnEarlierFreeSlot",
+        "failedRebake": "TileRebakeParityTests.FailedRebakesKeepThePriorMapThatTheLiveOneHasHalfChanged",
     },
     "native": {
         "scope": "TilesPatch",
@@ -136,6 +141,7 @@ TILE_COMPANIONS = {
         "map": "TilesMapAbi",
         "movement": "TilesMovement",
         "bake": "TilesBake",
+        "rebake": "TilesRebake",
         "path": "TilesPath",
     },
 }

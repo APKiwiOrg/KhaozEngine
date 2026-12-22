@@ -84,7 +84,7 @@ internal static class MapOracle
 
     internal static void Apply(in TileCommand input, ref int at, Dictionary<RegionCoord, ushort[][]> regions, int planeCount)
     {
-        for (uint left = Next(input, ref at); left != 0; left--) regions.Remove(NextRegion(input, ref at));
+        for (uint left = Next(input, ref at); left != 0; left--) RemoveRegion(regions, NextRegion(input, ref at));
         for (uint left = Next(input, ref at); left != 0; left--)
         {
             RegionCoord c = NextRegion(input, ref at);
@@ -119,6 +119,10 @@ internal static class MapOracle
         }
     }
 
+    internal static bool HasRegion(Dictionary<RegionCoord, ushort[][]> regions, RegionCoord c) => regions.ContainsKey(c);
+
+    internal static void RemoveRegion(Dictionary<RegionCoord, ushort[][]> regions, RegionCoord c) => regions.Remove(c);
+
     internal static void EnsureRegion(Dictionary<RegionCoord, ushort[][]> regions, int planeCount, RegionCoord c)
     {
         if (regions.ContainsKey(c)) return;
@@ -143,6 +147,12 @@ internal static class MapOracle
         planes[plane][Index(x, z)] |= flags;
     }
 
+    internal static void Clear(Dictionary<RegionCoord, ushort[][]> regions, int x, int z, int plane)
+    {
+        if (!regions.TryGetValue(Of(x, z), out ushort[][]? planes)) return;
+        planes[plane][Index(x, z)] = 0;
+    }
+
     private static void Clear(Dictionary<RegionCoord, ushort[][]> regions, RegionCoord c, int plane)
     {
         for (int z = 0; z < Size; z++)
@@ -151,7 +161,7 @@ internal static class MapOracle
                     planes[plane][Index(x, z)] = 0;
     }
 
-    private static RegionCoord Of(int x, int z) => new(CoordinatesOracle.FloorDiv(x, Size), CoordinatesOracle.FloorDiv(z, Size));
+    internal static RegionCoord Of(int x, int z) => new(CoordinatesOracle.FloorDiv(x, Size), CoordinatesOracle.FloorDiv(z, Size));
 
     private static int Index(int x, int z) => CoordinatesOracle.FloorMod(z, Size) * Size + CoordinatesOracle.FloorMod(x, Size);
 

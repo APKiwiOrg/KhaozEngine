@@ -318,6 +318,29 @@ internal static class TileOracleProvenance
         },
     };
 
+    internal static object Rebake => new
+    {
+        sources = SourceInventory.Sources.Where(pin => SourceInventory.MovementSources.Contains(pin) ||
+            SourceInventory.CollisionSources.Contains(pin) ||
+            pin.Path.EndsWith("/TileWorldCatalogs.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileObject.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldDocument.Tiles.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileCoords.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileLayers.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileRegion.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Command payload -> the worlds of the bake steps, counted prior maps with a layer of raw flags per plane, then rebakes",
+            "AddRegionWithGround, IsGroundBlocked, ApplyObject and the result rows -> the frozen copies in bakeOracle",
+            "GetRegion, RegionAt and RegionsTouching -> an index lookup in the captured regions, walked by Z, then X",
+            "TileRect.Expand, Intersects and IsEmpty -> Expand, Intersects and IsEmpty over Rect, exception text left out",
+            "RemoveRegion and EnsureRegion calls -> remove and add operations in call order",
+            "Map after a failed rebake -> a separate managed assertion, never a portable row",
+        },
+    };
+
     internal static object Paths => new
     {
         sources = SourceInventory.Sources.Where(pin => SourceInventory.MovementSources.Contains(pin) ||

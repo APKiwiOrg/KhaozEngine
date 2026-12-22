@@ -37,5 +37,6 @@ worlddata.TilesMap
 worlddata.TilesMapAbi
 worlddata.TilesMovement
 worlddata.TilesBake
+worlddata.TilesRebake
 worlddata.TilesPath
 worlddata.TilesTrace

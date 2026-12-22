@@ -15,12 +15,13 @@ class pass_resources {
     explicit pass_resources(gfx::device gpu) : gpu_(gpu) {}
     void abandon() noexcept;
 
-    [[nodiscard]] bool empty() const noexcept { return images_.empty(); }
     [[nodiscard]] bool holds(std::string_view name) const noexcept;
     [[nodiscard]] gfx::texture_handle image(std::string_view name) const;
     [[nodiscard]] gfx::texture_handle ensure_image(std::string_view name, const gfx::texture_desc& description);
     void release_image(std::string_view name);
     void release_sets(std::string_view name);
+    // Drops the sets that still hold the images a replaced scene target left behind.
+    void release_sets_without(uint64_t resource);
     [[nodiscard]] gfx::framebuffer_handle framebuffer(std::span<const gfx::texture_handle> colors,
                                                       gfx::texture_handle depth = {});
     // A set whose bindings alternate between frames takes one slot per alternative.

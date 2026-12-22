@@ -20,20 +20,23 @@ namespace {
 constexpr uint64_t feature(uint32_t id) { return UINT64_C(1) << (id - 1); }
 
 struct motion_packet {
-    khaoz_render_packet_header header{KHAOZ_RENDER_PACKET_VERSION, sizeof(header), sizeof(motion_packet), 5};
-    std::array<khaoz_render_packet_block, 5> blocks{{
+    khaoz_render_packet_header header{KHAOZ_RENDER_PACKET_VERSION, sizeof(header), sizeof(motion_packet), 6};
+    std::array<khaoz_render_packet_block, 6> blocks{{
         {KHAOZ_RENDER_BLOCK_FRAME_VIEW, offsetof(motion_packet, view), sizeof(view), 1, sizeof(view), 0},
         {KHAOZ_RENDER_BLOCK_QUALITY_SETTINGS, offsetof(motion_packet, quality), sizeof(quality), 1, sizeof(quality), 0},
         {KHAOZ_RENDER_BLOCK_TEMPORAL_SETTINGS, offsetof(motion_packet, settings), sizeof(settings), 1, sizeof(settings),
          0},
         {KHAOZ_RENDER_BLOCK_REQUIRED_FEATURES, offsetof(motion_packet, required), sizeof(required), 1, sizeof(required),
          0},
+        {KHAOZ_RENDER_BLOCK_TEMPORAL_RESOLVE_SETTINGS, offsetof(motion_packet, resolve), sizeof(resolve), 1,
+         sizeof(resolve), 0},
         {KHAOZ_RENDER_BLOCK_DEBUG_SETTINGS, offsetof(motion_packet, debug), sizeof(debug), 1, sizeof(debug), 0},
     }};
     khaoz_render_frame_view view{};
     khaoz_render_quality_settings quality{};
     khaoz_render_temporal_settings settings{};
     khaoz_render_required_features required{};
+    khaoz_render_temporal_resolve_settings resolve{};
     khaoz_render_debug_settings debug{};
 
     motion_packet() {
@@ -79,9 +82,6 @@ TEST_SUITE("RenderPackers") {
         packet.quality.sample_count = 4;
         CHECK(packet.refusal() == KHAOZ_RENDER_FEATURE_TEMPORAL);
         packet.quality.sample_count = 1;
-        packet.quality.flags |= KHAOZ_RENDER_QUALITY_TEMPORAL_RESOLVE;
-        CHECK(packet.refusal() == KHAOZ_RENDER_FEATURE_TEMPORAL);
-        packet.quality.flags = KHAOZ_RENDER_QUALITY_MOTION;
         packet.settings.aa_mode = 4;
         CHECK(packet.refusal() == KHAOZ_RENDER_FEATURE_TEMPORAL);
         packet.settings.aa_mode = 0;
@@ -96,6 +96,31 @@ TEST_SUITE("RenderPackers") {
         packet.required.bits = feature(KHAOZ_RENDER_FEATURE_TEMPORAL);
         packet.quality.flags = 0;
         CHECK(packet.refusal() == KHAOZ_RENDER_FEATURE_TEMPORAL);
+    }
+
+    TEST_CASE("OnlyADisplayResolveWithAnEntryAndNoCountsIsNative") {
+        const auto refusal = [](auto&& change) {
+            motion_packet packet;
+            packet.quality.flags |= KHAOZ_RENDER_QUALITY_TEMPORAL_RESOLVE;
+            packet.settings.history_detail = KHAOZ_RENDER_HISTORY_DISPLAY;
+            packet.resolve.entry = KHAOZ_RENDER_TEMPORAL_ENTRY_SPLIT;
+            change(packet);
+            return packet.refusal();
+        };
+        CHECK(refusal([](motion_packet&) {}) == 0);
+        CHECK(refusal([](motion_packet& packet) { packet.resolve.entry = KHAOZ_RENDER_TEMPORAL_ENTRY_FUSED; }) == 0);
+        const std::array<void (*)(motion_packet&), 5> unported{
+            [](motion_packet& packet) { packet.settings.history_detail = KHAOZ_RENDER_HISTORY_FINE; },
+            [](motion_packet& packet) { packet.resolve.counts_requested = 1; },
+            [](motion_packet& packet) { packet.resolve.entry = KHAOZ_RENDER_TEMPORAL_ENTRY_NONE; },
+            [](motion_packet& packet) { packet.resolve.entry = KHAOZ_RENDER_TEMPORAL_ENTRY_SPLIT + 1; },
+            [](motion_packet& packet) { packet.quality.sample_count = 4; },
+        };
+        for (const auto change : unported)
+            CHECK(refusal(change) == KHAOZ_RENDER_FEATURE_TEMPORAL);
+        for (const uint32_t mode : {2U, 3U, 4U, 5U})
+            CHECK(refusal([mode](motion_packet& packet) { packet.debug.mode = mode; }) ==
+                  KHAOZ_RENDER_FEATURE_DEBUG_VIEW);
     }
 
     TEST_CASE("ThePrimaryTemporalViewOwnsTheSequenceAndCombinedResetPrecedence") {
@@ -159,6 +184,9 @@ class history_user final : public recording_pass {
     void prepare(pass_context& context) override {
         if (!context.frame.temporal.primary.resolves)
             return;
+        post_chain_targets chain{context};
+        chain_image = chain.texture(frame_target::ping_a);
+        chain_width = chain.width();
         const auto& slot = context.history->write();
         const auto& previous = context.history->read();
         CHECK(slot.color.borrow().id() != previous.color.borrow().id());
@@ -190,6 +218,8 @@ class history_user final : public recording_pass {
     visibility_read visibility;
     gfx::texture_handle read;
     gfx::texture_handle write;
+    gfx::texture_handle chain_image;
+    uint32_t chain_width{};
 };
 
 struct temporal_recorder {
@@ -450,25 +480,48 @@ TEST_SUITE("RenderTargetPipelines") {
     TEST_CASE("DisplayImagesOutliveLaterViewsAndLeaveWithTheResolve") {
         khaoz::gpu::test::headless host;
         {
-            const gfx::device gpu{gfx::device_handle{host.id}};
-            constexpr std::string_view name = "fixture.display";
-            constexpr gfx::texture_desc image{8, 6, gfx::pixel_format::rgba8_unorm,
-                                              gfx::texture_usage::sampled | gfx::texture_usage::render_target};
-            display_post_targets display;
-            temporal_frame frame;
-            frame.first = frame.primary.resolves = true;
-            display.prepare(gpu, frame);
-            const auto recorded = display.resources().ensure_image(name, image).id();
-            auto candidate = display;
-            frame.first = false;
-            candidate.prepare(gpu, frame);
-            REQUIRE(candidate.resources().holds(name));
-            CHECK(candidate.resources().image(name).id() == recorded);
-            frame.first = true;
-            frame.primary.resolves = false;
-            candidate.prepare(gpu, frame);
-            CHECK_FALSE(candidate.resources().holds(name));
-            CHECK(display.resources().holds(name));
+            temporal_recorder fixture{host.id};
+            auto& packet = fixture.packet;
+            auto& probe = *fixture.probe;
+            packet.quality.flags |= KHAOZ_RENDER_QUALITY_TEMPORAL_RESOLVE;
+            fixture.record();
+            const auto recorded = probe.chain_image.id();
+            CHECK(probe.chain_width == 32);
+
+            packet.view.internal_width = 20;
+            packet.view.display_width = 40;
+            SUBCASE("A later view of another size works on its own scene targets") {
+                fixture.record();
+                CHECK(probe.chain_width == 20);
+            }
+            SUBCASE("A refused resolve of another size leaves them") {
+                ++packet.view.frame_index;
+                probe.refuse = true;
+                fixture.record();
+                probe.refuse = false;
+                CHECK(probe.chain_width == 40);
+            }
+            CHECK(probe.chain_image.id() != recorded);
+            packet.view.internal_width = 16;
+            packet.view.display_width = 32;
+            ++packet.view.frame_index;
+            fixture.record();
+            CHECK(probe.chain_image.id() == recorded);
+
+            ++packet.view.frame_index;
+            packet.view.internal_width = 20;
+            fixture.record();
+            const auto replaced = probe.chain_image.id();
+            CHECK(probe.chain_width == 32);
+            CHECK(replaced != recorded);
+
+            ++packet.view.frame_index;
+            packet.quality.flags = KHAOZ_RENDER_QUALITY_MOTION;
+            fixture.record();
+            ++packet.view.frame_index;
+            packet.quality.flags |= KHAOZ_RENDER_QUALITY_TEMPORAL_RESOLVE;
+            fixture.record();
+            CHECK(probe.chain_image.id() != replaced);
         }
         host.verify_and_close();
     }

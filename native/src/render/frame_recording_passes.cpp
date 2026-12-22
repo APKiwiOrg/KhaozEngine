@@ -9,6 +9,7 @@
 #include "p4_screen_effects.hpp"
 #include "point_light_pass.hpp"
 #include "point_shadow_pass.hpp"
+#include "temporal_resolve_passes.hpp"
 
 namespace khaoz::render {
 namespace {
@@ -28,6 +29,9 @@ pass_list production_passes(directional_shadow_pass*& shadows, point_shadow_pass
     auto post_upload = std::make_unique<post_uniform_upload>();
     const auto& uniforms = *post_upload;
     passes.push_back(std::move(post_upload));
+    auto temporal_upload = std::make_unique<temporal_uniform_upload>();
+    const auto& temporal = *temporal_upload;
+    passes.push_back(std::move(temporal_upload));
     auto decal_upload = std::make_unique<ground_decal_upload>();
     const auto& decals = *decal_upload;
     passes.push_back(std::move(decal_upload));
@@ -41,12 +45,17 @@ pass_list production_passes(directional_shadow_pass*& shadows, point_shadow_pass
     passes.push_back(std::make_unique<p1_opaque>(buffers, shadows, point_shadows));
     passes.push_back(std::make_unique<p4_scene_resolve>(scene_resolve_stage::blob_depth));
     passes.push_back(std::make_unique<ground_decal_pass>(decal_stage::blob_shadows, decals));
+    passes.push_back(std::make_unique<sky_background_pass>(background_stage::before_opaque_copy));
+    passes.push_back(std::make_unique<p1_starfield>(background_stage::before_opaque_copy));
+    passes.push_back(std::make_unique<temporal_opaque_copy>());
     passes.push_back(std::make_unique<p4_scene_resolve>(scene_resolve_stage::depth_normal));
-    passes.push_back(std::make_unique<sky_background_pass>());
-    passes.push_back(std::make_unique<p1_starfield>());
+    passes.push_back(std::make_unique<sky_background_pass>(background_stage::ordinary));
+    passes.push_back(std::make_unique<p1_starfield>(background_stage::ordinary));
     passes.push_back(std::make_unique<ground_decal_pass>(decal_stage::ground_decals, decals));
     passes.push_back(std::make_unique<p4_scene_resolve>(scene_resolve_stage::color));
     passes.push_back(std::make_unique<distortion_pass>());
+    passes.push_back(std::make_unique<temporal_outline_inputs>(uniforms));
+    passes.push_back(std::make_unique<temporal_resolve_pass>(temporal, shadows));
     passes.push_back(std::make_unique<p4_post_chain>(uniforms));
     passes.push_back(std::make_unique<p4_downsample>());
     passes.push_back(std::make_unique<p1_blit>(buffers));

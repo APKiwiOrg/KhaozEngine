@@ -36,6 +36,8 @@ class frame_targets {
         return passes_.resource_set(name, layout, bindings);
     }
 
+    [[nodiscard]] pass_resources& passes() noexcept { return passes_; }
+
   private:
     using image = gfx::owned_handle<gfx::object_kind::texture>;
 

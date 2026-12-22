@@ -265,9 +265,10 @@ void p1_opaque::draw_rigid(pass_context& context) const {
 }
 
 pass_access p1_starfield::access(const pass_context& context) const {
+    const bool active = context.frame.images.has_starfield && draws_background(stage_, context);
     if (context.targets.layout().key().output.samples > 1)
-        return {ms_starfield_reads, ms_starfield_writes, context.frame.images.has_starfield};
-    return {starfield_reads, starfield_writes, context.frame.images.has_starfield};
+        return {ms_starfield_reads, ms_starfield_writes, active};
+    return {starfield_reads, starfield_writes, active};
 }
 
 void p1_starfield::prepare(pass_context& context) {
@@ -278,7 +279,10 @@ void p1_starfield::prepare(pass_context& context) {
     pipeline_ = &context.pipeline({"sky.starfield", {}}, desc);
     uniform_.ensure(context.renderer.gpu);
     framebuffer_ = targets.framebuffer(std::array{targets.attachment(color)}, targets.attachment(depth));
-    set_ = targets.resource_set("sky.starfield", pipeline_->layout(0), std::array{uniform_.binding()});
+    // Each stage owns a uniform, so one set name for both would replace the set on every view of a resolving frame.
+    const std::string_view set_name =
+        stage_ == background_stage::ordinary ? "sky.starfield" : "sky.starfield.before-copy";
+    set_ = targets.resource_set(set_name, pipeline_->layout(0), std::array{uniform_.binding()});
 }
 
 void p1_starfield::record(pass_context& context) {

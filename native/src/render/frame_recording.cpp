@@ -25,7 +25,7 @@ khaoz_render_record_results frame_recording::record(renderer_state& renderer, co
     auto temporal = frame.temporal.primary.diagnostics;
     history.prepare(renderer.gpu, frame.temporal, temporal);
     auto display = display_;
-    display.prepare(renderer.gpu, frame.temporal);
+    display.prepare(renderer.gpu, frame.temporal, temporal.generation);
     std::optional<motion_images> unreadable;
     const auto* motion = &frame.images.motion;
     if (frame.images.has_motion && motion->reads_history() && temporal.history_valid == 0)

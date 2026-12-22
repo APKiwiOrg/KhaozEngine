@@ -1634,6 +1634,12 @@ internal enum khaoz_render_debug_view
     KHAOZ_RENDER_DEBUG_MOTION_VECTORS = 1,
 }
 
+internal enum khaoz_render_history_detail
+{
+    KHAOZ_RENDER_HISTORY_DISPLAY = 0,
+    KHAOZ_RENDER_HISTORY_FINE = 1,
+}
+
 internal partial struct khaoz_render_debug_settings
 {
     [NativeTypeName("uint32_t")]

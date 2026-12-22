@@ -36,12 +36,13 @@ class p4_post_chain final : public recording_pass {
     void abandon() noexcept override { point_clamp_.abandon(); }
 
   private:
-    void prepare_hop(pass_context& context, const post_hop& hop);
-    void prepare_bloom(pass_context& context, const post_hop& hop);
-    void prepare_tone(pass_context& context, gfx::texture_handle output,
+    void prepare_hop(pass_context& context, post_chain_targets& chain, const post_hop& hop);
+    void prepare_bloom(pass_context& context, post_chain_targets& chain, const post_hop& hop);
+    void prepare_tone(pass_context& context, post_chain_targets& chain, gfx::texture_handle output,
                       const std::array<gfx::resource_binding, 3>& bindings);
-    void add_draw(pass_context& context, frame_pipeline_request program, std::string_view set_name,
-                  gfx::texture_handle output, std::span<const gfx::resource_binding> bindings);
+    void add_draw(pass_context& context, post_chain_targets& chain, frame_pipeline_request program,
+                  std::string_view set_name, gfx::texture_handle output,
+                  std::span<const gfx::resource_binding> bindings);
 
     struct draw {
         const frame_pipeline* pipeline{};
@@ -49,8 +50,9 @@ class p4_post_chain final : public recording_pass {
         gfx::set_handle set;
     };
 
-    [[nodiscard]] static draw prepare_draw(pass_context& context, frame_pipeline_request program,
-                                           std::string_view set_name, gfx::framebuffer_handle target,
+    [[nodiscard]] static draw prepare_draw(pass_context& context, post_chain_targets& chain,
+                                           frame_pipeline_request program, std::string_view set_name,
+                                           gfx::framebuffer_handle target,
                                            std::span<const gfx::resource_binding> bindings);
 
     const post_uniform_upload& uniforms_;

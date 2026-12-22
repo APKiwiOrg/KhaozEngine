@@ -3,6 +3,7 @@
 #include "gfx/error.hpp"
 #include "p4_screen_effects.hpp"
 #include "renderer_state.hpp"
+#include "temporal_resolve_passes.hpp"
 
 #include <new>
 
@@ -20,11 +21,15 @@ constexpr std::array edge_inputs{recording_target{color}, recording_target{norma
 constexpr std::array distortion_inputs{recording_target{color}, recording_target{distortion_field},
                                        recording_target{normal}, recording_target{depth_color}};
 constexpr std::array ping_outputs{recording_target{ping_a}, recording_target{ping_b}};
+constexpr std::array resolved_inputs{resolved_history, recording_target{distortion_field}};
+constexpr std::array display_outputs{display_ping_a, display_ping_b};
 
 } // namespace
 
 void post_uniform_upload::prepare(pass_context& context) {
     const auto gpu = context.renderer.gpu;
+    if (context.frame.images.filters.route.outlines_before_resolve())
+        edge.ensure(gpu);
     for (const auto& hop : context.frame.images.filters.route.hops()) {
         switch (hop.filter) {
         case post_filter::distortion:
@@ -57,6 +62,8 @@ void post_uniform_upload::prepare(pass_context& context) {
 
 void post_uniform_upload::record(pass_context& context) {
     const auto& images = context.frame.images;
+    if (images.filters.route.outlines_before_resolve())
+        upload(context.commands, edge.buffer(), images.edge);
     for (const auto& hop : images.filters.route.hops()) {
         switch (hop.filter) {
         case post_filter::distortion:
@@ -107,73 +114,82 @@ pass_access p4_post_chain::access(const pass_context& context) const {
     const auto hops = context.frame.images.filters.route.hops();
     if (hops.empty())
         return {};
+    const auto written = hops.size() == 1 ? 1U : 2U;
+    const bool distorts = hops.front().filter == post_filter::distortion;
+    if (context.frame.temporal.resolve())
+        return {std::span{resolved_inputs}.first(distorts ? 2 : 1), std::span{display_outputs}.first(written)};
     const bool outline = (context.frame.post.flags & KHAOZ_RENDER_POST_OUTLINE) != 0;
     auto inputs = outline ? std::span<const recording_target>{edge_inputs} : scene_input;
-    if (hops.front().filter == post_filter::distortion)
+    if (distorts)
         inputs = std::span{distortion_inputs}.first(outline ? 4 : 2);
-    return {inputs, std::span{ping_outputs}.first(hops.size() == 1 ? 1 : 2)};
+    return {inputs, std::span{ping_outputs}.first(written)};
 }
 
 void p4_post_chain::prepare(pass_context& context) {
     draw_count_ = 0;
-    const auto flags = context.frame.post.flags;
-    if ((flags & KHAOZ_RENDER_POST_BLOOM) == 0) {
-        context.targets.release_pass_texture(bloom_a);
-        context.targets.release_pass_texture(bloom_b);
-    }
-    if (!context.frame.images.has_tone)
-        context.targets.release_resource_sets(grade_set);
-    for (const auto& hop : context.frame.images.filters.route.hops())
-        prepare_hop(context, hop);
+    const auto& frame = context.frame;
+    post_chain_targets chain{context};
+    const auto release_bloom = [](pass_resources& resources) {
+        resources.release_image(bloom_a);
+        resources.release_image(bloom_b);
+    };
+    if ((frame.post.flags & KHAOZ_RENDER_POST_BLOOM) == 0)
+        release_bloom(chain.resources());
+    if (frame.temporal.resolve() && frame.temporal_resolve.internal_bloom == 0)
+        release_bloom(context.targets.passes());
+    if (!frame.images.has_tone)
+        chain.resources().release_sets(grade_set);
+    for (const auto& hop : frame.images.filters.route.hops())
+        prepare_hop(context, chain, hop);
 }
 
-void p4_post_chain::prepare_hop(pass_context& context, const post_hop& hop) {
-    auto& targets = context.targets;
-    const auto input = binding{targets.texture(hop.source).id()};
-    const auto output = targets.attachment(hop.destination);
+void p4_post_chain::prepare_hop(pass_context& context, post_chain_targets& chain, const post_hop& hop) {
+    const auto& targets = context.targets;
+    const auto input = binding{chain.texture(hop.source).id()};
+    const auto output = chain.texture(hop.destination);
     const auto linear = binding{context.renderer.rigid.linear_sampler().id()};
     const auto point = binding{context.renderer.rigid.point_sampler().id()};
     switch (hop.filter) {
     case post_filter::distortion:
-        add_draw(context, {"post.distortionApply", {}}, "post.distortionApply", output,
+        add_draw(context, chain, {"post.distortionApply", {}}, "post.distortionApply", output,
                  std::array{input, binding{targets.texture(distortion_field).id()}, linear, uniforms_.apply.binding()});
         break;
     case post_filter::bloom:
-        prepare_bloom(context, hop);
+        prepare_bloom(context, chain, hop);
         break;
     case post_filter::tone:
-        prepare_tone(context, output, {input, linear, uniforms_.tone.binding()});
+        prepare_tone(context, chain, output, {input, linear, uniforms_.tone.binding()});
         break;
     case post_filter::palette:
-        add_draw(context, {"post.palette", {}}, "post.palette", output,
+        add_draw(context, chain, {"post.palette", {}}, "post.palette", output,
                  std::array{input, point, uniforms_.palette.binding()});
         break;
     case post_filter::edge:
-        add_draw(context, {"post.edge", {}}, "post.edge", output,
+        add_draw(context, chain, {"post.edge", {}}, "post.edge", output,
                  std::array{input, binding{targets.texture(normal).id()}, binding{targets.texture(depth_color).id()},
                             point, uniforms_.edge.binding()});
         break;
     case post_filter::fxaa:
-        add_draw(context, {"post.fxaa", {}}, "post.fxaa", output, std::array{input, linear, uniforms_.fxaa.binding()});
+        add_draw(context, chain, {"post.fxaa", {}}, "post.fxaa", output,
+                 std::array{input, linear, uniforms_.fxaa.binding()});
         break;
     case post_filter::sharpen:
         if (point_clamp_.borrow().id() == 0)
             point_clamp_ = context.renderer.gpu.create_sampler({});
-        add_draw(context, {"temporal.sharpen", {}}, "temporal.sharpen", output,
+        add_draw(context, chain, {"temporal.sharpen", {}}, "temporal.sharpen", output,
                  std::array{input, binding{point_clamp_.borrow().id()}, uniforms_.sharpen.binding()});
         break;
     }
 }
 
-void p4_post_chain::prepare_tone(pass_context& context, gfx::texture_handle output,
+void p4_post_chain::prepare_tone(pass_context& context, post_chain_targets& chain, gfx::texture_handle output,
                                  const std::array<binding, 3>& bindings) {
-    auto& targets = context.targets;
-    const auto target = targets.framebuffer(std::array{output});
+    const auto target = chain.resources().framebuffer(std::array{output});
     auto& grade = context.grade;
     const auto atlas = context.renderer.assets.grade_atlas(grade.look_key);
     if (atlas.id() != 0 && !grade.failure) {
         try {
-            const auto prepared = prepare_draw(context, {"post.tonemap", "grade"}, grade_set, target,
+            const auto prepared = prepare_draw(context, chain, {"post.tonemap", "grade"}, grade_set, target,
                                                std::array{bindings[0], bindings[1], bindings[2], binding{atlas.id()}});
             draws_.at(draw_count_++) = prepared;
             context.grade_applied = true;
@@ -194,44 +210,42 @@ void p4_post_chain::prepare_tone(pass_context& context, gfx::texture_handle outp
         }
     }
 
-    targets.release_resource_sets(grade_set);
+    chain.resources().release_sets(grade_set);
     context.diagnostics.grade_failure = grade.failure;
-    draws_.at(draw_count_++) = prepare_draw(context, {"post.tonemap", {}}, "post.tonemap", target, bindings);
+    draws_.at(draw_count_++) = prepare_draw(context, chain, {"post.tonemap", {}}, "post.tonemap", target, bindings);
 }
 
-void p4_post_chain::prepare_bloom(pass_context& context, const post_hop& hop) {
-    using enum gfx::texture_usage;
-    auto& targets = context.targets;
-    const auto& key = targets.layout().key();
-    const gfx::texture_desc half{bloom_extent(key.width), bloom_extent(key.height), key.output.color,
-                                 render_target | sampled};
-    const auto a = targets.pass_texture(bloom_a, half);
-    const auto b = targets.pass_texture(bloom_b, half);
-    const auto input = binding{targets.texture(hop.source).id()};
+void p4_post_chain::prepare_bloom(pass_context& context, post_chain_targets& chain, const post_hop& hop) {
+    const auto half = chain.describe(bloom_extent(chain.width()), bloom_extent(chain.height()));
+    const auto a = chain.resources().ensure_image(bloom_a, half);
+    const auto b = chain.resources().ensure_image(bloom_b, half);
+    const auto input = binding{chain.texture(hop.source).id()};
     const auto linear = binding{context.renderer.rigid.linear_sampler().id()};
-    add_draw(context, {"post.bloomBright", {}}, "post.bloomBright", a,
+    add_draw(context, chain, {"post.bloomBright", {}}, "post.bloomBright", a,
              std::array{input, linear, uniforms_.bright.binding()});
-    add_draw(context, {"post.bloomBlur", {}}, "post.bloomBlur.horizontal", b,
+    add_draw(context, chain, {"post.bloomBlur", {}}, "post.bloomBlur.horizontal", b,
              std::array{binding{a.id()}, linear, uniforms_.horizontal.binding()});
-    add_draw(context, {"post.bloomBlur", {}}, "post.bloomBlur.vertical", a,
+    add_draw(context, chain, {"post.bloomBlur", {}}, "post.bloomBlur.vertical", a,
              std::array{binding{b.id()}, linear, uniforms_.vertical.binding()});
-    add_draw(context, {"post.bloomComposite", {}}, "post.bloomComposite", targets.attachment(hop.destination),
+    add_draw(context, chain, {"post.bloomComposite", {}}, "post.bloomComposite", chain.texture(hop.destination),
              std::array{input, binding{a.id()}, linear, uniforms_.composite.binding()});
 }
 
-void p4_post_chain::add_draw(pass_context& context, frame_pipeline_request program, std::string_view set_name,
-                             gfx::texture_handle output, std::span<const gfx::resource_binding> bindings) {
-    const auto target = context.targets.framebuffer(std::array{output});
-    draws_.at(draw_count_++) = prepare_draw(context, program, set_name, target, bindings);
+void p4_post_chain::add_draw(pass_context& context, post_chain_targets& chain, frame_pipeline_request program,
+                             std::string_view set_name, gfx::texture_handle output,
+                             std::span<const gfx::resource_binding> bindings) {
+    const auto target = chain.resources().framebuffer(std::array{output});
+    draws_.at(draw_count_++) = prepare_draw(context, chain, program, set_name, target, bindings);
 }
 
-p4_post_chain::draw p4_post_chain::prepare_draw(pass_context& context, frame_pipeline_request program,
-                                                std::string_view set_name, gfx::framebuffer_handle target,
+p4_post_chain::draw p4_post_chain::prepare_draw(pass_context& context, post_chain_targets& chain,
+                                                frame_pipeline_request program, std::string_view set_name,
+                                                gfx::framebuffer_handle target,
                                                 std::span<const gfx::resource_binding> bindings) {
-    auto& targets = context.targets;
-    const frame_outputs outputs{targets.layout(), std::array{ping_a}, false};
+    const frame_outputs outputs{context.targets.layout(), std::array{ping_a}, false};
     const auto& pipeline = context.pipeline(program, post_pipeline(outputs));
-    return {&pipeline, target, targets.resource_set(set_name, pipeline.layout(0), bindings)};
+    return {&pipeline, target,
+            chain.resources().resource_set(set_name, pipeline.layout(0), bindings, chain.source_slot())};
 }
 
 void p4_post_chain::record(pass_context& context) {

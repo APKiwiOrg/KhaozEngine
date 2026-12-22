@@ -411,6 +411,10 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_m
     frame.images.environment.pack(frame.view, environment, frame.post);
     frame.images.pack_uniforms(frame.view, frame.post, backend);
     frame.images.temporal_resolve.pack(frame.temporal, frame.view, frame.post, temporal_resolve);
+    if (frame.temporal.resolve()) {
+        frame.images.model[30] = temporal_resolve.mip_bias;
+        frame.images.model[31] = temporal_resolve.mip_scale;
+    }
     frame.images.transition.pack(frame.target_key(), transition, previous, frame.temporal.primary.resolves);
     frame.images.distortion.pack(view, post, frame.images.display_view_projection, distortion, distortion_sprites);
     frame.images.decals.pack(*this, std::span{frame.images.model}.first<16>(), frame.images.environment.has_atmosphere);

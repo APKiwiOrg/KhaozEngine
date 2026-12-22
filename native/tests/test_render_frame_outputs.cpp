@@ -304,6 +304,16 @@ TEST_SUITE("RenderTargetPipelines") {
             REQUIRE(pixels.size() == 3 * 3 * 4);
             constexpr std::array<uint8_t, 4> yellow{255, 255, 0, 255};
             CHECK(std::ranges::equal(std::span{pixels}.subspan<16, 4>(), yellow));
+
+            target_sets.passes().release_sets_without(first_buffer.borrow().id());
+            const auto again = [&](uint32_t index, const auto& buffer) {
+                return target_sets
+                    .resource_set("fixture.uniform", pipeline.layout(index),
+                                  std::array{gfx::resource_binding{buffer.borrow().id(), 0, 16}})
+                    .id();
+            };
+            CHECK(again(0, first_buffer) == first_set.id());
+            CHECK(again(slot, second_buffer) != second_set.id());
         }
         host.verify_and_close();
     }

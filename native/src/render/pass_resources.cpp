@@ -51,6 +51,12 @@ void pass_resources::release_sets(std::string_view name) {
     std::erase_if(sets_, [name](const auto& set) { return set->name == name; });
 }
 
+void pass_resources::release_sets_without(uint64_t resource) {
+    std::erase_if(sets_, [resource](const auto& set) {
+        return std::ranges::find(set->bindings, resource, &gfx::resource_binding::resource) == set->bindings.end();
+    });
+}
+
 gfx::framebuffer_handle pass_resources::framebuffer(std::span<const gfx::texture_handle> colors,
                                                     gfx::texture_handle depth) {
     const auto entry = std::ranges::find_if(framebuffers_, [&](const auto& candidate) {

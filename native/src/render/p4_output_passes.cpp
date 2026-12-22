@@ -1,6 +1,7 @@
 #include "p4_output_passes.hpp"
 #include "p1_recording_passes.hpp"
 #include "renderer_state.hpp"
+#include "temporal_resolve_passes.hpp"
 
 namespace khaoz::render {
 namespace {
@@ -13,6 +14,9 @@ constexpr std::array color_write{recording_target{color}};
 constexpr std::array depth_normal_write{recording_target{depth_color}, recording_target{normal}};
 constexpr std::array ping_a_access{recording_target{ping_a}};
 constexpr std::array ping_b_access{recording_target{ping_b}};
+constexpr std::array history_access{resolved_history};
+constexpr std::array display_a_access{display_ping_a};
+constexpr std::array display_b_access{display_ping_b};
 
 } // namespace
 
@@ -45,18 +49,20 @@ void p4_scene_resolve::record(pass_context& context) {
 
 frame_target final_post_source(const prepared_frame& frame) noexcept { return frame.images.filters.route.source(); }
 
-std::span<const recording_target> post_source_access(frame_target source) noexcept {
+std::span<const recording_target> post_source_access(const prepared_frame& frame) noexcept {
+    const auto source = final_post_source(frame);
+    const bool resolved = frame.temporal.resolve();
     if (source == ping_a)
-        return ping_a_access;
+        return resolved ? display_a_access : ping_a_access;
     if (source == ping_b)
-        return ping_b_access;
-    return color_write;
+        return resolved ? display_b_access : ping_b_access;
+    return resolved ? history_access : color_write;
 }
 
 pass_access p4_downsample::access(const pass_context& context) const {
-    const auto source = final_post_source(context.frame);
-    const auto targets = post_source_access(source);
-    return {targets, targets, context.targets.layout().describe_resolved(source).mip_levels > 1};
+    const auto targets = post_source_access(context.frame);
+    const auto levels = context.targets.layout().describe_resolved(final_post_source(context.frame)).mip_levels;
+    return {targets, targets, levels > 1 && !context.frame.temporal.resolve()};
 }
 
 void p4_downsample::record(pass_context& context) {

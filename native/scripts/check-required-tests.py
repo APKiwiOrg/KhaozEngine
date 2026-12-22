@@ -669,6 +669,10 @@ REQUIRED = {
             f'KhaozEngine.Tests.Gpu.NativeGradeFaultTests.AnUnrecordedGradeFailureLeavesLaterLooksGraded(failure: "{failure}")'
             for failure in ("build", "record")
         ),
+        *(
+            f'KhaozEngine.Tests.Gpu.NativeGradeFaultTests.AGradeFailureThatCannotBeLoggedKeepsTheView(failure: "{failure}")'
+            for failure in ("build", "record")
+        ),
         "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
         "FailedAtlasReplacementKeepsTheLiveProfileAndReceiverImage(resolution: 512, cascades: 2)",
         "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."

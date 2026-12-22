@@ -70,7 +70,7 @@ internal sealed class NativeSceneRenderer : IDisposable
     {
         if (!prepared || _viewport != (width, height))
             throw _renderer.CreateRefusal(NativeRendererRefusal.FrameNotPrepared,
-                "Prepare the native frame at the recording viewport before opening the host command list.");
+                "Call PrepareFrame with the recording viewport size before drawing this native view.");
     }
 
     internal NativeRenderFailure Record(IGpuCommandList commands, IGpuFramebuffer target, GpuRetireQueue retire)

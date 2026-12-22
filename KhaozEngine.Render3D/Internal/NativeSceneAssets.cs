@@ -155,7 +155,8 @@ internal sealed class NativeSceneAssets(NativeRendererHandle renderer)
         }
         catch (Exception error)
         {
-            _preparedGrade = _preparedGrade with { Failure = Logged(error) };
+            _preparedGrade = _preparedGrade with { Failure = error };
+            ReportGradeFailure(error);
         }
     }
 
@@ -167,9 +168,11 @@ internal sealed class NativeSceneAssets(NativeRendererHandle renderer)
 
     internal void ObserveGradeFailure(GpuRetireQueue retire)
     {
-        if (_recordedGrade.Token == 0 || renderer.ReadRecordedGradeFailure() is not { } failure) return;
-        RetireGradeLook(_recordedGrade.Token, retire);
-        _preparedGrade = _recordedGrade = _recordedGrade with { Token = 0, Failure = Logged(failure) };
+        ulong token = _recordedGrade.Token;
+        if (token == 0 || renderer.ReadRecordedGradeFailure() is not { } failure) return;
+        _preparedGrade = _recordedGrade = _recordedGrade with { Token = 0, Failure = failure };
+        RetireGradeLook(token, retire);
+        ReportGradeFailure(failure);
     }
 
     void RetireGradeLook(ulong token, GpuRetireQueue retire)
@@ -179,10 +182,16 @@ internal sealed class NativeSceneAssets(NativeRendererHandle renderer)
         retire.Retire(new AssetRetirement(renderer, token));
     }
 
-    static Exception Logged(Exception failure)
+    static void ReportGradeFailure(Exception failure)
     {
-        Log.For<NativeSceneAssets>().Error($"Could not prepare the colour grade. {failure.Message}");
-        return failure;
+        try
+        {
+            Log.For<NativeSceneAssets>().Error($"Could not prepare the colour grade. {failure.Message}");
+        }
+        catch
+        {
+            // A caller-supplied clock can throw while reporting.
+        }
     }
 
     internal bool ReadGradeAtlas(Span<byte> destination)

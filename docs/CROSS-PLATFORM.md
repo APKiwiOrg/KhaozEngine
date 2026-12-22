@@ -570,7 +570,9 @@ Three more rows drop a prepared frame: one enables bloom and one selects the Mot
 view before activation, and one resizes during a crossfade. Two rows drop a later view of the
 previous frame with bloom or another size and check that the crossfade keeps its origin.
 The Vulkan grade fault rows fail an atlas build on a dropped first view and refuse a record after the
-grade set failed, then check that the next look is graded with no reported failure.
+grade set failed, then check that the next look is graded with no reported failure. Two more rows
+make the log clock throw while each failure is reported. They check that the view still draws, that
+its camera cut resets one frame and that the next look is graded.
 The Vulkan fault suite checks that a
 refused target change keeps the previous target generation recordable while its prepared packet
 still ends the capture source, and that refused field replacements preserve the prior distortion

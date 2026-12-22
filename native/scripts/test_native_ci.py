@@ -505,7 +505,9 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "KhaozEngine.Tests.Gpu.NativeGradeFaultTests.GradeSetRefusalKeepsPlainToneUntilTheLookChanges(extent: 64)",
             *(
                 "KhaozEngine.Tests.Gpu.NativeGradeFaultTests."
-                f'AnUnrecordedGradeFailureLeavesLaterLooksGraded(failure: "{failure}")'
+                f'{method}(failure: "{failure}")'
+                for method in ("AnUnrecordedGradeFailureLeavesLaterLooksGraded",
+                               "AGradeFailureThatCannotBeLoggedKeepsTheView")
                 for failure in ("build", "record")
             ),
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."

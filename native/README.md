@@ -397,8 +397,10 @@ After scheduling present, the boundary queries the pending arm without reserving
 allocation. Offscreen recording can continue while that query runs. If an arm exists, the boundary
 reserves allocation only when no unsubmitted Metal buffer exists, then claims the arm and starts the
 trace. An existing buffer leaves the arm pending. The trace includes command buffers created and
-committed between the boundaries, including split frame work. The next boundary waits for the
-scheduled present buffer and stops the trace without asking for another arm. Both callbacks run outside
+committed between the boundaries, including split frame work. The first boundary after a submitted
+command list waits for the scheduled present buffer and stops the trace without asking for another arm.
+A boundary with nothing submitted since the start, such as the one that resumes presentation after a
+restore, leaves the trace running. Close stops it either way. Both callbacks run outside
 internal locks while the queue reservation protects present from reentry and close. Run traces in a
 process launched with `MTL_CAPTURE_ENABLED=1`, separately from Metal API validation.
 

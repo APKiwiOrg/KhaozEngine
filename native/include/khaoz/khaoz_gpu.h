@@ -1070,7 +1070,8 @@ typedef struct khaoz_gpu_trace_arm_desc {
 /* After reserving allocation, Cocoa Metal calls take_arm outside internal locks. */
 /* Return null or a null-terminated UTF-8 path valid until the boundary returns. */
 /* Native command buffer allocation refuses with WINDOW_QUEUE_BUSY during trace start. */
-/* A live trace stops without either callback, including on the legacy path. */
+/* A live trace stops at the first boundary after a submitted command list, without either callback. */
+/* The legacy path stops it the same way. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_frame_boundary_with_trace(khaoz_gpu_handle device,
                                                                              const khaoz_gpu_trace_arm_desc* arm,
                                                                              khaoz_gpu_refusal* refusal);

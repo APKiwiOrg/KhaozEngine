@@ -131,7 +131,8 @@ after definitive Cocoa close returns the lease and the window is destroyed.
 window with its content view. The borrowed Cocoa path instead acquires the content-view
 lease from the supplied `NSWindow`. Both lease models keep custody through a retryable
 close. `PlatformWindowLeaseUnavailable` reports a platform window that another device
-leases or a native library built without the platform domain.
+leases, a window with no presentation handles, a call from inside a platform operation or a
+native library built without the platform domain.
 `WaitForIdle` waits for submitted render, transfer and setup commands. Definitive close also
 waits for the scheduled present buffers and drawable retirement.
 The typed presentation refusals carry the affected token when available. A stale frame includes
@@ -405,8 +406,9 @@ a host callback during that present. An unarmed boundary allows offscreen record
 Beginning a command list reserves its recording segment, and Metal allocates the command buffer
 when work needs it. An already allocated, unsubmitted buffer leaves the arm pending until a later
 boundary. When the boundary can start a trace, it claims the arm while command buffer allocation is
-reserved, because Metal captures only buffers created after capture starts. The second boundary
-waits for the scheduled present buffer before stopping and leaves any new arm pending. Run trace
+reserved, because Metal captures only buffers created after capture starts. The first boundary after a
+submitted command list waits for the scheduled present buffer before stopping and leaves any new arm
+pending. A boundary with nothing submitted since the start keeps the trace. Run trace
 checks apart from the API validation process. [Apple's programmatic capture contract](https://developer.apple.com/documentation/xcode/capturing-a-metal-workload-programmatically).
 
 

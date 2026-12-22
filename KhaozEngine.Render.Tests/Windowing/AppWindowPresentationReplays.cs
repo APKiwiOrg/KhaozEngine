@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Tests.Gpu;
 using KhaozEngine.Windowing;
@@ -72,26 +73,44 @@ public sealed partial class AppWindowDisposalTests
     internal static void ReplayNativeLeasedDestroy()
     {
         const string title = "leased window replay";
-        bool closed = false;
+        var failure = new InvalidOperationException("Injected close failure");
+        int attempt = 0;
         nint token = 0;
         var window = CreateWindow(title, new FakeGpuDevice
         {
-            OnDispose = () => { if (closed) Lease(token, held: false); },
+            OnDispose = () =>
+            {
+                if (attempt == 1) throw failure;
+                if (attempt == 3) Lease(token, held: false);
+            },
         });
         token = window.NativeWindowForTests;
+        window.Show();
         uint id = Window(title);
         Lease(token, held: true);
+        Assert.Equal(1, IsVisible(id));
 
-        var refusal = Assert.Throws<NativeWindowException>(window.Dispose);
-        Assert.Equal(WindowPlatformFailureReason.WindowLeased, refusal.Reason);
-        Assert.False(window.IsDisposed);
-        Assert.Equal(id, FindWindow(title));
+        attempt = 1;
+        var close = Assert.IsType<GpuDiagnosticFailureException>(Refuse().InnerException);
+        Assert.Same(failure, Assert.Single(close.Failures).Error);
+        attempt = 2;
+        Assert.Null(Refuse().InnerException);
 
-        closed = true;
+        attempt = 3;
         window.Dispose();
         Assert.True(window.IsDisposed);
         Assert.Equal(0u, FindWindow(title));
         Assert.Equal(0u, Initialized());
+
+        NativeWindowException Refuse()
+        {
+            var refusal = Assert.Throws<NativeWindowException>(window.Dispose);
+            Assert.Equal(WindowPlatformFailureReason.WindowLeased, refusal.Reason);
+            Assert.False(window.IsDisposed);
+            Assert.Equal(id, FindWindow(title));
+            Assert.Equal(0, IsVisible(id));
+            return refusal;
+        }
     }
 
     sealed class HostResumeDevice(Action resume) : FakeGpuDevice, IGpuWindowHostResume

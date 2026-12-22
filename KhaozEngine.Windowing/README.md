@@ -463,9 +463,10 @@ the window once the backend releases it. The first saved drain or teardown error
 destruction. A re-entrant call to `AppWindow.Dispose()` returns while the active call owns teardown.
 Disposing a closed window does nothing.
 
-SDL refuses to destroy a window that a GPU device still leases. Disposal then throws `NativeWindowException`
-with reason `WindowPlatformFailureReason.WindowLeased` and keeps the window. Only the GPU close returns the
-lease, so the next `Dispose()` on the same thread closes the GPU again before it destroys the window.
+SDL refuses to destroy a window that a GPU device still leases. Disposal then attempts to hide the window,
+keeps it and throws `NativeWindowException` with reason `WindowPlatformFailureReason.WindowLeased`. If the GPU
+close of that call failed, its error is the inner exception. Only the GPU close returns the lease, so the next
+`Dispose()` on the same thread closes the GPU again before it destroys the window.
 
 ## Native desktop provider
 

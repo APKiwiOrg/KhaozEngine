@@ -332,15 +332,19 @@ supplies a live `NSWindow` and permits reversible attachment to its content view
 `CAMetalLayer` is retained. The candidate installs its own layer when the view has no backing
 layer or only the one AppKit made for it. AppKit makes that layer when the host turns `wantsLayer`
 on, and also with `wantsLayer` off once the window has processed events. Close restores
-`wantsLayer` and `layerContentsRedrawPolicy` and AppKit makes a new layer, at once when
-`wantsLayer` is on and otherwise at its next display pass. Properties the host had set on the
-earlier AppKit layer, such as a background color, do not carry over.
+`wantsLayer`, and `layerContentsRedrawPolicy` unless the host changed it while the device was open.
+AppKit then makes a new layer, at once when `wantsLayer` is on and otherwise at its next display
+pass. Properties the host had set on the earlier AppKit layer, such as a background color, do not
+carry over.
 A layer the host supplied is refused and left untouched. That covers an assigned layer that is not
 a `CAMetalLayer`, a view class that overrides `makeBackingLayer` and an AppKit layer to which the
-host added a sublayer or mask. The view being the layer's delegate is no evidence that AppKit made
-it, because a host can set the same delegate. An `NSVisualEffectView` content view that already has
-its layer is refused too, because its material layers look like host sublayers. These views, and a
-view that refuses installation, report `KHAOZ_GPU_REASON_WINDOW_COCOA_LAYER_UNAVAILABLE`.
+host added a mask or a sublayer, including the layer of a view that is not a subview. The view being
+the layer's delegate is no evidence that AppKit made it, because a host can set the same delegate.
+Two cases still pass as AppKit's own and are replaced. One is a layer from `makeBackingLayer` that the
+host assigned with the view as its delegate. The other is a private layer AppKit draws view content
+into, along with anything the host put inside it. An `NSVisualEffectView` content view is refused
+once AppKit has added its material layers, because they look like host sublayers. Refused views, and
+a view that declines installation, report `KHAOZ_GPU_REASON_WINDOW_COCOA_LAYER_UNAVAILABLE`.
 Admission-only requests check that the view restores its previous hosting state before returning the
 lease. The refusal identifies the failing Cocoa operation when a setter declines the change. A
 missing content view reports

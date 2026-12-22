@@ -42,6 +42,28 @@
 }
 @end
 
+@interface DrawingTestView : AttachmentTestView
+@property(nonatomic) BOOL drawn;
+@end
+
+@implementation DrawingTestView
+- (void)drawRect:(NSRect)dirty {
+    self.drawn = YES;
+    [NSColor.blackColor setFill];
+    NSRectFill(dirty);
+}
+@end
+
+@interface LayerObserver : NSObject
+@property(nonatomic) unsigned changes;
+@end
+
+@implementation LayerObserver
+- (void)observeValueForKeyPath:(NSString*)path ofObject:(id)object change:(NSDictionary*)change context:(void*)context {
+    ++self.changes;
+}
+@end
+
 @interface LayerMakingTestView : AttachmentTestView
 @property(nonatomic, strong) CALayer* madeLayer;
 @end
@@ -69,12 +91,13 @@ namespace {
 using namespace khaoz::gpu;
 using khaoz::metal::cocoa_attachment;
 
+// AppKit never draws into a deferred window that stays hidden.
 AttachmentTestWindow* hidden_window(NSView* view) {
     static_cast<void>([NSApplication sharedApplication]);
     auto* window = [[AttachmentTestWindow alloc] initWithContentRect:NSMakeRect(0, 0, 32, 24)
                                                            styleMask:NSWindowStyleMaskBorderless
                                                              backing:NSBackingStoreBuffered
-                                                               defer:YES];
+                                                               defer:NO];
     REQUIRE((window != nil));
     window.releasedWhenClosed = NO;
     window.contentView = view;
@@ -85,19 +108,17 @@ bool is_metal_layer(CALayer* layer) { return [layer isKindOfClass:[CAMetalLayer 
 
 bool has_appkit_layer(NSView* view) {
     return view.layer != nil && view.layer.delegate == (id<CALayerDelegate>)view &&
-           object_getClass(view.layer) == object_getClass([[NSView new] makeBackingLayer]);
+           [view.layer class] == [[[NSView new] makeBackingLayer] class];
 }
 
-void back_with_appkit(NSWindow* window, unsigned pumps = 1) {
+void back_with_appkit(NSWindow* window) {
     // An event pump may run no display pass, so request layer backing and a pass before relying on AppKit's layer.
     window.contentView.superview.wantsLayer = YES;
-    for (unsigned pump = 0; pump < pumps; ++pump) {
-        while (auto* event = [NSApp nextEventMatchingMask:NSEventMaskAny
-                                                untilDate:[NSDate distantPast]
-                                                   inMode:NSDefaultRunLoopMode
-                                                  dequeue:YES])
-            [NSApp sendEvent:event];
-    }
+    while (auto* event = [NSApp nextEventMatchingMask:NSEventMaskAny
+                                            untilDate:[NSDate distantPast]
+                                               inMode:NSDefaultRunLoopMode
+                                              dequeue:YES])
+        [NSApp sendEvent:event];
     [window displayIfNeeded];
     REQUIRE(has_appkit_layer(window.contentView));
 }
@@ -180,7 +201,7 @@ TEST_SUITE("GpuCocoaAttachment") {
 
     TEST_CASE("CocoaCustodyReplacesAppKitsLayerAndReturnsTheView") {
         @autoreleasepool {
-            auto* view = [AttachmentTestView new];
+            auto* view = [DrawingTestView new];
             auto* window = hidden_window(view);
             auto* child = [[NSView alloc] initWithFrame:NSMakeRect(4, 4, 8, 8)];
             [view addSubview:child];
@@ -192,6 +213,8 @@ TEST_SUITE("GpuCocoaAttachment") {
             constexpr auto policy = NSViewLayerContentsRedrawDuringViewResize;
             view.layerContentsRedrawPolicy = policy;
             cocoa_host state{.view = view};
+            NSArray<CALayer*>* observed = @[];
+            auto* observer = [LayerObserver new];
             SUBCASE("the view has no layer yet") {
                 REQUIRE((view.layer == nil));
                 REQUIRE_FALSE(view.wantsLayer);
@@ -204,6 +227,13 @@ TEST_SUITE("GpuCocoaAttachment") {
                 view.wantsLayer = YES;
                 back_with_appkit(window);
             }
+            SUBCASE("the host observes AppKit's layer and its sublayers") {
+                back_with_appkit(window);
+                observed = [view.layer.sublayers arrayByAddingObject:view.layer];
+            }
+            REQUIRE((view.layer == nil || view.drawn));
+            for (CALayer* layer in observed)
+                [layer addObserver:observer forKeyPath:@"contentsScale" options:0 context:nullptr];
             const BOOL wanted = view.wantsLayer;
             for (unsigned attempt = 0; attempt < 2; ++attempt) {
                 {
@@ -228,6 +258,12 @@ TEST_SUITE("GpuCocoaAttachment") {
                 CHECK((hosting_child.superview == view));
                 CHECK((hosting_child.layer == child_layer));
                 CHECK((child_layer.superlayer != nil));
+            }
+            for (CALayer* layer in observed) {
+                observer.changes = 0;
+                layer.contentsScale += 1;
+                CHECK(observer.changes != 0);
+                [layer removeObserver:observer forKeyPath:@"contentsScale"];
             }
             [window close];
         }
@@ -260,6 +296,7 @@ TEST_SUITE("GpuCocoaAttachment") {
         @autoreleasepool {
             auto* view = [AttachmentTestView new];
             auto* supplied = [CALayer layer];
+            NSView* other = nil;
             const auto delegate = [&] { return (id<CALayerDelegate>)view; };
             khaoz_gpu_refusal refusal{};
             std::string_view operation = "layer";
@@ -322,6 +359,41 @@ TEST_SUITE("GpuCocoaAttachment") {
                 view.wantsLayer = YES;
                 REQUIRE(has_appkit_layer(view));
                 [view.layer addSublayer:supplied];
+            }
+            SUBCASE("the host added another view's layer to AppKit's layer") {
+                view.wantsLayer = YES;
+                other = [NSView new];
+                other.wantsLayer = YES;
+                REQUIRE(has_appkit_layer(view));
+                REQUIRE(has_appkit_layer(other));
+                [view.layer addSublayer:other.layer];
+            }
+            SUBCASE("the host added an OpenGL view's layer to AppKit's layer") {
+                view.wantsLayer = YES;
+                other = [objc_lookUpClass("NSOpenGLView") new];
+                other.wantsLayer = YES;
+                REQUIRE(has_appkit_layer(view));
+                REQUIRE((other.layer != nil));
+                [view.layer addSublayer:other.layer];
+            }
+            SUBCASE("the host added a layer it took from AppKit's factory to AppKit's layer") {
+                view.wantsLayer = YES;
+                REQUIRE(has_appkit_layer(view));
+                [view.layer addSublayer:[view makeBackingLayer]];
+            }
+            SUBCASE("the host added an OpenGL layer to AppKit's layer") {
+                view.wantsLayer = YES;
+                REQUIRE(has_appkit_layer(view));
+                supplied = [objc_lookUpClass("NSOpenGLLayer") layer];
+                REQUIRE((supplied != nil));
+                [view.layer addSublayer:supplied];
+            }
+            SUBCASE("the host set an OpenGL layer and made the view its delegate") {
+                supplied = [objc_lookUpClass("NSOpenGLLayer") layer];
+                REQUIRE((supplied != nil));
+                supplied.delegate = delegate();
+                view.layer = supplied;
+                view.wantsLayer = YES;
             }
             SUBCASE("the host masked AppKit's layer") {
                 view.wantsLayer = YES;
@@ -437,23 +509,22 @@ TEST_SUITE("GpuCocoaAttachment") {
             bool duplicate = false;
             bool pending_close = false;
             bool replaced_view = false;
-            unsigned pumps = 0;
+            bool backed = false;
             SUBCASE("sequential opens") {}
-            SUBCASE("AppKit backs the view in one event pump before each open") { pumps = 1; }
-            SUBCASE("AppKit backs the view in several event pumps before each open") { pumps = 3; }
-            SUBCASE("the host turned wantsLayer on before pumping events") {
+            SUBCASE("AppKit's layer is in place before each open with wantsLayer off") { backed = true; }
+            SUBCASE("AppKit's layer is in place before each open with wantsLayer on") {
                 view.wantsLayer = YES;
-                pumps = 1;
+                backed = true;
             }
             SUBCASE("a second live device cannot adopt the installed layer") { duplicate = true; }
             SUBCASE("a pending close keeps presentation custody") { duplicate = pending_close = true; }
             SUBCASE("swapping the content view does not release window custody") { duplicate = replaced_view = true; }
             const BOOL wanted = view.wantsLayer;
-            window.reportsVisible = pumps != 0;
+            window.reportsVisible = backed;
             khaoz_gpu_handle previous{};
             for (unsigned attempt = 0; attempt < 2; ++attempt) {
-                if (pumps != 0)
-                    back_with_appkit(window, pumps);
+                if (backed)
+                    back_with_appkit(window);
                 khaoz_gpu_handle token{};
                 REQUIRE(khaoz_gpu_device_create_windowed(&request, &token, nullptr) == KHAOZ_OK);
                 CHECK(token != 0);
@@ -465,7 +536,7 @@ TEST_SUITE("GpuCocoaAttachment") {
                 REQUIRE(khaoz_gpu_device_read_presentation(token, &snapshot, nullptr) == KHAOZ_OK);
                 CHECK(snapshot.framebuffer != 0);
                 CHECK(snapshot.acquisitions == 0);
-                if (pumps != 0) {
+                if (backed) {
                     render_and_present(token, snapshot.framebuffer);
                     REQUIRE(khaoz_gpu_device_read_presentation(token, &snapshot, nullptr) == KHAOZ_OK);
                     CHECK(snapshot.acquisitions == 1);
@@ -500,7 +571,7 @@ TEST_SUITE("GpuCocoaAttachment") {
                 }
                 REQUIRE(khaoz_gpu_device_destroy(token, nullptr) == KHAOZ_OK);
                 CHECK((window.contentView == view));
-                CHECK((pumps == 0 ? view.layer == nil : !is_metal_layer(view.layer)));
+                CHECK((backed ? !is_metal_layer(view.layer) : view.layer == nil));
                 CHECK(view.wantsLayer == wanted);
                 previous = token;
             }
@@ -512,7 +583,7 @@ TEST_SUITE("GpuCocoaAttachment") {
         @autoreleasepool {
             auto* view = [AttachmentTestView new];
             cocoa_host host{.view = view};
-            const auto policy = view.layerContentsRedrawPolicy;
+            auto policy = view.layerContentsRedrawPolicy;
             khaoz_gpu_device_desc settings{};
             const auto open = [&] {
                 return khaoz::metal::open_cocoa_frame_device(settings, {.frames_in_flight = 2}, lease_for(host));
@@ -535,6 +606,11 @@ TEST_SUITE("GpuCocoaAttachment") {
                 REQUIRE((view.layer == nil));
                 REQUIRE(view.wantsLayer);
                 host_removed = true;
+            }
+            SUBCASE("the host changed the redraw policy while the device was open") {
+                REQUIRE(policy != NSViewLayerContentsRedrawDuringViewResize);
+                policy = NSViewLayerContentsRedrawDuringViewResize;
+                view.layerContentsRedrawPolicy = policy;
             }
             SUBCASE("the host installs its own layer from the hosting setter") {
                 reentrant_replacement = [CALayer layer];

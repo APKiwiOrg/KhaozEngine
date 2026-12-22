@@ -32,15 +32,24 @@ bool belongs_to_appkit(Class type) {
     return [NSBundle bundleForClass:type] == [NSBundle bundleForClass:[NSView class]];
 }
 
-// A host layer can also have the view as its delegate, so only AppKit's private layer class proves AppKit made it.
+// A host can add another view's layer or an OpenGL layer, and AppKit ships the classes of both.
+bool is_appkit_content(CALayer* layer, Class backing) {
+    const Class type = [layer class];
+    return belongs_to_appkit(type) && type != backing && ![type isSubclassOfClass:objc_lookUpClass("NSOpenGLLayer")] &&
+           ![(id)layer.delegate isKindOfClass:[NSView class]];
+}
+
+// AppKit's backing layer class is private, so a host has one only from AppKit. KVO hides it from object_getClass.
 bool is_appkit_layer(NSView* view, CALayer* layer) {
     const auto factory = @selector(makeBackingLayer);
-    if (layer == nil || !belongs_to_appkit(object_getClass(layer)) || layer.delegate != (id<CALayerDelegate>)view ||
-        layer.mask != nil || [view methodForSelector:factory] != [NSView instanceMethodForSelector:factory])
+    const Class backing = [[[NSView new] makeBackingLayer] class];
+    if (layer == nil || [layer class] != backing || !belongs_to_appkit(backing) ||
+        layer.delegate != (id<CALayerDelegate>)view || layer.mask != nil ||
+        [view methodForSelector:factory] != [NSView instanceMethodForSelector:factory])
         return false;
     NSArray* subview_layers = [view.subviews valueForKey:@"layer"];
     for (CALayer* child in layer.sublayers) {
-        if (!belongs_to_appkit(object_getClass(child)) && ![subview_layers containsObject:child])
+        if (!is_appkit_content(child, backing) && ![subview_layers containsObject:child])
             return false;
     }
     return true;
@@ -210,8 +219,8 @@ const char* cocoa_attachment::rollback_operation(bool allow_replacement) noexcep
         const auto relinquish = [&](CALayer* replacement) -> const char* {
             if (!allow_replacement && replacement != nil)
                 return "setLayer:";
-            // AppKit turns redrawing off for a view that is given a layer, and rebuilding its own leaves it off.
-            if (replacement == nil && view.layerContentsRedrawPolicy != redraw_policy_)
+            // AppKit turns redrawing off for a view that is given a layer, so any other value is the host's own.
+            if (replacement == nil && view.layerContentsRedrawPolicy == NSViewLayerContentsRedrawNever)
                 view.layerContentsRedrawPolicy = static_cast<NSViewLayerContentsRedrawPolicy>(redraw_policy_);
             installed_ = false;
             return nullptr;

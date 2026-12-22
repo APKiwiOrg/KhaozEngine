@@ -28,7 +28,8 @@ The collection that opens a region can queue pool trimming on the finalizer thre
 unloading collectible types. An unload drops the runtime's tables for casts and for generic virtual
 calls, so the next cast or call on any thread allocates its table again. The largest cast table takes
 98,352 bytes. `AllocationRegion.Start` waits for the finalizers and refills both tables before it reads
-the counters, so neither cost lands in a window.
+the counters, so a window does not pay for the unload. A table that grows inside a window is still
+charged to it. That takes many distinct casts or calls, and the warmed overload avoids it.
 A lost region invalidates the measurement and reports process allocation, thread allocation,
 allocation by other threads, the test messages reported during the window, collection counts and the
 runtime reason. Isolation, start and invalid-window refusals throw `AllocationMeasurementException`, which remains an

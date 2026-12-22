@@ -28,7 +28,7 @@ struct map_layout {
 
 struct map_region_change {
     region_coord region;
-    /// Every plane of the region by plane, then Z, then X. Nothing removes the region.
+    /// Every plane of the region by plane, then Z, then X. An empty optional removes the region.
     std::optional<std::span<const std::uint16_t>> flags;
 };
 

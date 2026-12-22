@@ -5729,7 +5729,7 @@
       "step": 16002,
       "opcode": 17,
       "operation": "flags-at",
-      "case": "stored-region-and-four-absent-sides",
+      "case": "clear-and-blocked-tiles-and-four-absent-sides",
       "pair": "-",
       "phase": "control",
       "executingSides": [
@@ -5743,7 +5743,7 @@
       "step": 16003,
       "opcode": 17,
       "operation": "flags-at",
-      "case": "two-planes-and-invalid-planes",
+      "case": "two-planes-invalid-planes-and-absent-region",
       "pair": "-",
       "phase": "control",
       "executingSides": [
@@ -5771,7 +5771,7 @@
       "step": 16005,
       "opcode": 17,
       "operation": "flags-at",
-      "case": "clear-tile",
+      "case": "two-clear-tiles",
       "pair": "wall-bit",
       "phase": "before",
       "executingSides": [
@@ -5785,7 +5785,7 @@
       "step": 16006,
       "opcode": 17,
       "operation": "flags-at",
-      "case": "clear-tile-then-east-wall",
+      "case": "two-clear-tiles-then-east-wall-on-first",
       "pair": "wall-bit",
       "phase": "after",
       "executingSides": [

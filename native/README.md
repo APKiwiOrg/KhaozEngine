@@ -1899,7 +1899,7 @@ these reasons, checked in this order:
 
 | Reason | Cause |
 | --- | --- |
-| `KHAOZ_TILES_WRONG_FAMILY` | The document holds a tile world |
+| `KHAOZ_TILES_WRONG_FAMILY` | The document holds a publication that is not a flag map, a tile world for example |
 | `KHAOZ_TILES_WRONG_LINEAGE` | The patch, the published map and the writer do not share one lineage |
 | `KHAOZ_TILES_STALE_BASE` | The generation is not the published one |
 

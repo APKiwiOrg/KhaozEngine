@@ -108,7 +108,7 @@ map_input read_patch(row_reader& input, std::int32_t planes) {
     for (auto count = input.word(); count != 0; --count) {
         const auto rx = integer(input), rz = integer(input);
         flag_list flags(static_cast<std::size_t>(planes) * plane_tiles);
-        for (auto tiles = input.word(); tiles != 0; --tiles) {
+        for (auto reads = input.word(); reads != 0; --reads) {
             const auto index = input.word();
             flags.at(index) = static_cast<std::uint16_t>(input.word());
         }
@@ -128,10 +128,10 @@ void replay_map(const tile_command& step, row_sink& sink) {
     REQUIRE(inventory_member(step.entry, "operation").string() == operations.at(operation - 1));
 
     const auto planes = integer(input);
-    std::vector<tile_coord> tiles;
+    std::vector<tile_coord> reads;
     for (auto count = input.word(); count != 0; --count) {
         const auto x = integer(input), z = integer(input);
-        tiles.push_back({x, z, integer(input)});
+        reads.push_back({x, z, integer(input)});
     }
     // Every version is read after the last publication, so an earlier read has to survive the later ones.
     map_document map;
@@ -145,7 +145,7 @@ void replay_map(const tile_command& step, row_sink& sink) {
     manifest_frame rows;
     for (const auto& snapshot : published) {
         const auto view = map_view(*snapshot);
-        for (const auto tile : tiles) {
+        for (const auto tile : reads) {
             rows.present_row(1, view.flags(region_of(tile.x, tile.z)) != nullptr);
             rows.number(2, field_type::u16, std::optional(flags_at(view, tile)));
         }

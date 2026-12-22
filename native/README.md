@@ -355,11 +355,13 @@ advances the sequence once if the size, scale or availability changed since the 
 pump delivered restore or expose events. Those changes share one advance because Vulkan recreates its
 swapchain for each new sequence.
 
-On macOS the lease lends SDL's content view. SDL keeps the view, its event handling and the window. Open
-a GPU device before the first `khaoz_platform_pump` that follows the window's creation or the close of its
-previous device. AppKit gives a view with no device its own backing layer during a pump, and an open that
-finds that layer reports `KHAOZ_GPU_REASON_WINDOW_COCOA_LAYER_UNAVAILABLE` and returns the lease. An open
-device is unaffected by later pumps.
+On macOS the lease lends SDL's content view. SDL keeps the view, its event handling and the window. The
+current Cocoa attachment needs its GPU device opened before the first pump that follows the window's
+creation or the close of its previous device. `khaoz_platform_pump` pumps, and so do a fullscreen change
+and a show with a deferred fullscreen request, because SDL's Cocoa synchronization waits by pumping. AppKit
+gives a view with no device its own backing layer during a pump, and an open that finds that layer reports
+`KHAOZ_GPU_REASON_WINDOW_COCOA_LAYER_UNAVAILABLE` and returns the lease. An open device is unaffected by
+later pumps.
 
 The C++ Metal candidate admits Cocoa attachments on the AppKit main thread. A foreign caller
 supplies a live `NSWindow` and permits reversible attachment to its content view. An existing
@@ -2094,6 +2096,8 @@ jobs builds once, runs CTest and runs registered managed tests against the stage
 CTest JUnit results must include each required case, with no skipped or failed results.
 Register filtered wrappers through `khaoz_add_doctest` with `nonempty` or an exact case count.
 Each selected optional domain declares its required CTest results in `ci/required-ctest/<domain>.txt`.
+The platform window lease rows need `gpu` and `platform` together, because the lease builds only when both
+domains are selected.
 The required GPU roster is independent of CTest registration. Both ABI and driver groups
 must contain cases, and their filters are case-sensitive. Driver-free jobs require the `gpu.Abi.` cases,
 and the staged Vulkan job requires the `gpu.Device.` and `gpu.Wait.` cases.

@@ -270,6 +270,19 @@ TEST_SUITE("GpuWindowedContract") {
         SUBCASE("drawable without extent") {
             reject(request_for(), [](request& value) { value.width = 0; }, KHAOZ_GPU_REASON_INVALID_ARGUMENT);
         }
+#if defined(KHAOZ_PLATFORM_WINDOW_LEASE)
+        SUBCASE("platform drawable without extent") {
+            select_driver();
+            PresentableWindow window;
+            window.create("live extent");
+            auto unsized = lease_request(window.handle);
+            unsized.width = unsized.height = 0;
+            const auto attempt = request_lease(unsized);
+            REQUIRE(attempt.status == KHAOZ_OK);
+            CHECK(attempt.lease->drawable().width == 64);
+            CHECK(attempt.lease->drawable().height == 48);
+        }
+#endif
     }
 
     TEST_CASE("WindowedRejectsUnknownKindAndIncorrectHandlePairs") {

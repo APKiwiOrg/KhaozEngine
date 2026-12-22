@@ -73,8 +73,9 @@ khaoz_status create_windowed_device(const khaoz_gpu_device_windowed_desc* input,
         constexpr auto window_flags = abi_u32(KHAOZ_GPU_WINDOW_VSYNC) | abi_u32(KHAOZ_GPU_WINDOW_DRAWABLE_AVAILABLE) |
                                       abi_u32(KHAOZ_GPU_WINDOW_ADMISSION_ONLY);
         const bool drawable = (request.flags & abi_u32(KHAOZ_GPU_WINDOW_DRAWABLE_AVAILABLE)) != 0;
+        const bool borrowed = window.kind != KHAOZ_GPU_WINDOW_PLATFORM;
         if ((request.flags & ~window_flags) != 0 || request.reserved != 0 || window.reserved != 0 ||
-            (drawable && (request.width == 0 || request.height == 0)))
+            (borrowed && drawable && (request.width == 0 || request.height == 0)))
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT, "Invalid windowed device flags");
         if (!valid_window_kind(window.kind))
             refuse_window(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_WINDOW_KIND, "Invalid window kind",

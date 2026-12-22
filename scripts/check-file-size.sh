@@ -86,52 +86,53 @@ is_excluded() {
   esac
 }
 
-# Echo the recorded limit for a path, or nothing when it is not baselined. Tolerates paths with spaces.
-baseline_for() {
-  [ -f "$BASELINE" ] || return 0
-  awk -v want="$1" '
-    /^[[:space:]]*#/ { next }
-    $1 ~ /^[0-9]+$/ {
-      p = $0
-      sub(/^[[:space:]]*[0-9]+[[:space:]]+/, "", p)
-      if (p == want) { print $1; exit }
+# Read "<lines> <path>" rows on stdin and echo "over:<lines>:<limit>:<path>" or "shrunk:..." for each
+# path that left its limit. An empty limit means the path is unlisted and over the cap.
+judge() {
+  # The side= operands tell the inputs apart. NR == FNR would read the rows as entries when the baseline is empty.
+  awk -v cap="$CAP" '
+    side == "baseline" {
+      if ($0 ~ /^[[:space:]]*#/) next
+      path = $0
+      if ($1 == "exempt" && NF >= 2) {
+        sub(/^[[:space:]]*exempt[[:space:]]+/, "", path)
+        exempt[path] = 1
+      } else if ($1 ~ /^[0-9]+$/) {
+        sub(/^[[:space:]]*[0-9]+[[:space:]]+/, "", path)
+        if (!(path in limit)) limit[path] = $1
+      }
+      next
     }
-  ' "$BASELINE"
+    {
+      lines = $1
+      path = $0
+      sub(/^[0-9]+ /, "", path)
+      if (path in exempt) next
+      if (path in limit) {
+        if (lines + 0 > limit[path] + 0) print "over:" lines ":" limit[path] ":" path
+        else if (lines + 0 < limit[path] + 0) print "shrunk:" lines ":" limit[path] ":" path
+      } else if (lines + 0 > cap + 0) print "over:" lines "::" path
+    }
+  ' side=baseline "$BASELINE" side=measured -
 }
 
-# True (exit 0) when <path> has an "exempt" line in the baseline: no baseline check, no cap check, no
-# diagnostic for that path at all. An exempt entry wins over a numeric entry for the same path
-# regardless of which appears first in the file, since this scans the whole file for a match rather
-# than stopping at the first entry seen (numeric entries keep first-wins among themselves, in
-# baseline_for above). Same tolerances as baseline_for: leading whitespace allowed, path is the rest
-# of the line verbatim so it may contain spaces. The "NF >= 2" guard rejects a bare "exempt" line with
-# no path at all: without it, sub() has nothing to remove, p is left as the literal string "exempt",
-# and the line would silently exempt any path actually named "exempt".
-is_exempt() {
-  [ -f "$BASELINE" ] || return 1
-  hit=$(awk -v want="$1" '
-    /^[[:space:]]*#/ { next }
-    $1 == "exempt" && NF >= 2 {
-      p = $0
-      sub(/^[[:space:]]*exempt[[:space:]]+/, "", p)
-      if (p == want) { print "1"; exit }
-    }
-  ' "$BASELINE")
-  [ -n "$hit" ]
+# The one wording for a violation, shared by every mode. Takes judge's rows on stdin.
+violation_lines() {
+  while IFS=: read -r verdict lines limit path; do
+    if [ "$verdict" != over ]; then continue; fi
+    if [ -n "$limit" ]; then
+      printf '  %s: %s lines, baseline is %s (this file may shrink, not grow)\n' "$path" "$lines" "$limit"
+    else
+      printf '  %s: %s lines, over the %s-line cap and not in %s\n' "$path" "$lines" "$CAP" "$BASELINE"
+    fi
+  done
 }
 
-# Echo the standard "<path>: <lines> lines, ..." sentence for one file: over its baseline (when $3 is
-# non-empty) or over the cap and unbaselined (when $3 is empty). Shared by batch mode (--tree/staged,
-# writing into $violations) and --file mode (a single check), so the two cannot drift on wording.
-# Parameter names are deliberately distinct from any caller's own f/lines/limit/path: POSIX sh
-# functions do not scope variables, so reusing those names here would silently clobber the caller's copy.
-violation_line() {
-  vpath=$1; vlines=$2; vlimit=$3
-  if [ -n "$vlimit" ]; then
-    printf '  %s: %s lines, baseline is %s (this file may shrink, not grow)\n' "$vpath" "$vlines" "$vlimit"
-  else
-    printf '  %s: %s lines, over the %s-line cap and not in %s\n' "$vpath" "$vlines" "$CAP" "$BASELINE"
-  fi
+shrunk_lines() {
+  while IFS=: read -r verdict lines limit path; do
+    if [ "$verdict" != shrunk ]; then continue; fi
+    printf '  %s: %s lines, baseline is %s\n' "$path" "$lines" "$limit"
+  done
 }
 
 # The explanation appended after any violation listing, in batch mode and --file mode alike, so the
@@ -146,27 +147,58 @@ print_ratchet_footer() {
   echo "            than one. Deliberate exception: FILESIZE_OK=1." >&2
 }
 
-# Collect the tracked, non-excluded .cs files. Empty output is a legitimate state (the placeholder
-# template, a repo before its first project), and every mode below no-ops cleanly on it.
-list_sources() {
-  # Note the explicit if/then rather than "is_excluded x && continue": under set -e an AND-list whose
-  # left side fails takes the whole list's status, which would kill this subshell on the first file
-  # that is NOT excluded. Same reason for every other guard in this script.
-  git ls-files -z '*.cs' 2>/dev/null | tr '\0' '\n' | while IFS= read -r f; do
+# Turn git's NUL-separated paths into lines, without the excluded ones. No output is a legitimate state
+# (the placeholder template, a repo before its first project).
+keep_sources() {
+  # if/then rather than "is_excluded x && continue", whose failing left side would end the subshell under set -e.
+  tr '\0' '\n' | while IFS= read -r f; do
     [ -n "$f" ] || continue
     if is_excluded "$f"; then continue; fi
     printf '%s\n' "$f"
   done
 }
 
+# "<lines> <path>" for every tracked source on disk. A process per file takes minutes on a large tree, so
+# wc counts them in batches, and only a file the batches did not answer for is counted on its own.
+count_tree() {
+  files=$(git ls-files -z '*.cs' 2>/dev/null | keep_sources | while IFS= read -r f; do
+    if [ -f "$f" ]; then printf '%s\n' "$f"; fi
+  done)
+  [ -n "$files" ] || return 0
+  # A failed xargs leaves files out, and macOS wc rewrites non-ASCII names outside a UTF-8 locale.
+  counted=$({
+    printf '%s\n\n' "$files"
+    printf '%s\n' "$files" | tr '\n' '\0' | xargs -0 wc -l --
+  } | awk '
+    !counting { if ($0 == "") counting = 1; else path[++n] = $0; next }
+    { lines = $1; sub(/^[[:space:]]*[0-9]+ /, ""); count[$0] = lines }
+    END { for (i = 1; i <= n; i++) print count[path[i]] " " path[i] }
+  ')
+  printf '%s\n' "$counted" | while IFS= read -r row; do
+    case "$row" in
+      " "*)
+        f=${row# }
+        lines=$(wc -l < "$f" | tr -d ' ')
+        if [ -n "$lines" ]; then printf '%s %s\n' "$lines" "$f"; fi ;;
+      *) printf '%s\n' "$row" ;;
+    esac
+  done
+}
+
+# "<lines> <path>" for every staged source, from the index rather than the working tree: the check must
+# describe the commit being made. ACMR skips deletions.
+count_staged() {
+  git diff --cached --name-only --diff-filter=ACMR -z -- '*.cs' 2>/dev/null | keep_sources \
+    | while IFS= read -r f; do
+        printf '%s %s\n' "$(git show ":$f" 2>/dev/null | wc -l | tr -d ' ')" "$f"
+      done
+}
+
 # Every tracked, non-excluded source file over the cap, as "<lines> <path>", largest first. The single
 # definition of "what gets frozen", shared by --init and --preview so a preview cannot disagree with
 # what --init then writes.
 over_cap() {
-  list_sources | while IFS= read -r f; do
-    lines=$(wc -l < "$f" | tr -d ' ')
-    if [ "$lines" -gt "$CAP" ]; then printf '%s %s\n' "$lines" "$f"; fi
-  done | sort -rn
+  count_tree | awk -v cap="$CAP" '$1 + 0 > cap + 0' | sort -rn
 }
 
 write_baseline_header() {
@@ -224,58 +256,26 @@ case "$mode" in
       exit 0
     fi
 
-    violations=$(mktemp)
-    shrunk=$(mktemp)
-    trap 'rm -f "$violations" "$shrunk"' EXIT
+    if [ "$mode" = "--tree" ]; then rows=$(count_tree); else rows=$(count_staged); fi
+    judged=$(printf '%s\n' "$rows" | judge)
 
-    if [ "$mode" = "--tree" ]; then
-      files=$(list_sources)
-      measure() { wc -l < "$1" | tr -d ' '; }
-    else
-      # Staged content, not the working tree: the check must describe the commit being made. ACMR skips
-      # deletions (a deleted file cannot violate a size rule).
-      files=$(git diff --cached --name-only --diff-filter=ACMR -z -- '*.cs' 2>/dev/null | tr '\0' '\n' \
-        | while IFS= read -r f; do
-            [ -n "$f" ] || continue
-            if is_excluded "$f"; then continue; fi
-            printf '%s\n' "$f"
-          done)
-      measure() { git show ":$1" 2>/dev/null | wc -l | tr -d ' '; }
-    fi
-
-    [ -n "$files" ] || exit 0
-
-    printf '%s\n' "$files" | while IFS= read -r f; do
-      [ -n "$f" ] || continue
-      if [ "$mode" = "--tree" ] && [ ! -f "$f" ]; then continue; fi
-      if is_exempt "$f"; then continue; fi
-      lines=$(measure "$f")
-      [ -n "$lines" ] || continue
-      limit=$(baseline_for "$f")
-      if [ -n "$limit" ]; then
-        if [ "$lines" -gt "$limit" ]; then
-          violation_line "$f" "$lines" "$limit" >> "$violations"
-        elif [ "$lines" -lt "$limit" ]; then
-          printf '  %s: %s lines, baseline is %s\n' "$f" "$lines" "$limit" >> "$shrunk"
-        fi
-      elif [ "$lines" -gt "$CAP" ]; then
-        violation_line "$f" "$lines" "" >> "$violations"
-      fi
-    done
-
-    if [ -s "$violations" ]; then
+    violations=$(printf '%s\n' "$judged" | violation_lines)
+    if [ -n "$violations" ]; then
       echo "check-file-size: source files grew past their limit:" >&2
-      cat "$violations" >&2
+      printf '%s\n' "$violations" >&2
       print_ratchet_footer
       exit 1
     fi
 
     # Informational only, and only in CI's whole-tree pass, so a commit is never blocked or nagged for
     # the good outcome. Tells you the ratchet has slack to take up.
-    if [ "$mode" = "--tree" ] && [ -s "$shrunk" ]; then
-      echo "check-file-size: these files are now smaller than their baseline:" >&2
-      cat "$shrunk" >&2
-      echo "            Run 'scripts/check-file-size.sh --update' to ratchet the baseline down." >&2
+    if [ "$mode" = "--tree" ]; then
+      shrunk=$(printf '%s\n' "$judged" | shrunk_lines)
+      if [ -n "$shrunk" ]; then
+        echo "check-file-size: these files are now smaller than their baseline:" >&2
+        printf '%s\n' "$shrunk" >&2
+        echo "            Run 'scripts/check-file-size.sh --update' to ratchet the baseline down." >&2
+      fi
     fi
     ;;
 
@@ -290,19 +290,11 @@ case "$mode" in
     # every keystroke is the wrong place to nag about adoption.
     [ -f "$BASELINE" ] || exit 0
     if is_excluded "$path"; then exit 0; fi
-    if is_exempt "$path"; then exit 0; fi
     lines=$(wc -l | tr -d ' ')
-    limit=$(baseline_for "$path")
-    if [ -n "$limit" ]; then
-      if [ "$lines" -gt "$limit" ]; then
-        echo "check-file-size: source file grew past its limit:" >&2
-        violation_line "$path" "$lines" "$limit" >&2
-        print_ratchet_footer
-        exit 1
-      fi
-    elif [ "$lines" -gt "$CAP" ]; then
+    violation=$(printf '%s %s\n' "$lines" "$path" | judge | violation_lines)
+    if [ -n "$violation" ]; then
       echo "check-file-size: source file grew past its limit:" >&2
-      violation_line "$path" "$lines" "" >&2
+      printf '%s\n' "$violation" >&2
       print_ratchet_footer
       exit 1
     fi

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>KhaozEngine.Gpu.Qualification</AssemblyName>
+    <PackageId>PackedShowcaseHelperCompile</PackageId>
+    <IsPackable>false</IsPackable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefineConstants>$(DefineConstants);PACKED_GPU_SMOKE</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../qualification/*.cs;../startup/PackedWindowsVulkan.cs;../../../scripts/packed-showcase/*.cs" />
+    <ProjectReference Include="../../../KhaozEngine.Windowing/KhaozEngine.Windowing.csproj" />
+    <ProjectReference Include="../../../KhaozEngine.Gpu.Vulkan/KhaozEngine.Gpu.Vulkan.csproj" />
+    <ProjectReference Include="../../../KhaozEngine.Gpu.Metal/KhaozEngine.Gpu.Metal.csproj" />
+    <ProjectReference Include="../../../KhaozEngine.Render2D/KhaozEngine.Render2D.csproj" />
+    <ProjectReference Include="../../KhaozEngine.Native.csproj" />
+  </ItemGroup>
+</Project>

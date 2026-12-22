@@ -1,0 +1,17 @@
+<Project>
+  <PropertyGroup>
+    <PackageId>PackedHeadlessCompile</PackageId>
+    <KhaozPackedGpuSmoke>true</KhaozPackedGpuSmoke>
+  </PropertyGroup>
+  <!-- The packed cells build this same file, so their constants and compiler settings stay in one place. -->
+  <Import Project="../startup/DesktopGpuStartupSmoke.csproj" />
+  <ItemGroup>
+    <PackageReference Remove="@(PackageReference)" />
+    <EmbeddedResource Remove="@(EmbeddedResource)" />
+    <Compile Include="../startup/*.cs" />
+    <ProjectReference Include="../../../KhaozEngine.Windowing/KhaozEngine.Windowing.csproj" />
+    <ProjectReference Include="../../../KhaozEngine.Gpu.Vulkan/KhaozEngine.Gpu.Vulkan.csproj" />
+    <ProjectReference Include="../../../KhaozEngine.Gpu.Metal/KhaozEngine.Gpu.Metal.csproj" />
+    <ProjectReference Include="../../KhaozEngine.Native.csproj" />
+  </ItemGroup>
+</Project>

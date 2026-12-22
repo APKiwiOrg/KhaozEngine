@@ -974,6 +974,14 @@ The packed consumers set `DisableImplicitLibraryPacksFolder=true` on the SDK com
 because the SDK can append its local `library-packs` folder even after NuGet.Config clears
 inherited sources. Restore must list exactly the qualified feed and nuget.org.
 
+Product CI compiles the packed-only sources against project references, so renaming an engine member
+they use fails the pull request. The `compile-packed-*` roots in
+[`ci-projects.json`](../.github/ci-projects.json) build one project per configuration under
+`native/gpu-smoke/packed-*`: the headless, window and refusal smokes, the golden identity check, and the
+Showcase head with its private helper. The smoke projects import the packed cells' own project file. The
+other three repeat what `packed_gpu_golden_build.py` and `packed_gpu_showcase_build.py` generate, so change
+both together. These projects only compile. The packed jobs never copy or build them.
+
 | Job | Runner | GPU profile |
 | --- | --- | --- |
 | `gpu-packed-osx-arm64` | `macos-15` ARM64 | C++ Metal with API validation |

@@ -707,8 +707,11 @@ REQUIRED = {
         "FailedAtlasReplacementKeepsTheLiveProfileAndReceiverImage(resolution: 512, cascades: 2)",
         "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
         "FailedPointAtlasReplacementKeepsTheLiveRowsAndPixels(resolution: 96)",
-        "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
-        "FaceGrowthRefusalLogsOnceAfterAnotherPassRefuses(resolution: 64)",
+        *(
+            "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
+            f"FaceGrowthRefusalLogsOnceAfterAnotherPassRefuses(resolution: 64, clockFails: {fails})"
+            for fails in ("False", "True")
+        ),
         "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
         "PointAtlasReadbackReportsDeviceLossAndPreservesMetadata(resolution: 64)",
         *(

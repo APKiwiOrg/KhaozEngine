@@ -46,6 +46,7 @@ internal static class TileInventory
         new(15200, 15207),
         new(16001, 16008),
         new(16100, 16114),
+        new(17001, 17012),
     ];
 
     private static readonly string[] ReplayInputs = ["nativeInput", "liveCanonical", "liveInput"];

@@ -39,6 +39,7 @@ internal static class TileOracleDependencies
                 walker.Root(typeof(DrawnOracle).FullName!, null);
                 walker.Root(typeof(MapOracle).FullName!, null);
                 walker.Root(typeof(MovementOracle).FullName!, null);
+                walker.Root(typeof(PathOracle).FullName!, null);
                 walker.Root(typeof(TileOutcomeRows).FullName!, null);
                 walker.Root(typeof(ManifestOracle.Header).FullName!, null);
                 walker.Root(typeof(ManifestOracle.Region).FullName!, null);
@@ -232,6 +233,8 @@ internal static class TileOracleDependencies
                         return;
                     if (sourceType == typeof(MovementOracle).FullName && (genericArguments.Length == 0
                         ? MovementCalls.Contains(target) : AllowedMapCall(target, genericArguments)))
+                        return;
+                    if (sourceType == typeof(PathOracle).FullName && AllowedPathCall(target, genericArguments))
                         return;
                     if (sourceType == typeof(TileOutcomeRows).FullName && genericArguments.Length == 0 && OutcomeCalls.Contains(target))
                         return;
@@ -573,6 +576,26 @@ internal static class TileOracleDependencies
         "System.Collections:System.Collections.Generic.List`1::Add(KhaozEngine.Tests.WorldData.TileRow)->System.Void",
         "System.Collections:System.Collections.Generic.List`1::ToArray()->KhaozEngine.Tests.WorldData.TileRow[]",
         "System.Runtime:System.ArgumentOutOfRangeException::.ctor(System.String)->System.Void",
+    };
+
+    private static bool AllowedPathCall(string target, ImmutableArray<TypeName> arguments) => arguments.Length == 0
+        ? MovementCalls.Contains(target) || PathCalls.Contains(target)
+        : AllowedMapCall(target, arguments) || (target == "System.Runtime:System.Array::Empty()->!!0[]<1>" &&
+            arguments is [{ Name: "KhaozEngine.Tests.WorldData.Tiles.Oracle.PathOracle+Tile" }]);
+
+    private static readonly HashSet<string> PathCalls = new(StringComparer.Ordinal)
+    {
+        "System.Collections:System.Collections.Generic.Queue`1::.ctor()->System.Void",
+        "System.Collections:System.Collections.Generic.Queue`1::Enqueue(System.Int32)->System.Void",
+        "System.Collections:System.Collections.Generic.Queue`1::Dequeue()->System.Int32",
+        "System.Collections:System.Collections.Generic.Queue`1::get_Count()->System.Int32",
+        "System.Runtime:System.Math::Abs(System.Int64)->System.Int64",
+        "System.Runtime:System.UInt128::get_MaxValue()->System.UInt128",
+        "System.Runtime:System.UInt128::op_Implicit(System.UInt64)->System.UInt128",
+        "System.Runtime:System.UInt128::op_Multiply(System.UInt128,System.UInt128)->System.UInt128",
+        "System.Runtime:System.UInt128::op_Addition(System.UInt128,System.UInt128)->System.UInt128",
+        "System.Runtime:System.UInt128::op_LessThan(System.UInt128,System.UInt128)->System.Boolean",
+        "System.Runtime:System.UInt128::op_Equality(System.UInt128,System.UInt128)->System.Boolean",
     };
 
     private static readonly HashSet<string> RegionCalls = new(StringComparer.Ordinal)

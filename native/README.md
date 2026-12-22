@@ -1679,7 +1679,7 @@ it. Each registry fixes:
 - The product segments that have landed, each with its first and last step.
 
 The gate alone fixes `companions`, in the Python registry, because it is the only consumer that requires
-their results. It holds the 45 managed and 12 native names and needs one passing result for each, and for
+their results. It holds the 45 managed and 13 native names and needs one passing result for each, and for
 the six W0c witness cases.
 
 No validator compares `engineFormat`, `formatCasesSha256`, `oracleApi`, `originalReadback`,
@@ -1834,6 +1834,22 @@ A query with a bad size or direction emits fields 900 and 901 instead. The case 
 | lane, cross wall, lane wall | The track of one tile of a 2x2 body, a wall across it, and a wall between the two lanes |
 | ahead, behind | On the tiles that a 2x2 body enters, and on the ones that it leaves |
 | limit wrap | A step from the signed 32-bit limit to the opposite edge of the world |
+
+Steps 17001 to 17012 replay the [path search](src/worlddata/tiles/pathfinder.hpp), which has no C export. Their
+payload has the shape of steps 16100 to 16114, and every published version answers all queries in order. A query is
+the start x, z and plane, the plane to search, the body size and the radius, then the goal of operation 1 or the
+counted goals of operation 2 as x, z and plane. The native side runs the kernel. The managed side runs the shipping
+`TilePathfinder` after each patch. Each side keeps one scratch for a whole step, so a small window also runs in
+storage that a larger one has used.
+
+| Operation | Result fields |
+| --- | --- |
+| 1 `find-path` | 1 reached, 3 to 5 the x, z and plane of the end, 6 expanded cells, 7 searches, 8 step count, then 9 to 11 the x, z and plane of each step. Field 2 is absent. |
+| 2 `find-path-to-any` | The same, with the index of the winning goal or -1 in field 2 |
+
+Fields 6 and 7 are what the query adds to the `CellsExpanded` and `SearchesRun` counters of the managed scratch. A
+query with a bad size emits fields 900 and 901 instead. In the case names a tile is absent when no stored region
+holds it, and a goal is outside when the window does not reach it.
 
 The [format comparison](../KhaozEngine.WorldData.Tests/Tiles/TileFormatCorpus.cs) checks the original
 format 1 reader and a trusted live publication against frozen control rows and a separately loaded
@@ -2205,6 +2221,40 @@ An admitted call with a size below 1 ends in an argument outcome for `agentSize`
 read. The rules in [movement.hpp](src/worlddata/tiles/movement.hpp) take a `collision_map_view`, return a plain
 bool, allocate nothing and expect the caller to settle those two checks, so a native search can ask them for every
 step. Only comparison tests call the two exports.
+
+`find_path` in [pathfinder.hpp](src/worlddata/tiles/pathfinder.hpp) repeats `TilePathfinder.FindPath` for a single
+goal and `FindPathToAny` for an ordered list. It floods a square window around the start breadth first, tries the
+neighbours in `khaoz_tiles_direction` order and asks `can_step` for every move. The planes on the start and the goals
+are ignored.
+
+- A single search stops when it discovers the goal, in the middle of a level. An unreached goal gives a partial walk to
+  the reached tile with the least squared distance to it, then the shortest walk, then the lowest Z and X. The start
+  counts as reached. The squared distance keeps all 65 bits.
+- An ordered search decides between levels, and once before the first expansion. The shortest walk wins, then the
+  lowest index. It gives no partial walk.
+- The radius is checked first, then the window edges, then the size. The size only matters to a search that tests a
+  move. A start on its goal, an empty list and a list that holds the start accept any size.
+
+The caller lends a `path_workspace` of four separate arrays. The distances, the parent directions and the queue need
+one element per window cell, and an ordered list needs one goal cell per goal. A start on its single goal and an empty
+list need no element. `path_requirements` receives all four counts, both when the search runs and when the scratch is
+too short. A failed argument is an outcome and clears them. A list with more goals than a signed 32-bit index can name
+returns `KHAOZ_ERROR_INVALID_ARGUMENT`. None of these refusals changes the arrays or the active search, so an earlier
+result can still be read.
+
+Each completed search has an id that the process issues once, and the workspace keeps its own copy of the window, the
+endpoint and the length under that id. A search that finds no id left returns `KHAOZ_ERROR_UNSUPPORTED` and leaves the
+workspace as it was. `read_path` checks a result against that copy and writes no step before every check has passed:
+
+| Gap, in this order | Status |
+| --- | --- |
+| The id is zero or not the active one | `KHAOZ_ERROR_STALE_HANDLE` |
+| The result differs from the active record, the record describes no valid window or the arrays no longer cover it | `KHAOZ_ERROR_INVALID_ARGUMENT` |
+| The output is shorter than the walk | `KHAOZ_ERROR_INSUFFICIENT_CAPACITY` |
+| A parent is no direction or lies outside the window, a distance does not fall by one, or the walk misses the start | `KHAOZ_ERROR_INVALID_ARGUMENT` |
+
+The kernel expects arrays, goals and records that share no storage. Its caller settles that first, along with the
+exclusive use of the workspace.
 
 Input failures without a world reason use `khaoz_tiles_input_failure` in the input contract
 family. An inner cause is one length-prefixed row containing a byte for JSON (1), foliage (2),

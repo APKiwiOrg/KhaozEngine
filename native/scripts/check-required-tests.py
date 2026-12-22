@@ -24,7 +24,7 @@ TILE_FAMILIES = (
     "Unload", "Delete", "Reload", "Coordinates", "Ground", "Collision", "Pathfinder", "Placement", "Walk", "Boxes",
     "Water", "Clearance", "Channels",
 )
-TILE_ACTIVE = (1, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17)
+TILE_ACTIVE = (1, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17, 18)
 TILE_RESIDENCY = (11, 12, 13, 14)
 # Opcode, first step, last step, then the executing sides in order.
 TILE_COMMON = (
@@ -64,6 +64,7 @@ TILE_LANDED = (
     (15200, 15207),
     (16001, 16008),
     (16100, 16114),
+    (17001, 17012),
 )
 TILE_COMPANIONS = {
     "managed": {
@@ -126,6 +127,7 @@ TILE_COMPANIONS = {
         "drawn": "TilesDrawn",
         "map": "TilesMapAbi",
         "movement": "TilesMovement",
+        "path": "TilesPath",
     },
 }
 TILE_REPLAY_INPUTS = ("nativeInput", "liveCanonical", "liveInput")

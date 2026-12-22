@@ -361,6 +361,22 @@ public sealed class TileOracleGeneration
                     "ArgumentOutOfRangeException -> fields 900 and 901, EdgeFlag message left out",
                 },
             },
+            pathOracle = new
+            {
+                sources = SourceInventory.Sources.Where(pin => SourceInventory.MovementSources.Contains(pin) ||
+                    SourceInventory.CollisionSources.Contains(pin) ||
+                    pin.Path.EndsWith("/TilePathfinder.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileCoords.cs", StringComparison.Ordinal))
+                    .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+                substitutions = new[]
+                {
+                    "Command payload -> u32 operation, i32 plane count, counted queries, then the mapOracle patches",
+                    "TileCollisionMap and CanStep -> the frozen copies in mapOracle and movementOracle",
+                    "TileCoord -> Tile, TilePath -> Found, SearchWindow -> Window with new arrays, List.Reverse -> a reversed copy",
+                    "TilePathfinderScratch -> Counters with the deltas of one search, null map, goals and tiles refusals left out",
+                    "ArgumentOutOfRangeException -> fields 900 and 901, its value and message left out",
+                },
+            },
             publicationContract = new
             {
                 sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||
@@ -447,6 +463,7 @@ public sealed class TileOracleGeneration
                     drawn = "TilesDrawn",
                     map = "TilesMapAbi",
                     movement = "TilesMovement",
+                    path = "TilesPath",
                 },
             },
             residencyCanonical = new[] { ResidencyOracle.Canonical(1), ResidencyOracle.Canonical(9) },

@@ -135,6 +135,8 @@ public sealed class FrameViewConsumerSweepTests
         new("Scene3D.NativePointLights.cs", "grid.TryPrepare(", 1,
             @"^(?=.*\braster\b)(?=.*" + Snapshot + @"\.Projection\b)", @"\bdisplayVp\b",
             "the native cluster split inputs use the raster matrix and the unjittered projection kind"),
+        new("Scene3D.NativeGroundDecals.cs", "return new(", 1, Snapshot + @"\.JitteredViewProjection\b", RasterForbidden,
+            "native blob and ground decals unproject with the jittered raster matrix they are drawn with"),
         new(ManagedRecorder, "_model.SetFrameUniforms(", 1, @"\bvp\b", RasterForbidden,
             "the frame block the model, splat, tile ground, foliage and skinned pipelines rasterise with"),
         new(ManagedRecorder, "RecordWaterCausticsAndLightClusters(", 1, @"\bvp\b", RasterForbidden,

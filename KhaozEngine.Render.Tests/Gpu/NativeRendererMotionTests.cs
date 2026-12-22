@@ -158,14 +158,14 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
                         {
                             scene.DebugView = SceneDebugView.None;
                             Draw(7, -1);
-                            if (middle == "refused") scene.DebugView = SceneDebugView.History;
+                            if (middle == "refused") scene.DrawBillboard(Vector3.Zero, 1f, Color.White);
                         }
                         if (prepare)
                         {
                             scene.PrepareFrame(width, height);
                             if (middle is "refused" or "skinned" && scene.LastFrameRenderer == RendererKind.Native)
                                 Refuse(device, scene, width, height,
-                                    middle == "refused" ? NativeRendererFeature.DebugView : NativeRendererFeature.Skinning);
+                                    middle == "refused" ? NativeRendererFeature.DisplayBillboards : NativeRendererFeature.Skinning);
                         }
                         if (middle == "late")
                         {
@@ -533,7 +533,7 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
         public event Action? Completed { add { } remove { } }
     }
 
-    internal static void Compare(Scene3D managed, Scene3D native, RecordingGpuCommandList trace)
+    internal static void CompareState(Scene3D managed, Scene3D native)
     {
         Assert.Equal(managed.LastTemporalDiagnostics, native.LastTemporalDiagnostics);
         khaoz_render_temporal_diagnostics state = default;
@@ -553,9 +553,6 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
         Assert.Equal(managed.FrameImageForTests[..64].ToArray(), ModelMatrix(native));
         Assert.Equal(managed.TemporalHistoryDetailInEffect, native.TemporalHistoryDetailInEffect);
         Assert.Equal(managed.TemporalHistoryDetailFallback, native.TemporalHistoryDetailFallback);
-        CompareUpload(KHAOZ_RENDER_IMAGE_MOTION_FRAME, managed.MotionResourcesForTests?.FrameBuffer);
-        CompareUpload(KHAOZ_RENDER_IMAGE_MOTION_SLOTS, managed.MotionResourcesForTests?.SlotBuffer);
-        CompareUpload(KHAOZ_RENDER_IMAGE_MOTION_TRANSFORMS, managed.MotionResourcesForTests?.PreviousTransforms);
 
         static byte[] ModelMatrix(Scene3D scene)
         {
@@ -563,6 +560,14 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
             Assert.Equal(image.Length, scene.CopyNativePackedImage(KHAOZ_RENDER_IMAGE_MODEL_FRAME, image));
             return image[..64];
         }
+    }
+
+    internal static void Compare(Scene3D managed, Scene3D native, RecordingGpuCommandList trace)
+    {
+        CompareState(managed, native);
+        CompareUpload(KHAOZ_RENDER_IMAGE_MOTION_FRAME, managed.MotionResourcesForTests?.FrameBuffer);
+        CompareUpload(KHAOZ_RENDER_IMAGE_MOTION_SLOTS, managed.MotionResourcesForTests?.SlotBuffer);
+        CompareUpload(KHAOZ_RENDER_IMAGE_MOTION_TRANSFORMS, managed.MotionResourcesForTests?.PreviousTransforms);
 
         void CompareUpload(khaoz_render_image_kind kind, object? buffer)
         {

@@ -69,7 +69,15 @@ camera history intact. Eligible draws still supply the previous transforms at th
 even if motion turned off after submission. A view fixes the frame's temporal request for later
 draws only once it records, as the managed renderer fixes it at its first render. A successful
 motion-off record releases the GPU motion buffers. The motion view needs no resolve history textures.
-Temporal anti-aliasing and the other debug views still raise `FeatureUnported` at record.
+
+`AntiAliasing.Temporal` resolves natively with `Post.Temporal.HistoryDetail = TemporalHistoryDetail.Display`,
+at every `Post.Temporal.Upscale` preset and with sharpening and the material mip bias. The default detail
+is `Fine`, which is not native yet, so default temporal settings still raise `FeatureUnported` with
+`Temporal` at record wherever Fine is in effect. The native renderer never swaps in Display on its own.
+`RequestTemporalCounts()` before a resolving frame raises the same refusal, and the `History`,
+`Disocclusion`, `Reactive` and `Shimmer` views raise `DebugView`. A dropped, refused or throwing view
+leaves the resolved history, its jitter and `LastTemporalDiagnostics` as the last recorded frame left
+them. A later view of a resolving frame draws unresolved and changes none of them.
 Create, prepare, record and dispose the native scene on the same thread. The host owns the device,
 command list, framebuffer and submission. If managed draws follow on the same list, rebind the
 framebuffer, pipeline, buffers and resource sets. On the C++ Metal candidate, the first scissored
@@ -110,6 +118,8 @@ direction. Fog samples the directional key-shadow atlas when aerial shadow
 samples are enabled. `Scene3D.LastShadowPassDiagnostics` reports the directional
 atlas decision and workload on either renderer. HDR orders bloom, tonemap with optional display colour grade,
 palette with optional dither, edges and FXAA. LDR orders palette, edges, bloom and FXAA.
+On a resolving frame the edges are drawn ahead of the resolve instead, and sharpening follows the
+tonemap in HDR and precedes the palette in LDR.
 The native path supports scene MSAA and supersampling. FXAA can run after MSAA or replace an
 unsupported MSAA request. The final post source generates mips before the blit when mip-filtered
 downscale is active. With queued `DrawDistortion` sprites the renderer accumulates a depth-faded
@@ -117,8 +127,8 @@ offset field and applies it before the other post filters on either route. The f
 internal dimensions at Full quality and a quarter at Reduced, rounded down to at least one texel.
 Display lines draw over the blit. An active `ScreenTransition` covers the lines and the post image.
 `FrozenCrossfade` captures the previous resolved scene before post on activation, even at zero
-cover. Starting without a resolved source uses black at the same cover. Changing bloom,
-MSAA sample count, mip allocation, internal size, HDR format or the motion attachment of temporal
+cover. Starting without a resolved source uses black at the same cover. Changing bloom
+while the frame does not resolve, MSAA sample count, mip allocation, internal size, HDR format or the motion attachment of temporal
 rendering (temporal anti-aliasing or the MotionVectors debug view) at activation replaces that
 source. Once captured, the snapshot survives changes to bloom, sample count, mip allocation and the
 motion attachment.

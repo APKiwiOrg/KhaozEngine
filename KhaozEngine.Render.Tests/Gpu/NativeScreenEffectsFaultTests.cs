@@ -101,6 +101,42 @@ public sealed class NativeScreenEffectsFaultTests
     }
 
     [NativeRendererFaultTheory]
+    [InlineData(TemporalUpscale.Native)]
+    [InlineData(TemporalUpscale.Performance)]
+    public void ARefusedResolveKeepsTheRecordedHistory(TemporalUpscale preset)
+    {
+        using var gpu = NativeRendererParityTests.OpenCandidate();
+        Assert.Equal(Resolve(RendererKind.Managed), Resolve(RendererKind.Native));
+
+        byte[] Resolve(RendererKind renderer)
+        {
+            using var rig = new Rig(gpu, 48, renderer);
+            var scene = rig.Scene;
+            NativeRendererResolveTests.Resolving(scene, preset);
+            scene.Post.Quality.Shadows.Mode = ShadowMode.Off;
+            scene.Post.Outline = true;
+            var stage = NativeRendererResolveTests.Stage(scene);
+            int frame = 0;
+            for (; frame < 3; frame++) rig.Record(_ => stage(frame));
+
+            // Without the outline the resolve binds the scene color, so its set is the first this record allocates.
+            scene.Post.Outline = false;
+            if (renderer == RendererKind.Managed) scene.Begin();
+            else
+            {
+                rig.RecordRefused(FailNextDescriptorAllocation, _ => stage(frame));
+                Assert.Equal(3, PairedResolveState.Recorded(scene)!.Value.frame_index);
+                Assert.Equal(3, scene.LastTemporalDiagnostics.FrameIndex);
+            }
+            for (; frame < 6; frame++) rig.Record(_ => stage(frame));
+            Assert.True(scene.LastTemporalDiagnostics.HistoryValid);
+            var pixels = rig.Pixels();
+            rig.Close();
+            return pixels;
+        }
+    }
+
+    [NativeRendererFaultTheory]
     [InlineData(32)]
     public void FailedFirstCaptureReleasesItsSnapshot(int extent)
     {

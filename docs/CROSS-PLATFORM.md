@@ -609,7 +609,16 @@ camera whose origin setter throws while the first view is prepared or recorded c
 and the next frame. One case checks the typed refusal of a later draw at a size that was not
 noted. Two more pairs record two views of one `Begin` into the same open command list, one with
 shadows, point lights, bloom, a second grade look, distortion and a wider second target, one with
-keyed motion and a frozen crossfade.
+keyed motion and a frozen crossfade. A third pair resolves the first view and draws a wider second one.
+The resolve pairs compare every frame of Display detail at Native, Quality and Performance on the split
+and fused entries, with the entry changing between frames and with a capped render size. They cover
+every background, blob shadows, ground decals, the HDR and LDR chains with and without outlines, and key
+shadow certificates while shadows turn off and on. State cases record, resize, drop, refuse or throw a
+later view, drop or refuse a first view, reset by size, cut, origin and HDR, and stop the resolve while
+motion continues. Each frame also compares the recorded entry, validity, certificate, sharpen, previous
+jitter and resolve uniforms with the managed renderer. Two temporal goldens run as native rows. The
+Vulkan fault suite refuses the resolve's descriptor set and checks that the next frame resolves from
+the history before it.
 The pairs check packet digests, temporal diagnostics, the raster matrix, motion uploads and display
 pixels. Native target tests check history across dropped views, refused replacements, scene HDR
 changes and detail changes, plus motion buffer retirement and reactivation. The allocation fixture

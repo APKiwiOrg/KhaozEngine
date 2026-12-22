@@ -16,7 +16,7 @@ public enum PlayerRefusal
 {
     Arguments, Manifest, Package, RuntimeFile, ManagedLoad, NativeLoad, WrongProvider, Fallback, TestLoader,
     ForcedIcd, SoftwareAdapter, HostedProfile, Startup, MissingRoom, MissingCapture, CaptureFailed,
-    MissingPresent, DisplayTransition, DeviceLoss, Validation, Close, Platform, FeatureFloor, SceneContent,
+    MissingPresent, DisplayTransition, DeviceLoss, Validation, Close, Platform, FeatureFloor, SceneContent, WindowHost,
 }
 
 public sealed class PlayerException(PlayerRefusal reason, string subject) : InvalidOperationException(subject)

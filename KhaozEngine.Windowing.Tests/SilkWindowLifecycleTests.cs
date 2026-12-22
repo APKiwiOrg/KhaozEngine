@@ -243,6 +243,30 @@ public sealed class SilkWindowLifecycleTests
         Assert.Equal((480, 360), (window.WindowWidth, window.WindowHeight));
     }
 
+    [Theory]
+    [InlineData(WindowState.Normal, WindowBorder.Resizable)]
+    [InlineData(WindowState.Normal, WindowBorder.Hidden)]
+    [InlineData(WindowState.Minimized, WindowBorder.Resizable)]
+    [InlineData(WindowState.Maximized, WindowBorder.Resizable)]
+    [InlineData(WindowState.Fullscreen, WindowBorder.Hidden)]
+    public void HostStateKeepsTheNamesSilkGives(WindowState state, WindowBorder border)
+    {
+        using var window = new Host { State = state, Border = border }.Open();
+
+        Assert.Equal((state.ToString(), border.ToString()), (window.HostState.State.ToString(), window.HostState.Border.ToString()));
+    }
+
+    [Fact]
+    public void AttachedMonitorIsTheOneSilkNames()
+    {
+        var host = new Host();
+        using var window = host.Open();
+        Assert.Null(window.AttachedMonitorBounds);
+
+        host.Monitor = CallbackProxy.Create<IMonitor>((_, _) => new Rectangle<int>(-1920, 40, 1920, 1080));
+        Assert.Equal((-1920, 40, 1920, 1080), window.AttachedMonitorBounds);
+    }
+
     sealed class Host : IGpuDevice, IGpuCloseDrain
     {
         bool _closing;
@@ -267,6 +291,8 @@ public sealed class SilkWindowLifecycleTests
         internal bool RefreshDuringEvents { get; init; }
         internal bool RefreshReturned { get; private set; }
         internal WindowState State { get; set; }
+        internal WindowBorder Border { get; init; }
+        internal IMonitor? Monitor { get; set; }
         internal Exception? GpuCloseFailure { get; set; }
         internal Exception? DrainFailure { get; init; }
         internal bool CanDrain { get; set; }
@@ -296,6 +322,8 @@ public sealed class SilkWindowLifecycleTests
                 case "get_Size": return new Vector2D<int>(480, 360);
                 case "get_FramebufferSize": return Visible ? new Vector2D<int>(960, 720) : default(Vector2D<int>);
                 case "get_WindowState": return State;
+                case "get_WindowBorder": return Border;
+                case "get_Monitor": return Monitor;
                 case "set_WindowState": State = (WindowState)args[0]!; return null;
                 case "set_IsVisible":
                     bool visible = (bool)args[0]!;

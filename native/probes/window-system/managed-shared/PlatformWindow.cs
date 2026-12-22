@@ -3,7 +3,7 @@ using KhaozEngine.Native.Interop;
 using KhaozEngine.Windowing;
 using static KhaozEngine.Native.Interop.KhaozNative;
 
-namespace KhaozEngine.Probes.VulkanWindow;
+namespace KhaozEngine.Probes.WindowSystem;
 
 /// <summary>Reads and drives the engine's SDL window through its platform token.</summary>
 static unsafe class PlatformWindow

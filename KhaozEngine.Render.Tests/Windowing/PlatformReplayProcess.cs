@@ -72,6 +72,7 @@ internal static class PlatformReplayProcess
             case "fullscreen-refused-display": AppWindowDisposalTests.ReplayRefusedDisplay(); break;
             case "fullscreen-reentry": AppWindowDisposalTests.ReplayReentrantControl(); break;
             case "fullscreen-engine": AppWindowDisposalTests.ReplayEngineFullscreen(); break;
+            case "host-state": AppWindowDisposalTests.ReplayHostState(); break;
             case "disposal": AppWindowDisposalTests.ReplayNativeDisposal(); break;
             case "disposal-close-retry": AppWindowDisposalTests.ReplayNativeGpuClose(inconclusive: true); break;
             case "disposal-close-failure": AppWindowDisposalTests.ReplayNativeGpuClose(inconclusive: false); break;

@@ -200,6 +200,7 @@ public sealed partial class AppWindow
         {
             CheckNative(khaoz_platform_window_set_bordered(NativeWindow, bordered ? 1u : 0u, &result),
                 result, "set window border");
+            _nativeBorder = bordered ? WindowBorderTarget.Resizable : WindowBorderTarget.Hidden;
         }
         finally { RefreshNativeFullscreen(); }
     }

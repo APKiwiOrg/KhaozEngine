@@ -124,7 +124,7 @@ class ShowcaseEvidenceTests(unittest.TestCase):
             check_activity(report, self.root, True)
         self.assertEqual("CAPTURE_HASH", error.exception.reason)
 
-    def test_receipt_binds_the_launch_and_runtime_to_the_distributed_player(self):
+    def distributed(self):
         player = self.root / "player"
         player.mkdir()
         for name in ("khaoz_native.dll", "clrjit.dll", "coreclr.dll", "inventory.json", "native.nupkg"):
@@ -139,20 +139,42 @@ class ShowcaseEvidenceTests(unittest.TestCase):
         player_hash = sha256(player / "player.json")
         self.startup["started"]["nativeModule"].update(path=r"C:\player\khaoz_native.dll", sha256=files[contract["native"]])
         report = self.activity(True) | dict(schema=1, profile="hosted-lavapipe", launch="abc", rid="win-x64",
+            windowHost="silk", windowRoute="borrowed-handles",
             runtime=".NET 10.0.16", windowsBuild="10.0.26100", playerSha256=player_hash, bundle=contract,
             loaded=contract["managed"], runtimeModules={name: files[name] for name in ("coreclr.dll", "clrjit.dll")},
             startup=self.startup, windowsVulkan=self.images, playerPath=r"C:\player\KhaozEngine.Showcase.exe")
         path = self.root / "showcase.json"
-        path.write_text(json.dumps(report))
 
-        def check():
-            check_receipt(path, player, player_hash, hosted=True, images=self.images, launch="abc")
+        def check(changed, host="silk"):
+            path.write_text(json.dumps(changed))
+            check_receipt(path, player, player_hash, host=host, hosted=True, images=self.images, launch="abc")
 
-        check()
+        return report, check
+
+    def test_receipt_binds_the_launch_and_runtime_to_the_distributed_player(self):
+        report, check = self.distributed()
+        check(report)
         for key, value in (("launch", "previous"), ("loaded", {}), ("runtimeModules", {}), ("playerSha256", "a" * 64)):
-            path.write_text(json.dumps(report | {key: value}))
             with self.subTest(key=key), self.assertRaises(CellRefusal):
-                check()
+                check(report | {key: value})
+
+    def test_receipt_names_the_expected_window_host_on_that_hosts_route(self):
+        report, check = self.distributed()
+        routes = {"silk": "borrowed-handles", "sdl": "platform-window"}
+        for host, other in (("silk", "sdl"), ("sdl", "silk")):
+            control = report | dict(windowHost=host, windowRoute=routes[host])
+            check(control, host)
+            for reason, changed in (
+                ("WINDOW_HOST", {key: value for key, value in control.items() if key != "windowHost"}),
+                ("WINDOW_HOST", control | dict(windowHost=None)),
+                ("WINDOW_HOST", report | dict(windowHost=other, windowRoute=routes[other])),
+                ("WINDOW_ROUTE", {key: value for key, value in control.items() if key != "windowRoute"}),
+                ("WINDOW_ROUTE", control | dict(windowRoute=routes[other])),
+            ):
+                with self.subTest(host=host, reason=reason, window=changed.get("windowHost")):
+                    with self.assertRaises(CellRefusal) as error:
+                        check(changed, host)
+                    self.assertEqual(reason, error.exception.reason)
 
     def test_hardware_captures_need_distinct_files_even_when_the_pixels_match(self):
         report = self.activity()

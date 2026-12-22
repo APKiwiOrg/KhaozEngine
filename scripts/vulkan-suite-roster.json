@@ -952,6 +952,7 @@
         "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_disposal_reports_gpu_close_outcome_and_retains_only_pending_windows",
         "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_disposal_retries_the_drain_before_releasing_window_resources",
         "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_fullscreen_reports_actual_mode_and_restores_geometry",
+        "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_host_state_names_what_the_window_shows",
         "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_loop_services_input_while_minimized_and_resizes_before_rendering_again",
         "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_startup_refusal_names_only_library_failures",
         "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Shipping_native_provider_refuses_presentation_on_the_offscreen_driver",

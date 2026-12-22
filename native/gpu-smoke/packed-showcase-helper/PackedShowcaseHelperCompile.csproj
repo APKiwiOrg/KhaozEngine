@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../qualification/*.cs;../startup/PackedWindowsVulkan.cs;../../../scripts/packed-showcase/*.cs" />
+    <Compile Include="../../probes/window-system/managed-shared/PlatformWindow.cs;../../probes/window-system/managed-shared/WindowRoute.cs" />
     <ProjectReference Include="../../../KhaozEngine.Windowing/KhaozEngine.Windowing.csproj" />
     <ProjectReference Include="../../../KhaozEngine.Gpu.Vulkan/KhaozEngine.Gpu.Vulkan.csproj" />
     <ProjectReference Include="../../../KhaozEngine.Gpu.Metal/KhaozEngine.Gpu.Metal.csproj" />

@@ -42,15 +42,25 @@ try {
                 if (-not $result.LoaderObserved) { return }
                 $cell = @("$PSScriptRoot/run-packed-gpu-cell.py", $env:KE_PACKED_FEED,
                     (Join-Path $env:KE_PACKED_FEED 'manifest.json'), 'win-x64', 'jit', '--work', $work, '--window', $profile)
+                $runs = @(@{ Command = $cell; Log = 'window.log' })
                 if ($Showcase) {
-                    $cell = @("$PSScriptRoot/run-packed-gpu-showcase.py", 'hosted', '--work', $work,
-                        '--feed', $env:KE_PACKED_FEED, '--manifest-sha256', $env:KE_PACKED_MANIFEST)
+                    $player = @("$PSScriptRoot/run-packed-gpu-showcase.py", 'hosted', '--work', $work,
+                        '--feed', $env:KE_PACKED_FEED, '--manifest-sha256', $env:KE_PACKED_MANIFEST, '--host')
+                    $runs = @(@{ Command = $player + 'silk'; Log = 'window.log' }
+                              @{ Command = $player + 'sdl'; Log = 'window-sdl.log' })
                 }
-                python -B @cell
-                $result.Exit = $LASTEXITCODE
-                $log = Join-Path $work 'evidence/window.log'
-                $result.ManifestObserved = (Test-Path -LiteralPath $log) -and
-                    (Test-DriverManifest (Get-Content -LiteralPath $log -Raw) $manifest)
+                $result.Exit = 0
+                $result.ManifestObserved = $true
+                foreach ($run in $runs) {
+                    $command = $run.Command
+                    python -B @command
+                    if ($LASTEXITCODE -ne 0) { $result.Exit = $LASTEXITCODE }
+                    $log = Join-Path $work "evidence/$($run.Log)"
+                    if (-not ((Test-Path -LiteralPath $log) -and
+                            (Test-DriverManifest (Get-Content -LiteralPath $log -Raw) $manifest))) {
+                        $result.ManifestObserved = $false
+                    }
+                }
             }
         }
         $result.Profile = $profile

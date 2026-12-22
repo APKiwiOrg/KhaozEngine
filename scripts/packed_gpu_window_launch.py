@@ -6,6 +6,7 @@ import re
 from uuid import uuid4
 
 from packed_gpu_assets import CellRefusal, read_json, require, sha256
+from packed_gpu_window import WINDOW_HOSTS
 
 
 def session_id():
@@ -56,9 +57,9 @@ def manifest_image(path, section):
         raise CellRefusal("VULKAN_PROFILE", manifest=str(path), library=library) from error
 
 
-def window_launch_env(profile, env, upstream):
+def window_launch_env(profile, env, upstream, host="silk"):
     launch = uuid4().hex
-    env.update(KE_WINDOW_PROVIDER="silk", KE_PACKED_WINDOW_LAUNCH=launch)
+    env.update(KE_WINDOW_PROVIDER=WINDOW_HOSTS[host], KE_PACKED_WINDOW_LAUNCH=launch)
     expected = dict(launch=launch, sessionId=session_id(), sessionType=None, display=None,
                     waylandDisplay=None, waylandRuntime=None, waylandSocket=None, icdManifest=None)
     if profile.kind == "Cocoa":

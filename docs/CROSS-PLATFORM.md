@@ -596,10 +596,11 @@ a resize refused at its first image or at its post binding, on a retry at the ne
 return to the old one.
 The MotionVectors pairs check each frame of keyed rigid movement, camera travel, cuts, origin
 rebasing, resize, a repeated render and temporal off and on. The skipped-view cases compare
-unprepared, dropped and refused submissions, including motion changes between draw and prepare
-and a keyed draw made after a dropped view. A further pair makes the first preparation throw
-and checks that its retry applies one camera cut. The dropped-grade cases drop a second view with HDR
-off or another look and check that the next view keeps the recorded key and atlas.
+unprepared, dropped and refused submissions, including motion changes between draw and prepare,
+a keyed draw made after a dropped view and a refused keyed skinned draw. A further pair makes the
+first preparation throw and checks that its retry applies one camera cut. The dropped-grade cases
+drop a second view with HDR off or another look and check that the next view keeps the recorded key
+and atlas.
 The later-view cases note a second viewport and then drop, refuse, throw or record its draw. They
 check the camera aspect, picking, render origin and frame view, and compare the recorded repeat's
 own packet and image after a camera and queue change made between `PrepareFrame` and the draw.

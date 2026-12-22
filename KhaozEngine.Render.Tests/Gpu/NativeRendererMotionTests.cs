@@ -123,6 +123,7 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
     [InlineData("disabled")]
     [InlineData("refused")]
     [InlineData("late")]
+    [InlineData("skinned")]
     public void PreviousMotionFollowsSubmissionAcrossASkippedView(string middle)
     {
         using var gpu = OpenCandidate();
@@ -144,11 +145,15 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
                 scene.Camera.OrthoSize = 8;
                 scene.DebugView = SceneDebugView.MotionVectors;
                 var mesh = scene.LoadMesh(MeshPrimitives.Box());
+                var tube = SkinnedMeshBuilder.BuildTube(.22f, 1.5f, 6, 4, 3, Axis.Y);
+                var skinned = scene.LoadSkinnedMesh(tube);
                 return frame =>
                 {
                     if (frame == 1)
                     {
                         Draw(5, 1);
+                        if (middle == "skinned")
+                            scene.DrawSkinned(new SkinnedInstanceDraw(skinned, Matrix4x4.Identity) { Motion = MotionKey.From(9) }, tube.RestPose);
                         if (middle is "disabled" or "refused")
                         {
                             scene.DebugView = SceneDebugView.None;
@@ -158,8 +163,9 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
                         if (prepare)
                         {
                             scene.PrepareFrame(width, height);
-                            if (middle == "refused" && scene.LastFrameRenderer == RendererKind.Native)
-                                Refuse(device, scene, width, height, NativeRendererFeature.DebugView);
+                            if (middle is "refused" or "skinned" && scene.LastFrameRenderer == RendererKind.Native)
+                                Refuse(device, scene, width, height,
+                                    middle == "refused" ? NativeRendererFeature.DebugView : NativeRendererFeature.Skinning);
                         }
                         if (middle == "late")
                         {
@@ -179,6 +185,7 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
                 compareUploads: (managed, native, trace) =>
                 {
                     Compare(managed, native, trace);
+                    Assert.Null(native.MotionHistoryForTests);
                     if (native.LastTemporalDiagnostics.FrameIndex != 3) return;
                     Assert.True(native.LastTemporalDiagnostics.HistoryValid);
                     Span<byte> table = stackalloc byte[64];

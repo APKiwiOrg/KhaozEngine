@@ -122,7 +122,7 @@ P4_MOTION_CASES = {
     for scene in ("rigid", "camera", "cut", "rebase", "resize", "repeat", "toggle")
 } | {
     f'KhaozEngine.Tests.Gpu.NativeRendererMotionTests.PreviousMotionFollowsSubmissionAcrossASkippedView(middle: "{middle}")'
-    for middle in ("active", "disabled", "refused", "late")
+    for middle in ("active", "disabled", "refused", "late", "skinned")
 } | {
     f'KhaozEngine.Tests.Gpu.NativeRendererMotionTests.DroppedSecondViewLeavesTheRecordedGradeLook(dropped: "{dropped}")'
     for dropped in ("hdr-off", "replaced", "restored", "refused")

@@ -15,6 +15,7 @@ public sealed class NativeScreenEffectsFaultTests
 {
     private const byte ObserveSetupTexture = 55;
     private const byte FailNextImageCreation = 75;
+    private const byte FailNextBufferCreation = 76;
     private const byte FailNextDescriptorAllocation = 106;
     private const byte FailFourthDescriptorAllocation = 109;
 
@@ -75,6 +76,27 @@ public sealed class NativeScreenEffectsFaultTests
         rig.RecordRefused(withdrawalFault);
         rig.Record(Lens(DistortionQuality.Full), FailNextDescriptorAllocation);
         Assert.Equal(lens, rig.Pixels());
+        rig.Close();
+    }
+
+    [NativeRendererFaultTheory]
+    [InlineData(FailNextBufferCreation)]
+    [InlineData(FailNextDescriptorAllocation)]
+    public void RefusedDecalGrowthKeepsTheRecordedStream(byte fault)
+    {
+        using var gpu = NativeRendererParityTests.OpenCandidate();
+        using var rig = new Rig(gpu, 32);
+        rig.Record(Decals(2));
+        var recorded = rig.Pixels();
+        Assert.True(recorded[16 * 33 * 4] > 200);
+
+        rig.Scene.Post.Hdr.Enabled = fault == FailNextDescriptorAllocation;
+        rig.RecordRefused(fault, Decals(20));
+        rig.Scene.Post.Hdr.Enabled = false;
+        rig.Record(Decals(2), FailNextBufferCreation);
+        // The repeat allocated nothing and the refused growth was dropped, so the next growth meets the armed fault.
+        rig.RecordRefused(draw: Decals(20));
+        Assert.Equal(recorded, rig.Pixels());
         rig.Close();
     }
 
@@ -143,6 +165,16 @@ public sealed class NativeScreenEffectsFaultTests
             return pixels;
         }
     }
+
+    static Action<Scene3D> Decals(int count) => scene =>
+    {
+        for (int i = 0; i < count; i++)
+            scene.DrawGroundDecal(new GroundDecal
+            {
+                Center = scene.Camera.Target, Size = new(1f, 0f, 0f, 0f), FillColor = Color.White, FillFraction = 1f,
+                EdgeThickness = .05f, VoidFallback = true,
+            });
+    };
 
     static Action<Scene3D> Lens(DistortionQuality quality) => scene =>
     {

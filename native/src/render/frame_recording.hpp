@@ -1,6 +1,7 @@
 #pragma once
 
 #include "recording_pass.hpp"
+#include "temporal_history.hpp"
 
 namespace khaoz::render {
 
@@ -31,6 +32,7 @@ class frame_recording {
     frame_outputs outputs_;
     frame_pipeline_cache pipelines_;
     frame_target_cache targets_;
+    temporal_history history_;
     directional_shadow_pass* shadows_{};
     atmosphere_pass* atmosphere_{};
     point_shadow_pass* point_shadows_{};

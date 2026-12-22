@@ -1,11 +1,13 @@
 #pragma once
 
 #include "environment_images.hpp"
+#include "ground_decal_images.hpp"
 #include "khaoz/khaoz_render.h"
 #include "point_light_images.hpp"
 #include "post_filter_images.hpp"
 #include "rigid_material_image.hpp"
 #include "screen_effect_images.hpp"
+#include "temporal_state.hpp"
 
 #include <array>
 #include <cstddef>
@@ -57,12 +59,13 @@ class packed_rigid_instances {
   public:
     void reserve(uint32_t count);
     void pack(std::span<const std::byte> records, const khaoz_render_frame_view& view, mesh_material_lookup lookup,
-              bool collect_shadows = false);
+              bool collect_shadows = false, bool collect_motion = false);
 
     std::vector<rigid_run> runs;
     std::vector<rigid_material_image> materials;
     std::vector<rigid_image> images;
     std::vector<uint8_t> main_pass;
+    std::vector<uint64_t> motion_keys;
     std::vector<rigid_shadow_source> shadow_sources;
     uint32_t culled_count{};
     uint32_t shadow_only_count{};
@@ -77,10 +80,13 @@ struct packed_frame_images {
     std::array<float, 384> model{};
     point_light_images point_lights;
     packed_rigid_instances rigid;
+    motion_images motion;
+    bool has_motion{};
     post_filter_images filters;
     environment_images environment;
     distortion_images distortion;
     transition_image transition;
+    ground_decal_images decals;
     std::array<float, 4> tone{};
     std::array<float, 16> edge{};
     std::array<float, 4> final{};

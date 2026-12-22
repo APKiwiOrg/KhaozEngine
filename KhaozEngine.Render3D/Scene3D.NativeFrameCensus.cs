@@ -6,8 +6,7 @@ namespace KhaozEngine.Render3D;
 
 public sealed partial class Scene3D
 {
-    ColorGradeLut? _packetGradeLook;
-    ulong _packetGradeRevision;
+    ColorGradeLut? PacketGradeLook => NativeFrameSettings.UsesColorGrade(Post) ? Post.ColorGrade.Look : null;
 
     (NativeFrameSettings Settings, NativeFrameFeatures Features) CaptureNativeFrameSettings(int width, int height)
     {
@@ -18,14 +17,7 @@ public sealed partial class Scene3D
         AddLightingFeatures(ref features);
         AddGeometryFeatures(ref features);
         AddEffectFeatures(ref features);
-        var look = NativeFrameSettings.UsesColorGrade(Post) ? Post.ColorGrade.Look : null;
-        if (!ReferenceEquals(_packetGradeLook, look))
-        {
-            if (look is not null) _packetGradeRevision++;
-            _packetGradeLook = look;
-        }
-        ulong lookKey = look is null ? 0 : _packetGradeRevision;
-        _nativeRenderer?.Assets.PrepareGradeLook(lookKey, look, _retired);
+        ulong lookKey = PacketGradeLook?.PacketKey ?? 0;
         var environment = NativeEnvironmentPacket.Capture(Post, ToRender(ActiveCamera.Eye).Y + _frameOrigin.Y);
         return (CaptureNativeFrameSettings(aa, mipDownsample, lookKey, in environment), features);
     }

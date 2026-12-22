@@ -3,6 +3,7 @@
 #include "frame_packet.hpp"
 #include "frame_pipelines.hpp"
 #include "frame_targets.hpp"
+#include "grade_request.hpp"
 #include "recorded_frame_diagnostics.hpp"
 #include "recording_slots.hpp"
 
@@ -11,6 +12,7 @@
 namespace khaoz::render {
 
 struct renderer_state;
+class temporal_history;
 
 struct pass_context {
     renderer_state& renderer;
@@ -22,8 +24,11 @@ struct pass_context {
     frame_pipeline_cache& pipelines;
     recorded_frame_diagnostics& diagnostics;
     khaoz_render_record_results result{};
+    grade_request_state grade{};
     bool grade_applied{};
     std::map<uint64_t, gfx::owned_handle<gfx::object_kind::resource_set>> directional_cutouts{};
+
+    const temporal_history* history{};
 
     [[nodiscard]] const frame_pipeline& pipeline(frame_pipeline_request request, const gfx::pipeline_desc& description,
                                                  gfx::layout_handle set_zero = {}) const;

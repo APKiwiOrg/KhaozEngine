@@ -70,6 +70,8 @@ namespace KhaozEngine.Render3D.Rendering
         // OTHER slot and each slot's unread tail stable rather than being load-bearing.
         readonly byte[] _frameImage = new byte[FrameSlotCount * (int)FrameSlotBytes];
 
+        internal IGpuBuffer FrameBuffer => _frameUbo;
+
         /// <summary>The byte offset of a pass's slot, which is what the draw binds as its dynamic offset.</summary>
         internal static uint FrameSlotOffset(FramePass pass) => (uint)pass * FrameSlotBytes;
 

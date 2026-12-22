@@ -4340,8 +4340,8 @@ scene.UnloadSharedTexture("art/hull.png");     // false when nothing was cached 
   water input then throws at recording. The water renderer reports `WaterFrameStateException` with
   `WaterFrameRefusal.OpticsInputsChangedOrUnprepared`, `Prepared`, `PreparedPlaneCount` and `ActualPlaneCount`.
   On the managed renderer, a frame with no bound water keeps the legacy late binding on either form.
-  A native scene captures its inputs at the first sized preparation, as the
-  [Render3D renderer contract describes](../KhaozEngine.Render3D/README.md#renderer-selection).
+  A native scene captures its first view at the first sized preparation of a `Begin` and each later view when
+  it is drawn, as the [Render3D renderer contract describes](../KhaozEngine.Render3D/README.md#renderer-selection).
   Every host the engine ships prepares for you, so a game needs no change. `GameApp3D` prepares with its frame size.
   `Render3DPreview.Capture` and the `Render3DSnapshot` captures call `Begin` themselves and prepare with their own
   target size, so a draw callback needs no preparation, and one that also calls `PrepareFrame` with that size is a
@@ -4365,7 +4365,7 @@ cl.Begin();
   frame's list believes is still bound and the device faults a few draws later (issue #423). With the no-argument
   form a frame that queues no water does nothing here. The viewport form always sizes the targets and opens
   `device.water.prepare`. A host that skips the call gets an exception from the water pass rather than a stale
-  ocean. A second call for one `Begin` never prepares again, so a host that prepares by hand and then hands the
+  ocean. A second call before recording keeps the same preparation, so a host that prepares by hand and then hands the
   scene to `Render3DSurface.Render` does not prepare the frame twice. On a frame with bound water a second
   viewport call first verifies that the size and targets are unchanged and throws if they moved. Queueing a draw AFTER
   preparing is the one thing that is not harmless, and the water pass throws for it.

@@ -32,6 +32,13 @@ constexpr frame_vec3 cross(frame_vec3 a, frame_vec3 b) noexcept {
     return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
 }
 
+constexpr std::size_t frame_key_bucket(uint64_t key, std::size_t mask) noexcept {
+    key ^= key >> 33U;
+    key *= UINT64_C(0xff51afd7ed558ccd);
+    key ^= key >> 33U;
+    return static_cast<std::size_t>(key) & mask;
+}
+
 constexpr float anchor_relative(int64_t anchor, float origin, float local) noexcept {
     return static_cast<float>((static_cast<double>(anchor) - static_cast<double>(origin)) + static_cast<double>(local));
 }

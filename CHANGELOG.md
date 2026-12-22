@@ -70,7 +70,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   Select it with `RendererKind` through `GameAppOptions.Renderer` or the `Render3DSurface` overload,
   or set `KE_RENDERER=native`. It records rigid meshes with albedo, normal, roughness and emissive
   maps, directional key shadows (cascades and their handoff, low sun, contact shadows and fixed capture
-  domains), clustered point lights with point shadows, directional indirect light, the starfield, solid
+  domains), blob shadows, ground decals, clustered point lights with point shadows, directional
+  indirect light, the MotionVectors debug view of keyed rigid motion, the starfield, solid
   or stylized sky background, the physical atmosphere with rigid fog and aerial key shadow taps, the
   distortion field, the HDR or LDR route with 4x MSAA resolves, supersampling and a mipped final
   source, bloom, the HDR tonemap with color grade looks, palette quantization and dither, FXAA (also
@@ -90,6 +91,13 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   the managed renderer. `Scene3D.EffectiveMaterialAnisotropy` and `Scene3D.MaterialAnisotropyFailure`
   report the material anisotropy in use and a refused change, and `NativeRendererAssetField.EmissiveFactor`
   names a refused emissive factor. Render3D references `KhaozEngine.Native` for the render and assets ABI.
+- A native scene can record several views per `Begin`, also into one open command list. Preparing the first
+  view captures the scene. For a later view `PrepareFrame(width, height)` only notes the viewport, and its
+  draw captures the scene as it stands then. A draw at any other size raises `NativeRendererException` with
+  `NativeRendererRefusal.FrameNotPrepared`. A preparation or draw that fails restores the camera aspect,
+  render origin and frame view, and a requested camera cut applies to the retry. `Scene3D.ColorGradeFailure`
+  follows recorded views only. `Scene3D.LastTemporalDiagnostics` is filled on native scenes, and
+  `Scene3D.LastFrameStats` counts their motion uploads.
 - The native render ABI adds point light, point cluster view, point shadow settings, environment and
   palette frame blocks, point cluster, point shadow, atmosphere and grade failure diagnostics, grade
   look assets with create, unpublish and atlas read exports, and the point shadow exports
@@ -99,11 +107,17 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   refused prepare keeps the last successful one. Prepare refuses too many sky discs or fog shadow taps.
 - The native render ABI also adds distortion sprite and distortion settings frame blocks, consumes the
   transition block, and packs rigid material, distortion and transition images. The environment block
-  may carry authored irradiance without a sky. Transition capture and snapshot validity follow every
-  prepared packet, and images follow successful records only. `khaoz_assets_material_desc` grows to
+  may carry authored irradiance without a sky. Transition capture and snapshot validity follow the first
+  packet prepared for a frame index. A later packet with that index takes effect when it records, and
+  images follow successful records only. `khaoz_assets_material_desc` grows to
   56 bytes with an emissive factor and normal, roughness and emissive maps, a breaking size change
   for raw callers. `alpha_cutoff` accepts any finite nonnegative value, and values above one discard
   every texel. Directional shadow cutout applies only to a material with an albedo map.
+- The native render ABI adds temporal settings, previous rigid submission, shadow blob, ground decal and
+  decal settings frame blocks and accepts the debug settings block for MotionVectors. It adds a rigid flag
+  that skips motion writes, quality flags for motion, motion visibility and the temporal resolve (which
+  still refuses), a temporal diagnostic, and packed images for motion and decals.
+  `scene_draw_count` in the record results now includes decal draws.
 - Fixed the bloom bright pass reading stale or uninitialised mips when
   `PixelPostProcessSettings.MipFilterFixedInternalDownscale` was on, in both renderers. The Render3D
   shader bundle hash changed.
@@ -165,7 +179,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 35 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 36 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)

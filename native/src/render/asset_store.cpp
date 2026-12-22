@@ -224,6 +224,11 @@ gfx::texture_handle asset_store::grade_atlas(uint64_t caller_key) const noexcept
     return look == grade_looks_.end() ? gfx::texture_handle{} : look->second.atlas.borrow();
 }
 
+resource_token asset_store::grade_look(uint64_t caller_key) const noexcept {
+    const auto lookup = grade_keys_.find(caller_key);
+    return lookup == grade_keys_.end() ? resource_token{} : lookup->second;
+}
+
 void asset_store::read_grade_atlas(resource_token token, void* pixels, uint32_t pixel_bytes) const {
     const auto look = require_entry(grade_looks_, token, KHAOZ_ASSETS_GRADE_LOOK);
     require_stream(pixels, pixel_bytes, KHAOZ_ASSETS_GRADE_ATLAS_BYTES, KHAOZ_ASSETS_PIXELS, KHAOZ_ASSETS_PIXEL_BYTES);

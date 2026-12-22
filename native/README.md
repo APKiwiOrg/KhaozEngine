@@ -341,10 +341,12 @@ a `CAMetalLayer`, a view class that overrides `makeBackingLayer` and an AppKit l
 host added a mask or a sublayer, including the layer of a view that is not a subview. The view being
 the layer's delegate is no evidence that AppKit made it, because a host can set the same delegate.
 Two cases still pass as AppKit's own and are replaced. One is a layer from `makeBackingLayer` that the
-host assigned with the view as its delegate. The other is a private layer AppKit draws view content
-into, along with anything the host put inside it. An `NSVisualEffectView` content view is refused
-once AppKit has added its material layers, because they look like host sublayers. Refused views, and
-a view that declines installation, report `KHAOZ_GPU_REASON_WINDOW_COCOA_LAYER_UNAVAILABLE`.
+host assigned with the view as its delegate. The other is a sublayer of a private AppKit class with no
+view as its delegate, along with anything the host put inside it. AppKit draws view content into such
+layers. The layer of an `NSOpenGLView` or a glass effect view looks the same once its delegate is gone.
+Some AppKit views, such as `NSVisualEffectView`, are refused as content views once AppKit has added
+layers that look like host sublayers. Refused views, and a view that declines installation, report
+`KHAOZ_GPU_REASON_WINDOW_COCOA_LAYER_UNAVAILABLE`.
 Admission-only requests check that the view restores its previous hosting state before returning the
 lease. The refusal identifies the failing Cocoa operation when a setter declines the change. A
 missing content view reports

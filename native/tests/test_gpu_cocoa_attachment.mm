@@ -5,6 +5,7 @@
 
 #import <AppKit/AppKit.h>
 #import <QuartzCore/CAMetalLayer.h>
+#import <QuartzCore/CATransaction.h>
 #import <objc/runtime.h>
 
 #include <doctest/doctest.h>
@@ -120,6 +121,8 @@ void back_with_appkit(NSWindow* window) {
                                               dequeue:YES])
         [NSApp sendEvent:event];
     [window displayIfNeeded];
+    // macOS 15 leaves a layer-backed view undrawn until the transaction commits.
+    [CATransaction flush];
     REQUIRE(has_appkit_layer(window.contentView));
 }
 

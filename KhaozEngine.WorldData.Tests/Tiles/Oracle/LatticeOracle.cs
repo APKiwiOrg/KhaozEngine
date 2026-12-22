@@ -133,7 +133,7 @@ internal static class LatticeOracle
 
     internal static float Real(in TileCommand input, ref int at) => input.Float(sizeof(uint) * at++);
 
-    private static Key Coord(in TileCommand input, ref int at)
+    internal static Key Coord(in TileCommand input, ref int at)
     {
         int rx = Next(input, ref at);
         return new(rx, Next(input, ref at));
@@ -234,7 +234,7 @@ internal static class LatticeOracle
 
     private static int PlaneHeightCm(World world) => (int)MathF.Round(world.PlaneHeight * 100f);
 
-    private static short CornerHeightCm(World world, int x, int z, int plane)
+    internal static short CornerHeightCm(World world, int x, int z, int plane)
     {
         RequirePlane(world, plane);
         if (TryResolveCorner(world, x, z, false, new Key[4], out _, out Region region, out int index, out _))
@@ -301,7 +301,7 @@ internal static class LatticeOracle
         return false;
     }
 
-    private static void RequirePlane(World world, int plane)
+    internal static void RequirePlane(World world, int plane)
     {
         if ((uint)plane >= (uint)world.PlaneCount) throw new ArgumentOutOfRangeException(nameof(plane));
     }
@@ -319,9 +319,9 @@ internal static class LatticeOracle
         return false;
     }
 
-    private static bool Same(Key left, Key right) => left.Rx == right.Rx && left.Rz == right.Rz;
+    internal static bool Same(Key left, Key right) => left.Rx == right.Rx && left.Rz == right.Rz;
 
-    private static Key Of(int worldX, int worldZ) => new(FloorDiv(worldX, Size), FloorDiv(worldZ, Size));
+    internal static Key Of(int worldX, int worldZ) => new(FloorDiv(worldX, Size), FloorDiv(worldZ, Size));
 
     private static int FloorDiv(int a, int b)
     {
@@ -330,7 +330,7 @@ internal static class LatticeOracle
         return q;
     }
 
-    private static int FloorMod(int a, int b)
+    internal static int FloorMod(int a, int b)
     {
         int m = a % b;
         return m < 0 ? m + b : m;
@@ -364,7 +364,7 @@ internal static class LatticeOracle
 
     private static uint[] Unset() => Pair(-1, -1);
 
-    private static uint[] At(int x, int z, int cm) => Pair(z * Size + x, cm);
+    internal static uint[] At(int x, int z, int cm) => Pair(z * Size + x, cm);
 
     private static uint[] Both(int x, int z, int plane) => Join(Read(Legacy, x, z, plane), Read(Strict, x, z, plane));
 
@@ -374,11 +374,11 @@ internal static class LatticeOracle
 
     private static uint[] Pair(int first, int second) => [Word(first), Word(second)];
 
-    private static uint Word(int value) => (uint)value;
+    internal static uint Word(int value) => (uint)value;
 
-    private static uint Bits(float value) => BitConverter.SingleToUInt32Bits(value);
+    internal static uint Bits(float value) => BitConverter.SingleToUInt32Bits(value);
 
-    private static uint[] Join(params uint[][] parts)
+    internal static uint[] Join(params uint[][] parts)
     {
         int length = 0;
         for (int i = 0; i < parts.Length; i++) length += parts[i].Length;
@@ -389,11 +389,14 @@ internal static class LatticeOracle
         return words;
     }
 
-    private static TileCommand Case(uint step, uint operation, uint[][] worlds, uint[] queries)
+    private static TileCommand Case(uint step, uint operation, uint[][] worlds, uint[] queries) =>
+        TileOracleInput.Coordinates(step, Payload(operation, worlds, queries));
+
+    internal static byte[] Payload(uint operation, uint[][] worlds, uint[] queries)
     {
         uint[] words = Join([operation, Word(worlds.Length)], Join(worlds), queries);
         byte[] payload = new byte[words.Length * sizeof(uint)];
         for (int i = 0; i < payload.Length; i++) payload[i] = (byte)(words[i / sizeof(uint)] >> (8 * (i % sizeof(uint))));
-        return TileOracleInput.Coordinates(step, payload);
+        return payload;
     }
 }

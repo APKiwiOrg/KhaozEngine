@@ -34,6 +34,7 @@ internal static class TileOracleDependencies
                 walker.Root(typeof(LiveOracle).FullName!, null);
                 walker.Root(typeof(CoordinatesOracle).FullName!, null);
                 walker.Root(typeof(LatticeOracle).FullName!, null);
+                walker.Root(typeof(CellsOracle).FullName!, null);
                 walker.Root(typeof(MapOracle).FullName!, null);
                 walker.Root(typeof(TileOutcomeRows).FullName!, null);
                 walker.Root(typeof(ManifestOracle.Header).FullName!, null);
@@ -214,6 +215,9 @@ internal static class TileOracleDependencies
                         return;
                     if (sourceType == typeof(LatticeOracle).FullName && genericArguments.Length == 0 &&
                         (LatticeCalls.Contains(target) || SharedDtoCalls.Contains(target)))
+                        return;
+                    if (sourceType == typeof(CellsOracle).FullName && genericArguments.Length == 0 &&
+                        (CellsCalls.Contains(target) || SharedDtoCalls.Contains(target)))
                         return;
                     if (sourceType == typeof(MapOracle).FullName && AllowedMapCall(target, genericArguments))
                         return;
@@ -507,6 +511,12 @@ internal static class TileOracleDependencies
         "System.Runtime:System.MathF::Round(System.Single)->System.Single",
         "System.Runtime:System.MathF::Floor(System.Single)->System.Single",
         "System.Runtime:System.Math::Clamp(System.Int32,System.Int32,System.Int32)->System.Int32",
+        "System.Runtime:System.ArgumentOutOfRangeException::.ctor(System.String)->System.Void",
+    };
+
+    private static readonly HashSet<string> CellsCalls = new(StringComparer.Ordinal)
+    {
+        "System.Runtime:System.Math::Abs(System.Int32)->System.Int32",
         "System.Runtime:System.ArgumentOutOfRangeException::.ctor(System.String)->System.Void",
     };
 

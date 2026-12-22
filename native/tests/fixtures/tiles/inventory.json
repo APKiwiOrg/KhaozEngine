@@ -7152,7 +7152,7 @@
       "step": 16300,
       "opcode": 17,
       "operation": "rebake-collision",
-      "case": "0x3-on-plane-0-8x0-on-plane-2-minus-4x2-on-plane-minus-1-and-1x0-at-the-signed-minimums-on-plane-0-of-a-map-with-a-custom-flag-on-clear-plane-0-and-blocked-plane-1-beside-a-region-the-world-lacks-with-clear-plane-0-and-0x0100-on-plane-1-then-0x0-on-plane-3-of-a-map-with-3-planes-and-no-region-then-one-tile-on-plane-1-of-the-first-map-away-from-every-region-in-a-world-of-two-soil-planes-with-a-1x1-solid-beside-the-custom-flag-and-with-a-second-soil-region-that-both-maps-lack",
+      "case": "0x3-on-plane-0-8x0-on-plane-2-minus-4x2-on-plane-minus-1-and-1x0-at-the-signed-minimums-on-plane-0-of-a-map-with-0x8002-on-one-tile-of-clear-plane-0-and-blocked-plane-1-beside-a-region-the-world-lacks-with-clear-plane-0-and-0x0100-on-plane-1-then-0x0-on-plane-3-of-a-map-with-3-planes-and-no-region-then-one-tile-on-plane-1-of-the-first-map-away-from-every-region-in-a-world-of-two-soil-regions-of-two-planes-the-first-with-a-1x1-solid-on-plane-0-beside-the-0x8002-tile-and-the-second-absent-from-both-maps",
       "pair": "-",
       "phase": "control",
       "executingSides": [
@@ -7180,7 +7180,7 @@
       "step": 16302,
       "opcode": 17,
       "operation": "rebake-collision",
-      "case": "one-tile-on-plane-0-one-tile-from-a-region-seam-of-two-soil-planes-over-a-map-with-no-object-yet-and-custom-flags-on-plane-0-on-a-bare-cleared-tile-under-a-4x1-solid-from-over-the-seam-on-a-cleared-tile-and-on-one-outside-beside-that-solid-under-a-1x1-solid-next-to-the-cleared-tiles-and-far-off-and-on-plane-1-over-the-seam-and-at-the-tile-itself-under-a-1x1-solid-of-that-plane-in-a-world-that-also-has-a-1x1-solid-two-columns-outside-and-a-wall-on-a-cleared-tile-then-over-the-full-bake-of-that-world-with-its-regions-in-the-other-order",
+      "case": "one-tile-on-plane-0-one-tile-from-a-region-seam-of-two-soil-planes-over-a-map-with-the-west-region-first-and-no-object-yet-with-a-corner-flag-on-a-bare-cleared-tile-and-custom-flags-on-plane-0-under-a-4x1-solid-from-over-the-seam-on-a-cleared-tile-and-on-one-outside-beside-that-solid-under-a-1x1-solid-next-to-the-cleared-tiles-and-far-off-and-on-plane-1-over-the-seam-and-at-the-tile-itself-under-a-1x1-solid-of-that-plane-in-a-world-with-the-east-region-first-that-also-has-a-1x1-solid-two-columns-and-one-row-outside-and-a-wall-on-a-cleared-tile-then-over-the-full-bake-of-that-world-in-its-own-region-order",
       "pair": "-",
       "phase": "control",
       "executingSides": [
@@ -7194,7 +7194,7 @@
       "step": 16303,
       "opcode": 17,
       "operation": "rebake-collision",
-      "case": "one-tile-on-plane-0-in-the-northeast-one-of-four-regions-around-a-corner-over-maps-of-a-far-region-of-the-northeast-northwest-far-southeast-and-southwest-ones-and-of-the-southeast-northwest-and-far-ones-each-with-0x0100-on-all-of-plane-0-and-0x0200-on-all-of-plane-1-in-worlds-of-those-four-of-the-far-one-and-of-the-northeast-and-southwest-ones-each-with-one-void-tile-in-the-soil-of-plane-0-and-void-on-plane-1",
+      "case": "one-tile-on-plane-0-in-the-northeast-one-of-four-regions-at-their-shared-corner-over-maps-of-a-far-region-of-the-northeast-northwest-far-southeast-and-southwest-ones-and-of-the-southeast-northwest-and-far-ones-each-with-0x0100-on-all-of-plane-0-and-0x0200-on-all-of-plane-1-in-worlds-of-the-northeast-northwest-southeast-and-southwest-ones-of-the-far-one-and-of-the-northeast-and-southwest-ones-each-with-one-void-tile-in-the-soil-of-plane-0-and-void-on-plane-1",
       "pair": "-",
       "phase": "control",
       "executingSides": [
@@ -7208,7 +7208,7 @@
       "step": 16304,
       "opcode": 17,
       "operation": "rebake-collision",
-      "case": "one-tile-at-the-west-limit-one-in-the-last-row-but-one-and-one-row-as-wide-as-the-limit-less-1-then-one-tile-on-planes-2-and-minus-1-then-on-plane-1-one-beside-a-region-without-that-plane-two-rows-before-the-end-of-650-underlay-tiles-and-one-at-that-end-then-one-on-plane-0-and-on-plane-1-of-a-region-that-lists-at-the-east-limit-an-unknown-key-on-plane-1-and-a-1x1-solid-on-plane-0-and-then-a-null-object-all-over-clear-flags-then-one-on-plane-7-of-a-soil-region-in-the-last-column-that-this-map-lacks-then-on-plane-0-there-over-a-map-of-that-region-alone-with-a-custom-flag-on-each-plane-then-one-two-tiles-short-of-the-east-limit-over-it",
+      "case": "one-tile-at-the-west-limit-one-in-the-last-row-but-one-and-one-row-as-wide-as-the-limit-less-1-each-on-plane-0-then-one-tile-on-planes-2-and-minus-1-then-on-plane-1-one-beside-a-region-without-that-plane-one-row-before-the-row-where-650-underlay-tiles-end-and-one-in-that-row-past-the-end-then-one-on-plane-0-and-on-plane-1-of-a-soil-region-that-lists-at-the-east-limit-an-unknown-key-on-plane-1-and-a-1x1-solid-on-plane-0-and-then-a-null-object-all-over-clear-flags-then-one-on-plane-7-of-a-soil-region-in-the-last-column-that-this-map-lacks-then-on-plane-0-there-over-a-map-of-that-region-alone-with-a-custom-flag-at-that-tile-on-each-plane-then-one-two-tiles-short-of-the-east-limit-over-it",
       "pair": "-",
       "phase": "control",
       "executingSides": [
@@ -7264,7 +7264,7 @@
       "step": 16308,
       "opcode": 17,
       "operation": "rebake-collision",
-      "case": "one-tile-on-the-south-border-of-a-region-on-plane-0-1-and-then-3-tiles-past-the-west-limit-over-a-map-of-its-south-neighbour-and-then-itself-each-with-0x0100-on-all-of-plane-0-and-0x0200-on-all-of-plane-1-in-a-world-of-the-region-alone-with-one-void-tile-in-the-soil-of-plane-0-and-void-on-plane-1",
+      "case": "one-tile-on-plane-0-on-the-south-border-of-a-region-in-the-first-column-1-and-then-3-tiles-short-of-the-west-limit-over-a-map-of-its-south-neighbour-and-then-itself-each-with-0x0100-on-all-of-plane-0-and-0x0200-on-all-of-plane-1-in-a-world-of-the-region-alone-with-one-void-tile-in-the-soil-of-plane-0-and-void-on-plane-1",
       "pair": "-",
       "phase": "control",
       "executingSides": [

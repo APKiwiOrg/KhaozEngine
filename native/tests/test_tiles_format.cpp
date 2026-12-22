@@ -9,7 +9,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cfenv>
 #include <cstring>
 #include <ostream>
 #include <type_traits>
@@ -390,12 +389,7 @@ TEST_CASE("StagedManifestOwnsHashAndMembershipBeforeParsing" * doctest::test_sui
     CHECK(file.info.generation == 0);
     RetainedLease held;
     CHECK(file.retain(held) == generation);
-    CHECK(std::fetestexcept(FE_ALL_EXCEPT) == flags);
-    const auto after = observe_fp();
-    CHECK(before.rounding == after.rounding);
-    CHECK(before.midpoint == after.midpoint);
-    CHECK(before.subnormal_input == after.subnormal_input);
-    CHECK(before.subnormal_output == after.subnormal_output);
+    check_fp_unchanged(before, flags);
 }
 
 TEST_CASE("WholeCopyRejectsPartialAndKeepsUnchangedRevisionAfterDestruction" * doctest::test_suite("tiles_format")) {
@@ -715,11 +709,6 @@ TEST_CASE("CatalogLeasesKeepPrefixAndCompleteSelectionsThroughFailureAndRestart"
     CHECK(decoded.rows().materials.front().is_file);
     CHECK_FALSE(decoded.rows().archetypes.front().is_file);
     CHECK(decoded.rows().archetypes.front().tags.has_value());
-    CHECK(std::fetestexcept(FE_ALL_EXCEPT) == flags);
-    const auto after = observe_fp();
-    CHECK(before.rounding == after.rounding);
-    CHECK(before.midpoint == after.midpoint);
-    CHECK(before.subnormal_input == after.subnormal_input);
-    CHECK(before.subnormal_output == after.subnormal_output);
+    check_fp_unchanged(before, flags);
 }
 } // namespace

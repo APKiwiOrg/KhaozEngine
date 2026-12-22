@@ -3,11 +3,10 @@
 #include "khaoz/khaoz_tiles.h"
 #include "tiles_map_fixture.hpp"
 #include "tiles_product_fixture.hpp"
-#include "worldstore_test_document.hpp"
+#include "worldstore_checks.hpp"
 
 #include <algorithm>
 #include <array>
-#include <cfenv>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -23,6 +22,8 @@ namespace {
 using namespace khaoz::worlddata;
 using namespace khaoz::worlddata::tiles;
 namespace test = khaoz::test;
+using test::all_zero;
+using test::head_generation;
 
 constexpr region_coord east{3, 0}, north_west{-1, 2}, origin{0, 0}, added{-7, -7};
 constexpr int canary = 0xa5;
@@ -30,35 +31,6 @@ constexpr std::uint16_t flag_canary = 0xa5a5;
 constexpr std::int32_t key_canary = -7777;
 
 template <class... Records> void dirty(Records&... records) { (std::memset(&records, canary, sizeof(records)), ...); }
-
-template <class T> bool all_zero(const T& record) {
-    const T empty{};
-    return std::memcmp(&record, &empty, sizeof(T)) == 0;
-}
-
-/// Runs one export under upward rounding and flush to zero, which it has to leave as they were.
-template <class Call> khaoz_status hostile(Call call) {
-    const test::RestoreFpEnvironment restore;
-    test::set_upward_with_flush();
-    const auto before = test::observe_fp();
-    const auto flags = test::seed_fp_exceptions();
-    const auto status = call();
-    CHECK(std::fetestexcept(FE_ALL_EXCEPT) == flags);
-    const auto after = test::observe_fp();
-    CHECK(after.rounding == before.rounding);
-    CHECK(after.midpoint == before.midpoint);
-    CHECK(after.subnormal_input == before.subnormal_input);
-    CHECK(after.subnormal_output == before.subnormal_output);
-    return status;
-}
-
-std::uint64_t head_generation(khaoz_worldstore_token writer) {
-    test::RetainedLease lease;
-    khaoz_worldstore_lease_info head{};
-    REQUIRE(khaoz_worldstore_lease_current(writer, &head) == KHAOZ_OK);
-    lease.token = head.lease;
-    return head.generation;
-}
 
 void check_reason(const khaoz_tiles_refusal& refusal, khaoz_tiles_admission_reason reason) {
     CHECK(refusal.present == 1);
@@ -78,8 +50,8 @@ struct patch_result {
 patch_result send_patch(khaoz_worldstore_token writer, const khaoz_tiles_map_patch& patch) {
     patch_result result;
     dirty(result);
-    result.status =
-        hostile([&] { return khaoz_tiles_patch_collision_map(writer, &patch, &result.info, &result.refusal); });
+    result.status = test::with_hostile_fp(
+        [&] { return khaoz_tiles_patch_collision_map(writer, &patch, &result.info, &result.refusal); });
     return result;
 }
 
@@ -114,8 +86,8 @@ map_read read_room(khaoz_worldstore_token lease, const khaoz_tiles_read_context&
     result.flags.assign(room.flags, flag_canary);
     dirty(result.counts, result.refusal);
     const khaoz_tiles_map_buffers buffers{result.keys.data(), result.flags.data(), room.keys, room.flags};
-    result.status =
-        hostile([&] { return khaoz_tiles_read_map(lease, &context, &buffers, &result.counts, &result.refusal); });
+    result.status = test::with_hostile_fp(
+        [&] { return khaoz_tiles_read_map(lease, &context, &buffers, &result.counts, &result.refusal); });
     return result;
 }
 
@@ -527,6 +499,13 @@ TEST_SUITE("tiles_map_abi") {
         ++context.abi_version;
         check_read(held.lease.token, context, KHAOZ_ERROR_UNSUPPORTED);
         check_read(map->token(), held.context, KHAOZ_ERROR_WRONG_KIND);
+        khaoz_tiles_map_counts counts;
+        khaoz_tiles_refusal refusal;
+        dirty(counts, refusal);
+        CHECK(khaoz_tiles_read_map(held.lease.token, &held.context, nullptr, &counts, &refusal) ==
+              KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(all_zero(counts));
+        CHECK(all_zero(refusal));
         const auto lease = held.lease.token;
         REQUIRE(held.lease.release() == KHAOZ_OK);
         check_read(lease, held.context, KHAOZ_ERROR_STALE_HANDLE);

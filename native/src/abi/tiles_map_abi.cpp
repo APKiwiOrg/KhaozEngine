@@ -123,6 +123,15 @@ khaoz_status KHAOZ_CALL khaoz_tiles_read_map(khaoz_worldstore_token lease, const
         if (error.admission_reason)
             return input_result(KHAOZ_ERROR_INVALID_ARGUMENT, error, *refusal);
         const auto map = map_view(*snapshot);
+        const auto sizes = copy_sizes(map.order.size(), map.plane_count);
+        if (!sizes)
+            return KHAOZ_ERROR_UNSUPPORTED;
+        if (buffers->key_capacity < sizes->keys || buffers->flag_capacity < sizes->flags) {
+            counts->plane_count = map.plane_count;
+            counts->keys_required = sizes->keys;
+            counts->flags_required = sizes->flags;
+            return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
+        }
         const auto rows = flatten(map);
         counts->plane_count = map.plane_count;
         return copy_product(

@@ -1879,8 +1879,9 @@ Product exports share [tiles_product_io.hpp](src/abi/tiles_product_io.hpp). `cle
 overlap between inputs, destinations and output records before the first write, for any number of arrays. It then
 clears each record that shares no storage. `read_product` admits a world lease and passes it to `deliver_product`,
 which evaluates, records a failure or delivers. A refusal skips the evaluation and a failure skips the delivery, so
-neither leaves a partial payload. A read of another document family admits its own lease and calls `deliver_product`
-directly. `copy_product` reports every required count and fills all arrays or none.
+neither leaves a partial payload. A read of another document family admits its own lease, then calls
+`deliver_product` directly if it can end in an outcome. `khaoz_tiles_read_map` cannot, so it calls `copy_product`
+alone. `copy_product` reports every required count and fills all arrays or none.
 
 On the managed side `TileNativeRead.ProductLease` hands out the raw lease and context for one call inside the
 borrow. It checks the borrow's slot, stamp and requested scope on every use. Only a borrow requested with
@@ -1923,10 +1924,12 @@ later patches and reads. They open nothing, so a lineage or a lease token in pla
 `KHAOZ_ERROR_WRONG_KIND`.
 
 `khaoz_tiles_read_map` copies the map of one lease: the keys in map order, then the flags by key, plane, Z and X.
-Its context holds the map's lineage and binding zero. Sizing and filling pass the same `admit_map`, and a short key
-or flag array returns both required counts and writes neither. The counts carry the plane count, because an empty
-map has no flags to derive it from. No managed read can fail here, so the call has no outcome record. Only comparison
-tests use the two exports, and the managed adapter stays in
+Its context holds the map's lineage and binding zero. Sizing and filling pass the same `admit_map`. `copy_sizes`
+then works out both counts from the region and plane counts alone, so a short key or flag array returns both required
+counts without collecting a flag and writes neither array. A map with a count past 32 bits returns
+`KHAOZ_ERROR_UNSUPPORTED` with every count clear. The counts carry the plane count, because an empty map has no flags
+to derive it from. No managed read can fail here, so the call has no outcome record. Only comparison tests use the two
+exports, and the managed adapter stays in
 [TileMapParityTests](../KhaozEngine.WorldData.Tests/Tiles/TileMapParityTests.cs).
 
 Input failures without a world reason use `khaoz_tiles_input_failure` in the input contract

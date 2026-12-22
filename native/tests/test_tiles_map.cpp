@@ -360,6 +360,30 @@ TEST_CASE("AMapPatchPublishesOnlyWhatChanged" * doctest::test_suite("tiles_map")
     CHECK(flags_at(map_view(*reordered.snapshot), {3 * 64 + 1, 1, 0}) == 0);
 }
 
+TEST_CASE("AMapCopyIsSizedOnlyWhenBothCountsFitThirtyTwoBits" * doctest::test_suite("tiles_map")) {
+    struct sized {
+        std::uint64_t regions;
+        std::int32_t planes;
+        std::optional<map_copy_sizes> expected;
+    };
+    // The last two wrap to zero flags in 64 bits when nothing stops them first.
+    const std::array cases{sized{0, 2147483647, map_copy_sizes{0, 0}},
+                           sized{3, 2, map_copy_sizes{3, 24576}},
+                           sized{1048575, 1, map_copy_sizes{1048575, 4294963200}},
+                           sized{1048576, 1, std::nullopt},
+                           sized{1, 1048575, map_copy_sizes{1, 4294963200}},
+                           sized{1, 1048576, std::nullopt},
+                           sized{262143, 4, map_copy_sizes{262143, 4294950912}},
+                           sized{262144, 4, std::nullopt},
+                           sized{67108864, 67108864, std::nullopt},
+                           sized{17179869184, 1073741824, std::nullopt}};
+    for (const auto& map : cases) {
+        CAPTURE(map.regions);
+        CAPTURE(map.planes);
+        CHECK((copy_sizes(map.regions, map.planes) == map.expected));
+    }
+}
+
 TEST_CASE("AFailureWhileDraftingAMapLeavesNothingToPublish" * doctest::test_suite("tiles_map")) {
     map_document map;
     const auto base = two_plane_map();

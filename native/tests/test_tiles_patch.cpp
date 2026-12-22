@@ -10,7 +10,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cfenv>
 #include <cstring>
 #include <ostream>
 
@@ -544,24 +543,16 @@ TEST_CASE("PatchAndLeaseBoundariesRestoreHostileControlsAndClearFailures" * doct
     const khaoz::test::RestoreFpEnvironment restore;
     khaoz::test::set_upward_with_flush();
     const auto before = khaoz::test::observe_fp();
-    const auto check = [&](int flags) {
-        CHECK(std::fetestexcept(FE_ALL_EXCEPT) == flags);
-        const auto after = khaoz::test::observe_fp();
-        CHECK(before.rounding == after.rounding);
-        CHECK(before.midpoint == after.midpoint);
-        CHECK(before.subnormal_input == after.subnormal_input);
-        CHECK(before.subnormal_output == after.subnormal_output);
-    };
     auto flags = khaoz::test::seed_fp_exceptions();
     REQUIRE(khaoz_tiles_apply_patch(doc.token, &d, &publication, &refusal) == KHAOZ_OK);
-    check(flags);
+    khaoz::test::check_fp_unchanged(before, flags);
     const auto lineage = publication.lineage;
     REQUIRE(lineage != 0);
     CHECK(lineage != doc.token);
     --d.byte_size;
     flags = khaoz::test::seed_fp_exceptions();
     CHECK(khaoz_tiles_apply_patch(doc.token, &d, &publication, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
-    check(flags);
+    khaoz::test::check_fp_unchanged(before, flags);
     CHECK(publication.lineage == 0);
     CHECK(refusal.present == 0);
     khaoz::test::RetainedLease lease;
@@ -575,7 +566,7 @@ TEST_CASE("PatchAndLeaseBoundariesRestoreHostileControlsAndClearFailures" * doct
     khaoz_tiles_admission_result result{};
     flags = khaoz::test::seed_fp_exceptions();
     REQUIRE(khaoz_tiles_check_admission(lease.token, &req, &result, &refusal) == KHAOZ_OK);
-    check(flags);
+    khaoz::test::check_fp_unchanged(before, flags);
     CHECK(result.admitted == 1);
     void* context_storage = &req.context;
     refusal.present = 0x52;
@@ -586,7 +577,7 @@ TEST_CASE("PatchAndLeaseBoundariesRestoreHostileControlsAndClearFailures" * doct
     --req.context.abi_version;
     flags = khaoz::test::seed_fp_exceptions();
     CHECK(khaoz_tiles_check_admission(lease.token, &req, &result, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
-    check(flags);
+    khaoz::test::check_fp_unchanged(before, flags);
     CHECK(result.admitted == 0);
     CHECK(refusal.detail == 0);
 }

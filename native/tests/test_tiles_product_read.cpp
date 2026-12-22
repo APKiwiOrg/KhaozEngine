@@ -4,10 +4,10 @@
 #include "tiles_product_fixture.hpp"
 #include "worlddata/store/document.hpp"
 #include "worlddata/tiles/product_read.hpp"
+#include "worldstore_checks.hpp"
 
 #include <algorithm>
 #include <array>
-#include <cstring>
 #include <functional>
 #include <limits>
 #include <optional>
@@ -19,6 +19,7 @@ namespace {
 using namespace khaoz::worlddata;
 using namespace khaoz::worlddata::tiles;
 namespace test = khaoz::test;
+using test::all_zero;
 
 constexpr region_coord origin{0, 0};
 
@@ -53,11 +54,6 @@ void check_admitted(const test::product_publication& publication, product_need n
     CHECK_FALSE(check.reason);
     CHECK(check.value.admitted == 1);
     CHECK(check.value.generation == publication.snapshot->generation());
-}
-
-template <class T> bool all_zero(const T& record) {
-    const T empty{};
-    return std::memcmp(&record, &empty, sizeof(T)) == 0;
 }
 
 void drop(std::uint8_t& mask, unsigned bit) { mask = static_cast<std::uint8_t>(mask & ~bit); }

@@ -1363,6 +1363,8 @@ between checks.
 3. Cycle F10 three times, capturing 1280 by 720, 1600 by 900 and 1024 by 640.
 4. Toggle F7 off and on, capturing both.
 5. Cycle F9 through borderless fullscreen, exclusive fullscreen and windowed, capturing each.
+   In both fullscreen modes, look at the screen itself. If any part of the taskbar shows, the run
+   is a `fail`. The images and the receipt cannot show it.
 6. Close normally. Inspect all twelve images and record `pass` or `fail` in the receipt's
    `ownerVerdict` field. The hosted run always leaves it `pending`.
 
@@ -1381,8 +1383,7 @@ clean close, zero errors and a passing owner verdict.
 
 `state` and `border` come from the window, not from the requested mode. On Silk they are Silk's own
 answers. On SDL the fullscreen state is SDL's, the maximized state is `IsZoomed`, and the border is
-`Hidden` when the client area fills the whole window. SDL leaves the caption style on a borderless
-window, so the style does not say whether a frame shows. The monitor on SDL is the one that holds the
+`Hidden` when the client area fills the whole window. The monitor on SDL is the one that holds the
 window. Silk names a monitor only in fullscreen. A windowed run there uses the primary monitor, which is
 where `AppWindow` opens the borderless window.
 

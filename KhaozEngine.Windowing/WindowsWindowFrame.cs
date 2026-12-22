@@ -9,7 +9,6 @@ internal readonly partial record struct WindowsWindowFrame(bool Maximized, Windo
     internal static WindowsWindowFrame Read(nint window)
     {
         if (!GetWindowRect(window, out var outer) || !GetClientRect(window, out var client)) throw new Win32Exception();
-        // SDL keeps WS_CAPTION on a borderless window and removes the frame in WM_NCCALCSIZE, so the style cannot tell.
         bool framed = outer.Right - outer.Left > client.Right || outer.Bottom - outer.Top > client.Bottom;
         return new(IsZoomed(window) != 0, framed ? WindowBorderTarget.Resizable : WindowBorderTarget.Hidden);
     }

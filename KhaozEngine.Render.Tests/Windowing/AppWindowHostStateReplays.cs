@@ -30,6 +30,16 @@ public sealed partial class AppWindowDisposalTests
         window.WindowMode = WindowMode.BorderlessFullscreen;
         Assert.Equal((HostWindowState.Normal, WindowBorderTarget.Hidden), window.HostState);
         Assert.Equal(attached, (window.WindowX, window.WindowY, window.WindowWidth, window.WindowHeight));
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Equal(0, Win32Frame(window));
+            ShowWindow(Win32Handle(window), 6);
+            Assert.Equal(HostWindowState.Minimized, window.HostState.State);
+            ShowWindow(Win32Handle(window), 9);
+            Assert.Equal((HostWindowState.Normal, WindowBorderTarget.Hidden), window.HostState);
+            Assert.Equal(attached, (window.WindowX, window.WindowY, window.WindowWidth, window.WindowHeight));
+            Assert.Equal(0, Win32Frame(window));
+        }
 
         window.WindowMode = WindowMode.ExclusiveFullscreen;
         Assert.Equal((HostWindowState.Fullscreen, WindowBorderTarget.Hidden), window.HostState);
@@ -49,21 +59,35 @@ public sealed partial class AppWindowDisposalTests
         }
     }
 
-    static unsafe void ReplayWin32States(AppWindow window)
+    static void ReplayWin32States(AppWindow window)
     {
-        khaoz_platform_native_handles handles;
-        KhaozNative.khaoz_platform_window_native_handles((khaoz_platform_window*)window.NativeWindowForTests, &handles);
+        Assert.Equal(CaptionAndSizingFrame, Win32Frame(window));
         foreach (var (command, state) in new[]
         {
             (3, HostWindowState.Maximized), (9, HostWindowState.Normal), (6, HostWindowState.Minimized), (9, HostWindowState.Normal),
         })
         {
-            ShowWindow((nint)handles.window, command);
+            ShowWindow(Win32Handle(window), command);
             Assert.Equal(state, window.HostState.State);
             if (state != HostWindowState.Minimized) Assert.Equal(WindowBorderTarget.Resizable, window.HostState.Border);
         }
     }
 
+    // WS_CAPTION and WS_THICKFRAME. The taskbar stays above a window that covers its monitor with either one.
+    const int CaptionAndSizingFrame = 0x00C00000 | 0x00040000;
+
+    static int Win32Frame(AppWindow window) => GetWindowLongW(Win32Handle(window), -16) & CaptionAndSizingFrame;
+
+    static unsafe nint Win32Handle(AppWindow window)
+    {
+        khaoz_platform_native_handles handles;
+        KhaozNative.khaoz_platform_window_native_handles((khaoz_platform_window*)window.NativeWindowForTests, &handles);
+        return (nint)handles.window;
+    }
+
     [DllImport("user32.dll", ExactSpelling = true)]
     static extern int ShowWindow(nint window, int command);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    static extern int GetWindowLongW(nint window, int index);
 }

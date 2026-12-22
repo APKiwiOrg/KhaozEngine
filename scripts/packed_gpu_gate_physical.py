@@ -11,6 +11,7 @@ from packed_gpu_window import PROFILES
 
 WSI_CHECK = runpy.run_path(str(Path(__file__).resolve().parents[1] / "native/probes/window-system/compare_receipts.py"))
 COCOA = ("cpp-retina-resize", "cpp-in-flight-close", "managed-retina-resize", "managed-in-flight-close")
+COCOA_ASSEMBLIES = {"MetalWindowSmoke", "KhaozEngine.Gpu", "KhaozEngine.Gpu.Metal", "KhaozEngine.Native", "KhaozEngine.Windowing"}
 
 
 def window_pair(profile, expected, managed, cpp):
@@ -171,10 +172,22 @@ def measured_frames(receipt, resize, deferred, candidate):
     require(receipt.get("lastObservedDrawable") == frames[-1]["drawable"], "COCOA_LAST_DRAWABLE")
 
 
-def cocoa(name, receipt, library):
+def cocoa_assemblies(recorded, commit):
+    require(isinstance(recorded, dict), "MANAGED_RECORD")
+    for name, entry in recorded.items():
+        require(re.fullmatch(r"MetalWindowSmoke|KhaozEngine(\.[A-Za-z0-9]+)+", name) and isinstance(entry, dict)
+                and WSI_CHECK["digest"](entry.get("commit"), 40) and WSI_CHECK["digest"](entry.get("sha256"), 64),
+                "MANAGED_RECORD")
+    require(COCOA_ASSEMBLIES <= recorded.keys(), "MANAGED_MISSING")
+    require(all(entry["commit"] == commit for entry in recorded.values()), "MANAGED_SOURCE")
+    return {name: dict(commit=entry["commit"], sha256=entry["sha256"]) for name, entry in recorded.items()}
+
+
+def cocoa(name, receipt, library, commit):
     provider, scenario = name.split("-", 1)
     require(receipt["actualProvider"] == receipt["provider"] == provider and receipt["scenario"] == scenario
             and receipt["loadedNative"] == library, "BINARY_IDENTITY")
+    assemblies = cocoa_assemblies(receipt.get("assemblies"), commit)
     deferred = (name == "managed-in-flight-close" and receipt["passed"] is False
                 and receipt["stage"] == "control-retirement" and bool(receipt["error"]))
     require((deferred or (receipt["passed"] is True and receipt["stage"] == "complete" and receipt["error"] is None))
@@ -185,7 +198,7 @@ def cocoa(name, receipt, library):
     resize = scenario == "retina-resize"
     measured_frames(receipt, resize, deferred, provider == "cpp")
     result = dict(platform="osx-arm64", provider=provider, device=receipt["gpu"], driver=receipt["os"],
-                  tier="physical API debug", outcome="unqualified" if deferred else "passed")
+                  tier="physical API debug", outcome="unqualified" if deferred else "passed", assemblies=assemblies)
     if deferred:
         result["gap"] = "Managed drain completed before the presented handler. Retirement remains unqualified."
     if resize and receipt["backingTransition"] == "no-display-with-a-different-backing-scale":
@@ -213,6 +226,18 @@ def physical_vulkan(name, receipt, libraries):
                 gap="Private hardware identifiers withheld. Manual DPI and monitor changes are separate observations.")
 
 
+def refused(name, reason):
+    return dict(outcome="refused", reason=reason, gap=f"REPEAT {name} ({reason})")
+
+
+def one_build(results):
+    """Refuse every Cocoa row when two of them loaded different bytes for one assembly."""
+    loaded = {(name, entry["sha256"]) for result in results.values() for name, entry in result.get("assemblies", {}).items()}
+    if len(loaded) != len({name for name, _ in loaded}):
+        results.update({name: refused(name, "MANAGED_MIXED") for name in COCOA if results[name]["outcome"] != "refused"})
+    return results
+
+
 class Physical:
     def __init__(self, index):
         self.index = index
@@ -235,11 +260,10 @@ class Physical:
                 require(digest == entry["sha256"], "RECEIPT_DIGEST")
                 receipt = read_json(path)
                 if name in COCOA:
-                    result = cocoa(name, receipt, identity["libraries"]["osx-arm64"])
+                    result = cocoa(name, receipt, identity["libraries"]["osx-arm64"], identity["source"]["commit"])
                 else:
                     result = physical_vulkan(name, receipt, identity["libraries"])
                 results[name] = dict(result, receipt_sha256=digest)
             except (KeyError, ValueError, TypeError, OSError, IndexError, AttributeError) as error:
-                reason = getattr(error, "reason", "INVALID_RECEIPT")
-                results[name] = dict(outcome="refused", reason=reason, gap=f"REPEAT {name} ({reason})")
-        return results
+                results[name] = refused(name, getattr(error, "reason", "INVALID_RECEIPT"))
+        return one_build(results)

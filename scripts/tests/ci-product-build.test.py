@@ -204,12 +204,13 @@ def check_pr_physics_routes():
             display = f'GPU / {label}'
             assert display in skips, f'dispatch-only GPU job {job} skips every full PR run'
 
-    for workflow, entries in (*planner['DESKTOP_PACKED_GOLDENS'].items(), *planner['DESKTOP_PACKED_SHOWCASE'].items(),
-                              *planner['DESKTOP_PACKED_SIZES'].items()):
+    for workflow in ('desktop-packed-qualification.yml', 'gpu-packed-cell.yml', 'showcase-packed-win-x64.yml',
+                     'vulkan-headless-qualification.yml', 'windows-packed-vulkan-goldens.yml'):
         body = (ROOT / '.github/workflows' / workflow).read_text()
         assert 'workflow_call:' in body and 'workflow_dispatch:' not in body, workflow
-        for entry in entries:
-            assert entry in body, (workflow, entry)
+    cell = (ROOT / '.github/workflows/gpu-packed-cell.yml').read_text()
+    measure = cell.partition("      - name: 'Package: measure the JIT and NativeAOT publishes'\n")[2].split('\n      - ', 1)[0]
+    assert 'run-packed-gpu-sizes.py publish' in measure
 
     desktop = (ROOT / '.github/workflows/desktop-packed-qualification.yml').read_text()
     jobs = dict(re.findall(r'^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)', desktop, re.M | re.S))
@@ -220,6 +221,9 @@ def check_pr_physics_routes():
     assert needs('desktop-sizes') == required
     assert re.search(r'^    runs-on: ubuntu-(?:latest|\d+\.\d+)$', jobs['desktop-sizes'], re.M)
     assert '--local-rid' not in jobs['desktop-sizes']
+    for token in ('pattern: desktop-publish-sizes-*', '--output "$RUNNER_TEMP/desktop-sizes.json"',
+                  '${{ runner.temp }}/desktop-sizes.json'):
+        assert token in jobs['desktop-sizes'], token
     assert 'desktop-sizes' in needs('verdict')
     assert 'gpu-packed-refusals' in needs('verdict')
     assert needs('gpu-packed-refusals') == {'desktop-feed'}
@@ -354,29 +358,32 @@ def check_tooling_and_census_routes(matcher, rules):
     assert 'python3 -B scripts/tests/ci-product-build.test.py --matcher obj/ci-workflows/' in stage
     assert 'python3 -B scripts/tests/packed-gpu-sizes.test.py' in stage
     assert 'python3 -B scripts/tests/packed-gpu-gate.test.py' in stage
+    assert 'python3 -B scripts/tests/packed-gpu-gate-roster.test.py' in stage
     if command.findall(stage) != expected:
         problems.append('Test: tooling must execute the eighteen legacy fixture commands in order')
 
     for path in (
         'scripts/ci-prior-gate.sh', 'scripts/hooks/file-change-guard.pl', '.githooks/pre-push',
         '.claude/settings.json', '.codex/hooks.json', 'AGENTS.md', 'CLAUDE.md',
-        '.github/workflows/tooling-validation.yml', '.github/workflows/ci.yml',
+        *(path.relative_to(ROOT).as_posix() for path in (ROOT / '.github/workflows').glob('*.yml')),
         'KhaozEngine.Showcase/KhaozEngine.Showcase.csproj',
         'KhaozEngine.Catalog.Tests/KhaozEngine.Catalog.Tests.csproj', 'test-shared/AllocationMeasurement.props',
         'scripts/packed-showcase/ShowcaseQualification.cs', 'scripts/run-packed-gpu-showcase.py',
         'scripts/packed_gpu_showcase_build.py', 'scripts/packed_gpu_showcase_receipt.py',
-        'scripts/tests/packed-gpu-showcase.test.py', '.github/workflows/showcase-packed-win-x64.yml',
+        'scripts/tests/packed-gpu-showcase.test.py',
         'scripts/PackedGoldenTestIdentity.cs', 'scripts/run-packed-gpu-goldens.py',
-        'scripts/tests/packed-gpu-goldens.test.py', '.github/workflows/windows-packed-vulkan-goldens.yml',
+        'scripts/tests/packed-gpu-goldens.test.py',
         'scripts/packed_gpu_sizes.py', 'scripts/run-packed-gpu-sizes.py', 'scripts/packed-gpu-sizes.schema.json',
-        'scripts/packed_gpu_refusals.py', 'scripts/tests/packed_gpu_gate_cells.py',
+        'scripts/packed_gpu_refusals.py', 'scripts/packed_gpu_startup.py', 'scripts/tests/packed_gpu_gate_cells.py',
         'scripts/tests/packed_gpu_gate_cocoa.py', 'scripts/tests/packed_gpu_gate_campaign.py',
         'scripts/tests/packed_gpu_gate_samples.py',
         'scripts/packed_gpu_gate.py', 'scripts/packed_gpu_gate_host.py', 'scripts/packed_gpu_gate_routes.py',
         'scripts/packed_gpu_gate_physical.py', 'scripts/packed_gpu_gate_suites.py', 'scripts/packed_gpu_gate_distribution.py',
         'scripts/run-packed-gpu-gate.py', 'scripts/tests/packed-gpu-gate.test.py',
-        'scripts/tests/packed-gpu-sizes.test.py', '.github/workflows/desktop-packed-qualification.yml',
-        '.github/workflows/gpu-packed-cell.yml',
+        'scripts/tests/packed-gpu-sizes.test.py',
+        'scripts/tests/packed-gpu-gate-roster.test.py', 'scripts/tests/packed_gpu_gate_workflows.py',
+        'scripts/gpu-test-shards.py', 'scripts/ci_product_pr_routes.py', 'scripts/ci-product-build.py',
+        'scripts/ci-product-physics-stage.sh', 'native/ci/build-recipe.json', 'native/scripts/native_build_recipe.py',
     ):
         full, segments, _ = matcher.select(rules, [path])
         if not (full or 'tooling' in segments):
@@ -1023,7 +1030,7 @@ def main():
         tests = projects(scratch / 'tests.slnx')
         assert sorted(roots) == sorted(canonical + outside)
         assert len(roots) == len(set(roots))
-        assert len(tests) == 47 and len(outside) == 22
+        assert len(tests) == 47 and len(outside) == 28
         assert sum(item['role'] == 'compile' for item in manifest.values()) - len(outside) == 12
         assert set(tests) == set(full['test_roots'])
         assert not set(tests) & set(outside)

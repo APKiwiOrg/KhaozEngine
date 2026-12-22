@@ -14,20 +14,6 @@ DESKTOP_PACKED_WINDOW_JOBS = {
     'win-x64': ('windows-2025', ('win32-lavapipe', 'win32-swiftshader')),
     'osx-arm64': ('macos-26', ('cocoa',)),
 }
-DESKTOP_PACKED_SIZES = {
-    'desktop-packed-qualification.yml': ('Package: desktop-sizes', 'desktop-publish-sizes-*', 'desktop-sizes.json'),
-    'gpu-packed-cell.yml': ('desktop-publish-sizes-${{ inputs.rid }}', 'run-packed-gpu-sizes.py publish'),
-}
-DESKTOP_PACKED_SHOWCASE = {
-    'desktop-packed-qualification.yml': ('showcase-packed-win-x64', 'showcase-packed-win-x64.yml'),
-    'showcase-packed-win-x64.yml': ('Test: Windows packed Showcase', 'showcase-packed-win-x64', 'windows-latest'),
-}
-DESKTOP_PACKED_GOLDENS = {
-    'desktop-packed-qualification.yml': ('windows-goldens',),
-    'vulkan-headless-qualification.yml': ('windows-packed-vulkan-goldens', 'windows-packed-vulkan-inputs'),
-    'windows-packed-vulkan-goldens.yml': ('Test: Windows packed Vulkan goldens', 'windows-packed-vulkan-goldens'),
-}
-DESKTOP_PACKED_GOLDEN_RECEIPT = 'packed-goldens.json'
 # GitHub reports the literal display name of a skipped matrix before expansion.
 FULL_PR_NON_TEST_SKIPS = (
     'Terrain format / Scope',

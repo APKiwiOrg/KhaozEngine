@@ -64,7 +64,7 @@ The graphics seam, the three engine-owned backends and the window that drives th
 | [KhaozEngine.Gpu](../KhaozEngine.Gpu/README.md) | Graphics backend selection, device interfaces, resource retirement, compute dispatch, shader validation and diagnostics for renderers. | Diagnostics, Primitives (+ Vortice.Direct3D11) | Game2D, Game3D |
 | [KhaozEngine.Gpu.Metal](../KhaozEngine.Gpu.Metal/README.md) | Metal graphics and compute on macOS. Stock Objective-C provider and an explicitly selected C++ candidate. | Gpu, Diagnostics, Native | Game2D, Game3D |
 | [KhaozEngine.Gpu.D3D11](../KhaozEngine.Gpu.D3D11/README.md) | Direct3D 11 graphics and compute rendering on Windows, with adapter selection, DXBC caching, driver diagnostics and completion fences. | Gpu, Diagnostics (+ Vortice) | Game2D, Game3D |
-| [KhaozEngine.Gpu.Vulkan](../KhaozEngine.Gpu.Vulkan/README.md) | Vulkan graphics and compute on Linux and Windows. Stock managed provider and an explicitly selected C++ candidate. Windows retains D3D11 through Gate 4. | Gpu, Diagnostics, Native (+ Silk.NET.Vulkan) | Game2D, Game3D |
+| [KhaozEngine.Gpu.Vulkan](../KhaozEngine.Gpu.Vulkan/README.md) | Vulkan graphics and compute on Linux and Windows. Stock managed provider and an explicitly selected C++ candidate. D3D11 is the Windows default. | Gpu, Diagnostics, Native (+ Silk.NET.Vulkan) | Game2D, Game3D |
 | [KhaozEngine.Windowing](../KhaozEngine.Windowing/README.md) | Desktop windows, frame pacing, DPI-aware viewports, input, gestures and rebindable actions. | Gpu, Native, Platform, Primitives | Game2D, Game3D |
 
 ## Rendering, audio and GUI

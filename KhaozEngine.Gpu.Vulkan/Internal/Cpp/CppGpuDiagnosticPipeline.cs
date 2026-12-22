@@ -98,7 +98,7 @@ internal abstract class CppGpuDiagnosticPipeline(CppGpuDevice owner, ulong handl
             return new(construction, status, ((GpuDiagnosticAvailabilityReason)result.reason).ToString(), []);
         if (status != GpuDiagnosticStatus.Available)
             return new(construction, GpuDiagnosticStatus.Invalid, "Unknown native diagnostic status.", []);
-        var report = JsonSerializer.Deserialize<GpuPipelineCompilerReport>(payload)
+        var report = GpuPipelineDiagnosticJson.DeserializeReport(payload)
             ?? throw new JsonException("The pipeline diagnostic payload was empty.");
         return report.Status == GpuDiagnosticStatus.Invalid && report.Reason is null
             && result.reason != (uint)GpuDiagnosticAvailabilityReason.None

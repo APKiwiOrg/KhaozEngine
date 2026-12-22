@@ -5,8 +5,10 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Qualification;
 using KhaozEngine.Gpu.Vulkan.Internal;
+using KhaozEngine.Windowing;
 
 namespace KhaozEngine.Smoke.GpuStartup;
 
@@ -27,10 +29,10 @@ internal static class PackedStartupProbe
         StartupReport? report = null;
         WarpControlReport? warp = null;
         if (scenario == "warp")
-            warp = Program.OpenWarpControl();
+            warp = OpenWarpControl();
         else if (scenario == "presentation-refused")
         {
-            using var result = CandidateStartup.RegisterPinned().OpenWindow(Program.CreateWindow);
+            using var result = CandidateStartup.RegisterPinned().OpenWindow(CreateWindow);
             report = result.Report;
         }
         else
@@ -52,6 +54,25 @@ internal static class PackedStartupProbe
         return warp is not null || report?.Started?.Validation.MeetsRequest == true ? 0 : 1;
     }
 
+    static AppWindow CreateWindow()
+        => new("GPU startup qualification", 128, 96, PresentMode.Immediate, FrameCap.Uncapped, focusOnLaunch: false);
+
+    static WarpControlReport OpenWarpControl()
+    {
+        if (!OperatingSystem.IsWindows()
+            || Environment.GetEnvironmentVariable(GpuBackendSelector.EnvVarName) != "direct3d11-native"
+            || Environment.GetEnvironmentVariable("KE_D3D11_ADAPTER") != "warp")
+            throw new InvalidOperationException("The Direct3D 11 control requires a Windows WARP pin.");
+
+        GpuBackends.RegisterResolvedIfUnregistered();
+        using var context = GpuDeviceContext.CreateHeadless();
+        if (context.Selection.Backend != GpuBackendKind.Direct3D11Native || !context.Selection.WasPinnedByEnvironment
+            || context.GpuDevice.Backend != GpuBackendKind.Direct3D11Native || context.Diagnostics.SoftwareAdapter != true)
+            throw new InvalidOperationException("The Direct3D 11 control did not open a software adapter.");
+
+        return new WarpControlReport(context.AdapterDescription, Software: true);
+    }
+
     static unsafe void RejectAdapters(string loader)
     {
         // The test loader consumes gpu_fixture_command::reject_adapters on the next instance in this process.
@@ -64,6 +85,8 @@ internal static class PackedStartupProbe
 internal sealed record StartupProbeEvidence(string Scenario, string Version, string Rid, string? Session, string? Manifest,
     int Process, NativeModuleIdentity? Image, StartupReport? Report, WarpControlReport? Warp, string? Loader, string? Icd,
     bool MissingLoader, bool MissingDriver, string LoaderRequirement, PresentationProfile? Presentation);
+
+internal sealed record WarpControlReport(string Adapter, bool Software);
 
 internal sealed record PresentationProfile(string Display, string SessionType, string Provider, string DenyPresent,
     string LoaderSha256, string IcdSha256, string DriverSha256)

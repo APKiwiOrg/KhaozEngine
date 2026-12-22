@@ -39,6 +39,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: 'Test: Vulkan suite evidence'
+        run: python3 -B scripts/tests/vulkan-suite-evidence.test.py
       - id: pick
         shell: bash
         env:
@@ -50,7 +52,6 @@ jobs:
           if [[ -n "$PACKED" ]]; then
             [[ "$RID" == win-x64 && -z "$DIAGNOSTIC" && "$PACKED" =~ ^[0-9a-f]{64}$ ]] || exit 2
           fi
-          python3 -B scripts/tests/vulkan-suite-evidence.test.py
           python3 -B scripts/gpu-test-shards.py headless-scopes >> "$GITHUB_OUTPUT"
           if [[ -n "$DIAGNOSTIC" ]]; then
             [[ "$RID" == win-x64 ]] || exit 2

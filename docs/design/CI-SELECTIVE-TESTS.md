@@ -188,8 +188,9 @@ already built ordinary physics DLL, a separate census build and a private test p
 package verifies that the normal DLL stays unchanged and free of census code.
 
 The Linux `Test: tooling` stage runs the script and hook fixtures on full runs and changes that
-reach their inputs. Package wrappers and their shared policy scripts force a full run because the
-census proof exercises their refusal to pack a census build.
+reach their inputs. The native build recipe is one of those inputs because the Gate 3 roster test reads
+the native job names and runners from it. Package wrappers and their shared policy scripts force a full
+run because the census proof exercises their refusal to pack a census build.
 
 `Test: secrets` scans the full checkout history with gitleaks on every Product CI run. It runs
 independently of scope and prior-verdict reuse because the same tree can have different histories.

@@ -14,7 +14,7 @@ import metal_suite_receipt as metal
 from packed_gpu_assets import read_json, sha256
 from packed_gpu_gate_cells import PROFILE, write
 from packed_gpu_golden_build import FIXTURES
-from packed_gpu_golden_evidence import S9, packed_verdict, stage_inputs
+from packed_gpu_golden_evidence import EVIDENCE, packed_verdict, stage_inputs
 from gpu_suite_stage import host_library
 
 TESTS = Path(__file__).parent
@@ -187,7 +187,7 @@ def warp(folder, scope):
     if scope in ("render-3", "render-4"):
         logs = folder.parent / ("golden-deltas-direct3d11-native-" + scope)
         logs.mkdir()
-        names = sorted(p.name.split(".direct3d11-native.txt")[0] for p in (S9["RENDER"] / "goldens").glob("*.direct3d11-native.txt"))
+        names = sorted(p.name.split(".direct3d11-native.txt")[0] for p in (EVIDENCE["RENDER"] / "goldens").glob("*.direct3d11-native.txt"))
         (logs / "golden-deltas.direct3d11-native.txt").write_text("".join(
             name + " worst=0\n" for name in (names[:1] if scope == "render-3" else names[1:])))
 
@@ -200,9 +200,9 @@ def reference(folder, target, stage):
     bake = evidence / "reference-control"
     vulkan(bake, "focused", "control", stage)
     (root / "grids").mkdir(parents=True)
-    for path in (S9["RENDER"] / "goldens").glob("*.vulkan-native.txt"):
+    for path in (EVIDENCE["RENDER"] / "goldens").glob("*.vulkan-native.txt"):
         shutil.copyfile(path, root / "grids" / path.name)
-    S9["freeze"](root, bake / "suite.json")
+    EVIDENCE["freeze"](root, bake / "suite.json")
     return root, sha256(root / "reference.json"), sha256(bake / "suite.json")
 
 
@@ -222,7 +222,7 @@ def pair(folder, scope, stage, frozen):
             vulkan(directory / ("probe-" + provider), "probe", provider, stage)
     if scope == "rest":
         vulkan(directory / "contracts", "contracts", "candidate", stage)
-    S9["pair"](directory, scope, frozen)
+    EVIDENCE["pair"](directory, scope, frozen)
     summary.mkdir(exist_ok=True)
     shutil.copyfile(directory / "pair.json", summary / "pair.json")
 
@@ -250,7 +250,7 @@ def golden(folder, stage, feed, frozen):
                           ExpectedAbi=stage["abi"], RuntimeIdentifier="win-x64")))
     selection = StringIO()
     with redirect_stdout(selection):
-        S9["golden_filter"]()
+        EVIDENCE["golden_filter"]()
     classes = set(re.findall(r"FullyQualifiedName~\.([^.]+)\.", selection.getvalue()))
     verdict = packed_verdict(results, read_json(root / "reference.json"), read_json(bake), expected, classes)
     write(results / "packed-goldens.json", dict(verdict, feed_sha256=sha256(feed / "manifest.json"),

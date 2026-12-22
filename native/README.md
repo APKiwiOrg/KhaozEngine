@@ -218,8 +218,8 @@ Product CI builds the `gpu` domain into all four desktop RIDs. This package ship
 and Metal candidates for headless work and presentation. The `desktop-packed` harness pins the
 API and registers the candidate through `CandidateStartup.RegisterPinned()` before opening a
 device. The [Gate 3 receipt](../docs/CROSS-PLATFORM.md#gate-3-receipt) verifies the exact
-package and each loaded runtime against the same tree. Public registration and Windows
-D3D11 remain unchanged through Gate 4.
+package and each loaded runtime against the same tree. Public registration uses the managed Vulkan
+and Objective-C Metal backends, and D3D11 is the Windows default.
 
 The library loads without a Vulkan driver. Device creation resolves the system
 loader and requires a Vulkan 1.3 graphics queue, timeline semaphores, synchronization2 and
@@ -329,11 +329,27 @@ failure. Providers clean up unpublished work. Only success transfers the resourc
 
 The C++ Metal candidate admits Cocoa attachments on the AppKit main thread. A foreign caller
 supplies a live `NSWindow` and permits reversible attachment to its content view. An existing
-`CAMetalLayer` is retained. The candidate installs its own layer only when the view has no backing
-layer. A view that refuses installation or has an incompatible backing layer reports
-`KHAOZ_GPU_REASON_WINDOW_COCOA_LAYER_UNAVAILABLE`. Admission-only requests check that the view
-restores its previous hosting state before returning the lease. The refusal identifies the
-failing Cocoa operation when a setter declines the change. A missing content view reports
+`CAMetalLayer` is retained. The candidate installs its own layer when the view has no backing
+layer or only the one AppKit made for it. AppKit makes that layer when the host turns `wantsLayer`
+on, and also with `wantsLayer` off once the window has processed events. Close restores
+`wantsLayer`, and `layerContentsRedrawPolicy` unless the host changed it while the device was open.
+AppKit then makes a new layer, at once when `wantsLayer` is on and otherwise at its next display
+pass. Properties the host had set on the earlier AppKit layer, such as a background color, do not
+carry over.
+A layer the host supplied is refused and left untouched. That covers an assigned layer that is not
+a `CAMetalLayer`, a view class that overrides `makeBackingLayer` and an AppKit layer to which the
+host added a mask or a sublayer, including the layer of a view that is not a subview. The view being
+the layer's delegate is no evidence that AppKit made it, because a host can set the same delegate.
+Two cases still pass as AppKit's own and are replaced. One is a layer from `makeBackingLayer` that the
+host assigned with the view as its delegate. The other is a sublayer of a private AppKit class with no
+view as its delegate, along with anything the host put inside it. AppKit draws view content into such
+layers. The layer of an `NSOpenGLView` or a glass effect view looks the same once its delegate is gone.
+Some AppKit views, such as `NSVisualEffectView`, are refused as content views once AppKit has added
+layers that look like host sublayers. Refused views, and a view that declines installation, report
+`KHAOZ_GPU_REASON_WINDOW_COCOA_LAYER_UNAVAILABLE`.
+Admission-only requests check that the view restores its previous hosting state before returning the
+lease. The refusal identifies the failing Cocoa operation when a setter declines the change. A
+missing content view reports
 `KHAOZ_GPU_REASON_WINDOW_COCOA_VIEW_MISSING`. The private target can also lend a provider-owned
 `CAMetalLayer`, which stays with the provider. Platform-owned windows must use their platform lease.
 An admission-only call returns a zero device token after returning the lease. An explicit Metal

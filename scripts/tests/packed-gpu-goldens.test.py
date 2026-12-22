@@ -13,7 +13,7 @@ SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
 from packed_gpu_assets import CellRefusal, read_feed, sha256
 from packed_gpu_golden_build import FIXTURES, check_compile_references, write_json
-from packed_gpu_golden_evidence import S9, compare, identity, require_feed_stage, stage_inputs, verified_inputs
+from packed_gpu_golden_evidence import EVIDENCE, compare, identity, require_feed_stage, stage_inputs, verified_inputs
 
 CELL_FIXTURES = runpy.run_path(str(Path(__file__).with_name("packed-gpu-cell.test.py")))
 RUNNER = runpy.run_path(str(SCRIPTS / "run-packed-gpu-goldens.py"))
@@ -68,10 +68,10 @@ class PackedGoldenTests(unittest.TestCase):
         for name in FIXTURES:
             write_json(self.root / name, {})
         inputs = self.root / "inputs"
-        with patch.dict(S9["verify_reference"].__globals__, RENDER=render), patch(
+        with patch.dict(EVIDENCE["verify_reference"].__globals__, RENDER=render), patch(
             "subprocess.check_output", return_value="tree\n"
         ):
-            S9["freeze"](reference, suite)
+            EVIDENCE["freeze"](reference, suite)
             stage_inputs(self.root, suite, reference, stage, inputs)
             args = (inputs, sha256(inputs / "inputs.json"), reference, profile_path,
                     sha256(reference / "reference.json"), sha256(suite))

@@ -2,6 +2,9 @@
 
 import hashlib
 
+ASSEMBLIES = ("MetalWindowSmoke", "KhaozEngine.Diagnostics", "KhaozEngine.Gpu", "KhaozEngine.Gpu.Metal",
+              "KhaozEngine.Native", "KhaozEngine.Windowing")
+
 
 def callback(number, called=True, time=0):
     handler = dict(sampled=int(called), sampledAt=1.1 if called else 0, occlusionState=0, occlusionVisible=0,
@@ -41,7 +44,7 @@ def close_events(host, candidate, deferred):
             dict(attempt="control-retirement", outcome="unqualified" if deferred else "qualified", drain=drain)]
 
 
-def observation(scenario, image, provider="cpp", *, deferred=False, moved=False):
+def observation(scenario, image, provider="cpp", *, commit="a" * 40, deferred=False, moved=False):
     resize, candidate = scenario == "retina-resize", provider == "cpp"
     frames = [measured("first-visible" if resize else "before-close", 2, (320, 240), 2, "ff0000ff", candidate)]
     if not deferred:
@@ -56,6 +59,8 @@ def observation(scenario, image, provider="cpp", *, deferred=False, moved=False)
     return dict(os="macOS 15.0", gpu="Apple M2", provider=provider, actualProvider=provider, scenario=scenario,
                 passed=not deferred, stage="control-retirement" if deferred else "complete",
                 error="late" if deferred else None, diagnosticCloseError=None, debugDevice=True,
-                deviceClass="MTLDebugDevice", loadedNative=image, frames=frames, settles=settles, lastObservedDrawable=frames[-1]["drawable"].copy(),
+                deviceClass="MTLDebugDevice", loadedNative=image,
+                assemblies={name: dict(commit=commit, sha256=hashlib.sha256(name.encode()).hexdigest()) for name in ASSEMBLIES},
+                frames=frames, settles=settles, lastObservedDrawable=frames[-1]["drawable"].copy(),
                 close=[] if resize else close_events(frames[0]["host"], candidate, deferred),
                 backingTransition=("observed" if moved else "no-display-with-a-different-backing-scale") if resize else None)

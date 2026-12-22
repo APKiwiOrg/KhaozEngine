@@ -14,6 +14,7 @@ namespace khaoz::worlddata::tiles::trace {
 void replay_coordinates(const tile_command& step, row_sink& sink);
 void replay_lattice(const tile_command& step, row_sink& sink);
 void replay_map(const tile_command& step, row_sink& sink);
+void replay_movement(const tile_command& step, row_sink& sink);
 
 namespace {
 std::string fixture(const char* name) {
@@ -58,6 +59,8 @@ void replay(const tile_command& step, row_sink& sink) {
         return replay_lattice(step, sink);
     case 160:
         return replay_map(step, sink);
+    case 161:
+        return replay_movement(step, sink);
     default:
         return replay_format(step, sink);
     }

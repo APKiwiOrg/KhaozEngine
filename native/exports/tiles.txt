@@ -1,5 +1,7 @@
 khaoz_tiles_apply_patch
 khaoz_tiles_begin_catalog
+khaoz_tiles_can_stand
+khaoz_tiles_can_step
 khaoz_tiles_check_admission
 khaoz_tiles_copy_catalog
 khaoz_tiles_copy_manifest

@@ -718,6 +718,18 @@ internal enum khaoz_tiles_corner_availability
     KHAOZ_TILES_CORNER_AVAILABLE = 2,
 }
 
+internal enum khaoz_tiles_direction
+{
+    KHAOZ_TILES_DIRECTION_WEST = 0,
+    KHAOZ_TILES_DIRECTION_EAST = 1,
+    KHAOZ_TILES_DIRECTION_SOUTH = 2,
+    KHAOZ_TILES_DIRECTION_NORTH = 3,
+    KHAOZ_TILES_DIRECTION_SOUTHWEST = 4,
+    KHAOZ_TILES_DIRECTION_SOUTHEAST = 5,
+    KHAOZ_TILES_DIRECTION_NORTHWEST = 6,
+    KHAOZ_TILES_DIRECTION_NORTHEAST = 7,
+}
+
 internal partial struct khaoz_tiles_corner_sample
 {
     [NativeTypeName("int16_t")]
@@ -1188,6 +1200,14 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_tiles_read_map([NativeTypeName("khaoz_worldstore_token")] ulong lease, [NativeTypeName("const khaoz_tiles_read_context *")] khaoz_tiles_read_context* context, [NativeTypeName("const khaoz_tiles_map_buffers *")] khaoz_tiles_map_buffers* buffers, khaoz_tiles_map_counts* counts, khaoz_tiles_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_can_stand([NativeTypeName("khaoz_worldstore_token")] ulong lease, [NativeTypeName("const khaoz_tiles_read_context *")] khaoz_tiles_read_context* context, khaoz_tiles_tile_coord tile, [NativeTypeName("int32_t")] int size, [NativeTypeName("uint8_t *")] byte* result, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_can_step([NativeTypeName("khaoz_worldstore_token")] ulong lease, [NativeTypeName("const khaoz_tiles_read_context *")] khaoz_tiles_read_context* context, khaoz_tiles_tile_coord tile, [NativeTypeName("uint8_t")] byte direction, [NativeTypeName("int32_t")] int size, [NativeTypeName("uint8_t *")] byte* result, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

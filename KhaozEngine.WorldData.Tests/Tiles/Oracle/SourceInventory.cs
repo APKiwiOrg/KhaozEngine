@@ -115,6 +115,14 @@ internal static class SourceInventory
             "cc4277164ca251c1154a9373e67d0aac38275cbbd2581da2915c5f1570297c14"),
     ];
 
+    internal static readonly Pin[] MovementSources =
+    [
+        new("KhaozEngine.TileWorld/TileCollision.cs", "a4d0b83941a608eef24b3f0da1f7a6d8e8e3a817",
+            "ca95887097a1b30e39ab375f2246b5ad2fe6d6fa5a3a357c6249c3f5872e1981"),
+        new("KhaozEngine.TileWorld/TileCollisionBaker.cs", "8c2c8769e9f7e05d9c3763a3d679e278277299b1",
+            "1651e8aff32402d6ffabacc874dc207a23b95dd79f7903c9c61efe1c098999c9"),
+    ];
+
     internal static readonly Pin[] Sources =
     [
         new("KhaozEngine.TileWorld/TileObjectPlacement.cs", "fb00c06019e4bc1f1be246c1ce94db6e53234e59",
@@ -148,6 +156,7 @@ internal static class SourceInventory
         .. CoordinateSources,
         .. LatticeSources,
         .. CollisionSources,
+        .. MovementSources,
     ];
 
     internal static void VerifyExcerpts(IReadOnlyList<string[]> source, string witness)

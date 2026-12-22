@@ -1,5 +1,6 @@
 #include "abi_guard.hpp"
 #include "common/fp_scope.hpp"
+#include "tiles_map_io.hpp"
 #include "tiles_product_io.hpp"
 #include "worlddata/tiles/collision_map.hpp"
 #include "worldstore_document.hpp"
@@ -113,16 +114,10 @@ khaoz_status KHAOZ_CALL khaoz_tiles_read_map(khaoz_worldstore_token lease, const
                             output_range(buffers->flags, buffers->flag_capacity)};
         if (!clear_product_records(inputs, destinations, counts, refusal))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
-        if (const auto status = check_descriptor(context); status != KHAOZ_OK)
+        std::shared_ptr<const version> owner;
+        if (const auto status = acquire_map(lease, context, owner, *refusal); status != KHAOZ_OK || !owner)
             return status;
-        std::shared_ptr<const version> snapshot;
-        if (const auto status = acquire_leased_version(lease, snapshot); status != KHAOZ_OK)
-            return status;
-        refusal_detail error;
-        error.admission_reason = admit_map(*snapshot, *context).reason;
-        if (error.admission_reason)
-            return input_result(KHAOZ_ERROR_INVALID_ARGUMENT, error, *refusal);
-        const auto map = map_view(*snapshot);
+        const auto map = map_view(*owner);
         const auto sizes = copy_sizes(map.order.size(), map.plane_count);
         if (!sizes)
             return KHAOZ_ERROR_UNSUPPORTED;

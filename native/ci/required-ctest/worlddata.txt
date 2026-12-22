@@ -31,4 +31,5 @@ worlddata.TilesProductRead
 worlddata.TilesLattice
 worlddata.TilesMap
 worlddata.TilesMapAbi
+worlddata.TilesMovement
 worlddata.TilesTrace

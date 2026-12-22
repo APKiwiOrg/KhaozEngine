@@ -26,6 +26,7 @@ internal static class TileOracleRunner
         TileOpcode.Live => LiveOracle.Evaluate(input),
         TileOpcode.Coordinates when input.Step >= LatticeOracle.First => LatticeOracle.Evaluate(input),
         TileOpcode.Coordinates => CoordinatesOracle.Evaluate(input),
+        TileOpcode.Collision when input.Step >= MovementOracle.First => MovementOracle.Evaluate(input),
         TileOpcode.Collision => MapOracle.Evaluate(input),
         TileOpcode.Region => RegionOracle.Evaluate(input),
         TileOpcode.Protocol => Protocol(input.Payload[0]),
@@ -69,6 +70,7 @@ internal static class TileOracleRunner
         .. CoordinatesOracle.Cases(),
         .. LatticeOracle.Cases(),
         .. MapOracle.Cases(),
+        .. MovementOracle.Cases(),
     ];
 
     internal static TileRow[] Portable(TileCommand command)

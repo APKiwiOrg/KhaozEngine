@@ -505,6 +505,18 @@ enum khaoz_tiles_corner_availability {
     KHAOZ_TILES_CORNER_AVAILABLE = 2
 };
 
+/* The managed TileDirection values. */
+enum khaoz_tiles_direction {
+    KHAOZ_TILES_DIRECTION_WEST = 0,
+    KHAOZ_TILES_DIRECTION_EAST = 1,
+    KHAOZ_TILES_DIRECTION_SOUTH = 2,
+    KHAOZ_TILES_DIRECTION_NORTH = 3,
+    KHAOZ_TILES_DIRECTION_SOUTHWEST = 4,
+    KHAOZ_TILES_DIRECTION_SOUTHEAST = 5,
+    KHAOZ_TILES_DIRECTION_NORTHWEST = 6,
+    KHAOZ_TILES_DIRECTION_NORTHEAST = 7
+};
+
 /* Source centimetres are the stored value before the plane lift. Owner and source fields need has_owner. */
 typedef struct khaoz_tiles_corner_sample {
     int16_t height_cm;
@@ -749,6 +761,20 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_map(khaoz_worldstore_token le
                                                        const khaoz_tiles_read_context* context,
                                                        const khaoz_tiles_map_buffers* buffers,
                                                        khaoz_tiles_map_counts* counts, khaoz_tiles_refusal* refusal);
+/* Whether a body of size by size tiles can stand with its lowest x and z on the tile. A tile outside the map is */
+/* blocked. The result is 0 or 1. A size below 1 leaves an outcome and a clear result. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_can_stand(khaoz_worldstore_token lease,
+                                                        const khaoz_tiles_read_context* context,
+                                                        khaoz_tiles_tile_coord tile, int32_t size, uint8_t* result,
+                                                        khaoz_tiles_product_outcome* outcome,
+                                                        khaoz_tiles_refusal* refusal);
+/* Whether that body can take one step. A direction outside khaoz_tiles_direction also leaves an outcome, but a bad */
+/* size is reported first. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_can_step(khaoz_worldstore_token lease,
+                                                       const khaoz_tiles_read_context* context,
+                                                       khaoz_tiles_tile_coord tile, uint8_t direction, int32_t size,
+                                                       uint8_t* result, khaoz_tiles_product_outcome* outcome,
+                                                       khaoz_tiles_refusal* refusal);
 
 /* Bind a detached managed write to the unchanged original body on the producing lease. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_set_canonical(khaoz_worldstore_token document,

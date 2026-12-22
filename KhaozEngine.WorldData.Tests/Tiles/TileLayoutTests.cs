@@ -249,6 +249,7 @@ public sealed unsafe class TileLayoutTests
             (nameof(khaoz_tiles_height_result.height_metres), 0),
             (nameof(khaoz_tiles_height_result.found), 4),
             (nameof(khaoz_tiles_height_result.reserved), 5));
+        CheckVocabulary<khaoz_tiles_direction>(8, "a265edb0208730a2c9efc9d449ec5f86c24a86af9769eafebfcd2786e4338b1f");
         CheckVocabulary<khaoz_tiles_corner_mode>(2, "90ffbb07062d6220902f3e3a2d73e146878bcb1f3ad705bea8c30c1d185f50a0");
         CheckVocabulary<khaoz_tiles_corner_availability>(3, "ff2296964a9ccd9b8446d782e0d196e09e91403b4ea7b78ae807ba807b24926f");
         CheckLayout<khaoz_tiles_refusal>(48, 8,

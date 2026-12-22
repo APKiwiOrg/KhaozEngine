@@ -21,7 +21,7 @@ public sealed unsafe class TileMapParityTests
     private const int Size = TileRegion.Size, TileCount = TileRegion.TileCount;
 
     /// <summary>The keys of a map in enumeration order and its flags by key, plane, Z and X.</summary>
-    private sealed record MapRows(int PlaneCount, RegionCoord[] Keys, ushort[] Flags)
+    internal sealed record MapRows(int PlaneCount, RegionCoord[] Keys, ushort[] Flags)
     {
         internal bool Stores(RegionCoord region) => Array.IndexOf(Keys, region) >= 0;
 
@@ -140,36 +140,16 @@ public sealed unsafe class TileMapParityTests
         var map = new TileCollisionMap(payload.ReadInt32());
         TileCoord[] tiles = Many(payload, () => new TileCoord(payload.ReadInt32(), payload.ReadInt32(), payload.ReadInt32()));
 
-        using var owner = TilePatchTests.Create(out ulong writer);
-        var held = new List<TileStoreHandle>();
-        try
-        {
-            var live = new List<TileRow>();
-            RegionCoord[] keys = [];
-            khaoz_tiles_publication_info info = default;
-            while (payload.BaseStream.Position < payload.BaseStream.Length)
+        List<TileRow> live = [], copied = [];
+        PublishPatches(payload, map,
+            () => AddRows(live, map.HasRegion, tile => (ushort)map.Get(tile.X, tile.Z, tile.Plane), map.Regions),
+            (lease, context) =>
             {
-                Apply(payload, map);
-                AddRows(live, map.HasRegion, tile => (ushort)map.Get(tile.X, tile.Z, tile.Plane), map.Regions);
-                info = Send(writer, Capture(map), keys, info);
-                keys = [.. map.Regions];
-                held.Add(TilePatchTests.Lease(writer, out _));
-            }
-            TileOracleTests.AssertRows(command, [.. live]);
-
-            // Every copy follows the last patch, so an earlier version has to survive the later ones.
-            var copied = new List<TileRow>();
-            foreach (var version in held)
-            {
-                var copy = version.Borrow(token => Copy(token, Context(info)));
+                var copy = Copy(lease, context);
                 AddRows(copied, copy.Stores, copy.At, copy.Keys);
-            }
-            return TileOracleTests.AssertRows(command, [.. copied]);
-        }
-        finally
-        {
-            foreach (var version in held) version.Dispose();
-        }
+            });
+        TileOracleTests.AssertRows(command, [.. live]);
+        return TileOracleTests.AssertRows(command, [.. copied]);
 
         void AddRows(List<TileRow> rows, Func<RegionCoord, bool> stores, Func<TileCoord, ushort> at, IReadOnlyCollection<RegionCoord> order)
         {
@@ -188,7 +168,37 @@ public sealed unsafe class TileMapParityTests
         }
     }
 
-    private static MapRows Capture(TileCollisionMap map)
+    /// <summary>Applies and publishes every patch, then reads each version, so an earlier one has to survive the later ones.</summary>
+    internal static void PublishPatches(BinaryReader payload, TileCollisionMap map, Action patched, Action<ulong, khaoz_tiles_read_context> read)
+    {
+        using var owner = TilePatchTests.Create(out ulong writer);
+        var held = new List<TileStoreHandle>();
+        try
+        {
+            RegionCoord[] keys = [];
+            khaoz_tiles_publication_info info = default;
+            while (payload.BaseStream.Position < payload.BaseStream.Length)
+            {
+                Apply(payload, map);
+                patched();
+                info = Send(writer, Capture(map), keys, info);
+                keys = [.. map.Regions];
+                held.Add(TilePatchTests.Lease(writer, out _));
+            }
+            foreach (var version in held)
+                version.Borrow(token =>
+                {
+                    read(token, Context(info));
+                    return true;
+                });
+        }
+        finally
+        {
+            foreach (var version in held) version.Dispose();
+        }
+    }
+
+    internal static MapRows Capture(TileCollisionMap map)
     {
         RegionCoord[] keys = [.. map.Regions];
         var flags = new ushort[keys.Length * map.PlaneCount * TileCount];
@@ -201,13 +211,13 @@ public sealed unsafe class TileMapParityTests
         return new(map.PlaneCount, keys, flags);
     }
 
-    private static khaoz_tiles_read_context Context(khaoz_tiles_publication_info info) => new()
+    internal static khaoz_tiles_read_context Context(khaoz_tiles_publication_info info) => new()
     {
         byte_size = (uint)sizeof(khaoz_tiles_read_context), abi_version = KHAOZ_NATIVE_ABI_VERSION,
         expected_lineage = info.lineage, expected_binding = info.binding,
     };
 
-    private static khaoz_tiles_publication_info Send(ulong writer, MapRows rows, RegionCoord[] held, khaoz_tiles_publication_info previous)
+    internal static khaoz_tiles_publication_info Send(ulong writer, MapRows rows, RegionCoord[] held, khaoz_tiles_publication_info previous)
     {
         int status = TrySend(writer, rows, held, previous, out var info, out var refusal);
         TileNativeRefusal.ThrowIfFailed(status, refusal);
@@ -324,7 +334,7 @@ public sealed unsafe class TileMapParityTests
         RegionCoord Region() => new(payload.ReadInt32(), payload.ReadInt32());
     }
 
-    private static T[] Many<T>(BinaryReader payload, Func<T> read)
+    internal static T[] Many<T>(BinaryReader payload, Func<T> read)
     {
         var values = new T[payload.ReadUInt32()];
         for (int i = 0; i < values.Length; i++) values[i] = read();

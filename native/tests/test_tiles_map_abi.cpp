@@ -23,23 +23,14 @@ using namespace khaoz::worlddata;
 using namespace khaoz::worlddata::tiles;
 namespace test = khaoz::test;
 using test::all_zero;
+using test::arena;
+using test::check_reason;
+using test::dirty;
 using test::head_generation;
 
 constexpr region_coord east{3, 0}, north_west{-1, 2}, origin{0, 0}, added{-7, -7};
-constexpr int canary = 0xa5;
 constexpr std::uint16_t flag_canary = 0xa5a5;
 constexpr std::int32_t key_canary = -7777;
-
-template <class... Records> void dirty(Records&... records) { (std::memset(&records, canary, sizeof(records)), ...); }
-
-void check_reason(const khaoz_tiles_refusal& refusal, khaoz_tiles_admission_reason reason) {
-    CHECK(refusal.present == 1);
-    CHECK(refusal.family == KHAOZ_TILES_FAMILY_ADMISSION);
-    CHECK(refusal.has_reason == 1);
-    CHECK(refusal.reason == reason);
-    CHECK(refusal.scalar_presence == 0);
-    CHECK(refusal.detail == 0);
-}
 
 struct patch_result {
     khaoz_status status;
@@ -103,29 +94,6 @@ void check_denied_read(khaoz_worldstore_token lease, const khaoz_tiles_read_cont
         check_reason(result.refusal, reason);
     }
 }
-
-/// The storage of one call, where any two arguments can share bytes.
-class arena {
-  public:
-    explicit arena(std::size_t size) : bytes_(size, std::byte{canary}) {}
-
-    template <class T> [[nodiscard]] T* at(std::size_t offset) {
-        void* place = &bytes_.at(offset);
-        return static_cast<T*>(place);
-    }
-    template <class T> void put(std::size_t offset, const T& value) {
-        REQUIRE(offset + sizeof(T) <= bytes_.size());
-        std::memcpy(&bytes_.at(offset), &value, sizeof(T));
-    }
-    void clear(std::size_t offset, std::size_t count) {
-        REQUIRE(offset + count <= bytes_.size());
-        std::memset(&bytes_.at(offset), 0, count);
-    }
-    [[nodiscard]] const std::vector<std::byte>& bytes() const noexcept { return bytes_; }
-
-  private:
-    std::vector<std::byte> bytes_;
-};
 
 /// Two regions on one plane, whose last flag is the deepest value of the patch.
 test::map_input one_plane_map() {

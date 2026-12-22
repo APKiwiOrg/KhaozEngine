@@ -60,6 +60,7 @@ TILE_LANDED = (
     (14001, 14014),
     (14100, 14115),
     (16001, 16008),
+    (16100, 16114),
 )
 TILE_COMPANIONS = {
     "managed": {
@@ -92,6 +93,8 @@ TILE_COMPANIONS = {
         "farHeight": "TileLatticeParityTests.HeightsFollowTheLiveReadPastTheLattice",
         "mapAdmission": "TileMapParityTests.MapRejectsWorldAndReaderWriterSubstitution",
         "mapCopy": "TileMapParityTests.CopiesKeepTheLiveKeyOrderAndFlagsAfterLaterPatchesAndTeardown",
+        "farWall": "TileMovementParityTests.DestinationWallStopsAnOtherwiseOpenStep",
+        "everyFlag": "TileMovementParityTests.EachFlagNearABodyAnswersAsTheLiveMap",
     },
     "native": {
         "scope": "TilesPatch",
@@ -102,6 +105,7 @@ TILE_COMPANIONS = {
         "product": "TilesProductRead",
         "lattice": "TilesLattice",
         "map": "TilesMapAbi",
+        "movement": "TilesMovement",
     },
 }
 TILE_REPLAY_INPUTS = ("nativeInput", "liveCanonical", "liveInput")

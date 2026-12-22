@@ -1583,7 +1583,7 @@ it. Each registry fixes:
 - The product segments that have landed, each with its first and last step.
 
 The gate alone fixes `companions`, in the Python registry, because it is the only consumer that requires
-their results. It holds the 29 managed and 8 native names and needs one passing result for each, and for
+their results. It holds the 31 managed and 9 native names and needs one passing result for each, and for
 the six W0c witness cases.
 
 No validator compares `engineFormat`, `formatCasesSha256`, `oracleApi`, `originalReadback`,
@@ -1678,6 +1678,27 @@ replay checks that its own map reaches the same order.
 | --- | --- |
 | 1 `flags-at` | For each tile, whether its region is stored (1) and its u16 flags (2) |
 | 2 `key-order` | The same, then the key count (3) and the x (4) and z (5) of each region in key order |
+
+Steps 16100 to 16114 replay the [movement rules](src/worlddata/tiles/movement.hpp) and their two
+[C exports](src/abi/tiles_movement_abi.cpp). Their payload has the same shape, with the counted queries in place of
+the counted tiles, and every published version answers all queries in order. Every query value is 32 bits wide. The
+native side asks the kernel and the exports. The managed side asks the shipping `TileCollision` after each patch and
+the exports after the last one.
+
+| Operation | Query | Result field |
+| --- | --- | --- |
+| 3 `can-stand` | Tile x, z and plane, body size | 1, whether the body can stand there |
+| 4 `can-step` | Tile x, z and plane, direction, body size | 1, whether the body can take the step |
+
+A query with a bad size or direction emits fields 900 and 901 instead. The case names use these words:
+
+| Word | Meaning |
+| --- | --- |
+| own, mirror | The bit on the tile that a step leaves, and the bit for the same wall or corner on the tile that it enters |
+| leg | One of the four straight crossings around a diagonal |
+| lane, cross wall, lane wall | The track of one tile of a 2x2 body, a wall across it, and a wall between the two lanes |
+| ahead, behind | On the tiles that a 2x2 body enters, and on the ones that it leaves |
+| limit wrap | A step from the signed 32-bit limit to the opposite edge of the world |
 
 The [format comparison](../KhaozEngine.WorldData.Tests/Tiles/TileFormatCorpus.cs) checks the original
 format 1 reader and a trusted live publication against frozen control rows and a separately loaded
@@ -1901,7 +1922,8 @@ clears each record that shares no storage. `read_product` admits a world lease a
 which evaluates, records a failure or delivers. A refusal skips the evaluation and a failure skips the delivery, so
 neither leaves a partial payload. A read of another document family admits its own lease, then calls
 `deliver_product` directly if it can end in an outcome. `khaoz_tiles_read_map` cannot, so it calls `copy_product`
-alone. `copy_product` reports every required count and fills all arrays or none.
+alone. `copy_product` reports every required count and fills all arrays or none. A flag map read admits its lease
+with `acquire_map` in [tiles_map_io.hpp](src/abi/tiles_map_io.hpp).
 
 On the managed side `TileNativeRead.ProductLease` hands out the raw lease and context for one call inside the
 borrow. It checks the borrow's slot, stamp and requested scope on every use. Only a borrow requested with
@@ -1966,6 +1988,25 @@ counts without collecting a flag and writes neither array. A map with a count pa
 to derive it from. No managed read can fail here, so the call has no outcome record. Only comparison tests use the two
 exports, and the managed adapter stays in
 [TileMapParityTests](../KhaozEngine.WorldData.Tests/Tiles/TileMapParityTests.cs).
+
+`khaoz_tiles_can_stand` and `khaoz_tiles_can_step` repeat `TileCollision.CanStand` and `CanStep` on one flag map
+lease. A body covers size by size tiles, with its lowest x and z on the given tile. Tile offsets wrap in signed
+32-bit arithmetic, and a tile without storage is blocked, so a step out of the map is an answer of 0.
+
+- A body can stand when none of its tiles is blocked and no wall lies between two of them. A wall counts from
+  either of its two tiles. The outer edges do not count.
+- A straight step needs no wall on the edge that it crosses, again from either tile, and an open target.
+- A diagonal step needs an open target, no corner bit on the origin or on the target for the corner between them,
+  and all four straight steps around that corner.
+- A larger body needs the step for each of its tiles, and it has to be able to stand where it arrives. The step
+  alone does not see a wall along the direction of travel that ends up inside the body.
+- The blocked flag of the tile that the step leaves does not refuse the step.
+
+An admitted call with a size below 1 ends in an argument outcome for `agentSize`, and one with a direction above
+`KHAOZ_TILES_DIRECTION_NORTHEAST` in one for `d`. The size is checked first, and both come before the flags are
+read. The rules in [movement.hpp](src/worlddata/tiles/movement.hpp) take a `collision_map_view`, return a plain
+bool, allocate nothing and expect the caller to settle those two checks, so a native search can ask them for every
+step. Only comparison tests call the two exports.
 
 Input failures without a world reason use `khaoz_tiles_input_failure` in the input contract
 family. An inner cause is one length-prefixed row containing a byte for JSON (1), foliage (2),

@@ -108,6 +108,13 @@ TEST_CASE("ReaderLineageCannotWrite" * doctest::test_suite("tiles_lineage")) {
         });
         CHECK(acquired.token != 0);
     }
+    SUBCASE("patch_collision_map") {
+        khaoz_tiles_map_patch patch{};
+        patch.byte_size = static_cast<uint32_t>(sizeof(patch));
+        patch.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+        patch.plane_count = 1;
+        probe([&](auto writer) { return khaoz_tiles_patch_collision_map(writer, &patch, &info, &error); });
+    }
     SUBCASE("destroy_document") {
         probe(khaoz_worldstore_destroy_document);
         target.token = 0;

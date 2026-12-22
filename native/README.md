@@ -1583,7 +1583,7 @@ it. Each registry fixes:
 - The product segments that have landed, each with its first and last step.
 
 The gate alone fixes `companions`, in the Python registry, because it is the only consumer that requires
-their results. It holds the 25 managed and 6 native names and needs one passing result for each, and for
+their results. It holds the 27 managed and 7 native names and needs one passing result for each, and for
 the six W0c witness cases.
 
 No validator compares `engineFormat`, `formatCasesSha256`, `oracleApi`, `originalReadback`,
@@ -1642,10 +1642,11 @@ replay also compares the operation number with the name in the inventory entry.
 | 5 `square-sum` | Tile x, z, goal x, z | Low u64, u8 carry, then the order against the previous group, absent for the first |
 | 6 `area` | Inclusive corners x0, z0, x1, z1 | Low u64, u8 carry |
 
-Steps 16001 to 16008 replay the [flag map kernel](src/worlddata/tiles/collision_map.hpp). The native side
-publishes every patch of a step on one document and reads each version only after the last publication, so an
+Steps 16001 to 16008 replay the [flag map kernel](src/worlddata/tiles/collision_map.hpp) and its two
+[C exports](src/abi/tiles_map_abi.cpp). The native side publishes every patch of a step on one document through
+the kernel and on another through the exports. It reads each version only after the last publication, so an
 earlier read has to survive the later ones. The managed side applies the same patches to the shipping
-`TileCollisionMap` and reads it after each one.
+`TileCollisionMap`, reads it after each one and compares it with the copies that the exports return for its state.
 
 Their payload is a u32 operation, the i32 plane count, the counted tiles to read as x, z and plane, and then
 patches to the end. A patch holds the counted regions to remove, the counted regions to write and the counted
@@ -1816,7 +1817,7 @@ requirements. The scheme spells nonfinite numbers independently of the JSON writ
 
 Every tiles export checks each output against the other outputs and all input storage
 before writing. This includes descriptors, read contexts, arrays and nested spans such as
-file names, source bytes, patch rows, canonical bytes and hash text. Destination buffers
+file names, source bytes, patch rows, canonical bytes, map flags and hash text. Destination buffers
 must also be disjoint from one another. An overlap returns `KHAOZ_ERROR_INVALID_ARGUMENT`
 and leaves the shared storage untouched. Disjoint valid output records are still cleared,
 including counts, digests and refusals.
@@ -1911,8 +1912,22 @@ generation, and removing a region that the map does not hold changes nothing.
 
 `admit_map` checks the family, the lineage and then the zero binding before any map block is read. A world lease
 fails the family check even with its own lineage, and a map lease fails the same check in both world admissions. A
-tile in a region without storage or on a plane outside the map reads as `Blocked`. No C export reads or writes a
-map yet.
+tile in a region without storage or on a plane outside the map reads as `Blocked`. No call converts a document from
+one family to the other. A world patch on a map is refused with `KHAOZ_TILES_WRONG_FAMILY`, and a manifest load
+into one with `KHAOZ_TILES_STALE_BASE`, as on a published tile world.
+
+`khaoz_tiles_patch_collision_map` runs that patch for the live document token of the writer. Its rows upsert a
+region with every flag or remove one without any. An unknown action, a nonzero reserved value or a bad span returns
+`KHAOZ_ERROR_INVALID_ARGUMENT` before admission. The lineage and generation that it returns name a publication for
+later patches and reads. They open nothing, so a lineage or a lease token in place of the writer's token returns
+`KHAOZ_ERROR_WRONG_KIND`.
+
+`khaoz_tiles_read_map` copies the map of one lease: the keys in map order, then the flags by key, plane, Z and X.
+Its context holds the map's lineage and binding zero. Sizing and filling pass the same `admit_map`, and a short key
+or flag array returns both required counts and writes neither. The counts carry the plane count, because an empty
+map has no flags to derive it from. No managed read can fail here, so the call has no outcome record. Only comparison
+tests use the two exports, and the managed adapter stays in
+[TileMapParityTests](../KhaozEngine.WorldData.Tests/Tiles/TileMapParityTests.cs).
 
 Input failures without a world reason use `khaoz_tiles_input_failure` in the input contract
 family. An inner cause is one length-prefixed row containing a byte for JSON (1), foliage (2),

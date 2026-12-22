@@ -186,6 +186,34 @@ public sealed unsafe class TileLayoutTests
             (nameof(khaoz_tiles_product_outcome.rz), 12),
             (nameof(khaoz_tiles_product_outcome.plane), 16),
             (nameof(khaoz_tiles_product_outcome.index), 20));
+        CheckLayout<khaoz_tiles_map_region>(24, 8,
+            (nameof(khaoz_tiles_map_region.key), 0),
+            (nameof(khaoz_tiles_map_region.flags), 8),
+            (nameof(khaoz_tiles_map_region.flag_count), 16),
+            (nameof(khaoz_tiles_map_region.action), 20),
+            (nameof(khaoz_tiles_map_region.reserved), 21));
+        CheckLayout<khaoz_tiles_map_patch>(56, 8,
+            (nameof(khaoz_tiles_map_patch.byte_size), 0),
+            (nameof(khaoz_tiles_map_patch.abi_version), 4),
+            (nameof(khaoz_tiles_map_patch.lineage), 8),
+            (nameof(khaoz_tiles_map_patch.expected_base), 16),
+            (nameof(khaoz_tiles_map_patch.regions), 24),
+            (nameof(khaoz_tiles_map_patch.order), 32),
+            (nameof(khaoz_tiles_map_patch.region_count), 40),
+            (nameof(khaoz_tiles_map_patch.order_count), 44),
+            (nameof(khaoz_tiles_map_patch.plane_count), 48),
+            (nameof(khaoz_tiles_map_patch.reserved), 52));
+        CheckLayout<khaoz_tiles_map_buffers>(24, 8,
+            (nameof(khaoz_tiles_map_buffers.keys), 0),
+            (nameof(khaoz_tiles_map_buffers.flags), 8),
+            (nameof(khaoz_tiles_map_buffers.key_capacity), 16),
+            (nameof(khaoz_tiles_map_buffers.flag_capacity), 20));
+        CheckLayout<khaoz_tiles_map_counts>(20, 4,
+            (nameof(khaoz_tiles_map_counts.plane_count), 0),
+            (nameof(khaoz_tiles_map_counts.keys_written), 4),
+            (nameof(khaoz_tiles_map_counts.keys_required), 8),
+            (nameof(khaoz_tiles_map_counts.flags_written), 12),
+            (nameof(khaoz_tiles_map_counts.flags_required), 16));
         CheckVocabulary<khaoz_tiles_outcome_kind>(5, "b1574bb1c0c57190e26f295c99073b22fbf3dd23c6dd3f5158108e3d7ffb878b");
         CheckVocabulary<khaoz_tiles_outcome_parameter>(9, "6033aa164c1f40b5a9b93b0f6449f8f470511efa74b18d88a332672235824950");
         CheckVocabulary<khaoz_tiles_outcome_field>(10, "6494f4980ed5c1987b56ebd8f42032e46c058176c6f0f96a0644443ae1230479");

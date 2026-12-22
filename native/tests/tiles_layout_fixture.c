@@ -186,6 +186,34 @@ CHECK_OFFSET(khaoz_tiles_product_outcome, rx, 8);
 CHECK_OFFSET(khaoz_tiles_product_outcome, rz, 12);
 CHECK_OFFSET(khaoz_tiles_product_outcome, plane, 16);
 CHECK_OFFSET(khaoz_tiles_product_outcome, index, 20);
+CHECK_LAYOUT(khaoz_tiles_map_region, 24, 8);
+CHECK_OFFSET(khaoz_tiles_map_region, key, 0);
+CHECK_OFFSET(khaoz_tiles_map_region, flags, 8);
+CHECK_OFFSET(khaoz_tiles_map_region, flag_count, 16);
+CHECK_OFFSET(khaoz_tiles_map_region, action, 20);
+CHECK_OFFSET(khaoz_tiles_map_region, reserved, 21);
+CHECK_LAYOUT(khaoz_tiles_map_patch, 56, 8);
+CHECK_OFFSET(khaoz_tiles_map_patch, byte_size, 0);
+CHECK_OFFSET(khaoz_tiles_map_patch, abi_version, 4);
+CHECK_OFFSET(khaoz_tiles_map_patch, lineage, 8);
+CHECK_OFFSET(khaoz_tiles_map_patch, expected_base, 16);
+CHECK_OFFSET(khaoz_tiles_map_patch, regions, 24);
+CHECK_OFFSET(khaoz_tiles_map_patch, order, 32);
+CHECK_OFFSET(khaoz_tiles_map_patch, region_count, 40);
+CHECK_OFFSET(khaoz_tiles_map_patch, order_count, 44);
+CHECK_OFFSET(khaoz_tiles_map_patch, plane_count, 48);
+CHECK_OFFSET(khaoz_tiles_map_patch, reserved, 52);
+CHECK_LAYOUT(khaoz_tiles_map_buffers, 24, 8);
+CHECK_OFFSET(khaoz_tiles_map_buffers, keys, 0);
+CHECK_OFFSET(khaoz_tiles_map_buffers, flags, 8);
+CHECK_OFFSET(khaoz_tiles_map_buffers, key_capacity, 16);
+CHECK_OFFSET(khaoz_tiles_map_buffers, flag_capacity, 20);
+CHECK_LAYOUT(khaoz_tiles_map_counts, 20, 4);
+CHECK_OFFSET(khaoz_tiles_map_counts, plane_count, 0);
+CHECK_OFFSET(khaoz_tiles_map_counts, keys_written, 4);
+CHECK_OFFSET(khaoz_tiles_map_counts, keys_required, 8);
+CHECK_OFFSET(khaoz_tiles_map_counts, flags_written, 12);
+CHECK_OFFSET(khaoz_tiles_map_counts, flags_required, 16);
 
 _Static_assert(KHAOZ_TILES_UNKNOWN == 0 && KHAOZ_TILES_RESIDENT == 1 && KHAOZ_TILES_UNLOADED == 2 &&
                    KHAOZ_TILES_ABSENT == 3,

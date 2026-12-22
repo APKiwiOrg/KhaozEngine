@@ -328,11 +328,14 @@ public sealed class TileOracleGeneration
                     productScope = "TileProductReadTests.NarrowBorrowCannotSpendFullCoverage",
                     productRefresh = "TileProductReadTests.EarlierPairStaysOnItsPublicationAcrossRefreshAndDisposal",
                     productAccess = "TileProductReadTests.ValuesThatFailOnlyWhenReachedLeaveTheirWorldAdmissible",
+                    mapAdmission = "TileMapParityTests.MapRejectsWorldAndReaderWriterSubstitution",
+                    mapCopy = "TileMapParityTests.CopiesKeepTheLiveKeyOrderAndFlagsAfterLaterPatchesAndTeardown",
                 },
                 native = new
                 {
                     scope = "TilesPatch", format = "TilesFormat", restart = "TilesCatalogFailure",
                     layout = "TilesLayout", refusal = "TilesWire", product = "TilesProductRead",
+                    map = "TilesMapAbi",
                 },
             },
             residencyCanonical = new[] { ResidencyOracle.Canonical(1), ResidencyOracle.Canonical(9) },

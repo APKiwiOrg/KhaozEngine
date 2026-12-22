@@ -1141,7 +1141,9 @@
       "streaming": "TileFormatParityTests.ComparisonReadsPreserveDirtyOnlySavesAndRollback",
       "productScope": "TileProductReadTests.NarrowBorrowCannotSpendFullCoverage",
       "productRefresh": "TileProductReadTests.EarlierPairStaysOnItsPublicationAcrossRefreshAndDisposal",
-      "productAccess": "TileProductReadTests.ValuesThatFailOnlyWhenReachedLeaveTheirWorldAdmissible"
+      "productAccess": "TileProductReadTests.ValuesThatFailOnlyWhenReachedLeaveTheirWorldAdmissible",
+      "mapAdmission": "TileMapParityTests.MapRejectsWorldAndReaderWriterSubstitution",
+      "mapCopy": "TileMapParityTests.CopiesKeepTheLiveKeyOrderAndFlagsAfterLaterPatchesAndTeardown"
     },
     "native": {
       "scope": "TilesPatch",
@@ -1149,7 +1151,8 @@
       "restart": "TilesCatalogFailure",
       "layout": "TilesLayout",
       "refusal": "TilesWire",
-      "product": "TilesProductRead"
+      "product": "TilesProductRead",
+      "map": "TilesMapAbi"
     }
   },
   "residencyCanonical": [

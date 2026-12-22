@@ -598,6 +598,44 @@ typedef struct khaoz_tiles_catalog_counts {
     uint32_t archetypes_required;
 } khaoz_tiles_catalog_counts;
 
+/* An upsert carries all flags of the region by plane, then Z, then X. A removal carries none. */
+typedef struct khaoz_tiles_map_region {
+    khaoz_tiles_region_coord key;
+    const uint16_t* flags;
+    uint32_t flag_count;
+    uint8_t action;
+    uint8_t reserved[3];
+} khaoz_tiles_map_region;
+
+/* The order lists every region of the map after the changes, in the enumeration order of the managed map. */
+typedef struct khaoz_tiles_map_patch {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    uint64_t lineage;
+    uint64_t expected_base;
+    const khaoz_tiles_map_region* regions;
+    const khaoz_tiles_region_coord* order;
+    uint32_t region_count;
+    uint32_t order_count;
+    int32_t plane_count;
+    uint32_t reserved;
+} khaoz_tiles_map_patch;
+
+typedef struct khaoz_tiles_map_buffers {
+    khaoz_tiles_region_coord* keys;
+    uint16_t* flags;
+    uint32_t key_capacity;
+    uint32_t flag_capacity;
+} khaoz_tiles_map_buffers;
+
+typedef struct khaoz_tiles_map_counts {
+    int32_t plane_count;
+    uint32_t keys_written;
+    uint32_t keys_required;
+    uint32_t flags_written;
+    uint32_t flags_required;
+} khaoz_tiles_map_counts;
+
 /* Append decoded UTF-8 in ordinal order. A failed append requires another begin, including for an empty set. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_begin_catalog(khaoz_worldstore_token document, uint32_t source_count,
                                                             khaoz_tiles_publication_info* info,
@@ -647,6 +685,17 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_check_admission(khaoz_worldstore_t
                                                               const khaoz_tiles_requirement* requirement,
                                                               khaoz_tiles_admission_result* result,
                                                               khaoz_tiles_refusal* refusal);
+
+/* A collision flag map is a document of its own family. Lineage and base are zero for its first patch. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_patch_collision_map(khaoz_worldstore_token document,
+                                                                  const khaoz_tiles_map_patch* patch,
+                                                                  khaoz_tiles_publication_info* info,
+                                                                  khaoz_tiles_refusal* refusal);
+/* Copies the keys in map order and the flags of each region in that order. A map context has binding zero. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_map(khaoz_worldstore_token lease,
+                                                       const khaoz_tiles_read_context* context,
+                                                       const khaoz_tiles_map_buffers* buffers,
+                                                       khaoz_tiles_map_counts* counts, khaoz_tiles_refusal* refusal);
 
 /* Bind a detached managed write to the unchanged original body on the producing lease. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_set_canonical(khaoz_worldstore_token document,

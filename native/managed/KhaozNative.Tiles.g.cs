@@ -929,6 +929,94 @@ internal partial struct khaoz_tiles_catalog_counts
     public uint archetypes_required;
 }
 
+internal unsafe partial struct khaoz_tiles_map_region
+{
+    public khaoz_tiles_region_coord key;
+
+    [NativeTypeName("const uint16_t *")]
+    public ushort* flags;
+
+    [NativeTypeName("uint32_t")]
+    public uint flag_count;
+
+    [NativeTypeName("uint8_t")]
+    public byte action;
+
+    [NativeTypeName("uint8_t[3]")]
+    public _reserved_e__FixedBuffer reserved;
+
+    [InlineArray(3)]
+    public partial struct _reserved_e__FixedBuffer
+    {
+        public byte e0;
+    }
+}
+
+internal unsafe partial struct khaoz_tiles_map_patch
+{
+    [NativeTypeName("uint32_t")]
+    public uint byte_size;
+
+    [NativeTypeName("uint32_t")]
+    public uint abi_version;
+
+    [NativeTypeName("uint64_t")]
+    public ulong lineage;
+
+    [NativeTypeName("uint64_t")]
+    public ulong expected_base;
+
+    [NativeTypeName("const khaoz_tiles_map_region *")]
+    public khaoz_tiles_map_region* regions;
+
+    [NativeTypeName("const khaoz_tiles_region_coord *")]
+    public khaoz_tiles_region_coord* order;
+
+    [NativeTypeName("uint32_t")]
+    public uint region_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint order_count;
+
+    [NativeTypeName("int32_t")]
+    public int plane_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+}
+
+internal unsafe partial struct khaoz_tiles_map_buffers
+{
+    public khaoz_tiles_region_coord* keys;
+
+    [NativeTypeName("uint16_t *")]
+    public ushort* flags;
+
+    [NativeTypeName("uint32_t")]
+    public uint key_capacity;
+
+    [NativeTypeName("uint32_t")]
+    public uint flag_capacity;
+}
+
+internal partial struct khaoz_tiles_map_counts
+{
+    [NativeTypeName("int32_t")]
+    public int plane_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint keys_written;
+
+    [NativeTypeName("uint32_t")]
+    public uint keys_required;
+
+    [NativeTypeName("uint32_t")]
+    public uint flags_written;
+
+    [NativeTypeName("uint32_t")]
+    public uint flags_required;
+}
+
 internal static unsafe partial class KhaozNative
 {
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -970,6 +1058,14 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_tiles_check_admission([NativeTypeName("khaoz_worldstore_token")] ulong lease, [NativeTypeName("const khaoz_tiles_requirement *")] khaoz_tiles_requirement* requirement, khaoz_tiles_admission_result* result, khaoz_tiles_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_patch_collision_map([NativeTypeName("khaoz_worldstore_token")] ulong document, [NativeTypeName("const khaoz_tiles_map_patch *")] khaoz_tiles_map_patch* patch, khaoz_tiles_publication_info* info, khaoz_tiles_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_read_map([NativeTypeName("khaoz_worldstore_token")] ulong lease, [NativeTypeName("const khaoz_tiles_read_context *")] khaoz_tiles_read_context* context, [NativeTypeName("const khaoz_tiles_map_buffers *")] khaoz_tiles_map_buffers* buffers, khaoz_tiles_map_counts* counts, khaoz_tiles_refusal* refusal);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

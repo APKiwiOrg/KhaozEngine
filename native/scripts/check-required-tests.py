@@ -87,6 +87,8 @@ TILE_COMPANIONS = {
         "productScope": "TileProductReadTests.NarrowBorrowCannotSpendFullCoverage",
         "productRefresh": "TileProductReadTests.EarlierPairStaysOnItsPublicationAcrossRefreshAndDisposal",
         "productAccess": "TileProductReadTests.ValuesThatFailOnlyWhenReachedLeaveTheirWorldAdmissible",
+        "mapAdmission": "TileMapParityTests.MapRejectsWorldAndReaderWriterSubstitution",
+        "mapCopy": "TileMapParityTests.CopiesKeepTheLiveKeyOrderAndFlagsAfterLaterPatchesAndTeardown",
     },
     "native": {
         "scope": "TilesPatch",
@@ -95,6 +97,7 @@ TILE_COMPANIONS = {
         "layout": "TilesLayout",
         "refusal": "TilesWire",
         "product": "TilesProductRead",
+        "map": "TilesMapAbi",
     },
 }
 TILE_REPLAY_INPUTS = ("nativeInput", "liveCanonical", "liveInput")

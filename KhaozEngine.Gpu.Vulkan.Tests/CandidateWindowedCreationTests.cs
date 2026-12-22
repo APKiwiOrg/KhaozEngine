@@ -26,6 +26,57 @@ public sealed partial class CandidateTests
     }
 
     [Theory]
+    [InlineData(0)]
+    [InlineData(41)]
+    public unsafe void CandidateLeasesAPlatformWindowInsteadOfPreparingItsHandles(int platformWindow)
+    {
+        IGpuWindowHostPreparation candidate = new CppVulkanProvider(_ => 9);
+        var request = new GpuWindowHostRequest(new(new(GpuWindowKind.Win32, 7), 320, 240, true),
+            PlatformWindow: platformWindow);
+        var host = candidate.PrepareWindow(in request);
+
+        khaoz_gpu_borrowed_window_desc sent = default;
+        ulong device;
+        khaoz_gpu_refusal refusal;
+        CppVulkanWindowedDevice.Open(in host, default, admissionOnly: false, &device, &refusal, (wire, _, _) =>
+        {
+            sent = wire->window;
+            return 0;
+        });
+
+        var expected = platformWindow == 0 ? (khaoz_gpu_window_kind.KHAOZ_GPU_WINDOW_WIN32, 7ul, 9ul)
+            : (khaoz_gpu_window_kind.KHAOZ_GPU_WINDOW_PLATFORM, 41ul, 0ul);
+        Assert.Equal(expected, ((khaoz_gpu_window_kind)sent.kind, sent.window, sent.display_or_module));
+        Assert.Equal(platformWindow == 0 ? 9 : 0, host.Device.Window.Display);
+    }
+
+    [NativeTheory]
+    [InlineData((uint)KHAOZ_GPU_REASON_WINDOW_PLATFORM_LEASE_UNAVAILABLE,
+        VulkanBackendCreationRefusal.PlatformWindowLeaseUnavailable)]
+    [InlineData((uint)KHAOZ_GPU_REASON_WINDOW_THREAD, VulkanBackendCreationRefusal.WindowOwnerThreadRequired)]
+    [InlineData((uint)KHAOZ_GPU_REASON_WINDOW_HANDLES, VulkanBackendCreationRefusal.InvalidWindowHandles)]
+    public unsafe void CandidatePlatformWindowRefusalNamesTheRealWindowKind(uint reason, VulkanBackendCreationRefusal expected)
+    {
+        var candidate = new CppVulkanProvider(createWindow: (_, _, refusal) =>
+        {
+            *refusal = new()
+            {
+                reason = reason,
+                actual_kind = (uint)khaoz_gpu_window_kind.KHAOZ_GPU_WINDOW_PLATFORM,
+                invalid_value = (uint)khaoz_gpu_backend.KHAOZ_GPU_BACKEND_VULKAN,
+            };
+            return (int)khaoz_status_code.KHAOZ_ERROR_UNSUPPORTED;
+        });
+        var host = new GpuWindowHostRequest(new(new(GpuWindowKind.Wayland, 7, 9), 320, 240, true), PlatformWindow: 41);
+        using (VulkanTestAudit.Enter(VulkanTestPurpose.ExpectedCreationRefusal))
+        {
+            var failure = Assert.Throws<VulkanBackendCreationUnsupportedException>(() => candidate.OpenWindowFixture(in host));
+            Assert.Equal(expected, failure.Reason);
+            Assert.Equal(GpuWindowKind.Wayland, failure.WindowKind);
+        }
+    }
+
+    [Theory]
     [InlineData(1u, "VK_KHR_surface")]
     [InlineData(2u, "VK_KHR_wayland_surface")]
     public void CandidateMissingWindowExtensionIdentifiesTheRequiredExtension(uint missing, string extension)

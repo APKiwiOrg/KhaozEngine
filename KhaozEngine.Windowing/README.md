@@ -463,6 +463,10 @@ the window once the backend releases it. The first saved drain or teardown error
 destruction. A re-entrant call to `AppWindow.Dispose()` returns while the active call owns teardown.
 Disposing a closed window does nothing.
 
+SDL refuses to destroy a window that a GPU device still leases. Disposal then throws `NativeWindowException`
+with reason `WindowPlatformFailureReason.WindowLeased` and keeps the window. Only the GPU close returns the
+lease, so the next `Dispose()` on the same thread closes the GPU again before it destroys the window.
+
 ## Native desktop provider
 
 Set `KE_WINDOW_PROVIDER=native` before the first `AppWindow` or `AppWindow.Scaled` call to select
@@ -472,6 +476,12 @@ create and run the native window on the process main thread. On all desktop plat
 window operations and disposal on the UI owner thread.
 Windows that cannot supply native presentation handles throw `NativeWindowHandleException`, a
 `NotSupportedException` with reason `NativeWindowHandleFailureReason.NoNativeHandles`.
+
+A registered C++ GPU candidate receives the SDL window itself and holds an exclusive
+[lease](../native/README.md#gpu-domain) on it until the device's close is definitive. Each window has its own
+lease. The managed Vulkan, Metal and Direct3D 11 providers take the window's native handles instead, so a
+failed candidate can fall back to one of them on the same window. `AppWindow` opens the device in its
+constructor before it pumps events, which the current Cocoa attachment needs.
 
 One blocking `Run` pumps SDL once per iteration and takes a separate input snapshot for each
 live window. Only the active window runs frame callbacks. The candidate feeds the same
@@ -511,8 +521,10 @@ Geometry restoration checks the fullscreen flag after each border, size or posit
 SDL can deliver a fullscreen event inside any of them. An interrupted restore keeps each unapplied axis
 for the next windowed interval. A host callback that tries to dispose a window during a native platform
 call receives `WindowPlatformFailureReason.OperationInProgress` and can retry after the call returns. While minimized
-or at zero drawable extent, the loop services events and update callbacks. On return it applies the newest valid drawable
-size before rendering or presenting. The native provider registers SDL text clipboard transport when its
+or at zero drawable extent, the loop services events and update callbacks but does not resize, render or present.
+On return it applies the newest valid drawable size before rendering or presenting. A C++ GPU candidate also renews
+its presentation before it records that frame, so the first frame after a restore presents at the live pixel size even
+when the size did not change. The native provider registers SDL text clipboard transport when its
 window is ready. The newest registration handles reads and writes, and disposal clears it only when that
 window still owns it.
 

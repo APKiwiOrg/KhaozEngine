@@ -27,7 +27,6 @@ public sealed partial class AppWindow
     readonly nint _nativeWindow;
     bool _nativeClosed;
     GpuWindowKind _nativeWindowKind;
-    (int Width, int Height) _nativeSwapchainSize;
 
     bool UsesNativeWindow => _nativeWindow != 0;
     unsafe khaoz_platform_window* NativeWindow => (khaoz_platform_window*)_nativeWindow;
@@ -279,6 +278,7 @@ public sealed partial class AppWindow
             KHAOZ_PLATFORM_REASON_WRONG_OWNER => WindowPlatformFailureReason.WrongOwner,
             KHAOZ_PLATFORM_REASON_STALE_HANDLE => WindowPlatformFailureReason.StaleWindow,
             KHAOZ_PLATFORM_REASON_OPERATION_IN_PROGRESS => WindowPlatformFailureReason.OperationInProgress,
+            KHAOZ_PLATFORM_REASON_WINDOW_LEASED => WindowPlatformFailureReason.WindowLeased,
             _ => WindowPlatformFailureReason.OperationFailed,
         };
         Span<sbyte> buffer = stackalloc sbyte[512];

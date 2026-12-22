@@ -224,6 +224,8 @@ REQUIRED = {
     "managed-metal-window-qualification": {
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.PublicCandidateOpensABorrowedCocoaWindow",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AppWindowResizeForwardsTheFramebufferExtent",
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.SdlAppWindowResizeForwardsTheFramebufferExtent",
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.SdlAppWindowKeepsItsWindowUntilNativeCloseFinishes",
         "KhaozEngine.Tests.Gpu.QualificationStartupTests.PinnedCandidateStartsOnTheBorrowedCocoaWindow",
     },
     "vulkan-textured-candidate": TEXTURED_GOLDEN_CASES,

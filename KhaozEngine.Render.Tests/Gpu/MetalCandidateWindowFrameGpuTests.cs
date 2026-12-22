@@ -63,9 +63,21 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
 
     internal static Task Run(string scenario) => Run(scenario, MetalWindowFixtureFactAttribute.Fixture);
 
-    static Task Run(string scenario, string? nativeLibrary) => NativeTestProcess.Run(typeof(MetalCandidateWindowFrameGpuTests).Assembly,
-        new Dictionary<string, string?> { ["KE_METAL_FRAMES_IN_FLIGHT"] = "2", ["KE_WINDOW_PROVIDER"] = "silk" },
-        nativeLibrary, "metal-window-frame", scenario);
+    static Task Run(string scenario, string? nativeLibrary, bool sdlHost = false)
+    {
+        var environment = new Dictionary<string, string?>
+        {
+            ["KE_METAL_FRAMES_IN_FLIGHT"] = "2",
+            ["KE_WINDOW_PROVIDER"] = sdlHost ? "native" : "silk",
+        };
+        if (sdlHost)
+        {
+            environment["SDL_VIDEO_DRIVER"] = "cocoa";
+            environment["SDL_MAC_BACKGROUND_APP"] = "1";
+        }
+        return NativeTestProcess.Run(typeof(MetalCandidateWindowFrameGpuTests).Assembly, environment, nativeLibrary,
+            "metal-window-frame", scenario);
+    }
 
     internal static int MainScenario(string scenario)
     {
@@ -88,6 +100,8 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
             case "resize": VerifyResize(host); break;
             case "vsync-reenable": VerifyVsyncReenable(host); break;
             case "appwindow-resize": VerifyAppWindowResize(host); break;
+            case "appwindow-resize-sdl": VerifySdlAppWindowResize(host); break;
+            case "appwindow-close-sdl": VerifySdlAppWindowClose(host); break;
             case "appwindow-close": VerifyAppWindowClose(host); break;
             case "appwindow-close-cleanup": VerifyAppWindowClose(host, cleanupFails: true); break;
             case "close-drain-windowed": VerifyCloseDrain(host, windowed: true); break;

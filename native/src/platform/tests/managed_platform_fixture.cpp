@@ -125,6 +125,16 @@ KHAOZ_API int KHAOZ_CALL ke_platform_fixture_minimized(SDL_WindowID id, int mini
                : 0;
 }
 
+KHAOZ_API int KHAOZ_CALL ke_platform_fixture_lease(khaoz_platform_window* token, int held) {
+    auto* window = khaoz::platform::runtime().find(token);
+    if (window == nullptr || window->lease.held() == (held != 0))
+        return 0;
+    if (held != 0)
+        return window->lease.acquire() ? 1 : 0;
+    window->lease.release();
+    return 1;
+}
+
 KHAOZ_API int KHAOZ_CALL ke_platform_fixture_key(const KeySample* sample) {
     SDL_Event event{};
     event.key.type = SDL_EVENT_KEY_DOWN;

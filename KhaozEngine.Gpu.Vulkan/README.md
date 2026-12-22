@@ -121,7 +121,9 @@ unavailable until shown so construction can return before the first configure.
 The Silk comparison witnesses positive framebuffer publication on show, presentable generations across resize,
 restore and VSync changes, Win32 iconification and restore, and final GPU close with the borrowed host still live.
 The M4 lease publishes a new sequence on restore, expose and pixel size changes, including same-size restore.
-The native platform-handle tag leases an SDL window through the platform registry. The platform refuses to
+An `AppWindow` on the SDL host passes its platform window token, and the candidate leases that window through
+the platform registry instead of borrowing its handles. A resize or a restore from minimized takes one presentation
+generation, and so does each pump that delivers an expose. An idle window takes none. The platform refuses to
 destroy a leased window, so `SDL_Quit` cannot run before the last lease returns. If GPU close is
 inconclusive, `AppWindow.Dispose` keeps the window and GPU context alive and propagates the Vulkan
 close result. See [retrying window disposal](../KhaozEngine.Windowing/README.md#retrying-window-disposal).
@@ -2196,6 +2198,7 @@ The managed provider reports the same refusal when the instance cannot resolve `
 | `VulkanBackendCreationStateException`, `WindowSwapchainExtensionMissing`, `WindowPresentQueueMissing`, `WindowSurfaceProfileUnsupported`, or `WindowPresentCompletionUnavailable` | Identifies a missing device extension, presenting queue, usable surface format and present mode, or matching completion mechanism. | `WindowKind`, candidate names and rejections, `AdapterKey` when pinned, `RequiredExtension` for the swapchain extension refusal |
 | `VulkanBackendCreationStateException`, `WindowAdaptersRejected` or `WindowAdapterSelectionDeclined` | Identifies differing adapter surface failures or a selector decline with an admitted adapter. | `WindowKind`, candidate names and aligned `CandidateWindowRefusals` |
 | `VulkanBackendCreationUnsupportedException`, `InvalidWindowHandles`, `WindowOwnerThreadRequired`, `InvalidWindowedOptions`, or `WindowSurfaceUnavailable` | Identifies an invalid native window pair, the required owner thread, invalid startup flags or descriptors, or unavailable host surface operations. | `WindowKind` |
+| `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.PlatformWindowLeaseUnavailable` | Refuses a platform window that cannot lease itself to a GPU device. | `WindowKind` |
 | `VulkanFeatureException`, `VulkanFeatureRefusal.CandidateFeatureUnavailable` | Refuses an operation or feature outside the candidate's supported profiles. | `FeatureName`, plus `DeviceName` for resolve |
 | `VulkanValidationException`, `VulkanValidationRefusal.StrictErrorLatched` | Refuses continuing a strict Vulkan run after its first validation error. | `Site`, `Diagnostic`, `MessageId`, `MessageIdName` |
 | `VulkanValidationException`, `VulkanValidationRefusal.MessengerUnavailable` | Refuses validation-enabled CI instance creation without a debug-utils messenger. | `Site` |

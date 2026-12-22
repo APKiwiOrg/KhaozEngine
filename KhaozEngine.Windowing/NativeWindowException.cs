@@ -12,6 +12,8 @@ public enum WindowPlatformFailureReason
     NoNativeHandles,
     OperationFailed,
     OperationInProgress,
+    /// <summary>A GPU device still leases the window.</summary>
+    WindowLeased,
 }
 
 /// <summary>A refusal from the selected native window provider.</summary>

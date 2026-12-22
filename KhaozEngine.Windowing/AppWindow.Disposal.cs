@@ -73,6 +73,12 @@ public sealed partial class AppWindow
             else _window?.Dispose();
             _disposalPhase = DisposalPhase.Complete;
         }
+        catch (NativeWindowException refusal) when (refusal.Reason == WindowPlatformFailureReason.WindowLeased)
+        {
+            // Only the GPU close returns the lease, so the next call repeats it.
+            _disposalPhase = DisposalPhase.Gpu;
+            throw;
+        }
         finally { _disposing = false; }
 
         var failure = _disposalFailure;

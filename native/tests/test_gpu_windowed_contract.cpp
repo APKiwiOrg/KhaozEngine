@@ -2,9 +2,7 @@
 #include "gpu/presentation/foreign_vulkan_window.hpp"
 #include "gpu/presentation/windowed_api.hpp"
 #if defined(KHAOZ_PLATFORM_WINDOW_LEASE)
-#include "gpu/presentation/platform_window_host.hpp"
-#include "gpu_opened_window.hpp"
-#include "platform/tests/platform_lease.hpp"
+#include "gpu_platform_window.hpp"
 #endif
 
 #include <doctest/doctest.h>
@@ -169,6 +167,7 @@ struct instance_scope {
 };
 
 #if defined(KHAOZ_PLATFORM_WINDOW_LEASE)
+using khaoz::gpu::test::fake_surface_lease;
 using khaoz::platform::test::lease_request;
 using khaoz::platform::test::LeaseAttempt;
 using khaoz::platform::test::PresentableWindow;
@@ -215,13 +214,6 @@ class nested_request {
 
     khaoz_platform_window* target_;
 };
-
-// Keeps the platform lease and drawable while the fake driver supplies the surface.
-std::unique_ptr<window_lease> fake_surface_lease(khaoz_platform_window* token) {
-    auto host = platform_window_host(lease_request(token).window, KHAOZ_GPU_BACKEND_VULKAN);
-    host.vulkan = test::window_driver::lease()->host().vulkan;
-    return std::make_unique<window_lease>(host, host.kind);
-}
 #endif
 
 } // namespace
@@ -596,8 +588,13 @@ TEST_SUITE("GpuWindowedContract") {
         PresentableWindow window;
         window.create("leased device");
         khaoz_platform_result result{};
-        for (unsigned open = 0; open < 2; ++open) {
+        for (unsigned open = 0; open < 3; ++open) {
             CAPTURE(open);
+            if (open == 2) {
+                REQUIRE(khaoz_platform_window_destroy(std::exchange(window.handle, nullptr), &result) == KHAOZ_OK);
+                select_driver();
+                window.create("fresh window");
+            }
             REQUIRE(khaoz_platform_window_hide(window.handle, &result) == KHAOZ_OK);
             test::frame_driver driver;
             test::opened_window device{driver, true, fake_surface_lease(window.handle)};
@@ -613,6 +610,7 @@ TEST_SUITE("GpuWindowedContract") {
             driver.hold_next_present = true;
             device.present();
             CHECK(device.snapshot().generation == shown.generation);
+            CHECK(device.snapshot().presents == shown.presents + 1);
 
             khaoz_gpu_refusal pending{};
             CHECK(device.close(&pending) == KHAOZ_ERROR_FAULTED);

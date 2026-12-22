@@ -9,7 +9,8 @@ khaoz_add_doctest(platform.UnavailableVideoDriver 1 --test-suite=platform --test
 
 if("gpu" IN_LIST KHAOZ_NATIVE_DOMAINS)
     target_compile_definitions(khaoz_native_tests PRIVATE KHAOZ_PLATFORM_WINDOW_LEASE)
-    target_sources(khaoz_native_tests PRIVATE display_replay_driver.c)
+    target_sources(khaoz_native_tests PRIVATE display_replay_driver.c
+        "${PROJECT_SOURCE_DIR}/tests/test_gpu_vulkan_platform_window.cpp")
     set_source_files_properties(display_replay_driver.c TARGET_DIRECTORY khaoz_native_tests PROPERTIES
         COMPILE_DEFINITIONS "SDL_dynapi_h_;SDL_DYNAMIC_API=0;SDL_DECLSPEC=")
     set(lease_cases WindowAbiLeaseRefusesDestroy WindowAbiLeaseSnapshotFollowsControls
@@ -26,6 +27,10 @@ if("gpu" IN_LIST KHAOZ_NATIVE_DOMAINS)
     endforeach()
     foreach(case IN LISTS lease_contract_cases)
         khaoz_add_doctest(platform.${case} 1 --test-suite=GpuWindowedContract --test-case=${case})
+    endforeach()
+    foreach(case IN ITEMS PlatformWindowResizeTakesOneGeneration PlatformWindowRestorePresentsAtTheLiveExtent
+                          PlatformWindowIdleKeepsItsGeneration)
+        khaoz_add_doctest(gpu.Abi.${case} 1 --test-suite=GpuVulkanPlatformWindow --test-case=${case})
     endforeach()
     # A lease request that waits on the runtime lock from inside a platform call would never return.
     set_tests_properties(platform.PlatformWindowRefusesAnUnleasableRequest PROPERTIES TIMEOUT 60)

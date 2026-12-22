@@ -126,11 +126,12 @@ It uses the same budget as Cocoa close and leaves ownership intact. A pending co
 owner a retryable close outcome. The drain reports a latched device fault as a `MetalQueueException`.
 During window disposal, `AppWindow` saves that failure ahead of managed cleanup and reports it once
 after definitive Cocoa close returns the lease and the window is destroyed.
-`IGpuCloseDrain` represents the submitted-work drain on the M4 window lifecycle. A
-platform-owned host must supply its own lease to the presentation adapter. The borrowed
-Cocoa path instead acquires the content-view lease from the supplied `NSWindow`. Both
-lease models keep custody through a retryable close. The public Metal window path reports
-`PlatformWindowLeaseUnavailable` for a platform-owned window until it can supply that lease.
+`IGpuCloseDrain` represents the submitted-work drain on the M4 window lifecycle. An
+`AppWindow` on the SDL host passes its platform window token, and the device leases that
+window with its content view. The borrowed Cocoa path instead acquires the content-view
+lease from the supplied `NSWindow`. Both lease models keep custody through a retryable
+close. `PlatformWindowLeaseUnavailable` reports a platform window that another device
+leases or a native library built without the platform domain.
 `WaitForIdle` waits for submitted render, transfer and setup commands. Definitive close also
 waits for the scheduled present buffers and drawable retirement.
 The typed presentation refusals carry the affected token when available. A stale frame includes
@@ -1426,6 +1427,7 @@ These backend policies use required reason enums and preserve the BCL base type,
 | `MetalBackendCreationArgumentException`, `MetalBackendCreationRefusal.ContentViewMissing` | Refuses a Cocoa window that has no content view. | `ParamName`, `WindowKind` |
 | `MetalBackendCreationUnsupportedException`, `MetalBackendCreationRefusal.MachineUnsupported` | Refuses Metal creation when the machine probe reports a missing requirement. | `MissingRequirement`, `Backend` |
 | `MetalBackendCreationStateException`, `MetalBackendCreationRefusal.NativeLayerUnavailable` | Refuses creation when a CAMetalLayer cannot be materialized. | `Detail`, `NativeClass` |
+| `MetalBackendCreationUnsupportedException`, `MetalBackendCreationRefusal.PlatformWindowLeaseUnavailable` | Refuses a platform window that cannot lease itself to a GPU device. | `WindowKind`, `Backend`, `Operation` |
 | `MetalBackendCreationStateException`, `MetalBackendCreationRefusal.PresentationTargetInUse` | Refuses a competing native Cocoa presentation open. | `WindowKind`, `Operation` |
 | `MetalBackendCreationPlatformException`, `MetalBackendCreationRefusal.NativeResourceUnavailableOnPlatform` | Refuses constructing a native Metal resource on another platform. | `ResourceKind`, `RequiredOperatingSystem` |
 | `MetalBackendCreationPlatformException`, `MetalBackendCreationRefusal.OperatingSystemUnsupported` | Refuses native Metal creation off macOS. | `CreationPath`, `RequiredOperatingSystem` |

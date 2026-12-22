@@ -68,6 +68,7 @@ internal static class PlatformReplayProcess
             case "disposal": AppWindowDisposalTests.ReplayNativeDisposal(); break;
             case "disposal-close-retry": AppWindowDisposalTests.ReplayNativeGpuClose(inconclusive: true); break;
             case "disposal-close-failure": AppWindowDisposalTests.ReplayNativeGpuClose(inconclusive: false); break;
+            case "disposal-window-leased": AppWindowDisposalTests.ReplayNativeLeasedDestroy(); break;
             case "disposal-drain-retry": AppWindowDisposalTests.ReplayNativeDrainRetry(); break;
             case "game-disposal-drain-retry": AppWindowDisposalTests.ReplayGameDrainRetry(directWindowClose: false); break;
             case "game-disposal-drain-reentry": AppWindowDisposalTests.ReplayGameDrainRetry(directWindowClose: true); break;
@@ -127,6 +128,7 @@ internal static class PlatformReplayProcess
     }
 
     internal static void Minimized(uint window, bool minimized) => Assert.Equal(1, SetMinimized(window, minimized ? 1 : 0));
+    internal static void Lease(nint window, bool held) => Assert.Equal(1, SetLease(window, held ? 1 : 0));
     internal static void DeferFullscreenEntry(bool accepted) => Assert.Equal(1, SetDeferredFullscreenEntry(accepted ? FullscreenReply.Accept : FullscreenReply.Decline));
     internal static void RestoreCompositorBounds(uint window, int x, int y, int width, int height) =>
         Assert.Equal(1, SetCompositorBounds(new BoundsSample(window, x, y, width, height)));
@@ -254,6 +256,9 @@ internal static class PlatformReplayProcess
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_minimized", CallingConvention = CallingConvention.Cdecl)]
     static extern int SetMinimized(uint window, int minimized);
+
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_lease", CallingConvention = CallingConvention.Cdecl)]
+    static extern int SetLease(nint window, int held);
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_key", CallingConvention = CallingConvention.Cdecl)]
     static extern int PostKey(in KeySample sample);

@@ -930,6 +930,7 @@
       "assembly": "KhaozEngine.Render.Tests",
       "reason": "Set KE_NATIVE_TESTS=1 to run native tests.",
       "methods": [
+        "KhaozEngine.Tests.Gpu.MetalCreationRefusalTests.CandidatePlatformWindowRefusalNamesTheRealWindowKind",
         "KhaozEngine.Tests.Gpu.QualificationStartupTests.PinnedStartupReportsMissingPresentationHandles",
         "KhaozEngine.Tests.Render2D.ImageDecodeParityTests.BoundedDecodeMatchesManagedAtTheDeclaredAllowance",
         "KhaozEngine.Tests.Render2D.ImageDecodeParityTests.BoundedHeaderRejectionDoesNotEnterTheNativePixelPath",
@@ -975,6 +976,8 @@
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.PresentReceiptsFollowTheLastWriterAndRejectAnEarlierFrame",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.PublicCandidateOpensABorrowedCocoaWindow",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.ResizeAndVsyncCoalesceAfterThePreviousPresentIsScheduled",
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.SdlAppWindowKeepsItsWindowUntilNativeCloseFinishes",
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.SdlAppWindowResizeForwardsTheFramebufferExtent",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.SplitAndUnsplitDrawableBytesAgreeWithTheSharedRingProtected",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.VsyncReenableAppliesAtTheOwnerBoundary",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.WorkerDisposeCannotWithdrawTheOwnersWindow",

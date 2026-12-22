@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -597,6 +596,7 @@ public sealed partial class AppWindowDisposalTests
     [NativeTheory]
     [InlineData("disposal-close-retry")]
     [InlineData("disposal-close-failure")]
+    [InlineData("disposal-window-leased")]
     public Task Native_disposal_reports_gpu_close_outcome_and_retains_only_pending_windows(string scenario) => Run(scenario);
 
     [NativeTheory]
@@ -722,52 +722,6 @@ public sealed partial class AppWindowDisposalTests
 
     [NativeFact]
     public Task Native_loop_services_input_while_minimized_and_resizes_before_rendering_again() => Run("drawable");
-
-    internal static void ReplayNativeDrawable()
-    {
-        var resizeHistory = new List<(uint Width, uint Height)>();
-        (uint Width, uint Height)[]? firstDrawableSizes = null;
-        using var window = CreateWindow("drawable replay",
-            new FakeGpuDevice
-            {
-                OnResizeSwapchain = (width, height) => resizeHistory.Add((width, height)),
-                OnAcquireSwapchainFramebuffer = () => firstDrawableSizes ??= resizeHistory.ToArray(),
-            });
-        window.RendererInitializesSwapchain = false;
-        window.Show();
-        uint id = Window("drawable replay");
-        Focus(id);
-        Minimized(id, true);
-        int step = 0;
-        window.Run(frame =>
-        {
-            switch (step++)
-            {
-                case 0:
-                    Assert.True(frame.RenderSuppressed);
-                    Assert.Equal((0, 0), (frame.Width, frame.Height));
-                    Assert.Empty(resizeHistory);
-                    window.Resize(72, 54);
-                    window.Resize(96, 72);
-                    KeyDown(id, ScanCode.C);
-                    break;
-                case 1:
-                    Assert.True(frame.RenderSuppressed);
-                    Assert.True(frame.Input.WasPressed(Key.C));
-                    Assert.Empty(resizeHistory);
-                    Minimized(id, false);
-                    break;
-                case 2:
-                    Assert.False(frame.RenderSuppressed);
-                    Assert.Equal((96, 72), (frame.Width, frame.Height));
-                    Assert.Equal(new[] { (96u, 72u) }, firstDrawableSizes);
-                    window.Close();
-                    break;
-                default: throw new InvalidOperationException("Unexpected replay frame.");
-            }
-        });
-        Assert.Equal(3, step);
-    }
 
     internal static void ReplayNativeHandleRefusal()
     {

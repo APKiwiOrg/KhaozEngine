@@ -25,7 +25,7 @@ public sealed partial class CandidateTests
         Assert.Equal(ready, (wire.flags & (uint)khaoz_gpu_window_flag.KHAOZ_GPU_WINDOW_DRAWABLE_AVAILABLE) != 0);
     }
 
-    [Theory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(0)]
     [InlineData(41)]
     public unsafe void CandidateLeasesAPlatformWindowInsteadOfPreparingItsHandles(int platformWindow)

@@ -515,6 +515,14 @@ REQUIRED = {
             "TimestampLossRefusalUsesTheTimestampFamily",
             "CandidateWireUsesHostDrawableReadiness(ready: False)",
             "CandidateWireUsesHostDrawableReadiness(ready: True)",
+            "CandidateLeasesAPlatformWindowInsteadOfPreparingItsHandles(platformWindow: 0)",
+            "CandidateLeasesAPlatformWindowInsteadOfPreparingItsHandles(platformWindow: 41)",
+            "CandidatePlatformWindowRefusalNamesTheRealWindowKind"
+            "(reason: 132, expected: PlatformWindowLeaseUnavailable)",
+            "CandidatePlatformWindowRefusalNamesTheRealWindowKind"
+            "(reason: 128, expected: WindowOwnerThreadRequired)",
+            "CandidatePlatformWindowRefusalNamesTheRealWindowKind"
+            "(reason: 126, expected: InvalidWindowHandles)",
             'CandidateMissingWindowExtensionIdentifiesTheRequiredExtension(missing: 1, extension: "VK_KHR_surface")',
             'CandidateMissingWindowExtensionIdentifiesTheRequiredExtension(missing: 2, extension: "VK_KHR_wayland_surface")',
             "CandidateRefusalIdentifiesTheWindowAdapterRule"

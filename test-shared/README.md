@@ -20,10 +20,15 @@ copy of the assembly loaded into a fresh load context to reset statics reads the
 The single-workload `AllocationMeasurement.Measure` overload and `NoPerCallAllocation` expect the
 caller to warm the operation. When warm-up fills pools that a collection can trim, use the
 `Measure` overload that takes a warm-up action and the measured steps in order. This overload
-opens one checked region and waits for any trimming queued by startup before warming. It
-returns one thread-allocation count per step. Warm-up and measured steps share the region budget,
-which defaults to 4 MB. For work that takes stack spans a delegate cannot capture, use
-`AllocationRegion.Start` and dispose the region before asserting on the counters.
+opens one checked region and warms inside it. It returns one thread-allocation count per step.
+Warm-up and measured steps share the region budget, which defaults to 4 MB. For work that takes
+stack spans a delegate cannot capture, use `AllocationRegion.Start` and dispose the region before
+asserting on the counters.
+The collection that opens a region can queue pool trimming on the finalizer thread, and it can finish
+unloading collectible types. An unload drops the runtime's tables for casts and for generic virtual
+calls, so the next cast or call on any thread allocates its table again. The largest cast table takes
+98,352 bytes. `AllocationRegion.Start` waits for the finalizers and refills both tables before it reads
+the counters, so neither cost lands in a window.
 A lost region invalidates the measurement and reports process allocation, thread allocation,
 allocation by other threads, the test messages reported during the window, collection counts and the
 runtime reason. Isolation, start and invalid-window refusals throw `AllocationMeasurementException`, which remains an

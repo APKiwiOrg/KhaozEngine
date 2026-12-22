@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime;
+using System.Runtime.CompilerServices;
 
 namespace KhaozEngine.Tests;
 
@@ -59,6 +61,9 @@ internal sealed class AllocationRegion : IDisposable
                 { Budget = totalSize };
         }
         region.active = true;
+        // The collection above can queue pool trimming and finish unloading collectible types.
+        GC.WaitForPendingFinalizers();
+        RefillRuntimeCaches();
         region.gen0 = GC.CollectionCount(0);
         region.gen1 = GC.CollectionCount(1);
         region.gen2 = GC.CollectionCount(2);
@@ -69,6 +74,26 @@ internal sealed class AllocationRegion : IDisposable
     }
 
     static long ReportedMessages() => SerializedMessageBus.AssemblyDelivered ?? 0;
+
+    // A type unload drops the runtime's tables for casts and generic virtual calls, and the next use allocates them again.
+    // Unoptimised, or the JIT could skip both. https://github.com/dotnet/runtime/blob/v10.0.16/src/coreclr/vm/loaderallocator.cpp#L631
+    [MethodImpl(MethodImplOptions.NoOptimization)]
+    static void RefillRuntimeCaches()
+    {
+        object list = new List<string>();
+        CacheProbe probe = new DerivedCacheProbe();
+        GC.KeepAlive(list is IEnumerable<object> ? probe.Answer<string>() : null);
+    }
+
+    class CacheProbe
+    {
+        internal virtual object Answer<T>() => typeof(T);
+    }
+
+    sealed class DerivedCacheProbe : CacheProbe
+    {
+        internal override object Answer<T>() => typeof(T);
+    }
 
     public void Dispose()
     {

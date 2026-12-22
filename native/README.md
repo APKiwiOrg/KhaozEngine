@@ -1583,7 +1583,7 @@ it. Each registry fixes:
 - The product segments that have landed, each with its first and last step.
 
 The gate alone fixes `companions`, in the Python registry, because it is the only consumer that requires
-their results. It holds the 27 managed and 7 native names and needs one passing result for each, and for
+their results. It holds the 29 managed and 8 native names and needs one passing result for each, and for
 the six W0c witness cases.
 
 No validator compares `engineFormat`, `formatCasesSha256`, `oracleApi`, `originalReadback`,
@@ -1661,6 +1661,25 @@ order, so the rows of an earlier world come from a retained read. The shape laye
 | 8 `sample-bilinear` | f32 world x, z, plane | 1 height in metres |
 
 Fields 3 to 7 are absent without an owner, 1 and 2 when strict finds none, and 12 and 13 when it does.
+
+Steps 15001 to 15015 replay the [cell cuts and lattice positions](src/worlddata/tiles/ground_triangles.hpp). Their
+payload has the frame of steps 14100 to 14115: a u32 operation, a u32 world count, the worlds and then the queries.
+Every world is published before the first query.
+
+| Block | Values |
+| --- | --- |
+| World | Plane count, f32 plane height, f32 tile size, then counted regions |
+| Region | Region x, z, then its counted planes |
+| Plane | Six layers in the order heights, underlay, overlay, overlay shape, overlay rotation, settings |
+| Layer | Length, fill, then counted index and value edits. A length of -1 is an unallocated layer and ends there. |
+
+| Operation | Query | Result fields |
+| --- | --- | --- |
+| 1 `is-drawable` | Tile x, z, plane | 1 drawable |
+| 2 `describe-cell` | Include NoDraw (0 or 1), tile x, z, plane | 1 drawable, 2 underlay, 3 settings, 4 authored shape, 5 raw rotation, 6 overlay, 7 effective cut, 8 split, 9 triangle count, then per triangle 10 to 12 the A, B and C labels and 13 its overlay flag |
+| 3 `lattice-position` | Label, tile x, z, plane, origin x, z | 1 to 3 the position in metres |
+
+A field that the managed call never reads is present as zero.
 
 Steps 16001 to 16008 replay the [flag map kernel](src/worlddata/tiles/collision_map.hpp). The native side
 publishes every patch of a step on one document and reads each version only after the last publication, so an
@@ -1921,6 +1940,35 @@ centimetre with ties to even. The lift wraps in signed 32-bit arithmetic before 
 reads. `khaoz_tiles_sample_bilinear` repeats `HeightAt` with four legacy corners in the order southwest, southeast,
 northwest, northeast. It converts each corner to metres once, then interpolates the south edge, the north edge and
 between them. An admitted read always finds a height unless a corner fails.
+
+Three exports repeat [TileGroundTriangles](../KhaozEngine.TileWorld/TileGroundTriangles.cs) through one
+[native kernel](src/worlddata/tiles/ground_triangles.hpp). `khaoz_tiles_is_drawable` answers `IsDrawable`.
+`khaoz_tiles_describe_cell` answers `TryDescribe`, or `TryDescribeIncludingNoDraw` when `include_no_draw` is 1. The
+order of the reads is part of the contract, because the first one that fails decides the outcome. A tile that stops
+early never reaches a short layer behind that point.
+
+| Tile | Reads in order | Fields left at zero |
+| --- | --- | --- |
+| No underlay | Underlay | All |
+| Marked `NoDraw`, without `include_no_draw` | Underlay, settings | All except the underlay and the settings |
+| Drawn, without `include_no_draw` | Underlay, settings, the southwest, southeast, northwest and northeast corners, overlay shape, rotation, overlay | None |
+| Any underlay, with `include_no_draw` | The same without the settings | Settings |
+
+`drawable` repeats the managed return value. With `include_no_draw` it is set for every tile that has an underlay,
+marked `NoDraw` or not. The [cell rules](#ground-cells-and-triangles) say how the authored shape, the split and the
+effective cut differ. A cell has at most four triangles, so a buffer of four always suffices. One that is too short
+for the cell returns `KHAOZ_ERROR_INSUFFICIENT_CAPACITY` with the required count, a clear cell and no triangle.
+
+`khaoz_tiles_lattice_position` answers `LatticePosition` at the document's tile size. The step to a corner and the
+distance from the origin tile both wrap in 32 bits before the conversion to float. A label above 7 reads as the
+southwest corner, as in the managed call. A corner is placed as it stands and only a midpoint is averaged, from its
+two placed ends, so every tile that shares a corner gets the same bits.
+
+In C++ `describe_ground` also places each triangle, from the southwest corner of the tile's own region or from an
+origin the caller names, and leaves `triangle_offset` at zero. It writes no triangle when a read fails and only
+`triangle_count` of the four slots otherwise. The public `lattice_position` has no outcome to report, so it throws
+`std::out_of_range` when a corner cannot be read and never returns a zero position for it. `locate_lattice_point`
+records the same failure as an outcome.
 
 A collision [flag map](src/worlddata/tiles/collision_map.hpp) is a registered document of its own, with its own
 lineage and no catalog binding. It stores one block of u16 flags per region, by plane, then Z, then X, with 4096
@@ -2229,6 +2277,8 @@ retiring the Materials bit drops every Materials product the cache holds.
 A region covers 64 by 64 tiles. Its signed integer tile origin and float32 metres per
 tile define the local frame. East is +X, up is +Y and north is negative world Z.
 Subtract origins in widened integer arithmetic before float conversion and scaling.
+`lattice_position` wraps that difference to 32 bits instead, as the managed read does. Only an
+offset outside the signed 32-bit range differs.
 Keep Y absolute in metres. Use corners directly and average the two endpoint positions
 for an edge midpoint. For a distant anchor add half the rotated footprint to the raw
 tile delta before scaling. Legacy world-space queries retain their own arithmetic.

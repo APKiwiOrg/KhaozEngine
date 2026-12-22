@@ -544,6 +544,78 @@ typedef struct khaoz_tiles_height_result {
     uint8_t reserved[3];
 } khaoz_tiles_height_result;
 
+/* The four corners of a tile, then the midpoint of each edge. */
+enum khaoz_tiles_lattice_point {
+    KHAOZ_TILES_LATTICE_SW = 0,
+    KHAOZ_TILES_LATTICE_SE = 1,
+    KHAOZ_TILES_LATTICE_NW = 2,
+    KHAOZ_TILES_LATTICE_NE = 3,
+    KHAOZ_TILES_LATTICE_MID_S = 4,
+    KHAOZ_TILES_LATTICE_MID_E = 5,
+    KHAOZ_TILES_LATTICE_MID_N = 6,
+    KHAOZ_TILES_LATTICE_MID_W = 7
+};
+
+typedef struct khaoz_tiles_vec3 {
+    float x;
+    float y;
+    float z;
+} khaoz_tiles_vec3;
+
+/* include_no_draw is 0 or 1. With 1 the call never reads the settings and also cuts NoDraw ground. */
+typedef struct khaoz_tiles_cell_request {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    khaoz_tiles_tile_coord tile;
+    uint8_t include_no_draw;
+    uint8_t reserved[3];
+} khaoz_tiles_cell_request;
+
+/* A field the managed call does not read for the request is zero. The split follows authored_shape, the cut is */
+/* full without an overlay. With include_no_draw, drawable only says that the tile has an underlay. */
+typedef struct khaoz_tiles_cell_desc {
+    uint16_t underlay;
+    uint16_t overlay;
+    uint8_t settings;
+    uint8_t authored_shape;
+    uint8_t raw_rotation;
+    uint8_t effective_cut;
+    uint8_t split_sw_ne;
+    uint8_t drawable;
+    uint8_t reserved[2];
+    uint32_t triangle_count;
+} khaoz_tiles_cell_desc;
+
+/* Lattice labels, counterclockwise seen from above. The overlay flag paints only when the cell has an overlay. */
+typedef struct khaoz_tiles_lattice_triangle {
+    uint8_t a;
+    uint8_t b;
+    uint8_t c;
+    uint8_t overlay;
+} khaoz_tiles_lattice_triangle;
+
+typedef struct khaoz_tiles_triangle_buffers {
+    khaoz_tiles_lattice_triangle* triangles;
+    uint32_t triangle_capacity;
+    uint32_t reserved;
+} khaoz_tiles_triangle_buffers;
+
+typedef struct khaoz_tiles_triangle_counts {
+    uint32_t triangles_written;
+    uint32_t triangles_required;
+} khaoz_tiles_triangle_counts;
+
+/* The position is relative to a whole tile. A label above 7 reads as the southwest corner. */
+typedef struct khaoz_tiles_lattice_request {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    khaoz_tiles_tile_coord tile;
+    int32_t origin_x;
+    int32_t origin_z;
+    uint8_t point;
+    uint8_t reserved[3];
+} khaoz_tiles_lattice_request;
+
 enum khaoz_tiles_identity_kind {
     KHAOZ_TILES_IDENTITY_WORLD = 1,
     KHAOZ_TILES_IDENTITY_CATALOGS = 2,
@@ -720,6 +792,20 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_corner(
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_sample_bilinear(
     khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_height_request* request,
     khaoz_tiles_height_result* result, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_is_drawable(khaoz_worldstore_token lease,
+                                                          const khaoz_tiles_read_context* context,
+                                                          khaoz_tiles_tile_coord tile, uint8_t* drawable,
+                                                          khaoz_tiles_product_outcome* outcome,
+                                                          khaoz_tiles_refusal* refusal);
+/* A cell has at most four triangles. A short buffer reports the required count and leaves the cell clear. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_describe_cell(
+    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_cell_request* request,
+    khaoz_tiles_cell_desc* cell, const khaoz_tiles_triangle_buffers* buffers, khaoz_tiles_triangle_counts* counts,
+    khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+/* Metres from the origin tile's southwest corner, with absolute height and north on negative Z. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_lattice_position(
+    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_lattice_request* request,
+    khaoz_tiles_vec3* position, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
 
 /* Hashes exactly count bytes of borrowed input. A disjoint digest is cleared on a transport error. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_hash_bytes(const khaoz_tiles_byte_view* input,

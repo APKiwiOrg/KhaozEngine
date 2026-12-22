@@ -221,6 +221,48 @@ public sealed unsafe class TileLayoutTests
             (nameof(khaoz_tiles_height_result.height_metres), 0),
             (nameof(khaoz_tiles_height_result.found), 4),
             (nameof(khaoz_tiles_height_result.reserved), 5));
+        CheckLayout<khaoz_tiles_vec3>(12, 4,
+            (nameof(khaoz_tiles_vec3.x), 0),
+            (nameof(khaoz_tiles_vec3.y), 4),
+            (nameof(khaoz_tiles_vec3.z), 8));
+        CheckLayout<khaoz_tiles_cell_request>(24, 4,
+            (nameof(khaoz_tiles_cell_request.byte_size), 0),
+            (nameof(khaoz_tiles_cell_request.abi_version), 4),
+            (nameof(khaoz_tiles_cell_request.tile), 8),
+            (nameof(khaoz_tiles_cell_request.include_no_draw), 20),
+            (nameof(khaoz_tiles_cell_request.reserved), 21));
+        CheckLayout<khaoz_tiles_cell_desc>(16, 4,
+            (nameof(khaoz_tiles_cell_desc.underlay), 0),
+            (nameof(khaoz_tiles_cell_desc.overlay), 2),
+            (nameof(khaoz_tiles_cell_desc.settings), 4),
+            (nameof(khaoz_tiles_cell_desc.authored_shape), 5),
+            (nameof(khaoz_tiles_cell_desc.raw_rotation), 6),
+            (nameof(khaoz_tiles_cell_desc.effective_cut), 7),
+            (nameof(khaoz_tiles_cell_desc.split_sw_ne), 8),
+            (nameof(khaoz_tiles_cell_desc.drawable), 9),
+            (nameof(khaoz_tiles_cell_desc.reserved), 10),
+            (nameof(khaoz_tiles_cell_desc.triangle_count), 12));
+        CheckLayout<khaoz_tiles_lattice_triangle>(4, 1,
+            (nameof(khaoz_tiles_lattice_triangle.a), 0),
+            (nameof(khaoz_tiles_lattice_triangle.b), 1),
+            (nameof(khaoz_tiles_lattice_triangle.c), 2),
+            (nameof(khaoz_tiles_lattice_triangle.overlay), 3));
+        CheckLayout<khaoz_tiles_triangle_buffers>(16, 8,
+            (nameof(khaoz_tiles_triangle_buffers.triangles), 0),
+            (nameof(khaoz_tiles_triangle_buffers.triangle_capacity), 8),
+            (nameof(khaoz_tiles_triangle_buffers.reserved), 12));
+        CheckLayout<khaoz_tiles_triangle_counts>(8, 4,
+            (nameof(khaoz_tiles_triangle_counts.triangles_written), 0),
+            (nameof(khaoz_tiles_triangle_counts.triangles_required), 4));
+        CheckLayout<khaoz_tiles_lattice_request>(32, 4,
+            (nameof(khaoz_tiles_lattice_request.byte_size), 0),
+            (nameof(khaoz_tiles_lattice_request.abi_version), 4),
+            (nameof(khaoz_tiles_lattice_request.tile), 8),
+            (nameof(khaoz_tiles_lattice_request.origin_x), 20),
+            (nameof(khaoz_tiles_lattice_request.origin_z), 24),
+            (nameof(khaoz_tiles_lattice_request.point), 28),
+            (nameof(khaoz_tiles_lattice_request.reserved), 29));
+        CheckVocabulary<khaoz_tiles_lattice_point>(8, "271d9ef528803be2904d86deef39f3b16f357343526b17c0695a05f30a56a82f");
         CheckVocabulary<khaoz_tiles_corner_mode>(2, "90ffbb07062d6220902f3e3a2d73e146878bcb1f3ad705bea8c30c1d185f50a0");
         CheckVocabulary<khaoz_tiles_corner_availability>(3, "ff2296964a9ccd9b8446d782e0d196e09e91403b4ea7b78ae807ba807b24926f");
         CheckLayout<khaoz_tiles_refusal>(48, 8,

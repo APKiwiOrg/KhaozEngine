@@ -26,6 +26,7 @@ internal static class TileOracleRunner
         TileOpcode.Live => LiveOracle.Evaluate(input),
         TileOpcode.Coordinates when input.Step >= LatticeOracle.First => LatticeOracle.Evaluate(input),
         TileOpcode.Coordinates => CoordinatesOracle.Evaluate(input),
+        TileOpcode.Ground => CellsOracle.Evaluate(input),
         TileOpcode.Collision => MapOracle.Evaluate(input),
         TileOpcode.Region => RegionOracle.Evaluate(input),
         TileOpcode.Protocol => Protocol(input.Payload[0]),
@@ -68,6 +69,7 @@ internal static class TileOracleRunner
         .. ResidencyOracle.Cases(),
         .. CoordinatesOracle.Cases(),
         .. LatticeOracle.Cases(),
+        .. CellsOracle.Cases(),
         .. MapOracle.Cases(),
     ];
 
@@ -83,7 +85,8 @@ internal static class TileOracleRunner
     [
         TileOpcode.Protocol, TileOpcode.Manifest, TileOpcode.Migration, TileOpcode.Metadata, TileOpcode.Region,
         TileOpcode.Catalog, TileOpcode.Live, TileOpcode.Identity, TileOpcode.Edit, TileOpcode.Unload,
-        TileOpcode.Delete, TileOpcode.Reload, TileOpcode.Coordinates, TileOpcode.Collision,
+        TileOpcode.Delete, TileOpcode.Reload, TileOpcode.Coordinates, TileOpcode.Ground,
+        TileOpcode.Collision,
     ];
 
     internal static int SourceVersion(TileCommand command)

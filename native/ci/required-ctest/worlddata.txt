@@ -29,5 +29,6 @@ worlddata.TilesInventory
 worlddata.TilesCoordinates
 worlddata.TilesProductRead
 worlddata.TilesLattice
+worlddata.TilesCells
 worlddata.TilesMap
 worlddata.TilesTrace

@@ -275,6 +275,27 @@ public sealed class TileOracleGeneration
                     "ArgumentOutOfRangeException and IndexOutOfRangeException -> fields 900 and 901",
                 },
             },
+            cellsOracle = new
+            {
+                sources = SourceInventory.Sources.Where(pin => SourceInventory.CellSources.Contains(pin) ||
+                    pin.Path.EndsWith("/TileWorldDocument.Heights.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileWorldSpace.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileRegion.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileLayers.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileCoords.cs", StringComparison.Ordinal))
+                    .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+                substitutions = new[]
+                {
+                    "Command payload -> u32 operation and world count, worlds in publication order, then queries that every world answers",
+                    "TileWorldDocument -> Cells, the LatticeOracle world for corner heights and five int layers per plane",
+                    "TileOverlayShape and TileSettings -> raw values, TileLatticePoint -> Point, TileLatticeTriangle -> Triangle",
+                    "TryDescribe and TryDescribeIncludingNoDraw -> one flag, TileGroundCell -> Cell with the authored shape and overlay",
+                    "Span<TileLatticeTriangle> -> array of four, its length refusal left out, corner cut switch -> one Fan per turn",
+                    "Vector2 and Vector3 -> scalars, TileWorldSpace.ToWorld and MidEdgePosition inlined",
+                    "ArgumentOutOfRangeException and IndexOutOfRangeException -> fields 900 and 901",
+                },
+            },
             mapOracle = new
             {
                 sources = SourceInventory.Sources.Where(pin => SourceInventory.CollisionSources.Contains(pin) ||
@@ -350,12 +371,14 @@ public sealed class TileOracleGeneration
                     productAccess = "TileProductReadTests.ValuesThatFailOnlyWhenReachedLeaveTheirWorldAdmissible",
                     strictOwner = "TileLatticeParityTests.StrictOwnerStopsAtKnownUnloaded",
                     farHeight = "TileLatticeParityTests.HeightsFollowTheLiveReadPastTheLattice",
+                    authoredSplit = "TileCellsParityTests.MissingOverlayKeepsAuthoredDiagonal",
+                    liveCells = "TileCellsParityTests.EveryShapeTurnAndSettingByteMatchesTheLiveCell",
                 },
                 native = new
                 {
                     scope = "TilesPatch", format = "TilesFormat", restart = "TilesCatalogFailure",
                     layout = "TilesLayout", refusal = "TilesWire", product = "TilesProductRead",
-                    lattice = "TilesLattice",
+                    lattice = "TilesLattice", cells = "TilesCells",
                 },
             },
             residencyCanonical = new[] { ResidencyOracle.Canonical(1), ResidencyOracle.Canonical(9) },

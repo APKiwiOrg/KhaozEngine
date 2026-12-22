@@ -42,6 +42,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     tiles/patch.cpp
     tiles/product_read.cpp
     tiles/collision_bake.cpp
+    tiles/collision_rebake.cpp
     tiles/collision_map.cpp
     tiles/movement.cpp
     tiles/tile_identity.cpp
@@ -119,6 +120,7 @@ set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_map_abi.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_movement.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_bake.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_tiles_rebake.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_patch.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_live.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_catalog.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_regions.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_schema.cpp"
@@ -189,6 +191,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_map_abi.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_movement.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_bake.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_rebake.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_live.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_catalog.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_schema.cpp"
@@ -239,6 +242,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesMapAbi 7 --test-suite=tiles_map_abi)
     khaoz_add_doctest(worlddata.TilesMovement 3 --test-suite=tiles_movement)
     khaoz_add_doctest(worlddata.TilesBake 6 --test-suite=tiles_bake)
+    khaoz_add_doctest(worlddata.TilesRebake 4 --test-suite=tiles_rebake)
     set_tests_properties(worlddata.TilesInventory worlddata.TilesContract worlddata.TilesLineage worlddata.TilesIdentity worlddata.TilesFormat worlddata.TilesPatch worlddata.TilesLive worlddata.TilesCatalog worlddata.TilesManifest worlddata.TilesMetadata worlddata.TilesRegions worlddata.TilesSchema
                          PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     khaoz_add_doctest(worlddata.TilesWire 5 --test-suite=tiles_wire)

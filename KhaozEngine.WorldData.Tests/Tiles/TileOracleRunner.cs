@@ -29,6 +29,7 @@ internal static class TileOracleRunner
         TileOpcode.Ground when input.Step >= DrawnOracle.First => DrawnOracle.Evaluate(input),
         TileOpcode.Ground when input.Step >= MeshOracle.First => MeshOracle.Evaluate(input),
         TileOpcode.Ground => CellsOracle.Evaluate(input),
+        TileOpcode.Collision when input.Step >= RebakeOracle.First => RebakeOracle.Evaluate(input),
         TileOpcode.Collision when input.Step >= BakeOracle.First => BakeOracle.Evaluate(input),
         TileOpcode.Collision when input.Step >= MovementOracle.First => MovementOracle.Evaluate(input),
         TileOpcode.Collision => MapOracle.Evaluate(input),
@@ -79,6 +80,7 @@ internal static class TileOracleRunner
         .. MapOracle.Cases(),
         .. MovementOracle.Cases(),
         .. BakeOracle.Cases(),
+        .. RebakeOracle.Cases(),
     ];
 
     internal static TileRow[] Portable(TileCommand command)

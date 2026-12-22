@@ -9,11 +9,13 @@ namespace KhaozEngine.Tests.WorldData.Tiles.Oracle;
 internal static class BakeOracle
 {
     internal const uint First = 16200, BakeOperation = 5, FullMode = 0, AddAction = 2;
-    internal const int NullKey = -1, EmptyKey = 0;
-    private const int Size = 64, Tiles = Size * Size, Last = int.MaxValue / Size, Least = int.MinValue / Size, Wrap = 1 << 26;
-    private const int None = 0, Solid = 1, Wall = 2, WallCorner = 3, Diagonal = 4, UnknownKind = 7, BlockedSetting = 1;
+    internal const int NullKey = -1, EmptyKey = 0, Last = int.MaxValue / Size, Least = int.MinValue / Size;
+    internal const int Solid = 1, Wall = 2;
+    internal const ushort Blocked = 1;
+    private const int Size = 64, Tiles = Size * Size, Wrap = 1 << 26;
+    private const int None = 0, WallCorner = 3, Diagonal = 4, UnknownKind = 7, BlockedSetting = 1;
     private const byte W = 0, E = 1, S = 2, N = 3;
-    private const ushort Blocked = 1, WallN = 2, WallE = 4, WallS = 8, WallW = 16,
+    private const ushort WallN = 2, WallE = 4, WallS = 8, WallW = 16,
         CornerNE = 32, CornerNW = 64, CornerSE = 128, CornerSW = 256;
 
     /// <summary>A key is one UTF-16 unit. An object can also hold EmptyKey or NullKey.</summary>
@@ -32,7 +34,7 @@ internal static class BakeOracle
     /// <summary>Objects are listed by the regions of the world.</summary>
     internal readonly record struct Scene(Cells World, Archetype[] Archetypes, Placed[][] Objects);
 
-    private readonly record struct Rect(int X, int Z, int Width, int Height)
+    internal readonly record struct Rect(int X, int Z, int Width, int Height)
     {
         internal int X1 => Edge(X, Width);
         internal int Z1 => Edge(Z, Height);
@@ -42,12 +44,12 @@ internal static class BakeOracle
 
     private readonly record struct Corner(byte First, byte Second, ushort Own, ushort Mirror, int Dx, int Dz);
 
-    private readonly record struct Map(Dictionary<MapOracle.RegionCoord, ushort[][]> Regions, int PlaneCount)
+    internal readonly record struct Map(Dictionary<MapOracle.RegionCoord, ushort[][]> Regions, int PlaneCount)
     {
         internal void Or(int x, int z, int plane, ushort flags) => MapOracle.Or(Regions, x, z, plane, flags);
     }
 
-    private readonly record struct Site(uint[] Block, uint[] Objects);
+    internal readonly record struct Site(uint[] Block, uint[] Objects);
 
     internal static TileCommand[] Cases()
     {
@@ -188,8 +190,8 @@ internal static class BakeOracle
     {
         try
         {
-            Map map = Bake(scene, out MapOracle.RegionCoord[] added);
-            return MapRows(map, added);
+            var operations = new List<TileRow>();
+            return MapRows(Bake(scene, operations), operations);
         }
         catch (Exception error)
         {
@@ -197,8 +199,15 @@ internal static class BakeOracle
         }
     }
 
-    /// <summary>Every flag as runs of equal tiles by region, plane, Z and X, then the regions in the order they were added.</summary>
-    private static TileRow[] MapRows(Map map, MapOracle.RegionCoord[] added)
+    internal static void Record(List<TileRow> operations, uint action, MapOracle.RegionCoord region)
+    {
+        operations.Add(new(8, TileFieldType.U8, action));
+        operations.Add(new(9, TileFieldType.I32, (uint)region.Rx));
+        operations.Add(new(10, TileFieldType.I32, (uint)region.Rz));
+    }
+
+    /// <summary>Every flag as runs of equal tiles by region, plane, Z and X, then the recorded operations.</summary>
+    internal static TileRow[] MapRows(Map map, List<TileRow> operations)
     {
         MapOracle.RegionCoord[] keys = MapOracle.Keys(map.Regions);
         var rows = new List<TileRow>();
@@ -218,37 +227,35 @@ internal static class BakeOracle
                 rows.Add(new(6, TileFieldType.U16, bits));
             }
         }
-        rows.Add(new(7, TileFieldType.U32, (uint)added.Length));
-        for (int i = 0; i < added.Length; i++)
-        {
-            rows.Add(new(8, TileFieldType.U8, AddAction));
-            rows.Add(new(9, TileFieldType.I32, (uint)added[i].Rx));
-            rows.Add(new(10, TileFieldType.I32, (uint)added[i].Rz));
-        }
+        TileRow[] log = operations.ToArray();
+        rows.Add(new(7, TileFieldType.U32, (uint)(log.Length / 3)));
+        for (int i = 0; i < log.Length; i++) rows.Add(log[i]);
         return rows.ToArray();
     }
 
-    private static Map NewMap(int planeCount)
+    internal static Map NewMap(int planeCount)
     {
         if (planeCount < 1) throw new ArgumentOutOfRangeException(nameof(planeCount));
         return new(new Dictionary<MapOracle.RegionCoord, ushort[][]>(), planeCount);
     }
 
-    private static Map Bake(Scene scene, out MapOracle.RegionCoord[] added)
+    private static Map Bake(Scene scene, List<TileRow> operations)
     {
         Map map = NewMap(scene.World.Heights.PlaneCount);
         Region[] regions = scene.World.Heights.Regions;
-        added = new MapOracle.RegionCoord[regions.Length];
-        for (int i = 0; i < regions.Length; i++)
-        {
-            added[i] = new(regions[i].Coord.Rx, regions[i].Coord.Rz);
-            MapOracle.EnsureRegion(map.Regions, map.PlaneCount, added[i]);
-            var rect = new Rect(added[i].Rx * Size, added[i].Rz * Size, Size, Size);
-            for (int p = 0; p < scene.World.Heights.PlaneCount; p++) BakeGround(map, scene.World, rect, p);
-        }
+        for (int i = 0; i < regions.Length; i++) AddRegionWithGround(map, scene.World, regions[i].Coord, operations);
         for (int i = 0; i < regions.Length; i++)
             for (int slot = 0; slot < scene.Objects[i].Length; slot++) ApplyObject(map, scene.Archetypes, scene.Objects[i][slot]);
         return map;
+    }
+
+    internal static void AddRegionWithGround(Map map, Cells world, Key coord, List<TileRow> operations)
+    {
+        var added = new MapOracle.RegionCoord(coord.Rx, coord.Rz);
+        Record(operations, AddAction, added);
+        MapOracle.EnsureRegion(map.Regions, map.PlaneCount, added);
+        var rect = new Rect(added.Rx * Size, added.Rz * Size, Size, Size);
+        for (int p = 0; p < world.Heights.PlaneCount; p++) BakeGround(map, world, rect, p);
     }
 
     private static void BakeGround(Map map, Cells world, Rect rect, int plane)
@@ -258,10 +265,10 @@ internal static class BakeOracle
                 if (IsGroundBlocked(world, x, z, plane)) map.Or(x, z, plane, Blocked);
     }
 
-    private static bool IsGroundBlocked(Cells world, int x, int z, int plane) =>
+    internal static bool IsGroundBlocked(Cells world, int x, int z, int plane) =>
         GetUnderlay(world, x, z, plane) == 0 || (GetSettings(world, x, z, plane) & BlockedSetting) != 0;
 
-    private static bool TryArchetype(Archetype[] archetypes, int key, out Archetype found)
+    internal static bool TryArchetype(Archetype[] archetypes, int key, out Archetype found)
     {
         found = default;
         if (key is EmptyKey or NullKey) return false;
@@ -274,7 +281,7 @@ internal static class BakeOracle
         return false;
     }
 
-    private static void ApplyObject(Map map, Archetype[] archetypes, Placed o)
+    internal static void ApplyObject(Map map, Archetype[] archetypes, Placed o)
     {
         if (!TryArchetype(archetypes, o.Key, out Archetype a) || (uint)o.Plane >= (uint)map.PlaneCount) return;
         switch (a.Kind)
@@ -296,7 +303,7 @@ internal static class BakeOracle
         }
     }
 
-    private static Rect Footprint(Archetype a, Placed o) =>
+    internal static Rect Footprint(Archetype a, Placed o) =>
         (o.Rotation & 1) == 0 ? new(o.X, o.Z, a.SizeX, a.SizeZ) : new(o.X, o.Z, a.SizeZ, a.SizeX);
 
     private static int Edge(int origin, int size)
@@ -363,11 +370,11 @@ internal static class BakeOracle
         _ => throw new ArgumentOutOfRangeException(nameof(d)),
     };
 
-    private static uint[] Tiled(uint[] underlay, uint[] settings) => Plane(Unset(), underlay, Unset(), Unset(), Unset(), settings);
+    internal static uint[] Tiled(uint[] underlay, uint[] settings) => Plane(Unset(), underlay, Unset(), Unset(), Unset(), settings);
 
-    private static Site Soiled(int rx, int rz) => new(Block(rx, rz, Tiled(Filled(Soil), Unset())), Objects());
+    internal static Site Soiled(int rx, int rz) => new(Block(rx, rz, Tiled(Filled(Soil), Unset())), Objects());
 
-    private static uint[] World(int planeCount, uint[] archetypes, params Site[] sites)
+    internal static uint[] World(int planeCount, uint[] archetypes, params Site[] sites)
     {
         var blocks = new uint[sites.Length][];
         var objects = new uint[sites.Length][];
@@ -379,16 +386,16 @@ internal static class BakeOracle
         return Join(Document(planeCount, 1f, blocks), archetypes, Join(objects));
     }
 
-    private static uint[] Archetypes(params uint[][] rows) => MapOracle.Counted(rows);
+    internal static uint[] Archetypes(params uint[][] rows) => MapOracle.Counted(rows);
 
-    private static uint[] Row(int key, int kind, int sizeX, int sizeZ) => [Word(key), Word(kind), Word(sizeX), Word(sizeZ)];
+    internal static uint[] Row(int key, int kind, int sizeX, int sizeZ) => [Word(key), Word(kind), Word(sizeX), Word(sizeZ)];
 
-    private static uint[] Objects(params uint[][] objects) => MapOracle.Counted(objects);
+    internal static uint[] Objects(params uint[][] objects) => MapOracle.Counted(objects);
 
-    private static uint[] Put(int key, int x, int z, int rotation = 0, int plane = 0) =>
+    internal static uint[] Put(int key, int x, int z, int rotation = 0, int plane = 0) =>
         [1, Word(key), Word(x), Word(z), Word(plane), Word(rotation)];
 
-    private static uint[] Hole() => [0];
+    internal static uint[] Hole() => [0];
 
     private static TileCommand Case(uint step, params uint[][] worlds) =>
         TileOracleInput.Collision(step, Payload(BakeOperation, worlds, [FullMode]));

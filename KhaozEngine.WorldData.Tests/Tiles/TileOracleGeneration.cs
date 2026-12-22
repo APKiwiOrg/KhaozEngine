@@ -384,6 +384,28 @@ public sealed class TileOracleGeneration
                     "ArgumentOutOfRange, IndexOutOfRange, NullReference and InvalidOperation exceptions -> fields 900 and 901",
                 },
             },
+            rebakeOracle = new
+            {
+                sources = SourceInventory.Sources.Where(pin => SourceInventory.MovementSources.Contains(pin) ||
+                    SourceInventory.CollisionSources.Contains(pin) ||
+                    pin.Path.EndsWith("/TileWorldCatalogs.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileObject.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileWorldDocument.Tiles.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileCoords.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileLayers.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileRegion.cs", StringComparison.Ordinal))
+                    .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+                substitutions = new[]
+                {
+                    "Command payload -> the worlds of the bake steps, counted prior maps with a layer of raw flags per plane, then rebakes",
+                    "AddRegionWithGround, IsGroundBlocked, ApplyObject and the result rows -> the frozen copies in bakeOracle",
+                    "GetRegion, RegionAt and RegionsTouching -> an index lookup in the captured regions, walked by Z, then X",
+                    "TileRect.Expand, Intersects and IsEmpty -> Expand, Intersects and IsEmpty over Rect, exception text left out",
+                    "RemoveRegion and EnsureRegion calls -> remove and add operations in call order",
+                    "Map after a failed rebake -> a separate managed assertion, never a portable row",
+                },
+            },
             publicationContract = new
             {
                 sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||
@@ -464,6 +486,10 @@ public sealed class TileOracleGeneration
                     hiddenGround = "TileBakeParityTests.FullBakeRetainsHiddenGroundAndDropsSpill",
                     liveBake = "TileBakeParityTests.EveryKindAndTurnAlongTheSeamsMatchesTheLiveBake",
                     failedBake = "TileBakeParityTests.FailedBakesNameTheirRegionAndLeaveTheWorldReadable",
+                    onePlane = "TileRebakeParityTests.RebakeTouchesOnlyTheRequestedPlaneOfExistingKeys",
+                    liveRebake = "TileRebakeParityTests.EveryRebakeAlongTheSeamsMatchesTheLiveOne",
+                    freeSlot = "TileRebakeParityTests.ReplayedOperationsGiveTheLiveOrderThroughAnEarlierFreeSlot",
+                    failedRebake = "TileRebakeParityTests.FailedRebakesKeepThePriorMapThatTheLiveOneHasHalfChanged",
                 },
                 native = new
                 {
@@ -474,6 +500,7 @@ public sealed class TileOracleGeneration
                     map = "TilesMapAbi",
                     movement = "TilesMovement",
                     bake = "TilesBake",
+                    rebake = "TilesRebake",
                 },
             },
             residencyCanonical = new[] { ResidencyOracle.Canonical(1), ResidencyOracle.Canonical(9) },

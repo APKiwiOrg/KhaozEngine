@@ -215,7 +215,7 @@ internal static class CellsOracle
         return new(new(planeCount, planeHeight, tileSize, new Key[0], regions), ground);
     }
 
-    private static int[]? Values(in TileCommand input, ref int at)
+    internal static int[]? Values(in TileCommand input, ref int at)
     {
         int length = Next(input, ref at);
         if (length < 0) return null;

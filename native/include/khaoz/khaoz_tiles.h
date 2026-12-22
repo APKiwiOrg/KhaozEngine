@@ -969,12 +969,15 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_ground_mesh(
 
 /* Bakes the ground of every resident region, then every object, with the exact catalog of the context. The result is */
 /* a handle that needs neither the lease nor the document. It is zero after a refusal, an outcome or an error. */
-/* An incremental request is not supported yet. */
+/* An incremental request copies its prior flag map and bakes the dirty rectangle, grown by one tile, on one plane of */
+/* the copy. The world is admitted before the map, so a refusal of both names the world's reason. Only an empty */
+/* rectangle allows different plane counts. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_bake_collision(
     khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_collision_request* request,
     khaoz_worldstore_token* result, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
 /* Copies the regions in map order, their flags and the operations in the order they were made. A short array reports */
-/* every required count and leaves all three arrays as they are. */
+/* every required count and leaves all three arrays as they are. A region that a rebake adds takes the slot of */
+/* one that it removed, or the end. Only the operations give its place in a live map that already had a free slot. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_collision(khaoz_worldstore_token result,
                                                              const khaoz_tiles_collision_buffers* buffers,
                                                              khaoz_tiles_collision_counts* counts,

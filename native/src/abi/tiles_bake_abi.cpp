@@ -1,9 +1,11 @@
 #include "abi_guard.hpp"
 #include "common/fp_scope.hpp"
 #include "tiles_handles.hpp"
+#include "tiles_map_io.hpp"
 #include "tiles_product_io.hpp"
 #include "worlddata/tiles/collision_bake.hpp"
 #include "worlddata/tiles/collision_map.hpp"
+#include "worlddata/tiles/collision_rebake.hpp"
 
 #include <algorithm>
 #include <array>
@@ -23,7 +25,9 @@ khaoz_status check_request(const khaoz_tiles_collision_request* request) noexcep
     if (const auto status = check_descriptor(request); status != KHAOZ_OK)
         return status;
     if (request->mode == KHAOZ_TILES_COLLISION_INCREMENTAL)
-        return KHAOZ_ERROR_UNSUPPORTED;
+        return std::ranges::all_of(request->reserved, [](auto byte) { return byte == 0; })
+                   ? check_descriptor(&request->prior_context)
+                   : KHAOZ_ERROR_INVALID_ARGUMENT;
     khaoz_tiles_collision_request full{};
     full.byte_size = request->byte_size;
     full.abi_version = request->abi_version;
@@ -69,14 +73,23 @@ khaoz_status KHAOZ_CALL khaoz_tiles_bake_collision(khaoz_worldstore_token lease,
             return KHAOZ_ERROR_INVALID_ARGUMENT;
         if (const auto status = check_request(request); status != KHAOZ_OK)
             return status;
-        std::shared_ptr<const version> owner;
+        std::shared_ptr<const version> owner, prior;
         if (const auto status = acquire_product(lease, context, product_need::catalog, owner, *refusal);
             status != KHAOZ_OK || !owner)
             return status;
-        if (!countable(*owner))
+        const bool incremental = request->mode == KHAOZ_TILES_COLLISION_INCREMENTAL;
+        if (incremental) {
+            const auto status = acquire_map(request->prior_map, &request->prior_context, prior, *refusal);
+            if (status != KHAOZ_OK || !prior)
+                return status;
+        }
+        const tile_rect dirty{request->dirty.x, request->dirty.z, request->dirty.width, request->dirty.height};
+        if (!(incremental ? can_rebake(*owner, map_view(*prior), dirty) : countable(*owner)))
             return KHAOZ_ERROR_UNSUPPORTED;
         const auto evaluate = [&](const std::shared_ptr<const version>& world, product_outcome& failure) {
-            return std::make_shared<const collision_result>(bake_collision(scope, *world, failure));
+            return std::make_shared<const collision_result>(
+                incremental ? rebake_collision(scope, *world, map_view(*prior), dirty, request->plane, failure)
+                            : bake_collision(scope, *world, failure));
         };
         const auto deliver = [&](const std::shared_ptr<const collision_result>& baked) {
             return collision_results.insert(baked, *result);

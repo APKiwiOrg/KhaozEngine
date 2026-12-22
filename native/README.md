@@ -1679,7 +1679,7 @@ it. Each registry fixes:
 - The product segments that have landed, each with its first and last step.
 
 The gate alone fixes `companions`, in the Python registry, because it is the only consumer that requires
-their results. It holds the 48 managed and 13 native names and needs one passing result for each, and for
+their results. It holds the 52 managed and 14 native names and needs one passing result for each, and for
 the six W0c witness cases.
 
 No validator compares `engineFormat`, `formatCasesSha256`, `oracleApi`, `originalReadback`,
@@ -1857,6 +1857,18 @@ values. Operation 5 `bake-collision` emits these fields, or fields 900 and 901 w
 
 The native side asks the kernel. The managed side asks the exports and compares each world with the shipping
 `TileCollisionBaker` while it is live. An archetype that keeps its id is edited on the live catalogs.
+
+Steps 16300 to 16308 replay the [rebake](src/worlddata/tiles/collision_rebake.hpp) as operation 6 `rebake-collision`.
+Their payload holds the worlds of the bake steps, the counted prior maps and then rebakes to the end. A map is its
+plane count and its counted regions in map order. Each region gives its x and z, then the flags of every plane, encoded
+as a ground layer. A rebake is six values: the index of its map, the x, z, width and height of the rectangle, and the
+plane. Every world answers all rebakes in order with the fields of operation 5.
+
+These maps never had a region removed, so the native order is also the order of the managed dictionary. The native side
+asks the kernel and reads every prior map again at the end. The managed side borrows live maps that stay as they are and
+asks the export. It runs the shipping `TileCollisionBaker.Rebake` on copies of them while the world is live. What such a
+copy holds after an exception is not a row.
+[TileRebakeParityTests](../KhaozEngine.WorldData.Tests/Tiles/TileRebakeParityTests.cs) compares it with the oracle.
 
 The [format comparison](../KhaozEngine.WorldData.Tests/Tiles/TileFormatCorpus.cs) checks the original
 format 1 reader and a trusted live publication against frozen control rows and a separately loaded
@@ -2260,9 +2272,40 @@ outcome or an error leaves the handle zero. `khaoz_tiles_release_collision` reti
 found the result finishes, and every later one gets `KHAOZ_ERROR_STALE_HANDLE`. A world whose flags would need more than
 32 bits to count returns `KHAOZ_ERROR_UNSUPPORTED` before the bake allocates anything.
 
-A full request leaves the prior map, its context, the dirty rectangle, the plane and the reserved bytes zero. A request
-with `KHAOZ_TILES_COLLISION_INCREMENTAL` returns `KHAOZ_ERROR_UNSUPPORTED` before it looks at the lease. Only comparison
-tests call the three exports.
+A full request leaves the prior map, its context, the dirty rectangle, the plane and the reserved bytes zero. One with
+`KHAOZ_TILES_COLLISION_INCREMENTAL` repeats `TileCollisionBaker.Rebake` on a copy of a flag map, which the request names
+by its lease and its own context. The request record is checked first. The world is admitted next and the map last, and
+both publications are held until the call ends. The [kernel](src/worlddata/tiles/collision_rebake.hpp) keeps the managed
+order:
+
+1. An empty rectangle returns the map as it is, before the rectangle or the plane is checked.
+2. The rectangle grows by one tile on each side. Every stored region that it touches and the world does not hold is
+   removed. Then every resident region that it touches and the map does not hold is added, with its ground on every
+   plane. Both passes go by Z, then X.
+3. The plane is checked. The tiles of the grown rectangle lose their flags on that plane and get their ground again, row
+   by row.
+4. The grown rectangle grows again by the largest side in the whole catalog, and by two tiles at least. In each region
+   that it now touches, an object on the plane is applied when its footprint, grown by one tile, touches a cleared tile.
+   It is applied whole, so it can also set bits outside the cleared tiles.
+
+Every other flag stays, custom bits included. The outcomes of a full bake apply to the regions, the ground and the
+objects that a rebake reads. It adds these:
+
+| Reached value | Outcome |
+| --- | --- |
+| The dirty or the grown rectangle, when growing it leaves the signed range | Argument out of range, `n` |
+| A plane outside the map | Argument out of range, `plane`, with the plane |
+| A footprint, when growing it leaves the signed range | Argument out of range, `n`, with the region and the slot |
+
+The result lists every region that the map holds afterwards. Its operations are the removals and additions alone, and a
+region that is only cleared has none. An added region takes the slot that the same rebake freed last, then the end, as
+in the managed dictionary. A live map can also have a slot that an earlier removal freed. Its published order does not
+show that slot, so only the operations, replayed on the live map, give the order there.
+
+The prior map never changes, while the managed rebake keeps what it changed before an exception. A map with another
+plane count than the world returns `KHAOZ_ERROR_UNSUPPORTED` unless the rectangle is empty, and stays with the managed
+rebake. So does a result whose flags would need more than 32 bits to count. Both are refused before a flag is copied.
+Only comparison tests call the three exports.
 
 Input failures without a world reason use `khaoz_tiles_input_failure` in the input contract
 family. An inner cause is one length-prefixed row containing a byte for JSON (1), foliage (2),

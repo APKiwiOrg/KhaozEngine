@@ -17,7 +17,6 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
-#include <numeric>
 #include <optional>
 #include <ostream>
 #include <span>
@@ -123,7 +122,9 @@ std::vector<position_words> flat_positions(std::span<const drawn_tile> tiles) {
 
 std::vector<std::int32_t> counted(std::size_t length) {
     std::vector<std::int32_t> values(length);
-    std::iota(values.begin(), values.end(), 0);
+    std::int32_t next = 0;
+    for (auto& value : values)
+        value = next++;
     return values;
 }
 

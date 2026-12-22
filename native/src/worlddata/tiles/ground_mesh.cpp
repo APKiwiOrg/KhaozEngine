@@ -5,7 +5,6 @@
 
 #include <array>
 #include <cstdint>
-#include <numeric>
 #include <span>
 
 namespace khaoz::worlddata::tiles {
@@ -24,11 +23,11 @@ ground_mesh build_ground_mesh(const fp::FpScope& scope, const version& snapshot,
             if (outcome.failed())
                 return {};
             for (const auto& triangle : std::span(triangles).first(cell.triangle_count))
-                for (const auto& vertex : {triangle.a, triangle.b, triangle.c})
+                for (const auto& vertex : {triangle.a, triangle.b, triangle.c}) {
+                    mesh.indices.push_back(static_cast<std::int32_t>(mesh.positions.size()));
                     mesh.positions.push_back(vertex.local_metres);
+                }
         }
-    mesh.indices.resize(mesh.positions.size());
-    std::iota(mesh.indices.begin(), mesh.indices.end(), 0);
     return mesh;
 }
 

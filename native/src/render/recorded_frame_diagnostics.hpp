@@ -62,6 +62,7 @@ inline constexpr std::initializer_list<recorded_diagnostic_reader> recorded_diag
          return std::span<const std::byte>{std::as_bytes(std::span{&diagnostics.atmosphere_counts, 1})};
      }},
     read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL>,
+    read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL_RESOLVE>,
     read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_DIRECTIONAL_SHADOW>,
     read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_CASCADE_DEPTH_IMAGE>,
     read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_CASCADE_RECEIVER_TAIL>,

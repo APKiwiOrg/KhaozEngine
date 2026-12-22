@@ -91,8 +91,8 @@ void p1_frame_upload::prepare(pass_context& context) {
         replace_ = live_ != nullptr;
         return;
     }
-    const auto slots = static_cast<uint32_t>(images.motion.slots.size());
-    const auto count = static_cast<uint32_t>(images.motion.transforms.size());
+    const auto slots = static_cast<uint32_t>(context.motion->slots.size());
+    const auto count = static_cast<uint32_t>(context.motion->transforms.size());
     if (live_ && slots <= live_->slots.capacity && count <= live_->capacity)
         return;
     const auto old_slots = live_ ? live_->slots.capacity : 0U;
@@ -113,11 +113,11 @@ void p1_frame_upload::record(pass_context& context) {
         upload(context.commands, instances.storage.borrow(), images.rigid.images);
     if (images.has_motion) {
         const auto& buffers = *motion();
-        upload(context.commands, buffers.frame.buffer(), images.motion.frame);
-        if (!images.motion.slots.empty())
-            upload(context.commands, buffers.slots.storage.borrow(), images.motion.slots);
-        if (!images.motion.transforms.empty())
-            upload(context.commands, buffers.transforms.borrow(), images.motion.transforms);
+        upload(context.commands, buffers.frame.buffer(), context.motion->frame);
+        if (!context.motion->slots.empty())
+            upload(context.commands, buffers.slots.storage.borrow(), context.motion->slots);
+        if (!context.motion->transforms.empty())
+            upload(context.commands, buffers.transforms.borrow(), context.motion->transforms);
     }
 }
 
@@ -281,9 +281,10 @@ void p1_opaque::draw_rigid(pass_context& context) const {
 }
 
 pass_access p1_starfield::access(const pass_context& context) const {
+    const bool active = context.frame.images.has_starfield && draws_background(stage_, context);
     if (context.targets.layout().key().output.samples > 1)
-        return {ms_starfield_reads, ms_starfield_writes, context.frame.images.has_starfield};
-    return {starfield_reads, starfield_writes, context.frame.images.has_starfield};
+        return {ms_starfield_reads, ms_starfield_writes, active};
+    return {starfield_reads, starfield_writes, active};
 }
 
 void p1_starfield::prepare(pass_context& context) {
@@ -294,7 +295,10 @@ void p1_starfield::prepare(pass_context& context) {
     pipeline_ = &context.pipeline({"sky.starfield", {}}, desc);
     uniform_.ensure(context.renderer.gpu);
     framebuffer_ = targets.framebuffer(std::array{targets.attachment(color)}, targets.attachment(depth));
-    set_ = targets.resource_set("sky.starfield", pipeline_->layout(0), std::array{uniform_.binding()});
+    // Each stage owns a uniform, so one set name for both would replace the set on every view of a resolving frame.
+    const std::string_view set_name =
+        stage_ == background_stage::ordinary ? "sky.starfield" : "sky.starfield.before-copy";
+    set_ = targets.resource_set(set_name, pipeline_->layout(0), std::array{uniform_.binding()});
 }
 
 void p1_starfield::record(pass_context& context) {

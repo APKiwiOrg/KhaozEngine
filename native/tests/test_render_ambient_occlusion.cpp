@@ -142,6 +142,11 @@ TEST_SUITE("RenderAmbientOcclusion") {
             packet.prepare(frames);
             return frames.current().temporal.primary.diagnostics;
         };
+        const auto record_refused = [&] {
+            auto recorded = frames.current();
+            recorded.drop_ambient_occlusion();
+            frames.note_recorded(recorded.temporal.primary.diagnostics, true);
+        };
 
         SUBCASE("Turning it on keeps the valid history") {
             next(0.0F);
@@ -149,7 +154,7 @@ TEST_SUITE("RenderAmbientOcclusion") {
             const auto& state = next(0.5F);
             CHECK(state.last_reset == KHAOZ_RENDER_RESET_AMBIENT_OCCLUSION);
             CHECK(frames.current().images.motion.slots.front() == -1.0F);
-            frames.note_recorded(true);
+            record_refused();
             CHECK(state.history_valid == 1);
             CHECK(state.last_reset == KHAOZ_RENDER_RESET_FIRST_FRAME);
             CHECK(state.keyed_rigid == 1);
@@ -164,7 +169,7 @@ TEST_SUITE("RenderAmbientOcclusion") {
             const auto& state = next(0.5F);
             CHECK(state.history_valid == 1);
             CHECK(frames.current().images.motion.slots.front() == 0.0F);
-            frames.note_recorded(true);
+            record_refused();
             CHECK(state.history_valid == 0);
             CHECK(state.last_reset == KHAOZ_RENDER_RESET_AMBIENT_OCCLUSION);
             CHECK(frames.current().images.motion.slots.front() == -1.0F);
@@ -174,7 +179,7 @@ TEST_SUITE("RenderAmbientOcclusion") {
             next(0.5F);
             frames.note_recorded();
             packet.prepare(frames);
-            frames.note_recorded(true);
+            record_refused();
             CHECK(next(0.5F).history_valid == 1);
         }
     }

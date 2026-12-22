@@ -140,7 +140,8 @@ enum khaoz_render_block_kind {
     KHAOZ_RENDER_BLOCK_SHADOW_BLOBS = 20,
     KHAOZ_RENDER_BLOCK_GROUND_DECALS = 21,
     KHAOZ_RENDER_BLOCK_DECAL_SETTINGS = 22,
-    KHAOZ_RENDER_BLOCK_AMBIENT_OCCLUSION = 23
+    KHAOZ_RENDER_BLOCK_AMBIENT_OCCLUSION = 23,
+    KHAOZ_RENDER_BLOCK_TEMPORAL_RESOLVE_SETTINGS = 24
 };
 
 enum khaoz_render_rigid_flags {
@@ -696,6 +697,8 @@ typedef struct khaoz_render_quality_settings {
 
 enum khaoz_render_debug_view { KHAOZ_RENDER_DEBUG_MOTION_VECTORS = 1 };
 
+enum khaoz_render_history_detail { KHAOZ_RENDER_HISTORY_DISPLAY = 0, KHAOZ_RENDER_HISTORY_FINE = 1 };
+
 typedef struct khaoz_render_debug_settings {
     uint32_t mode;
 } khaoz_render_debug_settings;
@@ -761,6 +764,42 @@ typedef struct khaoz_render_temporal_diagnostics {
     uint32_t lit_visibility;
 } khaoz_render_temporal_diagnostics;
 
+enum khaoz_render_temporal_entry {
+    KHAOZ_RENDER_TEMPORAL_ENTRY_NONE = 0,
+    KHAOZ_RENDER_TEMPORAL_ENTRY_FUSED = 1, /* One pass, then the depth store. */
+    KHAOZ_RENDER_TEMPORAL_ENTRY_SPLIT = 2  /* Prepare and accumulate. Prepare needs five color attachments. */
+};
+
+/* Companion to Temporal on every view of a resolving frame. The first view resolves. Later views supply zeros */
+/* and their own internal_bloom. The producer limits the entry by its device and evaluates the mip bias pair and */
+/* camera travel with its own math. */
+typedef struct khaoz_render_temporal_resolve_settings {
+    uint32_t entry;
+    float sharpness; /* In [0, 1]. Zero skips the sharpen pass. */
+    float mip_bias;
+    float mip_scale;     /* Two to the power of mip_bias, less one. */
+    float camera_travel; /* Distance between the eyes of this view and the last recorded first view. */
+    uint32_t counts_requested;
+    uint32_t internal_bloom; /* Whether this view keeps bloom images at the internal size. */
+    uint32_t reserved;
+} khaoz_render_temporal_resolve_settings;
+
+/* What the resolving view recorded. Absent when the last recorded view ran no resolve. */
+typedef struct khaoz_render_temporal_resolve_diagnostics {
+    int64_t frame_index;
+    uint32_t entry;
+    uint32_t history_valid;    /* The validity every pass of the record used. */
+    uint32_t history_readable; /* Valid history with a view pair that reprojects. */
+    uint32_t certified;        /* Both visibility images were fully lit, so the resolve skipped the visibility reads. */
+    uint32_t upscaled;
+    uint32_t sharpened;
+    uint32_t history_detail;
+    uint32_t detail_fallback;
+    uint32_t visibility_fully_lit; /* The certificate stored with this frame's visibility. */
+    uint32_t visibility_ready;
+    float previous_jitter[2];
+} khaoz_render_temporal_resolve_diagnostics;
+
 /* A required feature with id n occupies bit n - 1. Unknown ids are refused at record. */
 typedef struct khaoz_render_required_features {
     uint64_t bits;
@@ -805,7 +844,10 @@ enum khaoz_render_image_kind {
     KHAOZ_RENDER_IMAGE_DECAL_FRAME = 29, /* A 256-byte slot for blobs, then one for ground decals. */
     KHAOZ_RENDER_IMAGE_BLOB_DECAL_INSTANCES = 30,
     KHAOZ_RENDER_IMAGE_GROUND_DECAL_INSTANCES = 31,
-    KHAOZ_RENDER_IMAGE_AMBIENT_OCCLUSION = 32
+    KHAOZ_RENDER_IMAGE_AMBIENT_OCCLUSION = 32,
+    KHAOZ_RENDER_IMAGE_TEMPORAL_RESOLVE = 33, /* As prepared. A record without readable history uploads another form. */
+    KHAOZ_RENDER_IMAGE_TEMPORAL_DEPTH_STORE = 34,
+    KHAOZ_RENDER_IMAGE_SHARPEN = 35
 };
 
 enum khaoz_render_diagnostic_kind {
@@ -826,7 +868,8 @@ enum khaoz_render_diagnostic_kind {
     KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_MULTIPLE_SCATTERING = 14,
     KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_SKY_VIEW = 15,
     KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL = 16,
-    KHAOZ_RENDER_DIAGNOSTIC_AMBIENT_OCCLUSION_FAILURE = 17
+    KHAOZ_RENDER_DIAGNOSTIC_AMBIENT_OCCLUSION_FAILURE = 17,
+    KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL_RESOLVE = 18
 };
 
 typedef struct khaoz_render_atmosphere_counts {
@@ -981,7 +1024,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
 /* rigid and display line streams, point-light rows (kind 12), a cluster-view record (kind 13), */
 /* palette rows (kind 14), point shadow settings (kind 15), distortion rows and settings (16 and 17), */
 /* temporal settings (18), prior rigid submissions missing a successful record (19), motion debug (7), */
-/* shadow blobs (20), ground decals (21) and their settings (22), and ambient occlusion (23). */
+/* shadow blobs (20), ground decals (21) and their settings (22), ambient occlusion (23), temporal resolve */
+/* settings (24). */
 /* Kind 19 replays the entire eligible generation from the preceding Begin when a packet was dropped, */
 /* refused or followed by further submissions. Eligibility is fixed at draw submission. */
 /* BACKGROUND_SKY requires ENVIRONMENT_SKY. BACKGROUND_ATMOSPHERE requires both ENVIRONMENT_SKY and */
@@ -1053,8 +1097,10 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_r
 /* A shadow blob that keeps a visible radius and alpha implies BlobShadows (15) and a nonempty ground decal */
 /* block implies GroundDecals (18). Both need decal settings with a defined quality. */
 /* Temporal render_scale only sets size. QUALITY_MOTION selects single-sample rigid motion and implies */
-/* Temporal (10). QUALITY_TEMPORAL_RESOLVE still refuses with Temporal. DebugView (33) accepts only */
-/* DEBUG_MOTION_VECTORS with motion enabled. Use one frame_index per Begin across repeated views. */
+/* Temporal (10). The first view of a frame with QUALITY_TEMPORAL_RESOLVE resolves, and is native with */
+/* HISTORY_DISPLAY, a fused or split entry, one sample and no counts request. Anything else refuses with */
+/* Temporal. DebugView (33) accepts only DEBUG_MOTION_VECTORS with motion enabled. Use one frame_index */
+/* per Begin across repeated views. */
 /* RECORD_GPU_FAILURE identifies the renderer and device, carries the GPU reason in descriptor_value, */
 /* and stores the target and command list tokens in expected and actual. Results are zeroed on refusal. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_record(khaoz_renderer_token renderer, khaoz_gpu_handle host_command_list,

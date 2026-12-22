@@ -1035,8 +1035,8 @@ Set `QUALITY_MOTION_VISIBILITY` on devices with at least five color attachments.
 RG16F output 3 and clears both channels to 65504. The optional R8 key visibility output occupies
 slot 4 and clears white. Both use `model.rigid-motion`, with variant `visibility4` for the fifth
 attachment. Debug settings (kind 7) select only `DEBUG_MOTION_VECTORS`. This view replaces the
-host image after blit and before lines. A request for temporal resolve or another debug view
-refuses at record. Temporal sizing on its own remains independent of resolve.
+host image after blit and before lines. Another debug view refuses at record. Temporal sizing on its
+own remains independent of resolve.
 
 Advance the frame index once per Begin. The primary view fixes the AA mode, debug mode, dimensions
 and phase count. Native derives Halton jitter from the index and the unrounded display to internal
@@ -1065,13 +1065,57 @@ The temporal diagnostic reports motion upload bytes separately from the instance
 identifies the visibility attachment. The motion frame is 144 bytes. Per-instance float slots
 index the compact previous matrix upload, with -1 for camera-only motion.
 
-The history owner stages two display-size RGBA16F color and confidence pairs and two internal
-R32F previous depth images. Repeated resolve indices keep their pair. A new index reads the
-previous write. A change of device, internal or display extent, or history detail replaces the
-targets. Switching scene HDR reports DeviceReset and advances the pair on the same fixed-format
-images. Disabling resolve releases the targets. Only a successful record publishes these changes.
-Dropped preparations and refused records leave the prior temporal view, validity, generation and
-pair intact. The motion-only route allocates no resolve history.
+The history owner stages two display-size RGBA16F color and confidence pairs, two internal
+R32F previous depth images and two internal R8 key visibility images. Repeated resolve indices keep
+their pair. A new index reads the previous write. A change of device, internal or display extent, or
+history detail replaces the targets. Switching scene HDR reports DeviceReset and advances the pair on
+the same fixed-format images. Disabling resolve releases the targets. Only a successful record
+publishes these changes. Dropped preparations and refused records leave the prior temporal view,
+validity, generation and pair intact. The motion-only route allocates no resolve history.
+
+Each visibility image carries a certificate that says whether it was fully lit, and the owner keeps
+the jitter it was rendered with. The next recorded frame reads both, and replacing the targets drops
+both. The owner also holds the opaque copy, the split route's images and one resolve set per history
+slot, so none of them outlives the images it binds. When a record replaces the history of a frame
+whose reset rules allowed reuse, it reports a Resize reset, and motion, the resolve and the published
+view all use that final validity. The motion upload then holds the invalid form, although the
+prepared image keeps the form the packet asked for.
+
+A view of a resolving frame supplies temporal resolve settings (kind 24). The first view carries the
+entry, sharpness, mip bias pair and camera travel. The producer computes them, because the entry
+depends on its device limits and the other values must match .NET bit for bit. Later views carry zeros
+and their own `internal_bloom`. That field replaces the Bloom flag in the target key of a resolving
+frame, since the resolving view blooms at display size and only a later view needs bloom images at the
+internal size. The bloom key decides only whether the crossfade source survives. While a frame
+resolves a bloom change keeps the source, because managed then adds and drops the internal bloom
+images in place. A bloom change alone never replaces the native scene targets. The prepared images of a resolving view
+include the 256-byte resolve uniform, the 16-byte depth store uniform and the sharpen uniform. Its
+post chain takes display-size texels, sharpens after tone mapping in HDR and before the palette in
+LDR, and leaves outlines to the resolve. The two display-size chain images live beside the history,
+because a later view of the same frame can replace the scene targets. They leave when the history is
+replaced or released, since the chain's sets name its images.
+
+The first view of a frame with `QUALITY_TEMPORAL_RESOLVE` resolves. Native supports Display detail with
+a fused or split entry, one sample and no counts request. Any other request refuses with Temporal (10)
+before the command list is touched, so it never turns into a Display image. Such a view records in this
+order after the opaque pass:
+
+1. Blob shadows, then the background. A view that does not resolve draws its background after the
+   depth and normal resolve instead.
+2. The opaque copy of scene color, which holds the background and no ground decal.
+3. Ground decals and the distortion field.
+4. With an outline, the outlined scene color and the outlined opaque copy, into the two scene pings.
+5. The resolve. The split entry prepares at the internal size into four images and the next previous
+   depth, then accumulates at display size. The fused entry resolves in one pass and then stores depth.
+   Separate programs serve an upscaling accumulate and a record whose visibility certificates allow the
+   visibility reads to be skipped.
+6. The visibility store. Its certificate holds when the view has no visibility attachment or no
+   directional shadow with a positive strength.
+7. The post chain at display size, starting from the resolved history color.
+
+Lanes 30 and 31 of the model uniform carry the material mip bias and its scale on the resolving view and
+zero on every other view. Diagnostic kind 18 reports the entry, validity, certificate, upscale and
+sharpen that the last view recorded, and is absent when that view did not resolve.
 
 A nonempty distortion sprite stream (kind 16) requires distortion settings (kind 17).
 Rows are 48 bytes in queue order with absolute positions. The producer supplies the camera
@@ -1145,8 +1189,8 @@ holds the internal size, color format, sample count, mip allocation, bloom alloc
 motion and lit visibility attachments selected by quality and feature declarations,
 which are the inputs that make the managed renderer replace scene color. A packet that declares an
 unported attachment still refuses at record, after its prepare has ended the source. Changing
-bloom, sample count, mip allocation or an attachment replaces the source even at the same
-dimensions and format.
+sample count, mip allocation or an attachment replaces the source even at the same dimensions and
+format. So does changing bloom, except on a resolving frame.
 An existing snapshot needs every packet prepared since its capture to keep the internal size and
 color format. Both rules follow the first packet prepared with a new `frame_index`, recorded or
 not, because the managed renderer replaces its targets at the first sized preparation of a frame.

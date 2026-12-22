@@ -80,7 +80,6 @@ P1_FRAME_CASES = {
     P1_FRAME_CLASS + "HostTargetMismatchRefusesBeforeRecording(format: B8G8R8A8UNorm)",
     P1_FRAME_CLASS + "NativeSnapshotReturnsTheSecondFrameByDefault(width: 32)",
     P1_FRAME_CLASS + "TemporalSizingUpscalesWithAaOff(preset: Performance)",
-    "KhaozEngine.Tests.Gpu.NativeRendererRosterTests.TemporalAaRefusesItsFirstRecord(preset: Performance)",
     "KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests.ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)",
 } | {
     P1_FRAME_CLASS + f"OffscreenCasterStaysInUpload(frustumCulling: {enabled})"
@@ -145,9 +144,49 @@ P4_MOTION_CASES |= {
     for phase in ("prepare", "record")
 } | {
     LATER_VIEW_CLASS + f'TwoViewsRecordIntoOneOpenCommandList(sceneName: "{scene}")'
-    for scene in ("lit", "motion")
+    for scene in ("lit", "motion", "resolve")
 } | {
     LATER_VIEW_CLASS + "ALaterDrawNeedsTheNotedViewport(noted: 32, other: 48)",
+}
+RESOLVE_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererResolveTests."
+P4_RESOLVE_CASES = {
+    RESOLVE_CLASS + f'EverySizeAndRouteResolvesLikeManaged(preset: {preset}, route: "{route}", ratio: {ratio})'
+    for preset, ratio, routes in (("Native", "1", ("split", "fused")), ("Quality", "0.666666687", ("split", "fused")),
+                                  ("Performance", "0.5", ("split", "fused", "alternating")),
+                                  ("Performance", "0.347222209", ("capped",)))
+    for route in routes
+} | {
+    RESOLVE_CLASS + f'TheOpaqueCopyHoldsTheBackgroundAndNoGroundDecal(background: "{background}")'
+    for background in ("empty", "starfield", "sky", "atmosphere")
+} | {
+    RESOLVE_CLASS + f'TheDisplayChainFollowsTheResolve(chain: "{chain}")'
+    for chain in ("hdr", "ldr", "hdr-outline", "ldr-outline")
+} | {
+    RESOLVE_CLASS + f'KeyShadowCertificatesFollowTheStoredVisibility(route: "{route}")' for route in ("split", "fused")
+} | {
+    RESOLVE_CLASS + f'ALaterViewLeavesTheResolveAsRecorded(outcome: "{outcome}")'
+    for outcome in ("recorded", "resized", "camera", "dropped", "refused", "throwing")
+} | {
+    RESOLVE_CLASS + f'AFirstViewThatNeverRecordsLeavesTheHistory(outcome: "{outcome}")'
+    for outcome in ("dropped", "refused", "throwing")
+} | {
+    RESOLVE_CLASS + f'ResetsReachTheResolveOnTheirOwnFrame(change: "{change}", reason: {reason})'
+    for change, reason in (("resize", "Resize"), ("cut", "CameraCutRequested"), ("jump", "CameraCutDetected"),
+                           ("hdr", "DeviceReset"), ("rebase", "None"))
+} | {
+    RESOLVE_CLASS + "AGapInTheResolveDropsItsHistoryWhileMotionContinues(gap: 3)",
+} | {
+    RESOLVE_CLASS + f'ACrossfadeKeepsTheSourceManagedKeeps(change: "{change}")'
+    for change in ("toggled", "stopped", "stopped-after-later-view")
+} | {
+    RESOLVE_CLASS + f'TemporalGoldensMatchBothRenderers(golden: "{golden}")'
+    for golden in ("temporal_upscale_quality_chart", "temporal_mipbias_checker_performance")
+} | {
+    "KhaozEngine.Tests.Gpu.NativeRendererRosterTests.AnUnportedResolveOptionRefusesItsFirstRecord"
+    f'(option: "{option}", view: {view}, feature: {feature})'
+    for option, view, feature in (("fine", "None", "Temporal"), ("counts", "None", "Temporal"),
+                                  ("view", "History", "DebugView"), ("view", "Disocclusion", "DebugView"),
+                                  ("view", "Reactive", "DebugView"), ("view", "Shimmer", "DebugView"))
 }
 EFFECTS_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererScreenEffectsTests."
 P4_EFFECTS_CASES = {
@@ -721,6 +760,8 @@ REQUIRED = {
         "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
         "RefusedQueueWithdrawalKeepsTheRecordedBindings(withdrawalFault: 109)",
         "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FailedFirstCaptureReleasesItsSnapshot(extent: 32)",
+        "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedResolveKeepsTheRecordedHistory(preset: Native)",
+        "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedResolveKeepsTheRecordedHistory(preset: Performance)",
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
             f"RefusedResizeFallsBackOnBothRenderers(resized: 40, retried: {retried}, fault: {fault})"
@@ -851,7 +892,7 @@ NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER
                                   | P1_RIGID_ROW_CASES | P1_FRAME_CASES | P2_DIRECTIONAL_SHADOW_CASES | P4_OUTPUT_CASES | P4_POST_CASES
                                   | P2_POINT_LIGHT_CASES | P2_POINT_SHADOW_CASES | COMBINED_RENDERER_CASES
                                   | P4_ENVIRONMENT_CASES | P2_MATERIAL_CASES | P2_DECAL_CASES | P2_OCCLUSION_CASES
-                                  | P4_EFFECTS_CASES | P4_MOTION_CASES
+                                  | P4_EFFECTS_CASES | P4_MOTION_CASES | P4_RESOLVE_CASES
                                   | REQUIRED["managed-gpu-render-programs"])
 REQUIRED["metal-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-metal-render-packet"]
 REQUIRED["vulkan-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-gpu-render-packet"]

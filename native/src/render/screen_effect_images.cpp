@@ -64,8 +64,11 @@ bool distortion_images::image(uint32_t kind, std::span<const std::byte>& bytes) 
 }
 
 void transition_image::pack(const frame_target_key& targets, const khaoz_render_transition_settings& settings,
-                            const transition_history& previous) noexcept {
-    const auto& source = previous.source;
+                            const transition_history& previous, bool resolving) noexcept {
+    auto source = previous.source;
+    // Managed adds and drops the internal bloom images in place while a frame resolves, so the color survives.
+    if (resolving)
+        source.bloom = targets.bloom;
     const bool snapshot_fits =
         source.width == targets.width && source.height == targets.height && source.output.color == targets.output.color;
     // The managed renderer replaces its color target and snapshot while preparing, recorded or not.

@@ -23,7 +23,9 @@ namespace KhaozEngine.Tests.Gpu
     /// </summary>
     public sealed class TemporalMipBiasGoldenTests(ITestOutputHelper output)
     {
-        const int W = 320, H = 180, NativeFrames = 32, PerformanceFrames = 48;
+        internal const string Golden = "temporal_mipbias_checker_performance";
+        internal const int W = 320, H = 180, PerformanceFrames = 48;
+        const int NativeFrames = 32;
         const float Ambient = 0.25f, RepeatsPerMetre = 0.25f, DefaultOffset = -0.5f;
 
         // Cancels Performance's bias: log2(1/2) plus 1 is zero.
@@ -68,28 +70,36 @@ namespace KhaozEngine.Tests.Gpu
             return new GltfMesh(v, new ushort[] { 0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2 });
         }
 
+        static MeshHandle Setup(Scene3D s, TemporalUpscale preset, float mipBiasOffset)
+        {
+            s.Post.UseSmoothPreset();
+            s.Post.Quality.AntiAliasing = AntiAliasing.Temporal;
+            s.Post.Temporal.Upscale = preset;
+            s.Post.Temporal.MipBiasOffset = mipBiasOffset;
+            s.Post.Hdr.Enabled = false;   // the legacy chain, no tonemap, see the class summary
+            s.Post.TransparentBackground = false;
+            s.Post.AmbientColor = new Color(Ambient, Ambient, Ambient, 1f);
+            s.CameraOverride = new FlyCamera3D
+            {
+                Position = new Vector3(0f, 1.5f, 0f),
+                Pitch = -0.45f,
+                AspectRatio = (float)W / H,
+            };
+            return s.LoadMesh(Ground(), s.LoadTexture(Checker(), 256, 256));
+        }
+
+        internal static Action GoldenScene(Scene3D scene)
+        {
+            var ground = Setup(scene, TemporalUpscale.Performance, DefaultOffset);
+            return () => scene.Draw(ground, Matrix4x4.Identity);
+        }
+
         /// <summary>The checkerboard converged over <paramref name="frames"/> frames, and the mip bias the last frame
         /// applied (the frame block's <c>Params.z</c>).</summary>
         static (byte[] Image, float Bias) Converged(TemporalUpscale preset, float mipBiasOffset, int frames)
         {
             MeshHandle ground = default;
-            using var fx = new TemporalFixture(W, H, s =>
-            {
-                s.Post.UseSmoothPreset();
-                s.Post.Quality.AntiAliasing = AntiAliasing.Temporal;
-                s.Post.Temporal.Upscale = preset;
-                s.Post.Temporal.MipBiasOffset = mipBiasOffset;
-                s.Post.Hdr.Enabled = false;   // the legacy chain, no tonemap, see the class summary
-                s.Post.TransparentBackground = false;
-                s.Post.AmbientColor = new Color(Ambient, Ambient, Ambient, 1f);
-                s.CameraOverride = new FlyCamera3D
-                {
-                    Position = new Vector3(0f, 1.5f, 0f),
-                    Pitch = -0.45f,
-                    AspectRatio = (float)W / H,
-                };
-                ground = s.LoadMesh(Ground(), s.LoadTexture(Checker(), 256, 256));
-            });
+            using var fx = new TemporalFixture(W, H, s => ground = Setup(s, preset, mipBiasOffset));
             fx.Frames(frames - 1, (s, _) => s.Draw(ground, Matrix4x4.Identity));
             byte[] image = fx.Frame((s, _) => s.Draw(ground, Matrix4x4.Identity));
             return (image, BitConverter.ToSingle(fx.Scene.FrameImageForTests.Slice(120, 4)));
@@ -125,7 +135,7 @@ namespace KhaozEngine.Tests.Gpu
                     + $"({b / n:0.000}), unbiased {u:0.0000} ({u / b:0.000} of biased)");
             }
 
-            GoldenCompare.AssertOrUpdate("temporal_mipbias_checker_performance", biased, W, H);
+            GoldenCompare.AssertOrUpdate(Golden, biased, W, H);
 
             Assert.Equal(0f, unbiasedBias);
             Assert.True(cB >= MinDetailKept * cN,

@@ -1,10 +1,11 @@
 #pragma once
 
-#include "gfx/device.hpp"
+#include "pass_resources.hpp"
 #include "temporal_state.hpp"
 
 #include <array>
 #include <memory>
+#include <optional>
 
 namespace khaoz::render {
 
@@ -22,16 +23,29 @@ struct history_slot {
     gfx::owned_handle<gfx::object_kind::texture> color;
     gfx::owned_handle<gfx::object_kind::texture> confidence;
     gfx::owned_handle<gfx::object_kind::texture> depth;
+    gfx::owned_handle<gfx::object_kind::texture> visibility;
     gfx::owned_handle<gfx::object_kind::framebuffer> resolve;
     gfx::owned_handle<gfx::object_kind::framebuffer> depth_store;
     void abandon() noexcept;
 };
 
+// A recording prepares and writes a copy, so a refused record leaves the pair, certificates and jitter as recorded.
 class temporal_history {
   public:
     void prepare(gfx::device gpu, const temporal_frame& frame, khaoz_render_temporal_diagnostics& diagnostics);
     [[nodiscard]] const history_slot& read() const { return targets_->slots[read_]; }
     [[nodiscard]] const history_slot& write() const { return targets_->slots[1 - read_]; }
+    [[nodiscard]] uint32_t write_index() const noexcept { return 1 - read_; }
+
+    // Valid only on the resolving view, after prepare settled this frame's validity.
+    [[nodiscard]] visibility_read visibility() const noexcept;
+    // Certifies the slot this record wrote. The next frame reads it only if the record succeeds.
+    void store_visibility(bool fully_lit, std::array<float, 2> jitter) noexcept;
+    // Stands in for the key shadow visibility of a scene pass without that attachment.
+    [[nodiscard]] gfx::texture_handle lit_visibility(gfx::device gpu);
+
+    // The opaque copy, the split images and the resolve sets, released with the targets they name.
+    [[nodiscard]] pass_resources& scratch() noexcept { return scratch_; }
     void abandon() noexcept;
 
   private:
@@ -40,10 +54,18 @@ class temporal_history {
         std::array<history_slot, 2> slots;
         targets(gfx::device gpu, history_extent size);
     };
+
+    void release() noexcept;
+
     std::shared_ptr<targets> targets_;
+    pass_resources scratch_;
+    std::array<bool, 2> fully_lit_{};
+    std::optional<uint32_t> seeded_;
+    std::array<float, 2> stored_jitter_{};
     int64_t index_{-1};
     uint32_t read_{};
     uint32_t generation_{};
+    bool valid_{};
 };
 
 } // namespace khaoz::render

@@ -56,6 +56,7 @@ public sealed partial class Scene3D
         new(0, 0, width, height, width, height, ActiveCamera.Eye, _cameraCutRequested, EffectTimeSeconds)
         {
             Temporal = CaptureTemporalPacket(),
+            TemporalResolve = CaptureTemporalResolvePacket(width, height),
             DebugView = _frameViewLatchedThisFrame ? _frameDebugView : _debugView,
             PreviousRigid = _unpreparedRigid,
             InactiveMotion = TemporalActive || _firstActiveMotionRow >= 0 ? InactiveMotionRows() : default,

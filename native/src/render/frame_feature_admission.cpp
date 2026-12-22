@@ -45,6 +45,15 @@ bool requests_fxaa(const prepared_frame& frame) noexcept {
     return (frame.quality.flags & KHAOZ_RENDER_QUALITY_FXAA) != 0;
 }
 
+// A later view of a resolving frame draws like a view without the resolve.
+bool resolves_natively(const prepared_frame& frame) noexcept {
+    const auto& request = frame.temporal_resolve;
+    return !frame.temporal.resolve() ||
+           (frame.temporal.primary.settings.history_detail == KHAOZ_RENDER_HISTORY_DISPLAY &&
+            request.counts_requested == 0 &&
+            (request.entry == KHAOZ_RENDER_TEMPORAL_ENTRY_FUSED || request.entry == KHAOZ_RENDER_TEMPORAL_ENTRY_SPLIT));
+}
+
 constexpr std::array frame_feature_rules{
     frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_TEMPORAL,
                        .implied_by =
@@ -55,8 +64,8 @@ constexpr std::array frame_feature_rules{
                        .producer = "model.rigid-motion",
                        .available_for =
                            [](const prepared_frame& frame) noexcept {
-                               return frame.temporal.active() && !frame.temporal.primary.resolves &&
-                                      frame.quality.sample_count <= 1;
+                               return frame.temporal.active() && frame.quality.sample_count <= 1 &&
+                                      resolves_natively(frame);
                            }},
     frame_feature_rule{
         .feature = KHAOZ_RENDER_FEATURE_DEBUG_VIEW,

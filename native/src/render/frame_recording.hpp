@@ -30,6 +30,7 @@ class frame_recording {
     [[nodiscard]] bool ambient_occlusion_refused() const noexcept {
         return diagnostics_.ambient_occlusion_failure.has_value();
     }
+    [[nodiscard]] const khaoz_render_temporal_diagnostics& recorded_temporal() const noexcept { return temporal_; }
     void abandon() noexcept;
 
   private:
@@ -37,6 +38,8 @@ class frame_recording {
     frame_pipeline_cache pipelines_;
     frame_target_cache targets_;
     temporal_history history_;
+    display_post_targets display_;
+    khaoz_render_temporal_diagnostics temporal_{};
     directional_shadow_pass* shadows_{};
     atmosphere_pass* atmosphere_{};
     point_shadow_pass* point_shadows_{};

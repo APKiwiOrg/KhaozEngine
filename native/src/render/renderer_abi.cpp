@@ -505,7 +505,8 @@ khaoz_status KHAOZ_CALL khaoz_render_record(khaoz_renderer_token renderer, khaoz
                 *results =
                     entry.state->recording.record(*entry.state, frame, khaoz::render::gfx::command_handle{commands},
                                                   khaoz::render::gfx::framebuffer_handle{target});
-                entry.frames.note_recorded(entry.state->recording.ambient_occlusion_refused());
+                entry.frames.note_recorded(entry.state->recording.recorded_temporal(),
+                                           entry.state->recording.ambient_occlusion_refused());
                 return KHAOZ_OK;
             } catch (const khaoz::render::gfx::error& failure) {
                 details.reason = KHAOZ_RENDER_REASON_RECORD_GPU_FAILURE;

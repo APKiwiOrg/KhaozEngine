@@ -115,10 +115,12 @@ public sealed partial class Scene3D
         if (_publishedTemporalFrame == state.frame_index) return;
         _publishedTemporalFrame = state.frame_index;
         _historyForward = _preparedForward;
+        _historyView = _currentFrameView;
         TemporalHistoryDetailInEffect = (TemporalHistoryDetail)state.history_detail;
         TemporalHistoryDetailFallback = (TemporalHistoryDetailFallback)state.detail_fallback;
         _lastTemporalDiagnostics = new(state.frame_index, (int)state.phase, new Vector2(state.jitter_x, state.jitter_y),
             (int)state.keyed_rigid, 0, (int)state.collisions, state.history_valid != 0, (TemporalResetReason)state.last_reset,
-            state.internal_width, state.internal_height, state.display_width, state.display_height, (TemporalUpscale)state.preset);
+            state.internal_width, state.internal_height, state.display_width, state.display_height, (TemporalUpscale)state.preset,
+            _resolveThisRender && state.display_width > 0 ? (float)state.internal_width / state.display_width : 1f);
     }
 }

@@ -89,9 +89,16 @@ class p1_opaque final : public recording_pass {
     opaque_target target_;
 };
 
+// A resolving view draws its background ahead of the opaque copy, so the copy holds it. Every other view draws it last.
+enum class background_stage : uint8_t { before_opaque_copy, ordinary };
+
+[[nodiscard]] inline bool draws_background(background_stage stage, const pass_context& context) noexcept {
+    return context.frame.temporal.resolve() == (stage == background_stage::before_opaque_copy);
+}
+
 class p1_starfield final : public recording_pass {
   public:
-    p1_starfield() : recording_pass(recording_slot::after_opaque) {}
+    explicit p1_starfield(background_stage stage) : recording_pass(recording_slot::after_opaque), stage_(stage) {}
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
@@ -99,6 +106,7 @@ class p1_starfield final : public recording_pass {
     void abandon() noexcept override { uniform_.abandon(); }
 
   private:
+    background_stage stage_;
     pass_uniform<sizeof(packed_frame_images::starfield)> uniform_;
     gfx::framebuffer_handle framebuffer_;
     const frame_pipeline* pipeline_{};

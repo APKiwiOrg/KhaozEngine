@@ -39,7 +39,9 @@ namespace KhaozEngine.Tests.Gpu
     /// </summary>
     public sealed class TemporalUpscalingGoldenTests(ITestOutputHelper output)
     {
-        const int W = 320, H = 180, IW = 213, IH = 120, Factor = 8, Frames = 48;
+        internal const string Golden = "temporal_upscale_quality_chart";
+        internal const int W = 320, H = 180, Frames = 48;
+        const int IW = 213, IH = 120, Factor = 8;
 
         // Acceptance threshold: Quality's error against native, as a share of the bilinear upscale's.
         const double MaxErrorShareOfBilinear = 0.85;
@@ -89,6 +91,13 @@ namespace KhaozEngine.Tests.Gpu
             _stage.Setup(s, aa, preset, sharpness);
             s.Post.Hdr.Enabled = false;   // the legacy chain, no tonemap, see the class summary
         };
+
+        internal static Action GoldenScene(Scene3D scene)
+        {
+            var chart = new TemporalUpscalingGoldenTests(null!);
+            chart.Setup(AntiAliasing.Temporal, TemporalUpscale.Quality)(scene);
+            return () => chart.Chart(scene);
+        }
 
         [GpuFact]
         public void QualityUpscalingBeatsABilinearUpscaleOfTheSameFrame()
@@ -148,7 +157,7 @@ namespace KhaozEngine.Tests.Gpu
                 Assert.True(v >= vertical && h >= horizontal, $"{bar} px bars must keep at least {vertical} and "
                     + $"{horizontal} of the reference contrast at Quality: {v:0.000} and {h:0.000}");
             }
-            GoldenCompare.AssertOrUpdate("temporal_upscale_quality_chart", quality, W, H);
+            GoldenCompare.AssertOrUpdate(Golden, quality, W, H);
         }
 
         /// <summary>The luma weighting bias: the distance between the two references, and the mean luma of each image

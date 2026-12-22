@@ -1,5 +1,6 @@
 #include "render/frame_packet.hpp"
 #include "render/p1_recording_passes.hpp"
+#include "render/post_chain_targets.hpp"
 #include "render/temporal_history.hpp"
 #include "render_assets_fixture.hpp"
 
@@ -9,7 +10,9 @@
 #include <memory>
 #include <span>
 #include <stdexcept>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 namespace khaoz::render {
 namespace {
@@ -17,20 +20,23 @@ namespace {
 constexpr uint64_t feature(uint32_t id) { return UINT64_C(1) << (id - 1); }
 
 struct motion_packet {
-    khaoz_render_packet_header header{KHAOZ_RENDER_PACKET_VERSION, sizeof(header), sizeof(motion_packet), 5};
-    std::array<khaoz_render_packet_block, 5> blocks{{
+    khaoz_render_packet_header header{KHAOZ_RENDER_PACKET_VERSION, sizeof(header), sizeof(motion_packet), 6};
+    std::array<khaoz_render_packet_block, 6> blocks{{
         {KHAOZ_RENDER_BLOCK_FRAME_VIEW, offsetof(motion_packet, view), sizeof(view), 1, sizeof(view), 0},
         {KHAOZ_RENDER_BLOCK_QUALITY_SETTINGS, offsetof(motion_packet, quality), sizeof(quality), 1, sizeof(quality), 0},
         {KHAOZ_RENDER_BLOCK_TEMPORAL_SETTINGS, offsetof(motion_packet, settings), sizeof(settings), 1, sizeof(settings),
          0},
         {KHAOZ_RENDER_BLOCK_REQUIRED_FEATURES, offsetof(motion_packet, required), sizeof(required), 1, sizeof(required),
          0},
+        {KHAOZ_RENDER_BLOCK_TEMPORAL_RESOLVE_SETTINGS, offsetof(motion_packet, resolve), sizeof(resolve), 1,
+         sizeof(resolve), 0},
         {KHAOZ_RENDER_BLOCK_DEBUG_SETTINGS, offsetof(motion_packet, debug), sizeof(debug), 1, sizeof(debug), 0},
     }};
     khaoz_render_frame_view view{};
     khaoz_render_quality_settings quality{};
     khaoz_render_temporal_settings settings{};
     khaoz_render_required_features required{};
+    khaoz_render_temporal_resolve_settings resolve{};
     khaoz_render_debug_settings debug{};
 
     motion_packet() {
@@ -76,9 +82,6 @@ TEST_SUITE("RenderPackers") {
         packet.quality.sample_count = 4;
         CHECK(packet.refusal() == KHAOZ_RENDER_FEATURE_TEMPORAL);
         packet.quality.sample_count = 1;
-        packet.quality.flags |= KHAOZ_RENDER_QUALITY_TEMPORAL_RESOLVE;
-        CHECK(packet.refusal() == KHAOZ_RENDER_FEATURE_TEMPORAL);
-        packet.quality.flags = KHAOZ_RENDER_QUALITY_MOTION;
         packet.settings.aa_mode = 4;
         CHECK(packet.refusal() == KHAOZ_RENDER_FEATURE_TEMPORAL);
         packet.settings.aa_mode = 0;
@@ -93,6 +96,31 @@ TEST_SUITE("RenderPackers") {
         packet.required.bits = feature(KHAOZ_RENDER_FEATURE_TEMPORAL);
         packet.quality.flags = 0;
         CHECK(packet.refusal() == KHAOZ_RENDER_FEATURE_TEMPORAL);
+    }
+
+    TEST_CASE("OnlyADisplayResolveWithAnEntryAndNoCountsIsNative") {
+        const auto refusal = [](auto&& change) {
+            motion_packet packet;
+            packet.quality.flags |= KHAOZ_RENDER_QUALITY_TEMPORAL_RESOLVE;
+            packet.settings.history_detail = KHAOZ_RENDER_HISTORY_DISPLAY;
+            packet.resolve.entry = KHAOZ_RENDER_TEMPORAL_ENTRY_SPLIT;
+            change(packet);
+            return packet.refusal();
+        };
+        CHECK(refusal([](motion_packet&) {}) == 0);
+        CHECK(refusal([](motion_packet& packet) { packet.resolve.entry = KHAOZ_RENDER_TEMPORAL_ENTRY_FUSED; }) == 0);
+        const std::array<void (*)(motion_packet&), 5> unported{
+            [](motion_packet& packet) { packet.settings.history_detail = KHAOZ_RENDER_HISTORY_FINE; },
+            [](motion_packet& packet) { packet.resolve.counts_requested = 1; },
+            [](motion_packet& packet) { packet.resolve.entry = KHAOZ_RENDER_TEMPORAL_ENTRY_NONE; },
+            [](motion_packet& packet) { packet.resolve.entry = KHAOZ_RENDER_TEMPORAL_ENTRY_SPLIT + 1; },
+            [](motion_packet& packet) { packet.quality.sample_count = 4; },
+        };
+        for (const auto change : unported)
+            CHECK(refusal(change) == KHAOZ_RENDER_FEATURE_TEMPORAL);
+        for (const uint32_t mode : {2U, 3U, 4U, 5U})
+            CHECK(refusal([mode](motion_packet& packet) { packet.debug.mode = mode; }) ==
+                  KHAOZ_RENDER_FEATURE_DEBUG_VIEW);
     }
 
     TEST_CASE("ThePrimaryTemporalViewOwnsTheSequenceAndCombinedResetPrecedence") {
@@ -156,15 +184,23 @@ class history_user final : public recording_pass {
     void prepare(pass_context& context) override {
         if (!context.frame.temporal.primary.resolves)
             return;
+        post_chain_targets chain{context};
+        chain_image = chain.texture(frame_target::ping_a);
+        chain_width = chain.width();
         const auto& slot = context.history->write();
         const auto& previous = context.history->read();
         CHECK(slot.color.borrow().id() != previous.color.borrow().id());
         CHECK(slot.confidence.borrow().id() != previous.confidence.borrow().id());
         CHECK(slot.depth.borrow().id() != previous.depth.borrow().id());
+        CHECK(slot.visibility.borrow().id() != previous.visibility.borrow().id());
         read = previous.color.borrow();
         write = slot.color.borrow();
+        if (context.frame.temporal.resolve())
+            visibility = context.history->visibility();
     }
     void record(pass_context& context) override {
+        if (context.frame.temporal.resolve())
+            context.history->store_visibility(lit, jitter);
         if (refuse)
             throw std::runtime_error("Refused after preparing the history targets");
         if (!context.frame.temporal.resolve())
@@ -177,8 +213,13 @@ class history_user final : public recording_pass {
     }
     void abandon() noexcept override {}
     bool refuse{};
+    bool lit{};
+    std::array<float, 2> jitter{};
+    visibility_read visibility;
     gfx::texture_handle read;
     gfx::texture_handle write;
+    gfx::texture_handle chain_image;
+    uint32_t chain_width{};
 };
 
 struct temporal_recorder {
@@ -224,7 +265,7 @@ struct temporal_recorder {
             CHECK_THROWS_AS(recording.record(renderer, frames.current(), list.borrow(), {}), std::runtime_error);
         } else {
             recording.record(renderer, frames.current(), list.borrow(), {});
-            frames.note_recorded();
+            frames.note_recorded(recording.recorded_temporal(), recording.ambient_occlusion_refused());
         }
         commands.end();
         gpu.submit(list.borrow());
@@ -339,6 +380,148 @@ TEST_SUITE("RenderTargetPipelines") {
                 CHECK(state.resolve_index == -1);
                 CHECK(state.generation == generation + 2);
             }
+        }
+        host.verify_and_close();
+    }
+
+    TEST_CASE("ACertificateServesTheNextRecordedFrameUntilHistoryOrItsImagesReset") {
+        khaoz::gpu::test::headless host;
+        {
+            temporal_recorder fixture{host.id};
+            auto& packet = fixture.packet;
+            auto& probe = *fixture.probe;
+            packet.quality.flags |= KHAOZ_RENDER_QUALITY_TEMPORAL_RESOLVE;
+            const auto resolve = [&](bool lit, float jitter) {
+                probe.lit = lit;
+                probe.jitter = {jitter, -jitter};
+                fixture.record();
+                ++packet.view.frame_index;
+                return probe.visibility;
+            };
+            CHECK_FALSE(resolve(true, 0.25F).ready);
+
+            SUBCASE("A refused store changes neither the slot nor the jitter") {
+                probe.refuse = true;
+                resolve(false, 0.5F);
+                probe.refuse = false;
+            }
+            SUBCASE("A later view of another size stores nothing") {
+                --packet.view.frame_index;
+                ++packet.view.display_width;
+                ++packet.view.internal_width;
+                fixture.record();
+                --packet.view.display_width;
+                --packet.view.internal_width;
+                ++packet.view.frame_index;
+            }
+            const auto lit = resolve(false, 0.75F);
+            CHECK(lit.ready);
+            CHECK(lit.fully_lit);
+            CHECK(lit.jitter == std::array{0.25F, -0.25F});
+            const auto shadowed = resolve(true, 0.125F);
+            CHECK(shadowed.ready);
+            CHECK_FALSE(shadowed.fully_lit);
+            CHECK(shadowed.jitter == std::array{0.75F, -0.75F});
+
+            packet.view.camera_cut = 1;
+            const auto cut = resolve(true, 0.5F);
+            packet.view.camera_cut = 0;
+            CHECK_FALSE(cut.ready);
+            CHECK_FALSE(cut.fully_lit);
+            CHECK(cut.jitter == std::array{0.125F, -0.125F});
+            CHECK(resolve(true, 0.5F).fully_lit);
+            ++packet.view.display_width;
+            const auto resized = resolve(true, 0.5F);
+            CHECK_FALSE(resized.ready);
+            CHECK(resized.jitter == std::array{0.0F, 0.0F});
+        }
+        host.verify_and_close();
+    }
+
+    TEST_CASE("ARecordThatReplacesTheHistoryResetsMotionAndEveryFollowingView") {
+        khaoz::gpu::test::headless host;
+        {
+            temporal_recorder fixture{host.id};
+            auto& packet = fixture.packet;
+            std::array<khaoz_render_rigid_instance, 2> rows{};
+            rows[0].motion_key = 5;
+            packet.rigid = std::as_bytes(std::span{rows});
+            packet.results.rigid_instance_count = static_cast<uint32_t>(rows.size());
+            fixture.record();
+            constexpr uint32_t frame_bytes = sizeof(motion_images::frame);
+            constexpr uint32_t slot_bytes = sizeof(float) * 2;
+            ++packet.view.frame_index;
+            CHECK(fixture.record().motion_upload_bytes == frame_bytes + slot_bytes + 64);
+
+            ++packet.view.frame_index;
+            packet.quality.flags |= KHAOZ_RENDER_QUALITY_TEMPORAL_RESOLVE;
+            const auto replaced = fixture.record();
+            CHECK(replaced.history_valid == 0);
+            CHECK(replaced.last_reset == KHAOZ_RENDER_RESET_RESIZE);
+            CHECK(replaced.motion_upload_bytes == frame_bytes + slot_bytes);
+            const auto& packed = fixture.frames.current().images.motion;
+            CHECK(packed.reads_history());
+            const auto uploaded = packed.without_history();
+            CHECK_FALSE(uploaded.reads_history());
+            CHECK(uploaded.slots == std::vector{-1.0F, -1.0F});
+            CHECK(uploaded.frame[0] == 1.0F);
+            CHECK(uploaded.frame[16] == 1.0F);
+
+            CHECK(fixture.record().history_valid == 0);
+            CHECK_FALSE(fixture.frames.current().images.motion.reads_history());
+            ++packet.view.frame_index;
+            const auto next = fixture.record();
+            CHECK(next.history_valid == 1);
+            CHECK(next.last_reset == KHAOZ_RENDER_RESET_RESIZE);
+        }
+        host.verify_and_close();
+    }
+
+    TEST_CASE("DisplayImagesOutliveLaterViewsAndLeaveWithTheResolve") {
+        khaoz::gpu::test::headless host;
+        {
+            temporal_recorder fixture{host.id};
+            auto& packet = fixture.packet;
+            auto& probe = *fixture.probe;
+            packet.quality.flags |= KHAOZ_RENDER_QUALITY_TEMPORAL_RESOLVE;
+            fixture.record();
+            const auto recorded = probe.chain_image.id();
+            CHECK(probe.chain_width == 32);
+
+            packet.view.internal_width = 20;
+            packet.view.display_width = 40;
+            SUBCASE("A later view of another size works on its own scene targets") {
+                fixture.record();
+                CHECK(probe.chain_width == 20);
+            }
+            SUBCASE("A refused resolve of another size leaves them") {
+                ++packet.view.frame_index;
+                probe.refuse = true;
+                fixture.record();
+                probe.refuse = false;
+                CHECK(probe.chain_width == 40);
+            }
+            CHECK(probe.chain_image.id() != recorded);
+            packet.view.internal_width = 16;
+            packet.view.display_width = 32;
+            ++packet.view.frame_index;
+            fixture.record();
+            CHECK(probe.chain_image.id() == recorded);
+
+            ++packet.view.frame_index;
+            packet.view.internal_width = 20;
+            fixture.record();
+            const auto replaced = probe.chain_image.id();
+            CHECK(probe.chain_width == 32);
+            CHECK(replaced != recorded);
+
+            ++packet.view.frame_index;
+            packet.quality.flags = KHAOZ_RENDER_QUALITY_MOTION;
+            fixture.record();
+            ++packet.view.frame_index;
+            packet.quality.flags |= KHAOZ_RENDER_QUALITY_TEMPORAL_RESOLVE;
+            fixture.record();
+            CHECK(probe.chain_image.id() != replaced);
         }
         host.verify_and_close();
     }

@@ -13,6 +13,7 @@ internal readonly record struct NativeFrameViewInputs(int ViewportX, int Viewpor
     int DisplayWidth, int DisplayHeight, Vector3 CameraPosition, bool CameraCut, float EffectTimeSeconds)
 {
     internal khaoz_render_temporal_settings? Temporal { get; init; }
+    internal khaoz_render_temporal_resolve_settings? TemporalResolve { get; init; }
     internal SceneDebugView DebugView { get; init; }
     internal NativeInactiveMotionRows InactiveMotion { get; init; }
     internal List<NativeRigidDraw>? PreviousRigid { get; init; }

@@ -94,6 +94,16 @@ PIN_SIZE(palette_entry, 16);
 static_assert(sizeof(khaoz_render_debug_settings) == 4);
 PIN_SIZE(temporal_settings, 56);
 PIN_SIZE(temporal_diagnostics, 112);
+PIN_SIZE(temporal_resolve_settings, 32);
+PIN_FIELD(temporal_resolve_settings, sharpness, 4);
+PIN_FIELD(temporal_resolve_settings, mip_bias, 8);
+PIN_FIELD(temporal_resolve_settings, mip_scale, 12);
+PIN_FIELD(temporal_resolve_settings, camera_travel, 16);
+PIN_FIELD(temporal_resolve_settings, counts_requested, 20);
+PIN_FIELD(temporal_resolve_settings, internal_bloom, 24);
+PIN_SIZE(temporal_resolve_diagnostics, 56);
+PIN_FIELD(temporal_resolve_diagnostics, entry, 8);
+PIN_FIELD(temporal_resolve_diagnostics, previous_jitter, 48);
 PIN_SIZE(quality_settings, 16);
 PIN_FIELD(quality_settings, render_scale, 0);
 PIN_FIELD(quality_settings, pixelated, 4);
@@ -379,7 +389,8 @@ frame_target_key prepared_frame::target_key() const noexcept {
                        .motion = motion,
                        .lit_visibility = (motion && visibility) || declares(KHAOZ_RENDER_FEATURE_LIT_VISIBILITY)},
             .mip_downsample = (quality.flags & KHAOZ_RENDER_QUALITY_MIP_DOWNSAMPLE) != 0,
-            .bloom = (post.flags & KHAOZ_RENDER_POST_BLOOM) != 0};
+            .bloom = temporal.primary.resolves ? temporal_resolve.internal_bloom != 0
+                                               : (post.flags & KHAOZ_RENDER_POST_BLOOM) != 0};
 }
 
 void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_material_lookup lookup,
@@ -397,12 +408,19 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_m
     frame.shadow_capture = shadow_capture;
     frame.point_shadow = point_shadow;
     frame.environment = environment;
+    frame.temporal_resolve = temporal_resolve;
     frame.results = results;
     frame.required_features = required_features;
-    frame.images.filters.pack(view, post, quality, palette, !distortion_sprites.empty());
+    frame.images.filters.pack(view, post, quality, palette, !distortion_sprites.empty(),
+                              frame.temporal.resolve() ? &temporal_resolve : nullptr);
     frame.images.environment.pack(frame.view, environment, frame.post);
     frame.images.pack_uniforms(frame.view, frame.post, backend);
-    frame.images.transition.pack(frame.target_key(), transition, previous);
+    frame.images.temporal_resolve.pack(frame.temporal, frame.view, frame.post, temporal_resolve);
+    if (frame.temporal.resolve()) {
+        frame.images.model[30] = temporal_resolve.mip_bias;
+        frame.images.model[31] = temporal_resolve.mip_scale;
+    }
+    frame.images.transition.pack(frame.target_key(), transition, previous, frame.temporal.primary.resolves);
     frame.images.distortion.pack(view, post, frame.images.display_view_projection, distortion, distortion_sprites);
     frame.images.decals.pack(*this, std::span{frame.images.model}.first<16>(), frame.images.environment.has_atmosphere);
     frame.images.ambient_occlusion.pack(ambient_occlusion, view, post);
@@ -415,6 +433,21 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_m
     frame.images.display_lines.resize(line_count);
     if (!lines.empty())
         std::memcpy(frame.images.display_lines.data(), lines.data(), lines.size());
+}
+
+void prepared_frame_storage::note_recorded(const khaoz_render_temporal_diagnostics& recorded,
+                                           bool ambient_occlusion_refused) noexcept {
+    if (ambient_occlusion_refused)
+        live_.drop_ambient_occlusion();
+    submissions_.note_recorded();
+    auto primary = live_.temporal.primary;
+    primary.diagnostics.history_valid = recorded.history_valid;
+    primary.diagnostics.last_reset = recorded.last_reset;
+    if (recorded.history_valid == 0)
+        primary.previous.reset();
+    last_ = primary;
+    previous_ = live_.images.transition.next;
+    live_.images.transition.capture = false;
 }
 
 void prepared_frame_storage::prepare(const frame_packet& packet, khaoz_gpu_backend backend, mesh_material_lookup lookup,

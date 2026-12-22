@@ -32,7 +32,13 @@ void add_bits(std::uint16_t& flags, std::uint16_t bits) noexcept { flags = stati
 /// A result under construction. A mark outside its regions is dropped, as in the managed map.
 class flag_canvas {
   public:
-    explicit flag_canvas(std::int32_t plane_count) { result_.plane_count = plane_count; }
+    explicit flag_canvas(const product_view& view) {
+        const auto count = view.order.size();
+        result_.plane_count = view.geometry.plane_count;
+        result_.regions.reserve(count);
+        result_.flags.reserve(count * static_cast<std::size_t>(result_.plane_count) * plane_tiles);
+        result_.operations.reserve(count);
+    }
 
     [[nodiscard]] std::int32_t plane_count() const noexcept { return result_.plane_count; }
 
@@ -167,7 +173,7 @@ collision_result bake_collision(const fp::FpScope&, const version& snapshot, pro
         fail_argument(outcome, KHAOZ_TILES_PARAMETER_PLANE_COUNT);
         return {};
     }
-    flag_canvas canvas(view.geometry.plane_count);
+    flag_canvas canvas(view);
     for (const auto region : view.order) {
         canvas.add(region);
         for (std::int32_t plane = 0; plane < canvas.plane_count(); ++plane) {

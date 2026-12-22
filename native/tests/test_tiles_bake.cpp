@@ -176,6 +176,10 @@ bake_answer bake(khaoz_worldstore_token lease, const khaoz_tiles_read_context& c
     return answer;
 }
 
+khaoz_status release_result(khaoz_worldstore_token token) {
+    return test::with_hostile_fp([&] { return khaoz_tiles_release_collision(token); });
+}
+
 /// Releases a baked result on scope exit unless the test released it.
 class owned_result {
   public:
@@ -193,7 +197,7 @@ class owned_result {
     owned_result(const owned_result&) = delete;
     owned_result& operator=(const owned_result&) = delete;
 
-    khaoz_status release() noexcept { return khaoz_tiles_release_collision(std::exchange(token, 0)); }
+    khaoz_status release() { return release_result(std::exchange(token, 0)); }
 
     khaoz_worldstore_token token{};
 };
@@ -541,14 +545,14 @@ TEST_SUITE("tiles_bake") {
         };
         for (const auto token : {world.lease.token, document.token()}) {
             check_unread(token, KHAOZ_ERROR_WRONG_KIND);
-            CHECK(khaoz_tiles_release_collision(token) == KHAOZ_ERROR_WRONG_KIND);
+            CHECK(release_result(token) == KHAOZ_ERROR_WRONG_KIND);
         }
         CHECK(khaoz_worldstore_release_lease(first.token) == KHAOZ_ERROR_WRONG_KIND);
         CHECK(khaoz_worldstore_destroy_document(first.token) == KHAOZ_ERROR_WRONG_KIND);
         CHECK(khaoz_tiles_release_refusal(first.token) == KHAOZ_ERROR_WRONG_KIND);
         CHECK(bake(first.token, world.context).status == KHAOZ_ERROR_WRONG_KIND);
         check_unread(0, KHAOZ_ERROR_STALE_HANDLE);
-        CHECK(khaoz_tiles_release_collision(0) == KHAOZ_ERROR_STALE_HANDLE);
+        CHECK(release_result(0) == KHAOZ_ERROR_STALE_HANDLE);
         check_home(read_result(first.token, one_region), clear);
 
         const auto token = first.token;
@@ -571,7 +575,7 @@ TEST_SUITE("tiles_bake") {
             CHECK((raced.untouched() && all_zero(raced.counts)));
         }
         check_unread(token, KHAOZ_ERROR_STALE_HANDLE);
-        CHECK(khaoz_tiles_release_collision(token) == KHAOZ_ERROR_STALE_HANDLE);
+        CHECK(release_result(token) == KHAOZ_ERROR_STALE_HANDLE);
         check_home(read_result(second.token, one_region), clear);
     }
 
@@ -612,7 +616,7 @@ TEST_SUITE("tiles_bake") {
                                                  place<khaoz_tiles_refusal>(storage, tried.records[2])) == status);
                 if (status == KHAOZ_OK) {
                     const auto token = *storage.at<khaoz_worldstore_token>(result);
-                    CHECK(khaoz_tiles_release_collision(token) == KHAOZ_OK);
+                    CHECK(release_result(token) == KHAOZ_OK);
                     wanted.put(result, token);
                 }
                 CHECK((storage.bytes() == wanted.bytes()));

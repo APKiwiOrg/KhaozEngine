@@ -58,12 +58,11 @@ public sealed partial class AppWindow
         }
         catch (NativeLibraryUnavailableException error)
         {
-            throw new NativeWindowException(WindowPlatformFailureReason.BackendUnavailable, error.Message, error);
+            throw NativeWindowBackend.Unavailable(error);
         }
         catch (EntryPointNotFoundException error)
         {
-            throw new NativeWindowException(WindowPlatformFailureReason.BackendUnavailable,
-                "The native runtime does not include desktop windowing.", error);
+            throw NativeWindowBackend.MissingExport(error, "The native runtime does not include desktop windowing.");
         }
     }
 

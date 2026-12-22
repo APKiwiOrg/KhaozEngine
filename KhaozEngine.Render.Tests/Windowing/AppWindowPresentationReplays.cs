@@ -110,6 +110,7 @@ public sealed partial class AppWindowDisposalTests
         {
             var refusal = Assert.Throws<NativeWindowException>(window.Dispose);
             Assert.Equal(WindowPlatformFailureReason.WindowLeased, refusal.Reason);
+            Assert.Null(refusal.BackendFailure);
             Assert.False(window.IsDisposed);
             Assert.Equal(id, FindWindow(title));
             Assert.Equal(0, IsVisible(id));

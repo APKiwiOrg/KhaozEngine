@@ -2002,7 +2002,8 @@ test-only fixtures. Set `KhaozNativeFixturePath` to the native build directory w
 to copy the shipping library alone and leave fixture-dependent native tests in the native RID suites.
 The Render platform replays run on the child process's main thread. They load the test fixture
 built with the shipping platform objects and SDL event injectors. The offscreen presentation
-refusal also runs against the staged shipping library. The capture replay uses SDL's headless
+refusal also runs against the staged shipping library. The startup refusals run against the loader
+fixtures or with no library. The capture replay uses SDL's headless
 dummy driver, which supports relative mouse mode.
 
 List a test project in [managed-tests.txt](ci/managed-tests.txt) using one repository-relative

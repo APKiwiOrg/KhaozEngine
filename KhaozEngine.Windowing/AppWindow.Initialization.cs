@@ -71,8 +71,7 @@ public sealed partial class AppWindow
         catch (EntryPointNotFoundException error) when (UsesNativeWindow)
         {
             DisposeAfterFailedInitialization();
-            throw new NativeWindowException(WindowPlatformFailureReason.BackendUnavailable,
-                "The native runtime is missing the required windowing exports.", error);
+            throw NativeWindowBackend.MissingExport(error, "The native runtime is missing the required windowing exports.");
         }
         catch
         {

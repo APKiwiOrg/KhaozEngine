@@ -478,6 +478,18 @@ window operations and disposal on the UI owner thread.
 Windows that cannot supply native presentation handles throw `NativeWindowHandleException`, a
 `NotSupportedException` with reason `NativeWindowHandleFailureReason.NoNativeHandles`.
 
+When the native library cannot host a window, creating one throws `NativeWindowException` with reason
+`WindowPlatformFailureReason.BackendUnavailable`. Its `BackendFailure` record names the cause:
+
+| `Status` | Cause | `ActualAbi` |
+|---|---|---|
+| `UnsupportedRid` | No native library ships for this platform | null |
+| `LoadFailed` | The library is absent or the OS could not load it | null |
+| `AbiMismatch` | The library was built for another ABI | The library's ABI |
+| `MissingExport` | The library lacks a core or windowing export, such as one built without the platform domain | The library's ABI, or null if it does not report one |
+
+`RuntimeIdentifier` and `ExpectedAbi` are always set. `BackendFailure` is null for every other reason.
+
 A registered C++ GPU candidate receives the SDL window itself and holds an exclusive
 [lease](../native/README.md#gpu-domain) on it until the device's close is definitive. Each window has its own
 lease. The managed Vulkan, Metal and Direct3D 11 providers take the window's native handles instead, so a

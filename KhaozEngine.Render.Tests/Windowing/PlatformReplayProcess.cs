@@ -20,20 +20,27 @@ internal static class PlatformReplayProcess
 {
     internal static Task<string> Run(string scenario, string driver = "offscreen", bool fixture = true, string? backendPin = null)
     {
-        var environment = new Dictionary<string, string?>
-        {
-            ["KE_WINDOW_PROVIDER"] = "native",
-            ["SDL_VIDEO_DRIVER"] = driver,
-            ["KE_WINDOW_MONITOR"] = null,
-            ["KE_WINDOW_FOCUS"] = "0",
-            ["KE_MAX_FRAMES"] = null,
-        };
+        var environment = ReplayEnvironment(driver);
         if (backendPin is not null) environment[GpuBackendSelector.EnvVarName] = backendPin;
         return NativeTestProcess.Run(typeof(PlatformReplayProcess).Assembly, environment,
-            fixture ? Path.Combine(AppContext.BaseDirectory, "PlatformTestAssets",
-                NativeTestProcess.LibraryFile("khaoz_native_platform_fixture")) : null,
-            "window-platform", scenario);
+            fixture ? FixturePath("khaoz_native_platform_fixture") : null, "window-platform", scenario);
     }
+
+    internal static Task<string> RunWithLibrary(string scenario, string? library) =>
+        NativeTestProcess.RunWithNativeAsset(typeof(PlatformReplayProcess).Assembly, ReplayEnvironment("offscreen"),
+            library is null ? null : FixturePath(library), "window-platform", scenario);
+
+    static Dictionary<string, string?> ReplayEnvironment(string driver) => new()
+    {
+        ["KE_WINDOW_PROVIDER"] = "native",
+        ["SDL_VIDEO_DRIVER"] = driver,
+        ["KE_WINDOW_MONITOR"] = null,
+        ["KE_WINDOW_FOCUS"] = "0",
+        ["KE_MAX_FRAMES"] = null,
+    };
+
+    static string FixturePath(string library) =>
+        Path.Combine(AppContext.BaseDirectory, "PlatformTestAssets", NativeTestProcess.LibraryFile(library));
 
     internal static int MainScenario(string scenario)
     {
@@ -80,6 +87,12 @@ internal static class PlatformReplayProcess
             case "clipboard": AppWindowDisposalTests.ReplayNativeClipboard(); break;
             case "drawable": AppWindowDisposalTests.ReplayNativeDrawable(); break;
             case "shipping": AppWindowDisposalTests.ReplayNativeHandleRefusal(); break;
+            case "startup-unsupported-rid": AppWindowDisposalTests.ReplayUnsupportedRid(); break;
+            case "startup-load-failed": AppWindowDisposalTests.ReplayStartupRefusal(NativeWindowBackendStatus.LoadFailed, null); break;
+            case "startup-abi-mismatch": AppWindowDisposalTests.ReplayStartupRefusal(NativeWindowBackendStatus.AbiMismatch, NativeTestAbi.Stale); break;
+            case "startup-missing-core-export":
+            case "startup-missing-window-export": AppWindowDisposalTests.ReplayStartupRefusal(NativeWindowBackendStatus.MissingExport, NativeTestAbi.Current); break;
+            case "startup-missing-later-export": AppWindowDisposalTests.ReplayMissingLaterExport(); break;
             case "qualification-handles": QualificationStartupTests.VerifyOffscreenHandleRefusal(); break;
             default: throw new ArgumentOutOfRangeException(nameof(scenario));
         }

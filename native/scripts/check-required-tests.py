@@ -58,6 +58,7 @@ TILE_SEGMENTS = (
 # First and last step of each landed segment, one per line.
 TILE_LANDED = (
     (14001, 14014),
+    (14100, 14115),
 )
 TILE_COMPANIONS = {
     "managed": {
@@ -86,6 +87,8 @@ TILE_COMPANIONS = {
         "productScope": "TileProductReadTests.NarrowBorrowCannotSpendFullCoverage",
         "productRefresh": "TileProductReadTests.EarlierPairStaysOnItsPublicationAcrossRefreshAndDisposal",
         "productAccess": "TileProductReadTests.ValuesThatFailOnlyWhenReachedLeaveTheirWorldAdmissible",
+        "strictOwner": "TileLatticeParityTests.StrictOwnerStopsAtKnownUnloaded",
+        "farHeight": "TileLatticeParityTests.HeightsFollowTheLiveReadPastTheLattice",
     },
     "native": {
         "scope": "TilesPatch",
@@ -94,6 +97,7 @@ TILE_COMPANIONS = {
         "layout": "TilesLayout",
         "refusal": "TilesWire",
         "product": "TilesProductRead",
+        "lattice": "TilesLattice",
     },
 }
 TILE_REPLAY_INPUTS = ("nativeInput", "liveCanonical", "liveInput")

@@ -99,6 +99,14 @@ internal static class SourceInventory
             "d3a501aed4b27f921f415791154cebd9dfd9a2a83d2c1a50a08e248042af61ea"),
     ];
 
+    internal static readonly Pin[] LatticeSources =
+    [
+        new("KhaozEngine.TileWorld/TileWorldDocument.HeightReads.cs", "4f0d650dff615d9b66039e919886a5534db7b06e",
+            "d109289099861164095e77d136ff4c64ec13455b16a57e073d952795783d3854"),
+        new("KhaozEngine.TileWorld/TileCornerHeightRead.cs", "2f0384c828f43a3c383cc7265e4344756e701452",
+            "f466893db0bb0399c449bd636ed2e42b7dea782a620338f4e9d7fa9bb9250739"),
+    ];
+
     internal static readonly Pin[] Sources =
     [
         new("KhaozEngine.TileWorld/TileObjectPlacement.cs", "fb00c06019e4bc1f1be246c1ce94db6e53234e59",
@@ -130,6 +138,7 @@ internal static class SourceInventory
         .. CatalogSchemaSources,
         .. CatalogSources,
         .. CoordinateSources,
+        .. LatticeSources,
     ];
 
     internal static void VerifyExcerpts(IReadOnlyList<string[]> source, string witness)

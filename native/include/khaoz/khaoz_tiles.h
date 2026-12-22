@@ -491,6 +491,59 @@ typedef struct khaoz_tiles_region_coord {
     int32_t rz;
 } khaoz_tiles_region_coord;
 
+typedef struct khaoz_tiles_tile_coord {
+    int32_t x;
+    int32_t z;
+    int32_t plane;
+} khaoz_tiles_tile_coord;
+
+/* Legacy reads past unloaded regions and wraps at the signed minimum. Strict does neither. */
+enum khaoz_tiles_corner_mode { KHAOZ_TILES_CORNER_LEGACY = 0, KHAOZ_TILES_CORNER_STRICT = 1 };
+enum khaoz_tiles_corner_availability {
+    KHAOZ_TILES_CORNER_MISSING = 0,
+    KHAOZ_TILES_CORNER_KNOWN_UNLOADED = 1,
+    KHAOZ_TILES_CORNER_AVAILABLE = 2
+};
+
+/* Source centimetres are the stored value before the plane lift. Owner and source fields need has_owner. */
+typedef struct khaoz_tiles_corner_sample {
+    int16_t height_cm;
+    int16_t source_cm;
+    float height_metres;
+    khaoz_tiles_region_coord owner;
+    int32_t source_plane;
+    uint8_t has_owner;
+    uint8_t authored;
+    uint8_t reserved[2];
+} khaoz_tiles_corner_sample;
+
+/* A legacy read fills only legacy. A strict read fills every other field. The first inspected_count keys are in */
+/* owner, west, south, southwest order, and blocking_owner counts only when the corner is not available. */
+typedef struct khaoz_tiles_corner_result {
+    khaoz_tiles_corner_sample legacy;
+    khaoz_tiles_corner_sample strict;
+    khaoz_tiles_region_coord inspected[4];
+    khaoz_tiles_region_coord blocking_owner;
+    uint8_t inspected_count;
+    uint8_t availability;
+    uint8_t reserved[2];
+} khaoz_tiles_corner_result;
+
+/* World metres on one plane. */
+typedef struct khaoz_tiles_height_request {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    float world_x;
+    float world_z;
+    int32_t plane;
+} khaoz_tiles_height_request;
+
+typedef struct khaoz_tiles_height_result {
+    float height_metres;
+    uint8_t found;
+    uint8_t reserved[3];
+} khaoz_tiles_height_result;
+
 enum khaoz_tiles_identity_kind {
     KHAOZ_TILES_IDENTITY_WORLD = 1,
     KHAOZ_TILES_IDENTITY_CATALOGS = 2,
@@ -658,6 +711,15 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_identity(khaoz_worldstore_tok
                                                             const khaoz_tiles_hash_case* unloaded, uint32_t count,
                                                             khaoz_tiles_digest256* digest,
                                                             khaoz_tiles_refusal* refusal);
+
+/* Product reads need one complete publication. A refusal or an outcome leaves the result clear. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_corner(
+    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, khaoz_tiles_tile_coord tile, uint8_t mode,
+    khaoz_tiles_corner_result* result, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+/* Interpolates four legacy corners, so an admitted read on a valid plane always finds a height. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_sample_bilinear(
+    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_height_request* request,
+    khaoz_tiles_height_result* result, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
 
 /* Hashes exactly count bytes of borrowed input. A disjoint digest is cleared on a transport error. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_hash_bytes(const khaoz_tiles_byte_view* input,

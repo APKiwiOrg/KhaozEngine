@@ -255,6 +255,26 @@ public sealed class TileOracleGeneration
                     "TileCollisionBoxes inclusive corner total -> low 64 bits and carry",
                 },
             },
+            latticeOracle = new
+            {
+                sources = SourceInventory.Sources.Where(pin => SourceInventory.LatticeSources.Contains(pin) ||
+                    pin.Path.EndsWith("/TileWorldDocument.Heights.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileWorldSpace.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileRegion.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileLayers.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileCoords.cs", StringComparison.Ordinal))
+                    .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+                substitutions = new[]
+                {
+                    "Command payload -> u32 operation and world count, worlds in publication order, then queries that every world answers",
+                    "TileWorldDocument -> World with plane count, plane height, tile size, unloaded keys and regions",
+                    "TileRegion and TilePlaneData -> Region and Layers holding heights and the length of an unread shape layer",
+                    "TileCornerHeightRead -> rows with centimetres, metres, owner, source plane, source centimetres and authorship",
+                    "Span<RegionCoord> -> array of four, missingRegion -> blocking owner, absent when a corner resolves",
+                    "ArgumentOutOfRangeException and IndexOutOfRangeException -> fields 900 and 901",
+                },
+            },
             publicationContract = new
             {
                 sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||
@@ -312,11 +332,14 @@ public sealed class TileOracleGeneration
                     productScope = "TileProductReadTests.NarrowBorrowCannotSpendFullCoverage",
                     productRefresh = "TileProductReadTests.EarlierPairStaysOnItsPublicationAcrossRefreshAndDisposal",
                     productAccess = "TileProductReadTests.ValuesThatFailOnlyWhenReachedLeaveTheirWorldAdmissible",
+                    strictOwner = "TileLatticeParityTests.StrictOwnerStopsAtKnownUnloaded",
+                    farHeight = "TileLatticeParityTests.HeightsFollowTheLiveReadPastTheLattice",
                 },
                 native = new
                 {
                     scope = "TilesPatch", format = "TilesFormat", restart = "TilesCatalogFailure",
                     layout = "TilesLayout", refusal = "TilesWire", product = "TilesProductRead",
+                    lattice = "TilesLattice",
                 },
             },
             residencyCanonical = new[] { ResidencyOracle.Canonical(1), ResidencyOracle.Canonical(9) },

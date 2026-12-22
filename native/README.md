@@ -1583,7 +1583,7 @@ it. Each registry fixes:
 - The product segments that have landed, each with its first and last step.
 
 The gate alone fixes `companions`, in the Python registry, because it is the only consumer that requires
-their results. It holds the 25 managed and 6 native names and needs one passing result for each, and for
+their results. It holds the 27 managed and 7 native names and needs one passing result for each, and for
 the six W0c witness cases.
 
 No validator compares `engineFormat`, `formatCasesSha256`, `oracleApi`, `originalReadback`,
@@ -1641,6 +1641,26 @@ replay also compares the operation number with the name in the inventory entry.
 | 4 `tile-space` | f32 tile x, z, tile size | World x, z, then tile x, z back in f32 and in f64 |
 | 5 `square-sum` | Tile x, z, goal x, z | Low u64, u8 carry, then the order against the previous group, absent for the first |
 | 6 `area` | Inclusive corners x0, z0, x1, z1 | Low u64, u8 carry |
+
+Steps 14100 to 14115 replay the [corner and bilinear reads](src/worlddata/tiles/ground_lattice.hpp). Their payload
+is a u32 operation, a u32 world count, the worlds and then the queries. Every value is 32 bits wide, and counts come
+before their rows.
+
+| Block | Values |
+| --- | --- |
+| World | Plane count, f32 plane height, f32 tile size, counted known-unloaded region x, z, then counted regions |
+| Region | Region x, z, then its counted planes |
+| Plane | Height count, fill in centimetres and counted index and height edits, then the length of a zeroed overlay shape layer. A length of -1 is an unallocated layer and has no fill or edits. |
+
+A runner publishes every world on one document before the first query. It then answers all queries on each world in
+order, so the rows of an earlier world come from a retained read. The shape layer only has to stay unread.
+
+| Operation | Query | Result fields |
+| --- | --- | --- |
+| 7 `read-corner` | Mode (0 legacy, 1 strict), tile x, z, plane | 1 and 2 height in centimetres and metres, 3 and 4 owner, 5 source plane, 6 source centimetres, 7 authored. Strict adds 8 availability, 9 inspected count, one 10 and 11 pair per inspected key, then 12 and 13 blocking owner. |
+| 8 `sample-bilinear` | f32 world x, z, plane | 1 height in metres |
+
+Fields 3 to 7 are absent without an owner, 1 and 2 when strict finds none, and 12 and 13 when it does.
 
 The [format comparison](../KhaozEngine.WorldData.Tests/Tiles/TileFormatCorpus.cs) checks the original
 format 1 reader and a trusted live publication against frozen control rows and a separately loaded
@@ -1868,8 +1888,23 @@ directly. `copy_product` reports every required count and fills all arrays or no
 On the managed side `TileNativeRead.ProductLease` hands out the raw lease and context for one call inside the
 borrow. It checks the borrow's slot, stamp and requested scope on every use. Only a borrow requested with
 `TileReadScope.Full` gets the pair, even when a narrower request was served by a complete cached publication.
-`TileProductOutcome` rebuilds the managed exception from the enums. No export returns a product yet, and only
-comparison tests ask for the lease.
+`TileProductOutcome` rebuilds the managed exception from the enums. Only comparison tests ask for the lease and call
+the product exports.
+
+`khaoz_tiles_read_corner` repeats one of the two managed corner reads. Both search the owner, west, south and then
+southwest region, and both take the height from the first resident one. A plane with its own heights returns the stored
+value. Any other plane lifts the plane 0 value by the plane number times the plane height, rounded to a whole
+centimetre with ties to even. The lift wraps in signed 32-bit arithmetic before it saturates to 16 bits.
+
+| Mode | Managed read | Rules |
+| --- | --- | --- |
+| Legacy | `CornerHeightCm` | Reads past unloaded regions and wraps to the opposite edge at the signed minimum. Without a resident it returns the lifted zero and no owner. It fills only `legacy`. |
+| Strict | `TryReadCornerHeight` | Skips the west or south step at the signed minimum and stops at the first known unloaded region. It fills availability, the inspected keys without repeats, the blocking owner of a miss and `strict`. |
+
+`legacy` and `strict` come from separate calls, because either search can reach a short layer that the other never
+reads. `khaoz_tiles_sample_bilinear` repeats `HeightAt` with four legacy corners in the order southwest, southeast,
+northwest, northeast. It converts each corner to metres once, then interpolates the south edge, the north edge and
+between them. An admitted read always finds a height unless a corner fails.
 
 Input failures without a world reason use `khaoz_tiles_input_failure` in the input contract
 family. An inner cause is one length-prefixed row containing a byte for JSON (1), foliage (2),

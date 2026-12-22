@@ -190,6 +190,39 @@ public sealed unsafe class TileLayoutTests
         CheckVocabulary<khaoz_tiles_outcome_parameter>(9, "6033aa164c1f40b5a9b93b0f6449f8f470511efa74b18d88a332672235824950");
         CheckVocabulary<khaoz_tiles_outcome_field>(10, "6494f4980ed5c1987b56ebd8f42032e46c058176c6f0f96a0644443ae1230479");
         CheckVocabulary<khaoz_tiles_outcome_presence>(3, "1b2c0b7d10cd3d57ebbf72313996a95c7a9727e13d3aa1854c8078fb8697d116");
+        CheckLayout<khaoz_tiles_tile_coord>(12, 4,
+            (nameof(khaoz_tiles_tile_coord.x), 0),
+            (nameof(khaoz_tiles_tile_coord.z), 4),
+            (nameof(khaoz_tiles_tile_coord.plane), 8));
+        CheckLayout<khaoz_tiles_corner_sample>(24, 4,
+            (nameof(khaoz_tiles_corner_sample.height_cm), 0),
+            (nameof(khaoz_tiles_corner_sample.source_cm), 2),
+            (nameof(khaoz_tiles_corner_sample.height_metres), 4),
+            (nameof(khaoz_tiles_corner_sample.owner), 8),
+            (nameof(khaoz_tiles_corner_sample.source_plane), 16),
+            (nameof(khaoz_tiles_corner_sample.has_owner), 20),
+            (nameof(khaoz_tiles_corner_sample.authored), 21),
+            (nameof(khaoz_tiles_corner_sample.reserved), 22));
+        CheckLayout<khaoz_tiles_corner_result>(92, 4,
+            (nameof(khaoz_tiles_corner_result.legacy), 0),
+            (nameof(khaoz_tiles_corner_result.strict), 24),
+            (nameof(khaoz_tiles_corner_result.inspected), 48),
+            (nameof(khaoz_tiles_corner_result.blocking_owner), 80),
+            (nameof(khaoz_tiles_corner_result.inspected_count), 88),
+            (nameof(khaoz_tiles_corner_result.availability), 89),
+            (nameof(khaoz_tiles_corner_result.reserved), 90));
+        CheckLayout<khaoz_tiles_height_request>(20, 4,
+            (nameof(khaoz_tiles_height_request.byte_size), 0),
+            (nameof(khaoz_tiles_height_request.abi_version), 4),
+            (nameof(khaoz_tiles_height_request.world_x), 8),
+            (nameof(khaoz_tiles_height_request.world_z), 12),
+            (nameof(khaoz_tiles_height_request.plane), 16));
+        CheckLayout<khaoz_tiles_height_result>(8, 4,
+            (nameof(khaoz_tiles_height_result.height_metres), 0),
+            (nameof(khaoz_tiles_height_result.found), 4),
+            (nameof(khaoz_tiles_height_result.reserved), 5));
+        CheckVocabulary<khaoz_tiles_corner_mode>(2, "90ffbb07062d6220902f3e3a2d73e146878bcb1f3ad705bea8c30c1d185f50a0");
+        CheckVocabulary<khaoz_tiles_corner_availability>(3, "ff2296964a9ccd9b8446d782e0d196e09e91403b4ea7b78ae807ba807b24926f");
         CheckLayout<khaoz_tiles_refusal>(48, 8,
             (nameof(khaoz_tiles_refusal.present), 0), (nameof(khaoz_tiles_refusal.family), 1),
             (nameof(khaoz_tiles_refusal.has_reason), 2), (nameof(khaoz_tiles_refusal.reserved), 3),

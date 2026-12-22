@@ -375,6 +375,19 @@ TEST_SUITE("tiles_path") {
         CHECK(listed.searches == 1);
         CHECK(listed.goal_index == 1);
 
+        // A smaller window resets only the elements it uses.
+        constexpr std::uint8_t idle = 77;
+        std::ranges::fill(scratch.distances, idle);
+        std::ranges::fill(scratch.parents, idle);
+        std::ranges::fill(scratch.queue, idle);
+        std::ranges::fill(scratch.goal_cells, idle);
+        walk_free(to_any(start_tile, std::span(goals).last(1), 1), true, {9, 9, 9, 1});
+        const auto left_alone = [](const auto& elements, std::size_t used) {
+            return std::ranges::all_of(std::span(elements).subspan(used), [](auto value) { return value == idle; });
+        };
+        CHECK((left_alone(scratch.distances, 9) && left_alone(scratch.parents, 9) && left_alone(scratch.queue, 9) &&
+               left_alone(scratch.goal_cells, 1)));
+
         // A search without a window still replaces the last one.
         const auto written = std::tuple(scratch.distances, scratch.parents, scratch.queue, scratch.goal_cells);
         CHECK(walk_free(to_goal(start_tile, start_tile, 5), true, {}).goal_index == 0);

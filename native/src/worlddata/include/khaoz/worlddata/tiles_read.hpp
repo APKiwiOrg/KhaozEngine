@@ -3,8 +3,7 @@
 #include "common/fp_scope.hpp"
 #include "khaoz/khaoz_core.h"
 #include "worlddata/store/version.hpp"
-#include "worlddata/tiles/catalog.hpp"
-#include "worlddata/tiles/region.hpp"
+#include "worlddata/tiles/read_types.hpp"
 
 #include <array>
 #include <cstddef>
@@ -22,6 +21,21 @@ inline constexpr uint32_t Reach = 8;
 inline constexpr uint32_t Water = 16;
 inline constexpr uint32_t Materials = 32;
 } // namespace tile_channel
+
+namespace tile_setting {
+inline constexpr uint8_t Blocked = 1;
+inline constexpr uint8_t Indoors = 2;
+inline constexpr uint8_t Bridge = 4;
+inline constexpr uint8_t NoDraw = 8;
+inline constexpr uint8_t FeatherOverlay = 16;
+} // namespace tile_setting
+
+namespace tile_cut {
+inline constexpr uint8_t Full = 0;
+inline constexpr uint8_t DiagonalHalf = 1;
+inline constexpr uint8_t CornerQuarter = 2;
+inline constexpr uint8_t CornerThreeQuarter = 3;
+} // namespace tile_cut
 
 struct region_read_request {
     region_coord region;
@@ -85,6 +99,7 @@ struct corner_result {
     corner_availability availability;
     std::array<region_coord, 4> inspected;
     uint8_t inspected_count;
+    // Meaningful only when availability is Missing or KnownUnloaded.
     region_coord blocking_owner;
 };
 
@@ -109,6 +124,7 @@ struct ground_vertex {
 
 struct ground_triangle {
     ground_vertex a, b, c;
+    // The raw triangulation flag, set even without an overlay: paint cell.overlay only when it is nonzero.
     bool overlay;
     tile_coord source;
     uint32_t ordinal;
@@ -138,12 +154,12 @@ struct material_row {
     text_range name, color, texture, normal_texture, roughness_texture, height_texture;
     text_range source_name;
     bool is_file;
-    optional_scalar tiles_per_metre, height_blend_sharpness;
+    optional_scalar texture_repeats_per_metre, height_blend_sharpness;
     bool has_feather;
     optional_scalar feather_width_metres, feather_breakup;
     anti_tiling tiling;
     bool has_steep;
-    uint16_t steep_material;
+    uint16_t steep_material_key;
     optional_scalar steep_from_degrees, steep_to_degrees;
 };
 
@@ -166,8 +182,10 @@ struct walk_descriptor {
     text_range archetype_key;
     tile_coord anchor_tile;
     int32_t rotated_size_x, rotated_size_z;
-    float min_x, max_x, min_z, max_z;
-    float local_x, local_z, world_x, world_z;
+    float mesh_min_x, mesh_max_x, mesh_min_z, mesh_max_z;
+    float anchor_local_x, anchor_local_z;
+    // For parity with the managed query only: float32 world metres are too coarse for placement far from the origin.
+    float legacy_world_x, legacy_world_z;
     float anchor_y, local_height, top_y;
     float cos_yaw, sin_yaw;
     bool roof, valid;

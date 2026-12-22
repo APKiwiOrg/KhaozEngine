@@ -1944,8 +1944,17 @@ Before any lookup, including a cache hit, the contract requires a complete resid
 publication of the right family, lineage and binding. A zero mask or unknown bit is
 invalid. A refusal identifies the request, reason and offending block key when present.
 An absent plane, missing target, wrong family, wrong lineage, incomplete coverage,
-wrong catalog, managed-only input and reentry have distinct reasons. Failure clears
-every slot in the caller's fixed `tile_region_products` aggregate.
+wrong catalog, managed-only input and reentry have distinct reasons.
+
+`KHAOZ_OK` means every requested slot in the caller's fixed `tile_region_products` aggregate
+is filled and the refusal reason is `None`. A semantic refusal returns
+`KHAOZ_ERROR_INVALID_ARGUMENT` with `reason` set. Every other status is a transport failure
+with a default `region_read_refusal`, so its reason is `None`: `KHAOZ_ERROR_STALE_HANDLE`
+for an empty lease, `KHAOZ_ERROR_WRONG_OWNER` for a cache already bound to another document
+and `KHAOZ_ERROR_OUT_OF_MEMORY` for a failed allocation. Every status other than `KHAOZ_OK`
+leaves all slots empty. The tiles C exports instead report a semantic refusal as `KHAOZ_OK`
+with a presence flag. This reader is internal C++ and follows the terrain reader
+`read_chunk_samples`, so a caller that checks only the status never reads an empty slot.
 
 Each requested slot independently retains an immutable channel and all storage behind
 its spans. Disabled slots are empty. Keep the handle while using any row or text.
@@ -1964,12 +1973,58 @@ tile delta before scaling. Legacy world-space queries retain their own arithmeti
 
 | Mask | Rows and indexing |
 | --- | --- |
-| Height 1 | 67 by 67 corners from -1 through 65, core 0 through 64. Read `(z+1)*67+x+1` for a corner or axial normal tap. Legacy height uses signed 16-bit centimetres and float32 metres. Strict availability distinguishes a resolved owner, a missing owner and a known unloaded blocker. Preserve source plane, source centimetres, authorship and up to four unique inspected regions in owner, west, south, southwest order. A miss names the primary owner unless a known unloaded candidate blocked the search. |
-| Ground 2 | 66 by 66 cells from -1 through 64 at `(z+1)*66+x+1`. Underlay and overlay are lookup keys. Keep settings, authored shape, raw rotation, effective cut, split and drawability. A diagonal still forces the split without an overlay. Slice the triangle span by element offset and count. Each triangle has ordered A/B/C lattice labels and local positions, overlay flag, source tile and ordinal. Void cells have zero triangles. Request a neighbour on the same lease for taps past either halo. |
-| Walk 4 | One descriptor per source region, plane, anchor object and surface slot. Keep original ordinals through holes, signed 64-bit object id, archetype lookup key, anchor tile, rotated dimensions in tiles, effective local bounds, local and legacy planar positions, anchor Y, local height and absolute top in metres, yaw cosine and sine, roof and validity. Stamp all anchor height samples even outside reach. |
-| Reach 8 | Ordered unique references to `(rx, rz, plane, object_slot, surface_slot)`. Resolve Walk on the same lease and deduplicate that tuple across windows. An overhanging deck belongs to its source. Stamp catalog reach, missing selectors and every candidate dependency. Test exact intersection inside a conservative neighbourhood. Without a proven bound, stamp complete membership and scan sparse residents. |
+| Height 1 | 67 by 67 corners from -1 through 65, core 0 through 64. Read `(z+1)*67+x+1` for a corner or axial normal tap. Legacy height uses signed 16-bit centimetres and float32 metres. Strict availability distinguishes a resolved owner, a missing owner and a known unloaded blocker. Preserve source plane, source centimetres, authorship and up to four unique inspected regions in owner, west, south, southwest order. `blocking_owner` is meaningful only when availability is `Missing` or `KnownUnloaded`. A miss names the primary owner unless a known unloaded candidate blocked the search. |
+| Ground 2 | 66 by 66 cells from -1 through 64 at `(z+1)*66+x+1`. Underlay and overlay are lookup keys. Keep settings, authored shape, raw rotation, effective cut, split and drawability. Slice the triangle span by element offset and count. Each triangle has ordered A/B/C lattice labels and local positions, overlay flag, source world tile and ordinal. Request a neighbour on the same lease for taps past either halo. |
+| Walk 4 | One row per source region, plane, anchor object and surface slot, with a signed 64-bit object id, archetype lookup key, anchor world tile, rotated dimensions in tiles, mesh bounds, region-local and legacy world anchors, anchor Y, local height and absolute top in metres, yaw cosine and sine, roof and validity. |
+| Reach 8 | Unique references to `(rx, rz, plane, object_slot, surface_slot)`, sorted ascending by that tuple with signed coordinates. Invalid Walk rows never appear. Resolve Walk on the same lease and deduplicate that tuple across windows. An overhanging deck belongs to its source. Stamp catalog reach, missing selectors and every candidate dependency. Test exact intersection inside a conservative neighbourhood. Without a proven bound, stamp complete membership and scan sparse residents. |
 | Water 16 | Each region-clipped body carries absolute float32 surface Y in metres and a rectangle offset and count in elements. Signed world-tile rectangles use x, z, width and height with exclusive far edges. Stamp drawable ground, underlay material and every rim tap across seams. |
-| Materials 32 | Binary search sorted lookup keys. The editable record id is separate. Rows carry kind, name, color, texture paths, source name and file provenance, scale, relief, feather, anti-tiling, steep companion and threshold presence. Catalog value edits leave id-only Ground reusable. |
+| Materials 32 | Rows sorted by lookup key for binary search. The editable record id is separate. Rows carry kind, name, color, texture paths, source name and file provenance, scale, relief, feather, anti-tiling, steep companion and threshold presence. `steep_material_key` is a lookup key in the same channel, never a record id. `texture_repeats_per_metre` counts texture repeats per world metre and is unrelated to `tile_origin.metres_per_tile`. Catalog value edits leave id-only Ground reusable. |
+
+#### Ground cells and triangles
+
+`settings` holds the `tile_setting` bits. `authored_shape` and `effective_cut` are raw
+`tile_cut` bytes, and an unknown value draws as `Full`. Only the low two bits of
+`raw_rotation` turn the cut. A cell without an overlay has a `Full` effective cut, while an
+authored diagonal half still forces its split.
+
+A cell is `drawable` when it has an underlay and `NoDraw` is not set. Every drawable cell owns
+triangles, halo cells included, because an overlay's feathered edge reads its neighbours'
+triangles. Cell ranges are contiguous, never overlap and follow cell index order. A region mesh
+walks the core cells 0 to 63 on each axis and must not draw the whole span, which would repeat
+the neighbours' ground. `ordinal` counts from zero within its cell. Triangles wind
+counterclockwise seen from above.
+
+A cell with no underlay or with `NoDraw` set has zero triangle count and offset, and zero cut
+and split. Its lookup keys, settings, authored shape and raw rotation keep their stored values,
+because NoDraw ground still tints its neighbours.
+
+The triangle's overlay flag is the raw triangulation flag, and a `Full` cut sets it on both
+triangles even without an overlay. A triangle paints the overlay only when `cell.overlay` is
+not zero and its flag is set. Otherwise it paints ground from the underlay.
+
+#### Walk rows and frames
+
+A resident object on the requested plane whose archetype resolves and has at least one surface
+slot emits one row per slot, null slots included. No other object emits a row. `object_slot`
+indexes the region's complete object list over all planes and `surface_slot` indexes the
+archetype's list. Rows ascend by `(object_slot, surface_slot)`. `valid` is true when the slot
+is not null and `mesh_min <= mesh_max` holds on both axes. An invalid row defines `source`,
+`object_id`, `archetype_key`, `anchor_tile` and the rotated footprint, and every other field is
+zero. Stamp all anchor height samples even outside reach.
+
+`anchor_local_x` and `anchor_local_z` are the anchor in region-local metres. `mesh_min_x`,
+`mesh_max_x`, `mesh_min_z` and `mesh_max_z` are mesh-local metres about the anchor, before yaw,
+with a null extent already resolved from the unrotated footprint. With `(dx, dz)` the
+region-local offset from the anchor:
+
+- Region to mesh: `x = dx*cos - dz*sin`, `z = dx*sin + dz*cos`.
+- Mesh to region: `dx = x*cos + z*sin`, `dz = -x*sin + z*cos`.
+
+Edges are inclusive. Quarter turns use exact axes, and one turn is `cos 0, sin -1`.
+`legacy_world_x` and `legacy_world_z` are float32 world metres kept only for parity with the
+managed query. They lose precision far from the origin, so never place anything with them.
+
+#### Text and ownership
 
 Materials and Walk each own literal UTF-16LE bytes. A text range has a presence flag
 and zero-based byte offset and length, with no terminator. Absence requires two zeros.

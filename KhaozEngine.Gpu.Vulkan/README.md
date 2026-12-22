@@ -2058,7 +2058,9 @@ before continuing from a successful check. A failed final `native-read-after` ch
 the completed enumeration and its counts. An enumeration that has already failed
 returns its original failure before this final check. The pipeline retains its immutable
 construction identity at creation, and an available native
-report carries that capture identity. Vulkan refuses runtime invocation capture with a
+report carries that capture identity. The C++ candidate reads the report through source-generated JSON
+metadata, so it works in NativeAOT publishes and with reflection-based serialization turned off. The
+report is the same either way. Vulkan refuses runtime invocation capture with a
 `VulkanFeatureException` that carries the request and diagnostic reason.
 
 Candidate compute compiler reads retain the typed BackendUnavailable refusal.

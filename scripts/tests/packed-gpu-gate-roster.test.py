@@ -51,10 +51,10 @@ def mismatches(workflows=WORKFLOWS, root=ROOT):
     """What the collector would refuse in a green run of each route."""
     rows = required_rows()
     routes = {route: jobs(route, workflows, root) for route in {row.route for row in rows}}
-    found = {(route, "diagnosis", job.name) for route in routes for job in routes[route] if "Diagnose:" in job.name}
+    found = {(route, "diagnosis", job.name) for route in routes for job in routes[route] if job.runner and "Diagnose:" in job.name}
     for row in rows:
         named = [job for job in routes[row.route] if job.name == row.job]
-        if len(named) != 1:
+        if len(named) != 1 or not named[0].runner:
             found.add((row.key, "job", row.job))
             continue
         job, = named
@@ -98,6 +98,11 @@ class RosterTests(unittest.TestCase):
              {("product/unsupported", "job", unsupported)}),
             ("unsupported job excluded", (product, "native-smoke-unsupported", "needs.scope.outputs.native == 'true'",
                                           "github.event_name == 'merge_group'"),
+             {("product/unsupported", "job", unsupported)}),
+            ("skipped job with a required job's name",
+             (product, "native-smoke-unsupported", "  native-smoke-unsupported:\n",
+              f"  unsupported-pr:\n    name: '{unsupported}'\n    if: github.event_name == 'pull_request'\n"
+              "    runs-on: ubuntu-24.04\n    steps:\n      - run: make\n\n  native-smoke-unsupported:\n"),
              {("product/unsupported", "job", unsupported)}),
             ("two jobs with one name", (product, "native-gpu-osx-arm64", "Test: native-gpu-osx-arm64", linux),
              {("product/metal", "job", "Test: native-gpu-osx-arm64"), ("product/startup-refusals", "job", linux),

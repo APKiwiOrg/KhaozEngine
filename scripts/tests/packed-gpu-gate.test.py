@@ -604,6 +604,7 @@ class ReceiptTests(unittest.TestCase):
                 ("short commit", "MANAGED_RECORD", lambda r: r["assemblies"][smoke].update(commit="a" * 39)),
                 ("unqualified build", "MANAGED_RECORD", lambda r: r["assemblies"][smoke].update(commit="a" * 40 + ".unqualified")),
                 ("no digest", "MANAGED_RECORD", lambda r: r["assemblies"][dependency].pop("sha256")),
+                ("numeric digest", "MANAGED_RECORD", lambda r: r["assemblies"][dependency].update(sha256=int("4" * 64))),
                 ("path as name", "MANAGED_RECORD", lambda r: r["assemblies"].update({"/KhaozEngine.Gpu": r["assemblies"][smoke]})),
                 *((name, "MANAGED_MISSING", lambda r, name=name: r["assemblies"].pop(name)) for name in required),
                 *((name, "MANAGED_SOURCE", lambda r, name=name: r["assemblies"][name].update(commit="1" * 40))
@@ -613,6 +614,19 @@ class ReceiptTests(unittest.TestCase):
                 change(changed)
                 self.record("managed", "retina-resize", changed)
                 self.refused(key, reason)
+
+    def test_physical_receipts_come_from_one_build(self):
+        for name in ("MetalWindowSmoke", "KhaozEngine.Gpu.Metal"):
+            with self.subTest(name=name):
+                other = observation("in-flight-close", IMAGE)
+                other["assemblies"][name]["sha256"] = "3" * 64
+                self.record("cpp", "in-flight-close", other)
+                for key in self.physical["observations"]:
+                    self.refused("physical/" + key, "MANAGED_MIXED")
+        other = observation("in-flight-close", IMAGE)
+        other["assemblies"]["KhaozEngine.Optional"] = dict(other["assemblies"]["MetalWindowSmoke"], sha256="3" * 64)
+        self.record("cpp", "in-flight-close", other)
+        self.passed()
 
     def test_physical_tree_package_and_raw_receipt_are_independently_pinned(self):
         for field in ("source", "package", "observations"):

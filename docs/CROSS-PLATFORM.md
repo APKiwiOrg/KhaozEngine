@@ -689,12 +689,17 @@ the C++ candidate and the Objective-C control, with and without a capture reques
 ### Metal physical Cocoa checks
 
 On physical Apple Silicon with a Retina display, build
-[`MetalWindowSmoke`](../native/probes/window-system/managed-metal/MetalWindowSmoke.csproj)
-from the candidate worktree with `dotnet build -c Release --no-incremental`, then start the built
-executable. `dotnet run` builds again and marks the smoke as unqualified. Point
-`KhaozNativeLibPath` at the verified native library directory and set `KE_WINDOW_PROVIDER=silk`, `KE_GRAPHICS_BACKEND=metal-native`,
-`KE_METAL_REQUIRED=1` and `MTL_DEBUG_LAYER=1`. Pass `cpp retina-resize RECEIPT_DIRECTORY`
-and `cpp in-flight-close RECEIPT_DIRECTORY` in separate processes. Use `managed` in place of
+[`MetalWindowSmoke`](../native/probes/window-system/managed-metal/MetalWindowSmoke.csproj) once from
+the root of the candidate worktree. The build copies the verified native library beside it.
+
+```sh
+dotnet build native/probes/window-system/managed-metal/MetalWindowSmoke.csproj -c Release --no-incremental -p:KhaozNativeLibPath=VERIFIED_LIBRARY_DIRECTORY
+```
+
+Set `KE_WINDOW_PROVIDER=silk`, `KE_GRAPHICS_BACKEND=metal-native`, `KE_METAL_REQUIRED=1` and
+`MTL_DEBUG_LAYER=1`, then start that built executable four times. `dotnet run` builds again and marks
+the smoke as unqualified. Pass `cpp retina-resize RECEIPT_DIRECTORY` and
+`cpp in-flight-close RECEIPT_DIRECTORY` in separate processes. Use `managed` in place of
 `cpp` for the Objective-C control. Leave the smoke window visible and unobscured. It moves
 the window when a connected display has a different backing scale.
 
@@ -726,7 +731,7 @@ expected pixels. Resize and backing-scale changes on the same window get no extr
 - When the run ends, `assemblies` records the source commit and SHA-256 of `MetalWindowSmoke` and
   every loaded KhaozEngine assembly. The commit comes from each assembly's informational version.
   The smoke's build appends `.unqualified` to its own commit unless git reports no changed or
-  untracked file and the build rebuilt every engine project. Gate 3 refuses that receipt. The rebuild
+  untracked file and a Release build rebuilt every engine project. Gate 3 refuses that receipt. The rebuild
   matters because restoring an edited source with its old file time leaves the edited assembly in
   place. Ignored files do not count.
 
@@ -1357,7 +1362,8 @@ each receipt's `assemblies` with the gate's commit and keeps them in the row. It
 or malformed record with `MANAGED_RECORD`, so a receipt from an older smoke or from a build marked
 `.unqualified` is refused. A record without the smoke or the Gpu, Gpu.Metal, Windowing or
 Native assembly gives `MANAGED_MISSING`. An assembly from another commit gives `MANAGED_SOURCE`, even
-when the native library is unchanged.
+when the native library is unchanged. All four receipts must come from one build. If two of them loaded
+different bytes for the same assembly, every Cocoa row gives `MANAGED_MIXED`.
 Hosted macOS can prove scheduling, drawable identity and readback.
 Only physical Cocoa proves display. The startup settle drawable may have a zero timestamp.
 Each measured phase requires a positive timestamp and matching capture bytes, dimensions,

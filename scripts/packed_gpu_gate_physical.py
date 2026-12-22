@@ -176,8 +176,8 @@ def cocoa_assemblies(recorded, commit):
     require(isinstance(recorded, dict), "MANAGED_RECORD")
     for name, entry in recorded.items():
         require(re.fullmatch(r"MetalWindowSmoke|KhaozEngine(\.[A-Za-z0-9]+)+", name) and isinstance(entry, dict)
-                and re.fullmatch("[a-f0-9]{40}", str(entry.get("commit")))
-                and re.fullmatch("[a-f0-9]{64}", str(entry.get("sha256"))), "MANAGED_RECORD")
+                and WSI_CHECK["digest"](entry.get("commit"), 40) and WSI_CHECK["digest"](entry.get("sha256"), 64),
+                "MANAGED_RECORD")
     require(COCOA_ASSEMBLIES <= recorded.keys(), "MANAGED_MISSING")
     require(all(entry["commit"] == commit for entry in recorded.values()), "MANAGED_SOURCE")
     return {name: dict(commit=entry["commit"], sha256=entry["sha256"]) for name, entry in recorded.items()}
@@ -226,6 +226,18 @@ def physical_vulkan(name, receipt, libraries):
                 gap="Private hardware identifiers withheld. Manual DPI and monitor changes are separate observations.")
 
 
+def refused(name, reason):
+    return dict(outcome="refused", reason=reason, gap=f"REPEAT {name} ({reason})")
+
+
+def one_build(results):
+    """Refuse every Cocoa row when two of them loaded different bytes for one assembly."""
+    loaded = {(name, entry["sha256"]) for result in results.values() for name, entry in result.get("assemblies", {}).items()}
+    if len(loaded) != len({name for name, _ in loaded}):
+        results.update({name: refused(name, "MANAGED_MIXED") for name in COCOA if results[name]["outcome"] != "refused"})
+    return results
+
+
 class Physical:
     def __init__(self, index):
         self.index = index
@@ -253,6 +265,5 @@ class Physical:
                     result = physical_vulkan(name, receipt, identity["libraries"])
                 results[name] = dict(result, receipt_sha256=digest)
             except (KeyError, ValueError, TypeError, OSError, IndexError, AttributeError) as error:
-                reason = getattr(error, "reason", "INVALID_RECEIPT")
-                results[name] = dict(outcome="refused", reason=reason, gap=f"REPEAT {name} ({reason})")
-        return results
+                results[name] = refused(name, getattr(error, "reason", "INVALID_RECEIPT"))
+        return one_build(results)

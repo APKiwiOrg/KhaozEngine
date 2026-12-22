@@ -54,8 +54,9 @@ class Step:
 
 @dataclass(frozen=True)
 class Job:
+    """A job GitHub lists for the run. A skipped one has no runner."""
     name: str
-    runner: str
+    runner: str | None
     steps: tuple
     uploads: tuple
 
@@ -660,6 +661,9 @@ class Call:
     def expand(self, prefix=""):
         for job, entry in self.jobs.items():
             if not self.runs(job):
+                name = entry.get("name", job)
+                if "${{" not in name:
+                    yield Job(prefix + name, None, (), ())
                 continue
             for matrix in self.matrices(job):
                 context = Context(self, job, matrix)

@@ -24,11 +24,11 @@
     </Exec>
     <PropertyGroup>
       <_SourceWasChecked>true</_SourceWasChecked>
-      <_SourceIsQualified Condition="'$(_GitStatusExit)' == '0' and '$(_UncommittedSource)' == '' and '$(_EngineWasRebuilt)' == 'true'">true</_SourceIsQualified>
+      <_SourceIsQualified Condition="'$(_GitStatusExit)' == '0' and '$(_UncommittedSource)' == '' and '$(_EngineWasRebuilt)' == 'true' and '$(Configuration)' == 'Release'">true</_SourceIsQualified>
       <SourceRevisionId Condition="'$(_SourceIsQualified)' != 'true'">$(SourceRevisionId).unqualified</SourceRevisionId>
     </PropertyGroup>
     <Message Importance="high" Condition="'$(_SourceIsQualified)' != 'true'"
-             Text="Gate 3 will refuse receipts from this build. It needs a clean checkout and --no-incremental." />
+             Text="Gate 3 will refuse receipts from this build. It needs a clean checkout, Release and --no-incremental." />
   </Target>
   <Target Name="RequireSourceCheck" BeforeTargets="CoreCompile">
     <Error Condition="'$(_SourceWasChecked)' != 'true'" Text="MarkUnqualifiedSource did not run before the compile." />

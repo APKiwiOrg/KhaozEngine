@@ -690,7 +690,8 @@ the C++ candidate and the Objective-C control, with and without a capture reques
 
 On physical Apple Silicon with a Retina display, build
 [`MetalWindowSmoke`](../native/probes/window-system/managed-metal/MetalWindowSmoke.csproj) once from
-the root of the candidate worktree. The build copies the verified native library beside it.
+the root of the candidate worktree. The build copies the verified native library beside it. Its
+directory must be an absolute path.
 
 ```sh
 dotnet build native/probes/window-system/managed-metal/MetalWindowSmoke.csproj -c Release --no-incremental -p:KhaozNativeLibPath=VERIFIED_LIBRARY_DIRECTORY
@@ -1363,7 +1364,8 @@ or malformed record with `MANAGED_RECORD`, so a receipt from an older smoke or f
 `.unqualified` is refused. A record without the smoke or the Gpu, Gpu.Metal, Windowing or
 Native assembly gives `MANAGED_MISSING`. An assembly from another commit gives `MANAGED_SOURCE`, even
 when the native library is unchanged. All four receipts must come from one build. If two of them loaded
-different bytes for the same assembly, every Cocoa row gives `MANAGED_MIXED`.
+different bytes for the same assembly, every Cocoa row gives `MANAGED_MIXED`. The collector cannot see
+a DLL replaced by hand before all four captures, so copy nothing into the output after the build.
 Hosted macOS can prove scheduling, drawable identity and readback.
 Only physical Cocoa proves display. The startup settle drawable may have a zero timestamp.
 Each measured phase requires a positive timestamp and matching capture bytes, dimensions,

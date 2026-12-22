@@ -610,7 +610,7 @@ class ReceiptTests(unittest.TestCase):
                 ("list", "MANAGED_RECORD", lambda r: r.update(assemblies=list(r["assemblies"]))),
                 ("no commit", "MANAGED_RECORD", lambda r: r["assemblies"][smoke].update(commit=None)),
                 ("short commit", "MANAGED_RECORD", lambda r: r["assemblies"][smoke].update(commit="a" * 39)),
-                ("changed checkout", "MANAGED_RECORD", lambda r: r["assemblies"][smoke].update(commit="a" * 40 + ".dirty")),
+                ("unqualified build", "MANAGED_RECORD", lambda r: r["assemblies"][smoke].update(commit="a" * 40 + ".unqualified")),
                 ("no digest", "MANAGED_RECORD", lambda r: r["assemblies"][dependency].pop("sha256")),
                 ("path as name", "MANAGED_RECORD", lambda r: r["assemblies"].update({"/KhaozEngine.Gpu": r["assemblies"][smoke]})),
                 *((name, "MANAGED_MISSING", lambda r, name=name: r["assemblies"].pop(name)) for name in required),

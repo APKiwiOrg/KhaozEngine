@@ -688,10 +688,11 @@ the C++ candidate and the Objective-C control, with and without a capture reques
 
 ### Metal physical Cocoa checks
 
-On physical Apple Silicon with a Retina display, build and run
+On physical Apple Silicon with a Retina display, build
 [`MetalWindowSmoke`](../native/probes/window-system/managed-metal/MetalWindowSmoke.csproj)
-from the candidate worktree in Release. Point `KhaozNativeLibPath` at the verified native
-library directory and set `KE_WINDOW_PROVIDER=silk`, `KE_GRAPHICS_BACKEND=metal-native`,
+from the candidate worktree with `dotnet build -c Release --no-incremental`, then start the built
+executable. `dotnet run` builds again and marks the smoke as unqualified. Point
+`KhaozNativeLibPath` at the verified native library directory and set `KE_WINDOW_PROVIDER=silk`, `KE_GRAPHICS_BACKEND=metal-native`,
 `KE_METAL_REQUIRED=1` and `MTL_DEBUG_LAYER=1`. Pass `cpp retina-resize RECEIPT_DIRECTORY`
 and `cpp in-flight-close RECEIPT_DIRECTORY` in separate processes. Use `managed` in place of
 `cpp` for the Objective-C control. Leave the smoke window visible and unobscured. It moves
@@ -724,10 +725,10 @@ expected pixels. Resize and backing-scale changes on the same window get no extr
   the receipt for API validation. An aborted or timed-out run leaves the last failed checkpoint.
 - When the run ends, `assemblies` records the source commit and SHA-256 of `MetalWindowSmoke` and
   every loaded KhaozEngine assembly. The commit comes from each assembly's informational version.
-  The smoke's build appends `.dirty` to its own commit when the checkout has a changed or untracked
-  file, or when git cannot answer, and Gate 3 refuses that receipt. Ignored files do not count. The
-  engine assemblies carry no such mark, so build the smoke and its dependencies together from a clean
-  checkout of the commit under test.
+  The smoke's build appends `.unqualified` to its own commit unless git reports no changed or
+  untracked file and the build rebuilt every engine project. Gate 3 refuses that receipt. The rebuild
+  matters because restoring an edited source with its old file time leaves the edited assembly in
+  place. Ignored files do not count.
 
 For timestamp diagnostics, pass `cpp present-times RECEIPT_DIRECTORY` or use `managed` to compare
 the control. The probe waits for an occlusion-visible window on a screen, then attempts 12 presents
@@ -1314,8 +1315,8 @@ and identifies the missing comparison.
 
 The first pass can omit `--physical`. When hosted verification succeeds the refused manifest
 includes the exact `identity.source`, `identity.package` and per-RID library digests needed
-for physical capture. Build `MetalWindowSmoke` in Release from the clean frozen checkout and run
-the [physical Cocoa checks](#metal-physical-cocoa-checks) with the verified library. Record the
+for physical capture. Rebuild `MetalWindowSmoke` from the clean frozen checkout and run the
+[physical Cocoa checks](#metal-physical-cocoa-checks) with the verified library. Record the
 source and package used at capture time in the private index.
 Keep the raw files beside it. Supply their relative filenames and independent SHA-256 digests.
 The index has this shape, with one observation shown.
@@ -1333,8 +1334,8 @@ The index has this shape, with one observation shown.
 Include `cpp-retina-resize`, `cpp-in-flight-close`, `managed-retina-resize` and
 `managed-in-flight-close`. The index does not vouch for the code that ran. The collector compares
 each receipt's `assemblies` with the gate's commit and keeps them in the row. It refuses an absent
-or malformed record with `MANAGED_RECORD`, so a receipt from an older smoke or from a build with
-uncommitted changes cannot qualify. A record without the smoke or the Gpu, Gpu.Metal, Windowing or
+or malformed record with `MANAGED_RECORD`, so a receipt from an older smoke or from a build marked
+`.unqualified` is refused. A record without the smoke or the Gpu, Gpu.Metal, Windowing or
 Native assembly gives `MANAGED_MISSING`. An assembly from another commit gives `MANAGED_SOURCE`, even
 when the native library is unchanged.
 Hosted macOS can prove scheduling, drawable identity and readback.

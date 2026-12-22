@@ -1,5 +1,6 @@
 using System;
 using System.Net.Sockets;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace KhaozEngine.Automation
@@ -9,7 +10,7 @@ namespace KhaozEngine.Automation
     /// and every terminal path signals completion without changing established clients' independent lifetimes.
     /// </summary>
     sealed class AutomationAcceptLoop(
-        TcpListener listener, Func<TcpListener, TcpClient> accept, Func<bool> stopping,
+        TcpListener listener, Func<TcpListener, CancellationToken, ValueTask<TcpClient>> accept, CancellationToken stopping,
         Action<TcpClient> startClient, Action<string, Exception?> report)
     {
         readonly TaskCompletionSource _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -20,16 +21,17 @@ namespace KhaozEngine.Automation
         {
             try
             {
-                while (!stopping())
+                while (!stopping.IsCancellationRequested)
                 {
                     TcpClient client;
                     try
                     {
-                        client = accept(listener);
+                        // On macOS 27.3 TcpListener.Stop can hang while a thread blocks inside AcceptTcpClient.
+                        client = accept(listener, stopping).AsTask().GetAwaiter().GetResult();
                     }
                     catch (SocketException ex) when (ex.SocketErrorCode == SocketError.Interrupted)
                     {
-                        if (stopping()) return;
+                        if (stopping.IsCancellationRequested) return;
                         continue;
                     }
                     startClient(client);
@@ -37,7 +39,7 @@ namespace KhaozEngine.Automation
             }
             catch (Exception ex)
             {
-                if (!stopping())
+                if (!stopping.IsCancellationRequested)
                     report("automation: the accept loop stopped, so the endpoint is gone for the rest of this run", ex);
             }
             finally

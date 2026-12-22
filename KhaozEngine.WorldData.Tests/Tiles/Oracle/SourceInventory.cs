@@ -99,6 +99,14 @@ internal static class SourceInventory
             "d3a501aed4b27f921f415791154cebd9dfd9a2a83d2c1a50a08e248042af61ea"),
     ];
 
+    internal static readonly Pin[] CollisionSources =
+    [
+        new("KhaozEngine.TileWorld/TileCollisionMap.cs", "8cb3c5d61f24c97094e77957c9990456401f5547",
+            "812ccc9dff482d2c4f263c23aeab931fe9e763cb746a97b30d436a681d8bd7ad"),
+        new("KhaozEngine.TileWorld/TileCollisionFlags.cs", "941d1085dd97dd5178e54f57ba7716e3d94e1c8a",
+            "cc4277164ca251c1154a9373e67d0aac38275cbbd2581da2915c5f1570297c14"),
+    ];
+
     internal static readonly Pin[] Sources =
     [
         new("KhaozEngine.TileWorld/TileObjectPlacement.cs", "fb00c06019e4bc1f1be246c1ce94db6e53234e59",
@@ -130,6 +138,7 @@ internal static class SourceInventory
         .. CatalogSchemaSources,
         .. CatalogSources,
         .. CoordinateSources,
+        .. CollisionSources,
     ];
 
     internal static void VerifyExcerpts(IReadOnlyList<string[]> source, string witness)

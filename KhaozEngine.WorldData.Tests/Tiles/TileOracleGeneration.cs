@@ -255,6 +255,22 @@ public sealed class TileOracleGeneration
                     "TileCollisionBoxes inclusive corner total -> low 64 bits and carry",
                 },
             },
+            mapOracle = new
+            {
+                sources = SourceInventory.Sources.Where(pin => SourceInventory.CollisionSources.Contains(pin) ||
+                    pin.Path.EndsWith("/TileCoords.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileLayers.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileRegion.cs", StringComparison.Ordinal))
+                    .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+                substitutions = new[]
+                {
+                    "Command payload -> u32 operation, i32 plane count, counted tiles, then ordered patches",
+                    "TileCollisionMap -> its region dictionary, TileCollisionFlags -> raw u16, Blocked -> 1, TileRegion.Size -> 64",
+                    "RegionCoord -> equal two-field key, RegionCoord.Of and TilePlaneData.Index -> CoordinatesOracle floors",
+                    "One patch region -> EnsureRegion, Clear over its 64 by 64 tiles on every plane, then Or per listed index",
+                    "Or and Clear plane refusals left out, payload indices stay inside the plane count",
+                },
+            },
             publicationContract = new
             {
                 sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||

@@ -40,6 +40,7 @@ internal static class TileInventory
     private static readonly TileSegmentRun[] Landed =
     [
         new(14001, 14014),
+        new(16001, 16008),
     ];
 
     private static readonly string[] ReplayInputs = ["nativeInput", "liveCanonical", "liveInput"];

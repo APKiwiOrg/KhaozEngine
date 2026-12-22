@@ -27,6 +27,8 @@ ROSTER = [
     'native/probes/window-system/managed-metal/MetalWindowSmoke.csproj',
     'native/probes/window-system/managed/VulkanWindowSmoke.csproj',
     'native/smoke/NativeSmoke.csproj',
+    'native/gpu-smoke/qualification/KhaozEngine.Gpu.Qualification.csproj',
+    'native/gpu-smoke/startup/DesktopGpuStartupSmoke.csproj',
     'tools/Coverage.Verify.Tests/Coverage.Verify.Tests.csproj',
     'tools/Coverage.Verify/Coverage.Verify.csproj',
     'tools/Items.Benchmark.Tests/Items.Benchmark.Tests.csproj',

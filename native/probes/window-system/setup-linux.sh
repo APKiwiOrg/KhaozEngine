@@ -52,13 +52,13 @@ if [[ "$mode" == --headless ]]; then
     install_runtime
   fi
 else
+  # SDL development dependencies can require the exact D-Bus version on the current runner.
+  sudo apt-get update
+  sudo apt-get install -y --no-install-recommends cmake ninja-build libsdl3-dev libx11-dev weston xauth xvfb
   sudo apt-get "${apt_options[@]}" update
-  if [[ "$arch" == amd64 ]]; then
-    # The runner can already have the same loader version from a different archive variant.
-    sudo apt-get "${apt_options[@]}" install -y --no-install-recommends --allow-downgrades --reinstall "${vulkan_runtime[@]}"
-  fi
-  sudo apt-get "${apt_options[@]}" install -y --no-install-recommends --allow-downgrades \
-    cmake ninja-build libsdl3-dev libvulkan-dev=1.4.341.0-1 libx11-dev "${vulkan_runtime[@]}" weston xauth xvfb
+  # The runner can already have the same loader version from a different archive variant.
+  sudo apt-get "${apt_options[@]}" install -y --no-install-recommends --allow-downgrades --reinstall \
+    "${vulkan_runtime[@]}" libvulkan-dev=1.4.341.0-1
   packages+=(libsdl3-dev weston xvfb)
 fi
 

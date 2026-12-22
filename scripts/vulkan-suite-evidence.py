@@ -76,10 +76,10 @@ def observations(directory, provider, digest, validation, hosts, problems):
     return records
 
 
-def receipt(provider, directory, results, discovery, digest, validation, scope, roster, *, differential=False):
+def receipt(provider, directory, results, discovery, digest, validation, scope, roster, *, differential=False, windows=sys.platform == "win32"):
     problems = []
     inventory = discoveries(discovery)
-    assemblies = {row[0].casefold(): row[0] for row in inventory} if sys.platform == "win32" else None
+    assemblies = {row[0].casefold(): row[0] for row in inventory} if windows else None
     rows = list(result_rows(sorted(results.glob("*.trx")), assemblies=assemblies))
     totals = Counter(row["outcome"] for row in rows)
     if not inventory or not (totals["Passed"] or totals["Failed"]):

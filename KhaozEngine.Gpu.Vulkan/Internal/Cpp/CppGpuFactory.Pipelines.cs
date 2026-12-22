@@ -1,5 +1,5 @@
 using System;
-using System.Text.Json;
+using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Gpu.Vulkan.Internal.Cpp.CppGpuCall;
 using static KhaozEngine.Native.Interop.KhaozNative;
@@ -55,7 +55,7 @@ internal sealed unsafe partial class CppGpuFactory
         var identity = VulkanPipelineIdentity.CandidateGraphics(shaders.DiagnosticIdentity, descriptions, spec);
         var construction = device.PipelineEvidence.Construction(identity, (Silk.NET.Vulkan.PipelineCreateFlags)
             device.DiagnosticConfiguration.PipelineCaptureFlags);
-        var witnessJson = JsonSerializer.SerializeToUtf8Bytes(construction);
+        var witnessJson = GpuPipelineWitnessJson.Serialize(construction);
 
         fixed (ulong* layoutList = handles)
         fixed (khaoz_gpu_vertex_binding* bindingList = bindings)

@@ -452,13 +452,18 @@ refresh the run history before using a prior verdict and reject incomplete or ch
 
 ## Dispatch-only GPU qualification
 
-Product CI calls the ordinary GPU matrix for pull requests. The hosted headless Vulkan and
-packed Metal qualification routes run only through their own `cross-platform-gpu.yml` dispatch
-selections. The full PR verdict allows each of their skipped caller jobs by display name through
-`FULL_PR_NON_TEST_SKIPS`, as is the build-only Metal window fixture job that only the dispatched
-Metal window contracts consume. The Product CI tooling fixture checks that this list covers every
-dispatch-only caller job and every job gated on those contracts. Route inputs and receipts are documented in the
-[cross-platform guide](../CROSS-PLATFORM.md#dedicated-hosted-headless-qualification).
+Product CI calls the ordinary GPU matrix for pull requests. The dedicated hosted qualification
+routes, the headless Vulkan and packed Metal routes and `desktop-packed`, run only through their own
+`cross-platform-gpu.yml` dispatch selections. The `desktop-packed` headless, isolated refusal, window,
+Windows Vulkan golden, Showcase and size jobs share one authenticated feed. The size job requires both
+publish inventories from every headless RID. The [Gate 3 collector](../CROSS-PLATFORM.md#gate-3-receipt)
+runs locally to keep physical evidence private. Its fixtures run in the full Product CI tooling step.
+The full PR verdict allows each skipped caller job by display name through `FULL_PR_NON_TEST_SKIPS`,
+and the build-only Metal window fixture job, which only the dispatched Metal window contracts consume.
+The Product CI tooling fixture checks that this list covers every dispatch-only caller job and every
+job gated on those contracts. Route inputs and receipts are documented in the cross-platform guide for
+the [headless routes](../CROSS-PLATFORM.md#dedicated-hosted-headless-qualification) and the
+[packed desktop cells](../CROSS-PLATFORM.md#packed-desktop-gpu-cells).
 
 ## As implemented
 

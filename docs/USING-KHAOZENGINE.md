@@ -31620,9 +31620,10 @@ The candidate reports `CandidateDeviceFaulted` with `Call` for engine state fail
 `CandidateDeviceLost` with `Call` and `ResultCode` for device loss. `CompletionWaitInconclusive`
 carries `Call`. A candidate submit with an armed fence reports `CompletionFenceArmed` with `Call` and `FenceHandle`.
 `VulkanBackendCreationUnsupportedException` with `NativeLibraryUnavailable` carries
-`RuntimeIdentifier`, `ExpectedAbi` and `ActualAbi` when the asset reports an ABI. A candidate
-window request that passes native admission still receives `CandidateHeadlessOnly` with `WindowKind`
-while swapchains remain unavailable. Admission failures carry the structured
+`RuntimeIdentifier`, `ExpectedAbi` and `ActualAbi` when the asset reports an ABI. The admission-only candidate returns
+`CandidateHeadlessOnly` with `WindowKind` after successful native admission. The
+[desktop qualification host](CROSS-PLATFORM.md#desktop-candidate-startup-qualification)
+enables Vulkan swapchains explicitly. Admission failures carry the structured
 [windowed creation reasons](../KhaozEngine.Gpu.Vulkan/README.md). Unsupported candidate features carry
 `VulkanFeatureRefusal.CandidateFeatureUnavailable` and `FeatureName`.
 On a headless Vulkan candidate, `Present()` opens the next uniform segment and releases retired

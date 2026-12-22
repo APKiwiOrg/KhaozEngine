@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <Nullable>enable</Nullable>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(KhaozPackedGpuSmoke)' == 'true'">
+    <AssemblyName>KhaozEngine.Gpu.Qualification</AssemblyName>
+    <DefineConstants>$(DefineConstants);PACKED_GPU_SMOKE</DefineConstants>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsAotCompatible>true</IsAotCompatible>
+    <TrimmerSingleWarn>false</TrimmerSingleWarn>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(KhaozPackedGpuSmoke)' == 'true' and '$(KhaozPackedGpuRefusals)' == 'true'">
+    <DefineConstants>$(DefineConstants);PACKED_GPU_REFUSALS</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(KhaozPackedGpuSmoke)' != 'true'">
+    <ProjectReference Include="../qualification/KhaozEngine.Gpu.Qualification.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(KhaozPackedGpuSmoke)' == 'true'">
+    <Compile Include="../qualification/*.cs" />
+    <PackageReference Include="KhaozEngine.Windowing" Version="[$(KhaozQualificationVersion)]" />
+    <PackageReference Include="KhaozEngine.Gpu.Vulkan" Version="[$(KhaozQualificationVersion)]" />
+    <PackageReference Include="KhaozEngine.Gpu.Metal" Version="[$(KhaozQualificationVersion)]" />
+    <PackageReference Include="KhaozEngine.Native" Version="[$(KhaozQualificationVersion)]" />
+    <EmbeddedResource Include="shaders/packed-compute.json" LogicalName="$(AssemblyName).khaoz.shaders.json" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(KhaozPackedGpuSmoke)' == 'true' and '$(KhaozPackedGpuWindow)' == 'true'">
+    <DefineConstants>$(DefineConstants);PACKED_GPU_WINDOW</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(KhaozPackedGpuSmoke)' == 'true' and '$(KhaozPackedGpuWindow)' == 'true'">
+    <Compile Include="../window-system/WindowCapture.cs;../window-system/CocoaOwnerClose.cs"
+             Condition="Exists('../window-system/WindowCapture.cs')" />
+    <Compile Include="../../probes/window-system/managed-shared/WindowCapture.cs;../../probes/window-system/managed-metal/CocoaOwnerClose.cs"
+             Condition="!Exists('../window-system/WindowCapture.cs')" />
+  </ItemGroup>
+  <Import Project="../../../build/StageNativeAssets.targets" Condition="'$(KhaozPackedGpuSmoke)' != 'true' and '$(KhaozQualificationVersion)' == ''" />
+</Project>

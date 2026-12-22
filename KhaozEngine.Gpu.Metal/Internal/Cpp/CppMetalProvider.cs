@@ -10,7 +10,8 @@ using static KhaozEngine.Native.Interop.khaoz_gpu_reason;
 
 namespace KhaozEngine.Gpu.Metal.Internal.Cpp;
 
-internal sealed unsafe class CppMetalProvider : IGpuBackendProvider, IGpuHeadlessDiagnosticProvider, IGpuWindowHostPreparation
+internal sealed unsafe class CppMetalProvider(bool observeIdentity = false)
+    : IGpuBackendProvider, IGpuHeadlessDiagnosticProvider, IGpuWindowHostPreparation
 {
     static readonly ILogger DeviceLog = Log.Get("MetalCandidateDevice");
 
@@ -29,13 +30,13 @@ internal sealed unsafe class CppMetalProvider : IGpuBackendProvider, IGpuHeadles
 
     /// <summary>Opens a borrowed Cocoa NSWindow on AppKit main, where the caller also resizes and disposes the graphics context while keeping the window and content view alive through any close retry. On definitive close, the C++ Metal candidate keeps a borrowed layer installed and detaches a layer it created.</summary>
     public GpuProviderDevice CreateForWindow(in GpuWindowedDeviceRequest request)
-        => CppMetalWindowedDevice.Open(CppMetalWindowedDevice.Prepare(new(request)));
+        => CppMetalWindowedDevice.Open(CppMetalWindowedDevice.Prepare(new(request)), observeIdentity);
 
     GpuWindowHostRequest IGpuWindowHostPreparation.PrepareWindow(in GpuWindowHostRequest request)
         => CppMetalWindowedDevice.Prepare(in request);
 
     GpuProviderDevice IGpuWindowHostPreparation.CreateForPreparedWindow(in GpuWindowHostRequest request)
-        => CppMetalWindowedDevice.Open(in request);
+        => CppMetalWindowedDevice.Open(in request, observeIdentity);
 
     public IGpuHeadlessDiagnosticSettings ResolveHeadlessSettings(GpuPipelineDiagnosticRequest request)
         => MetalHeadlessDiagnosticSettings.Resolve(request, Environment.GetEnvironmentVariable, MetalValidationReader.Current());
@@ -52,14 +53,14 @@ internal sealed unsafe class CppMetalProvider : IGpuBackendProvider, IGpuHeadles
         return Open(frozen.Device, frozen.FramesInFlight, MetalDeviceObservation.IsActive, frozen);
     }
 
-    public GpuProviderDevice CreateHeadless() => OpenHeadless(observe: true);
+    public GpuProviderDevice CreateHeadless() => OpenHeadless(observe: true, captureIdentity: observeIdentity);
 
-    static GpuProviderDevice OpenHeadless(bool observe)
+    static GpuProviderDevice OpenHeadless(bool observe, bool captureIdentity = false)
         => Open(MetalDeviceSelection.FromEnvironment(), MetalFramesInFlight.FromEnvironment(out _),
-            observe && MetalDeviceObservation.IsActive);
+            observe && MetalDeviceObservation.IsActive, captureIdentity: captureIdentity);
 
     static GpuProviderDevice Open(MetalDeviceRequest selection, int framesInFlight, bool observe,
-        MetalHeadlessDiagnosticSettings? frozen = null)
+        MetalHeadlessDiagnosticSettings? frozen = null, bool captureIdentity = false)
     {
         if (!OperatingSystem.IsMacOS()) throw MetalBackendProvider.PlatformRefusalForTests("headless");
         if (selection.Kind != MetalDeviceRequestKind.Default)
@@ -86,7 +87,8 @@ internal sealed unsafe class CppMetalProvider : IGpuBackendProvider, IGpuHeadles
         };
         ulong handle = 0;
         khaoz_gpu_refusal refusal;
-        int status = CppMetalIdentity.Open(in request, &handle, &refusal, observe || frozen is not null, out var identity);
+        int status = CppMetalIdentity.Open(in request, &handle, &refusal, observe || captureIdentity || frozen is not null,
+            out var identity);
         if (status != 0) throw CreationRefusal(in refusal);
 
         try
@@ -94,7 +96,7 @@ internal sealed unsafe class CppMetalProvider : IGpuBackendProvider, IGpuHeadles
             var configuration = frozen?.EffectiveConfiguration(
                 identity.RegistryId ?? throw new InvalidOperationException("The Metal provider did not report its registry ID."),
                 identity.DeviceClass?.Contains("Debug", StringComparison.Ordinal) == true, stageCache: "device-memory");
-            var device = new CppMetalDevice(handle, configuration);
+            var device = new CppMetalDevice(handle, configuration) { ObservedIdentity = identity };
             if (observe) MetalDeviceObservation.ReportCreated(device, identity, DeviceLog);
             return new(device, null, null);
         }

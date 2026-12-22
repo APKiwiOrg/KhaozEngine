@@ -159,6 +159,12 @@ namespace KhaozEngine.Gpu
         /// <summary>Whether a provider is registered for <paramref name="backend"/>.</summary>
         public static bool IsRegistered(GpuBackendKind backend) => _providers.ContainsKey(backend);
 
+        internal static void RegisterIfAbsent(GpuBackendKind backend, IGpuBackendProvider provider)
+        {
+            if (_providers.TryAdd(backend, provider))
+                GpuBackendSelector.InvalidateSupportCache(backend);
+        }
+
         /// <summary>
         /// The registered provider for <paramref name="backend"/>, or a
         /// <see cref="GpuBackendProviderMissingException"/> with

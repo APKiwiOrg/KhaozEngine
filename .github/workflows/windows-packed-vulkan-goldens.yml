@@ -1,0 +1,64 @@
+name: Packed Windows Vulkan goldens
+
+on:
+  workflow_call:
+    inputs:
+      feed-sha256:
+        type: string
+        required: true
+      reference-sha256:
+        type: string
+        required: true
+      suite-sha256:
+        type: string
+        required: true
+      inputs-sha256:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  goldens:
+    name: 'Test: Windows packed Vulkan goldens'
+    runs-on: windows-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: qualified-desktop-feed
+          path: ${{ runner.temp }}/qualified-desktop-feed
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vulkan-headless-windows-reference
+          path: ${{ runner.temp }}/vulkan-reference
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-packed-vulkan-inputs
+          path: ${{ runner.temp }}/packed-inputs
+      - uses: ./.github/actions/vulkan-headless-profile
+      - name: Compare packed control and candidate under the pinned ICD
+        shell: bash
+        env:
+          PACKED_FEED_SHA256: ${{ inputs.feed-sha256 }}
+          PACKED_REFERENCE_SHA256: ${{ inputs.reference-sha256 }}
+          PACKED_SUITE_SHA256: ${{ inputs.suite-sha256 }}
+          PACKED_INPUTS_SHA256: ${{ inputs.inputs-sha256 }}
+        run: pwsh -NoProfile -File scripts/run-vulkan-headless-windows.ps1 -Bash "$(cygpath -am "$BASH")" -Scope packed-goldens
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: '!cancelled()'
+        with:
+          name: windows-packed-vulkan-goldens
+          path: |
+            TestResults/**
+            ${{ runner.temp }}/packed-goldens/evidence/**
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true

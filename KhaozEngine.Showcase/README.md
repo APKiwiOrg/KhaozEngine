@@ -2,7 +2,8 @@
 
 The engine's runnable tour. A tile-menu hub opens feature rooms, each wearing shared chrome: a title band,
 a controls hint bar, a live status line and toggle toasts. It is also the testbed a windowed performance
-capture runs in. Not a package. It is never packed or published.
+capture runs in. It has no NuGet package. The [Windows qualification player](../docs/CROSS-PLATFORM.md#packed-windows-showcase)
+publishes the same head against the qualified engine feed.
 
 Run from the repository root with the .NET 10 SDK and a GPU-capable display. Build the native
 library with the image, audio, platform and physics domains and pass its build directory to the Showcase.
@@ -36,11 +37,21 @@ From the menu, use the arrows and Enter or click a tile.
 In 2D and GUI, the Input tab reports accumulated scroll, pinch scale and whether it saw momentum. Press
 C to copy a sample string, then switch to Widgets and paste it into the name field.
 
+## Display and screenshots
+
+F7 toggles VSync, F8 cycles the frame cap, F9 cycles windowed, borderless and exclusive
+fullscreen, and F10 cycles the windowed size. F12 saves the next copyable frame locally
+under the Showcase app data directory in `screenshots`. Wait for the confirmation before
+taking another screenshot. The recorder saves PNG or JPEG at up to 2560 pixels on the long
+edge. It does not record a clip, submit a report or upload the image.
+
 ## Smoke runs
 
 Every windowed sample honours `KE_MAX_FRAMES=N`: it renders N frames, then exits 0. So the Showcase doubles as
 a smoke test on a GPU machine without anyone closing the window. `KE_SHOWCASE_ROOM` auto-enters the room whose
-title starts with the given text, case-insensitive. Use the native build directory from the source launch above.
+title starts with the given text, case-insensitive. Leave the variable unset to open the menu.
+An empty, whitespace-only or unmatched prefix fails startup with `ShowcaseRoomRefusal.MissingRoom`
+and preserves the attempted prefix. Use the native build directory from the source launch above.
 
 ```bash
 KE_MAX_FRAMES=5 dotnet run --project KhaozEngine.Showcase -c Release -p:KhaozNativeLibPath="$PWD/native/out/build/$preset"

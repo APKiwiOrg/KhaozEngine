@@ -1,5 +1,6 @@
 using System;
 using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Qualification;
 using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
@@ -10,6 +11,29 @@ namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
 
 public sealed partial class CandidateTests
 {
+    [NativeFact]
+    [Trait("VulkanFixture", "Required")]
+    public void QualificationReportsValidationErrorDrainedDuringClose()
+    {
+        using var fixture = new CandidateFixture();
+        var provider = Assert.IsAssignableFrom<IGpuHeadlessDiagnosticProvider>(KhaozEngineVulkan.CreateCandidate());
+        var settings = Assert.IsType<CppVulkanDiagnosticSettings>(provider.ResolveHeadlessSettings(new(false, false)));
+        using var device = provider.CreateHeadless(settings with
+        {
+            Startup = settings.Startup with { Validation = VulkanValidationMode.On },
+        }).Device;
+        var live = StartupValidation.Read(device);
+        Assert.True(live.ApiArmed);
+        Assert.Equal(0u, live.ErrorCount);
+
+        fixture.Invoke(CandidateFixture.Command.ReportValidationError);
+        device.Dispose();
+        var final = live.AfterClose(device);
+        Assert.True(final.ApiArmed);
+        Assert.Equal(1u, final.ErrorCount);
+        Assert.False(final.MeetsRequest);
+    }
+
     [NativeFact]
     public void ControlTimestampHostWaitSurfacesLatchedStrictValidation()
     {

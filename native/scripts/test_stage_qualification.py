@@ -74,6 +74,28 @@ def split_fixture_parts(stage, entries, parts):
 
 
 class StageQualificationTests(unittest.TestCase):
+    def test_pack_ignores_managed_build_outputs_and_refuses_stray_native_inputs(self):
+        with tempfile.TemporaryDirectory() as temp:
+            native, _ = native_project(Path(temp))
+            managed = native / "tools" / "smoke"
+            managed.mkdir(parents=True)
+            (managed / "Smoke.csproj").write_text("<Project />\n")
+            git(native.parent, "add", "native/tools/smoke/Smoke.csproj")
+            git(native.parent, "commit", "-qm", "managed smoke project")
+            original = pack_source_identity(native)
+
+            for folder in ("bin", "obj"):
+                output = managed / folder / "Release"
+                output.mkdir(parents=True)
+                (output / "Smoke.dll").touch()
+            self.assertEqual(pack_source_identity(native), original)
+
+            stray = native / "tools" / "smoke-other" / "bin"
+            stray.mkdir(parents=True)
+            (stray / "untracked.c").touch()
+            with self.assertRaises(ValueError):
+                pack_source_identity(native)
+
     def test_requires_clean_native_inputs_and_allows_managed_only_changes(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -252,7 +274,7 @@ target_link_libraries(khaoz_native_objects INTERFACE khaoz_core_math)
                         verify_build(build, rid, [], source)
                     path.write_bytes(original)
 
-    def test_assembles_four_parts_but_rejects_an_extra_part_before_copying(self):
+    def test_assembles_exactly_four_parts_before_copying(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             stage = root / "fixture"
@@ -265,11 +287,25 @@ target_link_libraries(khaoz_native_objects INTERFACE khaoz_core_math)
             MERGE(parts, assembled, domains, source)
             self.assertEqual(json.loads((assembled / "inventory.json").read_text()), entries)
             self.assertTrue((assembled / "THIRD-PARTY-NOTICES.txt").is_file())
-            (parts / "khaoz-native-stage-linux-extra").mkdir()
-            refused = root / "refused"
-            with self.assertRaises(ValueError):
-                MERGE(parts, refused, domains, source)
-            self.assertFalse(refused.exists())
+            missing = parts / "khaoz-native-stage-linux-arm64"
+            for fault, missing_names, extra_names in (
+                ("partial", [missing.name], []),
+                ("extra", [], ["khaoz-native-stage-linux-extra"]),
+            ):
+                with self.subTest(fault=fault), tempfile.TemporaryDirectory(dir=root) as temp_case:
+                    case = Path(temp_case)
+                    case_parts = case / "parts"
+                    shutil.copytree(parts, case_parts)
+                    if missing_names:
+                        shutil.rmtree(case_parts / missing.name)
+                    for name in extra_names:
+                        (case_parts / name).mkdir()
+                    refused = case / "refused"
+                    with self.assertRaises(StageRefusal) as refusal:
+                        MERGE(case_parts, refused, domains, source)
+                    self.assertEqual(refusal.exception.reason, "KHAOZ_STAGE_PART_SET")
+                    self.assertEqual(refusal.exception.identifiers, {"missing": missing_names, "extra": extra_names})
+                    self.assertFalse(refused.exists())
 
     def test_windows_worlddata_rejects_missing_or_mismatched_llvm_provenance(self):
         with tempfile.TemporaryDirectory() as temp:

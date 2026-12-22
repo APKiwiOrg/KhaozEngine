@@ -14,6 +14,12 @@ thread_local std::optional<window_driver> driver;
 thread_local std::optional<frame_driver> frames;
 thread_local khaoz_gpu_handle fixture_device{};
 
+VKAPI_ATTR void VKAPI_CALL mixed_adapter_properties(VkPhysicalDevice adapter, VkPhysicalDeviceProperties* properties) {
+    window_driver::properties(adapter, properties);
+    if (adapter == window_driver::first())
+        std::snprintf(properties->deviceName, sizeof(properties->deviceName), "%s", "SwiftShader");
+}
+
 khaoz_gpu_handle open_fixture(const khaoz_gpu_device_windowed_desc& request, device_open_options options,
                               std::unique_ptr<window_lease>) {
     auto startup = request.startup.legacy;
@@ -24,7 +30,7 @@ khaoz_gpu_handle open_fixture(const khaoz_gpu_device_windowed_desc& request, dev
 } // namespace
 
 extern "C" KHAOZ_API void KHAOZ_CALL khaoz_test_begin_window_admission(uint32_t scenario) {
-    if (scenario >= 4 && scenario <= 6) {
+    if (scenario >= 4 && scenario <= 7) {
         auto& active = frames.emplace();
         active.hold_next_acquire = scenario == 5;
         if (scenario == 6) {
@@ -32,6 +38,15 @@ extern "C" KHAOZ_API void KHAOZ_CALL khaoz_test_begin_window_admission(uint32_t 
             active.on_timeline_wait = [](uint64_t through) {
                 frame_driver::active->completed = through;
                 registry_test_access::fail_next_owned_reserve(registry());
+            };
+        }
+        if (scenario == 7) {
+            active.admission.first_presents = true;
+            active.admission.first_device_type = VK_PHYSICAL_DEVICE_TYPE_CPU;
+            active.admission.first_driver_id = VK_DRIVER_ID_GOOGLE_SWIFTSHADER;
+            active.admission.presentation_instance_proc = [](std::string_view name) {
+                return name == "vkGetPhysicalDeviceProperties" ? window_driver::command(mixed_adapter_properties)
+                                                               : frame_driver::instance_proc(name);
             };
         }
         return;

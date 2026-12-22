@@ -145,7 +145,7 @@ for provider in control candidate; do
 done
 if [[ "$scope" == rest ]]; then
     export KE_NATIVE_TESTS=1
-    contracts='Category=Native&FullyQualifiedName!~CandidateNativeAssetRefusals'
+    contracts='Category=Native&FullyQualifiedName!~CandidateNativeAssetRefusals&FullyQualifiedName!~PinnedStartupReportsLibraryAndDriverRefusals'
     run_suite candidate contracts "$contracts" "$probe" "$results/contracts" || status=1
 fi
 "$python" -B scripts/vulkan-headless-evidence.py pair "$results" "$scope" --reference "$reference" "$manifest_digest" "$suite_digest" || status=1

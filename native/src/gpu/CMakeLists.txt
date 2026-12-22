@@ -79,7 +79,8 @@ if(BUILD_TESTING)
         RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
     foreach(case WindowSelectionRanksOnlyAdmittedAdapters WindowLogicalDeviceUsesOneQueueForCombinedFamilies
         WindowAdmissionReportsMixedAdapterRejections WindowSelectorDeclineIgnoresAnOtherwiseRejectedName
-        WindowDeviceDestroyRequiresTheOwnerThread WindowOpenUnwindsTheDeviceSurfaceInstanceAndLease)
+        WindowDeviceDestroyRequiresTheOwnerThread WindowOpenUnwindsTheDeviceSurfaceInstanceAndLease
+        VulkanSeparatesAdapterIdentityFromDeviceSoftwareDiagnostics)
         khaoz_add_doctest("gpu.Abi.${case}" 1
             --case-sensitive=true --test-suite=GpuVulkanWindowLifetime "--test-case=${case}")
     endforeach()

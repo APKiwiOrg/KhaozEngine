@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal;
@@ -9,6 +11,15 @@ namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
 
 public sealed partial class CandidateTests
 {
+    [NativeTheory]
+    [Trait("VulkanFixture", "Window")]
+    [InlineData("llvmpipe", "llvmpipe")]
+    [InlineData("0", "SwiftShader")]
+    public Task ManagedMixedSoftwareAdapterSelection(string request, string expectedAdapter)
+        => NativeTestProcess.Run(typeof(CandidateTests).Assembly,
+            new Dictionary<string, string?> { [VulkanPhysicalDeviceSelection.EnvVarName] = request },
+            FixturePath("KE_GPU_WINDOW_FIXTURE_LIBRARY"), "window-mixed-adapter-fixture", expectedAdapter);
+
     [NativeTheory]
     [InlineData("0")]
     [InlineData("discrete")]

@@ -25,7 +25,7 @@ sys.path.insert(0, str(NATIVE_SCRIPTS))
 sys.path.insert(0, str(ROOT / "scripts"))
 from native_archive import canonical_entries
 from native_source import NATIVE, git_command, pack_source_identity
-from native_stage import LIBRARIES, domain_set, read_inventory, sha256, validate
+from native_stage import LIBRARIES, StageRefusal, domain_set, read_inventory, sha256, validate
 from gpu_suite_stage import qualification
 from github_checkout_log import checkout_log_sha, job_log_rows
 
@@ -337,9 +337,13 @@ def jobs_in_attempt(run_id, attempt, head_sha):
         sleep(delay)
         GITHUB.retry_seconds -= delay
     expected = {"run_id": run_id, "run_attempt": attempt, "head_sha": head_sha}
-    if any(not all(job.get(key) == value for key, value in expected.items())
-           or type(job.get("id")) is not int or job["id"] <= 0 for job in listing["jobs"]):
-        raise ValueError("Product CI jobs do not belong to the selected run attempt")
+    for job in listing["jobs"]:
+        for field, value in expected.items():
+            if job.get(field) != value:
+                raise StageRefusal(field.upper(), "Product CI job does not belong to the selected run attempt",
+                                   job=job.get("id"), expected=value, actual=job.get(field))
+        if type(job.get("id")) is not int or job["id"] <= 0:
+            raise ValueError("Product CI jobs do not have valid IDs")
     return listing["jobs"]
 
 
@@ -437,8 +441,10 @@ def download_verified(artifact, destination):
     with tempfile.TemporaryDirectory(prefix=".artifact-", dir=destination.parent) as temp:
         path = Path(temp) / "artifact.zip"
         github_archive(artifact_id, path)
-        if sha256(path) != digest:
-            raise ValueError(f"Artifact {artifact_id} differs from its producer's logged digest")
+        actual = sha256(path)
+        if actual != digest:
+            raise StageRefusal("ARTIFACT_DIGEST", f"Artifact {artifact_id} differs from its producer's logged digest",
+                               artifact=artifact_id, expected=digest, actual=actual)
         with ZipFile(path) as archive:
             entries = canonical_entries(archive)
             if len({entry.filename for entry in entries}) != len(entries) or any(
@@ -447,6 +453,7 @@ def download_verified(artifact, destination):
                 raise ValueError(f"Artifact {artifact_id} contains duplicate or unsupported entries")
             destination.mkdir()
             archive.extractall(destination, entries)
+        return path.stat().st_size
 
 
 def recorded_stage_job(run_id, attempt, head_sha, name):
@@ -550,37 +557,51 @@ def check_stage(stage, domains, source):
     return stage
 
 
-def immutable_stage_inputs(run, scratch, native_inputs, *, rid=None, native=NATIVE, provenance=None):
-    jobs = attempt_jobs(run)
+def immutable_stage_inputs(run, scratch, native_inputs, *, rid=None, native=NATIVE, provenance=None,
+                           pinned_jobs=None, authenticate_upload=None):
+    jobs = attempt_jobs(run) if pinned_jobs is None else pinned_jobs
     pack_job = producer(jobs, PACKAGE_JOB)
     rows = rows_for_job(pack_job)
     checkout = checkout_from_job(pack_job, rows)
     if not checkout or (run["event"] != "pull_request" and checkout != run["headSha"]):
+        if pinned_jobs is not None:
+            raise StageRefusal("SOURCE", "Product CI pack job checked out another commit",
+                               job=pack_job["id"], expected=run["headSha"], actual=checkout)
         return None
     package_artifact = logged_upload(pack_job, rows, PACKAGE_ARTIFACT)
+    if authenticate_upload is not None:
+        authenticate_upload(pack_job, PACKAGE_ARTIFACT, package_artifact)
     package = scratch / "package"
     download_verified(package_artifact, package)
     match = matching_inventory(package, native_inputs)
     if match is None or not verified_checkout(run, match[1], observed_checkout=checkout, native=native):
+        if pinned_jobs is not None:
+            entries = read_inventory(package)
+            raise StageRefusal("SOURCE", "Product CI inventory does not describe the selected checkout",
+                               job=pack_job["id"], artifact=package_artifact[0], expected=run["headSha"],
+                               actual={rid: entry["source"] for rid, entry in entries.items()})
         return None
 
     parts = scratch / "parts"
     parts.mkdir()
     artifacts = {}
+    artifact_jobs = {}
     used_ids = {package_artifact[0]}
     for job_name, name in RID_ARTIFACTS.items():
         if rid is not None and name != f"khaoz-native-stage-{rid}":
             continue
         job = producer(jobs, job_name)
         artifact = logged_upload(job, rows_for_job(job), name)
+        if authenticate_upload is not None:
+            authenticate_upload(job, name, artifact)
         if artifact[0] in used_ids:
             raise ValueError("The same artifact ID names multiple native stage uploads")
         used_ids.add(artifact[0])
         artifacts[name] = artifact
+        artifact_jobs[name] = job["id"]
         if rid is not None and provenance is not None:
             provenance.update(job=job["id"], artifact=artifact[0], archive_sha256=artifact[1])
-    for name, artifact in artifacts.items():
-        download_verified(artifact, parts / name)
+    transport_bytes = {name: download_verified(artifact, parts / name) for name, artifact in artifacts.items()}
     print(f"native-stage: verified attempt {pack_job['run_attempt']} package {package_artifact} RID parts {artifacts}",
           file=sys.stderr)
     if provenance is not None:
@@ -590,6 +611,16 @@ def immutable_stage_inputs(run, scratch, native_inputs, *, rid=None, native=NATI
                                          for name, (artifact_id, digest) in artifacts.items()})
         if rid == "osx-arm64":
             provenance["package_archive"] = {"id": package_artifact[0], "sha256": package_artifact[1]}
+        if pinned_jobs is not None:
+            versions = re.findall(r"^KHAOZ_NATIVE_PACK_SDK=(\d+\.\d+\.\d+)$", "\n".join(rows), re.M)
+            if len(versions) != 1:
+                raise ValueError("Expected one SDK version from the pinned native pack job")
+            provenance["pack_sdk"] = versions[0]
+            provenance["package_archive"] = {"id": package_artifact[0], "sha256": package_artifact[1],
+                                             "job": pack_job["id"]}
+            for name, artifact in provenance["rid_artifacts"].items():
+                artifact["job"] = artifact_jobs[name]
+                artifact["bytes"] = transport_bytes[name]
     return match
 
 

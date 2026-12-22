@@ -37,6 +37,7 @@
     <InternalsVisibleTo Include="KhaozEngine.Game" />
     <InternalsVisibleTo Include="KhaozEngine.Game.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.Windowing.Tests" />
+    <InternalsVisibleTo Include="KhaozEngine.Gpu.Qualification" />
   </ItemGroup>
   <!-- THE LINUX HOST-NATIVE FLATTEN, shipped by this package as well as by KhaozEngine.Foundation
        (https://github.com/APKiwiOrg/KhaozEngine/issues/723). This package carries Silk.NET natives, so a

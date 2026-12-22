@@ -42,5 +42,6 @@
     <InternalsVisibleTo Include="KhaozEngine.Gpu.D3D11" />
     <InternalsVisibleTo Include="KhaozEngine.Gpu.Vulkan" />
     <InternalsVisibleTo Include="KhaozEngine.Gpu.Metal" />
+    <InternalsVisibleTo Include="KhaozEngine.Gpu.Qualification" />
   </ItemGroup>
 </Project>

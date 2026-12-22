@@ -1,0 +1,5 @@
+{
+  "programs": [
+    { "id": "packed-compute", "source": "packed-compute.slang", "compute": "computeMain" }
+  ]
+}

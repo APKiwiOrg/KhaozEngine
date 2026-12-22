@@ -32,9 +32,9 @@ public class AutomationConnectionTeardownTests
                 reported.TrySetResult((message, error, socket.SafeHandle.IsClosed));
                 if (throwOnReport) throw new InvalidOperationException("injected log failure");
             },
-        }, "teardown-test-token", () => 41, _ => Task.FromException<AutomationReply>(failure), socket =>
+        }, "teardown-test-token", () => 41, _ => Task.FromException<AutomationReply>(failure), async (socket, stopping) =>
         {
-            TcpClient client = socket.AcceptTcpClient();
+            TcpClient client = await socket.AcceptTcpClientAsync(stopping);
             accepted.SetResult(client.Client);
             return client;
         });

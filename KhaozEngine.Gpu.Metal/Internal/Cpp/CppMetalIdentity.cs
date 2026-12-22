@@ -14,18 +14,24 @@ internal static unsafe class CppMetalIdentity
         bool observe, out MetalDeviceIdentity identity)
     {
         var request = description;
-        if (observe) request.legacy.validation_sink = &Receive;
+        using var observation = Observe(ref request.legacy, observe);
+        int status = KhaozNative.khaoz_gpu_device_create_v2(&request, handle, refusal);
+        identity = observation.Identity;
+        return status;
+    }
+
+    internal static Observation Observe(ref khaoz_gpu_device_desc request, bool observe)
+    {
+        var previous = _identity;
         _identity = default;
-        try
-        {
-            int status = KhaozNative.khaoz_gpu_device_create_v2(&request, handle, refusal);
-            identity = _identity;
-            return status;
-        }
-        finally
-        {
-            _identity = default;
-        }
+        if (observe) request.validation_sink = &Receive;
+        return new(previous);
+    }
+
+    internal readonly ref struct Observation(MetalDeviceIdentity previous)
+    {
+        internal MetalDeviceIdentity Identity => _identity;
+        public void Dispose() => _identity = previous;
     }
 
     internal static MetalDeviceIdentity ReadObservation(MetalDeviceIdentity identity, string? kind, string? value)

@@ -1,6 +1,5 @@
 using System;
 using System.Text;
-using System.Text.Json;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Gpu.Metal.Internal.Cpp.CppMetalResource;
@@ -118,12 +117,12 @@ internal sealed unsafe partial class CppMetalFactory
         const int maxDocumentBytes = 32_768;
         if (Encoding.UTF8.GetByteCount(identity.CompilerFlags) <= maxFlagsBytes)
         {
-            byte[] document = JsonSerializer.SerializeToUtf8Bytes(identity);
+            byte[] document = GpuPipelineWitnessJson.Serialize(identity);
             if (document.Length <= maxDocumentBytes) return document;
         }
 
         var flags = GpuDiagnosticIdentityEncoding.Text(identity.CompilerFlags, "metal.compiler-flags.utf8/1");
-        return JsonSerializer.SerializeToUtf8Bytes(identity with { CompilerFlags = "metal.compiler-flags.sha256:" + flags.Sha256 });
+        return GpuPipelineWitnessJson.Serialize(identity with { CompilerFlags = "metal.compiler-flags.sha256:" + flags.Sha256 });
     }
 
     static khaoz_gpu_pipeline_attachment DescribeAttachment(GpuPixelFormat format, in GpuBlendAttachment blend)

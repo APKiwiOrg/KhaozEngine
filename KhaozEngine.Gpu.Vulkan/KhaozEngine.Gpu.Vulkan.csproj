@@ -49,6 +49,7 @@
          IsPackable=false and ships nothing, so V-P4's no-shared-PRODUCTION-home rule is untouched. The Direct3D 11
          package carries the same grant, added by the same row. -->
     <InternalsVisibleTo Include="KhaozEngine.TestSupport.Gpu" />
+    <InternalsVisibleTo Include="KhaozEngine.Gpu.Qualification" />
   </ItemGroup>
   <Target Name="PinNativeAbiPackageVersion" AfterTargets="_GetProjectReferenceVersions">
     <ItemGroup>

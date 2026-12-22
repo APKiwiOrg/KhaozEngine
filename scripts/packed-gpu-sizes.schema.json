@@ -1,0 +1,140 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Qualified desktop Native footprint",
+  "type": "object",
+  "required": ["schema", "manifest_sha256", "inventory_sha256", "source", "producer", "package", "tools", "stage", "entries", "publishes", "bytes", "comparison"],
+  "properties": {
+    "schema": {"const": 1},
+    "manifest_sha256": {"$ref": "#/$defs/digest"},
+    "inventory_sha256": {"$ref": "#/$defs/digest"},
+    "source": {"type": "object", "required": ["commit", "tree", "native_inputs"]},
+    "producer": {
+      "type": "object",
+      "required": ["repository", "workflow", "branch", "run", "attempt", "pack_sdk", "package_archive", "rid_artifacts"],
+      "properties": {
+        "rid_artifacts": {
+          "$ref": "#/$defs/allRids",
+          "additionalProperties": {
+            "type": "object", "required": ["id", "job", "bytes", "sha256"],
+            "properties": {"bytes": {"$ref": "#/$defs/length"}, "sha256": {"$ref": "#/$defs/digest"}}
+          }
+        }
+      }
+    },
+    "package": {
+      "type": "object",
+      "required": ["id", "version", "archive", "sha256", "origin", "artifact_ids"],
+      "properties": {"id": {"const": "KhaozEngine.Native"}, "origin": {"const": "product-ci"}, "sha256": {"$ref": "#/$defs/digest"}}
+    },
+    "tools": {
+      "type": "object",
+      "required": ["python", "zlib", "pack_sdk", "package_writer"],
+      "additionalProperties": {"type": "string", "minLength": 1}
+    },
+    "stage": {
+      "$ref": "#/$defs/allRids",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["library", "symbols", "toolchain", "domains", "abi", "source", "runtime", "notice_inputs"],
+        "properties": {
+          "library": {"$ref": "#/$defs/stagedFile"},
+          "symbols": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/stagedFile"}}
+        }
+      }
+    },
+    "entries": {
+      "type": "object",
+      "required": [
+        "lib/net10.0/KhaozEngine.Native.dll", "lib/net10.0/KhaozEngine.Native.xml", "THIRD-PARTY-NOTICES.txt",
+        "runtimes/linux-arm64/native/libkhaoz_native.so", "runtimes/linux-x64/native/libkhaoz_native.so",
+        "runtimes/osx-arm64/native/libkhaoz_native.dylib", "runtimes/win-x64/native/khaoz_native.dll"
+      ],
+      "additionalProperties": {
+        "$ref": "#/$defs/file",
+        "required": ["method", "compressed"],
+        "properties": {"method": {"type": "integer"}, "compressed": {"$ref": "#/$defs/length"}}
+      }
+    },
+    "publishes": {
+      "$ref": "#/$defs/publishRids",
+      "additionalProperties": {
+        "$ref": "#/$defs/pair",
+        "additionalProperties": {
+          "type": "object", "required": ["sdk", "files"],
+          "properties": {
+            "sdk": {"type": "string"},
+            "files": {"type": "object", "minProperties": 1, "additionalProperties": {"$ref": "#/$defs/file"}}
+          }
+        }
+      }
+    },
+    "bytes": {
+      "$ref": "#/$defs/costs",
+      "required": ["publishes"],
+      "properties": {
+        "archive": {"additionalProperties": {"$ref": "#/$defs/length"}},
+        "rids": {"additionalProperties": {"additionalProperties": {"$ref": "#/$defs/length"}}},
+        "publishes": {"additionalProperties": {"additionalProperties": {"additionalProperties": {"$ref": "#/$defs/length"}}}}
+      }
+    },
+    "comparison": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object", "required": ["kind", "delta"],
+          "properties": {"kind": {"const": "new"}, "delta": {"$ref": "#/$defs/costs", "not": {"required": ["publishes"]}}}
+        },
+        {
+          "type": "object", "required": ["kind", "before_sha256", "before_manifest_sha256", "delta"],
+          "properties": {
+            "kind": {"const": "replaced"},
+            "before_sha256": {"$ref": "#/$defs/digest"},
+            "before_manifest_sha256": {"$ref": "#/$defs/digest"},
+            "delta": {"$ref": "#/$defs/costs", "required": ["publishes"]}
+          }
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "length": {"type": "integer", "minimum": 0},
+    "file": {
+      "type": "object", "required": ["size", "sha256"],
+      "properties": {"size": {"$ref": "#/$defs/length"}, "sha256": {"$ref": "#/$defs/digest"}}
+    },
+    "stagedFile": {"$ref": "#/$defs/file", "required": ["path"], "properties": {"path": {"type": "string"}}},
+    "allRids": {"type": "object", "required": ["linux-arm64", "linux-x64", "osx-arm64", "win-x64"], "maxProperties": 4},
+    "publishRids": {
+      "type": "object", "propertyNames": {"enum": ["linux-arm64", "linux-x64", "osx-arm64", "win-x64"]},
+      "oneOf": [{"$ref": "#/$defs/allRids"}, {"minProperties": 1, "maxProperties": 1}]
+    },
+    "pair": {"type": "object", "required": ["jit", "aot"], "maxProperties": 2},
+    "costs": {
+      "type": "object", "required": ["archive", "rids"],
+      "properties": {
+        "archive": {
+          "type": "object", "required": ["nupkg", "uncompressed", "zip_overhead", "managed_dll", "xml", "notices", "metadata"],
+          "additionalProperties": {"type": "integer"}
+        },
+        "rids": {
+          "$ref": "#/$defs/allRids",
+          "additionalProperties": {
+            "type": "object", "required": ["native", "compressed", "managed_and_native", "symbols", "stage_transport"],
+            "additionalProperties": {"type": "integer"}
+          }
+        },
+        "publishes": {
+          "$ref": "#/$defs/publishRids",
+          "additionalProperties": {
+            "$ref": "#/$defs/pair",
+            "additionalProperties": {
+              "type": "object", "required": ["native", "notices", "managed_dll", "attributable", "output"],
+              "additionalProperties": {"type": "integer"}
+            }
+          }
+        }
+      }
+    }
+  }
+}

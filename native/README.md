@@ -214,8 +214,14 @@ python3 native/scripts/check-native-abi.py --source
 
 ## GPU domain
 
-The `gpu` domain implements headless C++ Vulkan transfers and shader module creation. Product CI builds it into
-all four RIDs. The library loads without a Vulkan driver. Device creation resolves the system
+Product CI builds the `gpu` domain into all four desktop RIDs. This package ships the C++ Vulkan
+and Metal candidates for headless work and presentation. The `desktop-packed` harness pins the
+API and registers the candidate through `CandidateStartup.RegisterPinned()` before opening a
+device. The [Gate 3 receipt](../docs/CROSS-PLATFORM.md#gate-3-receipt) verifies the exact
+package and each loaded runtime against the same tree. Public registration and Windows
+D3D11 remain unchanged through Gate 4.
+
+The library loads without a Vulkan driver. Device creation resolves the system
 loader and requires a Vulkan 1.3 graphics queue, timeline semaphores, synchronization2 and
 host-visible memory. A missing instance-version export is treated as a Vulkan 1.0 loader.
 An error returned by that export carries the original function name and result. A caller can pass a name or a synchronous selection callback. The managed
@@ -438,10 +444,13 @@ at the boundary, including when the boundary discards an acquired image with no 
 The [dispatch-only Vulkan window-system probe](../.github/workflows/vulkan-window-system-probe.yml) checks
 Xlib/Xvfb and native Wayland through Weston nested under Xvfb on hosted Linux x64 and arm64. It checks pinned lavapipe and
 SwiftShader profiles on hosted Windows. Select `vulkan-window-system-probe` in the `legs` input to `cross-platform-gpu.yml`.
-Probe dispatches use an independent concurrency group. Linux installs from a fixed Ubuntu snapshot and
-checks the loader, lavapipe, validation layer and manifest digests for its architecture.
-The x64 runner uses the snapshot's `amd64v3` index and reinstalls the pinned Vulkan runtime packages to
-replace any same-version packages on the image.
+Probe dispatches use an independent concurrency group. The Linux window jobs install SDL3, X11, Weston,
+Xvfb, xauth, CMake and Ninja from the runner's configured archives. This keeps development dependencies
+such as the D-Bus headers compatible with the image's installed libraries. Both architectures then
+reinstall the exact Vulkan loader, development package, lavapipe and validation layer versions from the
+fixed Ubuntu snapshot. The x64 runner selects the `amd64v3` index even when the image already supplies
+the same loader version. The loader, lavapipe, validation layer and manifest digests must match the
+architecture's SHA-256 list.
 Each session runs the standalone WSI probe and the engine frame probe in separate processes.
 The standalone probe records the selected WSI extension, adapter and queues, acquire/present results,
 matching completion and validation sink evidence. The engine probe calls the windowed native export
@@ -2088,9 +2097,10 @@ audits every compile operation in Ninja's shipping dependency closure and record
 commands and linked library digests. The build records the vendored and generated paths from
 those translation units and their compiler-recorded headers. Staging checks the build digests
 and records them beside the stripped library digest and the notice input inventory.
-Pack verifies all tracked native inputs against the committed blobs and
-refuses untracked files outside known build output directories. It uses the `native/` tree as its
-reuse key so managed-only changes outside `native/` can reuse the complete stage.
+Pack verifies all tracked native inputs against the committed blobs and refuses untracked files
+outside known build output directories. The managed output directories are `bin/` and `obj/`
+beside each C# project in the committed `native/` tree. Pack uses that tree as its reuse key, so
+managed-only changes outside `native/` can reuse the complete stage.
 
 The complete stage assembles `THIRD-PARTY-NOTICES.txt` from the selected domains and each RID's
 qualified inputs. A compiled component and any matched bundled notice group must have a notice

@@ -245,22 +245,11 @@ sealed class MetalWindow : IDisposable
         if (!condition) throw new InvalidOperationException(message);
     }
 
-    internal int FinishClose()
+    internal int FinishClose() => CocoaOwnerClose.Finish(App, () =>
     {
-        if (App.IsDisposed) return 0;
-        int attempts = 0;
-        Until(() =>
-        {
-            ++attempts;
-            try { App.Dispose(); }
-            catch (MetalPresentationException refusal) when (Candidate && refusal.Reason == MetalPresentationRefusal.CloseInconclusive)
-            {
-                return false;
-            }
-            return true;
-        }, "finish closing on the AppKit owner");
-        return attempts;
-    }
+        App.SilkWindow.DoEvents();
+        CocoaWindowWitness.Pump();
+    });
 
     public void Dispose()
     {

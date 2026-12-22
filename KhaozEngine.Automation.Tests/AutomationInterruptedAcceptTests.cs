@@ -56,7 +56,7 @@ public class AutomationInterruptedAcceptTests
     {
         var failure = new InvalidOperationException("injected dispatch failure");
         var log = new Reports();
-        using var listener = Listen(static socket => socket.AcceptTcpClient(), log,
+        using var listener = Listen(static (socket, stopping) => socket.AcceptTcpClientAsync(stopping), log,
             request => request.Id == 1
                 ? Task.FromException<AutomationReply>(failure)
                 : Reply(request));
@@ -73,15 +73,17 @@ public class AutomationInterruptedAcceptTests
     }
 
     [Fact]
+    [Trait("Issue", "2221")]
     public async Task DisposeUnblocksPendingAcceptAndClosesClientsWithoutReportingAFault()
     {
         var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         int attempts = 0;
         var log = new Reports();
-        using var listener = Listen(socket =>
+        using var listener = Listen((socket, stopping) =>
         {
+            ValueTask<TcpClient> accept = socket.AcceptTcpClientAsync(stopping);
             if (Interlocked.Increment(ref attempts) == 2) pending.TrySetResult();
-            return socket.AcceptTcpClient();
+            return accept;
         }, log);
         using var connection = new WireClient(listener.Port);
         await connection.AssertReply(1);
@@ -93,6 +95,9 @@ public class AutomationInterruptedAcceptTests
         Assert.Null(await connection.ReadLine());
         Assert.Equal(2, Volatile.Read(ref attempts));
         Assert.Empty(log.Items);
+        using var late = new TcpClient();
+        var refused = Assert.Throws<SocketException>(() => late.Connect(IPAddress.Loopback, listener.Port));
+        Assert.Equal(SocketError.ConnectionRefused, refused.SocketErrorCode);
     }
 
     [Fact]
@@ -158,7 +163,7 @@ public class AutomationInterruptedAcceptTests
     }
 
     static AutomationListener Listen(
-        Func<TcpListener, TcpClient> accept, Reports log,
+        Func<TcpListener, CancellationToken, ValueTask<TcpClient>> accept, Reports log,
         Func<AutomationRequest, Task<AutomationReply>>? dispatch = null) =>
         new(new AutomationOptions(true, "")
         {
@@ -201,17 +206,17 @@ public class AutomationInterruptedAcceptTests
         public Task Resumed => _resumed.Task;
         public int Attempts => Volatile.Read(ref _attempts);
 
-        public TcpClient Accept(TcpListener listener)
+        public async ValueTask<TcpClient> Accept(TcpListener listener, CancellationToken stopping)
         {
             int attempt = Interlocked.Increment(ref _attempts);
             if (attempt == failOnAttempt)
             {
                 _entered.TrySetResult();
-                _release.Task.GetAwaiter().GetResult();
+                await _release.Task;
                 throw failure;
             }
             if (attempt > failOnAttempt) _resumed.TrySetResult();
-            return listener.AcceptTcpClient();
+            return await listener.AcceptTcpClientAsync(stopping);
         }
 
         public void Deliver() => _release.TrySetResult();

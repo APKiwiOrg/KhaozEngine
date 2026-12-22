@@ -15,7 +15,7 @@ namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
 
 public sealed partial class CandidateTests
 {
-    enum WindowFrameFixture : uint { Rendering = 4, HeldAcquire = 5, DetachAllocationFailure = 6 }
+    enum WindowFrameFixture : uint { Rendering = 4, HeldAcquire = 5, DetachAllocationFailure = 6, MixedSoftwareAdapters = 7 }
 
     [NativeFact]
     [Trait("VulkanFixture", "Window")]

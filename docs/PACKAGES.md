@@ -46,7 +46,7 @@ GPU-free building blocks almost every other package sits on.
 | [KhaozEngine.Diagnostics](../KhaozEngine.Diagnostics/README.md) | Captures logs, crash reports, runtime telemetry, and connection health, with bounded log history and report redaction. | None | Every umbrella |
 | [KhaozEngine.App](../KhaozEngine.App/README.md) | Provides application metadata, data paths, service registration, localization, clean restarts, and single-instance control. | Diagnostics, Platform | Every umbrella |
 | [KhaozEngine.Platform](../KhaozEngine.Platform/README.md) | Connects games to native clipboards, application icons, Windows taskbar identity, developer consoles, and process control. | None | Every umbrella |
-| [KhaozEngine.Native](../native/README.md) | Shared managed interop and native runtime. Vendored feeds need the matching nupkg with all four desktop RID payloads alongside the dependent packages. | None | Game2D, Game3D |
+| [KhaozEngine.Native](../native/README.md) | Shared interop and four desktop runtimes, including the C++ Vulkan and Metal candidates. Vendor the matching nupkg with its dependents. [Packed qualification and Gate 3](CROSS-PLATFORM.md#gate-3-receipt) | None | Game2D, Game3D |
 | [KhaozEngine.Serialization](../KhaozEngine.Serialization/README.md) | Shares tolerant JSON readers and consistent serializer defaults for configuration, persistence, and entity data. | None | Every umbrella |
 | [KhaozEngine.Persistence](../KhaozEngine.Persistence/README.md) | Stores settings and saves with atomic writes, tamper detection, backups, migration, recovery, and queued batch logging. | Diagnostics, App, Serialization | Every umbrella |
 | [KhaozEngine.Content](../KhaozEngine.Content/README.md) | Loads JSON configuration, validates schemas, and enforces content schemas during consumer builds. | Diagnostics, Serialization, Primitives (+ JsonSchema.Net) | Every umbrella |
@@ -62,9 +62,9 @@ The graphics seam, the three engine-owned backends and the window that drives th
 | Package | What it gives you | Depends on | Carried by |
 |---|---|---|---|
 | [KhaozEngine.Gpu](../KhaozEngine.Gpu/README.md) | Graphics backend selection, device interfaces, resource retirement, compute dispatch, shader validation and diagnostics for renderers. | Diagnostics, Primitives (+ Vortice.Direct3D11) | Game2D, Game3D |
-| [KhaozEngine.Gpu.Metal](../KhaozEngine.Gpu.Metal/README.md) | Metal graphics and compute rendering on macOS, with device selection and frame capture. | Gpu, Diagnostics, Native | Game2D, Game3D |
+| [KhaozEngine.Gpu.Metal](../KhaozEngine.Gpu.Metal/README.md) | Metal graphics and compute on macOS. Stock Objective-C provider and an explicitly selected C++ candidate. | Gpu, Diagnostics, Native | Game2D, Game3D |
 | [KhaozEngine.Gpu.D3D11](../KhaozEngine.Gpu.D3D11/README.md) | Direct3D 11 graphics and compute rendering on Windows, with adapter selection, DXBC caching, driver diagnostics and completion fences. | Gpu, Diagnostics (+ Vortice) | Game2D, Game3D |
-| [KhaozEngine.Gpu.Vulkan](../KhaozEngine.Gpu.Vulkan/README.md) | Vulkan graphics and compute rendering on Linux and Windows, with device selection, validation controls and pipeline caching. | Gpu, Diagnostics, Native (+ Silk.NET.Vulkan) | Game2D, Game3D |
+| [KhaozEngine.Gpu.Vulkan](../KhaozEngine.Gpu.Vulkan/README.md) | Vulkan graphics and compute on Linux and Windows. Stock managed provider and an explicitly selected C++ candidate. Windows retains D3D11 through Gate 4. | Gpu, Diagnostics, Native (+ Silk.NET.Vulkan) | Game2D, Game3D |
 | [KhaozEngine.Windowing](../KhaozEngine.Windowing/README.md) | Desktop windows, frame pacing, DPI-aware viewports, input, gestures and rebindable actions. | Gpu, Native, Platform, Primitives | Game2D, Game3D |
 
 ## Rendering, audio and GUI

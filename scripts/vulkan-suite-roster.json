@@ -930,6 +930,7 @@
       "assembly": "KhaozEngine.Render.Tests",
       "reason": "Set KE_NATIVE_TESTS=1 to run native tests.",
       "methods": [
+        "KhaozEngine.Tests.Gpu.QualificationStartupTests.PinnedStartupReportsMissingPresentationHandles",
         "KhaozEngine.Tests.Render2D.ImageDecodeParityTests.BoundedDecodeMatchesManagedAtTheDeclaredAllowance",
         "KhaozEngine.Tests.Render2D.ImageDecodeParityTests.BoundedHeaderRejectionDoesNotEnterTheNativePixelPath",
         "KhaozEngine.Tests.Render2D.ImageDecodeParityTests.ComposedStartupIconAndWorkerDecodeShareTheFrozenProvider",
@@ -988,7 +989,8 @@
         "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateTraceIncludesTheSplitRecordingBegunDuringPresent",
         "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateTraceRejectsAMalformedArmBeforePresent",
         "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateTraceStartsAndStopsAfterPresent",
-        "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.ControlCopiesThePresentedFrame"
+        "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.ControlCopiesThePresentedFrame",
+        "KhaozEngine.Tests.Gpu.QualificationStartupTests.PinnedCandidateStartsOnTheBorrowedCocoaWindow"
       ]
     }
   ],

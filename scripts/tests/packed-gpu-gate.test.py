@@ -13,7 +13,7 @@ import unittest
 from unittest.mock import patch
 
 SCRIPTS = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(SCRIPTS))
+sys.path[:0] = [str(SCRIPTS), str(SCRIPTS.parent / "native/probes/window-system")]
 from packed_gpu_gate import collect, required_rows
 from packed_gpu_gate_campaign import Campaign, KIT
 from packed_gpu_refusals import refusal
@@ -24,6 +24,7 @@ from packed_gpu_gate_cocoa import callback, observation
 from packed_gpu_gate_physical import COCOA, Physical, cocoa_captures
 from packed_gpu_gate_suites import portability, vulkan
 from native_stage import abi_version
+from test_compare_receipts import receipt as vulkan_receipt
 from vulkan_suite_lifecycle import EXPECTED_VALIDATION_ERROR
 
 SOURCE = dict(commit="a" * 40, tree="b" * 40, native_inputs="c" * 40)
@@ -620,22 +621,33 @@ class ReceiptTests(unittest.TestCase):
                 self.refused(key, reason)
 
     def test_gate_three_takes_physical_receipts_from_the_silk_host_only(self):
-        for provider in ("cpp", "managed"):
-            key = f"physical/{provider}-retina-resize"
-            control = observation("retina-resize", IMAGE, provider)
-            for case, reason, change in (
-                    ("no host", "WINDOW_HOST", lambda r: r.pop("windowHost")),
-                    ("other host", "WINDOW_HOST", lambda r: r.update(observation("retina-resize", IMAGE, provider, host="sdl"))),
-                    ("no route", "WINDOW_ROUTE", lambda r: r.pop("windowRoute")),
-                    ("other route", "WINDOW_ROUTE", lambda r: r.update(windowRoute="platform-window"))):
-                with self.subTest(provider=provider, case=case):
-                    self.record(provider, "retina-resize", control)
-                    self.passed()
-                    changed = deepcopy(control)
-                    change(changed)
-                    self.record(provider, "retina-resize", changed)
-                    self.refused(key, reason)
-            self.record(provider, "retina-resize", control)
+        windows = self.identity["libraries"]["win-x64"] = dict(sha256="7" * 64, abi=1, rid="win-x64")
+
+        def cocoa(provider, host):
+            return observation("retina-resize", IMAGE, provider, host=host)
+
+        def vulkan(provider, host):
+            row = vulkan_receipt(provider, host)
+            row["instanceFeatures"]["surfaceExtension"] = "VK_KHR_win32_surface"
+            return dict(row, windowKind="Win32", driverId=4, frames=[], loadedNative=windows, abi=windows["abi"],
+                        deviceLoss=None, cleanupError=None)
+
+        for scenario, receipt in (("retina-resize", cocoa), ("win-x64-Win32", vulkan)):
+            for provider in ("cpp", "managed"):
+                control = receipt(provider, "silk")
+                for case, reason, change in (
+                        ("no host", "WINDOW_HOST", lambda r: r.pop("windowHost")),
+                        ("other host", "WINDOW_HOST", lambda r: r.update(receipt(provider, "sdl"))),
+                        ("no route", "WINDOW_ROUTE", lambda r: r.pop("windowRoute")),
+                        ("other route", "WINDOW_ROUTE", lambda r: r.update(windowRoute="platform-window"))):
+                    with self.subTest(scenario=scenario, provider=provider, case=case):
+                        self.record(provider, scenario, control)
+                        self.passed()
+                        changed = deepcopy(control)
+                        change(changed)
+                        self.record(provider, scenario, changed)
+                        self.refused(f"physical/{provider}-{scenario}", reason)
+                self.record(provider, scenario, control)
 
     def captures(self, image, change=lambda name, receipt: None):
         folder = self.root / "captures"

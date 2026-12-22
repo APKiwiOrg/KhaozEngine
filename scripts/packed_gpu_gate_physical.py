@@ -224,6 +224,7 @@ def physical_vulkan(name, receipt, libraries):
             and not list(WSI_CHECK["check_features"](receipt, kind))
             and all(WSI_CHECK["digest"](receipt[key], 32) for key in ("deviceUuid", "driverUuid"))
             and receipt["driverId"] not in (10, 13) and receipt["driverVersion"] > 0, "PHYSICAL_WSI")
+    check_window_host(receipt, "silk", provider)
     return dict(platform=rid, provider=provider, outcome="passed", tier="physical sync", device=None, driver=None,
                 gap="Private hardware identifiers withheld. Manual DPI and monitor changes are separate observations.")
 

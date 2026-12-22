@@ -1505,6 +1505,7 @@ through retirement. ID zero is valid and a reopened window starts a new sequence
 Optional Vulkan physical smoke keys combine the provider,
 RID and window kind, for example `cpp-win-x64-Win32` or `managed-linux-arm64-Wayland`.
 Keep physical monitor and DPI observations separate from the hosted profiles. If the source,
+They come from the Silk window host as well. The other host gives `WINDOW_HOST`.
 package or loaded native image changes, repeat the named observation against the final bytes.
 Never upload this index or the physical receipts.
 

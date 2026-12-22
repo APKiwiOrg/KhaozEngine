@@ -1661,6 +1661,11 @@ are case-insensitive and trimmed. `false`, `no` and `off` also disable validatio
 enable the `1` level. An unrecognized value warns and leaves validation off. A missing validation layer warns
 and allows creation without it. Install `vulkan-validationlayers` on Linux or the Vulkan SDK elsewhere.
 
+The C++ candidate chains the `VK_KHR_portability_subset` structures on MoltenVK. A validation layer that does not
+know the extension, such as Homebrew's 1.4.370, rejects them. The candidate reports those two messages as
+warnings, so they do not raise the error count or latch `strict`. It matches the exact VUID and the rejected
+structure type. The same VUID for any other structure is still an error.
+
 When `CI=true` (case-insensitive) or `CI=1`, every requested validation rung requires a debug-utils
 messenger. A missing messenger refuses instance creation with `VulkanValidationException`, reason
 `MessengerUnavailable`, and `Site=vkCreateDebugUtilsMessengerEXT`. This applies to strict and sync jobs,

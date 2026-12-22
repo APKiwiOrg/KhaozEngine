@@ -1136,7 +1136,8 @@ LDR, and leaves outlines to the resolve. The two display-size chain images live 
 because a later view of the same frame can replace the scene targets. They leave when the history is
 replaced or released, since the chain's sets name its images. A grade or distortion set also names
 an image from outside the history, so it leaves as soon as a resolving view runs without that
-filter.
+filter. A distortion set also leaves when a quality change replaces its field, whichever history slot
+it serves.
 
 The first view of a frame with `QUALITY_TEMPORAL_RESOLVE` resolves. Native supports Display detail with
 a fused or split entry, one sample and no counts request. The split entry writes five color
@@ -2274,12 +2275,13 @@ domains are selected.
 The required GPU roster is independent of CTest registration. Both ABI and driver groups
 must contain cases, and their filters are case-sensitive. Driver-free jobs require the `gpu.Abi.` cases,
 and the staged Vulkan job requires the `gpu.Device.` and `gpu.Wait.` cases.
-When `render` is selected, driver-free jobs require `render.Abi.Descriptors`, and the staged and
-sanitized Vulkan driver jobs require `render.Device.Lifetime`, `render.Device.FramePacket`,
-`render.Device.Loss` and `render.Device.Gfx`. The managed GPU candidate job also requires the Render3D
-packet digest round trip against the staged native library with the regular Vulkan loader.
-The macOS native suite also runs the graphics fixture on Metal as `render.Metal.Gfx`.
-Its isolated process requires an API validation device and treats validation errors as fatal through teardown.
+When `render` is selected, driver-free jobs require every `render.Abi.` and `render.Cpu.` case in
+`render.txt`, and the staged and sanitized Vulkan driver jobs require every `render.Device.` case. A
+tooling test fails when CMake registers a render case that the list lacks. The managed GPU candidate job
+also requires the Render3D packet digest round trip against the staged native library with the regular
+Vulkan loader. The macOS native suite also requires `render.Metal.Assets` and `render.Metal.Gfx`, which
+run the assets and graphics fixtures on Metal.
+Each isolated process requires an API validation device and treats validation errors as fatal through teardown.
 The jobs build every optional domain in `areas.txt` in sorted order and validate the package
 against that same domain set.
 `Package: native` assembles and validates the four parts, checks the nupkg against its inventory

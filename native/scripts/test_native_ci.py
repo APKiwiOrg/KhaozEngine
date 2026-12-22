@@ -324,6 +324,7 @@ class NativeCiTests(unittest.TestCase):
             headless = CTEST_NAMES + [abi, render_abi, render_cpu]
             macos_cases = [
                 "render.Metal.Assets",
+                "render.Metal.Gfx",
                 "gpu.Metal.MetalFramebufferDescriptionMatchesPipelineCompatibility",
                 "gpu.Metal.MetalFramebufferDescriptionRefusesInvalidInputs",
             ]
@@ -336,6 +337,13 @@ class NativeCiTests(unittest.TestCase):
                     CHECK_RESULTS(incomplete, "ctest", "gpu;render", native, rid="osx-arm64")
             self.assertEqual(CHECK_RESULTS(results("ctest", headless), "ctest", "gpu;render", native,
                                            rid="linux-x64"), len(headless))
+
+    def test_every_registered_render_case_is_required(self):
+        native = SCRIPTS.parent
+        registration = (native / "src/render/CMakeLists.txt").read_text(encoding="utf-8")
+        registered = set(re.findall(r"khaoz_add_doctest\((render\.[\w.]+)", registration))
+        abi, driver = REQUIRED_TEST_GATE["ctest_groups"]("render", native)
+        self.assertEqual(registered, abi | driver | REQUIRED_TEST_GATE["METAL_RENDER_TESTS"])
 
     def test_sanitized_driver_step_keeps_leaks_on_and_requires_every_driver_case(self):
         gpu_cases = [line for line in (SCRIPTS.parent / "ci/required-ctest/gpu.txt").read_text().splitlines()
@@ -526,7 +534,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             *(
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
                 f'ResolveSetsLeaveWithTheImagesTheyName(change: "{change}")'
-                for change in ("outline", "outlined resolve", "scene format", "distortion")
+                for change in ("outline", "outlined resolve", "scene format", "distortion", "distortion quality")
             ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."

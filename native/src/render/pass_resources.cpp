@@ -8,6 +8,9 @@ namespace khaoz::render {
 namespace {
 
 constexpr auto image_name = [](const auto& image) -> std::string_view { return image->name; };
+constexpr auto binds = [](const auto& set, uint64_t resource) {
+    return std::ranges::find(set.bindings, resource, &gfx::resource_binding::resource) != set.bindings.end();
+};
 
 } // namespace
 
@@ -37,9 +40,7 @@ void pass_resources::release_image(std::string_view name) {
     if (entry == images_.end())
         return;
     const auto image = (*entry)->texture.borrow().id();
-    std::erase_if(sets_, [image](const auto& set) {
-        return std::ranges::find(set->bindings, image, &gfx::resource_binding::resource) != set->bindings.end();
-    });
+    std::erase_if(sets_, [image](const auto& set) { return binds(*set, image); });
     std::erase_if(framebuffers_, [image](const auto& framebuffer) {
         return framebuffer->depth.id() == image ||
                std::ranges::find(framebuffer->colors, image, &gfx::texture_handle::id) != framebuffer->colors.end();
@@ -52,9 +53,11 @@ void pass_resources::release_sets(std::string_view name) {
 }
 
 void pass_resources::release_sets_without(uint64_t resource) {
-    std::erase_if(sets_, [resource](const auto& set) {
-        return std::ranges::find(set->bindings, resource, &gfx::resource_binding::resource) == set->bindings.end();
-    });
+    std::erase_if(sets_, [resource](const auto& set) { return !binds(*set, resource); });
+}
+
+void pass_resources::release_sets_without(std::string_view name, uint64_t resource) {
+    std::erase_if(sets_, [=](const auto& set) { return set->name == name && !binds(*set, resource); });
 }
 
 gfx::framebuffer_handle pass_resources::framebuffer(std::span<const gfx::texture_handle> colors,

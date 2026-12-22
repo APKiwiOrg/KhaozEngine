@@ -144,6 +144,7 @@ public sealed partial class NativeScreenEffectsFaultTests
     [InlineData("outlined resolve")]
     [InlineData("scene format")]
     [InlineData("distortion")]
+    [InlineData("distortion quality")]
     public void ResolveSetsLeaveWithTheImagesTheyName(string change)
     {
         using var gpu = NativeRendererParityTests.OpenCandidate();
@@ -157,13 +158,15 @@ public sealed partial class NativeScreenEffectsFaultTests
         // The motion view keeps the scene targets of a frame that stops resolving.
         scene.DebugView = SceneDebugView.MotionVectors;
         scene.Post.Outline = change != "outline";
+        bool quality = change == "distortion quality";
         var stage = NativeRendererResolveTests.Stage(scene);
         int frame = 0;
 
         var before = Settle(changed: false);
-        Settle(changed: true);
+        var during = Settle(changed: true);
         var after = Settle(changed: false);
         Assert.Equal(before.Images, after.Images);
+        if (quality) Assert.Equal(before.Images, during.Images);
         if (change == "outline") Assert.Equal(before.DescriptorSets, after.DescriptorSets);
         rig.Close();
 
@@ -174,10 +177,12 @@ public sealed partial class NativeScreenEffectsFaultTests
             if (change == "outlined resolve")
                 scene.Post.Quality.AntiAliasing = changed ? AntiAliasing.Temporal : AntiAliasing.Off;
             // The odd stretch restarts the next one on the other history slot, where an old set could survive.
-            for (int end = frame + (changed ? 5 : 4); frame < end; frame++)
+            // One frame of the other quality leaves the second slot on the set of the replaced field.
+            for (int end = frame + (!changed ? 4 : quality ? 1 : 5); frame < end; frame++)
                 rig.Record(_ =>
                 {
                     stage(frame);
+                    if (quality) Lens(changed ? DistortionQuality.Reduced : DistortionQuality.Full)(scene);
                     if (change == "distortion" && changed) Lens(DistortionQuality.Full)(scene);
                 });
             return rig.Live();

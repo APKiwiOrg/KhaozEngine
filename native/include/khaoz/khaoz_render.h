@@ -891,7 +891,7 @@ typedef struct khaoz_render_grade_failure {
 } khaoz_render_grade_failure;
 
 /* Optional creation failure from a successful record that fell back to the ordinary opaque output. */
-/* The temporal diagnostics of that record compare zero ambient occlusion settings. */
+/* A first view then compares zero ambient occlusion settings. A later view keeps what the first compared. */
 typedef struct khaoz_render_ambient_occlusion_failure {
     khaoz_status status;
     uint32_t reason;     /* RECORD_GPU_FAILURE, or the program lookup's khaoz_render_reason. */
@@ -901,8 +901,10 @@ typedef struct khaoz_render_ambient_occlusion_failure {
 typedef struct khaoz_render_record_results {
     uint32_t recorded_pass_count;
     uint32_t recorded_draw_count;
-    uint32_t scene_draw_count;           /* Rigid geometry, decals, ambient occlusion, background and display lines. */
-    uint32_t drawn_rigid_instance_count; /* Instances submitted to indexed draws. */
+    /* Rigid geometry, decals, ambient occlusion, background, display lines, and the outline and resolve draws */
+    /* of a temporal resolve. */
+    uint32_t scene_draw_count;
+    uint32_t drawn_rigid_instance_count;   /* Instances submitted to indexed draws. */
     uint32_t visible_rigid_instance_count; /* Main-pass visibility includes retained stale keys. */
     uint32_t culled_rigid_instance_count;
     uint32_t shadow_only_rigid_instance_count;
@@ -1061,6 +1063,9 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_prepare(khaoz_renderer_token rend
 
 /* Diagnostics copy of a shader-layout image from the last successful prepare. A null destination with zero */
 /* capacity queries the byte count. An absent image has size zero. Image layouts follow the shaders. */
+/* A record whose ambient occlusion request the device refuses changes the published images until the next */
+/* prepare: AMBIENT_OCCLUSION is absent, and the motion and TEMPORAL_RESOLVE images are those of the frame */
+/* without the request. A record that replaces the history changes none, although its uploads differ. */
 /* PACKED_IMAGE_KIND, PACKED_IMAGE_CAPACITY and FRAME_NOT_PREPARED set renderer and device. */
 /* They carry the requested kind in descriptor_value. PACKED_IMAGE_CAPACITY sets expected to the required */
 /* bytes and actual to the supplied capacity (zero for null), and still returns the image size. */

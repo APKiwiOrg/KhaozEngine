@@ -343,6 +343,11 @@ TEST_CASE("WarmKeyedFramesReuseMotionEntries" * doctest::test_suite("RenderFrame
     rows[3].transform[12] = 7.0F;
     packet.rigid = std::as_bytes(std::span{rows});
     packet.results.rigid_instance_count = 4;
+    SUBCASE("without ambient occlusion") {}
+    SUBCASE("with a second pack for refused ambient occlusion") {
+        packet.temporal.ao_radius = packet.temporal.ao_strength = 0.5F;
+        packet.ambient_occlusion.radius = packet.ambient_occlusion.strength = 0.5F;
+    }
     const auto record = [&] {
         ++packet.view.frame_index;
         frames.prepare(packet, KHAOZ_GPU_BACKEND_VULKAN);

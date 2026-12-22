@@ -488,6 +488,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - New renderer performance units require the bundled recipe shader hashes and compiled control work identities
   in their authorizations. The recipe identity includes the embedded Render2D, Render3D and renderer tooling
   bundles. Archived GLSL-era baselines remain verifiable offline with their original identities.
+- Fixed `AutomationHost.Dispose` hanging on macOS 27.3 while its listener waited for a connection. The listener
+  now accepts with a cancellable call that disposal cancels before it stops the listener. (Closes #2221)
 
 ## 24.11.0
 

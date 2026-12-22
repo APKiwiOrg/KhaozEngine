@@ -354,20 +354,21 @@ def check_tooling_and_census_routes(matcher, rules):
     assert 'python3 -B scripts/tests/ci-product-build.test.py --matcher obj/ci-workflows/' in stage
     assert 'python3 -B scripts/tests/packed-gpu-sizes.test.py' in stage
     assert 'python3 -B scripts/tests/packed-gpu-gate.test.py' in stage
+    assert 'python3 -B scripts/tests/packed-gpu-gate-roster.test.py' in stage
     if command.findall(stage) != expected:
         problems.append('Test: tooling must execute the eighteen legacy fixture commands in order')
 
     for path in (
         'scripts/ci-prior-gate.sh', 'scripts/hooks/file-change-guard.pl', '.githooks/pre-push',
         '.claude/settings.json', '.codex/hooks.json', 'AGENTS.md', 'CLAUDE.md',
-        '.github/workflows/tooling-validation.yml', '.github/workflows/ci.yml',
+        *(path.relative_to(ROOT).as_posix() for path in (ROOT / '.github/workflows').glob('*.yml')),
         'KhaozEngine.Showcase/KhaozEngine.Showcase.csproj',
         'KhaozEngine.Catalog.Tests/KhaozEngine.Catalog.Tests.csproj', 'test-shared/AllocationMeasurement.props',
         'scripts/packed-showcase/ShowcaseQualification.cs', 'scripts/run-packed-gpu-showcase.py',
         'scripts/packed_gpu_showcase_build.py', 'scripts/packed_gpu_showcase_receipt.py',
-        'scripts/tests/packed-gpu-showcase.test.py', '.github/workflows/showcase-packed-win-x64.yml',
+        'scripts/tests/packed-gpu-showcase.test.py',
         'scripts/PackedGoldenTestIdentity.cs', 'scripts/run-packed-gpu-goldens.py',
-        'scripts/tests/packed-gpu-goldens.test.py', '.github/workflows/windows-packed-vulkan-goldens.yml',
+        'scripts/tests/packed-gpu-goldens.test.py',
         'scripts/packed_gpu_sizes.py', 'scripts/run-packed-gpu-sizes.py', 'scripts/packed-gpu-sizes.schema.json',
         'scripts/packed_gpu_refusals.py', 'scripts/packed_gpu_startup.py', 'scripts/tests/packed_gpu_gate_cells.py',
         'scripts/tests/packed_gpu_gate_cocoa.py', 'scripts/tests/packed_gpu_gate_campaign.py',
@@ -375,8 +376,10 @@ def check_tooling_and_census_routes(matcher, rules):
         'scripts/packed_gpu_gate.py', 'scripts/packed_gpu_gate_host.py', 'scripts/packed_gpu_gate_routes.py',
         'scripts/packed_gpu_gate_physical.py', 'scripts/packed_gpu_gate_suites.py', 'scripts/packed_gpu_gate_distribution.py',
         'scripts/run-packed-gpu-gate.py', 'scripts/tests/packed-gpu-gate.test.py',
-        'scripts/tests/packed-gpu-sizes.test.py', '.github/workflows/desktop-packed-qualification.yml',
-        '.github/workflows/gpu-packed-cell.yml',
+        'scripts/tests/packed-gpu-sizes.test.py',
+        'scripts/tests/packed-gpu-gate-roster.test.py', 'scripts/tests/packed_gpu_gate_workflows.py',
+        'scripts/gpu-test-shards.py', 'scripts/ci_product_pr_routes.py', 'scripts/ci-product-build.py',
+        'scripts/ci-product-physics-stage.sh', 'native/ci/build-recipe.json', 'native/scripts/native_build_recipe.py',
     ):
         full, segments, _ = matcher.select(rules, [path])
         if not (full or 'tooling' in segments):

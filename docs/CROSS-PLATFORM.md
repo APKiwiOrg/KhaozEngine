@@ -1301,6 +1301,18 @@ are retained. A new commit needs a fresh set.
 | `vulkan-window-system-probe` | Require both providers on all six profiles with verified stages and present fences. |
 | `desktop-packed` | Supply `productCiRunId` and `productCiAttempt`. Keep the complete feed, eight headless publishes, [isolated startup refusals](#packed-startup-refusals), seven window cells, sizes, Windows golden receipt and launchable player. |
 
+The required rows name their jobs, steps, archives and some runners exactly, in
+[`packed_gpu_gate_routes.py`](../scripts/packed_gpu_gate_routes.py). The offline
+[roster test](../scripts/tests/packed-gpu-gate-roster.test.py) runs with the Product CI tooling tests.
+It works out from the workflow files which jobs each of the seven dispatches runs, then compares every
+row with the jobs of its own route. A step or upload whose condition is false on that route does not
+count. A workflow construct it cannot read fails with the file and the construct.
+
+When a job, step, archive or runner that a row names changes, change three things in one commit: the
+workflow, the row and the [campaign fixture](../scripts/tests/packed_gpu_gate_campaign.py). A step
+whose outputs decide which jobs run also belongs in the test's `PLANNED` table and must work offline.
+Only a hosted set can show that an upload found its files.
+
 Run the [local collector](../scripts/run-packed-gpu-gate.py) in the frozen checkout with
 authenticated GitHub CLI access. Replace each capitalized argument with its run ID or private
 file path. Keep both files outside the repository.

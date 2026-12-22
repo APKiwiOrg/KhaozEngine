@@ -4,7 +4,6 @@ from copy import deepcopy
 import hashlib
 import json
 from pathlib import Path
-import re
 import runpy
 import shutil
 import sys
@@ -28,13 +27,6 @@ from vulkan_suite_lifecycle import EXPECTED_VALIDATION_ERROR
 SOURCE = dict(commit="a" * 40, tree="b" * 40, native_inputs="c" * 40)
 PACKAGE = dict(id="KhaozEngine.Native", version="1.0.0", sha256="d" * 64)
 IMAGE = dict(sha256="e" * 64, abi=1, rid="osx-arm64")
-
-
-class RosterTests(unittest.TestCase):
-    def test_every_required_step_is_named_in_a_workflow(self):
-        workflows = "\n".join(path.read_text() for path in (SCRIPTS.parent / ".github/workflows").glob("*.yml"))
-        named = {name.strip("'\"") for name in re.findall(r"^ +- name: (.+)$", workflows, re.M)}
-        self.assertEqual(set(), {step for row in required_rows() for step in row.steps} - named)
 
 
 class ReceiptTests(unittest.TestCase):

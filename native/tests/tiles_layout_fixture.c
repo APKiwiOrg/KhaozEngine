@@ -301,6 +301,11 @@ CHECK_OFFSET(khaoz_tiles_map_counts, keys_required, 8);
 CHECK_OFFSET(khaoz_tiles_map_counts, flags_written, 12);
 CHECK_OFFSET(khaoz_tiles_map_counts, flags_required, 16);
 
+_Static_assert(KHAOZ_TILES_DIRECTION_WEST == 0 && KHAOZ_TILES_DIRECTION_EAST == 1 && KHAOZ_TILES_DIRECTION_SOUTH == 2 &&
+                   KHAOZ_TILES_DIRECTION_NORTH == 3 && KHAOZ_TILES_DIRECTION_SOUTHWEST == 4 &&
+                   KHAOZ_TILES_DIRECTION_SOUTHEAST == 5 && KHAOZ_TILES_DIRECTION_NORTHWEST == 6 &&
+                   KHAOZ_TILES_DIRECTION_NORTHEAST == 7,
+               "direction tags");
 _Static_assert(KHAOZ_TILES_CORNER_LEGACY == 0 && KHAOZ_TILES_CORNER_STRICT == 1, "corner modes");
 _Static_assert(KHAOZ_TILES_CORNER_MISSING == 0 && KHAOZ_TILES_CORNER_KNOWN_UNLOADED == 1 &&
                    KHAOZ_TILES_CORNER_AVAILABLE == 2,

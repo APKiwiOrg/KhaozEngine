@@ -5,6 +5,7 @@
 #include "tiles_inventory.hpp"
 #include "tiles_manifest_frame.hpp"
 #include "tiles_map_fixture.hpp"
+#include "tiles_map_payload.hpp"
 #include "tiles_product_fixture.hpp"
 #include "worlddata/tiles/product_read.hpp"
 
@@ -80,35 +81,6 @@ class map_document {
 } // namespace
 
 namespace khaoz::worlddata::tiles::trace {
-namespace {
-
-std::vector<region_coord> read_regions(row_reader& input) {
-    std::vector<region_coord> regions;
-    for (auto count = input.word(); count != 0; --count) {
-        const auto rx = integer(input);
-        regions.push_back({rx, integer(input)});
-    }
-    return regions;
-}
-
-map_input read_patch(row_reader& input, std::int32_t planes) {
-    map_input patch{{}, {}, planes};
-    for (const auto region : read_regions(input))
-        patch.rows.push_back({region, std::nullopt});
-    for (auto count = input.word(); count != 0; --count) {
-        const auto rx = integer(input), rz = integer(input);
-        flag_list flags(static_cast<std::size_t>(planes) * plane_tiles);
-        for (auto writes = input.word(); writes != 0; --writes) {
-            const auto index = input.word();
-            flags.at(index) = static_cast<std::uint16_t>(input.word());
-        }
-        patch.rows.push_back({{rx, rz}, std::move(flags)});
-    }
-    patch.order = read_regions(input);
-    return patch;
-}
-
-} // namespace
 
 void replay_map(const tile_command& step, row_sink& sink) {
     constexpr std::array<std::string_view, 2> operations{"flags-at", "key-order"};
@@ -119,10 +91,8 @@ void replay_map(const tile_command& step, row_sink& sink) {
 
     const auto planes = integer(input);
     std::vector<tile_coord> reads;
-    for (auto count = input.word(); count != 0; --count) {
-        const auto x = integer(input), z = integer(input);
-        reads.push_back({x, z, integer(input)});
-    }
+    for (auto count = input.word(); count != 0; --count)
+        reads.push_back(read_tile(input));
     // Every version is read after the last publication, so an earlier read has to survive the later ones.
     map_document map;
     test::exported_map exported;

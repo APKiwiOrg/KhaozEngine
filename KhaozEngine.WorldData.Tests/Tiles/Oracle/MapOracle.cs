@@ -10,7 +10,7 @@ internal static class MapOracle
     private const int Size = 64, TileCount = Size * Size;
     private const ushort Blocked = 1;
 
-    private readonly record struct RegionCoord(int Rx, int Rz);
+    internal readonly record struct RegionCoord(int Rx, int Rz);
 
     internal static TileCommand[] Cases() =>
     [
@@ -82,7 +82,7 @@ internal static class MapOracle
         return rows.ToArray();
     }
 
-    private static void Apply(in TileCommand input, ref int at, Dictionary<RegionCoord, ushort[][]> regions, int planeCount)
+    internal static void Apply(in TileCommand input, ref int at, Dictionary<RegionCoord, ushort[][]> regions, int planeCount)
     {
         for (uint left = Next(input, ref at); left != 0; left--) regions.Remove(NextRegion(input, ref at));
         for (uint left = Next(input, ref at); left != 0; left--)
@@ -121,7 +121,7 @@ internal static class MapOracle
         regions.Add(c, planes);
     }
 
-    private static ushort Get(Dictionary<RegionCoord, ushort[][]> regions, int planeCount, int x, int z, int plane)
+    internal static ushort Get(Dictionary<RegionCoord, ushort[][]> regions, int planeCount, int x, int z, int plane)
     {
         if ((uint)plane >= (uint)planeCount) return Blocked;
         if (!regions.TryGetValue(Of(x, z), out ushort[][]? planes)) return Blocked;
@@ -152,7 +152,7 @@ internal static class MapOracle
         return new(rx, (int)Next(input, ref at));
     }
 
-    private static uint Next(in TileCommand input, ref int at)
+    internal static uint Next(in TileCommand input, ref int at)
     {
         uint word = input.Word(at);
         at += sizeof(uint);
@@ -161,18 +161,18 @@ internal static class MapOracle
 
     private static uint[] Tile(int x, int z, int plane) => [(uint)x, (uint)z, (uint)plane];
 
-    private static uint[] Key(int rx, int rz) => [(uint)rx, (uint)rz];
+    internal static uint[] Key(int rx, int rz) => [(uint)rx, (uint)rz];
 
-    private static uint[] Flags(int plane, int z, int x, uint bits) => [(uint)(plane * TileCount + z * Size + x), bits];
+    internal static uint[] Flags(int plane, int z, int x, uint bits) => [(uint)(plane * TileCount + z * Size + x), bits];
 
-    private static uint[] Region(int rx, int rz, params uint[][] flags) => Join([Key(rx, rz), Counted(flags)]);
+    internal static uint[] Region(int rx, int rz, params uint[][] flags) => Join([Key(rx, rz), Counted(flags)]);
 
-    private static uint[] Patch(uint[][] removed, uint[][] regions, uint[][] order) =>
+    internal static uint[] Patch(uint[][] removed, uint[][] regions, uint[][] order) =>
         Join([Counted(removed), Counted(regions), Counted(order)]);
 
-    private static uint[] Counted(uint[][] parts) => Join([[(uint)parts.Length], Join(parts)]);
+    internal static uint[] Counted(uint[][] parts) => Join([[(uint)parts.Length], Join(parts)]);
 
-    private static uint[] Join(uint[][] parts)
+    internal static uint[] Join(uint[][] parts)
     {
         int length = 0;
         for (int i = 0; i < parts.Length; i++) length += parts[i].Length;
@@ -182,9 +182,9 @@ internal static class MapOracle
         return words;
     }
 
-    private static TileCommand Case(uint step, uint operation, int planeCount, uint[][] tiles, params uint[][] patches)
+    internal static TileCommand Case(uint step, uint operation, int planeCount, uint[][] queries, params uint[][] patches)
     {
-        uint[] words = Join([[operation, (uint)planeCount], Counted(tiles), Join(patches)]);
+        uint[] words = Join([[operation, (uint)planeCount], Counted(queries), Join(patches)]);
         byte[] payload = new byte[words.Length * sizeof(uint)];
         for (int i = 0; i < payload.Length; i++)
             payload[i] = (byte)(words[i / sizeof(uint)] >> (8 * (i % sizeof(uint))));

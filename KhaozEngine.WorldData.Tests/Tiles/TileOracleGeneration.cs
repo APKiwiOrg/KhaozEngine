@@ -328,6 +328,22 @@ public sealed class TileOracleGeneration
                     "Or and Clear plane refusals left out, payload indices stay inside the plane count",
                 },
             },
+            movementOracle = new
+            {
+                sources = SourceInventory.Sources.Where(pin => SourceInventory.MovementSources.Contains(pin) ||
+                    SourceInventory.CollisionSources.Contains(pin) ||
+                    pin.Path.EndsWith("/TileCoords.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileLayers.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileRegion.cs", StringComparison.Ordinal))
+                    .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+                substitutions = new[]
+                {
+                    "Command payload -> u32 operation, i32 plane count, counted queries, then the mapOracle patches",
+                    "TileCollisionMap -> the mapOracle dictionary and reads, null map refusals left out",
+                    "TileDirection -> u8, TileCollisionFlags -> raw bits, (dx, dz) and corner tuples -> Offset, OwnCorner and TargetCorner",
+                    "ArgumentOutOfRangeException -> fields 900 and 901, EdgeFlag message left out",
+                },
+            },
             publicationContract = new
             {
                 sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||
@@ -393,6 +409,8 @@ public sealed class TileOracleGeneration
                     liveMesh = "TileMeshParityTests.WholeRegionMeshMatchesTheLiveBuildAcrossItsSeams",
                     mapAdmission = "TileMapParityTests.MapRejectsWorldAndReaderWriterSubstitution",
                     mapCopy = "TileMapParityTests.CopiesKeepTheLiveKeyOrderAndFlagsAfterLaterPatchesAndTeardown",
+                    farWall = "TileMovementParityTests.DestinationWallStopsAnOtherwiseOpenStep",
+                    everyFlag = "TileMovementParityTests.EachFlagNearABodyAnswersAsTheLiveMap",
                 },
                 native = new
                 {
@@ -400,6 +418,7 @@ public sealed class TileOracleGeneration
                     layout = "TilesLayout", refusal = "TilesWire", product = "TilesProductRead",
                     lattice = "TilesLattice", cells = "TilesCells", mesh = "TilesMesh",
                     map = "TilesMapAbi",
+                    movement = "TilesMovement",
                 },
             },
             residencyCanonical = new[] { ResidencyOracle.Canonical(1), ResidencyOracle.Canonical(9) },

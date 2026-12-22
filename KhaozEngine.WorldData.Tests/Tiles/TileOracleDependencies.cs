@@ -37,6 +37,7 @@ internal static class TileOracleDependencies
                 walker.Root(typeof(CellsOracle).FullName!, null);
                 walker.Root(typeof(MeshOracle).FullName!, null);
                 walker.Root(typeof(MapOracle).FullName!, null);
+                walker.Root(typeof(MovementOracle).FullName!, null);
                 walker.Root(typeof(TileOutcomeRows).FullName!, null);
                 walker.Root(typeof(ManifestOracle.Header).FullName!, null);
                 walker.Root(typeof(ManifestOracle.Region).FullName!, null);
@@ -224,6 +225,9 @@ internal static class TileOracleDependencies
                         (MeshCalls.Contains(target) || SharedDtoCalls.Contains(target)))
                         return;
                     if (sourceType == typeof(MapOracle).FullName && AllowedMapCall(target, genericArguments))
+                        return;
+                    if (sourceType == typeof(MovementOracle).FullName && (genericArguments.Length == 0
+                        ? MovementCalls.Contains(target) : AllowedMapCall(target, genericArguments)))
                         return;
                     if (sourceType == typeof(TileOutcomeRows).FullName && genericArguments.Length == 0 && OutcomeCalls.Contains(target))
                         return;
@@ -548,6 +552,15 @@ internal static class TileOracleDependencies
         "System.Collections:System.Collections.Generic.List`1::.ctor()->System.Void",
         "System.Collections:System.Collections.Generic.List`1::Add(KhaozEngine.Tests.WorldData.TileRow)->System.Void",
         "System.Collections:System.Collections.Generic.List`1::ToArray()->KhaozEngine.Tests.WorldData.TileRow[]",
+    };
+
+    private static readonly HashSet<string> MovementCalls = new(StringComparer.Ordinal)
+    {
+        "System.Collections:System.Collections.Generic.Dictionary`2::.ctor()->System.Void",
+        "System.Collections:System.Collections.Generic.List`1::.ctor()->System.Void",
+        "System.Collections:System.Collections.Generic.List`1::Add(KhaozEngine.Tests.WorldData.TileRow)->System.Void",
+        "System.Collections:System.Collections.Generic.List`1::ToArray()->KhaozEngine.Tests.WorldData.TileRow[]",
+        "System.Runtime:System.ArgumentOutOfRangeException::.ctor(System.String)->System.Void",
     };
 
     private static readonly HashSet<string> RegionCalls = new(StringComparer.Ordinal)

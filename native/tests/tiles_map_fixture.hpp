@@ -127,6 +127,16 @@ struct map_copy {
     }
 };
 
+/// An admission refusal carries its reason alone.
+inline void check_reason(const khaoz_tiles_refusal& refusal, khaoz_tiles_admission_reason reason) {
+    CHECK(refusal.present == 1);
+    CHECK(refusal.family == KHAOZ_TILES_FAMILY_ADMISSION);
+    CHECK(refusal.has_reason == 1);
+    CHECK(refusal.reason == reason);
+    CHECK(refusal.scalar_presence == 0);
+    CHECK(refusal.detail == 0);
+}
+
 /// What a map holds once an input that writes every listed region is published.
 [[nodiscard]] inline map_copy expected_copy(const map_input& input) {
     map_copy copy{input.planes, input.order, {}};

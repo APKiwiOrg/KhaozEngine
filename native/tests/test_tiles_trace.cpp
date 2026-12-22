@@ -12,6 +12,7 @@
 namespace khaoz::worlddata::tiles::trace {
 
 void replay_coordinates(const tile_command& step, row_sink& sink);
+void replay_lattice(const tile_command& step, row_sink& sink);
 void replay_map(const tile_command& step, row_sink& sink);
 
 namespace {
@@ -53,6 +54,8 @@ void replay(const tile_command& step, row_sink& sink) {
     switch (step.input.step / 100) {
     case 140:
         return replay_coordinates(step, sink);
+    case 141:
+        return replay_lattice(step, sink);
     case 160:
         return replay_map(step, sink);
     default:

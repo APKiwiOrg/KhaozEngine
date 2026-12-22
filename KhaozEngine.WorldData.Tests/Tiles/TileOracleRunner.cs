@@ -24,6 +24,7 @@ internal static class TileOracleRunner
         TileOpcode.Edit or TileOpcode.Unload or TileOpcode.Delete or TileOpcode.Reload => ResidencyOracle.Evaluate(input),
         TileOpcode.Scope => PublicationOracle.Evaluate(input),
         TileOpcode.Live => LiveOracle.Evaluate(input),
+        TileOpcode.Coordinates when input.Step >= LatticeOracle.First => LatticeOracle.Evaluate(input),
         TileOpcode.Coordinates => CoordinatesOracle.Evaluate(input),
         TileOpcode.Collision => MapOracle.Evaluate(input),
         TileOpcode.Region => RegionOracle.Evaluate(input),
@@ -66,6 +67,7 @@ internal static class TileOracleRunner
             .Where(c => c.Opcode != TileOpcode.Migration || HasNativeHeaderInput(c)).OrderBy(c => c.Step),
         .. ResidencyOracle.Cases(),
         .. CoordinatesOracle.Cases(),
+        .. LatticeOracle.Cases(),
         .. MapOracle.Cases(),
     ];
 

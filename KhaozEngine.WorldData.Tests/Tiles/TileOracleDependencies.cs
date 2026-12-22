@@ -33,6 +33,7 @@ internal static class TileOracleDependencies
                 walker.Root(typeof(IdentityOracle).FullName!, null);
                 walker.Root(typeof(LiveOracle).FullName!, null);
                 walker.Root(typeof(CoordinatesOracle).FullName!, null);
+                walker.Root(typeof(LatticeOracle).FullName!, null);
                 walker.Root(typeof(MapOracle).FullName!, null);
                 walker.Root(typeof(TileOutcomeRows).FullName!, null);
                 walker.Root(typeof(ManifestOracle.Header).FullName!, null);
@@ -210,6 +211,9 @@ internal static class TileOracleDependencies
                         genericArguments.Length == 0 && Utf8HashCalls.Contains(target))
                         return;
                     if (sourceType == typeof(CoordinatesOracle).FullName && genericArguments.Length == 0 && CoordinatesCalls.Contains(target))
+                        return;
+                    if (sourceType == typeof(LatticeOracle).FullName && genericArguments.Length == 0 &&
+                        (LatticeCalls.Contains(target) || SharedDtoCalls.Contains(target)))
                         return;
                     if (sourceType == typeof(MapOracle).FullName && AllowedMapCall(target, genericArguments))
                         return;
@@ -496,6 +500,14 @@ internal static class TileOracleDependencies
         "System.Runtime:System.UInt128::op_Explicit(System.UInt128)->System.UInt64",
         "System.Runtime:System.UInt128::op_Equality(System.UInt128,System.UInt128)->System.Boolean",
         "System.Runtime:System.UInt128::op_LessThan(System.UInt128,System.UInt128)->System.Boolean",
+    };
+
+    private static readonly HashSet<string> LatticeCalls = new(StringComparer.Ordinal)
+    {
+        "System.Runtime:System.MathF::Round(System.Single)->System.Single",
+        "System.Runtime:System.MathF::Floor(System.Single)->System.Single",
+        "System.Runtime:System.Math::Clamp(System.Int32,System.Int32,System.Int32)->System.Int32",
+        "System.Runtime:System.ArgumentOutOfRangeException::.ctor(System.String)->System.Void",
     };
 
     private static bool AllowedMapCall(string target, ImmutableArray<TypeName> arguments) => arguments.Length == 0

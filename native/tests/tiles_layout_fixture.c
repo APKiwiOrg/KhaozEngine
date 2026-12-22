@@ -186,7 +186,42 @@ CHECK_OFFSET(khaoz_tiles_product_outcome, rx, 8);
 CHECK_OFFSET(khaoz_tiles_product_outcome, rz, 12);
 CHECK_OFFSET(khaoz_tiles_product_outcome, plane, 16);
 CHECK_OFFSET(khaoz_tiles_product_outcome, index, 20);
+CHECK_LAYOUT(khaoz_tiles_tile_coord, 12, 4);
+CHECK_OFFSET(khaoz_tiles_tile_coord, x, 0);
+CHECK_OFFSET(khaoz_tiles_tile_coord, z, 4);
+CHECK_OFFSET(khaoz_tiles_tile_coord, plane, 8);
+CHECK_LAYOUT(khaoz_tiles_corner_sample, 24, 4);
+CHECK_OFFSET(khaoz_tiles_corner_sample, height_cm, 0);
+CHECK_OFFSET(khaoz_tiles_corner_sample, source_cm, 2);
+CHECK_OFFSET(khaoz_tiles_corner_sample, height_metres, 4);
+CHECK_OFFSET(khaoz_tiles_corner_sample, owner, 8);
+CHECK_OFFSET(khaoz_tiles_corner_sample, source_plane, 16);
+CHECK_OFFSET(khaoz_tiles_corner_sample, has_owner, 20);
+CHECK_OFFSET(khaoz_tiles_corner_sample, authored, 21);
+CHECK_OFFSET(khaoz_tiles_corner_sample, reserved, 22);
+CHECK_LAYOUT(khaoz_tiles_corner_result, 92, 4);
+CHECK_OFFSET(khaoz_tiles_corner_result, legacy, 0);
+CHECK_OFFSET(khaoz_tiles_corner_result, strict, 24);
+CHECK_OFFSET(khaoz_tiles_corner_result, inspected, 48);
+CHECK_OFFSET(khaoz_tiles_corner_result, blocking_owner, 80);
+CHECK_OFFSET(khaoz_tiles_corner_result, inspected_count, 88);
+CHECK_OFFSET(khaoz_tiles_corner_result, availability, 89);
+CHECK_OFFSET(khaoz_tiles_corner_result, reserved, 90);
+CHECK_LAYOUT(khaoz_tiles_height_request, 20, 4);
+CHECK_OFFSET(khaoz_tiles_height_request, byte_size, 0);
+CHECK_OFFSET(khaoz_tiles_height_request, abi_version, 4);
+CHECK_OFFSET(khaoz_tiles_height_request, world_x, 8);
+CHECK_OFFSET(khaoz_tiles_height_request, world_z, 12);
+CHECK_OFFSET(khaoz_tiles_height_request, plane, 16);
+CHECK_LAYOUT(khaoz_tiles_height_result, 8, 4);
+CHECK_OFFSET(khaoz_tiles_height_result, height_metres, 0);
+CHECK_OFFSET(khaoz_tiles_height_result, found, 4);
+CHECK_OFFSET(khaoz_tiles_height_result, reserved, 5);
 
+_Static_assert(KHAOZ_TILES_CORNER_LEGACY == 0 && KHAOZ_TILES_CORNER_STRICT == 1, "corner modes");
+_Static_assert(KHAOZ_TILES_CORNER_MISSING == 0 && KHAOZ_TILES_CORNER_KNOWN_UNLOADED == 1 &&
+                   KHAOZ_TILES_CORNER_AVAILABLE == 2,
+               "corner availability");
 _Static_assert(KHAOZ_TILES_UNKNOWN == 0 && KHAOZ_TILES_RESIDENT == 1 && KHAOZ_TILES_UNLOADED == 2 &&
                    KHAOZ_TILES_ABSENT == 3,
                "membership tags");

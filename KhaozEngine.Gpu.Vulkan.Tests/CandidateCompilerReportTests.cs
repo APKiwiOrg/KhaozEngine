@@ -16,6 +16,8 @@ namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
 public sealed partial class CandidateTests
 {
     const string ReflectionFreeReport = "compiler-report-without-reflection";
+    const string AvailableEnd = " \"Status\":0}";
+    const string UnsupportedEnd = " \"Status\":1,\"Reason\":\"No statistics.\"}";
 
     const string CompilerReportPayload = """
         {"Identity":{
@@ -93,6 +95,10 @@ public sealed partial class CandidateTests
         ], vertex.Statistics);
         Assert.False(report.Executables[1].Statistics.IsDefault);
         Assert.Empty(report.Executables[1].Statistics);
+
+        var unsupported = MaterializeAvailable(CompilerReportPayload.Replace(AvailableEnd, UnsupportedEnd, StringComparison.Ordinal));
+        Assert.Equal(GpuDiagnosticStatus.Unsupported, unsupported.Status);
+        Assert.Equal("No statistics.", unsupported.Reason);
         return 0;
 
         static GpuDiagnosticDigest Digest(string value, string source) => new(value, source, GpuDiagnosticStatus.Available, null);
@@ -107,6 +113,7 @@ public sealed partial class CandidateTests
     [InlineData("\"Status\"", "\"status\"")]
     [InlineData("\"Status\":2", "\"Status\":\"Invalid\"")]
     [InlineData("\"Statistics\":[]", "\"Statistics\":null")]
+    [InlineData(AvailableEnd, UnsupportedEnd)]
     public void CompilerReportAcceptsTheSameJsonAsTheReflectionReader(string original, string replacement)
     {
         Assert.Contains(original, CompilerReportPayload);

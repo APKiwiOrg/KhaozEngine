@@ -389,7 +389,7 @@ public sealed partial class CandidateTests
         return Assert.IsType<CppGpuPipeline>(factory.CreateGraphicsPipeline(PipelineDescription(shaders, layout)));
     }
 
-    [Theory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(GpuDiagnosticStatus.Unsupported, GpuDiagnosticAvailabilityReason.NotRequested)]
     [InlineData(GpuDiagnosticStatus.Invalid, GpuDiagnosticAvailabilityReason.QueryFailed)]
     public void PipelineCompilerReportPreservesNativeAvailability(GpuDiagnosticStatus status, GpuDiagnosticAvailabilityReason reason)
@@ -402,7 +402,7 @@ public sealed partial class CandidateTests
         Assert.Empty(report.Executables);
     }
 
-    [Fact]
+    [Fact, Trait("Category", "Native")]
     public void TimestampLossRefusalUsesTheTimestampFamily()
     {
         var native = new khaoz_gpu_refusal { reason = (uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_DEVICE_LOST };

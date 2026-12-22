@@ -45,6 +45,7 @@ public sealed class NativeRendererAmbientOcclusionTests(ITestOutputHelper output
             {
                 "lit" => Lit(scene),
                 "blobs" => NativeRendererDecalTests.Setup(scene, "hdr"),
+                "sizes" => Posts(scene),
                 _ => Contact(scene, sceneName == "contact_ortho"),
             };
             if (sceneName == "sizes") scene.Post.RenderScale = RenderScale.FixedInternal;
@@ -317,7 +318,31 @@ public sealed class NativeRendererAmbientOcclusionTests(ITestOutputHelper output
         var draw = NativeRendererWave3Tests.Setup(scene, NativeRendererPostTests.MakeLook());
         scene.Post.Quality.AntiAliasing = AntiAliasing.Fxaa;
         scene.Post.IndirectDiffuse = IndirectDiffuseMode.Directional;
-        return draw;
+        var pillar = scene.LoadMesh(MeshPrimitives.Box());
+        return frame =>
+        {
+            // The pillar uncovers pixels it lit the frame before, and only a solid background leaves them as they are.
+            scene.Post.Background = frame < 2 ? BackgroundMode.Sky : BackgroundMode.Solid;
+            draw(frame);
+            scene.Draw(pillar, Matrix4x4.CreateScale(1.2f, 14f, 1.2f) * Matrix4x4.CreateTranslation(frame * 1.1f - 3f, 7f, 5f));
+        };
+    }
+
+    // Occlusion changes from texel to texel along every edge of the image, where a wrong half size would drop one.
+    static Action<int> Posts(Scene3D scene)
+    {
+        Configure(scene, ortho: false);
+        scene.Post.AmbientColor = new Color(.35f, .35f, .35f, 1f);
+        var ground = scene.LoadMesh(MeshPrimitives.Tile(24));
+        var post = scene.LoadMesh(MeshPrimitives.Box());
+        return _ =>
+        {
+            scene.Draw(ground, Matrix4x4.Identity, Color.White);
+            for (int x = -14; x <= 14; x++)
+            for (int z = -6; z <= 6; z++)
+                scene.Draw(post, Matrix4x4.CreateScale(.14f, .4f, .14f) *
+                    Matrix4x4.CreateTranslation(x * .45f + z * .08f, .2f, z * .45f), Color.White);
+        };
     }
 
     static void Configure(Scene3D scene, bool ortho)

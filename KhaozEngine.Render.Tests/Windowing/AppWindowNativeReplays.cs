@@ -597,6 +597,7 @@ public sealed partial class AppWindowDisposalTests
     [InlineData("disposal-close-retry")]
     [InlineData("disposal-close-failure")]
     [InlineData("disposal-window-leased")]
+    [InlineData("disposal-window-leased-vulkan")]
     public Task Native_disposal_reports_gpu_close_outcome_and_retains_only_pending_windows(string scenario) => Run(scenario);
 
     [NativeTheory]

@@ -68,7 +68,8 @@ internal static class PlatformReplayProcess
             case "disposal": AppWindowDisposalTests.ReplayNativeDisposal(); break;
             case "disposal-close-retry": AppWindowDisposalTests.ReplayNativeGpuClose(inconclusive: true); break;
             case "disposal-close-failure": AppWindowDisposalTests.ReplayNativeGpuClose(inconclusive: false); break;
-            case "disposal-window-leased": AppWindowDisposalTests.ReplayNativeLeasedDestroy(); break;
+            case "disposal-window-leased": AppWindowDisposalTests.ReplayNativeLeasedDestroy(vulkan: false); break;
+            case "disposal-window-leased-vulkan": AppWindowDisposalTests.ReplayNativeLeasedDestroy(vulkan: true); break;
             case "disposal-drain-retry": AppWindowDisposalTests.ReplayNativeDrainRetry(); break;
             case "game-disposal-drain-retry": AppWindowDisposalTests.ReplayGameDrainRetry(directWindowClose: false); break;
             case "game-disposal-drain-reentry": AppWindowDisposalTests.ReplayGameDrainRetry(directWindowClose: true); break;

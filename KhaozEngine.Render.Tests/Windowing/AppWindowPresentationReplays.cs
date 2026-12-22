@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
+using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Tests.Gpu;
 using KhaozEngine.Windowing;
 using Xunit;
@@ -70,13 +71,15 @@ public sealed partial class AppWindowDisposalTests
         Assert.Equal(6, step);
     }
 
-    internal static void ReplayNativeLeasedDestroy()
+    internal static void ReplayNativeLeasedDestroy(bool vulkan)
     {
         const string title = "leased window replay";
-        var failure = new InvalidOperationException("Injected close failure");
+        Exception failure = vulkan
+            ? new VulkanResultException(VulkanResultRefusal.CompletionWaitInconclusive, "Injected close failure")
+            : new InvalidOperationException("Injected close failure");
         int attempt = 0;
         nint token = 0;
-        var window = CreateWindow(title, new FakeGpuDevice
+        var window = CreateWindow(title, new FakeGpuDevice(vulkan ? GpuBackendKind.VulkanNative : GpuBackendKind.Vulkan)
         {
             OnDispose = () =>
             {
@@ -97,9 +100,10 @@ public sealed partial class AppWindowDisposalTests
         Assert.Null(Refuse().InnerException);
 
         attempt = 3;
-        window.Dispose();
+        Assert.Same(vulkan ? close : null, Record.Exception(window.Dispose));
         Assert.True(window.IsDisposed);
         Assert.Equal(0u, FindWindow(title));
+        window.Dispose();
         Assert.Equal(0u, Initialized());
 
         NativeWindowException Refuse()

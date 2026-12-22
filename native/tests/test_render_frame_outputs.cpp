@@ -5,6 +5,8 @@
 #include "render_program_fixture.hpp"
 
 #include <algorithm>
+#include <ostream>
+#include <string_view>
 
 namespace {
 using namespace khaoz::render;

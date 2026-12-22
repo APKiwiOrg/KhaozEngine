@@ -22,10 +22,17 @@ using namespace khaoz::worlddata::tiles;
 
 using read_signature = khaoz_status(tile_product_cache&, const version_lease&, region_read_request,
                                     tile_region_products&, region_read_refusal&) noexcept;
-using retire_signature = void (tile_product_cache::*)(region_coord, int32_t, uint32_t);
+using generations_signature = khaoz_status(const version_lease&, region_read_request, region_generations&,
+                                           region_read_refusal&) noexcept;
+using retire_signature = void (tile_product_cache::*)(region_coord, int32_t, uint32_t) noexcept;
+using split_signature = bool(corner_heights_cm, cell_cut) noexcept;
+using triangulate_signature = uint32_t(cell_cut, bool, std::span<lattice_triangle, 4>) noexcept;
 using position_signature = vec3(const khaoz::fp::FpScope&, const version&, tile_coord, lattice_point, tile_origin);
 static_assert(std::is_same_v<decltype(read_region_products), read_signature>);
+static_assert(std::is_same_v<decltype(read_region_generations), generations_signature>);
 static_assert(std::is_same_v<decltype(&tile_product_cache::retire), retire_signature>);
+static_assert(std::is_same_v<decltype(split_sw_ne), split_signature>);
+static_assert(std::is_same_v<decltype(triangulate), triangulate_signature>);
 static_assert(std::is_same_v<decltype(lattice_position), position_signature>);
 static_assert(tile_channel::Height == 1 && tile_channel::Ground == 2 && tile_channel::Walk == 4 &&
               tile_channel::Reach == 8 && tile_channel::Water == 16 && tile_channel::Materials == 32);
@@ -36,10 +43,11 @@ static_assert(tile_cut::Full == 0 && tile_cut::DiagonalHalf == 1 && tile_cut::Co
 
 template <typename T> constexpr bool plain = std::is_standard_layout_v<T> && std::is_trivially_copyable_v<T>;
 static_assert(plain<corner_result> && plain<cell_desc> && plain<ground_triangle> && plain<material_row> &&
-              plain<walk_descriptor> && plain<surface_source> && plain<water_body> && plain<water_rectangle>);
+              plain<walk_descriptor> && plain<surface_source> && plain<water_body> && plain<water_rectangle> &&
+              plain<region_generations> && plain<corner_heights_cm> && plain<cell_cut> && plain<lattice_triangle>);
 
 template <typename Product> size_t halo_offset(int32_t x, int32_t z) {
-    return static_cast<size_t>(z + 1) * Product::stride + static_cast<size_t>(x + 1);
+    return static_cast<size_t>(z + Product::halo) * Product::stride + static_cast<size_t>(x + Product::halo);
 }
 
 struct water_fixture {
@@ -72,8 +80,9 @@ void check_region_rows(tile_origin origin, float pool_width_metres) {
     CHECK(static_cast<float>(pool.width) * water->origin.metres_per_tile == pool_width_metres);
     CHECK(halo_offset<height_channel>(-1, -1) == 0);
     CHECK(halo_offset<height_channel>(65, 65) == 4488);
-    CHECK(halo_offset<ground_channel>(-1, -1) == 0);
-    CHECK(halo_offset<ground_channel>(64, 64) == 4355);
+    CHECK(halo_offset<ground_channel>(-2, -2) == 0);
+    CHECK(halo_offset<ground_channel>(1, 2) == 275);
+    CHECK(halo_offset<ground_channel>(65, 65) == 4623);
     const std::array<surface_source, 1> sources{{{{0, 2}, 1, 7, 3}}};
     const reach_channel reach{5, sources};
     CHECK(reach.sources[0].object_slot == 7);
@@ -198,22 +207,28 @@ TEST_CASE("FarGroundKeepsAuthoredSplitAcrossCatalogReplacement" * doctest::test_
     constexpr tile_coord tile{origin.x + 1, origin.z + 2, 1};
     constexpr ground_vertex sw{lattice_point::Sw, {2, 3, -4}}, se{lattice_point::Se, {4, 5, -4}};
     constexpr ground_vertex nw{lattice_point::Nw, {2, 6, -6}}, ne{lattice_point::Ne, {4, 3, -6}};
+    constexpr ground_vertex outer_sw{lattice_point::Sw, {-4, 3, -4}}, outer_se{lattice_point::Se, {-2, 3, -4}};
+    constexpr ground_vertex outer_nw{lattice_point::Nw, {-4, 3, -6}}, outer_ne{lattice_point::Ne, {-2, 3, -6}};
     constexpr ground_vertex halo_sw{lattice_point::Sw, {-2, 3, -4}}, halo_se{lattice_point::Se, {0, 3, -4}};
     constexpr ground_vertex halo_nw{lattice_point::Nw, {-2, 3, -6}}, halo_ne{lattice_point::Ne, {0, 3, -6}};
     constexpr ground_vertex cut_sw{lattice_point::Sw, {6, 3, -4}}, cut_se{lattice_point::Se, {8, 3, -4}};
     constexpr ground_vertex cut_nw{lattice_point::Nw, {6, 3, -6}}, cut_ne{lattice_point::Ne, {8, 3, -6}};
-    constexpr tile_coord halo_tile{origin.x - 1, origin.z + 2, 1}, cut_tile{origin.x + 3, origin.z + 2, 1};
-    const std::array<ground_triangle, 6> triangles{{{halo_sw, halo_se, halo_ne, true, halo_tile, 0},
+    constexpr tile_coord outer_tile{origin.x - 2, origin.z + 2, 1}, halo_tile{origin.x - 1, origin.z + 2, 1};
+    constexpr tile_coord cut_tile{origin.x + 3, origin.z + 2, 1};
+    const std::array<ground_triangle, 8> triangles{{{outer_sw, outer_se, outer_ne, true, outer_tile, 0},
+                                                    {outer_sw, outer_ne, outer_nw, true, outer_tile, 1},
+                                                    {halo_sw, halo_se, halo_ne, true, halo_tile, 0},
                                                     {halo_sw, halo_ne, halo_nw, true, halo_tile, 1},
                                                     {sw, se, nw, true, tile, 0},
                                                     {se, ne, nw, true, tile, 1},
                                                     {cut_sw, cut_se, cut_nw, false, cut_tile, 0},
                                                     {cut_se, cut_ne, cut_nw, true, cut_tile, 1}}};
-    auto cells = std::make_unique<std::array<cell_desc, 4356>>();
-    (*cells)[198] = {2, 0, 0, tile_cut::Full, 0, tile_cut::Full, true, true, 0, 2};
-    (*cells)[199] = {7, 2, tile_setting::NoDraw, tile_cut::CornerQuarter, 6, tile_cut::Full, false, false, 0, 0};
-    (*cells)[200] = {7, 0, tile_setting::FeatherOverlay, tile_cut::DiagonalHalf, 5, tile_cut::Full, false, true, 2, 2};
-    (*cells)[202] = {7, 2, 0, tile_cut::DiagonalHalf, 1, tile_cut::DiagonalHalf, false, true, 4, 2};
+    auto cells = std::make_unique<std::array<cell_desc, 4624>>();
+    (*cells)[272] = {2, 0, 0, tile_cut::Full, 0, tile_cut::Full, true, true, 0, 2};
+    (*cells)[273] = {2, 0, 0, tile_cut::Full, 0, tile_cut::Full, true, true, 2, 2};
+    (*cells)[274] = {7, 2, tile_setting::NoDraw, tile_cut::CornerQuarter, 6, tile_cut::Full, false, false, 0, 0};
+    (*cells)[275] = {7, 0, tile_setting::FeatherOverlay, tile_cut::DiagonalHalf, 5, tile_cut::Full, false, true, 4, 2};
+    (*cells)[277] = {7, 2, 0, tile_cut::DiagonalHalf, 1, tile_cut::DiagonalHalf, false, true, 6, 2};
     const ground_channel ground{12, origin, *cells, triangles};
     uint32_t next_offset = 0;
     for (const auto& each : ground.cells) {
@@ -226,6 +241,9 @@ TEST_CASE("FarGroundKeepsAuthoredSplitAcrossCatalogReplacement" * doctest::test_
         next_offset += each.triangle_count;
     }
     CHECK(next_offset == ground.triangles.size());
+    const auto& outer = ground.cells[halo_offset<ground_channel>(-2, 2)];
+    REQUIRE(outer.triangle_count == 2);
+    CHECK(ground.triangles[outer.triangle_offset].source.x == ground.origin.x - 2);
     const auto& hidden = ground.cells[halo_offset<ground_channel>(0, 2)];
     CHECK_FALSE(hidden.drawable);
     CHECK(hidden.triangle_count == 0);

@@ -82,6 +82,22 @@ enum class lattice_point : uint8_t { Sw, Se, Nw, Ne, MidS, MidE, MidN, MidW };
 vec3 lattice_position(const fp::FpScope& scope, const version& snapshot, tile_coord tile, lattice_point point,
                       tile_origin origin);
 
+struct corner_heights_cm {
+    int16_t sw, se, nw, ne;
+};
+
+struct cell_cut {
+    uint8_t shape, raw_rotation;
+};
+
+struct lattice_triangle {
+    lattice_point a, b, c;
+    bool overlay;
+};
+
+[[nodiscard]] bool split_sw_ne(corner_heights_cm corners, cell_cut authored) noexcept;
+[[nodiscard]] uint32_t triangulate(cell_cut cut, bool sw_ne, std::span<lattice_triangle, 4> into) noexcept;
+
 struct corner_sample {
     int16_t height_cm;
     float height_metres;
@@ -105,6 +121,7 @@ struct corner_result {
 
 struct height_channel {
     static constexpr std::size_t stride = 67;
+    static constexpr int32_t halo = 1;
     uint64_t generation;
     tile_origin origin;
     std::span<const corner_result, stride * stride> corners;
@@ -131,7 +148,8 @@ struct ground_triangle {
 };
 
 struct ground_channel {
-    static constexpr std::size_t stride = 66;
+    static constexpr std::size_t stride = 68;
+    static constexpr int32_t halo = 2;
     uint64_t generation;
     tile_origin origin;
     std::span<const cell_desc, stride * stride> cells;
@@ -229,6 +247,10 @@ struct tile_region_products {
     std::shared_ptr<const materials_channel> materials;
 };
 
+struct region_generations {
+    uint64_t height, ground, walk, reach, water, materials;
+};
+
 class tile_product_cache {
   public:
     tile_product_cache();
@@ -236,7 +258,7 @@ class tile_product_cache {
     tile_product_cache(const tile_product_cache&) = delete;
     tile_product_cache& operator=(const tile_product_cache&) = delete;
 
-    void retire(region_coord region, int32_t plane, uint32_t channels);
+    void retire(region_coord region, int32_t plane, uint32_t channels) noexcept;
 
   private:
     friend khaoz_status read_region_products(tile_product_cache&, const version_lease&, region_read_request,
@@ -248,5 +270,7 @@ class tile_product_cache {
 [[nodiscard]] khaoz_status read_region_products(tile_product_cache& cache, const version_lease& snapshot,
                                                 region_read_request request, tile_region_products& result,
                                                 region_read_refusal& refusal) noexcept;
+[[nodiscard]] khaoz_status read_region_generations(const version_lease& snapshot, region_read_request request,
+                                                   region_generations& result, region_read_refusal& refusal) noexcept;
 
 } // namespace khaoz::worlddata::tiles

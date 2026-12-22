@@ -582,6 +582,16 @@ TEST_SUITE("tiles_cells") {
         refuse_request(position_input.abi_version, KHAOZ_NATIVE_ABI_VERSION + 1, {position}, KHAOZ_ERROR_UNSUPPORTED);
         for (const auto kind : {drawable, cell, position})
             refuse_request(context.byte_size, sizeof(context) - 1, {kind}, KHAOZ_ERROR_INVALID_ARGUMENT);
+
+        khaoz_tiles_cell_desc described{};
+        khaoz_tiles_triangle_counts counted{};
+        khaoz_tiles_product_outcome outcome{};
+        khaoz_tiles_refusal refusal{};
+        const auto dirty = [](auto&... records) { (std::memset(&records, 0xa5, sizeof(records)), ...); };
+        dirty(described, counted, outcome, refusal);
+        CHECK(khaoz_tiles_describe_cell(world.lease.token, &context, &cell_input, &described, nullptr, &counted,
+                                        &outcome, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK((all_zero(described) && all_zero(counted) && all_zero(outcome) && all_zero(refusal)));
     }
 
     TEST_CASE("CellExportsKeepCapacityFailureAndRefusalApart") {

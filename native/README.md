@@ -2230,8 +2230,9 @@ samples the surface, notifies observers and builds instance matrices.
 [`khaoz/worlddata/tiles_read.hpp`](src/worlddata/include/khaoz/worlddata/tiles_read.hpp)
 declares the internal C++ contract alongside the terrain reader in `khaoz/worlddata/read.hpp`.
 The [worked reader](tests/test_tiles_contract.cpp) consumes example rows. The region and
-generation reads, the cache, the lattice position and the two triangle rules have
-declarations only. There is no renderer C export or change to the managed TileWorld routes.
+generation reads and the cache have declarations only. The lattice position and the two
+triangle rules are in [ground_triangles.cpp](src/worlddata/tiles/ground_triangles.cpp). There is no
+renderer C export or change to the managed TileWorld routes.
 
 `read_region_products` takes a single version lease and a request for signed region
 `(rx, rz)`, plane, channel mask, expected document lineage and exact catalog binding.

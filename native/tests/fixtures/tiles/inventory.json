@@ -6164,7 +6164,7 @@
       "step": 15010,
       "opcode": 16,
       "operation": "describe-cell",
-      "case": "short-heights-shape-rotation-overlay-and-settings-void-nodraw-and-absent-layers-read-both-ways-then-two-failing-seams",
+      "case": "short-heights-shape-rotation-overlay-and-settings-an-empty-shape-behind-oversized-settings-void-nodraw-and-absent-layers-read-both-ways-then-two-failing-seams",
       "pair": "-",
       "phase": "control",
       "executingSides": [

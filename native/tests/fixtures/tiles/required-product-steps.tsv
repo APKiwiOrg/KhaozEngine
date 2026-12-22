@@ -38,7 +38,7 @@ opcode	segment	step	operation	case	pair	phase
 16	15001	15007	lattice-position	each-label-and-an-unknown-one-on-uneven-corners-then-southwest-and-south-midpoint-of-the-origin-tile	-	control
 16	15001	15008	lattice-position	far-shared-corner-and-edge-from-both-tiles-a-wrapping-east-corner-and-edge-and-two-wrapping-origins	-	control
 16	15001	15009	is-drawable	inside-and-past-short-underlay-and-settings-a-void-tile-absent-layers-a-missing-region-and-three-missing-planes	-	control
-16	15001	15010	describe-cell	short-heights-shape-rotation-overlay-and-settings-void-nodraw-and-absent-layers-read-both-ways-then-two-failing-seams	-	control
+16	15001	15010	describe-cell	short-heights-shape-rotation-overlay-and-settings-an-empty-shape-behind-oversized-settings-void-nodraw-and-absent-layers-read-both-ways-then-two-failing-seams	-	control
 16	15001	15011	lattice-position	short-then-absent-heights-on-two-planes-at-corners-and-midpoints-and-a-missing-plane	-	control
 16	15001	15012	describe-cell	half-at-turn-1-and-quarter-at-turn-2-with-overlay	overlay-removal	before
 16	15001	15013	describe-cell	half-at-turn-1-and-quarter-at-turn-2-held-with-overlay-then-without	overlay-removal	after

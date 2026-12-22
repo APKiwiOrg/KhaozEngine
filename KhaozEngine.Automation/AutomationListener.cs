@@ -32,7 +32,7 @@ namespace KhaozEngine.Automation
         readonly Func<AutomationRequest, Task<AutomationReply>> _dispatch;
         readonly List<TcpClient> _clients = new();
         readonly object _clientsLock = new();
-        volatile bool _stopping;
+        readonly CancellationTokenSource _stopping = new();
         int _inFlight;
 
         /// <summary>The ephemeral port the loopback listener bound.</summary>
@@ -48,7 +48,7 @@ namespace KhaozEngine.Automation
         /// that cannot listen must not go on to advertise a port in the handshake file.</summary>
         public AutomationListener(
             AutomationOptions options, string token, Func<long> frame, Func<AutomationRequest, Task<AutomationReply>> dispatch,
-            Func<TcpListener, TcpClient>? accept = null)
+            Func<TcpListener, CancellationToken, ValueTask<TcpClient>>? accept = null)
         {
             _options = options;
             _token = token;
@@ -59,7 +59,8 @@ namespace KhaozEngine.Automation
             Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
 
             _acceptLoop = new AutomationAcceptLoop(
-                _listener, accept ?? (static listener => listener.AcceptTcpClient()), () => _stopping, StartClient, Report);
+                _listener, accept ?? (static (listener, stopping) => listener.AcceptTcpClientAsync(stopping)), _stopping.Token,
+                StartClient, Report);
             var acceptThread = new Thread(_acceptLoop.Run) { IsBackground = true, Name = "ke-automation-accept" };
             acceptThread.Start();
         }
@@ -69,7 +70,7 @@ namespace KhaozEngine.Automation
         {
             lock (_clientsLock)
             {
-                if (_stopping) { client.Dispose(); return; }
+                if (_stopping.IsCancellationRequested) { client.Dispose(); return; }
                 _clients.Add(client);
             }
             var serve = new Thread(() => Serve(client)) { IsBackground = true, Name = "ke-automation-serve" };
@@ -104,7 +105,7 @@ namespace KhaozEngine.Automation
                 var reader = new AutomationLineReader(stream, AutomationHost.MaxRequestLineBytes);
                 using var writer = new StreamWriter(stream, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true, NewLine = "\n" };
 
-                while (!_stopping)
+                while (!_stopping.IsCancellationRequested)
                 {
                     AutomationLine read = reader.ReadLine();
                     if (read.Outcome == AutomationLineOutcome.PeerClosed) return;
@@ -151,7 +152,7 @@ namespace KhaozEngine.Automation
             }
             catch (Exception ex)
             {
-                if (!_stopping) Report("automation: a connection ended on an error", ex);
+                if (!_stopping.IsCancellationRequested) Report("automation: a connection ended on an error", ex);
             }
             finally
             {
@@ -172,10 +173,10 @@ namespace KhaozEngine.Automation
             while (Volatile.Read(ref _inFlight) > 0 && elapsed.Elapsed < timeout) Thread.Sleep(1);
         }
 
-        /// <summary>Stop accepting and drop every live connection, which unblocks each serving thread's read.</summary>
+        /// <summary>Cancel the pending accept, then drop every live connection, which unblocks each serving thread's read.</summary>
         public void Dispose()
         {
-            _stopping = true;
+            _stopping.Cancel();
             try { _listener.Stop(); } catch (Exception) { }
 
             TcpClient[] live;

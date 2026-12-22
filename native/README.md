@@ -1012,6 +1012,49 @@ Edge taps compensate for preceding ping writes when reading scene normals and de
 requests mip generation, build the mip chain only on the last written source. The final blit corrects
 the chain's vertical orientation.
 
+For single-sample rigid motion set `QUALITY_MOTION` and supply temporal settings (kind 18).
+Set `QUALITY_MOTION_VISIBILITY` on devices with at least five color attachments. Motion occupies
+RG16F output 3 and clears both channels to 65504. The optional R8 key visibility output occupies
+slot 4 and clears white. Both use `model.rigid-motion`, with variant `visibility4` for the fifth
+attachment. Debug settings (kind 7) select only `DEBUG_MOTION_VECTORS`. This view replaces the
+host image after blit and before lines. A request for temporal resolve or another debug view
+refuses at record. Temporal sizing on its own remains independent of resolve.
+
+Advance the frame index once per Begin. The primary view fixes the AA mode, debug mode, dimensions
+and phase count. Native derives Halton jitter from the index and the unrounded display to internal
+ratio. The producer evaluates the turn threshold with the managed normalized forward vectors and
+acos. Native checks absolute eye travel and origin jumps and rebases the previous view across
+one-cell steps. The raster matrix includes jitter. Overlay and motion matrices omit it.
+The recorded temporal diagnostic holds the primary view's reset reason even on a later valid frame.
+
+Set `active_at_begin` from the request at Begin. Beginning with motion off clears prior keys.
+Eligibility follows the request when each draw was submitted. A prepared view fixes that
+request for later draws only after its record succeeds, so a dropped view leaves them on the live
+request as a managed frame without a render does. In a frame with motion or mixed
+submissions, a keyed draw made while motion was off sets `RIGID_SKIP_MOTION_WRITE`. A wholly
+inactive frame keeps its original rigid rows and tracks nothing per row. Shadow-only draws never
+write keys. The last eligible submission wins, including culled draws and exact integer anchors.
+
+Only a successful record delivers the packet's submissions. If a frame ended with eligible draws
+that were never recorded, supply its complete eligible stream in kind 19 on the next active Begin.
+This covers a dropped preparation, a refused record and draws submitted after the last recorded
+packet. The primary view and its camera history still come from the last recorded frame. The key
+tables retain their entry and bucket storage across frames. A successful record with motion off
+retires the motion uniform, slots and previous matrix buffer together. A refused change retains
+the live buffers and their capacities.
+
+The temporal diagnostic reports motion upload bytes separately from the instance stream and
+identifies the visibility attachment. The motion frame is 144 bytes. Per-instance float slots
+index the compact previous matrix upload, with -1 for camera-only motion.
+
+The history owner stages two display-size RGBA16F color and confidence pairs and two internal
+R32F previous depth images. Repeated resolve indices keep their pair. A new index reads the
+previous write. A change of device, internal or display extent, or history detail replaces the
+targets. Switching scene HDR reports DeviceReset and advances the pair on the same fixed-format
+images. Disabling resolve releases the targets. Only a successful record publishes these changes.
+Dropped preparations and refused records leave the prior temporal view, validity, generation and
+pair intact. The motion-only route allocates no resolve history.
+
 A nonempty distortion sprite stream (kind 16) requires distortion settings (kind 17).
 Rows are 48 bytes in queue order with absolute positions. The producer supplies the camera
 basis and inverse of the original unjittered display matrix. Native rebases positions and eye,
@@ -1029,21 +1072,51 @@ sets. These changes happen in the record's copy of the target cache, and only a 
 publishes that copy. Applying the field counts as the first ping write, including for edge and
 blit flips.
 
+Shadow blob rows (kind 20) are the raw 32-byte requests in queue order. They draw only while the
+shadow settings' effective mode is Blob, and Render3D leaves them out otherwise. Native applies the
+blob opacity, strength, height fade, radius and softness from the shadow settings and drops a blob
+that fades out. Ground decal rows (kind 21) are 168 bytes in queue order with absolute centres and the
+Render3D shape, blend and pattern values. Both streams need decal settings (kind 22), which carry
+the quality, the fused-arithmetic policy and the inverse of the jittered raster view-projection before
+clip correction. The producer inverts that matrix, because the inverse must match .NET bit for bit.
+BlobShadows (15) needs at least one blob that still draws and GroundDecals (18) a nonempty stream.
+
+Native subtracts the render origin from each centre, bounds the decal's footprint on screen and packs
+one 192-byte instance per decal. A decal with a void fallback gets a second instance after every
+surface instance, for the background pixels its plane covers. Consecutive decals with one blend
+share a draw. Both passes run `decal.ground` over scene color with a read-only depth test at the far
+plane. Greater selects geometry and equal selects background. The 512-byte frame image holds
+a 96-byte block at offset 0 for blobs and at offset 256 for ground decals, and each pass binds
+its own with a dynamic offset. One upload before the shadow passes writes the image and both
+instance streams into a single vertex buffer, so nothing overwrites rows a recorded draw still reads.
+A larger buffer replaces the live one only after a successful record.
+
+Blobs draw directly after the opaque receivers and read only depth. With MSAA that pass
+resolves depth first and preserves the multisampled source, because the depth and normal resolve
+reads it again. Ground decals draw after that resolve and the background, and read depth and normals.
+The scene color resolve follows them. Both passes bind the atmosphere uniform, sky view and sampler,
+and the frame block turns fog on when atmosphere is active.
+
 Transition settings (kind 8) carry active state, style, cover, reset generation and RGBA.
 An explicit Transition requirement needs active settings and a supported style. A rising
 FrozenCrossfade copies mip zero of the previous resolved color into a single-mip texture
 before the opaque clear. A changed reset generation starts a fresh capture. A new capture
 requires that every packet prepared since the last successful record kept its target key. The key
 holds the internal size, color format, sample count, mip allocation, bloom allocation and the
-motion and lit visibility attachments that the Temporal and LitVisibility declarations request,
+motion and lit visibility attachments selected by quality and feature declarations,
 which are the inputs that make the managed renderer replace scene color. A packet that declares an
 unported attachment still refuses at record, after its prepare has ended the source. Changing
 bloom, sample count, mip allocation or an attachment replaces the source even at the same
 dimensions and format.
 An existing snapshot needs every packet prepared since its capture to keep the internal size and
-color format. Both rules follow each prepared packet, recorded or not, because the managed renderer
-replaces its targets while preparing. The images follow successful records only, so a dropped
-packet ends the history and leaves every image in place. Without a valid snapshot the overlay uses
+color format. Both rules follow the first packet prepared with a new `frame_index`, recorded or
+not, because the managed renderer replaces its targets at the first sized preparation of a frame.
+A later packet with the same `frame_index` is another view of that frame. Managed sizes it while
+rendering, so its target change takes effect only when its record succeeds. Render3D prepares such
+a packet in the call that records it, from the scene as it stands at the draw, and the staging
+covers a record that is then refused. A prepare that fails
+leaves the index unclaimed for its retry. The images follow successful records only, so a dropped
+first packet ends the history and leaves every image in place. Without a valid snapshot the overlay uses
 black at the requested cover. Positive cover draws an alpha-blended fullscreen pass after the
 display lines. The prepared images include the selected 16-byte transition uniform, distortion
 frame, instances and apply parameters. Only a successful record marks the source resolved, advances
@@ -1191,8 +1264,13 @@ texture and returns packed top-left-origin rows.
 The `assets` ABI area mirrors textures, materials, meshes and grade looks into the renderer.
 Render3D packs each active nonidentity grade into the 256 × 128 binary16 atlas when the look
 changes and registers it under a facade key. The Post block carries only that key and live strength.
+The key is a hash of the look's samples, so no prepared or recorded view changes the next key.
+Looks with equal samples share the key and the atlas a successful record published.
 The grade variant binds the resolved atlas when its program, pipeline and bindings are ready. The
 [grade fallback](../KhaozEngine.Render3D/README.md#renderer-selection) writes zero grade strength.
+The grade request and its failure are staged with the record. A successful record publishes them
+and a refused record discards them. A failure stays latched while the same registered look is
+requested, and a look registered again under that key is tried again.
 The recorded grade failure diagnostic reports its native status and reason. The packed tone diagnostic keeps the strength
 resolved at the last successful prepare, even after the look is unpublished. Unpublishing revokes the
 key immediately, and the host retires the asset token after the last submission that could sample it.

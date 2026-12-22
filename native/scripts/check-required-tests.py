@@ -132,15 +132,11 @@ UNPORTED_NATIVE_RENDERER_SCENES = (
     "Golden3D_Beam_DepthInterleaved",
     "Golden3D_Bloom",
     "Golden3D_FilledOverlay",
-    "Golden3D_GroundDecals",
     "Golden3D_HdrEmissiveBloom",
     "Golden3D_ParticlesFlipbook",
     "Golden3D_ParticlesModern",
-    "Golden3D_ShadowBlob",
     "Golden3D_SkinnedNormalRoughness",
     "Golden3D_SplatShadow",
-    "Golden3D_TelegraphGroundVoid",
-    "Golden3D_TelegraphModern",
     "Golden3D_TexturedBillboard_DepthInterleaved",
     "Golden3D_Water",
 )
@@ -217,6 +213,37 @@ P4_POST_CASES = {
     f"(fixedInternal: {fixed})"
     for fixed in ("True", "False")
 }
+P4_MOTION_CASES = {
+    f'KhaozEngine.Tests.Gpu.NativeRendererMotionTests.MotionMatchesTheFirstViewAndSubmittedKeys(sceneName: "{scene}")'
+    for scene in ("rigid", "camera", "cut", "rebase", "resize", "repeat", "toggle")
+} | {
+    f'KhaozEngine.Tests.Gpu.NativeRendererMotionTests.PreviousMotionFollowsSubmissionAcrossASkippedView(middle: "{middle}")'
+    for middle in ("active", "disabled", "refused", "late", "skinned")
+} | {
+    f'KhaozEngine.Tests.Gpu.NativeRendererMotionTests.DroppedSecondViewLeavesTheRecordedGradeLook(dropped: "{dropped}")'
+    for dropped in ("hdr-off", "replaced", "restored", "refused")
+} | {
+    "KhaozEngine.Tests.Gpu.NativeRendererMotionTests.AFailedFirstPreparationLeavesTheCutForItsRetry(width: 96, height: 64)",
+} | {
+    f'KhaozEngine.Tests.Gpu.NativeRendererMotionTests.LaterViewPublishesCameraAspectOnlyWhenRecorded(outcome: "{outcome}")'
+    for outcome in ("dropped", "refused", "throwing", "throwing-first", "recorded")
+} | {
+    f'KhaozEngine.Tests.Gpu.NativeRendererMotionTests.LaterViewPublishesCameraOriginOnlyWhenRecorded(outcome: "{outcome}")'
+    for outcome in ("dropped", "refused", "throwing", "dropped-first", "recorded")
+}
+LATER_VIEW_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererLaterViewTests."
+P4_MOTION_CASES |= {
+    LATER_VIEW_CLASS + f'FollowCameraAnswersOnlyTheViewsThatAreDrawn(outcome: "{outcome}")'
+    for outcome in ("dropped", "recorded")
+} | {
+    LATER_VIEW_CLASS + f'AThrowingOriginSetterFixesNothingForTheFirstView(phase: "{phase}")'
+    for phase in ("prepare", "record")
+} | {
+    LATER_VIEW_CLASS + f'TwoViewsRecordIntoOneOpenCommandList(sceneName: "{scene}")'
+    for scene in ("lit", "motion")
+} | {
+    LATER_VIEW_CLASS + "ALaterDrawNeedsTheNotedViewport(noted: 32, other: 48)",
+}
 EFFECTS_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererScreenEffectsTests."
 P4_EFFECTS_CASES = {
     EFFECTS_CLASS + 'DistortionMatchesManagedAndGolden(fixture: "Golden3D_Distortion")',
@@ -232,6 +259,9 @@ P4_EFFECTS_CASES = {
 } | {
     EFFECTS_CLASS + f'DroppedPreparationEndsTheCrossfadeHistory(change: "{change}", droppedBefore: {frame})'
     for change, frame in (("bloom", 1), ("motion", 1), ("size", 2))
+} | {
+    EFFECTS_CLASS + f'DroppedLaterViewKeepsTheCrossfadeHistory(change: "{change}", droppedBefore: {frame})'
+    for change, frame in (("bloom", 1), ("size", 2))
 }
 ATMOSPHERE_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererAtmosphereTests."
 P4_ENVIRONMENT_CASES = {
@@ -281,6 +311,21 @@ P2_DIRECTIONAL_SHADOW_CASES = {
     'KhaozEngine.Tests.Gpu.NativeShadowAssetAbiTests.RetryingADiscardedRecordWritesTheAtlasAndMatchesACleanRecording'
     '(cutoff: 0.5)',
 }
+DECAL_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererDecalTests."
+P2_DECAL_CASES = {
+    DECAL_CLASS + f'DecalSnapshotMatchesManagedAndGolden(fixture: "{fixture}", label: "{label}")'
+    for fixture, label in (("Golden3D_GroundDecals", "telegraph_ground"), ("Golden3D_ShadowBlob", "scene3d_shadow_blob"),
+                           ("Golden3D_TelegraphModern", "telegraph_modern"),
+                           ("Golden3D_TelegraphGroundVoid", "telegraph_ground_void"))
+} | {
+    DECAL_CLASS + f'BlobsAndDecalsFollowTheirQueuesOnEveryRoute(route: "{route}")'
+    for route in ("hdr", "ldr", "msaa", "msaa_ldr", "fog", "msaa_fog", "motion")
+} | {
+    DECAL_CLASS + f'ALaterViewDrawsItsOwnDecalsAtAnotherSize(route: "{route}")'
+    for route in ("msaa_fog", "ldr")
+} | {
+    DECAL_CLASS + "DistantSparklingDecalKeepsItsPhaseWhenTheRenderOriginMoves(shift: 3.125)",
+}
 COMBINED_RENDERER_CASES = {
     'KhaozEngine.Tests.Gpu.NativeDirectionalShadowTests.MsaaPreservesDirectionalShadows(samples: 4)',
 } | {
@@ -291,6 +336,10 @@ COMBINED_RENDERER_CASES = {
     'KhaozEngine.Tests.Gpu.NativeRendererWave3Tests.PointShadowsAndSkyMatchManagedWithPostFilters'
     f'(hdr: {hdr})'
     for hdr in ("True", "False")
+} | {
+    'KhaozEngine.Tests.Gpu.NativeRendererWave5Tests.DecalsAndMotionMatchManagedThroughTheImagePipeline'
+    f'(row: "{row}")'
+    for row in ("lit", "motion")
 }
 P2_POINT_LIGHT_CASES = {
     f"KhaozEngine.Tests.Gpu.NativePointLightTests.{case}(hdr: {hdr})"
@@ -718,6 +767,8 @@ REQUIRED = {
         "RefusedTargetReplacementKeepsTheGenerationAndEndsTheCaptureSource(extent: 32)",
         "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FailedFieldReplacementKeepsFullQuality(fault: 75)",
         "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FailedFieldReplacementKeepsFullQuality(fault: 106)",
+        "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.RefusedDecalGrowthKeepsTheRecordedStream(fault: 76)",
+        "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.RefusedDecalGrowthKeepsTheRecordedStream(fault: 106)",
         "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
         "RefusedQueueWithdrawalKeepsTheRecordedBindings(withdrawalFault: 109)",
         "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FailedFirstCaptureReleasesItsSnapshot(extent: 32)",
@@ -740,6 +791,14 @@ REQUIRED = {
             for lose_device in ("False", "True")
         ),
         "KhaozEngine.Tests.Gpu.NativeGradeFaultTests.GradeSetRefusalKeepsPlainToneUntilTheLookChanges(extent: 64)",
+        *(
+            f'KhaozEngine.Tests.Gpu.NativeGradeFaultTests.AnUnrecordedGradeFailureLeavesLaterLooksGraded(failure: "{failure}")'
+            for failure in ("build", "record")
+        ),
+        *(
+            f'KhaozEngine.Tests.Gpu.NativeGradeFaultTests.AGradeFailureThatCannotBeLoggedKeepsTheView(failure: "{failure}")'
+            for failure in ("build", "record")
+        ),
         "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
         "FailedAtlasReplacementKeepsTheLiveProfileAndReceiverImage(resolution: 512, cascades: 2)",
         "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
@@ -827,7 +886,7 @@ METAL_GPU_TESTS = {
 NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER_CASES | P1_PACKED_IMAGE_CASES
                                   | P1_RIGID_ROW_CASES | P1_FRAME_CASES | P2_DIRECTIONAL_SHADOW_CASES | P4_OUTPUT_CASES | P4_POST_CASES
                                   | P2_POINT_LIGHT_CASES | P2_POINT_SHADOW_CASES | COMBINED_RENDERER_CASES
-                                  | P4_ENVIRONMENT_CASES | P2_MATERIAL_CASES | P4_EFFECTS_CASES
+                                  | P4_ENVIRONMENT_CASES | P2_MATERIAL_CASES | P2_DECAL_CASES | P4_EFFECTS_CASES | P4_MOTION_CASES
                                   | REQUIRED["managed-gpu-render-programs"])
 REQUIRED["metal-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-metal-render-packet"]
 REQUIRED["vulkan-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-gpu-render-packet"]

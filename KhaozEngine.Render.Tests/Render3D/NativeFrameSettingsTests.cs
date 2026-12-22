@@ -171,17 +171,57 @@ public sealed class NativeFrameSettingsTests
         }
     }
 
+    [Fact]
+    public void BlobRequestsTravelRawAndOnlyForTheBlobTier()
+    {
+        using var harness = new MotionTestScene();
+        var scene = harness.Scene;
+        scene.EnableManagedFrameDigestCapture();
+        scene.RenderOrigin = new Vector3(32f, 0f, 0f);
+        scene.Post.Quality.Shadows.Mode = ShadowMode.Blob;
+        scene.DecalQuality = GroundDecalQuality.Reduced;
+        var packet = Queue();
+        var stream = Block(packet, KHAOZ_RENDER_BLOCK_SHADOW_BLOBS);
+        var row = MemoryMarshal.Read<khaoz_render_shadow_blob>(packet[(int)stream.offset..]);
+        Assert.Equal((37f, 9f, .5f), (row.position[0], row.position[1], row.position[2]));
+        Assert.Equal((.25f, 1.5f, 2f, 8f), (row.ground_y, row.radius, row.strength, row.height_above_ground));
+        var settings = Block(packet, KHAOZ_RENDER_BLOCK_DECAL_SETTINGS);
+        Assert.Equal((uint)khaoz_render_decal_quality.KHAOZ_RENDER_DECAL_REDUCED,
+            MemoryMarshal.Read<khaoz_render_decal_settings>(packet[(int)settings.offset..]).quality);
+
+        scene.Post.Quality.Shadows.Mode = ShadowMode.Off;
+        packet = Queue();
+        Assert.False(Contains(packet, KHAOZ_RENDER_BLOCK_SHADOW_BLOBS));
+        Assert.False(Contains(packet, KHAOZ_RENDER_BLOCK_DECAL_SETTINGS));
+
+        ReadOnlySpan<byte> Queue()
+        {
+            scene.Begin();
+            scene.AddShadowBlob(new ShadowBlob(new Vector3(37f, 9f, .5f), .25f, 1.5f, 2f, 8f));
+            scene.LatchFrameView(480, 320);
+            return scene.LastManagedFramePacket;
+        }
+
+        static bool Contains(ReadOnlySpan<byte> packet, khaoz_render_block_kind kind)
+        {
+            foreach (var block in Blocks(packet))
+                if (block.kind == (uint)kind) return true;
+            return false;
+        }
+    }
+
     internal static khaoz_render_packet_block Block(ReadOnlySpan<byte> packet, khaoz_render_block_kind kind)
     {
-        unsafe
-        {
-            var header = MemoryMarshal.Read<khaoz_render_packet_header>(packet);
-            var blocks = MemoryMarshal.Cast<byte, khaoz_render_packet_block>(packet.Slice(
-                (int)header.header_size, (int)header.block_count * sizeof(khaoz_render_packet_block)));
-            foreach (var block in blocks)
-                if (block.kind == (uint)kind) return block;
-        }
+        foreach (var block in Blocks(packet))
+            if (block.kind == (uint)kind) return block;
         throw new InvalidOperationException($"Missing frame block {kind}.");
+    }
+
+    private static unsafe ReadOnlySpan<khaoz_render_packet_block> Blocks(ReadOnlySpan<byte> packet)
+    {
+        var header = MemoryMarshal.Read<khaoz_render_packet_header>(packet);
+        return MemoryMarshal.Cast<byte, khaoz_render_packet_block>(packet.Slice(
+            (int)header.header_size, (int)header.block_count * sizeof(khaoz_render_packet_block)));
     }
 
     private static ReadOnlySpan<byte> Capture(Scene3D scene)

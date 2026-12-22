@@ -122,6 +122,11 @@ internal enum khaoz_render_block_kind
     KHAOZ_RENDER_BLOCK_POINT_SHADOW_SETTINGS = 15,
     KHAOZ_RENDER_BLOCK_DISTORTION_SPRITES = 16,
     KHAOZ_RENDER_BLOCK_DISTORTION_SETTINGS = 17,
+    KHAOZ_RENDER_BLOCK_TEMPORAL_SETTINGS = 18,
+    KHAOZ_RENDER_BLOCK_PREVIOUS_RIGID = 19,
+    KHAOZ_RENDER_BLOCK_SHADOW_BLOBS = 20,
+    KHAOZ_RENDER_BLOCK_GROUND_DECALS = 21,
+    KHAOZ_RENDER_BLOCK_DECAL_SETTINGS = 22,
 }
 
 internal enum khaoz_render_rigid_flags
@@ -134,6 +139,7 @@ internal enum khaoz_render_rigid_flags
     KHAOZ_RENDER_RIGID_CUT_INSIDE_INTERIORS = ((int)(1U << 5)),
     KHAOZ_RENDER_RIGID_EARLY_CULLED = ((int)(1U << 6)),
     KHAOZ_RENDER_RIGID_MAIN_PASS_CULLED = ((int)(1U << 7)),
+    KHAOZ_RENDER_RIGID_SKIP_MOTION_WRITE = ((int)(1U << 8)),
 }
 
 internal enum khaoz_render_shadow_mode
@@ -935,6 +941,175 @@ internal partial struct khaoz_render_distortion_settings
     }
 }
 
+internal partial struct khaoz_render_shadow_blob
+{
+    [NativeTypeName("float[3]")]
+    public _position_e__FixedBuffer position;
+
+    public float ground_y;
+
+    public float radius;
+
+    public float strength;
+
+    public float height_above_ground;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+
+    [InlineArray(3)]
+    public partial struct _position_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal enum khaoz_render_decal_shape
+{
+    KHAOZ_RENDER_DECAL_CIRCLE = 0,
+    KHAOZ_RENDER_DECAL_RING = 1,
+    KHAOZ_RENDER_DECAL_BEAM = 2,
+    KHAOZ_RENDER_DECAL_CONE = 3,
+    KHAOZ_RENDER_DECAL_ARC = 4,
+}
+
+internal enum khaoz_render_decal_blend
+{
+    KHAOZ_RENDER_DECAL_ALPHA = 0,
+    KHAOZ_RENDER_DECAL_ADDITIVE = 1,
+}
+
+internal enum khaoz_render_decal_pattern
+{
+    KHAOZ_RENDER_DECAL_SOLID = 0,
+    KHAOZ_RENDER_DECAL_SCROLLING_NOISE = 1,
+    KHAOZ_RENDER_DECAL_RADIAL_NOISE = 2,
+    KHAOZ_RENDER_DECAL_MOLTEN_CRACKS = 3,
+}
+
+internal partial struct khaoz_render_ground_decal
+{
+    [NativeTypeName("float[3]")]
+    public _center_e__FixedBuffer center;
+
+    public float rotation;
+
+    [NativeTypeName("float[4]")]
+    public _size_e__FixedBuffer size;
+
+    [NativeTypeName("float[4]")]
+    public _fill_color_e__FixedBuffer fill_color;
+
+    [NativeTypeName("float[4]")]
+    public _outline_color_e__FixedBuffer outline_color;
+
+    [NativeTypeName("float[4]")]
+    public _accent_color_e__FixedBuffer accent_color;
+
+    [NativeTypeName("int32_t")]
+    public int shape;
+
+    [NativeTypeName("int32_t")]
+    public int blend;
+
+    [NativeTypeName("int32_t")]
+    public int pattern;
+
+    [NativeTypeName("uint32_t")]
+    public uint void_fallback;
+
+    public float edge_thickness;
+
+    public float fill_fraction;
+
+    public float flash_add;
+
+    public float y_tolerance;
+
+    public float max_step;
+
+    public float feather_width;
+
+    public float pattern_speed;
+
+    public float pattern_scale;
+
+    public float pattern_param;
+
+    public float interior_dim;
+
+    public float rim_glow;
+
+    public float sweep_glow;
+
+    public float sparkle;
+
+    public float runner;
+
+    public float base_fill;
+
+    public float edge_erosion;
+
+    public float void_dim;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+
+    [InlineArray(3)]
+    public partial struct _center_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _size_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _fill_color_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _outline_color_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _accent_color_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal enum khaoz_render_decal_quality
+{
+    KHAOZ_RENDER_DECAL_FULL = 1,
+    KHAOZ_RENDER_DECAL_REDUCED = 2,
+}
+
+internal partial struct khaoz_render_decal_settings
+{
+    [NativeTypeName("float[16]")]
+    public _inverse_view_projection_e__FixedBuffer inverse_view_projection;
+
+    [NativeTypeName("uint32_t")]
+    public uint quality;
+
+    [NativeTypeName("uint32_t")]
+    public uint fused_transforms;
+
+    [InlineArray(16)]
+    public partial struct _inverse_view_projection_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
 internal enum khaoz_render_transition_style
 {
     KHAOZ_RENDER_TRANSITION_SOLID = 0,
@@ -1433,6 +1608,9 @@ internal enum khaoz_render_quality_flags
 {
     KHAOZ_RENDER_QUALITY_FXAA = ((int)(1U << 0)),
     KHAOZ_RENDER_QUALITY_MIP_DOWNSAMPLE = ((int)(1U << 1)),
+    KHAOZ_RENDER_QUALITY_MOTION = ((int)(1U << 2)),
+    KHAOZ_RENDER_QUALITY_TEMPORAL_RESOLVE = ((int)(1U << 3)),
+    KHAOZ_RENDER_QUALITY_MOTION_VISIBILITY = ((int)(1U << 4)),
 }
 
 internal partial struct khaoz_render_quality_settings
@@ -1448,6 +1626,148 @@ internal partial struct khaoz_render_quality_settings
 
     [NativeTypeName("uint32_t")]
     public uint flags;
+}
+
+internal enum khaoz_render_debug_view
+{
+    KHAOZ_RENDER_DEBUG_MOTION_VECTORS = 1,
+}
+
+internal partial struct khaoz_render_debug_settings
+{
+    [NativeTypeName("uint32_t")]
+    public uint mode;
+}
+
+internal enum khaoz_render_temporal_reset
+{
+    KHAOZ_RENDER_RESET_NONE = 0,
+    KHAOZ_RENDER_RESET_FIRST_FRAME = 1,
+    KHAOZ_RENDER_RESET_RESIZE = 2,
+    KHAOZ_RENDER_RESET_RENDER_SCALE = 3,
+    KHAOZ_RENDER_RESET_ANTI_ALIASING = 4,
+    KHAOZ_RENDER_RESET_CUT_REQUESTED = 5,
+    KHAOZ_RENDER_RESET_CUT_DETECTED = 6,
+    KHAOZ_RENDER_RESET_DEVICE = 7,
+    KHAOZ_RENDER_RESET_DETAIL = 8,
+    KHAOZ_RENDER_RESET_AMBIENT_OCCLUSION = 9,
+}
+
+internal partial struct khaoz_render_temporal_settings
+{
+    [NativeTypeName("uint32_t")]
+    public uint active_at_begin;
+
+    [NativeTypeName("uint32_t")]
+    public uint aa_mode;
+
+    public float ssaa_factor;
+
+    public float viewport_scale;
+
+    public float upscale_ratio;
+
+    public float display_over_internal;
+
+    public float cut_distance;
+
+    [NativeTypeName("uint32_t")]
+    public uint turn_cut;
+
+    [NativeTypeName("uint32_t")]
+    public uint preset;
+
+    [NativeTypeName("uint32_t")]
+    public uint history_detail;
+
+    public float ao_radius;
+
+    public float ao_strength;
+
+    [NativeTypeName("uint32_t")]
+    public uint fused_transforms;
+
+    [NativeTypeName("uint32_t")]
+    public uint detail_fallback;
+}
+
+internal partial struct khaoz_render_temporal_diagnostics
+{
+    [NativeTypeName("int64_t")]
+    public long frame_index;
+
+    [NativeTypeName("int64_t")]
+    public long resolve_index;
+
+    [NativeTypeName("uint32_t")]
+    public uint phase;
+
+    [NativeTypeName("uint32_t")]
+    public uint phase_count;
+
+    public float jitter_x;
+
+    public float jitter_y;
+
+    [NativeTypeName("uint32_t")]
+    public uint keyed_rigid;
+
+    [NativeTypeName("uint32_t")]
+    public uint collisions;
+
+    [NativeTypeName("uint32_t")]
+    public uint history_valid;
+
+    [NativeTypeName("uint32_t")]
+    public uint last_reset;
+
+    [NativeTypeName("int32_t")]
+    public int internal_width;
+
+    [NativeTypeName("int32_t")]
+    public int internal_height;
+
+    [NativeTypeName("int32_t")]
+    public int display_width;
+
+    [NativeTypeName("int32_t")]
+    public int display_height;
+
+    [NativeTypeName("uint32_t")]
+    public uint preset;
+
+    [NativeTypeName("uint32_t")]
+    public uint history_detail;
+
+    [NativeTypeName("uint32_t")]
+    public uint detail_fallback;
+
+    [NativeTypeName("uint32_t")]
+    public uint debug_mode;
+
+    [NativeTypeName("uint32_t")]
+    public uint aa_mode;
+
+    [NativeTypeName("uint32_t")]
+    public uint active;
+
+    [NativeTypeName("uint32_t")]
+    public uint read_index;
+
+    [NativeTypeName("uint32_t")]
+    public uint write_index;
+
+    [NativeTypeName("uint32_t")]
+    public uint generation;
+
+    [NativeTypeName("uint32_t")]
+    public uint allocated;
+
+    [NativeTypeName("uint32_t")]
+    public uint motion_upload_bytes;
+
+    [NativeTypeName("uint32_t")]
+    public uint lit_visibility;
 }
 
 internal partial struct khaoz_render_required_features
@@ -1504,6 +1824,12 @@ internal enum khaoz_render_image_kind
     KHAOZ_RENDER_IMAGE_DISTORTION_APPLY = 23,
     KHAOZ_RENDER_IMAGE_TRANSITION_SOLID = 24,
     KHAOZ_RENDER_IMAGE_TRANSITION_CROSSFADE = 25,
+    KHAOZ_RENDER_IMAGE_MOTION_FRAME = 26,
+    KHAOZ_RENDER_IMAGE_MOTION_SLOTS = 27,
+    KHAOZ_RENDER_IMAGE_MOTION_TRANSFORMS = 28,
+    KHAOZ_RENDER_IMAGE_DECAL_FRAME = 29,
+    KHAOZ_RENDER_IMAGE_BLOB_DECAL_INSTANCES = 30,
+    KHAOZ_RENDER_IMAGE_GROUND_DECAL_INSTANCES = 31,
 }
 
 internal enum khaoz_render_diagnostic_kind
@@ -1523,6 +1849,7 @@ internal enum khaoz_render_diagnostic_kind
     KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_TRANSMITTANCE = 13,
     KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_MULTIPLE_SCATTERING = 14,
     KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_SKY_VIEW = 15,
+    KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL = 16,
 }
 
 internal partial struct khaoz_render_atmosphere_counts

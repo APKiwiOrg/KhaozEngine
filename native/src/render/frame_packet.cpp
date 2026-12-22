@@ -81,7 +81,15 @@ PIN_FIELD(post_settings, reserved, 212);
 PIN_SIZE(distortion_sprite, 48);
 PIN_SIZE(distortion_settings, 96);
 PIN_SIZE(transition_settings, 32);
+PIN_SIZE(shadow_blob, 32);
+PIN_SIZE(ground_decal, 168);
+PIN_FIELD(ground_decal, shape, 80);
+PIN_FIELD(ground_decal, edge_thickness, 96);
+PIN_SIZE(decal_settings, 72);
 PIN_SIZE(palette_entry, 16);
+static_assert(sizeof(khaoz_render_debug_settings) == 4);
+PIN_SIZE(temporal_settings, 56);
+PIN_SIZE(temporal_diagnostics, 112);
 PIN_SIZE(quality_settings, 16);
 PIN_FIELD(quality_settings, render_scale, 0);
 PIN_FIELD(quality_settings, pixelated, 4);
@@ -357,24 +365,27 @@ frame_target_key prepared_frame::target_key() const noexcept {
         return ((required_features >> (static_cast<uint32_t>(feature) - 1)) & 1U) != 0;
     };
     // The key holds every input that makes managed Resize replace scene color, the attachments native refuses included.
-    const bool motion = declares(KHAOZ_RENDER_FEATURE_TEMPORAL);
+    const bool motion = temporal.active() || declares(KHAOZ_RENDER_FEATURE_TEMPORAL);
+    const bool visibility = (quality.flags & KHAOZ_RENDER_QUALITY_MOTION_VISIBILITY) != 0;
     return {.width = static_cast<uint32_t>(view.internal_width),
             .height = static_cast<uint32_t>(view.internal_height),
             .output = {.color = hdr ? gfx::pixel_format::rgba16_float : gfx::pixel_format::rgba8_unorm,
                        .samples = std::max(1U, quality.sample_count),
                        .motion = motion,
-                       .lit_visibility = motion || declares(KHAOZ_RENDER_FEATURE_LIT_VISIBILITY)},
+                       .lit_visibility = (motion && visibility) || declares(KHAOZ_RENDER_FEATURE_LIT_VISIBILITY)},
             .mip_downsample = (quality.flags & KHAOZ_RENDER_QUALITY_MIP_DOWNSAMPLE) != 0,
             .bloom = (post.flags & KHAOZ_RENDER_POST_BLOOM) != 0};
 }
 
 void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_material_lookup lookup,
-                        const transition_history& previous) const {
+                        const transition_history& previous, const temporal_latch* last) const {
     const auto line_count = lines.size() / sizeof(khaoz_render_line_vertex);
     frame.images.rigid.reserve(results.rigid_instance_count);
     frame.images.display_lines.reserve(line_count);
 
     frame.view = view;
+    frame.temporal.latch(*this, frame.view, last);
+    frame.images.has_motion = frame.temporal.active();
     frame.post = post;
     frame.quality = quality;
     frame.shadow = shadow;
@@ -384,15 +395,17 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_m
     frame.results = results;
     frame.required_features = required_features;
     frame.images.filters.pack(view, post, quality, palette, !distortion_sprites.empty());
-    frame.images.environment.pack(view, environment, frame.post);
-    frame.images.pack_uniforms(view, frame.post, backend);
+    frame.images.environment.pack(frame.view, environment, frame.post);
+    frame.images.pack_uniforms(frame.view, frame.post, backend);
     frame.images.transition.pack(frame.target_key(), transition, previous);
     frame.images.distortion.pack(view, post, frame.images.display_view_projection, distortion, distortion_sprites);
+    frame.images.decals.pack(*this, std::span{frame.images.model}.first<16>(), frame.images.environment.has_atmosphere);
     frame.images.point_lights.pack(point_lights, point_cluster_view, view, frame.images.model,
                                    point_shadow.enabled != 0);
     frame.images.rigid.pack(rigid, view, lookup,
                             shadow.effective_mode == KHAOZ_RENDER_SHADOW_MAP ||
-                                !frame.images.point_lights.requests.empty());
+                                !frame.images.point_lights.requests.empty(),
+                            frame.temporal.active());
     frame.images.display_lines.resize(line_count);
     if (!lines.empty())
         std::memcpy(frame.images.display_lines.data(), lines.data(), lines.size());
@@ -400,12 +413,16 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_m
 
 void prepared_frame_storage::prepare(const frame_packet& packet, khaoz_gpu_backend backend, mesh_material_lookup lookup,
                                      bool grade_resolved) {
-    packet.pack(staging_, backend, lookup, previous_);
+    packet.pack(staging_, backend, lookup, previous_, last_ ? &*last_ : nullptr);
+    submissions_.prepare(packet, staging_);
     if (!grade_resolved)
         staging_.images.tone[3] = 0.0F;
     static_assert(std::is_nothrow_swappable_v<prepared_frame>);
     std::swap(live_, staging_);
-    previous_ = live_.images.transition.prepared;
+    // Managed sizes its targets at the first sized preparation of a frame and at render for any later view.
+    if (prepared_index_ != packet.view.frame_index)
+        previous_ = live_.images.transition.prepared;
+    prepared_index_ = packet.view.frame_index;
 }
 
 } // namespace khaoz::render

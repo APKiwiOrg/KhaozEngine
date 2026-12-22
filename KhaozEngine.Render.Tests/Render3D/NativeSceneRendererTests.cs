@@ -97,12 +97,18 @@ public sealed partial class NativeSceneRendererTests
 
     static void AssertFrame(IGpuDevice device)
     {
+        AssertAnchoredFrame(device, MotionKey.None);
+        AssertAnchoredFrame(device, MotionKey.From(5));
+    }
+
+    static void AssertAnchoredFrame(IGpuDevice device, MotionKey motion)
+    {
         using var texture = MakeTarget(device);
         using var target = device.Factory.CreateFramebuffer(null, texture);
         using var commands = device.Factory.CreateCommandList();
         using var scene = new Scene3D(device, target.Outputs, renderer: RendererKind.Native);
         var mesh = scene.LoadMesh(MeshPrimitives.Box());
-        var draw = new RigidInstanceDraw(mesh, Matrix4x4.CreateTranslation(.25f, 0, 2));
+        var draw = new RigidInstanceDraw(mesh, Matrix4x4.CreateTranslation(.25f, 0, 2)) { Motion = motion };
         var anchor = new RenderAnchor(16_777_217, 0, 0);
         scene.Begin();
         scene.DrawAnchored(in draw, anchor);
@@ -135,28 +141,36 @@ public sealed partial class NativeSceneRendererTests
         using var commands = device.Factory.CreateCommandList();
         using var scene = new Scene3D(device, target.Outputs, renderer: RendererKind.Native);
         var mesh = scene.LoadMesh(MeshPrimitives.Box());
+        var draw = new RigidInstanceDraw(mesh, Matrix4x4.Identity);
         scene.Begin();
-        scene.Draw(mesh, Matrix4x4.Identity);
+        scene.Draw(in draw);
         scene.PrepareFrame(Width, Height);
         using (GpuRecording.Open(device, commands, nameof(AssertWarmFrameAllocation)))
             Assert.True(scene.TryRecordNativeFrame(commands, Width, Height, target, out _));
 
         scene.Begin();
-        scene.Draw(mesh, Matrix4x4.Identity);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        scene.PrepareFrame(Width, Height);
-        long prepareBytes = GC.GetAllocatedBytesForCurrentThread() - before;
-        long recordBytes;
+        var keyed = draw with { Motion = MotionKey.From(5) };
+        long drawBytes, prepareBytes, recordBytes;
         bool recorded;
-        using (GpuRecording.Open(device, commands, nameof(AssertWarmFrameAllocation)))
+        using (AllocationRegion.Start("a warm native frame whose first keyed draw is inactive"))
         {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            scene.Draw(in keyed);
+            drawBytes = GC.GetAllocatedBytesForCurrentThread() - before;
             before = GC.GetAllocatedBytesForCurrentThread();
-            recorded = scene.TryRecordNativeFrame(commands, Width, Height, target, out _);
-            recordBytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            scene.PrepareFrame(Width, Height);
+            prepareBytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            using (GpuRecording.Open(device, commands, nameof(AssertWarmFrameAllocation)))
+            {
+                before = GC.GetAllocatedBytesForCurrentThread();
+                recorded = scene.TryRecordNativeFrame(commands, Width, Height, target, out _);
+                recordBytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            }
         }
 
         Assert.True(recorded);
         Assert.Equal(RendererKind.Native, scene.LastFrameRenderer);
+        Assert.Equal(0L, drawBytes);
         Assert.Equal(0L, prepareBytes);
         Assert.Equal(0L, recordBytes);
     }

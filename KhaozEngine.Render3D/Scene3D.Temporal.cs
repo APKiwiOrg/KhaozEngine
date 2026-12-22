@@ -167,15 +167,20 @@ namespace KhaozEngine.Render3D
         {
             TemporalSettings limits = Post.Temporal;
             if (Vector3.Distance(eye, _historyEye) > limits.CutDistanceMetres) return true;
+            return TurnPastThreshold(forward, _historyForward, limits.CutAngleDegrees);
+        }
+
+        static bool TurnPastThreshold(Vector3 forward, Vector3 previous, float limit)
+        {
             // Rounding can put the dot of two opposite unit vectors just below -1, where acos is NaN.
-            double cosine = Math.Clamp(Vector3.Dot(Vector3.Normalize(forward), Vector3.Normalize(_historyForward)), -1f, 1f);
+            double cosine = Math.Clamp(Vector3.Dot(Vector3.Normalize(forward), Vector3.Normalize(previous)), -1f, 1f);
             // Acos returns at most pi, so dividing by pi, rather than multiplying by 180 / pi, keeps every turn at or
             // below 180 and an exact about-turn at exactly 180, which a limit of 180 must not cut.
             double degrees = Math.Acos(cosine) / Math.PI * 180.0;
             // A zero or NaN forward, which no engine camera produces but a consumer camera could, has no direction to
             // measure a turn from. The angle is then NaN and counts as no turn, so only the other checks can cut.
             if (double.IsNaN(degrees)) return false;
-            return degrees > limits.CutAngleDegrees;
+            return degrees > limit;
         }
 
         /// <summary>

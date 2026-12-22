@@ -134,7 +134,12 @@ enum khaoz_render_block_kind {
     KHAOZ_RENDER_BLOCK_PALETTE = 14,
     KHAOZ_RENDER_BLOCK_POINT_SHADOW_SETTINGS = 15,
     KHAOZ_RENDER_BLOCK_DISTORTION_SPRITES = 16,
-    KHAOZ_RENDER_BLOCK_DISTORTION_SETTINGS = 17
+    KHAOZ_RENDER_BLOCK_DISTORTION_SETTINGS = 17,
+    KHAOZ_RENDER_BLOCK_TEMPORAL_SETTINGS = 18,
+    KHAOZ_RENDER_BLOCK_PREVIOUS_RIGID = 19,
+    KHAOZ_RENDER_BLOCK_SHADOW_BLOBS = 20,
+    KHAOZ_RENDER_BLOCK_GROUND_DECALS = 21,
+    KHAOZ_RENDER_BLOCK_DECAL_SETTINGS = 22
 };
 
 enum khaoz_render_rigid_flags {
@@ -147,7 +152,9 @@ enum khaoz_render_rigid_flags {
     /* Retains the key's first-seen run position and omits this row from the upload. */
     KHAOZ_RENDER_RIGID_EARLY_CULLED = 1u << 6u,
     /* Keeps the upload row and omits it from main-pass draws. */
-    KHAOZ_RENDER_RIGID_MAIN_PASS_CULLED = 1u << 7u
+    KHAOZ_RENDER_RIGID_MAIN_PASS_CULLED = 1u << 7u,
+    /* A key submitted while motion was off can still read history. Omit this bit in wholly inactive frames. */
+    KHAOZ_RENDER_RIGID_SKIP_MOTION_WRITE = 1u << 8u
 };
 
 enum khaoz_render_shadow_mode {
@@ -434,6 +441,74 @@ typedef struct khaoz_render_distortion_settings {
     uint32_t divisor;
 } khaoz_render_distortion_settings;
 
+/* The position is absolute and its Y is unused. Rows draw only when effective_mode is KHAOZ_RENDER_SHADOW_BLOB. */
+typedef struct khaoz_render_shadow_blob {
+    float position[3];
+    float ground_y;
+    float radius;
+    float strength;
+    float height_above_ground;
+    uint32_t reserved;
+} khaoz_render_shadow_blob;
+
+enum khaoz_render_decal_shape {
+    KHAOZ_RENDER_DECAL_CIRCLE = 0,
+    KHAOZ_RENDER_DECAL_RING = 1,
+    KHAOZ_RENDER_DECAL_BEAM = 2,
+    KHAOZ_RENDER_DECAL_CONE = 3,
+    KHAOZ_RENDER_DECAL_ARC = 4
+};
+
+enum khaoz_render_decal_blend { KHAOZ_RENDER_DECAL_ALPHA = 0, KHAOZ_RENDER_DECAL_ADDITIVE = 1 };
+
+enum khaoz_render_decal_pattern {
+    KHAOZ_RENDER_DECAL_SOLID = 0,
+    KHAOZ_RENDER_DECAL_SCROLLING_NOISE = 1,
+    KHAOZ_RENDER_DECAL_RADIAL_NOISE = 2,
+    KHAOZ_RENDER_DECAL_MOLTEN_CRACKS = 3
+};
+
+/* The centre is absolute. Size follows the Render3D GroundDecal contract for each shape. Colours are RGBA. */
+typedef struct khaoz_render_ground_decal {
+    float center[3];
+    float rotation;
+    float size[4];
+    float fill_color[4];
+    float outline_color[4];
+    float accent_color[4];
+    int32_t shape;
+    int32_t blend;
+    int32_t pattern;
+    uint32_t void_fallback;
+    float edge_thickness;
+    float fill_fraction;
+    float flash_add;
+    float y_tolerance;
+    float max_step;
+    float feather_width;
+    float pattern_speed;
+    float pattern_scale;
+    float pattern_param;
+    float interior_dim;
+    float rim_glow;
+    float sweep_glow;
+    float sparkle;
+    float runner;
+    float base_fill;
+    float edge_erosion;
+    float void_dim;
+    uint32_t reserved;
+} khaoz_render_ground_decal;
+
+enum khaoz_render_decal_quality { KHAOZ_RENDER_DECAL_FULL = 1, KHAOZ_RENDER_DECAL_REDUCED = 2 };
+
+/* Shared by blob and ground decals. Invert the jittered raster view-projection before GPU clip correction. */
+typedef struct khaoz_render_decal_settings {
+    float inverse_view_projection[16];
+    uint32_t quality;
+    uint32_t fused_transforms;
+} khaoz_render_decal_settings;
+
 enum khaoz_render_transition_style { KHAOZ_RENDER_TRANSITION_SOLID = 0, KHAOZ_RENDER_TRANSITION_FROZEN_CROSSFADE = 1 };
 
 /* Increment reset_generation when clearing a transition between two active records. */
@@ -594,7 +669,10 @@ typedef struct khaoz_render_environment_settings {
 
 enum khaoz_render_quality_flags {
     KHAOZ_RENDER_QUALITY_FXAA = 1u << 0u,
-    KHAOZ_RENDER_QUALITY_MIP_DOWNSAMPLE = 1u << 1u
+    KHAOZ_RENDER_QUALITY_MIP_DOWNSAMPLE = 1u << 1u,
+    KHAOZ_RENDER_QUALITY_MOTION = 1u << 2u,
+    KHAOZ_RENDER_QUALITY_TEMPORAL_RESOLVE = 1u << 3u,
+    KHAOZ_RENDER_QUALITY_MOTION_VISIBILITY = 1u << 4u
 };
 
 typedef struct khaoz_render_quality_settings {
@@ -604,6 +682,73 @@ typedef struct khaoz_render_quality_settings {
     uint32_t sample_count;
     uint32_t flags;
 } khaoz_render_quality_settings;
+
+enum khaoz_render_debug_view { KHAOZ_RENDER_DEBUG_MOTION_VECTORS = 1 };
+
+typedef struct khaoz_render_debug_settings {
+    uint32_t mode;
+} khaoz_render_debug_settings;
+
+enum khaoz_render_temporal_reset {
+    KHAOZ_RENDER_RESET_NONE = 0,
+    KHAOZ_RENDER_RESET_FIRST_FRAME = 1,
+    KHAOZ_RENDER_RESET_RESIZE = 2,
+    KHAOZ_RENDER_RESET_RENDER_SCALE = 3,
+    KHAOZ_RENDER_RESET_ANTI_ALIASING = 4,
+    KHAOZ_RENDER_RESET_CUT_REQUESTED = 5,
+    KHAOZ_RENDER_RESET_CUT_DETECTED = 6,
+    KHAOZ_RENDER_RESET_DEVICE = 7,
+    KHAOZ_RENDER_RESET_DETAIL = 8,
+    KHAOZ_RENDER_RESET_AMBIENT_OCCLUSION = 9
+};
+
+/* Companion to Quality. Mode, preset and detail follow the Render3D enums. The producer evaluates */
+/* the normalized forward angle with its own acos and supplies the strict cut comparison. */
+typedef struct khaoz_render_temporal_settings {
+    uint32_t active_at_begin;
+    uint32_t aa_mode;
+    float ssaa_factor;
+    float viewport_scale;
+    float upscale_ratio;
+    float display_over_internal;
+    float cut_distance;
+    uint32_t turn_cut;
+    uint32_t preset;
+    uint32_t history_detail;
+    float ao_radius;
+    float ao_strength;
+    uint32_t fused_transforms;
+    uint32_t detail_fallback;
+} khaoz_render_temporal_settings;
+
+typedef struct khaoz_render_temporal_diagnostics {
+    int64_t frame_index;
+    int64_t resolve_index;
+    uint32_t phase;
+    uint32_t phase_count;
+    float jitter_x;
+    float jitter_y;
+    uint32_t keyed_rigid;
+    uint32_t collisions;
+    uint32_t history_valid;
+    uint32_t last_reset;
+    int32_t internal_width;
+    int32_t internal_height;
+    int32_t display_width;
+    int32_t display_height;
+    uint32_t preset;
+    uint32_t history_detail;
+    uint32_t detail_fallback;
+    uint32_t debug_mode;
+    uint32_t aa_mode;
+    uint32_t active;
+    uint32_t read_index;
+    uint32_t write_index;
+    uint32_t generation;
+    uint32_t allocated;
+    uint32_t motion_upload_bytes;
+    uint32_t lit_visibility;
+} khaoz_render_temporal_diagnostics;
 
 /* A required feature with id n occupies bit n - 1. Unknown ids are refused at record. */
 typedef struct khaoz_render_required_features {
@@ -642,7 +787,13 @@ enum khaoz_render_image_kind {
     KHAOZ_RENDER_IMAGE_DISTORTION_INSTANCES = 22,
     KHAOZ_RENDER_IMAGE_DISTORTION_APPLY = 23,
     KHAOZ_RENDER_IMAGE_TRANSITION_SOLID = 24,
-    KHAOZ_RENDER_IMAGE_TRANSITION_CROSSFADE = 25
+    KHAOZ_RENDER_IMAGE_TRANSITION_CROSSFADE = 25,
+    KHAOZ_RENDER_IMAGE_MOTION_FRAME = 26,
+    KHAOZ_RENDER_IMAGE_MOTION_SLOTS = 27,
+    KHAOZ_RENDER_IMAGE_MOTION_TRANSFORMS = 28,
+    KHAOZ_RENDER_IMAGE_DECAL_FRAME = 29, /* A 256-byte slot for blobs, then one for ground decals. */
+    KHAOZ_RENDER_IMAGE_BLOB_DECAL_INSTANCES = 30,
+    KHAOZ_RENDER_IMAGE_GROUND_DECAL_INSTANCES = 31
 };
 
 enum khaoz_render_diagnostic_kind {
@@ -661,7 +812,8 @@ enum khaoz_render_diagnostic_kind {
     KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_COUNTS = 12,
     KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_TRANSMITTANCE = 13,
     KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_MULTIPLE_SCATTERING = 14,
-    KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_SKY_VIEW = 15
+    KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_SKY_VIEW = 15,
+    KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL = 16
 };
 
 typedef struct khaoz_render_atmosphere_counts {
@@ -685,7 +837,7 @@ typedef struct khaoz_render_grade_failure {
 typedef struct khaoz_render_record_results {
     uint32_t recorded_pass_count;
     uint32_t recorded_draw_count;
-    uint32_t scene_draw_count;             /* Rigid geometry, background and display lines. */
+    uint32_t scene_draw_count;             /* Rigid geometry, decals, background and display lines. */
     uint32_t drawn_rigid_instance_count;   /* Instances submitted to indexed draws. */
     uint32_t visible_rigid_instance_count; /* Main-pass visibility includes retained stale keys. */
     uint32_t culled_rigid_instance_count;
@@ -806,7 +958,11 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
 /* The packet and each block start must satisfy PACKET_ALIGNMENT. Version 1 requires one frame view and */
 /* permits post, quality, feature, directional shadow settings, shadow capture and environment (kind 6) records, */
 /* rigid and display line streams, point-light rows (kind 12), a cluster-view record (kind 13), */
-/* palette rows (kind 14) and point shadow settings (kind 15). */
+/* palette rows (kind 14), point shadow settings (kind 15), distortion rows and settings (16 and 17), */
+/* temporal settings (18), prior rigid submissions missing a successful record (19), motion debug (7), */
+/* shadow blobs (20), ground decals (21) and their settings (22). */
+/* Kind 19 replays the entire eligible generation from the preceding Begin when a packet was dropped, */
+/* refused or followed by further submissions. Eligibility is fixed at draw submission. */
 /* BACKGROUND_SKY requires ENVIRONMENT_SKY. BACKGROUND_ATMOSPHERE requires both ENVIRONMENT_SKY and */
 /* ENVIRONMENT_ATMOSPHERE. Missing matching producer settings are refused at record with FEATURE_UNPORTED */
 /* for Sky (2) or Atmosphere (3). The environment disc count is bounded by MAX_SKY_DISCS (8). When */
@@ -870,7 +1026,11 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_r
 /* A nonempty point-light block implies PointLights (16). With point shadows enabled in the point shadow */
 /* settings, a nonzero shadow mode implies PointShadows (17). A valid settings record and request stream */
 /* admit it. Call khaoz_render_begin_point_shadows at the frame boundary to adopt prior demand. */
-/* Temporal render_scale sets the target size. The caller declares the Temporal feature when it runs. */
+/* A shadow blob that keeps a visible radius and alpha implies BlobShadows (15) and a nonempty ground decal */
+/* block implies GroundDecals (18). Both need decal settings with a defined quality. */
+/* Temporal render_scale only sets size. QUALITY_MOTION selects single-sample rigid motion and implies */
+/* Temporal (10). QUALITY_TEMPORAL_RESOLVE still refuses with Temporal. DebugView (33) accepts only */
+/* DEBUG_MOTION_VECTORS with motion enabled. Use one frame_index per Begin across repeated views. */
 /* RECORD_GPU_FAILURE identifies the renderer and device, carries the GPU reason in descriptor_value, */
 /* and stores the target and command list tokens in expected and actual. Results are zeroed on refusal. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_record(khaoz_renderer_token renderer, khaoz_gpu_handle host_command_list,

@@ -281,7 +281,7 @@ public sealed class NativeRendererMaterialTests(ITestOutputHelper output)
         CheckValidation(gpu.GpuDevice);
     }
 
-    static byte[] CompareInstances(Scene3D managed, Scene3D native, RecordingGpuCommandList trace)
+    internal static byte[] CompareInstances(Scene3D managed, Scene3D native, RecordingGpuCommandList trace)
     {
         var buffer = managed.ManagedFrameUploadBuffer(KHAOZ_RENDER_IMAGE_RIGID_INSTANCES);
         var expected = Assert.Single(trace.Uploads, entry => ReferenceEquals(entry.Buffer, buffer)).Data!;
@@ -291,7 +291,7 @@ public sealed class NativeRendererMaterialTests(ITestOutputHelper output)
         return packed;
     }
 
-    static void CompareMaterial(Scene3D native, int run, GltfMaterialMaps maps, int anisotropy, IGpuDevice gpu)
+    internal static void CompareMaterial(Scene3D native, int run, GltfMaterialMaps maps, int anisotropy, IGpuDevice gpu)
     {
         using var device = new FakeGpuDevice();
         var writes = new Dictionary<IGpuBuffer, byte[]>();

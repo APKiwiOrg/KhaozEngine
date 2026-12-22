@@ -56,19 +56,21 @@ internal sealed class NativeSceneRenderer : IDisposable
         IReadOnlyList<SceneInstances.Instance> instances, NativeRigidVisibility visibility,
         in NativeFrameSettings settings, NativeFrameFeatures features, ReadOnlySpan<LineRenderer.LineVertex> lines,
         ReadOnlySpan<ModelRenderer.PointLightData> lights, in khaoz_render_point_cluster_view pointClusterView,
-        NativeScreenEffects effects)
+        NativeScreenEffects effects, NativeGroundDecals decals)
     {
         var packet = _writer.Write(in view, in inputs, instances, visibility, in settings, features, lines, out _,
-            lights, in pointClusterView, effects);
+            lights, in pointClusterView, effects, decals);
         LastPacketDigest = _renderer.Prepare(packet);
         _viewport = (inputs.ViewportWidth, inputs.ViewportHeight);
     }
+
+    internal void NoteViewport(int width, int height) => _viewport = (width, height);
 
     internal void RequirePreparedViewport(bool prepared, int width, int height)
     {
         if (!prepared || _viewport != (width, height))
             throw _renderer.CreateRefusal(NativeRendererRefusal.FrameNotPrepared,
-                "Prepare the native frame at the recording viewport before opening the host command list.");
+                "Call PrepareFrame with the recording viewport size before drawing this native view.");
     }
 
     internal NativeRenderFailure Record(IGpuCommandList commands, IGpuFramebuffer target, GpuRetireQueue retire)
@@ -77,6 +79,7 @@ internal sealed class NativeSceneRenderer : IDisposable
         if (result.Status == 0)
         {
             _hasRecordedFrame = true;
+            Assets.CommitGradeLook(retire);
             Assets.ObserveGradeFailure(retire);
         }
         return result;

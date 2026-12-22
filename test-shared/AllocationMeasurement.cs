@@ -24,8 +24,6 @@ internal static class AllocationMeasurement
 
         var allocated = new long[steps.Length];
         using var region = AllocationRegion.Start(description, budget);
-        // Region startup can queue ArrayPool trimming on the finalizer thread.
-        GC.WaitForPendingFinalizers();
         warmUp();
         for (int i = 0; i < steps.Length; i++)
             allocated[i] = MeasureStep(steps[i]);

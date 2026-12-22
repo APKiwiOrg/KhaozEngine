@@ -1,4 +1,8 @@
 using System;
+using System.Collections.Generic;
+using System.Reflection;
+using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
 using Xunit;
 using Xunit.Sdk;
 
@@ -35,6 +39,31 @@ public sealed class AllocationMeasurementTests
     public void AnEmptyWorkloadMeasuresZero()
     {
         Assert.Equal(0, AllocationMeasurement.Measure("empty workload", static () => { }));
+    }
+
+    [Fact]
+    [Trait("Issue", "1169")]
+    public void AFinishedTypeUnloadIsNotChargedToTheWindow()
+    {
+        object list = new List<string>();
+        Named named = new DerivedNamed();
+        bool cast = false;
+        string name = "";
+        UnloadACollectibleType();
+        for (int i = 0; i < 2; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+
+        long afterCast = AllocationMeasurement.Measure("a cast after an unload",
+            () => cast = list is IReadOnlyCollection<object>);
+        long afterCall = AllocationMeasurement.Measure("a generic virtual call after an unload",
+            () => name = named.Name<string>());
+
+        Assert.True(cast);
+        Assert.Equal("derived", name);
+        Assert.Equal((0, 0), (afterCast, afterCall));
     }
 
     [Fact]
@@ -99,5 +128,24 @@ public sealed class AllocationMeasurementTests
         using var next = AllocationRegion.Start("next measurement");
         next.Dispose();
         next.Dispose();
+    }
+
+    class Named
+    {
+        internal virtual string Name<T>() => "base";
+    }
+
+    sealed class DerivedNamed : Named
+    {
+        internal override string Name<T>() => "derived";
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static void UnloadACollectibleType()
+    {
+        ModuleBuilder module = AssemblyBuilder
+            .DefineDynamicAssembly(new AssemblyName("unloaded"), AssemblyBuilderAccess.RunAndCollect)
+            .DefineDynamicModule("unloaded");
+        GC.KeepAlive(Activator.CreateInstance(module.DefineType("Unloaded", TypeAttributes.Public).CreateType()));
     }
 }

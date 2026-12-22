@@ -1999,8 +1999,9 @@ with a presence flag. This reader is internal C++ and follows the terrain reader
 `read_region_generations` takes the same admission and refusals as `read_region_products`. It
 builds and allocates nothing and returns the generation each built channel would carry. A
 masked-out channel is zero. A requested channel never is, because every channel reads the
-header or the catalog. To learn whether packed rows are still current, compare for equality
-with the generations they were packed from, for the same lineage, region, plane and mask.
+header or the catalog. Every status other than `KHAOZ_OK` leaves all generations zero. To learn
+whether packed rows are still current, compare for equality with the generations they were
+packed from, for the same lineage, region, plane and mask.
 
 Each requested slot independently retains an immutable channel and all storage behind
 its spans. Disabled slots are empty. Keep the handle while using any row or text.
@@ -2046,7 +2047,8 @@ authored diagonal half still forces its split.
 `split_sw_ne` and `triangulate` apply those rules to plain values and need no snapshot. The
 split takes the authored shape. A `DiagonalHalf` gets its diagonal from the authored rotation,
 and every other shape gets it from the corner heights. The cut passed to `triangulate` is the
-authored shape when the cell has an overlay key, otherwise `Full`.
+authored shape when the cell has an overlay key, otherwise `Full`. It returns how many of the
+four slots it wrote, and the rest keep their values.
 
 A cell is `drawable` when it has an underlay and `NoDraw` is not set. Every drawable cell owns
 triangles, halo cells included, because an overlay's feathered edge reads its neighbours'

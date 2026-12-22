@@ -521,6 +521,13 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FailedFirstCaptureReleasesItsSnapshot(extent: 32)",
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedResolveKeepsTheRecordedHistory(preset: Native)",
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedResolveKeepsTheRecordedHistory(preset: Performance)",
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AFourAttachmentDeviceResolvesLikeManaged(preset: Native)",
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AFourAttachmentDeviceResolvesLikeManaged(preset: Performance)",
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f'ResolveSetsLeaveWithTheImagesTheyName(change: "{change}")'
+                for change in ("outline", "outlined resolve", "scene format", "distortion")
+            ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
                 f"RefusedResizeFallsBackOnBothRenderers(resized: 40, retried: {retried}, fault: {fault})"

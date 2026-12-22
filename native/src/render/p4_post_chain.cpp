@@ -15,6 +15,7 @@ using binding = gfx::resource_binding;
 
 constexpr std::string_view bloom_a = "post.bloom.a";
 constexpr std::string_view bloom_b = "post.bloom.b";
+constexpr std::string_view distortion_set = "post.distortionApply";
 constexpr std::string_view grade_set = "post.tonemap.grade";
 constexpr std::array scene_input{recording_target{color}};
 constexpr std::array edge_inputs{recording_target{color}, recording_target{normal}, recording_target{depth_color}};
@@ -137,6 +138,8 @@ void p4_post_chain::prepare(pass_context& context) {
         release_bloom(chain.resources());
     if (frame.temporal.resolve() && frame.temporal_resolve.internal_bloom == 0)
         release_bloom(context.targets.passes());
+    if (!frame.images.filters.route.runs(post_filter::distortion))
+        chain.resources().release_sets(distortion_set);
     if (!frame.images.has_tone)
         chain.resources().release_sets(grade_set);
     for (const auto& hop : frame.images.filters.route.hops())
@@ -151,7 +154,7 @@ void p4_post_chain::prepare_hop(pass_context& context, post_chain_targets& chain
     const auto point = binding{context.renderer.rigid.point_sampler().id()};
     switch (hop.filter) {
     case post_filter::distortion:
-        add_draw(context, chain, {"post.distortionApply", {}}, "post.distortionApply", output,
+        add_draw(context, chain, {distortion_set, {}}, distortion_set, output,
                  std::array{input, binding{targets.texture(distortion_field).id()}, linear, uniforms_.apply.binding()});
         break;
     case post_filter::bloom:

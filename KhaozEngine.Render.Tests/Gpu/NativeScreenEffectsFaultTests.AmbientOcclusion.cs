@@ -121,7 +121,8 @@ public sealed partial class NativeScreenEffectsFaultTests
 
     // Validation layer 1.3.275 ignores a finished host wait on a timeline semaphore. A second renderer on the same
     // device reuses the memory the first one freed, which that layer reports as a write-after-read hazard.
-    static GpuDeviceContext OpenForOneRenderer() => NativeRendererParityTests.OpenCandidate();
+    static GpuDeviceContext OpenForOneRenderer(byte? arm = null) =>
+        arm is { } command ? Rig.OpenArmed(command) : NativeRendererParityTests.OpenCandidate();
 
     readonly record struct OcclusionState(AmbientOcclusionStatus Status, long TextureBytes, int DrawCalls,
         TemporalDiagnostics Temporal);

@@ -23,7 +23,7 @@ struct prepared_frame {
     uint64_t required_features{};
 
     [[nodiscard]] frame_target_key target_key() const noexcept;
-    uint32_t first_unported_feature() const noexcept;
+    uint32_t first_unported_feature(uint32_t max_color_attachments = KHAOZ_GPU_MAX_COLOR_ATTACHMENTS) const noexcept;
     void drop_ambient_occlusion() noexcept { without_ambient_occlusion.apply(*this); }
 };
 
@@ -68,7 +68,7 @@ class prepared_frame_storage {
     void prepare(const frame_packet& packet, khaoz_gpu_backend backend, mesh_material_lookup lookup = {},
                  bool grade_resolved = false);
     void note_recorded() noexcept { note_recorded(live_.temporal.primary.diagnostics, false); }
-    // A record can clear the validity its packet proposed. Later views and the next frame follow what was recorded.
+    // A record can clear the validity its packet proposed. A repeat, later views and the next frame follow the record.
     void note_recorded(const khaoz_render_temporal_diagnostics& recorded, bool ambient_occlusion_refused) noexcept;
     [[nodiscard]] const prepared_frame& current() const noexcept { return live_; }
 

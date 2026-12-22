@@ -3,8 +3,10 @@ using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
+using KhaozEngine.Native.Interop;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
+using KhaozEngine.Render3D.Internal;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -18,6 +20,7 @@ public sealed partial class NativeScreenEffectsFaultTests
     private const byte FailNextBufferCreation = 76;
     private const byte FailNextDescriptorAllocation = 106;
     private const byte FailFourthDescriptorAllocation = 109;
+    private const byte LimitColorAttachments = 113;
 
     static readonly Color Orange = new(.8f, .2f, .1f, 1f);
     static readonly Color Blue = new(.1f, .2f, .9f, 1f);
@@ -137,6 +140,84 @@ public sealed partial class NativeScreenEffectsFaultTests
     }
 
     [NativeRendererFaultTheory]
+    [InlineData("outline")]
+    [InlineData("outlined resolve")]
+    [InlineData("scene format")]
+    [InlineData("distortion")]
+    public void ResolveSetsLeaveWithTheImagesTheyName(string change)
+    {
+        using var gpu = NativeRendererParityTests.OpenCandidate();
+        using var rig = new Rig(gpu, 48);
+        var scene = rig.Scene;
+        NativeRendererResolveTests.Resolving(scene, TemporalUpscale.Native);
+        scene.Post.Quality.Shadows.Mode = ShadowMode.Off;
+        scene.Post.Hdr.Enabled = false;
+        // With the sharpening this makes two filters, so every frame already uses both display images.
+        scene.Post.Quantize = true;
+        // The motion view keeps the scene targets of a frame that stops resolving.
+        scene.DebugView = SceneDebugView.MotionVectors;
+        scene.Post.Outline = change != "outline";
+        var stage = NativeRendererResolveTests.Stage(scene);
+        int frame = 0;
+
+        var before = Settle(changed: false);
+        Settle(changed: true);
+        var after = Settle(changed: false);
+        Assert.Equal(before.Images, after.Images);
+        if (change == "outline") Assert.Equal(before.DescriptorSets, after.DescriptorSets);
+        rig.Close();
+
+        Rig.LiveObjects Settle(bool changed)
+        {
+            if (change == "outline") scene.Post.Outline = changed;
+            if (change == "scene format") scene.Post.Hdr.Enabled = changed;
+            if (change == "outlined resolve")
+                scene.Post.Quality.AntiAliasing = changed ? AntiAliasing.Temporal : AntiAliasing.Off;
+            // The odd stretch restarts the next one on the other history slot, where an old set could survive.
+            for (int end = frame + (changed ? 5 : 4); frame < end; frame++)
+                rig.Record(_ =>
+                {
+                    stage(frame);
+                    if (change == "distortion" && changed) Lens(DistortionQuality.Full)(scene);
+                });
+            return rig.Live();
+        }
+    }
+
+    [NativeRendererFaultTheory]
+    [InlineData(TemporalUpscale.Native)]
+    [InlineData(TemporalUpscale.Performance)]
+    public void AFourAttachmentDeviceResolvesLikeManaged(TemporalUpscale preset)
+    {
+        Assert.Equal(Resolve(RendererKind.Managed), Resolve(RendererKind.Native));
+
+        byte[] Resolve(RendererKind renderer)
+        {
+            using var gpu = OpenForOneRenderer(LimitColorAttachments);
+            Assert.Equal(4, gpu.GpuDevice.Capabilities.MaxColorAttachments);
+            using var rig = new Rig(gpu, 48, renderer, new() { ShadowMapResolution = 256, ShadowCascadeCount = 1 });
+            var scene = rig.Scene;
+            NativeRendererResolveTests.Resolving(scene, preset);
+            scene.TemporalResolveEntryForTests = TemporalResolveEntry.Split;
+            // Shadows would withhold the certificate if this device had the visibility attachment.
+            scene.Post.Quality.Shadows.Mode = ShadowMode.ShadowMap;
+            var stage = NativeRendererResolveTests.Stage(scene);
+            for (int frame = 0; frame < 4; frame++)
+            {
+                rig.Record(_ => stage(frame));
+                if (renderer == RendererKind.Managed) continue;
+                var state = PairedResolveState.Recorded(scene)!.Value;
+                uint follows = frame == 0 ? 0u : 1u;
+                Assert.Equal((uint)khaoz_render_temporal_entry.KHAOZ_RENDER_TEMPORAL_ENTRY_FUSED, state.entry);
+                Assert.Equal((1u, follows, follows), (state.visibility_fully_lit, state.visibility_ready, state.certified));
+            }
+            var pixels = rig.Pixels();
+            rig.Close();
+            return pixels;
+        }
+    }
+
+    [NativeRendererFaultTheory]
     [InlineData(32)]
     public void FailedFirstCaptureReleasesItsSnapshot(int extent)
     {
@@ -226,6 +307,9 @@ public sealed partial class NativeScreenEffectsFaultTests
             public byte ClearRecorded, UploadRecorded, Submitted, Live;
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        internal readonly record struct LiveObjects(uint Images, uint DescriptorSets);
+
         readonly CppGpuDevice _device;
         readonly IGpuTexture _texture;
         readonly IGpuFramebuffer _target;
@@ -233,7 +317,8 @@ public sealed partial class NativeScreenEffectsFaultTests
         readonly int _extent;
         readonly RendererKind _renderer;
 
-        internal Rig(GpuDeviceContext gpu, int extent, RendererKind renderer = RendererKind.Native)
+        internal Rig(GpuDeviceContext gpu, int extent, RendererKind renderer = RendererKind.Native,
+            ShadowSettings? shadows = null)
         {
             _device = Assert.IsType<CppGpuDevice>(gpu.GpuDevice);
             Assert.True(_device.ValidationState.Armed);
@@ -241,14 +326,14 @@ public sealed partial class NativeScreenEffectsFaultTests
             _renderer = renderer;
             _texture = _device.Factory.CreateTexture(HostTexture(extent));
             _target = _device.Factory.CreateFramebuffer(null, _texture);
-            Scene = new Scene3D(_device, _target.Outputs, renderer: renderer);
+            Scene = new Scene3D(_device, _target.Outputs, shadows, renderer: renderer);
             Scene.Post.UseSmoothPreset();
             Scene.Post.RenderScale = RenderScale.MatchViewport;
             Scene.Post.Background = BackgroundMode.Solid;
             Scene.Post.Hdr.Enabled = false;
             Scene.Post.Bloom.Enabled = false;
             Scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
-            _fixture = NativeLibrary.Load(Environment.GetEnvironmentVariable("KHAOZ_NATIVE_VULKAN_LOADER")!);
+            _fixture = LoadFixture();
         }
 
         internal Scene3D Scene { get; }
@@ -256,8 +341,32 @@ public sealed partial class NativeScreenEffectsFaultTests
         internal static GpuTextureDescription HostTexture(int extent) => GpuTextureDescription.Texture2D(
             (uint)extent, (uint)extent, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled);
 
-        internal void Control(byte command) =>
-            ((delegate* unmanaged[Cdecl]<byte, void>)NativeLibrary.GetExport(_fixture, "gpu_fixture_control"))(command);
+        internal void Control(byte command) => Control(_fixture, command);
+
+        static void Control(nint fixture, byte command) =>
+            ((delegate* unmanaged[Cdecl]<byte, void>)NativeLibrary.GetExport(fixture, "gpu_fixture_control"))(command);
+
+        static nint LoadFixture() => NativeLibrary.Load(Environment.GetEnvironmentVariable("KHAOZ_NATIVE_VULKAN_LOADER")!);
+
+        internal static GpuDeviceContext OpenArmed(byte command)
+        {
+            nint fixture = LoadFixture();
+            try
+            {
+                Control(fixture, command);
+                return NativeRendererParityTests.OpenCandidate();
+            }
+            finally { NativeLibrary.Free(fixture); }
+        }
+
+        internal LiveObjects Live()
+        {
+            _device.WaitForIdle();
+            LiveObjects live = default;
+            ((delegate* unmanaged[Cdecl]<LiveObjects*, void>)NativeLibrary.GetExport(_fixture,
+                "gpu_fixture_count_live_objects"))(&live);
+            return live;
+        }
 
         internal bool ObservedSetupTextureIsLive()
         {

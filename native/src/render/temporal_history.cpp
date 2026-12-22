@@ -73,19 +73,15 @@ void temporal_history::prepare(gfx::device gpu, const temporal_frame& frame,
             if (index_ >= 0)
                 read_ = 1 - read_;
             index_ = diagnostics.frame_index;
+            const bool ready = diagnostics.history_valid != 0 && seeded_ == read_;
+            visibility_ = {stored_jitter_, ready, ready && fully_lit_[read_]};
         }
     }
-    valid_ = diagnostics.history_valid != 0;
     diagnostics.resolve_index = index_;
     diagnostics.read_index = read_;
     diagnostics.write_index = 1 - read_;
     diagnostics.generation = generation_;
     diagnostics.allocated = targets_ ? 1U : 0U;
-}
-
-visibility_read temporal_history::visibility() const noexcept {
-    const bool ready = valid_ && seeded_ == read_;
-    return {stored_jitter_, ready, ready && fully_lit_[read_]};
 }
 
 void temporal_history::store_visibility(bool fully_lit, std::array<float, 2> jitter) noexcept {

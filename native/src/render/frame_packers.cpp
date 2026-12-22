@@ -161,7 +161,7 @@ bool packed_frame_images::image(uint32_t kind, std::span<const std::byte>& bytes
         return true;
     default:
         return environment.image(kind, bytes) || filters.image(kind, bytes) || distortion.image(kind, bytes) ||
-               transition.image(kind, bytes);
+               transition.image(kind, bytes) || decals.image(kind, bytes);
     }
 }
 

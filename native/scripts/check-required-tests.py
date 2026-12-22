@@ -36,15 +36,11 @@ UNPORTED_NATIVE_RENDERER_SCENES = (
     "Golden3D_Beam_DepthInterleaved",
     "Golden3D_Bloom",
     "Golden3D_FilledOverlay",
-    "Golden3D_GroundDecals",
     "Golden3D_HdrEmissiveBloom",
     "Golden3D_ParticlesFlipbook",
     "Golden3D_ParticlesModern",
-    "Golden3D_ShadowBlob",
     "Golden3D_SkinnedNormalRoughness",
     "Golden3D_SplatShadow",
-    "Golden3D_TelegraphGroundVoid",
-    "Golden3D_TelegraphModern",
     "Golden3D_TexturedBillboard_DepthInterleaved",
     "Golden3D_Water",
 )
@@ -218,6 +214,21 @@ P2_DIRECTIONAL_SHADOW_CASES = {
     'KhaozEngine.Tests.Gpu.NativeShadowAssetAbiTests.MaskedAssetLeavesItsHoleLitAndItsOpaqueBandsShadowed(cutoff: 0.5)',
     'KhaozEngine.Tests.Gpu.NativeShadowAssetAbiTests.RetryingADiscardedRecordWritesTheAtlasAndMatchesACleanRecording'
     '(cutoff: 0.5)',
+}
+DECAL_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererDecalTests."
+P2_DECAL_CASES = {
+    DECAL_CLASS + f'DecalSnapshotMatchesManagedAndGolden(fixture: "{fixture}", label: "{label}")'
+    for fixture, label in (("Golden3D_GroundDecals", "telegraph_ground"), ("Golden3D_ShadowBlob", "scene3d_shadow_blob"),
+                           ("Golden3D_TelegraphModern", "telegraph_modern"),
+                           ("Golden3D_TelegraphGroundVoid", "telegraph_ground_void"))
+} | {
+    DECAL_CLASS + f'BlobsAndDecalsFollowTheirQueuesOnEveryRoute(route: "{route}")'
+    for route in ("hdr", "ldr", "msaa", "msaa_ldr", "fog", "msaa_fog", "motion")
+} | {
+    DECAL_CLASS + f'ALaterViewDrawsItsOwnDecalsAtAnotherSize(route: "{route}")'
+    for route in ("msaa_fog", "ldr")
+} | {
+    DECAL_CLASS + "DistantSparklingDecalKeepsItsPhaseWhenTheRenderOriginMoves(shift: 3.125)",
 }
 COMBINED_RENDERER_CASES = {
     'KhaozEngine.Tests.Gpu.NativeDirectionalShadowTests.MsaaPreservesDirectionalShadows(samples: 4)',
@@ -643,6 +654,8 @@ REQUIRED = {
         "RefusedTargetReplacementKeepsTheGenerationAndEndsTheCaptureSource(extent: 32)",
         "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FailedFieldReplacementKeepsFullQuality(fault: 75)",
         "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FailedFieldReplacementKeepsFullQuality(fault: 106)",
+        "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.RefusedDecalGrowthKeepsTheRecordedStream(fault: 76)",
+        "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.RefusedDecalGrowthKeepsTheRecordedStream(fault: 106)",
         "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
         "RefusedQueueWithdrawalKeepsTheRecordedBindings(withdrawalFault: 109)",
         "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FailedFirstCaptureReleasesItsSnapshot(extent: 32)",
@@ -760,7 +773,7 @@ METAL_GPU_TESTS = {
 NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER_CASES | P1_PACKED_IMAGE_CASES
                                   | P1_RIGID_ROW_CASES | P1_FRAME_CASES | P2_DIRECTIONAL_SHADOW_CASES | P4_OUTPUT_CASES | P4_POST_CASES
                                   | P2_POINT_LIGHT_CASES | P2_POINT_SHADOW_CASES | COMBINED_RENDERER_CASES
-                                  | P4_ENVIRONMENT_CASES | P2_MATERIAL_CASES | P4_EFFECTS_CASES | P4_MOTION_CASES
+                                  | P4_ENVIRONMENT_CASES | P2_MATERIAL_CASES | P2_DECAL_CASES | P4_EFFECTS_CASES | P4_MOTION_CASES
                                   | REQUIRED["managed-gpu-render-programs"])
 REQUIRED["metal-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-metal-render-packet"]
 REQUIRED["vulkan-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-gpu-render-packet"]

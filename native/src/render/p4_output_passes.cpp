@@ -20,16 +20,22 @@ pass_access p4_scene_resolve::access(const pass_context& context) const {
     const bool multisampled = context.targets.layout().key().output.samples > 1;
     if (stage_ == scene_resolve_stage::color)
         return {color_read, color_write, multisampled};
+    if (stage_ == scene_resolve_stage::blob_depth)
+        return {.reads = std::span{depth_normal_read}.first<1>(),
+                .writes = std::span{depth_normal_write}.first<1>(),
+                .active =
+                    multisampled && !context.frame.images.decals.batch(decal_stage::blob_shadows).instances.empty()};
     return {depth_normal_read, depth_normal_write, multisampled};
 }
 
 void p4_scene_resolve::record(pass_context& context) {
-    const auto resolve = [&](frame_target kind) {
-        context.commands.resolve_texture(context.targets.attachment(kind), context.targets.texture(kind),
-                                         gfx::resolve_source_store::discard);
+    const auto resolve = [&](frame_target kind, gfx::resolve_source_store store = gfx::resolve_source_store::discard) {
+        context.commands.resolve_texture(context.targets.attachment(kind), context.targets.texture(kind), store);
     };
     if (stage_ == scene_resolve_stage::color) {
         resolve(color);
+    } else if (stage_ == scene_resolve_stage::blob_depth) {
+        resolve(depth_color, gfx::resolve_source_store::preserve);
     } else {
         resolve(depth_color);
         resolve(normal);

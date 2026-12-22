@@ -569,6 +569,11 @@ sample count and mip allocation at activation and change bloom during an existin
 Three more rows drop a prepared frame: one enables bloom and one selects the MotionVectors debug
 view before activation, and one resizes during a crossfade. Two rows drop a later view of the
 previous frame with bloom or another size and check that the crossfade keeps its origin.
+The decal cases compare the four decal goldens, a sparkling decal 100 km out on X and Z under two
+render origins, and queues of blobs and decals that grow, shrink and empty in HDR, LDR, 4x MSAA,
+atmosphere fog and MotionVectors frames. Each frame compares the frame blocks and instance bytes
+with the managed uploads. Two more pairs draw other blobs and decals in a second view of another
+size in the same open command list.
 The Vulkan grade fault rows fail an atlas build on a dropped first view and refuse a record after the
 grade set failed, then check that the next look is graded with no reported failure. Two more rows
 make the log clock throw while each failure is reported. They check that the view still draws, that
@@ -576,7 +581,9 @@ its camera cut resets one frame and that the next look is graded.
 The Vulkan fault suite checks that a
 refused target change keeps the previous target generation recordable while its prepared packet
 still ends the capture source, and that refused field replacements preserve the prior distortion
-quality. It also checks that a refused queue withdrawal leaves the earlier frame recordable without
+quality. It checks that a refused decal buffer or binding drops the larger instance buffer and leaves
+the recorded one in use.
+It also checks that a refused queue withdrawal leaves the earlier frame recordable without
 another descriptor allocation,
 that a failed first capture releases its snapshot and that both renderers fall back to black after
 a resize refused at its first image or at its post binding, on a retry at the new size and on a

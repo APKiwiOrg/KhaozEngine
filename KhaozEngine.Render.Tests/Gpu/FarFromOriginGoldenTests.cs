@@ -24,10 +24,10 @@ namespace KhaozEngine.Tests.Gpu
     /// </summary>
     public sealed class FarFromOriginGoldenTests
     {
-        const int W = 480, H = 320;
+        internal const int W = 480, H = 320;
         // 100 km on both planar axes, the offset the design is sized against. Y is never framed, so the scene keeps
         // its own heights.
-        static readonly Vector3 Far = new(100_000f, 0f, 100_000f);
+        internal static readonly Vector3 Far = new(100_000f, 0f, 100_000f);
 
         /// <summary>
         /// The scene, built around <paramref name="at"/> so the identical geometry can be placed at the origin or
@@ -121,38 +121,42 @@ namespace KhaozEngine.Tests.Gpu
         {
             MeshHandle floor = default;
             return Render3DSnapshot.Capture(W, H,
-                setup: scene =>
-                {
-                    floor = scene.LoadMesh(MeshPrimitives.Tile(40f, 0.1f));
-                    scene.RenderOrigin = renderOrigin;
-                    scene.EffectTimeSeconds = 1.37f;
-                    scene.Post.Starfield = false;
-                    scene.Post.Outline = false;
-                    scene.Post.BackgroundColor = new Color(0.01f, 0.01f, 0.01f, 1f);
-                    scene.Post.Quality.Shadows.Mode = ShadowMode.Off;
-                    scene.Camera.Azimuth = 0.25f;
-                    scene.Camera.Elevation = 0.9f;
-                    scene.Camera.Frame(Far, new Vector3(14f, 4f, 14f));
-                },
-                drawFrame: scene =>
-                {
-                    scene.Draw(floor, Matrix4x4.CreateTranslation(Far), new Color(0.08f, 0.08f, 0.08f, 1f));
-                    scene.DrawGroundDecal(new GroundDecal
-                    {
-                        Shape = DecalShape.Circle,
-                        Center = Far,
-                        Size = new Vector4(7f, 0f, 0f, 0f),
-                        FillColor = new Color(0.05f, 0.2f, 0.35f, 0f),
-                        OutlineColor = new Color(0.7f, 0.95f, 1f, 0.1f),
-                        EdgeThickness = 0.35f,
-                        FillFraction = 1f,
-                        RimGlow = 4f,
-                        Sparkle = 1f,
-                        YTolerance = 0.3f,
-                        MaxStep = 0.4f,
-                    });
-                },
+                setup: scene => floor = SetupSparklingDecal(scene, renderOrigin),
+                drawFrame: scene => DrawSparklingDecal(scene, floor),
                 frames: 2);
+        }
+
+        internal static MeshHandle SetupSparklingDecal(Scene3D scene, Vector3 renderOrigin)
+        {
+            scene.RenderOrigin = renderOrigin;
+            scene.EffectTimeSeconds = 1.37f;
+            scene.Post.Starfield = false;
+            scene.Post.Outline = false;
+            scene.Post.BackgroundColor = new Color(0.01f, 0.01f, 0.01f, 1f);
+            scene.Post.Quality.Shadows.Mode = ShadowMode.Off;
+            scene.Camera.Azimuth = 0.25f;
+            scene.Camera.Elevation = 0.9f;
+            scene.Camera.Frame(Far, new Vector3(14f, 4f, 14f));
+            return scene.LoadMesh(MeshPrimitives.Tile(40f, 0.1f));
+        }
+
+        internal static void DrawSparklingDecal(Scene3D scene, MeshHandle floor)
+        {
+            scene.Draw(floor, Matrix4x4.CreateTranslation(Far), new Color(0.08f, 0.08f, 0.08f, 1f));
+            scene.DrawGroundDecal(new GroundDecal
+            {
+                Shape = DecalShape.Circle,
+                Center = Far,
+                Size = new Vector4(7f, 0f, 0f, 0f),
+                FillColor = new Color(0.05f, 0.2f, 0.35f, 0f),
+                OutlineColor = new Color(0.7f, 0.95f, 1f, 0.1f),
+                EdgeThickness = 0.35f,
+                FillFraction = 1f,
+                RimGlow = 4f,
+                Sparkle = 1f,
+                YTolerance = 0.3f,
+                MaxStep = 0.4f,
+            });
         }
 
         [GpuFact]
@@ -517,7 +521,7 @@ namespace KhaozEngine.Tests.Gpu
 
         /// <summary>The largest per-channel difference between two downsampled grids, the same metric
         /// <see cref="GoldenCompare"/> holds the committed goldens to.</summary>
-        static float WorstCellDelta(float[] a, float[] b)
+        internal static float WorstCellDelta(float[] a, float[] b)
         {
             float worst = 0f;
             for (int i = 0; i < a.Length; i++) worst = MathF.Max(worst, MathF.Abs(a[i] - b[i]));

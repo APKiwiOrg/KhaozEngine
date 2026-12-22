@@ -22,6 +22,14 @@ bool directional_indirect(const prepared_frame& frame) noexcept {
     return frame.post.indirect_mode == KHAOZ_RENDER_INDIRECT_DIRECTIONAL;
 }
 
+template <decal_stage Stage> bool has_decals(const prepared_frame& frame) noexcept {
+    return !frame.images.decals.batch(Stage).instances.empty();
+}
+
+template <decal_stage Stage> bool draws_decals(const prepared_frame& frame) noexcept {
+    return has_decals<Stage>(frame) && frame.images.decals.supported;
+}
+
 bool requests_grade(const prepared_frame& frame) noexcept { return requests_color_grade(frame.post); }
 
 bool requests_fxaa(const prepared_frame& frame) noexcept {
@@ -91,6 +99,14 @@ constexpr std::array frame_feature_rules{
             [](const prepared_frame& frame) noexcept {
                 return has_directional_shadow(frame.shadow) && frame.shadow_capture.count <= KHAOZ_RENDER_MAX_CASCADES;
             }},
+    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_BLOB_SHADOWS,
+                       .implied_by = has_decals<decal_stage::blob_shadows>,
+                       .producer = "decal.ground over receivers",
+                       .available_for = draws_decals<decal_stage::blob_shadows>},
+    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_GROUND_DECALS,
+                       .implied_by = has_decals<decal_stage::ground_decals>,
+                       .producer = "decal.ground",
+                       .available_for = draws_decals<decal_stage::ground_decals>},
     frame_feature_rule{
         .feature = KHAOZ_RENDER_FEATURE_SKY,
         .implied_by =

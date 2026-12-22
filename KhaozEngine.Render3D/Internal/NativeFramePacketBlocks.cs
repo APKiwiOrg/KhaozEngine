@@ -14,7 +14,7 @@ internal sealed unsafe class NativeFramePacketBlocks
     internal readonly ref struct Inputs(in FrameView view, in NativeFrameViewInputs viewport,
         ReadOnlySpan<NativeRigidDraw> draws, in NativeFrameSettings settings, NativeFrameFeatures features,
         ReadOnlySpan<LineRenderer.LineVertex> lines, ReadOnlySpan<ModelRenderer.PointLightData> lights,
-        in khaoz_render_point_cluster_view pointClusterView, NativeScreenEffects effects)
+        in khaoz_render_point_cluster_view pointClusterView, NativeScreenEffects effects, NativeGroundDecals decals)
     {
         internal readonly ref readonly FrameView View = ref view;
         internal readonly ref readonly NativeFrameViewInputs Viewport = ref viewport;
@@ -24,6 +24,7 @@ internal sealed unsafe class NativeFramePacketBlocks
         internal readonly ReadOnlySpan<ModelRenderer.PointLightData> Lights = lights;
         internal readonly ref readonly khaoz_render_point_cluster_view PointClusterView = ref pointClusterView;
         internal readonly NativeScreenEffects Effects = effects;
+        internal readonly NativeGroundDecals Decals = decals;
         internal readonly NativeFrameFeatures Features = features;
     }
 
@@ -106,6 +107,17 @@ internal sealed unsafe class NativeFramePacketBlocks
         Block.Of<khaoz_render_transition_settings>(KHAOZ_RENDER_BLOCK_TRANSITION_SETTINGS,
             static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, in input.Effects.Transition),
             present: static (in Inputs input) => input.Effects.HasTransition),
+        Block.Of<khaoz_render_shadow_blob>(KHAOZ_RENDER_BLOCK_SHADOW_BLOBS,
+            static (Span<byte> bytes, in Inputs input) => input.Decals.WriteBlobs(bytes),
+            count: static (in Inputs input) => input.Decals.Blobs.Length,
+            present: static (in Inputs input) => !input.Decals.Blobs.IsEmpty),
+        Block.Of<khaoz_render_ground_decal>(KHAOZ_RENDER_BLOCK_GROUND_DECALS,
+            static (Span<byte> bytes, in Inputs input) => input.Decals.WriteDecals(bytes),
+            count: static (in Inputs input) => input.Decals.Decals.Length,
+            present: static (in Inputs input) => !input.Decals.Decals.IsEmpty),
+        Block.Of<khaoz_render_decal_settings>(KHAOZ_RENDER_BLOCK_DECAL_SETTINGS,
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, in input.Decals.Settings),
+            present: static (in Inputs input) => !input.Decals.IsEmpty),
     ];
 
     private BlockRevision<khaoz_render_post_settings> _postRevision;

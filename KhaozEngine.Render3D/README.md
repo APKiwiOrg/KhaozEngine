@@ -35,6 +35,7 @@ Overlays, silhouettes, outlines, foliage and coverage require live meshes to con
 Native rigid draws support clustered point lights and point shadows through both HDR and LDR.
 Point shadow requests carry their map from the next `Begin`, after a warm-up frame. `PointLightClusters`
 reports the last recorded grid and `ResolvedPointShadows` reports the live atlas layout and any degradation.
+Blob shadows and ground decals draw natively in HDR, LDR, 4x MSAA, atmosphere fog and motion frames.
 Interior cut, skinned casters and foliage retain their respective feature refusals.
 Call `PrepareFrame(width, height)` before opening the host command list, then record against that viewport.
 The first sized native preparation of a `Begin` captures the view, settings and queued inputs and

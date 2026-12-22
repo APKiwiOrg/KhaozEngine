@@ -1,6 +1,7 @@
 #pragma once
 
 #include "environment_images.hpp"
+#include "ground_decal_images.hpp"
 #include "khaoz/khaoz_render.h"
 #include "point_light_images.hpp"
 #include "post_filter_images.hpp"
@@ -85,6 +86,7 @@ struct packed_frame_images {
     environment_images environment;
     distortion_images distortion;
     transition_image transition;
+    ground_decal_images decals;
     std::array<float, 4> tone{};
     std::array<float, 16> edge{};
     std::array<float, 4> final{};

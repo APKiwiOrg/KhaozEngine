@@ -1063,6 +1063,31 @@ sets. These changes happen in the record's copy of the target cache, and only a 
 publishes that copy. Applying the field counts as the first ping write, including for edge and
 blit flips.
 
+Shadow blob rows (kind 20) are the raw 32-byte requests in queue order. They draw only while the
+shadow settings' effective mode is Blob, and Render3D leaves them out otherwise. Native applies the
+blob opacity, strength, height fade, radius and softness from the shadow settings and drops a blob
+that fades out. Ground decal rows (kind 21) are 168 bytes in queue order with absolute centres and the
+Render3D shape, blend and pattern values. Both streams need decal settings (kind 22), which carry
+the quality, the fused-arithmetic policy and the inverse of the jittered raster view-projection before
+clip correction. The producer inverts that matrix, because the inverse must match .NET bit for bit.
+BlobShadows (15) needs at least one blob that still draws and GroundDecals (18) a nonempty stream.
+
+Native subtracts the render origin from each centre, bounds the decal's footprint on screen and packs
+one 192-byte instance per decal. A decal with a void fallback gets a second instance after every
+surface instance, for the background pixels its plane covers. Consecutive decals with one blend
+share a draw. Both passes run `decal.ground` over scene color with a read-only depth test at the far
+plane. Greater selects geometry and equal selects background. The 512-byte frame image holds
+a 96-byte block at offset 0 for blobs and at offset 256 for ground decals, and each pass binds
+its own with a dynamic offset. One upload before the shadow passes writes the image and both
+instance streams into a single vertex buffer, so nothing overwrites rows a recorded draw still reads.
+A larger buffer replaces the live one only after a successful record.
+
+Blobs draw directly after the opaque receivers and read only depth. With MSAA that pass
+resolves depth first and preserves the multisampled source, because the depth and normal resolve
+reads it again. Ground decals draw after that resolve and the background, and read depth and normals.
+The scene color resolve follows them. Both passes bind the atmosphere uniform, sky view and sampler,
+and the frame block turns fog on when atmosphere is active.
+
 Transition settings (kind 8) carry active state, style, cover, reset generation and RGBA.
 An explicit Transition requirement needs active settings and a supported style. A rising
 FrozenCrossfade copies mip zero of the previous resolved color into a single-mip texture

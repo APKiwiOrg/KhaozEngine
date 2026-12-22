@@ -124,6 +124,9 @@ internal enum khaoz_render_block_kind
     KHAOZ_RENDER_BLOCK_DISTORTION_SETTINGS = 17,
     KHAOZ_RENDER_BLOCK_TEMPORAL_SETTINGS = 18,
     KHAOZ_RENDER_BLOCK_PREVIOUS_RIGID = 19,
+    KHAOZ_RENDER_BLOCK_SHADOW_BLOBS = 20,
+    KHAOZ_RENDER_BLOCK_GROUND_DECALS = 21,
+    KHAOZ_RENDER_BLOCK_DECAL_SETTINGS = 22,
 }
 
 internal enum khaoz_render_rigid_flags
@@ -938,6 +941,175 @@ internal partial struct khaoz_render_distortion_settings
     }
 }
 
+internal partial struct khaoz_render_shadow_blob
+{
+    [NativeTypeName("float[3]")]
+    public _position_e__FixedBuffer position;
+
+    public float ground_y;
+
+    public float radius;
+
+    public float strength;
+
+    public float height_above_ground;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+
+    [InlineArray(3)]
+    public partial struct _position_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal enum khaoz_render_decal_shape
+{
+    KHAOZ_RENDER_DECAL_CIRCLE = 0,
+    KHAOZ_RENDER_DECAL_RING = 1,
+    KHAOZ_RENDER_DECAL_BEAM = 2,
+    KHAOZ_RENDER_DECAL_CONE = 3,
+    KHAOZ_RENDER_DECAL_ARC = 4,
+}
+
+internal enum khaoz_render_decal_blend
+{
+    KHAOZ_RENDER_DECAL_ALPHA = 0,
+    KHAOZ_RENDER_DECAL_ADDITIVE = 1,
+}
+
+internal enum khaoz_render_decal_pattern
+{
+    KHAOZ_RENDER_DECAL_SOLID = 0,
+    KHAOZ_RENDER_DECAL_SCROLLING_NOISE = 1,
+    KHAOZ_RENDER_DECAL_RADIAL_NOISE = 2,
+    KHAOZ_RENDER_DECAL_MOLTEN_CRACKS = 3,
+}
+
+internal partial struct khaoz_render_ground_decal
+{
+    [NativeTypeName("float[3]")]
+    public _center_e__FixedBuffer center;
+
+    public float rotation;
+
+    [NativeTypeName("float[4]")]
+    public _size_e__FixedBuffer size;
+
+    [NativeTypeName("float[4]")]
+    public _fill_color_e__FixedBuffer fill_color;
+
+    [NativeTypeName("float[4]")]
+    public _outline_color_e__FixedBuffer outline_color;
+
+    [NativeTypeName("float[4]")]
+    public _accent_color_e__FixedBuffer accent_color;
+
+    [NativeTypeName("int32_t")]
+    public int shape;
+
+    [NativeTypeName("int32_t")]
+    public int blend;
+
+    [NativeTypeName("int32_t")]
+    public int pattern;
+
+    [NativeTypeName("uint32_t")]
+    public uint void_fallback;
+
+    public float edge_thickness;
+
+    public float fill_fraction;
+
+    public float flash_add;
+
+    public float y_tolerance;
+
+    public float max_step;
+
+    public float feather_width;
+
+    public float pattern_speed;
+
+    public float pattern_scale;
+
+    public float pattern_param;
+
+    public float interior_dim;
+
+    public float rim_glow;
+
+    public float sweep_glow;
+
+    public float sparkle;
+
+    public float runner;
+
+    public float base_fill;
+
+    public float edge_erosion;
+
+    public float void_dim;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+
+    [InlineArray(3)]
+    public partial struct _center_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _size_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _fill_color_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _outline_color_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _accent_color_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal enum khaoz_render_decal_quality
+{
+    KHAOZ_RENDER_DECAL_FULL = 1,
+    KHAOZ_RENDER_DECAL_REDUCED = 2,
+}
+
+internal partial struct khaoz_render_decal_settings
+{
+    [NativeTypeName("float[16]")]
+    public _inverse_view_projection_e__FixedBuffer inverse_view_projection;
+
+    [NativeTypeName("uint32_t")]
+    public uint quality;
+
+    [NativeTypeName("uint32_t")]
+    public uint fused_transforms;
+
+    [InlineArray(16)]
+    public partial struct _inverse_view_projection_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
 internal enum khaoz_render_transition_style
 {
     KHAOZ_RENDER_TRANSITION_SOLID = 0,
@@ -1655,6 +1827,9 @@ internal enum khaoz_render_image_kind
     KHAOZ_RENDER_IMAGE_MOTION_FRAME = 26,
     KHAOZ_RENDER_IMAGE_MOTION_SLOTS = 27,
     KHAOZ_RENDER_IMAGE_MOTION_TRANSFORMS = 28,
+    KHAOZ_RENDER_IMAGE_DECAL_FRAME = 29,
+    KHAOZ_RENDER_IMAGE_BLOB_DECAL_INSTANCES = 30,
+    KHAOZ_RENDER_IMAGE_GROUND_DECAL_INSTANCES = 31,
 }
 
 internal enum khaoz_render_diagnostic_kind

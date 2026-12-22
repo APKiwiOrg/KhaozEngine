@@ -69,7 +69,7 @@ public sealed partial class Scene3D
         var (settings, features) = CaptureNativeFrameSettings(width, height);
         packet.Write(in _currentFrameView, in inputs, _instances.Items, CapturePacketVisibility(), in settings,
             features, CollectionsMarshal.AsSpan(_lineVerts), out ulong digest, CollectionsMarshal.AsSpan(_lights),
-            CaptureNativePointClusterView(), CaptureScreenEffects());
+            CaptureNativePointClusterView(), CaptureScreenEffects(), CaptureGroundDecals());
         _packetDrawCount = _instances.Items.Count;
         LastManagedPacketDigest = digest;
     }
@@ -132,13 +132,14 @@ public sealed partial class Scene3D
         var visibility = CapturePacketVisibility();
         var clusters = CaptureNativePointClusterView();
         var effects = CaptureScreenEffects();
+        var decals = CaptureGroundDecals();
         // Managed pushes the origin onto the camera only while drawing, so a first view hands it back before native claims the frame.
         if (first) saved.ReturnOrigin(this);
         var look = PacketGradeLook;
         native.Assets.PrepareGradeLook(look?.PacketKey ?? 0, look, _retired);
         native.Prepare(in _currentFrameView, in inputs, _instances.Items, visibility, in settings,
             features, CollectionsMarshal.AsSpan(_lineVerts), CollectionsMarshal.AsSpan(_lights),
-            clusters, effects);
+            clusters, effects, decals);
         _preparedNativeEnvironment = settings.Environment;
         _packetDrawCount = _instances.Items.Count;
         if (first) _preparedOriginCamera = camera is IRenderOriginAware ? camera : null;

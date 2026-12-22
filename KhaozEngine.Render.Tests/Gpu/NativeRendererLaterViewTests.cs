@@ -138,68 +138,17 @@ public sealed class NativeRendererLaterViewTests(ITestOutputHelper output)
     public void TwoViewsRecordIntoOneOpenCommandList(string sceneName)
     {
         using var gpu = OpenCandidate();
-        const int width = 160, height = 112, frames = 2;
+        const int width = 160, height = 112;
         bool lit = sceneName == "lit";
         int wide = lit ? 224 : width;
-        var device = gpu.GpuDevice;
-        var managed = Render(RendererKind.Managed);
-        var native = Render(RendererKind.Native);
-        Assert.Equal(frames * 2, managed.Count);
-        for (int view = 0; view < managed.Count; view++)
-            PairedPixelComparison.AssertWithinBar(managed[view].Digest, native[view].Digest, managed[view].Pixels,
-                native[view].Pixels, view % 2 == 0 ? width : wide, height, $"one_list_{sceneName}_frame_{view / 2}_view_{view % 2}",
-                GoldenCompare.GoldenBackendToken(device.Backend), GoldenCompare.EvidenceDir(), output);
-        CheckValidation(device);
-
-        List<RepeatView> Render(RendererKind kind)
-        {
-            using var firstTexture = Texture(width);
-            using var secondTexture = Texture(wide);
-            using var firstTarget = device.Factory.CreateFramebuffer(null, firstTexture);
-            using var secondTarget = device.Factory.CreateFramebuffer(null, secondTexture);
-            using var commands = device.Factory.CreateCommandList();
-            var shadows = lit
-                ? new ShadowSettings
-                {
-                    Mode = ShadowMode.ShadowMap, ShadowMapResolution = 256, ShadowCascadeCount = 3, ShadowNearDistance = 8f,
-                    ShadowMaxDistance = 42f,
-                }
-                : null;
-            using var scene = new Scene3D(device, firstTarget.Outputs, shadows, renderer: kind);
-            if (kind == RendererKind.Managed) scene.EnableManagedFrameDigestCapture();
-            var (first, second) = lit ? Lit(scene) : Motion(scene);
-            var views = new List<RepeatView>();
-            try
+        CompareTwoViews(gpu.GpuDevice, sceneName, width, wide, height, () => lit
+            ? new ShadowSettings
             {
-                for (int frame = 0; frame < frames; frame++)
-                {
-                    scene.Begin();
-                    first(frame);
-                    scene.PrepareFrame(width, height);
-                    ulong firstDigest, secondDigest;
-                    using (GpuRecording.Open(device, commands, nameof(TwoViewsRecordIntoOneOpenCommandList)))
-                    {
-                        scene.RenderInternal(commands, width, height, firstTarget);
-                        firstDigest = PacketDigest(scene);
-                        scene.PrepareFrame(wide, height);
-                        second(frame);
-                        scene.RenderInternal(commands, wide, height, secondTarget);
-                        secondDigest = PacketDigest(scene);
-                    }
-                    device.Submit(commands);
-                    views.Add(new(firstDigest, GpuReadback.ToRgba(device, firstTexture, width, height)));
-                    views.Add(new(secondDigest, GpuReadback.ToRgba(device, secondTexture, wide, height)));
-                }
+                Mode = ShadowMode.ShadowMap, ShadowMapResolution = 256, ShadowCascadeCount = 3, ShadowNearDistance = 8f,
+                ShadowMaxDistance = 42f,
             }
-            finally
-            {
-                device.WaitForIdle();
-            }
-            return views;
-        }
-
-        IGpuTexture Texture(int viewWidth) => device.Factory.CreateTexture(GpuTextureDescription.Texture2D((uint)viewWidth,
-            height, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
+            : null, scene => lit ? Lit(scene) : Motion(scene), output);
+        CheckValidation(gpu.GpuDevice);
 
         (Action<int> First, Action<int> Second) Lit(Scene3D scene)
         {
@@ -257,6 +206,62 @@ public sealed class NativeRendererLaterViewTests(ITestOutputHelper output)
             void Draw(ulong key, float x) => scene.Draw(new RigidInstanceDraw(box, Matrix4x4.CreateTranslation(x, 1, 0))
                 { Motion = MotionKey.From(key) });
         }
+    }
+
+    internal static void CompareTwoViews(IGpuDevice device, string name, int width, int wide, int height,
+        Func<ShadowSettings?> shadows, Func<Scene3D, (Action<int> First, Action<int> Second)> setup, ITestOutputHelper output)
+    {
+        const int frames = 2;
+        var managed = Render(RendererKind.Managed);
+        var native = Render(RendererKind.Native);
+        Assert.Equal(frames * 2, managed.Count);
+        for (int view = 0; view < managed.Count; view++)
+            PairedPixelComparison.AssertWithinBar(managed[view].Digest, native[view].Digest, managed[view].Pixels,
+                native[view].Pixels, view % 2 == 0 ? width : wide, height, $"one_list_{name}_frame_{view / 2}_view_{view % 2}",
+                GoldenCompare.GoldenBackendToken(device.Backend), GoldenCompare.EvidenceDir(), output);
+
+        List<RepeatView> Render(RendererKind kind)
+        {
+            using var firstTexture = Texture(width);
+            using var secondTexture = Texture(wide);
+            using var firstTarget = device.Factory.CreateFramebuffer(null, firstTexture);
+            using var secondTarget = device.Factory.CreateFramebuffer(null, secondTexture);
+            using var commands = device.Factory.CreateCommandList();
+            using var scene = new Scene3D(device, firstTarget.Outputs, shadows(), renderer: kind);
+            if (kind == RendererKind.Managed) scene.EnableManagedFrameDigestCapture();
+            var (first, second) = setup(scene);
+            var views = new List<RepeatView>();
+            try
+            {
+                for (int frame = 0; frame < frames; frame++)
+                {
+                    scene.Begin();
+                    first(frame);
+                    scene.PrepareFrame(width, height);
+                    ulong firstDigest, secondDigest;
+                    using (GpuRecording.Open(device, commands, nameof(CompareTwoViews)))
+                    {
+                        scene.RenderInternal(commands, width, height, firstTarget);
+                        firstDigest = PacketDigest(scene);
+                        scene.PrepareFrame(wide, height);
+                        second(frame);
+                        scene.RenderInternal(commands, wide, height, secondTarget);
+                        secondDigest = PacketDigest(scene);
+                    }
+                    device.Submit(commands);
+                    views.Add(new(firstDigest, GpuReadback.ToRgba(device, firstTexture, width, height)));
+                    views.Add(new(secondDigest, GpuReadback.ToRgba(device, secondTexture, wide, height)));
+                }
+            }
+            finally
+            {
+                device.WaitForIdle();
+            }
+            return views;
+        }
+
+        IGpuTexture Texture(int viewWidth) => device.Factory.CreateTexture(GpuTextureDescription.Texture2D((uint)viewWidth,
+            (uint)height, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
     }
 
     [NativeRendererCandidateTheory]

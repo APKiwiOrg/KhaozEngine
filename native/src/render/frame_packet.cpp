@@ -81,6 +81,11 @@ PIN_FIELD(post_settings, reserved, 212);
 PIN_SIZE(distortion_sprite, 48);
 PIN_SIZE(distortion_settings, 96);
 PIN_SIZE(transition_settings, 32);
+PIN_SIZE(shadow_blob, 32);
+PIN_SIZE(ground_decal, 168);
+PIN_FIELD(ground_decal, shape, 80);
+PIN_FIELD(ground_decal, edge_thickness, 96);
+PIN_SIZE(decal_settings, 72);
 PIN_SIZE(palette_entry, 16);
 static_assert(sizeof(khaoz_render_debug_settings) == 4);
 PIN_SIZE(temporal_settings, 56);
@@ -394,6 +399,7 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_m
     frame.images.pack_uniforms(frame.view, frame.post, backend);
     frame.images.transition.pack(frame.target_key(), transition, previous);
     frame.images.distortion.pack(view, post, frame.images.display_view_projection, distortion, distortion_sprites);
+    frame.images.decals.pack(*this, std::span{frame.images.model}.first<16>(), frame.images.environment.has_atmosphere);
     frame.images.point_lights.pack(point_lights, point_cluster_view, view, frame.images.model,
                                    point_shadow.enabled != 0);
     frame.images.rigid.pack(rigid, view, lookup,

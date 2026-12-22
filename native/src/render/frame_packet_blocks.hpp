@@ -112,6 +112,17 @@ inline constexpr std::array frame_packet_blocks{
     frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_TRANSITION_SETTINGS,
                        .stride = sizeof(khaoz_render_transition_settings),
                        .payload = packet_member<&frame_packet::transition>()},
+    frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_SHADOW_BLOBS,
+                       .stride = sizeof(khaoz_render_shadow_blob),
+                       .payload = packet_member<&frame_packet::shadow_blobs>(),
+                       .max_count = std::numeric_limits<uint32_t>::max()},
+    frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_GROUND_DECALS,
+                       .stride = sizeof(khaoz_render_ground_decal),
+                       .payload = packet_member<&frame_packet::ground_decals>(),
+                       .max_count = std::numeric_limits<uint32_t>::max()},
+    frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_DECAL_SETTINGS,
+                       .stride = sizeof(khaoz_render_decal_settings),
+                       .payload = packet_member<&frame_packet::decal_settings>()},
 };
 
 } // namespace khaoz::render

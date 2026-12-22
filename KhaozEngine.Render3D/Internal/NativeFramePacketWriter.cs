@@ -49,7 +49,8 @@ internal sealed unsafe class NativeFramePacketWriter
         IReadOnlyList<SceneInstances.Instance> instances, NativeRigidVisibility visibility,
         in NativeFrameSettings settings, NativeFrameFeatures features, ReadOnlySpan<LineRenderer.LineVertex> lines,
         out ulong digest, ReadOnlySpan<ModelRenderer.PointLightData> lights = default,
-        in khaoz_render_point_cluster_view pointClusterView = default, NativeScreenEffects effects = default)
+        in khaoz_render_point_cluster_view pointClusterView = default, NativeScreenEffects effects = default,
+        NativeGroundDecals decals = default)
     {
         _rigid.Clear();
         for (int i = 0; i < instances.Count; i++)
@@ -81,7 +82,7 @@ internal sealed unsafe class NativeFramePacketWriter
         }
 
         return Write(in view, in inputs, CollectionsMarshal.AsSpan(_rigid), out digest, settings, features, lines,
-            lights, in pointClusterView, effects);
+            lights, in pointClusterView, effects, decals);
     }
 
     /// <summary>Writes one frame into pinned storage borrowed until the next write.</summary>
@@ -89,10 +90,11 @@ internal sealed unsafe class NativeFramePacketWriter
         ReadOnlySpan<NativeRigidDraw> draws, out ulong digest, in NativeFrameSettings settings = default,
         NativeFrameFeatures features = default, ReadOnlySpan<LineRenderer.LineVertex> lines = default,
         ReadOnlySpan<ModelRenderer.PointLightData> lights = default,
-        in khaoz_render_point_cluster_view pointClusterView = default, NativeScreenEffects effects = default)
+        in khaoz_render_point_cluster_view pointClusterView = default, NativeScreenEffects effects = default,
+        NativeGroundDecals decals = default)
     {
         var input = new NativeFramePacketBlocks.Inputs(in view, in inputs, draws, in settings, features, lines,
-            lights, in pointClusterView, effects);
+            lights, in pointClusterView, effects, decals);
         int headerBytes = sizeof(khaoz_render_packet_header);
         Span<int> rows = stackalloc int[NativeFramePacketBlocks.RegistryCount];
         int blockCount = NativeFramePacketBlocks.Select(rows, in input);

@@ -48,6 +48,9 @@ struct frame_packet {
     std::span<const std::byte> distortion_sprites;
     khaoz_render_distortion_settings distortion{};
     khaoz_render_transition_settings transition{};
+    std::span<const std::byte> shadow_blobs;
+    std::span<const std::byte> ground_decals;
+    khaoz_render_decal_settings decal_settings{};
     khaoz_render_point_cluster_view point_cluster_view{};
 
     void pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_material_lookup lookup = {},

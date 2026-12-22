@@ -724,7 +724,10 @@ expected pixels. Resize and backing-scale changes on the same window get no extr
   the receipt for API validation. An aborted or timed-out run leaves the last failed checkpoint.
 - When the run ends, `assemblies` records the source commit and SHA-256 of `MetalWindowSmoke` and
   every loaded KhaozEngine assembly. The commit comes from each assembly's informational version.
-  Local edits do not change it, so build from a clean checkout of the commit under test.
+  The smoke's build appends `.dirty` to its own commit when the checkout has a changed or untracked
+  file, or when git cannot answer, and Gate 3 refuses that receipt. Ignored files do not count. The
+  engine assemblies carry no such mark, so build the smoke and its dependencies together from a clean
+  checkout of the commit under test.
 
 For timestamp diagnostics, pass `cpp present-times RECEIPT_DIRECTORY` or use `managed` to compare
 the control. The probe waits for an occlusion-visible window on a screen, then attempts 12 presents
@@ -1330,9 +1333,10 @@ The index has this shape, with one observation shown.
 Include `cpp-retina-resize`, `cpp-in-flight-close`, `managed-retina-resize` and
 `managed-in-flight-close`. The index does not vouch for the code that ran. The collector compares
 each receipt's `assemblies` with the gate's commit and keeps them in the row. It refuses an absent
-or malformed record with `MANAGED_RECORD`, so a receipt from an older smoke cannot qualify. A record
-without the smoke or the Gpu, Gpu.Metal, Windowing or Native assembly gives `MANAGED_MISSING`. An
-assembly from another commit gives `MANAGED_SOURCE`, even when the native library is unchanged.
+or malformed record with `MANAGED_RECORD`, so a receipt from an older smoke or from a build with
+uncommitted changes cannot qualify. A record without the smoke or the Gpu, Gpu.Metal, Windowing or
+Native assembly gives `MANAGED_MISSING`. An assembly from another commit gives `MANAGED_SOURCE`, even
+when the native library is unchanged.
 Hosted macOS can prove scheduling, drawable identity and readback.
 Only physical Cocoa proves display. The startup settle drawable may have a zero timestamp.
 Each measured phase requires a positive timestamp and matching capture bytes, dimensions,

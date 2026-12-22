@@ -9,6 +9,21 @@
     <ProjectReference Include="../../../../KhaozEngine.Windowing/KhaozEngine.Windowing.csproj" />
   </ItemGroup>
   <Import Project="../../../../build/StageNativeAssets.targets" />
+  <!-- The SDK stamps HEAD whether or not the files match it. Gate 3 refuses the marked commit. -->
+  <Target Name="MarkUncommittedSource" AfterTargets="InitializeSourceControlInformation">
+    <Exec Command="git --no-optional-locks status --porcelain --untracked-files=all"
+          WorkingDirectory="$(MSBuildProjectDirectory)" ConsoleToMSBuild="true" StandardOutputImportance="low"
+          StandardErrorImportance="low" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_UncommittedSource" />
+      <Output TaskParameter="ExitCode" PropertyName="_GitStatusExit" />
+    </Exec>
+    <PropertyGroup Condition="'$(_GitStatusExit)' != '0' or '$(_UncommittedSource)' != ''">
+      <_SourceIsUncommitted>true</_SourceIsUncommitted>
+      <SourceRevisionId>$(SourceRevisionId).dirty</SourceRevisionId>
+    </PropertyGroup>
+    <Message Importance="high" Condition="'$(_SourceIsUncommitted)' == 'true'"
+             Text="The checkout has uncommitted changes or git cannot answer, so Gate 3 will refuse receipts from this build." />
+  </Target>
   <Target Name="BuildCocoaWindowWitness" AfterTargets="CopyFilesToOutputDirectory"
           Condition="$([MSBuild]::IsOSPlatform('OSX'))"
           Inputs="$(MSBuildProjectDirectory)/CocoaWindowWitness.mm;$(MSBuildProjectDirectory)/CocoaLayerTrace.mm;$(MSBuildProjectDirectory)/CocoaLayerTrace.hpp"

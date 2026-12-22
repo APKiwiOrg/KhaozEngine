@@ -1,0 +1,354 @@
+using System;
+using System.IO;
+using System.Linq;
+using KhaozEngine.Tests.WorldData.Tiles.Oracle;
+
+namespace KhaozEngine.Tests.WorldData;
+
+/// <summary>Names the control sources behind each frozen oracle and what replaces them there.</summary>
+internal static class TileOracleProvenance
+{
+    internal static object Manifest => new
+    {
+        sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/Jsonc.cs", StringComparison.Ordinal) ||
+            pin.Path.Contains("/TileWorld", StringComparison.Ordinal) &&
+            (pin.Path.EndsWith("/TileWorldFile.cs", StringComparison.Ordinal) ||
+             pin.Path.EndsWith("/TileWorldManifest.cs", StringComparison.Ordinal) ||
+             pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||
+             pin.Path.EndsWith("/TileWorldLoadOptions.cs", StringComparison.Ordinal)))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "TileWorldManifest -> Header, TileWorldManifestRegion -> Region, TileWorldManifestMarker -> Marker",
+            "Lists -> ordered arrays, File.ReadAllText -> StreamReader over raw fixture bytes",
+            "Registered callbacks -> fixed fixture steps including format 0 planeHeight = 2.5 and pass-through, TileWorldException -> typed rows",
+            "InvalidOperationException at root lookup or node serialization -> untyped Unicode failure",
+        },
+    };
+
+    internal static object Metadata => new
+    {
+        sources = SourceInventory.MetadataSources.Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Header includes detached Layer, Archetype, Clearance and Rule DTO arrays",
+            "TileFoliageLayer and TileClearanceSettings constructors -> MetadataOracle validation and normalization",
+            "TileWorldSource.Open -> ordinal index rows, family and BCL exceptions -> cause and typed identifiers",
+        },
+    };
+
+    internal static object Region => new
+    {
+        sources = SourceInventory.Sources.Where(pin => SourceInventory.RegionSources.Contains(pin) ||
+            pin.Path.EndsWith("/TileWorldManifest.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldSource.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldRefusal.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldException.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "u32 manifest length, one pinned manifest entry, then original region bytes",
+            "TileRegionFileDto, TileRegionPlaneDto, TileObjectDto and TileMarkerDto -> Body, Layers, Placement and ManifestOracle.Marker",
+            "EnsureLoaded and Parse -> raw SHA-256 then ordered typed rows, unregistered revision zero",
+            "TileLayerCodec -> checked little-endian byte rows, TileRect -> checked exclusive bounds",
+        },
+    };
+
+    internal static object CatalogSchema(string fixtures) => new
+    {
+        sources = SourceInventory.Sources.Where(pin => SourceInventory.CatalogSchemaSources.Contains(pin) ||
+            pin.Path.EndsWith("/Jsonc.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldRefusal.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldException.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        schemaSha256 = SourceInventory.CatalogSchemaSources[0].Sha256,
+        casesSha256 = TileOracleRunner.Hash(File.ReadAllBytes(Path.Combine(fixtures, "format1", "schema-cases.json"))),
+        substitutions = new[]
+        {
+            "TileWorldSchema.GetCatalogJson -> frozen O schema text, Jsonc -> O document options",
+            "Catalog schema input -> strict UTF-8 of the instance text after file decoding",
+            "InvalidOperationException during schema evaluation -> untyped Unicode failure",
+            "JsonSchemaValidator.CollectFindings -> ordered location, keyword and property rows (JsonSchema.Net 9.1.3)",
+            "TileWorldCatalogs.LoadJson schema phase -> reason, source, field, cause and first distinct locations",
+        },
+    };
+
+    internal static object Catalog => new
+    {
+        sources = SourceInventory.Sources.Where(pin => SourceInventory.CatalogSources.Contains(pin) ||
+            SourceInventory.CatalogSchemaSources.Contains(pin) ||
+            pin.Path.EndsWith("/GroundMaterialSteep.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldRefusal.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldException.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/Jsonc.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/PortableMath.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/portable_math.cpp", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "CatalogFile -> Body, GroundMaterial -> Material, TileObjectArchetype -> Archetype, lists -> arrays",
+            "GroundMaterialKind -> Kind, GroundMaterialAntiTiling -> Tiling, TileCollisionKind -> Collision",
+            "GroundMaterialFeather and Steep, TileWalkSurface and TileCollisionBox -> Feather, Steep, Surface, Box",
+            "LoadJson, AddMaterial, AddArchetype, validation and MergeFrom -> per-source typed rows and refusals",
+            "File.ReadAllText -> StreamReader with BOM detection and replacement, raw bytes in originalReadback.catalogFiles",
+            "u32 optional first length, u8 file flag, UTF-8 sources in order, relative catalog-a.json and catalog-b.json",
+            "GroundMaterialSteepRules.CosOf -> TileOracleMath.Cos, checked against O",
+        },
+    };
+
+    internal static object Live => new
+    {
+        sources = SourceInventory.Sources.Where(pin => SourceInventory.RegionSources.Contains(pin) ||
+            pin.Path.EndsWith("/TileWorldManifest.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldCatalogs.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/GroundMaterialFeather.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldDocument.Heights.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "TileWorldDocument -> empty header (1), cleared metadata with raw unloaded hashes (10)",
+            "TileWorldCatalogs -> label, original keys and edited entries (2)",
+            "TileRegion -> tied object slots before and after turn edit (3,4), scoped heights (5,6,7), irregular lengths (8), null slots (9)",
+            "TileRegionFile.WriteCanonical -> frozen compact liveCanonical for complete writable bodies only",
+        },
+    };
+
+    internal static object Identity => new
+    {
+        sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldHash.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileRegionFile.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "TileRegionFile.WriteCanonical -> frozen empty one-plane region at (0,0)",
+            "OfManifestRegions -> Z/X ordered detached keys and invariant casing, null refusal first",
+            "OfCatalogs -> sorted edited archetypes B, C, A with tied supplementary ids and literal yaw bits",
+            "OfWorldAndCatalogs -> lowercase hex composition, raw SHA-256 output",
+        },
+    };
+
+    internal static object Residency => new
+    {
+        sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldSource.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldManifest.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileRegion.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldFile.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileRegionFile.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldHash.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldRefusal.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "TileWorldSource -> known (0,0), gate at (1,2,0) tagged north, indexed until unload or delete",
+            "TileRegion -> one empty plane and a marker, TileRegionFile -> frozen canonical bytes for X 1 and 9",
+            "TileWorldDocument -> L load, M move gate to X 9, S save, U unload, D delete, R restore",
+            "TileWorldException -> optional RegionDirty reason, absent bodies retain no live fields",
+        },
+    };
+
+    internal static object Coordinates => new
+    {
+        sources = SourceInventory.Sources.Where(pin => SourceInventory.CoordinateSources.Contains(pin) ||
+            pin.Path.EndsWith("/TileCoords.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileCollisionBoxes.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Command payload -> u32 operation, then i32 or f32 operands in repeated groups",
+            "TileRegion.Size -> 64, RegionCoord and TileRect members -> locals over one moved and grown region",
+            "TileRect.Edge InvalidOperationException and Create ArgumentOutOfRangeException -> absent fields",
+            "TilePathfinder.NearestReachable squared distance -> low 64 bits, carry and order against the previous row",
+            "TileCollisionBoxes inclusive corner total -> low 64 bits and carry",
+        },
+    };
+
+    internal static object Lattice => new
+    {
+        sources = SourceInventory.Sources.Where(pin => SourceInventory.LatticeSources.Contains(pin) ||
+            pin.Path.EndsWith("/TileWorldDocument.Heights.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldSpace.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileRegion.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileLayers.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileCoords.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Command payload -> u32 operation and world count, worlds in publication order, then queries that every world answers",
+            "TileWorldDocument -> World with plane count, plane height, tile size, unloaded keys and regions",
+            "TileRegion and TilePlaneData -> Region and Layers holding heights and the length of an unread shape layer",
+            "TileCornerHeightRead -> rows with centimetres, metres, owner, source plane, source centimetres and authorship",
+            "Span<RegionCoord> -> array of four, missingRegion -> blocking owner, absent when a corner resolves",
+            "ArgumentOutOfRangeException and IndexOutOfRangeException -> fields 900 and 901",
+        },
+    };
+
+    internal static object Cells => new
+    {
+        sources = SourceInventory.Sources.Where(pin => SourceInventory.CellSources.Contains(pin) ||
+            pin.Path.EndsWith("/TileWorldDocument.Heights.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldSpace.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileRegion.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileLayers.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileCoords.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Command payload -> u32 operation and world count, worlds in publication order, then queries that every world answers",
+            "TileWorldDocument -> Cells, the LatticeOracle world for corner heights and five int layers per plane",
+            "TileOverlayShape and TileSettings -> raw values, TileLatticePoint -> Point, TileLatticeTriangle -> Triangle",
+            "TryDescribe and TryDescribeIncludingNoDraw -> one flag, TileGroundCell -> Cell with the authored shape and overlay",
+            "Span<TileLatticeTriangle> -> array of four, its length refusal left out, corner cut switch -> one Fan per turn",
+            "Vector2 and Vector3 -> scalars, TileWorldSpace.ToWorld and MidEdgePosition inlined",
+            "ArgumentOutOfRangeException and IndexOutOfRangeException -> fields 900 and 901",
+        },
+    };
+
+    internal static object Mesh => new
+    {
+        sources = SourceInventory.Sources.Where(pin => SourceInventory.MeshSources.Contains(pin) ||
+            pin.Path.EndsWith("/TileGroundTriangles.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileRegion.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileCoords.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Command payload -> the worlds of the cell steps, then region x, z and plane queries that every world answers",
+            "TryDescribe and LatticePosition -> the frozen copies in cellsOracle",
+            "RegionCoord.OriginX and OriginZ -> key times 64, List<Vector3> -> List<Position>, stackalloc -> array of four",
+            "TileGroundMesh -> both array lengths, then the positions and the indices",
+            "ArgumentOutOfRangeException and IndexOutOfRangeException -> fields 900 and 901",
+        },
+    };
+
+    internal static object Drawn => new
+    {
+        sources = SourceInventory.Sources.Where(pin => SourceInventory.DrawnSources.Contains(pin) ||
+            pin.Path.EndsWith("/TileGroundTriangles.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileTriangulation.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldDocument.Heights.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldSpace.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Command payload -> the worlds of the cell steps, then f32 world x, z and i32 plane queries that every world answers",
+            "TryDescribe, LatticePosition and Local -> the frozen copies in cellsOracle, HeightAt -> the one in latticeOracle",
+            "DrawnGroundEvaluation<Scalar> -> float, Vector2 -> two floats, Vector3 -> Position, stackalloc -> array of four",
+            "ArgumentNullException for the document left out",
+            "ArgumentOutOfRangeException and IndexOutOfRangeException -> fields 900 and 901",
+        },
+    };
+
+    internal static object GroundRay => new
+    {
+        sources = SourceInventory.Sources.Where(pin => SourceInventory.GroundRaySources.Contains(pin) ||
+            pin.Path.EndsWith("/TileGroundTriangles.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileTriangulation.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldSpace.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Command payload -> the worlds of the cell steps, then f32 origin, direction and limit and i32 plane queries that every world answers",
+            "TryDescribeIncludingNoDraw and LatticePosition -> the frozen copies in cellsOracle, TileWorldSpace.TileX and TileZ inlined",
+            "Vector3 and its operators, Cross, Dot, LengthSquared and Normalize -> the same System.Numerics members",
+            "TileHit? -> Hit behind a bool, absent fields after a miss, stackalloc -> array of four",
+            "ArgumentNullException for the document and the includeTile filter left out",
+            "ArgumentOutOfRangeException and IndexOutOfRangeException -> fields 900 and 901",
+        },
+    };
+
+    internal static object Map => new
+    {
+        sources = SourceInventory.Sources.Where(pin => SourceInventory.CollisionSources.Contains(pin) ||
+            pin.Path.EndsWith("/TileCoords.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileLayers.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileRegion.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Command payload -> u32 operation, i32 plane count, counted tiles, then ordered patches",
+            "TileCollisionMap -> its region dictionary, TileCollisionFlags -> raw u16, Blocked -> 1, TileRegion.Size -> 64",
+            "RegionCoord -> equal two-field key, RegionCoord.Of and TilePlaneData.Index -> CoordinatesOracle floors",
+            "One patch region -> EnsureRegion, Clear over its 64 by 64 tiles on every plane, then Or per listed index",
+            "Or and Clear plane refusals left out, payload indices stay inside the plane count",
+        },
+    };
+
+    internal static object Movement => new
+    {
+        sources = SourceInventory.Sources.Where(pin => SourceInventory.MovementSources.Contains(pin) ||
+            SourceInventory.CollisionSources.Contains(pin) ||
+            pin.Path.EndsWith("/TileCoords.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileLayers.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileRegion.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Command payload -> u32 operation, i32 plane count, counted queries, then the mapOracle patches",
+            "TileCollisionMap -> the mapOracle dictionary and reads, null map refusals left out",
+            "TileDirection -> u8, TileCollisionFlags -> raw bits, (dx, dz) and corner tuples -> Offset, OwnCorner and TargetCorner",
+            "ArgumentOutOfRangeException -> fields 900 and 901, EdgeFlag message left out",
+        },
+    };
+
+    internal static object Bake => new
+    {
+        sources = SourceInventory.Sources.Where(pin => SourceInventory.MovementSources.Contains(pin) ||
+            SourceInventory.CollisionSources.Contains(pin) ||
+            pin.Path.EndsWith("/TileWorldCatalogs.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileObject.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldDocument.Tiles.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileCoords.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileLayers.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileRegion.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Command payload -> the worlds of the cell steps, each with its archetypes and the objects of each region, then one mode per bake",
+            "TileCollisionMap -> the mapOracle dictionary and writes, its Or plane refusal left out behind the plane checks before it",
+            "GetUnderlay and GetSettings -> the frozen copies in cellsOracle, groundBlocked callback left out",
+            "TileObject -> five words or null, TileObjectArchetype -> Archetype, ids -> one UTF-16 unit, 0 empty and -1 null",
+            "TileDirection -> u8, TileCollisionFlags -> raw bits, TileRect -> Rect, (dx, dz) and corner tuples -> Offset and Corner",
+            "Result map -> runs of equal flags per region in key order, EnsureRegion calls -> add operations in call order",
+            "ArgumentOutOfRange, IndexOutOfRange, NullReference and InvalidOperation exceptions -> fields 900 and 901",
+        },
+    };
+
+    internal static object Paths => new
+    {
+        sources = SourceInventory.Sources.Where(pin => SourceInventory.MovementSources.Contains(pin) ||
+            SourceInventory.CollisionSources.Contains(pin) ||
+            pin.Path.EndsWith("/TilePathfinder.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileCoords.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Command payload -> u32 operation, i32 plane count, counted queries, then the mapOracle patches",
+            "TileCollisionMap and CanStep -> the frozen copies in mapOracle and movementOracle",
+            "TileCoord -> Tile, TilePath -> Found, SearchWindow -> Window with new arrays, List.Reverse -> a reversed copy",
+            "TilePathfinderScratch -> Counters with the deltas of one search, null map, goals and tiles refusals left out",
+            "ArgumentOutOfRangeException -> fields 900 and 901, its value and message left out",
+        },
+    };
+
+    internal static object PublicationContract => new
+    {
+        sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldCatalogs.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileRegion.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileLayers.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "TileWorldDocument -> frozen single-plane residents A(0,0) and B(1,0), B height 7 edited to 37",
+            "TileWorldCatalogs -> two distinct empty selections, then explicit none",
+            "Contract only. Generation, catalog presence, transport, refusal and admitted B height",
+            "Full, scoped A, held full, repair, repeat, switch, clear, wrong owner, bad order, bad final upsert",
+            "Unchanged after failure, heights only, refused region and identity, held after destruction",
+        },
+    };
+}

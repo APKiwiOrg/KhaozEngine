@@ -1,6 +1,9 @@
 #include "khaoz/khaoz_platform.h"
 #include "platform/platform_state.hpp"
 #include "platform_replay.hpp"
+#if defined(KHAOZ_PLATFORM_WINDOW_LEASE)
+#include "platform_lease.hpp"
+#endif
 
 #include <SDL3/SDL.h>
 #include <doctest/doctest.h>
@@ -14,6 +17,7 @@
 #include <ostream>
 #include <string_view>
 #include <thread>
+#include <utility>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -25,6 +29,10 @@
 extern "C" void ke_test_inject_clipboard_read_fault();
 extern "C" bool SDL_SetKeyboardFocus(SDL_Window* window);
 extern "C" bool SDL_GetRelativeMouseMode();
+#if defined(KHAOZ_PLATFORM_WINDOW_LEASE)
+extern "C" void ke_test_set_pixel_density(SDL_Window* window, float density);
+extern "C" bool SDL_SendWindowEvent(SDL_Window* window, SDL_EventType type, int first, int second);
+#endif
 extern "C" void SDL_SendMouseMotion(Uint64 timestamp, SDL_Window* window, SDL_MouseID mouse_id, bool relative, float x,
                                     float y);
 
@@ -134,6 +142,89 @@ struct VirtualPad {
         }
     }
 };
+
+#if defined(KHAOZ_PLATFORM_WINDOW_LEASE)
+using khaoz::platform::test::LeaseAttempt;
+using khaoz::platform::test::PresentableWindow;
+using khaoz::platform::test::request_lease;
+using khaoz::platform::test::require_destroy_refused;
+
+void window_event(SDL_WindowID window, SDL_EventType type) {
+    SDL_Event event{};
+    event.window.type = type;
+    event.window.windowID = window;
+    REQUIRE(SDL_PushEvent(&event));
+}
+
+struct PixelSize {
+    uint32_t width;
+    uint32_t height;
+};
+
+struct LeasedWindow {
+    PresentableWindow window;
+    LeaseAttempt attempt;
+    khaoz::gpu::drawable_pixels last{};
+
+    explicit LeasedWindow(const char* title) {
+        window.create(title);
+        attempt = request_lease(window.handle);
+        REQUIRE(attempt.status == KHAOZ_OK);
+        last = attempt.lease->drawable();
+    }
+
+    void show() const {
+        khaoz_platform_result result{};
+        REQUIRE(khaoz_platform_window_show(window.handle, 0, &result) == KHAOZ_OK);
+    }
+    void hide() const {
+        khaoz_platform_result result{};
+        REQUIRE(khaoz_platform_window_hide(window.handle, &result) == KHAOZ_OK);
+    }
+    void resize(int32_t width, int32_t height) const {
+        khaoz_platform_result result{};
+        REQUIRE(khaoz_platform_window_set_size(window.handle, width, height, &result) == KHAOZ_OK);
+    }
+
+    // Reads twice, because a read with no change since the last one keeps the sequence.
+    void check_next(PixelSize size, bool available, uint64_t advance) {
+        const auto next = attempt.lease->drawable();
+        CHECK(next.width == size.width);
+        CHECK(next.height == size.height);
+        CHECK(next.available == available);
+        CHECK(next.sequence == last.sequence + advance);
+        CHECK(attempt.lease->drawable().sequence == next.sequence);
+        last = next;
+    }
+};
+
+void check_desktop_lease(const Window& window, const khaoz_platform_native_handles& handles, std::string_view driver) {
+    constexpr std::array systems{
+        std::pair{std::string_view("cocoa"), KHAOZ_GPU_WINDOW_COCOA},
+        std::pair{std::string_view("windows"), KHAOZ_GPU_WINDOW_WIN32},
+        std::pair{std::string_view("x11"), KHAOZ_GPU_WINDOW_XLIB},
+        std::pair{std::string_view("wayland"), KHAOZ_GPU_WINDOW_WAYLAND},
+    };
+    const auto expected = std::ranges::find(systems, driver, [](const auto& entry) { return entry.first; });
+    REQUIRE(expected != systems.end());
+    const auto attempt = request_lease(window.handle);
+    REQUIRE(attempt.status == KHAOZ_OK);
+    const auto& host = attempt.lease->host();
+    CHECK(host.kind == expected->second);
+    CHECK(host.window == std::bit_cast<uintptr_t>(handles.window));
+    CHECK_FALSE(attempt.lease->drawable().available);
+    if (host.kind == KHAOZ_GPU_WINDOW_COCOA) {
+        const auto target = attempt.lease->cocoa_target();
+        CHECK(target.kind == khaoz::gpu::cocoa_target_kind::content_view);
+        CHECK(target.target != nullptr);
+    } else {
+        // Win32 checks the window's thread and module before it returns these names.
+        CHECK(attempt.lease->vulkan_extensions().size() == 2);
+        CHECK(host.vulkan.create != nullptr);
+    }
+    require_destroy_refused(window.handle);
+}
+#endif
 } // namespace
 
 TEST_SUITE_BEGIN("platform");
@@ -522,6 +613,112 @@ TEST_CASE("WindowAbiClipboardReadFailure") {
     CHECK(clipboard == '!');
 }
 
+#if defined(KHAOZ_PLATFORM_WINDOW_LEASE)
+TEST_CASE("WindowAbiLeaseRefusesDestroy") {
+    select_driver();
+    PresentableWindow window;
+    window.create("leased");
+    auto attempt = request_lease(window.handle);
+    REQUIRE(attempt.status == KHAOZ_OK);
+    require_destroy_refused(window.handle);
+    CHECK((SDL_WasInit(SDL_INIT_VIDEO) & SDL_INIT_VIDEO) != 0);
+
+    khaoz_platform_result result{};
+    REQUIRE(khaoz_platform_window_show(window.handle, 0, &result) == KHAOZ_OK);
+    REQUIRE(khaoz_platform_window_set_size(window.handle, 80, 50, &result) == KHAOZ_OK);
+    REQUIRE(khaoz_platform_window_hide(window.handle, &result) == KHAOZ_OK);
+    pump();
+    Batch batch;
+    REQUIRE(batch.poll(window) == KHAOZ_OK);
+    CHECK(batch.result.metrics.bounds.width == 80);
+    key(SDL_GetWindowID(window.native), SDL_SCANCODE_B, SDL_EVENT_KEY_UP);
+    pump();
+    REQUIRE(batch.poll(window) == KHAOZ_OK);
+    REQUIRE(batch.result.event_count == 1);
+    CHECK(batch.events[0].code == KHAOZ_PLATFORM_KEY_B);
+    require_destroy_refused(window.handle);
+
+    attempt.lease.reset();
+    CHECK(khaoz_platform_window_destroy(std::exchange(window.handle, nullptr), &result) == KHAOZ_OK);
+    CHECK(SDL_WasInit(0) == 0);
+}
+
+TEST_CASE("WindowAbiLeaseSnapshotFollowsControls") {
+    select_driver();
+    LeasedWindow leased("controls");
+    leased.check_next({64, 48}, false, 0);
+    CHECK(leased.last.backing_scale == 1);
+    leased.show();
+    leased.check_next({64, 48}, true, 1);
+    leased.resize(80, 50);
+    leased.check_next({80, 50}, true, 1);
+    leased.hide();
+    leased.check_next({80, 50}, false, 1);
+    leased.show();
+    leased.check_next({80, 50}, true, 1);
+
+    // A hide that a show undoes before the next read is still a change.
+    leased.hide();
+    leased.show();
+    leased.check_next({80, 50}, true, 1);
+    pump();
+    leased.check_next({80, 50}, true, 0);
+}
+
+TEST_CASE("WindowAbiLeaseSnapshotCoalescesEvents") {
+    select_driver();
+    LeasedWindow leased("events");
+    Window other;
+    other.create("other events");
+    leased.show();
+    pump();
+    leased.check_next({64, 48}, true, 1);
+
+    const auto id = SDL_GetWindowID(leased.window.native);
+    for (const auto type : {SDL_EVENT_WINDOW_RESTORED, SDL_EVENT_WINDOW_EXPOSED}) {
+        CAPTURE(type);
+        window_event(other.route("other events"), type);
+        pump();
+        leased.check_next({64, 48}, true, 0);
+        window_event(id, type);
+        pump();
+        leased.check_next({64, 48}, true, 1);
+    }
+    for (int i = 0; i < 3; ++i) {
+        window_event(id, SDL_EVENT_WINDOW_RESTORED);
+        window_event(id, SDL_EVENT_WINDOW_EXPOSED);
+    }
+    leased.resize(80, 50);
+    pump();
+    leased.check_next({80, 50}, true, 1);
+}
+
+TEST_CASE("WindowAbiLeaseSnapshotNeedsShownPixels") {
+    select_driver();
+    LeasedWindow leased("pixels");
+    leased.show();
+    leased.check_next({64, 48}, true, 1);
+    SUBCASE("minimized") {
+        REQUIRE(SDL_SendWindowEvent(leased.window.native, SDL_EVENT_WINDOW_MINIMIZED, 0, 0));
+        leased.check_next({64, 48}, false, 1);
+        REQUIRE(SDL_SendWindowEvent(leased.window.native, SDL_EVENT_WINDOW_RESTORED, 0, 0));
+        leased.check_next({64, 48}, true, 1);
+    }
+    SUBCASE("no pixels") {
+        ke_test_set_pixel_density(leased.window.native, 0);
+        leased.check_next({0, 0}, false, 1);
+        ke_test_set_pixel_density(leased.window.native, 1);
+        leased.check_next({64, 48}, true, 1);
+    }
+    SUBCASE("a new backing scale at the same pixel size") {
+        leased.resize(32, 24);
+        ke_test_set_pixel_density(leased.window.native, 2);
+        leased.check_next({64, 48}, true, 1);
+        CHECK(leased.last.backing_scale == 2);
+    }
+}
+#endif
+
 TEST_CASE("FullscreenSettlementEvidence") {
     using khaoz::platform::fullscreen_unsettled_after_sync;
     for (const std::string_view driver : {"cocoa", "wayland", "windows", "offscreen", "x11"}) {
@@ -547,6 +744,9 @@ TEST_CASE("WindowAbiDesktopDriver") {
     khaoz_platform_native_handles handles{};
     REQUIRE(khaoz_platform_window_native_handles(target.handle, &handles) == KHAOZ_OK);
     CHECK(handles.window != nullptr);
+#if defined(KHAOZ_PLATFORM_WINDOW_LEASE)
+    check_desktop_lease(target, handles, name);
+#endif
     if (name == "x11" || name == "wayland") {
         const uint32_t kind = name == "x11" ? KHAOZ_PLATFORM_WINDOW_KIND_X11 : KHAOZ_PLATFORM_WINDOW_KIND_WAYLAND;
         CHECK(handles.kind == kind);

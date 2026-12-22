@@ -27,7 +27,6 @@ public sealed partial class AppWindow
     readonly nint _nativeWindow;
     bool _nativeClosed;
     GpuWindowKind _nativeWindowKind;
-    (int Width, int Height) _nativeSwapchainSize;
 
     bool UsesNativeWindow => _nativeWindow != 0;
     unsafe khaoz_platform_window* NativeWindow => (khaoz_platform_window*)_nativeWindow;
@@ -40,6 +39,7 @@ public sealed partial class AppWindow
 
         try
         {
+            NativePlatformApi.Require();
             byte[] utf8 = Encoding.UTF8.GetBytes(title + '\0');
             fixed (byte* bytes = utf8)
             {
@@ -59,12 +59,7 @@ public sealed partial class AppWindow
         }
         catch (NativeLibraryUnavailableException error)
         {
-            throw new NativeWindowException(WindowPlatformFailureReason.BackendUnavailable, error.Message, error);
-        }
-        catch (EntryPointNotFoundException error)
-        {
-            throw new NativeWindowException(WindowPlatformFailureReason.BackendUnavailable,
-                "The native runtime does not include desktop windowing.", error);
+            throw NativeWindowBackend.Unavailable(error);
         }
     }
 
@@ -279,6 +274,7 @@ public sealed partial class AppWindow
             KHAOZ_PLATFORM_REASON_WRONG_OWNER => WindowPlatformFailureReason.WrongOwner,
             KHAOZ_PLATFORM_REASON_STALE_HANDLE => WindowPlatformFailureReason.StaleWindow,
             KHAOZ_PLATFORM_REASON_OPERATION_IN_PROGRESS => WindowPlatformFailureReason.OperationInProgress,
+            KHAOZ_PLATFORM_REASON_WINDOW_LEASED => WindowPlatformFailureReason.WindowLeased,
             _ => WindowPlatformFailureReason.OperationFailed,
         };
         Span<sbyte> buffer = stackalloc sbyte[512];

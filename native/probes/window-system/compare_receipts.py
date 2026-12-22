@@ -14,6 +14,11 @@ PHASES = {
     "immediate": (320, 240, False, "0000ffff"),
 }
 UNMINIMIZED = (320, 240, False, "ff0000ff")
+SUCCESSOR = (320, 240, True, "0000ffff")
+HOSTS = ("silk", "sdl")
+WINDOW_TAGS = {"Win32": 1, "X11": 2, "Wayland": 3}
+ACCEPTED = (0, 1000001003)
+COST_FRAMES = 30
 LAYER = "VK_LAYER_KHRONOS_validation"
 VULKAN_13 = (1 << 22) | (3 << 12)
 SURFACE_EXTENSIONS = {"Win32": "VK_KHR_win32_surface", "X11": "VK_KHR_xlib_surface",
@@ -92,7 +97,7 @@ def check_frame(frame, extent):
     width, height, vsync, rgba = extent
     if (frame.get("width"), frame.get("height"), frame.get("vsync")) != (width, height, vsync):
         yield "transition"
-    if frame.get("present") != "accepted" or frame.get("driverResult") not in (0, 1000001003):
+    if frame.get("present") != "accepted" or frame.get("driverResult") not in ACCEPTED:
         yield "present"
     modes = frame.get("supportedPresentModes")
     ladder = (3, 2) if vsync else (1, 0, 2)
@@ -108,7 +113,68 @@ def check_frame(frame, extent):
         yield "capture"
 
 
-def check_receipt(receipt, provider, profile, kind, minimize, expected):
+def check_window(window, provider, kind, host):
+    """Check what one opened window reported about itself, its device and its close."""
+    if (window.get("actualProvider"), window.get("pinned")) != (provider, True):
+        yield "provider"
+    if (window.get("windowKind"), window.get("windowHandleTag")) != (kind, WINDOW_TAGS[kind]):
+        yield "window"
+    if window.get("windowHost") != host:
+        yield "window-host"
+    if window.get("windowRoute") != ("platform-window" if (host, provider) == ("sdl", "cpp") else "borrowed-handles"):
+        yield "window-route"
+    if window.get("validation") != {"mode": "Sync", "layer": LAYER, "closed": True, "errors": 0}:
+        yield "validation"
+    if window.get("closed") is not True:
+        yield "close"
+    if host == "sdl":
+        present = record(window.get("lastPresent"))
+        if present.get("presents") != 1 or present.get("driverResult") not in ACCEPTED:
+            yield "last-present"
+        if record(window.get("closingWork")).get("finishedAtClose") is not False:
+            yield "pending-close"
+        if window.get("windowGone") is not True:
+            yield "window-gone"
+
+
+def check_successor(window, provider, kind, host):
+    if not isinstance(window, dict):
+        yield "successor"
+        return
+    failures = list(check_window(window, provider, kind, host))
+    frames = window.get("frames") or []
+    if [frame.get("phase") for frame in frames] != ["successor"]:
+        failures.append("roster")
+    else:
+        if not integer(frames[0].get("generation"), 1):
+            failures.append("generation")
+        failures.extend(check_frame(frames[0], SUCCESSOR))
+    yield from (f"successor:{failure}" for failure in failures)
+
+
+def check_generation_costs(costs, minimize):
+    """Allow one generation per change, one more where an expose can arrive late, and none while idle."""
+    steps = ["initial", "resized", "restored", "idle", "immediate"] + ["unminimized"] * minimize
+    costs = costs if isinstance(costs, list) else []
+    if [cost.get("step") for cost in costs] != steps:
+        yield "generation-costs"
+        return
+    for cost in costs:
+        least, most = {"idle": (0, 0), "immediate": (1, 1)}.get(cost["step"], (1, 2))
+        generations = cost.get("generations")
+        if not integer(cost.get("frames"), COST_FRAMES) or not integer(generations, least) or generations > most:
+            yield f"generation-cost:{cost['step']}"
+
+
+def minimize_observed(observation, host):
+    """The SDL host reports no drawable while its window is minimized."""
+    observation = record(observation)
+    extent = [observation.get(key) for key in ("width", "height")]
+    return (observation.get("renderSuppressed") is True and all(integer(value, 0) for value in extent)
+            and (host != "sdl" or extent == [0, 0]))
+
+
+def check_receipt(receipt, provider, profile, kind, minimize, expected, host):
     if type(receipt.get("processExit")) is not int or receipt["processExit"] != 0:
         yield "process-exit"
     error = receipt.get("error")
@@ -120,22 +186,21 @@ def check_receipt(receipt, provider, profile, kind, minimize, expected):
         if (receipt.get("validation") or {}).get("errors"):
             yield "validation"
         return
-    if (receipt.get("provider"), receipt.get("actualProvider"), receipt.get("pinned")) != (provider, provider, True):
+    if receipt.get("provider") != provider:
         yield "provider"
-    tag = {"Win32": 1, "X11": 2, "Wayland": 3}[kind]
-    if (receipt.get("profile"), receipt.get("windowKind"), receipt.get("windowHandleTag")) != (profile, kind, tag):
+    if receipt.get("profile") != profile:
         yield "window"
+    yield from check_window(receipt, provider, kind, host)
+    if host == "sdl":
+        yield from check_successor(receipt.get("successor"), provider, kind, host)
+        if provider == "cpp":
+            yield from check_generation_costs(receipt.get("generationCosts"), minimize)
     yield from check_features(receipt, kind)
     if not all(integer(receipt.get(key), 0) and receipt[key] < 0xffffffff for key in ("graphicsQueue", "presentQueue")):
         yield "queues"
-    if receipt.get("validation") != {"mode": "Sync", "layer": LAYER, "closed": True, "errors": 0}:
-        yield "validation"
-    if receipt.get("closed") is not True:
-        yield "close"
     minimized = receipt.get("minimizeObservation")
     if (receipt.get("minimize") != ("observed" if minimize else "unavailable-in-session")
-            or (minimize and (not isinstance(minimized, dict) or minimized.get("renderSuppressed") is not True
-                              or not all(integer(minimized.get(key), 0) for key in ("width", "height"))))
+            or (minimize and not minimize_observed(minimized, host))
             or (not minimize and minimized is not None)):
         yield "minimize"
 
@@ -169,23 +234,24 @@ def outcome(receipt):
     return (error.get("operation"), error.get("call"), error.get("result"), (type(status), status), error.get("type"))
 
 
-def compare(control, candidate, profile, kind, minimize, expected):
+def compare(control, candidate, profile, kind, minimize, expected, host="silk"):
     control, candidate, expected = map(record, (control, candidate, expected))
     stage_verified = checked_stage(expected, profile, kind)
     failures = [] if stage_verified else ["harness:unverified-stage"]
     rows = {}
     for provider, receipt in (("managed", control), ("cpp", candidate)):
         try:
-            rows[provider] = list(check_receipt(receipt, provider, profile, kind, minimize, expected))
+            rows[provider] = list(check_receipt(receipt, provider, profile, kind, minimize, expected, host))
         except (ValueError, TypeError, KeyError, AttributeError):
             rows[provider] = ["receipt"]
 
-    same_inputs = (stage_verified and all(not {"inputs", "receipt", "provider", "window"} & set(row) for row in rows.values())
+    unmatched = {"inputs", "receipt", "provider", "window", "window-host", "window-route"}
+    same_inputs = (stage_verified and all(not unmatched & set(row) for row in rows.values())
                    and (control.get("profile"), candidate.get("profile")) == (profile, profile)
                    and all(control.get(key) == candidate.get(key) for key in DRIVER_KEYS)
-                   and control.get("windowHandleTag") == candidate.get("windowHandleTag")
-                   == {"Win32": 1, "X11": 2, "Wayland": 3}[kind]
+                   and control.get("windowHandleTag") == candidate.get("windowHandleTag") == WINDOW_TAGS[kind]
                    and control.get("windowKind") == candidate.get("windowKind") == kind
+                   and control.get("windowHost") == candidate.get("windowHost") == host
                    and control.get("pinned") is candidate.get("pinned") is True
                    and (control.get("provider"), candidate.get("provider")) == ("managed", "cpp")
                    and (control.get("actualProvider"), candidate.get("actualProvider")) == ("managed", "cpp"))
@@ -217,6 +283,12 @@ def compare(control, candidate, profile, kind, minimize, expected):
     return list(dict.fromkeys(failures))
 
 
+def qualify(run, profile, kind, expected):
+    """Run and gate both providers on every window host."""
+    return {host: compare(run(host, "managed"), run(host, "cpp"), profile, kind, kind == "Win32", expected, host)
+            for host in HOSTS}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("profile")
@@ -224,6 +296,7 @@ def main():
     parser.add_argument("control", type=Path)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("expected", type=Path)
+    parser.add_argument("--host", choices=HOSTS, default="silk")
     args = parser.parse_args()
 
     def read(path, provider):
@@ -236,8 +309,8 @@ def main():
     control = read(args.control, "managed")
     candidate = read(args.candidate, "cpp")
     expected = read(args.expected, "harness")
-    failures = compare(control, candidate, args.profile, args.kind, args.kind == "Win32", expected)
-    print(f"profile={args.profile} comparison={' '.join(failures) if failures else 'qualified'}")
+    failures = compare(control, candidate, args.profile, args.kind, args.kind == "Win32", expected, args.host)
+    print(f"profile={args.profile} host={args.host} comparison={' '.join(failures) if failures else 'qualified'}")
     return int(bool(failures))
 
 

@@ -12,6 +12,7 @@
 #include <utility>
 
 namespace {
+using khaoz::platform::OwnerCall;
 using khaoz::platform::refuse;
 using khaoz::platform::Runtime;
 using khaoz::platform::sdl_failure;
@@ -22,19 +23,12 @@ khaoz_status invalid(const char* message) {
     return KHAOZ_ERROR_INVALID_ARGUMENT;
 }
 
-thread_local bool inside_platform_call = false;
-
-struct OwnerCall {
-    OwnerCall() { inside_platform_call = true; }
-    ~OwnerCall() { inside_platform_call = false; }
-};
-
 template <class F> khaoz_status with_owner(khaoz_platform_result* result, F&& function, bool pre_window_probe = false) {
     if (result == nullptr)
         return invalid("A platform result is required");
     *result = {};
     return khaoz::abi::guard([&] {
-        if (inside_platform_call)
+        if (OwnerCall::active())
             return refuse(*result, KHAOZ_ERROR_FAULTED, KHAOZ_PLATFORM_REASON_OPERATION_IN_PROGRESS,
                           "A desktop platform operation is already active on this thread");
         const OwnerCall active;
@@ -77,7 +71,10 @@ khaoz_status owner_window_operation(khaoz_platform_window* handle, khaoz_platfor
             return stale(detail);
         // OwnerCall keeps callbacks out of the ABI until SDL releases its borrow.
         lock.unlock();
-        return std::forward<F>(apply)(*window, detail);
+        const auto status = std::forward<F>(apply)(*window, detail);
+        // The next control can undo this change before the GPU reads it.
+        window->lease.observe(window->native);
+        return status;
     });
 }
 
@@ -123,9 +120,12 @@ khaoz_status KHAOZ_CALL khaoz_platform_window_create(const khaoz_platform_window
 }
 
 khaoz_status KHAOZ_CALL khaoz_platform_window_destroy(khaoz_platform_window* window, khaoz_platform_result* result) {
-    return with_window(window, result, [](Runtime& runtime, Window& live, khaoz_platform_result&) -> khaoz_status {
+    return with_window(window, result, [](Runtime& runtime, Window& live, khaoz_platform_result& detail) {
+        if (live.lease.held())
+            return refuse(detail, KHAOZ_ERROR_FAULTED, KHAOZ_PLATFORM_REASON_WINDOW_LEASED,
+                          "A GPU device still leases the window");
         runtime.destroy(live);
-        return KHAOZ_OK;
+        return khaoz_status{KHAOZ_OK};
     });
 }
 

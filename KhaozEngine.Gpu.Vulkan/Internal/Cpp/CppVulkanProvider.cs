@@ -47,7 +47,7 @@ internal sealed unsafe class CppVulkanProvider(Func<GpuWindowHandle, nint>? reso
     GpuWindowHostRequest PrepareWindow(in GpuWindowHostRequest request)
     {
         var window = request.Device.Window;
-        if (window.Kind != GpuWindowKind.Win32) return request;
+        if (window.Kind != GpuWindowKind.Win32 || request.PlatformWindow != 0) return request;
         nint module = (resolveWin32Module ?? CppVulkanWindowedDevice.ResolveWin32Module)(window);
         var prepared = request.Device with { Window = new(window.Kind, window.Handle, module) };
         return request with { Device = prepared };

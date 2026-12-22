@@ -27,8 +27,7 @@ internal static unsafe class CppMetalWindowedDevice
                 RequiredWindowKind = GpuWindowKind.Cocoa,
                 Operation = Operation,
             };
-        if (host.PlatformOwned)
-            throw Unsupported(PlatformWindowLeaseUnavailable, window.Kind, "The Cocoa platform window requires a platform lease.");
+        if (host.PlatformWindow != 0) return host;
         if (window.Handle == 0)
             throw WindowArgument(WindowHandleMissing, "The Cocoa window handle is missing.");
         if (window.Display != 0)
@@ -70,6 +69,7 @@ internal static unsafe class CppMetalWindowedDevice
     internal static khaoz_gpu_device_windowed_desc BuildRequest(in GpuWindowHostRequest host)
     {
         var device = host.Device;
+        bool platform = host.PlatformWindow != 0;
         uint flags = device.SyncToVerticalBlank ? (uint)KHAOZ_GPU_WINDOW_VSYNC : 0;
         if (host.DrawableAvailable)
             flags |= (uint)KHAOZ_GPU_WINDOW_DRAWABLE_AVAILABLE;
@@ -85,8 +85,9 @@ internal static unsafe class CppMetalWindowedDevice
             {
                 size = (uint)sizeof(khaoz_gpu_borrowed_window_desc),
                 version = KHAOZ_GPU_DESCRIPTOR_VERSION,
-                kind = (uint)khaoz_gpu_window_kind.KHAOZ_GPU_WINDOW_COCOA,
-                window = (nuint)device.Window.Handle,
+                kind = (uint)(platform ? khaoz_gpu_window_kind.KHAOZ_GPU_WINDOW_PLATFORM
+                    : khaoz_gpu_window_kind.KHAOZ_GPU_WINDOW_COCOA),
+                window = (nuint)(platform ? host.PlatformWindow : device.Window.Handle),
             },
             startup = new()
             {
@@ -109,6 +110,7 @@ internal static unsafe class CppMetalWindowedDevice
         return (khaoz_gpu_reason)refusal.reason switch
         {
             KHAOZ_GPU_REASON_WINDOW_PRESENTATION_UNAVAILABLE => Unsupported(CandidateHeadlessOnly, kind, message),
+            KHAOZ_GPU_REASON_WINDOW_PLATFORM_LEASE_UNAVAILABLE => Unsupported(PlatformWindowLeaseUnavailable, kind, message),
             KHAOZ_GPU_REASON_WINDOW_THREAD => WindowArgument(WindowOwnerThreadRequired, message),
             KHAOZ_GPU_REASON_WINDOW_HANDLES => WindowArgument(InvalidWindowHandles, message),
             KHAOZ_GPU_REASON_WINDOW_COCOA_VIEW_MISSING => WindowArgument(ContentViewMissing, message,

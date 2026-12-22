@@ -22,7 +22,8 @@ enum khaoz_platform_reason {
     KHAOZ_PLATFORM_REASON_OPERATION_FAILED = 7,
     KHAOZ_PLATFORM_REASON_NO_NATIVE_HANDLES = 8,
     KHAOZ_PLATFORM_REASON_FULLSCREEN_UNRESOLVED = 9,
-    KHAOZ_PLATFORM_REASON_OPERATION_IN_PROGRESS = 10
+    KHAOZ_PLATFORM_REASON_OPERATION_IN_PROGRESS = 10,
+    KHAOZ_PLATFORM_REASON_WINDOW_LEASED = 11
 };
 
 enum khaoz_platform_window_kind {
@@ -353,9 +354,12 @@ typedef struct khaoz_platform_poll_result {
 } khaoz_platform_poll_result;
 
 /* Create a hidden window on the UI owner thread with committed UTF-8 text enabled on focus. */
+/* A GPU device can open on the window before or after a pump, and again after an earlier device closes. An open can */
+/* be refused when the host gave the Cocoa content view a layer, mask or sublayer. See native/README.md. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_platform_window_create(const khaoz_platform_window_settings* settings,
                                                                khaoz_platform_window** window,
                                                                khaoz_platform_result* result);
+/* Refuses with WINDOW_LEASED and changes nothing while a GPU device leases the window. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_platform_window_destroy(khaoz_platform_window* window,
                                                                 khaoz_platform_result* result);
 

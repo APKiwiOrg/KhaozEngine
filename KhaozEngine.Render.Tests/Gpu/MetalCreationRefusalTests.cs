@@ -6,6 +6,7 @@ using KhaozEngine.Gpu.Metal;
 using KhaozEngine.Gpu.Metal.Internal;
 using KhaozEngine.Gpu.Metal.Internal.Cpp;
 using KhaozEngine.Native.Interop;
+using KhaozEngine.Tests.Native;
 using Xunit;
 using static KhaozEngine.Native.Interop.khaoz_gpu_reason;
 
@@ -82,25 +83,56 @@ public sealed class MetalCreationRefusalTests
         Assert.Equal("macOS", resource.RequiredOperatingSystem);
     }
 
-    [Fact]
-    public void CandidatePreparationKeepsPlatformWindowsOffTheBorrowedRoute()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(41)]
+    public void CandidateLeasesAPlatformWindowInsteadOfItsHandles(int platformWindow)
     {
         IGpuBackendProvider provider = new CppMetalProvider();
-        var valid = new GpuWindowHostRequest(new(new(GpuWindowKind.Cocoa, 1), 320, 240, false));
+        var preparation = Assert.IsAssignableFrom<IGpuWindowHostPreparation>(provider);
+        var host = new GpuWindowHostRequest(new(new(GpuWindowKind.Cocoa, 7), 320, 240, false), PlatformWindow: platformWindow);
         if (!OperatingSystem.IsMacOS())
         {
-            var platform = Assert.Throws<MetalBackendCreationUnsupportedException>(() => provider.CreateForWindow(valid.Device));
+            var platform = Assert.Throws<MetalBackendCreationUnsupportedException>(() => preparation.PrepareWindow(in host));
             Assert.Equal(MetalBackendCreationRefusal.CandidateHeadlessOnly, platform.Reason);
             Assert.Equal(GpuWindowKind.Cocoa, platform.WindowKind);
             return;
         }
 
-        var preparation = Assert.IsAssignableFrom<IGpuWindowHostPreparation>(provider);
-        Assert.Equal(valid, preparation.PrepareWindow(valid));
-        var platformOwned = valid with { PlatformOwned = true };
-        var failure = Assert.Throws<MetalBackendCreationUnsupportedException>(() => preparation.PrepareWindow(platformOwned));
-        Assert.Equal(MetalBackendCreationRefusal.PlatformWindowLeaseUnavailable, failure.Reason);
-        Assert.Equal(GpuWindowKind.Cocoa, failure.WindowKind);
+        var prepared = preparation.PrepareWindow(in host);
+        Assert.Equal(host, prepared);
+        var sent = CppMetalWindowedDevice.BuildRequest(in prepared).window;
+        var expected = platformWindow == 0 ? (khaoz_gpu_window_kind.KHAOZ_GPU_WINDOW_COCOA, 7ul, 0ul)
+            : (khaoz_gpu_window_kind.KHAOZ_GPU_WINDOW_PLATFORM, 41ul, 0ul);
+        Assert.Equal(expected, ((khaoz_gpu_window_kind)sent.kind, sent.window, sent.display_or_module));
+    }
+
+    [NativeTheory]
+    [InlineData((uint)KHAOZ_GPU_REASON_WINDOW_PLATFORM_LEASE_UNAVAILABLE,
+        MetalBackendCreationRefusal.PlatformWindowLeaseUnavailable)]
+    [InlineData((uint)KHAOZ_GPU_REASON_WINDOW_THREAD, MetalBackendCreationRefusal.WindowOwnerThreadRequired)]
+    [InlineData((uint)KHAOZ_GPU_REASON_WINDOW_HANDLES, MetalBackendCreationRefusal.InvalidWindowHandles)]
+    public unsafe void CandidatePlatformWindowRefusalNamesTheRealWindowKind(uint reason, MetalBackendCreationRefusal expected)
+    {
+        var host = new GpuWindowHostRequest(new(new(GpuWindowKind.Cocoa, 7), 320, 240, false), PlatformWindow: 41);
+        var failure = Record.Exception(() => CppMetalWindowedDevice.OpenFixture(in host, (_, _, refusal) =>
+        {
+            *refusal = new()
+            {
+                reason = reason,
+                actual_kind = (uint)khaoz_gpu_window_kind.KHAOZ_GPU_WINDOW_PLATFORM,
+                invalid_value = (uint)khaoz_gpu_backend.KHAOZ_GPU_BACKEND_METAL,
+            };
+            return (int)khaoz_status_code.KHAOZ_ERROR_UNSUPPORTED;
+        }));
+        var (actual, kind) = failure switch
+        {
+            MetalBackendCreationArgumentException argument => (argument.Reason, argument.WindowKind),
+            MetalBackendCreationUnsupportedException unsupported => (unsupported.Reason, unsupported.WindowKind),
+            _ => throw new InvalidOperationException("The candidate returned no typed refusal.", failure),
+        };
+        Assert.Equal(OperatingSystem.IsMacOS() ? expected : MetalBackendCreationRefusal.CandidateHeadlessOnly, actual);
+        Assert.Equal(GpuWindowKind.Cocoa, kind);
     }
 
     [Theory]

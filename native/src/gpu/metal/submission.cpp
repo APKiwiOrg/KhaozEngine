@@ -158,6 +158,8 @@ void device::commit(command_list& list, std::span<const khaoz_gpu_handle> fence_
         submitted_ = item->value;
         if (work->frame_sequence != 0)
             window_->accept_writer({item->value, item->completion});
+        if (!work->split_prefix)
+            trace_.note_submission();
         for (const auto& completion : fences)
             completion->target = item->value;
     }

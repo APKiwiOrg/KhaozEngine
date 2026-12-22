@@ -20,20 +20,27 @@ internal static class PlatformReplayProcess
 {
     internal static Task<string> Run(string scenario, string driver = "offscreen", bool fixture = true, string? backendPin = null)
     {
-        var environment = new Dictionary<string, string?>
-        {
-            ["KE_WINDOW_PROVIDER"] = "native",
-            ["SDL_VIDEO_DRIVER"] = driver,
-            ["KE_WINDOW_MONITOR"] = null,
-            ["KE_WINDOW_FOCUS"] = "0",
-            ["KE_MAX_FRAMES"] = null,
-        };
+        var environment = ReplayEnvironment(driver);
         if (backendPin is not null) environment[GpuBackendSelector.EnvVarName] = backendPin;
         return NativeTestProcess.Run(typeof(PlatformReplayProcess).Assembly, environment,
-            fixture ? Path.Combine(AppContext.BaseDirectory, "PlatformTestAssets",
-                NativeTestProcess.LibraryFile("khaoz_native_platform_fixture")) : null,
-            "window-platform", scenario);
+            fixture ? FixturePath("khaoz_native_platform_fixture") : null, "window-platform", scenario);
     }
+
+    internal static Task<string> RunWithLibrary(string scenario, string? library) =>
+        NativeTestProcess.RunWithNativeAsset(typeof(PlatformReplayProcess).Assembly, ReplayEnvironment("offscreen"),
+            library is null ? null : FixturePath(library), "window-platform", scenario);
+
+    static Dictionary<string, string?> ReplayEnvironment(string driver) => new()
+    {
+        ["KE_WINDOW_PROVIDER"] = "native",
+        ["SDL_VIDEO_DRIVER"] = driver,
+        ["KE_WINDOW_MONITOR"] = null,
+        ["KE_WINDOW_FOCUS"] = "0",
+        ["KE_MAX_FRAMES"] = null,
+    };
+
+    static string FixturePath(string library) =>
+        Path.Combine(AppContext.BaseDirectory, "PlatformTestAssets", NativeTestProcess.LibraryFile(library));
 
     internal static int MainScenario(string scenario)
     {
@@ -68,6 +75,8 @@ internal static class PlatformReplayProcess
             case "disposal": AppWindowDisposalTests.ReplayNativeDisposal(); break;
             case "disposal-close-retry": AppWindowDisposalTests.ReplayNativeGpuClose(inconclusive: true); break;
             case "disposal-close-failure": AppWindowDisposalTests.ReplayNativeGpuClose(inconclusive: false); break;
+            case "disposal-window-leased": AppWindowDisposalTests.ReplayNativeLeasedDestroy(vulkan: false); break;
+            case "disposal-window-leased-vulkan": AppWindowDisposalTests.ReplayNativeLeasedDestroy(vulkan: true); break;
             case "disposal-drain-retry": AppWindowDisposalTests.ReplayNativeDrainRetry(); break;
             case "game-disposal-drain-retry": AppWindowDisposalTests.ReplayGameDrainRetry(directWindowClose: false); break;
             case "game-disposal-drain-reentry": AppWindowDisposalTests.ReplayGameDrainRetry(directWindowClose: true); break;
@@ -78,6 +87,13 @@ internal static class PlatformReplayProcess
             case "clipboard": AppWindowDisposalTests.ReplayNativeClipboard(); break;
             case "drawable": AppWindowDisposalTests.ReplayNativeDrawable(); break;
             case "shipping": AppWindowDisposalTests.ReplayNativeHandleRefusal(); break;
+            case "startup-unsupported-rid": AppWindowDisposalTests.ReplayUnsupportedRid(); break;
+            case "startup-load-failed": AppWindowDisposalTests.ReplayStartupRefusal(NativeWindowBackendStatus.LoadFailed, null); break;
+            case "startup-abi-mismatch": AppWindowDisposalTests.ReplayStartupRefusal(NativeWindowBackendStatus.AbiMismatch, NativeTestAbi.Stale); break;
+            case "startup-missing-core-export":
+            case "startup-missing-window-export": AppWindowDisposalTests.ReplayStartupRefusal(NativeWindowBackendStatus.MissingExport, NativeTestAbi.Current); break;
+            case "startup-missing-metrics-export": AppWindowDisposalTests.ReplayMissingMetricsExport(); break;
+            case "startup-provider-missing-export": AppWindowDisposalTests.ReplayProviderMissingExport(); break;
             case "qualification-handles": QualificationStartupTests.VerifyOffscreenHandleRefusal(); break;
             default: throw new ArgumentOutOfRangeException(nameof(scenario));
         }
@@ -100,7 +116,7 @@ internal static class PlatformReplayProcess
 
     static bool s_bound;
 
-    static void BindFixture()
+    internal static void BindFixture()
     {
         if (s_bound) return;
         NativeLibrary.SetDllImportResolver(typeof(PlatformReplayProcess).Assembly, (name, _, _) =>
@@ -127,6 +143,7 @@ internal static class PlatformReplayProcess
     }
 
     internal static void Minimized(uint window, bool minimized) => Assert.Equal(1, SetMinimized(window, minimized ? 1 : 0));
+    internal static void Lease(nint window, bool held) => Assert.Equal(1, SetLease(window, held ? 1 : 0));
     internal static void DeferFullscreenEntry(bool accepted) => Assert.Equal(1, SetDeferredFullscreenEntry(accepted ? FullscreenReply.Accept : FullscreenReply.Decline));
     internal static void RestoreCompositorBounds(uint window, int x, int y, int width, int height) =>
         Assert.Equal(1, SetCompositorBounds(new BoundsSample(window, x, y, width, height)));
@@ -254,6 +271,9 @@ internal static class PlatformReplayProcess
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_minimized", CallingConvention = CallingConvention.Cdecl)]
     static extern int SetMinimized(uint window, int minimized);
+
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_lease", CallingConvention = CallingConvention.Cdecl)]
+    static extern int SetLease(nint window, int held);
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_key", CallingConvention = CallingConvention.Cdecl)]
     static extern int PostKey(in KeySample sample);

@@ -68,12 +68,6 @@ public sealed partial class AppWindow
                 WireNativeGestures();
             }
         }
-        catch (EntryPointNotFoundException error) when (UsesNativeWindow)
-        {
-            DisposeAfterFailedInitialization();
-            throw new NativeWindowException(WindowPlatformFailureReason.BackendUnavailable,
-                "The native runtime is missing the required windowing exports.", error);
-        }
         catch
         {
             if (UsesNativeWindow || _window is not null) DisposeAfterFailedInitialization();
@@ -93,7 +87,7 @@ public sealed partial class AppWindow
         var device = new GpuWindowedDeviceRequest(handle, (uint)Math.Max(1, width), (uint)Math.Max(1, height),
             SyncToVerticalBlank: _presentMode == PresentMode.Vsync);
         return GpuDeviceContext.CreateForWindow(
-            new GpuWindowHostRequest(device, DrawableAvailable: false, PlatformOwned: UsesNativeWindow), preference);
+            new GpuWindowHostRequest(device, DrawableAvailable: false, PlatformWindow: _nativeWindow), preference);
     }
 
     void RegisterSilkClipboard()

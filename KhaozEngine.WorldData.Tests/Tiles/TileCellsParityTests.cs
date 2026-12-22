@@ -214,18 +214,18 @@ public sealed unsafe class TileCellsParityTests
         return position;
     }
 
-    private static void AssertLive(Action compare, khaoz_tiles_product_outcome failure)
+    internal static void AssertLive(Action compare, khaoz_tiles_product_outcome failure)
     {
         if (failure.kind != 0) AssertSameFailure(compare, failure);
         else compare();
     }
 
-    private static uint[] Bits(Vector3 value) =>
+    internal static uint[] Bits(Vector3 value) =>
         [BitConverter.SingleToUInt32Bits(value.X), BitConverter.SingleToUInt32Bits(value.Y), BitConverter.SingleToUInt32Bits(value.Z)];
 
     private static khaoz_tiles_tile_coord Coord(TileCoord tile) => new() { x = tile.X, z = tile.Z, plane = tile.Plane };
 
-    private static void Apply(TileWorldDocument document, CellsOracle.Cells world)
+    internal static void Apply(TileWorldDocument document, CellsOracle.Cells world)
     {
         foreach (var key in document.Regions.Keys.Except(world.Heights.Regions.Select(region => Key(region.Coord))).ToArray())
             Assert.True(document.DetachRegion(key));

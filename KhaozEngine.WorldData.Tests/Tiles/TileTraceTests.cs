@@ -81,6 +81,7 @@ public sealed class TileTraceTests(ITestOutputHelper output)
             TileResidencyTests.ReplayResidency(command, publish: true),
         TileOpcode.Coordinates when command.Step >= LatticeOracle.First => TileLatticeParityTests.Replay(command),
         TileOpcode.Coordinates => TileCoordinatesRows.Replay(command),
+        TileOpcode.Ground when command.Step >= MeshOracle.First => TileMeshParityTests.Replay(command),
         TileOpcode.Ground => TileCellsParityTests.Replay(command),
         TileOpcode.Collision => TileMapParityTests.Replay(command),
         _ => throw new InvalidDataException($"Unregistered TileWorld step {command.Step}."),

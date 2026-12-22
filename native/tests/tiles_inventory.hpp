@@ -76,14 +76,17 @@ struct segment_run {
 };
 
 // First and last step of each landed segment, one per line.
+// clang-format off
 inline std::vector<segment_run> landed_segments() {
     return {
         {14001, 14014},
         {14100, 14115},
         {15001, 15015},
+        {15100, 15105},
         {16001, 16008},
     };
 }
+// clang-format on
 
 struct landed_step {
     std::uint32_t segment, step;

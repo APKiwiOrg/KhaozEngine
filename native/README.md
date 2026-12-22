@@ -1679,7 +1679,7 @@ it. Each registry fixes:
 - The product segments that have landed, each with its first and last step.
 
 The gate alone fixes `companions`, in the Python registry, because it is the only consumer that requires
-their results. It holds the 35 managed and 11 native names and needs one passing result for each, and for
+their results. It holds the 43 managed and 11 native names and needs one passing result for each, and for
 the six W0c witness cases.
 
 No validator compares `engineFormat`, `formatCasesSha256`, `oracleApi`, `originalReadback`,
@@ -2150,8 +2150,9 @@ then works out both counts from the region and plane counts alone, so a short ke
 counts without collecting a flag and writes neither array. A map with a count past 32 bits returns
 `KHAOZ_ERROR_UNSUPPORTED` with every count clear. The counts carry the plane count, because an empty map has no flags
 to derive it from. No managed read can fail here, so the call has no outcome record. Only comparison tests use the two
-exports, and the managed adapter stays in
-[TileMapParityTests](../KhaozEngine.WorldData.Tests/Tiles/TileMapParityTests.cs).
+exports. They call them directly in
+[TileMapParityTests](../KhaozEngine.WorldData.Tests/Tiles/TileMapParityTests.cs) and through the internal
+[mirror of a live collision map](../KhaozEngine.TileWorld/README.md#collision-map-comparison-reads).
 
 `khaoz_tiles_can_stand` and `khaoz_tiles_can_step` repeat `TileCollision.CanStand` and `CanStep` on one flag map
 lease. A body covers size by size tiles, with its lowest x and z on the given tile. Tile offsets wrap in signed

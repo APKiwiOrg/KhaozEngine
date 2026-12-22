@@ -1,18 +1,16 @@
 using System;
 using KhaozEngine.Native.Interop;
-using static KhaozEngine.Native.Interop.KhaozNative;
 using static KhaozEngine.Native.Interop.khaoz_tiles_admission_reason;
 
 namespace KhaozEngine.TileWorld;
 
-internal sealed unsafe class TileNativeBridge : IDisposable
+internal sealed class TileNativeBridge : IDisposable
 {
     private readonly record struct Pending(TileLiveImage Image, TileJournalBatch Batch, TileCommit Commit,
         ulong Revision, TilePublication? Previous);
 
-    private readonly TileStoreHandle _document;
+    private readonly TileNativeWriter _writer = new();
     private readonly TileResidencyJournal _journal;
-    private readonly ulong _writerToken;
     private volatile TilePublication? _published;
     private Pending? _pending;
     private bool _failCapture;
@@ -22,18 +20,7 @@ internal sealed unsafe class TileNativeBridge : IDisposable
     internal khaoz_tiles_publication_info PendingForTests => _pending?.Commit.Info ?? default;
     internal void FailNextCaptureForTests() => _failCapture = true;
 
-    internal TileNativeBridge(TileResidencyJournal journal)
-    {
-        _journal = journal;
-        var desc = new khaoz_worldstore_document_desc
-        {
-            byte_size = (uint)sizeof(khaoz_worldstore_document_desc), abi_version = KHAOZ_NATIVE_ABI_VERSION,
-        };
-        ulong token;
-        TileNativeRefusal.ThrowIfFailed(khaoz_worldstore_create_document(&desc, &token), default);
-        _document = TileStoreHandle.AdoptDocument(token);
-        _writerToken = token;
-    }
+    internal TileNativeBridge(TileResidencyJournal journal) => _journal = journal;
 
     internal TilePublication Publish(in TileLiveImage image, in TileJournalBatch batch, ulong expectedBase)
     {
@@ -41,7 +28,7 @@ internal sealed unsafe class TileNativeBridge : IDisposable
         ulong revision = _journal.Revision;
         var previous = _published;
         var input = batch with { Previous = previous?.Commit ?? default };
-        var commit = TilePatchWriter.Apply(_writerToken, image, input, expectedBase);
+        var commit = TilePatchWriter.Apply(_writer.Token, image, input, expectedBase);
         // The native head has advanced. Keep the receipt even if adopting the handle runs out of memory.
         _published = null;
         _pending = new(image, batch, commit, revision, previous);
@@ -51,23 +38,11 @@ internal sealed unsafe class TileNativeBridge : IDisposable
     internal TilePublication CapturePending()
     {
         var pending = _pending ?? throw new InvalidOperationException();
-        var info = pending.Commit.Info;
-        if (info.lineage == 0 || info.lineage == _writerToken ||
-            (pending.Previous is { } previous && info.lineage != previous.Commit.Info.lineage))
-            throw new TileAdmissionException(KHAOZ_TILES_WRONG_LINEAGE);
-        var document = _failCapture ? 0UL : _writerToken;
-        _failCapture = false;
-        khaoz_worldstore_lease_info lease;
-        int status = khaoz_worldstore_lease_current(document, &lease);
-        GC.KeepAlive(_document);
-        TileNativeRefusal.ThrowIfFailed(status, default);
-        var owner = TileStoreHandle.AdoptLease(lease.lease);
+        var owner = _writer.Capture(pending.Commit.Info, pending.Previous?.Commit.Info.lineage ?? 0, ref _failCapture);
         TilePublication publication;
         TileResidencyJournal.Adoption adoption;
         try
         {
-            if (lease.generation != info.generation)
-                throw new TileAdmissionException(KHAOZ_TILES_STALE_BASE);
             publication = new(pending.Image, pending.Commit, pending.Revision, owner);
             // A failure here must leave the commit pending, so the journal prepares before anything is swapped.
             adoption = _journal.Prepare(pending.Image, pending.Commit.Included.AsSpan());
@@ -90,7 +65,7 @@ internal sealed unsafe class TileNativeBridge : IDisposable
         _published = null;
         _pending = null;
         current?.Retire();
-        _document.Dispose();
+        _writer.Dispose();
     }
 }
 
@@ -98,9 +73,9 @@ internal sealed class TilePublication(TileLiveImage image, TileCommit commit, ul
 {
     internal TileLiveImage Image { get; } = image;
     internal TileCommit Commit { get; } = commit;
-    private readonly TileBorrowSlot _readers = new();
+    private readonly TileSharedLease _lease = new(lease);
 
-    internal void Retire() => lease.Dispose();
+    internal void Retire() => _lease.Retire();
 
     internal bool Matches(TileWorldDocument doc, TileWorldCatalogs? catalogs, in TileReadScope scope) =>
         Image.CoversRequest(scope) && (!scope.AllResidents || doc.TileTracking!.Revision == revision) &&
@@ -108,22 +83,8 @@ internal sealed class TilePublication(TileLiveImage image, TileCommit commit, ul
 
     internal bool TryBorrow(scoped in TileReadScope scope, out TileNativeRead read)
     {
-        var slot = _readers.Acquire(out long stamp);
-        bool retained = false;
-        try
-        {
-            lease.DangerousAddRef(ref retained);
-            read = new(this, scope, lease, slot, stamp);
-            return true;
-        }
-        catch (ObjectDisposedException)
-        {
-            read = default;
-            return false;
-        }
-        finally
-        {
-            if (!retained) slot.TryRelease(stamp);
-        }
+        bool retained = _lease.TryBorrow(out var borrow);
+        read = retained ? new(this, scope, borrow) : default;
+        return retained;
     }
 }

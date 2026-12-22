@@ -11,11 +11,15 @@ namespace KhaozEngine.Tests.WorldData;
 
 internal sealed record TileProductStep(uint Step, string Operation, string Case, string Pair, string Phase);
 
+internal readonly record struct TileSegmentRun(uint First, uint Last);
+
 /// <summary>Checks inventory.json against a fixed registry, the reviewed product steps and both streams before replay.</summary>
 internal static class TileInventory
 {
     private const uint OpcodeVersion = 1;
-    private const string CommonDigest = "2569ee9f2e8912328f2f315e69d72c1166f3a789a05f0a24bc22ebf413387e1d";
+    private const string ControlCommit = "40ea63a26253e5a403e07a9e9f2bac171584e76d";
+    private const string ControlTree = "3b4e191b6492f79e6927414efc2c15cbb841d71a";
+    private const string CommonDigest = "c71209dc6feb83fb8e906b9cf6ef0425d6c28f419e8a76814a2a7f4c5ee6131f";
     private const string PendingDigest = "006fd8867e3464a6c058d9c627ece7a247754245655400b9547ce8f03b6cc63d";
     private const string StepHeader = "opcode\tsegment\tstep\toperation\tcase\tpair\tphase";
 
@@ -30,6 +34,11 @@ internal static class TileInventory
     [
         14001, 14100, 15001, 15100, 15200, 15300, 16001, 16100, 16200, 16300, 17001, 17100, 18001,
         19001, 19100, 20001, 20100, 20200, 21001, 21100, 22001, 22100, 22200, 22300, 22400, 22500,
+    ];
+
+    // First and last step of each landed segment, one per line.
+    private static readonly TileSegmentRun[] Landed =
+    [
     ];
 
     private static readonly Registered[] RetainedCommon =
@@ -61,16 +70,17 @@ internal static class TileInventory
     private sealed record Registered(uint Step, uint Opcode, string[] Sides);
 
     internal static void Validate(JsonElement inventory, TileCommand[] common, TileCommand[] pending) =>
-        Validate(inventory, common, pending, ReadProductSteps(Encoding.UTF8.GetString(Staged("required-product-steps.tsv"))));
+        Validate(inventory, common, pending, TileRowCodec.ReadRows(Staged("tiles.expected")),
+            ReadProductSteps(Encoding.UTF8.GetString(Staged("required-product-steps.tsv")), Landed));
 
     internal static void Validate(JsonElement inventory, TileCommand[] common, TileCommand[] pending,
-        TileProductStep[] products)
+        TileRowFrame[] golden, TileProductStep[] products)
     {
         Registered[] paired = [.. RetainedCommon, .. products.Select(Product)];
         Require(paired.Select(row => (TileOpcode)row.Opcode).Distinct().SequenceEqual(TileOracleRunner.CommonFamilies()),
             "active family list");
-        Require(IsText(inventory, "control", SourceInventory.Control), "control commit");
-        Require(IsText(inventory, "tree", SourceInventory.ControlTree), "control tree");
+        Require(IsText(inventory, "control", ControlCommit), "control commit");
+        Require(IsText(inventory, "tree", ControlTree), "control tree");
         Require(IsNumber(inventory, "schema", TileRowCodec.Schema), "schema");
         Require(IsNumber(inventory, "opcodeVersion", OpcodeVersion), "opcode version");
         Require(IsNumber(inventory, "commonCount", (uint)paired.Length), "common count");
@@ -79,12 +89,11 @@ internal static class TileInventory
         JsonElement[] entries = Rows(inventory, "common"), held = Rows(inventory, "pending");
         CheckIdentities(entries, paired, common);
         CheckIdentities(held, RetainedPending, pending);
-        TileRowFrame[] golden = TileRowCodec.ReadRows(Staged("tiles.expected"));
         Require(golden.Length == paired.Length, "expected stream");
         for (int i = 0; i < paired.Length; i++)
         {
-            TileRowFrame full = TileRowCodec.DecodeFrame(Frame(entries[i]));
-            Require(full.Step == paired[i].Step && SharedBytes(full, common[i].Opcode).AsSpan().SequenceEqual(golden[i].Bytes),
+            TileRowFrame full = TileRowCodec.DecodeFrame(Hex(entries[i], "expected"));
+            Require(full.Step == paired[i].Step && SharedBytes(full, paired[i].Opcode).AsSpan().SequenceEqual(golden[i].Bytes),
                 $"expected frame at step {paired[i].Step}");
         }
         for (int i = 0; i < products.Length; i++)
@@ -94,36 +103,27 @@ internal static class TileInventory
                 IsText(entry, "pair", products[i].Pair) && IsText(entry, "phase", products[i].Phase),
                 $"reviewed record at step {products[i].Step}");
         }
-        Require(Digest(entries[..RetainedCommon.Length], common) == CommonDigest, "retained common records");
-        Require(Digest(held, pending) == PendingDigest, "retained pending records");
+        Require(Digest(entries[..RetainedCommon.Length], RetainedCommon, Rows(inventory, "residencyCanonical")) == CommonDigest,
+            "retained common records");
+        Require(Digest(held, RetainedPending, []) == PendingDigest, "retained pending records");
     }
 
-    internal static TileProductStep[] ReadProductSteps(string list)
+    internal static TileProductStep[] ReadProductSteps(string list, TileSegmentRun[] landed)
     {
         string[] lines = list.Split('\n');
         Require(lines.Length > 1 && lines[0] == StepHeader && lines[^1].Length == 0, "product step header");
+        (uint Segment, uint Step)[] registered = Expand(landed);
+        Require(lines.Length - 2 == registered.Length, "landed step count");
         var steps = new List<TileProductStep>();
         var pairs = new HashSet<string>();
         (uint Segment, string Operation, string Pair)? open = null;
-        int landed = 0;
-        uint step = 0;
-        foreach (string line in lines[1..^1])
+        foreach ((string line, (uint segment, uint step)) in lines[1..^1].Zip(registered))
         {
             string[] fields = line.Split('\t');
             Require(fields.Length == 7 && fields.All(field => field.Length > 0 && field.All(unit => unit is > ' ' and <= '~')),
                 "product step record");
-            if (landed < Segments.Length && fields[1] == Text(Segments[landed]))
-            {
-                step = Segments[landed++];
-            }
-            else
-            {
-                Require(landed > 0 && step % 100 < 99, "product segment");
-                step++;
-            }
-            uint segment = Segments[landed - 1];
             Require(fields[0] == Text(step / TileOracleRunner.FamilyWidth + 1) && fields[1] == Text(segment) &&
-                fields[2] == Text(step), "product step order");
+                fields[2] == Text(step), $"landed step {step}");
 
             var row = new TileProductStep(step, fields[3], fields[4], fields[5], fields[6]);
             var edit = (segment, row.Operation, row.Pair);
@@ -139,6 +139,14 @@ internal static class TileInventory
         }
         Require(open is null, "product edit pair");
         return [.. steps];
+    }
+
+    private static (uint Segment, uint Step)[] Expand(TileSegmentRun[] landed)
+    {
+        Require(landed.All(run => Segments.Contains(run.First) && run.Last >= run.First && run.Last / 100 == run.First / 100) &&
+            landed.Select(run => run.First).Distinct().Count() == landed.Length, "landed segment list");
+        return [.. landed.OrderBy(run => Array.IndexOf(Segments, run.First)).SelectMany(run =>
+            Enumerable.Range((int)run.First, (int)(run.Last - run.First) + 1).Select(step => (run.First, (uint)step)))];
     }
 
     private static IEnumerable<Registered> Steps(uint opcode, uint first, uint last, params string[] sides)
@@ -182,16 +190,16 @@ internal static class TileInventory
         }
     }
 
-    private static string Digest(JsonElement[] entries, TileCommand[] commands)
+    private static string Digest(JsonElement[] entries, Registered[] registered, JsonElement[] texts)
     {
         using var buffer = new MemoryStream();
         using var writer = new BinaryWriter(buffer);
         for (int i = 0; i < entries.Length; i++)
         {
-            writer.Write(commands[i].Step);
-            writer.Write((uint)commands[i].Opcode);
-            Block(commands[i].Payload);
-            Block(Frame(entries[i]));
+            writer.Write(registered[i].Step);
+            writer.Write(registered[i].Opcode);
+            Block(Hex(entries[i], "input"));
+            Block(Hex(entries[i], "expected"));
             foreach (string name in (string[])["nativeInput", "liveCanonical", "liveInput"])
             {
                 bool present = entries[i].TryGetProperty(name, out JsonElement text);
@@ -199,6 +207,7 @@ internal static class TileInventory
                 Block(present ? Encoding.UTF8.GetBytes(text.GetString()!) : []);
             }
         }
+        foreach (JsonElement text in texts) Block(Encoding.UTF8.GetBytes(text.GetString()!));
         return TileOracleRunner.Hash(buffer.ToArray());
 
         void Block(byte[] bytes)
@@ -208,10 +217,9 @@ internal static class TileInventory
         }
     }
 
-    private static byte[] SharedBytes(TileRowFrame full, TileOpcode opcode)
+    private static byte[] SharedBytes(TileRowFrame full, uint opcode)
     {
-        if (opcode is not (TileOpcode.Edit or TileOpcode.Unload or TileOpcode.Delete or TileOpcode.Reload))
-            return full.Bytes;
+        if (opcode is < 11 or > 14) return full.Bytes;
         TileWireField[] shared = [.. full.Fields.Where(field => field.Id is 2 or 4 or 5 or 6)];
         using var buffer = new MemoryStream();
         using var writer = new BinaryWriter(buffer);
@@ -228,7 +236,7 @@ internal static class TileInventory
         return buffer.ToArray();
     }
 
-    private static byte[] Frame(JsonElement entry) => Convert.FromHexString(entry.GetProperty("expected").GetString()!);
+    private static byte[] Hex(JsonElement entry, string name) => Convert.FromHexString(entry.GetProperty(name).GetString()!);
 
     private static byte[] Staged(string name) => File.ReadAllBytes(Path.Combine(TileOracleRunner.FixtureRoot, name));
 

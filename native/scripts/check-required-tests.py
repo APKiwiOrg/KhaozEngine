@@ -49,12 +49,47 @@ TILE_PENDING = (
     (10, 9001, 9015, "managed-contract", "native-patch"),
     (11, 10101, 10117, "managed-contract", "managed-bridge"),
 )
-TILE_COMMON_DIGEST = "2569ee9f2e8912328f2f315e69d72c1166f3a789a05f0a24bc22ebf413387e1d"
+TILE_COMMON_DIGEST = "c71209dc6feb83fb8e906b9cf6ef0425d6c28f419e8a76814a2a7f4c5ee6131f"
 TILE_PENDING_DIGEST = "006fd8867e3464a6c058d9c627ece7a247754245655400b9547ce8f03b6cc63d"
 TILE_SEGMENTS = (
     14001, 14100, 15001, 15100, 15200, 15300, 16001, 16100, 16200, 16300, 17001, 17100, 18001, 19001, 19100, 20001,
     20100, 20200, 21001, 21100, 22001, 22100, 22200, 22300, 22400, 22500,
 )
+# First and last step of each landed segment, one per line.
+TILE_LANDED = ()
+TILE_COMPANIONS = {
+    "managed": {
+        "callbacks": "TileTraceTests.TileTraceMatchesGolden",
+        "residency": "TileTraceTests.TileTraceMatchesGolden",
+        "selection": "TileBridgeTests.EqualCatalogsSwitchClearAndReselectOnOneLineage",
+        "capture": "TileBridgeTests.FailedCaptureCannotServeAnOldMatchOrReplayTheCommittedBase",
+        "unchanged": "TileBridgeTests.UnchangedReaderFinishesWhileTheSlowWriterHoldsTheGate",
+        "retirement": "TileBridgeTests.RetirementBetweenComparisonAndBorrowRetriesTheNewPublication",
+        "directEdit": "TileBridgeTests.CleanSaveDoesNotHideDirectChangesAndNarrowReadsCannotExpandThroughAFullHit",
+        "height": "TileBridgeTests.HeightOnlyBorrowStillDeniesCopyAndIdentityAfterNullMarkerRepair",
+        "recapture": "TileBridgeTests.MatchingRecaptureAdoptsThePendingGenerationExactlyOnce",
+        "adoption": "TileBridgeTests.FailedAdoptionKeepsTheCommitPendingUntilTheNextReadFinishesItOnce",
+        "repair": "TileBridgeTests.FurtherEditAfterFailureKeepsTheSwitchedCatalogAndOldBorrowSeparate",
+        "sparse": "TileBridgeTests.KnownOnlyDeletionSurvivesScopedAdoptionAndFailedFullCapture",
+        "reload": "TileResidencyTests.KeyedReloadRequiresHeaderAndRemovesTheAdoptedSourceWithResidencyCause",
+        "layout": "TileLayoutTests.RecordsMatchC11Layout",
+        "refusal": "TilePatchTests.PartialHeightRefusalRetainsFieldAcrossShortRetryAndReleasesEvenWhenTranslationFails",
+        "lineage": "TilePatchTests.EqualGenerationsAndEqualCatalogsDoNotSubstituteForRetainedOwner",
+        "missing": "TileFormatParityTests.ReuseAndMissPrecedeFileIoAndFailedLoadKeepsThePublishedBody",
+        "owner": "TileFormatParityTests.DuplicateOwnerWinsBeforeBrokenThirdCatalog",
+        "canonical": "TileFormatParityTests.CanonicalTreeSurvivesIndependentReconstruction",
+        "migrated": "TileFormatParityTests.LegacyTreeRestoresPlaneHeightBeforeReconstruction",
+        "normalized": "TileFormatParityTests.NoncanonicalLayersNormalizeOnForcedSave",
+        "streaming": "TileFormatParityTests.ComparisonReadsPreserveDirtyOnlySavesAndRollback",
+    },
+    "native": {
+        "scope": "TilesPatch",
+        "format": "TilesFormat",
+        "restart": "TilesCatalogFailure",
+        "layout": "TilesLayout",
+        "refusal": "TilesWire",
+    },
+}
 TILE_STEP_LIST = "required-product-steps.tsv"
 TILE_STEP_FIELDS = ("opcode", "segment", "step", "operation", "case", "pair", "phase")
 TILE_FIELD_WIDTHS = {1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 2, 7: 4, 8: 8, 9: 4, 10: 8, 11: None, 12: None, 13: 32, 14: 1,
@@ -828,30 +863,35 @@ def tile_digest(frames):
     return {"count": len(frames), "digest": hashlib.sha256(b"".join(frames)).hexdigest()}
 
 
-def tile_products(text):
-    """Read the reviewed product steps in payload order, refusing a list that breaks its own registration."""
+def tile_landed_steps(landed):
+    """Expand the landed segments to (segment, step) rows in registered order."""
+    last_steps = dict(landed)
+    if len(last_steps) != len(landed) or any(
+            first not in TILE_SEGMENTS or last < first or last // 100 != first // 100 for first, last in landed):
+        raise ValueError("Invalid TileWorld landed segment")
+    return [(first, step) for first in TILE_SEGMENTS if first in last_steps
+            for step in range(first, last_steps[first] + 1)]
+
+
+def tile_products(text, landed=TILE_LANDED):
+    """Read the reviewed product steps, refusing a list that differs from the landed segments."""
     header, *lines = text.split("\n")
     if header != "\t".join(TILE_STEP_FIELDS) or not lines or lines.pop():
         raise ValueError("Invalid TileWorld product step header or final line")
+    steps = tile_landed_steps(landed)
+    if len(lines) != len(steps):
+        raise ValueError(f"TileWorld product list has {len(lines)} records for {len(steps)} landed steps")
     products = []
-    landed = step = 0
     pairs = set()
     before = None
-    for line in lines:
+    for line, (segment, step) in zip(lines, steps):
         fields = line.split("\t")
         if len(fields) != len(TILE_STEP_FIELDS) or any(
                 not field or any(not "!" <= unit <= "~" for unit in field) for field in fields):
             raise ValueError(f"Invalid TileWorld product step record: {line}")
-        _, segment, _, operation, case, pair, phase = fields
-        if landed < len(TILE_SEGMENTS) and segment == str(TILE_SEGMENTS[landed]):
-            step = TILE_SEGMENTS[landed]
-            landed += 1
-        elif landed and step % 100 != 99:
-            step += 1
-        else:
-            raise ValueError(f"TileWorld product step has no registered segment: {line}")
-        if fields[:3] != [str(number) for number in (step // 1000 + 1, TILE_SEGMENTS[landed - 1], step)]:
-            raise ValueError(f"TileWorld product step is outside its reviewed segment: {line}")
+        if fields[:3] != [str(number) for number in (step // 1000 + 1, segment, step)]:
+            raise ValueError(f"TileWorld product step differs from landed step {step}: {line}")
+        operation, case, pair, phase = fields[3:]
         edit = (segment, operation, pair)
         if before:
             valid = phase == "after" and edit == before
@@ -911,15 +951,17 @@ def tile_portable(entry):
     return struct.pack("<II", step, len(shared)) + b"".join(shared)
 
 
+def tile_block(data):
+    return struct.pack("<I", len(data)) + data
+
+
 def tile_record(entry):
     """Encode one retained identity with its unprojected frame and native replay inputs."""
     record = struct.pack("<II", entry["step"], entry["opcode"])
-    for data in (bytes.fromhex(entry["input"]), bytes.fromhex(entry["expected"])):
-        record += struct.pack("<I", len(data)) + data
+    record += tile_block(bytes.fromhex(entry["input"])) + tile_block(bytes.fromhex(entry["expected"]))
     for name in ("nativeInput", "liveCanonical", "liveInput"):
         text = entry.get(name)
-        data = (text or "").encode("utf-8")
-        record += struct.pack("<BI", text is not None, len(data)) + data
+        record += bytes([text is not None]) + tile_block((text or "").encode("utf-8"))
     return record
 
 
@@ -935,7 +977,8 @@ def check_tile_declarations(inventory, products):
     paired, held = (Counter(opcode for _, opcode, _ in steps) for steps in (common, pending))
     if tuple(paired) != TILE_ACTIVE:
         raise ValueError("TileWorld product steps differ from the active families")
-    declared = {key: inventory[key] for key in ("control", "tree", "schema", "opcodeVersion", "families", "commonCount")}
+    declared = {key: inventory[key] for key in (
+        "control", "tree", "schema", "opcodeVersion", "families", "commonCount", "companions")}
     for group in ("common", "pending"):
         declared[group] = [[entry["step"], entry["opcode"], entry["executingSides"]] for entry in inventory[group]]
     expected = {
@@ -943,7 +986,7 @@ def check_tile_declarations(inventory, products):
         "families": [{"name": name, "opcode": opcode, "first": max(1, (opcode - 1) * 1000), "last": opcode * 1000 - 1,
                       "commonCount": paired[opcode], "pendingCount": held[opcode]}
                      for opcode, name in enumerate(TILE_FAMILIES, 1)],
-        "common": common, "pending": pending,
+        "common": common, "pending": pending, "companions": TILE_COMPANIONS,
     }
     for key, value in expected.items():
         if json.dumps(declared[key], sort_keys=True) != json.dumps(value, sort_keys=True):
@@ -951,10 +994,12 @@ def check_tile_declarations(inventory, products):
     for entry, (_, _, *reviewed) in zip(inventory["common"][len(retained):], products):
         if [entry.get(key) for key in TILE_STEP_FIELDS[3:]] != reviewed:
             raise ValueError(f"TileWorld step {entry['step']} differs from its reviewed record")
-    for entries, digest in ((inventory["common"][:len(retained)], TILE_COMMON_DIGEST),
-                            (inventory["pending"], TILE_PENDING_DIGEST)):
-        if hashlib.sha256(b"".join(map(tile_record, entries))).hexdigest() != digest:
-            raise ValueError("Retained TileWorld records differ from their reviewed bytes")
+    records = b"".join(map(tile_record, inventory["common"][:len(retained)]))
+    records += b"".join(tile_block(text.encode("utf-8")) for text in inventory["residencyCanonical"])
+    held_records = b"".join(map(tile_record, inventory["pending"]))
+    if (hashlib.sha256(records).hexdigest() != TILE_COMMON_DIGEST
+            or hashlib.sha256(held_records).hexdigest() != TILE_PENDING_DIGEST):
+        raise ValueError("Retained TileWorld records differ from their reviewed bytes")
 
 
 def tile_families(directory, inventory):
@@ -1019,14 +1064,13 @@ def check_tile_trace(root, side, counts, native):
     if json.dumps(record, sort_keys=True) != json.dumps(expected, sort_keys=True):
         raise ValueError(f"Invalid TileWorld receipt from {name}")
     prefix = "KhaozEngine.Tests.WorldData." if managed else "worlddata."
-    companions = inventory["companions"][side]
+    companions = dict(TILE_COMPANIONS[side])
     if managed:
         for witness in inventory["pending"]:
             if witness["opcode"] == 2:
                 step = witness["step"]
                 companions[f"w0c{step}"] = f"TileOracleTests.W0cWitnessMatchesFrozenRows(step: {step})"
-    if not record["companions"].keys() <= companions.keys() or any(
-            counts[prefix + case] != 1 for case in companions.values()):
+    if any(counts[prefix + case] != 1 for case in companions.values()):
         raise ValueError(f"Missing or duplicated TileWorld companion for {name}")
     for role in companions:
         record["companions"][role] = "passed"

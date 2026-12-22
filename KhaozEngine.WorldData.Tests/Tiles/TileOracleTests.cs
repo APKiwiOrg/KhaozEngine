@@ -182,6 +182,7 @@ public sealed class TileOracleTests
     [InlineData("unprojected frame byte")]
     [InlineData("projected frame byte")]
     [InlineData("pending frame byte")]
+    [InlineData("residency input")]
     public void InventoryRefusesEachCorruptedDeclaration(string fault)
     {
         TileCommand[] common = TileOracleRunner.Common();
@@ -221,6 +222,7 @@ public sealed class TileOracleTests
             case "unprojected frame byte": Flip(Entry(10001), "expected", 37); break;
             case "projected frame byte": Flip(Entry(10001), "expected", 59); break;
             case "pending frame byte": Flip(Entry(1001), "expected", ^1); break;
+            case "residency input": inventory["residencyCanonical"]![0] = inventory["residencyCanonical"]![1]!.GetValue<string>(); break;
             default: throw new ArgumentOutOfRangeException(nameof(fault));
         }
 
@@ -235,16 +237,41 @@ public sealed class TileOracleTests
         }
     }
 
+    [Theory]
+    [InlineData("command payload")]
+    [InlineData("command step")]
+    [InlineData("command opcode")]
+    [InlineData("expected frame byte")]
+    public void InventoryRefusesAStreamThatDiffersFromItsRecords(string fault)
+    {
+        using var inventory = JsonDocument.Parse(Fixture("inventory.json"));
+        TileCommand[] pending = TileOracleRunner.Pending(TileOracleRunner.FixtureRoot).ToArray();
+        TileCommand[] commands = TileRowCodec.ReadCommands(Fixture("tiles.trace"));
+        TileRowFrame[] golden = TileRowCodec.ReadRows(Fixture("tiles.expected"));
+        Validate();
+        switch (fault)
+        {
+            case "command payload": commands[0].Payload[0] ^= 1; break;
+            case "command step": commands[0] = commands[0] with { Step = 3 }; break;
+            case "command opcode": commands[0] = commands[0] with { Opcode = TileOpcode.W0c }; break;
+            case "expected frame byte": golden[0].Bytes[^1] ^= 1; break;
+            default: throw new ArgumentOutOfRangeException(nameof(fault));
+        }
+        Assert.Throws<InvalidDataException>(Validate);
+
+        void Validate() => TileInventory.Validate(inventory.RootElement, commands, pending, golden, []);
+    }
+
     private const string ProductHeader = "opcode\tsegment\tstep\toperation\tcase\tpair\tphase";
-    private const string ProductControl = "15\t14001\t14001\tregion-of\tsigned-seam\t-\tcontrol";
     private const string ProductBefore = "15\t14001\t14002\tarea\tbelow-limit\tarea-edge\tbefore";
     private const string ProductAfter = "15\t14001\t14003\tarea\tat-limit\tarea-edge\tafter";
     private const string ProductCorner = "15\t14100\t14100\tread-corner\tlegacy-owner\t-\tcontrol";
 
     [Fact]
-    public void ReviewedProductStepsKeepPayloadOrderAndMustReachTheInventory()
+    public void ReviewedProductStepsKeepRegisteredOrderAndMustReachTheInventory()
     {
-        TileProductStep[] steps = ReadSteps(ProductHeader, ProductControl, ProductBefore, ProductAfter, ProductCorner);
+        string[] lines = [ProductHeader, ProductControl(14001), ProductBefore, ProductAfter, ProductCorner];
+        TileProductStep[] steps = ReadSteps([new(14001, 14003), new(14100, 14100)], lines);
         TileProductStep[] reviewed =
         [
             new(14001, "region-of", "signed-seam", "-", "control"),
@@ -253,28 +280,38 @@ public sealed class TileOracleTests
             new(14100, "read-corner", "legacy-owner", "-", "control"),
         ];
         Assert.Equal(reviewed, steps);
-        Assert.Equal(99, ReadSteps([ProductHeader, .. FilledSegment(99)]).Length);
+        Assert.Equal(reviewed, ReadSteps([new(14100, 14100), new(14001, 14003)], lines));
+        Assert.Equal(reviewed[3..], ReadSteps([new(14100, 14100)], ProductHeader, ProductCorner));
+        Assert.Equal(99, ReadSteps([new(14001, 14099)], [ProductHeader, .. FilledSegment(99)]).Length);
 
         using var inventory = JsonDocument.Parse(Fixture("inventory.json"));
         TileCommand[] common = TileOracleRunner.Common();
         TileCommand[] pending = TileOracleRunner.Pending(TileOracleRunner.FixtureRoot).ToArray();
-        TileInventory.Validate(inventory.RootElement, common, pending, ReadSteps(ProductHeader));
-        Assert.Throws<InvalidDataException>(() => TileInventory.Validate(inventory.RootElement, common, pending, steps));
+        TileRowFrame[] golden = TileRowCodec.ReadRows(Fixture("tiles.expected"));
+        TileInventory.Validate(inventory.RootElement, common, pending, golden, ReadSteps([], ProductHeader));
+        Assert.Throws<InvalidDataException>(() =>
+            TileInventory.Validate(inventory.RootElement, common, pending, golden, steps));
     }
 
     [Theory]
+    [InlineData("missing landed segment")]
+    [InlineData("unlanded segment")]
+    [InlineData("truncated tail")]
+    [InlineData("extra step")]
+    [InlineData("segments out of order")]
+    [InlineData("unregistered landed segment")]
+    [InlineData("landed segment past its hundred")]
+    [InlineData("segment landed twice")]
     [InlineData("no header")]
     [InlineData("renamed column")]
     [InlineData("carriage return")]
     [InlineData("blank record")]
     [InlineData("missing column")]
     [InlineData("unknown opcode")]
-    [InlineData("unknown segment")]
-    [InlineData("skipped segment")]
+    [InlineData("wrong segment")]
     [InlineData("padded step")]
     [InlineData("missing step")]
     [InlineData("repeated step")]
-    [InlineData("past the segment")]
     [InlineData("unknown phase")]
     [InlineData("paired control")]
     [InlineData("unnamed pair")]
@@ -283,48 +320,60 @@ public sealed class TileOracleTests
     [InlineData("split pair")]
     [InlineData("changed operation")]
     [InlineData("reused pair")]
-    public void ReviewedProductStepsRefuseABrokenRecord(string fault)
+    public void ReviewedProductStepsRefuseABrokenList(string fault)
     {
-        string[] lines = fault switch
+        string first = ProductControl(14001);
+        TileSegmentRun corner = new(14100, 14100), seam = new(14001, 14003);
+        TileSegmentRun[] one = [new(14001, 14001)], two = [new(14001, 14002)];
+        (TileSegmentRun[] Landed, string[] Rows) list = fault switch
         {
-            "no header" => [ProductControl],
-            "renamed column" => [ProductHeader.Replace("case", "name"), ProductControl],
-            "carriage return" => [ProductHeader, ProductControl + "\r"],
-            "blank record" => [ProductHeader, ProductControl, ""],
-            "missing column" => [ProductHeader, ProductControl.Replace("\tcontrol", "")],
-            "unknown opcode" => [ProductHeader, ProductControl.Replace("15\t", "16\t")],
-            "unknown segment" => [ProductHeader, ProductControl.Replace("14001", "14002")],
-            "skipped segment" => [ProductHeader, ProductCorner],
-            "padded step" => [ProductHeader, ProductControl.Replace("\t14001\tregion", "\t014001\tregion")],
-            "missing step" => [ProductHeader, ProductControl, ProductControl.Replace("\t14001\tregion", "\t14003\tregion")],
-            "repeated step" => [ProductHeader, ProductControl, ProductControl],
-            "past the segment" => [ProductHeader, .. FilledSegment(100)],
-            "unknown phase" => [ProductHeader, ProductControl.Replace("control", "during")],
-            "paired control" => [ProductHeader, ProductControl.Replace("\t-\t", "\tarea-edge\t")],
-            "unnamed pair" => [ProductHeader, ProductControl, ProductBefore.Replace("area-edge", "-"),
-                ProductAfter.Replace("area-edge", "-")],
-            "reordered pair" => [ProductHeader, ProductControl, ProductAfter.Replace("14003", "14002"),
-                ProductBefore.Replace("14002", "14003")],
-            "open pair" => [ProductHeader, ProductControl, ProductBefore],
-            "split pair" => [ProductHeader, ProductControl, ProductBefore,
-                ProductControl.Replace("\t14001\tregion", "\t14003\tregion")],
-            "changed operation" => [ProductHeader, ProductControl, ProductBefore, ProductAfter.Replace("\tarea\t", "\tfloor-mod\t")],
-            "reused pair" => [ProductHeader, ProductControl, ProductBefore, ProductAfter,
-                ProductBefore.Replace("14002", "14004"), ProductAfter.Replace("14003", "14005")],
+            "missing landed segment" => ([seam, corner], [first, ProductBefore, ProductAfter]),
+            "unlanded segment" => ([seam], [first, ProductBefore, ProductAfter, ProductCorner]),
+            "truncated tail" => ([seam, corner], [first, ProductCorner]),
+            "extra step" => ([seam, corner], [first, ProductBefore, ProductAfter, ProductControl(14004), ProductCorner]),
+            "segments out of order" => ([seam, corner], [ProductCorner, first, ProductBefore, ProductAfter]),
+            "unregistered landed segment" => ([new(14050, 14050)], [first.Replace("14001", "14050")]),
+            "landed segment past its hundred" => ([new(14001, 14100)], FilledSegment(100)),
+            "segment landed twice" => ([seam, seam], [first, ProductBefore, ProductAfter]),
+            "no header" or "renamed column" => (one, [first]),
+            "carriage return" => (one, [first + "\r"]),
+            "blank record" => (two, [first, ""]),
+            "missing column" => (one, [first.Replace("\tcontrol", "")]),
+            "unknown opcode" => (one, [first.Replace("15\t", "16\t")]),
+            "wrong segment" => (one, [first.Replace("\t14001\t14001", "\t14100\t14001")]),
+            "padded step" => (one, [first.Replace("\t14001\tregion", "\t014001\tregion")]),
+            "missing step" => (two, [first, ProductControl(14003)]),
+            "repeated step" => (two, [first, first]),
+            "unknown phase" => (one, [first.Replace("control", "during")]),
+            "paired control" => (one, [first.Replace("\t-\t", "\tarea-edge\t")]),
+            "unnamed pair" => ([seam], [first, ProductBefore.Replace("area-edge", "-"), ProductAfter.Replace("area-edge", "-")]),
+            "reordered pair" => ([seam], [first, ProductAfter.Replace("14003", "14002"), ProductBefore.Replace("14002", "14003")]),
+            "open pair" => (two, [first, ProductBefore]),
+            "split pair" => ([seam], [first, ProductBefore, ProductControl(14003)]),
+            "changed operation" => ([seam], [first, ProductBefore, ProductAfter.Replace("\tarea\t", "\tfloor-mod\t")]),
+            "reused pair" => ([new(14001, 14005)], [first, ProductBefore, ProductAfter,
+                ProductBefore.Replace("14002", "14004"), ProductAfter.Replace("14003", "14005")]),
             _ => throw new ArgumentOutOfRangeException(nameof(fault)),
         };
-        Assert.Throws<InvalidDataException>(() => ReadSteps(lines));
+        string[] header = fault switch
+        {
+            "no header" => [],
+            "renamed column" => [ProductHeader.Replace("case", "name")],
+            _ => [ProductHeader],
+        };
+        Assert.Throws<InvalidDataException>(() => ReadSteps(list.Landed, [.. header, .. list.Rows]));
     }
 
     [Fact]
     public void ReviewedProductStepsRefuseAnUnfinishedLastLine() =>
-        Assert.Throws<InvalidDataException>(() => TileInventory.ReadProductSteps(ProductHeader));
+        Assert.Throws<InvalidDataException>(() => TileInventory.ReadProductSteps(ProductHeader, []));
 
-    private static string[] FilledSegment(int count) =>
-        Enumerable.Range(14001, count).Select(step => $"15\t14001\t{step}\tarea\tcase\t-\tcontrol").ToArray();
+    private static string ProductControl(int step) => $"15\t14001\t{step}\tregion-of\tsigned-seam\t-\tcontrol";
 
-    private static TileProductStep[] ReadSteps(params string[] lines) =>
-        TileInventory.ReadProductSteps(string.Concat(lines.Select(line => line + "\n")));
+    private static string[] FilledSegment(int count) => Enumerable.Range(14001, count).Select(ProductControl).ToArray();
+
+    private static TileProductStep[] ReadSteps(TileSegmentRun[] landed, params string[] lines) =>
+        TileInventory.ReadProductSteps(string.Concat(lines.Select(line => line + "\n")), landed);
 
     [NativeTheory]
     [InlineData(1001u)]
@@ -343,6 +392,7 @@ public sealed class TileOracleTests
     [InlineData("missing")]
     [InlineData("extra")]
     [InlineData("reordered")]
+    [InlineData("payload")]
     public void CommonStreamRefusesInvalidStepSequence(string fault)
     {
         byte[] trace = Fixture("tiles.trace");
@@ -367,6 +417,9 @@ public sealed class TileOracleTests
                 trace = [.. trace, .. trace[header..(header + commandSize)]];
                 System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(trace.AsSpan(28), (uint)expected.Length + 1);
                 trace[^commandSize] = 3;
+                break;
+            case "payload":
+                trace[header + commandSize - 1] ^= 1;
                 break;
             case "reordered":
                 trace = [.. trace[..header], .. trace[(header + commandSize)..], .. trace[header..(header + commandSize)]];

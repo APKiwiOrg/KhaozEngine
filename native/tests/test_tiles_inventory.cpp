@@ -32,7 +32,7 @@ struct staged_inventory {
         return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
     }
 
-    bool accepts(std::string_view inventory, std::optional<std::string_view> steps = std::nullopt) const {
+    bool accepts(std::string_view inventory, std::optional<std::span<const product_step>> steps = std::nullopt) const {
         bool accepted = false;
         REQUIRE(json::reader::read(inventory, [&](const khaoz::fp::FpScope&, json::node root) {
             accepted =
@@ -83,6 +83,7 @@ constexpr std::array corruptions{
                "112700000900000001000000010101000000010200000001010100000001",
                "112700000900000001000000010101000000010200000001010100000000"},
     corruption{"pending frame byte", R"("pending": [)", R"(1f00000001010100000000")", R"(1f00000001010100000001")"},
+    corruption{"residency input", R"("residencyCanonical": [)", R"(x\u0022:1,)", R"(x\u0022:9,)"},
 };
 
 TEST_CASE("TileWorld inventory refuses each corrupted declaration" * doctest::test_suite("tiles_inventory")) {
@@ -100,10 +101,29 @@ TEST_CASE("TileWorld inventory refuses each corrupted declaration" * doctest::te
     }
 }
 
+TEST_CASE("TileWorld inventory refuses streams that differ from its records" * doctest::test_suite("tiles_inventory")) {
+    staged_inventory staged;
+    REQUIRE(staged.accepts(staged.declarations));
+    auto& sent = staged.commands.front();
+    auto& golden = staged.frames.front();
+    std::vector<std::byte> payload(sent.payload.begin(), sent.payload.end());
+    std::vector<std::byte> bytes(golden.bytes.begin(), golden.bytes.end());
+    payload.back() ^= std::byte{1};
+    bytes.back() ^= std::byte{1};
+    SUBCASE("command payload") { sent.payload = payload; }
+    SUBCASE("command step") { sent.step = 3; }
+    SUBCASE("command opcode") { sent.opcode = 2; }
+    SUBCASE("expected frame byte") { golden.bytes = bytes; }
+    SUBCASE("expected frame step") { golden.step = 3; }
+    CHECK_FALSE(staged.accepts(staged.declarations));
+}
+
 using step_lines = std::vector<std::string>;
+using segment_runs = std::vector<segment_run>;
 
 struct broken_list {
     std::string_view fault;
+    segment_runs landed;
     step_lines lines;
 };
 
@@ -114,14 +134,21 @@ std::string join(const step_lines& lines) {
     return text;
 }
 
-TEST_CASE("TileWorld reviewed product steps refuse a broken record" * doctest::test_suite("tiles_inventory")) {
+std::string control_step(std::uint32_t step) {
+    return "15\t14001\t" + std::to_string(step) + "\tregion-of\tsigned-seam\t-\tcontrol";
+}
+
+TEST_CASE("TileWorld reviewed product steps hold exactly the landed segments" *
+          doctest::test_suite("tiles_inventory")) {
     const std::string header = "opcode\tsegment\tstep\toperation\tcase\tpair\tphase";
-    const std::string first = "15\t14001\t14001\tregion-of\tsigned-seam\t-\tcontrol";
+    const std::string first = control_step(14001);
     const std::string before = "15\t14001\t14002\tarea\tbelow-limit\tarea-edge\tbefore";
     const std::string after = "15\t14001\t14003\tarea\tat-limit\tarea-edge\tafter";
     const std::string corner = "15\t14100\t14100\tread-corner\tlegacy-owner\t-\tcontrol";
+    const segment_runs one{{14001, 14001}}, two{{14001, 14002}}, seam{{14001, 14003}};
+    const segment_runs both{{14001, 14003}, {14100, 14100}};
     const auto reviewed = join({header, first, before, after, corner});
-    const auto steps = read_product_steps(reviewed);
+    const auto steps = read_product_steps(reviewed, both);
     REQUIRE(steps.has_value());
     if (steps) {
         REQUIRE(steps->size() == 4);
@@ -129,51 +156,67 @@ TEST_CASE("TileWorld reviewed product steps refuse a broken record" * doctest::t
         CHECK(steps->at(2).pair == "area-edge");
         CHECK(steps->back().step == 14100);
     }
+    CHECK(read_product_steps(reviewed, segment_runs{{14100, 14100}, {14001, 14003}}).has_value());
+    CHECK(read_product_steps(join({header, corner}), segment_runs{{14100, 14100}}).has_value());
 
     step_lines filled{header};
     for (std::uint32_t step = 14001; step < 14100; ++step)
-        filled.push_back("15\t14001\t" + std::to_string(step) + "\tarea\tcase\t-\tcontrol");
-    CHECK(read_product_steps(join(filled)).has_value());
-    filled.emplace_back("15\t14001\t14100\tarea\tcase\t-\tcontrol");
+        filled.push_back(control_step(step));
+    CHECK(read_product_steps(join(filled), segment_runs{{14001, 14099}}).has_value());
+    filled.push_back(control_step(14100));
 
     const std::array faults{
-        broken_list{"no header", {first}},
-        broken_list{"renamed column", {"opcode\tsegment\tstep\toperation\tname\tpair\tphase", first}},
-        broken_list{"carriage return", {header, first + '\r'}},
-        broken_list{"blank record", {header, first, ""}},
-        broken_list{"missing column", {header, "15\t14001\t14001\tregion-of\tsigned-seam\t-"}},
-        broken_list{"unknown opcode", {header, "16\t14001\t14001\tregion-of\tsigned-seam\t-\tcontrol"}},
-        broken_list{"unknown segment", {header, "15\t14002\t14002\tregion-of\tsigned-seam\t-\tcontrol"}},
-        broken_list{"skipped segment", {header, corner}},
-        broken_list{"padded step", {header, "15\t14001\t014001\tregion-of\tsigned-seam\t-\tcontrol"}},
-        broken_list{"missing step", {header, first, "15\t14001\t14003\tarea\tbelow-limit\t-\tcontrol"}},
-        broken_list{"repeated step", {header, first, first}},
-        broken_list{"past the segment", filled},
-        broken_list{"unknown phase", {header, "15\t14001\t14001\tregion-of\tsigned-seam\t-\tduring"}},
-        broken_list{"paired control", {header, "15\t14001\t14001\tregion-of\tsigned-seam\tedge\tcontrol"}},
+        broken_list{"missing landed segment", both, {header, first, before, after}},
+        broken_list{"unlanded segment", seam, {header, first, before, after, corner}},
+        broken_list{"truncated tail", both, {header, first, corner}},
+        broken_list{"extra step", both, {header, first, before, after, control_step(14004), corner}},
+        broken_list{"segments out of order", both, {header, corner, first, before, after}},
+        broken_list{"unregistered landed segment",
+                    {{14050, 14050}},
+                    {header, "15\t14050\t14050\tregion-of\tsigned-seam\t-\tcontrol"}},
+        broken_list{"landed segment past its hundred", {{14001, 14100}}, filled},
+        broken_list{"segment landed twice", {{14001, 14003}, {14001, 14003}}, {header, first, before, after}},
+        broken_list{"no header", one, {first}},
+        broken_list{"renamed column", one, {"opcode\tsegment\tstep\toperation\tname\tpair\tphase", first}},
+        broken_list{"carriage return", one, {header, first + '\r'}},
+        broken_list{"blank record", two, {header, first, ""}},
+        broken_list{"missing column", one, {header, "15\t14001\t14001\tregion-of\tsigned-seam\t-"}},
+        broken_list{"unknown opcode", one, {header, "16\t14001\t14001\tregion-of\tsigned-seam\t-\tcontrol"}},
+        broken_list{"wrong segment", one, {header, "15\t14100\t14001\tregion-of\tsigned-seam\t-\tcontrol"}},
+        broken_list{"padded step", one, {header, "15\t14001\t014001\tregion-of\tsigned-seam\t-\tcontrol"}},
+        broken_list{"missing step", two, {header, first, control_step(14003)}},
+        broken_list{"repeated step", two, {header, first, first}},
+        broken_list{"unknown phase", one, {header, "15\t14001\t14001\tregion-of\tsigned-seam\t-\tduring"}},
+        broken_list{"paired control", one, {header, "15\t14001\t14001\tregion-of\tsigned-seam\tedge\tcontrol"}},
         broken_list{"unnamed pair",
+                    seam,
                     {header, first, "15\t14001\t14002\tarea\tbelow-limit\t-\tbefore",
                      "15\t14001\t14003\tarea\tat-limit\t-\tafter"}},
         broken_list{"reordered pair",
+                    seam,
                     {header, first, "15\t14001\t14002\tarea\tat-limit\tarea-edge\tafter",
                      "15\t14001\t14003\tarea\tbelow-limit\tarea-edge\tbefore"}},
-        broken_list{"open pair", {header, first, before}},
-        broken_list{"split pair", {header, first, before, "15\t14001\t14003\tarea\tat-limit\t-\tcontrol"}},
+        broken_list{"open pair", two, {header, first, before}},
+        broken_list{"split pair", seam, {header, first, before, control_step(14003)}},
         broken_list{"changed operation",
+                    seam,
                     {header, first, before, "15\t14001\t14003\tfloor-mod\tat-limit\tarea-edge\tafter"}},
         broken_list{"reused pair",
+                    {{14001, 14005}},
                     {header, first, before, after, "15\t14001\t14004\tarea\tbelow-limit\tarea-edge\tbefore",
                      "15\t14001\t14005\tarea\tat-limit\tarea-edge\tafter"}},
     };
     for (const auto& broken : faults) {
         CAPTURE(broken.fault);
-        CHECK_FALSE(read_product_steps(join(broken.lines)).has_value());
+        CHECK_FALSE(read_product_steps(join(broken.lines), broken.landed).has_value());
     }
-    CHECK_FALSE(read_product_steps(header).has_value());
+    CHECK_FALSE(read_product_steps(header, {}).has_value());
 
     const staged_inventory staged;
-    CHECK(staged.accepts(staged.declarations, join({header})));
-    CHECK_FALSE(staged.accepts(staged.declarations, reviewed));
+    const auto committed = staged_inventory::read("required-product-steps.tsv");
+    CHECK(read_product_steps(committed, landed_segments()).has_value());
+    if (steps)
+        CHECK_FALSE(staged.accepts(staged.declarations, *steps));
 }
 
 } // namespace

@@ -45,6 +45,7 @@ WORLD_CLASS = "KhaozEngine.Tests.WorldData."
 MANAGED_TRACE = WORLD_CLASS + "TileTraceTests.TileTraceMatchesGolden"
 NATIVE_TRACE = "worlddata.TilesTrace"
 TILES = SCRIPTS.parent / "tests/fixtures/tiles"
+TILE_HEADER_SIZE = 32
 CTEST_NAMES = ["abi.AbiHeaderIsC11", "khaoz_native_abi"]
 TILEWORLD_TRIG_NAMES = (
     "KhaozEngine.Tests.TileWorld.GroundMaterialSteepTests.The_validator_reports_when_a_steep_bands_portable_cosines_collapse",
@@ -73,6 +74,8 @@ def results(suite, names, skipped=None):
     return root
 
 
+DROPPED_COMPANION = "TileBridgeTests.FailedCaptureCannotServeAnOldMatchOrReplayTheCommittedBase"
+PRODUCT_SEGMENTS = ((14001, 14003), (14100, 14100))
 PRODUCT_STEPS = [
     "opcode\tsegment\tstep\toperation\tcase\tpair\tphase",
     "15\t14001\t14001\tregion-of\tsigned-seam\t-\tcontrol",
@@ -96,6 +99,10 @@ def tile_faults():
 
     first, second, header, patch = step(1), step(2), step(2001), step(10001)
     witness, repeat = step(1001), step(1002)
+
+    def managed(inventory):
+        return inventory["companions"]["managed"]
+
     return {
         "control": lambda r: r.update(control="0" + r["control"][1:]),
         "tree": lambda r: r.update(tree="0" + r["tree"][1:]),
@@ -119,7 +126,26 @@ def tile_faults():
         "unprojected frame byte": lambda r: flip(patch(r), "expected", 37),
         "projected frame byte": lambda r: flip(patch(r), "expected", 59),
         "pending frame byte": lambda r: flip(witness(r), "expected", -1),
+        "residency input": lambda r: r["residencyCanonical"].reverse(),
+        "dropped companion": lambda r: managed(r).pop("capture"),
+        "renamed companion": lambda r: managed(r).update(capture=managed(r)["selection"]),
+        "added companion": lambda r: managed(r).update(extra=managed(r)["selection"]),
     }
+
+
+def rebuild_tile_digests(tiles):
+    """Rewrite tiles.sha256 to match whatever tiles.expected holds."""
+    golden = (tiles / "tiles.expected").read_bytes()
+    lines, families = [], {}
+    start = TILE_HEADER_SIZE
+    while start < len(golden):
+        step, _, end = REQUIRED_TEST_GATE["tile_frame"](golden, start)
+        lines.append(f"step {step} {hashlib.sha256(golden[start:end]).hexdigest()}")
+        families.setdefault(step // 1000 + 1, bytearray()).extend(golden[start:end])
+        start = end
+    lines += [f"family {opcode} {hashlib.sha256(frames).hexdigest()}" for opcode, frames in families.items()]
+    lines += [f"all {hashlib.sha256(golden[TILE_HEADER_SIZE:]).hexdigest()}", ""]
+    (tiles / "tiles.sha256").write_text("\n".join(lines))
 
 
 def trace_report(side, names, skipped=None, change=None, target=None, tiles=TILES):
@@ -719,70 +745,127 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 with self.subTest(side=side, fault=fault), self.assertRaises(ValueError):
                     CHECK_RESULTS(report, suite, domains)
 
-    @patch("sys.stdout", new_callable=StringIO)
-    def test_worlddata_refuses_a_corrupted_declaration_behind_a_matching_receipt(self, _output):
+    @contextmanager
+    def tile_gate(self):
+        """Copy the fixtures and yield their folder with a check that runs the real gate over them."""
         with tempfile.TemporaryDirectory() as temp:
             native = Path(temp)
             tiles = native / "tests/fixtures/tiles"
             shutil.copytree(TILES, tiles)
-            (native / "ci").mkdir()
             shutil.copytree(SCRIPTS.parent / "ci/required-ctest", native / "ci/required-ctest")
+
+            def check(side, cases):
+                suite, domains = ("ctest", "worlddata") if side == "native" else ("managed-worlddata", "")
+                return CHECK_RESULTS(trace_report(side, cases, tiles=tiles), suite, domains, native)
+
+            yield tiles, check
+
+    @patch("sys.stdout", new_callable=StringIO)
+    def test_worlddata_refuses_a_corrupted_declaration_behind_a_matching_receipt(self, _output):
+        with self.tile_gate() as (tiles, check):
             original = (tiles / "inventory.json").read_bytes()
-            for side, suite, domains in (("native", "ctest", "worlddata"), ("managed", "managed-worlddata", "")):
-                names = trace_cases(side)
-
-                def check():
-                    return CHECK_RESULTS(trace_report(side, names, tiles=tiles), suite, domains, native)
-
+            for side in ("native", "managed"):
+                cases = trace_cases(side)
                 for fault, corrupt in tile_faults().items():
                     inventory = json.loads(original)
                     (tiles / "inventory.json").write_text(json.dumps(inventory))
-                    self.assertEqual(check(), len(names))
+                    self.assertEqual(check(side, cases), len(cases))
                     corrupt(inventory)
                     (tiles / "inventory.json").write_text(json.dumps(inventory))
+                    recorded = [case for case in cases
+                                if fault != "dropped companion" or case != WORLD_CLASS + DROPPED_COMPANION]
                     with self.subTest(side=side, fault=fault), self.assertRaises(ValueError):
-                        check()
+                        check(side, recorded)
                 (tiles / "inventory.json").write_bytes(original)
                 (tiles / "required-product-steps.tsv").write_text("\n".join(PRODUCT_STEPS))
-                with self.subTest(side=side, fault="missing product step"), self.assertRaises(ValueError):
-                    check()
+                with self.subTest(side=side, fault="unlanded product steps"), self.assertRaises(ValueError):
+                    check(side, cases)
                 shutil.copy(TILES / "required-product-steps.tsv", tiles)
-                self.assertEqual(check(), len(names))
+                self.assertEqual(check(side, cases), len(cases))
 
-    def test_reviewed_product_steps_refuse_a_broken_record(self):
-        read = REQUIRED_TEST_GATE["tile_products"]
-        self.assertEqual([step for step, *_ in read("\n".join(PRODUCT_STEPS))], [14001, 14002, 14003, 14100])
-        self.assertEqual(read((TILES / "required-product-steps.tsv").read_text()), [])
-        header, control, before, after, corner, end = PRODUCT_STEPS
-        filled = [f"15\t14001\t{step}\tarea\tcase\t-\tcontrol" for step in range(14001, 14101)]
-        self.assertEqual(len(read("\n".join([header, *filled[:-1], end]))), 99)
+    @patch("sys.stdout", new_callable=StringIO)
+    def test_worlddata_refuses_a_stream_that_differs_from_an_intact_inventory(self, _output):
+        trace, golden = ((TILES / name).read_bytes() for name in ("tiles.trace", "tiles.expected"))
+        _, _, frame_end = REQUIRED_TEST_GATE["tile_frame"](golden, TILE_HEADER_SIZE)
         faults = {
-            "no header": [control, end],
-            "renamed column": [header.replace("case", "name"), control, end],
-            "no final newline": [header, control],
-            "carriage return": [header, control + "\r", end],
-            "blank record": [header, control, "", end],
-            "missing column": [header, control.removesuffix("\tcontrol"), end],
-            "unknown opcode": [header, control.replace("15\t", "16\t"), end],
-            "unknown segment": [header, control.replace("14001", "14002"), end],
-            "skipped segment": [header, corner, end],
-            "padded step": [header, control.replace("\t14001\tregion", "\t014001\tregion"), end],
-            "missing step": [header, control, after.replace("14003", "14004"), end],
-            "repeated step": [header, control, control, end],
-            "reordered pair": [header, control, after.replace("14003", "14002"), before.replace("14002", "14003"), end],
-            "past the segment": [header, *filled, end],
-            "unknown phase": [header, control.replace("control", "during"), end],
-            "paired control": [header, control.replace("\t-\t", "\tarea-edge\t"), end],
-            "unnamed pair": [header, control, *(row.replace("area-edge", "-") for row in (before, after)), end],
-            "open pair": [header, control, before, end],
-            "split pair": [header, control, before, control.replace("\t14001\tregion", "\t14003\tregion"), end],
-            "changed operation": [header, control, before, after.replace("\tarea\t", "\tfloor-mod\t"), end],
-            "reused pair": [header, control, before, after, before.replace("14002", "14004"),
-                            after.replace("14003", "14005"), end],
+            "command payload": ("tiles.trace", trace, TILE_HEADER_SIZE + 12, 1),
+            "command step": ("tiles.trace", trace, TILE_HEADER_SIZE, 2),
+            "expected frame byte": ("tiles.expected", golden, frame_end - 1, 1),
         }
-        for fault, lines in faults.items():
+        with self.tile_gate() as (tiles, check):
+            rebuild_tile_digests(tiles)
+            self.assertEqual((tiles / "tiles.sha256").read_bytes(), (TILES / "tiles.sha256").read_bytes())
+            for side in ("native", "managed"):
+                cases = trace_cases(side)
+                for fault, (name, stream, offset, bit) in faults.items():
+                    changed = bytearray(stream)
+                    changed[offset] ^= bit
+                    (tiles / name).write_bytes(changed)
+                    rebuild_tile_digests(tiles)
+                    with self.subTest(side=side, fault=fault), self.assertRaises(ValueError):
+                        check(side, cases)
+                    (tiles / name).write_bytes(stream)
+                    rebuild_tile_digests(tiles)
+                    self.assertEqual(check(side, cases), len(cases))
+
+    def test_reviewed_product_steps_hold_exactly_the_landed_segments(self):
+        def read(landed, *lines):
+            return [step for step, *_ in REQUIRED_TEST_GATE["tile_products"]("\n".join([*lines, ""]), landed)]
+
+        def at(step, line):
+            fields = line.split("\t")
+            return "\t".join([*fields[:2], str(step), *fields[3:]])
+
+        header, control, before, after, corner, _ = PRODUCT_STEPS
+        seam, corners = PRODUCT_SEGMENTS
+        one, two, three = ((14001, 14001),), ((14001, 14002),), (seam,)
+        filled = [at(step, control) for step in range(14001, 14101)]
+        whole = [header, control, before, after, corner]
+        accepted = {
+            "both segments": (PRODUCT_SEGMENTS, whole, [14001, 14002, 14003, 14100]),
+            "landed lines in merge order": ((corners, seam), whole, [14001, 14002, 14003, 14100]),
+            "later segment landed first": ((corners,), [header, corner], [14100]),
+            "full hundred": (((14001, 14099),), [header, *filled[:-1]], list(range(14001, 14100))),
+            "nothing landed": ((), [header], []),
+        }
+        for name, (landed, lines, steps) in accepted.items():
+            with self.subTest(accepted=name):
+                self.assertEqual(read(landed, *lines), steps)
+        self.assertEqual(REQUIRED_TEST_GATE["tile_products"]((TILES / "required-product-steps.tsv").read_text()), [])
+
+        faults = {
+            "missing landed segment": (PRODUCT_SEGMENTS, [header, control, before, after]),
+            "unlanded segment": (three, [header, control, before, after, corner]),
+            "truncated tail": (PRODUCT_SEGMENTS, [header, control, corner]),
+            "extra step": (PRODUCT_SEGMENTS, [header, control, before, after, at(14004, control), corner]),
+            "segments out of order": (PRODUCT_SEGMENTS, [header, corner, control, before, after]),
+            "unregistered landed segment": (((14050, 14050),), [header, control.replace("14001", "14050")]),
+            "landed segment past its hundred": (((14001, 14100),), [header, *filled]),
+            "segment landed twice": ((seam, seam), [header, control, before, after]),
+            "no header": (one, [control]),
+            "renamed column": (one, [header.replace("case", "name"), control]),
+            "carriage return": (one, [header, control + "\r"]),
+            "blank record": (two, [header, control, ""]),
+            "missing column": (one, [header, control.removesuffix("\tcontrol")]),
+            "unknown opcode": (one, [header, control.replace("15\t", "16\t")]),
+            "wrong segment": (one, [header, control.replace("\t14001\t14001", "\t14100\t14001")]),
+            "padded step": (one, [header, at("014001", control)]),
+            "missing step": (two, [header, control, at(14003, control)]),
+            "repeated step": (two, [header, control, control]),
+            "unknown phase": (one, [header, control.replace("control", "during")]),
+            "paired control": (one, [header, control.replace("\t-\t", "\tarea-edge\t")]),
+            "unnamed pair": (three, [header, control, *(row.replace("area-edge", "-") for row in (before, after))]),
+            "reordered pair": (three, [header, control, at(14002, after), at(14003, before)]),
+            "open pair": (two, [header, control, before]),
+            "split pair": (three, [header, control, before, at(14003, control)]),
+            "changed operation": (three, [header, control, before, after.replace("\tarea\t", "\tfloor-mod\t")]),
+            "reused pair": (((14001, 14005),), [header, control, before, after, at(14004, before), at(14005, after)]),
+        }
+        for fault, (landed, lines) in faults.items():
             with self.subTest(fault=fault), self.assertRaises(ValueError):
-                read("\n".join(lines))
+                read(landed, *lines)
+        with self.assertRaises(ValueError):
+            REQUIRED_TEST_GATE["tile_products"](header, ())
 
     def test_portable_trig_witnesses_must_appear_in_the_registered_project_results(self):
         runner = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))

@@ -171,7 +171,7 @@ if(BUILD_TESTING)
         "-Dtest_executable=$<TARGET_FILE:khaoz_native_tests>"
         -P "${PROJECT_SOURCE_DIR}/tests/check-tiles-trace.cmake")
     set_tests_properties(worlddata.TilesRows worlddata.TilesTrace PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
-    khaoz_add_doctest(worlddata.TilesInventory 2 --test-suite=tiles_inventory)
+    khaoz_add_doctest(worlddata.TilesInventory 3 --test-suite=tiles_inventory)
     khaoz_add_doctest(worlddata.TilesHandles 6 --test-suite=tiles_handles)
     khaoz_add_doctest(worlddata.TilesManifest 3 --test-suite=tiles_manifest)
     khaoz_add_doctest(worlddata.TilesMetadata 3 --test-suite=tiles_metadata)

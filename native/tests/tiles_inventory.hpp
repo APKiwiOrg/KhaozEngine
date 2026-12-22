@@ -25,7 +25,7 @@ namespace khaoz::worlddata::tiles::trace {
 inline constexpr std::uint32_t opcode_version = 1;
 inline constexpr std::string_view control_tree = "3b4e191b6492f79e6927414efc2c15cbb841d71a";
 inline constexpr std::string_view retained_common_digest =
-    "2569ee9f2e8912328f2f315e69d72c1166f3a789a05f0a24bc22ebf413387e1d";
+    "c71209dc6feb83fb8e906b9cf6ef0425d6c28f419e8a76814a2a7f4c5ee6131f";
 inline constexpr std::string_view retained_pending_digest =
     "006fd8867e3464a6c058d9c627ece7a247754245655400b9547ce8f03b6cc63d";
 
@@ -69,6 +69,17 @@ inline constexpr std::array product_segments{14001U, 14100U, 15001U, 15100U, 152
                                              16300U, 17001U, 17100U, 18001U, 19001U, 19100U, 20001U, 20100U, 20200U,
                                              21001U, 21100U, 22001U, 22100U, 22200U, 22300U, 22400U, 22500U};
 
+struct segment_run {
+    std::uint32_t first, last;
+};
+
+// First and last step of each landed segment, one per line.
+inline std::vector<segment_run> landed_segments() { return {}; }
+
+struct landed_step {
+    std::uint32_t segment, step;
+};
+
 struct product_step {
     std::uint32_t step;
     std::string_view operation, scenario, pair, phase;
@@ -97,29 +108,39 @@ inline bool visible_text(std::string_view text) {
     return !text.empty() && std::ranges::all_of(text, [](char unit) { return unit > ' ' && unit <= '~'; });
 }
 
+inline std::optional<std::vector<landed_step>> expand_landed(std::span<const segment_run> landed) {
+    for (const auto& run : landed)
+        if (std::ranges::count(product_segments, run.first) != 1 || run.last < run.first ||
+            run.last / 100 != run.first / 100 || std::ranges::count(landed, run.first, &segment_run::first) != 1)
+            return std::nullopt;
+
+    std::vector<landed_step> steps;
+    for (const auto segment : product_segments) {
+        const auto run = std::ranges::find(landed, segment, &segment_run::first);
+        if (run == landed.end())
+            continue;
+        for (auto step = run->first; step <= run->last; ++step)
+            steps.push_back({segment, step});
+    }
+    return steps;
+}
+
 // The returned steps borrow the list's text.
-inline std::optional<std::vector<product_step>> read_product_steps(std::string_view list) {
+inline std::optional<std::vector<product_step>> read_product_steps(std::string_view list,
+                                                                   std::span<const segment_run> landed) {
     const auto lines = split_text(list, '\n');
-    if (lines.size() < 2 || lines.front() != "opcode\tsegment\tstep\toperation\tcase\tpair\tphase" ||
-        !lines.back().empty())
+    const auto registered = expand_landed(landed);
+    if (!registered || lines.size() != registered->size() + 2 ||
+        lines.front() != "opcode\tsegment\tstep\toperation\tcase\tpair\tphase" || !lines.back().empty())
         return std::nullopt;
 
     std::vector<product_step> steps;
     std::unordered_set<std::string_view> pairs;
-    std::size_t landed = 0;
-    std::uint32_t step = 0;
-    for (const auto line : std::span(lines).subspan(1, lines.size() - 2)) {
-        const auto fields = split_text(line, '\t');
-        if (fields.size() != 7 || !std::ranges::all_of(fields, visible_text))
-            return std::nullopt;
-        if (landed < product_segments.size() && fields[1] == std::to_string(product_segments.at(landed)))
-            step = product_segments.at(landed++);
-        else if (landed != 0 && step % 100 != 99)
-            ++step;
-        else
-            return std::nullopt;
-        if (fields[0] != std::to_string(step / 1000 + 1) || fields[2] != std::to_string(step) ||
-            fields[1] != std::to_string(product_segments.at(landed - 1)))
+    for (const auto& [segment, step] : *registered) {
+        const auto fields = split_text(lines.at(steps.size() + 1), '\t');
+        if (fields.size() != 7 || !std::ranges::all_of(fields, visible_text) ||
+            fields[0] != std::to_string(step / 1000 + 1) || fields[1] != std::to_string(segment) ||
+            fields[2] != std::to_string(step))
             return std::nullopt;
 
         const product_step next{step, fields[3], fields[4], fields[5], fields[6]};
@@ -255,11 +276,7 @@ inline std::string shared_frame(std::string_view full_bytes, std::uint32_t opcod
 }
 
 inline bool valid_inventory(json::node root, std::span<const command> commands, std::span<const frame> frames,
-                            std::string_view reviewed) try {
-    const auto reviewed_steps = read_product_steps(reviewed);
-    if (!reviewed_steps)
-        return false;
-    const auto& products = *reviewed_steps;
+                            std::span<const product_step> products) try {
     step_registry registry{expand_runs(common_runs), expand_runs(pending_runs)};
     const auto retained = registry.common.size();
     for (const auto& product : products)
@@ -288,9 +305,12 @@ inline bool valid_inventory(json::node root, std::span<const command> commands, 
                 frames[i].step == row.step &&
                 same_bytes(frames[i].bytes,
                            shared_frame(unhex(inventory_member(entry, "expected").string()), row.opcode)) &&
-                (i < retained || valid_review(entry, products.at(i - retained)));
+                (i < retained || valid_review(entry, products[i - retained]));
         if (valid && i < retained)
             records += retained_record(entry, row);
+    });
+    get("residencyCanonical").for_each_element([&](std::size_t, json::node text) {
+        append_block(records, text.string());
     });
     valid = valid && digest_hex(sha256(std::as_bytes(std::span(records)))) == retained_common_digest;
     records.clear();
@@ -307,8 +327,9 @@ inline bool valid_inventory(json::node root, std::span<const command> commands, 
 
 inline bool valid_inventory(json::node root, std::span<const command> commands, std::span<const frame> frames) {
     std::ifstream file("fixtures/tiles/required-product-steps.tsv", std::ios::binary);
-    const std::string reviewed{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
-    return valid_inventory(root, commands, frames, reviewed);
+    const std::string list{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+    const auto products = read_product_steps(list, landed_segments());
+    return products && valid_inventory(root, commands, frames, *products);
 }
 
 } // namespace khaoz::worlddata::tiles::trace

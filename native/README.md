@@ -1540,7 +1540,7 @@ identify the source. The [worlddata notices](notices/worlddata.json) include the
 both licence files.
 
 Before a runner replays a command, and before the CI gate accepts a receipt, a validator compares the
-whole inventory with its own registry. The registries are written by hand in
+inventory's declarations with its own registry. The registries are written by hand in
 [C++](tests/tiles_inventory.hpp), [C#](../KhaozEngine.WorldData.Tests/Tiles/TileInventory.cs) and
 [Python](scripts/check-required-tests.py). None of them reads its values from another, from the inventory
 or from the fixture generator, so a wrong declaration fails even when a receipt hash was recomputed over
@@ -1554,7 +1554,18 @@ it. Each registry fixes:
 - One SHA-256 over the retained common records and one over the pending records. A record is the u32 step
   and opcode, the input bytes, the full expected frame and then the optional `nativeInput`,
   `liveCanonical` and `liveInput` strings in UTF-8. A u32 byte length precedes each block, and a presence
-  byte precedes the length of each optional string. The digests cover the fields that never reach a stream.
+  byte precedes the length of each optional string. The two `residencyCanonical` strings follow the common
+  records as two more counted UTF-8 blocks. The digests cover the bytes that never reach a stream.
+- The product segments that have landed, each with its first and last step.
+
+The gate alone fixes `companions`, in the Python registry, because it is the only consumer that requires
+their results. It holds the 22 managed and 5 native names and needs one passing result for each, and for
+the six W0c witness cases.
+
+No validator compares `engineFormat`, `formatCasesSha256`, `oracleApi`, `originalReadback`,
+`publicationContract` or the eight `*Oracle` source records. Other managed tests check
+`formatCasesSha256`, the two hashes in `catalogSchemaOracle` and parts of `engineFormat` and
+`originalReadback`. The rest documents where the frozen rows came from.
 
 The validator also matches every common entry with the streams by step, opcode, input bytes and complete
 result frame. Edit, Unload, Delete and Reload frames keep only fields 2, 4, 5 and 6 for that comparison,
@@ -1562,14 +1573,18 @@ because the managed writer owns the others. Every other frame is compared whole.
 
 Steps after the retained set come from the reviewed
 [product step list](tests/fixtures/tiles/required-product-steps.tsv), which has no records yet. Write and
-review its records before generating any fixture. A step that later disappears from the inventory and both
-streams together then still fails. The list is tab separated with LF line endings and holds one record per
-step in payload order.
+review its records before generating any fixture. The list is tab separated with LF line endings and holds
+one record per step in payload order.
+
+The list must hold exactly the landed segments, every step from the first to the last, in the numeric order
+of the 26 registered segments. To land a segment, add one line with its first and last step to the landed
+list in all three registries. Segments can land in any order. A segment or a trailing step that disappears
+from the list, the inventory and both streams together still fails, because the landed lists name it.
 
 | Column | Value |
 | --- | --- |
 | `opcode` | Family number. |
-| `segment` | First step of a registered segment. Segments land in registered order without a gap, start at their first step and stay inside their hundred. |
+| `segment` | First step of a landed segment. Its last step stays inside the same hundred. |
 | `step` | Command step, contiguous within its segment. |
 | `operation`, `case` | Names in printable ASCII without spaces. |
 | `pair` | Edit pair id, or `-` for a control. |

@@ -338,7 +338,8 @@ class ReceiptTests(unittest.TestCase):
     def test_a_green_job_cannot_replace_a_missing_or_skipped_step(self):
         for key, step in (("product/smoke/linux-x64", "Test: native package JIT on headless Linux SDK"),
                           ("product/smoke/linux-arm64", "Test: native package JIT on headless Linux SDK"),
-                          ("desktop-packed/goldens", "Test: packed golden host refuses substituted assemblies")):
+                          ("desktop-packed/goldens", "Test: packed golden host refuses substituted assemblies"),
+                          ("desktop-packed/showcase", "Test: collectible loads and packaged JPEG decoder")):
             row = next(row for row in self.rows if row.key == key)
             for state in ("missing", "skipped"):
                 with self.subTest(key=key, state=state):

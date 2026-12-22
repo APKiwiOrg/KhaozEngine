@@ -180,6 +180,7 @@ class Campaign:
         player(test, folder, self.feed_dir, self.root / "stage/lib/win-x64/khaoz_native.dll", native["archive"],
                manifest["version"], manifest["abi"], self.source)
         self.job(PACKED, "desktop-packed / showcase-packed-win-x64 / Test: Windows packed Showcase",
+                 ["Test: collectible loads and packaged JPEG decoder"],
                  uploads=["showcase-packed-win-x64", "showcase-packed-win-x64-evidence"], runner=WINDOWS_RUNNER)
         self.job(PACKED, "desktop-packed / CI passed")
         directory = self.root / MINIMUM / MINIMUM

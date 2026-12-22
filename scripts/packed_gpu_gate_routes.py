@@ -150,7 +150,7 @@ def distribution():
               ("Test: packed golden host refuses substituted assemblies",), "windows-latest")
     yield Row(PACKED, "showcase", "desktop-packed / showcase-packed-win-x64 / Test: Windows packed Showcase",
               "win-x64", "candidate", "sync", ("showcase-packed-win-x64", "showcase-packed-win-x64-evidence"),
-              runner="windows-latest")
+              ("Test: collectible loads and packaged JPEG decoder",), "windows-latest")
     yield Row(PACKED, "verdict", "desktop-packed / CI passed")
 
 

@@ -107,7 +107,7 @@ The `desktop-packed` harness pins `vulkan-native` and calls `CandidateStartup.Re
 opening a device. This selects the C++ implementation shipped in `KhaozEngine.Native` with window
 presentation enabled. The API pin alone keeps the registered provider. The
 [Gate 3 receipt](../docs/CROSS-PLATFORM.md#gate-3-receipt) binds the Windows packed golden,
-Showcase and presentation results to those package bytes. Windows keeps D3D11 through Gate 4.
+Showcase and presentation results to those package bytes. D3D11 is the Windows default.
 
 The host creates, pumps and destroys the OS window on the owner thread. Vulkan borrows the HWND and its
 actual HINSTANCE, the Xlib display and XID, or the Wayland display and surface. The owner keeps the pair
@@ -1666,6 +1666,11 @@ are case-insensitive and trimmed. `false`, `no` and `off` also disable validatio
 enable the `1` level. An unrecognized value warns and leaves validation off. A missing validation layer warns
 and allows creation without it. Install `vulkan-validationlayers` on Linux or the Vulkan SDK elsewhere.
 
+The C++ candidate chains the `VK_KHR_portability_subset` structures on MoltenVK. A validation layer that does not
+know the extension, such as Homebrew's 1.4.370, rejects them. The candidate reports those two messages as
+warnings, so they do not raise the error count or latch `strict`. It matches the exact VUID and the rejected
+structure type. The same VUID for any other structure is still an error.
+
 When `CI=true` (case-insensitive) or `CI=1`, every requested validation rung requires a debug-utils
 messenger. A missing messenger refuses instance creation with `VulkanValidationException`, reason
 `MessengerUnavailable`, and `Site=vkCreateDebugUtilsMessengerEXT`. This applies to strict and sync jobs,
@@ -2058,7 +2063,9 @@ before continuing from a successful check. A failed final `native-read-after` ch
 the completed enumeration and its counts. An enumeration that has already failed
 returns its original failure before this final check. The pipeline retains its immutable
 construction identity at creation, and an available native
-report carries that capture identity. Vulkan refuses runtime invocation capture with a
+report carries that capture identity. The C++ candidate reads the report through source-generated JSON
+metadata, so it works in NativeAOT publishes and with reflection-based serialization turned off. The
+report is the same either way. Vulkan refuses runtime invocation capture with a
 `VulkanFeatureException` that carries the request and diagnostic reason.
 
 Candidate compute compiler reads retain the typed BackendUnavailable refusal.

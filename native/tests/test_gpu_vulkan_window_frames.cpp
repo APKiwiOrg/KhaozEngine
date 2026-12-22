@@ -584,12 +584,19 @@ TEST_SUITE("GpuVulkanWindowFrames") {
 
     TEST_CASE("WindowFrameCannotBindUntilItHasAnAcquiredImage") {
         frame_driver driver;
+        auto format = abi_u32(KHAOZ_GPU_FORMAT_BGRA8_UNORM);
+        SUBCASE("BGRA surface") {}
+        SUBCASE("RGBA surface") {
+            driver.admission.window_format = VK_FORMAT_R8G8B8A8_UNORM;
+            format = abi_u32(KHAOZ_GPU_FORMAT_RGBA8_UNORM);
+        }
         driver.acquire_timeout = true;
         const opened_window window(driver);
         const auto initial = window.snapshot();
         REQUIRE(initial.framebuffer != 0);
         CHECK((initial.flags & KHAOZ_GPU_PRESENTATION_DRAWABLE) == 0);
         CHECK(initial.acquisitions == 0);
+        CHECK(initial.format == format);
         check_window_framebuffer(window.token, initial);
         CHECK(window.snapshot().acquisitions == 0);
         const auto list = window.commands();
@@ -613,6 +620,7 @@ TEST_SUITE("GpuVulkanWindowFrames") {
         const auto acquired = window.snapshot();
         REQUIRE((acquired.flags & KHAOZ_GPU_PRESENTATION_DRAWABLE) != 0);
         CHECK(acquired.framebuffer == initial.framebuffer);
+        CHECK(acquired.format == format);
         check_window_framebuffer(window.token, acquired);
         CHECK(khaoz_gpu_commands_set_framebuffer(window.token, list, initial.framebuffer, nullptr, nullptr) ==
               KHAOZ_OK);

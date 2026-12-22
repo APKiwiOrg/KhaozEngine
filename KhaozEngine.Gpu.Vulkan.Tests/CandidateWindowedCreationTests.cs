@@ -13,7 +13,7 @@ namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
 
 public sealed partial class CandidateTests
 {
-    [Theory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(false)]
     [InlineData(true)]
     public void CandidateWireUsesHostDrawableReadiness(bool ready)
@@ -76,7 +76,7 @@ public sealed partial class CandidateTests
         }
     }
 
-    [Theory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(1u, "VK_KHR_surface")]
     [InlineData(2u, "VK_KHR_wayland_surface")]
     public void CandidateMissingWindowExtensionIdentifiesTheRequiredExtension(uint missing, string extension)
@@ -94,11 +94,13 @@ public sealed partial class CandidateTests
         Assert.Equal(extension, refusal.RequiredExtension);
     }
 
-    [Theory]
+    [Theory, Trait("Category", "Native")]
     [InlineData((uint)KHAOZ_GPU_REASON_WINDOW_SWAPCHAIN_EXTENSION,
         VulkanBackendCreationRefusal.WindowSwapchainExtensionMissing, "VK_KHR_swapchain")]
     [InlineData((uint)KHAOZ_GPU_REASON_WINDOW_PRESENT_QUEUE, VulkanBackendCreationRefusal.WindowPresentQueueMissing, null)]
     [InlineData((uint)KHAOZ_GPU_REASON_WINDOW_SURFACE_PROFILE, VulkanBackendCreationRefusal.WindowSurfaceProfileUnsupported, null)]
+    [InlineData((uint)KHAOZ_GPU_REASON_WINDOW_PRESENT_COMPLETION,
+        VulkanBackendCreationRefusal.WindowPresentCompletionUnavailable, null)]
     public void CandidateRefusalIdentifiesTheWindowAdapterRule(uint reason, VulkanBackendCreationRefusal expected,
         string? extension)
     {

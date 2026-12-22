@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- The golden host compiles this file into its own assembly, which holds the internals grant. -->
+    <AssemblyName>KhaozEngine.Render.Tests</AssemblyName>
+    <PackageId>PackedGoldenIdentityCompile</PackageId>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../../scripts/PackedGoldenTestIdentity.cs" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <ProjectReference Include="../qualification/KhaozEngine.Gpu.Qualification.csproj" />
+  </ItemGroup>
+</Project>

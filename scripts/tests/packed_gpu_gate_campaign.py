@@ -180,6 +180,7 @@ class Campaign:
         player(test, folder, self.feed_dir, self.root / "stage/lib/win-x64/khaoz_native.dll", native["archive"],
                manifest["version"], manifest["abi"], self.source)
         self.job(PACKED, "desktop-packed / showcase-packed-win-x64 / Test: Windows packed Showcase",
+                 ["Test: collectible loads and packaged JPEG decoder"],
                  uploads=["showcase-packed-win-x64", "showcase-packed-win-x64-evidence"], runner=WINDOWS_RUNNER)
         self.job(PACKED, "desktop-packed / CI passed")
         directory = self.root / MINIMUM / MINIMUM
@@ -291,6 +292,7 @@ class Campaign:
             samples.golden(folder, self.stage(rid), self.feed_dir, frozen)
             uploads.append("windows-packed-vulkan-inputs")
             self.job(route, prefix+" / windows-packed-vulkan-goldens / Test: Windows packed Vulkan goldens",
+                     ["Test: packed golden host refuses substituted assemblies"],
                      uploads=["windows-packed-vulkan-goldens"], runner=WINDOWS_RUNNER)
         else:
             for scope in VULKAN_SCOPES:
@@ -306,7 +308,7 @@ class Campaign:
         for provider in ("managed", "cpp"):
             for scenario in ("retina-resize", "in-flight-close"):
                 name = provider + "-" + scenario
-                raw = observation(scenario, self.identity["libraries"]["osx-arm64"], provider)
+                raw = observation(scenario, self.identity["libraries"]["osx-arm64"], provider, commit=self.source["commit"])
                 path = write(self.root / (name+".json"), raw)
                 observations[name] = dict(file=path.name, sha256=sha256(path))
         self.index = write(self.root / "index.json", dict(observations=observations, source=self.source,

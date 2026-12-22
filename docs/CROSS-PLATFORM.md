@@ -733,12 +733,19 @@ the C++ candidate and the Objective-C control, with and without a capture reques
 
 ### Metal physical Cocoa checks
 
-On physical Apple Silicon with a Retina display, build and run
-[`MetalWindowSmoke`](../native/probes/window-system/managed-metal/MetalWindowSmoke.csproj)
-from the candidate worktree in Release. Point `KhaozNativeLibPath` at the verified native
-library directory and set `KE_WINDOW_PROVIDER=silk`, `KE_GRAPHICS_BACKEND=metal-native`,
-`KE_METAL_REQUIRED=1` and `MTL_DEBUG_LAYER=1`. Pass `cpp retina-resize RECEIPT_DIRECTORY`
-and `cpp in-flight-close RECEIPT_DIRECTORY` in separate processes. Use `managed` in place of
+On physical Apple Silicon with a Retina display, build
+[`MetalWindowSmoke`](../native/probes/window-system/managed-metal/MetalWindowSmoke.csproj) once from
+the root of the candidate worktree. The build copies the verified native library beside it. Its
+directory must be an absolute path.
+
+```sh
+dotnet build native/probes/window-system/managed-metal/MetalWindowSmoke.csproj -c Release --no-incremental -p:KhaozNativeLibPath=VERIFIED_LIBRARY_DIRECTORY
+```
+
+Set `KE_WINDOW_PROVIDER=silk`, `KE_GRAPHICS_BACKEND=metal-native`, `KE_METAL_REQUIRED=1` and
+`MTL_DEBUG_LAYER=1`, then start that built executable four times. `dotnet run` builds again and marks
+the smoke as unqualified. Pass `cpp retina-resize RECEIPT_DIRECTORY` and
+`cpp in-flight-close RECEIPT_DIRECTORY` in separate processes. Use `managed` in place of
 `cpp` for the Objective-C control. Leave the smoke window visible and unobscured. It moves
 the window when a connected display has a different backing scale.
 
@@ -767,6 +774,12 @@ expected pixels. Resize and backing-scale changes on the same window get no extr
 - A pass requires exit zero and a complete JSON receipt with the requested provider, loaded
   library digest and ABI, GPU registry ID, and Metal debug device. Keep the console output with
   the receipt for API validation. An aborted or timed-out run leaves the last failed checkpoint.
+- When the run ends, `assemblies` records the source commit and SHA-256 of `MetalWindowSmoke` and
+  every loaded KhaozEngine assembly. The commit comes from each assembly's informational version.
+  The smoke's build appends `.unqualified` to its own commit unless git reports no changed or
+  untracked file and a Release build rebuilt every engine project. Gate 3 refuses that receipt. The rebuild
+  matters because restoring an edited source with its old file time leaves the edited assembly in
+  place. Ignored files do not count.
 
 For timestamp diagnostics, pass `cpp present-times RECEIPT_DIRECTORY` or use `managed` to compare
 the control. The probe waits for an occlusion-visible window on a screen, then attempts 12 presents
@@ -876,7 +889,7 @@ Use `OpenHeadless()` for a headless device or pass the normal hidden `AppWindow`
 Vulkan presentation and uses Metal's borrowed Cocoa route with `KE_WINDOW_PROVIDER=silk`.
 
 [`DesktopGpuStartupSmoke`](../native/gpu-smoke/startup/DesktopGpuStartupSmoke.csproj) accepts
-`headless` or `window` followed by the JSON report path. A qualified start exits 0 after checking
+`headless` followed by the JSON report path. A qualified start exits 0 after checking
 the registered provider object, exact device type, managed and native API, and environment selection. The report
 records the managed assembly identities, runtime mode, adapter identity and reported capabilities.
 It records the Vulkan layer's armed state and startup error count. Metal reports the actual device class and
@@ -886,16 +899,19 @@ and exits 1.
 It gets the native module path from the validated handle on Windows and the ABI export address
 on Unix, resolves the canonical path and reports the image's SHA-256 and both ABI versions.
 A typed creation refusal exits 2 and reports its exception family, reason and identifiers, including
-the native loader cause when present. An offscreen driver with no presentation handles reports
-`NativeWindowHandleException` with `NoNativeHandles`.
+the native loader cause when present. For `OpenWindow()`, an offscreen driver with no presentation
+handles reports `NativeWindowHandleException` with `NoNativeHandles`.
 
-[`check-hosted-startup.py`](../native/gpu-smoke/startup/check-hosted-startup.py) runs each startup in
-a fresh process. `unsupported-rid` checks the Vulkan wrapper and native gate on `linux-musl-x64`.
-`d3d11-only` opens the Windows WARP control and checks the specific Vulkan refusal under the same
-host setup. `presentation` first opens the headless adapter, then checks its presentation refusal,
-window kind and per-adapter findings in a separate window process. `vulkan-window` verifies the
-positive presentation route for the requested window kind. It requires zero validation errors and
-checks the armed state against `KE_VULKAN_VALIDATION` or an explicit `--validation` setting.
+The [packed startup refusals](#packed-startup-refusals) and
+[window profiles](#packed-desktop-window-profiles) qualify the hosted startup cases. Each runs in a fresh
+process from the packaged feed. Gate 3 requires them by the names below.
+
+| Startup case | Required `desktop-packed` check |
+| --- | --- |
+| Unsupported runtime on `linux-musl-x64`, through both the Vulkan wrapper and the native gate | `refusals/unsupported-rid` |
+| Windows session where only Direct3D 11 opens, with its WARP control | `refusals/d3d11-only` |
+| Adapter that opens headlessly and refuses X11 presentation, with per-adapter findings | `refusals/presentation-refused` |
+| Vulkan window on Win32, X11 or Wayland with armed validation and zero errors | `window/win32-*` and `window/linux-*` |
 
 ### Dedicated hosted headless qualification
 
@@ -1044,6 +1060,14 @@ The packed consumers set `DisableImplicitLibraryPacksFolder=true` on the SDK com
 because the SDK can append its local `library-packs` folder even after NuGet.Config clears
 inherited sources. Restore must list exactly the qualified feed and nuget.org.
 
+Product CI compiles the packed-only sources against project references, so renaming an engine member
+they use fails the pull request. The `compile-packed-*` roots in
+[`ci-projects.json`](../.github/ci-projects.json) build one project per configuration under
+`native/gpu-smoke/packed-*`: the headless, window and refusal smokes, the golden identity check, and the
+Showcase head with its private helper. The smoke projects import the packed cells' own project file. The
+other three repeat what `packed_gpu_golden_build.py` and `packed_gpu_showcase_build.py` generate, so change
+both together. These projects only compile. The packed jobs never copy or build them.
+
 | Job | Runner | GPU profile |
 | --- | --- | --- |
 | `gpu-packed-osx-arm64` | `macos-15` ARM64 | C++ Metal with API validation |
@@ -1073,7 +1097,8 @@ returns the typed `WrongProvider` reason, pin and both provider identities.
 Per-RID artifacts keep the restore, publish, startup, asset and negative receipts.
 
 The NativeAOT cells treat trim and AOT diagnostics as errors. The Vulkan and Metal
-candidates use source-generated JSON for their graphics pipeline witnesses in both modes.
+candidates use source-generated JSON for their graphics pipeline witnesses in both modes. The Vulkan
+candidate reads pipeline compiler reports through the same source-generated context.
 
 Vulkan headless cells request `On` (`KE_VULKAN_VALIDATION=1`). The receipt compares the
 parsed mode with the device diagnostic configuration and checks arming and errors separately.
@@ -1175,8 +1200,8 @@ with fewer domains cannot qualify the shipping candidate.
 #### Packed Windows Vulkan goldens
 
 The same `legs=desktop-packed` dispatch requires `windows-packed-vulkan-goldens` on
-`windows-latest`. It uses the single `qualified-desktop-feed` artifact and starts after the Windows
-S9 managed bake. The feed and bake stage must agree on the Product CI run and attempt, checkout,
+`windows-latest`. It uses the single `qualified-desktop-feed` artifact and starts after the managed
+golden bake on Windows. The feed and bake stage must agree on the Product CI run and attempt, checkout,
 native image and ABI. The bake builds the test shader fixtures once and passes them with its
 receipt in `windows-packed-vulkan-inputs`.
 
@@ -1189,12 +1214,20 @@ loaded native image path, hash and ABI.
 Only the Render tests, their test support projects and the qualification helper build from source.
 
 The managed control and C++ candidate run in separate processes under the same pinned lavapipe,
-loader, validation layer and 64-bit registry scope as S9. Both use the same golden selection as
-the managed bake, with its frozen grids and the existing comparison tolerance. The job compares
+loader, validation layer and 64-bit registry scope as the managed bake. Both use the same golden
+selection as that bake, with its frozen grids and the existing comparison tolerance. The job compares
 the case identities, outcomes and failure details to that bake and requires the selected roster
 rows to pass. `windows-packed-vulkan-goldens` retains the loader witness, package and native
 identity, discovery, TRX and validation evidence. Its `packed-goldens.json` separates the
 golden verdict from matched non-required failures and approved differential skips.
+
+After the comparison the job runs
+[`packed-gpu-golden-provenance.test.py`](../scripts/tests/packed-gpu-golden-provenance.test.py) on that
+host. It gives the compiler, and then a second load context, a `KhaozEngine.Gpu.dll` from outside the
+qualified path. The compile check must refuse the first. The test process must refuse the second
+whether it loads before or after the identity check starts. The substitute is a copy of the packaged
+DLL, so a check that compares only hashes fails too. Gate 3 requires this step by name. The test needs
+a built host, so Product CI does not run it.
 
 Dispatch `legs=vulkan-headless-windows` separately for the full source suite, including the
 cross-backend guard and the sync leg.
@@ -1328,8 +1361,8 @@ and presentation outcomes, then checks the digest without loading a Windows deco
 ### Gate 3 receipt
 
 Gate 3 covers presentation and distribution. The API pin and the implementation selection
-are separate. The packed hosts register the C++ provider explicitly. Stock Vulkan and Metal
-registration stays in place and Windows keeps D3D11 as its default through Gate 4. Windows
+are separate. The packed hosts register the C++ provider explicitly. Stock registration uses the
+managed Vulkan and Objective-C Metal backends, and D3D11 is the Windows default. Windows
 hardware acceptance uses the [packaged Showcase](#packed-windows-showcase) separately.
 
 Freeze a clean branch commit and run a full Product CI workflow dispatch. Keep the
@@ -1347,6 +1380,26 @@ are retained. A new commit needs a fresh set.
 | `vulkan-window-system-probe` | Require both providers on all six profiles with verified stages and present fences. |
 | `desktop-packed` | Supply `productCiRunId` and `productCiAttempt`. Keep the complete feed, eight headless publishes, [isolated startup refusals](#packed-startup-refusals), seven window cells, sizes, Windows golden receipt and launchable player. |
 
+The required rows name their jobs, steps, archives and some runners exactly, in
+[`packed_gpu_gate_routes.py`](../scripts/packed_gpu_gate_routes.py). The offline
+[roster test](../scripts/tests/packed-gpu-gate-roster.test.py) runs with the Product CI tooling tests.
+It works out from the workflow files which jobs each of the seven dispatches runs, then compares every
+row with the jobs of its own route. A step or upload whose condition is false on that route does not
+count. A required step or archive whose condition waits for a result of the run fails too, unless the
+test's `OPEN` table lists it with that exact condition. The test also reports a `Diagnose:` job, a
+required archive that two jobs upload and a required job on a runner missing from its `HOSTED` table.
+The collector refuses the first two and any runner GitHub does not host. When a job moves to another
+GitHub-hosted label, add the label to that table.
+
+A workflow construct the test cannot read, in any job a dispatch runs, fails with the file and the
+construct. Write it in a form the [reader](../scripts/tests/packed_gpu_gate_workflows.py) knows, or
+teach the reader GitHub's exact behaviour and compare its job list with a real run again.
+
+When a job, step, archive or runner that a row names changes, change three things in one commit: the
+workflow, the row and the [campaign fixture](../scripts/tests/packed_gpu_gate_campaign.py). A step
+whose outputs decide which jobs run also belongs in the test's `PLANNED` table and must work offline.
+Only a hosted set can show that an upload found its files.
+
 Run the [local collector](../scripts/run-packed-gpu-gate.py) in the frozen checkout with
 authenticated GitHub CLI access. Replace each capitalized argument with its run ID or private
 file path. Keep both files outside the repository.
@@ -1361,7 +1414,9 @@ and identifies the missing comparison.
 
 The first pass can omit `--physical`. When hosted verification succeeds the refused manifest
 includes the exact `identity.source`, `identity.package` and per-RID library digests needed
-for physical capture. Record the source and package used at capture time in the private index.
+for physical capture. Rebuild `MetalWindowSmoke` from the clean frozen checkout and run the
+[physical Cocoa checks](#metal-physical-cocoa-checks) with the verified library. Record the
+source and package used at capture time in the private index.
 Keep the raw files beside it. Supply their relative filenames and independent SHA-256 digests.
 The index has this shape, with one observation shown.
 
@@ -1376,7 +1431,15 @@ The index has this shape, with one observation shown.
 ```
 
 Include `cpp-retina-resize`, `cpp-in-flight-close`, `managed-retina-resize` and
-`managed-in-flight-close`. Hosted macOS can prove scheduling, drawable identity and readback.
+`managed-in-flight-close`. The index does not vouch for the code that ran. The collector compares
+each receipt's `assemblies` with the gate's commit and keeps them in the row. It refuses an absent
+or malformed record with `MANAGED_RECORD`, so a receipt from an older smoke or from a build marked
+`.unqualified` is refused. A record without the smoke or the Gpu, Gpu.Metal, Windowing or
+Native assembly gives `MANAGED_MISSING`. An assembly from another commit gives `MANAGED_SOURCE`, even
+when the native library is unchanged. All four receipts must come from one build. If two of them loaded
+different bytes for the same assembly, every Cocoa row gives `MANAGED_MIXED`. The collector cannot see
+a DLL replaced by hand before all four captures, so copy nothing into the output after the build.
+Hosted macOS can prove scheduling, drawable identity and readback.
 Only physical Cocoa proves display. The startup settle drawable may have a zero timestamp.
 Each measured phase requires a positive timestamp and matching capture bytes, dimensions,
 color and digest. Resize must advance acquisition and the candidate frame sequence.

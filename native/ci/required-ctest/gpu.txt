@@ -317,3 +317,4 @@ gpu.Abi.WindowCaptureReportsTheAcquiredShapeForAMismatchedDestination
 gpu.Abi.PlatformWindowResizeTakesOneGeneration
 gpu.Abi.PlatformWindowRestorePresentsAtTheLiveExtent
 gpu.Abi.PlatformWindowIdleKeepsItsGeneration
+gpu.Abi.ValidationCountsEveryErrorExceptUnknownPortabilityStructures

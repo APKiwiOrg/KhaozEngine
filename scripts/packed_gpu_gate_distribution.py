@@ -190,4 +190,4 @@ def showcase(archives, identity):
     return dict(**adapter(started, report["windowsBuild"]), player_sha256=digest,
                 requested_mode=validation["requestedMode"], observed_mode=validation["observedMode"],
                 receipt_sha256=hosted["receiptSha256"], capture_sha256=hosted["capture"],
-                gap="Hosted capture only. Physical Windows acceptance belongs to Gate 4.")
+                gap="Hosted capture only. Physical Windows acceptance is separate.")

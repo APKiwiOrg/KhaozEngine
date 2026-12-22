@@ -6281,7 +6281,7 @@
       "step": 15100,
       "opcode": 16,
       "operation": "build-mesh",
-      "case": "unallocated-underlay-void-under-overlay-and-nodraw-regions-over-empty-height-shape-and-rotation-layers-then-an-unallocated-plane",
+      "case": "unallocated-underlay-and-void-under-overlay-with-empty-settings-then-nodraw-with-empty-overlay-all-over-empty-height-shape-and-rotation-then-an-unallocated-plane",
       "pair": "-",
       "phase": "control",
       "executingSides": [

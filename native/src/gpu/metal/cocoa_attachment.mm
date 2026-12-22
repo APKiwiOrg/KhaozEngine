@@ -220,8 +220,15 @@ const char* cocoa_attachment::rollback_operation(bool allow_replacement) noexcep
             if (!allow_replacement && replacement != nil)
                 return "setLayer:";
             // AppKit turns redrawing off for a view that is given a layer, so any other value is the host's own.
-            if (replacement == nil && view.layerContentsRedrawPolicy == NSViewLayerContentsRedrawNever)
+            const auto redraw_is_off = [&] {
+                return redraw_policy_ != NSViewLayerContentsRedrawNever &&
+                       view.layerContentsRedrawPolicy == NSViewLayerContentsRedrawNever;
+            };
+            if (replacement == nil && redraw_is_off()) {
                 view.layerContentsRedrawPolicy = static_cast<NSViewLayerContentsRedrawPolicy>(redraw_policy_);
+                if (redraw_is_off())
+                    return "setLayerContentsRedrawPolicy:";
+            }
             installed_ = false;
             return nullptr;
         };

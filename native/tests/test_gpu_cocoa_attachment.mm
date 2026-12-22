@@ -17,6 +17,7 @@
 @property(nonatomic) BOOL declinesLayer;
 @property(nonatomic) BOOL declinesRollback;
 @property(nonatomic) BOOL declinesRollbackOnce;
+@property(nonatomic) BOOL declinesRedrawPolicyOnce;
 @property(nonatomic) BOOL dropsLayerWhenHosting;
 @property(nonatomic, strong) CALayer* replacementDuringRollback;
 @end
@@ -25,6 +26,14 @@
 - (void)setLayer:(CALayer*)layer {
     if (layer == nil ? !self.declinesRollback : !self.declinesLayer)
         [super setLayer:layer];
+}
+
+- (void)setLayerContentsRedrawPolicy:(NSViewLayerContentsRedrawPolicy)policy {
+    if (policy != NSViewLayerContentsRedrawNever && self.declinesRedrawPolicyOnce) {
+        self.declinesRedrawPolicyOnce = NO;
+        return;
+    }
+    [super setLayerContentsRedrawPolicy:policy];
 }
 
 - (void)setWantsLayer:(BOOL)wanted {
@@ -444,7 +453,7 @@ TEST_SUITE("GpuCocoaAttachment") {
             khaoz_gpu_handle token = 1;
             REQUIRE((view.layer == nil));
             REQUIRE_FALSE(view.wantsLayer);
-            bool refused_once = false;
+            std::string_view refused_once;
             SUBCASE("restore the view before returning the lease") {}
             SUBCASE("restore a view whose layer AppKit made") {
                 view.wantsLayer = YES;
@@ -454,19 +463,23 @@ TEST_SUITE("GpuCocoaAttachment") {
             SUBCASE("the view refuses to restore its backing state") { view.declinesRollback = YES; }
             SUBCASE("teardown keeps a refused restore as reported") {
                 view.declinesRollbackOnce = YES;
-                refused_once = true;
+                refused_once = "setWantsLayer:";
+            }
+            SUBCASE("the view refuses its earlier redraw policy") {
+                view.declinesRedrawPolicyOnce = YES;
+                refused_once = "setLayerContentsRedrawPolicy:";
             }
             const auto status = call(&refusal, [&] {
                 token = khaoz::metal::admit_cocoa_window({.frames_in_flight = 2, .window_admission_only = true},
                                                          lease_for(state));
             });
             CHECK_FALSE(state.held);
-            if (refused_once) {
+            if (!refused_once.empty()) {
                 CHECK(status == KHAOZ_ERROR_UNSUPPORTED);
                 CHECK(refusal.reason == KHAOZ_GPU_REASON_WINDOW_COCOA_LAYER_UNAVAILABLE);
                 REQUIRE(refusal.driver_call != nullptr);
-                CHECK(std::string_view{refusal.driver_call} == "setWantsLayer:");
-                CHECK(state.released_with_wants_layer);
+                CHECK(std::string_view{refusal.driver_call} == refused_once);
+                CHECK(state.released_with_wants_layer == (refused_once == "setWantsLayer:"));
                 view.wantsLayer = NO;
             } else if (view.declinesRollback) {
                 CHECK(status == KHAOZ_ERROR_UNSUPPORTED);
@@ -598,6 +611,7 @@ TEST_SUITE("GpuCocoaAttachment") {
             bool host_removed = false;
             bool pending_hosting_restore = false;
             bool backed_before_retry = false;
+            bool redraw_refused = false;
             CALayer* reentrant_replacement = nil;
             SUBCASE("the view refuses to detach") { view.declinesRollback = YES; }
             SUBCASE("the host replaced the attachment") {
@@ -627,6 +641,10 @@ TEST_SUITE("GpuCocoaAttachment") {
                 pending_hosting_restore = backed_before_retry = true;
                 view.declinesRollbackOnce = YES;
             }
+            SUBCASE("the redraw policy setter refuses once after the view is given back") {
+                REQUIRE(policy != NSViewLayerContentsRedrawNever);
+                redraw_refused = view.declinesRedrawPolicyOnce = YES;
+            }
             SUBCASE("registry reservation fails before revocation") { registry_failure = true; }
             SUBCASE("a device fault accompanies a detach refusal") {
                 device_loss = true;
@@ -641,7 +659,7 @@ TEST_SUITE("GpuCocoaAttachment") {
             khaoz_gpu_refusal refusal{};
             const auto close = khaoz_gpu_device_destroy(token, &refusal);
             const bool retry = host.held;
-            if (registry_failure || view.declinesRollback || pending_hosting_restore) {
+            if (registry_failure || view.declinesRollback || pending_hosting_restore || redraw_refused) {
                 CHECK(close == KHAOZ_ERROR_FAULTED);
                 CHECK(refusal.reason == KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE);
                 CHECK(refusal.subject == token);
@@ -651,6 +669,8 @@ TEST_SUITE("GpuCocoaAttachment") {
                 const auto* operation = registry_failure ? "detach_device" : "setLayer:";
                 if (pending_hosting_restore)
                     operation = "setWantsLayer:";
+                if (redraw_refused)
+                    operation = "setLayerContentsRedrawPolicy:";
                 CHECK(std::string_view{refusal.driver_call} == operation);
                 if (pending_hosting_restore) {
                     CHECK((view.layer == nil));

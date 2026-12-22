@@ -115,8 +115,10 @@ only the one AppKit made for it, the device installs its own. The window can the
 events before the first open and between a close and a reopen. Close restores the view's layer
 settings, except a redraw policy the host changed while the device was open. AppKit makes its layer
 again, without properties the host had set on the earlier one.
+If the host itself removed or replaced the device's layer while it was open, close leaves that choice.
 Any other layer the host supplied, a missing view or a wrong calling thread reports its own
-`MetalBackendCreationRefusal`.
+`MetalBackendCreationRefusal`. Two rare kinds of host layer look like AppKit's own and are replaced
+instead. The [native package guide](../native/README.md#gpu-domain) names them.
 Concurrent opens of the same presentation target report `PresentationTargetInUse`. This route
 also serves a Silk `AppWindow` when the candidate is selected. Stock registration selects the
 Objective-C provider.

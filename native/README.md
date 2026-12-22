@@ -2025,7 +2025,8 @@ builds and allocates nothing and returns the generation each built channel would
 masked-out channel is zero. A requested channel never is, because every channel reads the
 header or the catalog. Every status other than `KHAOZ_OK` leaves all generations zero. To learn
 whether packed rows are still current, compare for equality with the generations they were
-packed from, for the same lineage, region, plane and mask.
+packed from, for the same lineage, region and plane. A channel's generation does not depend on
+which other channels the mask asks for, so generations read with different masks compare.
 
 Each requested slot independently retains an immutable channel and all storage behind
 its spans. Disabled slots are empty. Keep the handle while using any row or text.
@@ -2039,8 +2040,8 @@ modification and residency from edits.
 retires. It drops only the cache's own reference to the masked channels of that region and
 plane, and never touches a held handle. A later read on the same lease rebuilds the same rows
 with the same generation. A build in flight finishes for its callers and is not kept. The
-cache holds one shared Materials product per catalog binding, so retiring the Materials bit
-drops it for every region.
+cache holds one shared Materials product per catalog binding. The call names no binding, so
+retiring the Materials bit drops every Materials product the cache holds.
 
 A region covers 64 by 64 tiles. Its signed integer tile origin and float32 metres per
 tile define the local frame. East is +X, up is +Y and north is negative world Z.
@@ -2071,8 +2072,8 @@ authored diagonal half still forces its split.
 `split_sw_ne` and `triangulate` apply those rules to plain values and need no snapshot. The
 split takes the authored shape. A `DiagonalHalf` gets its diagonal from the authored rotation,
 and every other shape gets it from the corner heights. The cut passed to `triangulate` is the
-authored shape when the cell has an overlay key, otherwise `Full`. It returns how many of the
-four slots it wrote, and the rest keep their values.
+authored shape when the cell has an overlay key, otherwise `Full`. It fills the slots from the
+first, in `ordinal` order, and returns how many of the four it wrote. The rest keep their values.
 
 A cell is `drawable` when it has an underlay and `NoDraw` is not set. Every drawable cell owns
 triangles, halo cells included, because an overlay's feathered edge reads its neighbours'

@@ -89,6 +89,31 @@ and serial pairs then only assign prepared values. The reader then checks curren
 Existing borrows keep their snapshots through replacement and document disposal. Disposing
 any copy ends that acquisition once. Other borrows remain valid.
 
+### Collision map comparison reads
+
+A `TileCollisionMap` has a mirror of its own, with its own native document and lineage. It starts with
+the first internal comparison read of that map. Until then the map holds no mirror, and its methods
+make no native call. Every public method keeps reading and writing the managed map. The read borrows
+one immutable copy. It answers `CanStand` and `CanStep` natively, hands out the raw lease and context
+for one native map call, and copies the planes, keys and flags into a detached map. That copy has the
+key order of the live map when it was published. A region added to both later can take a different
+place, because the live map reuses the slots of removed keys and the copy has none.
+
+The first publication holds the whole map, including every edit made before the mirror started. After
+that `EnsureRegion`, `RemoveRegion`, `Or` and `Clear` mark a region just before they change it. A call
+that changes nothing marks nothing. The next read sends each marked region once, as its current flags
+or as a removal, and the key order that the live dictionary enumerates at that moment. A region that
+is back to its published state keeps the native generation. A read of an unchanged map borrows the
+current publication without the writer lock. Reads can run at the same time. An edit and a read of
+the same map need ordering by the caller, as the public methods do.
+
+A refused patch keeps every mark for the next read. When the patch commits but its lease cannot be
+captured, the read fails and the commit stays pending with the revision of the map that it holds. The
+next read adopts that commit first and does not send it again. It then publishes the regions marked
+since. Adoption drops only the marks that the commit covers. A borrow taken earlier keeps its flags
+through all of this and through the disposal of the mirror. Edits after that disposal are not tracked,
+and a further comparison read throws `ObjectDisposedException`.
+
 ## Coordinates and rotation
 
 **World tile coordinates everywhere.** `TileCoord(X, Z, Plane)` is a world address, x east and z north, and so

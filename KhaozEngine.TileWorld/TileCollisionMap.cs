@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 
 namespace KhaozEngine.TileWorld;
 
@@ -12,6 +13,11 @@ namespace KhaozEngine.TileWorld;
 public sealed class TileCollisionMap
 {
     readonly Dictionary<RegionCoord, ushort[][]> _regions = new();
+    TileMapMirror? _nativeMirror;
+
+    /// <summary>Null until the first comparison read, so until then an edit only tests it.</summary>
+    internal TileMapMirror? NativeMirror => _nativeMirror;
+    internal TileMapMirror StartNativeMirror() => LazyInitializer.EnsureInitialized(ref _nativeMirror, () => new(this));
 
     /// <summary>Planes each region of this map carries, fixed at construction.</summary>
     public int PlaneCount { get; }
@@ -34,11 +40,19 @@ public sealed class TileCollisionMap
         if (_regions.ContainsKey(c)) return;
         var planes = new ushort[PlaneCount][];
         for (int p = 0; p < PlaneCount; p++) planes[p] = new ushort[TileRegion.TileCount];
+        _nativeMirror?.Record(c);
         _regions.Add(c, planes);
     }
 
     /// <summary>Drops the region's storage, so its tiles read as blocked again.</summary>
-    public void RemoveRegion(RegionCoord c) => _regions.Remove(c);
+    public void RemoveRegion(RegionCoord c)
+    {
+        if (_nativeMirror is { } mirror && _regions.ContainsKey(c)) mirror.Record(c);
+        _regions.Remove(c);
+    }
+
+    /// <summary>The flags of a stored region by plane and tile index, or null. The mirror does not see a write to them.</summary>
+    internal ushort[][]? Planes(RegionCoord c) => _regions.GetValueOrDefault(c);
 
     /// <summary>Flags at this world tile, <see cref="TileCollisionFlags.Blocked"/> when the region has no
     /// storage or the plane is out of range.</summary>
@@ -53,18 +67,27 @@ public sealed class TileCollisionMap
     public void Or(int x, int z, int plane, TileCollisionFlags flags)
     {
         RequirePlane(plane);
-        if (!_regions.TryGetValue(RegionCoord.Of(x, z), out ushort[][]? planes)) return;
-        planes[plane][Index(x, z)] |= (ushort)flags;
+        RegionCoord c = RegionCoord.Of(x, z);
+        if (!_regions.TryGetValue(c, out ushort[][]? planes)) return;
+        ref ushort stored = ref planes[plane][Index(x, z)];
+        if (_nativeMirror is { } mirror && (stored | (ushort)flags) != stored) mirror.Record(c);
+        stored |= (ushort)flags;
     }
 
     /// <summary>Zeroes every tile of the rect on the plane, in regions that have storage.</summary>
     public void Clear(TileRect rect, int plane)
     {
         RequirePlane(plane);
+        TileMapMirror? mirror = _nativeMirror;
         for (int z = rect.Z; z < rect.Z1; z++)
             for (int x = rect.X; x < rect.X1; x++)
-                if (_regions.TryGetValue(RegionCoord.Of(x, z), out ushort[][]? planes))
-                    planes[plane][Index(x, z)] = 0;
+            {
+                RegionCoord c = RegionCoord.Of(x, z);
+                if (!_regions.TryGetValue(c, out ushort[][]? planes)) continue;
+                ref ushort stored = ref planes[plane][Index(x, z)];
+                if (mirror is not null && stored != 0) mirror.Record(c);
+                stored = 0;
+            }
     }
 
     void RequirePlane(int plane)

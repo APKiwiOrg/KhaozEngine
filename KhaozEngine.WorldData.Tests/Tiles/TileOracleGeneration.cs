@@ -411,6 +411,14 @@ public sealed class TileOracleGeneration
                     mapCopy = "TileMapParityTests.CopiesKeepTheLiveKeyOrderAndFlagsAfterLaterPatchesAndTeardown",
                     farWall = "TileMovementParityTests.DestinationWallStopsAnOtherwiseOpenStep",
                     everyFlag = "TileMovementParityTests.EachFlagNearABodyAnswersAsTheLiveMap",
+                    mapRepair = "TileMapBridgeTests.FailedMapCaptureRepairsBeforeReusingAnOldMatch",
+                    mapRefused = "TileMapBridgeTests.RefusedPatchKeepsEveryChangeForTheNextRead",
+                    mapSteps = "TileMapBridgeTests.MirroredEditsAnswerEveryCollisionStepAsTheOracle",
+                    mapUnchanged = "TileMapBridgeTests.EditsThatChangeNothingStayOffTheWriterAndWarmReadsAllocateNothing",
+                    mapRestored = "TileMapBridgeTests.RestoredRegionsKeepTheGenerationThatAlreadyHoldsThem",
+                    mapBorrow = "TileMapBridgeTests.EndedMapReadsCannotReleaseAnotherBorrow",
+                    mapRefresh = "TileMapBridgeTests.ReadersThatWaitForARefreshShareItsPublication",
+                    mapRetry = "TileMapBridgeTests.ReaderCaughtByAnEditRetriesOnTheNewPublication",
                 },
                 native = new
                 {

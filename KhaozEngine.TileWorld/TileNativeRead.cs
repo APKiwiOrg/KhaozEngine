@@ -46,19 +46,14 @@ internal readonly unsafe ref struct TileNativeRead
 {
     private readonly TilePublication? _publication;
     private readonly TileReadScope _scope;
-    private readonly TileStoreHandle? _lease;
-    private readonly TileBorrowSlot? _slot;
-    private readonly long _stamp;
+    private readonly TileBorrow _borrow;
     private readonly TileLiveIssue _issue;
 
-    internal TileNativeRead(TilePublication publication, TileReadScope scope, TileStoreHandle lease,
-        TileBorrowSlot slot, long stamp)
+    internal TileNativeRead(TilePublication publication, TileReadScope scope, TileBorrow borrow)
     {
         _publication = publication;
         _scope = scope;
-        _lease = lease;
-        _slot = slot;
-        _stamp = stamp;
+        _borrow = borrow;
     }
 
     internal TileNativeRead(TileLiveIssue issue) => _issue = issue;
@@ -71,7 +66,7 @@ internal readonly unsafe ref struct TileNativeRead
         get
         {
             if (_publication is null) throw new InvalidOperationException("No active tile borrow.");
-            ObjectDisposedException.ThrowIf(!_slot!.Active(_stamp), typeof(TileNativeRead));
+            ObjectDisposedException.ThrowIf(!_borrow.Active, typeof(TileNativeRead));
             return _publication;
         }
     }
@@ -81,7 +76,7 @@ internal readonly unsafe ref struct TileNativeRead
         get
         {
             _ = Current;
-            return unchecked((ulong)(nuint)_lease!.DangerousGetHandle());
+            return _borrow.Token;
         }
     }
 
@@ -286,8 +281,5 @@ internal readonly unsafe ref struct TileNativeRead
             throw new TileAdmissionException(KHAOZ_TILES_INCOMPLETE_SCOPE);
     }
 
-    public void Dispose()
-    {
-        if (_slot?.TryRelease(_stamp) == true) _lease!.DangerousRelease();
-    }
+    public void Dispose() => _borrow.Release();
 }

@@ -1208,8 +1208,8 @@ implementation through a private C adapter. Its [base64 codec](../native/src/wor
 uses the same alphabet, padding and whitespace rules as `Convert.FromBase64String`.
 See the [native vendor inventory](../native/third_party/README.md) for their pins and licences.
 `KhaozEngine.TileWorld` references `KhaozEngine.Native` for correctly rounded `worldmath` trigonometry.
-Its internal comparison mirror also calls the `worldstore` and `tiles` exports. Only comparison tests reach
-that mirror, and no TileWorld read routes through it yet.
+Its internal comparison mirrors of documents and collision maps also call the `worldstore` and `tiles` exports.
+Only comparison tests reach those mirrors, and no TileWorld read routes through them yet.
 TileWorld.Physics uses TileWorld's shared yaw conversion through its existing friend access.
 [`KhaozEngine.WorldData.Tests`](../KhaozEngine.WorldData.Tests/KhaozEngine.WorldData.Tests.csproj)
 references MapDoc and TileWorld for their production JSON options and Terrain for public sampling parity.

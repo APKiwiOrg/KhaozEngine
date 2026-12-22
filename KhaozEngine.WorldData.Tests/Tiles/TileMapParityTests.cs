@@ -255,7 +255,7 @@ public sealed unsafe class TileMapParityTests
         }
     }
 
-    private static MapRows Copy(ulong lease, khaoz_tiles_read_context context)
+    internal static MapRows Copy(ulong lease, khaoz_tiles_read_context context)
     {
         khaoz_tiles_map_buffers buffers = default;
         khaoz_tiles_map_counts counts;
@@ -303,14 +303,14 @@ public sealed unsafe class TileMapParityTests
 
     private static khaoz_tiles_region_coord Key(RegionCoord region) => new() { rx = region.Rx, rz = region.Rz };
 
-    private static void AssertRows(MapRows expected, MapRows actual)
+    internal static void AssertRows(MapRows expected, MapRows actual)
     {
         Assert.Equal(expected.PlaneCount, actual.PlaneCount);
         Assert.Equal(expected.Keys, actual.Keys);
         Assert.Equal(expected.Flags, actual.Flags);
     }
 
-    private static void Apply(BinaryReader payload, TileCollisionMap map)
+    internal static void Apply(BinaryReader payload, TileCollisionMap map)
     {
         foreach (RegionCoord removed in Many(payload, Region)) map.RemoveRegion(removed);
         for (uint left = payload.ReadUInt32(); left != 0; left--)

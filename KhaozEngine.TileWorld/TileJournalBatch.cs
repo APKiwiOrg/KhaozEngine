@@ -1,6 +1,5 @@
 using System.Collections.Immutable;
 using KhaozEngine.Native.Interop;
-using static KhaozEngine.Native.Interop.KhaozNative;
 
 namespace KhaozEngine.TileWorld;
 

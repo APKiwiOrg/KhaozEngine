@@ -13,12 +13,12 @@ internal static class MovementOracle
     private const uint Blocked = 1, WallN = 2, WallE = 4, WallS = 8, WallW = 16,
         CornerNE = 32, CornerNW = 64, CornerSE = 128, CornerSW = 256, EveryBit = 0xffff;
 
-    private readonly record struct Offset(int Dx, int Dz);
+    internal readonly record struct Offset(int Dx, int Dz);
 
     /// <summary>One body alone on an eight tile square, with raw flags at offsets from its anchor.</summary>
     private readonly record struct Scene(int BodySize, uint[][] Flags);
 
-    private readonly record struct Map(Dictionary<MapOracle.RegionCoord, ushort[][]> Regions, int PlaneCount)
+    internal readonly record struct Map(Dictionary<MapOracle.RegionCoord, ushort[][]> Regions, int PlaneCount)
     {
         internal ushort Get(int x, int z, int plane) => MapOracle.Get(Regions, PlaneCount, x, z, plane);
     }
@@ -110,7 +110,7 @@ internal static class MovementOracle
         return true;
     }
 
-    private static bool CanStep(Map map, int x, int z, int plane, byte dir, int agentSize)
+    internal static bool CanStep(Map map, int x, int z, int plane, byte dir, int agentSize)
     {
         if (agentSize < 1) throw new ArgumentOutOfRangeException(nameof(agentSize));
         for (int dz = 0; dz < agentSize; dz++)
@@ -182,7 +182,7 @@ internal static class MovementOracle
         _ => throw new ArgumentOutOfRangeException(nameof(d)),
     };
 
-    private static Offset Delta(byte d) => d switch
+    internal static Offset Delta(byte d) => d switch
     {
         W => new(-1, 0),
         E => new(1, 0),

@@ -20,6 +20,7 @@ constexpr std::array crossings{
     crossing{-1, -1, corner_sw, corner_ne}, crossing{1, -1, corner_se, corner_nw},
     crossing{-1, 1, corner_nw, corner_se},  crossing{1, 1, corner_ne, corner_sw},
 };
+static_assert(crossings.size() == direction_count);
 
 tile_coord moved(tile_coord tile, const crossing& way) noexcept {
     return {wrap_add(tile.x, way.dx), wrap_add(tile.z, way.dz), tile.plane};
@@ -55,6 +56,11 @@ template <class Allows> bool every_tile(tile_coord tile, std::int32_t size, Allo
 }
 
 } // namespace
+
+tile_offset direction_offset(std::uint8_t direction) {
+    const auto& way = crossings.at(direction);
+    return {way.dx, way.dz};
+}
 
 bool check_size(std::int32_t size, product_outcome& outcome) noexcept {
     if (size < 1)

@@ -59,6 +59,14 @@ struct collision_map_view {
 
 [[nodiscard]] collision_map_view map_view(const version& snapshot);
 
+struct map_copy_sizes {
+    std::uint32_t keys = 0, flags = 0;
+    bool operator==(const map_copy_sizes&) const = default;
+};
+
+/// The counts of a whole map copy, or nothing when either one passes 32 bits.
+[[nodiscard]] std::optional<map_copy_sizes> copy_sizes(std::uint64_t region_count, std::int32_t plane_count) noexcept;
+
 /// The raw bits at a world tile, or blocked_flags outside the stored regions and planes.
 [[nodiscard]] std::uint16_t flags_at(const collision_map_view& map, tile_coord tile);
 

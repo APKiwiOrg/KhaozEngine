@@ -90,6 +90,8 @@ TILE_COMPANIONS = {
         "productAccess": "TileProductReadTests.ValuesThatFailOnlyWhenReachedLeaveTheirWorldAdmissible",
         "strictOwner": "TileLatticeParityTests.StrictOwnerStopsAtKnownUnloaded",
         "farHeight": "TileLatticeParityTests.HeightsFollowTheLiveReadPastTheLattice",
+        "mapAdmission": "TileMapParityTests.MapRejectsWorldAndReaderWriterSubstitution",
+        "mapCopy": "TileMapParityTests.CopiesKeepTheLiveKeyOrderAndFlagsAfterLaterPatchesAndTeardown",
     },
     "native": {
         "scope": "TilesPatch",
@@ -99,6 +101,7 @@ TILE_COMPANIONS = {
         "refusal": "TilesWire",
         "product": "TilesProductRead",
         "lattice": "TilesLattice",
+        "map": "TilesMapAbi",
     },
 }
 TILE_REPLAY_INPUTS = ("nativeInput", "liveCanonical", "liveInput")

@@ -11,7 +11,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cfenv>
 #include <cstring>
 #include <ostream>
 
@@ -205,12 +204,7 @@ TEST_CASE("CanonicalPairsRequireSameOwnerBodyAndDecodedContent" * doctest::test_
     REQUIRE(a.retain(after) == gen + 2);
     CHECK_FALSE(a.read(after, 1).empty());
     CHECK(a.read(before, 1).empty());
-    CHECK(std::fetestexcept(FE_ALL_EXCEPT) == flags);
-    const auto restored = observe_fp();
-    CHECK(hostile.rounding == restored.rounding);
-    CHECK(hostile.midpoint == restored.midpoint);
-    CHECK(hostile.subnormal_input == restored.subnormal_input);
-    CHECK(hostile.subnormal_output == restored.subnormal_output);
+    check_fp_unchanged(hostile, flags);
 }
 
 TEST_CASE("CanonicalComparisonPreservesTiesTagsAndOrdinalMarkerOrder" * doctest::test_suite("tiles_identity")) {

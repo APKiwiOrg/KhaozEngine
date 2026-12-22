@@ -4,11 +4,10 @@
 #include "fp_test_environment.hpp"
 #include "khaoz/khaoz_tiles.h"
 #include "worlddata/tiles/byte_codec.hpp"
-#include "worldstore_test_document.hpp"
+#include "worldstore_checks.hpp"
 
 #include <algorithm>
 #include <barrier>
-#include <cfenv>
 #include <new>
 #include <ostream>
 #include <string>
@@ -20,14 +19,6 @@ using namespace khaoz::test;
 using namespace khaoz::worlddata;
 
 const uint8_t* bytes(const void* data) { return static_cast<const uint8_t*>(data); }
-
-uint64_t generation(khaoz_worldstore_token writer) {
-    RetainedLease lease;
-    khaoz_worldstore_lease_info head{};
-    REQUIRE(khaoz_worldstore_lease_current(writer, &head) == KHAOZ_OK);
-    lease.token = head.lease;
-    return head.generation;
-}
 
 TEST_CASE("ReaderLineageCannotWrite" * doctest::test_suite("tiles_lineage")) {
     OwnedWorldDocument donor, target;
@@ -75,23 +66,10 @@ TEST_CASE("ReaderLineageCannotWrite" * doctest::test_suite("tiles_lineage")) {
     accept(begin(donor.token));
     const auto before = info.generation;
     const auto probe = [&](auto call) {
-        const auto base = generation(target.token);
-        {
-            const RestoreFpEnvironment restore;
-            set_upward_with_flush();
-            const auto hostile = observe_fp();
-            const int flags = seed_fp_exceptions();
-            const auto status = call(counts.lineage);
-            CHECK(std::fetestexcept(FE_ALL_EXCEPT) == flags);
-            const auto after = observe_fp();
-            CHECK(after.rounding == hostile.rounding);
-            CHECK(after.midpoint == hostile.midpoint);
-            CHECK(after.subnormal_input == hostile.subnormal_input);
-            CHECK(after.subnormal_output == hostile.subnormal_output);
-            REQUIRE(status == KHAOZ_ERROR_WRONG_KIND);
-        }
-        REQUIRE(generation(donor.token) == before);
-        REQUIRE(generation(target.token) == base);
+        const auto base = head_generation(target.token);
+        REQUIRE(with_hostile_fp([&] { return call(counts.lineage); }) == KHAOZ_ERROR_WRONG_KIND);
+        REQUIRE(head_generation(donor.token) == before);
+        REQUIRE(head_generation(target.token) == base);
         accept(append(donor.token));
         accept(finish(donor.token));
         accept(call(target.token));
@@ -107,6 +85,13 @@ TEST_CASE("ReaderLineageCannotWrite" * doctest::test_suite("tiles_lineage")) {
             return status;
         });
         CHECK(acquired.token != 0);
+    }
+    SUBCASE("patch_collision_map") {
+        khaoz_tiles_map_patch patch{};
+        patch.byte_size = static_cast<uint32_t>(sizeof(patch));
+        patch.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+        patch.plane_count = 1;
+        probe([&](auto writer) { return khaoz_tiles_patch_collision_map(writer, &patch, &info, &error); });
     }
     SUBCASE("destroy_document") {
         probe(khaoz_worldstore_destroy_document);
@@ -174,14 +159,14 @@ TEST_CASE("PatchUsesOnlyThePreviousPublicationLineage" * doctest::test_suite("ti
     REQUIRE_FALSE(refusal.present);
     const auto foreign = info;
     const auto deny = [&](khaoz_tiles_admission_reason reason) {
-        const auto before = generation(owner.token);
+        const auto before = head_generation(owner.token);
         apply(owner.token);
         REQUIRE(refusal.present == 1);
         CHECK(refusal.family == KHAOZ_TILES_FAMILY_ADMISSION);
         CHECK(refusal.has_reason == 1);
         CHECK(refusal.reason == reason);
         CHECK(info.lineage == 0);
-        CHECK(generation(owner.token) == before);
+        CHECK(head_generation(owner.token) == before);
     };
     patch.lineage = foreign.lineage;
     deny(KHAOZ_TILES_WRONG_LINEAGE);

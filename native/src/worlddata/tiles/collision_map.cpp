@@ -3,6 +3,7 @@
 #include "product_read.hpp"
 
 #include <algorithm>
+#include <limits>
 #include <set>
 #include <stdexcept>
 #include <utility>
@@ -132,6 +133,16 @@ collision_map_view map_view(const version& snapshot) {
     if (!layout)
         throw std::logic_error("A map view needs an admitted map version");
     return {&snapshot, layout->plane_count, layout->order};
+}
+
+std::optional<map_copy_sizes> copy_sizes(std::uint64_t region_count, std::int32_t plane_count) noexcept {
+    constexpr std::uint64_t most = std::numeric_limits<std::uint32_t>::max();
+    if (region_count > most)
+        return std::nullopt;
+    const auto planes = region_count * static_cast<std::uint32_t>(plane_count);
+    if (planes > most / plane_tiles)
+        return std::nullopt;
+    return map_copy_sizes{static_cast<std::uint32_t>(region_count), static_cast<std::uint32_t>(planes * plane_tiles)};
 }
 
 std::uint16_t flags_at(const collision_map_view& map, tile_coord tile) {

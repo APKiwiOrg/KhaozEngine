@@ -350,12 +350,15 @@ public sealed class TileOracleGeneration
                     productAccess = "TileProductReadTests.ValuesThatFailOnlyWhenReachedLeaveTheirWorldAdmissible",
                     strictOwner = "TileLatticeParityTests.StrictOwnerStopsAtKnownUnloaded",
                     farHeight = "TileLatticeParityTests.HeightsFollowTheLiveReadPastTheLattice",
+                    mapAdmission = "TileMapParityTests.MapRejectsWorldAndReaderWriterSubstitution",
+                    mapCopy = "TileMapParityTests.CopiesKeepTheLiveKeyOrderAndFlagsAfterLaterPatchesAndTeardown",
                 },
                 native = new
                 {
                     scope = "TilesPatch", format = "TilesFormat", restart = "TilesCatalogFailure",
                     layout = "TilesLayout", refusal = "TilesWire", product = "TilesProductRead",
                     lattice = "TilesLattice",
+                    map = "TilesMapAbi",
                 },
             },
             residencyCanonical = new[] { ResidencyOracle.Canonical(1), ResidencyOracle.Canonical(9) },

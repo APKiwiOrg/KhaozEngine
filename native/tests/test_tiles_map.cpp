@@ -4,6 +4,7 @@
 #include "tiles_format_replay.hpp"
 #include "tiles_inventory.hpp"
 #include "tiles_manifest_frame.hpp"
+#include "tiles_map_fixture.hpp"
 #include "tiles_product_fixture.hpp"
 #include "worlddata/tiles/product_read.hpp"
 
@@ -11,6 +12,7 @@
 #include <array>
 #include <bit>
 #include <cstdint>
+#include <deque>
 #include <memory>
 #include <optional>
 #include <ostream>
@@ -26,19 +28,11 @@ namespace {
 using namespace khaoz::worlddata;
 using namespace khaoz::worlddata::tiles;
 namespace test = khaoz::test;
-
-using flag_list = std::vector<std::uint16_t>;
-
-struct map_row {
-    region_coord region;
-    std::optional<flag_list> flags;
-};
-
-struct map_input {
-    std::vector<map_row> rows;
-    std::vector<region_coord> order;
-    std::int32_t planes;
-};
+using test::flag_list;
+using test::flat;
+using test::map_input;
+using test::map_row;
+using test::two_plane_map;
 
 struct map_result {
     khaoz_status status;
@@ -63,7 +57,6 @@ class map_document {
   public:
     map_document() { REQUIRE(acquire_document(owner_.token, writer_) == KHAOZ_OK); }
 
-    [[nodiscard]] khaoz_worldstore_token token() const noexcept { return owner_.token; }
     [[nodiscard]] registered_document& writer() const noexcept { return *writer_; }
     [[nodiscard]] const khaoz_tiles_publication_info& last() const noexcept { return last_; }
 
@@ -108,7 +101,7 @@ map_input read_patch(row_reader& input, std::int32_t planes) {
     for (auto count = input.word(); count != 0; --count) {
         const auto rx = integer(input), rz = integer(input);
         flag_list flags(static_cast<std::size_t>(planes) * plane_tiles);
-        for (auto reads = input.word(); reads != 0; --reads) {
+        for (auto writes = input.word(); writes != 0; --writes) {
             const auto index = input.word();
             flags.at(index) = static_cast<std::uint16_t>(input.word());
         }
@@ -135,29 +128,46 @@ void replay_map(const tile_command& step, row_sink& sink) {
     }
     // Every version is read after the last publication, so an earlier read has to survive the later ones.
     map_document map;
+    test::exported_map exported;
     std::vector<std::shared_ptr<const version>> published;
+    std::deque<test::product_publication> leased;
     while (!input.remaining().empty()) {
-        const auto next = map.publish(read_patch(input, planes));
+        const auto patch = read_patch(input, planes);
+        const auto next = map.publish(patch);
         REQUIRE_FALSE(admit_map(*next.snapshot, next.context).reason);
         published.push_back(next.snapshot);
+        exported.publish(patch);
+        leased.emplace_back(exported.token(), exported.last());
     }
 
-    manifest_frame rows;
-    for (const auto& snapshot : published) {
-        const auto view = map_view(*snapshot);
-        for (const auto tile : reads) {
-            rows.present_row(1, view.flags(region_of(tile.x, tile.z)) != nullptr);
-            rows.number(2, field_type::u16, std::optional(flags_at(view, tile)));
-        }
+    const auto add_order = [&](manifest_frame& rows, const auto& order) {
         if (operation != 2)
-            continue;
-        rows.number(3, field_type::u32, std::optional(static_cast<std::uint32_t>(view.order.size())));
-        for (const auto region : view.order) {
+            return;
+        rows.number(3, field_type::u32, std::optional(static_cast<std::uint32_t>(order.size())));
+        for (const auto region : order) {
             rows.signed_word(4, region.rx);
             rows.signed_word(5, region.rz);
         }
+    };
+    manifest_frame stored, copied;
+    for (const auto& snapshot : published) {
+        const auto view = map_view(*snapshot);
+        for (const auto tile : reads) {
+            stored.present_row(1, view.flags(region_of(tile.x, tile.z)) != nullptr);
+            stored.number(2, field_type::u16, std::optional(flags_at(view, tile)));
+        }
+        add_order(stored, view.order);
     }
-    sink.append(step, rows.encode(step.input.step));
+    for (const auto& publication : leased) {
+        const auto copy = test::copy_map(publication.lease.token, publication.context);
+        for (const auto tile : reads) {
+            copied.present_row(1, copy.stores(region_of(tile.x, tile.z)));
+            copied.number(2, field_type::u16, std::optional(copy.at(tile)));
+        }
+        add_order(copied, copy.keys);
+    }
+    compare_frame(step.expected, copied.encode(step.input.step));
+    sink.append(step, stored.encode(step.input.step));
 }
 
 } // namespace khaoz::worlddata::tiles::trace
@@ -165,26 +175,6 @@ void replay_map(const tile_command& step, row_sink& sink) {
 namespace {
 
 constexpr region_coord east{3, 0}, north_west{-1, 2}, origin{0, 0}, added{-7, -7};
-
-struct raw_flag {
-    std::size_t index;
-    std::uint16_t bits;
-};
-
-flag_list flat(std::size_t planes, const std::vector<raw_flag>& set = {}) {
-    flag_list flags(planes * plane_tiles);
-    for (const auto& [index, bits] : set)
-        flags.at(index) = bits;
-    return flags;
-}
-
-map_input two_plane_map() {
-    return {{{east, flat(2, {{0, 2}, {4095, 0x4000}})},
-             {north_west, flat(2, {{4096 + 2 * 64 + 5, 0xffff}})},
-             {origin, flat(2, {{64, 8}, {8191, 0x8000}})}},
-            {east, north_west, origin},
-            2};
-}
 
 void check_map(const version& snapshot, const map_input& expected) {
     const auto view = map_view(snapshot);
@@ -341,19 +331,6 @@ TEST_CASE("AMapPatchNeedsItsOwnFamilyOwnerAndCurrentGeneration" * doctest::test_
     const auto current = map.publish(edited);
     CHECK(reason(writer, writer.lineage, stale) == KHAOZ_TILES_STALE_BASE);
     CHECK(reason(writer, writer.lineage, {}) == KHAOZ_TILES_STALE_BASE);
-
-    khaoz_tiles_patch_desc desc{};
-    desc.byte_size = static_cast<std::uint32_t>(sizeof(desc));
-    desc.abi_version = KHAOZ_NATIVE_ABI_VERSION;
-    desc.tag = static_cast<std::uint8_t>(KHAOZ_TILES_TRUSTED_LIVE);
-    desc.lineage = map.last().lineage;
-    desc.expected_base = map.last().generation;
-    khaoz_tiles_publication_info info{};
-    khaoz_tiles_refusal refusal{};
-    REQUIRE(khaoz_tiles_apply_patch(map.token(), &desc, &info, &refusal) == KHAOZ_OK);
-    CHECK(refusal.present == 1);
-    CHECK(refusal.reason == KHAOZ_TILES_WRONG_FAMILY);
-    CHECK(writer.data.lease_current()->generation() == current.snapshot->generation());
     check_map(*current.snapshot, edited);
     check_map(*first.snapshot, input);
     check_map(*foreign.snapshot, input);
@@ -381,6 +358,30 @@ TEST_CASE("AMapPatchPublishesOnlyWhatChanged" * doctest::test_suite("tiles_map")
     CHECK((changes.back().key == tile_key(map_kind)));
     CHECK(flags_at(map_view(*removed.snapshot), {3 * 64 + 1, 1, 0}) == blocked_flags);
     CHECK(flags_at(map_view(*reordered.snapshot), {3 * 64 + 1, 1, 0}) == 0);
+}
+
+TEST_CASE("AMapCopyIsSizedOnlyWhenBothCountsFitThirtyTwoBits" * doctest::test_suite("tiles_map")) {
+    struct sized {
+        std::uint64_t regions;
+        std::int32_t planes;
+        std::optional<map_copy_sizes> expected;
+    };
+    // The last two wrap to zero flags in 64 bits when nothing stops them first.
+    const std::array cases{sized{0, 2147483647, map_copy_sizes{0, 0}},
+                           sized{3, 2, map_copy_sizes{3, 24576}},
+                           sized{1048575, 1, map_copy_sizes{1048575, 4294963200}},
+                           sized{1048576, 1, std::nullopt},
+                           sized{1, 1048575, map_copy_sizes{1, 4294963200}},
+                           sized{1, 1048576, std::nullopt},
+                           sized{262143, 4, map_copy_sizes{262143, 4294950912}},
+                           sized{262144, 4, std::nullopt},
+                           sized{67108864, 67108864, std::nullopt},
+                           sized{17179869184, 1073741824, std::nullopt}};
+    for (const auto& map : cases) {
+        CAPTURE(map.regions);
+        CAPTURE(map.planes);
+        CHECK((copy_sizes(map.regions, map.planes) == map.expected));
+    }
 }
 
 TEST_CASE("AFailureWhileDraftingAMapLeavesNothingToPublish" * doctest::test_suite("tiles_map")) {

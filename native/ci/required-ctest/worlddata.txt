@@ -30,4 +30,5 @@ worlddata.TilesCoordinates
 worlddata.TilesProductRead
 worlddata.TilesLattice
 worlddata.TilesMap
+worlddata.TilesMapAbi
 worlddata.TilesTrace

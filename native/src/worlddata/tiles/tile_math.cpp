@@ -8,7 +8,6 @@
 
 namespace khaoz::worlddata::tiles {
 
-// NOLINTBEGIN(bugprone-easily-swappable-parameters): Operands keep the managed TileCoords and TileWorldSpace order.
 namespace {
 
 constexpr std::int32_t region_size = 64;
@@ -75,6 +74,7 @@ wide65 square_sum(std::int64_t dx, std::int64_t dz) noexcept {
     return {sum, static_cast<std::uint8_t>(sum < square)};
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): Keeps width before height, as in TileRect.
 wide65 area(std::uint64_t width, std::uint64_t height) noexcept {
     constexpr std::uint64_t low_limb = 0xffffffffU;
     const auto width_high = width >> 32U, height_high = height >> 32U;
@@ -93,6 +93,5 @@ double world_to_tile_x(const fp::FpScope&, double world_x, float tile_size) noex
 double world_to_tile_z(const fp::FpScope&, double world_z, float tile_size) noexcept {
     return -world_z / double{tile_size};
 }
-// NOLINTEND(bugprone-easily-swappable-parameters)
 
 } // namespace khaoz::worlddata::tiles

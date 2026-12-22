@@ -1600,22 +1600,23 @@ from the list, the inventory and both streams together still fails, because the 
 | `phase` | `control`, `before` or `after`. The two rows of a pair are adjacent, share the segment and operation, and use an id that no other pair has. |
 
 A product entry in the inventory repeats `operation`, `case`, `pair` and `phase` from its record. The
-generator copies them from the list and stops when the list and the oracle's cases name different steps. Its
-executing sides are `managed` and `native-` followed by the lowercase family name. No digest covers product
-entries, so an entry that carries `nativeInput`, `liveCanonical` or `liveInput` is refused. The first segment
-of a family also adds the opcode to the active list in each language.
+generator copies them from the list and stops when the list and the oracle's cases name different steps. The
+native replay checks the operation name against the payload, while case, pair and phase names rest on review of
+the list. Its executing sides are `managed` and `native-` followed by the lowercase family name. No digest
+covers product entries, so an entry that carries `nativeInput`, `liveCanonical` or `liveInput` is refused. The
+first segment of a family also adds the opcode to the active list in each language.
 
 Steps 14001 to 14014 replay the [tile coordinate arithmetic](src/worlddata/tiles/tile_math.hpp). It has no C
-export, so the native side calls the C++ functions and the managed side calls the shipping `TileCoords` and
-`TileWorldSpace` conversions, with `BigInteger` for the wide values. Regions floor, tile offsets and region
-origins wrap, and a rectangle whose origin, size or far edge leaves the signed 32-bit range is refused. A
-float converts to an integer as in C#: toward zero, saturating, with NaN as zero. Squared distances and
-inclusive rectangle areas can pass 2^64, so `wide65` keeps one carry bit and compares it before the low 64
-bits. It is exact for differences up to 2^32 - 1 and extents up to 2^32.
+export, so the native side calls the C++ functions and the managed side calls the shipping `TileCoord`,
+`RegionCoord`, `TileRect` and `TileWorldSpace` conversions, with `BigInteger` for the wide values. Regions
+floor, tile offsets and region origins wrap, and a rectangle whose origin, size or far edge leaves the signed
+32-bit range is refused. A float converts to an integer as in C#: toward zero, saturating, with NaN as zero.
+Squared distances and inclusive rectangle areas can pass 2^64, so `wide65` keeps one carry bit and compares it
+before the low 64 bits. It is exact for differences up to 2^32 - 1 and extents up to 2^32.
 
-A Coordinates payload is a u32 operation followed by 32-bit operands. A command can repeat the operand group,
-and each group adds its fields to the result in order. The native replay also compares the operation number
-with the name in the inventory entry.
+A Coordinates payload is a u32 operation followed by 32-bit operands. Operations 2 to 5 can repeat the operand
+group, and each group adds its fields to the result in order. Operations 1 and 6 take one group. The native
+replay also compares the operation number with the name in the inventory entry.
 
 | Operation | Operands of one group | Result fields |
 | --- | --- | --- |

@@ -162,6 +162,7 @@ TEST_CASE("TileWorld floors, wraps and edges agree with 64-bit arithmetic at eve
             CHECK(checked_rect(0, a, 1, b).has_value() == fits(a + b));
         }
     }
+    CHECK(checked_rect(-65, 64, 63, 1) == tile_rect{-65, 64, 63, 1});
     CHECK_FALSE(checked_rect(least - 1, 0, 1, 1).has_value());
     CHECK_FALSE(checked_rect(0, 0, -1, most + 1).has_value());
 }

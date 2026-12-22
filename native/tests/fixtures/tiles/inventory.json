@@ -5488,7 +5488,7 @@
       "step": 14001,
       "opcode": 15,
       "operation": "region-of",
-      "case": "minus-65",
+      "case": "minus-65-plus-64",
       "pair": "-",
       "phase": "control",
       "executingSides": [
@@ -5502,7 +5502,7 @@
       "step": 14002,
       "opcode": 15,
       "operation": "region-of",
-      "case": "minus-64",
+      "case": "minus-64-plus-63",
       "pair": "-",
       "phase": "control",
       "executingSides": [
@@ -5516,7 +5516,7 @@
       "step": 14003,
       "opcode": 15,
       "operation": "region-of",
-      "case": "minus-1",
+      "case": "minus-1-zero",
       "pair": "-",
       "phase": "control",
       "executingSides": [
@@ -5530,7 +5530,7 @@
       "step": 14004,
       "opcode": 15,
       "operation": "region-of",
-      "case": "zero",
+      "case": "zero-minus-1",
       "pair": "-",
       "phase": "control",
       "executingSides": [
@@ -5544,7 +5544,7 @@
       "step": 14005,
       "opcode": 15,
       "operation": "region-of",
-      "case": "plus-63",
+      "case": "plus-63-minus-64",
       "pair": "-",
       "phase": "control",
       "executingSides": [
@@ -5558,7 +5558,7 @@
       "step": 14006,
       "opcode": 15,
       "operation": "region-of",
-      "case": "plus-64",
+      "case": "plus-64-minus-65",
       "pair": "-",
       "phase": "control",
       "executingSides": [
@@ -5614,7 +5614,7 @@
       "step": 14010,
       "opcode": 15,
       "operation": "tile-space",
-      "case": "negative-zero",
+      "case": "signed-zero-rounding-overflow",
       "pair": "-",
       "phase": "control",
       "executingSides": [
@@ -5642,7 +5642,7 @@
       "step": 14012,
       "opcode": 15,
       "operation": "square-sum",
-      "case": "maximal",
+      "case": "maximal-and-carry-edges",
       "pair": "-",
       "phase": "control",
       "executingSides": [

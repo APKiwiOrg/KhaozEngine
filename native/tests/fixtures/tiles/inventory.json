@@ -6926,7 +6926,7 @@
       "step": 17001,
       "opcode": 18,
       "operation": "find-path",
-      "case": "start-on-its-goal-with-other-planes-on-both-at-size-0-then-on-an-absent-tile-and-plane-two-east-on-plane-1-past-a-block-on-plane-0-two-east-out-of-a-blocked-start-three-east-beside-a-blocked-tile-at-size-1-then-detoured-at-size-2-then-one-east-at-size-0-and-from-an-absent-tile-at-size-minus-1",
+      "case": "start-on-its-goal-with-other-planes-on-both-at-size-0-then-on-an-absent-tile-and-plane-at-size-1-two-east-on-plane-1-past-a-block-on-plane-0-two-east-out-of-a-blocked-start-and-three-east-past-a-blocked-tile-north-of-the-line-all-three-at-size-1-then-the-last-detoured-at-size-2-then-one-east-at-size-0-and-from-an-absent-tile-at-size-minus-1",
       "pair": "-",
       "phase": "control",
       "executingSides": [
@@ -6940,7 +6940,7 @@
       "step": 17002,
       "opcode": 18,
       "operation": "find-path-to-any",
-      "case": "start-second-with-another-plane-and-third-after-its-east-neighbour-at-sizes-1-and-0-a-blocked-start-after-a-goal-outside-the-window-at-size-minus-1-an-absent-start-alone-then-size-0-with-only-the-east-neighbour-and-with-only-a-goal-outside-the-window",
+      "case": "start-second-with-another-plane-and-third-after-its-east-neighbour-at-sizes-1-and-0-a-blocked-start-after-a-goal-outside-the-window-at-size-minus-1-an-absent-start-alone-at-size-1-then-at-size-0-only-the-east-neighbour-and-only-a-goal-outside-the-window",
       "pair": "-",
       "phase": "control",
       "executingSides": [
@@ -6968,7 +6968,7 @@
       "step": 17004,
       "opcode": 18,
       "operation": "find-path",
-      "case": "blocked-goal-three-east-with-one-shorter-walk-among-its-four-nearest-tiles-blocked-goal-southwest-with-equal-walks-to-the-tiles-south-and-west-of-the-start-a-start-walled-on-all-sides-a-goal-northeast-of-the-window-and-one-at-the-lowest-x-and-highest-z-a-one-tile-gap-passed-at-size-1-and-closed-at-size-2-then-a-start-on-an-absent-tile",
+      "case": "blocked-goal-three-east-with-one-shorter-walk-among-its-four-nearest-tiles-blocked-goal-southwest-with-equal-walks-to-the-tiles-south-and-west-of-the-start-two-east-of-a-start-walled-on-all-sides-a-goal-east-of-the-window-level-with-its-north-row-and-one-at-the-lowest-x-and-highest-z-three-east-through-a-one-tile-gap-at-size-1-and-closed-at-size-2-then-one-east-of-a-start-on-an-absent-tile",
       "pair": "-",
       "phase": "control",
       "executingSides": [
@@ -6982,7 +6982,7 @@
       "step": 17005,
       "opcode": 18,
       "operation": "find-path-to-any",
-      "case": "blocked-goal-alone-then-before-one-outside-the-window-and-one-reached-goals-at-both-signed-limits-and-one-tile-past-the-window-a-start-walled-on-all-sides-a-one-tile-gap-passed-at-size-1-and-closed-at-size-2-then-a-start-on-an-absent-tile",
+      "case": "blocked-goal-three-east-alone-then-before-one-outside-the-window-and-one-reached-four-east-goals-at-both-signed-limits-and-one-tile-past-the-window-one-east-of-a-start-walled-on-all-sides-three-east-through-a-one-tile-gap-at-size-1-and-closed-at-size-2-then-one-east-of-a-start-on-an-absent-tile-with-one-blocked-tile-outside-every-window",
       "pair": "-",
       "phase": "control",
       "executingSides": [
@@ -6996,7 +6996,7 @@
       "step": 17006,
       "opcode": 18,
       "operation": "find-path",
-      "case": "nine-tiles-at-the-lowest-corner-with-squared-distances-on-both-sides-of-2-to-the-64-nine-at-the-highest-corner-with-the-same-then-the-lowest-corner-from-a-goal-at-the-highest-with-all-nine-past-it",
+      "case": "nine-tiles-of-the-lowest-window-with-a-goal-at-the-highest-x-150000-north-and-squared-distances-on-both-sides-of-2-to-the-64-nine-of-the-highest-window-with-a-goal-at-the-lowest-x-150000-south-and-the-same-then-the-lowest-window-with-a-goal-at-the-highest-x-and-z-and-all-nine-past-it",
       "pair": "-",
       "phase": "control",
       "executingSides": [
@@ -7010,7 +7010,7 @@
       "step": 17007,
       "opcode": 18,
       "operation": "find-path-to-any",
-      "case": "open-east-before-west-northeast-before-west-east-and-west-around-a-nearer-north-east-twice-before-west-and-a-farther-east-before-west-twice-with-another-plane-on-the-goal-three-east",
+      "case": "open-three-east-before-three-west-one-northeast-before-one-west-three-east-and-three-west-around-two-north-three-east-twice-before-three-west-and-five-east-before-three-west-twice-with-another-plane-on-every-goal-three-east",
       "pair": "goal-order-reversal",
       "phase": "before",
       "executingSides": [
@@ -7024,7 +7024,7 @@
       "step": 17008,
       "opcode": 18,
       "operation": "find-path-to-any",
-      "case": "open-west-before-east-west-before-northeast-west-and-east-around-a-nearer-north-west-before-east-twice-and-west-twice-before-a-farther-east-with-another-plane-on-the-goal-three-east",
+      "case": "open-three-west-before-three-east-one-west-before-one-northeast-three-west-and-three-east-around-two-north-three-west-before-three-east-twice-and-three-west-twice-before-five-east-with-another-plane-on-every-goal-three-east",
       "pair": "goal-order-reversal",
       "phase": "after",
       "executingSides": [
@@ -7038,7 +7038,7 @@
       "step": 17009,
       "opcode": 18,
       "operation": "find-path",
-      "case": "open-three-east-at-sizes-1-and-2-and-three-north",
+      "case": "open-three-east-at-sizes-1-and-2-and-three-north-at-size-1",
       "pair": "direct-step-wall",
       "phase": "before",
       "executingSides": [
@@ -7052,7 +7052,7 @@
       "step": 17010,
       "opcode": 18,
       "operation": "find-path",
-      "case": "open-three-east-at-sizes-1-and-2-and-three-north-then-east-detoured-at-both-sizes-around-a-west-wall-on-three-tiles-and-north-still-direct",
+      "case": "open-three-east-at-sizes-1-and-2-and-three-north-at-size-1-then-east-detoured-at-both-sizes-around-a-west-wall-on-three-tiles-two-east-and-north-still-direct",
       "pair": "direct-step-wall",
       "phase": "after",
       "executingSides": [

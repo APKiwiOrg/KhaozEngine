@@ -713,6 +713,7 @@ REQUIRED = {
 COCOA_TESTS = {
     "gpu.Abi.CocoaMetalAdmissionRequiresTheProcessMainThread",
     "gpu.Abi.CocoaCustodyPreservesHostMetalLayers",
+    "gpu.Abi.CocoaCustodyReplacesAppKitsLayerAndReturnsTheView",
     "gpu.Abi.CocoaCustodyRetiresOnlyItsAttachmentBeforeReturningTheHost",
     "gpu.Abi.CocoaCustodyCanRecreateAfterAnAttachmentRefusal",
     "gpu.Abi.CocoaAdmissionRequiresReversibleLayerAttachment",

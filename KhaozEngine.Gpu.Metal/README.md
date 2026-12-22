@@ -110,9 +110,12 @@ With the C++ candidate explicitly registered, `GpuDeviceContext.CreateForWindow`
 borrowed `GpuWindowHandle(GpuWindowKind.Cocoa, nsWindow)` with a zero display handle. Create the
 context, request resizes in backing pixels, and dispose it on AppKit main. The caller keeps the
 `NSWindow` and its content view alive through disposal and any retry. The device retains a
-compatible existing `CAMetalLayer` and leaves it installed. If the view has no backing layer,
-the device installs its own and restores the prior attachment on close. An incompatible existing
-layer, missing view or wrong calling thread reports its own `MetalBackendCreationRefusal`.
+compatible existing `CAMetalLayer` and leaves it installed. If the view has no backing layer, or
+only the one AppKit made for it, the device installs its own. The window can therefore process
+events before the first open and between a close and a reopen. Close restores the view's layer
+settings and AppKit makes its layer again, without properties the host had set on the earlier one.
+Any other layer the host supplied, a missing view or a wrong calling thread reports its own
+`MetalBackendCreationRefusal`.
 Concurrent opens of the same presentation target report `PresentationTargetInUse`. This route
 also serves a Silk `AppWindow` when the candidate is selected. Stock registration selects the
 Objective-C provider.

@@ -61,6 +61,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   An internal command-list hook restores managed scissor handling after native GPU recording on that list.
 - The explicitly selected C++ Metal candidate opens borrowed Cocoa windows through the public GPU
   provider and stock Silk `AppWindow`, with backing-pixel resize and retryable drawable retirement at close.
+  A borrowed window can process events before the first open and between a close and a reopen.
   Game and tool registration continues to select Objective-C Metal.
 - **Breaking.** Removed the unused `MetalCandidateOperationUnsupportedException` and its
   `MetalCandidateOperationRefusal` enum after the headless operations gained implementations.

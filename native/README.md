@@ -329,11 +329,21 @@ failure. Providers clean up unpublished work. Only success transfers the resourc
 
 The C++ Metal candidate admits Cocoa attachments on the AppKit main thread. A foreign caller
 supplies a live `NSWindow` and permits reversible attachment to its content view. An existing
-`CAMetalLayer` is retained. The candidate installs its own layer only when the view has no backing
-layer. A view that refuses installation or has an incompatible backing layer reports
-`KHAOZ_GPU_REASON_WINDOW_COCOA_LAYER_UNAVAILABLE`. Admission-only requests check that the view
-restores its previous hosting state before returning the lease. The refusal identifies the
-failing Cocoa operation when a setter declines the change. A missing content view reports
+`CAMetalLayer` is retained. The candidate installs its own layer when the view has no backing
+layer or only the one AppKit made for it. AppKit makes that layer when the host turns `wantsLayer`
+on, and also with `wantsLayer` off once the window has processed events. Close restores
+`wantsLayer` and `layerContentsRedrawPolicy` and AppKit makes a new layer, at once when
+`wantsLayer` is on and otherwise at its next display pass. Properties the host had set on the
+earlier AppKit layer, such as a background color, do not carry over.
+A layer the host supplied is refused and left untouched. That covers an assigned layer that is not
+a `CAMetalLayer`, a view class that overrides `makeBackingLayer` and an AppKit layer to which the
+host added a sublayer or mask. The view being the layer's delegate is no evidence that AppKit made
+it, because a host can set the same delegate. An `NSVisualEffectView` content view that already has
+its layer is refused too, because its material layers look like host sublayers. These views, and a
+view that refuses installation, report `KHAOZ_GPU_REASON_WINDOW_COCOA_LAYER_UNAVAILABLE`.
+Admission-only requests check that the view restores its previous hosting state before returning the
+lease. The refusal identifies the failing Cocoa operation when a setter declines the change. A
+missing content view reports
 `KHAOZ_GPU_REASON_WINDOW_COCOA_VIEW_MISSING`. The private target can also lend a provider-owned
 `CAMetalLayer`, which stays with the provider. Platform-owned windows must use their platform lease.
 An admission-only call returns a zero device token after returning the lease. An explicit Metal

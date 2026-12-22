@@ -178,7 +178,8 @@ if(BUILD_TESTING)
 
         khaoz_add_doctest(gpu.Abi.CocoaMetalAdmissionRequiresTheProcessMainThread 1
             --case-sensitive=true --test-suite=GpuWindowedContract --test-case=CocoaMetalAdmissionRequiresTheProcessMainThread)
-        foreach(case CocoaCustodyPreservesHostMetalLayers CocoaCustodyRetiresOnlyItsAttachmentBeforeReturningTheHost
+        foreach(case CocoaCustodyPreservesHostMetalLayers CocoaCustodyReplacesAppKitsLayerAndReturnsTheView
+            CocoaCustodyRetiresOnlyItsAttachmentBeforeReturningTheHost
             CocoaCustodyCanRecreateAfterAnAttachmentRefusal CocoaAdmissionRequiresReversibleLayerAttachment
             CocoaWindowedExportAdmitsLiveWindowsAndReportsTypedRefusals
             CocoaWindowedExportCreatesAndRecreatesADeviceOnTheSameHost

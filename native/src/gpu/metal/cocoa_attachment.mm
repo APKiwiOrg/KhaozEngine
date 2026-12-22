@@ -28,6 +28,24 @@ bool is_kind(__unsafe_unretained id object, Class expected) {
                        operation);
 }
 
+bool belongs_to_appkit(Class type) {
+    return [NSBundle bundleForClass:type] == [NSBundle bundleForClass:[NSView class]];
+}
+
+// A host layer can also have the view as its delegate, so only AppKit's private layer class proves AppKit made it.
+bool is_appkit_layer(NSView* view, CALayer* layer) {
+    const auto factory = @selector(makeBackingLayer);
+    if (layer == nil || !belongs_to_appkit(object_getClass(layer)) || layer.delegate != (id<CALayerDelegate>)view ||
+        layer.mask != nil || [view methodForSelector:factory] != [NSView instanceMethodForSelector:factory])
+        return false;
+    NSArray* subview_layers = [view.subviews valueForKey:@"layer"];
+    for (CALayer* child in layer.sublayers) {
+        if (!belongs_to_appkit(object_getClass(child)) && ![subview_layers containsObject:child])
+            return false;
+    }
+    return true;
+}
+
 char presentation_custody_key;
 
 void claim_presentation(void*& custody, id target) {
@@ -133,7 +151,7 @@ cocoa_attachment::cocoa_attachment(std::unique_ptr<gpu::window_lease> lease) : c
                                "The Cocoa lease has no content view", cocoa, "cocoa_target");
         claim_presentation(view_, view);
         auto* existing = view.layer;
-        if (existing != nil) {
+        if (existing != nil && !is_appkit_layer(view, existing)) {
             if (!is_kind(existing, [CAMetalLayer class]))
                 refuse_layer("The Cocoa view already has an incompatible backing layer", "layer");
             claim_presentation(layer_, existing);
@@ -141,11 +159,12 @@ cocoa_attachment::cocoa_attachment(std::unique_ptr<gpu::window_lease> lease) : c
         }
 
         wanted_layer_ = view.wantsLayer;
+        redraw_policy_ = view.layerContentsRedrawPolicy;
         auto* layer = [CAMetalLayer new];
         if (layer == nil)
             refuse_layer("The Cocoa view could not allocate a CAMetalLayer", "CAMetalLayer.new");
         claim_presentation(layer_, layer);
-        installed_ = true;
+        installed_ = hosting_restore_pending_ = true;
         try {
             // AppKit requires the layer before wantsLayer when the view hosts a caller-supplied layer.
             view.layer = layer;
@@ -158,6 +177,7 @@ cocoa_attachment::cocoa_attachment(std::unique_ptr<gpu::window_lease> lease) : c
             restore_host();
             throw;
         }
+        hosting_restore_pending_ = false;
     }
 }
 
@@ -183,34 +203,40 @@ const char* cocoa_attachment::rollback_operation(bool allow_replacement) noexcep
     @autoreleasepool {
         auto* view = (__bridge NSView*)view_;
         auto* layer = (__bridge CAMetalLayer*)layer_;
-        const auto relinquish = [&](CALayer* current) -> const char* {
-            if (!allow_replacement && current != nil)
+        const auto host_layer = [&]() -> CALayer* {
+            auto* current = view.layer;
+            return is_appkit_layer(view, current) ? nil : current;
+        };
+        const auto relinquish = [&](CALayer* replacement) -> const char* {
+            if (!allow_replacement && replacement != nil)
                 return "setLayer:";
+            // AppKit turns redrawing off for a view that is given a layer, and rebuilding its own leaves it off.
+            if (replacement == nil && view.layerContentsRedrawPolicy != redraw_policy_)
+                view.layerContentsRedrawPolicy = static_cast<NSViewLayerContentsRedrawPolicy>(redraw_policy_);
             installed_ = false;
             return nullptr;
         };
-        auto* current = view.layer;
+        auto* current = host_layer();
         if (current != layer && !(current == nil && hosting_restore_pending_))
             return relinquish(current);
-        if (view.wantsLayer != wanted_layer_) {
+        if (view.wantsLayer != wanted_layer_)
             view.wantsLayer = wanted_layer_;
-            current = view.layer;
-            if (current != nil && current != layer)
-                return relinquish(current);
-        }
-        if (current == layer) {
+        if (view.layer == layer)
             view.layer = nil;
-            current = view.layer;
-            if (current == layer)
-                return "setLayer:";
-            if (current != nil)
-                return relinquish(current);
+        if (wanted_layer_ && view.layer == nil) {
+            // AppKit makes the layer at once only when wantsLayer turns on.
+            view.wantsLayer = NO;
+            view.wantsLayer = YES;
         }
+        current = host_layer();
+        if (current == layer)
+            return "setLayer:";
+        if (current != nil)
+            return relinquish(current);
         hosting_restore_pending_ = view.wantsLayer != wanted_layer_;
         if (hosting_restore_pending_)
             return "setWantsLayer:";
-        installed_ = false;
-        return nullptr;
+        return relinquish(nil);
     }
 }
 

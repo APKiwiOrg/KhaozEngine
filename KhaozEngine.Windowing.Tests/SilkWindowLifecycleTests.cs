@@ -277,6 +277,9 @@ public sealed class SilkWindowLifecycleTests
 
         host.Monitor = CallbackProxy.Create<IMonitor>((_, _) => new Rectangle<int>(-1920, 40, 1920, 1080));
         Assert.Equal((-1920, 40, 1920, 1080), window.AttachedMonitorBounds);
+
+        host.Monitor = CallbackProxy.Create<IMonitor>((_, _) => new Rectangle<int>(-1920, 40, 0, 0));
+        Assert.Equal((-1920, 40, 0, 0), window.AttachedMonitorBounds);
     }
 
     sealed class Host : IGpuDevice, IGpuCloseDrain

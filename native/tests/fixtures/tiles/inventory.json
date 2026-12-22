@@ -5857,7 +5857,7 @@
       "step": 14109,
       "opcode": 15,
       "operation": "read-corner",
-      "case": "both-modes-past-a-short-height-prefix-its-lift-and-its-west-edge",
+      "case": "both-modes-past-a-short-height-prefix-its-lift-and-through-the-west-step",
       "pair": "-",
       "phase": "control",
       "executingSides": [

@@ -716,7 +716,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_identity(khaoz_worldstore_tok
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_corner(
     khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, khaoz_tiles_tile_coord tile, uint8_t mode,
     khaoz_tiles_corner_result* result, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
-/* Interpolates four legacy corners, so an admitted read on a valid plane always finds a height. */
+/* Interpolates four legacy corners. A corner that fails leaves an outcome and no height. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_sample_bilinear(
     khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_height_request* request,
     khaoz_tiles_height_result* result, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);

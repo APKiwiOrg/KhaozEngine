@@ -267,10 +267,11 @@ TEST_SUITE("tiles_lattice") {
                 if (tried.clears.at(i))
                     std::memset(wanted.data() + tried.outputs.at(i), 0, sizes.at(i));
             CHECK(target.run(world.lease.token, data, tried.outputs) == expected);
-            if (expected == KHAOZ_OK)
+            if (expected == KHAOZ_OK) {
                 CHECK(std::memcmp(data.data() + call::result, wanted.data() + call::result, sizes[0]) != 0);
-            else
-                CHECK(data == wanted);
+                std::memcpy(wanted.data() + call::result, data.data() + call::result, sizes[0]);
+            }
+            CHECK(data == wanted);
         };
         for (const bool corner : {true, false}) {
             const call target{corner};

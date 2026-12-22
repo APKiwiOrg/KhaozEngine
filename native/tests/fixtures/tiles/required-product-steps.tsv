@@ -22,7 +22,7 @@ opcode	segment	step	operation	case	pair	phase
 15	14100	14106	read-corner	both-modes-implicit-and-explicit-zero-with-derived-lifts-and-a-miss	-	control
 15	14100	14107	read-corner	both-modes-plane-height-ties-saturation-and-wrap	-	control
 15	14100	14108	read-corner	both-modes-inside-a-short-height-prefix-and-its-lift	-	control
-15	14100	14109	read-corner	both-modes-past-a-short-height-prefix-its-lift-and-its-west-edge	-	control
+15	14100	14109	read-corner	both-modes-past-a-short-height-prefix-its-lift-and-through-the-west-step	-	control
 15	14100	14110	read-corner	both-modes-planes-1-and-minus-1-at-plane-count-1	-	control
 15	14100	14111	read-corner	both-modes-planes-1-and-minus-1-held-at-plane-count-1-then-at-2	-	control
 15	14100	14112	read-corner	both-modes-zero-height-owner-resident	zero-owner-residency	before

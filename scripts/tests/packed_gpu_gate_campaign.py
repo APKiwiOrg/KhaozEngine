@@ -291,6 +291,7 @@ class Campaign:
             samples.golden(folder, self.stage(rid), self.feed_dir, frozen)
             uploads.append("windows-packed-vulkan-inputs")
             self.job(route, prefix+" / windows-packed-vulkan-goldens / Test: Windows packed Vulkan goldens",
+                     ["Test: packed golden host refuses substituted assemblies"],
                      uploads=["windows-packed-vulkan-goldens"], runner=WINDOWS_RUNNER)
         else:
             for scope in VULKAN_SCOPES:

@@ -146,7 +146,8 @@ def distribution():
                       (f"gpu-packed-refusals-{rid}",), ("Test: isolated packed startup refusals",), RUNNERS[rid])
     yield from references(PACKED, "win-x64")
     yield Row(PACKED, "goldens", "desktop-packed / windows-goldens / windows-packed-vulkan-goldens / Test: Windows packed Vulkan goldens",
-              "win-x64", "paired", "strict", ("windows-packed-vulkan-goldens",), runner="windows-latest")
+              "win-x64", "paired", "strict", ("windows-packed-vulkan-goldens",),
+              ("Test: packed golden host refuses substituted assemblies",), "windows-latest")
     yield Row(PACKED, "showcase", "desktop-packed / showcase-packed-win-x64 / Test: Windows packed Showcase",
               "win-x64", "candidate", "sync", ("showcase-packed-win-x64", "showcase-packed-win-x64-evidence"),
               runner="windows-latest")

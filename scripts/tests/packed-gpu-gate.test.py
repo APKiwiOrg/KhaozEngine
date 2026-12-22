@@ -4,6 +4,7 @@ from copy import deepcopy
 import hashlib
 import json
 from pathlib import Path
+import re
 import runpy
 import shutil
 import sys
@@ -27,6 +28,13 @@ from vulkan_suite_lifecycle import EXPECTED_VALIDATION_ERROR
 SOURCE = dict(commit="a" * 40, tree="b" * 40, native_inputs="c" * 40)
 PACKAGE = dict(id="KhaozEngine.Native", version="1.0.0", sha256="d" * 64)
 IMAGE = dict(sha256="e" * 64, abi=1, rid="osx-arm64")
+
+
+class RosterTests(unittest.TestCase):
+    def test_every_required_step_is_named_in_a_workflow(self):
+        workflows = "\n".join(path.read_text() for path in (SCRIPTS.parent / ".github/workflows").glob("*.yml"))
+        named = {name.strip("'\"") for name in re.findall(r"^ +- name: (.+)$", workflows, re.M)}
+        self.assertEqual(set(), {step for row in required_rows() for step in row.steps} - named)
 
 
 class ReceiptTests(unittest.TestCase):
@@ -327,21 +335,23 @@ class ReceiptTests(unittest.TestCase):
                     refusal(self.root, name, identity)
                 self.assertEqual(reason, changed.exception.reason)
 
-    def test_linux_smokes_need_both_runtime_steps(self):
-        for rid in ("linux-x64", "linux-arm64"):
+    def test_a_green_job_cannot_replace_a_missing_or_skipped_step(self):
+        for key, step in (("product/smoke/linux-x64", "Test: native package JIT on headless Linux SDK"),
+                          ("product/smoke/linux-arm64", "Test: native package JIT on headless Linux SDK"),
+                          ("desktop-packed/goldens", "Test: packed golden host refuses substituted assemblies")):
+            row = next(row for row in self.rows if row.key == key)
             for state in ("missing", "skipped"):
-                with self.subTest(rid=rid, state=state):
+                with self.subTest(key=key, state=state):
                     self.runs = deepcopy(self.campaign.runs)
-                    job = next(j for j in self.runs["product"].jobs if j["name"] == f"Test: native-smoke-{rid}")
-                    step = "Test: native package JIT on headless Linux SDK"
+                    job = next(j for j in self.runs[row.route].jobs if j["name"] == row.job)
                     job["steps"] = [s for s in job["steps"] if s["name"] != step]
                     job["steps"].append(dict(name=step, status="completed", conclusion="success"))
-                    self.assertIn("product/smoke/"+rid, self.complete["rows"])
+                    self.assertIn(key, self.complete["rows"])
                     if state == "missing":
                         job["steps"].pop()
                     else:
                         job["steps"][-1]["conclusion"] = state
-                    self.refused("product/smoke/" + rid, "MISSING_STEP")
+                    self.refused(key, "MISSING_STEP")
 
     def test_close_requires_live_pending_and_matched_retired_drawables(self):
         for provider, mutations in (

@@ -1127,6 +1127,14 @@ rows to pass. `windows-packed-vulkan-goldens` retains the loader witness, packag
 identity, discovery, TRX and validation evidence. Its `packed-goldens.json` separates the
 golden verdict from matched non-required failures and approved differential skips.
 
+After the comparison the job runs
+[`packed-gpu-golden-provenance.test.py`](../scripts/tests/packed-gpu-golden-provenance.test.py) on that
+host. It gives the compiler, and then a second load context, a `KhaozEngine.Gpu.dll` from outside the
+qualified path. The compile check must refuse the first. The test process must refuse the second
+whether it loads before or after the identity check starts. The substitute is a copy of the packaged
+DLL, so a check that compares only hashes fails too. Gate 3 requires this step by name. The test needs
+a built host, so Product CI does not run it.
+
 Dispatch `legs=vulkan-headless-windows` separately for the full source suite, including the
 cross-backend guard and the sync leg.
 

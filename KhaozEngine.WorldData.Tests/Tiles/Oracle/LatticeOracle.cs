@@ -244,7 +244,7 @@ internal static class LatticeOracle
 
     private static float CornerHeight(World world, int x, int z, int plane) => CornerHeightCm(world, x, z, plane) * 0.01f;
 
-    private static float HeightAt(World world, float worldX, float worldZ, int plane)
+    internal static float HeightAt(World world, float worldX, float worldZ, int plane)
     {
         float tx = worldX / world.TileSize, tz = -worldZ / world.TileSize;
         int x0 = (int)MathF.Floor(tx), z0 = (int)MathF.Floor(tz);

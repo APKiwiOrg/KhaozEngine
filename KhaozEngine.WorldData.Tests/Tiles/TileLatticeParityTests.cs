@@ -104,7 +104,7 @@ public sealed unsafe class TileLatticeParityTests
         return rows;
     }
 
-    private static TileRow[]? Failure(khaoz_tiles_product_outcome outcome) =>
+    internal static TileRow[]? Failure(khaoz_tiles_product_outcome outcome) =>
         TileProductOutcome.Read(outcome).ToException() is { } error ? TileOutcomeRows.Failure(error) : null;
 
     private static TileRow[] CornerRows(khaoz_tiles_corner_result corner, bool strict)
@@ -183,7 +183,7 @@ public sealed unsafe class TileLatticeParityTests
     private static void Compare(in TileNativeRead read, TileWorldDocument live, float x, float z, int plane) =>
         Compare(read, live, x, z, plane, out _);
 
-    private static float? Compare(in TileNativeRead read, TileWorldDocument? live, float x, float z, int plane,
+    internal static float? Compare(in TileNativeRead read, TileWorldDocument? live, float x, float z, int plane,
         out khaoz_tiles_product_outcome outcome)
     {
         ulong lease = read.ProductLease(out var context);

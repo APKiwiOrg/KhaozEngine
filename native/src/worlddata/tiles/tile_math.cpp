@@ -66,6 +66,16 @@ std::int32_t truncate_i32(float value) noexcept {
     return static_cast<std::int32_t>(value);
 }
 
+float minimum_f32(float left, float right) noexcept {
+    if (std::isnan(left) || std::isnan(right))
+        return std::isnan(left) ? left : right;
+    if (left == right)
+        return std::signbit(left) ? left : right;
+    return left < right ? left : right;
+}
+
+float maximum_f32(float left, float right) noexcept { return -minimum_f32(-left, -right); }
+
 wide65 square_sum(std::int64_t dx, std::int64_t dz) noexcept {
     const auto x = magnitude(dx), z = magnitude(dz);
     const auto square = x * x, sum = square + z * z;

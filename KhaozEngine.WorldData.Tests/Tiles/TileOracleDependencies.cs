@@ -36,6 +36,7 @@ internal static class TileOracleDependencies
                 walker.Root(typeof(LatticeOracle).FullName!, null);
                 walker.Root(typeof(CellsOracle).FullName!, null);
                 walker.Root(typeof(MeshOracle).FullName!, null);
+                walker.Root(typeof(DrawnOracle).FullName!, null);
                 walker.Root(typeof(MapOracle).FullName!, null);
                 walker.Root(typeof(MovementOracle).FullName!, null);
                 walker.Root(typeof(TileOutcomeRows).FullName!, null);
@@ -223,6 +224,9 @@ internal static class TileOracleDependencies
                         return;
                     if (sourceType == typeof(MeshOracle).FullName && genericArguments.Length == 0 &&
                         (MeshCalls.Contains(target) || SharedDtoCalls.Contains(target)))
+                        return;
+                    if (sourceType == typeof(DrawnOracle).FullName && genericArguments.Length == 0 &&
+                        (DrawnCalls.Contains(target) || SharedDtoCalls.Contains(target)))
                         return;
                     if (sourceType == typeof(MapOracle).FullName && AllowedMapCall(target, genericArguments))
                         return;
@@ -532,6 +536,14 @@ internal static class TileOracleDependencies
     {
         "System.Collections:System.Collections.Generic.List`1::Add(KhaozEngine.Tests.WorldData.Tiles.Oracle.CellsOracle+Position)->System.Void",
         "System.Collections:System.Collections.Generic.List`1::ToArray()->KhaozEngine.Tests.WorldData.Tiles.Oracle.CellsOracle+Position[]",
+    };
+
+    private static readonly HashSet<string> DrawnCalls = new(StringComparer.Ordinal)
+    {
+        "System.Runtime:System.MathF::Floor(System.Single)->System.Single",
+        "System.Runtime:System.MathF::Min(System.Single,System.Single)->System.Single",
+        "System.Runtime:System.MathF::Max(System.Single,System.Single)->System.Single",
+        "System.Runtime:System.Math::Clamp(System.Single,System.Single,System.Single)->System.Single",
     };
 
     private static bool AllowedMapCall(string target, ImmutableArray<TypeName> arguments) => arguments.Length == 0

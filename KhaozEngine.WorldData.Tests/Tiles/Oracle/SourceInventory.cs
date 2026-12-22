@@ -123,6 +123,16 @@ internal static class SourceInventory
             "d543397c471ed32d2a808229ef35c4957b45d0526246b3b48409bfbd101186c0"),
     ];
 
+    internal static readonly Pin[] DrawnSources =
+    [
+        new("KhaozEngine.TileWorld/TileGroundHeight.cs", "761313fd4c217b3f914a76a010bd85806e49a3d4",
+            "7515c03aef19f88c9f722135b319546dbf84f6f081f4fbe0a58f42f4bc0bffe7"),
+        new("KhaozEngine.TileWorld/DrawnGroundTriangle.cs", "53f443e4f3dcd65da8d349cb389a74dbe6d469b3",
+            "63f9eaf2a7b33c98d4a60ce2a96ed76f341e9e19ab34fef5d913d1bddcf29e5d"),
+        new("KhaozEngine.TileWorld/DrawnGroundEvaluation.cs", "2e518f3b1baba8896e2030fe9eefbd304cb43230",
+            "c65336932513bf1a63bdba0835d1702f7466f620bfcedb825564d452128d5b9c"),
+    ];
+
     internal static readonly Pin[] CollisionSources =
     [
         new("KhaozEngine.TileWorld/TileCollisionMap.cs", "8cb3c5d61f24c97094e77957c9990456401f5547",
@@ -173,6 +183,7 @@ internal static class SourceInventory
         .. LatticeSources,
         .. CellSources,
         .. MeshSources,
+        .. DrawnSources,
         .. CollisionSources,
         .. MovementSources,
     ];

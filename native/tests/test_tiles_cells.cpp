@@ -3,6 +3,7 @@
 #include "common/fp_scope.hpp"
 #include "fp_test_environment.hpp"
 #include "tiles_format_replay.hpp"
+#include "tiles_ground_checks.hpp"
 #include "tiles_inventory.hpp"
 #include "tiles_manifest_frame.hpp"
 #include "tiles_outcome_rows.hpp"
@@ -12,7 +13,6 @@
 
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -110,22 +110,17 @@ using namespace khaoz::worlddata::tiles;
 using khaoz::worlddata::version;
 namespace test = khaoz::test;
 using test::all_zero;
+using test::raw_position;
+using test::tile_index;
 
 constexpr std::size_t tile_count = 4096;
 constexpr std::int32_t last_origin = std::numeric_limits<std::int32_t>::max() - 63;
 constexpr std::int32_t first_origin = std::numeric_limits<std::int32_t>::min();
 
-constexpr std::size_t tile_index(std::size_t x, std::size_t z) { return z * 64 + x; }
-
 region_block soil_region(region_coord coord) {
     auto body = test::empty_region(coord);
     body.planes.front().underlay.emplace(tile_count, std::uint16_t{9});
     return body;
-}
-
-using position_words = std::array<std::uint32_t, 3>;
-position_words raw_position(vec3 at) {
-    return {std::bit_cast<std::uint32_t>(at.x), std::bit_cast<std::uint32_t>(at.y), std::bit_cast<std::uint32_t>(at.z)};
 }
 
 /// Three label digits and the overlay flag.
@@ -311,11 +306,11 @@ TEST_SUITE("tiles_cells") {
             const auto point = static_cast<lattice_point>(label);
             CHECK(at(distant_tile, point, distant) == at(home_tile, point, home));
         }
-        CHECK(at(home_tile, lattice_point::Se, home) == raw_position({64.0F * 1.3F, 157.0F * 0.01F, -5.0F * 1.3F}));
+        CHECK(at(home_tile, lattice_point::Se, home) == raw_position(vec3{64.0F * 1.3F, 157.0F * 0.01F, -5.0F * 1.3F}));
         CHECK(at({64, 5, 0}, lattice_point::Sw, home) == at(home_tile, lattice_point::Se, home));
         CHECK(at({64, 5, 0}, lattice_point::Nw, home) == at(home_tile, lattice_point::Ne, home));
         CHECK(at({64, 5, 0}, lattice_point::MidW, home) == at(home_tile, lattice_point::MidE, home));
-        CHECK(at({0, 0, 0}, lattice_point::Sw, home) == raw_position({0.0F, 0.0F, -0.0F}));
+        CHECK(at({0, 0, 0}, lattice_point::Sw, home) == raw_position(vec3{0.0F, 0.0F, -0.0F}));
 
         std::array<ground_triangle, 4> triangles{};
         product_outcome outcome;

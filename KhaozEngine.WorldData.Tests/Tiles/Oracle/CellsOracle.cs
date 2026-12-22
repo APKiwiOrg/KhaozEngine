@@ -431,14 +431,14 @@ internal static class CellsOracle
     private static float SignedArea(Triangle t) =>
         (LocalX(t.B) - LocalX(t.A)) * (LocalZ(t.C) - LocalZ(t.A)) - (LocalX(t.C) - LocalX(t.A)) * (LocalZ(t.B) - LocalZ(t.A));
 
-    private static float LocalX(Point point) => point switch
+    internal static float LocalX(Point point) => point switch
     {
         Point.Se or Point.Ne or Point.MidE => 1f,
         Point.MidS or Point.MidN => 0.5f,
         _ => 0f,
     };
 
-    private static float LocalZ(Point point) => point switch
+    internal static float LocalZ(Point point) => point switch
     {
         Point.Nw or Point.Ne or Point.MidN => 1f,
         Point.MidE or Point.MidW => 0.5f,

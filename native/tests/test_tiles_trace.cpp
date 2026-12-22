@@ -15,6 +15,7 @@ void replay_coordinates(const tile_command& step, row_sink& sink);
 void replay_lattice(const tile_command& step, row_sink& sink);
 void replay_cells(const tile_command& step, row_sink& sink);
 void replay_mesh(const tile_command& step, row_sink& sink);
+void replay_drawn(const tile_command& step, row_sink& sink);
 void replay_map(const tile_command& step, row_sink& sink);
 void replay_movement(const tile_command& step, row_sink& sink);
 
@@ -63,6 +64,8 @@ void replay(const tile_command& step, row_sink& sink) {
         return replay_cells(step, sink);
     case 151:
         return replay_mesh(step, sink);
+    case 152:
+        return replay_drawn(step, sink);
     case 160:
         return replay_map(step, sink);
     case 161:

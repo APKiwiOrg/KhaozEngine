@@ -102,7 +102,7 @@ shipped in `KhaozEngine.Native` for [desktop qualification](../docs/CROSS-PLATFO
 The `desktop-packed` dispatch pins `metal-native` and calls `CandidateStartup.RegisterPinned()`
 before creating a device. The [Gate 3 receipt](../docs/CROSS-PLATFORM.md#gate-3-receipt) separates
 macOS 15 headless proof and macOS 26 Cocoa readback from physical display and retirement
-observations. Stock registration stays on Objective-C. Windows retains D3D11 through Gate 4.
+observations. Stock registration uses the Objective-C backend.
 
 ### Cocoa host ownership
 

@@ -1121,8 +1121,8 @@ with fewer domains cannot qualify the shipping candidate.
 #### Packed Windows Vulkan goldens
 
 The same `legs=desktop-packed` dispatch requires `windows-packed-vulkan-goldens` on
-`windows-latest`. It uses the single `qualified-desktop-feed` artifact and starts after the Windows
-S9 managed bake. The feed and bake stage must agree on the Product CI run and attempt, checkout,
+`windows-latest`. It uses the single `qualified-desktop-feed` artifact and starts after the managed
+golden bake on Windows. The feed and bake stage must agree on the Product CI run and attempt, checkout,
 native image and ABI. The bake builds the test shader fixtures once and passes them with its
 receipt in `windows-packed-vulkan-inputs`.
 
@@ -1135,8 +1135,8 @@ loaded native image path, hash and ABI.
 Only the Render tests, their test support projects and the qualification helper build from source.
 
 The managed control and C++ candidate run in separate processes under the same pinned lavapipe,
-loader, validation layer and 64-bit registry scope as S9. Both use the same golden selection as
-the managed bake, with its frozen grids and the existing comparison tolerance. The job compares
+loader, validation layer and 64-bit registry scope as the managed bake. Both use the same golden
+selection as that bake, with its frozen grids and the existing comparison tolerance. The job compares
 the case identities, outcomes and failure details to that bake and requires the selected roster
 rows to pass. `windows-packed-vulkan-goldens` retains the loader witness, package and native
 identity, discovery, TRX and validation evidence. Its `packed-goldens.json` separates the
@@ -1282,8 +1282,8 @@ and presentation outcomes, then checks the digest without loading a Windows deco
 ### Gate 3 receipt
 
 Gate 3 covers presentation and distribution. The API pin and the implementation selection
-are separate. The packed hosts register the C++ provider explicitly. Stock Vulkan and Metal
-registration stays in place and Windows keeps D3D11 as its default through Gate 4. Windows
+are separate. The packed hosts register the C++ provider explicitly. Stock registration uses the
+managed Vulkan and Objective-C Metal backends, and D3D11 is the Windows default. Windows
 hardware acceptance uses the [packaged Showcase](#packed-windows-showcase) separately.
 
 Freeze a clean branch commit and run a full Product CI workflow dispatch. Keep the

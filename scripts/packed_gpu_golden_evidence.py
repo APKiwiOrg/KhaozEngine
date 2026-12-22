@@ -12,7 +12,7 @@ from packed_gpu_golden_build import FIXTURES, write_json
 from vulkan_suite_attribution import skip_approvals
 from vulkan_suite_results import discoveries
 
-S9 = runpy.run_path(str(Path(__file__).with_name("vulkan-headless-evidence.py")))
+EVIDENCE = runpy.run_path(str(Path(__file__).with_name("vulkan-headless-evidence.py")))
 GOLDEN_RECEIPT = "packed-goldens.json"
 
 
@@ -64,8 +64,8 @@ def stage_inputs(shader_directory, source_suite, reference, stage, output):
     copyfile(source_suite, output / "suite.json")
     copyfile(stage, output / "stage.json")
     write_json(output / "inputs.json", {
-        "files": {name: S9["sha256"](output / name) for name in (*FIXTURES, "suite.json", "stage.json")},
-        "reference": S9["sha256"](reference / "reference.json"),
+        "files": {name: EVIDENCE["sha256"](output / name) for name in (*FIXTURES, "suite.json", "stage.json")},
+        "reference": EVIDENCE["sha256"](reference / "reference.json"),
     })
 
 
@@ -77,11 +77,11 @@ def verified_inputs(inputs, input_digest, reference, profile, manifest_digest, s
             and set(recorded["files"]) == {*FIXTURES, "suite.json", "stage.json"}, "REFERENCE_INPUTS")
     for name, digest in recorded["files"].items():
         check_hash(inputs / name, digest, "REFERENCE_INPUT_HASH")
-    frozen = S9["verify_reference"](reference, profile, manifest_digest, suite_digest)
+    frozen = EVIDENCE["verify_reference"](reference, profile, manifest_digest, suite_digest)
     bake = read_json(inputs / "suite.json")
     require(bake["tree"] == frozen["tree"] and bake["profile"] == frozen["profile"]
             and bake["validation_mode"] == "strict" and bake["provider"] == "control"
-            and bake["outcomes"] == frozen["outcomes"] and S9["device_identity"](bake) == frozen["device"],
+            and bake["outcomes"] == frozen["outcomes"] and EVIDENCE["device_identity"](bake) == frozen["device"],
             "REFERENCE_RECEIPT")
     return frozen, bake
 
@@ -113,9 +113,9 @@ def required_rows(roster, cases, golden_classes):
 
 
 def compare(bake, control, candidate, census, roster, golden_classes):
-    first = S9["indexed_cases"](bake, census)
-    second = S9["indexed_cases"](control, census)
-    third = S9["indexed_cases"](candidate, census)
+    first = EVIDENCE["indexed_cases"](bake, census)
+    second = EVIDENCE["indexed_cases"](control, census)
+    third = EVIDENCE["indexed_cases"](candidate, census)
     required = required_rows(roster, census, golden_classes)
     require(required, "REQUIRED_GOLDEN_EMPTY")
     missing = [key for key in sorted(required) if any(rows[key]["outcome"] != "Passed"
@@ -123,9 +123,9 @@ def compare(bake, control, candidate, census, roster, golden_classes):
     require(not missing, "REQUIRED_GOLDEN_FAILURE", cases=missing)
     approvals = {provider: skip_approvals(roster["skips"], {provider}) for provider in ("control", "candidate")}
     comparisons = {
-        "source_vs_packed_control": S9["match_cases"](bake, control, census, {"control": set(), "candidate": set()}),
-        "source_vs_packed_candidate": S9["match_cases"](bake, candidate, census, approvals),
-        "packed_control_vs_candidate": S9["match_cases"](control, candidate, census, approvals),
+        "source_vs_packed_control": EVIDENCE["match_cases"](bake, control, census, {"control": set(), "candidate": set()}),
+        "source_vs_packed_candidate": EVIDENCE["match_cases"](bake, candidate, census, approvals),
+        "packed_control_vs_candidate": EVIDENCE["match_cases"](control, candidate, census, approvals),
     }
     return {
         "goldens": {"verdict": "passed", "cases": len(first), "required": len(required),
@@ -143,7 +143,7 @@ def packed_verdict(results, frozen, bake, expected, golden_classes):
         receipt = read_json(directory / "suite.json")
         require(receipt["provider"] == provider and receipt["validation_mode"] == "strict"
                 and receipt["tree"] == frozen["tree"] and receipt["profile"] == frozen["profile"]
-                and S9["device_identity"](receipt) == frozen["device"]
+                and EVIDENCE["device_identity"](receipt) == frozen["device"]
                 and receipt["native_inputs"] == bake["native_inputs"]
                 and receipt["native_sha256"] == (expected["Native"]["Sha256"] if provider == "candidate" else None),
                 "PACKED_VULKAN_PROFILE", provider=provider)
@@ -152,6 +152,6 @@ def packed_verdict(results, frozen, bake, expected, golden_classes):
         receipts.append(receipt)
         censuses.append(discoveries(directory / "discovery.jsonl"))
     require(censuses[0] and censuses[0] == censuses[1], "PACKED_VULKAN_CENSUS")
-    verdict = compare(bake, *receipts, censuses[0], S9["read"](S9["ROSTER"]), golden_classes)
+    verdict = compare(bake, *receipts, censuses[0], EVIDENCE["read"](EVIDENCE["ROSTER"]), golden_classes)
     return {**verdict, "processes": processes, "tree": frozen["tree"], "profile": frozen["profile"],
             "device": frozen["device"], "native_sha256": expected["Native"]["Sha256"]}

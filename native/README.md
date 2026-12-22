@@ -218,8 +218,8 @@ Product CI builds the `gpu` domain into all four desktop RIDs. This package ship
 and Metal candidates for headless work and presentation. The `desktop-packed` harness pins the
 API and registers the candidate through `CandidateStartup.RegisterPinned()` before opening a
 device. The [Gate 3 receipt](../docs/CROSS-PLATFORM.md#gate-3-receipt) verifies the exact
-package and each loaded runtime against the same tree. Public registration and Windows
-D3D11 remain unchanged through Gate 4.
+package and each loaded runtime against the same tree. Public registration uses the managed Vulkan
+and Objective-C Metal backends, and D3D11 is the Windows default.
 
 The library loads without a Vulkan driver. Device creation resolves the system
 loader and requires a Vulkan 1.3 graphics queue, timeline semaphores, synchronization2 and

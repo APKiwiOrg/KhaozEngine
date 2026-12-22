@@ -107,7 +107,7 @@ The `desktop-packed` harness pins `vulkan-native` and calls `CandidateStartup.Re
 opening a device. This selects the C++ implementation shipped in `KhaozEngine.Native` with window
 presentation enabled. The API pin alone keeps the registered provider. The
 [Gate 3 receipt](../docs/CROSS-PLATFORM.md#gate-3-receipt) binds the Windows packed golden,
-Showcase and presentation results to those package bytes. Windows keeps D3D11 through Gate 4.
+Showcase and presentation results to those package bytes. D3D11 is the Windows default.
 
 The host creates, pumps and destroys the OS window on the owner thread. Vulkan borrows the HWND and its
 actual HINSTANCE, the Xlib display and XID, or the Wayland display and surface. The owner keeps the pair

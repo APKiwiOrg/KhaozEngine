@@ -133,6 +133,12 @@ internal static class SourceInventory
             "c65336932513bf1a63bdba0835d1702f7466f620bfcedb825564d452128d5b9c"),
     ];
 
+    internal static readonly Pin[] GroundRaySources =
+    [
+        new("KhaozEngine.TileWorld/TileRaycast.cs", "66a733c5254b2cd2eecf7402a95d0a916842ee22",
+            "89db021070a304505892f11a14653e6dbd5d84b6e0d873de8768d7226f8c72fa"),
+    ];
+
     internal static readonly Pin[] CollisionSources =
     [
         new("KhaozEngine.TileWorld/TileCollisionMap.cs", "8cb3c5d61f24c97094e77957c9990456401f5547",
@@ -184,6 +190,7 @@ internal static class SourceInventory
         .. CellSources,
         .. MeshSources,
         .. DrawnSources,
+        .. GroundRaySources,
         .. CollisionSources,
         .. MovementSources,
     ];

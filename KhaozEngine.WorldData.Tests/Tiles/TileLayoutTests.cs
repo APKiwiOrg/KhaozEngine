@@ -292,6 +292,19 @@ public sealed unsafe class TileLayoutTests
             (nameof(khaoz_tiles_vec3.x), 0),
             (nameof(khaoz_tiles_vec3.y), 4),
             (nameof(khaoz_tiles_vec3.z), 8));
+        CheckLayout<khaoz_tiles_ray_request>(40, 4,
+            (nameof(khaoz_tiles_ray_request.byte_size), 0),
+            (nameof(khaoz_tiles_ray_request.abi_version), 4),
+            (nameof(khaoz_tiles_ray_request.plane), 8),
+            (nameof(khaoz_tiles_ray_request.origin), 12),
+            (nameof(khaoz_tiles_ray_request.direction), 24),
+            (nameof(khaoz_tiles_ray_request.max_metres), 36));
+        CheckLayout<khaoz_tiles_ray_hit>(32, 4,
+            (nameof(khaoz_tiles_ray_hit.tile), 0),
+            (nameof(khaoz_tiles_ray_hit.point), 12),
+            (nameof(khaoz_tiles_ray_hit.distance_metres), 24),
+            (nameof(khaoz_tiles_ray_hit.found), 28),
+            (nameof(khaoz_tiles_ray_hit.reserved), 29));
         CheckLayout<khaoz_tiles_cell_request>(24, 4,
             (nameof(khaoz_tiles_cell_request.byte_size), 0),
             (nameof(khaoz_tiles_cell_request.abi_version), 4),

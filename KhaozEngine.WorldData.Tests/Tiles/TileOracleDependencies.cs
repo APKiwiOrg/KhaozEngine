@@ -37,6 +37,7 @@ internal static class TileOracleDependencies
                 walker.Root(typeof(CellsOracle).FullName!, null);
                 walker.Root(typeof(MeshOracle).FullName!, null);
                 walker.Root(typeof(DrawnOracle).FullName!, null);
+                walker.Root(typeof(GroundRayOracle).FullName!, null);
                 walker.Root(typeof(MapOracle).FullName!, null);
                 walker.Root(typeof(MovementOracle).FullName!, null);
                 walker.Root(typeof(BakeOracle).FullName!, null);
@@ -229,6 +230,9 @@ internal static class TileOracleDependencies
                     if (sourceType == typeof(DrawnOracle).FullName && genericArguments.Length == 0 &&
                         (DrawnCalls.Contains(target) || SharedDtoCalls.Contains(target)))
                         return;
+                    if (sourceType == typeof(GroundRayOracle).FullName && genericArguments.Length == 0 &&
+                        (GroundRayCalls.Contains(target) || SharedDtoCalls.Contains(target)))
+                        return;
                     if (sourceType == typeof(MapOracle).FullName && AllowedMapCall(target, genericArguments))
                         return;
                     if ((sourceType == typeof(MovementOracle).FullName || sourceType == typeof(BakeOracle).FullName) && (genericArguments.Length == 0
@@ -323,7 +327,7 @@ internal static class TileOracleDependencies
                 if (operation == OpCodes.Ldfld && type == "System.Single" && owner.Assembly == "System.Numerics.Vectors" &&
                     ((owner.Name == "System.Numerics.Matrix4x4" && name.Length == 3 && name[0] == 'M' &&
                         name[1] is >= '1' and <= '4' && name[2] is >= '1' and <= '4') ||
-                        (owner.Name == "System.Numerics.Quaternion" && name is "X" or "Y" or "Z" or "W")))
+                        (owner.Name is "System.Numerics.Quaternion" or "System.Numerics.Vector3" && name is "X" or "Y" or "Z" or "W")))
                     return;
                 throw new ForbiddenAccess(caller, $"{Member(owner, name)}:{type}");
             }
@@ -545,6 +549,18 @@ internal static class TileOracleDependencies
         "System.Runtime:System.MathF::Min(System.Single,System.Single)->System.Single",
         "System.Runtime:System.MathF::Max(System.Single,System.Single)->System.Single",
         "System.Runtime:System.Math::Clamp(System.Single,System.Single,System.Single)->System.Single",
+    };
+
+    private static readonly HashSet<string> GroundRayCalls = new(StringComparer.Ordinal)
+    {
+        "System.Runtime:System.MathF::Floor(System.Single)->System.Single",
+        "System.Runtime:System.Single::IsPositiveInfinity(System.Single)->System.Boolean",
+        "System.Numerics.Vectors:System.Numerics.Vector3::LengthSquared()->System.Single",
+        "System.Numerics.Vectors:System.Numerics.Vector3::Normalize(System.Numerics.Vector3)->System.Numerics.Vector3",
+        "System.Numerics.Vectors:System.Numerics.Vector3::Dot(System.Numerics.Vector3,System.Numerics.Vector3)->System.Single",
+        "System.Numerics.Vectors:System.Numerics.Vector3::Cross(System.Numerics.Vector3,System.Numerics.Vector3)->System.Numerics.Vector3",
+        "System.Numerics.Vectors:System.Numerics.Vector3::op_Addition(System.Numerics.Vector3,System.Numerics.Vector3)->System.Numerics.Vector3",
+        "System.Numerics.Vectors:System.Numerics.Vector3::op_Subtraction(System.Numerics.Vector3,System.Numerics.Vector3)->System.Numerics.Vector3",
     };
 
     private static bool AllowedMapCall(string target, ImmutableArray<TypeName> arguments) => arguments.Length == 0

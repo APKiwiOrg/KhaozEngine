@@ -13,6 +13,7 @@ khaoz_tiles_is_drawable
 khaoz_tiles_lattice_position
 khaoz_tiles_load_catalog_source
 khaoz_tiles_patch_collision_map
+khaoz_tiles_raycast_ground
 khaoz_tiles_read_collision
 khaoz_tiles_read_corner
 khaoz_tiles_read_ground_mesh

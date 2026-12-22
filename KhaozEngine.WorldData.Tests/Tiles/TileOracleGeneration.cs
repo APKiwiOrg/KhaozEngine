@@ -329,6 +329,23 @@ public sealed class TileOracleGeneration
                     "ArgumentOutOfRangeException and IndexOutOfRangeException -> fields 900 and 901",
                 },
             },
+            groundRayOracle = new
+            {
+                sources = SourceInventory.Sources.Where(pin => SourceInventory.GroundRaySources.Contains(pin) ||
+                    pin.Path.EndsWith("/TileGroundTriangles.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileTriangulation.cs", StringComparison.Ordinal) ||
+                    pin.Path.EndsWith("/TileWorldSpace.cs", StringComparison.Ordinal))
+                    .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+                substitutions = new[]
+                {
+                    "Command payload -> the worlds of the cell steps, then f32 origin, direction and limit and i32 plane queries that every world answers",
+                    "TryDescribeIncludingNoDraw and LatticePosition -> the frozen copies in cellsOracle, TileWorldSpace.TileX and TileZ inlined",
+                    "Vector3 and its operators, Cross, Dot, LengthSquared and Normalize -> the same System.Numerics members",
+                    "TileHit? -> Hit behind a bool, absent fields after a miss, stackalloc -> array of four",
+                    "ArgumentNullException for the document and the includeTile filter left out",
+                    "ArgumentOutOfRangeException and IndexOutOfRangeException -> fields 900 and 901",
+                },
+            },
             mapOracle = new
             {
                 sources = SourceInventory.Sources.Where(pin => SourceInventory.CollisionSources.Contains(pin) ||
@@ -449,6 +466,8 @@ public sealed class TileOracleGeneration
                     liveMesh = "TileMeshParityTests.WholeRegionMeshMatchesTheLiveBuildAcrossItsSeams",
                     drawnSplit = "TileDrawnParityTests.DrawnHeightDoesNotInterpolateAcrossTheSplit",
                     liveDrawn = "TileDrawnParityTests.SamplesFollowTheLiveSurfaceAcrossCutsAndSeams",
+                    rayCrossing = "TileGroundRayParityTests.EqualCrossingVisitsZFirst",
+                    liveRays = "TileGroundRayParityTests.RaysFollowTheLivePickAcrossCutsAndSeams",
                     mapAdmission = "TileMapParityTests.MapRejectsWorldAndReaderWriterSubstitution",
                     mapCopy = "TileMapParityTests.CopiesKeepTheLiveKeyOrderAndFlagsAfterLaterPatchesAndTeardown",
                     farWall = "TileMovementParityTests.DestinationWallStopsAnOtherwiseOpenStep",
@@ -471,6 +490,7 @@ public sealed class TileOracleGeneration
                     layout = "TilesLayout", refusal = "TilesWire", product = "TilesProductRead",
                     lattice = "TilesLattice", cells = "TilesCells", mesh = "TilesMesh",
                     drawn = "TilesDrawn",
+                    groundRay = "TilesGroundRay",
                     map = "TilesMapAbi",
                     movement = "TilesMovement",
                     bake = "TilesBake",

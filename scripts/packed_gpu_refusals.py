@@ -4,16 +4,16 @@ import json
 import os
 from pathlib import Path
 import re
-import runpy
 import subprocess
 from uuid import uuid4
 
 from packed_gpu_assets import CellRefusal, read_json, require, sha256
 from packed_gpu_receipt import APP, check_provider, check_stage
+from packed_gpu_startup import (MACHINE_FAMILY, STATE_FAMILY, missing_present_queue, valid_rejected_candidates,
+                                vulkan_report)
 from packed_gpu_window import PROFILES
 from packed_gpu_window_launch import configure_linux_session, manifest_image
 
-STARTUP = runpy.run_path(str(Path(__file__).resolve().parents[1] / "native/gpu-smoke/startup/check-hosted-startup.py"))
 HEADLESS = "presentation-headless"
 PRESENTATION = "presentation-refused"
 LINUX_REFUSALS = ("missing-loader", "missing-driver", "unsupported-device")
@@ -72,10 +72,9 @@ def check_presentation(headless, window, session, identity):
     require(headless["warp"] is None and report["runtimeMode"] == "JIT"
             and headless["image"] == window["image"], "PRESENTATION_RUNTIME")
     try:
-        started = STARTUP["vulkan_report"](report, "started")
+        started = vulkan_report(report, "started")
         adapter = started["adapter"]
-        cause = STARTUP["check_presentation"](report, window["report"], adapter["name"], "X11",
-                                              "WindowPresentQueueMissing")
+        cause = missing_present_queue(report, window["report"], adapter["name"])
     except (ValueError, TypeError, KeyError, AttributeError) as error:
         raise CellRefusal("PRESENTATION_REFUSAL") from error
     require(adapter["nativeBackend"] == "VulkanNative" and adapter["software"] is True
@@ -108,12 +107,12 @@ def refusal(directory, scenario, identity):
     report = raw["report"]
     require(raw["warp"] is None and report["runtimeMode"] == "JIT", "PROBE_FALLBACK")
     try:
-        cause = STARTUP["vulkan_report"](report, "refusal")
+        cause = vulkan_report(report, "refusal")
     except (ValueError, KeyError, TypeError) as error:
         raise CellRefusal("PROBE_OUTCOME") from error
     reason = cause["reason"]
-    unsupported = cause["family"] == STARTUP["MACHINE_FAMILY"]
-    state = cause["family"] == STARTUP["STATE_FAMILY"]
+    unsupported = cause["family"] == MACHINE_FAMILY
+    state = cause["family"] == STATE_FAMILY
     result = dict(session=session["id"], refusal=reason, process=raw["process"],
                   receipt_sha256=session["processes"][scenario]["sha256"])
     if runtime == "linux-x64":
@@ -125,13 +124,13 @@ def refusal(directory, scenario, identity):
         result["gap"] = "WARP succeeded in the same system discovery session. No Vulkan device opened."
         result["warp_sha256"] = session["processes"]["warp"]["sha256"]
     if scenario == "unsupported-rid":
-        for row, family, expected in ((cause, STARTUP["MACHINE_FAMILY"], "NativeLibraryUnavailable"),
+        for row, family, expected in ((cause, MACHINE_FAMILY, "NativeLibraryUnavailable"),
                                       (cause["cause"], "NativeLibraryUnavailableException", "UnsupportedRid")):
             require(row["family"] == family and row["reason"] == expected and row["runtimeIdentifier"] == runtime
                     and row["actualAbi"] is None and row["expectedAbi"] == identity["abi"], "PROBE_RID")
         result["cause"] = "UnsupportedRid"
     elif scenario == "unsupported-device" or (scenario == "d3d11-only" and reason == "EligibleDeviceMissing"):
-        require(state and reason == "EligibleDeviceMissing" and STARTUP["valid_rejected_candidates"](cause),
+        require(state and reason == "EligibleDeviceMissing" and valid_rejected_candidates(cause),
                 "PROBE_ADAPTERS")
         names, rejections = cause["candidateNames"], cause["candidateRejections"]
         if scenario == "unsupported-device":

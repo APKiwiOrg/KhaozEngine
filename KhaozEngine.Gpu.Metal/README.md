@@ -102,7 +102,7 @@ shipped in `KhaozEngine.Native` for [desktop qualification](../docs/CROSS-PLATFO
 The `desktop-packed` dispatch pins `metal-native` and calls `CandidateStartup.RegisterPinned()`
 before creating a device. The [Gate 3 receipt](../docs/CROSS-PLATFORM.md#gate-3-receipt) separates
 macOS 15 headless proof and macOS 26 Cocoa readback from physical display and retirement
-observations. Stock registration stays on Objective-C. Windows retains D3D11 through Gate 4.
+observations. Stock registration uses the Objective-C backend.
 
 ### Cocoa host ownership
 
@@ -110,9 +110,15 @@ With the C++ candidate explicitly registered, `GpuDeviceContext.CreateForWindow`
 borrowed `GpuWindowHandle(GpuWindowKind.Cocoa, nsWindow)` with a zero display handle. Create the
 context, request resizes in backing pixels, and dispose it on AppKit main. The caller keeps the
 `NSWindow` and its content view alive through disposal and any retry. The device retains a
-compatible existing `CAMetalLayer` and leaves it installed. If the view has no backing layer,
-the device installs its own and restores the prior attachment on close. An incompatible existing
-layer, missing view or wrong calling thread reports its own `MetalBackendCreationRefusal`.
+compatible existing `CAMetalLayer` and leaves it installed. If the view has no backing layer, or
+only the one AppKit made for it, the device installs its own. The window can therefore process
+events before the first open and between a close and a reopen. Close restores the view's layer
+settings, except a redraw policy the host changed while the device was open. AppKit makes its layer
+again, without properties the host had set on the earlier one.
+If the host itself removed or replaced the device's layer while it was open, close leaves that choice.
+Any other layer the host supplied, a missing view or a wrong calling thread reports its own
+`MetalBackendCreationRefusal`. Two rare kinds of host layer look like AppKit's own and are replaced
+instead. The [native package guide](../native/README.md#gpu-domain) names them.
 Concurrent opens of the same presentation target report `PresentationTargetInUse`. This route
 also serves a Silk `AppWindow` when the candidate is selected. Stock registration selects the
 Objective-C provider.

@@ -1,10 +1,42 @@
 #include "validation.hpp"
+#include "gpu/abi_u32.hpp"
 #include "gpu/validation_delivery.hpp"
+#include "portability_subset.hpp"
 
+#include <algorithm>
+#include <array>
+#include <cstdio>
 #include <string>
+#include <string_view>
 
 namespace khaoz::vulkan {
 namespace {
+
+struct chained_structure {
+    std::string_view rule;
+    VkStructureType type;
+};
+
+constexpr std::array portability_structures{
+    chained_structure{"VUID-VkPhysicalDeviceProperties2-pNext-pNext", portability_subset_properties_type},
+    chained_structure{"VUID-VkDeviceCreateInfo-pNext-pNext", portability_subset_features_type},
+};
+
+bool rejects_structure(std::string_view text, VkStructureType type) noexcept {
+    // The text also lists the whole chain, so match only the structure the layer rejected.
+    std::array<char, 48> rejected{};
+    std::snprintf(rejected.data(), rejected.size(), "unknown VkStructureType (%u)", gpu::abi_u32(type));
+    return text.find(rejected.data()) != std::string_view::npos;
+}
+
+// A validation layer that does not know VK_KHR_portability_subset (1.4.370) rejects its correctly chained structures.
+bool is_unknown_portability_structure(const VkDebugUtilsMessengerCallbackDataEXT& data) noexcept {
+    if (data.pMessageIdName == nullptr || data.pMessage == nullptr)
+        return false;
+    return std::ranges::any_of(portability_structures, [&](const chained_structure& structure) {
+        return structure.rule == data.pMessageIdName && rejects_structure(data.pMessage, structure.type);
+    });
+}
 
 VKAPI_ATTR VkBool32 VKAPI_CALL callback(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
                                         VkDebugUtilsMessageTypeFlagsEXT,
@@ -36,7 +68,8 @@ VkDebugUtilsMessengerCreateInfoEXT validation::create_info() noexcept {
 
 void validation::report(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
                         const VkDebugUtilsMessengerCallbackDataEXT& data) noexcept {
-    const bool error = severity == VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
+    const bool error =
+        severity == VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT && !is_unknown_portability_structure(data);
     if (error)
         ++errors;
     if (sink == nullptr)

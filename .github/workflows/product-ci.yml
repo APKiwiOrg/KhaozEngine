@@ -350,6 +350,7 @@ jobs:
           python3 -B scripts/tests/packed-gpu-goldens.test.py
           python3 -B scripts/tests/packed-gpu-showcase.test.py
           python3 -B scripts/tests/packed-gpu-sizes.test.py
+          python3 -B scripts/tests/packed-gpu-gate-roster.test.py
           python3 -B scripts/tests/packed-gpu-gate.test.py
           sh scripts/tests/pack-packages.test.sh
           sh scripts/tests/release-lock.test.sh

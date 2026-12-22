@@ -24,6 +24,7 @@ sealed class SmokeReceipt(string provider, string scenario)
     public string? Gpu { get; set; }
     public ulong RegistryId { get; set; }
     public NativeImage? LoadedNative { get; set; }
+    public SortedDictionary<string, AssemblyIdentity>? Assemblies { get; set; }
     public string? DebugSetting { get; } = Environment.GetEnvironmentVariable("MTL_DEBUG_LAYER");
     public string? DeviceClass { get; set; }
     public bool DebugDevice { get; set; }
@@ -117,6 +118,7 @@ static class Program
         }
         finally
         {
+            receipt.Assemblies = AssemblyIdentity.ReadLoaded(typeof(Program).Assembly);
             ReceiptFile.Save(path, receipt);
             Console.WriteLine(path);
         }

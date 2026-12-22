@@ -10,6 +10,8 @@
     <PackageReference Include="xunit.runner.visualstudio" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../native/probes/window-system/managed-metal/AssemblyIdentity.cs" Link="CocoaSmoke/AssemblyIdentity.cs" />
+    <Compile Include="../native/probes/window-system/managed-shared/ReceiptFile.cs" Link="CocoaSmoke/ReceiptFile.cs" />
     <ProjectReference Include="../KhaozEngine.Windowing/KhaozEngine.Windowing.csproj" />
   </ItemGroup>
 </Project>

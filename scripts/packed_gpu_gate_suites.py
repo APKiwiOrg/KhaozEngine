@@ -13,8 +13,7 @@ from xml.etree import ElementTree as ET
 import metal_suite_receipt
 from packed_gpu_assets import read_json, require, sha256
 from packed_gpu_gate_routes import METAL, PACKED, PROVIDERS, SCRIPTS, SHARDS, VULKAN
-from ci_product_pr_routes import DESKTOP_PACKED_GOLDEN_RECEIPT
-from packed_gpu_golden_evidence import S9, packed_verdict, verified_inputs
+from packed_gpu_golden_evidence import GOLDEN_RECEIPT, EVIDENCE, packed_verdict, verified_inputs
 
 VK = runpy.run_path(str(SCRIPTS / "vulkan-suite-evidence.py"))
 REQUIRED = runpy.run_path(str(SCRIPTS.parent / "native/scripts/check-required-tests.py"))
@@ -47,7 +46,7 @@ def vulkan(directory, provider, tier, scope, source, library, *, ordinary=False,
     replay(report, actual)
     failed = report["outcomes"].get("Failed", 0)
     require(report["test_exit"] == int(bool(failed)) if differential else not failed, "TEST_EXIT")
-    device, *driver = S9["device_identity"](report)
+    device, *driver = EVIDENCE["device_identity"](report)
     return dict(device=device, driver=driver, counts=report["outcomes"], skipped=report["skipped"],
                 known=report["known_control_findings"], injected=report["expected_validation_errors"],
                 required=VULKAN["required"].get(scope, []), theories=VULKAN["required_theory_rows"].get(scope, []))
@@ -169,7 +168,7 @@ def reference(row, archives, identity):
     root, evidence = (archives.get(row.route, name) for name in row.artifacts[:2])
     bake = evidence / "reference-control"
     frozen = (root, sha256(root / "reference.json"), sha256(bake / "suite.json"))
-    record = S9["verify_reference"](root, evidence / "profile.json", *frozen[1:])
+    record = EVIDENCE["verify_reference"](root, evidence / "profile.json", *frozen[1:])
     result = vulkan(bake, "control", "strict", "focused", identity["source"], None,
                     differential=True, windows=row.platform == "win-x64")
     require(record["device"] == [result["device"], *result["driver"]] and record["outcomes"] == result["counts"]
@@ -179,7 +178,7 @@ def reference(row, archives, identity):
     if row.route == "vulkan-headless-windows":
         logs = [archives.get("all", f"golden-deltas-direct3d11-native-render-{shard}") /
                 "golden-deltas.direct3d11-native.txt" for shard in (3, 4)]
-        result["warp_channel_upper_bounds"] = portability(root / "grids", logs, S9["RENDER"] / "goldens")
+        result["warp_channel_upper_bounds"] = portability(root / "grids", logs, EVIDENCE["RENDER"] / "goldens")
     return frozen, dict(**result, reference_sha256=frozen[1], bake_sha256=frozen[2], profile=record["profile"],
                         grids=len(record["grids"]))
 
@@ -206,7 +205,7 @@ def headless(row, archives, identity, frozen):
     if row.name == "rest":
         results["candidate"]["contracts"] = vulkan(directory / "contracts", "candidate", row.tier, "contracts",
                                                     source, library, windows=windows)["counts"]
-    S9["pair"](directory, row.name, frozen)
+    EVIDENCE["pair"](directory, row.name, frozen)
     require(read_json(directory / "pair.json") == pair, "PAIR_REPLAY")
     return dict(device=pair["device"][0], driver=pair["device"][1:], profile=pair["profile"],
                 providers=results, cases=pair["cases"], reference_sha256=pair["reference_sha256"],
@@ -215,7 +214,7 @@ def headless(row, archives, identity, frozen):
 
 def goldens(row, archives, identity, frozen):
     folder = archives.get(PACKED, row.artifacts[0])
-    receipt = one(folder, DESKTOP_PACKED_GOLDEN_RECEIPT)
+    receipt = one(folder, GOLDEN_RECEIPT)
     saved = read_json(receipt)
     require((receipt.parent / "loader-witness.log").stat().st_size > 0, "LOADER_WITNESS")
     inputs = archives.get(PACKED, "windows-packed-vulkan-inputs")
@@ -236,7 +235,7 @@ def goldens(row, archives, identity, frozen):
                differential=True, windows=True)
     selection = StringIO()
     with redirect_stdout(selection):
-        S9["golden_filter"]()
+        EVIDENCE["golden_filter"]()
     classes = set(re.findall(r"FullyQualifiedName~\.([^.]+)\.", selection.getvalue()))
     actual = packed_verdict(receipt.parent, reference_row, bake, expected, classes)
     require(all(saved[k] == v for k, v in actual.items()) and actual["goldens"]["verdict"] == "passed", "GOLDEN_VERDICT")

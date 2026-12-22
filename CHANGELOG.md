@@ -61,6 +61,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   An internal command-list hook restores managed scissor handling after native GPU recording on that list.
 - The explicitly selected C++ Metal candidate opens borrowed Cocoa windows through the public GPU
   provider and stock Silk `AppWindow`, with backing-pixel resize and retryable drawable retirement at close.
+  A borrowed window can process events before the first open and between a close and a reopen.
   Game and tool registration continues to select Objective-C Metal.
 - **Breaking.** Removed the unused `MetalCandidateOperationUnsupportedException` and its
   `MetalCandidateOperationRefusal` enum after the headless operations gained implementations.
@@ -199,6 +200,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - The C++ Vulkan candidate reports CPU adapters such as SwiftShader as software in device diagnostics, matching the managed Vulkan provider.
 - The C++ Vulkan and Metal candidates serialize graphics pipeline witnesses in headless NativeAOT publishes
   using the same JSON format as JIT.
+- The C++ Vulkan candidate returns pipeline compiler reports in NativeAOT publishes instead of throwing `InvalidOperationException`.
+- The C++ Vulkan candidate no longer counts a validation error on MoltenVK for each `VK_KHR_portability_subset` structure the installed layer does not know. It reports them as warnings. [Validation](KhaozEngine.Gpu.Vulkan/README.md#environment-controls)
 - Headless frame loops on the opt-in C++ Vulkan candidate retire completed work at `Present()`
   and report device loss found there through `Diagnostics.IsDeviceLost`. [Vulkan](KhaozEngine.Gpu.Vulkan/README.md#layering)
 - The headless C++ Vulkan candidate exposes all nine device counter readings. A lock-free snapshot

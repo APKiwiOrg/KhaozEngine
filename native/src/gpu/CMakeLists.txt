@@ -69,7 +69,8 @@ if(BUILD_TESTING)
         ../../tests/test_gpu_staging_cleanup.cpp ../../tests/test_gpu_attachment_clear_contract.cpp
         ../../tests/test_gpu_windowed_contract.cpp
         ../../tests/test_gpu_vulkan_surface_admission.cpp ../../tests/test_gpu_vulkan_window_lifetime.cpp
-        ../../tests/test_gpu_vulkan_window_frames.cpp ../../tests/test_gpu_vulkan_swapchain_capture.cpp)
+        ../../tests/test_gpu_vulkan_window_frames.cpp ../../tests/test_gpu_vulkan_swapchain_capture.cpp
+        ../../tests/test_gpu_vulkan_validation.cpp)
     add_library(khaoz_gpu_window_fixture SHARED ../../tests/gpu_window_fixture.cpp)
     target_include_directories(khaoz_gpu_window_fixture PRIVATE "${PROJECT_SOURCE_DIR}/src")
     target_compile_definitions(khaoz_gpu_window_fixture PRIVATE KHAOZ_NATIVE_FIXTURE_BUILD)
@@ -111,6 +112,9 @@ if(BUILD_TESTING)
         khaoz_add_doctest("gpu.Abi.${case}" 1
             --case-sensitive=true --test-suite=GpuVulkanWindowCapture "--test-case=${case}")
     endforeach()
+    khaoz_add_doctest(gpu.Abi.ValidationCountsEveryErrorExceptUnknownPortabilityStructures 1
+        --case-sensitive=true --test-suite=GpuVulkanValidation
+        --test-case=ValidationCountsEveryErrorExceptUnknownPortabilityStructures)
     foreach(case WindowExtensionsRequireEachLeaseExtension WindowQueuesPreferACombinedFamilyEvenAfterSplitIsPossible
         WindowQueuesKeepDistinctGraphicsAndPresentFamilies WindowQueuesRejectAnAdapterWithoutSwapchain
         WindowQueuesRejectAQueueWithoutSurfaceSupport WindowQueuesRejectAnUnusableSurfaceProfile
@@ -174,7 +178,8 @@ if(BUILD_TESTING)
 
         khaoz_add_doctest(gpu.Abi.CocoaMetalAdmissionRequiresTheProcessMainThread 1
             --case-sensitive=true --test-suite=GpuWindowedContract --test-case=CocoaMetalAdmissionRequiresTheProcessMainThread)
-        foreach(case CocoaCustodyPreservesHostMetalLayers CocoaCustodyRetiresOnlyItsAttachmentBeforeReturningTheHost
+        foreach(case CocoaCustodyPreservesHostMetalLayers CocoaCustodyReplacesAppKitsLayerAndReturnsTheView
+            CocoaCustodyRetiresOnlyItsAttachmentBeforeReturningTheHost
             CocoaCustodyCanRecreateAfterAnAttachmentRefusal CocoaAdmissionRequiresReversibleLayerAttachment
             CocoaWindowedExportAdmitsLiveWindowsAndReportsTypedRefusals
             CocoaWindowedExportCreatesAndRecreatesADeviceOnTheSameHost

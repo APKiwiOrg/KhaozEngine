@@ -190,7 +190,7 @@ public sealed partial class CandidateTests
 
 public sealed class SharedComputeRecordingRefusalTests
 {
-    [Theory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(0u, "groupCountX", 33u)]
     [InlineData(1u, "groupCountY", 17u)]
     [InlineData(2u, "groupCountZ", 9u)]
@@ -208,7 +208,7 @@ public sealed class SharedComputeRecordingRefusalTests
         Assert.Equal(count, failure.ActualValue);
     }
 
-    [Theory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(GpuBackendKind.VulkanNative, false)]
     [InlineData(GpuBackendKind.VulkanNative, true)]
     [InlineData(GpuBackendKind.MetalNative, false)]
@@ -257,7 +257,7 @@ public sealed class SharedComputeRecordingRefusalTests
         Assert.Equal(outside && metal ? "GpuBufferRange" : null, failure.RecoveryOperation);
     }
 
-    [Fact]
+    [Fact, Trait("Category", "Native")]
     public void MissingComputePipelineKeepsBackendAndCommand()
     {
         var native = new khaoz_gpu_refusal

@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <IsPackable>false</IsPackable>
+    <DefineConstants>$(DefineConstants);PACKED_SHOWCASE</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../../KhaozEngine.Showcase/**/*.cs"
+             Exclude="../../../KhaozEngine.Showcase/bin/**;../../../KhaozEngine.Showcase/obj/**" />
+    <AdditionalFiles Include="../../../KhaozEngine.Showcase/ShowcaseStrings.resx"
+                     KhaozStringIdType="KhaozEngine.Showcase.ShowcaseStrings" />
+    <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="KhaozStringIdType" />
+    <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="KhaozStringIdAccessibility" />
+    <ProjectReference Include="../../../KhaozEngine.Localization.Analyzers/KhaozEngine.Localization.Analyzers.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../packed-showcase-helper/PackedShowcaseHelperCompile.csproj" />
+    <!-- Brings the head's own engine references. The alias keeps its types from colliding with these sources. -->
+    <ProjectReference Include="../../../KhaozEngine.Showcase/KhaozEngine.Showcase.csproj" Aliases="stock" Private="false" />
+  </ItemGroup>
+</Project>

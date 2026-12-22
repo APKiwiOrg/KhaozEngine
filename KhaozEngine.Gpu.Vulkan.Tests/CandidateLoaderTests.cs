@@ -128,6 +128,7 @@ public sealed partial class CandidateTests
                 Assert.True(device.Diagnostics.SoftwareAdapter);
             });
         if (args.Length != 1) return 2;
+        if (args[0] == ReflectionFreeReport) return VerifyCompilerReportWithoutReflection();
         if (args[0].StartsWith("version-", StringComparison.Ordinal))
             return VerifyInstanceVersion(args[0]);
         if (args[0].StartsWith("texture-probe-", StringComparison.Ordinal))

@@ -34,6 +34,7 @@ class cocoa_attachment {
     void* layer_{};
     bool installed_{};
     bool wanted_layer_{};
+    long redraw_policy_{};
     bool hosting_restore_pending_{};
     bool restore_checked_{};
 };

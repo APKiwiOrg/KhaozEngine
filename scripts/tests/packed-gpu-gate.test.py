@@ -327,21 +327,24 @@ class ReceiptTests(unittest.TestCase):
                     refusal(self.root, name, identity)
                 self.assertEqual(reason, changed.exception.reason)
 
-    def test_linux_smokes_need_both_runtime_steps(self):
-        for rid in ("linux-x64", "linux-arm64"):
+    def test_a_green_job_cannot_replace_a_missing_or_skipped_step(self):
+        for key, step in (("product/smoke/linux-x64", "Test: native package JIT on headless Linux SDK"),
+                          ("product/smoke/linux-arm64", "Test: native package JIT on headless Linux SDK"),
+                          ("desktop-packed/goldens", "Test: packed golden host refuses substituted assemblies"),
+                          ("desktop-packed/showcase", "Test: collectible loads and packaged JPEG decoder")):
+            row = next(row for row in self.rows if row.key == key)
             for state in ("missing", "skipped"):
-                with self.subTest(rid=rid, state=state):
+                with self.subTest(key=key, state=state):
                     self.runs = deepcopy(self.campaign.runs)
-                    job = next(j for j in self.runs["product"].jobs if j["name"] == f"Test: native-smoke-{rid}")
-                    step = "Test: native package JIT on headless Linux SDK"
+                    job = next(j for j in self.runs[row.route].jobs if j["name"] == row.job)
                     job["steps"] = [s for s in job["steps"] if s["name"] != step]
                     job["steps"].append(dict(name=step, status="completed", conclusion="success"))
-                    self.assertIn("product/smoke/"+rid, self.complete["rows"])
+                    self.assertIn(key, self.complete["rows"])
                     if state == "missing":
                         job["steps"].pop()
                     else:
                         job["steps"][-1]["conclusion"] = state
-                    self.refused("product/smoke/" + rid, "MISSING_STEP")
+                    self.refused(key, "MISSING_STEP")
 
     def test_close_requires_live_pending_and_matched_retired_drawables(self):
         for provider, mutations in (
@@ -579,6 +582,51 @@ class ReceiptTests(unittest.TestCase):
         self.identity["libraries"]["osx-arm64"] = dict(IMAGE, sha256="9" * 64)
         self.refused("physical/cpp-retina-resize", "BINARY_IDENTITY")
         self.refused("physical/cpp-in-flight-close", "BINARY_IDENTITY")
+
+    def test_a_relabelled_index_cannot_reuse_a_receipt_from_another_commit(self):
+        self.passed()
+        later = dict(SOURCE, commit="1" * 40)
+        self.identity["source"] = self.physical["source"] = later
+        for name in self.physical["observations"]:
+            with self.subTest(name=name):
+                self.refused("physical/" + name, "MANAGED_SOURCE")
+
+    def test_physical_receipt_identifies_every_loaded_assembly(self):
+        key = "physical/managed-retina-resize"
+        control = observation("retina-resize", IMAGE, "managed")
+        self.assertEqual(control["assemblies"], self.passed()["rows"][key]["assemblies"])
+        required = ("MetalWindowSmoke", "KhaozEngine.Gpu", "KhaozEngine.Gpu.Metal", "KhaozEngine.Windowing", "KhaozEngine.Native")
+        smoke, dependency = "MetalWindowSmoke", "KhaozEngine.Diagnostics"
+        for case, reason, change in (
+                ("old receipt", "MANAGED_RECORD", lambda r: r.pop("assemblies")),
+                ("list", "MANAGED_RECORD", lambda r: r.update(assemblies=list(r["assemblies"]))),
+                ("no commit", "MANAGED_RECORD", lambda r: r["assemblies"][smoke].update(commit=None)),
+                ("short commit", "MANAGED_RECORD", lambda r: r["assemblies"][smoke].update(commit="a" * 39)),
+                ("unqualified build", "MANAGED_RECORD", lambda r: r["assemblies"][smoke].update(commit="a" * 40 + ".unqualified")),
+                ("no digest", "MANAGED_RECORD", lambda r: r["assemblies"][dependency].pop("sha256")),
+                ("numeric digest", "MANAGED_RECORD", lambda r: r["assemblies"][dependency].update(sha256=int("4" * 64))),
+                ("path as name", "MANAGED_RECORD", lambda r: r["assemblies"].update({"/KhaozEngine.Gpu": r["assemblies"][smoke]})),
+                *((name, "MANAGED_MISSING", lambda r, name=name: r["assemblies"].pop(name)) for name in required),
+                *((name, "MANAGED_SOURCE", lambda r, name=name: r["assemblies"][name].update(commit="1" * 40))
+                  for name in (*required, dependency))):
+            with self.subTest(case=case, reason=reason):
+                changed = deepcopy(control)
+                change(changed)
+                self.record("managed", "retina-resize", changed)
+                self.refused(key, reason)
+
+    def test_physical_receipts_come_from_one_build(self):
+        for name in ("MetalWindowSmoke", "KhaozEngine.Gpu.Metal"):
+            with self.subTest(name=name):
+                other = observation("in-flight-close", IMAGE)
+                other["assemblies"][name]["sha256"] = "3" * 64
+                self.record("cpp", "in-flight-close", other)
+                for key in self.physical["observations"]:
+                    self.refused("physical/" + key, "MANAGED_MIXED")
+        other = observation("in-flight-close", IMAGE)
+        other["assemblies"]["KhaozEngine.Optional"] = dict(other["assemblies"]["MetalWindowSmoke"], sha256="3" * 64)
+        self.record("cpp", "in-flight-close", other)
+        self.passed()
 
     def test_physical_tree_package_and_raw_receipt_are_independently_pinned(self):
         for field in ("source", "package", "observations"):

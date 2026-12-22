@@ -52,6 +52,12 @@ jobs:
           PACKED_SUITE_SHA256: ${{ inputs.suite-sha256 }}
           PACKED_INPUTS_SHA256: ${{ inputs.inputs-sha256 }}
         run: pwsh -NoProfile -File scripts/run-vulkan-headless-windows.ps1 -Bash "$(cygpath -am "$BASH")" -Scope packed-goldens
+      - name: 'Test: packed golden host refuses substituted assemblies'
+        shell: pwsh
+        run: |
+          $work = "$env:RUNNER_TEMP/packed-goldens"
+          $substitute = "$work/tests/KhaozEngine.Render.Tests/bin/Release/net10.0/KhaozEngine.Gpu.dll"
+          python -B scripts/tests/packed-gpu-golden-provenance.test.py --work $work --output "$env:RUNNER_TEMP/packed-golden-provenance" --source-reference $substitute --source-dll $substitute
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: '!cancelled()'
         with:
@@ -59,6 +65,7 @@ jobs:
           path: |
             TestResults/**
             ${{ runner.temp }}/packed-goldens/evidence/**
+            ${{ runner.temp }}/packed-golden-provenance/**/*.log
           if-no-files-found: error
           retention-days: 7
           overwrite: true

@@ -1,15 +1,24 @@
+#include "gpu_shader_fixture.hpp"
 #include "render/frame_packet.hpp"
+#include "render/gfx/readback.hpp"
 #include "render/p1_recording_passes.hpp"
 #include "render/post_chain_targets.hpp"
 #include "render/temporal_history.hpp"
+#include "render/temporal_resolve_passes.hpp"
 #include "render_assets_fixture.hpp"
 
+#if defined(__unix__) || defined(__APPLE__)
+#include "gpu_wait_control.hpp"
+#endif
+
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <span>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -57,10 +66,10 @@ struct motion_packet {
         frames.prepare(packet, KHAOZ_GPU_BACKEND_VULKAN);
     }
 
-    uint32_t refusal() const {
+    uint32_t refusal(uint32_t max_color_attachments = KHAOZ_GPU_MAX_COLOR_ATTACHMENTS) const {
         prepared_frame_storage frames;
         prepare(frames);
-        return frames.current().first_unported_feature();
+        return frames.current().first_unported_feature(max_color_attachments);
     }
 };
 
@@ -99,16 +108,19 @@ TEST_SUITE("RenderPackers") {
     }
 
     TEST_CASE("OnlyADisplayResolveWithAnEntryAndNoCountsIsNative") {
-        const auto refusal = [](auto&& change) {
+        const auto refusal = [](auto&& change, uint32_t max_color_attachments = 5) {
             motion_packet packet;
             packet.quality.flags |= KHAOZ_RENDER_QUALITY_TEMPORAL_RESOLVE;
             packet.settings.history_detail = KHAOZ_RENDER_HISTORY_DISPLAY;
             packet.resolve.entry = KHAOZ_RENDER_TEMPORAL_ENTRY_SPLIT;
             change(packet);
-            return packet.refusal();
+            return packet.refusal(max_color_attachments);
         };
         CHECK(refusal([](motion_packet&) {}) == 0);
-        CHECK(refusal([](motion_packet& packet) { packet.resolve.entry = KHAOZ_RENDER_TEMPORAL_ENTRY_FUSED; }) == 0);
+        CHECK(refusal([](motion_packet&) {}, 4) == KHAOZ_RENDER_FEATURE_TEMPORAL);
+        CHECK(refusal([](motion_packet& packet) { packet.resolve.entry = KHAOZ_RENDER_TEMPORAL_ENTRY_FUSED; }, 4) == 0);
+        CHECK(refusal([](motion_packet& packet) { packet.quality.flags ^= KHAOZ_RENDER_QUALITY_TEMPORAL_RESOLVE; },
+                      4) == 0);
         const std::array<void (*)(motion_packet&), 5> unported{
             [](motion_packet& packet) { packet.settings.history_detail = KHAOZ_RENDER_HISTORY_FINE; },
             [](motion_packet& packet) { packet.resolve.counts_requested = 1; },
@@ -222,30 +234,15 @@ class history_user final : public recording_pass {
     uint32_t chain_width{};
 };
 
-struct temporal_recorder {
+struct packet_recorder {
     test::assets_fixture scene;
     renderer_state& renderer;
     gfx::owned_handle<gfx::object_kind::commands> list;
-    p1_frame_upload* upload{};
-    history_user* probe{};
     prepared_frame_storage frames;
     frame_packet packet;
 
-    explicit temporal_recorder(khaoz_gpu_handle device)
+    explicit packet_recorder(khaoz_gpu_handle device)
         : scene(device), renderer(test::resolve(scene.renderer)), list(renderer.gpu.create_commands()) {
-        pass_list passes;
-        auto buffers = std::make_unique<p1_frame_upload>();
-        upload = buffers.get();
-        passes.push_back(std::move(buffers));
-        auto observer = std::make_unique<history_user>();
-        probe = observer.get();
-        passes.push_back(std::move(observer));
-        khaoz_render_renderer_desc desc{};
-        desc.host_color_count = 1;
-        desc.host_color_formats[0] = KHAOZ_GPU_FORMAT_RGBA8_UNORM;
-        desc.host_depth_format = KHAOZ_RENDER_NO_DEPTH;
-        desc.host_sample_count = 1;
-        renderer.recording = frame_recording{desc, std::move(passes), recorded_diagnostics_readers};
         packet.view.internal_width = 16;
         packet.view.internal_height = 12;
         packet.view.display_width = 32;
@@ -255,13 +252,35 @@ struct temporal_recorder {
         packet.quality.flags = KHAOZ_RENDER_QUALITY_MOTION;
     }
 
-    khaoz_render_temporal_diagnostics record() {
+    void run(pass_list passes) const {
+        khaoz_render_renderer_desc desc{};
+        desc.host_color_count = 1;
+        desc.host_color_formats[0] = KHAOZ_GPU_FORMAT_RGBA8_UNORM;
+        desc.host_depth_format = KHAOZ_RENDER_NO_DEPTH;
+        desc.host_sample_count = 1;
+        renderer.recording = frame_recording{desc, std::move(passes), recorded_diagnostics_readers};
+    }
+
+    template <class Diagnostic> Diagnostic diagnostics(uint32_t kind) const {
+        Diagnostic result{};
+        uint32_t written{};
+        khaoz_render_refusal failure{};
+        REQUIRE(renderer.recording.copy_diagnostics({&result, sizeof(result), kind, written}, failure) == KHAOZ_OK);
+        REQUIRE(written == sizeof(result));
+        return result;
+    }
+
+    khaoz_render_temporal_diagnostics record(bool refuse = false) {
         frames.prepare(packet, KHAOZ_GPU_BACKEND_VULKAN);
+        return record_prepared(refuse);
+    }
+
+    khaoz_render_temporal_diagnostics record_prepared(bool refuse = false) {
         const auto gpu = renderer.gpu;
         const gfx::recorder commands{gpu.borrow(), list.borrow()};
         auto& recording = renderer.recording;
         commands.begin();
-        if (probe->refuse) {
+        if (refuse) {
             CHECK_THROWS_AS(recording.record(renderer, frames.current(), list.borrow(), {}), std::runtime_error);
         } else {
             recording.record(renderer, frames.current(), list.borrow(), {});
@@ -270,15 +289,84 @@ struct temporal_recorder {
         commands.end();
         gpu.submit(list.borrow());
         REQUIRE(gpu.drain());
-        khaoz_render_temporal_diagnostics result{};
-        uint32_t written{};
-        khaoz_render_refusal failure{};
-        REQUIRE(recording.copy_diagnostics({&result, sizeof(result), KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL, written},
-                                           failure) == KHAOZ_OK);
-        REQUIRE(written == sizeof(result));
-        return result;
+        return diagnostics<khaoz_render_temporal_diagnostics>(KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL);
     }
 };
+
+struct temporal_recorder : packet_recorder {
+    p1_frame_upload* upload{};
+    history_user* probe{};
+
+    explicit temporal_recorder(khaoz_gpu_handle device) : packet_recorder(device) {
+        pass_list passes;
+        auto buffers = std::make_unique<p1_frame_upload>();
+        upload = buffers.get();
+        passes.push_back(std::move(buffers));
+        auto observer = std::make_unique<history_user>();
+        probe = observer.get();
+        passes.push_back(std::move(observer));
+        run(std::move(passes));
+    }
+
+    khaoz_render_temporal_diagnostics record() { return packet_recorder::record(probe->refuse); }
+};
+
+// Clears the scene targets the resolve reads and keeps the mask it stored.
+class resolved_scene final : public recording_pass {
+  public:
+    resolved_scene() : recording_pass(recording_slot::opaque) {}
+    pass_access access(const pass_context&) const override {
+        static constexpr std::array<recording_target, 3> writes{images[0], images[1], images[2]};
+        return {.writes = writes};
+    }
+    void prepare(pass_context& context) override {
+        stored = context.history->write().visibility.borrow();
+        for (std::size_t i = 0; i < images.size(); ++i)
+            targets_[i] = context.targets.framebuffer(std::array{context.targets.texture(images[i])});
+    }
+    void record(pass_context& context) override {
+        for (const auto target : targets_) {
+            context.commands.set_framebuffer(target);
+            context.commands.clear_color(0, {});
+        }
+    }
+    void abandon() noexcept override {}
+    gfx::texture_handle stored;
+
+  private:
+    static constexpr std::array images{frame_target::color, frame_target::depth_color, frame_target::motion};
+    std::array<gfx::framebuffer_handle, images.size()> targets_;
+};
+
+void register_resolve_programs(khaoz_renderer_token renderer) {
+    constexpr auto image = static_cast<uint32_t>(KHAOZ_GPU_RESOURCE_TEXTURE_READ_ONLY);
+    constexpr auto sampler = static_cast<uint32_t>(KHAOZ_GPU_RESOURCE_SAMPLER);
+    constexpr auto uniform = static_cast<uint32_t>(KHAOZ_GPU_RESOURCE_UNIFORM_BUFFER);
+    constexpr std::array checked{image, image,   image,   image, image, image,
+                                 image, sampler, uniform, image, image, uniform};
+    constexpr std::array store{image, image, sampler, uniform};
+    const auto add = [renderer](std::string_view id, std::string_view variant, std::span<const uint32_t> kinds) {
+        std::vector<khaoz_gpu_shader_binding_v2> bindings;
+        std::array<uint32_t, 3> slots{};
+        for (const auto kind : kinds)
+            bindings.push_back(test::reflected_binding(static_cast<uint32_t>(bindings.size()), kind,
+                                                       KHAOZ_GPU_SHADER_FRAGMENT, slots));
+        test::program_fixture program;
+        for (auto* stage : {&program.vertex, &program.fragment}) {
+            stage->bytes = shader_fixture_words.data();
+            stage->byte_count = shader_fixture_bytes;
+        }
+        program.record.key = {id.data(), variant.data(), static_cast<uint32_t>(id.size()),
+                              static_cast<uint32_t>(variant.size())};
+        program.record.bindings = bindings.data();
+        program.record.binding_count = static_cast<uint32_t>(bindings.size());
+        const auto request = test::table(std::span{&program.record, 1});
+        test::ok(khaoz_render_programs_register(renderer, &request, nullptr, 0, nullptr));
+    };
+    add("temporal.resolve", "checked", checked);
+    add("temporal.resolve", "certified", std::span{checked}.first(9));
+    add("temporal.depth-store", {}, store);
+}
 
 } // namespace
 
@@ -418,6 +506,15 @@ TEST_SUITE("RenderTargetPipelines") {
             CHECK(lit.ready);
             CHECK(lit.fully_lit);
             CHECK(lit.jitter == std::array{0.25F, -0.25F});
+            const auto repeated = [&] {
+                probe.lit = false;
+                probe.jitter = {0.75F, -0.75F};
+                fixture.record_prepared();
+                return probe.visibility;
+            }();
+            CHECK(repeated.ready);
+            CHECK(repeated.fully_lit);
+            CHECK(repeated.jitter == lit.jitter);
             const auto shadowed = resolve(true, 0.125F);
             CHECK(shadowed.ready);
             CHECK_FALSE(shadowed.fully_lit);
@@ -466,6 +563,13 @@ TEST_SUITE("RenderTargetPipelines") {
             CHECK(uploaded.slots == std::vector{-1.0F, -1.0F});
             CHECK(uploaded.frame[0] == 1.0F);
             CHECK(uploaded.frame[16] == 1.0F);
+
+            const auto repeated = fixture.record_prepared();
+            CHECK(repeated.history_valid == 0);
+            CHECK(repeated.last_reset == KHAOZ_RENDER_RESET_RESIZE);
+            CHECK(repeated.motion_upload_bytes == replaced.motion_upload_bytes);
+            CHECK(repeated.write_index == replaced.write_index);
+            CHECK(repeated.generation == replaced.generation);
 
             CHECK(fixture.record().history_valid == 0);
             CHECK_FALSE(fixture.frames.current().images.motion.reads_history());
@@ -526,6 +630,47 @@ TEST_SUITE("RenderTargetPipelines") {
         host.verify_and_close();
     }
 
+    TEST_CASE("AResolveWithoutTheVisibilityAttachmentStoresAFullyLitMask") {
+        khaoz::gpu::test::headless host;
+        {
+            packet_recorder fixture{host.id};
+            register_resolve_programs(fixture.scene.renderer);
+            pass_list passes;
+            auto scene = std::make_unique<resolved_scene>();
+            const auto& stored = scene->stored;
+            auto uniforms = std::make_unique<temporal_uniform_upload>();
+            auto resolve = std::make_unique<temporal_resolve_pass>(*uniforms, nullptr);
+            passes.push_back(std::move(uniforms));
+            passes.push_back(std::move(scene));
+            passes.push_back(std::make_unique<temporal_opaque_copy>());
+            passes.push_back(std::move(resolve));
+            fixture.run(std::move(passes));
+
+            auto& packet = fixture.packet;
+            packet.quality.flags |= KHAOZ_RENDER_QUALITY_TEMPORAL_RESOLVE;
+            packet.temporal.history_detail = KHAOZ_RENDER_HISTORY_DISPLAY;
+            packet.temporal_resolve.entry = KHAOZ_RENDER_TEMPORAL_ENTRY_FUSED;
+            for (const auto lane : {0, 5, 10, 15})
+                packet.view.view[lane] = packet.view.projection[lane] = packet.view.view_projection[lane] = 1.0F;
+            for (uint32_t frame = 0; frame < 3; ++frame) {
+                CHECK(fixture.record().lit_visibility == 0);
+                const auto state = fixture.diagnostics<khaoz_render_temporal_resolve_diagnostics>(
+                    KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL_RESOLVE);
+                const uint32_t follows = frame == 0 ? 0U : 1U;
+                CHECK(state.visibility_fully_lit == 1);
+                CHECK(state.visibility_ready == follows);
+                CHECK(state.certified == follows);
+                const auto mask =
+                    gfx::read_r8(fixture.renderer.gpu, stored,
+                                 {16, 12, gfx::pixel_format::r8_unorm, gfx::texture_usage::render_target});
+                REQUIRE(mask.size() == size_t{16} * 12);
+                CHECK(std::ranges::all_of(mask, [](uint8_t texel) { return texel == 255; }));
+                ++packet.view.frame_index;
+            }
+        }
+        host.verify_and_close();
+    }
+
     TEST_CASE("MotionUploadBuffersRetireOnlyOnSuccessfulWithdrawal") {
         khaoz::gpu::test::headless host;
         {
@@ -570,5 +715,37 @@ TEST_SUITE("RenderTargetPipelines") {
         host.verify_and_close();
     }
 }
+
+#if defined(__unix__) || defined(__APPLE__)
+TEST_SUITE("RenderDeviceLimits") {
+    TEST_CASE("ASplitEntryBeyondTheDeviceAttachmentsRefusesBeforeTheListIsTouched") {
+        const khaoz::gpu::test::wait_control control;
+        control.invoke(gpu_fixture_command::limit_color_attachments);
+        khaoz::gpu::test::headless host;
+        {
+            const test::assets_fixture scene{host.id};
+            motion_packet packet;
+            packet.quality.flags |= KHAOZ_RENDER_QUALITY_TEMPORAL_RESOLVE;
+            packet.settings.history_detail = KHAOZ_RENDER_HISTORY_DISPLAY;
+            constexpr khaoz_gpu_handle no_list = 0;
+            const auto refusal = [&](uint32_t entry) {
+                packet.resolve.entry = entry;
+                khaoz_render_prepare_results prepared{};
+                test::ok(khaoz_render_prepare(scene.renderer, &packet, sizeof(packet), &prepared, nullptr));
+                khaoz_render_record_results recorded{};
+                khaoz_render_refusal details{};
+                CHECK(khaoz_render_record(scene.renderer, no_list, 0, &recorded, &details) != KHAOZ_OK);
+                return details;
+            };
+            const auto split = refusal(KHAOZ_RENDER_TEMPORAL_ENTRY_SPLIT);
+            CHECK(split.reason == KHAOZ_RENDER_REASON_FEATURE_UNPORTED);
+            CHECK(split.feature == KHAOZ_RENDER_FEATURE_TEMPORAL);
+            // The fused entry fits four attachments, so its record gets as far as the missing list.
+            CHECK(refusal(KHAOZ_RENDER_TEMPORAL_ENTRY_FUSED).reason == KHAOZ_RENDER_REASON_RECORD_GPU_FAILURE);
+        }
+        host.verify_and_close();
+    }
+}
+#endif
 
 } // namespace khaoz::render

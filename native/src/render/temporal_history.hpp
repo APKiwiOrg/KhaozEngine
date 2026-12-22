@@ -37,8 +37,8 @@ class temporal_history {
     [[nodiscard]] const history_slot& write() const { return targets_->slots[1 - read_]; }
     [[nodiscard]] uint32_t write_index() const noexcept { return 1 - read_; }
 
-    // Valid only on the resolving view, after prepare settled this frame's validity.
-    [[nodiscard]] visibility_read visibility() const noexcept;
+    // Fixed when the pair flips to an index, so a repeated record reads what the first one did.
+    [[nodiscard]] const visibility_read& visibility() const noexcept { return visibility_; }
     // Certifies the slot this record wrote. The next frame reads it only if the record succeeds.
     void store_visibility(bool fully_lit, std::array<float, 2> jitter) noexcept;
     // Stands in for the key shadow visibility of a scene pass without that attachment.
@@ -65,7 +65,7 @@ class temporal_history {
     int64_t index_{-1};
     uint32_t read_{};
     uint32_t generation_{};
-    bool valid_{};
+    visibility_read visibility_{};
 };
 
 } // namespace khaoz::render

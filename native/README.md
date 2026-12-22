@@ -1048,20 +1048,21 @@ identifies the visibility attachment. The motion frame is 144 bytes. Per-instanc
 index the compact previous matrix upload, with -1 for camera-only motion.
 
 The history owner stages two display-size RGBA16F color and confidence pairs, two internal
-R32F previous depth images and two internal R8 key visibility images. Repeated resolve indices keep
-their pair. A new index reads the previous write. A change of device, internal or display extent, or
-history detail replaces the targets. Switching scene HDR reports DeviceReset and advances the pair on
-the same fixed-format images. Disabling resolve releases the targets. Only a successful record
-publishes these changes. Dropped preparations and refused records leave the prior temporal view,
-validity, generation and pair intact. The motion-only route allocates no resolve history.
+R32F previous depth images and two internal R8 key visibility images. A repeated record of one
+resolve index keeps its pair and the validity, certificate and jitter that the first record read. A
+new index reads the previous write. A change of device, internal or display extent, or history
+detail replaces the targets. Switching scene HDR reports DeviceReset and advances the pair on the
+same fixed-format images. Disabling resolve releases the targets. Only a successful record publishes
+these changes. Dropped preparations and refused records leave the prior temporal view, validity,
+generation and pair intact. The motion-only route allocates no resolve history.
 
 Each visibility image carries a certificate that says whether it was fully lit, and the owner keeps
 the jitter it was rendered with. The next recorded frame reads both, and replacing the targets drops
-both. The owner also holds the opaque copy, the split route's images and one resolve set per history
-slot, so none of them outlives the images it binds. When a record replaces the history of a frame
-whose reset rules allowed reuse, it reports a Resize reset, and motion, the resolve and the published
-view all use that final validity. The motion upload then holds the invalid form, although the
-prepared image keeps the form the packet asked for.
+both. The owner also holds the opaque copy, the split route's images, the outline set and one
+resolve set per history slot, so none of them outlives the images it binds. When a record replaces
+the history of a frame whose reset rules allowed reuse, it reports a Resize reset, and motion, the
+resolve and the published view all use that final validity. The motion upload then holds the invalid
+form, although the prepared image keeps the form the packet asked for.
 
 A view of a resolving frame supplies temporal resolve settings (kind 24). The first view carries the
 entry, sharpness, mip bias pair and camera travel. The producer computes them, because the entry
@@ -1075,12 +1076,15 @@ include the 256-byte resolve uniform, the 16-byte depth store uniform and the sh
 post chain takes display-size texels, sharpens after tone mapping in HDR and before the palette in
 LDR, and leaves outlines to the resolve. The two display-size chain images live beside the history,
 because a later view of the same frame can replace the scene targets. They leave when the history is
-replaced or released, since the chain's sets name its images.
+replaced or released, since the chain's sets name its images. A grade or distortion set also names
+an image from outside the history, so it leaves as soon as a resolving view runs without that
+filter.
 
 The first view of a frame with `QUALITY_TEMPORAL_RESOLVE` resolves. Native supports Display detail with
-a fused or split entry, one sample and no counts request. Any other request refuses with Temporal (10)
-before the command list is touched, so it never turns into a Display image. Such a view records in this
-order after the opaque pass:
+a fused or split entry, one sample and no counts request. The split entry writes five color
+attachments in one pass, so a device with fewer takes only the fused entry. Any other request
+refuses with Temporal (10) before the command list is touched, so it never turns into a Display
+image. Such a view records in this order after the opaque pass:
 
 1. Blob shadows, then the background. A view that does not resolve draws its background after the
    depth and normal resolve instead.

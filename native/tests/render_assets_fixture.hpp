@@ -55,24 +55,30 @@ constexpr std::array<uint32_t, 23> expected_kinds{KHAOZ_GPU_RESOURCE_UNIFORM_BUF
                                                   KHAOZ_GPU_RESOURCE_SAMPLER,
                                                   KHAOZ_GPU_RESOURCE_UNIFORM_BUFFER};
 
+// slots counts the Metal arguments of one program by namespace.
+inline khaoz_gpu_shader_binding_v2 reflected_binding(uint32_t index, uint32_t kind, uint32_t stages,
+                                                     std::array<uint32_t, 3>& slots) {
+    const uint32_t space = kind == KHAOZ_GPU_RESOURCE_SAMPLER             ? KHAOZ_GPU_METAL_NAMESPACE_SAMPLER
+                           : kind == KHAOZ_GPU_RESOURCE_TEXTURE_READ_ONLY ? KHAOZ_GPU_METAL_NAMESPACE_TEXTURE
+                                                                          : KHAOZ_GPU_METAL_NAMESPACE_BUFFER;
+    return {sizeof(khaoz_gpu_shader_binding_v2),
+            KHAOZ_GPU_DESCRIPTOR_VERSION,
+            0,
+            index,
+            kind,
+            stages,
+            slots.at(space)++,
+            space};
+}
+
 inline auto rigid_reflection() {
     std::array<khaoz_gpu_shader_binding_v2, expected_kinds.size()> result{};
     std::array<uint32_t, 3> slots{};
     for (uint32_t index = 0; index < result.size(); ++index) {
-        const auto kind = expected_kinds[index];
-        const uint32_t space = kind == KHAOZ_GPU_RESOURCE_SAMPLER             ? KHAOZ_GPU_METAL_NAMESPACE_SAMPLER
-                               : kind == KHAOZ_GPU_RESOURCE_TEXTURE_READ_ONLY ? KHAOZ_GPU_METAL_NAMESPACE_TEXTURE
-                                                                              : KHAOZ_GPU_METAL_NAMESPACE_BUFFER;
         const auto stages =
             index == 0 ? KHAOZ_GPU_SHADER_VERTEX | KHAOZ_GPU_SHADER_FRAGMENT : KHAOZ_GPU_SHADER_FRAGMENT;
-        result[result.size() - 1 - index] = {sizeof(khaoz_gpu_shader_binding_v2),
-                                             KHAOZ_GPU_DESCRIPTOR_VERSION,
-                                             0,
-                                             index,
-                                             kind,
-                                             static_cast<uint32_t>(stages),
-                                             slots.at(space)++,
-                                             space};
+        result[result.size() - 1 - index] =
+            reflected_binding(index, expected_kinds[index], static_cast<uint32_t>(stages), slots);
     }
     return result;
 }

@@ -431,9 +431,10 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_m
 
 void prepared_frame_storage::note_recorded(const khaoz_render_temporal_diagnostics& recorded) noexcept {
     submissions_.note_recorded();
+    auto& prepared = live_.temporal.primary.diagnostics;
+    prepared.history_valid = recorded.history_valid;
+    prepared.last_reset = recorded.last_reset;
     auto primary = live_.temporal.primary;
-    primary.diagnostics.history_valid = recorded.history_valid;
-    primary.diagnostics.last_reset = recorded.last_reset;
     if (recorded.history_valid == 0)
         primary.previous.reset();
     last_ = primary;

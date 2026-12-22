@@ -183,15 +183,18 @@ renderer_registry& registry() {
     return value;
 }
 
-khaoz_status validate_device(khaoz_gpu_handle device, khaoz_render_refusal* refusal,
-                             khaoz_renderer_token renderer = 0) {
+khaoz_status validate_device(khaoz_gpu_handle device, khaoz_render_refusal* refusal, khaoz_renderer_token renderer = 0,
+                             khaoz_gpu_device_info* described = nullptr) {
     khaoz_gpu_device_info_v3 info{};
     info.size = sizeof(info);
     info.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
     khaoz_gpu_refusal gpu_refusal{};
     const auto status = khaoz_gpu_device_describe_v3(device, &info, &gpu_refusal);
-    if (status == KHAOZ_OK && info.legacy.device_lost == 0)
+    if (status == KHAOZ_OK && info.legacy.device_lost == 0) {
+        if (described != nullptr)
+            *described = info.legacy;
         return KHAOZ_OK;
+    }
     khaoz_render_refusal details{};
     details.device = device;
     details.renderer = renderer;
@@ -485,7 +488,8 @@ khaoz_status KHAOZ_CALL khaoz_render_record(khaoz_renderer_token renderer, khaoz
         }
         *results = {};
         return registry().with_owner(renderer, refusal, [&](auto& entry) -> khaoz_status {
-            if (const auto status = validate_device(entry.device, refusal, renderer); status != KHAOZ_OK)
+            khaoz_gpu_device_info device{};
+            if (const auto status = validate_device(entry.device, refusal, renderer, &device); status != KHAOZ_OK)
                 return status;
             khaoz_render_refusal details{};
             details.device = entry.device;
@@ -495,7 +499,7 @@ khaoz_status KHAOZ_CALL khaoz_render_record(khaoz_renderer_token renderer, khaoz
                 details.reason = KHAOZ_RENDER_REASON_FRAME_NOT_PREPARED;
                 return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, details, "Prepare a frame before recording it");
             }
-            details.feature = frame.first_unported_feature();
+            details.feature = frame.first_unported_feature(device.max_color_attachments);
             if (details.feature != 0) {
                 details.reason = KHAOZ_RENDER_REASON_FEATURE_UNPORTED;
                 return refuse(refusal, KHAOZ_ERROR_UNSUPPORTED, details,

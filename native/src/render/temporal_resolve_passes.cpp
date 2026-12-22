@@ -100,15 +100,15 @@ pass_access temporal_outline_inputs::access(const pass_context& context) const {
 
 void temporal_outline_inputs::prepare(pass_context& context) {
     auto& targets = context.targets;
+    auto& scratch = context.history->scratch();
     const frame_outputs outputs{targets.layout(), std::array{ping_a, ping_b}, false};
     pipeline_ = &context.pipeline({outline_set, {}}, post_pipeline(outputs));
     framebuffer_ = targets.framebuffer(std::array{targets.attachment(ping_a), targets.attachment(ping_b)});
-    const auto opaque = context.history->scratch().image(opaque_image);
-    set_ = targets.resource_set(outline_set, pipeline_->layout(0),
+    set_ = scratch.resource_set(outline_set, pipeline_->layout(0),
                                 std::array{binding{targets.texture(color).id()}, binding{targets.texture(normal).id()},
                                            binding{targets.texture(depth_color).id()},
                                            binding{context.renderer.rigid.point_sampler().id()},
-                                           uniforms_.edge.binding(), binding{opaque.id()}});
+                                           uniforms_.edge.binding(), binding{scratch.image(opaque_image).id()}});
 }
 
 void temporal_outline_inputs::record(pass_context& context) {
@@ -151,6 +151,8 @@ void temporal_resolve_pass::prepare(pass_context& context) {
     auto& scratch = history.scratch();
     scratch.release_sets_without(targets.texture(depth_color).id());
     const bool outline = lifts_outline(context);
+    if (!outline)
+        scratch.release_sets(outline_set);
     const scene_inputs inputs{outline ? targets.attachment(ping_a) : targets.texture(color),
                               outline ? targets.attachment(ping_b) : scratch.image(opaque_image),
                               targets.texture(depth_color), targets.texture(motion), visibility_};

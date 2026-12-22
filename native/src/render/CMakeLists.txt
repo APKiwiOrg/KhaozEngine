@@ -122,7 +122,7 @@ if(BUILD_TESTING)
             set(portable PORTABLE "${PROJECT_BINARY_DIR}/gpu-ctest/CTestTestfile.cmake")
         endif()
 
-        khaoz_add_doctest(render.Device.TargetPipelines 9 ${portable} --test-suite=RenderTargetPipelines)
+        khaoz_add_doctest(render.Device.TargetPipelines 10 ${portable} --test-suite=RenderTargetPipelines)
         khaoz_add_doctest(render.Device.MaterialGenerations 2 ${portable} --test-suite=RenderMaterialGenerations)
         khaoz_add_doctest(render.Device.RecordingPass 4 ${portable} --test-suite=RenderRecordingPass)
         khaoz_add_doctest(render.Device.PointCasterIndex 1 ${portable} --test-suite=RenderPointCasterIndex)
@@ -144,11 +144,12 @@ if(BUILD_TESTING)
         if(UNIX)
             khaoz_add_doctest(render.Device.Loss 1 ${portable} --test-suite=RenderDeviceLoss)
             khaoz_add_doctest(render.Device.Destroy 1 ${portable} --test-suite=RenderDeviceDestroy)
-            set_tests_properties(render.Device.Loss render.Device.Destroy PROPERTIES LABELS gpu-driver
+            khaoz_add_doctest(render.Device.Limits 1 ${portable} --test-suite=RenderDeviceLimits)
+            set_tests_properties(render.Device.Loss render.Device.Destroy render.Device.Limits PROPERTIES LABELS gpu-driver
                 ENVIRONMENT "KHAOZ_NATIVE_VULKAN_LOADER=$<TARGET_FILE:khaoz_gpu_wait_fixture>")
             if(portable)
                 file(APPEND "${PROJECT_BINARY_DIR}/gpu-ctest/CTestTestfile.cmake"
-                    "set_tests_properties(render.Device.Loss render.Device.Destroy PROPERTIES ENVIRONMENT \"KHAOZ_NATIVE_VULKAN_LOADER=./libkhaoz_gpu_wait_fixture.so\")\n")
+                    "set_tests_properties(render.Device.Loss render.Device.Destroy render.Device.Limits PROPERTIES ENVIRONMENT \"KHAOZ_NATIVE_VULKAN_LOADER=./libkhaoz_gpu_wait_fixture.so\")\n")
             endif()
         endif()
         if(APPLE)

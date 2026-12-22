@@ -201,8 +201,15 @@ uint32_t first_unported_feature(const prepared_frame& frame, std::span<const fra
     return unsupported == 0 ? 0 : static_cast<uint32_t>(std::countr_zero(unsupported) + 1);
 }
 
-uint32_t prepared_frame::first_unported_feature() const noexcept {
-    return render::first_unported_feature(*this, frame_feature_rules);
+uint32_t prepared_frame::first_unported_feature(uint32_t max_color_attachments) const noexcept {
+    // The split entry writes four prepared images and the previous depth in one pass.
+    constexpr uint32_t split_attachments = 5;
+    constexpr uint32_t resolve_feature = KHAOZ_RENDER_FEATURE_TEMPORAL;
+    const auto feature = render::first_unported_feature(*this, frame_feature_rules);
+    if (!temporal.resolve() || temporal_resolve.entry != KHAOZ_RENDER_TEMPORAL_ENTRY_SPLIT ||
+        max_color_attachments >= split_attachments)
+        return feature;
+    return feature == 0 ? resolve_feature : std::min(feature, resolve_feature);
 }
 
 } // namespace khaoz::render

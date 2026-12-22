@@ -580,6 +580,36 @@ class ReceiptTests(unittest.TestCase):
         self.refused("physical/cpp-retina-resize", "BINARY_IDENTITY")
         self.refused("physical/cpp-in-flight-close", "BINARY_IDENTITY")
 
+    def test_a_relabelled_index_cannot_reuse_a_receipt_from_another_commit(self):
+        self.passed()
+        later = dict(SOURCE, commit="1" * 40)
+        self.identity["source"] = self.physical["source"] = later
+        for name in self.physical["observations"]:
+            with self.subTest(name=name):
+                self.refused("physical/" + name, "MANAGED_SOURCE")
+
+    def test_physical_receipt_identifies_every_loaded_assembly(self):
+        key = "physical/managed-retina-resize"
+        control = observation("retina-resize", IMAGE, "managed")
+        self.assertEqual(control["assemblies"], self.passed()["rows"][key]["assemblies"])
+        required = ("MetalWindowSmoke", "KhaozEngine.Gpu", "KhaozEngine.Gpu.Metal", "KhaozEngine.Windowing", "KhaozEngine.Native")
+        smoke, dependency = "MetalWindowSmoke", "KhaozEngine.Diagnostics"
+        for case, reason, change in (
+                ("old receipt", "MANAGED_RECORD", lambda r: r.pop("assemblies")),
+                ("list", "MANAGED_RECORD", lambda r: r.update(assemblies=list(r["assemblies"]))),
+                ("no commit", "MANAGED_RECORD", lambda r: r["assemblies"][smoke].update(commit=None)),
+                ("short commit", "MANAGED_RECORD", lambda r: r["assemblies"][smoke].update(commit="a" * 39)),
+                ("no digest", "MANAGED_RECORD", lambda r: r["assemblies"][dependency].pop("sha256")),
+                ("path as name", "MANAGED_RECORD", lambda r: r["assemblies"].update({"/KhaozEngine.Gpu": r["assemblies"][smoke]})),
+                *((name, "MANAGED_MISSING", lambda r, name=name: r["assemblies"].pop(name)) for name in required),
+                *((name, "MANAGED_SOURCE", lambda r, name=name: r["assemblies"][name].update(commit="1" * 40))
+                  for name in (*required, dependency))):
+            with self.subTest(case=case, reason=reason):
+                changed = deepcopy(control)
+                change(changed)
+                self.record("managed", "retina-resize", changed)
+                self.refused(key, reason)
+
     def test_physical_tree_package_and_raw_receipt_are_independently_pinned(self):
         for field in ("source", "package", "observations"):
             with self.subTest(field=field):

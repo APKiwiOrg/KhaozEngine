@@ -306,7 +306,7 @@ class Campaign:
         for provider in ("managed", "cpp"):
             for scenario in ("retina-resize", "in-flight-close"):
                 name = provider + "-" + scenario
-                raw = observation(scenario, self.identity["libraries"]["osx-arm64"], provider)
+                raw = observation(scenario, self.identity["libraries"]["osx-arm64"], provider, commit=self.source["commit"])
                 path = write(self.root / (name+".json"), raw)
                 observations[name] = dict(file=path.name, sha256=sha256(path))
         self.index = write(self.root / "index.json", dict(observations=observations, source=self.source,

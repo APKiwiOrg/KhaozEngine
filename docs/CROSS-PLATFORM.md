@@ -722,6 +722,9 @@ expected pixels. Resize and backing-scale changes on the same window get no extr
 - A pass requires exit zero and a complete JSON receipt with the requested provider, loaded
   library digest and ABI, GPU registry ID, and Metal debug device. Keep the console output with
   the receipt for API validation. An aborted or timed-out run leaves the last failed checkpoint.
+- When the run ends, `assemblies` records the source commit and SHA-256 of `MetalWindowSmoke` and
+  every loaded KhaozEngine assembly. The commit comes from each assembly's informational version.
+  Local edits do not change it, so build from a clean checkout of the commit under test.
 
 For timestamp diagnostics, pass `cpp present-times RECEIPT_DIRECTORY` or use `managed` to compare
 the control. The probe waits for an occlusion-visible window on a screen, then attempts 12 presents
@@ -1289,7 +1292,9 @@ and identifies the missing comparison.
 
 The first pass can omit `--physical`. When hosted verification succeeds the refused manifest
 includes the exact `identity.source`, `identity.package` and per-RID library digests needed
-for physical capture. Record the source and package used at capture time in the private index.
+for physical capture. Build `MetalWindowSmoke` in Release from the clean frozen checkout and run
+the [physical Cocoa checks](#metal-physical-cocoa-checks) with the verified library. Record the
+source and package used at capture time in the private index.
 Keep the raw files beside it. Supply their relative filenames and independent SHA-256 digests.
 The index has this shape, with one observation shown.
 
@@ -1304,7 +1309,12 @@ The index has this shape, with one observation shown.
 ```
 
 Include `cpp-retina-resize`, `cpp-in-flight-close`, `managed-retina-resize` and
-`managed-in-flight-close`. Hosted macOS can prove scheduling, drawable identity and readback.
+`managed-in-flight-close`. The index does not vouch for the code that ran. The collector compares
+each receipt's `assemblies` with the gate's commit and keeps them in the row. It refuses an absent
+or malformed record with `MANAGED_RECORD`, so a receipt from an older smoke cannot qualify. A record
+without the smoke or the Gpu, Gpu.Metal, Windowing or Native assembly gives `MANAGED_MISSING`. An
+assembly from another commit gives `MANAGED_SOURCE`, even when the native library is unchanged.
+Hosted macOS can prove scheduling, drawable identity and readback.
 Only physical Cocoa proves display. The startup settle drawable may have a zero timestamp.
 Each measured phase requires a positive timestamp and matching capture bytes, dimensions,
 color and digest. Resize must advance acquisition and the candidate frame sequence.

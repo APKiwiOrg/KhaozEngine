@@ -11,11 +11,10 @@ import subprocess
 import sys
 from zipfile import BadZipFile
 
-from ci_product_pr_routes import DESKTOP_PACKED_GOLDEN_RECEIPT
 from packed_gpu_assets import CellRefusal, LIBRARIES, check_hash, read_feed, read_json, require, sha256
 from packed_gpu_golden_build import build, write_json
-from packed_gpu_golden_evidence import (identity, packed_verdict, require_feed_stage, stage_feed, stage_inputs,
-                                        verified_inputs)
+from packed_gpu_golden_evidence import (GOLDEN_RECEIPT, identity, packed_verdict, require_feed_stage, stage_feed,
+                                        stage_inputs, verified_inputs)
 from packed_gpu_workspace import ROOT, process_env, sdk_environment, workspace
 from vulkan_suite_discovery import host_cases
 from vulkan_suite_results import discoveries, reconcile, result_rows
@@ -108,7 +107,7 @@ def windows(args):
     verified_inputs(*frozen_args)
     require(not problems, "PACKED_SUITE_EVIDENCE", providers=problems)
     verdict = packed_verdict(results, frozen, bake, expected, golden_classes)
-    write_json(results / DESKTOP_PACKED_GOLDEN_RECEIPT, {
+    write_json(results / GOLDEN_RECEIPT, {
         **verdict, "feed_sha256": args.feed_sha256, "reference_sha256": args.reference_sha256,
         "bake_sha256": args.suite_sha256, "inputs_sha256": args.inputs_sha256,
     })
@@ -183,7 +182,7 @@ def main():
     except (OSError, ValueError, KeyError, BadZipFile, subprocess.SubprocessError) as error:
         record = error.record() if isinstance(error, CellRefusal) else {"reason": "GOLDEN_PROOF", "detail": str(error)}
         if args.command == "windows":
-            write_json(args.results / DESKTOP_PACKED_GOLDEN_RECEIPT, {"goldens": {"verdict": "failed"}, "refusal": record})
+            write_json(args.results / GOLDEN_RECEIPT, {"goldens": {"verdict": "failed"}, "refusal": record})
         print(json.dumps(record, sort_keys=True), file=sys.stderr)
         return 1
     return 0

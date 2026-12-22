@@ -13,8 +13,7 @@ from xml.etree import ElementTree as ET
 import metal_suite_receipt
 from packed_gpu_assets import read_json, require, sha256
 from packed_gpu_gate_routes import METAL, PACKED, PROVIDERS, SCRIPTS, SHARDS, VULKAN
-from ci_product_pr_routes import DESKTOP_PACKED_GOLDEN_RECEIPT
-from packed_gpu_golden_evidence import S9, packed_verdict, verified_inputs
+from packed_gpu_golden_evidence import GOLDEN_RECEIPT, S9, packed_verdict, verified_inputs
 
 VK = runpy.run_path(str(SCRIPTS / "vulkan-suite-evidence.py"))
 REQUIRED = runpy.run_path(str(SCRIPTS.parent / "native/scripts/check-required-tests.py"))
@@ -215,7 +214,7 @@ def headless(row, archives, identity, frozen):
 
 def goldens(row, archives, identity, frozen):
     folder = archives.get(PACKED, row.artifacts[0])
-    receipt = one(folder, DESKTOP_PACKED_GOLDEN_RECEIPT)
+    receipt = one(folder, GOLDEN_RECEIPT)
     saved = read_json(receipt)
     require((receipt.parent / "loader-witness.log").stat().st_size > 0, "LOADER_WITNESS")
     inputs = archives.get(PACKED, "windows-packed-vulkan-inputs")

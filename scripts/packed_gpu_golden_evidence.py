@@ -13,6 +13,7 @@ from vulkan_suite_attribution import skip_approvals
 from vulkan_suite_results import discoveries
 
 S9 = runpy.run_path(str(Path(__file__).with_name("vulkan-headless-evidence.py")))
+GOLDEN_RECEIPT = "packed-goldens.json"
 
 
 def stage_feed(feed, manifest_digest, rid, run, branch, output):

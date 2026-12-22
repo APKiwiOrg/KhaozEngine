@@ -204,12 +204,13 @@ def check_pr_physics_routes():
             display = f'GPU / {label}'
             assert display in skips, f'dispatch-only GPU job {job} skips every full PR run'
 
-    for workflow, entries in (*planner['DESKTOP_PACKED_GOLDENS'].items(), *planner['DESKTOP_PACKED_SHOWCASE'].items(),
-                              *planner['DESKTOP_PACKED_SIZES'].items()):
+    for workflow in ('desktop-packed-qualification.yml', 'gpu-packed-cell.yml', 'showcase-packed-win-x64.yml',
+                     'vulkan-headless-qualification.yml', 'windows-packed-vulkan-goldens.yml'):
         body = (ROOT / '.github/workflows' / workflow).read_text()
         assert 'workflow_call:' in body and 'workflow_dispatch:' not in body, workflow
-        for entry in entries:
-            assert entry in body, (workflow, entry)
+    cell = (ROOT / '.github/workflows/gpu-packed-cell.yml').read_text()
+    measure = cell.partition("      - name: 'Package: measure the JIT and NativeAOT publishes'\n")[2].split('\n      - ', 1)[0]
+    assert 'run-packed-gpu-sizes.py publish' in measure
 
     desktop = (ROOT / '.github/workflows/desktop-packed-qualification.yml').read_text()
     jobs = dict(re.findall(r'^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)', desktop, re.M | re.S))
@@ -220,6 +221,9 @@ def check_pr_physics_routes():
     assert needs('desktop-sizes') == required
     assert re.search(r'^    runs-on: ubuntu-(?:latest|\d+\.\d+)$', jobs['desktop-sizes'], re.M)
     assert '--local-rid' not in jobs['desktop-sizes']
+    for token in ('pattern: desktop-publish-sizes-*', '--output "$RUNNER_TEMP/desktop-sizes.json"',
+                  '${{ runner.temp }}/desktop-sizes.json'):
+        assert token in jobs['desktop-sizes'], token
     assert 'desktop-sizes' in needs('verdict')
     assert 'gpu-packed-refusals' in needs('verdict')
     assert needs('gpu-packed-refusals') == {'desktop-feed'}

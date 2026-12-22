@@ -59,9 +59,14 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
         var layer = new CAMetalLayer(new NSWindow(CocoaWindow(app)).ContentView().Layer());
         var startup = (app.FramebufferWidth, app.FramebufferHeight);
         Assert.Equal(((uint)startup.FramebufferWidth, (uint)startup.FramebufferHeight), (framebuffer.Width, framebuffer.Height));
+        var opened = device.ReadPresentation();
+
+        app.Resize(80, 60);
         app.ServiceNativeWindowForTests();
         var before = device.ReadPresentation();
-        Assert.Equal(((uint)startup.FramebufferWidth, (uint)startup.FramebufferHeight), (before.width, before.height));
+        Assert.NotEqual(startup, (app.FramebufferWidth, app.FramebufferHeight));
+        Assert.Equal(((uint)app.FramebufferWidth, (uint)app.FramebufferHeight), (framebuffer.Width, framebuffer.Height));
+        Assert.Equal((opened.generation + 1, opened.presents), (before.generation, before.presents));
 
         app.Resize(96, 72);
         app.ServiceNativeWindowForTests();

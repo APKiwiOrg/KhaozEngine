@@ -26,6 +26,7 @@ internal static class TileOracleRunner
         TileOpcode.Live => LiveOracle.Evaluate(input),
         TileOpcode.Coordinates when input.Step >= LatticeOracle.First => LatticeOracle.Evaluate(input),
         TileOpcode.Coordinates => CoordinatesOracle.Evaluate(input),
+        TileOpcode.Ground when input.Step >= MeshOracle.First => MeshOracle.Evaluate(input),
         TileOpcode.Ground => CellsOracle.Evaluate(input),
         TileOpcode.Collision => MapOracle.Evaluate(input),
         TileOpcode.Region => RegionOracle.Evaluate(input),
@@ -70,6 +71,7 @@ internal static class TileOracleRunner
         .. CoordinatesOracle.Cases(),
         .. LatticeOracle.Cases(),
         .. CellsOracle.Cases(),
+        .. MeshOracle.Cases(),
         .. MapOracle.Cases(),
     ];
 

@@ -1677,7 +1677,7 @@ it. Each registry fixes:
 - The product segments that have landed, each with its first and last step.
 
 The gate alone fixes `companions`, in the Python registry, because it is the only consumer that requires
-their results. It holds the 31 managed and 9 native names and needs one passing result for each, and for
+their results. It holds the 33 managed and 10 native names and needs one passing result for each, and for
 the six W0c witness cases.
 
 No validator compares `engineFormat`, `formatCasesSha256`, `oracleApi`, `originalReadback`,
@@ -1774,6 +1774,14 @@ Every world is published before the first query.
 | 3 `lattice-position` | Label, tile x, z, plane, origin x, z | 1 to 3 the position in metres |
 
 A field that the managed call never reads is present as zero.
+
+Steps 15100 to 15105 replay the [region mesh](src/worlddata/tiles/ground_mesh.hpp) with the payload of steps 15001 to
+15015 and one more operation. The native side calls the kernel. The managed side sizes and fills the C export on one
+lease and compares it with `TileGroundTriangles.Build`.
+
+| Operation | Query | Result fields |
+| --- | --- | --- |
+| 4 `build-mesh` | Region x, z, plane | 1 position count, 2 index count, then 3 to 5 for each position in metres and 6 for each index |
 
 Steps 16001 to 16008 replay the [flag map kernel](src/worlddata/tiles/collision_map.hpp) and its two
 [C exports](src/abi/tiles_map_abi.cpp). The native side publishes every patch of a step on one document through
@@ -2065,6 +2073,18 @@ origin the caller names, and leaves `triangle_offset` at zero. It writes no tria
 `triangle_count` of the four slots otherwise. The public `lattice_position` has no outcome to report, so it throws
 `std::out_of_range` when a corner cannot be read and never returns a zero position for it. `locate_lattice_point`
 records the same failure as an outcome.
+
+`khaoz_tiles_read_ground_mesh` answers `Build` for one region and plane. Its
+[kernel](src/worlddata/tiles/ground_mesh.hpp) visits the 64 by 64 tiles with Z outer and X inner and takes the placed
+triangles of each cell from `describe_ground`. Every triangle gets three positions of its own, A, B and C in that
+order, so the indices count up from zero and both arrays have the same length. A region needs at most 49,152 elements
+in each. Positions are metres from the region's southwest corner. The origin is subtracted before the conversion to
+float, so a distant region gets the bits of the same region at the world origin. The origin wraps in 32 bits like the
+managed one, so a key outside the tile range reads the region it wraps to.
+
+A region that is missing or draws nothing is a mesh with both counts zero. The first read that fails ends the whole
+mesh with an outcome and zero counts. When either array is too short, the call reports both required counts and fills
+neither, so two null arrays with zero capacities ask for the sizes.
 
 A collision [flag map](src/worlddata/tiles/collision_map.hpp) is a registered document of its own, with its own
 lineage and no catalog binding. It stores one block of u16 flags per region, by plane, then Z, then X, with 4096

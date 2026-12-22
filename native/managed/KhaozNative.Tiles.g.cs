@@ -933,6 +933,35 @@ internal partial struct khaoz_tiles_triangle_counts
     public uint triangles_required;
 }
 
+internal unsafe partial struct khaoz_tiles_mesh_buffers
+{
+    public khaoz_tiles_vec3* positions;
+
+    [NativeTypeName("int32_t *")]
+    public int* indices;
+
+    [NativeTypeName("uint32_t")]
+    public uint position_capacity;
+
+    [NativeTypeName("uint32_t")]
+    public uint index_capacity;
+}
+
+internal partial struct khaoz_tiles_mesh_counts
+{
+    [NativeTypeName("uint32_t")]
+    public uint positions_written;
+
+    [NativeTypeName("uint32_t")]
+    public uint positions_required;
+
+    [NativeTypeName("uint32_t")]
+    public uint indices_written;
+
+    [NativeTypeName("uint32_t")]
+    public uint indices_required;
+}
+
 internal partial struct khaoz_tiles_lattice_request
 {
     [NativeTypeName("uint32_t")]
@@ -1363,6 +1392,10 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_tiles_lattice_position([NativeTypeName("khaoz_worldstore_token")] ulong lease, [NativeTypeName("const khaoz_tiles_read_context *")] khaoz_tiles_read_context* context, [NativeTypeName("const khaoz_tiles_lattice_request *")] khaoz_tiles_lattice_request* request, khaoz_tiles_vec3* position, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_read_ground_mesh([NativeTypeName("khaoz_worldstore_token")] ulong lease, [NativeTypeName("const khaoz_tiles_read_context *")] khaoz_tiles_read_context* context, khaoz_tiles_region_coord region, [NativeTypeName("int32_t")] int plane, [NativeTypeName("const khaoz_tiles_mesh_buffers *")] khaoz_tiles_mesh_buffers* buffers, khaoz_tiles_mesh_counts* counts, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

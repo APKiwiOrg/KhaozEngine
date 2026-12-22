@@ -14,6 +14,7 @@ namespace khaoz::worlddata::tiles::trace {
 void replay_coordinates(const tile_command& step, row_sink& sink);
 void replay_lattice(const tile_command& step, row_sink& sink);
 void replay_cells(const tile_command& step, row_sink& sink);
+void replay_mesh(const tile_command& step, row_sink& sink);
 void replay_map(const tile_command& step, row_sink& sink);
 
 namespace {
@@ -59,6 +60,8 @@ void replay(const tile_command& step, row_sink& sink) {
         return replay_lattice(step, sink);
     case 150:
         return replay_cells(step, sink);
+    case 151:
+        return replay_mesh(step, sink);
     case 160:
         return replay_map(step, sink);
     default:

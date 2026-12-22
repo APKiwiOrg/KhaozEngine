@@ -44,6 +44,12 @@ opcode	segment	step	operation	case	pair	phase
 16	15001	15013	describe-cell	half-at-turn-1-and-quarter-at-turn-2-held-with-overlay-then-without	overlay-removal	after
 16	15001	15014	describe-cell	three-quarter-drawn-read-both-ways	nodraw-mark	before
 16	15001	15015	describe-cell	three-quarter-held-drawn-then-marked-nodraw-read-both-ways	nodraw-mark	after
+16	15100	15100	build-mesh	unallocated-underlay-and-void-under-overlay-with-empty-settings-then-nodraw-with-empty-overlay-all-over-empty-height-shape-and-rotation-then-an-unallocated-plane	-	control
+16	15100	15101	build-mesh	missing-region-on-both-planes-and-on-two-missing-planes-a-corner-tile-without-neighbours-a-region-without-plane-1-and-a-shape-layer-ending-after-one-drawn-tile	-	control
+16	15100	15102	build-mesh	three-rows-of-bare-half-quarter-three-quarter-and-unknown-cuts-around-a-nodraw-tile-then-one-tile-lifted-on-plane-1	-	control
+16	15100	15103	build-mesh	quarter-and-east-edge-tile-at-the-origin-a-negative-key-the-far-southeast-key-and-a-key-that-wraps-to-the-origin	-	control
+16	15100	15104	build-mesh	two-tiles-west-and-one-east-of-a-seam-with-their-shared-corner-at-20	seam-corner-raise	before
+16	15100	15105	build-mesh	two-tiles-west-and-one-east-of-a-seam-with-their-shared-corner-held-at-20-then-at-130	seam-corner-raise	after
 17	16001	16001	flags-at	empty-map-at-origin-and-limits	-	control
 17	16001	16002	flags-at	clear-and-blocked-tiles-and-four-absent-sides	-	control
 17	16001	16003	flags-at	two-planes-invalid-planes-and-absent-region	-	control

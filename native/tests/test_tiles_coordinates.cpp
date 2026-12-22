@@ -6,7 +6,6 @@
 #include "tiles_manifest_frame.hpp"
 
 #include <array>
-#include <bit>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -17,9 +16,6 @@
 
 namespace khaoz::worlddata::tiles::trace {
 namespace {
-
-std::int32_t integer(row_reader& input) { return std::bit_cast<std::int32_t>(input.word()); }
-float single(row_reader& input) { return std::bit_cast<float>(input.word()); }
 
 void region_rows(row_reader& input, manifest_frame& rows) {
     const auto x = integer(input), z = integer(input);

@@ -908,6 +908,8 @@
         "KhaozEngine.Tests.WorldData.TileLiveProjectionTests.WarmComparisonIncludingSteepCatalogAndNestedValuesAllocatesNothing",
         "KhaozEngine.Tests.WorldData.TileMapParityTests.CopiesKeepTheLiveKeyOrderAndFlagsAfterLaterPatchesAndTeardown",
         "KhaozEngine.Tests.WorldData.TileMapParityTests.MapRejectsWorldAndReaderWriterSubstitution",
+        "KhaozEngine.Tests.WorldData.TileMeshParityTests.MeshKeepsOrderedRegionLocalVertices",
+        "KhaozEngine.Tests.WorldData.TileMeshParityTests.WholeRegionMeshMatchesTheLiveBuildAcrossItsSeams",
         "KhaozEngine.Tests.WorldData.TileOracleTests.W0cWitnessMatchesFrozenRows",
         "KhaozEngine.Tests.WorldData.TileOrdinalTests.NativeMemberFoldMatchesOrdinalIgnoreCaseForEveryScalar",
         "KhaozEngine.Tests.WorldData.TilePatchTests.EqualGenerationsAndEqualCatalogsDoNotSubstituteForRetainedOwner",

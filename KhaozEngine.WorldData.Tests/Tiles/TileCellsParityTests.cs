@@ -80,26 +80,11 @@ public sealed unsafe class TileCellsParityTests
         Position(read, document, new(new(int.MaxValue, int.MaxValue, 1), Point: byte.MaxValue, OriginX: int.MinValue), out _);
     }
 
-    /// <summary>Answers every query against the live document at once, then again on each world after the later ones are published.</summary>
     internal static TileRowFrame Replay(TileCommand command)
     {
         int queries = 1;
         var worlds = CellsOracle.Worlds(command, ref queries);
-        var rows = new List<TileRow>[worlds.Length];
-        var document = new TileWorldDocument();
-        using var mirror = document.NativeMirror;
-        Publish(0);
-        return TileOracleTests.AssertRows(command, [.. rows.SelectMany(world => world)]);
-
-        void Publish(int world)
-        {
-            if (world == worlds.Length) return;
-            Apply(document, worlds[world]);
-            using var read = Read(document, null);
-            Assert.NotEmpty(Answer(read, command, queries, document));
-            Publish(world + 1);
-            rows[world] = Answer(read, command, queries, live: null);
-        }
+        return TileWorldReplay.Run(command, worlds, Apply, (in read, live) => Answer(read, command, queries, live));
     }
 
     private static List<TileRow> Answer(in TileNativeRead read, TileCommand command, int at, TileWorldDocument? live)
@@ -229,18 +214,18 @@ public sealed unsafe class TileCellsParityTests
         return position;
     }
 
-    private static void AssertLive(Action compare, khaoz_tiles_product_outcome failure)
+    internal static void AssertLive(Action compare, khaoz_tiles_product_outcome failure)
     {
         if (failure.kind != 0) AssertSameFailure(compare, failure);
         else compare();
     }
 
-    private static uint[] Bits(Vector3 value) =>
+    internal static uint[] Bits(Vector3 value) =>
         [BitConverter.SingleToUInt32Bits(value.X), BitConverter.SingleToUInt32Bits(value.Y), BitConverter.SingleToUInt32Bits(value.Z)];
 
     private static khaoz_tiles_tile_coord Coord(TileCoord tile) => new() { x = tile.X, z = tile.Z, plane = tile.Plane };
 
-    private static void Apply(TileWorldDocument document, CellsOracle.Cells world)
+    internal static void Apply(TileWorldDocument document, CellsOracle.Cells world)
     {
         foreach (var key in document.Regions.Keys.Except(world.Heights.Regions.Select(region => Key(region.Coord))).ToArray())
             Assert.True(document.DetachRegion(key));

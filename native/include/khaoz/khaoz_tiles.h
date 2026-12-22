@@ -605,6 +605,21 @@ typedef struct khaoz_tiles_triangle_counts {
     uint32_t triangles_required;
 } khaoz_tiles_triangle_counts;
 
+/* Each capacity counts elements of its own array. */
+typedef struct khaoz_tiles_mesh_buffers {
+    khaoz_tiles_vec3* positions;
+    int32_t* indices;
+    uint32_t position_capacity;
+    uint32_t index_capacity;
+} khaoz_tiles_mesh_buffers;
+
+typedef struct khaoz_tiles_mesh_counts {
+    uint32_t positions_written;
+    uint32_t positions_required;
+    uint32_t indices_written;
+    uint32_t indices_required;
+} khaoz_tiles_mesh_counts;
+
 /* The position is relative to a whole tile. A label above 7 reads as the southwest corner. */
 typedef struct khaoz_tiles_lattice_request {
     uint32_t byte_size;
@@ -855,6 +870,13 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_describe_cell(
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_lattice_position(
     khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_lattice_request* request,
     khaoz_tiles_vec3* position, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+/* Three positions per triangle, counterclockwise seen from above, in metres from the region's southwest corner. */
+/* Indices run from zero. A short array reports both required counts and leaves both arrays as they are. */
+/* A region that is missing or draws nothing has both counts zero. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_ground_mesh(
+    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, khaoz_tiles_region_coord region,
+    int32_t plane, const khaoz_tiles_mesh_buffers* buffers, khaoz_tiles_mesh_counts* counts,
+    khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
 
 /* Hashes exactly count bytes of borrowed input. A disjoint digest is cleared on a transport error. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_hash_bytes(const khaoz_tiles_byte_view* input,

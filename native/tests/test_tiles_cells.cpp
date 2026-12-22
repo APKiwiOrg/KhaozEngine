@@ -7,16 +7,16 @@
 #include "tiles_manifest_frame.hpp"
 #include "tiles_outcome_rows.hpp"
 #include "tiles_product_fixture.hpp"
+#include "tiles_world_replay.hpp"
+#include "worldstore_checks.hpp"
 
 #include <algorithm>
 #include <array>
 #include <bit>
-#include <cfenv>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <limits>
-#include <memory>
 #include <optional>
 #include <ostream>
 #include <span>
@@ -24,45 +24,11 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
-#include <vector>
 
 #include <doctest/doctest.h>
 
 namespace khaoz::worlddata::tiles::trace {
 namespace {
-
-std::int32_t integer(row_reader& input) { return std::bit_cast<std::int32_t>(input.word()); }
-
-template <class T> std::optional<std::vector<T>> read_layer(row_reader& input) {
-    const auto length = integer(input);
-    if (length < 0)
-        return std::nullopt;
-    std::vector<T> values(static_cast<std::size_t>(length), static_cast<T>(input.word()));
-    for (auto edits = input.count(8); edits > 0; --edits) {
-        const auto index = input.word();
-        values.at(index) = static_cast<T>(input.word());
-    }
-    return values;
-}
-
-test::product_input read_world(row_reader& input) {
-    auto world = test::empty_world(integer(input));
-    world.header.plane_height = std::bit_cast<float>(input.word());
-    world.header.tile_size = std::bit_cast<float>(input.word());
-    for (auto left = input.count(12); left > 0; --left) {
-        const auto rx = integer(input), rz = integer(input);
-        auto& body = world.residents.emplace_back(test::empty_region({rx, rz}, input.count(24)));
-        for (auto& plane : body.planes) {
-            plane.heights = read_layer<std::int16_t>(input);
-            plane.underlay = read_layer<std::uint16_t>(input);
-            plane.overlay = read_layer<std::uint16_t>(input);
-            plane.overlay_shape = read_layer<std::uint8_t>(input);
-            plane.overlay_rotation = read_layer<std::uint8_t>(input);
-            plane.settings = read_layer<std::uint8_t>(input);
-        }
-    }
-    return world;
-}
 
 tile_coord read_tile(row_reader& input) {
     const auto x = integer(input), z = integer(input);
@@ -120,7 +86,7 @@ void position_rows(const fp::FpScope& scope, const version& world, row_reader& i
 
 struct cell_operation {
     std::string_view name;
-    void (*rows)(const fp::FpScope&, const version&, row_reader&, manifest_frame&);
+    query_rows* rows;
 };
 constexpr std::array<cell_operation, 3> operations{
     {{"is-drawable", drawable_rows}, {"describe-cell", cell_rows}, {"lattice-position", position_rows}}};
@@ -134,16 +100,7 @@ void replay_cells(const tile_command& step, row_sink& sink) {
     const auto& operation = operations.at(number - 1);
     REQUIRE(inventory_member(step.entry, "operation").string() == operation.name);
 
-    // Every world is published before the first query, so an earlier one answers as a retained read.
-    test::product_document document;
-    std::vector<std::shared_ptr<const version>> worlds(input.count(16));
-    for (auto& world : worlds)
-        world = document.publish(read_world(input)).snapshot;
-    manifest_frame rows;
-    for (const auto& world : worlds)
-        for (row_reader queries(input.remaining()); !queries.remaining().empty();)
-            operation.rows(step.scope, *world, queries, rows);
-    sink.append(step, rows.encode(step.input.step));
+    replay_worlds(step, input, {ground_world_bytes, read_ground_world, operation.rows}, sink);
 }
 
 } // namespace khaoz::worlddata::tiles::trace
@@ -152,6 +109,7 @@ namespace {
 using namespace khaoz::worlddata::tiles;
 using khaoz::worlddata::version;
 namespace test = khaoz::test;
+using test::all_zero;
 
 constexpr std::size_t tile_count = 4096;
 constexpr std::int32_t last_origin = std::numeric_limits<std::int32_t>::max() - 63;
@@ -163,11 +121,6 @@ region_block soil_region(region_coord coord) {
     auto body = test::empty_region(coord);
     body.planes.front().underlay.emplace(tile_count, std::uint16_t{9});
     return body;
-}
-
-template <class T> bool all_zero(const T& record) {
-    return std::ranges::all_of(std::as_bytes(std::span(&record, 1)),
-                               [](std::byte value) { return value == std::byte{0}; });
 }
 
 using position_words = std::array<std::uint32_t, 3>;
@@ -606,9 +559,6 @@ TEST_SUITE("tiles_cells") {
         const auto cut = document.publish(input);
         auto broken = document.publish(shapeless);
 
-        const test::RestoreFpEnvironment restore;
-        test::set_upward_with_flush();
-        const auto hostile = test::observe_fp();
         std::uint8_t draws{};
         khaoz_tiles_vec3 position{};
         khaoz_tiles_cell_desc cell{};
@@ -619,15 +569,7 @@ TEST_SUITE("tiles_cells") {
         const auto called = [&](auto run) {
             const auto dirty = [](auto&... records) { (std::memset(&records, 0xa5, sizeof(records)), ...); };
             dirty(draws, position, cell, rows, counts, outcome, refusal);
-            const auto flags = test::seed_fp_exceptions();
-            const khaoz_status status = run();
-            CHECK(std::fetestexcept(FE_ALL_EXCEPT) == flags);
-            const auto after = test::observe_fp();
-            CHECK(after.rounding == hostile.rounding);
-            CHECK(after.midpoint == hostile.midpoint);
-            CHECK(after.subnormal_input == hostile.subnormal_input);
-            CHECK(after.subnormal_output == hostile.subnormal_output);
-            return status;
+            return test::with_hostile_fp(run);
         };
         const auto drawable_at = [&](const test::product_publication& world, khaoz_tiles_tile_coord tile) {
             return called([&] {

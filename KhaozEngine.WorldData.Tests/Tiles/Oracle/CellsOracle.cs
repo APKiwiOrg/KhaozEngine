@@ -8,8 +8,9 @@ namespace KhaozEngine.Tests.WorldData.Tiles.Oracle;
 internal static class CellsOracle
 {
     internal const uint DrawableOperation = 1, DescribeOperation = 2, PositionOperation = 3;
-    private const int Size = 64, Tiles = Size * Size, MaxTriangles = 4, NoDraw = 8;
-    private const int Soil = 9, Road = 6, Half = 1, Quarter = 2, ThreeQuarter = 3, Unknown = 4;
+    internal const int MaxTriangles = 4, NoDraw = 8;
+    internal const int Soil = 9, Road = 6, Half = 1, Quarter = 2, ThreeQuarter = 3, Unknown = 4;
+    private const int Size = 64, Tiles = Size * Size;
 
     internal enum Point : byte { Sw, Se, Nw, Ne, MidS, MidE, MidN, MidW }
 
@@ -23,9 +24,9 @@ internal static class CellsOracle
 
     private readonly record struct Fan(Point Corner, Point AlongX, Point AlongZ, Point Opposite, Point MidX, Point MidZ);
 
-    private readonly record struct Position(float X, float Y, float Z);
+    internal readonly record struct Position(float X, float Y, float Z);
 
-    private readonly record struct Cell(int Shape, int Rotation, int Overlay, int Cut, bool SplitSwNe, int TriangleCount);
+    internal readonly record struct Cell(int Shape, int Rotation, int Overlay, int Cut, bool SplitSwNe, int TriangleCount);
 
     internal static TileCommand[] Cases()
     {
@@ -334,7 +335,7 @@ internal static class CellsOracle
     private static bool IsDrawable(Cells world, int x, int z, int plane) =>
         GetUnderlay(world, x, z, plane) != 0 && (GetSettings(world, x, z, plane) & NoDraw) == 0;
 
-    private static bool TryDescribe(Cells world, int x, int z, int plane, out Cell cell, Triangle[] triangles, bool includeNoDraw)
+    internal static bool TryDescribe(Cells world, int x, int z, int plane, out Cell cell, Triangle[] triangles, bool includeNoDraw)
     {
         bool hasGround = includeNoDraw ? GetUnderlay(world, x, z, plane) != 0 : IsDrawable(world, x, z, plane);
         if (!hasGround)
@@ -456,7 +457,7 @@ internal static class CellsOracle
         }
     }
 
-    private static Position LatticePosition(Cells world, int x, int z, int plane, Point point, int originX, int originZ)
+    internal static Position LatticePosition(Cells world, int x, int z, int plane, Point point, int originX, int originZ)
     {
         Ends(point, out Point first, out Point second);
         Position a = CornerPosition(world.Heights, x, z, plane, first, originX, originZ);
@@ -481,22 +482,22 @@ internal static class CellsOracle
     private static uint[] Marked(int settings) => Document(1, 1f, Block(0, 0, Plane(Unset(), Filled(Soil),
         Filled(0, At(3, 3, Road)), Filled(0, At(3, 3, ThreeQuarter)), Unset(), Filled(0, At(3, 3, settings)))));
 
-    private static uint[] Document(int planeCount, float tileSize, params uint[][] regions) =>
+    internal static uint[] Document(int planeCount, float tileSize, params uint[][] regions) =>
         Join([Word(planeCount), Bits(3f), Bits(tileSize), Word(regions.Length)], Join(regions));
 
-    private static uint[] Block(int rx, int rz, params uint[][] planes) => Join([Word(rx), Word(rz), Word(planes.Length)], Join(planes));
+    internal static uint[] Block(int rx, int rz, params uint[][] planes) => Join([Word(rx), Word(rz), Word(planes.Length)], Join(planes));
 
-    private static uint[] Plane(params uint[][] layers) => Join(layers);
+    internal static uint[] Plane(params uint[][] layers) => Join(layers);
 
-    private static uint[] Bare(uint[] heights) => Plane(heights, Unset(), Unset(), Unset(), Unset(), Unset());
+    internal static uint[] Bare(uint[] heights) => Plane(heights, Unset(), Unset(), Unset(), Unset(), Unset());
 
-    private static uint[] Filled(int fill, params uint[][] edits) => Join([Word(Tiles), Word(fill), Word(edits.Length)], Join(edits));
+    internal static uint[] Filled(int fill, params uint[][] edits) => Join([Word(Tiles), Word(fill), Word(edits.Length)], Join(edits));
 
-    private static uint[] Filled(int fill) => Layer(Tiles, fill);
+    internal static uint[] Filled(int fill) => Layer(Tiles, fill);
 
-    private static uint[] Layer(int length, int fill) => [Word(length), Word(fill), Word(0)];
+    internal static uint[] Layer(int length, int fill) => [Word(length), Word(fill), Word(0)];
 
-    private static uint[] Unset() => [Word(-1)];
+    internal static uint[] Unset() => [Word(-1)];
 
     private static uint[] AskTile(int x, int z, int plane) => [Word(x), Word(z), Word(plane)];
 

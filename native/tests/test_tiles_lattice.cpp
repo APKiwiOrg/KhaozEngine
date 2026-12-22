@@ -7,29 +7,22 @@
 #include "tiles_manifest_frame.hpp"
 #include "tiles_outcome_rows.hpp"
 #include "tiles_product_fixture.hpp"
+#include "tiles_world_replay.hpp"
+#include "worldstore_checks.hpp"
 
-#include <algorithm>
 #include <array>
-#include <bit>
-#include <cfenv>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <limits>
-#include <memory>
 #include <optional>
 #include <ostream>
-#include <span>
 #include <string>
-#include <vector>
 
 #include <doctest/doctest.h>
 
 namespace khaoz::worlddata::tiles::trace {
 namespace {
-
-std::int32_t integer(row_reader& input) { return std::bit_cast<std::int32_t>(input.word()); }
-float single(row_reader& input) { return std::bit_cast<float>(input.word()); }
 
 region_coord key(row_reader& input) {
     const auto rx = integer(input), rz = integer(input);
@@ -120,16 +113,7 @@ void replay_lattice(const tile_command& step, row_sink& sink) {
     REQUIRE((corners || operation == 8));
     REQUIRE(inventory_member(step.entry, "operation").string() == (corners ? "read-corner" : "sample-bilinear"));
 
-    // Every world is published before the first query, so an earlier one answers as a retained read.
-    test::product_document document;
-    std::vector<std::shared_ptr<const version>> worlds(input.count(20));
-    for (auto& world : worlds)
-        world = document.publish(read_world(input)).snapshot;
-    manifest_frame rows;
-    for (const auto& world : worlds)
-        for (row_reader queries(input.remaining()); !queries.remaining().empty();)
-            (corners ? corner_rows : height_rows)(step.scope, *world, queries, rows);
-    sink.append(step, rows.encode(step.input.step));
+    replay_worlds(step, input, {20, read_world, corners ? corner_rows : height_rows}, sink);
 }
 
 } // namespace khaoz::worlddata::tiles::trace
@@ -137,6 +121,7 @@ void replay_lattice(const tile_command& step, row_sink& sink) {
 namespace {
 using namespace khaoz::worlddata::tiles;
 namespace test = khaoz::test;
+using test::all_zero;
 
 constexpr std::int32_t least = std::numeric_limits<std::int32_t>::min();
 constexpr std::int32_t first_region = least / 64, last_region = std::numeric_limits<std::int32_t>::max() / 64;
@@ -145,11 +130,6 @@ region_block flat_region(region_coord coord, std::int16_t height_cm) {
     auto body = test::empty_region(coord);
     body.planes.front().heights.emplace(4096, height_cm);
     return body;
-}
-
-template <class T> bool all_zero(const T& record) {
-    return std::ranges::all_of(std::as_bytes(std::span(&record, 1)),
-                               [](std::byte value) { return value == std::byte{0}; });
 }
 
 khaoz_tiles_corner_result corner_at(const test::product_publication& world, khaoz_tiles_tile_coord tile,
@@ -314,35 +294,21 @@ TEST_SUITE("tiles_lattice") {
         khaoz_tiles_height_result height{};
         khaoz_tiles_product_outcome outcome{};
         khaoz_tiles_refusal refusal{};
-        const test::RestoreFpEnvironment restore;
-        test::set_upward_with_flush();
-        const auto hostile = test::observe_fp();
         const auto dirty = [](auto&... records) { (std::memset(&records, 0xa5, sizeof(records)), ...); };
-        const auto preserved = [&](int flags) {
-            CHECK(std::fetestexcept(FE_ALL_EXCEPT) == flags);
-            const auto after = test::observe_fp();
-            CHECK(after.rounding == hostile.rounding);
-            CHECK(after.midpoint == hostile.midpoint);
-            CHECK(after.subnormal_input == hostile.subnormal_input);
-            CHECK(after.subnormal_output == hostile.subnormal_output);
-        };
         const auto lease = world.lease.token;
         const auto read = [&](std::int32_t plane) {
             dirty(corner, outcome, refusal);
-            const auto flags = test::seed_fp_exceptions();
-            const auto status = khaoz_tiles_read_corner(lease, &context, {0, 0, plane}, KHAOZ_TILES_CORNER_LEGACY,
-                                                        &corner, &outcome, &refusal);
-            preserved(flags);
-            return status;
+            return test::with_hostile_fp([&] {
+                return khaoz_tiles_read_corner(lease, &context, {0, 0, plane}, KHAOZ_TILES_CORNER_LEGACY, &corner,
+                                               &outcome, &refusal);
+            });
         };
         const auto sample = [&](float x) {
             dirty(height, outcome, refusal);
             const khaoz_tiles_height_request request{static_cast<std::uint32_t>(sizeof(request)),
                                                      KHAOZ_NATIVE_ABI_VERSION, x, -0.5F, 0};
-            const auto flags = test::seed_fp_exceptions();
-            const auto status = khaoz_tiles_sample_bilinear(lease, &context, &request, &height, &outcome, &refusal);
-            preserved(flags);
-            return status;
+            return test::with_hostile_fp(
+                [&] { return khaoz_tiles_sample_bilinear(lease, &context, &request, &height, &outcome, &refusal); });
         };
 
         CHECK(read(0) == KHAOZ_OK);

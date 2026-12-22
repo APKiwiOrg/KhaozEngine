@@ -35,6 +35,7 @@ internal static class TileOracleDependencies
                 walker.Root(typeof(CoordinatesOracle).FullName!, null);
                 walker.Root(typeof(LatticeOracle).FullName!, null);
                 walker.Root(typeof(CellsOracle).FullName!, null);
+                walker.Root(typeof(MeshOracle).FullName!, null);
                 walker.Root(typeof(MapOracle).FullName!, null);
                 walker.Root(typeof(TileOutcomeRows).FullName!, null);
                 walker.Root(typeof(ManifestOracle.Header).FullName!, null);
@@ -218,6 +219,9 @@ internal static class TileOracleDependencies
                         return;
                     if (sourceType == typeof(CellsOracle).FullName && genericArguments.Length == 0 &&
                         (CellsCalls.Contains(target) || SharedDtoCalls.Contains(target)))
+                        return;
+                    if (sourceType == typeof(MeshOracle).FullName && genericArguments.Length == 0 &&
+                        (MeshCalls.Contains(target) || SharedDtoCalls.Contains(target)))
                         return;
                     if (sourceType == typeof(MapOracle).FullName && AllowedMapCall(target, genericArguments))
                         return;
@@ -518,6 +522,12 @@ internal static class TileOracleDependencies
     {
         "System.Runtime:System.Math::Abs(System.Int32)->System.Int32",
         "System.Runtime:System.ArgumentOutOfRangeException::.ctor(System.String)->System.Void",
+    };
+
+    private static readonly HashSet<string> MeshCalls = new(StringComparer.Ordinal)
+    {
+        "System.Collections:System.Collections.Generic.List`1::Add(KhaozEngine.Tests.WorldData.Tiles.Oracle.CellsOracle+Position)->System.Void",
+        "System.Collections:System.Collections.Generic.List`1::ToArray()->KhaozEngine.Tests.WorldData.Tiles.Oracle.CellsOracle+Position[]",
     };
 
     private static bool AllowedMapCall(string target, ImmutableArray<TypeName> arguments) => arguments.Length == 0

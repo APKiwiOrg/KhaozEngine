@@ -60,6 +60,7 @@ TILE_LANDED = (
     (14001, 14014),
     (14100, 14115),
     (15001, 15015),
+    (15100, 15105),
     (16001, 16008),
 )
 TILE_COMPANIONS = {
@@ -93,6 +94,8 @@ TILE_COMPANIONS = {
         "farHeight": "TileLatticeParityTests.HeightsFollowTheLiveReadPastTheLattice",
         "authoredSplit": "TileCellsParityTests.MissingOverlayKeepsAuthoredDiagonal",
         "liveCells": "TileCellsParityTests.EveryShapeTurnAndSettingByteMatchesTheLiveCell",
+        "localMesh": "TileMeshParityTests.MeshKeepsOrderedRegionLocalVertices",
+        "liveMesh": "TileMeshParityTests.WholeRegionMeshMatchesTheLiveBuildAcrossItsSeams",
         "mapAdmission": "TileMapParityTests.MapRejectsWorldAndReaderWriterSubstitution",
         "mapCopy": "TileMapParityTests.CopiesKeepTheLiveKeyOrderAndFlagsAfterLaterPatchesAndTeardown",
     },
@@ -105,6 +108,7 @@ TILE_COMPANIONS = {
         "product": "TilesProductRead",
         "lattice": "TilesLattice",
         "cells": "TilesCells",
+        "mesh": "TilesMesh",
         "map": "TilesMapAbi",
     },
 }

@@ -282,6 +282,16 @@ public sealed unsafe class TileLayoutTests
         CheckLayout<khaoz_tiles_triangle_counts>(8, 4,
             (nameof(khaoz_tiles_triangle_counts.triangles_written), 0),
             (nameof(khaoz_tiles_triangle_counts.triangles_required), 4));
+        CheckLayout<khaoz_tiles_mesh_buffers>(24, 8,
+            (nameof(khaoz_tiles_mesh_buffers.positions), 0),
+            (nameof(khaoz_tiles_mesh_buffers.indices), 8),
+            (nameof(khaoz_tiles_mesh_buffers.position_capacity), 16),
+            (nameof(khaoz_tiles_mesh_buffers.index_capacity), 20));
+        CheckLayout<khaoz_tiles_mesh_counts>(16, 4,
+            (nameof(khaoz_tiles_mesh_counts.positions_written), 0),
+            (nameof(khaoz_tiles_mesh_counts.positions_required), 4),
+            (nameof(khaoz_tiles_mesh_counts.indices_written), 8),
+            (nameof(khaoz_tiles_mesh_counts.indices_required), 12));
         CheckLayout<khaoz_tiles_lattice_request>(32, 4,
             (nameof(khaoz_tiles_lattice_request.byte_size), 0),
             (nameof(khaoz_tiles_lattice_request.abi_version), 4),

@@ -24,6 +24,7 @@
     </PropertyGroup>
     <ItemGroup>
       <_PlatformFixture Include="$(KhaozNativeFixturePath)/$(_KhaozNativePrefix)khaoz_native_platform_fixture$(_KhaozNativeExtension)" />
+      <_PlatformFixture Include="$(KhaozNativeFixturePath)/$(_KhaozNativePrefix)khaoz_native_platform_partial_fixture$(_KhaozNativeExtension)" />
       <_PlatformFixture Include="$(KhaozNativeFixturePath)/$(_KhaozNativePrefix)khaoz_native_stale_abi_fixture$(_KhaozNativeExtension)" />
       <_PlatformFixture Include="$(KhaozNativeFixturePath)/$(_KhaozNativePrefix)khaoz_native_missing_export_fixture$(_KhaozNativeExtension)" />
       <_PlatformFixture Include="$(KhaozNativeFixturePath)/$(_KhaozNativePrefix)khaoz_native_diagnostics_fixture$(_KhaozNativeExtension)" />

@@ -68,11 +68,6 @@ public sealed partial class AppWindow
                 WireNativeGestures();
             }
         }
-        catch (EntryPointNotFoundException error) when (UsesNativeWindow)
-        {
-            DisposeAfterFailedInitialization();
-            throw NativeWindowBackend.MissingExport(error, "The native runtime is missing the required windowing exports.");
-        }
         catch
         {
             if (UsesNativeWindow || _window is not null) DisposeAfterFailedInitialization();

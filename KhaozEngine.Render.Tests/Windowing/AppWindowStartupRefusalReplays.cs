@@ -10,6 +10,8 @@ namespace KhaozEngine.Tests.Windowing;
 
 public sealed partial class AppWindowDisposalTests
 {
+    const string RefusedTitle = "refused startup";
+
     [NativeTheory]
     [Trait("Issue", "2003")]
     [InlineData("startup-unsupported-rid", null)]
@@ -17,8 +19,9 @@ public sealed partial class AppWindowDisposalTests
     [InlineData("startup-abi-mismatch", "khaoz_native_stale_abi_fixture")]
     [InlineData("startup-missing-core-export", "khaoz_native_missing_export_fixture")]
     [InlineData("startup-missing-window-export", "khaoz_native_diagnostics_fixture")]
-    [InlineData("startup-missing-later-export", "khaoz_native_platform_fixture")]
-    public Task Native_startup_refusal_names_the_library_failure(string scenario, string? library) =>
+    [InlineData("startup-missing-metrics-export", "khaoz_native_platform_partial_fixture")]
+    [InlineData("startup-provider-missing-export", "khaoz_native_platform_fixture")]
+    public Task Native_startup_refusal_names_only_library_failures(string scenario, string? library) =>
         RunWithLibrary(scenario, library);
 
     internal static void ReplayUnsupportedRid()
@@ -32,11 +35,34 @@ public sealed partial class AppWindowDisposalTests
     internal static void ReplayStartupRefusal(NativeWindowBackendStatus status, uint? actualAbi) =>
         VerifyStartupRefusal(OpenWindow, LibraryFailure(status, actualAbi));
 
-    internal static void ReplayMissingLaterExport() =>
-        VerifyStartupRefusal(() => AppWindow.CreateNativeReplayWindow("refused startup", () => throw new EntryPointNotFoundException()),
-            LibraryFailure(NativeWindowBackendStatus.MissingExport, NativeTestAbi.Current));
+    internal static void ReplayMissingMetricsExport()
+    {
+        BindFixture();
+        Attempt();
+        Attempt();
 
-    static AppWindow OpenWindow() => new("refused startup", 64, 48);
+        static void Attempt()
+        {
+            ReplayStartupRefusal(NativeWindowBackendStatus.MissingExport, NativeTestAbi.Current);
+            VerifyNoWindowSurvives();
+        }
+    }
+
+    internal static void ReplayProviderMissingExport()
+    {
+        BindFixture();
+        var failure = new EntryPointNotFoundException();
+        Assert.Same(failure, Record.Exception(() => AppWindow.CreateNativeReplayWindow(RefusedTitle, () => throw failure)));
+        VerifyNoWindowSurvives();
+    }
+
+    static void VerifyNoWindowSurvives()
+    {
+        Assert.Equal(0u, FindWindow(RefusedTitle));
+        Assert.Equal(0u, Initialized());
+    }
+
+    static AppWindow OpenWindow() => new(RefusedTitle, 64, 48);
 
     static NativeWindowBackendFailure LibraryFailure(NativeWindowBackendStatus status, uint? actualAbi) =>
         new(status, RuntimeInformation.RuntimeIdentifier, NativeTestAbi.Current, actualAbi);

@@ -92,7 +92,8 @@ internal static class PlatformReplayProcess
             case "startup-abi-mismatch": AppWindowDisposalTests.ReplayStartupRefusal(NativeWindowBackendStatus.AbiMismatch, NativeTestAbi.Stale); break;
             case "startup-missing-core-export":
             case "startup-missing-window-export": AppWindowDisposalTests.ReplayStartupRefusal(NativeWindowBackendStatus.MissingExport, NativeTestAbi.Current); break;
-            case "startup-missing-later-export": AppWindowDisposalTests.ReplayMissingLaterExport(); break;
+            case "startup-missing-metrics-export": AppWindowDisposalTests.ReplayMissingMetricsExport(); break;
+            case "startup-provider-missing-export": AppWindowDisposalTests.ReplayProviderMissingExport(); break;
             case "qualification-handles": QualificationStartupTests.VerifyOffscreenHandleRefusal(); break;
             default: throw new ArgumentOutOfRangeException(nameof(scenario));
         }
@@ -115,7 +116,7 @@ internal static class PlatformReplayProcess
 
     static bool s_bound;
 
-    static void BindFixture()
+    internal static void BindFixture()
     {
         if (s_bound) return;
         NativeLibrary.SetDllImportResolver(typeof(PlatformReplayProcess).Assembly, (name, _, _) =>

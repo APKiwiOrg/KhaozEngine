@@ -486,9 +486,12 @@ When the native library cannot host a window, creating one throws `NativeWindowE
 | `UnsupportedRid` | No native library ships for this platform | null |
 | `LoadFailed` | The library is absent or the OS could not load it | null |
 | `AbiMismatch` | The library was built for another ABI | The library's ABI |
-| `MissingExport` | The library lacks a core or windowing export, such as one built without the platform domain | The library's ABI, or null if it does not report one |
+| `MissingExport` | The library lacks a core export or a platform export `AppWindow` calls, such as one built without the platform domain | The library's ABI, or null if it does not report one |
 
 `RuntimeIdentifier` and `ExpectedAbi` are always set. `BackendFailure` is null for every other reason.
+`AppWindow` checks the library before it creates a window, so these refusals leave no window behind. An
+exception from opening the GPU device, including an `EntryPointNotFoundException`, is not a window refusal.
+`AppWindow` closes the window and passes that exception on unchanged.
 
 A registered C++ GPU candidate receives the SDL window itself and holds an exclusive
 [lease](../native/README.md#gpu-domain) on it until the device's close is definitive. Each window has its own

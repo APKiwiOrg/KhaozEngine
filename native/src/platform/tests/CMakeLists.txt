@@ -61,14 +61,35 @@ add_executable(khaoz_native_sdl_dependency_probe sdl_dependency_probe.c)
 target_link_libraries(khaoz_native_sdl_dependency_probe PRIVATE SDL3::SDL3-static khaoz_native_warnings)
 
 # Replay the shipping objects with one SDL instance shared by the ABI and fixture entry points.
-add_library(khaoz_native_platform_fixture SHARED managed_platform_fixture.cpp fullscreen_replay_driver.c)
-target_link_libraries(khaoz_native_platform_fixture PRIVATE khaoz_native_objects SDL3::SDL3-static khaoz_native_warnings)
-target_include_directories(khaoz_native_platform_fixture PRIVATE "${PROJECT_SOURCE_DIR}/src")
-target_include_directories(khaoz_native_platform_fixture SYSTEM PRIVATE
-    "${sdl_source}/src" "${sdl_build}/include-config-$<LOWER_CASE:$<CONFIG>>/build_config")
 set_source_files_properties(fullscreen_replay_driver.c PROPERTIES
     COMPILE_DEFINITIONS "SDL_dynapi_h_;SDL_DYNAMIC_API=0;SDL_DECLSPEC=")
-target_compile_definitions(khaoz_native_platform_fixture PRIVATE KHAOZ_NATIVE_FIXTURE_BUILD)
-set_target_properties(khaoz_native_platform_fixture PROPERTIES
-    LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}"
-    RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
+foreach(fixture IN ITEMS khaoz_native_platform_fixture khaoz_native_platform_partial_fixture)
+    add_library(${fixture} SHARED managed_platform_fixture.cpp fullscreen_replay_driver.c)
+    target_link_libraries(${fixture} PRIVATE khaoz_native_objects SDL3::SDL3-static khaoz_native_warnings)
+    target_include_directories(${fixture} PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    target_include_directories(${fixture} SYSTEM PRIVATE
+        "${sdl_source}/src" "${sdl_build}/include-config-$<LOWER_CASE:$<CONFIG>>/build_config")
+    target_compile_definitions(${fixture} PRIVATE KHAOZ_NATIVE_FIXTURE_BUILD)
+    set_target_properties(${fixture} PROPERTIES
+        LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}"
+        RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
+endforeach()
+
+# The partial fixture can create and destroy a window but does not export the metrics read.
+set(withheld_export khaoz_platform_window_metrics)
+if(APPLE)
+    target_link_options(khaoz_native_platform_partial_fixture PRIVATE "LINKER:-unexported_symbol,_${withheld_export}")
+elseif(WIN32)
+    file(STRINGS "${PROJECT_SOURCE_DIR}/exports/core.txt" partial_exports)
+    file(STRINGS "${PROJECT_SOURCE_DIR}/exports/platform.txt" platform_exports)
+    list(APPEND partial_exports ${platform_exports})
+    list(REMOVE_ITEM partial_exports ${withheld_export})
+    list(JOIN partial_exports "\n    " partial_exports)
+    set(partial_export_map "${CMAKE_CURRENT_BINARY_DIR}/khaoz_native_platform_partial.def")
+    file(GENERATE OUTPUT "${partial_export_map}" CONTENT "EXPORTS\n    ${partial_exports}\n")
+    target_sources(khaoz_native_platform_partial_fixture PRIVATE "${partial_export_map}")
+else()
+    set(partial_export_map "${CMAKE_CURRENT_BINARY_DIR}/khaoz_native_platform_partial.map")
+    file(GENERATE OUTPUT "${partial_export_map}" CONTENT "{\n  local: ${withheld_export};\n};\n")
+    target_link_options(khaoz_native_platform_partial_fixture PRIVATE "LINKER:--version-script,${partial_export_map}")
+endif()

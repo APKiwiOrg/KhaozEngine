@@ -39,6 +39,7 @@ public sealed partial class AppWindow
 
         try
         {
+            NativePlatformApi.Require();
             byte[] utf8 = Encoding.UTF8.GetBytes(title + '\0');
             fixed (byte* bytes = utf8)
             {
@@ -59,10 +60,6 @@ public sealed partial class AppWindow
         catch (NativeLibraryUnavailableException error)
         {
             throw NativeWindowBackend.Unavailable(error);
-        }
-        catch (EntryPointNotFoundException error)
-        {
-            throw NativeWindowBackend.MissingExport(error, "The native runtime does not include desktop windowing.");
         }
     }
 

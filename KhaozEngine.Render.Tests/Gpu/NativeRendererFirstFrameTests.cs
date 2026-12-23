@@ -105,6 +105,32 @@ public sealed class NativeRendererFirstFrameTests(ITestOutputHelper output)
     }
 
     [NativeRendererCandidateTheory]
+    [InlineData("far_close_up")]
+    public void TheCloseUpAtRangeKeepsItsPrecision(string label)
+    {
+        using var gpu = NativeRendererParityTests.OpenCandidate();
+        var device = gpu.GpuDevice;
+        if (device is CppGpuDevice vulkan)
+            Assert.True(vulkan.ValidationState.Armed);
+
+        new FarFromOriginGoldenTests
+        {
+            Capture = (view, width, height, setup, draw, frames) =>
+            {
+                byte[]? pixels = null;
+                PairedRendererParity.Run(device, $"{label}_{view}", width, height, scene =>
+                {
+                    setup(scene);
+                    return _ => draw(scene);
+                }, output, compareGolden: false, frames: frames, captureComparison: native => pixels = native);
+                return Assert.IsType<byte[]>(pixels);
+            },
+        }.Golden3D_FarFromOrigin_CloseUpIsPreciseAndTheAbsolutePathIsNot();
+        if (device is CppGpuDevice checkedVulkan)
+            Assert.Equal(0u, checkedVulkan.ValidationState.Errors);
+    }
+
+    [NativeRendererCandidateTheory]
     [InlineData(GpuPixelFormat.B8G8R8A8UNorm)]
     public void HostTargetMismatchRefusesBeforeRecording(GpuPixelFormat format)
     {

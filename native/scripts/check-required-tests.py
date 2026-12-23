@@ -80,6 +80,7 @@ P1_FRAME_CASES = {
     P1_FRAME_CLASS + "HostTargetMismatchRefusesBeforeRecording(format: B8G8R8A8UNorm)",
     P1_FRAME_CLASS + "NativeSnapshotReturnsTheSecondFrameByDefault(width: 32)",
     P1_FRAME_CLASS + "TemporalSizingUpscalesWithAaOff(preset: Performance)",
+    P1_FRAME_CLASS + 'TheCloseUpAtRangeKeepsItsPrecision(label: "far_close_up")',
     "KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests.ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)",
 } | {
     P1_FRAME_CLASS + f"OffscreenCasterStaysInUpload(frustumCulling: {enabled})"

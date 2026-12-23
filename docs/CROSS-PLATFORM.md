@@ -670,7 +670,8 @@ folder. Native golden checks read the same committed grids as the managed render
 The first native frames cover textured rigid meshes, the asymmetric scene with display lines,
 perspective edges, both outline modes and the atmosphere-off captures. The output-route cases also check
 the LDR and HDR MSAA grids on the native image, and the directional cases check the shadow map grid and
-both cascade grids. Unported 3D snapshot scenes remain in
+both cascade grids. A close-up of a 12 cm box 100 km out on X and Z must match the same box at the origin,
+and must differ from it when the render origin is switched off. Unported 3D snapshot scenes remain in
 `NativeRendererRosterTests`. They refuse the first recording attempt with the specific
 `NativeRendererRefusal.FeatureUnported` feature and report zero recorded passes and draws. The
 candidate roster also verifies asset-gap refusals, main-pass culling parity and the final-frame

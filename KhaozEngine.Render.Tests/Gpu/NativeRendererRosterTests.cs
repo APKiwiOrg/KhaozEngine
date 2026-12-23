@@ -108,12 +108,11 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
     [Trait("NativeRendererGpu", "Required")]
     [Trait("GpuCandidate", "Required")]
     [NativeRendererCandidateTheory]
-    [InlineData("counts", SceneDebugView.None, Feature.Temporal)]
-    [InlineData("view", SceneDebugView.History, Feature.DebugView)]
-    [InlineData("view", SceneDebugView.Disocclusion, Feature.DebugView)]
-    [InlineData("view", SceneDebugView.Reactive, Feature.DebugView)]
-    [InlineData("view", SceneDebugView.Shimmer, Feature.DebugView)]
-    public void AnUnportedResolveOptionRefusesItsFirstRecord(string option, SceneDebugView view, NativeRendererFeature feature)
+    [InlineData(SceneDebugView.History)]
+    [InlineData(SceneDebugView.Disocclusion)]
+    [InlineData(SceneDebugView.Reactive)]
+    [InlineData(SceneDebugView.Shimmer)]
+    public void AnUnportedResolveViewRefusesItsFirstRecord(SceneDebugView view)
     {
         VerifyRefusal(64, 48, (scene, _) =>
         {
@@ -121,9 +120,8 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
             scene.Post.RenderScale = RenderScale.Temporal;
             scene.Post.Temporal.Upscale = TemporalUpscale.Performance;
             scene.Post.Quality.AntiAliasing = AntiAliasing.Temporal;
-            if (option == "counts") scene.RequestTemporalCounts();
             scene.DebugView = view;
-        }, (_, _) => { }, shadows: null, feature);
+        }, (_, _) => { }, shadows: null, Feature.DebugView);
     }
 
     [Trait("NativeRendererGpu", "Required")]

@@ -38,6 +38,12 @@ gfx::texture_desc internal_image(const pass_context& context, gfx::pixel_format 
     return {key.width, key.height, format, render_target | sampled};
 }
 
+// A replayed set names the images its frame resolved from, which a later frame can replace.
+void release_replay(pass_resources& scratch, const replay_programs& programs) {
+    scratch.release_sets(programs.display);
+    scratch.release_sets(programs.fine);
+}
+
 } // namespace
 
 bool resolves_fine(const pass_context& context) noexcept {
@@ -172,6 +178,8 @@ void temporal_resolve_pass::prepare(pass_context& context) {
     const bool outline = lifts_outline(context);
     if (!outline)
         scratch.release_sets(outline_set);
+    if (!counts_resolve(context.frame))
+        release_replay(scratch, count_programs);
     const scene_inputs inputs{outline ? targets.attachment(ping_a) : targets.texture(color),
                               outline ? targets.attachment(ping_b) : scratch.image(opaque_image),
                               targets.texture(depth_color), targets.texture(motion), visibility_};
@@ -255,6 +263,23 @@ void temporal_resolve_pass::prepare_fused(pass_context& context, const scene_inp
                  {scratch.resource_set(depth_store_set, store.layout(0),
                                        std::array{binding{inputs.depth.id()}, binding{inputs.motion.id()},
                                                   binding{clamp_.borrow().id()}, uniforms_.depth_store.binding()})}};
+}
+
+temporal_draw temporal_resolve_pass::replay(pass_context& context, const replay_programs& programs,
+                                            const gfx::pipeline_desc& description, std::size_t detail_slot) const {
+    const bool fine = resolves_fine(context);
+    const auto program = fine ? programs.fine : programs.display;
+    temporal_draw draw;
+    draw.pipeline = &context.pipeline({program, fine ? std::string_view{} : evaluation_.variant()}, description);
+    auto& scratch = context.history->scratch();
+    // The other slot still binds the outlined color of a frame before the outline changed.
+    scratch.release_sets_without(program, evaluation_.inputs.front().resource);
+    draw.sets[0] =
+        scratch.resource_set(program, draw.pipeline->layout(0), evaluation_.bindings(), context.history->write_index());
+    if (fine)
+        draw.sets.at(detail_slot) =
+            temporal_fine_route::read_set(context, program, draw.pipeline->layout(static_cast<uint32_t>(detail_slot)));
+    return draw;
 }
 
 void temporal_resolve_pass::record(pass_context& context) {

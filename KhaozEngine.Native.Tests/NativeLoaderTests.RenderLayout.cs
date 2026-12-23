@@ -219,6 +219,12 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_render_temporal_resolve_diagnostics.visibility_fully_lit),
                  nameof(khaoz_render_temporal_resolve_diagnostics.visibility_ready),
                  nameof(khaoz_render_temporal_resolve_diagnostics.previous_jitter)]);
+            CheckNativeLayout<khaoz_render_temporal_counts>(native, ref member,
+                [nameof(khaoz_render_temporal_counts.frame_index),
+                 nameof(khaoz_render_temporal_counts.disoccluded_samples),
+                 nameof(khaoz_render_temporal_counts.reactive_samples),
+                 nameof(khaoz_render_temporal_counts.clipped_samples),
+                 nameof(khaoz_render_temporal_counts.reserved)]);
             CheckNativeLayout<khaoz_render_prepare_results>(native, ref member,
                 [nameof(khaoz_render_prepare_results.packet_digest),
                  nameof(khaoz_render_prepare_results.block_count),

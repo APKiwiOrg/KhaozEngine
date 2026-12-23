@@ -23,6 +23,9 @@ class temporal_fine_route {
     void bind(pass_context& context, std::span<const gfx::resource_binding> resolve_inputs);
     [[nodiscard]] std::span<const temporal_draw> draws() const noexcept { return std::span{draws_}.first(draw_count_); }
     [[nodiscard]] const temporal_draw& update() const noexcept { return update_; }
+    // The Fine color this frame read and its classification, for a program that evaluates the resolve again.
+    [[nodiscard]] static gfx::set_handle read_set(pass_context& context, std::string_view program,
+                                                  gfx::layout_handle layout);
 
   private:
     enum : std::size_t { classify, resolve, store, draw_limit };

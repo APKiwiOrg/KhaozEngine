@@ -35,6 +35,7 @@ add_library(khaoz_render_objects OBJECT
     p4_output_passes.cpp
     p4_screen_effects.cpp
     screen_effect_images.cpp
+    temporal_count_probe.cpp
     temporal_fine_route.cpp
     temporal_history.cpp
     temporal_resolve_images.cpp

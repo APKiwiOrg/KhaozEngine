@@ -126,9 +126,9 @@ TEST_SUITE("RenderPackers") {
                       4) == 0);
         CHECK(refusal(fine, 6) == 0);
         CHECK(refusal(fine, 5) == KHAOZ_RENDER_FEATURE_TEMPORAL);
-        const std::array<void (*)(motion_packet&), 5> unported{
+        CHECK(refusal([](motion_packet& packet) { packet.resolve.counts_requested = 1; }) == 0);
+        const std::array<void (*)(motion_packet&), 4> unported{
             [](motion_packet& packet) { packet.settings.history_detail = KHAOZ_RENDER_HISTORY_FINE + 1; },
-            [](motion_packet& packet) { packet.resolve.counts_requested = 1; },
             [](motion_packet& packet) { packet.resolve.entry = KHAOZ_RENDER_TEMPORAL_ENTRY_NONE; },
             [](motion_packet& packet) { packet.resolve.entry = KHAOZ_RENDER_TEMPORAL_ENTRY_SPLIT + 1; },
             [](motion_packet& packet) { packet.quality.sample_count = 4; },

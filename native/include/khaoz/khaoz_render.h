@@ -787,10 +787,10 @@ typedef struct khaoz_render_temporal_resolve_settings {
     uint32_t entry;
     float sharpness; /* In [0, 1]. Zero skips the sharpen pass. */
     float mip_bias;
-    float mip_scale;     /* Two to the power of mip_bias, less one. */
-    float camera_travel; /* Distance between the eyes of this view and the last recorded first view. */
-    uint32_t counts_requested;
-    uint32_t internal_bloom; /* Whether this view keeps bloom images at the internal size. */
+    float mip_scale;           /* Two to the power of mip_bias, less one. */
+    float camera_travel;       /* Distance between the eyes of this view and the last recorded first view. */
+    uint32_t counts_requested; /* Samples the resolve for diagnostic kind 20. */
+    uint32_t internal_bloom;   /* Whether this view keeps bloom images at the internal size. */
     uint32_t reserved;
 } khaoz_render_temporal_resolve_settings;
 
@@ -880,13 +880,24 @@ enum khaoz_render_diagnostic_kind {
     KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL = 16,
     KHAOZ_RENDER_DIAGNOSTIC_AMBIENT_OCCLUSION_FAILURE = 17,
     KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL_RESOLVE = 18,
-    KHAOZ_RENDER_DIAGNOSTIC_HISTORY_DETAIL_FAILURE = 19
+    KHAOZ_RENDER_DIAGNOSTIC_HISTORY_DETAIL_FAILURE = 19,
+    KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL_COUNTS = 20
 };
 
 typedef struct khaoz_render_atmosphere_counts {
     uint32_t static_builds;
     uint32_t sky_view_draws;
 } khaoz_render_atmosphere_counts;
+
+/* What the last record with counts_requested sampled on a 32 by 18 grid of 16 samples a cell, 9216 in all. */
+/* Later records without a request keep it. Reading waits for the GPU, so submit that record's list first. */
+typedef struct khaoz_render_temporal_counts {
+    int64_t frame_index;
+    uint32_t disoccluded_samples;
+    uint32_t reactive_samples;
+    uint32_t clipped_samples;
+    uint32_t reserved;
+} khaoz_render_temporal_counts;
 
 typedef struct khaoz_render_prepare_results {
     uint64_t packet_digest;
@@ -1125,9 +1136,9 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_r
 /* block implies GroundDecals (18). Both need decal settings with a defined quality. */
 /* Temporal render_scale only sets size. QUALITY_MOTION selects single-sample rigid motion and implies */
 /* Temporal (10). The first view of a frame with QUALITY_TEMPORAL_RESOLVE resolves, and is native with */
-/* a fused or split entry, one sample and no counts request. A split entry also needs a device with five */
-/* color attachments, and HISTORY_FINE one with six. Fine overrides the entry and reports fused. Anything */
-/* else refuses with Temporal. When the device refuses something only Fine needs, that record resolves */
+/* a fused or split entry and one sample. A split entry also needs a device with five color attachments, */
+/* and HISTORY_FINE one with six. Fine overrides the entry and reports fused. Anything else refuses with Temporal. When
+ * the device refuses something only Fine needs, that record resolves */
 /* Display history, resets it with RESET_DETAIL if it was valid and reports diagnostic kind 19. The next */
 /* frame compares the detail that was recorded. Device loss and a failed allocation of the library itself */
 /* refuse the record. DebugView (33) accepts only DEBUG_MOTION_VECTORS with motion enabled. */

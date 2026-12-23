@@ -10,6 +10,7 @@ class directional_shadow_pass;
 class atmosphere_pass;
 class point_shadow_pass;
 class temporal_resolve_pass;
+class temporal_count_probe;
 struct point_shadow_atlas;
 
 // The passes a recording also calls outside their slots. A list without one leaves it null.
@@ -19,6 +20,7 @@ struct recording_calls {
     point_shadow_pass* point_shadows{};
     ambient_occlusion_pass* ambient_occlusion{};
     temporal_resolve_pass* temporal_resolve{};
+    const temporal_count_probe* temporal_counts{};
 };
 
 class frame_recording {
@@ -37,6 +39,8 @@ class frame_recording {
         return diagnostics_.copy(output, refusal, readers_);
     }
     [[nodiscard]] std::optional<recorded_lut> atmosphere_lut(uint32_t kind) const noexcept;
+    // The probe with the counts of the last record that sampled them, or null for another kind or before one.
+    [[nodiscard]] const temporal_count_probe* armed_counts(uint32_t kind) const noexcept;
     [[nodiscard]] bool ambient_occlusion_refused() const noexcept {
         return diagnostics_.ambient_occlusion_failure.has_value();
     }

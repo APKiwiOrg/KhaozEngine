@@ -50,7 +50,6 @@ bool resolves_natively(const prepared_frame& frame) noexcept {
     const auto& request = frame.temporal_resolve;
     return !frame.temporal.resolve() ||
            (frame.temporal.primary.settings.history_detail <= KHAOZ_RENDER_HISTORY_FINE &&
-            request.counts_requested == 0 &&
             (request.entry == KHAOZ_RENDER_TEMPORAL_ENTRY_FUSED || request.entry == KHAOZ_RENDER_TEMPORAL_ENTRY_SPLIT));
 }
 

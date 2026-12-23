@@ -1972,6 +1972,7 @@ internal enum khaoz_render_diagnostic_kind
     KHAOZ_RENDER_DIAGNOSTIC_AMBIENT_OCCLUSION_FAILURE = 17,
     KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL_RESOLVE = 18,
     KHAOZ_RENDER_DIAGNOSTIC_HISTORY_DETAIL_FAILURE = 19,
+    KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL_COUNTS = 20,
 }
 
 internal partial struct khaoz_render_atmosphere_counts
@@ -1981,6 +1982,24 @@ internal partial struct khaoz_render_atmosphere_counts
 
     [NativeTypeName("uint32_t")]
     public uint sky_view_draws;
+}
+
+internal partial struct khaoz_render_temporal_counts
+{
+    [NativeTypeName("int64_t")]
+    public long frame_index;
+
+    [NativeTypeName("uint32_t")]
+    public uint disoccluded_samples;
+
+    [NativeTypeName("uint32_t")]
+    public uint reactive_samples;
+
+    [NativeTypeName("uint32_t")]
+    public uint clipped_samples;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
 }
 
 internal partial struct khaoz_render_prepare_results

@@ -19,6 +19,7 @@ static_assert(sizeof(khaoz_render_point_cluster_diagnostics) == 28);
 static_assert(sizeof(khaoz_render_grade_failure) == 12);
 static_assert(sizeof(khaoz_render_ambient_occlusion_failure) == 12);
 static_assert(sizeof(khaoz_render_history_detail_failure) == 12);
+static_assert(sizeof(khaoz_render_temporal_counts) == 24);
 
 struct recorded_diagnostic_reader {
     uint32_t kind;
@@ -92,6 +93,8 @@ inline constexpr std::initializer_list<recorded_diagnostic_reader> recorded_diag
              return {};
          return std::as_bytes(std::span{&*diagnostics.history_detail_failure, 1});
      }},
+    // The renderer reads armed counts from the GPU. Without a sampled record the kind has no payload.
+    read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL_COUNTS>,
     {KHAOZ_RENDER_DIAGNOSTIC_SCENE_RASTER_SAMPLES,
      [](const recorded_frame_diagnostics& diagnostics) noexcept {
          return std::span<const std::byte>{std::as_bytes(std::span{&diagnostics.scene_raster_samples, 1})};

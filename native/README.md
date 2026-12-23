@@ -1150,7 +1150,7 @@ filter. A distortion set also leaves when a quality change replaces its field, w
 it serves.
 
 The first view of a frame with `QUALITY_TEMPORAL_RESOLVE` resolves. Native supports Display and Fine
-detail with a fused or split entry, one sample and no counts request. The split entry writes five color
+detail with a fused or split entry and one sample. The split entry writes five color
 attachments in one pass and Fine writes six, so a device with fewer takes neither. Any other request
 refuses with Temporal (10) before the command list is touched, so it never turns into a Display
 image. Such a view records in this order after the opaque pass:
@@ -1170,12 +1170,20 @@ image. Such a view records in this order after the opaque pass:
    stored detail differently.
 6. The visibility store, unless Fine drew it. Its certificate holds when the view has no visibility
    attachment or no directional shadow with a positive strength.
-7. With Fine detail, the update that writes the children into the Fine pair.
-8. The post chain at display size, starting from the resolved history color.
+7. With a counts request, the probe that samples the resolve into a 32 by 18 RGBA8 image, copied to a
+   staging image. Fine detail has its own program, which reads the Fine pair before the update.
+8. With Fine detail, the update that writes the children into the Fine pair.
+9. The post chain at display size, starting from the resolved history color.
 
 Lanes 30 and 31 of the model uniform carry the material mip bias and its scale on the resolving view and
 zero on every other view. Diagnostic kind 18 reports the entry, validity, certificate, upscale and
 sharpen that the last view recorded, and is absent when that view did not resolve.
+
+Diagnostic kind 20 returns the disoccluded, reactive and clipped samples of the last successful record
+with `counts_requested`, out of 9216, and the frame index they belong to. The staging image outlives the
+record, so later records without a request leave the counts readable. Reading them waits for the GPU.
+Submit the list that sampled them first, and read them before the next record with a request, which
+overwrites the image.
 
 A nonempty distortion sprite stream (kind 16) requires distortion settings (kind 17).
 Rows are 48 bytes in queue order with absolute positions. The producer supplies the camera

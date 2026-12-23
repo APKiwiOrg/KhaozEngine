@@ -89,6 +89,9 @@ internal sealed class NativeSceneRenderer : IDisposable
 
     internal NativeRendererException? ReadHistoryDetailFailure() => _renderer.ReadRecordedHistoryDetailFailure();
 
+    internal bool TryReadTemporalCounts(out khaoz_render_temporal_counts counts) =>
+        _renderer.TryReadRecorded(khaoz_render_diagnostic_kind.KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL_COUNTS, out counts);
+
     internal int CopyPackedImage(khaoz_render_image_kind kind, Span<byte> destination) =>
         _renderer.CopyPackedImage(kind, destination);
 

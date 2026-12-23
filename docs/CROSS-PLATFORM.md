@@ -629,7 +629,8 @@ keyed motion and a frozen crossfade. A third pair resolves the first view and dr
 The resolve pairs compare every frame of Display detail at Native, Quality and Performance on the split
 and fused entries, with the entry changing between frames and with a capped render size. Fine detail runs
 at Native, Quality and Performance over a moving scene, a fence that holds still and then pans under an
-outline, key shadows and a wider later view. They cover
+outline, key shadows and a wider later view. The count rows sample both details across a dropped view, a
+later view and a request made after the preparation, and compare the published counts. They cover
 every background, blob shadows, ground decals, the HDR and LDR chains with and without outlines, and key
 shadow certificates while shadows turn off and on. State cases record, resize, drop, refuse or throw a
 later view, drop or refuse a first view, reset by size, cut, origin and HDR, and stop the resolve while

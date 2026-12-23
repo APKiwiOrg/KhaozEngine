@@ -10,6 +10,7 @@
 #include "p4_screen_effects.hpp"
 #include "point_light_pass.hpp"
 #include "point_shadow_pass.hpp"
+#include "temporal_count_probe.hpp"
 #include "temporal_resolve_passes.hpp"
 
 namespace khaoz::render {
@@ -61,6 +62,9 @@ pass_list production_passes(recording_calls& calls) {
     auto resolve = std::make_unique<temporal_resolve_pass>(temporal, shadows);
     const auto& resolved = *(calls.temporal_resolve = resolve.get());
     passes.push_back(std::move(resolve));
+    auto probe = std::make_unique<temporal_count_probe>(resolved);
+    calls.temporal_counts = probe.get();
+    passes.push_back(std::move(probe));
     passes.push_back(std::make_unique<temporal_fine_update>(resolved));
     passes.push_back(std::make_unique<p4_post_chain>(uniforms));
     passes.push_back(std::make_unique<p4_downsample>());
@@ -80,6 +84,11 @@ std::optional<recorded_lut> frame_recording::atmosphere_lut(uint32_t kind) const
     if (diagnostics_.recorded && calls_.atmosphere != nullptr)
         return calls_.atmosphere->lookup_lut(kind);
     return std::nullopt;
+}
+
+const temporal_count_probe* frame_recording::armed_counts(uint32_t kind) const noexcept {
+    const auto* probe = calls_.temporal_counts;
+    return kind == KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL_COUNTS && probe != nullptr && probe->armed() ? probe : nullptr;
 }
 
 void frame_recording::configure_shadow_layout(renderer_state& renderer, const khaoz_render_shadow_layout& layout) {

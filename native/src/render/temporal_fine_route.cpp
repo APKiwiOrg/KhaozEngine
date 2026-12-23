@@ -16,6 +16,7 @@ constexpr std::string_view classify_store_program = "temporal.detail-classify-st
 constexpr std::string_view resolve_program = "temporal.detail-resolve";
 constexpr std::string_view store_program = "temporal.depth-visibility-store";
 constexpr std::string_view update_program = "temporal.detail-update";
+constexpr std::string_view classification_image = "temporal.fine.classification";
 constexpr std::array pair_images{std::string_view{"temporal.fine.0"}, std::string_view{"temporal.fine.1"}};
 constexpr std::array child_images{std::string_view{"temporal.fine.child.0"}, std::string_view{"temporal.fine.child.1"},
                                   std::string_view{"temporal.fine.child.2"}, std::string_view{"temporal.fine.child.3"}};
@@ -35,7 +36,7 @@ void temporal_fine_route::create(pass_context& context, const scene_inputs& scen
     for (std::size_t i = 0; i < pair.size(); ++i)
         pair[i] = detail.ensure_image(pair_images[i], {child.width * 2, child.height * 2, child.format, child.usage});
     const auto classification =
-        detail.ensure_image("temporal.fine.classification", {child.width, child.height, r8_unorm, child.usage});
+        detail.ensure_image(classification_image, {child.width, child.height, r8_unorm, child.usage});
     std::array<gfx::texture_handle, child_images.size()> children{};
     for (std::size_t i = 0; i < children.size(); ++i)
         children[i] = detail.ensure_image(child_images[i], child);
@@ -94,6 +95,16 @@ void temporal_fine_route::bind(pass_context& context, std::span<const gfx::resou
     };
     bind_inputs(draws_[classify], classify_program);
     bind_inputs(draws_[resolve], resolve_program);
+}
+
+gfx::set_handle temporal_fine_route::read_set(pass_context& context, std::string_view program,
+                                              gfx::layout_handle layout) {
+    auto& detail = context.history->detail();
+    const auto write = context.history->write_index();
+    return detail.resource_set(program, layout,
+                               std::array{binding{detail.image(pair_images.at(1 - write)).id()},
+                                          binding{detail.image(classification_image).id()}},
+                               write);
 }
 
 pass_access temporal_fine_update::access(const pass_context& context) const {

@@ -113,9 +113,13 @@ public sealed partial class Scene3D
         _historyForward = _preparedForward;
         _historyView = _currentFrameView;
         PublishNativeTemporalDetail(native);
+        ArmNativeTemporalCounts(in state);
         _lastTemporalDiagnostics = new(state.frame_index, (int)state.phase, new Vector2(state.jitter_x, state.jitter_y),
-            (int)state.keyed_rigid, 0, (int)state.collisions, state.history_valid != 0, (TemporalResetReason)state.last_reset,
-            state.internal_width, state.internal_height, state.display_width, state.display_height, (TemporalUpscale)state.preset,
-            _resolveThisRender && state.display_width > 0 ? (float)state.internal_width / state.display_width : 1f);
+            (int)state.keyed_rigid, 0, (int)state.collisions, state.history_valid != 0, (TemporalResetReason)state.last_reset);
+        _temporalSizesFrame = state.frame_index;
+        (_temporalInternalWidth, _temporalInternalHeight) = (state.internal_width, state.internal_height);
+        (_temporalDisplayWidth, _temporalDisplayHeight) = (state.display_width, state.display_height);
+        _temporalPreset = (TemporalUpscale)state.preset;
+        _temporalResolved = _resolveThisRender;
     }
 }

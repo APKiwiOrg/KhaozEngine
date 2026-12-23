@@ -74,6 +74,17 @@ struct resolve_evaluation {
     [[nodiscard]] std::string_view variant() const noexcept { return certified ? "certified" : "checked"; }
 };
 
+// The Display and Fine program of a pass that evaluates the resolve again.
+struct replay_programs {
+    std::string_view display;
+    std::string_view fine;
+};
+inline constexpr replay_programs count_programs{"temporal.probe", "temporal.detail-probe"};
+
+[[nodiscard]] inline bool counts_resolve(const prepared_frame& frame) noexcept {
+    return frame.temporal.resolve() && frame.temporal_resolve.counts_requested != 0;
+}
+
 class temporal_resolve_pass final : public recording_pass {
   public:
     temporal_resolve_pass(temporal_uniform_upload& uniforms, const directional_shadow_pass* shadows)
@@ -88,6 +99,9 @@ class temporal_resolve_pass final : public recording_pass {
     void abandon() noexcept override { clamp_.abandon(); }
 
     [[nodiscard]] const temporal_fine_route& fine() const noexcept { return fine_; }
+    // Evaluates this frame's resolve again over what it read. The caller sets the target of the draw.
+    [[nodiscard]] temporal_draw replay(pass_context& context, const replay_programs& programs,
+                                       const gfx::pipeline_desc& description, std::size_t detail_slot) const;
 
   private:
     struct scene_inputs {

@@ -110,6 +110,7 @@ public sealed partial class Scene3D
         try
         {
             CaptureNativeView(native, width, height, in saved, first: true);
+            HarvestNativeTemporalCounts(native);
         }
         catch
         {
@@ -147,6 +148,7 @@ public sealed partial class Scene3D
         if (!first) return;
         _preparedOriginCamera = camera is IRenderOriginAware ? camera : null;
         _preparedDetail = CaptureDetailRequest();
+        _preparedCounts = inputs.TemporalResolve is { counts_requested: not 0 };
     }
 
     internal bool TryRecordNativeFrame(IGpuCommandList commands, int width, int height, IGpuFramebuffer target,

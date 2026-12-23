@@ -184,15 +184,17 @@ P4_RESOLVE_CASES = {
     RESOLVE_CLASS + f'TemporalGoldensMatchBothRenderers(golden: "{golden}")'
     for golden in ("temporal_upscale_quality_chart", "temporal_mipbias_checker_performance")
 } | {
-    "KhaozEngine.Tests.Gpu.NativeRendererRosterTests.AnUnportedResolveOptionRefusesItsFirstRecord"
-    f'(option: "{option}", view: {view}, feature: {feature})'
-    for option, view, feature in (("counts", "None", "Temporal"),
-                                  ("view", "History", "DebugView"), ("view", "Disocclusion", "DebugView"),
-                                  ("view", "Reactive", "DebugView"), ("view", "Shimmer", "DebugView"))
+    f"KhaozEngine.Tests.Gpu.NativeRendererRosterTests.AnUnportedResolveViewRefusesItsFirstRecord(view: {view})"
+    for view in ("History", "Disocclusion", "Reactive", "Shimmer")
 }
 FINE_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererFineTests."
 P4_FINE_CASES = {
     FINE_CLASS + f'FineHistoryFollowsAStillFenceAndAPan(preset: {preset})' for preset in ("Native", "Quality")
+}
+FINISH_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererTemporalFinishTests."
+P4_FINISH_CASES = {
+    FINISH_CLASS + f"CountsReachTheNextPreparationOfTheFrameTheyWereSampledOn(detail: {detail}, preset: {preset})"
+    for detail, preset in (("Display", "Quality"), ("Fine", "Native"), ("Fine", "Quality"))
 }
 EFFECTS_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererScreenEffectsTests."
 P4_EFFECTS_CASES = {
@@ -950,7 +952,7 @@ NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER
                                   | P1_RIGID_ROW_CASES | P1_FRAME_CASES | P2_DIRECTIONAL_SHADOW_CASES | P4_OUTPUT_CASES | P4_POST_CASES
                                   | P2_POINT_LIGHT_CASES | P2_POINT_SHADOW_CASES | COMBINED_RENDERER_CASES
                                   | P4_ENVIRONMENT_CASES | P2_MATERIAL_CASES | P2_DECAL_CASES | P2_OCCLUSION_CASES
-                                  | P4_EFFECTS_CASES | P4_MOTION_CASES | P4_RESOLVE_CASES | P4_FINE_CASES
+                                  | P4_EFFECTS_CASES | P4_MOTION_CASES | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES
                                   | REQUIRED["managed-gpu-render-programs"])
 REQUIRED["metal-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-metal-render-packet"]
 REQUIRED["vulkan-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-gpu-render-packet"]

@@ -38,10 +38,17 @@ public sealed class TileCollisionMap
     public void EnsureRegion(RegionCoord c)
     {
         if (_regions.ContainsKey(c)) return;
-        var planes = new ushort[PlaneCount][];
-        for (int p = 0; p < PlaneCount; p++) planes[p] = new ushort[TileRegion.TileCount];
+        ushort[][] planes = NewStorage();
         _nativeMirror?.Record(c);
         _regions.Add(c, planes);
+    }
+
+    /// <summary>Zeroed flags for one region of this map, not stored yet.</summary>
+    internal ushort[][] NewStorage()
+    {
+        var planes = new ushort[PlaneCount][];
+        for (int p = 0; p < PlaneCount; p++) planes[p] = new ushort[TileRegion.TileCount];
+        return planes;
     }
 
     /// <summary>Drops the region's storage, so its tiles read as blocked again.</summary>
@@ -49,6 +56,18 @@ public sealed class TileCollisionMap
     {
         if (_nativeMirror is { } mirror && _regions.ContainsKey(c)) mirror.Record(c);
         _regions.Remove(c);
+    }
+
+    /// <summary>Applies a batch that was prepared on this map, or throws before any region or mark changes.</summary>
+    internal void Install(TileCollisionBatch batch)
+    {
+        _nativeMirror?.Reserve(batch);
+        _regions.EnsureCapacity(batch.PeakCount);
+        // Nothing below allocates or can fail, so the batch goes in whole.
+        foreach (TileCollisionChange change in batch.Changes) _nativeMirror?.Record(change.Region);
+        foreach ((RegionCoord region, ushort[][]? planes) in batch.Changes)
+            if (planes is null) _regions.Remove(region);
+            else _regions[region] = planes;
     }
 
     /// <summary>The flags of a stored region by plane and tile index, or null. The mirror does not see a write to them.</summary>

@@ -1719,7 +1719,7 @@ it. Each registry fixes:
 - The product segments that have landed, each with its first and last step.
 
 The gate alone fixes `companions`, in the Python registry, because it is the only consumer that requires
-their results. It holds the 54 managed and 16 native names and needs one passing result for each, and for
+their results. It holds the 60 managed and 16 native names and needs one passing result for each, and for
 the six W0c witness cases.
 
 No validator compares `engineFormat`, `formatCasesSha256`, `oracleApi`, `originalReadback`,
@@ -2395,7 +2395,8 @@ show that slot, so only the operations, replayed on the live map, give the order
 The prior map never changes, while the managed rebake keeps what it changed before an exception. A map with another
 plane count than the world returns `KHAOZ_ERROR_UNSUPPORTED` unless the rectangle is empty, and stays with the managed
 rebake. So does a result whose flags would need more than 32 bits to count. Both are refused before a flag is copied.
-Only comparison tests call the three exports.
+Only comparison tests call the three exports, directly and through the internal
+[bake adapter](../KhaozEngine.TileWorld/README.md#collision-bake-comparison).
 
 `find_path` in [pathfinder.hpp](src/worlddata/tiles/pathfinder.hpp) repeats `TilePathfinder.FindPath` for a single
 goal and `FindPathToAny` for an ordered list. It floods a square window around the start breadth first, tries the

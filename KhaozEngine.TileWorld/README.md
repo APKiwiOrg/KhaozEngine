@@ -115,6 +115,31 @@ since. Adoption drops only the marks that the commit covers. A borrow taken earl
 through all of this and through the disposal of the mirror. Edits after that disposal are not tracked,
 and a further comparison read throws `ObjectDisposedException`.
 
+### Collision bake comparison
+
+`TileBakeAdapter` runs the native [bake and rebake](../native/README.md#world-data-domain) and puts the result into a
+managed map. Only comparison tests call it. The public `TileCollisionBaker` stays managed. `Bake` returns a new map.
+`Rebake` changes a live one, which it hands to the native side through the mirror above. The native result is copied
+as a whole. Its handle and the borrow of the map are released before the map changes.
+
+The copy is checked before the map changes. Its plane count and the size and place of each region's flags have to fit
+the map. Every operation has to remove a stored region or add a missing one, and all of them, replayed on the published
+keys, have to give the region order of the result. Every array is built at this stage.
+
+The install makes room first. It marks each region whose flags or presence change for the next comparison read, then
+repeats the removals and additions on the live dictionary and swaps in the other changed flags. From the first mark on
+it allocates nothing and cannot fail. A `Regions` view taken earlier stays valid. A new region gets the place that the
+managed rebake gives it, which can differ from its place in the result, because the live dictionary can have a free slot
+that no copy shows. A region that keeps its flags is not marked.
+
+- An empty rectangle changes nothing on any plane, but the borrow of the world still has to be a full one.
+- `NotSupportedException` means that only the managed baker takes the input: a map with another plane count than the
+  world, or a result past the 32-bit counts.
+- A refused read throws `TileAdmissionException`. An edit of the map between the borrow and the install does the same
+  with `KHAOZ_TILES_STALE_BASE`, so no edit is lost.
+- A bake that fails throws the exception of the managed one. The managed rebake keeps what it changed before that. This
+  one changes nothing.
+
 ## Coordinates and rotation
 
 **World tile coordinates everywhere.** `TileCoord(X, Z, Plane)` is a world address, x east and z north, and so

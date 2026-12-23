@@ -266,7 +266,7 @@ public sealed class TileRebakeParityTests
         return twin;
     }
 
-    private static TileCollisionMap Live(RebakeOracle.Prior stored)
+    internal static TileCollisionMap Live(RebakeOracle.Prior stored)
     {
         var map = new TileCollisionMap(stored.PlaneCount);
         foreach (var (key, planes) in stored.Regions)

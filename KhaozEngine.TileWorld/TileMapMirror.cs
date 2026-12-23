@@ -4,6 +4,7 @@ using System.Threading;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Native.Interop.KhaozNative;
 using static KhaozEngine.Native.Interop.khaoz_tiles_action;
+using static KhaozEngine.Native.Interop.khaoz_tiles_admission_reason;
 
 namespace KhaozEngine.TileWorld;
 
@@ -64,6 +65,15 @@ internal sealed class TileMapMirror(TileCollisionMap map) : IDisposable
         ulong next = _revision + 1;
         _changed[region] = next;
         Volatile.Write(ref _revision, next);
+    }
+
+    /// <summary>Makes room for every mark of a batch, or refuses one that was prepared before the last edit. Marks nothing.</summary>
+    internal void Reserve(TileCollisionBatch batch)
+    {
+        // Edits are not tracked any more once the mirror is disposed, so the revision proves nothing then.
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (batch.Revision != _revision) throw new TileAdmissionException(KHAOZ_TILES_STALE_BASE);
+        _changed.EnsureCapacity(_changed.Count + batch.Changes.Length);
     }
 
     private TileMapRead Refresh()

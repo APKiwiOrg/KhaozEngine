@@ -198,6 +198,12 @@ public sealed class TileOracleGeneration
                     liveRebake = "TileRebakeParityTests.EveryRebakeAlongTheSeamsMatchesTheLiveOne",
                     freeSlot = "TileRebakeParityTests.ReplayedOperationsGiveTheLiveOrderThroughAnEarlierFreeSlot",
                     failedRebake = "TileRebakeParityTests.FailedRebakesKeepThePriorMapThatTheLiveOneHasHalfChanged",
+                    keptView = "TileBakeBridgeTests.RebakePreservesPreviouslyReturnedRegions",
+                    installedSteps = "TileBakeBridgeTests.BothBakesInstallEveryStepAsTheOracle",
+                    keptMarks = "TileBakeBridgeTests.FailedRebakesKeepTheMapItsViewAndItsMarks",
+                    refusedRebake = "TileBakeBridgeTests.RebakesThatNeverRanStayApartAndChangeNothing",
+                    resultRelease = "TileBakeBridgeTests.EveryExitReleasesItsResultAndItsMapLease",
+                    installMemory = "TileBakeBridgeTests.InstallAllocatesNothingOnceTheMapHasRoom",
                 },
                 native = new
                 {

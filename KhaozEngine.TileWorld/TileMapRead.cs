@@ -29,6 +29,8 @@ internal readonly unsafe ref struct TileMapRead
     }
 
     internal ulong Generation => Current.Info.generation;
+    /// <summary>The revision of the live map that this copy holds.</summary>
+    internal ulong Revision => Current.Revision;
     internal bool SharesPublicationForTests(in TileMapRead other) => Current == other.Current;
 
     /// <summary>The raw lease and context for one native map call. Both are valid only while this borrow lasts.</summary>

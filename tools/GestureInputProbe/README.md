@@ -4,17 +4,26 @@ Opt-in desktop diagnostics for the full-frame `PannableCanvas` and `DraggableBot
 Uses only engine projects, an embedded engine font, a generated white texture and a bounded grid.
 It contains no game assets or consumer implementation. All text is developer output.
 
-Build from the engine root:
+Build the native library with the platform domain, then the tool, from the engine root. Use the CMake preset for
+your host. A library built for the [Showcase](../../KhaozEngine.Showcase/README.md) has that domain too.
+[Native build prerequisites and presets](../../native/README.md#build-and-test)
 
 ```sh
-build-slot --label gesture-probe-build -- dotnet build tools/GestureInputProbe/GestureInputProbe.csproj -c Release
+preset=macos-arm64
+mkdir -p local-feed
+(cd native && build-slot --kind build --label gesture-probe-native -- sh -c "cmake --preset $preset -DKHAOZ_NATIVE_DOMAINS=platform && cmake --build --preset $preset")
+build-slot --kind build --label gesture-probe-build -- dotnet build tools/GestureInputProbe/GestureInputProbe.csproj -c Release -p:KhaozNativeLibPath="$PWD/native/out/build/$preset"
 ```
 
 Owner-run command from this checkout, after the build:
 
 ```sh
-build-slot --label gesture-probe-device -- dotnet run --project "$PWD/tools/GestureInputProbe/GestureInputProbe.csproj" -c Release --no-build
+build-slot --kind capture --label gesture-probe-device -- dotnet run --project "$PWD/tools/GestureInputProbe/GestureInputProbe.csproj" -c Release --no-build
 ```
+
+The build puts the native library beside the tool, so it opens on both window hosts. `KE_WINDOW_PROVIDER=native`
+asks for SDL and `KE_WINDOW_PROVIDER=silk` for GLFW.
+[Window hosts](../../KhaozEngine.Windowing/README.md#native-desktop-provider)
 
 The implementation session compiles this tool but does not launch it. Headless tests prove
 transforms and admission. They cannot prove physical event delivery, rendering or device feel.

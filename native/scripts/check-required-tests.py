@@ -176,6 +176,11 @@ TILE_COMPANIONS = {
         "liveSchedules": "TilePlanParityTests.SchedulesFollowTheLoadsOfTheLiveCheck",
         "ownedClearance": "TileClearanceParityTests.ResultOutlivesItsPlanAndOwnsEveryIdentifier",
         "farTurns": "TileClearanceParityTests.GenericTurnsFarFromTheOriginMatchTheLiveCheck",
+        "preCallback": "TileClearanceBridgeTests.AcquisitionUsesThePreCallbackWorldAndOwnsEachReturn",
+        "sourceFailures": "TileClearanceBridgeTests.ArgumentFailuresBecomeFindingsAndOthersLeaveAsTheSameObject",
+        "managedOnly": "TileClearanceBridgeTests.WorldsThatOnlyTheManagedCheckTakesThrowATypeOfTheirOwn",
+        "noDemand": "TileClearanceBridgeTests.AWorldWithoutRulesNeedsASourceButAsksItNothing",
+        "clearanceRelease": "TileClearanceBridgeTests.EveryExitReleasesItsPlanAndItsResult",
     },
     "native": {
         "scope": "TilesPatch",

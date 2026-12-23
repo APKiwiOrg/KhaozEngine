@@ -169,6 +169,40 @@ that refusal can raise `Capacity`.
 - A bad radius, window or size throws the exception of the managed search with the same parameter name. The map has to
   be borrowed for every search, also for one that opens no window.
 
+### Clearance check comparison
+
+`TileClearanceAdapter.Check` runs the native [clearance check](../native/README.md#world-data-domain) on a borrowed
+world, with meshes from an `ITileMeshGeometry`. Only comparison tests call it. The public `TileWorldClearance.Check`
+stays managed. As long as the source leaves the world and the meshes it has built alone, both give the same findings in the
+same order, with the same code, region, tile and overlap.
+
+The adapter first takes a native plan of the world and copies the list of its meshes. Then it calls `TryLoad` once for
+each of them, on the calling thread and in the order of the managed check. It holds no lock and runs no native code during
+a call. It copies the positions and indices of a mesh before it asks for the next one, so a source that writes into an
+earlier mesh changes nothing. The native check gets all copies at once. The returned list owns its texts. The plan and the
+result are released on every path, before the call returns or throws.
+
+The whole check answers for the world as it was borrowed. A source can edit the document in `TryLoad`, read it again or
+start another check, and only a later borrow sees the edit. This is a planned change from the managed check, which fixes its
+rules and its list of objects before the first mesh but places the objects after the last one. There an edit in a call can
+move an object in the same check. The other planned change concerns a source that casts the lists of a `ClearanceMesh` and
+writes an index past its positions into them before it returns. That is a `clearance.mesh` finding here, and the managed
+check throws an `IndexOutOfRangeException`. The public check is not routed, so only the comparison shows the differences.
+
+| `TryLoad` | Outcome |
+| --- | --- |
+| Returns false | A `clearance.mesh` finding with the reason of the source |
+| Returns true without a mesh | A `clearance.mesh` finding |
+| Throws an `ArgumentException`, as `ClearanceMesh` does for bad geometry | A `clearance.mesh` finding with the message of the exception |
+| Throws anything else | The same exception object leaves the check, and no later mesh is asked for |
+
+- An object that cannot be placed throws the exception of the managed check, with the same parameter name. An obstacle
+  without an inverse throws its `ArgumentException` for `obstacleToWorld`.
+- `TileClearanceUnsupportedException` means that only the managed check takes the world. `MeshRef` names a mesh with too
+  many samples, and is null when the native plan refused the world, as it does for an archetype without an id. The type is
+  its own, so a `NotSupportedException` of the source never looks like it.
+- The check needs a full borrow with catalogs. Another one throws `TileAdmissionException` before the first mesh.
+
 ## Coordinates and rotation
 
 **World tile coordinates everywhere.** `TileCoord(X, Z, Plane)` is a world address, x east and z north, and so

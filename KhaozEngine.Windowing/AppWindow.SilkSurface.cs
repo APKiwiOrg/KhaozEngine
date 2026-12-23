@@ -8,7 +8,7 @@ namespace KhaozEngine.Windowing;
 
 public sealed partial class AppWindow
 {
-    internal GpuWindowKind WindowHandleKind { get; private set; }
+    internal GpuWindowKind WindowHandleKind { get; set; }
 
     internal AppWindow(IWindow window, IGpuDevice device, IInputContext? input = null)
     {

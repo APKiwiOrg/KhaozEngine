@@ -91,7 +91,7 @@ namespace KhaozEngine.Windowing
         /// <summary>Software frame-rate cap in Hz (0 = uncapped). Takes effect next frame.</summary>
         int FrameCapHz { get; set; }
 
-        /// <summary>How the window occupies the display, taken by a minimized SDL window when it returns. Windowed mode puts the window back at its set position, or where it was.</summary>
+        /// <summary>How the window occupies the display, taken by a minimized SDL window when it returns. Windowed mode puts the window back at the size and position it last had there.</summary>
         WindowMode WindowMode { get; set; }
 
         /// <summary>Current logical window width in points (the windowed size; the design/render size derives from the
@@ -124,7 +124,7 @@ namespace KhaozEngine.Windowing
         /// <summary>Centres the window on that monitor, or covers it in borderless fullscreen and centres the window there on its return. Other indices are ignored.</summary>
         void MoveToMonitor(int index);
 
-        /// <summary>Moves the window, or in fullscreen the position it returns to, back on-screen when its monitor is gone. A visible one stays, and that sets no position.</summary>
+        /// <summary>Moves the window, or in fullscreen the position it returns to, back on-screen when its monitor is gone. A visible one stays.</summary>
         void EnsureVisible();
 
         /// <summary>The display state, or the one a minimized SDL window will have when it returns. In fullscreen it has the fullscreen window's size and position.</summary>

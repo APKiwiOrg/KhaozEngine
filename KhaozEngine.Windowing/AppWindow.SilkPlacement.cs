@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using KhaozEngine.Gpu;
 using Silk.NET.GLFW;
 using Silk.NET.Maths;
 using Silk.NET.Windowing;
@@ -13,38 +14,78 @@ public sealed partial class AppWindow
     /// <summary>Stands in for Silk's monitors and their origins, each at its own index, because reading them starts GLFW.</summary>
     internal Func<IReadOnlyList<(IMonitor Monitor, Vector2D<int> Origin)>>? SilkMonitorsForTests { get; set; }
 
+    // Reading the bounds is a round trip to the X11 server, so the loop does it only after an event.
+    bool _silkWindowChanged = true;
+
+    bool SilkWindowCanMove => WindowHandleKind != GpuWindowKind.Wayland;
+    // GLFW reports an error for every position read on Wayland, and Silk keeps them all.
+    Vector2D<int> SilkPosition => SilkWindowCanMove ? SilkWindow.Position : _bounds.Position;
+    // Silk's state getter also sets the state its setter compares with, so it is only read in windowed mode.
+    bool SilkShowsOwnBounds => _windowMode == WindowMode.Windowed && SilkWindow.WindowState != WindowState.Normal;
+
+    void FollowSilkWindow()
+    {
+        if (_windowMode == WindowMode.Windowed && SilkWindow.WindowState == WindowState.Normal)
+            _bounds.Follow(SilkWindow.Size, SilkPosition);
+        else if (SilkWindowCanMove) _bounds.Elsewhere(SilkWindow.Size, SilkPosition);
+    }
+
+    /// <summary>Takes over what the player did to the window, once all events of a turn are in.</summary>
+    void FollowSilkEvents()
+    {
+        if (!_silkWindowChanged) return;
+        _silkWindowChanged = false;
+        FollowSilkWindow();
+    }
+
+    void WatchSilkWindow(bool watch)
+    {
+        if (watch)
+        {
+            SilkWindow.Move += NoteSilkBounds;
+            SilkWindow.Resize += NoteSilkBounds;
+        }
+        else
+        {
+            SilkWindow.Move -= NoteSilkBounds;
+            SilkWindow.Resize -= NoteSilkBounds;
+        }
+    }
+
+    void NoteSilkBounds(Vector2D<int> bounds) => _silkWindowChanged = true;
+
+    void RequestSilkBounds(Vector2D<int>? size, Vector2D<int>? position)
+    {
+        FollowSilkWindow();
+        _bounds.Ask(size, position);
+        if (_windowMode != WindowMode.Windowed) return;
+        var (shownSize, shownPosition) = (SilkWindow.Size, SilkPosition);
+        if (size is { } newSize) SilkWindow.Size = newSize;
+        if (position is { } newPosition) SilkWindow.Position = newPosition;
+        _bounds.Told(size.HasValue ? shownSize : null, position.HasValue ? shownPosition : null);
+        FollowSilkWindow();
+    }
+
     void ApplySilkMode(WindowMode mode)
     {
-        bool restored = false;
-        if (_windowMode == WindowMode.Windowed) restored = LeaveSilkWindowed(mode);
-        else if (mode == WindowMode.Windowed) _owed.LeaveFullscreen(SilkWindow.Size, SilkWindow.Position);
-        if (mode == WindowMode.BorderlessFullscreen) _owed.CoverDisplay();
-
+        FollowSilkWindow();
+        // Exclusive fullscreen puts a maximized window back itself.
+        bool restored = _windowMode == WindowMode.Windowed && mode != WindowMode.ExclusiveFullscreen && RestoreSilkWindow();
         var plan = ComputeWindowModePlan(mode, CurrentMonitorBounds());
         if (mode == WindowMode.ExclusiveFullscreen) SilkWindow.Monitor ??= Monitor.GetMainMonitor(_window);
         RealizePlan(plan, restored);
         _windowMode = mode;
+        FollowSilkWindow();
     }
 
-    /// <summary>Reads the window's own place for a trip out of windowed mode, and tells whether that restored the window.</summary>
-    bool LeaveSilkWindowed(WindowMode mode)
+    /// <summary>Brings a minimized or maximized window back to its normal bounds, and tells whether it was asked to.</summary>
+    bool RestoreSilkWindow()
     {
         bool restored = false;
-        // Exclusive fullscreen puts a maximized window back itself.
-        if (mode == WindowMode.BorderlessFullscreen)
-        {
-            // macOS restores a maximized window with a toggle, so one that answers late is not asked again.
-            if (SilkWindow.WindowState == WindowState.Minimized) Restore();
-            if (SilkWindow.WindowState == WindowState.Maximized) Restore();
-        }
-
-        // Only a window in its normal state can still be on its way back from fullscreen.
-        bool normal = SilkWindow.WindowState == WindowState.Normal;
-        if (normal) _owed.SettleExit(SilkWindow.Size, SilkWindow.Position);
-        else _owed.ForgetExit();
-        _owed.EndTrip();
-        // Read while the window still has its border, because on macOS the client area moves without one.
-        if (normal && mode != WindowMode.Windowed) _owed.KeepOwnPosition(SilkWindow.Size, SilkWindow.Position);
+        // macOS restores a maximized window with a toggle, so one that answers late is not asked again.
+        if (SilkWindow.WindowState == WindowState.Minimized) Restore();
+        if (SilkWindow.WindowState == WindowState.Maximized) Restore();
+        if (restored) FollowSilkWindow();
         return restored;
 
         void Restore()
@@ -54,22 +95,44 @@ public sealed partial class AppWindow
         }
     }
 
+    /// <summary>Writes a plan onto the Silk window: border, then state unless the window was just restored, then size and position.</summary>
+    void RealizePlan(WindowModePlan plan, bool restored = false)
+    {
+        SilkWindow.WindowBorder = plan.Border == WindowBorderTarget.Hidden ? WindowBorder.Hidden : WindowBorder.Resizable;
+        if (!restored)
+            SilkWindow.WindowState = plan.State == WindowStateTarget.Fullscreen ? WindowState.Fullscreen : WindowState.Normal;
+        if (plan.SetSize) SilkWindow.Size = new(plan.Width, plan.Height);
+        if (plan.SetPosition) SilkWindow.Position = new(plan.X, plan.Y);
+    }
+
+    /// <summary>The bounds of windowed mode, or the window's own while it is maximized or minimized.</summary>
+    (int X, int Y, int Width, int Height) SilkWindowedBounds()
+    {
+        FollowSilkWindow();
+        if (SilkShowsOwnBounds) return (WindowX, WindowY, WindowWidth, WindowHeight);
+        var (size, position) = (_bounds.Size, _bounds.Position);
+        return SilkWindowCanMove ? (position.X, position.Y, size.X, size.Y) : (WindowX, WindowY, size.X, size.Y);
+    }
+
     void ApplySilkDisplay(in DisplaySettings settings)
     {
+        var read = WindowedDisplayBounds();
+        var shown = CurrentDisplay;
         var before = _windowMode;
         List<(int X, int Y, int Width, int Height)> covered = [];
         if (before != WindowMode.Windowed) covered.AddRange([(WindowX, WindowY, WindowWidth, WindowHeight), .. CoveredSilkMonitor()]);
-        bool ownPosition = IsKeptOwnPosition(settings) || HandsBackSilkPosition(settings);
         if (settings.WindowMode != WindowMode) ApplyWindowMode(settings.WindowMode);
         if (_windowMode != WindowMode.Windowed) covered.AddRange(CoveredSilkMonitor());
 
         var asked = SnapshotBounds.Asked(settings, before, covered, SilkFullscreenBounds(SilkMonitors));
-        if (asked.Size) Resize(settings.Width, settings.Height);
-        if (!asked.Position || ownPosition) return;
-        // Clamp against the final size so a stale saved position on a now-gone monitor self-corrects.
-        var size = asked.Size ? new(settings.Width, settings.Height) : WindowedSize;
-        var (x, y) = WindowPlacement.ClampVisible(settings.X, settings.Y, size.X, size.Y, Monitors);
-        MoveTo(x, y);
+        // The place of a fullscreen window is no request, not even off every display, where Windows has it while minimized.
+        if (before != WindowMode.Windowed && (settings.X, settings.Y) == (shown.X, shown.Y)) asked.Position = false;
+        // A maximized window's own size is not the windowed one.
+        bool resizes = asked.Size && (settings.Width, settings.Height) != (read.Width, read.Height);
+        bool moves = asked.Position && (settings.X, settings.Y) != (read.X, read.Y);
+        Vector2D<int>? size = resizes ? new(settings.Width, settings.Height) : null;
+        var position = PlaceFrom(settings, asked, moves);
+        if (size.HasValue || position.HasValue) RequestSilkBounds(size, position);
     }
 
     IEnumerable<IMonitor> SilkMonitors() =>
@@ -107,22 +170,5 @@ public sealed partial class AppWindow
         if (monitor.Index < 0 || monitor.Index >= count) return monitor.Bounds.Origin;
         glfw.GetMonitorPos(monitors[monitor.Index], out int x, out int y);
         return new(x, y);
-    }
-
-    // The window's own position is no request while it is on a display. A minimized window's says nothing about its place.
-    bool HandsBackSilkPosition(in DisplaySettings settings)
-    {
-        if (UsesNativeWindow || (settings.X, settings.Y) != (WindowX, WindowY)) return false;
-        // In fullscreen only Windows gives a minimized window another place, and it has no size there.
-        if (_windowMode != WindowMode.Windowed) return WindowWidth <= 0 || WindowHeight <= 0;
-        if (SilkWindow.WindowState != WindowState.Minimized)
-        {
-            bool sized = settings.Width > 0 && settings.Height > 0;
-            var visible = WindowPlacement.ClampVisible(settings.X, settings.Y,
-                sized ? settings.Width : WindowWidth, sized ? settings.Height : WindowHeight, Monitors);
-            if (visible != (settings.X, settings.Y)) return false;
-        }
-        _owed.HandBackPosition(new(settings.X, settings.Y));
-        return true;
     }
 }

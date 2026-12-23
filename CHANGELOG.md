@@ -248,13 +248,12 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   a `Dispose` before that throws `NativeWindowException` with the new `WindowPlatformFailureReason.WindowLeased`.
   The next `Dispose` repeats the GPU close. The first frame after a minimize presents at the live size on the C++
   devices. [Windowing](KhaozEngine.Windowing/README.md)
-- A window that leaves borderless fullscreen goes back to where it was, on the GLFW and the SDL host. Before, it
-  stayed at the top left corner of the screen, with its title bar out of reach on Windows, unless the game had set a
-  position. The place is read on every trip, so a window the player has dragged since returns to its new place. If
-  the place is unknown, the window is centred on the screen it covered. `ApplyDisplay(CurrentDisplay)` and
-  `EnsureVisible` no longer pin the window to the place it has at that moment. A monitor chosen in fullscreen with
-  `MoveToMonitor` centres the windowed size there. Before, the window returned to that monitor's corner.
-  [Windowing](KhaozEngine.Windowing/README.md)
+- A window that leaves fullscreen goes back to the size and position it last had in windowed mode, on the GLFW and the
+  SDL host. The last change counts, whether the game or the player made it. Before, the position a game had set at boot
+  won over every later drag, and a size the player had given the window was lost. A window without a set position left
+  borderless at the top left corner of the screen, with its title bar out of reach on Windows. The bounds of a maximized
+  window are never taken for the windowed ones. A monitor chosen in fullscreen with `MoveToMonitor` centres the windowed
+  size there. Before, the window returned to that monitor's corner. [Windowing](KhaozEngine.Windowing/README.md)
 - Changing a setting in fullscreen with `ApplyDisplay(CurrentDisplay with { ... })` keeps the windowed size and
   position, on the GLFW and the SDL host. Before, the game forgot them, and the next return to windowed mode opened a
   framed window as large as the screen. The same happened to a game that was closed in fullscreen and applied its

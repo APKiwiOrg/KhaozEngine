@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using KhaozEngine.Gpu;
 using KhaozEngine.Windowing;
+using Silk.NET.Input;
 using Silk.NET.Maths;
 using Silk.NET.Windowing;
 using static KhaozEngine.Tests.Windowing.SilkWindowLifecycleTests;
@@ -19,7 +21,10 @@ sealed class SilkPlacementHost
     WindowState _state;
     (WindowState State, Rectangle<int> Bounds) _beforeMinimize;
     bool _restoring;
+    bool _closing;
     Action? _held;
+    Action<double>? _render;
+    Action<Vector2D<int>>? _moved, _resized;
 
     /// <summary>The full bounds of each monitor and the work area Silk reports for it, beside a panel on top and one on the left.</summary>
     internal static readonly (Rectangle<int> Full, Rectangle<int> Work)[] Monitors =
@@ -33,17 +38,41 @@ sealed class SilkPlacementHost
     /// <summary>As on X11, where the window manager answers a request after the call that made it.</summary>
     internal bool AnswersLate { get; set; }
 
+    /// <summary>As on Wayland, where every read of the position is an error that Silk keeps.</summary>
+    internal bool HidesPosition { get; init; }
+
+    /// <summary>What the player does while the loop runs, one step for each turn.</summary>
+    internal Queue<Action> Turns { get; } = new();
+
     internal AppWindow Open()
     {
-        var window = new AppWindow(CallbackProxy.Create<IWindow>(Call), new Device())
+        var input = CallbackProxy.Create<IInputContext>((member, _) => member switch
         {
+            "get_Mice" => Array.Empty<IMouse>(),
+            "get_Gamepads" => Array.Empty<IGamepad>(),
+            _ => null,
+        });
+        var window = new AppWindow(CallbackProxy.Create<IWindow>(Call), new Device(), input)
+        {
+            RendererInitializesSwapchain = true,
+            WindowHandleKind = HidesPosition ? GpuWindowKind.Wayland : default,
             SilkMonitorsForTests = () => Array.ConvertAll(_monitors, monitor => (monitor, Monitors[monitor.Index].Full.Origin)),
         };
         window.Resize(_bounds.Size.X, _bounds.Size.Y);
         return window;
     }
 
-    internal void Drag(int x, int y) => _bounds.Origin = new(x, y);
+    internal void Drag(int x, int y)
+    {
+        _bounds.Origin = new(x, y);
+        _moved?.Invoke(_bounds.Origin);
+    }
+
+    internal void Stretch(int width, int height)
+    {
+        _bounds.Size = new(width, height);
+        _resized?.Invoke(_bounds.Size);
+    }
 
     internal void Answer()
     {
@@ -60,6 +89,7 @@ sealed class SilkPlacementHost
         var work = MonitorHolding(_bounds).Bounds;
         int room = titled ? TitleBar : 0;
         _bounds = new(work.Origin.X, work.Origin.Y + room, work.Size.X, work.Size.Y - room);
+        _resized?.Invoke(_bounds.Size);
     }
 
     internal void Minimize()
@@ -68,12 +98,16 @@ sealed class SilkPlacementHost
         (_state, _bounds) = (WindowState.Minimized, new(-32000, -32000, 0, 0));
     }
 
-    /// <summary>Brings the window back as the player does, one state at a time.</summary>
+    /// <summary>Brings the window back as the player does, one state at a time. Answered late, the state comes before the bounds.</summary>
     internal void Restore()
     {
         _restoring = false;
         if (_state == WindowState.Minimized) (_state, _bounds) = _beforeMinimize;
-        else if (_state == WindowState.Maximized) (_state, _bounds) = (WindowState.Normal, _normal);
+        else if (_state == WindowState.Maximized)
+        {
+            _state = WindowState.Normal;
+            Ask(() => _bounds = _normal);
+        }
     }
 
     static IMonitor Monitor(int index) =>
@@ -93,6 +127,7 @@ sealed class SilkPlacementHost
     {
         switch (member)
         {
+            case "get_Position" when HidesPosition: throw new InvalidOperationException(member);
             case "get_Position": return _bounds.Origin;
             case "get_Size": return _bounds.Size;
             case "get_WindowState": return _state;
@@ -102,9 +137,26 @@ sealed class SilkPlacementHost
             case "set_Size": Ask(() => _bounds.Size = (Vector2D<int>)args[0]!); return null;
             case "set_WindowBorder": SetBorder((WindowBorder)args[0]!); return null;
             case "set_WindowState": SetState((WindowState)args[0]!); return null;
+            case "get_FramebufferSize": return _bounds.Size;
+            case "get_IsClosing": return _closing;
+            case "add_Render": _render += (Action<double>)args[0]!; return null;
+            case "remove_Render": _render -= (Action<double>)args[0]!; return null;
+            case "add_Move": _moved += (Action<Vector2D<int>>)args[0]!; return null;
+            case "remove_Move": _moved -= (Action<Vector2D<int>>)args[0]!; return null;
+            case "add_Resize": _resized += (Action<Vector2D<int>>)args[0]!; return null;
+            case "remove_Resize": _resized -= (Action<Vector2D<int>>)args[0]!; return null;
+            case "Run":
+                while (!_closing) ((Action)args[0]!)();
+                return null;
+            case "DoEvents":
+                if (Turns.TryDequeue(out var turn)) turn();
+                return null;
+            case "DoRender": _render?.Invoke(0); return null;
+            case "Close": _closing = true; return null;
             case "get_Native":
             case "set_IsVisible":
             case "add_FramebufferResize":
+            case "DoUpdate":
             case "Dispose": return null;
             default: throw new InvalidOperationException(member);
         }
@@ -152,7 +204,7 @@ sealed class SilkPlacementHost
         bool IGpuDevice.SyncToVerticalBlank { get; set; }
         IGpuResourceFactory IGpuDevice.Factory => CallbackProxy.Create<IGpuResourceFactory>(
             (_, _) => CallbackProxy.Create<IGpuCommandList>((_, _) => null));
-        void IGpuDevice.Submit(IGpuCommandList commands) => throw new NotSupportedException();
+        void IGpuDevice.Submit(IGpuCommandList commands) { }
         void IGpuDevice.Submit(IGpuCommandList commands, IGpuFence fence) => throw new NotSupportedException();
         void IGpuDevice.WaitForIdle() { }
         void IGpuDevice.UpdateBuffer<T>(IGpuBuffer buffer, uint offset, ReadOnlySpan<T> data) => throw new NotSupportedException();
@@ -166,7 +218,7 @@ sealed class SilkPlacementHost
         void IGpuDevice.Unmap(IGpuTexture staging) => throw new NotSupportedException();
         void IGpuDevice.Unmap(IGpuBuffer staging) => throw new NotSupportedException();
         void IGpuDevice.ResizeSwapchain(uint width, uint height) { }
-        void IGpuDevice.Present() => throw new NotSupportedException();
+        void IGpuDevice.Present() { }
         void IDisposable.Dispose() { }
     }
 }

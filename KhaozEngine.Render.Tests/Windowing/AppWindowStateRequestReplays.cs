@@ -103,12 +103,12 @@ public sealed partial class AppWindowDisposalTests
                 Assert.Throws<NativeWindowException>(() => window.WindowMode = WindowMode.ExclusiveFullscreen);
                 Assert.Equal(untouched, window.CurrentDisplay);
                 ReturnsThroughBorderless(window, windowed);
-                // The restore that shows the window's own bounds comes before the entry, so a refusal leaves it normal.
+                // A request for the bounds it has changes nothing about that.
                 Maximize(id);
                 window.ApplyDisplay(window.CurrentDisplay with { FrameCapHz = 30 });
                 Assert.Throws<NativeWindowException>(() => window.WindowMode = WindowMode.ExclusiveFullscreen);
                 Assert.Equal(WindowMode.Windowed, window.WindowMode);
-                AssertBounds(windowed, window);
+                Assert.Equal(HostWindowState.Maximized, window.HostState.State);
                 break;
             case "state-exit-first-resized":
             case "state-exit-first-resized-maximized":
@@ -123,7 +123,13 @@ public sealed partial class AppWindowDisposalTests
                 AssertCovers(monitors[0], window);
                 window.WindowMode = WindowMode.Windowed;
                 AnswerRequests(id);
-                AssertBounds(resized ? (70, 50, 320, 240) : (70, 50, windowed.Width, windowed.Height), window);
+                if (scenario.EndsWith("maximized", StringComparison.Ordinal))
+                {
+                    // The window manager maximizes the window again, a turn after the end of fullscreen.
+                    Assert.Equal(HostWindowState.Maximized, window.HostState.State);
+                    window.ServiceWindow();
+                }
+                AssertBounds((70, 50, 320, 240), window);
                 break;
             case "state-exit-first-display-sized":
                 window.Resize(monitors[0].Width, monitors[0].Height);
@@ -161,8 +167,8 @@ public sealed partial class AppWindowDisposalTests
                     AnswerRequests(id);
                     AssertCovers(monitors[0], window);
                     window.WindowMode = WindowMode.Windowed;
-                    // The window never showed its own bounds, so the last ones asked for are the best the host knows.
-                    AssertBounds(windowed, window);
+                    // The window never showed its own bounds after the exit, but the host knows them from before.
+                    AssertBounds((70, 50, 320, 240), window);
                     break;
                 }
                 AnswerRequests(id);
@@ -190,6 +196,8 @@ public sealed partial class AppWindowDisposalTests
                 var shown = window.CurrentDisplay;
                 window.ApplyDisplay(shown);
                 window.EnsureVisible();
+                window.Resize(shown.Width, shown.Height);
+                window.MoveTo(shown.X, shown.Y);
                 Assert.Equal(shown, window.CurrentDisplay);
                 Assert.Equal(0, IsFocused(id));
                 break;
@@ -461,14 +469,8 @@ public sealed partial class AppWindowDisposalTests
                 window.ServiceWindow();
                 Minimized(id, true);
                 window.WindowMode = WindowMode.Windowed;
-                // Outside macOS, SDL gives a fullscreen window its display's origin, so only the return shows its own place.
-                var unknown = window.CurrentDisplay;
-                Assert.Equal(WindowMode.Windowed, unknown.WindowMode);
-                Assert.DoesNotContain((unknown.Width, unknown.Height), new[] { (320, 240), (700, 500) });
-                Assert.DoesNotContain((unknown.X, unknown.Y), new[] { (70, 50), (80, 60) });
-                Minimized(id, false);
-                window.ServiceWindow();
-                AssertBounds((90, 70, 640, 400), window);
+                AssertReports(WindowMode.Windowed, (90, 70, 640, 400), window);
+                ReturnsTo((90, 70, 640, 400), window, id);
                 break;
             case "state-minimized-monitor":
                 Minimized(id, true);

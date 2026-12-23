@@ -109,6 +109,7 @@ internal static class PlatformReplayProcess
             default:
                 if (scenario.StartsWith("state-", StringComparison.Ordinal)) AppWindowDisposalTests.ReplayStateRequest(scenario);
                 else if (scenario.StartsWith("place-", StringComparison.Ordinal)) AppWindowDisposalTests.ReplayPlacement(scenario);
+                else if (scenario.StartsWith("bounds-", StringComparison.Ordinal)) AppWindowDisposalTests.ReplayWindowedBounds(scenario);
                 else throw new ArgumentOutOfRangeException(nameof(scenario));
                 break;
         }
@@ -301,6 +302,9 @@ internal static class PlatformReplayProcess
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_report_exit_first", CallingConvention = CallingConvention.Cdecl)]
     internal static extern void ReportExitFirst();
 
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_put_back_at_once", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void PutBackAtOnce();
+
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_enter_system_fullscreen", CallingConvention = CallingConvention.Cdecl)]
     internal static extern void EnterSystemFullscreen(uint window);
 
@@ -309,6 +313,9 @@ internal static class PlatformReplayProcess
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_hold_bounds", CallingConvention = CallingConvention.Cdecl)]
     internal static extern void HoldBounds(uint window);
+
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_hold_maximized", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void HoldMaximized(uint window);
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_fullscreen", CallingConvention = CallingConvention.Cdecl)]
     static extern int SetFullscreen(uint window, int fullscreen);

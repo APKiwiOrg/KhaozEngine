@@ -153,10 +153,10 @@ namespace KhaozEngine.Windowing
             }
         }
 
-        /// <summary>The display mode, including the system's own fullscreen changes on the SDL host. Windowed mode puts the window back at its set position, or where it was.</summary>
+        /// <summary>The display mode, including the system's own fullscreen changes on the SDL host. Windowed mode puts the window back at the size and position it last had there.</summary>
         public WindowMode WindowMode
         {
-            get => _owed.Mode ?? _windowMode;
+            get => _waiting.Mode ?? _windowMode;
             set => ApplyWindowMode(value);
         }
 
@@ -175,8 +175,7 @@ namespace KhaozEngine.Windowing
                 RequestNativeBounds(new(width, height), null);
                 return;
             }
-            _owed.Size = new Vector2D<int>(width, height);
-            if (_windowMode == WindowMode.Windowed) SetWindowSize(width, height);
+            RequestSilkBounds(new(width, height), null);
         }
 
         /// <summary>Current window top-left X in virtual-desktop (screen) coordinates.</summary>
@@ -192,8 +191,7 @@ namespace KhaozEngine.Windowing
                 RequestNativeBounds(null, new(x, y));
                 return;
             }
-            _owed.Ask(null, new(x, y), OwedSource.None, keepsMonitor: false);
-            if (_windowMode == WindowMode.Windowed) SetWindowPosition(x, y);
+            RequestSilkBounds(null, new(x, y));
         }
 
         /// <summary>The connected monitors (index, name, bounds in window coordinates); empty on headless / no display.</summary>
@@ -214,39 +212,20 @@ namespace KhaozEngine.Windowing
             IReadOnlyList<MonitorInfo> monitors = Monitors;
             if (index < 0 || index >= monitors.Count) return;
             MonitorInfo m = monitors[index];
-            var size = WindowedSize;
-            var (x, y) = WindowPlacement.CenterOn(m, size.X, size.Y);
+            var (_, _, width, height) = WindowedDisplayBounds();
+            var (x, y) = WindowPlacement.CenterOn(m, width, height);
+            // Cover the chosen monitor directly from its bounds (no SilkWindow.Monitor pinning needed).
             if (_windowMode == WindowMode.BorderlessFullscreen)
-            {
-                // Cover the chosen monitor directly from its bounds (no SilkWindow.Monitor pinning needed).
-                RealizePlan(WindowModePlanner.Compute(WindowMode.BorderlessFullscreen,
-                    m.X, m.Y, m.Width, m.Height, _owed.Size.X, _owed.Size.Y));
-                _owed.Ask(null, new(x, y), OwedSource.None, keepsMonitor: false);
-            }
-            else MoveTo(x, y);
-        }
-
-        /// <summary>Moves the window, or in fullscreen the position it returns to, back on-screen when its monitor is gone. A visible one stays, and that sets no position.</summary>
-        public void EnsureVisible()
-        {
-            if (WindowMode != WindowMode.Windowed)
-            {
-                ClampKeptPosition();
-                return;
-            }
-            var shown = CurrentDisplay;
-            if (HandsBackSilkPosition(shown)) return;
-            var (x, y) = WindowPlacement.ClampVisible(shown.X, shown.Y, shown.Width, shown.Height, Monitors);
-            if (_owed.Waits && (x, y) == (shown.X, shown.Y)) return;
+                RealizePlan(ComputeWindowModePlan(WindowMode.BorderlessFullscreen, (m.X, m.Y, m.Width, m.Height)));
             MoveTo(x, y);
         }
 
-        // A fullscreen window is always on a display, but the monitor it returns to can be gone.
-        void ClampKeptPosition()
+        /// <summary>Moves the window, or in fullscreen the position it returns to, back on-screen when its monitor is gone. A visible one stays.</summary>
+        public void EnsureVisible()
         {
-            if (_owed.Position is not { } kept || _owed.PositionFrom == OwedSource.Window) return;
-            var (x, y) = WindowPlacement.ClampVisible(kept.X, kept.Y, _owed.Size.X, _owed.Size.Y, Monitors);
-            if ((x, y) != (kept.X, kept.Y)) MoveTo(x, y);
+            var placed = WindowedDisplayBounds();
+            var (x, y) = WindowPlacement.ClampVisible(placed.X, placed.Y, placed.Width, placed.Height, Monitors);
+            if ((x, y) != (placed.X, placed.Y)) MoveTo(x, y);
         }
 
         /// <summary>Build the <see cref="MonitorInfo"/> list from Silk's monitor enumeration (index, name, bounds in
@@ -279,10 +258,23 @@ namespace KhaozEngine.Windowing
         {
             get
             {
-                var (x, y, width, height) = UsesNativeWindow
-                    ? NativeDisplayBounds() : (WindowX, WindowY, WindowWidth, WindowHeight);
+                var (x, y, width, height) =
+                    WindowMode == WindowMode.Windowed ? WindowedDisplayBounds() : FullscreenDisplayBounds();
                 return new(_presentMode, _effectiveBaseCapHz, WindowMode, width, height, x, y);
             }
+        }
+
+        (int X, int Y, int Width, int Height) WindowedDisplayBounds() =>
+            UsesNativeWindow ? NativeWindowedBounds() : SilkWindowedBounds();
+
+        // The bounds of the fullscreen window, or those of the display that a waiting mode will cover.
+        (int X, int Y, int Width, int Height) FullscreenDisplayBounds()
+        {
+            var own = (X: WindowX, Y: WindowY, Width: WindowWidth, Height: WindowHeight);
+            if (!_waiting.Any || (_windowMode == WindowMode.ExclusiveFullscreen && WindowMode == _windowMode)) return own;
+            var covered = _waiting.Display is { } target && FindNativeMonitor(target.Id) is { } monitor
+                ? (monitor.X, monitor.Y, monitor.Width, monitor.Height) : CurrentMonitorBounds();
+            return NativeWindowCanMove ? covered : own with { Width = covered.Item3, Height = covered.Item4 };
         }
 
         /// <summary>Applies window mode, size, position clamped on-screen, frame cap and present mode, in that order. Fullscreen bounds in the snapshot do not become the windowed ones while their display is connected and unchanged.</summary>
@@ -294,6 +286,15 @@ namespace KhaozEngine.Windowing
             PresentMode = settings.PresentMode;
         }
 
+        /// <summary>Where a snapshot puts the window, kept on-screen, or null when it asks for no other place.</summary>
+        Vector2D<int>? PlaceFrom(in DisplaySettings settings, (bool Size, bool Position) asked, bool moves)
+        {
+            if (!asked.Position) return null;
+            var size = asked.Size ? new(settings.Width, settings.Height) : _bounds.Size;
+            var (x, y) = WindowPlacement.ClampVisible(settings.X, settings.Y, size.X, size.Y, Monitors);
+            return moves || (x, y) != (settings.X, settings.Y) ? new(x, y) : null;
+        }
+
         void ApplyWindowMode(WindowMode mode)
         {
             if (UsesNativeWindow) ApplyNativeMode(mode);
@@ -302,26 +303,9 @@ namespace KhaozEngine.Windowing
 
         WindowModePlan ComputeWindowModePlan(WindowMode mode, (int X, int Y, int W, int H) monitor)
         {
-            var place = _owed.WindowedPosition(monitor);
+            var (size, position) = (_bounds.Size, _bounds.Position);
             return WindowModePlanner.Compute(mode, monitor.X, monitor.Y, monitor.W, monitor.H,
-                _owed.Size.X, _owed.Size.Y, place.HasValue, place?.X ?? 0, place?.Y ?? 0);
-        }
-
-        Vector2D<int> WindowedSize =>
-            _windowMode == WindowMode.Windowed ? new(WindowWidth, WindowHeight) : _owed.Size;
-
-        // A snapshot from before the trip can carry the position the window returns to anyway.
-        bool IsKeptOwnPosition(in DisplaySettings settings) =>
-            _windowMode != WindowMode.Windowed && _owed.OwnPosition == new Vector2D<int>(settings.X, settings.Y);
-
-        /// <summary>Writes a plan onto the Silk window: border, then state unless the window was just restored, then size and position.</summary>
-        void RealizePlan(WindowModePlan plan, bool restored = false)
-        {
-            SilkWindow.WindowBorder = plan.Border == WindowBorderTarget.Hidden ? WindowBorder.Hidden : WindowBorder.Resizable;
-            if (!restored)
-                SilkWindow.WindowState = plan.State == WindowStateTarget.Fullscreen ? WindowState.Fullscreen : WindowState.Normal;
-            if (plan.SetSize) SetWindowSize(plan.Width, plan.Height);
-            if (plan.SetPosition) SetWindowPosition(plan.X, plan.Y);
+                size.X, size.Y, restoreWindowedPos: true, position.X, position.Y);
         }
 
         /// <summary>The bounds of the window's current monitor (or the primary monitor when the window has none, i.e.

@@ -20,6 +20,7 @@ public sealed partial class AppWindow
         if (!UsesNativeWindow)
         {
             SilkWindow.DoEvents();
+            FollowSilkWindow();
             return;
         }
         PumpNativeWindows();

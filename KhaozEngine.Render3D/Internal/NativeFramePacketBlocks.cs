@@ -102,7 +102,7 @@ internal sealed unsafe class NativeFramePacketBlocks
         Block.Of<khaoz_render_debug_settings>(KHAOZ_RENDER_BLOCK_DEBUG_SETTINGS,
             static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes,
                 new khaoz_render_debug_settings { mode = (uint)input.Viewport.DebugView }),
-            present: static (in Inputs input) => input.Viewport.DebugView == SceneDebugView.MotionVectors),
+            present: static (in Inputs input) => input.Viewport.DebugView != SceneDebugView.None),
         Block.Of<khaoz_render_rigid_instance>(KHAOZ_RENDER_BLOCK_PREVIOUS_RIGID,
             static (Span<byte> bytes, in Inputs input) => WriteRows(bytes, CollectionsMarshal.AsSpan(input.Viewport.PreviousRigid)),
             count: static (in Inputs input) => input.Viewport.PreviousRigid!.Count,

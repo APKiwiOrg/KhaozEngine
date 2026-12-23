@@ -18,6 +18,11 @@ bool pass_resources::holds(std::string_view name) const noexcept {
     return std::ranges::find(images_, name, image_name) != images_.end();
 }
 
+void pass_resources::append_images(std::vector<uint64_t>& ids) const {
+    for (const auto& entry : images_)
+        ids.push_back(entry->texture.borrow().id());
+}
+
 gfx::texture_handle pass_resources::image(std::string_view name) const {
     const auto entry = std::ranges::find(images_, name, image_name);
     if (entry == images_.end())
@@ -52,12 +57,14 @@ void pass_resources::release_sets(std::string_view name) {
     std::erase_if(sets_, [name](const auto& set) { return set->name == name; });
 }
 
-void pass_resources::release_sets_without(uint64_t resource) {
-    std::erase_if(sets_, [resource](const auto& set) { return !binds(*set, resource); });
-}
-
 void pass_resources::release_sets_without(std::string_view name, uint64_t resource) {
     std::erase_if(sets_, [=](const auto& set) { return set->name == name && !binds(*set, resource); });
+}
+
+void pass_resources::release_sets_naming(std::span<const uint64_t> resources) {
+    std::erase_if(sets_, [resources](const auto& set) {
+        return std::ranges::any_of(resources, [&set](uint64_t resource) { return binds(*set, resource); });
+    });
 }
 
 gfx::framebuffer_handle pass_resources::framebuffer(std::span<const gfx::texture_handle> colors,

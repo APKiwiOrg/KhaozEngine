@@ -18,6 +18,8 @@ static_assert(sizeof(khaoz_render_shadow_diagnostics) == 64);
 static_assert(sizeof(khaoz_render_point_cluster_diagnostics) == 28);
 static_assert(sizeof(khaoz_render_grade_failure) == 12);
 static_assert(sizeof(khaoz_render_ambient_occlusion_failure) == 12);
+static_assert(sizeof(khaoz_render_history_detail_failure) == 12);
+static_assert(sizeof(khaoz_render_temporal_counts) == 24);
 
 struct recorded_diagnostic_reader {
     uint32_t kind;
@@ -42,6 +44,7 @@ struct recorded_frame_diagnostics {
     khaoz_render_atmosphere_counts atmosphere_counts{};
     std::optional<khaoz_render_grade_failure> grade_failure;
     std::optional<khaoz_render_ambient_occlusion_failure> ambient_occlusion_failure;
+    std::optional<khaoz_render_history_detail_failure> history_detail_failure;
 
     void publish(uint32_t kind, std::span<const std::byte> bytes);
     [[nodiscard]] std::span<const std::byte> payload(uint32_t kind) const noexcept;
@@ -84,6 +87,14 @@ inline constexpr std::initializer_list<recorded_diagnostic_reader> recorded_diag
              return {};
          return std::as_bytes(std::span{&*diagnostics.ambient_occlusion_failure, 1});
      }},
+    {KHAOZ_RENDER_DIAGNOSTIC_HISTORY_DETAIL_FAILURE,
+     [](const recorded_frame_diagnostics& diagnostics) noexcept -> std::span<const std::byte> {
+         if (!diagnostics.history_detail_failure)
+             return {};
+         return std::as_bytes(std::span{&*diagnostics.history_detail_failure, 1});
+     }},
+    // The renderer reads armed counts from the GPU. Without a sampled record the kind has no payload.
+    read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL_COUNTS>,
     {KHAOZ_RENDER_DIAGNOSTIC_SCENE_RASTER_SAMPLES,
      [](const recorded_frame_diagnostics& diagnostics) noexcept {
          return std::span<const std::byte>{std::as_bytes(std::span{&diagnostics.scene_raster_samples, 1})};

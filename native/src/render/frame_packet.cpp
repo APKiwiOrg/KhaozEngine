@@ -443,6 +443,9 @@ void prepared_frame_storage::note_recorded(const khaoz_render_temporal_diagnosti
     auto& prepared = live_.temporal.primary.diagnostics;
     prepared.history_valid = recorded.history_valid;
     prepared.last_reset = recorded.last_reset;
+    prepared.history_detail = recorded.history_detail;
+    prepared.detail_fallback = recorded.detail_fallback;
+    live_.temporal.primary.settings.history_detail = recorded.history_detail;
     auto primary = live_.temporal.primary;
     if (recorded.history_valid == 0)
         primary.previous.reset();

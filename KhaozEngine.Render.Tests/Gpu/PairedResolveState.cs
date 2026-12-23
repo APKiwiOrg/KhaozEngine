@@ -73,6 +73,14 @@ internal static class PairedResolveState
         return state;
     }
 
+    internal static khaoz_render_temporal_diagnostics Temporal(Scene3D native)
+    {
+        khaoz_render_temporal_diagnostics state = default;
+        var bytes = MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref state, 1));
+        Assert.Equal(bytes.Length, native.CopyNativeRecordedDiagnostics((uint)KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL, bytes));
+        return state;
+    }
+
     /// <summary>The resolve uniforms of the last view, empty when it did not resolve.</summary>
     internal static byte[] Uniforms(Scene3D scene)
     {

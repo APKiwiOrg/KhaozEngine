@@ -9,6 +9,30 @@ namespace khaoz::render::gfx {
 
 namespace {
 
+std::vector<uint8_t> map_pixels(const device& gpu, texture_handle staging, const texture_desc& desc,
+                                uint64_t row_bytes) {
+    std::vector<uint8_t> pixels(static_cast<size_t>(row_bytes * desc.height));
+    const auto owner = gpu.borrow().id();
+    khaoz_gpu_texture_mapping mapping{};
+    detail::checked(operation::map_texture, khaoz_gpu_texture_try_map, owner, staging.id(), token{}, KHAOZ_GPU_MAP_READ,
+                    &mapping);
+    if (mapping.data == nullptr)
+        throw std::runtime_error("Synchronous texture readback returned no mapped bytes");
+
+    const uint64_t last_byte = uint64_t{desc.height - 1} * mapping.row_pitch + row_bytes;
+    const bool fits = row_bytes <= mapping.row_pitch && last_byte <= mapping.size_bytes;
+    if (fits) {
+        const auto* rows = static_cast<const uint8_t*>(mapping.data);
+        for (size_t y = 0; y < desc.height; ++y)
+            std::copy_n(rows + y * mapping.row_pitch, static_cast<size_t>(row_bytes), pixels.data() + y * row_bytes);
+    }
+
+    detail::checked(operation::unmap_texture, khaoz_gpu_texture_unmap, owner, staging.id());
+    if (!fits)
+        throw std::runtime_error("GPU mapping does not contain the requested texture rows");
+    return pixels;
+}
+
 std::vector<uint8_t> read_pixels(const device& gpu, texture_handle source, const texture_desc& source_desc,
                                  uint32_t pixel_bytes) {
     if (source_desc.mip_levels != 1 || source_desc.array_layers != 1 || source_desc.sample_count != 1 ||
@@ -23,34 +47,13 @@ std::vector<uint8_t> read_pixels(const device& gpu, texture_handle source, const
 
     const auto staging =
         gpu.create_texture({source_desc.width, source_desc.height, source_desc.format, texture_usage::staging});
-    std::vector<uint8_t> pixels(static_cast<size_t>(row_bytes * source_desc.height));
     const auto commands = gpu.create_commands();
     const recorder record{gpu.borrow(), commands.borrow()};
     record.begin();
     record.copy_texture(source, staging.borrow());
     record.end();
     gpu.submit(commands.borrow());
-
-    const auto owner = gpu.borrow().id();
-    const auto image = staging.borrow().id();
-    khaoz_gpu_texture_mapping mapping{};
-    detail::checked(operation::map_texture, khaoz_gpu_texture_try_map, owner, image, token{}, KHAOZ_GPU_MAP_READ,
-                    &mapping);
-    if (mapping.data == nullptr)
-        throw std::runtime_error("Synchronous texture readback returned no mapped bytes");
-
-    const uint64_t last_byte = uint64_t{source_desc.height - 1} * mapping.row_pitch + row_bytes;
-    const bool fits = row_bytes <= mapping.row_pitch && last_byte <= mapping.size_bytes;
-    if (fits) {
-        const auto* rows = static_cast<const uint8_t*>(mapping.data);
-        for (size_t y = 0; y < source_desc.height; ++y)
-            std::copy_n(rows + y * mapping.row_pitch, static_cast<size_t>(row_bytes), pixels.data() + y * row_bytes);
-    }
-
-    detail::checked(operation::unmap_texture, khaoz_gpu_texture_unmap, owner, image);
-    if (!fits)
-        throw std::runtime_error("GPU mapping does not contain the requested texture rows");
-    return pixels;
+    return map_pixels(gpu, staging.borrow(), source_desc, row_bytes);
 }
 
 } // namespace
@@ -73,6 +76,12 @@ std::vector<uint8_t> read_r32(const device& gpu, texture_handle source, const te
     if (source_desc.format != pixel_format::r32_float)
         throw std::invalid_argument("Distance readback requires R32Float pixels");
     return read_pixels(gpu, source, source_desc, 4);
+}
+
+std::vector<uint8_t> read_staged_rgba8(const device& gpu, texture_handle staging, const texture_desc& staging_desc) {
+    if (staging_desc.format != pixel_format::rgba8_unorm || staging_desc.usage != texture_usage::staging)
+        throw std::invalid_argument("Staged readback requires an RGBA8 staging texture");
+    return map_pixels(gpu, staging, staging_desc, uint64_t{staging_desc.width} * 4);
 }
 
 } // namespace khaoz::render::gfx

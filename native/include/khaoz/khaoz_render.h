@@ -695,9 +695,25 @@ typedef struct khaoz_render_quality_settings {
     uint32_t flags;
 } khaoz_render_quality_settings;
 
-enum khaoz_render_debug_view { KHAOZ_RENDER_DEBUG_MOTION_VECTORS = 1 };
+enum khaoz_render_debug_view {
+    KHAOZ_RENDER_DEBUG_MOTION_VECTORS = 1,
+    KHAOZ_RENDER_DEBUG_HISTORY = 2,
+    KHAOZ_RENDER_DEBUG_DISOCCLUSION = 3,
+    KHAOZ_RENDER_DEBUG_REACTIVE = 4,
+    KHAOZ_RENDER_DEBUG_SHIMMER = 5
+};
 
 enum khaoz_render_history_detail { KHAOZ_RENDER_HISTORY_DISPLAY = 0, KHAOZ_RENDER_HISTORY_FINE = 1 };
+
+/* Why a frame that asked for HISTORY_FINE keeps HISTORY_DISPLAY. A record sets only CREATION_FAILED itself. */
+enum khaoz_render_history_fallback {
+    KHAOZ_RENDER_HISTORY_FALLBACK_NONE = 0,
+    KHAOZ_RENDER_HISTORY_FALLBACK_NO_RESOLVE = 1,
+    KHAOZ_RENDER_HISTORY_FALLBACK_COLOR_ATTACHMENTS = 2,
+    KHAOZ_RENDER_HISTORY_FALLBACK_PIXEL_BUDGET = 3,
+    KHAOZ_RENDER_HISTORY_FALLBACK_TEXTURE_SIZE = 4,
+    KHAOZ_RENDER_HISTORY_FALLBACK_CREATION_FAILED = 5
+};
 
 typedef struct khaoz_render_debug_settings {
     uint32_t mode;
@@ -777,10 +793,10 @@ typedef struct khaoz_render_temporal_resolve_settings {
     uint32_t entry;
     float sharpness; /* In [0, 1]. Zero skips the sharpen pass. */
     float mip_bias;
-    float mip_scale;     /* Two to the power of mip_bias, less one. */
-    float camera_travel; /* Distance between the eyes of this view and the last recorded first view. */
-    uint32_t counts_requested;
-    uint32_t internal_bloom; /* Whether this view keeps bloom images at the internal size. */
+    float mip_scale;           /* Two to the power of mip_bias, less one. */
+    float camera_travel;       /* Distance between the eyes of this view and the last recorded first view. */
+    uint32_t counts_requested; /* Samples the resolve for diagnostic kind 20. */
+    uint32_t internal_bloom;   /* Whether this view keeps bloom images at the internal size. */
     uint32_t reserved;
 } khaoz_render_temporal_resolve_settings;
 
@@ -869,13 +885,25 @@ enum khaoz_render_diagnostic_kind {
     KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_SKY_VIEW = 15,
     KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL = 16,
     KHAOZ_RENDER_DIAGNOSTIC_AMBIENT_OCCLUSION_FAILURE = 17,
-    KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL_RESOLVE = 18
+    KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL_RESOLVE = 18,
+    KHAOZ_RENDER_DIAGNOSTIC_HISTORY_DETAIL_FAILURE = 19,
+    KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL_COUNTS = 20
 };
 
 typedef struct khaoz_render_atmosphere_counts {
     uint32_t static_builds;
     uint32_t sky_view_draws;
 } khaoz_render_atmosphere_counts;
+
+/* What the last record with counts_requested sampled on a 32 by 18 grid of 16 samples a cell, 9216 in all. */
+/* Later records without a request keep it. Reading waits for the GPU, so submit that record's list first. */
+typedef struct khaoz_render_temporal_counts {
+    int64_t frame_index;
+    uint32_t disoccluded_samples;
+    uint32_t reactive_samples;
+    uint32_t clipped_samples;
+    uint32_t reserved;
+} khaoz_render_temporal_counts;
 
 typedef struct khaoz_render_prepare_results {
     uint64_t packet_digest;
@@ -897,6 +925,14 @@ typedef struct khaoz_render_ambient_occlusion_failure {
     uint32_t reason;     /* RECORD_GPU_FAILURE, or the program lookup's khaoz_render_reason. */
     uint32_t gpu_reason; /* Nested khaoz_gpu_reason, or zero. */
 } khaoz_render_ambient_occlusion_failure;
+
+/* Optional creation failure from a successful record that asked for HISTORY_FINE and kept HISTORY_DISPLAY. */
+/* Both temporal diagnostics of that record report the Display detail and HISTORY_FALLBACK_CREATION_FAILED. */
+typedef struct khaoz_render_history_detail_failure {
+    khaoz_status status;
+    uint32_t reason;     /* RECORD_GPU_FAILURE, or the program lookup's khaoz_render_reason. */
+    uint32_t gpu_reason; /* Nested khaoz_gpu_reason, or zero. */
+} khaoz_render_history_detail_failure;
 
 typedef struct khaoz_render_record_results {
     uint32_t recorded_pass_count;
@@ -1065,7 +1101,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_prepare(khaoz_renderer_token rend
 /* capacity queries the byte count. An absent image has size zero. Image layouts follow the shaders. */
 /* A record whose ambient occlusion request the device refuses changes the published images until the next */
 /* prepare: AMBIENT_OCCLUSION is absent, and the motion and TEMPORAL_RESOLVE images are those of the frame */
-/* without the request. A record that replaces the history changes none, although its uploads differ. */
+/* without the request. A record that replaces the history or refuses HISTORY_FINE changes none, although */
+/* its uploads differ. */
 /* PACKED_IMAGE_KIND, PACKED_IMAGE_CAPACITY and FRAME_NOT_PREPARED set renderer and device. */
 /* They carry the requested kind in descriptor_value. PACKED_IMAGE_CAPACITY sets expected to the required */
 /* bytes and actual to the supplied capacity (zero for null), and still returns the image size. */
@@ -1105,12 +1142,17 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_r
 /* block implies GroundDecals (18). Both need decal settings with a defined quality. */
 /* Temporal render_scale only sets size. QUALITY_MOTION selects single-sample rigid motion and implies */
 /* Temporal (10). The first view of a frame with QUALITY_TEMPORAL_RESOLVE resolves, and is native with */
-/* HISTORY_DISPLAY, a fused or split entry, one sample and no counts request. A split entry also needs a */
-/* device with five color attachments. Anything else refuses with Temporal. DebugView (33) accepts only */
-/* DEBUG_MOTION_VECTORS with motion enabled. Use one frame_index per Begin across repeated views. */
+/* a fused or split entry and one sample. A split entry also needs a device with five color attachments, */
+/* and HISTORY_FINE one with six. Fine overrides the entry and reports fused. Anything else refuses with */
+/* Temporal. When the device refuses something only Fine needs, that record resolves Display history, */
+/* resets it with RESET_DETAIL if it was valid and reports diagnostic kind 19. The next frame compares the */
+/* detail that was recorded. Device loss and a failed allocation of the library itself refuse the record. */
+/* DebugView (33) needs motion for DEBUG_MOTION_VECTORS and a resolving frame for the views after it, which */
+/* only the resolving view draws. */
+/* Use one frame_index per Begin across repeated views. */
 /* Recording a prepared packet that resolves again repeats its first record. It writes the same history */
 /* pair and uses the validity, visibility certificate and previous jitter that record used. A repeat keeps */
-/* the ordinary output of a refused ambient occlusion request, which only the first record reports. */
+/* the output of a refused ambient occlusion or Fine request, which only the first record reports. */
 /* RECORD_GPU_FAILURE identifies the renderer and device, carries the GPU reason in descriptor_value, */
 /* and stores the target and command list tokens in expected and actual. Results are zeroed on refusal. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_record(khaoz_renderer_token renderer, khaoz_gpu_handle host_command_list,

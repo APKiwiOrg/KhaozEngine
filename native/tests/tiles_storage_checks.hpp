@@ -12,12 +12,10 @@
 
 namespace khaoz::test {
 
-/// Every call with one missing or misaligned argument, one record on a shared place, or two records on one place.
+/// Every call with one missing or misaligned argument, one record on a shared place, or two records on one place. The
+/// inputs go missing last, because an export that takes them without a check may crash there.
 template <class Call> std::vector<Call> refused_calls(std::initializer_list<std::size_t> shared) {
-    std::vector<Call> calls(1);
-    calls.front().context_place = absent;
-    if constexpr (requires { Call{}.input_place; })
-        calls.emplace_back().input_place = absent;
+    std::vector<Call> calls;
     for (std::size_t i = 0; i < Call{}.records.size(); ++i) {
         const auto moved = [&](std::size_t place) {
             auto& call = calls.emplace_back();
@@ -34,6 +32,9 @@ template <class Call> std::vector<Call> refused_calls(std::initializer_list<std:
             calls.back().clears.at(other) = false;
         }
     }
+    calls.emplace_back().context_place = absent;
+    if constexpr (requires { Call{}.input_place; })
+        calls.emplace_back().input_place = absent;
     return calls;
 }
 

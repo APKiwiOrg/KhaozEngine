@@ -12,7 +12,8 @@ namespace khaoz::worlddata::tiles {
 
 /// The water of one region and plane in world tiles, each surface 2 cm under the highest corner of its body. Beside its
 /// own region it depends on the ones to the east, north and northeast, resident or not, and on the northwest one while
-/// the north one is not resident. The first failure leaves nothing.
+/// the north one is not resident. These wrap with the tile coordinates at the domain's ends. The first failure leaves
+/// nothing.
 [[nodiscard]] water_product collect_water(const fp::FpScope& scope, const version& snapshot, region_coord region,
                                           std::int32_t plane, product_outcome& outcome);
 

@@ -9,8 +9,6 @@
 
 namespace khaoz::render {
 
-uint32_t asset_kind(resource_token token) noexcept;
-
 struct mesh_shadow_bounds {
     std::array<float, 3> center;
     float radius;
@@ -28,6 +26,17 @@ struct mesh_view {
     gfx::texture_handle albedo;
 
     [[nodiscard]] bool cuts_out_shadow() const noexcept { return material.alpha_cutoff > 0.0F && albedo.id() != 0; }
+};
+
+struct skinned_mesh_view {
+    gfx::buffer_handle vertices;
+    gfx::buffer_handle indices;
+    uint32_t index_count;
+    gfx::index_format index_format;
+    gfx::set_handle rigid_set;
+    float alpha_cutoff;
+    uint32_t bone_count;
+    mesh_shadow_bounds bounds;
 };
 
 struct texture_view {
@@ -53,11 +62,15 @@ class asset_store {
     [[nodiscard]] resource_token grade_look(uint64_t caller_key) const noexcept;
     resource_token create_material(const khaoz_assets_material_desc& desc);
     resource_token create_mesh(const khaoz_assets_mesh_desc& desc);
+    resource_token create_skinned_mesh(const khaoz_assets_skinned_mesh_desc& desc);
+    void set_skinned_bounds(resource_token token, mesh_shadow_bounds bounds);
     resource_token set_anisotropy(int32_t requested);
     void unpublish_mesh(resource_token token);
     void release(resource_token token);
     [[nodiscard]] std::optional<mesh_view> mesh_for_packet(uint64_t caller_key) const;
     [[nodiscard]] std::optional<mesh_view> mesh(resource_token token) const;
+    [[nodiscard]] std::optional<skinned_mesh_view> skinned_mesh_for_packet(uint64_t caller_key) const;
+    [[nodiscard]] std::optional<skinned_mesh_view> skinned_mesh(resource_token token) const;
     [[nodiscard]] std::optional<texture_view> texture(resource_token token) const;
     [[nodiscard]] static gfx::sampler_desc material_sampling(int32_t requested, bool supported) noexcept;
 
@@ -108,6 +121,20 @@ class asset_store {
         mesh_shadow_bounds shadow_bounds;
     };
 
+    struct skinned_mesh_entry {
+        // Empty for a view that draws its source's vertices.
+        buffer_owner vertices;
+        buffer_owner indices;
+        resource_token material;
+        resource_token source;
+        uint64_t caller_key;
+        uint32_t index_count;
+        gfx::index_format index_format;
+        uint32_t bone_count;
+        mesh_shadow_bounds bounds;
+        size_t views{};
+    };
+
     struct sampling_retirement {
         sampler_owner sampler;
         std::vector<set_owner> sets;
@@ -123,8 +150,11 @@ class asset_store {
     void release_texture(resource_token token);
     void release_material(resource_token token);
     void release_mesh(resource_token token);
+    void release_skinned_mesh(resource_token token);
     void release_sampling(resource_token token);
+    void unpublish_skinned_mesh(resource_token token);
     void forget_key(const mesh_entry& mesh, resource_token token);
+    void forget_skin_key(const skinned_mesh_entry& mesh, resource_token token);
 
     gfx::device gpu_;
     program_table& programs_;
@@ -140,6 +170,8 @@ class asset_store {
     std::map<resource_token, material_entry> materials_;
     std::map<resource_token, mesh_entry> meshes_;
     std::map<uint64_t, resource_token> mesh_keys_;
+    std::map<resource_token, skinned_mesh_entry> skins_;
+    std::map<uint64_t, resource_token> skin_keys_;
     std::map<resource_token, sampling_retirement> retired_sampling_;
 };
 

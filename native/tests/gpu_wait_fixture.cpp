@@ -1741,6 +1741,9 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
     case gpu_fixture_command::delay_pipeline_failure:
         ++pipeline_creations.until_failure;
         break;
+    case gpu_fixture_command::delay_buffer_failure:
+        ++buffer_creations.until_failure;
+        break;
     case gpu_fixture_command::witness_recorded_commands:
         recorded_commands.arm(true);
         break;

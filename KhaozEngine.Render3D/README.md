@@ -116,7 +116,11 @@ A mirrored mesh unload removes its packet key on the renderer's owner thread. A 
 refusal leaves the mesh handle and any shared cache key available for retry.
 A texture unloaded ahead of its dependent meshes stays resident until those meshes retire.
 
-Textures with other mip policies, props, skinned geometry, splat and tile ground, and progressive
+`LoadSkinnedMesh` and both `CreateSkinnedMeshView` overloads mirror a skinned mesh with its maps, and its
+views share its vertices and material as they do in the managed renderer. A load that native refuses
+leaves nothing behind, so it can be tried again.
+
+Textures with other mip policies, props, splat and tile ground, and progressive
 uploads still load through their existing paths.
 The native asset lookup records their unsupported resource kinds for the frame recording path.
 

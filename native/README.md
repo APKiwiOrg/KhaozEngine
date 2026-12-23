@@ -1453,7 +1453,7 @@ RGBA readback takes the source description from the caller. Submit writes to the
 single-sample RGBA8 or RGBA16F source before calling it between recordings. The helper copies to a staging
 texture and returns packed top-left-origin rows.
 
-The `assets` ABI area mirrors textures, materials, meshes and grade looks into the renderer.
+The `assets` ABI area mirrors textures, materials, rigid and skinned meshes and grade looks into the renderer.
 Render3D packs each active nonidentity grade into the 256 × 128 binary16 atlas when the look
 changes and registers it under a facade key. The Post block carries only that key and live strength.
 The key is a hash of the look's samples, so no prepared or recorded view changes the next key.
@@ -1472,6 +1472,10 @@ RGBA8 textures
 accept either the full mip chain or level zero alone. A full chain with multiple levels is generated
 on a setup list and drained before creation returns. Rigid meshes hold the 64-byte model vertex
 stream, the 12-byte outline-normal stream, the original GPU index width and their material token.
+Skinned meshes hold the 96-byte rest vertex stream, the original GPU index width, a bone count, a
+rest-pose sphere and their material token. A view names a loaded skinned mesh as its source. It draws
+that mesh's vertices, or displaced ones of its own, with its own indices, sphere and material. The host
+grows a sphere in place when an attachment reaches past it.
 
 The default `model.rigid` registration supplies the set 0 layout through its reflected bindings.
 An incompatible binding kind refuses material creation with `KHAOZ_ASSETS_REASON_PROGRAM_LAYOUT`.
@@ -1501,13 +1505,14 @@ last submission that uses it completes.
 
 Frame packets identify resources by caller keys that are independent of the selected renderer.
 Mesh keys encode the scene slot and generation. Native mesh creation registers the key and
-returns a separate token for asset ownership. A duplicate live key refuses creation. Unpublishing
+returns a separate token for asset ownership. A duplicate live key refuses creation. Skinned keys are
+apart from rigid ones, because a scene numbers its skinned slots on their own. Unpublishing
 a mesh makes its key stale for frame lookup and preserves its GPU resources for earlier submissions.
 An unknown or stale key resolves to an absent mesh. The recorder skips its draw while preserving the packet row.
 
 Texture, material and mesh tokens are scoped to their renderer and generation. The host proves
-completion before release, then releases meshes before their materials, and materials before their
-textures. Destroying the renderer drains the device before freeing renderer resources. The 1x1
+completion before release, then releases views before their source, meshes before their materials, and
+materials before their textures. Destroying the renderer drains the device before freeing renderer resources. The 1x1
 cascade placeholder applies before the directional pass publishes its atlas. With cascade strength
 zero, the shader returns before sampling it.
 

@@ -606,6 +606,7 @@ decals over them. From the third frame there are twelve, which outgrows the buff
 rows cover HDR with bloom, LDR, 4x MSAA, supersampling, ambient occlusion, clustered and shadowed point lights,
 received cascades, a far render origin, a second view in one frame and most of these together over six frames.
 Each row runs with GPU and with CPU skinning.
+The second frame of the LDR row draws only the dissolving pair, so one skinned program records without the other.
 Two more rows change the arm on every frame and between two views of one frame. The CPU rows also compare the
 deformed vertices and the instances with the managed uploads, byte for byte. Nine more pairs put a frame between
 two drawn ones that is dropped or refused, for a caster in a cascade or under a point light, temporal
@@ -629,8 +630,8 @@ changes. Both renderers report the same work.
 It refuses each buffer and descriptor set of a skinned load, a view and a displaced view once, checks that the
 live objects match those before the load, and loads again. It also refuses each buffer, set and pipeline of the first
 skinned frame, of the first one under ambient occlusion and of one that outgrows the skin buffers, in both skinning
-arms. After each refusal the frame before it draws again without an
-allocation, and the retry matches managed.
+arms, and of one whose light list grows alone. After each refusal the frame before it draws again without an
+allocation, and the retry matches managed. After a growth no set keeps a replaced buffer alive.
 It also checks that a refused queue withdrawal leaves the earlier frame recordable without
 another descriptor allocation,
 that a refused ambient occlusion image, buffer, binding or pipeline draws the ordinary frame on both

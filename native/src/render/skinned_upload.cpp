@@ -15,7 +15,7 @@ void skinned_upload::prepare(pass_context& context) {
     const auto gpu = context.renderer.gpu;
     headers_.reserve(gpu, skins.headers.size());
     palettes_.reserve(gpu, skins.skins.size());
-    // No bone index reaches past a skin's own bones, so the rest of its slot keeps what an earlier frame left.
+    // The rest of a slot keeps what an earlier frame left, so callers keep bone indices below the bone count.
     palette_image_.resize(skins.skins.size() * skin_palette_bytes);
     auto slot = std::span{palette_image_};
     for (const auto& skin : skins.skins) {

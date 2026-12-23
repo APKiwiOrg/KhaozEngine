@@ -590,6 +590,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 f'(frame: "{frame}", cpuSkinning: {cpu}, buffers: {buffers}, sets: {sets}, pipelines: {pipelines})'
                 for frame, cpu, buffers, sets, pipelines in (
                     ("first", "False", 2, 2, 2), ("occluded", "False", 2, 2, 0), ("grown", "False", 2, 2, 0),
+                    ("grown lights", "False", 1, 3, 0),
                     ("first", "True", 2, 0, 1), ("occluded", "True", 2, 0, 0), ("grown", "True", 1, 0, 0))
             ),
             *(

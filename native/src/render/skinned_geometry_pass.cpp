@@ -36,11 +36,11 @@ const frame_pipeline& skinned_pipeline(pass_context& context, bool dissolving) {
         desc);
 }
 
-// A buffer that grew leaves the sets of an earlier output variant behind, and they would keep the old one alive.
+// The set of an earlier output variant would keep every buffer alive that this frame replaced.
 gfx::set_handle replace_set(frame_targets& targets, std::string_view name, gfx::layout_handle layout,
-                            std::span<const gfx::resource_binding> bindings, uint64_t slots) {
+                            std::span<const gfx::resource_binding> bindings) {
     const auto set = targets.resource_set(name, layout, bindings);
-    targets.passes().release_sets_without(name, slots);
+    targets.passes().release_sets_except(name, bindings);
     return set;
 }
 
@@ -63,13 +63,10 @@ void skinned_geometry_pass::bind_shared_rows(pass_context& context) {
     const auto& shared = context.renderer.rigid.bindings();
     const auto row = [&](uint32_t slot) { return shared.shared(slot); };
     const auto& pipeline = any_pipeline();
-    const auto header = uploads_.header();
-    const auto palette = uploads_.palette();
-    frame_set_ =
-        replace_set(context.targets, skinned_program, pipeline.layout(0),
-                    std::array{row(0), row(1), row(2), header, row(11), row(12), row(13), row(15), row(16), row(17)},
-                    header.resource);
-    palette_set_ = replace_set(context.targets, palette_set, pipeline.layout(2), std::array{palette}, palette.resource);
+    frame_set_ = replace_set(
+        context.targets, skinned_program, pipeline.layout(0),
+        std::array{row(0), row(1), row(2), uploads_.header(), row(11), row(12), row(13), row(15), row(16), row(17)});
+    palette_set_ = replace_set(context.targets, palette_set, pipeline.layout(2), std::array{uploads_.palette()});
 }
 
 void skinned_geometry_pass::draw(const gfx::recorder& commands, uint32_t index, const packed_skin&,

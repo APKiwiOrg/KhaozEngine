@@ -130,10 +130,13 @@ raise `FeatureUnported` for `Skinning` before anything is recorded, and the next
   shadows. With shadows off or blob shadows only, a casting skin draws
 - the frame writes motion, for temporal anti-aliasing or the MotionVectors view
 
+The counts and refusals are those of the prepared frame. A skin unloaded before that never refuses it, and one
+unloaded between prepare and record draws nothing and still counts.
+
 Native deforms on the calling thread while it prepares the frame, and that writes the same vertex bytes as
 managed. A weighted vertex whose bone index is below 0 or above 127 cannot pose. Managed throws
 `IndexOutOfRangeException` for it, and native raises `SkinBoneIndex` with the vertex in `DescriptorValue` and the
-bone limit in `Expected`. GPU skinning checks no index in either renderer.
+bone limit in `Expected`. GPU skinning checks no index in either renderer, so keep them below the mesh's bone count.
 
 Native keeps a copy of every skinned vertex stream in host memory for this, 96 bytes a vertex, whichever way the
 scene skins. CPU skinning also keeps the deformed vertices of the last two prepared frames, 64 bytes a vertex for

@@ -1041,11 +1041,13 @@ the arm can change between two frames and between two views of one frame.
 
 When the vertex shader deforms, the kept skins take consecutive 256-byte header slots (image kind 36) and a
 compact copy of their bones. Record uploads the headers and one 8192-byte palette slot for each kept skin before
-the first draw, into two uniform buffers that hold at least eight slots. A slot past a skin's own bones keeps what
-an earlier frame left there, or zero in a slot never used. After the blob shadows, the skins the camera sees draw
-one by one in submission order with `model.skinned` or `model.skinned-dissolve`, in the variant of the output.
-Both programs share a frame set built from the shared `model.rigid` rows with the header at a dynamic offset, a
-palette set at a dynamic offset and set 1 of the material.
+the first draw, into two uniform buffers that hold at least eight slots. A slot past a skin's own bones keeps
+what an earlier frame left there, or zero in a slot never used. No load checks the bone indices of a mesh, so
+callers keep them below its bone count. After the blob shadows, the skins the camera sees draw one by one in
+submission order with `model.skinned` or `model.skinned-dissolve`, in the variant of the output. Both programs
+share a frame set built from the shared `model.rigid` rows with the header at a dynamic offset, a palette set at
+a dynamic offset and set 1 of the material. A changed row replaces that set and drops those of other outputs, so
+none keeps a replaced buffer alive.
 
 When the CPU deforms, prepare writes the 64-byte vertices of every kept skin into one stream (image kind 37) and
 a 128-byte rigid instance for each (kind 38), both in submission order. The arithmetic is that of the managed
@@ -1061,7 +1063,8 @@ and the mesh. An index is truncated first, and NaN counts as zero.
 The buffers of both arms at least double when they grow. A refused growth refuses the record and keeps the
 recorded buffers. The record results count the drawn skins, their triangles and the skin bytes of the frame. Those
 are 64 for each bone of a kept skin and 128 for each drawn one when the vertex shader deforms, and the whole
-stream and its instances when the CPU does.
+stream and its instances when the CPU does. The skin counts, the upload bytes and the refusals are those of the
+prepared frame. A skin whose mesh is unloaded between prepare and record draws nothing and still counts.
 
 Native does not yet draw a skin into a shadow map or write its motion. A frame with a live skin therefore refuses
 as Skinning (34) before anything is recorded, in both arms, when one of them applies:

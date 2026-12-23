@@ -92,7 +92,8 @@ public sealed class NativeRendererSkinTests(ITestOutputHelper output)
         CheckValidation(device);
 
         bool Cpu(int frame) => cpuSkinning != (row == "arm_per_frame" && frame % 2 == 1);
-        Range Skins(int frame) => ..(frame < Grown ? FewSkins : ManySkins);
+        // One frame holds only the dissolving pair, so it needs neither plain pipeline.
+        Range Skins(int frame) => row == "ldr" && frame == 1 ? 5..7 : ..(frame < Grown ? FewSkins : ManySkins);
     }
 
     [NativeRendererCandidateTheory]

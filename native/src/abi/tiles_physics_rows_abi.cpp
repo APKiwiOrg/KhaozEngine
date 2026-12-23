@@ -55,7 +55,17 @@ khaoz_status KHAOZ_CALL khaoz_tiles_read_physics_rows(
                             output_range(buffers->decks, buffers->deck_capacity)};
         if (!clear_product_records(inputs, destinations, counts, outcome, refusal))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
-        const auto evaluate = [&](const std::shared_ptr<const version>& owner, product_outcome& failure) {
+        const auto measure = [&](const std::shared_ptr<const version>& owner, product_outcome& failure) {
+            authored_sizes sizes;
+            count_physics_rows(scope, *owner, {region.rx, region.rz}, plane, thickness, sizes, failure);
+            return sizes;
+        };
+        const auto fit = [&](const authored_sizes& sizes) {
+            return size_product(
+                {product_size{sizes.boxes, buffers->box_capacity, {counts->boxes_written, counts->boxes_required}},
+                 product_size{sizes.decks, buffers->deck_capacity, {counts->decks_written, counts->decks_required}}});
+        };
+        const auto build = [&](const std::shared_ptr<const version>& owner, product_outcome& failure) {
             return physics_rows(scope, *owner, {region.rx, region.rz}, plane, thickness, failure);
         };
         const auto deliver = [&](const authored_rows& found) {
@@ -66,6 +76,7 @@ khaoz_status KHAOZ_CALL khaoz_tiles_read_physics_rows(
                 {{boxes, buffers->boxes, buffers->box_capacity, {counts->boxes_written, counts->boxes_required}},
                  {decks, buffers->decks, buffers->deck_capacity, {counts->decks_written, counts->decks_required}}});
         };
-        return read_product({lease, context, product_need::catalog}, *outcome, *refusal, evaluate, deliver);
+        return read_measured_product({lease, context, product_need::catalog}, *outcome, *refusal, measure, fit, build,
+                                     deliver);
     });
 }

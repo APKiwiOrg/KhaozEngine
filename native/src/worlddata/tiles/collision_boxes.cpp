@@ -59,6 +59,23 @@ vec3 rotate(const vec3& point, const quat& turn) noexcept {
     return {turned.x, turned.y, turned.z};
 }
 
+void list_placed_boxes(const fp::FpScope& scope, const version& snapshot, region_coord region, std::int32_t plane,
+                       row_tally<sourced_box> boxes, product_outcome& outcome) {
+    const auto view = product_view_of(snapshot, product_need::catalog);
+    const auto* body = view.resident(region);
+    if (!body)
+        return;
+    const loaded_corners loaded(view);
+    for (std::size_t slot = 0; slot < body->objects.size() && !outcome.failed() && !boxes.overflowed(); ++slot) {
+        const auto* object = object_at(*body, slot, outcome);
+        const auto* archetype =
+            object && object->plane == plane ? find_archetype(*view.catalog, object->archetype_id) : nullptr;
+        if (archetype && collides_by_boxes(*archetype))
+            add_placed_boxes(scope, snapshot, loaded, {*archetype, *object},
+                             {region, plane, static_cast<std::uint32_t>(slot), 0, object->id}, boxes, outcome);
+    }
+}
+
 } // namespace
 
 double midpoint(const fp::FpScope&, float low, float high) noexcept { return (double{low} + double{high}) * 0.5; }
@@ -136,39 +153,32 @@ std::optional<placed_box> place_box(const fp::FpScope& scope, const version& sna
 }
 
 void add_placed_boxes(const fp::FpScope& scope, const version& snapshot, const loaded_corners& loaded,
-                      const placement& placed, box_source source, std::vector<sourced_box>& boxes,
+                      const placement& placed, box_source source, row_tally<sourced_box>& boxes,
                       product_outcome& outcome) {
     for (const auto& box : slots_of(placed.archetype)) {
         const auto found = box ? place_box(scope, snapshot, loaded, placed, *box, outcome) : std::nullopt;
         if (outcome.failed())
             return;
         if (found)
-            boxes.push_back({source, *found});
+            boxes.add({source, *found});
+        if (boxes.overflowed())
+            return;
         ++source.box_slot;
     }
 }
 
 std::vector<sourced_box> read_placed_boxes(const fp::FpScope& scope, const version& snapshot, region_coord region,
                                            std::int32_t plane, product_outcome& outcome) {
-    const auto view = product_view_of(snapshot, product_need::catalog);
-    const auto* body = view.resident(region);
-    if (!body)
-        return {};
-    const loaded_corners loaded(view);
     std::vector<sourced_box> boxes;
-    for (std::size_t slot = 0; slot < body->objects.size(); ++slot) {
-        const auto* object = object_at(*body, slot, outcome);
-        if (!object)
-            return {};
-        const auto* archetype = object->plane == plane ? find_archetype(*view.catalog, object->archetype_id) : nullptr;
-        if (!archetype || !collides_by_boxes(*archetype))
-            continue;
-        add_placed_boxes(scope, snapshot, loaded, {*archetype, *object},
-                         {region, plane, static_cast<std::uint32_t>(slot), 0, object->id}, boxes, outcome);
-        if (outcome.failed())
-            return {};
-    }
+    list_placed_boxes(scope, snapshot, region, plane, row_tally(boxes), outcome);
+    if (outcome.failed())
+        return {};
     return boxes;
+}
+
+void count_placed_boxes(const fp::FpScope& scope, const version& snapshot, region_coord region, std::int32_t plane,
+                        std::uint64_t& count, product_outcome& outcome) {
+    list_placed_boxes(scope, snapshot, region, plane, row_tally<sourced_box>(count), outcome);
 }
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): Keeps the object slot before the box slot, as in box_source.

@@ -2619,9 +2619,11 @@ which evaluates, records a failure or delivers. A refusal skips the evaluation a
 neither leaves a partial payload. The height and the ray queries share `answer_query` in
 [tiles_query_io.hpp](src/abi/tiles_query_io.hpp), which does all of this around one kernel. A read of another document
 family admits its own lease, then calls `deliver_product` directly if it can end in an outcome. `khaoz_tiles_read_map`
-cannot, so it calls `copy_product` alone. `copy_product` reports every required count and fills all arrays or none. A
-flag map read admits its lease with `acquire_map` in [tiles_map_io.hpp](src/abi/tiles_map_io.hpp). A product that is too
-large to compute twice is delivered into a [handle table](src/abi/tiles_handles.hpp) and copied from there.
+cannot, so it calls `copy_product` alone. `copy_product` reports every required count and fills all arrays or none.
+`read_measured_product` serves lists that can be far longer than what they are made from. It measures the product first,
+and builds it only when `size_product` has found room for every array. A flag map read admits its lease with
+`acquire_map` in [tiles_map_io.hpp](src/abi/tiles_map_io.hpp). A product that is too large to compute twice is delivered
+into a [handle table](src/abi/tiles_handles.hpp) and copied from there.
 
 On the managed side `TileNativeRead.ProductLease` hands out the raw lease and context for one call inside the
 borrow. It checks the borrow's slot, stamp and requested scope on every use. Only a borrow requested with
@@ -3049,6 +3051,12 @@ resident or not. `walk_reach` is the search window of `TileWalkSurfaces` in tile
 rounded up, plus the longest footprint side and one, at most 4096. It is -1 without a surface. It counts archetypes that are
 not placed, extents out of order and the side of an archetype whose slots are all null. A NaN corner does not count. A
 renderer has to bound its own reach, because this one covers points and not whole draw volumes. The reach has no C export.
+
+`khaoz_tiles_read_placed_boxes`, `khaoz_tiles_read_physics_rows` and `khaoz_tiles_read_walk_rows` count in 64 bits before
+they build a row, because a region can list one archetype with many slots many times. The count goes over the same objects
+and slots by the same rules, so it also ends in the outcome that the rows would end in. Short storage gets every required
+count and costs no row. A count past 2^32 - 1 ends the call with `KHAOZ_ERROR_UNSUPPORTED` and clear counts. Only a call
+with room for everything goes over the slots a second time.
 
 `khaoz_tiles_sample_walk_surface` answers `TileWalkSurfaces.TryHeightAt`, and `khaoz_tiles_raycast_walk_surface` answers
 `Raycast` without its two filters. The filters stay managed, because the ABI has no callbacks. Both take the records of the

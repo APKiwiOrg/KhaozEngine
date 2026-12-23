@@ -41,6 +41,18 @@ box_values values_of(const placed_box& box) noexcept {
             box.orientation.y,  box.orientation.z, box.orientation.w};
 }
 
+/// The boxes of a region, with a count that has to agree with them.
+std::vector<sourced_box> counted_boxes(const fp::FpScope& scope, const version& world, region_coord region,
+                                       std::int32_t plane, product_outcome& outcome) {
+    auto boxes = read_placed_boxes(scope, world, region, plane, outcome);
+    std::uint64_t count = 0;
+    product_outcome counted;
+    count_placed_boxes(scope, world, region, plane, count, counted);
+    CHECK((counted == outcome));
+    CHECK((outcome.failed() || count == boxes.size()));
+    return boxes;
+}
+
 } // namespace
 } // namespace khaoz::worlddata::tiles
 
@@ -104,7 +116,7 @@ void box_rows(const fp::FpScope& scope, const version& world, row_reader& input,
     const region_coord region{integer(input), integer(input)};
     const auto plane = integer(input);
     product_outcome outcome;
-    const auto boxes = read_placed_boxes(scope, world, region, plane, outcome);
+    const auto boxes = counted_boxes(scope, world, region, plane, outcome);
     if (add_failure(rows, outcome))
         return;
     rows.number(1, field_type::u32, std::optional(static_cast<std::uint32_t>(boxes.size())));
@@ -220,7 +232,7 @@ struct listed_answer {
 listed_answer list(const test::product_publication& world, region_coord region, std::int32_t plane = 0) {
     const khaoz::fp::FpScope scope;
     listed_answer answer;
-    answer.boxes = read_placed_boxes(scope, *world.snapshot, region, plane, answer.outcome);
+    answer.boxes = counted_boxes(scope, *world.snapshot, region, plane, answer.outcome);
     return answer;
 }
 
@@ -658,6 +670,45 @@ TEST_SUITE("tiles_boxes") {
         ++context.byte_size;
         REQUIRE(world.lease.release() == KHAOZ_OK);
         CHECK(all_zero(refused(KHAOZ_ERROR_STALE_HANDLE)));
+    }
+
+    TEST_CASE("ACountTakesOnlyPlacedBoxesAndEndsPast32Bits") {
+        constexpr region_coord broken{4, 0};
+        constexpr std::uint64_t most = std::numeric_limits<std::uint32_t>::max();
+        constexpr std::size_t slot_count = 4000;
+        slots boxes(slot_count);
+        for (std::size_t slot = 1; slot < slot_count; slot += 4)
+            boxes.at(slot) = slot % 8 == 1 ? wide(0.25F) : reversed();
+        auto input =
+            catalog_world({level(home, 100), level(broken, 100)}, {boxed("pier", collision_kind::solid, boxes)});
+        for (const std::int32_t x : {5, 9, 13})
+            input.residents.front().objects.emplace_back(stored_object("pier", {x, 5, 0}));
+        input.residents.back().objects = {stored_object("pier", {261, 5, 0}), std::nullopt};
+        test::product_document document;
+        const auto world = document.publish(input);
+
+        constexpr std::uint64_t placed = 3 * slot_count / 8;
+        CHECK(list(world, home).boxes.size() == placed);
+        const auto sized = read_boxes(world.lease.token, world.context, home, 0);
+        CHECK((sized.status == KHAOZ_ERROR_INSUFFICIENT_CAPACITY && sized.counts.boxes_required == placed));
+        const auto unsized = read_boxes(world.lease.token, world.context, broken, 0);
+        CHECK((unsized.status == KHAOZ_OK && all_zero(unsized.counts)));
+        CHECK((unsized.outcome.kind == KHAOZ_TILES_OUTCOME_NULL_REFERENCE && unsized.outcome.index == 1));
+
+        struct count_case {
+            region_coord region;
+            std::uint64_t from, to;
+        };
+        for (const auto& [region, from, to] :
+             {count_case{home, most - placed, most}, count_case{home, most - placed + 1, most + 1},
+              count_case{home, most - 1, most + 1}, count_case{broken, most, most + 1}}) {
+            CAPTURE(from);
+            auto count = from;
+            product_outcome outcome;
+            count_placed_boxes(khaoz::fp::FpScope{}, *world.snapshot, region, 0, count, outcome);
+            CHECK_FALSE(outcome.failed());
+            CHECK(count == to);
+        }
     }
 
     TEST_CASE("BoxExportLeavesSharedStorageAloneAndClearsTheRest") {

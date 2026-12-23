@@ -544,6 +544,26 @@ TEST_SUITE("tiles_product_read") {
         CHECK(needed == 0);
     }
 
+    TEST_CASE("ACountPast32BitsReportsNoSize") {
+        constexpr std::uint64_t most = std::numeric_limits<std::uint32_t>::max();
+        constexpr std::uint32_t largest = std::numeric_limits<std::uint32_t>::max();
+        std::array<std::uint32_t, 2> written{}, required{};
+        const auto size = [&](std::array<std::uint64_t, 2> counts, std::uint32_t room) {
+            written = {9, 9};
+            required = {};
+            return size_product({product_size{counts[0], room, {written[0], required[0]}},
+                                 product_size{counts[1], room, {written[1], required[1]}}});
+        };
+        CHECK(size({most, 3}, largest) == KHAOZ_OK);
+        CHECK((required == std::array{largest, 3U} && written == std::array{0U, 0U}));
+        CHECK(size({3, most}, 3) == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
+        CHECK((required == std::array{3U, largest} && written == std::array{0U, 0U}));
+        for (const auto counts : {std::array{most + 1, std::uint64_t{3}}, std::array{std::uint64_t{3}, most + 1}}) {
+            CHECK(size(counts, largest) == KHAOZ_ERROR_UNSUPPORTED);
+            CHECK((required == std::array{0U, 0U} && written == std::array{9U, 9U}));
+        }
+    }
+
     TEST_CASE("AProductReadEndsInARefusalAFailureOrADelivery") {
         test::product_document world;
         const auto publication = world.publish(test::short_layer_world());
@@ -582,6 +602,30 @@ TEST_SUITE("tiles_product_read") {
             CHECK(all_zero(refusal));
             CHECK(heights == std::array<std::int16_t, 2>{-7, -7});
             CHECK(required == 0);
+        }
+        SUBCASE("measured before it is built") {
+            bool built = false;
+            const auto run_measured = [&](std::int32_t count, std::uint32_t room) {
+                built = false;
+                const auto measure = [&](const std::shared_ptr<const version>& owner, product_outcome& failure) {
+                    return first_heights(count)(owner, failure).size();
+                };
+                const auto fit = [&](std::size_t size) {
+                    return size_product({product_size{size, room, {written, required}}});
+                };
+                const auto build = [&](const std::shared_ptr<const version>& owner, product_outcome& failure) {
+                    built = true;
+                    return first_heights(count)(owner, failure);
+                };
+                return read_measured_product({publication.lease.token, &context, product_need::world}, outcome, refusal,
+                                             measure, fit, build, deliver);
+            };
+            CHECK(run_measured(1, 0) == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
+            CHECK((!built && required == 1 && written == 0 && all_zero(outcome)));
+            CHECK(run_measured(1, 2) == KHAOZ_OK);
+            CHECK((built && written == 1 && heights == std::array<std::int16_t, 2>{1, -7}));
+            CHECK(run_measured(2, 2) == KHAOZ_OK);
+            CHECK((!built && outcome.kind == KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE));
         }
         SUBCASE("refusal") {
             ++context.expected_lineage;

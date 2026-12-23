@@ -1539,10 +1539,11 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_place_object(
     khaoz_tiles_placement_row* row, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
 /* The walk surfaces of the objects that a region lists on one plane, null surface slots included, ascending by */
 /* object slot and then surface slot. An object whose archetype does not resolve or has no surface has no row. The */
-/* text holds the archetype keys. A short array reports both required counts and leaves both arrays as they are. A */
-/* region that is not resident, a plane outside the document and a catalog without a surface have both counts zero */
-/* and read no object. Otherwise a null object, and a height under a valid surface that cannot be read, leave an */
-/* outcome. */
+/* text holds the archetype keys. A short array reports both required counts and leaves both arrays as they are. */
+/* Both are counted before a row is built. A count past 2^32 - 1 is KHAOZ_ERROR_UNSUPPORTED with clear counts, unless */
+/* an outcome comes before it. A region that is not resident, a plane outside the document and a catalog without a */
+/* surface have both counts zero and read no object. Otherwise a null object, and a height under a valid surface that */
+/* cannot be read, leave an outcome. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_walk_rows(
     khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, khaoz_tiles_region_coord region,
     int32_t plane, const khaoz_tiles_walk_buffers* buffers, khaoz_tiles_walk_counts* counts,
@@ -1571,7 +1572,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_place_box(
 /* The boxes of the objects that a region lists on one plane, for solid and diagonal archetypes that are no roof. */
 /* They ascend by object slot and then box slot. A box that would be a miss has no row, and the others keep their */
 /* slots. A region that is not resident has no box. A null object, and a height that cannot be read, leave an */
-/* outcome. A short array reports the required count and stays as it is. */
+/* outcome. A short array reports the required count and stays as it is. The boxes are counted before a row is built. */
+/* A count past 2^32 - 1 is KHAOZ_ERROR_UNSUPPORTED with clear counts, unless an outcome comes before it. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_placed_boxes(
     khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, khaoz_tiles_region_coord region,
     int32_t plane, const khaoz_tiles_box_buffers* buffers, khaoz_tiles_box_counts* counts,
@@ -1582,7 +1584,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_placed_boxes(
 /* nothing has no row, and neither has the fallback collider of a solid without boxes. All boxes are placed before */
 /* the first deck, so the outcome of a null object or of a height that cannot be read can belong to a later object. */
 /* A region that is not resident has no row. A short array reports both required counts and leaves both arrays as */
-/* they are. */
+/* they are. Both are counted before a row is built. A count past 2^32 - 1 is KHAOZ_ERROR_UNSUPPORTED with clear */
+/* counts, unless an outcome comes before it. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_physics_rows(
     khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, khaoz_tiles_region_coord region,
     int32_t plane, float thickness, const khaoz_tiles_authored_buffers* buffers, khaoz_tiles_authored_counts* counts,

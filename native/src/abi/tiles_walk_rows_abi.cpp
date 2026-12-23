@@ -61,7 +61,18 @@ khaoz_status KHAOZ_CALL khaoz_tiles_read_walk_rows(khaoz_worldstore_token lease,
                             output_range(buffers->text, buffers->text_capacity)};
         if (!clear_product_records(inputs, destinations, counts, outcome, refusal))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
-        const auto evaluate = [&](const std::shared_ptr<const version>& owner, product_outcome& failure) {
+        const auto measure = [&](const std::shared_ptr<const version>& owner, product_outcome& failure) {
+            walk_sizes sizes;
+            count_walk_rows(scope, *owner, {region.rx, region.rz}, plane, sizes, failure);
+            return sizes;
+        };
+        const auto fit = [&](const walk_sizes& sizes) {
+            return size_product(
+                {product_size{sizes.surfaces, buffers->row_capacity, {counts->rows_written, counts->rows_required}},
+                 product_size{
+                     sizes.text_bytes, buffers->text_capacity, {counts->text_written, counts->text_required}}});
+        };
+        const auto build = [&](const std::shared_ptr<const version>& owner, product_outcome& failure) {
             return build_walk_rows(scope, *owner, {region.rx, region.rz}, plane, failure);
         };
         const auto deliver = [&](const walk_product& product) {
@@ -74,6 +85,7 @@ khaoz_status KHAOZ_CALL khaoz_tiles_read_walk_rows(khaoz_worldstore_token lease,
                   buffers->text_capacity,
                   {counts->text_written, counts->text_required}}});
         };
-        return read_product({lease, context, product_need::catalog}, *outcome, *refusal, evaluate, deliver);
+        return read_measured_product({lease, context, product_need::catalog}, *outcome, *refusal, measure, fit, build,
+                                     deliver);
     });
 }

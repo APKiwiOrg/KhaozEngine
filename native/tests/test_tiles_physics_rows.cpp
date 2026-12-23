@@ -18,6 +18,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <ostream>
 #include <span>
@@ -27,6 +28,25 @@
 #include <vector>
 
 #include <doctest/doctest.h>
+
+namespace khaoz::worlddata::tiles {
+namespace {
+
+/// The rows of a region, with a count that has to agree with them.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): Keeps the plane before the thickness, as in the kernel.
+authored_rows counted_rows(const fp::FpScope& scope, const version& world, region_coord region, std::int32_t plane,
+                           float thickness, product_outcome& outcome) {
+    auto rows = physics_rows(scope, world, region, plane, thickness, outcome);
+    authored_sizes sizes;
+    product_outcome counted;
+    count_physics_rows(scope, world, region, plane, thickness, sizes, counted);
+    CHECK((counted == outcome));
+    CHECK((outcome.failed() || (sizes.boxes == rows.boxes.size() && sizes.decks == rows.decks.size())));
+    return rows;
+}
+
+} // namespace
+} // namespace khaoz::worlddata::tiles
 
 namespace khaoz::worlddata::tiles::trace {
 namespace {
@@ -60,7 +80,7 @@ void authored(const fp::FpScope& scope, const version& world, row_reader& input,
     const auto plane = integer(input);
     const float thickness = single(input);
     product_outcome outcome;
-    const auto found = physics_rows(scope, world, region, plane, thickness, outcome);
+    const auto found = counted_rows(scope, world, region, plane, thickness, outcome);
     if (add_failure(rows, outcome))
         return;
     rows.number(1, field_type::u32, std::optional(static_cast<std::uint32_t>(found.boxes.size())));
@@ -122,7 +142,7 @@ struct projection {
 projection project(const test::product_publication& world, region_coord region, std::int32_t plane = 0) {
     const khaoz::fp::FpScope scope;
     projection found;
-    found.rows = physics_rows(scope, *world.snapshot, region, plane, 0.25F, found.outcome);
+    found.rows = counted_rows(scope, *world.snapshot, region, plane, 0.25F, found.outcome);
     return found;
 }
 
@@ -297,6 +317,60 @@ TEST_SUITE("tiles_physics_rows") {
         ++context.byte_size;
         REQUIRE(world.lease.release() == KHAOZ_OK);
         CHECK(all_zero(refused(KHAOZ_ERROR_STALE_HANDLE)));
+    }
+
+    TEST_CASE("ACountTakesOnlyPlacedPartsAndEndsPast32Bits") {
+        constexpr std::uint64_t most = std::numeric_limits<std::uint32_t>::max();
+        constexpr std::size_t slot_count = 4000;
+        test::walk::slots surfaces(slot_count);
+        for (std::size_t slot = 1; slot < slot_count; slot += 4)
+            surfaces.at(slot) = deck(0.5F);
+        auto pier = boxed(walkable("pier", {1, 1}, surfaces));
+        const auto box = required_row(pier.collision_boxes).front();
+        auto& boxes = pier.collision_boxes.emplace(slot_count);
+        for (std::size_t slot = 1; slot < slot_count; slot += 8)
+            boxes.at(slot) = box;
+        const auto cut = [] {
+            // The heights end at corner 1 1, so an object at x 1 reads past the end.
+            auto body = level(broken, 100, {numbered(1, "pier", {128, 0, 0}), numbered(2, "ramp", {129, 0, 0})});
+            body.planes.front().heights->resize(66);
+            return body;
+        }();
+        test::product_document document;
+        const auto world = document.publish(
+            catalog_world({level(home, 100, {numbered(1, "pier", {5, 5, 0}), numbered(2, "pier", {9, 5, 0})}), cut},
+                          {pier, walkable("ramp", {1, 1}, test::walk::slots{std::nullopt})}));
+
+        constexpr std::uint32_t placed = 2 * slot_count / 8, hung = 2 * slot_count / 4;
+        const auto rows = project(world, home).rows;
+        CHECK((rows.boxes.size() == placed && rows.decks.size() == hung));
+        const auto sized = read_rows(world.lease.token, world.context, home, {placed, 0});
+        CHECK(sized.status == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
+        CHECK((same_bytes(sized.counts, khaoz_tiles_authored_counts{0, placed, 0, hung}) && sized.untouched()));
+        const auto unsized = read_rows(world.lease.token, world.context, broken, {0, 0});
+        CHECK((unsized.status == KHAOZ_OK && all_zero(unsized.counts)));
+        CHECK(unsized.outcome.kind == KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE);
+
+        struct count_case {
+            std::string_view name;
+            region_coord region;
+            authored_sizes from, to;
+        };
+        constexpr std::array cases{
+            count_case{"the last counts that fit", home, {most - placed, most - hung}, {most, most}},
+            count_case{"boxes end the count before a deck", home, {most - 1, 0}, {most + 1, 0}},
+            count_case{"decks end the count", home, {0, most - 1}, {placed, most + 1}},
+            count_case{"decks end it before a height that fails", broken, {0, most}, {placed / 2, most + 1}},
+        };
+        for (const auto& [name, region, from, to] : cases) {
+            CAPTURE(name);
+            auto sizes = from;
+            product_outcome outcome;
+            count_physics_rows(khaoz::fp::FpScope{}, *world.snapshot, region, 0, 0.25F, sizes, outcome);
+            CHECK_FALSE(outcome.failed());
+            CHECK(sizes.boxes == to.boxes);
+            CHECK(sizes.decks == to.decks);
+        }
     }
 
     TEST_CASE("PhysicsExportLeavesSharedStorageAloneAndClearsTheRest") {

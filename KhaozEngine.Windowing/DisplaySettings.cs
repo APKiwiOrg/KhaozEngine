@@ -124,16 +124,13 @@ namespace KhaozEngine.Windowing
         /// <summary>Centres the window on that monitor, or covers it in borderless fullscreen and centres the window there on its return. Other indices are ignored.</summary>
         void MoveToMonitor(int index);
 
-        /// <summary>Moves the window back on-screen, for instance after a restored position whose monitor is gone. A visible window keeps its place, and that sets no position.</summary>
+        /// <summary>Moves the window, or in fullscreen the position it returns to, back on-screen when its monitor is gone. A visible one stays, and that sets no position.</summary>
         void EnsureVisible();
 
-        /// <summary>The display state, or the one a minimized window on the SDL host will have when it returns.</summary>
+        /// <summary>The display state, or the one a minimized SDL window will have when it returns. In fullscreen it has the fullscreen window's size and position.</summary>
         DisplaySettings CurrentDisplay { get; }
 
-        /// <summary>Apply a whole settings snapshot mid-session. Order: window mode, then resolution, then placement
-        /// (clamp on-screen + move, when the snapshot carries a position), then frame cap, then present mode (so the
-        /// Metal vsync/cap warning reflects the final frame cap). Safe to call at any time; no swapchain is recreated
-        /// for a present-mode change and none is leaked for a resolution change.</summary>
+        /// <summary>Applies window mode, size, position clamped on-screen, frame cap and present mode, in that order. Fullscreen bounds in the snapshot never become the windowed ones.</summary>
         void ApplyDisplay(in DisplaySettings settings);
     }
 }

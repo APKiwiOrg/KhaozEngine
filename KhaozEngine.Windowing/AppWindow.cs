@@ -226,14 +226,27 @@ namespace KhaozEngine.Windowing
             else MoveTo(x, y);
         }
 
-        /// <summary>Moves the window back on-screen, for instance after a restored position whose monitor is gone. A visible window keeps its place, and that sets no position.</summary>
+        /// <summary>Moves the window, or in fullscreen the position it returns to, back on-screen when its monitor is gone. A visible one stays, and that sets no position.</summary>
         public void EnsureVisible()
         {
+            if (WindowMode != WindowMode.Windowed)
+            {
+                ClampKeptPosition();
+                return;
+            }
             var shown = CurrentDisplay;
             if (HandsBackSilkPosition(shown)) return;
             var (x, y) = WindowPlacement.ClampVisible(shown.X, shown.Y, shown.Width, shown.Height, Monitors);
             if (_owed.Waits && (x, y) == (shown.X, shown.Y)) return;
             MoveTo(x, y);
+        }
+
+        // A fullscreen window is always on a display, but the monitor it returns to can be gone.
+        void ClampKeptPosition()
+        {
+            if (_owed.Position is not { } kept || _owed.PositionFrom == OwedSource.Window) return;
+            var (x, y) = WindowPlacement.ClampVisible(kept.X, kept.Y, _owed.Size.X, _owed.Size.Y, Monitors);
+            if ((x, y) != (kept.X, kept.Y)) MoveTo(x, y);
         }
 
         /// <summary>Build the <see cref="MonitorInfo"/> list from Silk's monitor enumeration (index, name, bounds in
@@ -247,7 +260,7 @@ namespace KhaozEngine.Windowing
             try
             {
                 int i = 0;
-                foreach (IMonitor m in SilkMonitorsForTests?.Invoke() ?? Monitor.GetMonitors(_window))
+                foreach (IMonitor m in SilkMonitors())
                 {
                     var b = m.Bounds;
                     list.Add(new MonitorInfo(i, m.Name ?? $"Monitor {i}", b.Origin.X, b.Origin.Y, b.Size.X, b.Size.Y));
@@ -261,7 +274,7 @@ namespace KhaozEngine.Windowing
             return list;
         }
 
-        /// <summary>The display state with the resolved frame cap, or the one a minimized window on the SDL host will have when it returns.</summary>
+        /// <summary>The display state with the resolved frame cap, or the one a minimized SDL window will have when it returns. In fullscreen it has the fullscreen window's size and position.</summary>
         public DisplaySettings CurrentDisplay
         {
             get
@@ -272,13 +285,7 @@ namespace KhaozEngine.Windowing
             }
         }
 
-        /// <summary>
-        /// Apply a whole <see cref="DisplaySettings"/> snapshot mid-session (a settings-screen "Apply"): window mode
-        /// first, then resolution, then placement (clamp on-screen + move, when the snapshot carries a position), then
-        /// frame cap, then present mode (so the Metal vsync/cap warning reflects the final cap). Every step is
-        /// individually safe at any time; no swapchain is recreated for the present-mode change and none is leaked for
-        /// the resolution change.
-        /// </summary>
+        /// <summary>Applies window mode, size, position clamped on-screen, frame cap and present mode, in that order. Fullscreen bounds in the snapshot never become the windowed ones.</summary>
         public void ApplyDisplay(in DisplaySettings settings)
         {
             if (UsesNativeWindow) ApplyNativeDisplay(settings);

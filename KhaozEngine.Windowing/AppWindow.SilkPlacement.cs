@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
+using Silk.NET.GLFW;
+using Silk.NET.Maths;
 using Silk.NET.Windowing;
+using Monitor = Silk.NET.Windowing.Monitor;
 
 namespace KhaozEngine.Windowing;
 
@@ -36,13 +39,55 @@ public sealed partial class AppWindow
 
     void ApplySilkDisplay(in DisplaySettings settings)
     {
-        bool asksPosition = settings.HasPosition && !IsKeptOwnPosition(settings) && !HandsBackSilkPosition(settings);
+        var before = _windowMode;
+        List<(int X, int Y, int Width, int Height)> covered = [];
+        if (before != WindowMode.Windowed) covered.AddRange([(WindowX, WindowY, WindowWidth, WindowHeight), .. CoveredSilkMonitor()]);
+        bool ownPosition = IsKeptOwnPosition(settings) || HandsBackSilkPosition(settings);
         if (settings.WindowMode != WindowMode) ApplyWindowMode(settings.WindowMode);
-        if (settings.Width > 0 && settings.Height > 0) Resize(settings.Width, settings.Height);
-        if (!asksPosition) return;
+        if (_windowMode != WindowMode.Windowed) covered.AddRange(CoveredSilkMonitor());
+
+        var asked = SnapshotBounds.Asked(settings, before, covered, SilkFullscreenBounds(SilkMonitors));
+        if (asked.Size) Resize(settings.Width, settings.Height);
+        if (!asked.Position || ownPosition) return;
         // Clamp against the final size so a stale saved position on a now-gone monitor self-corrects.
-        var (x, y) = WindowPlacement.ClampVisible(settings.X, settings.Y, WindowWidth, WindowHeight, Monitors);
+        var size = WindowedSize;
+        var (x, y) = WindowPlacement.ClampVisible(settings.X, settings.Y, size.X, size.Y, Monitors);
         MoveTo(x, y);
+    }
+
+    IEnumerable<IMonitor> SilkMonitors() => SilkMonitorsForTests?.Invoke() ?? Monitor.GetMonitors(_window);
+
+    List<(int X, int Y, int Width, int Height)> CoveredSilkMonitor() =>
+        SilkFullscreenBounds(() => (SilkWindow.Monitor ?? Monitor.GetMainMonitor(_window)) is { } monitor ? [monitor] : []);
+
+    // Silk gives the work area as a monitor's bounds, and borderless covers that. Exclusive fullscreen covers the whole monitor.
+    List<(int X, int Y, int Width, int Height)> SilkFullscreenBounds(Func<IEnumerable<IMonitor>> read)
+    {
+        List<(int X, int Y, int Width, int Height)> bounds = [];
+        try
+        {
+            foreach (var monitor in read())
+            {
+                var work = monitor.Bounds;
+                var origin = SilkMonitorOrigin(monitor);
+                var size = monitor.VideoMode.Resolution ?? work.Size;
+                bounds.Add((work.Origin.X, work.Origin.Y, work.Size.X, work.Size.Y));
+                bounds.Add((origin.X, origin.Y, size.X, size.Y));
+            }
+        }
+        catch { bounds.Clear(); }
+        return bounds;
+    }
+
+    // Silk does not expose glfwGetMonitorPos, and a panel on the top or left edge moves the work area's origin.
+    unsafe Vector2D<int> SilkMonitorOrigin(IMonitor monitor)
+    {
+        if ((SilkWindow.Native?.Glfw ?? 0) == 0) return monitor.Bounds.Origin;
+        var glfw = GlfwProvider.GLFW.Value;
+        var monitors = glfw.GetMonitors(out int count);
+        if (monitor.Index < 0 || monitor.Index >= count) return monitor.Bounds.Origin;
+        glfw.GetMonitorPos(monitors[monitor.Index], out int x, out int y);
+        return new(x, y);
     }
 
     // The window's own position is no request while it is on a display. A minimized window's says nothing about its place.

@@ -397,6 +397,9 @@ DisplaySettings s = app.Display.CurrentDisplay with { PresentMode = PresentMode.
 app.Display.ApplyDisplay(s);
 ```
 
+The snapshot is safe to apply in every window mode. In fullscreen it has the size and position of the fullscreen
+window, and `ApplyDisplay` does not take those as the windowed ones.
+
 `PresentMode` reconfigures the live swapchain's `SyncToVerticalBlank` in place (no recreate). `WindowMode` /
 `Resize` drive the window and the swapchain follows the new framebuffer via the resize hook, so the HiDPI
 framebuffer semantics are unchanged (the backbuffer always tracks the physical drawable). **Mac/Metal caveat,
@@ -431,6 +434,7 @@ foreach (MonitorInfo m in app.Display.Monitors)   // drive a monitor dropdown (i
 app.Display.MoveToMonitor(1);                      // centre on / cover monitor 1
 
 // Persist on exit: CurrentDisplay carries position (X/Y) alongside size + mode + present.
+// In fullscreen those are the screen's bounds, so save the windowed size before that if the game needs it back.
 DisplaySettings saved = app.Display.CurrentDisplay;   // serialize saved to settings.json
 
 // Restore on boot: ApplyDisplay clamps a stale position on-screen before moving, so a saved
@@ -518,7 +522,9 @@ mistaken for an unset one. `WindowLaunch` holds all of that parsing (`TryParseMo
 serialises `Display.CurrentDisplay` (mode, size, position) into its own settings file on exit and hands it back
 through `ApplyDisplay` in `OnLoad`, which clamps a stale position on-screen for it. The reference consumer's `MenuController`
 is the reference shape, with `BuildDisplaySnapshot` mapping its persisted settings to a `DisplaySettings` and
-`PositionUnspecified` standing in for "no saved position yet". Do not rebuild any of that.
+`PositionUnspecified` standing in for "no saved position yet". Do not rebuild any of that. A snapshot saved in
+fullscreen has the screen's bounds. `ApplyDisplay` does not take them as the windowed ones, so after the next launch
+windowed mode returns to the size and position the window was created with.
 
 The one thing to add is the override flag:
 

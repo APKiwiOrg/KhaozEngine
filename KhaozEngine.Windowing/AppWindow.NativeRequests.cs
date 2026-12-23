@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using KhaozEngine.Gpu;
 using Silk.NET.Maths;
 using static KhaozEngine.Native.Interop.khaoz_platform_window_flag;
@@ -53,11 +55,13 @@ public sealed partial class AppWindow
     void ApplyNativeDisplay(DisplaySettings settings)
     {
         var read = CurrentDisplay;
+        var displays = EnumerateNativeMonitors().Select(monitor => (monitor.X, monitor.Y, monitor.Width, monitor.Height));
+        var asked = SnapshotBounds.Asked(settings, _windowMode, NativeFullscreenBounds(), [.. displays]);
         bool sameSize = (settings.Width, settings.Height) == (read.Width, read.Height);
         bool samePosition = (settings.X, settings.Y) == (read.X, read.Y);
         // While a request waits, a part left as CurrentDisplay gave it asks for nothing.
-        bool asksSize = settings.Width > 0 && settings.Height > 0 && !(sameSize && _owed.Waits);
-        bool asksPosition = settings.HasPosition && !(samePosition && _owed.Waits) && !IsKeptOwnPosition(settings);
+        bool asksSize = asked.Size && !(sameSize && _owed.Waits);
+        bool asksPosition = asked.Position && !(samePosition && _owed.Waits) && !IsKeptOwnPosition(settings);
         // The window's own bounds are asked for first, because a new mode changes them.
         bool own = _windowMode == WindowMode.Windowed && (sameSize || !asksSize) && (samePosition || !asksPosition);
         if (own) AskBounds();
@@ -72,12 +76,21 @@ public sealed partial class AppWindow
             if (asksPosition)
             {
                 var shown = CurrentDisplay;
-                var (x, y) = WindowPlacement.ClampVisible(settings.X, settings.Y,
-                    size?.X ?? shown.Width, size?.Y ?? shown.Height, Monitors);
+                var placed = size ?? (shown.WindowMode == WindowMode.Windowed ? new(shown.Width, shown.Height) : _owed.Size);
+                var (x, y) = WindowPlacement.ClampVisible(settings.X, settings.Y, placed.X, placed.Y, Monitors);
                 position = new(x, y);
             }
             RequestNativeBounds(size, position);
         }
+    }
+
+    // On a MacBook with a notch SDL reports a fullscreen window below its display's origin.
+    List<(int X, int Y, int Width, int Height)> NativeFullscreenBounds()
+    {
+        List<(int X, int Y, int Width, int Height)> covered = [CurrentMonitorBounds()];
+        var bounds = ReadNativeMetrics().bounds;
+        if (_windowMode != WindowMode.Windowed) covered.Add((bounds.x, bounds.y, bounds.width, bounds.height));
+        return covered;
     }
 
     void MoveNativeToMonitor(int index)

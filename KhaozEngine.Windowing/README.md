@@ -108,6 +108,12 @@ Windowing and input foundation for KhaozEngine.
     window position `X`/`Y`); `CurrentDisplay` reads it, `ApplyDisplay(in DisplaySettings)` applies a whole snapshot
     at once (window mode, then resolution, then placement, then frame cap, then present mode). Every member is safe
     to call any time after the window exists.
+  - In fullscreen `CurrentDisplay` has the size and position of the fullscreen window, and `ApplyDisplay` takes neither
+    as a windowed bound. So `ApplyDisplay(CurrentDisplay with { PresentMode = ... })` keeps the windowed size and
+    position, and the same snapshot with `WindowMode.Windowed` returns to them. A size changed in the snapshot is a
+    request, and the unchanged origin beside it is not. A snapshot saved in fullscreen and applied at the next launch
+    leaves the window the bounds it was created with, also when it was saved on another connected display. `Resize`
+    and `MoveTo` are requests whatever their values, so a menu that offers the display's own size calls `Resize`.
 - **Runtime window placement** (since 9.26.0). Window position + monitor are gettable / settable live, so a consumer
   can persist and restore the full placement (which monitor + position + size) across launches. On `IDisplaySettings`
   (implemented by `AppWindow`, surfaced on `GameApp.Display`):
@@ -125,9 +131,10 @@ Windowing and input foundation for KhaozEngine.
   - `Monitors` (an `IReadOnlyList<MonitorInfo>` of index / name / bounds, empty on headless), `CurrentMonitorIndex`
     (the monitor holding the window, or -1), and `MoveToMonitor(index)` (centre on that monitor when windowed, cover
     it when borderless, and centre the windowed size there on the return from fullscreen) drive a monitor picker.
-  - `EnsureVisible()` clamps the window back on-screen when a restored position's monitor is gone. The `DisplaySettings`
-    `X`/`Y` default to `PositionUnspecified` (leave the window where it is); when a snapshot carries a position,
-    `ApplyDisplay` clamps it on-screen before moving, so a stale saved position self-corrects.
+  - `EnsureVisible()` clamps the window back on-screen when a restored position's monitor is gone. In fullscreen it
+    clamps the position the window returns to. The `DisplaySettings` `X`/`Y` default to `PositionUnspecified` (leave
+    the window where it is); when a snapshot carries a position, `ApplyDisplay` clamps it on-screen before moving, so
+    a stale saved position self-corrects.
   - All placement math is pure and headless-tested in `WindowPlacement` (`MonitorIndexFor` / `CenterOn` /
     `ClampVisible`) plus the `MonitorInfo` record; only `AppWindow` touches the Silk monitor statics.
 - **Launch placement** (since 18.14.0). The half of the above that happens at window CREATION, and it persists

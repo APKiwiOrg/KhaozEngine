@@ -19,6 +19,12 @@ public sealed partial class AppWindowDisposalTests
     [InlineData("place-unknown")]
     [InlineData("place-late")]
     [InlineData("place-refused-entry")]
+    [InlineData("place-snapshot-borderless")]
+    [InlineData("place-snapshot-exclusive")]
+    [InlineData("place-snapshot-system")]
+    [InlineData("place-snapshot-launch")]
+    [InlineData("place-snapshot-minimized")]
+    [InlineData("place-snapshot-off-screen")]
     public Task Native_window_returns_from_fullscreen_to_its_place(string scenario) => Run(scenario);
 
     internal static void ReplayPlacement(string scenario)
@@ -28,7 +34,7 @@ public sealed partial class AppWindowDisposalTests
         AddScaledDisplay(1);
         if (scenario == "place-refused-entry") DeferFullscreenEntry(false);
         FollowWindowManager(WindowManagerReply.Answers);
-        window.Show();
+        if (scenario != "place-snapshot-launch") window.Show();
         uint id = Window("placement replay");
         var monitors = window.Monitors;
         window.Resize(400, 300);
@@ -192,6 +198,96 @@ public sealed partial class AppWindowDisposalTests
                 Assert.Throws<NativeWindowException>(() => window.WindowMode = WindowMode.ExclusiveFullscreen);
                 Assert.Equal(maximized, window.CurrentDisplay);
                 ReturnsThroughBorderless(window, At(60, 40));
+                break;
+            case "place-snapshot-borderless":
+            case "place-snapshot-exclusive":
+                var (mode, other) = scenario == "place-snapshot-borderless"
+                    ? (WindowMode.BorderlessFullscreen, WindowMode.ExclusiveFullscreen)
+                    : (WindowMode.ExclusiveFullscreen, WindowMode.BorderlessFullscreen);
+                foreach (var next in new[] { mode, other, WindowMode.Windowed })
+                {
+                    window.WindowMode = mode;
+                    window.ApplyDisplay(window.CurrentDisplay with { FrameCapHz = 30, WindowMode = next });
+                    Assert.Equal(next, window.WindowMode);
+                    window.WindowMode = WindowMode.Windowed;
+                    AssertBounds(At(60, 40), window);
+                    // A size changed in the snapshot is a request, the origin beside it is not.
+                    window.WindowMode = mode;
+                    window.ApplyDisplay(window.CurrentDisplay with { WindowMode = next, Width = 500, Height = 350 });
+                    window.WindowMode = WindowMode.Windowed;
+                    AssertBounds((60, 40, 500, 350), window);
+                    window.Resize(400, 300);
+                }
+                // A panel or a camera notch can hold a fullscreen window off its display's edge.
+                window.WindowMode = mode;
+                RestoreCompositorBounds(id, 0, 32, monitors[0].Width, monitors[0].Height - 32);
+                window.ServiceWindow();
+                window.ApplyDisplay(window.CurrentDisplay with { FrameCapHz = 60 });
+                window.WindowMode = WindowMode.Windowed;
+                AssertBounds(At(60, 40), window);
+                // Asked for directly, the same bounds are a request.
+                window.WindowMode = mode;
+                window.Resize(monitors[0].Width, monitors[0].Height);
+                window.MoveTo(monitors[0].X, monitors[0].Y);
+                window.WindowMode = WindowMode.Windowed;
+                AssertBounds(Covering(monitors[0]), window);
+                break;
+            case "place-snapshot-system":
+                // The set position is off-screen by now, but the player has the window here.
+                window.MoveTo(monitors[1].X + 60, 40);
+                Drag(60, 40);
+                window.ApplyDisplay(window.CurrentDisplay with { FrameCapHz = 60 });
+                RemoveDisplay(1);
+                Fullscreen(id, true);
+                RestoreCompositorBounds(id, monitors[0].X, monitors[0].Y, monitors[0].Width, monitors[0].Height);
+                window.ServiceWindow();
+                window.ApplyDisplay(window.CurrentDisplay with { FrameCapHz = 30 });
+                window.EnsureVisible();
+                Fullscreen(id, false);
+                Drag(60, 40);
+                AssertBounds(At(60, 40), window);
+                break;
+            case "place-snapshot-launch":
+                foreach (var saved in new[] { WindowMode.BorderlessFullscreen, WindowMode.ExclusiveFullscreen })
+                    foreach (var monitor in monitors)
+                    {
+                        window.ApplyDisplay(new DisplaySettings(PresentMode.Immediate, 0, saved,
+                            monitor.Width, monitor.Height, monitor.X, monitor.Y));
+                        window.EnsureVisible();
+                        Assert.Equal(saved, window.WindowMode);
+                        window.WindowMode = WindowMode.Windowed;
+                        AssertBounds(At(60, 40), window);
+                        // Saved after a size was chosen in a menu, only the display's origin is left of the fullscreen bounds.
+                        if (monitor != monitors[0]) continue;
+                        window.ApplyDisplay(new DisplaySettings(PresentMode.Immediate, 0, saved, 500, 350, monitor.X, monitor.Y));
+                        window.WindowMode = WindowMode.Windowed;
+                        AssertBounds((60, 40, 500, 350), window);
+                        window.Resize(400, 300);
+                    }
+                break;
+            case "place-snapshot-minimized":
+                Minimized(id, true);
+                window.ApplyDisplay(new DisplaySettings(PresentMode.Immediate, 0, WindowMode.BorderlessFullscreen,
+                    monitors[1].Width, monitors[1].Height, monitors[1].X, monitors[1].Y));
+                ReturnsTo(Covering(monitors[0]), window, id);
+                window.WindowMode = WindowMode.Windowed;
+                AssertBounds(At(60, 40), window);
+                break;
+            case "place-snapshot-off-screen":
+                // A window as wide as the display would still show there.
+                foreach (var fullscreen in new[] { WindowMode.BorderlessFullscreen, WindowMode.ExclusiveFullscreen })
+                    foreach (var place in new Action[]
+                    {
+                        () => window.ApplyDisplay(window.CurrentDisplay with { X = -500, Y = 100 }),
+                        () => { window.MoveTo(-500, 100); window.EnsureVisible(); },
+                    })
+                    {
+                        window.MoveTo(60, 40);
+                        window.WindowMode = fullscreen;
+                        place();
+                        window.WindowMode = WindowMode.Windowed;
+                        AssertBounds(At(0, 100), window);
+                    }
                 break;
             default: throw new ArgumentOutOfRangeException(nameof(scenario));
         }

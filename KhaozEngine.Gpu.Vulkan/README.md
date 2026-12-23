@@ -1665,6 +1665,9 @@ controlled engine point. `sync` adds synchronization validation and reports haza
 are case-insensitive and trimmed. `false`, `no` and `off` also disable validation, while `true`, `yes` and `on`
 enable the `1` level. An unrecognized value warns and leaves validation off. A missing validation layer warns
 and allows creation without it. Install `vulkan-validationlayers` on Linux or the Vulkan SDK elsewhere.
+The C++ candidate does the same for headless and windowed devices and reports that validation is not armed. It
+asks the Vulkan loader for its layers, so a layer that is installed but cannot start is still refused with
+`MessengerUnavailable`.
 
 The C++ candidate chains the `VK_KHR_portability_subset` structures on MoltenVK. A validation layer that does not
 know the extension, such as Homebrew's 1.4.370, rejects them. The candidate reports those two messages as

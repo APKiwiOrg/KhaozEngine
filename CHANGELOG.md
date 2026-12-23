@@ -225,6 +225,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   using the same JSON format as JIT.
 - The C++ Vulkan candidate returns pipeline compiler reports in NativeAOT publishes instead of throwing `InvalidOperationException`.
 - The opt-in C++ Metal candidate warns and opens the system default device when `KE_METAL_DEVICE` names another one.
+  Outside CI, the opt-in C++ Vulkan candidate warns and opens without validation when the Khronos layer is not installed.
 - The C++ Vulkan candidate no longer counts a validation error on MoltenVK for each `VK_KHR_portability_subset` structure the installed layer does not know. It reports them as warnings. [Validation](KhaozEngine.Gpu.Vulkan/README.md#environment-controls)
 - Headless frame loops on the opt-in C++ Vulkan candidate retire completed work at `Present()`
   and report device loss found there through `Diagnostics.IsDeviceLost`. [Vulkan](KhaozEngine.Gpu.Vulkan/README.md#layering)

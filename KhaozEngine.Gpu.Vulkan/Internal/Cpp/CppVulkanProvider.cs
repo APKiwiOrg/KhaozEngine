@@ -74,8 +74,9 @@ internal sealed unsafe class CppVulkanProvider(Func<GpuWindowHandle, nint>? reso
                 ExpectedBackend = GpuBackendKind.VulkanNative,
             },
         };
-        return Open(frozen.Startup.Device, frozen.Startup.AdapterKey, frozen.Startup.Validation,
-            frozen.Startup.FramesInFlight, CreationPurpose.Diagnostics, frozen.Diagnostics);
+        return CppVulkanStartup.Open(frozen.Startup.Validation, LogSink, validate =>
+            Open(frozen.Startup.Device, frozen.Startup.AdapterKey, frozen.Startup.Validation,
+                frozen.Startup.FramesInFlight, CreationPurpose.Diagnostics, frozen.Diagnostics, validate: validate));
     }
 
     public GpuProviderDevice CreateHeadless() => OpenFromEnvironment(null);
@@ -87,13 +88,14 @@ internal sealed unsafe class CppVulkanProvider(Func<GpuWindowHandle, nint>? reso
     {
         var mode = VulkanValidation.FromEnvironment(out string? unrecognized);
         if (unrecognized is not null) LogSink.Warn(VulkanValidation.UnrecognizedWarning(unrecognized));
-        return Open(VulkanPhysicalDeviceSelection.FromEnvironment(), null, mode,
-            VulkanFramesInFlight.FromEnvironment(out _), purpose, window: window, createWindow: createWindow);
+        return CppVulkanStartup.Open(mode, LogSink, validate =>
+            Open(VulkanPhysicalDeviceSelection.FromEnvironment(), null, mode,
+                VulkanFramesInFlight.FromEnvironment(out _), purpose, window: window, createWindow: createWindow, validate: validate));
     }
 
     static GpuProviderDevice Open(VulkanDeviceRequest request, string? adapterKey, VulkanValidationMode mode,
         int framesInFlight, CreationPurpose purpose, GpuPipelineDiagnosticRequest? diagnostics = null,
-        GpuWindowHostRequest? window = null, CppVulkanWindowedDevice.NativeCreate? createWindow = null)
+        GpuWindowHostRequest? window = null, CppVulkanWindowedDevice.NativeCreate? createWindow = null, bool validate = true)
     {
         CppNativeExports.Require();
         var selection = new CppAdapterSelection(request, adapterKey, windowed: window is not null);
@@ -109,11 +111,12 @@ internal sealed unsafe class CppVulkanProvider(Func<GpuWindowHandle, nint>? reso
                     size = (uint)sizeof(khaoz_gpu_device_desc_v2),
                     version = KhaozNative.KHAOZ_GPU_DESCRIPTOR_VERSION,
                     validation = purpose == CreationPurpose.SupportProbe
-                        ? (uint)khaoz_gpu_validation_mode.KHAOZ_GPU_VALIDATION_PROBE : (uint)mode,
+                        ? (uint)khaoz_gpu_validation_mode.KHAOZ_GPU_VALIDATION_PROBE
+                        : (uint)(validate ? mode : VulkanValidationMode.Off),
                 },
                 frames_in_flight = checked((uint)framesInFlight),
             };
-            if (VulkanValidation.WantsMessenger(mode))
+            if (validate && VulkanValidation.WantsMessenger(mode))
             {
                 validation = new CppValidationDelivery(mode);
                 validation.Attach(ref desc.legacy);

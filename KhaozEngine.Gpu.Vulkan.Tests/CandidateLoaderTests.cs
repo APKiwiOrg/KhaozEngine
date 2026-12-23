@@ -120,6 +120,7 @@ public sealed partial class CandidateTests
     public static int Main(string[] args)
     {
         if (args is ["qualification", var scenario]) return VerifyQualificationRefusal(scenario);
+        if (args is ["missing-validation-layer", var host]) return VerifyMissingValidationLayer(host == "ci");
         if (args is ["qualification-headless", var validation]) return VerifyQualificationHeadless(validation == "on");
         if (args is ["window-mixed-adapter-fixture", var expectedAdapter])
             return VerifyWindowFrameFixture(WindowFrameFixture.MixedSoftwareAdapters, device =>

@@ -11,7 +11,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cfenv>
 #include <cstring>
 #include <ostream>
 
@@ -31,7 +30,7 @@ std::string hex_hash(std::string_view bytes) { return digest_hex(sha256(std::as_
 
 struct identity_store {
     OwnedWorldDocument doc;
-    khaoz_tiles_read_context context{static_cast<uint32_t>(sizeof(context)), KHAOZ_NATIVE_ABI_VERSION, doc.token, 0};
+    khaoz_tiles_read_context context{static_cast<uint32_t>(sizeof(context)), KHAOZ_NATIVE_ABI_VERSION, 0, 0};
     khaoz_tiles_publication_info info{};
     khaoz_tiles_refusal refusal{};
 
@@ -56,6 +55,7 @@ struct identity_store {
                                        0};
         REQUIRE(khaoz_tiles_read_manifest(doc.token, &desc, &info, &refusal) == KHAOZ_OK);
         REQUIRE_FALSE(refusal.present);
+        context.expected_lineage = info.lineage;
         auto load = [&](int32_t x, std::string_view bytes) {
             khaoz_tiles_region_input input{static_cast<uint32_t>(sizeof(input)),
                                            KHAOZ_NATIVE_ABI_VERSION,
@@ -92,7 +92,7 @@ struct identity_store {
         khaoz_tiles_canonical_desc desc{static_cast<uint32_t>(sizeof(desc)),
                                         KHAOZ_NATIVE_ABI_VERSION,
                                         lease.token,
-                                        doc.token,
+                                        context.expected_lineage,
                                         {x, 0},
                                         revision,
                                         {static_cast<uint32_t>(sizeof(khaoz_tiles_byte_view)), KHAOZ_NATIVE_ABI_VERSION,
@@ -142,6 +142,7 @@ TEST_CASE("IdentityOutputsNeverOverwriteBorrowedInputs" * doctest::test_suite("t
     desc.abi_version = KHAOZ_NATIVE_ABI_VERSION;
     desc.canonical = {static_cast<uint32_t>(sizeof(desc.canonical)), KHAOZ_NATIVE_ABI_VERSION,
                       shared_storage<const uint8_t>(&store.refusal), 1, 0};
+    store.context.expected_lineage = 37;
     store.refusal.present = 81;
     CHECK(khaoz_tiles_set_canonical(store.doc.token, &desc, &store.refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
     CHECK(store.refusal.present == 81);
@@ -169,7 +170,7 @@ TEST_CASE("IdentityOutputsNeverOverwriteBorrowedInputs" * doctest::test_suite("t
     CHECK(read(shared_storage<khaoz_tiles_digest256>(&row)) == KHAOZ_ERROR_INVALID_ARGUMENT);
     CHECK(row.key.rx == 5);
     CHECK(read(shared_storage<khaoz_tiles_digest256>(&store.context)) == KHAOZ_ERROR_INVALID_ARGUMENT);
-    CHECK(store.context.expected_lineage == store.doc.token);
+    CHECK(store.context.expected_lineage == 37);
     store.refusal.present = 91;
     CHECK(read(shared_storage<khaoz_tiles_digest256>(&store.refusal)) == KHAOZ_ERROR_INVALID_ARGUMENT);
     CHECK(store.refusal.present == 91);
@@ -203,12 +204,7 @@ TEST_CASE("CanonicalPairsRequireSameOwnerBodyAndDecodedContent" * doctest::test_
     REQUIRE(a.retain(after) == gen + 2);
     CHECK_FALSE(a.read(after, 1).empty());
     CHECK(a.read(before, 1).empty());
-    CHECK(std::fetestexcept(FE_ALL_EXCEPT) == flags);
-    const auto restored = observe_fp();
-    CHECK(hostile.rounding == restored.rounding);
-    CHECK(hostile.midpoint == restored.midpoint);
-    CHECK(hostile.subnormal_input == restored.subnormal_input);
-    CHECK(hostile.subnormal_output == restored.subnormal_output);
+    check_fp_unchanged(hostile, flags);
 }
 
 TEST_CASE("CanonicalComparisonPreservesTiesTagsAndOrdinalMarkerOrder" * doctest::test_suite("tiles_identity")) {
@@ -297,7 +293,6 @@ std::string check_live_identity(identity_store& store, const trace::frame& frame
     patch.byte_size = static_cast<uint32_t>(sizeof(patch));
     patch.abi_version = KHAOZ_NATIVE_ABI_VERSION;
     patch.tag = KHAOZ_TILES_TRUSTED_LIVE;
-    patch.lineage = store.doc.token;
     patch.catalog_action = KHAOZ_TILES_UPSERT;
     patch.catalog_covered = patch.all_residents = patch.has_order_cause = 1;
     patch.header = bytes_of(rows);
@@ -306,6 +301,7 @@ std::string check_live_identity(identity_store& store, const trace::frame& frame
     patch.catalog_bytes = byte_count(catalog_rows);
     REQUIRE(khaoz_tiles_apply_patch(store.doc.token, &patch, &store.info, &store.refusal) == KHAOZ_OK);
     REQUIRE_FALSE(store.refusal.present);
+    store.context.expected_lineage = store.info.lineage;
     store.context.expected_binding = store.info.binding;
     RetainedLease held;
     store.retain(held);

@@ -10,9 +10,9 @@ at run time. A NuGet publish for a supported RID picks it up from `KhaozEngine.N
 TileWorld is a sibling of `KhaozEngine.MapDoc`. See the
 [tile-world design](../docs/design/TILE-WORLD-DESIGN-2026-08-15.md).
 
-Only comparison tests use the native tiles ABI to read original manifests, regions and catalogs
-or publish detached snapshots. The comparison reader adopts each region or catalog request
-after the full readback succeeds. A failure preserves the previously loaded objects and
+Only comparison tests use the native tiles ABI to read original manifests, regions and catalogs,
+to publish detached snapshots or to answer the [compared products](#compared-products). The
+comparison reader adopts each region or catalog request after the full readback succeeds. A failure preserves the previously loaded objects and
 catalog selection. Catalogs load separately in caller order. A failed native append requires
 a fresh catalog request, even if allocation failed. The comparison reader can reconstruct
 a streaming source and catalog from a retained lease after file removal. It compares scheme 2
@@ -33,7 +33,14 @@ region's previous file until the region is marked dirty or the save is forced.
 A full publication can serve a narrower request, but that borrow can access only the requested data. Repeating
 an unchanged partial request also avoids the writer lock. For example, a pending unloaded
 region can prevent global resident enumeration while a catalog read remains valid.
-Changing partial coverage requires a fresh comparison.
+Changing partial coverage requires a fresh comparison. A product call needs the raw lease
+and its context. Only a borrow requested with full coverage hands them out, and each use checks
+that the borrow is still active.
+
+The comparison bridge keeps the document token private to its single writer. Reads
+and pending commits share the document's lineage, an ID that grants no write access.
+The writer uses the token to obtain the current lease and checks the lineage on each
+receipt, including when it retries a failed capture.
 
 After the first publication, the comparison writer requires the previous commit for the same
 document and generation. It uses the retained catalog reference and frozen rows to keep an
@@ -81,6 +88,163 @@ Swapping in the matching lease, installing the baseline and acknowledging the in
 and serial pairs then only assign prepared values. The reader then checks current inputs again.
 Existing borrows keep their snapshots through replacement and document disposal. Disposing
 any copy ends that acquisition once. Other borrows remain valid.
+
+### Compared products
+
+The [tiles ABI](../native/README.md#world-data-domain) also computes what this package derives from a document or a collision
+map. Comparison tests ask a borrow for each answer and compare it with the managed one:
+
+| Native answer | Managed counterpart |
+| --- | --- |
+| Corner heights, legacy and strict, and bilinear heights | `TileWorldDocument` |
+| Ground cells, lattice positions and region meshes | `TileGroundTriangles` |
+| Drawn ground heights and ground rays | `TileGroundHeight` and `TileRaycast` |
+| Collision bakes and rebakes, standing, stepping and paths | `TileCollisionBaker`, `TileCollision` and `TilePathfinder` |
+| Object placements | `TileObjectPlacement` |
+| Walk surface rows, heights and rays | `TileWalkSurfaces` |
+| The lowest corner under a range and placed collision boxes | `TileCollisionBoxes` |
+| Box and deck rows | The colliders of `KhaozEngine.TileWorld.Physics` |
+| Water bodies and mask cuts | `TileWaterBodies` |
+| The clearance check | `TileWorldClearance` |
+
+No game gets any of these native answers. The public methods read the managed document and map and create no mirror, so a
+document that no comparison has read tracks nothing. Moving a public method to its native answer is a separate, later
+change.
+
+All answers of one borrow are for the same version of its world or map. An edit, a new publication or a save changes none
+of them, even between the call that counts a result and the call that fills it. The next borrow answers for the edit.
+A comparison leaves the dirty flags, the layer arrays and the order of objects and tags as they were.
+
+The answers differ in these cases, which that later change has to settle:
+
+| Case | Native answer | Managed answer |
+| --- | --- | --- |
+| A clearance mesh so tall that it needs more samples than an array holds | `TileClearanceUnsupportedException` | Checks the world |
+| A clearance check with at least one rule, in a world with an object without the waiver tag whose archetype has a null `Id` | `TileClearanceUnsupportedException` | `ArgumentNullException` for `key` |
+| A clearance check whose findings need more than 2^32 - 1 rows, tags or bytes of text | `InvalidOperationException` | Checks the world |
+| A mesh source that edits the document during a clearance check | The world as it was borrowed | Can place an object where the edit moved it |
+| A path search that is refused for its agent size | Leaves the `Capacity` of the scratch alone | Can raise it first |
+| A rebake of a map with another plane count than the world, or a bake whose result passes the 32-bit counts | `NotSupportedException` | Takes the input |
+
+A catalog that only holds an archetype with a null `Id` fails neither check. The sections below give the details, and
+what a failed rebake and a source that writes into its own mesh do.
+
+### Collision map comparison reads
+
+A `TileCollisionMap` has a mirror of its own, with its own native document and lineage. It starts with
+the first internal comparison read of that map. Until then the map holds no mirror, and its methods
+make no native call. Every public method keeps reading and writing the managed map. The read borrows
+one immutable copy. It answers `CanStand` and `CanStep` natively, hands out the raw lease and context
+for one native map call, and copies the planes, keys and flags into a detached map. That copy has the
+key order of the live map when it was published. A region added to both later can take a different
+place, because the live map reuses the slots of removed keys and the copy has none.
+
+The first publication holds the whole map, including every edit made before the mirror started. After
+that `EnsureRegion`, `RemoveRegion`, `Or` and `Clear` mark a region just before they change it. A call
+that changes nothing marks nothing. The next read sends each marked region once, as its current flags
+or as a removal, and the key order that the live dictionary enumerates at that moment. When every
+region and the key order are back to their published state, the native generation stays the same. A
+read of an unchanged map borrows the current publication without the writer lock. Reads can run at
+the same time. An edit and a read of the same map need ordering by the caller, as the public methods
+do.
+
+A refused patch keeps every mark for the next read. When the patch commits but its lease cannot be
+captured, the read fails and the commit stays pending with the revision of the map that it holds. The
+next read adopts that commit first and does not send it again. It then publishes the regions marked
+since. Adoption drops only the marks that the commit covers. A borrow taken earlier keeps its flags
+through all of this and through the disposal of the mirror. Edits after that disposal are not tracked,
+and a further comparison read throws `ObjectDisposedException`.
+
+### Collision bake comparison
+
+`TileBakeAdapter` runs the native [bake and rebake](../native/README.md#world-data-domain) and puts the result into a
+managed map. Only comparison tests call it. The public `TileCollisionBaker` stays managed. `Bake` returns a new map.
+`Rebake` changes a live one, which it hands to the native side through the mirror above. The native result is copied
+as a whole. Its handle and the borrow of the map are released before the map changes.
+
+The copy is checked before the map changes. Its plane count and the size and place of each region's flags have to fit
+the map. Every operation has to remove a stored region or add a missing one, and all of them, replayed on the published
+keys, have to give the region order of the result. Every array is built at this stage.
+
+The install makes room first. It marks each region whose flags or presence change for the next comparison read, then
+repeats the removals and additions on the live dictionary and swaps in the other changed flags. From the first mark on
+it allocates nothing and cannot fail. A `Regions` view taken earlier stays valid. A new region gets the place that the
+managed rebake gives it, which can differ from its place in the result, because the live dictionary can have a free slot
+that no copy shows. A region that keeps its flags is not marked.
+
+- An empty rectangle changes nothing on any plane, but the borrow of the world still has to be a full one.
+- `NotSupportedException` means that only the managed baker takes the input: a map with another plane count than the
+  world, or a result past the 32-bit counts.
+- A plane count that `Bake` gets wrong throws `ArgumentException`.
+- A refused read throws `TileAdmissionException`. A tracked edit of the map between the borrow and the install does the
+  same with `KHAOZ_TILES_STALE_BASE`, so the install cannot overwrite it. A write through the internal `Planes` or an
+  edit that races with the install is not seen. An install after the mirror is disposed throws
+  `ObjectDisposedException`, because edits are not tracked by then.
+- A bake that fails throws the exception of the managed one. The managed rebake keeps what it changed before that. This
+  one changes nothing.
+
+### Path search comparison
+
+`TilePathAdapter.Search` runs one native [path search](../native/README.md#world-data-domain) on a borrowed copy of a
+collision map, in the arrays of a `TilePathfinderScratch`. Only comparison tests call it. The public `TilePathfinder`
+stays managed, and the two can take turns in one scratch. One goal gets the answer of `FindPath`, and its index is 0
+when it was reached. A list gets the answer of `FindPathToAny`. Without a scratch the search gets new arrays.
+
+Both searches use the distances and parents of the scratch. The native one also needs a queue with one `int` for each
+window cell and one `int` for each goal of a list. The adapter adds those two arrays to the scratch, so a caller that
+never uses it does not pay for them. At radius 64 the queue takes about 67 KB beside the 83 KB of the window.
+
+The arrays and the goal list stay pinned from the search until its walk is read. When the native side reports short
+scratch, the adapter ends the pins, grows the arrays to the reported counts and searches again. Only a search that has
+passed its checks and opens a window reports that. So a refused search, a start on its goal and an empty list leave
+`Capacity` as it was. The managed search differs in one case. It sizes its window before it refuses a bad agent size, so
+that refusal can raise `Capacity`.
+
+- Each path owns its steps, so later searches do not change it.
+- `CellsExpanded` and `SearchesRun` grow by what a search reports, once and before its walk is read. A refused search
+  adds nothing.
+- The scratch keeps the record of its last completed native search. Each one gets a new id, also one without a window.
+  The walk that the record names ends with the next completed native search, or with the next one that opens a window,
+  native or managed.
+- The adapter checks the radius and the window with the two checks of the managed search, after the borrow and before it
+  allocates or pins anything, so both searches throw the same exception. A bad size comes back from the native search and
+  throws the exception with the same parameter name. The map has to be borrowed for every search, also for one that opens
+  no window.
+
+### Clearance check comparison
+
+`TileClearanceAdapter.Check` runs the native [clearance check](../native/README.md#world-data-domain) on a borrowed
+world, with meshes from an `ITileMeshGeometry`. Only comparison tests call it. The public `TileWorldClearance.Check`
+stays managed. As long as the source leaves the world and the meshes it has built alone, both give the same findings in the
+same order, with the same code, region, tile and overlap.
+
+The adapter first takes a native plan of the world and copies the list of its meshes. Then it calls `TryLoad` once for
+each of them, on the calling thread and in the order of the managed check. It holds no lock and runs no native code during
+a call. It copies the positions and indices of a mesh before it asks for the next one, so a source that writes into an
+earlier mesh changes nothing. The native check gets all copies at once. The returned list owns its texts. The plan and the
+result are released on every path, before the call returns or throws.
+
+The whole check answers for the world as it was borrowed. A source can edit the document in `TryLoad`, read it again or
+start another check, and only a later borrow sees the edit. This is a planned change from the managed check, which fixes its
+rules and its list of objects before the first mesh but places the objects after the last one. There an edit in a call can
+move an object in the same check. The other planned change concerns a source that casts the lists of a `ClearanceMesh` and
+writes an index past its positions into them before it returns. That is a `clearance.mesh` finding here, and the managed
+check throws an `IndexOutOfRangeException`. The public check is not routed, so only the comparison shows the differences.
+
+| `TryLoad` | Outcome |
+| --- | --- |
+| Returns false | A `clearance.mesh` finding with the reason of the source |
+| Returns true without a mesh | A `clearance.mesh` finding |
+| Throws an `ArgumentException`, as `ClearanceMesh` does for bad geometry | A `clearance.mesh` finding with the message of the exception |
+| Throws anything else | The same exception object leaves the check, and no later mesh is asked for |
+
+- An object that cannot be placed throws the exception of the managed check, with the same parameter name. An obstacle
+  without an inverse throws its `ArgumentException` for `obstacleToWorld`.
+- `TileClearanceUnsupportedException` leaves the world to the managed check. `MeshRef` names a mesh with too many samples,
+  which that check takes. It is null when the native plan refused the world because an object without the waiver tag has an
+  archetype with a null `Id`. The managed check throws an `ArgumentNullException` for `key` there, also before the first
+  mesh. The type is its own, so a `NotSupportedException` of the source never looks like it.
+- The check needs a full borrow with catalogs. Another one throws `TileAdmissionException` before the first mesh.
 
 ## Coordinates and rotation
 

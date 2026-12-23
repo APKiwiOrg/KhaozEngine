@@ -15,7 +15,7 @@ public sealed partial class AppWindow
     internal (HostWindowState State, WindowBorderTarget Border) HostState =>
         UsesNativeWindow ? ReadNativeHostState() : ReadSilkHostState();
 
-    /// <summary>The monitor the host attached the window to, or null when it names none, as Silk does outside fullscreen.</summary>
+    /// <summary>The monitor that holds the window, or null when the host names none. Silk gives its work area.</summary>
     internal (int X, int Y, int Width, int Height)? AttachedMonitorBounds =>
         UsesNativeWindow || SilkWindow.Monitor is not null ? CurrentMonitorBounds() : null;
 

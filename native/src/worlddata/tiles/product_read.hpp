@@ -1,0 +1,140 @@
+#pragma once
+
+#include "admission.hpp"
+#include "catalog.hpp"
+#include "khaoz/worlddata/tiles_read.hpp"
+#include "tile_math.hpp"
+
+#include <concepts>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string_view>
+#include <vector>
+
+namespace khaoz::worlddata::tiles {
+
+/// Each need includes the one before it.
+enum class product_need : std::uint8_t { world, catalog, clearance };
+
+/// The first gap that keeps a product from reading a version. `field` names it for every incomplete read.
+struct product_check {
+    khaoz_tiles_admission_result value{};
+    std::optional<khaoz_tiles_admission_reason> reason;
+    std::optional<region_coord> region;
+    std::optional<std::int32_t> plane;
+    std::string_view field;
+};
+
+[[nodiscard]] product_check admit_product(const version& snapshot, const khaoz_tiles_read_context& context,
+                                          product_need need);
+
+struct tile_geometry {
+    float tile_size;
+    std::int32_t plane_count;
+    float plane_height;
+};
+
+/// Borrows one admitted version, which must outlive the view.
+struct product_view {
+    const version* snapshot;
+    const admission* state;
+    tile_geometry geometry;
+    std::span<const region_coord> order;
+    /// Null unless the need includes it.
+    const catalog_data* catalog;
+    /// Null when the settings are cleared or the need leaves them out.
+    const manifest_clearance* clearance;
+
+    [[nodiscard]] const region_block* resident(region_coord coord) const;
+    /// KHAOZ_TILES_RESIDENT, KHAOZ_TILES_UNLOADED or KHAOZ_TILES_ABSENT.
+    [[nodiscard]] std::uint32_t membership(region_coord coord) const;
+};
+
+[[nodiscard]] product_view product_view_of(const version& snapshot, product_need need);
+
+[[nodiscard]] const catalog_material* find_material(const catalog_data& rows, std::uint16_t key);
+/// A null or empty key resolves to nothing, as the managed lookup does.
+[[nodiscard]] const catalog_archetype* find_archetype(const catalog_data& rows, const nullable_manifest_text& key);
+
+/// What the managed read would have thrown once it reached this value.
+struct product_outcome {
+    khaoz_tiles_outcome_kind kind = KHAOZ_TILES_OUTCOME_NONE;
+    khaoz_tiles_outcome_parameter parameter = KHAOZ_TILES_PARAMETER_NONE;
+    khaoz_tiles_outcome_field field = KHAOZ_TILES_OUTCOME_FIELD_NONE;
+    std::optional<region_coord> region;
+    std::optional<std::int32_t> plane;
+    /// A layer element or a slot.
+    std::optional<std::uint32_t> index;
+
+    [[nodiscard]] bool failed() const noexcept { return kind != KHAOZ_TILES_OUTCOME_NONE; }
+    bool operator==(const product_outcome&) const = default;
+};
+
+/// Records a failure unless an earlier one is already held.
+void fail(product_outcome& outcome, const product_outcome& next) noexcept;
+void fail_argument(product_outcome& outcome, khaoz_tiles_outcome_parameter parameter,
+                   std::optional<std::int32_t> plane = std::nullopt) noexcept;
+
+/// The document plane check, which the managed read makes before it looks for a region.
+[[nodiscard]] bool check_plane(const product_view& view, std::int32_t plane, product_outcome& outcome) noexcept;
+[[nodiscard]] const region_plane* plane_at(const region_block& body, std::int32_t plane,
+                                           product_outcome& outcome) noexcept;
+[[nodiscard]] const region_object* object_at(const region_block& body, std::size_t slot,
+                                             product_outcome& outcome) noexcept;
+
+/// Records a failure for an index past the end of a present layer.
+[[nodiscard]] bool check_element(const region_block& body, std::int32_t plane, khaoz_tiles_outcome_field layer,
+                                 std::int32_t index, std::size_t count, product_outcome& outcome) noexcept;
+
+/// The height a plane stores at a resolved corner. Nothing means an unallocated layer unless a failure is recorded.
+[[nodiscard]] std::optional<std::int16_t> stored_height(const region_block& body, std::int32_t plane,
+                                                        std::int32_t index, product_outcome& outcome) noexcept;
+
+/// A layer with a plain getter. Heights, the only signed layer, need the corner's owner and the plane lift.
+template <std::unsigned_integral T> struct tile_layer {
+    std::optional<std::vector<T>> region_plane::* values;
+    khaoz_tiles_outcome_field field;
+};
+
+inline constexpr tile_layer<std::uint16_t> underlay_layer{&region_plane::underlay, KHAOZ_TILES_OUTCOME_FIELD_UNDERLAY};
+inline constexpr tile_layer<std::uint16_t> overlay_layer{&region_plane::overlay, KHAOZ_TILES_OUTCOME_FIELD_OVERLAY};
+inline constexpr tile_layer<std::uint8_t> overlay_shape_layer{&region_plane::overlay_shape,
+                                                              KHAOZ_TILES_OUTCOME_FIELD_OVERLAY_SHAPE};
+inline constexpr tile_layer<std::uint8_t> overlay_rotation_layer{&region_plane::overlay_rotation,
+                                                                 KHAOZ_TILES_OUTCOME_FIELD_OVERLAY_ROTATION};
+inline constexpr tile_layer<std::uint8_t> settings_layer{&region_plane::settings, KHAOZ_TILES_OUTCOME_FIELD_SETTINGS};
+
+/// Row-major tile index within the owning region.
+[[nodiscard]] std::int32_t local_index(tile_coord tile) noexcept;
+
+/// An unallocated layer reads as zero. A present one fails only at an index past its end.
+template <class T>
+[[nodiscard]] T layer_value(const region_block& body, std::int32_t plane, tile_layer<T> layer, std::int32_t index,
+                            product_outcome& outcome) noexcept {
+    const auto* data = plane_at(body, plane, outcome);
+    if (!data)
+        return {};
+    const auto& values = data->*layer.values;
+    if (!values || !check_element(body, plane, layer.field, index, values->size(), outcome))
+        return {};
+    return (*values)[static_cast<std::size_t>(index)];
+}
+
+/// The managed getter of an unsigned layer: document plane, region, region plane, then element.
+template <class T>
+[[nodiscard]] T tile_value(const product_view& view, tile_coord tile, tile_layer<T> layer, product_outcome& outcome) {
+    if (!check_plane(view, tile.plane, outcome))
+        return {};
+    const auto* body = view.resident(region_of(tile.x, tile.z));
+    return body ? layer_value(*body, tile.plane, layer, local_index(tile), outcome) : T{};
+}
+
+/// Exclusive far edges. Read them in the order the managed loop does, since the first one out of range is reported.
+[[nodiscard]] std::int32_t rect_x1(const tile_rect& rect, std::optional<region_coord> region,
+                                   product_outcome& outcome) noexcept;
+[[nodiscard]] std::int32_t rect_z1(const tile_rect& rect, std::optional<region_coord> region,
+                                   product_outcome& outcome) noexcept;
+
+} // namespace khaoz::worlddata::tiles

@@ -77,7 +77,7 @@ run --init
 entries_match
 baseline_said 'may only shrink'
 baseline_said 'exempt KETEST001 path/to/File.cs'
-baseline_said 'build-slot --heavy --label testhealth-update -- sh scripts/check-test-health.sh --update'
+baseline_said 'build-slot --kind test --heavy --label testhealth-update -- sh scripts/check-test-health.sh --update'
 check 'init writes sorted entries and skips report-only KETEST003' 0 "$rc"
 
 fresh

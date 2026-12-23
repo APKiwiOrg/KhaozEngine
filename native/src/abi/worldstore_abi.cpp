@@ -1,5 +1,6 @@
 #include "abi_guard.hpp"
 #include "common/fp_scope.hpp"
+#include "tiles_outputs.hpp"
 #include "worldstore_document.hpp"
 #include "worldstore_tokens.hpp"
 
@@ -10,7 +11,7 @@ namespace {
 using namespace khaoz::worlddata;
 
 struct leased_version {
-    khaoz_worldstore_token owner;
+    uint64_t lineage;
     version_lease snapshot;
 };
 
@@ -57,14 +58,12 @@ khaoz_status khaoz::worlddata::acquire_leased_version(khaoz_worldstore_token tok
 khaoz_status KHAOZ_CALL khaoz_worldstore_create_document(const khaoz_worldstore_document_desc* desc,
                                                          khaoz_worldstore_token* token) {
     const khaoz::fp::FpScope fp;
-    if (!token)
-        return KHAOZ_ERROR_INVALID_ARGUMENT;
-    *token = 0;
-    if (!desc || desc->byte_size != sizeof(*desc))
+    if (!tiles::clear_output(token, {tiles::output_range(desc)}) || !tiles::sized_descriptor(desc))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     if (desc->abi_version != KHAOZ_NATIVE_ABI_VERSION)
         return KHAOZ_ERROR_UNSUPPORTED;
-    return khaoz::abi::guard([&] { return documents().insert(std::make_shared<registered_document>(), *token); });
+    static document_lineages lineages;
+    return khaoz::abi::guard([&] { return lineages.create(documents(), *token); });
 }
 
 khaoz_status KHAOZ_CALL khaoz_worldstore_destroy_document(khaoz_worldstore_token token) {
@@ -75,17 +74,16 @@ khaoz_status KHAOZ_CALL khaoz_worldstore_destroy_document(khaoz_worldstore_token
 khaoz_status KHAOZ_CALL khaoz_worldstore_lease_current(khaoz_worldstore_token token,
                                                        khaoz_worldstore_lease_info* info) {
     const khaoz::fp::FpScope fp;
-    if (!info)
+    if (!tiles::clear_output(info, {}))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
-    *info = {};
     return khaoz::abi::guard([&]() -> khaoz_status {
-        std::shared_ptr<document> owner;
+        std::shared_ptr<registered_document> owner;
         if (const auto status = acquire_document(token, owner); status != KHAOZ_OK)
             return status;
-        auto snapshot = owner->lease_current();
+        auto snapshot = owner->data.lease_current();
         const auto generation = snapshot->generation();
         const auto status =
-            leases().insert(std::make_shared<const leased_version>(token, std::move(snapshot)), info->lease);
+            leases().insert(std::make_shared<const leased_version>(owner->lineage, std::move(snapshot)), info->lease);
         if (status == KHAOZ_OK)
             info->generation = generation;
         return status;
@@ -102,10 +100,8 @@ khaoz_status KHAOZ_CALL khaoz_worldstore_read_changes(khaoz_worldstore_token fro
                                                       khaoz_worldstore_token to_lease, khaoz_worldstore_change* dst,
                                                       uint32_t cap, khaoz_worldstore_change_counts* counts) {
     const khaoz::fp::FpScope fp;
-    if (!counts)
-        return KHAOZ_ERROR_INVALID_ARGUMENT;
-    *counts = {};
-    if (cap && !dst)
+    const tiles::output_range destination(dst, cap);
+    if (!tiles::clear_output(counts, {destination}) || !destination.valid)
         return KHAOZ_ERROR_INVALID_ARGUMENT;
 
     return khaoz::abi::guard([&]() -> khaoz_status {
@@ -115,7 +111,7 @@ khaoz_status KHAOZ_CALL khaoz_worldstore_read_changes(khaoz_worldstore_token fro
         std::shared_ptr<const leased_version> to;
         if (const auto status = leases().acquire(to_lease, to); status != KHAOZ_OK)
             return status;
-        if (from->owner != to->owner)
+        if (from->lineage != to->lineage)
             return KHAOZ_ERROR_WRONG_OWNER;
 
         const auto changes = diff(*from->snapshot, *to->snapshot);

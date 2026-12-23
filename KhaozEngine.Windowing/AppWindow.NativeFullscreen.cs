@@ -17,6 +17,7 @@ public sealed partial class AppWindow
         RequireNativeOwner();
         _nativeMetrics = ReadNativeMetrics();
         _nativeDesiredMode = mode;
+        if (_windowMode == WindowMode.Windowed) _owed.EndTrip();
         if (NativeRequestWaits)
         {
             _owed.Mode = mode;
@@ -116,6 +117,8 @@ public sealed partial class AppWindow
             var display = CurrentMonitorBounds();
             _owed.LeaveFullscreen(new(display.W, display.H), new(display.X, display.Y));
         }
+        else if (_windowMode == WindowMode.BorderlessFullscreen && mode == WindowMode.Windowed && NativeWindowCanMove)
+            _owed.LeaveFullscreen(NativeSize, NativePosition);
         _windowMode = mode;
     }
 
@@ -154,6 +157,7 @@ public sealed partial class AppWindow
         _nativeOutstandingFullscreen = null;
         if (fullscreen)
         {
+            if (_windowMode == WindowMode.Windowed) _owed.EndTrip();
             if (_windowMode != WindowMode.ExclusiveFullscreen)
                 _nativeModeBeforeFullscreen = _windowMode;
             _windowMode = WindowMode.ExclusiveFullscreen;

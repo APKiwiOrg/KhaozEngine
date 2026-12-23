@@ -331,6 +331,12 @@ public sealed partial class NativeScreenEffectsFaultTests
         [StructLayout(LayoutKind.Sequential)]
         internal readonly record struct LiveObjects(uint Images, uint DescriptorSets);
 
+        [StructLayout(LayoutKind.Sequential)]
+        struct Creations
+        {
+            public uint Images, Buffers, DescriptorSets, Pipelines;
+        }
+
         readonly CppGpuDevice _device;
         readonly IGpuTexture _texture;
         readonly IGpuFramebuffer _target;
@@ -390,6 +396,26 @@ public sealed partial class NativeScreenEffectsFaultTests
             ((delegate* unmanaged[Cdecl]<LiveObjects*, void>)NativeLibrary.GetExport(_fixture,
                 "gpu_fixture_count_live_objects"))(&live);
             return live;
+        }
+
+        /// <summary>How many creations a delayed failure would have counted while <paramref name="draw"/> ran.</summary>
+        internal int Created(byte fault, Action draw)
+        {
+            uint before = Requests();
+            draw();
+            return checked((int)(Requests() - before));
+
+            uint Requests()
+            {
+                Creations made = default;
+                ((delegate* unmanaged[Cdecl]<Creations*, void>)NativeLibrary.GetExport(_fixture,
+                    "gpu_fixture_count_creations"))(&made);
+                return fault switch
+                {
+                    DelayImageFailure => made.Images, DelayDescriptorFailure => made.DescriptorSets,
+                    DelayPipelineFailure => made.Pipelines, _ => throw new ArgumentOutOfRangeException(nameof(fault)),
+                };
+            }
         }
 
         internal bool ObservedSetupTextureIsLive()

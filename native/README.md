@@ -1124,7 +1124,9 @@ the resolve and the published view all use that final validity. The motion uploa
 form, although the prepared image keeps the form the packet asked for.
 
 Record creates everything Fine adds before any pass prepares, after it settled an ambient occlusion
-refusal. If the GPU refuses one of them, the frame resolves Display history. It reports that detail with
+refusal. That includes the Fine pipelines and sets of a count probe or a debug view. What Display
+history needs as well comes first, and a refusal there refuses the record. If the GPU refuses something
+only Fine asks for, the frame resolves Display history. It reports that detail with
 `KHAOZ_RENDER_HISTORY_FALLBACK_CREATION_FAILED` and the refusal as diagnostic kind 19, and a history that
 was still valid resets with HistoryDetail. The next frame compares the detail that was recorded, so it
 continues the Display history. Native tries again whenever a packet asks for Fine, so the caller decides

@@ -565,15 +565,23 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
-                f"ARefusedFineCreationKeepsDisplayUntilItsHoldEnds(preset: {preset}, fault: {fault}, creation: {creation}, "
+                f"ARefusedFineCreationKeepsDisplayUntilItsHoldEnds(preset: {preset}, fault: {fault}, beforeLast: {before}, "
                 f'release: "{release}")'
                 for preset, fault, refusals in (
-                    ("Native", 110, ((9, "resize"), (10, "display"), (11, "stop"), (12, "resize"), (13, "display"), (14, "stop"), (15, "resize"))),
-                    ("Native", 112, ((1, "display"), (2, "stop"), (3, "resize"))),
-                    ("Performance", 112, ((1, "stop"), (4, "display"))),
-                    ("Performance", 111, ((1, "resize"), (2, "display"), (3, "stop"), (4, "resize"))),
+                    ("Native", 110, ((6, "resize"), (5, "display"), (4, "stop"), (3, "resize"), (2, "display"), (1, "stop"), (0, "resize"))),
+                    ("Native", 112, ((2, "display"), (1, "stop"), (0, "resize"))),
+                    ("Native", 111, ((1, "resize"), (0, "stop"))),
+                    ("Performance", 110, ((0, "display"),)),
+                    ("Performance", 112, ((3, "stop"), (0, "display"))),
+                    ("Performance", 111, ((7, "resize"), (6, "display"), (5, "stop"), (4, "resize"), (1, "display"), (0, "stop"))),
                 )
-                for creation, release in refusals
+                for before, release in refusals
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f"OnlyCreationsOfADisplayFrameRefuseAFineRecord(preset: {preset}, fault: {fault})"
+                for preset in ("Native", "Performance")
+                for fault in (110, 111, 112)
             ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."

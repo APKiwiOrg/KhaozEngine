@@ -4,6 +4,7 @@ using System.Linq;
 using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
+using KhaozEngine.Render3D.Internal;
 using Xunit;
 using static KhaozEngine.Render3D.AmbientOcclusionStatus;
 using static KhaozEngine.Render3D.TemporalHistoryDetailFallback;
@@ -23,29 +24,35 @@ public sealed partial class NativeScreenEffectsFaultTests
         (TemporalHistoryDetail.Display, CreationFailed);
 
     [NativeRendererFaultTheory]
-    [InlineData(TemporalUpscale.Native, DelayImageFailure, 9, "resize")]
-    [InlineData(TemporalUpscale.Native, DelayImageFailure, 10, "display")]
-    [InlineData(TemporalUpscale.Native, DelayImageFailure, 11, "stop")]
-    [InlineData(TemporalUpscale.Native, DelayImageFailure, 12, "resize")]
-    [InlineData(TemporalUpscale.Native, DelayImageFailure, 13, "display")]
-    [InlineData(TemporalUpscale.Native, DelayImageFailure, 14, "stop")]
-    [InlineData(TemporalUpscale.Native, DelayImageFailure, 15, "resize")]
-    [InlineData(TemporalUpscale.Native, DelayPipelineFailure, 1, "display")]
-    [InlineData(TemporalUpscale.Native, DelayPipelineFailure, 2, "stop")]
-    [InlineData(TemporalUpscale.Native, DelayPipelineFailure, 3, "resize")]
-    [InlineData(TemporalUpscale.Performance, DelayPipelineFailure, 1, "stop")]
-    [InlineData(TemporalUpscale.Performance, DelayPipelineFailure, 4, "display")]
-    [InlineData(TemporalUpscale.Performance, DelayDescriptorFailure, 1, "resize")]
-    [InlineData(TemporalUpscale.Performance, DelayDescriptorFailure, 2, "display")]
-    [InlineData(TemporalUpscale.Performance, DelayDescriptorFailure, 3, "stop")]
+    [InlineData(TemporalUpscale.Native, DelayImageFailure, 6, "resize")]
+    [InlineData(TemporalUpscale.Native, DelayImageFailure, 5, "display")]
+    [InlineData(TemporalUpscale.Native, DelayImageFailure, 4, "stop")]
+    [InlineData(TemporalUpscale.Native, DelayImageFailure, 3, "resize")]
+    [InlineData(TemporalUpscale.Native, DelayImageFailure, 2, "display")]
+    [InlineData(TemporalUpscale.Native, DelayImageFailure, 1, "stop")]
+    [InlineData(TemporalUpscale.Native, DelayImageFailure, 0, "resize")]
+    [InlineData(TemporalUpscale.Performance, DelayImageFailure, 0, "display")]
+    [InlineData(TemporalUpscale.Native, DelayPipelineFailure, 2, "display")]
+    [InlineData(TemporalUpscale.Native, DelayPipelineFailure, 1, "stop")]
+    [InlineData(TemporalUpscale.Native, DelayPipelineFailure, 0, "resize")]
+    [InlineData(TemporalUpscale.Performance, DelayPipelineFailure, 3, "stop")]
+    [InlineData(TemporalUpscale.Performance, DelayPipelineFailure, 0, "display")]
+    [InlineData(TemporalUpscale.Native, DelayDescriptorFailure, 1, "resize")]
+    [InlineData(TemporalUpscale.Native, DelayDescriptorFailure, 0, "stop")]
+    [InlineData(TemporalUpscale.Performance, DelayDescriptorFailure, 7, "resize")]
+    [InlineData(TemporalUpscale.Performance, DelayDescriptorFailure, 6, "display")]
+    [InlineData(TemporalUpscale.Performance, DelayDescriptorFailure, 5, "stop")]
     [InlineData(TemporalUpscale.Performance, DelayDescriptorFailure, 4, "resize")]
-    public void ARefusedFineCreationKeepsDisplayUntilItsHoldEnds(TemporalUpscale preset, byte fault, int creation,
+    [InlineData(TemporalUpscale.Performance, DelayDescriptorFailure, 1, "display")]
+    [InlineData(TemporalUpscale.Performance, DelayDescriptorFailure, 0, "stop")]
+    public void ARefusedFineCreationKeepsDisplayUntilItsHoldEnds(TemporalUpscale preset, byte fault, int beforeLast,
         string release)
     {
         (TemporalHistoryDetail, TemporalHistoryDetailFallback)[] released = release switch
         {
             "display" => [Display], "stop" => [(TemporalHistoryDetail.Display, NoResolve)], _ => [],
         };
+        int creation = LastFineCreation(preset, fault) - beforeLast;
         var views = CompareFine(Views);
         Assert.Equal([Display, Display, Refused, Refused, Refused, .. released, Fine, Fine],
             views.Select(view => view.State.Detail));
@@ -80,6 +87,66 @@ public sealed partial class NativeScreenEffectsFaultTests
             fine.Draw();
             rig.Close();
             return fine.Views;
+        }
+    }
+
+    // Found on the device, so a creation the route gains or moves cannot leave the rows above on the wrong one.
+    static int LastFineCreation(TemporalUpscale preset, byte fault)
+    {
+        using var gpu = OpenForOneRenderer();
+        using var rig = new Rig(gpu, FineScene.Extent);
+        var fine = new FineScene(rig, preset);
+        int creation = fine.CreatedBySwitch(fault, TemporalHistoryDetail.Fine);
+        // A Display frame came first, so the Fine pipelines are the only ones this frame still had to create.
+        if (fault != DelayPipelineFailure)
+            while (fine.Refusal(fault, creation) != Refused)
+                Assert.InRange(--creation, 1, int.MaxValue);
+        rig.Close();
+        return creation;
+    }
+
+    // What a fused Display resolve allocates for itself over an uncertified and a certified frame: the resolve, the
+    // probe, the view and its mode once for each, and one depth store. It makes no image a Fine frame does without.
+    private const int DisplayResolveSets = 9;
+
+    [NativeRendererFaultTheory]
+    [InlineData(TemporalUpscale.Native, DelayImageFailure)]
+    [InlineData(TemporalUpscale.Native, DelayDescriptorFailure)]
+    [InlineData(TemporalUpscale.Native, DelayPipelineFailure)]
+    [InlineData(TemporalUpscale.Performance, DelayImageFailure)]
+    [InlineData(TemporalUpscale.Performance, DelayDescriptorFailure)]
+    [InlineData(TemporalUpscale.Performance, DelayPipelineFailure)]
+    public void OnlyCreationsOfADisplayFrameRefuseAFineRecord(TemporalUpscale preset, byte fault)
+    {
+        int requested, shared;
+        using (var gpu = OpenForOneRenderer())
+        using (var rig = new Rig(gpu, FineScene.Extent))
+        {
+            var fine = Replaying(rig);
+            requested = fine.CreatedBySwitch(fault, TemporalHistoryDetail.Fine, frames: 2);
+            shared = fine.CreatedBySwitch(fault, TemporalHistoryDetail.Display, frames: 2);
+            rig.Close();
+        }
+        if (fault == DelayPipelineFailure) Assert.Equal(0, shared);
+        if (fault == DelayDescriptorFailure) shared -= DisplayResolveSets;
+
+        using (var gpu = OpenForOneRenderer())
+        using (var rig = new Rig(gpu, FineScene.Extent))
+        {
+            var fine = Replaying(rig);
+            var refusals = new List<(TemporalHistoryDetail, TemporalHistoryDetailFallback)?>();
+            for (int creation = 1; creation <= requested; creation++)
+                // A refused pipeline is asked for again, so the next frame gets past it and loses the one after.
+                refusals.Add(fine.Refusal(fault, fault == DelayPipelineFailure ? Math.Min(creation, 2) : creation, frames: 2));
+            rig.Close();
+            Assert.Equal((shared, requested - shared),
+                (refusals.Count(detail => detail is null), refusals.Count(detail => detail == Refused)));
+        }
+
+        FineScene Replaying(Rig rig)
+        {
+            rig.Scene.TemporalResolveEntryForTests = TemporalResolveEntry.Fused;
+            return new FineScene(rig, preset) { Replays = true };
         }
     }
 
@@ -192,11 +259,43 @@ public sealed partial class NativeScreenEffectsFaultTests
 
         internal List<FineView> Views { get; } = [];
 
+        /// <summary>Whether every frame also samples the counts and shows a resolve view.</summary>
+        internal bool Replays { get; init; }
+
         internal void Draw(byte? fault = null, int creation = 1)
         {
             Submit();
             _rig.RecordView(fault, creation);
             Keep();
+        }
+
+        /// <summary>The creations of the frames that move from the other history grid to this one.</summary>
+        internal int CreatedBySwitch(byte fault, TemporalHistoryDetail detail, int frames = 1)
+        {
+            var post = _rig.Scene.Post.Temporal;
+            post.HistoryDetail = detail == TemporalHistoryDetail.Fine ? TemporalHistoryDetail.Display : TemporalHistoryDetail.Fine;
+            for (int i = 0; i < 3; i++) Draw();
+            post.HistoryDetail = detail;
+            return _rig.Created(fault, () =>
+            {
+                for (int i = 0; i < frames; i++) Draw();
+            });
+        }
+
+        /// <summary>The detail of the Fine frame that met this refusal, or null when its record was refused.</summary>
+        internal (TemporalHistoryDetail, TemporalHistoryDetailFallback)? Refusal(byte fault, int creation, int frames = 1)
+        {
+            var post = _rig.Scene.Post.Temporal;
+            post.HistoryDetail = TemporalHistoryDetail.Display;
+            for (int i = 0; i < 3; i++) Draw();
+            post.HistoryDetail = TemporalHistoryDetail.Fine;
+            for (int i = 0; i < frames; i++)
+            {
+                Submit();
+                if (!_rig.TryRecordView(i == 0 ? fault : null, creation)) return null;
+                Keep();
+            }
+            return Views[^1].State.Detail;
         }
 
         internal void DrawLater()
@@ -224,6 +323,9 @@ public sealed partial class NativeScreenEffectsFaultTests
         {
             _rig.Scene.Begin();
             _stage(_frame++);
+            if (!Replays) return;
+            _rig.Scene.DebugView = SceneDebugView.Shimmer;
+            _rig.Scene.RequestTemporalCounts();
         }
 
         void Keep()

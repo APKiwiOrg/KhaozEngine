@@ -17,6 +17,9 @@ constexpr std::string_view opaque_image = "temporal.opaque";
 constexpr std::string_view outline_set = "post.edgeTemporal";
 constexpr std::string_view resolve_set = "temporal.resolve";
 constexpr std::string_view depth_store_set = "temporal.depth-store";
+constexpr std::string_view debug_mode_set = "temporal.debug.mode";
+constexpr std::array replays{count_replay, debug_replay};
+constexpr std::array count_colors{gfx::color_attachment{count_grid_format}};
 constexpr std::array split_images{std::string_view{"temporal.split.prepared"},
                                   std::string_view{"temporal.split.surface"},
                                   std::string_view{"temporal.split.expected"}, std::string_view{"temporal.split.edge"}};
@@ -39,9 +42,11 @@ gfx::texture_desc internal_image(const pass_context& context, gfx::pixel_format 
 }
 
 // A replayed set names the images its frame resolved from, which a later frame can replace.
-void release_replay(pass_resources& scratch, const replay_programs& programs) {
-    scratch.release_sets(programs.display);
-    scratch.release_sets(programs.fine);
+void release_replay(pass_resources& scratch, const resolve_replay& again) {
+    scratch.release_sets(again.display);
+    scratch.release_sets(again.fine);
+    if (again.shows_view)
+        scratch.release_sets(debug_mode_set);
 }
 
 } // namespace
@@ -152,23 +157,36 @@ resolve_evaluation temporal_resolve_pass::evaluate(pass_context& context, const 
             certified};
 }
 
-void temporal_resolve_pass::ensure_shared(pass_context& context) {
+temporal_resolve_pass::scene_inputs temporal_resolve_pass::ensure_shared(pass_context& context) {
     const auto gpu = context.renderer.gpu;
+    auto& targets = context.targets;
     if (clamp_.borrow().id() == 0)
         clamp_ = gpu.create_sampler({gfx::sampler_filter::linear});
-    uniforms_.depth_store.ensure(gpu);
-    visibility_ = context.targets.layout().key().output.lit_visibility ? context.targets.texture(lit_visibility)
-                                                                       : context.history->lit_visibility(gpu);
+    uniforms_.prepare(context);
+    const auto& output = targets.layout().key().output;
+    visibility_ = output.lit_visibility ? targets.texture(lit_visibility) : context.history->lit_visibility(gpu);
+    const auto opaque = context.history->scratch().ensure_image(opaque_image, internal_image(context, output.color));
+    const bool outline = lifts_outline(context);
+    return {outline ? targets.attachment(ping_a) : targets.texture(color),
+            outline ? targets.attachment(ping_b) : opaque, targets.texture(depth_color), targets.texture(motion),
+            visibility_};
 }
 
 std::optional<khaoz_render_history_detail_failure> temporal_resolve_pass::reserve(pass_context& context) {
     if (!resolves_fine(context))
         return std::nullopt;
     // Display history resolves with these too, so a refusal here refuses the record.
-    ensure_shared(context);
+    const auto inputs = ensure_shared(context);
     const auto refusal = refused_creation([&] {
-        fine_.create(context, {context.targets.texture(depth_color), context.targets.texture(motion), visibility_,
-                               binding{clamp_.borrow().id()}, uniforms_.depth_store.binding()});
+        fine_.create(context, {inputs.depth, inputs.motion, inputs.visibility, binding{clamp_.borrow().id()},
+                               uniforms_.depth_store.binding()});
+        // One Fine program serves every certificate, because a certified one could round the stored detail differently.
+        evaluation_ = evaluate(context, inputs, false);
+        fine_.bind(context, evaluation_.bindings());
+        // Every Fine program reflects set layouts of its own, so its sets are Fine's to lose, whatever they name.
+        for (const auto& again : replays)
+            if (again.runs(context.frame))
+                static_cast<void>(replay(context, again));
     });
     if (!refusal)
         return std::nullopt;
@@ -177,27 +195,18 @@ std::optional<khaoz_render_history_detail_failure> temporal_resolve_pass::reserv
 
 void temporal_resolve_pass::prepare(pass_context& context) {
     auto& history = *context.history;
-    auto& targets = context.targets;
-    ensure_shared(context);
+    const auto inputs = ensure_shared(context);
     visibility_lit_ = current_visibility_lit(context);
     auto& scratch = history.scratch();
-    const bool outline = lifts_outline(context);
-    if (!outline)
+    if (!lifts_outline(context))
         scratch.release_sets(outline_set);
-    if (!counts_resolve(context.frame))
-        release_replay(scratch, count_programs);
-    if (!shows_resolve(context.frame))
-        release_replay(scratch, debug_programs);
-    const scene_inputs inputs{outline ? targets.attachment(ping_a) : targets.texture(color),
-                              outline ? targets.attachment(ping_b) : scratch.image(opaque_image),
-                              targets.texture(depth_color), targets.texture(motion), visibility_};
-    const bool fine = resolves_fine(context);
-    // One Fine program serves every certificate, because a certified one could round the stored detail differently.
-    evaluation_ = evaluate(context, inputs, !fine && visibility_lit_ && history.visibility().fully_lit);
-    if (fine) {
-        fine_.bind(context, evaluation_.bindings());
+    for (const auto& again : replays)
+        if (!again.runs(context.frame))
+            release_replay(scratch, again);
+    // The reserved Fine draws already bind this frame.
+    if (resolves_fine(context))
         return;
-    }
+    evaluation_ = evaluate(context, inputs, visibility_lit_ && history.visibility().fully_lit);
     if (context.frame.temporal_resolve.entry == KHAOZ_RENDER_TEMPORAL_ENTRY_SPLIT) {
         scratch.release_sets(resolve_set);
         scratch.release_sets(depth_store_set);
@@ -273,17 +282,24 @@ void temporal_resolve_pass::prepare_fused(pass_context& context, const scene_inp
                                                   binding{clamp_.borrow().id()}, uniforms_.depth_store.binding()})}};
 }
 
-temporal_draw temporal_resolve_pass::replay(pass_context& context, const replay_programs& programs,
-                                            const gfx::pipeline_desc& description, std::size_t detail_slot) const {
+temporal_draw temporal_resolve_pass::replay(pass_context& context, const resolve_replay& again) const {
     const bool fine = resolves_fine(context);
-    const auto program = fine ? programs.fine : programs.display;
+    const auto program = fine ? again.fine : again.display;
+    auto& scratch = context.history->scratch();
     temporal_draw draw;
-    draw.pipeline = &context.pipeline({program, fine ? std::string_view{} : evaluation_.variant()}, description);
-    draw.sets[0] = context.history->scratch().resource_set(program, draw.pipeline->layout(0), evaluation_.bindings(),
-                                                           context.history->write_index());
+    draw.pipeline =
+        &context.pipeline({program, fine ? std::string_view{} : evaluation_.variant()},
+                          again.shows_view ? post_pipeline(context.host_outputs) : fullscreen_pipeline(count_colors));
+    draw.sets[0] =
+        scratch.resource_set(program, draw.pipeline->layout(0), evaluation_.bindings(), context.history->write_index());
+    uint32_t slot = 1;
+    if (again.shows_view) {
+        draw.sets.at(slot) = scratch.resource_set(debug_mode_set, draw.pipeline->layout(slot),
+                                                  std::array{uniforms_.debug_mode.binding()});
+        ++slot;
+    }
     if (fine)
-        draw.sets.at(detail_slot) =
-            temporal_fine_route::read_set(context, program, draw.pipeline->layout(static_cast<uint32_t>(detail_slot)));
+        draw.sets.at(slot) = temporal_fine_route::read_set(context, program, draw.pipeline->layout(slot));
     return draw;
 }
 

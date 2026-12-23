@@ -6,7 +6,7 @@
 namespace khaoz::render {
 namespace {
 
-constexpr gfx::texture_desc grid{32, 18, gfx::pixel_format::rgba8_unorm,
+constexpr gfx::texture_desc grid{32, 18, count_grid_format,
                                  gfx::texture_usage::render_target | gfx::texture_usage::sampled};
 constexpr gfx::texture_desc staged_grid{grid.width, grid.height, grid.format, gfx::texture_usage::staging};
 
@@ -27,8 +27,7 @@ void temporal_count_probe::prepare(pass_context& context) {
         staging_ = gpu.create_texture(staged_grid);
         target_ = gpu.create_framebuffer(std::array{grid_.borrow()});
     }
-    const auto colors = color_attachments(std::array{grid.format});
-    draw_ = resolve_.replay(context, count_programs, fullscreen_pipeline(colors), 1);
+    draw_ = resolve_.replay(context, count_replay);
     draw_.target = target_.borrow();
 }
 

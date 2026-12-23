@@ -11,9 +11,7 @@ pass_access temporal_debug_view::access(const pass_context& context) const {
 }
 
 void temporal_debug_view::prepare(pass_context& context) {
-    draw_ = resolve_.replay(context, debug_programs, post_pipeline(context.host_outputs), 2);
-    draw_.sets[1] = context.targets.resource_set("temporal.debug.mode", draw_.pipeline->layout(1),
-                                                 std::array{uniforms_.debug_mode.binding()});
+    draw_ = resolve_.replay(context, debug_replay);
     draw_.target = context.host_target;
 }
 

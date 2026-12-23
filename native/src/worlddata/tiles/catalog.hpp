@@ -32,9 +32,6 @@ struct catalog_steep {
     std::optional<float> from_degrees, to_degrees;
 };
 
-// NOLINTNEXTLINE(performance-enum-size): collision refusals retain the caller's full TileCollisionKind value.
-enum class collision_kind : std::int32_t { none, solid, wall, wall_corner, diagonal };
-
 struct catalog_material {
     std::uint16_t key = 0;
     manifest_text source_name;

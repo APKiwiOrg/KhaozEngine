@@ -322,12 +322,9 @@ class NativeCiTests(unittest.TestCase):
                             CHECK_RESULTS(results("ctest", invalid), suite, domains, native)
 
             headless = CTEST_NAMES + [abi, render_abi, render_cpu]
-            macos_cases = [
-                "render.Metal.Assets",
-                "render.Metal.Gfx",
-                "gpu.Metal.MetalFramebufferDescriptionMatchesPipelineCompatibility",
-                "gpu.Metal.MetalFramebufferDescriptionRefusesInvalidInputs",
-            ]
+            metal_cases = ["gpu.Metal.Readback", "gpu.Metal.Draw"]
+            (declaration.parent / "gpu-metal.txt").write_text("\n".join(metal_cases) + "\n", encoding="utf-8")
+            macos_cases = ["render.Metal.Assets", "render.Metal.Gfx", *metal_cases]
             full_macos = headless + macos_cases
             self.assertEqual(CHECK_RESULTS(results("ctest", full_macos), "ctest", "gpu;render", native,
                                            rid="osx-arm64"), len(full_macos))
@@ -344,6 +341,29 @@ class NativeCiTests(unittest.TestCase):
         registered = set(re.findall(r"khaoz_add_doctest\((render\.[\w.]+)", registration))
         abi, driver = REQUIRED_TEST_GATE["ctest_groups"]("render", native)
         self.assertEqual(registered, abi | driver | REQUIRED_TEST_GATE["METAL_RENDER_TESTS"])
+
+    @staticmethod
+    def registered_gpu_cases(text):
+        def expanded(loop):
+            variable, cases, body = loop.groups()
+            return "\n".join(body.replace(f"${{{variable}}}", case) for case in cases.split())
+
+        text = re.sub(r"function\(add_gpu_suite .*?endfunction\(\)", "", text, flags=re.DOTALL)
+        text = re.sub(r"foreach\((\w+)\s+(?:IN ITEMS\s+)?([^)]*)\)(.*?)endforeach\(\)", expanded, text, flags=re.DOTALL)
+        # A form this does not expand keeps its ${} and so matches no list.
+        names = set(re.findall(r'(?:khaoz_add_doctest\(|add_gpu_case\(|add_test\(\s*NAME\s)\s*"?(gpu\.[^\s")]+)', text))
+        for group, cases in re.findall(r"add_gpu_suite\((\w+)\s+([^)]*)\)", text):
+            names.update(f"gpu.{group}.{case}" for case in cases.split())
+        return names
+
+    def test_every_registered_gpu_case_is_required(self):
+        native = SCRIPTS.parent
+        registered = set().union(*(self.registered_gpu_cases((native / path).read_text(encoding="utf-8"))
+                                   for path in ("src/gpu/CMakeLists.txt", "src/platform/tests/CMakeLists.txt")))
+        abi, driver = REQUIRED_TEST_GATE["ctest_groups"]("gpu", native)
+        metal = REQUIRED_TEST_GATE["domain_ctest_names"]("gpu-metal", native)
+        cocoa = {name for name in REQUIRED_TEST_GATE["COCOA_TESTS"] if name.startswith("gpu.")}
+        self.assertEqual(registered, abi | driver | metal | cocoa)
 
     def test_sanitized_driver_step_keeps_leaks_on_and_requires_every_driver_case(self):
         gpu_cases = [line for line in (SCRIPTS.parent / "ci/required-ctest/gpu.txt").read_text().splitlines()

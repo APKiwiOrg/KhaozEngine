@@ -7,6 +7,7 @@ import re
 import runpy
 
 from packed_gpu_assets import contained_file, read_json, require, sha256
+import packed_gpu_window
 from packed_gpu_window import PROFILES, check_window_host
 
 WSI_CHECK = runpy.run_path(str(Path(__file__).resolve().parents[1] / "native/probes/window-system/compare_receipts.py"))
@@ -17,7 +18,7 @@ INVALID = (KeyError, ValueError, TypeError, OSError, IndexError, AttributeError)
 
 def window_pair(profile, expected, managed, cpp):
     kind = PROFILES[profile].kind
-    problems = WSI_CHECK["compare"](managed, cpp, profile, kind, kind == "Win32", expected)
+    problems = WSI_CHECK["compare"](managed, cpp, profile, kind, kind == "Win32", expected, packed_gpu_window.STOCK_HOST)
     require(not problems, "WINDOW_PAIR")
     return dict(device=cpp["deviceUuid"], driver={key: cpp[key] for key in
                 ("driverId", "driverUuid", "driverVersion", "apiVersion", "graphicsQueue", "presentQueue")},
@@ -224,7 +225,7 @@ def physical_vulkan(name, receipt, libraries):
             and not list(WSI_CHECK["check_features"](receipt, kind))
             and all(WSI_CHECK["digest"](receipt[key], 32) for key in ("deviceUuid", "driverUuid"))
             and receipt["driverId"] not in (10, 13) and receipt["driverVersion"] > 0, "PHYSICAL_WSI")
-    check_window_host(receipt, "silk", provider)
+    check_window_host(receipt, packed_gpu_window.STOCK_HOST, provider)
     return dict(platform=rid, provider=provider, outcome="passed", tier="physical sync", device=None, driver=None,
                 gap="Private hardware identifiers withheld. Manual DPI and monitor changes are separate observations.")
 
@@ -275,7 +276,7 @@ class Physical:
                 receipt = read_json(path)
                 if name in COCOA:
                     result = cocoa(name, receipt, identity["libraries"]["osx-arm64"], identity["source"]["commit"],
-                                   "silk")
+                                   packed_gpu_window.STOCK_HOST)
                 else:
                     result = physical_vulkan(name, receipt, identity["libraries"])
                 results[name] = dict(result, receipt_sha256=digest)

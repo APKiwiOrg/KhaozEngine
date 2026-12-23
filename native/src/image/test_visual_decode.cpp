@@ -1,4 +1,5 @@
 #include "khaoz/khaoz_image.h"
+#include "test_player_jpeg.hpp"
 #include "visual_decode.hpp"
 #include "visual_decode_memory.hpp"
 
@@ -6,6 +7,7 @@
 #include <cstdint>
 #include <doctest/doctest.h>
 #include <limits>
+#include <vector>
 
 TEST_SUITE_BEGIN("image");
 
@@ -138,6 +140,21 @@ TEST_CASE("Visual decode keeps caller bytes when dimensions or capacity do not m
             KHAOZ_OK);
     const std::array<uint8_t, 8> expected{11, 22, 33, 44, 9, 9, 9, 9};
     CHECK(output == expected);
+}
+
+TEST_CASE("Visual decode gives a player JPEG the same pixels on every runtime") {
+    auto limits = unrestricted();
+    limits.expected_width = 43;
+    limits.expected_height = 27;
+    auto info = result_record();
+    std::vector<uint8_t> rgba(size_t{43} * 27 * 4);
+    REQUIRE(khaoz_image_visual_decode(khaoz::image::test::player_jpeg.data(), khaoz::image::test::player_jpeg.size(),
+                                      &limits, rgba.data(), rgba.size(), &info) == KHAOZ_OK);
+    uint64_t fnv1a = 0xcbf29ce484222325;
+    for (const uint8_t byte : rgba) {
+        fnv1a = (fnv1a ^ byte) * 0x100000001b3;
+    }
+    CHECK(fnv1a == 0x273d74c7f50b92dd);
 }
 
 TEST_CASE("Visual decode accounts for caller output alongside native memory") {

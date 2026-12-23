@@ -7,6 +7,7 @@ using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Metal.Internal.Cpp;
 using KhaozEngine.Gpu.Qualification;
 using KhaozEngine.Probes.MetalWindow;
+using KhaozEngine.Probes.WindowSystem;
 using KhaozEngine.Windowing;
 
 namespace KhaozEngine.Smoke.GpuStartup;
@@ -39,6 +40,11 @@ internal static class PackedWindowProgram
         PackedWindowsVulkan? windows = null;
         try
         {
+            var opened = new WindowRoute(PlatformWindow.Host(window), PlatformWindow.Route(window));
+            (evidence.WindowHost, evidence.WindowRoute) = opened;
+            var requested = WindowRoute.RequestedHost(Environment.GetEnvironmentVariable("KE_WINDOW_PROVIDER"));
+            if (!opened.Serves(requested, candidate: true))
+                throw new InvalidOperationException($"The window opened on the {opened.Host} host by {opened.Route}.");
             evidence.Session = PackedWindowSession.Read(window);
             if (OperatingSystem.IsWindows())
             {
@@ -66,7 +72,7 @@ internal static class PackedWindowProgram
             catch (Exception error) { evidence.Failure ??= RecordFailure(error); }
             try
             {
-                if (OperatingSystem.IsMacOS()) CocoaOwnerClose.Finish(window, window.SilkWindow.DoEvents);
+                if (OperatingSystem.IsMacOS()) CocoaOwnerClose.Finish(window, window.ServiceWindow);
                 else window.Dispose();
             }
             catch (Exception error) { evidence.CloseFailure = RecordFailure(error); }
@@ -93,6 +99,8 @@ internal sealed class PackedWindowEvidence(bool cocoa)
     public string Mode => "framework-dependent-jit";
     public string DisplayedPresentation => cocoa ? "pending-physical-witness"
         : Frames.Count == 2 ? "queue-accepted" : "unverified";
+    public string? WindowHost { get; set; }
+    public string? WindowRoute { get; set; }
     public PackedWindowSession? Session { get; set; }
     public PackedLinuxVulkan? LinuxVulkan { get; set; }
     public int? MetalAppleFamily { get; set; }

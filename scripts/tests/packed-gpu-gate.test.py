@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 import hashlib
+import importlib
 import json
 from pathlib import Path
 import runpy
@@ -9,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -17,16 +19,19 @@ sys.path[:0] = [str(SCRIPTS), str(SCRIPTS.parent / "native/probes/window-system"
 from packed_gpu_gate import collect, required_rows
 from packed_gpu_gate_campaign import Campaign, KIT
 from packed_gpu_refusals import refusal
-from packed_gpu_gate_distribution import cell, showcase
-from packed_gpu_gate_cells import cells, player, probes, write
+from packed_gpu_gate_distribution import cell, showcase, vulkan_pair
+from packed_gpu_gate_cells import cells, opened, player, probes, write
 from packed_gpu_assets import CellRefusal, LIBRARIES, read_json, sha256
 from packed_gpu_gate_cocoa import callback, observation
 from packed_gpu_gate_physical import COCOA, Physical, cocoa_captures
 from packed_gpu_gate_suites import portability, vulkan
+import packed_gpu_window
 from native_stage import abi_version
-from test_compare_receipts import receipt as vulkan_receipt
+from test_compare_receipts import on_profile, receipt as vulkan_receipt, run_record
 from vulkan_suite_lifecycle import EXPECTED_VALIDATION_ERROR
 
+PROBE = importlib.import_module("run-managed")
+STOCK_AND_OTHER = (("silk", "sdl"), ("sdl", "silk"))
 SOURCE = dict(commit="a" * 40, tree="b" * 40, native_inputs="c" * 40)
 PACKAGE = dict(id="KhaozEngine.Native", version="1.0.0", sha256="d" * 64)
 IMAGE = dict(sha256="e" * 64, abi=1, rid="osx-arm64")
@@ -48,6 +53,9 @@ class ReceiptTests(unittest.TestCase):
         self.runs = deepcopy(self.campaign.runs)
         self.identity = dict(source=SOURCE, package=PACKAGE, libraries={"osx-arm64": IMAGE}, manifest_sha256="f" * 64)
         self.physical = dict(source=SOURCE, package=PACKAGE, observations={})
+        self.record_captures()
+
+    def record_captures(self):
         for scenario in ("retina-resize", "in-flight-close"):
             for provider in ("cpp", "managed"):
                 self.record(provider, scenario, observation(scenario, IMAGE, provider))
@@ -524,12 +532,17 @@ class ReceiptTests(unittest.TestCase):
         self.assertEqual("sync", next(r.tier for r in self.rows if r.key == "product/vulkan"))
 
     def test_showcase_replays_presentation_and_checks_the_entire_raw_receipt(self):
+        for stock, other in STOCK_AND_OTHER:
+            with self.subTest(stock=stock), patch.object(packed_gpu_window, "STOCK_HOST", stock):
+                self.replay_showcase(self.root / stock, other)
+
+    def replay_showcase(self, root, other):
+        root.mkdir()
         for name in ("native.nupkg", "khaoz_native.dll", "inventory.json"):
-            (self.root / name).write_bytes(name.encode())
-        write(self.root / "manifest.json", dict(inventory_sha256=sha256(self.root / "inventory.json")))
-        identity, receipt = player(self, self.root, self.root, self.root / "khaoz_native.dll",
-                                   "native.nupkg", "25.0.0", 29, SOURCE)
-        root = self.root
+            (root / name).write_bytes(name.encode())
+        write(root / "manifest.json", dict(inventory_sha256=sha256(root / "inventory.json")))
+        identity, receipt = player(self, root, root, root / "khaoz_native.dll", "native.nupkg", "25.0.0", 29, SOURCE)
+
         class Local:
             def get(self, route, name):
                 return root / name
@@ -541,7 +554,7 @@ class ReceiptTests(unittest.TestCase):
                 if change == "fault":
                     report["captures"][0]["observed"]["driverResult"] = -4
                 elif change == "host":
-                    report.update(windowHost="sdl", windowRoute="platform-window")
+                    report.update(opened(other))
                 else:
                     report["worldFrames"] += 1
                 write(receipt, report)
@@ -554,7 +567,7 @@ class ReceiptTests(unittest.TestCase):
         fixture = kit["WindowReceiptTests"]()
         fixture.setUp()
         self.addCleanup(fixture.doCleanups)
-        report, (_, session, images, version, abi, _, digest, log) = fixture.fixture("cocoa")
+        report, (_, session, images, version, abi, _, digest, log, _) = fixture.fixture("cocoa")
         row = next(r for r in self.rows if r.key == "desktop-packed/window/cocoa")
         folder = self.root / "cocoa/evidence"
         folder.mkdir(parents=True)
@@ -566,6 +579,15 @@ class ReceiptTests(unittest.TestCase):
                              ("cell", dict(profile="cocoa", rid="osx-arm64", mode="jit", exit=0))):
             (folder / f"{file}.json").write_text(json.dumps(record))
         self.assertEqual(report["started"]["adapter"]["name"], cell(row, self.root, manifest, identity)["device"])
+        for stock, other in STOCK_AND_OTHER:
+            with self.subTest(stock=stock), patch.object(packed_gpu_window, "STOCK_HOST", stock):
+                write(folder / "window.json", fixture.fixture("cocoa", stock)[0])
+                cell(row, self.root, manifest, identity)
+                write(folder / "window.json", fixture.fixture("cocoa", other)[0])
+                with self.assertRaises(CellRefusal) as caught:
+                    cell(row, self.root, manifest, identity)
+                self.assertEqual("WINDOW_HOST", caught.exception.reason)
+        write(folder / "window.json", report)
         identity["libraries"]["osx-arm64"]["sha256"] = "b" * 64
         with self.assertRaises(CellRefusal) as caught:
             cell(row, self.root, manifest, identity)
@@ -620,7 +642,41 @@ class ReceiptTests(unittest.TestCase):
                 self.record("managed", "retina-resize", changed)
                 self.refused(key, reason)
 
-    def test_gate_three_takes_physical_receipts_from_the_silk_host_only(self):
+    def test_a_window_pair_comes_from_the_files_the_probe_gave_the_stock_host(self):
+        profile = "linux-arm64-x11"
+        rows = {(host, provider): on_profile(vulkan_receipt(provider, host), profile, "X11")
+                for host, _ in STOCK_AND_OTHER for provider in ("managed", "cpp")}
+        expected = run_record(rows["silk", "cpp"])
+        stage = expected["stage"]
+        rid = stage["rid"]
+        producer = dict(stage["producer"], branch="feature/offline",
+                        rid_artifacts={rid: stage["producer"]["rid_artifacts"]["khaoz-native-stage-" + rid]})
+        identity = dict(source=stage["consumer_source"], producer=producer,
+                        libraries={rid: {key: stage[key] for key in ("sha256", "abi", "rid")}})
+        row = next(row for row in self.rows if row.route == "vulkan-window-system-probe" and row.name == profile)
+
+        def smoke(command, env, **unused):
+            host = {"silk": "silk", "native": "sdl"}[env["KE_WINDOW_PROVIDER"]]
+            write(Path(command[-1]), rows[host, command[2]])
+            return SimpleNamespace(returncode=0)
+
+        for stock, other in STOCK_AND_OTHER:
+            with self.subTest(stock=stock), patch.object(packed_gpu_window, "STOCK_HOST", stock):
+                folder = self.root / stock
+                write(folder / f"profile-{profile}-expected.json", expected)
+                write(folder / "profile-stage.json", stage)
+                with patch.object(PROBE.subprocess, "run", smoke):
+                    for host, provider in rows:
+                        PROBE.run_provider("smoke.dll", folder, profile, "X11", host, provider, {})
+                self.assertEqual(["managed", "cpp"], vulkan_pair(row, folder, identity)["providers"])
+                for provider in ("managed", "cpp"):
+                    shutil.copyfile(folder / f"profile-{profile}-{other}-{provider}.json",
+                                    folder / f"profile-{profile}-{provider}.json")
+                with self.assertRaises(CellRefusal) as caught:
+                    vulkan_pair(row, folder, identity)
+                self.assertEqual("WINDOW_PAIR", caught.exception.reason)
+
+    def test_gate_three_takes_physical_receipts_from_the_stock_host_only(self):
         windows = self.identity["libraries"]["win-x64"] = dict(sha256="7" * 64, abi=1, rid="win-x64")
 
         def cocoa(provider, host):
@@ -632,22 +688,30 @@ class ReceiptTests(unittest.TestCase):
             return dict(row, windowKind="Win32", driverId=4, frames=[], loadedNative=windows, abi=windows["abi"],
                         deviceLoss=None, cleanupError=None)
 
-        for scenario, receipt in (("retina-resize", cocoa), ("win-x64-Win32", vulkan)):
-            for provider in ("cpp", "managed"):
-                control = receipt(provider, "silk")
-                for case, reason, change in (
-                        ("no host", "WINDOW_HOST", lambda r: r.pop("windowHost")),
-                        ("other host", "WINDOW_HOST", lambda r: r.update(receipt(provider, "sdl"))),
-                        ("no route", "WINDOW_ROUTE", lambda r: r.pop("windowRoute")),
-                        ("other route", "WINDOW_ROUTE", lambda r: r.update(windowRoute="platform-window"))):
-                    with self.subTest(scenario=scenario, provider=provider, case=case):
-                        self.record(provider, scenario, control)
-                        self.passed()
-                        changed = deepcopy(control)
-                        change(changed)
-                        self.record(provider, scenario, changed)
-                        self.refused(f"physical/{provider}-{scenario}", reason)
-                self.record(provider, scenario, control)
+        def check(scenario, receipt, provider, stock, other):
+            control = receipt(provider, stock)
+            wrong_route, = {"borrowed-handles", "platform-window"} - {control["windowRoute"]}
+            for case, reason, change in (
+                    ("no host", "WINDOW_HOST", lambda r: r.pop("windowHost")),
+                    ("other host", "WINDOW_HOST", lambda r: r.update(receipt(provider, other))),
+                    ("no route", "WINDOW_ROUTE", lambda r: r.pop("windowRoute")),
+                    ("other route", "WINDOW_ROUTE", lambda r: r.update(windowRoute=wrong_route))):
+                with self.subTest(stock=stock, scenario=scenario, provider=provider, case=case):
+                    self.record(provider, scenario, control)
+                    self.passed()
+                    changed = deepcopy(control)
+                    change(changed)
+                    self.record(provider, scenario, changed)
+                    self.refused(f"physical/{provider}-{scenario}", reason)
+            self.record(provider, scenario, control)
+
+        for stock, other in STOCK_AND_OTHER:
+            with patch.object(packed_gpu_window, "STOCK_HOST", stock):
+                self.physical["observations"].clear()
+                self.record_captures()
+                for scenario, receipt in (("retina-resize", cocoa), ("win-x64-Win32", vulkan)):
+                    for provider in ("cpp", "managed"):
+                        check(scenario, receipt, provider, stock, other)
 
     def captures(self, image, change=lambda name, receipt: None):
         folder = self.root / "captures"

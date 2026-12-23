@@ -18,9 +18,7 @@ from gpu_suite_stage import check_qualification
 from native_host_stage import host_rid
 from native_source import source_identity
 from native_stage import LIBRARIES, abi_version
-
-
-WINDOW_PROVIDERS = {"silk": "silk", "sdl": "native"}
+from packed_gpu_window import WINDOW_HOSTS, host_suffix
 
 
 def hash_file(path):
@@ -28,12 +26,13 @@ def hash_file(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def run_provider(binary, root, suffix, kind, host, provider, provenance):
-    path = root / f"profile-{suffix}-{provider}.json"
-    log = root / f"profile-{suffix}-{provider}-app.txt"
+def run_provider(binary, root, profile, kind, host, provider, provenance):
+    name = f"profile-{profile}{host_suffix(host)}-{provider}"
+    path = root / f"{name}.json"
+    log = root / f"{name}-app.txt"
     path.unlink(missing_ok=True)
     env = dict(os.environ, KE_GRAPHICS_BACKEND="vulkan-native", KE_VULKAN_VALIDATION="sync",
-               KE_WINDOW_PROVIDER=WINDOW_PROVIDERS[host], KE_VULKAN_PIPELINE_CACHE="off", KE_VULKAN_SPIRV_CACHE="off")
+               KE_WINDOW_PROVIDER=WINDOW_HOSTS[host], KE_VULKAN_PIPELINE_CACHE="off", KE_VULKAN_SPIRV_CACHE="off")
     for key in ("KE_MAX_FRAMES", "KE_VULKAN_DEVICE", "KE_VULKAN_ACQUIRE", "KE_WINDOW_MONITOR"):
         env.pop(key, None)
     command = ["dotnet", str(binary), provider, kind, str(path)]
@@ -113,8 +112,7 @@ def main():
     (root / f"profile-{args.profile}-expected.json").write_text(json.dumps(expected, indent=2) + "\n", encoding="utf-8")
 
     def run(host, provider):
-        suffix = args.profile if host == "silk" else f"{args.profile}-{host}"
-        return run_provider(binary, root, suffix, args.kind, host, provider, provenance)
+        return run_provider(binary, root, args.profile, args.kind, host, provider, provenance)
 
     results = qualify(run, args.profile, args.kind, expected)
     for host, failures in results.items():

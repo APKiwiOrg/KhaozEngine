@@ -143,13 +143,13 @@ public sealed partial class AppWindowDisposalTests
             case "state-exit-first-system-borderless":
                 RestoreCompositorBounds(id, 70, 50, 320, 240);
                 window.ApplyDisplay(window.CurrentDisplay with { FrameCapHz = 30 });
-                SystemFullscreen(id, 1);
+                EnterSystemFullscreen(id);
                 window.ServiceWindow();
                 Assert.Equal(WindowMode.ExclusiveFullscreen, window.WindowMode);
                 if (scenario == "state-exit-first-system") window.WindowMode = WindowMode.Windowed;
                 else
                 {
-                    SystemFullscreen(id, 0);
+                    LeaveSystemFullscreen(id);
                     window.ServiceWindow();
                 }
                 Assert.Equal(WindowMode.Windowed, window.WindowMode);

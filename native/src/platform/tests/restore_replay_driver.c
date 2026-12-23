@@ -207,15 +207,15 @@ KHAOZ_API int KHAOZ_CALL ke_platform_fixture_answer_requests(SDL_WindowID id) {
 KHAOZ_API void KHAOZ_CALL ke_platform_fixture_report_exit_first(void) {
     SDL_VideoDevice* device = SDL_GetVideoDevice();
     device->SetWindowFullscreen = request_fullscreen;
-    device->device_caps |= VIDEO_DEVICE_CAPS_SENDS_FULLSCREEN_DIMENSIONS;
+    device->device_caps |= (Uint32)VIDEO_DEVICE_CAPS_SENDS_FULLSCREEN_DIMENSIONS;
 }
 
-KHAOZ_API void KHAOZ_CALL ke_platform_fixture_system_fullscreen(SDL_WindowID id, int entering) {
-    SDL_Window* window = SDL_GetWindowFromID(id);
-    if (entering != 0)
-        enter_fullscreen(window);
-    else
-        leave_fullscreen(window);
+KHAOZ_API void KHAOZ_CALL ke_platform_fixture_enter_system_fullscreen(SDL_WindowID id) {
+    enter_fullscreen(SDL_GetWindowFromID(id));
+}
+
+KHAOZ_API void KHAOZ_CALL ke_platform_fixture_leave_system_fullscreen(SDL_WindowID id) {
+    leave_fullscreen(SDL_GetWindowFromID(id));
 }
 
 KHAOZ_API int KHAOZ_CALL ke_platform_fixture_focused(SDL_WindowID id) {

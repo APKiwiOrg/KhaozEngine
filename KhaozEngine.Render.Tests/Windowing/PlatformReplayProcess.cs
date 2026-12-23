@@ -300,8 +300,11 @@ internal static class PlatformReplayProcess
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_report_exit_first", CallingConvention = CallingConvention.Cdecl)]
     internal static extern void ReportExitFirst();
 
-    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_system_fullscreen", CallingConvention = CallingConvention.Cdecl)]
-    internal static extern void SystemFullscreen(uint window, int entering);
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_enter_system_fullscreen", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void EnterSystemFullscreen(uint window);
+
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_leave_system_fullscreen", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void LeaveSystemFullscreen(uint window);
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_fullscreen", CallingConvention = CallingConvention.Cdecl)]
     static extern int SetFullscreen(uint window, int fullscreen);

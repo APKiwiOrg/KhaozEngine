@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.Metal.Internal;
 using KhaozEngine.Primitives;
 using Xunit;
 
@@ -207,13 +206,13 @@ namespace KhaozEngine.Tests.Gpu
 
         static IGpuShaderSet CreateGraphicsShaders(IGpuDevice device, GpuShaderProgram program)
         {
-            if (!OperatingSystem.IsMacOS() || device is not MetalGpuDevice metal)
+            if (!OperatingSystem.IsMacOS() || device.Backend != GpuBackendKind.MetalNative)
                 return device.Factory.CreateShaders(program);
 
             IGpuShaderSet? pair = null;
             try
             {
-                var observed = MetalLibraryCompileObservation.Capture(metal.Handle.Handle,
+                var observed = MetalLibraryCompileObservation.Capture(device,
                     () => pair = device.Factory.CreateShaders(program));
                 var expected = new Dictionary<string, bool>(StringComparer.Ordinal)
                 {

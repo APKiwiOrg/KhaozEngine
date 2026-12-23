@@ -438,45 +438,12 @@ namespace KhaozEngine.Gpu
             GpuBackendKind.Direct3D11Native,
         };
 
-        // Machine capability does not change while the process runs, and the Vulkan probe is genuinely
-        // expensive (it loads the loader, creates an instance, and enumerates physical devices). A settings
-        // screen may ask every frame, so each answer is computed at most once per answerer.
-        //
-        // THE ANSWERER IS STORED WITH THE ANSWER, and that is the whole of issue 472. An entry is only trusted
-        // while the provider that produced it is still the registered one, so a stale answer cannot outlive the
-        // provider that gave it however the two interleave. Storing the bool alone did not survive a probe that
-        // finished LATE: Register invalidates by removing the entry, so a thread already inside P1's probe when
-        // Register(P2) landed wrote P1's answer back afterwards, under P2's registration, where nothing would
-        // ever drop it again.
+        // A probe can open a whole device, so each answer is kept. The answerer is kept with it, because a probe that
+        // finishes after Register replaced its provider must not answer for the new one.
         static readonly ConcurrentDictionary<GpuBackendKind, (IGpuBackendProvider Answerer, bool Supported)>
             _supportCache = new();
 
-        /// <summary>
-        /// Whether this machine can actually run the given backend, as a FUNCTIONAL probe rather than a guess:
-        /// the backend's registered <see cref="IGpuBackendProvider"/> loads its own loader library, creates an
-        /// instance, and enumerates devices (for Vulkan that includes checking the required surface extensions).
-        /// An answer is cached against the PROVIDER that gave it, so it lasts the process lifetime for as long
-        /// as that provider stays registered and is re-probed once
-        /// <see cref="GpuBackendProviders.Register"/> puts a different one in its place, whether that call
-        /// happens before, during or after the probe it displaces.
-        /// <para>
-        /// With no provider registered the answer is false and is NOT cached, so a later registration still gets
-        /// to answer for real. That false is for a settings screen only: it is not why a device creation fails,
-        /// since the creation path asks the registry FIRST and throws
-        /// (<see cref="GpuBackendProviders.Require"/>), which is what keeps a forgotten registration from reading
-        /// as an incapable machine and falling back to a different backend (decision I2).
-        /// </para>
-        /// <para>
-        /// Always false for a RETIRED member, which has no implementation to probe. Never throws: a probe that
-        /// blows up is reported as unsupported.
-        /// </para>
-        /// <para>
-        /// A true answer is NECESSARY but not SUFFICIENT. A broken or partial driver can pass this and still
-        /// fail at device creation, which is why <c>GpuDeviceContext.CreateForWindow</c> pairs the probe with a
-        /// try/catch fallback rather than trusting it alone. Use this to decide what to OFFER in a settings UI;
-        /// use the fallback to survive what actually happens.
-        /// </para>
-        /// </summary>
+        /// <summary>Whether the backend's registered provider can open a device here. The first call may open and close a whole device, so ask before the frame loop. A yes doesn't promise that the device can present.</summary>
         public static bool IsBackendSupported(GpuBackendKind backend)
             => !IsRetired(backend) && ProviderSupport(backend);
 
@@ -525,15 +492,7 @@ namespace KhaozEngine.Gpu
         internal static void InvalidateSupportCache(GpuBackendKind backend)
             => _supportCache.TryRemove(backend, out _);
 
-        /// <summary>
-        /// Every backend this machine can actually run a windowed device on, in a stable order: MetalNative,
-        /// VulkanNative, Direct3D11Native. A kind appears only where its provider is registered, and a RETIRED
-        /// member never appears at all, so a settings screen cannot offer the player a backend that was removed.
-        /// This is the list a game's graphics settings screen must offer: presenting
-        /// a backend that is not on it hands the player a choice that cannot start, which is precisely the
-        /// lock-out the fallback exists to catch after the fact. Probed via <see cref="IsBackendSupported"/>, so
-        /// the first call pays the probe cost and later ones are cached.
-        /// </summary>
+        /// <summary>The registered backends <see cref="IsBackendSupported"/> accepts, in a fixed order, for a graphics settings screen. A normal Windows start registers Vulkan only.</summary>
         public static IReadOnlyList<GpuBackendKind> SupportedBackends()
         {
             var supported = new List<GpuBackendKind>(_windowCandidates.Length);

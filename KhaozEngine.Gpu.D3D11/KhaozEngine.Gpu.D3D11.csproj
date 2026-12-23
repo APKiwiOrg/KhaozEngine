@@ -20,7 +20,7 @@
          Vortice's SamplerDescription does not have the native layout (issue #1192). Same flag KhaozEngine.Gpu,
          Render2D and Render3D already carry. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <Description>Direct3D 11 backend for KhaozEngine.Gpu and the default Windows backend. Uses the HLSL and binding layout from compiled shader bundles and compiles HLSL to DXBC through FXC.</Description>
+    <Description>Direct3D 11 backend for KhaozEngine.Gpu, selectable on Windows. Uses the HLSL and binding layout from compiled shader bundles and compiles HLSL to DXBC through FXC.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
   <ItemGroup>

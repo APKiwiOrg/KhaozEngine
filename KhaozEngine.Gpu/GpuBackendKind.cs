@@ -89,33 +89,7 @@ namespace KhaozEngine.Gpu
         /// <summary>Vulkan through <c>KhaozEngine.Gpu.Vulkan</c>, the default on every system except macOS and selectable by <c>KE_GRAPHICS_BACKEND=vulkan-native</c>.</summary>
         VulkanNative = 5,
 
-        /// <summary>
-        /// Apple Metal through the engine's OWN native backend (<c>KhaozEngine.Gpu.Metal</c>) rather than through
-        /// Veldrid. Selected by name (<c>KE_GRAPHICS_BACKEND=metal-native</c>, or the shorter <c>mtl-native</c>)
-        /// and created by the <see cref="IGpuBackendProvider"/> that package registers, never by this one, for the
-        /// same attribution reason its two siblings are separate members: a session log, a telemetry header and a
-        /// frame time have to name the implementation that actually ran. It renders the SAME images as
-        /// <see cref="Metal"/>, and from <c>17.41.0</c> it OWNS the <c>metal-native</c> golden family, promoted
-        /// out of the incumbent's for the reason and in the way <see cref="Direct3D11Native"/> was.
-        /// <para>
-        /// Two things about this member differ from both siblings, and both are consequences of WHICH backend it
-        /// is a second implementation of. The <c>metal-native</c> family it owns is a byte-identical copy
-        /// of <c>metal</c>, the FLEET's cross-backend reference that every other leg's references are read
-        /// against, so it INHERITS that standing rather than competing with it and a disagreement here is a fleet
-        /// event rather than a leg event (decision M-I3 of
-        /// <c>docs/design/METAL-NATIVE-BACKEND-DESIGN-2026-08-09.md</c>, whose guest ruling row 2 of the Veldrid
-        /// removal superseded while keeping its bytes).
-        /// </para>
-        /// <para>
-        /// And the flip changed the macOS default, which is not a player population but the fleet's
-        /// DEVELOPMENT platform: every windowed playtest, every capture, every editor session and every local
-        /// golden bake on a Mac has run on this backend since 17.40.0. A local bake was the one visible cost,
-        /// and it lasted one release: a guest of a family may not overwrite it, so baking on a Mac meant naming
-        /// <c>KE_GRAPHICS_BACKEND=metal</c> until <c>17.41.0</c> gave this member the <c>metal-native</c> family
-        /// of its own. The flip was taken by decision on 2026-08-22 ahead of the rollout
-        /// gate that is still open, which is named in the dated addendum to section 17 of that document.
-        /// </para>
-        /// </summary>
+        /// <summary>Metal through <c>KhaozEngine.Gpu.Metal</c>, the default on macOS and selectable by <c>KE_GRAPHICS_BACKEND=metal-native</c>.</summary>
         MetalNative = 6,
     }
 

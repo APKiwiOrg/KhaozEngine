@@ -3,8 +3,10 @@ using System.IO;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.D3D11;
 using KhaozEngine.Gpu.D3D11.Internal;
+using KhaozEngine.Gpu.Metal;
 using KhaozEngine.Gpu.Metal.Internal;
 using KhaozEngine.Gpu.TestKit;
+using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Render3D;
 using Xunit;
@@ -114,7 +116,13 @@ public sealed class Scene3DConstructionCostGpuTests
         internal GpuDeviceContext Create()
         {
             var selection = GpuBackendSelector.Resolve();
-            if (selection.Backend != GpuBackendKind.Direct3D11Native) return GpuDeviceContext.CreateHeadless(selection);
+            if (selection.Backend != GpuBackendKind.Direct3D11Native)
+            {
+                using var control = new BackendProviderScope(selection.Backend, selection.Backend == GpuBackendKind.MetalNative
+                    ? KhaozEngineMetal.CreateControl()
+                    : KhaozEngineVulkan.CreateControl());
+                return GpuDeviceContext.CreateHeadless(selection);
+            }
 
             cacheDirectory ??= Directory.CreateTempSubdirectory("ke-scene-dxbc-");
             var settings = (D3D11HeadlessDiagnosticSettings)GpuDeviceContext.ResolveHeadlessDiagnosticSettings(
@@ -134,12 +142,12 @@ public sealed class SceneShaderReuseControlGpuFactAttribute : FactAttribute
         Skip = GpuTestGate.SkipReason();
         if (Skip is not null) return;
 
-        bool cpp = GpuBackendSelector.Resolve().Backend switch
+        string? pinned = GpuBackendSelector.Resolve().Backend switch
         {
-            GpuBackendKind.VulkanNative => VulkanTestProvider.RunsCpp,
-            GpuBackendKind.MetalNative => MetalTestProvider.RunsCpp,
-            _ => false,
+            GpuBackendKind.VulkanNative => VulkanTestProvider.ExplicitMode,
+            GpuBackendKind.MetalNative => MetalTestProvider.ExplicitMode,
+            _ => null,
         };
-        if (cpp) Skip = "Scene shader reuse checks require the control provider's shader cache evidence.";
+        if (pinned == "candidate") Skip = "Scene shader reuse checks require the control provider's shader cache evidence.";
     }
 }

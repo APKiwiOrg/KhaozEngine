@@ -7515,7 +7515,7 @@
       "step": 18001,
       "opcode": 19,
       "operation": "place-object",
-      "case": "1x1-supplied-on-corners-at-1-3-2-and-4-metres-at-turn-0-offset-minus-53.369-then-2x3-attached-at-turn-minus-1-offset-36.631-for-the-same-yaw-with-a-local-origin-8-east-and-16-north",
+      "case": "1x1-supplied-under-an-unlisted-key-on-tile-4-8-over-corners-at-1-3-2-and-4-metres-at-turn-0-offset-minus-53.369-then-2x3-attached-on-tile-10-20-over-corners-at-0.5-0.9-minus-0.3-and-0.1-metres-at-turn-minus-1-offset-36.631-for-the-same-yaw-from-origin-8-16",
       "pair": "-",
       "phase": "control",
       "executingSides": [
@@ -7529,7 +7529,7 @@
       "step": 18002,
       "opcode": 19,
       "operation": "place-object",
-      "case": "1x1-supplied-on-corners-at-1-3-2-and-4-metres-at-turn-0-offset-106.738-then-2x3-attached-at-turn-1-offset-16.738-for-the-same-yaw-with-a-local-origin-8-east-and-16-north",
+      "case": "1x1-supplied-under-an-unlisted-key-on-tile-4-8-over-corners-at-1-3-2-and-4-metres-at-turn-0-offset-106.738-then-2x3-attached-on-tile-10-20-over-corners-at-0.5-0.9-minus-0.3-and-0.1-metres-at-turn-1-offset-16.738-for-the-same-yaw-from-origin-8-16",
       "pair": "-",
       "phase": "control",
       "executingSides": [
@@ -7543,7 +7543,7 @@
       "step": 18003,
       "opcode": 19,
       "operation": "place-object",
-      "case": "1x1-supplied-on-corners-at-1-3-2-and-4-metres-then-2x3-attached-with-a-local-origin-8-east-and-16-north-both-at-turn-0-without-offset",
+      "case": "1x1-supplied-under-an-unlisted-key-on-tile-4-8-over-corners-at-1-3-2-and-4-metres-then-2x3-attached-on-tile-10-20-over-corners-at-0.5-0.9-minus-0.3-and-0.1-metres-from-origin-8-16-both-at-turn-0-without-offset",
       "pair": "-",
       "phase": "control",
       "executingSides": [
@@ -7557,7 +7557,7 @@
       "step": 18004,
       "opcode": 19,
       "operation": "place-object",
-      "case": "1x1-supplied-on-corners-at-1-3-2-and-4-metres-then-2x3-attached-with-a-local-origin-8-east-and-16-north-both-at-turn-1-without-offset",
+      "case": "1x1-supplied-under-an-unlisted-key-on-tile-4-8-over-corners-at-1-3-2-and-4-metres-then-2x3-attached-on-tile-10-20-over-corners-at-0.5-0.9-minus-0.3-and-0.1-metres-from-origin-8-16-both-at-turn-1-without-offset",
       "pair": "-",
       "phase": "control",
       "executingSides": [
@@ -7571,7 +7571,7 @@
       "step": 18005,
       "opcode": 19,
       "operation": "place-object",
-      "case": "1x1-supplied-on-corners-at-1-3-2-and-4-metres-then-2x3-attached-with-a-local-origin-8-east-and-16-north-both-at-turn-2-without-offset",
+      "case": "1x1-supplied-under-an-unlisted-key-on-tile-4-8-over-corners-at-1-3-2-and-4-metres-then-2x3-attached-on-tile-10-20-over-corners-at-0.5-0.9-minus-0.3-and-0.1-metres-from-origin-8-16-both-at-turn-2-without-offset",
       "pair": "-",
       "phase": "control",
       "executingSides": [
@@ -7585,7 +7585,7 @@
       "step": 18006,
       "opcode": 19,
       "operation": "place-object",
-      "case": "1x1-supplied-on-corners-at-1-3-2-and-4-metres-then-2x3-attached-with-a-local-origin-8-east-and-16-north-both-at-turn-minus-1-without-offset",
+      "case": "1x1-supplied-under-an-unlisted-key-on-tile-4-8-over-corners-at-1-3-2-and-4-metres-then-2x3-attached-on-tile-10-20-over-corners-at-0.5-0.9-minus-0.3-and-0.1-metres-from-origin-8-16-both-at-turn-minus-1-without-offset",
       "pair": "-",
       "phase": "control",
       "executingSides": [
@@ -7599,7 +7599,7 @@
       "step": 18007,
       "opcode": 19,
       "operation": "place-object",
-      "case": "2x3-attached-on-one-tile-at-turn-5-offset-minus-360-then-turn-minus-3-offset-360-then-the-lowest-turn-the-highest-turn-and-turn-16777217-each-with-an-offset-that-cancels-it-in-float-then-turn-2-offset-0.000001-then-turn-0-with-the-least-offset-then-3x2-supplied-there-under-the-first-key-at-turn-5-offset-minus-360",
+      "case": "2x3-attached-on-tile-10-10-over-corners-at-1.2-0.4-minus-0.6-and-0.8-metres-under-seven-keys-at-turn-5-offset-minus-360-then-turn-minus-3-offset-360-then-the-lowest-turn-the-highest-turn-and-turn-16777217-each-with-an-offset-that-cancels-it-in-float-then-turn-2-offset-0.000001-then-turn-0-with-the-smallest-positive-offset-then-3x2-supplied-there-under-the-first-key-at-turn-5-offset-minus-360",
       "pair": "-",
       "phase": "control",
       "executingSides": [
@@ -7613,7 +7613,7 @@
       "step": 18008,
       "opcode": 19,
       "operation": "place-object",
-      "case": "2x3-supplied-under-the-key-of-a-1x1-archetype-a-million-tiles-southeast-at-turn-1-offset-16.738-then-on-a-negative-tile-at-turn-minus-1-offset-36.631-then-that-archetype-attached-there-at-turn-minus-1-then-2x3-supplied-there-on-lifted-plane-1-at-turn-2-each-from-its-region-origin-then-1x1-supplied-at-the-southeast-limits-from-its-own-tile-and-at-turn-1-from-the-opposite-limits-then-2147483647-by-minus-1-at-offset-106.738-from-tile-0",
+      "case": "on-1.3-metre-tiles-2x3-supplied-on-tile-1000003-minus-1000005-over-corners-at-1.57-2.11-minus-0.42-and-0.13-metres-at-turn-1-offset-16.738-then-on-tile-minus-7-minus-9-over-corners-at-0.9-minus-0.35-0.7-and-0.1-metres-at-turn-minus-1-offset-36.631-then-1x1-attached-there-in-region-minus-1-minus-1-over-corners-at-0.2-0.2-0.2-and-0.9-metres-at-turn-minus-1-then-2x3-supplied-there-on-lifted-plane-1-at-turn-2-each-from-its-region-origin-then-1x1-supplied-at-the-southeast-limits-over-level-ground-at-0.45-metres-from-its-own-tile-and-at-turn-1-from-the-northwest-limits-then-2147483647-by-minus-1-supplied-on-tile-5-6-with-its-anchor-over-no-region-at-offset-106.738-every-supplied-one-under-the-attached-key",
       "pair": "-",
       "phase": "control",
       "executingSides": [
@@ -7627,7 +7627,7 @@
       "step": 18009,
       "opcode": 19,
       "operation": "place-object",
-      "case": "1x1-supplied-far-in-no-region-on-planes-0-1-2-and-minus-1-then-on-a-plane-that-its-region-lacks-then-over-heights-that-end-before-its-last-corner-then-attached-over-their-last-corner-then-a-null-object-then-a-missing-key-another-case-an-empty-key-at-turn-1-and-a-null-key-at-turn-2-then-a-missing-key-and-a-known-one-on-plane-2-then-a-2x1-roof-at-turn-1-on-lifted-plane-1-in-a-region-that-does-not-list-it-from-the-origin-of-that-region",
+      "case": "1x1-supplied-on-tile-100000-minus-100000-in-no-region-on-planes-0-1-2-and-minus-1-then-on-tile-0-0-on-plane-1-that-its-region-lacks-then-on-tile-1-0-over-heights-that-end-before-its-last-corner-each-as-the-first-listed-archetype-then-that-one-attached-on-tile-0-0-over-their-last-corner-level-at-0.25-metres-then-a-null-object-then-on-tile-0-0-a-missing-key-another-case-an-empty-key-at-turn-1-and-a-null-key-at-turn-2-then-there-on-plane-2-a-missing-key-and-the-first-one-then-a-2x1-roof-on-tile-130-5-at-turn-1-on-lifted-plane-1-over-level-ground-at-0.4-metres-in-region-2-0-that-does-not-list-it-from-the-origin-of-that-region",
       "pair": "-",
       "phase": "control",
       "executingSides": [
@@ -7641,7 +7641,7 @@
       "step": 18010,
       "opcode": 19,
       "operation": "place-object",
-      "case": "2x1-attached-at-turn-0-without-offset-then-1x2-attached-at-turn-2-then-2x1-supplied-under-the-first-key-and-on-its-tile-without-offset",
+      "case": "2x1-attached-on-tile-10-10-over-corners-at-1-0-2-and-0-metres-at-turn-0-without-offset-then-1x2-attached-on-tile-20-10-over-level-ground-at-0-metres-at-turn-2-then-2x1-supplied-on-the-first-tile-under-the-first-key-at-turn-0-without-offset",
       "pair": "attached-offset",
       "phase": "before",
       "executingSides": [
@@ -7655,7 +7655,7 @@
       "step": 18011,
       "opcode": 19,
       "operation": "place-object",
-      "case": "2x1-attached-at-turn-0-without-offset-then-1x2-attached-at-turn-2-then-2x1-supplied-under-the-first-key-and-on-its-tile-without-offset-held-then-with-offset-minus-53.369-on-the-first-archetype-alone",
+      "case": "2x1-attached-on-tile-10-10-over-corners-at-1-0-2-and-0-metres-at-turn-0-without-offset-then-1x2-attached-on-tile-20-10-over-level-ground-at-0-metres-at-turn-2-then-2x1-supplied-on-the-first-tile-under-the-first-key-at-turn-0-without-offset-held-then-with-offset-minus-53.369-on-the-first-archetype-alone",
       "pair": "attached-offset",
       "phase": "after",
       "executingSides": [

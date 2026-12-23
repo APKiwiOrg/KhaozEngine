@@ -271,6 +271,15 @@ public sealed class TileBakeBridgeTests
         using var next = TileMapMirror.Read(map);
         Assert.True(next.SharesPublicationForTests(held));
 
+        // An empty rectangle leaves an edit that no publication holds yet to the next read.
+        map.Or(9, 9, 1, Custom);
+        Task refreshed = mapMirror.Gates.ObserveNextWriter();
+        using var again = Read(document, catalogs);
+        TileBakeAdapter.Rebake(again, map, Seam with { Width = 0 }, plane: -7);
+        Assert.False(refreshed.IsCompleted);
+        using var edited = TileMapMirror.Read(map);
+        Assert.True(refreshed.IsCompleted);
+
         static TileCollisionMap Deeper()
         {
             var deeper = new TileCollisionMap(3);
@@ -293,7 +302,7 @@ public sealed class TileBakeBridgeTests
 
         ulong first = Adopted(read);
         TileBakeAdapter.Bake(read, 2);
-        Refused<InvalidDataException>(read, world => TileBakeAdapter.Bake(world, 3));
+        Assert.Equal("planes", Refused<ArgumentException>(read, world => TileBakeAdapter.Bake(world, 3)).ParamName);
         Edit();
         TileBakeAdapter.Rebake(read, map, Seam, 0);
         Edit();

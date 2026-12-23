@@ -80,6 +80,7 @@ internal static unsafe class TileBakeAdapter
     {
         ulong lease = world.ProductLease(out var context);
         var baked = Run(lease, context, Request(KHAOZ_TILES_COLLISION_FULL));
+        if (baked.PlaneCount != planes) throw new ArgumentException("The world has another plane count.", nameof(planes));
         var map = new TileCollisionMap(planes);
         map.Install(TileCollisionBatch.Prepare(map, baked, revision: 0));
         return map;

@@ -135,8 +135,11 @@ that no copy shows. A region that keeps its flags is not marked.
 - An empty rectangle changes nothing on any plane, but the borrow of the world still has to be a full one.
 - `NotSupportedException` means that only the managed baker takes the input: a map with another plane count than the
   world, or a result past the 32-bit counts.
-- A refused read throws `TileAdmissionException`. An edit of the map between the borrow and the install does the same
-  with `KHAOZ_TILES_STALE_BASE`, so no edit is lost.
+- A plane count that `Bake` gets wrong throws `ArgumentException`.
+- A refused read throws `TileAdmissionException`. A tracked edit of the map between the borrow and the install does the
+  same with `KHAOZ_TILES_STALE_BASE`, so the install cannot overwrite it. A write through the internal `Planes` or an
+  edit that races with the install is not seen. An install after the mirror is disposed throws
+  `ObjectDisposedException`, because edits are not tracked by then.
 - A bake that fails throws the exception of the managed one. The managed rebake keeps what it changed before that. This
   one changes nothing.
 

@@ -9,7 +9,7 @@ namespace KhaozEngine.TileWorld;
 /// <see cref="TileCollisionFlags.Blocked"/>, so an unloaded region is a wall rather than a void, and an
 /// <see cref="Or"/> outside storage is DROPPED, so a mirrored wall edge or a footprint spilling past the tracked
 /// world cannot allocate a region and turn the whole of it walkable. <see cref="EnsureRegion"/> is the only
-/// thing that adds storage.</summary>
+/// public way to add storage.</summary>
 public sealed class TileCollisionMap
 {
     readonly Dictionary<RegionCoord, ushort[][]> _regions = new();

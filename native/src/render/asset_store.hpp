@@ -4,6 +4,7 @@
 #include "mesh_bounds.hpp"
 #include "rigid_material_image.hpp"
 #include "rigid_resources.hpp"
+#include "skin_deform.hpp"
 #include "skinned_material_sets.hpp"
 
 #include <map>
@@ -35,6 +36,7 @@ struct skinned_mesh_view {
     float alpha_cutoff;
     uint32_t bone_count;
     mesh_shadow_bounds bounds;
+    const rest_pose* rest; // Lives as long as the mesh.
 };
 
 struct texture_view {
@@ -127,8 +129,9 @@ class asset_store {
     };
 
     struct skinned_mesh_entry {
-        // Empty for a view that draws its source's vertices.
+        // Both empty for a view that draws its source's vertices.
         buffer_owner vertices;
+        rest_pose rest;
         buffer_owner indices;
         resource_token material;
         resource_token source;

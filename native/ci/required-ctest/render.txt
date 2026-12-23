@@ -1,6 +1,7 @@
 render.Abi.Descriptors
 render.Cpu.Packers
 render.Cpu.SkinnedPacker
+render.Cpu.SkinDeform
 render.Cpu.GroundDecals
 render.Cpu.AmbientOcclusion
 render.Cpu.DirectionalCascades

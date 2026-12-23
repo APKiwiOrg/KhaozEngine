@@ -95,10 +95,12 @@ TEST_SUITE("RenderSkinnedAssets") {
             CHECK(drawn.skinned_set.id() != 0);
             expect_buffer(state.gpu, drawn.vertices, rest_vertices);
             expect_buffer(state.gpu, drawn.indices, std::as_bytes(std::span{skin_indices}));
+            CHECK(drawn.rest->vertices().size() == 3);
 
             const auto view = create_skin(scene, view_request({source, other}, first_skin_key + 1));
             const auto shared = present(state.assets.skinned_mesh_for_packet(first_skin_key + 1));
             CHECK(shared.vertices.id() == drawn.vertices.id());
+            CHECK(shared.rest == drawn.rest);
             CHECK(shared.skinned_set.id() != drawn.skinned_set.id());
             CHECK(shared.alpha_cutoff == .75F);
             expect_buffer(state.gpu, shared.indices, std::as_bytes(std::span{skin_indices}.last(3)));
@@ -121,6 +123,8 @@ TEST_SUITE("RenderSkinnedAssets") {
             const auto moved = present(state.assets.skinned_mesh(displaced));
             CHECK(moved.skinned_set.id() == drawn.skinned_set.id());
             expect_buffer(state.gpu, moved.vertices, displaced_vertices);
+            REQUIRE(moved.rest->vertices().size() == 2);
+            CHECK(std::bit_cast<uint32_t>(moved.rest->vertices().front().position[0]) == 0x17);
 
             constexpr std::array<float, 4> grown{0, 0, 0, 9};
             ok(khaoz_assets_skinned_mesh_set_bounds(scene.renderer, view, grown.data(), nullptr));

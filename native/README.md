@@ -1511,7 +1511,9 @@ stream, the 12-byte outline-normal stream, the original GPU index width and thei
 Skinned meshes hold the 96-byte rest vertex stream, the original GPU index width, a bone count, a
 rest-pose sphere and their material token. A view names a loaded skinned mesh as its source. It draws
 that mesh's vertices, or displaced ones of its own, with its own indices, sphere and material. The host
-grows a sphere in place when an attachment reaches past it.
+grows a sphere in place when an attachment reaches past it. A vertex stream also stays in host memory at 96 bytes
+a vertex until its mesh is released, because a scene can deform on the CPU in any frame. A view that draws its
+source's vertices shares that copy.
 
 The default `model.rigid` registration supplies the set 0 layout through its reflected bindings.
 An incompatible binding kind refuses material creation with `KHAOZ_ASSETS_REASON_PROGRAM_LAYOUT`.

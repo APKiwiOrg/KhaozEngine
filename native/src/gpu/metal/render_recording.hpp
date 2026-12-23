@@ -1,5 +1,6 @@
 #pragma once
 
+#include "argument_bindings.hpp"
 #include "pipeline.hpp"
 #include "render_pass.hpp"
 
@@ -37,19 +38,19 @@ class render_recording {
 
     MTL::RenderCommandEncoder* prepare(device& device, recording& work, instance_range instances, uint64_t vertices,
                                        bool indexed, std::optional<buffer_use> indices);
-    std::vector<buffer_use> prepare_buffers(uint32_t segment, instance_range instances, uint64_t vertices,
-                                            bool indexed);
+    void prepare_buffers(uint32_t segment, instance_range instances, uint64_t vertices, bool indexed);
     void apply_pipeline(MTL::RenderCommandEncoder& encoder) const;
     void apply_arguments(MTL::RenderCommandEncoder& encoder, uint32_t segment) const;
 
     std::shared_ptr<const graphics_pipeline> pipeline_;
-    std::array<set_binding, set_limit> sets_;
+    argument_sets sets_;
     std::array<std::optional<geometry_binding>, buffer_argument_limit> vertices_;
     std::optional<index_binding> index_;
+    std::vector<buffer_use> draw_uses_;
     uint64_t emitted_epoch_{};
+    MTL::ScissorRect emitted_scissor_{};
+    uint32_t dirty_vertices_{};
     bool pipeline_dirty_{};
-    bool arguments_dirty_{};
-    bool vertices_dirty_{};
 };
 
 } // namespace khaoz::metal

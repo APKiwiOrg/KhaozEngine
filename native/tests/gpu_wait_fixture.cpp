@@ -1150,6 +1150,43 @@ template <witnessed Command, class... Args> PFN_vkVoidFunction witness(void(VKAP
     return entry_point<PFN_vkVoidFunction>(&witnessed_command<Command, Args...>);
 }
 
+enum class counted : uint8_t {
+    draw,
+    set_viewport,
+    set_scissor,
+};
+
+constexpr std::array counted_names{
+    "vkCmdDraw",
+    "vkCmdSetViewport",
+    "vkCmdSetScissor",
+};
+
+void count_recorded_command() {
+    std::lock_guard lock(control);
+    recorded_commands.count();
+}
+
+template <counted Command, class... Args> VKAPI_ATTR void VKAPI_CALL counted_command(Args... args) {
+    count_recorded_command();
+    const auto* name = counted_names.at(static_cast<size_t>(Command));
+    trampoline<void(VKAPI_PTR*)(Args...)>(name)(args...);
+}
+
+template <counted Command, class... Args> PFN_vkVoidFunction count(void(VKAPI_PTR* /*signature*/)(Args...)) {
+    return entry_point<PFN_vkVoidFunction>(&counted_command<Command, Args...>);
+}
+
+PFN_vkVoidFunction count_draw_state(std::string_view symbol) {
+    if (symbol == "vkCmdDraw")
+        return count<counted::draw>(PFN_vkCmdDraw{});
+    if (symbol == "vkCmdSetViewport")
+        return count<counted::set_viewport>(PFN_vkCmdSetViewport{});
+    if (symbol == "vkCmdSetScissor")
+        return count<counted::set_scissor>(PFN_vkCmdSetScissor{});
+    return nullptr;
+}
+
 PFN_vkVoidFunction witness_transfer(std::string_view symbol) {
     if (symbol == "vkCmdCopyImage")
         return witness<witnessed::copy_image>(PFN_vkCmdCopyImage{});
@@ -1166,6 +1203,7 @@ VKAPI_ATTR void VKAPI_CALL bind_vertex_buffers(VkCommandBuffer command, uint32_t
                                                const VkBuffer* buffers, const VkDeviceSize* offsets) {
     {
         std::lock_guard lock(control);
+        recorded_commands.count();
         if (geometry_observer.armed && first == 0 && count != 0) {
             geometry_observer.vertex = buffers[0];
             geometry_observer.lifetime.vertex_live = true;
@@ -1178,6 +1216,7 @@ VKAPI_ATTR void VKAPI_CALL bind_index_buffer(VkCommandBuffer command, VkBuffer b
                                              VkIndexType format) {
     {
         std::lock_guard lock(control);
+        recorded_commands.count();
         if (geometry_observer.armed) {
             geometry_observer.index = buffer;
             geometry_observer.lifetime.index_live = true;
@@ -1272,9 +1311,10 @@ VKAPI_ATTR void VKAPI_CALL update_descriptors(VkDevice device, uint32_t count, c
 VKAPI_ATTR void VKAPI_CALL bind_descriptors(VkCommandBuffer command, VkPipelineBindPoint point, VkPipelineLayout layout,
                                             uint32_t first, uint32_t count, const VkDescriptorSet* sets,
                                             uint32_t offset_count, const uint32_t* offsets) {
-    if (point == VK_PIPELINE_BIND_POINT_GRAPHICS && first == 0 && count != 0) {
+    {
         std::lock_guard lock(control);
-        if (material_samplers)
+        recorded_commands.count();
+        if (material_samplers && point == VK_PIPELINE_BIND_POINT_GRAPHICS && first == 0 && count != 0)
             material_samplers->bind(command, sets[0]);
     }
     trampoline<PFN_vkCmdBindDescriptorSets>("vkCmdBindDescriptorSets")(command, point, layout, first, count, sets,
@@ -1286,6 +1326,7 @@ VKAPI_ATTR void VKAPI_CALL draw_indexed(VkCommandBuffer command, uint32_t indice
                                         uint32_t first_index, int32_t vertex_offset, uint32_t first_instance) {
     {
         std::lock_guard lock(control);
+        recorded_commands.count();
         if (material_samplers)
             material_samplers->draw(command, first_instance, instances);
     }
@@ -1365,12 +1406,14 @@ void park_compute_recording() {
 VKAPI_ATTR void VKAPI_CALL bind_pipeline(VkCommandBuffer command, VkPipelineBindPoint point, VkPipeline pipeline) {
     if (point == VK_PIPELINE_BIND_POINT_COMPUTE)
         park_compute_recording();
+    count_recorded_command();
     trampoline<PFN_vkCmdBindPipeline>("vkCmdBindPipeline")(command, point, pipeline);
 }
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): Vulkan fixes the dispatch parameter order.
 VKAPI_ATTR void VKAPI_CALL dispatch_compute(VkCommandBuffer command, uint32_t x, uint32_t y, uint32_t z) {
     park_compute_recording();
+    count_recorded_command();
     trampoline<PFN_vkCmdDispatch>("vkCmdDispatch")(command, x, y, z);
 }
 
@@ -1401,6 +1444,8 @@ PFN_vkVoidFunction device_interception(std::string_view symbol) {
         return entry_point<PFN_vkVoidFunction>(copy_buffer_to_image);
     if (const auto transfer = witness_transfer(symbol); transfer != nullptr)
         return transfer;
+    if (const auto draw_state = count_draw_state(symbol); draw_state != nullptr)
+        return draw_state;
     if (symbol == "vkCmdBindVertexBuffers")
         return entry_point<PFN_vkVoidFunction>(bind_vertex_buffers);
     if (symbol == "vkCmdBindIndexBuffer")

@@ -172,12 +172,14 @@ struct fullscreen_fixture {
         ok(khaoz_gpu_commands_set_graphics_resource_set(device.id, commands, set, 0, offset, nullptr));
     }
 
-    khaoz_status record_draw(khaoz_gpu_handle commands, khaoz_gpu_refusal* refusal) const {
-        const khaoz_gpu_draw_desc request{sizeof(request), KHAOZ_GPU_DESCRIPTOR_VERSION, 3, 1, 0, 0};
+    khaoz_status record_draw(khaoz_gpu_handle commands, khaoz_gpu_refusal* refusal, uint32_t instances = 1) const {
+        const khaoz_gpu_draw_desc request{sizeof(request), KHAOZ_GPU_DESCRIPTOR_VERSION, 3, instances, 0, 0};
         return khaoz_gpu_commands_draw(device.id, commands, &request, refusal);
     }
 
-    void draw(khaoz_gpu_handle commands) const { ok(record_draw(commands, nullptr)); }
+    void draw(khaoz_gpu_handle commands, uint32_t instances = 1) const {
+        ok(record_draw(commands, nullptr, instances));
+    }
 
     void copy_to_staging(khaoz_gpu_handle commands, const draw_target& target) const {
         ok(khaoz_gpu_commands_copy_texture(device.id, commands, target.texture, target.staging, nullptr, nullptr));
@@ -362,6 +364,13 @@ TEST_SUITE("GpuDevice") {
         ok(khaoz_gpu_commands_clear_color(fixture.device.id, commands, &clear, nullptr));
         const khaoz_gpu_scissor_desc rect{sizeof(rect), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 1, 0, 2, 1};
         ok(khaoz_gpu_commands_set_scissor(fixture.device.id, commands, &rect, nullptr));
+        const khaoz_gpu_scissor_desc second_output{
+            sizeof(second_output), KHAOZ_GPU_DESCRIPTOR_VERSION, 1, 0, 0, fixture.width, fixture.height};
+        khaoz_gpu_refusal refusal{};
+        CHECK(khaoz_gpu_commands_set_scissor(fixture.device.id, commands, &second_output, &refusal) ==
+              KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_SCISSOR_INDEX));
+        CHECK(refusal.invalid_value == second_output.index);
         fixture.draw(commands);
         const std::array expected{blue, red, red, blue, blue, blue};
         fixture.verify_pixels(commands, expected);
@@ -505,6 +514,28 @@ TEST_SUITE("GpuWait") {
             CHECK(std::ranges::all_of(output, [](auto byte) { return byte == 0x71; }));
         }
         device.verify_and_close();
+    }
+
+    TEST_CASE("RepeatedBindsAndInstancesRecordNoExtraCommands") {
+        const wait_control control;
+        fullscreen_fixture fixture;
+        const auto commands = fixture.begin();
+        fixture.bind(commands, 0);
+        fixture.draw(commands);
+
+        const auto draw_after = [&](auto change, uint32_t instances = 1) {
+            return control.recorded_commands([&] {
+                change();
+                fixture.draw(commands, instances);
+            });
+        };
+        CHECK(draw_after([] {}) == 1);
+        CHECK(draw_after([&] { fixture.bind_target(commands, fixture.output); }) == 1);
+        CHECK(draw_after([&] { fixture.bind(commands, 0); }) == 1);
+        CHECK(draw_after([] {}, 64) == 1);
+        CHECK(draw_after([&] { fixture.bind(commands, second_window); }) == 2);
+        const std::array expected{green, green, green, green, green, green};
+        fixture.verify_pixels(commands, expected);
     }
 
     TEST_CASE("LaterSubmissionCannotOverwriteAnEarlierDrawUniform") {

@@ -101,6 +101,7 @@ class device final : public gpu::backend_device, public std::enable_shared_from_
     std::shared_ptr<submission> conflicting_write(const buffer_use& use) const noexcept;
     std::shared_ptr<submission> protected_prefix(const buffer_use& use) const noexcept;
     void wait_for(const std::shared_ptr<submission>& item) const;
+    void await_completion(std::unique_lock<std::mutex>& state, uint64_t value);
     bool drain(const wait_budget& budget);
     struct close_drain_request {
         khaoz_gpu_handle owner;
@@ -113,6 +114,7 @@ class device final : public gpu::backend_device, public std::enable_shared_from_
     void flush_texture_setup();
     void write(const buffer_use& use, const void* data);
     void write_all(khaoz_gpu_handle owner, const buffer_use& use, const void* data);
+    void settle_current_segment(const buffer& target, bool wait);
     void unmap_buffer(khaoz_gpu_handle owner, khaoz_gpu_handle id);
     void release_child(khaoz_gpu_handle owner, khaoz_gpu_handle id);
 
@@ -197,6 +199,7 @@ class device final : public gpu::backend_device, public std::enable_shared_from_
     uint32_t current_segment_{};
     std::array<uint64_t, max_segments> segment_owner_{};
     std::array<std::weak_ptr<segment_reservation>, max_segments> segment_reservations_;
+    std::shared_ptr<segment_counts> unsubmitted_ = std::make_shared<segment_counts>();
     std::list<uniform_patch> patches_;
 };
 

@@ -91,8 +91,7 @@ namespace KhaozEngine.Windowing
         /// <summary>Software frame-rate cap in Hz (0 = uncapped). Takes effect next frame.</summary>
         int FrameCapHz { get; set; }
 
-        /// <summary>How the window occupies the display (windowed / borderless / exclusive fullscreen). The swapchain
-        /// follows the resulting framebuffer size automatically.</summary>
+        /// <summary>How the window occupies the display, which a minimized window on the SDL host takes when it returns.</summary>
         WindowMode WindowMode { get; set; }
 
         /// <summary>Current logical window width in points (the windowed size; the design/render size derives from the
@@ -102,9 +101,7 @@ namespace KhaozEngine.Windowing
         /// <summary>Current logical window height in points.</summary>
         int WindowHeight { get; }
 
-        /// <summary>Set the windowed size in logical points. Applied immediately in <see cref="WindowMode.Windowed"/>
-        /// (the swapchain follows); in a fullscreen mode it is remembered as the size to restore when returning to
-        /// windowed. Non-positive sizes are ignored.</summary>
+        /// <summary>Sets the windowed size, which fullscreen keeps for its exit and a minimized window on the SDL host for its return.</summary>
         void Resize(int width, int height);
 
         /// <summary>Current window top-left X in virtual-desktop (screen) coordinates.</summary>
@@ -113,9 +110,7 @@ namespace KhaozEngine.Windowing
         /// <summary>Current window top-left Y in virtual-desktop (screen) coordinates.</summary>
         int WindowY { get; }
 
-        /// <summary>Move the window top-left to (<paramref name="x"/>, <paramref name="y"/>) in virtual-desktop
-        /// coordinates. Applied immediately in <see cref="WindowMode.Windowed"/>; in a fullscreen mode it is
-        /// remembered as the windowed position to restore. Symmetric with <see cref="Resize"/>.</summary>
+        /// <summary>Moves the windowed top-left, which fullscreen keeps for its exit and a minimized window on the SDL host for its return.</summary>
         void MoveTo(int x, int y);
 
         /// <summary>The connected monitors (index, name, bounds in window coordinates). Empty when no display is
@@ -134,7 +129,7 @@ namespace KhaozEngine.Windowing
         /// (unplugged / different layout). A no-op when the window is already adequately visible.</summary>
         void EnsureVisible();
 
-        /// <summary>A snapshot of the current display state, including position (safe to read any time).</summary>
+        /// <summary>The display state, or the one a minimized window on the SDL host will have when it returns.</summary>
         DisplaySettings CurrentDisplay { get; }
 
         /// <summary>Apply a whole settings snapshot mid-session. Order: window mode, then resolution, then placement

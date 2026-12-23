@@ -25,7 +25,7 @@ public sealed partial class AppWindow
         WindowsConsole.EnsureParentConsoleAttached();
         _requestedCap = frameCap;
         _presentMode = presentMode;
-        _windowedSize = new Vector2D<int>(width, height);
+        _owed.Size = new Vector2D<int>(width, height);
         _maxFrames = int.TryParse(Environment.GetEnvironmentVariable("KE_MAX_FRAMES"), out int limit) && limit > 0
             ? limit : 0;
         ResolveLaunchPlacement(focusOnLaunch);
@@ -45,7 +45,7 @@ public sealed partial class AppWindow
                 GlfwWindowing.RegisterPlatform();
                 _window = Window.Create(WindowOptions.Default with
                 {
-                    Size = _windowedSize,
+                    Size = _owed.Size,
                     Title = title,
                     API = GraphicsAPI.None,
                     IsVisible = false,

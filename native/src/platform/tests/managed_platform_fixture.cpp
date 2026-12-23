@@ -112,10 +112,9 @@ KHAOZ_API int KHAOZ_CALL ke_platform_fixture_fullscreen(SDL_WindowID id, int ful
 
 KHAOZ_API int KHAOZ_CALL ke_platform_fixture_restore_bounds(const BoundsSample* sample) {
     SDL_Window* window = SDL_GetWindowFromID(sample->window);
-    return SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_MOVED, sample->x, sample->y) &&
-                   SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, sample->width, sample->height)
-               ? 1
-               : 0;
+    const bool moved = SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_MOVED, sample->x, sample->y);
+    const bool resized = SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, sample->width, sample->height);
+    return moved || resized ? 1 : 0;
 }
 
 KHAOZ_API int KHAOZ_CALL ke_platform_fixture_minimized(SDL_WindowID id, int minimized) {

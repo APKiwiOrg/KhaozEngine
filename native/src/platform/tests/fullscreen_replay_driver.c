@@ -9,8 +9,12 @@ static void set_border(SDL_VideoDevice* device, SDL_Window* window, bool bordere
     (void)bordered;
 }
 
+static bool moves_refused;
+
 static bool set_position(SDL_VideoDevice* device, SDL_Window* window) {
     (void)device;
+    if (moves_refused)
+        return SDL_SetError("Window move refused");
     SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_MOVED, window->pending.x, window->pending.y);
     return true;
 }
@@ -40,10 +44,15 @@ static SDL_DisplayID covering_display(SDL_Window* window) {
 }
 
 // SDL's Win32 driver keeps the size it asks for, and takes the size Windows suggests when a move reaches another scale.
-// It drops both requests while the window is maximized.
+// It drops both requests while the window is maximized. For a minimized one it drops the move and ignores the size
+// Windows then reports.
+static bool unplaced(const SDL_Window* window) {
+    return (window->flags & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED)) != 0;
+}
+
 static void resize_across_scales(SDL_VideoDevice* device, SDL_Window* window) {
     (void)device;
-    if ((window->flags & SDL_WINDOW_MAXIMIZED) != 0) {
+    if (unplaced(window)) {
         window->last_size_pending = false;
         return;
     }
@@ -52,12 +61,13 @@ static void resize_across_scales(SDL_VideoDevice* device, SDL_Window* window) {
 }
 
 static bool move_across_scales(SDL_VideoDevice* device, SDL_Window* window) {
-    if ((window->flags & SDL_WINDOW_MAXIMIZED) != 0)
+    if (unplaced(window))
         return true;
     const SDL_PropertiesID properties = SDL_GetWindowProperties(window);
     const SDL_DisplayID before =
         (SDL_DisplayID)SDL_GetNumberProperty(properties, scaled_display, covering_display(window));
-    set_position(device, window);
+    if (!set_position(device, window))
+        return false;
     const SDL_DisplayID after = covering_display(window);
     SDL_SetNumberProperty(properties, scaled_display, after);
     if (after != before) {
@@ -101,7 +111,7 @@ KHAOZ_API int KHAOZ_CALL ke_platform_fixture_add_scaled_display(float scale) {
         return 0;
     const SDL_DisplayMode mode = {.format = desktop->format, .w = desktop->w, .h = desktop->h};
     SDL_VideoDisplay* added = SDL_GetVideoDisplay(SDL_AddBasicVideoDisplay(&mode));
-    if (added == NULL)
+    if (added == NULL || !SDL_AddFullscreenDisplayMode(added, &added->desktop_mode))
         return 0;
     SDL_SetDisplayContentScale(added, scale);
 
@@ -112,6 +122,21 @@ KHAOZ_API int KHAOZ_CALL ke_platform_fixture_add_scaled_display(float scale) {
     device->RestoreWindow = restore_floating;
     return 1;
 }
+
+KHAOZ_API int KHAOZ_CALL ke_platform_fixture_remove_display(int index) {
+    int count = 0;
+    SDL_DisplayID* displays = SDL_GetDisplays(&count);
+    const bool found = displays != NULL && index >= 0 && index < count;
+    if (found)
+        SDL_DelVideoDisplay(displays[index], true);
+    SDL_free(displays);
+    return found ? 1 : 0;
+}
+
+KHAOZ_API void KHAOZ_CALL ke_platform_fixture_refuse_moves(void) { moves_refused = true; }
+
+// SDL refuses a request that its driver does not implement.
+KHAOZ_API void KHAOZ_CALL ke_platform_fixture_refuse_restores(void) { SDL_GetVideoDevice()->RestoreWindow = NULL; }
 
 static const char pending_entry[] = "khaoz.fixture.pending_entry";
 static const char pending_exit[] = "khaoz.fixture.pending_exit";

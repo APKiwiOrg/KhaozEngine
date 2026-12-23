@@ -16,6 +16,8 @@ internal enum FullscreenReply
     Decline, Accept, Timeout, Disconnect, EnterDuringResize, StallEntry, TimeoutExit, StallExit, RefuseBeforeSync,
 }
 
+internal enum WindowManagerReply { Answers, AnswersLate, IgnoresMinimize, ReturnsMaximized }
+
 internal static class PlatformReplayProcess
 {
     internal static Task<string> Run(string scenario, string driver = "offscreen", bool fixture = true, string? backendPin = null)
@@ -78,6 +80,8 @@ internal static class PlatformReplayProcess
             case "restore-unanswered":
             case "restore-minimize":
             case "restore-activation":
+            case "restore-ignored-minimize":
+            case "restore-returns-maximized":
             case "restore-wayland": AppWindowDisposalTests.ReplayRestore(scenario); break;
             case "disposal": AppWindowDisposalTests.ReplayNativeDisposal(); break;
             case "disposal-close-retry": AppWindowDisposalTests.ReplayNativeGpuClose(inconclusive: true); break;
@@ -102,7 +106,10 @@ internal static class PlatformReplayProcess
             case "startup-missing-metrics-export": AppWindowDisposalTests.ReplayMissingMetricsExport(); break;
             case "startup-provider-missing-export": AppWindowDisposalTests.ReplayProviderMissingExport(); break;
             case "qualification-handles": QualificationStartupTests.VerifyOffscreenHandleRefusal(); break;
-            default: throw new ArgumentOutOfRangeException(nameof(scenario));
+            default:
+                if (!scenario.StartsWith("state-", StringComparison.Ordinal)) throw new ArgumentOutOfRangeException(nameof(scenario));
+                AppWindowDisposalTests.ReplayStateRequest(scenario);
+                break;
         }
         return 0;
     }
@@ -151,13 +158,14 @@ internal static class PlatformReplayProcess
 
     internal static void Minimized(uint window, bool minimized) => Assert.Equal(1, SetMinimized(window, minimized ? 1 : 0));
     internal static void Maximize(uint window) => Assert.Equal(1, SetMaximized(window));
-    internal static void FollowWindowManager(bool slow) => Assert.Equal(1, SetupWindowManager(slow ? 1 : 0));
+    internal static void FollowWindowManager(WindowManagerReply reply) => Assert.Equal(1, SetupWindowManager(reply));
     internal static void AnswerRequests(uint window) => Assert.Equal(1, AnswerWindowRequests(window));
     internal static void Lease(nint window, bool held) => Assert.Equal(1, SetLease(window, held ? 1 : 0));
     internal static void DeferFullscreenEntry(bool accepted) => Assert.Equal(1, SetDeferredFullscreenEntry(accepted ? FullscreenReply.Accept : FullscreenReply.Decline));
     internal static void RestoreCompositorBounds(uint window, int x, int y, int width, int height) =>
         Assert.Equal(1, SetCompositorBounds(new BoundsSample(window, x, y, width, height)));
     internal static void AddScaledDisplay(float scale) => Assert.Equal(1, SetupScaledDisplay(scale));
+    internal static void RemoveDisplay(int index) => Assert.Equal(1, DetachDisplay(index));
     internal static void EnableFullscreenControls() => Assert.Equal(1, SetupFullscreenControls());
     internal static void Fullscreen(uint window, bool fullscreen) =>
         Assert.Equal(1, SetFullscreen(window, fullscreen ? 1 : 0));
@@ -280,6 +288,24 @@ internal static class PlatformReplayProcess
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_add_scaled_display", CallingConvention = CallingConvention.Cdecl)]
     static extern int SetupScaledDisplay(float scale);
 
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_remove_display", CallingConvention = CallingConvention.Cdecl)]
+    static extern int DetachDisplay(int index);
+
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_refuse_moves", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void RefuseMoves();
+
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_refuse_restores", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void RefuseRestores();
+
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_report_exit_first", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void ReportExitFirst();
+
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_enter_system_fullscreen", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void EnterSystemFullscreen(uint window);
+
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_leave_system_fullscreen", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void LeaveSystemFullscreen(uint window);
+
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_fullscreen", CallingConvention = CallingConvention.Cdecl)]
     static extern int SetFullscreen(uint window, int fullscreen);
 
@@ -290,7 +316,7 @@ internal static class PlatformReplayProcess
     static extern int SetMaximized(uint window);
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_follow_window_manager", CallingConvention = CallingConvention.Cdecl)]
-    static extern int SetupWindowManager(int slow);
+    static extern int SetupWindowManager(WindowManagerReply reply);
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_answer_requests", CallingConvention = CallingConvention.Cdecl)]
     static extern int AnswerWindowRequests(uint window);

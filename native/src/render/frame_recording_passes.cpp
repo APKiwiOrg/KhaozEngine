@@ -11,6 +11,7 @@
 #include "point_light_pass.hpp"
 #include "point_shadow_pass.hpp"
 #include "temporal_count_probe.hpp"
+#include "temporal_debug_view.hpp"
 #include "temporal_resolve_passes.hpp"
 
 namespace khaoz::render {
@@ -70,6 +71,7 @@ pass_list production_passes(recording_calls& calls) {
     passes.push_back(std::make_unique<p4_downsample>());
     passes.push_back(std::make_unique<p1_blit>(buffers));
     passes.push_back(std::make_unique<motion_vectors_view>());
+    passes.push_back(std::make_unique<temporal_debug_view>(temporal, resolved));
     passes.push_back(std::make_unique<p1_lines>());
     passes.push_back(std::make_unique<transition_overlay>(frozen));
     return passes;

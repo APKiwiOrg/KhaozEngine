@@ -77,14 +77,14 @@ motion-off record releases the GPU motion buffers. The motion view needs no reso
 `AntiAliasing.Temporal` resolves natively with either `Post.Temporal.HistoryDetail`, at every
 `Post.Temporal.Upscale` preset and with sharpening and the material mip bias. A Fine grid the device
 refuses falls back to Display and is held as with the managed renderer. A frame that is not drawn
-neither starts nor ends that hold.
-The `History`, `Disocclusion`, `Reactive` and `Shimmer` views raise `FeatureUnported` with `DebugView`.
-A native view captures its settings when it is prepared, so a `RequestTemporalCounts()` made between
-`PrepareFrame` and the draw waits for the next frame. The managed renderer still samples that draw. A
-request ends when its frame records, and the counts arrive at the next `PrepareFrame`, whether or not that
-frame is drawn. A dropped, refused or throwing view
-leaves the resolved history, its jitter and `LastTemporalDiagnostics` as the last recorded frame left
-them. A later view of a resolving frame draws unresolved and changes none of them.
+neither starts nor ends that hold. The `History`, `Disocclusion`, `Reactive` and `Shimmer` views replace
+the image of the view that resolved. A native view captures its settings when it is prepared, so a
+`RequestTemporalCounts()` made between `PrepareFrame` and the draw waits for the next frame. The managed
+renderer still samples that draw. A request ends when its frame records, and the counts arrive at the
+next `PrepareFrame`, whether or not that frame is drawn. A dropped, refused or throwing view leaves the
+resolved history, its jitter and `LastTemporalDiagnostics` as the last recorded frame left them. A later
+view of a resolving frame draws unresolved and changes none of them.
+
 Create, prepare, record and dispose the native scene on the same thread. The host owns the device,
 command list, framebuffer and submission. If managed draws follow on the same list, rebind the
 framebuffer, pipeline, buffers and resource sets. On the C++ Metal candidate, the first scissored

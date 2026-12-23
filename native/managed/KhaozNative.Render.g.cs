@@ -1655,6 +1655,10 @@ internal partial struct khaoz_render_quality_settings
 internal enum khaoz_render_debug_view
 {
     KHAOZ_RENDER_DEBUG_MOTION_VECTORS = 1,
+    KHAOZ_RENDER_DEBUG_HISTORY = 2,
+    KHAOZ_RENDER_DEBUG_DISOCCLUSION = 3,
+    KHAOZ_RENDER_DEBUG_REACTIVE = 4,
+    KHAOZ_RENDER_DEBUG_SHIMMER = 5,
 }
 
 internal enum khaoz_render_history_detail

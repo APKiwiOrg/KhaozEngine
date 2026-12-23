@@ -78,13 +78,13 @@ struct motion_packet {
 } // namespace
 
 TEST_SUITE("RenderPackers") {
-    TEST_CASE("MotionNeedsSingleSampleOutputsAndOnlyTheMotionDebugProducer") {
+    TEST_CASE("MotionNeedsSingleSampleOutputsAndAResolveForItsDebugViews") {
         motion_packet packet;
         CHECK(packet.refusal() == 0);
         packet.quality.flags |= KHAOZ_RENDER_QUALITY_MOTION_VISIBILITY;
         CHECK(packet.refusal() == 0);
         packet.required.bits = 0;
-        packet.debug.mode = 2;
+        packet.debug.mode = KHAOZ_RENDER_DEBUG_HISTORY;
         CHECK(packet.refusal() == KHAOZ_RENDER_FEATURE_DEBUG_VIEW);
         packet.debug.mode = KHAOZ_RENDER_DEBUG_MOTION_VECTORS;
         packet.quality.flags = 0;
@@ -135,9 +135,10 @@ TEST_SUITE("RenderPackers") {
         };
         for (const auto change : unported)
             CHECK(refusal(change) == KHAOZ_RENDER_FEATURE_TEMPORAL);
-        for (const uint32_t mode : {2U, 3U, 4U, 5U})
-            CHECK(refusal([mode](motion_packet& packet) { packet.debug.mode = mode; }) ==
-                  KHAOZ_RENDER_FEATURE_DEBUG_VIEW);
+        for (uint32_t mode = KHAOZ_RENDER_DEBUG_HISTORY; mode <= KHAOZ_RENDER_DEBUG_SHIMMER; ++mode)
+            CHECK(refusal([mode](motion_packet& packet) { packet.debug.mode = mode; }) == 0);
+        CHECK(refusal([](motion_packet& packet) { packet.debug.mode = KHAOZ_RENDER_DEBUG_SHIMMER + 1; }) ==
+              KHAOZ_RENDER_FEATURE_DEBUG_VIEW);
     }
 
     TEST_CASE("ThePrimaryTemporalViewOwnsTheSequenceAndCombinedResetPrecedence") {

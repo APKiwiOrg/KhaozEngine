@@ -71,6 +71,13 @@ public sealed partial class Scene3D
         return flags;
     }
 
+    // Only the view that resolved has a resolve to show. Managed draws nothing for these views on any other one.
+    SceneDebugView PacketDebugView()
+    {
+        var view = _frameViewLatchedThisFrame ? _frameDebugView : _debugView;
+        return view == SceneDebugView.MotionVectors || _resolveThisRender ? view : SceneDebugView.None;
+    }
+
     khaoz_render_temporal_settings? CaptureTemporalPacket()
     {
         var aa = ResolvedAa();

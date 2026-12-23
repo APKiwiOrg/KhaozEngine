@@ -79,11 +79,14 @@ constexpr std::array frame_feature_rules{
         .feature = KHAOZ_RENDER_FEATURE_DEBUG_VIEW,
         .implied_by =
             [](const prepared_frame& frame) noexcept { return frame.temporal.primary.diagnostics.debug_mode != 0; },
-        .producer = "post.motionVectorsView",
+        .producer = "post.motionVectorsView, temporal.debug and temporal.detail-debug",
         .available_for =
             [](const prepared_frame& frame) noexcept {
-                return frame.temporal.active() &&
-                       frame.temporal.primary.diagnostics.debug_mode == KHAOZ_RENDER_DEBUG_MOTION_VECTORS;
+                const auto mode = frame.temporal.primary.diagnostics.debug_mode;
+                return mode == KHAOZ_RENDER_DEBUG_MOTION_VECTORS
+                           ? frame.temporal.active()
+                           : frame.temporal.primary.resolves && mode > KHAOZ_RENDER_DEBUG_MOTION_VECTORS &&
+                                 mode <= KHAOZ_RENDER_DEBUG_SHIMMER;
             }},
     frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_AMBIENT_OCCLUSION,
                        .implied_by = requests_ambient_occlusion,

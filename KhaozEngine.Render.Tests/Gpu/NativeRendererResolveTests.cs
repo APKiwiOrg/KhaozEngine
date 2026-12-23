@@ -18,6 +18,7 @@ namespace KhaozEngine.Tests.Gpu;
 [Trait("GpuCandidate", "Required")]
 public sealed class NativeRendererResolveTests(ITestOutputHelper output)
 {
+    const string ShimmerGolden = "temporal_debug_shimmer";
     const int Width = 144, Height = 96;
 
     [NativeRendererCandidateTheory]
@@ -395,21 +396,35 @@ public sealed class NativeRendererResolveTests(ITestOutputHelper output)
     [NativeRendererCandidateTheory]
     [InlineData(TemporalUpscalingGoldenTests.Golden)]
     [InlineData(TemporalMipBiasGoldenTests.Golden)]
+    [InlineData(ShimmerGolden)]
     public void TemporalGoldensMatchBothRenderers(string golden)
     {
         using var gpu = OpenCandidate();
-        bool chart = golden == TemporalUpscalingGoldenTests.Golden;
         PairedRendererParity.Run(gpu.GpuDevice, golden, 320, 180, scene =>
         {
             TemporalFixture.ApplyDefaults(scene);
-            var draw = chart ? TemporalUpscalingGoldenTests.GoldenScene(scene) : TemporalMipBiasGoldenTests.GoldenScene(scene);
+            var draw = golden switch
+            {
+                TemporalUpscalingGoldenTests.Golden => TemporalUpscalingGoldenTests.GoldenScene(scene),
+                TemporalMipBiasGoldenTests.Golden => TemporalMipBiasGoldenTests.GoldenScene(scene),
+                _ => Shimmer(scene),
+            };
             return frame =>
             {
                 scene.EffectTimeSeconds = frame / 60f;
                 draw();
             };
-        }, output, frames: 48, compareUploads: (managed, native, trace) => Resolved(managed, native, trace));
+        }, output, frames: golden == ShimmerGolden ? 64 : 48,
+            compareUploads: (managed, native, trace) => Resolved(managed, native, trace));
         CheckValidation(gpu.GpuDevice);
+
+        static Action Shimmer(Scene3D scene)
+        {
+            var fence = new FenceScene(320, 180);
+            fence.Stage.Setup(scene, AntiAliasing.Temporal);
+            scene.DebugView = SceneDebugView.Shimmer;
+            return () => fence.DrawOverWall(scene, 0f);
+        }
     }
 
     internal static khaoz_render_temporal_resolve_diagnostics Resolved(Scene3D managed, Scene3D native, RecordingGpuCommandList trace)

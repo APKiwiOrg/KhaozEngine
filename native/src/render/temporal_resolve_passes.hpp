@@ -25,6 +25,7 @@ class temporal_uniform_upload final : public recording_pass {
     pass_uniform<sizeof(temporal_resolve_images::resolve)> resolve;
     pass_uniform<sizeof(temporal_resolve_images::depth_store)> depth_store;
     pass_uniform<sizeof(temporal_uniform_images::visibility)> visibility;
+    pass_uniform<sizeof(float) * 4> debug_mode;
 };
 
 class temporal_opaque_copy final : public recording_pass {
@@ -80,9 +81,15 @@ struct replay_programs {
     std::string_view fine;
 };
 inline constexpr replay_programs count_programs{"temporal.probe", "temporal.detail-probe"};
+inline constexpr replay_programs debug_programs{"temporal.debug", "temporal.detail-debug"};
 
 [[nodiscard]] inline bool counts_resolve(const prepared_frame& frame) noexcept {
     return frame.temporal.resolve() && frame.temporal_resolve.counts_requested != 0;
+}
+
+[[nodiscard]] inline bool shows_resolve(const prepared_frame& frame) noexcept {
+    return frame.temporal.resolve() &&
+           frame.temporal.primary.diagnostics.debug_mode > KHAOZ_RENDER_DEBUG_MOTION_VECTORS;
 }
 
 class temporal_resolve_pass final : public recording_pass {

@@ -1074,9 +1074,8 @@ For single-sample rigid motion set `QUALITY_MOTION` and supply temporal settings
 Set `QUALITY_MOTION_VISIBILITY` on devices with at least five color attachments. Motion occupies
 RG16F output 3 and clears both channels to 65504. The optional R8 key visibility output occupies
 slot 4 and clears white. Both use `model.rigid-motion`, with variant `visibility4` for the fifth
-attachment. Debug settings (kind 7) select only `DEBUG_MOTION_VECTORS`. This view replaces the
-host image after blit and before lines. Another debug view refuses at record. Temporal sizing on its
-own remains independent of resolve.
+attachment. Debug settings (kind 7) with `DEBUG_MOTION_VECTORS` replace the host image after
+blit and before lines. Temporal sizing on its own remains independent of resolve.
 
 Advance the frame index once per Begin. The primary view fixes the AA mode, debug mode, dimensions
 and phase count. Native derives Halton jitter from the index and the unrounded display to internal
@@ -1119,9 +1118,9 @@ the jitter it was rendered with. The next recorded frame reads both, and replaci
 both. The owner also holds the opaque copy, the split route's images, the outline set and one
 resolve set per history slot, so none of them outlives the images it binds. Fine detail adds a color
 pair at twice the display on each axis, an R8 classification and four RGBA16F child images at display
-size, with the framebuffers and sets both slots need. They follow the same pair index. When a record replaces
-the history of a frame whose reset rules allowed reuse, it reports a Resize reset, and motion, the
-resolve and the published view all use that final validity. The motion upload then holds the invalid
+size, with the framebuffers and sets both slots need. They follow the same pair index. When a record
+replaces the history of a frame whose reset rules allowed reuse, it reports a Resize reset, and motion,
+the resolve and the published view all use that final validity. The motion upload then holds the invalid
 form, although the prepared image keeps the form the packet asked for.
 
 Record creates everything Fine adds before any pass prepares, after it settled an ambient occlusion
@@ -1178,6 +1177,11 @@ image. Such a view records in this order after the opaque pass:
 Lanes 30 and 31 of the model uniform carry the material mip bias and its scale on the resolving view and
 zero on every other view. Diagnostic kind 18 reports the entry, validity, certificate, upscale and
 sharpen that the last view recorded, and is absent when that view did not resolve.
+
+The four resolve views draw after the blit, on the resolving view alone. They evaluate the resolve again
+over the same inputs and read slots with `temporal.debug`, or `temporal.detail-debug` under Fine detail. A
+later view of that frame draws its ordinary image. A frame that does not resolve refuses such a mode with
+DebugView (33), so Render3D leaves the debug block out of a view that managed would not draw it over.
 
 Diagnostic kind 20 returns the disoccluded, reactive and clipped samples of the last successful record
 with `counts_requested`, out of 9216, and the frame index they belong to. The staging image outlives the

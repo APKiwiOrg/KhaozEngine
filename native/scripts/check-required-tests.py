@@ -182,10 +182,7 @@ P4_RESOLVE_CASES = {
     for change in ("toggled", "stopped", "stopped-after-later-view")
 } | {
     RESOLVE_CLASS + f'TemporalGoldensMatchBothRenderers(golden: "{golden}")'
-    for golden in ("temporal_upscale_quality_chart", "temporal_mipbias_checker_performance")
-} | {
-    f"KhaozEngine.Tests.Gpu.NativeRendererRosterTests.AnUnportedResolveViewRefusesItsFirstRecord(view: {view})"
-    for view in ("History", "Disocclusion", "Reactive", "Shimmer")
+    for golden in ("temporal_upscale_quality_chart", "temporal_mipbias_checker_performance", "temporal_debug_shimmer")
 }
 FINE_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererFineTests."
 P4_FINE_CASES = {
@@ -195,6 +192,10 @@ FINISH_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererTemporalFinishTests."
 P4_FINISH_CASES = {
     FINISH_CLASS + f"CountsReachTheNextPreparationOfTheFrameTheyWereSampledOn(detail: {detail}, preset: {preset})"
     for detail, preset in (("Display", "Quality"), ("Fine", "Native"), ("Fine", "Quality"))
+} | {
+    FINISH_CLASS + "ResolveViewsReplaceTheImageOfTheViewThatResolved"
+    f"(detail: {detail}, preset: {preset}, shadows: {shadows})"
+    for detail in ("Display", "Fine") for preset, shadows in (("Quality", "ShadowMap"), ("Native", "Off"))
 }
 EFFECTS_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererScreenEffectsTests."
 P4_EFFECTS_CASES = {

@@ -108,25 +108,6 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
     [Trait("NativeRendererGpu", "Required")]
     [Trait("GpuCandidate", "Required")]
     [NativeRendererCandidateTheory]
-    [InlineData(SceneDebugView.History)]
-    [InlineData(SceneDebugView.Disocclusion)]
-    [InlineData(SceneDebugView.Reactive)]
-    [InlineData(SceneDebugView.Shimmer)]
-    public void AnUnportedResolveViewRefusesItsFirstRecord(SceneDebugView view)
-    {
-        VerifyRefusal(64, 48, (scene, _) =>
-        {
-            scene.Post.Background = BackgroundMode.Solid;
-            scene.Post.RenderScale = RenderScale.Temporal;
-            scene.Post.Temporal.Upscale = TemporalUpscale.Performance;
-            scene.Post.Quality.AntiAliasing = AntiAliasing.Temporal;
-            scene.DebugView = view;
-        }, (_, _) => { }, shadows: null, Feature.DebugView);
-    }
-
-    [Trait("NativeRendererGpu", "Required")]
-    [Trait("GpuCandidate", "Required")]
-    [NativeRendererCandidateTheory]
     [InlineData(LightShadowMode.Dynamic)]
     public void PointShadowsWithInteriorCutStillRefuse(LightShadowMode mode)
     {

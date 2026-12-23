@@ -57,7 +57,7 @@ public sealed partial class Scene3D
         {
             Temporal = CaptureTemporalPacket(),
             TemporalResolve = CaptureTemporalResolvePacket(width, height),
-            DebugView = _frameViewLatchedThisFrame ? _frameDebugView : _debugView,
+            DebugView = PacketDebugView(),
             PreviousRigid = _unpreparedRigid,
             InactiveMotion = TemporalActive || _firstActiveMotionRow >= 0 ? InactiveMotionRows() : default,
         };

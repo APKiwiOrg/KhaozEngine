@@ -80,4 +80,41 @@ public sealed class NativeRendererTemporalFinishTests(ITestOutputHelper output)
         Assert.NotEqual(0, sampled);
         CheckValidation(gpu.GpuDevice);
     }
+
+    [NativeRendererCandidateTheory]
+    [InlineData(TemporalHistoryDetail.Display, TemporalUpscale.Quality, ShadowMode.ShadowMap)]
+    [InlineData(TemporalHistoryDetail.Display, TemporalUpscale.Native, ShadowMode.Off)]
+    [InlineData(TemporalHistoryDetail.Fine, TemporalUpscale.Quality, ShadowMode.ShadowMap)]
+    [InlineData(TemporalHistoryDetail.Fine, TemporalUpscale.Native, ShadowMode.Off)]
+    public void ResolveViewsReplaceTheImageOfTheViewThatResolved(TemporalHistoryDetail detail, TemporalUpscale preset,
+        ShadowMode shadows)
+    {
+        using var gpu = OpenCandidate();
+        // The seventh view is a later one and the eighth frame does not resolve, so neither shows its selection.
+        SceneDebugView[] views =
+        [
+            SceneDebugView.None, SceneDebugView.None, SceneDebugView.History, SceneDebugView.Disocclusion,
+            SceneDebugView.Reactive, SceneDebugView.Shimmer, SceneDebugView.History, SceneDebugView.Reactive,
+            SceneDebugView.Shimmer, SceneDebugView.History,
+        ];
+        const int later = 6, unresolved = 7;
+        bool certified = false;
+        PairedRendererParity.Run(gpu.GpuDevice, $"resolve_views_{detail}_{preset}", Width, Height, scene =>
+        {
+            Resolving(scene, preset, detail == TemporalHistoryDetail.Fine);
+            var draw = Stage(scene);
+            return frame =>
+            {
+                scene.DebugView = views[frame];
+                scene.Post.Quality.Shadows.Mode = shadows;
+                scene.Post.Quality.AntiAliasing = frame == unresolved ? AntiAliasing.Off : AntiAliasing.Temporal;
+                if (frame != later) draw(frame);
+            };
+        }, output, compareGolden: false, frames: views.Length, compareEveryFrame: true, repeatRender: frame => frame == later,
+            shadows: new ShadowSettings { Mode = shadows, ShadowMapResolution = 256, ShadowCascadeCount = 1 },
+            compareUploads: (managed, native, trace) =>
+                certified |= PairedResolveState.Compare(managed, native, trace) is { certified: not 0 });
+        Assert.Equal(detail == TemporalHistoryDetail.Display && shadows == ShadowMode.Off, certified);
+        CheckValidation(gpu.GpuDevice);
+    }
 }

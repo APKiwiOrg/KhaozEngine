@@ -695,7 +695,13 @@ typedef struct khaoz_render_quality_settings {
     uint32_t flags;
 } khaoz_render_quality_settings;
 
-enum khaoz_render_debug_view { KHAOZ_RENDER_DEBUG_MOTION_VECTORS = 1 };
+enum khaoz_render_debug_view {
+    KHAOZ_RENDER_DEBUG_MOTION_VECTORS = 1,
+    KHAOZ_RENDER_DEBUG_HISTORY = 2,
+    KHAOZ_RENDER_DEBUG_DISOCCLUSION = 3,
+    KHAOZ_RENDER_DEBUG_REACTIVE = 4,
+    KHAOZ_RENDER_DEBUG_SHIMMER = 5
+};
 
 enum khaoz_render_history_detail { KHAOZ_RENDER_HISTORY_DISPLAY = 0, KHAOZ_RENDER_HISTORY_FINE = 1 };
 
@@ -1137,11 +1143,12 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_r
 /* Temporal render_scale only sets size. QUALITY_MOTION selects single-sample rigid motion and implies */
 /* Temporal (10). The first view of a frame with QUALITY_TEMPORAL_RESOLVE resolves, and is native with */
 /* a fused or split entry and one sample. A split entry also needs a device with five color attachments, */
-/* and HISTORY_FINE one with six. Fine overrides the entry and reports fused. Anything else refuses with Temporal. When
- * the device refuses something only Fine needs, that record resolves */
-/* Display history, resets it with RESET_DETAIL if it was valid and reports diagnostic kind 19. The next */
-/* frame compares the detail that was recorded. Device loss and a failed allocation of the library itself */
-/* refuse the record. DebugView (33) accepts only DEBUG_MOTION_VECTORS with motion enabled. */
+/* and HISTORY_FINE one with six. Fine overrides the entry and reports fused. Anything else refuses with */
+/* Temporal. When the device refuses something only Fine needs, that record resolves Display history, */
+/* resets it with RESET_DETAIL if it was valid and reports diagnostic kind 19. The next frame compares the */
+/* detail that was recorded. Device loss and a failed allocation of the library itself refuse the record. */
+/* DebugView (33) needs motion for DEBUG_MOTION_VECTORS and a resolving frame for the views after it, which */
+/* only the resolving view draws. */
 /* Use one frame_index per Begin across repeated views. */
 /* Recording a prepared packet that resolves again repeats its first record. It writes the same history */
 /* pair and uses the validity, visibility certificate and previous jitter that record used. A repeat keeps */

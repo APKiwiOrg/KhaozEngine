@@ -59,6 +59,8 @@ void temporal_uniform_upload::prepare(pass_context& context) {
     resolve.ensure(gpu);
     depth_store.ensure(gpu);
     visibility.ensure(gpu);
+    if (shows_resolve(context.frame))
+        debug_mode.ensure(gpu);
 }
 
 void temporal_uniform_upload::record(pass_context& context) {
@@ -67,12 +69,17 @@ void temporal_uniform_upload::record(pass_context& context) {
     upload(context.commands, resolve.buffer(), images.resolve);
     upload(context.commands, depth_store.buffer(), packed.depth_store);
     upload(context.commands, visibility.buffer(), images.visibility);
+    if (shows_resolve(context.frame)) {
+        const auto mode = static_cast<float>(context.frame.temporal.primary.diagnostics.debug_mode);
+        upload(context.commands, debug_mode.buffer(), std::array{mode, 0.0F, 0.0F, 0.0F});
+    }
 }
 
 void temporal_uniform_upload::abandon() noexcept {
     resolve.abandon();
     depth_store.abandon();
     visibility.abandon();
+    debug_mode.abandon();
 }
 
 pass_access temporal_opaque_copy::access(const pass_context& context) const {
@@ -180,6 +187,8 @@ void temporal_resolve_pass::prepare(pass_context& context) {
         scratch.release_sets(outline_set);
     if (!counts_resolve(context.frame))
         release_replay(scratch, count_programs);
+    if (!shows_resolve(context.frame))
+        release_replay(scratch, debug_programs);
     const scene_inputs inputs{outline ? targets.attachment(ping_a) : targets.texture(color),
                               outline ? targets.attachment(ping_b) : scratch.image(opaque_image),
                               targets.texture(depth_color), targets.texture(motion), visibility_};

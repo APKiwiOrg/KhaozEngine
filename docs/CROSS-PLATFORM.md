@@ -1462,9 +1462,10 @@ between checks.
 4. Toggle F7 off and on, capturing both.
 5. Cycle F9 through borderless fullscreen, exclusive fullscreen and windowed, capturing each.
    In both fullscreen modes, look at the screen itself. If any part of the taskbar shows, the run
-   is a `fail`. The images and the receipt cannot show it.
-6. Close normally. After the last F9 the title bar can be above the screen. Then close with Alt+F4.
-   That alone does not fail the run. Inspect all twelve images and record `pass` or `fail` in the
+   is a `fail`, except in borderless on Silk, which covers the work area only
+   ([taskbar issue](https://github.com/APKiwiOrg/KhaozEngine/issues/2253)). The images and the
+   receipt cannot show it.
+6. Close normally. Inspect all twelve images and record `pass` or `fail` in the
    receipt's `ownerVerdict` field. The hosted run always leaves it `pending`.
 
 The receipt and images are under `checks/<launch>/` beside the executable. Each run gets its own
@@ -1482,9 +1483,9 @@ clean close, zero errors and a passing owner verdict.
 
 `state` and `border` come from the window, not from the requested mode. On Silk they are Silk's own
 answers. On SDL the fullscreen state is SDL's, the maximized state is `IsZoomed`, and the border is
-`Hidden` when the client area fills the whole window. The monitor on SDL is the one that holds the
-window. Silk names a monitor only in fullscreen. A windowed run there uses the primary monitor, which is
-where `AppWindow` opens the borderless window.
+`Hidden` when the client area fills the whole window. The monitor is the one that holds the window, which is
+where `AppWindow` opens the borderless window on both hosts. On Silk it is the one whose work area holds the
+window's centre, else the primary one, and its rectangle is that work area.
 
 Each image must have its own file and a plain filename in the receipt. Two distinct files may
 show identical pixels. The checker decodes the recorder's PNGs directly and uses the engine's native

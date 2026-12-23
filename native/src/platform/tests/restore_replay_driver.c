@@ -218,6 +218,14 @@ KHAOZ_API void KHAOZ_CALL ke_platform_fixture_leave_system_fullscreen(SDL_Window
     leave_fullscreen(SDL_GetWindowFromID(id));
 }
 
+// Every size and position asked for from here on reaches the window with the next answer.
+KHAOZ_API void KHAOZ_CALL ke_platform_fixture_hold_bounds(SDL_WindowID id) {
+    const SDL_Window* window = SDL_GetWindowFromID(id);
+    fullscreen.bounds_owed = true;
+    fullscreen.was_maximized = false;
+    fullscreen.bounds = (SDL_Rect){window->x, window->y, window->w, window->h};
+}
+
 KHAOZ_API int KHAOZ_CALL ke_platform_fixture_focused(SDL_WindowID id) {
     return (SDL_GetWindowFlags(SDL_GetWindowFromID(id)) & SDL_WINDOW_INPUT_FOCUS) != 0;
 }

@@ -699,6 +699,8 @@ jobs:
           python -B scripts/check-native-fp-scope.py (Join-Path $build "compile_commands.json") "--domains=$env:DOMAINS" --tests
           python -B scripts/check-native-build-flags.py $env:RID (Join-Path $build "qualified-compile-commands.json") "--domains=$env:DOMAINS" `
             --test-compile-commands (Join-Path $build "compile_commands.json")
+          & (Join-Path $env:GITHUB_WORKSPACE "scripts/windows-page-heap.ps1") -Image khaoz_native_tests.exe -Heap standard `
+            -Dumps "$env:RUNNER_TEMP/native-dumps"
           & $env:CTEST_EXE -LE gpu-driver --preset $env:PRESET --test-dir $build --no-tests=error --output-junit $ctestResults
           Pop-Location
           python -B native/scripts/check-required-tests.py $ctestResults --suite ctest "--domains=$env:DOMAINS"
@@ -715,6 +717,22 @@ jobs:
           $env:KhaozNativePython = 'python'
           $stage = ($env:RUNNER_TEMP + "/native-stage").Replace('\', '/')
           & "$env:ProgramFiles\Git\bin\bash.exe" native/scripts/stage-library.sh $env:BUILD_DIR $env:RID $stage "${env:ImageOS} ${env:ImageVersion}"
+      - name: Read the dumps of crashed Windows native tests
+        if: ${{ failure() && runner.os == 'Windows' }}
+        shell: pwsh
+        run: >-
+          scripts/windows-page-heap.ps1 -Report "$env:RUNNER_TEMP/native-dump-report"
+          -Symbols (Join-Path $PWD $env:BUILD_DIR) -Dumps "$env:RUNNER_TEMP/native-dumps"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ failure() && runner.os == 'Windows' }}
+        with:
+          name: native-crash-dumps-win-x64
+          path: |
+            ${{ runner.temp }}/native-dumps
+            ${{ runner.temp }}/native-dump-report
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: ${{ github.run_attempt > 1 }}
       - name: 'Test: native GPU ABI'
         shell: bash
         run: python -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest-gpu-abi

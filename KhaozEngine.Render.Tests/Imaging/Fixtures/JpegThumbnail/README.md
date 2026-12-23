@@ -3,7 +3,7 @@
 Generated with libjpeg-turbo `cjpeg` 3.2.0 (build 20260630). Reproduce both fixtures from the repository root:
 
 ```sh
-build-slot --label e2-t11-fixtures -- python3 KhaozEngine.Render.Tests/Imaging/Fixtures/JpegThumbnail/generate.py
+build-slot --kind render --label e2-t11-fixtures -- python3 KhaozEngine.Render.Tests/Imaging/Fixtures/JpegThumbnail/generate.py
 ```
 
 `generate.py` writes temporary PGM and PPM source images and a scan script beside the fixtures and removes them afterward.

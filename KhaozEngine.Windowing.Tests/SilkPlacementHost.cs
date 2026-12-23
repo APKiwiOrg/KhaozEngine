@@ -1,0 +1,172 @@
+using System;
+using KhaozEngine.Gpu;
+using KhaozEngine.Windowing;
+using Silk.NET.Maths;
+using Silk.NET.Windowing;
+using static KhaozEngine.Tests.Windowing.SilkWindowLifecycleTests;
+
+namespace KhaozEngine.Tests.Windowing;
+
+/// <summary>A Silk window that places itself as GlfwWindow does, with a macOS title bar. Minimized, it reports what Windows does.</summary>
+sealed class SilkPlacementHost
+{
+    internal const int TitleBar = 28;
+
+    Rectangle<int> _bounds = new(50, 50, 640, 480);
+    Rectangle<int> _normal;
+    Rectangle<int> _beforeFullscreen;
+    WindowBorder _border = WindowBorder.Resizable;
+    WindowState _state;
+    (WindowState State, Rectangle<int> Bounds) _beforeMinimize;
+    bool _restoring;
+    Action? _held;
+
+    /// <summary>The full bounds of each monitor and the work area Silk reports for it, beside a panel on top and one on the left.</summary>
+    internal static readonly (Rectangle<int> Full, Rectangle<int> Work)[] Monitors =
+    [
+        (new(0, 0, 1920, 1080), new(0, 30, 1920, 1010)),
+        (new(1920, 0, 1600, 900), new(1980, 0, 1540, 900)),
+    ];
+
+    readonly IMonitor[] _monitors = [Monitor(0), Monitor(1)];
+
+    /// <summary>As on X11, where the window manager answers a request after the call that made it.</summary>
+    internal bool AnswersLate { get; set; }
+
+    internal AppWindow Open()
+    {
+        var window = new AppWindow(CallbackProxy.Create<IWindow>(Call), new Device())
+        {
+            SilkMonitorsForTests = () => Array.ConvertAll(_monitors, monitor => (monitor, Monitors[monitor.Index].Full.Origin)),
+        };
+        window.Resize(_bounds.Size.X, _bounds.Size.Y);
+        return window;
+    }
+
+    internal void Drag(int x, int y) => _bounds.Origin = new(x, y);
+
+    internal void Answer()
+    {
+        AnswersLate = false;
+        _held?.Invoke();
+        _held = null;
+    }
+
+    /// <summary>Some X11 desktops take the title bar of a maximized window away.</summary>
+    internal void Maximize(bool titled = true)
+    {
+        _normal = _bounds;
+        _state = WindowState.Maximized;
+        var work = MonitorHolding(_bounds).Bounds;
+        int room = titled ? TitleBar : 0;
+        _bounds = new(work.Origin.X, work.Origin.Y + room, work.Size.X, work.Size.Y - room);
+    }
+
+    internal void Minimize()
+    {
+        _beforeMinimize = (_state, _bounds);
+        (_state, _bounds) = (WindowState.Minimized, new(-32000, -32000, 0, 0));
+    }
+
+    /// <summary>Brings the window back as the player does, one state at a time.</summary>
+    internal void Restore()
+    {
+        _restoring = false;
+        if (_state == WindowState.Minimized) (_state, _bounds) = _beforeMinimize;
+        else if (_state == WindowState.Maximized) (_state, _bounds) = (WindowState.Normal, _normal);
+    }
+
+    static IMonitor Monitor(int index) =>
+        CallbackProxy.Create<IMonitor>((member, _) => member switch
+        {
+            "get_Bounds" => Monitors[index].Work,
+            "get_VideoMode" => new VideoMode(Monitors[index].Full.Size, 60),
+            "get_Name" => "Monitor",
+            "get_Index" => index,
+            _ => throw new InvalidOperationException(member),
+        });
+
+    IMonitor MonitorHolding(Rectangle<int> bounds) =>
+        Array.Find(_monitors, monitor => monitor.Bounds.Contains(bounds.Center)) ?? _monitors[0];
+
+    object? Call(string member, object?[] args)
+    {
+        switch (member)
+        {
+            case "get_Position": return _bounds.Origin;
+            case "get_Size": return _bounds.Size;
+            case "get_WindowState": return _state;
+            case "get_WindowBorder": return _border;
+            case "get_Monitor": return _state == WindowState.Fullscreen ? _monitors[0] : MonitorHolding(_bounds);
+            case "set_Position": Ask(() => _bounds.Origin = (Vector2D<int>)args[0]!); return null;
+            case "set_Size": Ask(() => _bounds.Size = (Vector2D<int>)args[0]!); return null;
+            case "set_WindowBorder": SetBorder((WindowBorder)args[0]!); return null;
+            case "set_WindowState": SetState((WindowState)args[0]!); return null;
+            case "get_Native":
+            case "set_IsVisible":
+            case "add_FramebufferResize":
+            case "Dispose": return null;
+            default: throw new InvalidOperationException(member);
+        }
+    }
+
+    void Ask(Action request)
+    {
+        if (AnswersLate) _held += request;
+        else request();
+    }
+
+    // The frame stays where it is, so the client area takes the title bar's room.
+    void SetBorder(WindowBorder border)
+    {
+        if (border != _border && _state != WindowState.Fullscreen)
+        {
+            int room = border == WindowBorder.Hidden ? TitleBar : -TitleBar;
+            Ask(() => _bounds = new(_bounds.Origin.X, _bounds.Origin.Y - room, _bounds.Size.X, _bounds.Size.Y + room));
+        }
+        _border = border;
+    }
+
+    void SetState(WindowState state)
+    {
+        if (_state != WindowState.Fullscreen) _beforeFullscreen = _bounds;
+        else if (state != WindowState.Fullscreen) (_state, _bounds) = (WindowState.Normal, _beforeFullscreen);
+
+        if (state == WindowState.Fullscreen) (_state, _bounds) = (state, Monitors[0].Full);
+        else if (state == WindowState.Normal && _state != WindowState.Normal)
+        {
+            // macOS zooms back with a toggle, so a second request before the answer can maximize the window again.
+            if (_restoring) throw new InvalidOperationException("The window was asked to restore twice.");
+            _restoring = true;
+            Ask(Restore);
+        }
+    }
+
+    sealed class Device : IGpuDevice
+    {
+        GpuBackendKind IGpuDevice.Backend => GpuBackendKind.VulkanNative;
+        GpuCapabilities IGpuDevice.Capabilities => default;
+        IGpuFramebuffer? IGpuDevice.SwapchainFramebuffer => null;
+        IGpuSampler IGpuDevice.PointSampler => throw new NotSupportedException();
+        IGpuSampler IGpuDevice.LinearSampler => throw new NotSupportedException();
+        bool IGpuDevice.SyncToVerticalBlank { get; set; }
+        IGpuResourceFactory IGpuDevice.Factory => CallbackProxy.Create<IGpuResourceFactory>(
+            (_, _) => CallbackProxy.Create<IGpuCommandList>((_, _) => null));
+        void IGpuDevice.Submit(IGpuCommandList commands) => throw new NotSupportedException();
+        void IGpuDevice.Submit(IGpuCommandList commands, IGpuFence fence) => throw new NotSupportedException();
+        void IGpuDevice.WaitForIdle() { }
+        void IGpuDevice.UpdateBuffer<T>(IGpuBuffer buffer, uint offset, ReadOnlySpan<T> data) => throw new NotSupportedException();
+        void IGpuDevice.UpdateBuffer<T>(IGpuBuffer buffer, uint offset, T[] data) => throw new NotSupportedException();
+        void IGpuDevice.UpdateBuffer<T>(IGpuBuffer buffer, uint offset, in T data) => throw new NotSupportedException();
+        void IGpuDevice.UpdateTexture(IGpuTexture texture, byte[] data, uint x, uint y, uint width, uint height) => throw new NotSupportedException();
+        void IGpuDevice.UpdateTexture(IGpuTexture texture, byte[] data, uint x, uint y, uint width, uint height,
+            uint mipLevel, uint arrayLayer) => throw new NotSupportedException();
+        MappedData IGpuDevice.Map(IGpuTexture staging, GpuMapMode mode) => throw new NotSupportedException();
+        MappedData IGpuDevice.Map(IGpuBuffer staging, GpuMapMode mode) => throw new NotSupportedException();
+        void IGpuDevice.Unmap(IGpuTexture staging) => throw new NotSupportedException();
+        void IGpuDevice.Unmap(IGpuBuffer staging) => throw new NotSupportedException();
+        void IGpuDevice.ResizeSwapchain(uint width, uint height) { }
+        void IGpuDevice.Present() => throw new NotSupportedException();
+        void IDisposable.Dispose() { }
+    }
+}

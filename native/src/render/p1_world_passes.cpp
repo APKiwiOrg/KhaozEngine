@@ -47,14 +47,6 @@ constexpr std::array<gfx::vertex_attribute, 16> rigid_attributes{{
     {2, 0, float1},
 }};
 
-void enable_depth(gfx::pipeline_desc& pipeline, gfx::compare comparison, bool write) {
-    if (!pipeline.depth)
-        throw std::invalid_argument("A depth-tested frame pipeline needs a depth attachment");
-    pipeline.depth->test = true;
-    pipeline.depth->write = write;
-    pipeline.depth->comparison = comparison;
-}
-
 gfx::color clear_value(frame_target target, const khaoz_render_post_settings& post) noexcept {
     switch (target) {
     case motion:
@@ -69,6 +61,14 @@ gfx::color clear_value(frame_target target, const khaoz_render_post_settings& po
 }
 
 } // namespace
+
+void enable_depth(gfx::pipeline_desc& pipeline, gfx::compare comparison, bool write) {
+    if (!pipeline.depth)
+        throw std::invalid_argument("A depth-tested frame pipeline needs a depth attachment");
+    pipeline.depth->test = true;
+    pipeline.depth->write = write;
+    pipeline.depth->comparison = comparison;
+}
 
 void p1_vertex_buffer::ensure(gfx::device gpu, uint32_t count) {
     if (count <= capacity)
@@ -147,14 +147,17 @@ void p1_frame_upload::abandon() noexcept {
         pending_->abandon();
 }
 
-pass_access p1_opaque::access(const pass_context& context) const {
+std::span<const recording_target> opaque_attachments(const pass_context& context) {
     const auto& output = context.targets.layout().key().output;
-    std::span<const recording_target> writes = ms_rigid_writes;
-    if (output.samples <= 1) {
-        const auto motion_count = output.motion ? 1U + static_cast<uint32_t>(output.lit_visibility) : 0U;
-        const auto skipped = context.frame.images.ambient_occlusion.requested ? 0U : 1U;
-        writes = std::span{rigid_writes}.first(5U + motion_count).subspan(skipped);
-    }
+    if (output.samples > 1)
+        return ms_rigid_writes;
+    const auto motion_count = output.motion ? 1U + static_cast<uint32_t>(output.lit_visibility) : 0U;
+    const auto skipped = context.frame.images.ambient_occlusion.requested ? 0U : 1U;
+    return std::span{rigid_writes}.first(5U + motion_count).subspan(skipped);
+}
+
+pass_access p1_opaque::access(const pass_context& context) const {
+    const auto writes = opaque_attachments(context);
     const bool directional = shadows_ != nullptr && has_directional_shadow(context.frame.shadow);
     const bool point = !context.frame.images.point_lights.records.empty();
     static constexpr std::array combined_shadows{directional_shadow_target.front(), point_shadow_target.front()};
@@ -178,6 +181,16 @@ pass_access p1_opaque::access(const pass_context& context) const {
     return {.writes = writes};
 }
 
+gfx::framebuffer_handle opaque_framebuffer(pass_context& context) {
+    const auto layout = opaque_layout(context);
+    std::array<gfx::texture_handle, frame_target_layout::max_color_count> colors{};
+    std::ranges::transform(layout.opaque_colors(), colors.begin(), [&](auto kind) {
+        return kind == ambient ? ambient_diffuse_texture(context) : context.targets.attachment(kind);
+    });
+    return context.targets.framebuffer(std::span{colors}.first(layout.opaque_colors().size()),
+                                       context.targets.attachment(depth));
+}
+
 opaque_target prepare_opaque_target(pass_context& context) {
     const auto layout = opaque_layout(context);
     const frame_outputs outputs{layout, layout.opaque_colors(), true};
@@ -189,13 +202,7 @@ opaque_target prepare_opaque_target(pass_context& context) {
     auto& renderer = context.renderer;
     const frame_pipeline_request request{output.motion ? "model.rigid-motion" : "model.rigid", output.model_variant()};
     const auto& pipeline = context.pipeline(request, desc, renderer.rigid.layout(renderer.programs));
-
-    std::array<gfx::texture_handle, frame_target_layout::max_color_count> colors{};
-    std::ranges::transform(layout.opaque_colors(), colors.begin(), [&](auto kind) {
-        return kind == ambient ? ambient_diffuse_texture(context) : context.targets.attachment(kind);
-    });
-    return {&pipeline, context.targets.framebuffer(std::span{colors}.first(layout.opaque_colors().size()),
-                                                   context.targets.attachment(depth))};
+    return {&pipeline, opaque_framebuffer(context)};
 }
 
 void p1_opaque::prepare(pass_context& context) {

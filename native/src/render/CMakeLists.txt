@@ -69,6 +69,7 @@ add_library(khaoz_render_objects OBJECT
     rigid_packer.cpp
     rigid_resources.cpp
     skinned_assets.cpp
+    skinned_geometry_pass.cpp
     skinned_material_sets.cpp
     skinned_packer.cpp
     skinned_rows.cpp

@@ -10,6 +10,7 @@
 #include "p4_screen_effects.hpp"
 #include "point_light_pass.hpp"
 #include "point_shadow_pass.hpp"
+#include "skinned_geometry_pass.hpp"
 #include "skinned_upload.hpp"
 #include "temporal_count_probe.hpp"
 #include "temporal_debug_view.hpp"
@@ -30,6 +31,7 @@ pass_list production_passes(recording_calls& calls) {
     const auto& buffers = *upload;
     passes.push_back(std::move(upload));
     auto skins_upload = std::make_unique<skinned_upload>();
+    const auto& skins = *skins_upload;
     passes.push_back(std::move(skins_upload));
     auto post_upload = std::make_unique<post_uniform_upload>();
     const auto& uniforms = *post_upload;
@@ -50,6 +52,7 @@ pass_list production_passes(recording_calls& calls) {
     passes.push_back(std::make_unique<p1_opaque>(buffers, shadows, point_shadows));
     passes.push_back(std::make_unique<p4_scene_resolve>(scene_resolve_stage::blob_depth));
     passes.push_back(std::make_unique<ground_decal_pass>(decal_stage::blob_shadows, decals));
+    passes.push_back(std::make_unique<skinned_geometry_pass>(skins));
     auto occlusion = std::make_unique<ambient_occlusion_pass>(decals);
     calls.ambient_occlusion = occlusion.get();
     passes.push_back(std::move(occlusion));

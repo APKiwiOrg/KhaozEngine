@@ -198,17 +198,23 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
 
     internal static void Refuse(IGpuDevice device, Scene3D scene, int width, int height, NativeRendererFeature feature)
     {
+        var refusal = Refusal(device, scene, width, height);
+        Assert.Equal(NativeRendererRefusal.FeatureUnported, refusal.Reason);
+        Assert.Equal(feature, refusal.Feature);
+    }
+
+    /// <summary>The refusal of a prepared native frame, which must have recorded nothing.</summary>
+    internal static NativeRendererException Refusal(IGpuDevice device, Scene3D scene, int width, int height)
+    {
         using var texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
             (uint)width, (uint)height, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
         using var target = device.Factory.CreateFramebuffer(null, texture);
         using var commands = device.Factory.CreateCommandList();
-        using (GpuRecording.Open(device, commands, nameof(Refuse)))
+        using (GpuRecording.Open(device, commands, nameof(Refusal)))
         {
             Assert.False(scene.TryRecordNativeFrame(commands, width, height, target, out var failure));
             Assert.Equal(default, failure.RecordResults);
-            var refusal = failure.ToException();
-            Assert.Equal(NativeRendererRefusal.FeatureUnported, refusal.Reason);
-            Assert.Equal(feature, refusal.Feature);
+            return failure.ToException();
         }
     }
 

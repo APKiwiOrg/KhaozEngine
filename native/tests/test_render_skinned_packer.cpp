@@ -280,8 +280,8 @@ TEST_SUITE("RenderSkinnedPacker") {
         CHECK(stage.packed.headers.size() == 1);
     }
 
-    TEST_CASE("OnlyALiveSkinThatWouldCastDeformOnTheCpuOrMoveIsRefused") {
-        enum class part : uint8_t { none, cascades, point_light, cpu, motion, maps, declared };
+    TEST_CASE("OnlyALiveSkinThatWouldCastOrMoveIsRefusedInEitherArm") {
+        enum class part : uint8_t { none, cascades, point_light, motion, maps, declared };
         struct refusal_case {
             part extra;
             uint32_t flags;
@@ -300,8 +300,6 @@ TEST_SUITE("RenderSkinnedPacker") {
             refusal_case{part::cascades, casts, false, live_mesh + 1},
             refusal_case{part::point_light, casts, true},
             refusal_case{part::point_light, 0, false},
-            refusal_case{part::cpu, 0, true},
-            refusal_case{part::cpu, 0, false, live_mesh + 1},
             refusal_case{part::motion, 0, true},
             refusal_case{part::motion, 0, false, live_mesh + 1},
             refusal_case{part::declared, 0, true, live_mesh + 1},
@@ -332,9 +330,6 @@ TEST_SUITE("RenderSkinnedPacker") {
                 packet.point_shadow.projection_scale = 1.0F;
                 packet.point_lights = std::as_bytes(std::span{&light, 1});
                 break;
-            case part::cpu:
-                packet.skinning.cpu_skinning = 1;
-                break;
             case part::motion:
                 packet.quality.flags = KHAOZ_RENDER_QUALITY_MOTION;
                 packet.temporal.display_over_internal = 1.0F;
@@ -348,10 +343,14 @@ TEST_SUITE("RenderSkinnedPacker") {
             case part::none:
                 break;
             }
-            prepared_frame prepared;
-            packet.pack(prepared, KHAOZ_GPU_BACKEND_VULKAN, {}, {}, nullptr, stage.scene);
             const uint32_t expected = row.refused ? uint32_t{KHAOZ_RENDER_FEATURE_SKINNING} : 0U;
-            CHECK(prepared.first_unported_feature() == expected);
+            for (const uint32_t arm : {0U, 1U}) {
+                CAPTURE(arm);
+                packet.skinning.cpu_skinning = arm;
+                prepared_frame prepared;
+                packet.pack(prepared, KHAOZ_GPU_BACKEND_VULKAN, {}, {}, nullptr, stage.scene);
+                CHECK(prepared.first_unported_feature() == expected);
+            }
         }
     }
 }

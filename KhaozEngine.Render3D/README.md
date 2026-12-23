@@ -120,15 +120,24 @@ A texture unloaded ahead of its dependent meshes stays resident until those mesh
 `LoadSkinnedMesh` and both `CreateSkinnedMeshView` overloads mirror a skinned mesh with its maps, and its
 views share its vertices and material as they do in the managed renderer. A load that native refuses
 leaves nothing behind, so it can be tried again.
-Native draws skinned meshes through GPU skinning, in HDR, LDR, 4x MSAA, supersampling and ambient occlusion, and
-they receive key and point shadows from rigid casters. `DrawnSkinnedInstances`, `CulledSkinnedInstances` and
-`LastFrameStats` count them as the managed renderer does. Three kinds of frame still raise `FeatureUnported` for
-`Skinning` before anything is recorded, and the next frame without the cause draws:
+Native draws skinned meshes through GPU skinning and, with `UseGpuSkinning` false, through CPU skinning, in HDR,
+LDR, 4x MSAA, supersampling and ambient occlusion, and they receive key and point shadows from rigid casters. The
+flag can change between two frames and between two views of one. `DrawnSkinnedInstances`,
+`CulledSkinnedInstances` and `LastFrameStats` count both as the managed renderer does. Two kinds of frame still
+raise `FeatureUnported` for `Skinning` before anything is recorded, and the next frame without the cause draws:
 
 - a skin casts (`CastsShadows`, the default) while the scene has shadow maps or a point light that asks for
   shadows. With shadows off or blob shadows only, a casting skin draws
-- `UseGpuSkinning` is false
 - the frame writes motion, for temporal anti-aliasing or the MotionVectors view
+
+Native deforms on the calling thread while it prepares the frame, and that writes the same vertex bytes as
+managed. A weighted vertex whose bone index is below 0 or above 127 cannot pose. Managed throws
+`IndexOutOfRangeException` for it, and native raises `SkinBoneIndex` with the vertex in `DescriptorValue` and the
+bone limit in `Expected`. GPU skinning checks no index in either renderer.
+
+Native keeps a copy of every skinned vertex stream in host memory for this, 96 bytes a vertex, whichever way the
+scene skins. CPU skinning also keeps the deformed vertices of the last two prepared frames, 64 bytes a vertex for
+each skin drawn.
 
 Textures with other mip policies, props, splat and tile ground, and progressive
 uploads still load through their existing paths.
@@ -189,7 +198,7 @@ Record raises `NativeRendererException` with `Reason == FeatureUnported` and the
 frame's set of unported features, including packet settings and gaps reported by live mesh assets.
 Prepare can succeed for a frame that record refuses. The default `Post` settings are native with
 temporal anti-aliasing, with and without ambient occlusion, and no temporal setting is refused. What a
-frame contains still can be: skinned meshes that cast, deform on the CPU or move in a temporal frame, coverage, foliage, splat ground, tile ground and terrain,
+frame contains still can be: skinned meshes that cast or move in a temporal frame, coverage, foliage, splat ground, tile ground and terrain,
 an interior cut, water, particles, billboards, beams, trails, overlay meshes,
 silhouettes, target outlines, display fills, depth-tested lines, and the asset gaps above.
 `Scene3D.LastFrameRenderer` starts at null and identifies the latest recording attempt, including a

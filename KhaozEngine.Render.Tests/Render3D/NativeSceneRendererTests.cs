@@ -84,15 +84,21 @@ public sealed partial class NativeSceneRendererTests
     [NativeFact]
     public void WarmVulkanBackHalfAllocatesNoManagedBytes()
     {
-        using var device = KhaozEngineVulkan.CreateCandidate().CreateHeadless().Device;
-        AssertWarmFrameAllocation(device);
+        foreach (bool gpuSkinning in new[] { true, false })
+        {
+            using var device = KhaozEngineVulkan.CreateCandidate().CreateHeadless().Device;
+            AssertWarmFrameAllocation(device, gpuSkinning);
+        }
     }
 
     [MetalCandidateFact]
     public void WarmMetalBackHalfAllocatesNoManagedBytes()
     {
-        using var device = new CppMetalProvider().CreateHeadless().Device;
-        AssertWarmFrameAllocation(device);
+        foreach (bool gpuSkinning in new[] { true, false })
+        {
+            using var device = new CppMetalProvider().CreateHeadless().Device;
+            AssertWarmFrameAllocation(device, gpuSkinning);
+        }
     }
 
     static void AssertFrame(IGpuDevice device)
@@ -134,12 +140,12 @@ public sealed partial class NativeSceneRendererTests
         Assert.Equal(RendererKind.Native, scene.LastFrameRenderer);
     }
 
-    static void AssertWarmFrameAllocation(IGpuDevice device)
+    static void AssertWarmFrameAllocation(IGpuDevice device, bool gpuSkinning)
     {
         using var texture = MakeTarget(device);
         using var target = device.Factory.CreateFramebuffer(null, texture);
         using var commands = device.Factory.CreateCommandList();
-        using var scene = new Scene3D(device, target.Outputs, renderer: RendererKind.Native);
+        using var scene = new Scene3D(device, target.Outputs, renderer: RendererKind.Native) { UseGpuSkinning = gpuSkinning };
         var mesh = scene.LoadMesh(MeshPrimitives.Box());
         var draw = new RigidInstanceDraw(mesh, Matrix4x4.Identity);
         var tube = SkinnedMeshBuilder.BuildTube(.22f, 1.5f, 6, 4, 3, Axis.Y);

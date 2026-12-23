@@ -602,11 +602,15 @@ dissolving casters under static and dynamic lights and moving casters, and the r
 crosses a signature step.
 The skinned pairs draw eight skins in several poses, among them a view and a displaced view of one mesh, a mapped
 material with a cutoff and a half dissolved skin next to its complement, with blob shadows under them and ground
-decals over them. From the third frame there are twelve, which outgrows the palette buffer. The rows cover HDR
-with bloom, LDR, 4x MSAA, supersampling, ambient occlusion, clustered and shadowed point lights, received
-cascades, a far render origin, a second view in one frame and most of these together over six frames. Five more pairs put a frame between two drawn ones that is dropped or refused for a caster in a
-cascade or under a point light, CPU skinning or temporal anti-aliasing. The fixture pairs run ten managed
-skinning tests on each renderer and compare every capture.
+decals over them. From the third frame there are twelve, which outgrows the buffers of either skinning arm. The
+rows cover HDR with bloom, LDR, 4x MSAA, supersampling, ambient occlusion, clustered and shadowed point lights,
+received cascades, a far render origin, a second view in one frame and most of these together over six frames.
+Each row runs with GPU and with CPU skinning.
+Two more rows change the arm on every frame and between two views of one frame. The CPU rows also compare the
+deformed vertices and the instances with the managed uploads, byte for byte. Nine more pairs put a frame between
+two drawn ones that is dropped or refused, for a caster in a cascade or under a point light, temporal
+anti-aliasing or a bone index that cannot pose. The fixture pairs run the managed skinning tests on each renderer
+and compare every capture, and the skinned map golden also holds on native with CPU skinning.
 The skinned frame rows check what native prepares for skins it does not draw yet. Every skin in them casts into a
 shadow map or writes motion. They compare the packet digest, the drawn and culled counts and the header slots with
 managed, expect the `Skinning` refusal with nothing recorded, and compare the next frame's pixels.
@@ -624,8 +628,9 @@ record and leaves the atlas for the retry. A refused point caster leaves the lig
 changes. Both renderers report the same work.
 It refuses each buffer and descriptor set of a skinned load, a view and a displaced view once, checks that the
 live objects match those before the load, and loads again. It also refuses each buffer, set and pipeline of the first
-skinned frame, of the first one under ambient occlusion and of one that outgrows the palette buffer. After each
-refusal the frame before it draws again without an allocation, and the retry matches managed.
+skinned frame, of the first one under ambient occlusion and of one that outgrows the skin buffers, in both skinning
+arms. After each refusal the frame before it draws again without an
+allocation, and the retry matches managed.
 It also checks that a refused queue withdrawal leaves the earlier frame recordable without
 another descriptor allocation,
 that a refused ambient occlusion image, buffer, binding or pipeline draws the ordinary frame on both

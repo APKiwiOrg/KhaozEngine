@@ -67,8 +67,7 @@ bool draws_skins(const prepared_frame& frame) noexcept {
     const auto& skins = frame.images.skins;
     const bool maps_shadows =
         frame.shadow.effective_mode == KHAOZ_RENDER_SHADOW_MAP || !frame.images.point_lights.requests.empty();
-    return skins.live_count != 0 && !skins.deforms_on_cpu && !frame.temporal.active() &&
-           !(maps_shadows && skins.caster_count != 0);
+    return skins.live_count != 0 && !frame.temporal.active() && !(maps_shadows && skins.caster_count != 0);
 }
 
 constexpr std::array frame_feature_rules{
@@ -189,7 +188,7 @@ constexpr std::array frame_feature_rules{
     frame_feature_rule{
         .feature = KHAOZ_RENDER_FEATURE_SKINNING,
         .implied_by = [](const prepared_frame& frame) noexcept { return frame.images.skins.live_count != 0; },
-        .producer = "model.skinned and model.skinned-dissolve without motion or a shadow map to cast into",
+        .producer = "The skinned programs, or the rigid ones over a CPU deform, without motion or a shadow map",
         .available_for = draws_skins},
     frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_MATERIAL_MAPS,
                        .producer = "model.rigid and model.skinned material bindings",

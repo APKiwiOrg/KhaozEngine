@@ -8,6 +8,7 @@
 #include "post_filter_images.hpp"
 #include "rigid_material_image.hpp"
 #include "screen_effect_images.hpp"
+#include "shadow_cast_kind.hpp"
 #include "temporal_resolve_images.hpp"
 #include "temporal_state.hpp"
 
@@ -50,11 +51,14 @@ static_assert(sizeof(rigid_image) == 128);
 struct rigid_shadow_source {
     std::array<float, 16> transform;
     std::array<int64_t, 3> anchor;
+    float dissolve;
+    shadow_cast_kind kind;
+    bool complement;
+    bool cut;
     bool anchored;
-    bool casts;
     bool moving;
 
-    bool operator==(const rigid_shadow_source&) const = default;
+    [[nodiscard]] bool casts() const noexcept { return kind != shadow_cast_kind::none; }
 };
 
 class packed_rigid_instances {

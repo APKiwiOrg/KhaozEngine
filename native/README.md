@@ -1312,7 +1312,9 @@ until the next record, including a record with zero demand. Disabling clears it 
 The first request lights without a map.
 At the next boundary the base atlas reserves keyed static rows and a dynamic budget. Point shadow
 rows are drawn after the directional pass and before cluster and light uploads. Static casters keep
-cached base rows. Moving rigid casters use transient rows or the complete-base fallback. The atlas
+cached base rows. Moving rigid casters use transient rows or the complete-base fallback. A static row's signature
+word holds the threshold in sixteen steps, rounded half to even, beside the complement, the interior flag and
+the cast kind, so the row keeps its image while a dissolve moves inside one step. The atlas
 pair is installed through bindings 9 and 10 after its receiver sets are ready. A new base layout
 also needs the face pipelines, uniform buffer and dynamic set before it can replace the live layout.
 If growth or a resolution-only change fails, the live layout or the initial white fallback stays bound.
@@ -1424,6 +1426,9 @@ apply replacements through `khaoz_render_configure_shadow_layout` before prepari
 Each cascade uses a column scissor and a 256-byte dynamic uniform slot. Working depth and stencil
 are discarded after an atlas draw. The pass culls casters by cascade, including casters in front of the light near
 plane, and reuses the previous atlas while the fitted matrices and caster signature match.
+A rigid caster is opted out, solid, dissolving or dissolving with an inverted shadow. A dissolve threshold, a
+complement or the row's interior flag makes it dissolving. The signature compares that kind with the uploaded
+threshold, complement and flag, and a caster span ends where the kind changes.
 The recorder publishes the reuse state after the entire recording succeeds, so a refused
 recording leaves its depth work pending for the retry.
 The rigid receiver consumes bindings 7 and 8 and the shadow tail of the model frame upload.

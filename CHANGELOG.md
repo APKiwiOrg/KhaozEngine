@@ -248,6 +248,24 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   a `Dispose` before that throws `NativeWindowException` with the new `WindowPlatformFailureReason.WindowLeased`.
   The next `Dispose` repeats the GPU close. The first frame after a minimize presents at the live size on the C++
   devices. [Windowing](KhaozEngine.Windowing/README.md)
+- A window that leaves borderless fullscreen goes back to where it was, on the GLFW and the SDL host. Before, it
+  stayed at the top left corner of the screen, with its title bar out of reach on Windows, unless the game had set a
+  position. The place is read on every trip, so a window the player has dragged since returns to its new place. If
+  the place is unknown, the window is centred on the screen it covered. `ApplyDisplay(CurrentDisplay)` and
+  `EnsureVisible` no longer pin the window to the place it has at that moment. A monitor chosen in fullscreen with
+  `MoveToMonitor` centres the windowed size there. Before, the window returned to that monitor's corner.
+  [Windowing](KhaozEngine.Windowing/README.md)
+- Changing a setting in fullscreen with `ApplyDisplay(CurrentDisplay with { ... })` keeps the windowed size and
+  position, on the GLFW and the SDL host. Before, the game forgot them, and the next return to windowed mode opened a
+  framed window as large as the screen. The same happened to a game that was closed in fullscreen and applied its
+  saved `CurrentDisplay` at the next launch. `EnsureVisible` in fullscreen no longer makes the corner of the screen
+  the windowed position. It checks the position the window returns to. `Resize` and `MoveTo` in fullscreen still set
+  the windowed bounds, whatever their values. A snapshot's fullscreen bounds are recognised only while that screen is
+  connected and unchanged, which on the GLFW host includes the taskbar or Dock. A snapshot from fullscreen whose
+  position alone was changed or cleared asks for the fullscreen size too. [Windowing](KhaozEngine.Windowing/README.md)
+- A `CurrentDisplay` read from a minimized window on Windows no longer moves the window to the corner of the screen
+  when `ApplyDisplay` gets it back, in the session or at the next launch. This was only on the GLFW host.
+  [Windowing](KhaozEngine.Windowing/README.md)
 - The native window request takes a `khaoz_platform` window token in `KHAOZ_GPU_WINDOW_PLATFORM`, and destroying a
   leased window reports `KHAOZ_PLATFORM_REASON_WINDOW_LEASED`. `PlatformWindowLeaseUnavailable` on the Vulkan and
   Metal creation refusals names a window that cannot be lent. [Native package](native/README.md)

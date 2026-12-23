@@ -269,40 +269,39 @@ void device::write_all(khaoz_gpu_handle owner, const buffer_use& use, const void
 
     std::list<uniform_patch> deferred;
     std::array<bool, max_segments> writes{};
-    std::unique_lock lock(state_);
-    const auto blocking_value = [&]() -> uint64_t {
+    const auto plan_or_blocking_value = [&]() -> uint64_t {
+        deferred.clear();
+        registry().inspect(owner, use.id, KHAOZ_GPU_KIND_BUFFER);
         route().require_live();
         completed_value();
-        const auto work = conflicting_work(use);
-        return work ? work->value : 0;
-    };
-    if (frames_in_flight_ == 1) {
-        while (const auto value = blocking_value())
-            await_completion(lock, value);
-    }
-    registry().inspect(owner, use.id, KHAOZ_GPU_KIND_BUFFER);
-    route().require_live();
-    completed_value();
-    for (uint32_t segment = 0; segment < frames_in_flight_; ++segment) {
-        auto physical = use;
-        physical.window.offset += uint64_t{use.target->stride} * segment;
-        const auto prefix = protected_prefix(physical);
-        if (prefix && segment == current_segment_)
-            refuse_busy(physical, *prefix);
-        const bool busy = prefix || conflicting_work(physical);
+        for (uint32_t segment = 0; segment < frames_in_flight_; ++segment) {
+            auto physical = use;
+            physical.window.offset += uint64_t{use.target->stride} * segment;
+            // A patch lands at the segment's next claim, too late for a recording that already holds it.
+            const bool unsubmitted = (*unsubmitted_)[segment] != 0;
+            const auto prefix = protected_prefix(physical);
+            if (prefix && (unsubmitted || segment == current_segment_))
+                refuse_busy(physical, *prefix);
+            const auto work = conflicting_work(physical);
+            if (work && (unsubmitted || frames_in_flight_ == 1))
+                return work->value;
 
-        const bool has_patch = std::ranges::any_of(patches_, [&](const auto& patch) {
-            return patch.use.target == physical.target && overlaps(patch.use.window, physical.window);
-        });
-        const auto recording_elsewhere = segment != current_segment_ && !segment_reservations_[segment].expired();
-        writes[segment] = !has_patch && !busy && !recording_elsewhere;
-        if (writes[segment]) {
-            require_gpu_access(physical);
-        } else {
-            const auto* bytes = static_cast<const std::byte*>(data);
-            deferred.push_back({std::move(physical), {bytes, bytes + use.window.length}});
+            const bool has_patch = std::ranges::any_of(patches_, [&](const auto& patch) {
+                return patch.use.target == physical.target && overlaps(patch.use.window, physical.window);
+            });
+            writes[segment] = !has_patch && !prefix && !work;
+            if (writes[segment]) {
+                require_gpu_access(physical);
+            } else {
+                const auto* bytes = static_cast<const std::byte*>(data);
+                deferred.push_back({std::move(physical), {bytes, bytes + use.window.length}});
+            }
         }
-    }
+        return 0;
+    };
+    std::unique_lock lock(state_);
+    while (const auto value = plan_or_blocking_value())
+        await_completion(lock, value);
     for (uint32_t segment = 0; segment < frames_in_flight_; ++segment) {
         if (writes[segment]) {
             const auto offset = use.window.offset + uint64_t{use.target->stride} * segment;

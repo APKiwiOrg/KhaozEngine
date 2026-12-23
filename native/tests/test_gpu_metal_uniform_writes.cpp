@@ -94,4 +94,67 @@ TEST_SUITE("GpuMetal") {
             CHECK(seen.at(1 + frame) == updated);
         }
     }
+
+    TEST_CASE("MetalUniformWriteReachesAnUnsubmittedListOnABusySegment") {
+        const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+        bool dropped = false;
+        SUBCASE("The write waits for the submitted list and reaches the open one") {}
+        SUBCASE("A dropped list no longer holds the write") { dropped = true; }
+        metal_fixture device(2);
+        const auto owner = device.owner;
+        const auto candidate = device_for(owner);
+        shared_event_gate gate(candidate->adapter());
+        const auto uniform = device.buffer(abi_u32(KHAOZ_GPU_BUFFER_UNIFORM));
+        ok(khaoz_gpu_buffer_update(owner, uniform, 0, initial.data(), sizeof(initial), nullptr));
+        const std::array lists{device.list(), device.list(), device.list()};
+        auto desc = record<khaoz_gpu_buffer_desc>();
+        desc.size_bytes = lists.size() * sizeof(contents);
+        desc.usage = abi_u32(KHAOZ_GPU_BUFFER_STAGING);
+        khaoz_gpu_handle staging{};
+        ok(khaoz_gpu_buffer_create(owner, &desc, &staging, nullptr));
+
+        for (const auto list : lists)
+            ok(khaoz_gpu_commands_begin(owner, list, nullptr));
+        REQUIRE(list_for(owner, lists[0])->work->segment == list_for(owner, lists[2])->work->segment);
+        list_for(owner, lists[0])->work->commands->encodeWait(gate.event.get(), 1);
+        for (uint32_t index = 0; index < lists.size(); ++index) {
+            ok(khaoz_gpu_commands_copy_buffer(owner, lists.at(index), uniform, 0, staging, index * sizeof(contents),
+                                              sizeof(contents), nullptr));
+            ok(khaoz_gpu_commands_end(owner, lists.at(index), nullptr));
+        }
+        if (dropped)
+            ok(khaoz_gpu_resource_destroy(owner, lists[2], nullptr));
+        ok(khaoz_gpu_submit(owner, lists[0], nullptr, 0, nullptr));
+        std::shared_ptr<submission> submitted;
+        {
+            const std::lock_guard lock(candidate->state());
+            submitted = candidate->conflicting_work({staging, buffer_for(owner, staging), {0, sizeof(contents)}});
+        }
+        REQUIRE(submitted != nullptr);
+
+        auto waiting_or_written = dispatch_semaphore_create(0);
+        completion_wait_test_access::observe(*submitted->completion, waiting_or_written);
+        auto writing = std::async(std::launch::async, [&] {
+            const auto status = khaoz_gpu_buffer_update(owner, uniform, 0, updated.data(), sizeof(updated), nullptr);
+            dispatch_semaphore_signal(waiting_or_written);
+            return status;
+        });
+        dispatch_semaphore_wait(waiting_or_written, DISPATCH_TIME_FOREVER);
+        const bool waited = completion_wait_test_access::was_observed(*submitted->completion);
+        completion_wait_test_access::observe(*submitted->completion, nullptr);
+        gate.release();
+        const auto written = writing.get();
+        dispatch_release(waiting_or_written);
+        ok(written);
+        CHECK(waited == !dropped);
+
+        ok(khaoz_gpu_submit(owner, lists[1], nullptr, 0, nullptr));
+        if (!dropped)
+            ok(khaoz_gpu_submit(owner, lists[2], nullptr, 0, nullptr));
+        const auto seen = read_bytes<std::array<contents, lists.size()>>(owner, staging);
+        CHECK(seen[0] == initial);
+        CHECK(seen[1] == updated);
+        if (!dropped)
+            CHECK(seen[2] == updated);
+    }
 }

@@ -119,6 +119,7 @@ void device::commit(command_list& list, std::span<const khaoz_gpu_handle> fence_
             for (const auto& use : list.work->uses)
                 require_gpu_access(use);
             work = std::move(list.work);
+            work->claim.reset();
             item->uses = std::move(work->uses);
             pending_.splice(pending_.end(), admitted);
         }
@@ -287,6 +288,7 @@ uint32_t device::claim_segment(recording& work) {
         await_completion(lock, segment_owner_[segment]);
     route().require_live();
     apply_patches(segment, applied);
+    work.claim.emplace(unsubmitted_, segment);
     current_segment_ = segment;
     return segment;
 }

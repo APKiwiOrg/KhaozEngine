@@ -33,6 +33,24 @@ class command_slot {
     std::shared_ptr<command_slots> slots_;
 };
 
+using segment_counts = std::array<std::atomic_uint32_t, max_segments>;
+
+// Counts one recording against its uniform segment until it is submitted or dropped.
+class segment_claim {
+  public:
+    segment_claim(std::shared_ptr<segment_counts> unsubmitted, uint32_t segment)
+        : unsubmitted_(std::move(unsubmitted)), segment_(segment) {
+        ++(*unsubmitted_)[segment_];
+    }
+    ~segment_claim() { --(*unsubmitted_)[segment_]; }
+    segment_claim(const segment_claim&) = delete;
+    segment_claim& operator=(const segment_claim&) = delete;
+
+  private:
+    std::shared_ptr<segment_counts> unsubmitted_;
+    uint32_t segment_;
+};
+
 struct texture_upload {
     std::shared_ptr<texture> target;
     NS::SharedPtr<MTL::Buffer> staging;
@@ -71,6 +89,7 @@ struct recording {
     compute_recording compute;
     std::shared_ptr<timestamp_recording> timestamps;
     std::shared_ptr<segment_reservation> reservation;
+    std::optional<segment_claim> claim;
     std::shared_ptr<const framebuffer> window_target;
     uint64_t swapchain_binding_sequence{};
     uint64_t frame_sequence{};

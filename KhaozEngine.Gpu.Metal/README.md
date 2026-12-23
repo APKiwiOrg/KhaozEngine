@@ -14,6 +14,9 @@ default adapter and its queue through the shared native ABI. It records and subm
 supports completion fences and reads staging bytes through ordinary maps and nonblocking fenced copies.
 Recorded uniform uploads snapshot the input and apply byte ranges in list order. Deferred device writes
 replay once the segment's completion prefix and any overlapping CPU map have cleared.
+Unlike the ring described below, the adapter also defers a device write to the current segment while the GPU reads that
+segment, but a segment held by an unsubmitted recording takes the write at once, after a wait if submitted work
+still reads it.
 A pending fence stays pending while healthy device teardown drains. It becomes terminal on loss or when
 disposal completes.
 The candidate loads graphics and compute programs from Slang v3 bundles through the shared native ABI. It compiles and caches

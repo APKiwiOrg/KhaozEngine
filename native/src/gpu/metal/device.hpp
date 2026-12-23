@@ -199,6 +199,7 @@ class device final : public gpu::backend_device, public std::enable_shared_from_
     uint32_t current_segment_{};
     std::array<uint64_t, max_segments> segment_owner_{};
     std::array<std::weak_ptr<segment_reservation>, max_segments> segment_reservations_;
+    std::shared_ptr<segment_counts> unsubmitted_ = std::make_shared<segment_counts>();
     std::list<uniform_patch> patches_;
 };
 

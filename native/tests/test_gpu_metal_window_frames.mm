@@ -154,13 +154,48 @@ khaoz_gpu_presentation_snapshot read_frame(khaoz_gpu_handle owner) {
     return snapshot;
 }
 
-khaoz_gpu_handle begin_frame(khaoz_gpu_handle owner, khaoz_gpu_handle framebuffer) {
+khaoz_gpu_handle begin_list(khaoz_gpu_handle owner) {
     khaoz_gpu_handle list{};
     REQUIRE(khaoz_gpu_commands_create(owner, &list, nullptr) == KHAOZ_OK);
     REQUIRE(khaoz_gpu_commands_begin(owner, list, nullptr) == KHAOZ_OK);
+    return list;
+}
+
+khaoz_gpu_handle begin_frame(khaoz_gpu_handle owner, khaoz_gpu_handle framebuffer) {
+    const auto list = begin_list(owner);
     REQUIRE(khaoz_gpu_commands_set_framebuffer(owner, list, framebuffer, nullptr, nullptr) == KHAOZ_OK);
     return list;
 }
+
+struct uniform_readback {
+    khaoz_gpu_handle owner;
+    khaoz_gpu_handle uniform{};
+    khaoz_gpu_handle staging{};
+
+    uniform_readback(khaoz_gpu_handle device, uint32_t initial) : owner(device) {
+        const khaoz_gpu_buffer_desc source{sizeof(source), KHAOZ_GPU_DESCRIPTOR_VERSION, sizeof(initial),
+                                           KHAOZ_GPU_BUFFER_UNIFORM};
+        const khaoz_gpu_buffer_desc target{sizeof(target), KHAOZ_GPU_DESCRIPTOR_VERSION, 2 * sizeof(initial),
+                                           KHAOZ_GPU_BUFFER_STAGING};
+        REQUIRE(khaoz_gpu_buffer_create(owner, &source, &uniform, nullptr) == KHAOZ_OK);
+        REQUIRE(khaoz_gpu_buffer_create(owner, &target, &staging, nullptr) == KHAOZ_OK);
+        REQUIRE(khaoz_gpu_buffer_update(owner, uniform, 0, &initial, sizeof(initial), nullptr) == KHAOZ_OK);
+    }
+
+    void record(khaoz_gpu_handle list, uint32_t index) const {
+        REQUIRE(khaoz_gpu_commands_copy_buffer(owner, list, uniform, 0, staging, index * sizeof(uint32_t),
+                                               sizeof(uint32_t), nullptr) == KHAOZ_OK);
+    }
+
+    std::array<uint32_t, 2> read() const {
+        void* mapped{};
+        REQUIRE(khaoz_gpu_buffer_map(owner, staging, KHAOZ_GPU_MAP_READ, &mapped, nullptr) == KHAOZ_OK);
+        std::array<uint32_t, 2> result{};
+        std::memcpy(result.data(), mapped, sizeof(result));
+        REQUIRE(khaoz_gpu_buffer_unmap(owner, staging, nullptr) == KHAOZ_OK);
+        return result;
+    }
+};
 
 void require_owner_close(window_device& window) {
     const auto owner = window.owner;
@@ -1543,6 +1578,58 @@ TEST_SUITE("GpuMetalWindowFrames") {
             REQUIRE(done == 1);
             CHECK(khaoz_gpu_buffer_update(owner, source, 0, &value, sizeof(value), nullptr) == KHAOZ_OK);
             CHECK(khaoz_gpu_buffer_update(owner, source, 4, &value, sizeof(value), nullptr) == KHAOZ_OK);
+        }
+    }
+
+    TEST_CASE("MetalUniformWriteReachesAnOlderOpenList") {
+        @autoreleasepool {
+            auto* layer = [UnavailableMetalLayer layer];
+            const auto request = window_request(layer);
+            window_device window;
+            REQUIRE(khaoz_test_open_metal_layer(&request, &window.owner, nullptr) == KHAOZ_OK);
+            const auto owner = window.owner;
+            constexpr uint32_t initial = 0x5ac31f08, updated = 0xe2740b96;
+            const uniform_readback buffers(owner, initial);
+            const std::array lists{begin_list(owner), begin_list(owner)};
+            REQUIRE(khaoz_gpu_buffer_update(owner, buffers.uniform, 0, &updated, sizeof(updated), nullptr) == KHAOZ_OK);
+            for (uint32_t index = 0; index < lists.size(); ++index) {
+                buffers.record(lists.at(index), index);
+                REQUIRE(khaoz_gpu_commands_end(owner, lists.at(index), nullptr) == KHAOZ_OK);
+                REQUIRE(khaoz_gpu_submit(owner, lists.at(index), nullptr, 0, nullptr) == KHAOZ_OK);
+            }
+            CHECK(buffers.read() == std::array{updated, updated});
+        }
+    }
+
+    TEST_CASE("MetalUniformWriteRefusesBytesAnOlderPrefixHasRead") {
+        @autoreleasepool {
+            auto* layer = [UnavailableMetalLayer layer];
+            const auto request = window_request(layer);
+            window_device window;
+            REQUIRE(khaoz_test_open_metal_layer(&request, &window.owner, nullptr) == KHAOZ_OK);
+            const auto owner = window.owner;
+            constexpr uint32_t initial = 0x5ac31f08, updated = 0xe2740b96;
+            const uniform_readback buffers(owner, initial);
+            const auto older = begin_frame(owner, read_frame(owner).framebuffer);
+            buffers.record(older, 0);
+            const khaoz_gpu_color_clear_desc clear{sizeof(clear), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 1, 0, 1, 1};
+            REQUIRE(khaoz_gpu_commands_clear_color(owner, older, &clear, nullptr) == KHAOZ_OK);
+            uint32_t done{};
+            REQUIRE(khaoz_gpu_device_wait(owner, UINT64_MAX, &done, nullptr) == KHAOZ_OK);
+            REQUIRE(done == 1);
+
+            const auto younger = begin_list(owner);
+            khaoz_gpu_refusal refusal{};
+            CHECK(khaoz_gpu_buffer_update(owner, buffers.uniform, 0, &updated, sizeof(updated), &refusal) ==
+                  KHAOZ_ERROR_FAULTED);
+            CHECK(refusal.reason == KHAOZ_GPU_REASON_DEVICE_STATE);
+            CHECK(refusal.subject == buffers.uniform);
+            buffers.record(younger, 1);
+            for (const auto list : {older, younger}) {
+                REQUIRE(khaoz_gpu_commands_end(owner, list, nullptr) == KHAOZ_OK);
+                REQUIRE(khaoz_gpu_submit(owner, list, nullptr, 0, nullptr) == KHAOZ_OK);
+            }
+            CHECK(buffers.read() == std::array{initial, initial});
         }
     }
 

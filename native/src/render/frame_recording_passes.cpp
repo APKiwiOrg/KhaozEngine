@@ -10,19 +10,20 @@
 #include "p4_screen_effects.hpp"
 #include "point_light_pass.hpp"
 #include "point_shadow_pass.hpp"
+#include "temporal_count_probe.hpp"
+#include "temporal_debug_view.hpp"
 #include "temporal_resolve_passes.hpp"
 
 namespace khaoz::render {
 namespace {
 
-pass_list production_passes(directional_shadow_pass*& shadows, point_shadow_pass*& point_shadows,
-                            atmosphere_pass*& atmosphere, ambient_occlusion_pass*& ambient_occlusion) {
+pass_list production_passes(recording_calls& calls) {
     pass_list passes;
     auto snapshot = std::make_unique<transition_snapshot>();
     const auto& frozen = *snapshot;
     passes.push_back(std::move(snapshot));
     auto environment = std::make_unique<atmosphere_pass>();
-    atmosphere = environment.get();
+    calls.atmosphere = environment.get();
     passes.push_back(std::move(environment));
     auto upload = std::make_unique<p1_frame_upload>();
     const auto& buffers = *upload;
@@ -31,23 +32,23 @@ pass_list production_passes(directional_shadow_pass*& shadows, point_shadow_pass
     const auto& uniforms = *post_upload;
     passes.push_back(std::move(post_upload));
     auto temporal_upload = std::make_unique<temporal_uniform_upload>();
-    const auto& temporal = *temporal_upload;
+    auto& temporal = *temporal_upload;
     passes.push_back(std::move(temporal_upload));
     auto decal_upload = std::make_unique<ground_decal_upload>();
     auto& decals = *decal_upload;
     passes.push_back(std::move(decal_upload));
     auto shadow = std::make_unique<directional_shadow_pass>(buffers);
-    shadows = shadow.get();
+    const auto* shadows = calls.shadows = shadow.get();
     passes.push_back(std::move(shadow));
     auto point = std::make_unique<point_shadow_pass>(buffers);
-    point_shadows = point.get();
+    auto* point_shadows = calls.point_shadows = point.get();
     passes.push_back(std::move(point));
     passes.push_back(std::make_unique<point_light_pass>(point_shadows));
     passes.push_back(std::make_unique<p1_opaque>(buffers, shadows, point_shadows));
     passes.push_back(std::make_unique<p4_scene_resolve>(scene_resolve_stage::blob_depth));
     passes.push_back(std::make_unique<ground_decal_pass>(decal_stage::blob_shadows, decals));
     auto occlusion = std::make_unique<ambient_occlusion_pass>(decals);
-    ambient_occlusion = occlusion.get();
+    calls.ambient_occlusion = occlusion.get();
     passes.push_back(std::move(occlusion));
     passes.push_back(std::make_unique<sky_background_pass>(background_stage::before_opaque_copy));
     passes.push_back(std::make_unique<p1_starfield>(background_stage::before_opaque_copy));
@@ -59,11 +60,18 @@ pass_list production_passes(directional_shadow_pass*& shadows, point_shadow_pass
     passes.push_back(std::make_unique<p4_scene_resolve>(scene_resolve_stage::color));
     passes.push_back(std::make_unique<distortion_pass>());
     passes.push_back(std::make_unique<temporal_outline_inputs>(uniforms));
-    passes.push_back(std::make_unique<temporal_resolve_pass>(temporal, shadows));
+    auto resolve = std::make_unique<temporal_resolve_pass>(temporal, shadows);
+    const auto& resolved = *(calls.temporal_resolve = resolve.get());
+    passes.push_back(std::move(resolve));
+    auto probe = std::make_unique<temporal_count_probe>(resolved);
+    calls.temporal_counts = probe.get();
+    passes.push_back(std::move(probe));
+    passes.push_back(std::make_unique<temporal_fine_update>(resolved));
     passes.push_back(std::make_unique<p4_post_chain>(uniforms));
     passes.push_back(std::make_unique<p4_downsample>());
     passes.push_back(std::make_unique<p1_blit>(buffers));
     passes.push_back(std::make_unique<motion_vectors_view>());
+    passes.push_back(std::make_unique<temporal_debug_view>(resolved));
     passes.push_back(std::make_unique<p1_lines>());
     passes.push_back(std::make_unique<transition_overlay>(frozen));
     return passes;
@@ -72,30 +80,35 @@ pass_list production_passes(directional_shadow_pass*& shadows, point_shadow_pass
 } // namespace
 
 frame_recording::frame_recording(const khaoz_render_renderer_desc& desc)
-    : outputs_(desc), passes_(production_passes(shadows_, point_shadows_, atmosphere_, ambient_occlusion_)),
-      readers_(recorded_diagnostics_readers) {}
+    : outputs_(desc), passes_(production_passes(calls_)), readers_(recorded_diagnostics_readers) {}
 
 std::optional<recorded_lut> frame_recording::atmosphere_lut(uint32_t kind) const noexcept {
-    if (diagnostics_.recorded && atmosphere_ != nullptr)
-        return atmosphere_->lookup_lut(kind);
+    if (diagnostics_.recorded && calls_.atmosphere != nullptr)
+        return calls_.atmosphere->lookup_lut(kind);
+    return std::nullopt;
+}
+
+std::optional<temporal_count_grid> frame_recording::armed_counts(uint32_t kind) const noexcept {
+    if (kind == KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL_COUNTS && calls_.temporal_counts != nullptr)
+        return calls_.temporal_counts->armed();
     return std::nullopt;
 }
 
 void frame_recording::configure_shadow_layout(renderer_state& renderer, const khaoz_render_shadow_layout& layout) {
-    if (shadows_ == nullptr)
+    if (calls_.shadows == nullptr)
         throw frame_program_failure{KHAOZ_RENDER_REASON_PROGRAM_UNKNOWN};
-    shadows_->configure(renderer, layout);
+    calls_.shadows->configure(renderer, layout);
 }
 
 khaoz_render_point_shadow_layout
 frame_recording::configure_point_shadows(renderer_state& renderer, const khaoz_render_point_shadow_settings& settings) {
-    if (point_shadows_ == nullptr)
+    if (calls_.point_shadows == nullptr)
         throw frame_program_failure{KHAOZ_RENDER_REASON_PROGRAM_UNKNOWN};
-    return point_shadows_->configure(renderer, pipelines_, settings);
+    return calls_.point_shadows->configure(renderer, pipelines_, settings);
 }
 
 const point_shadow_atlas* frame_recording::point_atlas(bool transient) const noexcept {
-    return point_shadows_ != nullptr ? point_shadows_->atlas(transient) : nullptr;
+    return calls_.point_shadows != nullptr ? calls_.point_shadows->atlas(transient) : nullptr;
 }
 
 } // namespace khaoz::render

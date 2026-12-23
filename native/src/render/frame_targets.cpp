@@ -24,6 +24,16 @@ gfx::texture_handle frame_targets::texture(frame_target kind) const {
     return resolved.id() != 0 ? resolved : attachment(kind);
 }
 
+std::vector<uint64_t> frame_targets::images() const {
+    std::vector<uint64_t> ids;
+    for (const auto* family : {&images_->attachments, &images_->resolved})
+        for (const auto& image : *family)
+            if (const auto id = image.borrow().id(); id != 0)
+                ids.push_back(id);
+    passes_.append_images(ids);
+    return ids;
+}
+
 void frame_targets::abandon() noexcept {
     passes_.abandon();
     for (auto& image : images_->resolved)
@@ -41,6 +51,12 @@ frame_targets& frame_target_cache::ensure(gfx::device gpu, frame_target_key key)
         active_ = frame_targets{gpu, key, generation};
     }
     return *active_;
+}
+
+std::vector<uint64_t> frame_target_cache::replaced_by(const frame_targets& targets) const {
+    if (!active_ || active_->generation() == targets.generation())
+        return {};
+    return active_->images();
 }
 
 void frame_target_cache::abandon() noexcept {

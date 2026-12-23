@@ -5082,7 +5082,8 @@ TemporalDiagnostics diagnostics = scene.LastTemporalDiagnostics;
   history on the frame that falls back to Display. Subsequent frames at the held size can continue that history.
   A frame with both a call and a detected cut reports the call. `scene.RequestTemporalCounts()` samples
   disoccluded, reactive and clipped pixel counts on a 32 by 18 grid on the next frame that runs the resolve, and they
-  land at the following `PrepareFrame` with `CountsFrameIndex` naming the frame they came from. Reading them back
+  land at the following `PrepareFrame` with `CountsFrameIndex` naming the frame they came from. Submit the command list
+  of that frame before it, or the counts are undefined. Reading them back
   drains the device once on Metal and Vulkan, so request them from a debug overlay a few times a second at most, never
   every frame. Read the diagnostics on the render thread after the frame renders. A second render inside the same
   frame, such as an offscreen capture, leaves them and the history untouched.

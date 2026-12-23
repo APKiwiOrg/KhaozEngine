@@ -317,7 +317,7 @@ TEST_SUITE("RenderTargetPipelines") {
             constexpr std::array<uint8_t, 4> yellow{255, 255, 0, 255};
             CHECK(std::ranges::equal(std::span{pixels}.subspan<16, 4>(), yellow));
 
-            target_sets.passes().release_sets_without(first_buffer.borrow().id());
+            target_sets.passes().release_sets_naming(std::array{second_buffer.borrow().id()});
             const auto again = [&](uint32_t index, const auto& buffer) {
                 return target_sets
                     .resource_set("fixture.uniform", pipeline.layout(index),

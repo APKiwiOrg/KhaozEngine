@@ -92,7 +92,7 @@ TEST_SUITE("RenderAmbientOcclusion") {
         packet.resolve.entry = KHAOZ_RENDER_TEMPORAL_ENTRY_SPLIT;
         CHECK(packet.refusal() == 0);
         packet.temporal.history_detail = KHAOZ_RENDER_HISTORY_FINE;
-        CHECK(packet.refusal() == KHAOZ_RENDER_FEATURE_TEMPORAL);
+        CHECK(packet.refusal() == 0);
 
         packet = valid;
         --packet.header.block_count;

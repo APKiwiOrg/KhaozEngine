@@ -19,6 +19,9 @@ public sealed partial class AppWindowDisposalTests
     [InlineData("state-maximized-resize")]
     [InlineData("state-maximized-move")]
     [InlineData("state-maximized-apply")]
+    [InlineData("state-maximized-apply-borderless")]
+    [InlineData("state-maximized-apply-exclusive")]
+    [InlineData("state-maximized-apply-minimized")]
     [InlineData("state-maximized-apply-changed")]
     [InlineData("state-maximized-wayland")]
     [InlineData("state-minimized-borderless")]
@@ -109,6 +112,32 @@ public sealed partial class AppWindowDisposalTests
                 window.EnsureVisible();
                 Assert.Equal(shown, window.CurrentDisplay);
                 Assert.Equal(0, IsFocused(id));
+                break;
+            case "state-maximized-apply-borderless":
+            case "state-maximized-apply-exclusive":
+            case "state-maximized-apply-minimized":
+                Maximize(id);
+                window.ApplyDisplay(window.CurrentDisplay with { FrameCapHz = 30 });
+                if (scenario == "state-maximized-apply-minimized") Minimized(id, true);
+                window.WindowMode = scenario == "state-maximized-apply-exclusive"
+                    ? WindowMode.ExclusiveFullscreen : WindowMode.BorderlessFullscreen;
+                if (scenario == "state-maximized-apply-minimized")
+                {
+                    Minimized(id, false);
+                    Maximize(id);
+                    window.ServiceWindow();
+                }
+                AssertCovers(monitors[0], window);
+                window.WindowMode = WindowMode.Windowed;
+                AssertBounds(windowed, window);
+                Maximize(id);
+                window.ApplyDisplay(window.CurrentDisplay with { WindowMode = WindowMode.BorderlessFullscreen });
+                window.WindowMode = WindowMode.Windowed;
+                AssertBounds(windowed, window);
+                // The player's own bounds of a normal window are remembered by the same request.
+                RestoreCompositorBounds(id, 70, 50, 320, 240);
+                window.ApplyDisplay(window.CurrentDisplay with { FrameCapHz = 60 });
+                ReturnsThroughBorderless(window, (70, 50, 320, 240));
                 break;
             case "state-maximized-apply-changed":
                 // One changed value makes the whole snapshot a request, as the Silk host takes it.
@@ -380,6 +409,7 @@ public sealed partial class AppWindowDisposalTests
                 window.ServiceWindow();
                 Assert.Equal(saved, window.CurrentDisplay);
                 Assert.Equal(0, IsFocused(id));
+                ReturnsThroughBorderless(window, windowed);
                 break;
             default: throw new ArgumentOutOfRangeException(nameof(scenario));
         }

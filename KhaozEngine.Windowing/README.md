@@ -527,9 +527,12 @@ SDL ignores a size or position requested while a window is maximized, so the hos
 happens when windowed or borderless mode is assigned, and when `Resize`, `MoveTo`, `MoveToMonitor` or
 `ApplyDisplay` asks for bounds the window does not have. Asking for the bounds it already has, as
 `ApplyDisplay(CurrentDisplay)` does, leaves it maximized and does not activate it. On Wayland only the compositor
-can move a window, so a new position or monitor leaves a maximized window alone. If a window leaves fullscreen by
-itself, or fullscreen is refused, while it is maximized, windowed mode still returns to its size from before it was
-maximized.
+can move a window, so a new position or monitor leaves a maximized window alone.
+
+Windowed mode returns to the size from before the window was maximized. That also holds after a request for the
+bounds it already had, and after a maximized window left fullscreen by itself or was refused fullscreen. The exception
+is an X11 window manager that restores the window later than SDL waits for it, about 100 ms. The host has read the
+maximized size by then, and windowed mode returns to that one.
 
 A mode, monitor, size or position asked of a minimized window waits until the window returns. The Silk host brings
 the window back at once when its mode changes. SDL's restore would take the focus on Windows and X11, even for a

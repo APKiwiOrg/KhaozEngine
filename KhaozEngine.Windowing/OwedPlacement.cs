@@ -10,7 +10,7 @@ internal enum OwedSource
     Return,
     /// <summary>A request that fullscreen keeps for its exit.</summary>
     FullscreenExit,
-    /// <summary>The window itself, once it is restored after leaving fullscreen on its own.</summary>
+    /// <summary>The window itself, once it is restored, because its bounds can be those of a maximized window.</summary>
     Window,
 }
 
@@ -44,6 +44,12 @@ internal sealed class OwedPlacement
         if (position is not { } newPosition) return;
         (Position, PositionFrom) = (newPosition, from);
         Monitor = keepsMonitor && Monitor is { } monitor ? monitor with { Centres = false } : null;
+    }
+
+    public void AskOwnBounds(Vector2D<int>? size, Vector2D<int>? position)
+    {
+        if (size.HasValue && (size != Size || SizeFrom != OwedSource.None)) SizeFrom = OwedSource.Window;
+        if (position.HasValue && (position != Position || PositionFrom != OwedSource.None)) PositionFrom = OwedSource.Window;
     }
 
     public void AskMonitor(uint display) => Monitor = new(display, Centres: true);

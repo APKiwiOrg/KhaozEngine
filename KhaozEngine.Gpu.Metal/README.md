@@ -97,6 +97,8 @@ capacity or driver error details.
 `GpuBackendKind.MetalNative` in `Backend`. Its `MetalResourceUnsupportedRefusal` reason
 `TextureFormatUsage` carries the requested `Format` and `Usage`.
 `SamplerBorderColor` carries the requested sampler description in `Sampler`.
+Both Metal providers leave `GpuCapabilities.AttachmentUsages` null. `GetAttachmentUsages` then says the
+capability is unreported, not that a format is unsupported.
 The managed test support selects it only with `KE_METAL_TEST_PROVIDER=candidate`.
 The non-packable friend assembly `KhaozEngine.Gpu.Qualification` selects the C++ candidate
 shipped in `KhaozEngine.Native` for [desktop qualification](../docs/CROSS-PLATFORM.md#desktop-candidate-startup-qualification).

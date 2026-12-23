@@ -1,6 +1,4 @@
 using System;
-using System.Collections.Generic;
-using System.Collections.Immutable;
 using System.Runtime.InteropServices;
 using System.Threading;
 using KhaozEngine.Gpu.Internal;
@@ -48,7 +46,6 @@ internal unsafe partial class CppMetalDevice : IGpuDevice, IGpuFencedReadback, I
             ReportsNoColorAttachments = facts.max_color_attachments == 0,
             ReportsNoAttachmentSampleCounts = info.sample_count_mask == 0,
             MaxRenderTexture2DDimension = facts.max_render_texture_dimension,
-            AttachmentUsages = ImmutableDictionary<GpuPixelFormat, IReadOnlyList<GpuTextureUsage>>.Empty,
         };
         _diagnostics = ReadDiagnostics(in facts);
         Factory = new CppMetalFactory(this);

@@ -58,8 +58,11 @@ def manifest_image(path, section):
 
 
 def window_launch_env(profile, env, upstream, host):
+    """Host None leaves the window host to the engine."""
     launch = uuid4().hex
-    env.update(KE_WINDOW_PROVIDER=WINDOW_HOSTS[host], KE_PACKED_WINDOW_LAUNCH=launch)
+    env["KE_PACKED_WINDOW_LAUNCH"] = launch
+    if host is not None:
+        env["KE_WINDOW_PROVIDER"] = WINDOW_HOSTS[host]
     expected = dict(launch=launch, sessionId=session_id(), sessionType=None, display=None,
                     waylandDisplay=None, waylandRuntime=None, waylandSocket=None, icdManifest=None)
     if profile.kind == "Cocoa":

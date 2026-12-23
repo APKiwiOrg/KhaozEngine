@@ -137,7 +137,8 @@ def player(test, folder, feed, native, package, version, abi, source):
                     package=dict(version=version, sha256=contract["packageSha256"]))
     pin(fixture.startup, identity, "win-x64")
     fixture.startup["started"]["nativeModule"]["path"] = r"C:\player\khaoz_native.dll"
-    report = fixture.activity(True) | opened() | dict(schema=1, profile="hosted-lavapipe", launch="abc", rid="win-x64",
+    report = fixture.activity(True) | opened() | dict(schema=1, environment=dict(KE_GRAPHICS_BACKEND=None, KE_WINDOW_PROVIDER=None),
+        profile="hosted-lavapipe", launch="abc", rid="win-x64",
         runtime=".NET 10.0.16", windowsBuild="10.0.26100", playerSha256=player_hash, bundle=contract,
         loaded=contract["managed"], runtimeModules={name: files[name] for name in ("coreclr.dll", "clrjit.dll")},
         startup=fixture.startup, windowsVulkan=fixture.images, playerPath=r"C:\player\KhaozEngine.Showcase.exe")

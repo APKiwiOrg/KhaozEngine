@@ -587,13 +587,16 @@ class ReceiptTests(unittest.TestCase):
                 return root / name
         showcase(Local(), identity)
         original = read_json(receipt)
-        for change, reason in (("fault", "WINDOW_PRESENT"), ("host", "WINDOW_HOST"), ("raw", "SHOWCASE_RECEIPT_HASH")):
+        for change, reason in (("fault", "WINDOW_PRESENT"), ("host", "WINDOW_HOST"), ("variable", "PLAYER_ENVIRONMENT"),
+                               ("raw", "SHOWCASE_RECEIPT_HASH")):
             with self.subTest(change=change):
                 report = deepcopy(original)
                 if change == "fault":
                     report["captures"][0]["observed"]["driverResult"] = -4
                 elif change == "host":
                     report.update(opened(other))
+                elif change == "variable":
+                    report["environment"]["KE_WINDOW_PROVIDER"] = "native"
                 else:
                     report["worldFrames"] += 1
                 write(receipt, report)

@@ -13,12 +13,15 @@ import zlib
 from packed_gpu_assets import LIBRARIES, check_hash, contained_file, read_json, require
 from native_host_stage import host_rid
 from packed_gpu_receipt import check_stage, check_startup
-from packed_gpu_window import PROFILES, check_window_driver, check_window_host, check_window_validation
+import packed_gpu_window
+from packed_gpu_window import PROFILES, WINDOW_HOSTS, check_window_driver, check_window_host, check_window_validation
 
 RID = "win-x64"
 PROFILE = PROFILES["win32-lavapipe"]
 SIZES = [(1280, 720), (1600, 900), (1024, 640)]
 MODES = ["BorderlessFullscreen", "ExclusiveFullscreen", "Windowed"]
+# The window device feature bit of each route that retires presented images.
+COMPLETIONS = {0x10: "KhrFence", 0x20: "ExtFence", 0x40: "QueueIdle"}
 STEPS = ["world", "resize", "maximize", "restore", "F10", "F10", "F10", "F7", "F7", "F9", "F9", "F9"]
 
 
@@ -27,7 +30,7 @@ def digest(value):
 
 
 def check_device(startup, hosted, images, expected):
-    started = check_startup(startup, 0, RID, window=True)
+    started = check_startup(startup, 0, RID, window=True, stock=True)
     require(startup.get("runtimeMode") == "JIT" and startup.get("refusal") is None
             and started.get("windowKind") == "Win32", "STARTUP_PROFILE")
     adapter = started.get("adapter") or {}
@@ -42,8 +45,10 @@ def check_device(startup, hosted, images, expected):
             and present.get("driverUuid") and present.get("driverId")
             and all(type(present.get(key)) is int and 0 <= present[key] < 0xffffffff
                     for key in ("graphicsQueue", "presentQueue"))
-            and present.get("instanceFeatures", 0) & 15 == 3 and present.get("deviceFeatures", 0) & 48 in (16, 32),
-            "PRESENT_SUPPORT", presentation=present)
+            and present.get("instanceFeatures", 0) & 15 == 3, "PRESENT_SUPPORT", presentation=present)
+    completion = COMPLETIONS.get(present.get("deviceFeatures", 0) & sum(COMPLETIONS))
+    require(completion is not None and present.get("completion") == completion, "PRESENT_COMPLETION",
+            expected=completion, presentation=present)
     validation = started.get("validation") or {}
     if hosted:
         check_window_driver(started, {}, images, PROFILE, expected)
@@ -51,6 +56,8 @@ def check_device(startup, hosted, images, expected):
     else:
         require(present["driverId"] not in (10, 13) and validation.get("errorCount") == 0
                 and validation.get("apiArmed") is validation.get("apiRequested"), "HARDWARE_PROFILE")
+        require(re.fullmatch(r"VkPhysicalDeviceProperties\.driverVersion=[1-9][0-9]*", vulkan["driver"]), "DRIVER_VERSION",
+                driver=vulkan["driver"])
         loader = images.get("loader") or {}
         path = PureWindowsPath(loader.get("path", ""))
         require(path.is_absolute() and path.parent.name.lower() == "system32"
@@ -209,7 +216,8 @@ def check_activity(report, directory, hosted, native=None):
         check_capture(path, image, native)
 
 
-def check_bundle(receipt, player, player_hash, *, host, hosted, images, launch):
+def check_bundle(receipt, player, player_hash, *, requested, hosted, images, launch):
+    """`requested` is the window host the run asked for, None for a run that set no variable."""
     check_hash(player / "player.json", player_hash, "PLAYER_MANIFEST")
     expected = read_json(player / "player.json")
     report = read_json(receipt)
@@ -217,7 +225,10 @@ def check_bundle(receipt, player, player_hash, *, host, hosted, images, launch):
             and (not hosted or report.get("launch") == launch) and report.get("rid") == RID
             and report.get("runtime", "").startswith(".NET 10.") and report.get("windowsBuild")
             and report.get("playerSha256") == player_hash and report.get("bundle") == expected, "PLAYER_IDENTITY")
-    check_window_host(report, host, "cpp")
+    check_window_host(report, requested or packed_gpu_window.STOCK_HOST, "cpp")
+    environment = {"KE_GRAPHICS_BACKEND": None, "KE_WINDOW_PROVIDER": WINDOW_HOSTS.get(requested)}
+    require(report.get("environment") == environment, "PLAYER_ENVIRONMENT", expected=environment,
+            actual=report.get("environment"))
     require(report.get("loaded") == expected["managed"], "MANAGED_LOAD_IDENTITY")
     require(report.get("runtimeModules") == {name: expected["files"][name] for name in ("coreclr.dll", "clrjit.dll")},
             "RUNTIME_LOAD_IDENTITY")
@@ -253,8 +264,8 @@ def image_decoder(player, bundle):
         yield library
 
 
-def check_receipt(receipt, player, player_hash, *, host, hosted=False, images=None, launch=None):
-    report = check_bundle(receipt, player, player_hash, host=host, hosted=hosted, images=images, launch=launch)
+def check_receipt(receipt, player, player_hash, *, requested=None, hosted=False, images=None, launch=None):
+    report = check_bundle(receipt, player, player_hash, requested=requested, hosted=hosted, images=images, launch=launch)
     with image_decoder(player, report["bundle"]) as native:
         check_activity(report, receipt.parent, hosted, native)
     return report

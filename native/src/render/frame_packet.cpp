@@ -307,7 +307,8 @@ bool validate_environment(const khaoz_render_environment_settings& environment, 
 
 bool validate_skins(const frame_packet& frame, uint32_t index, skinned_mesh_lookup meshes,
                     khaoz_render_refusal& refusal) noexcept {
-    const auto failure = check_skinned_rows(frame.skins, frame.bone_palette, meshes);
+    const auto failure =
+        check_skinned_rows(frame.skins, frame.bone_palette.size() / sizeof(khaoz_render_bone_matrix), meshes);
     if (!failure)
         return true;
     refusal.descriptor_value = failure->row;

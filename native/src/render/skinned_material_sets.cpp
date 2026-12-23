@@ -3,6 +3,7 @@
 #include "asset_failure.hpp"
 
 #include <algorithm>
+#include <vector>
 
 namespace khaoz::render {
 
@@ -16,7 +17,8 @@ void skinned_material_sets::ensure_layout(const program_table& programs) {
         throw asset_failure{KHAOZ_ERROR_UNSUPPORTED, KHAOZ_ASSETS_REASON_PROGRAM_REQUIRED,
                             "Register the default model.skinned graphics program before loading skinned meshes"};
 
-    std::array<gfx::layout_element, skinned_material_slots.size()> elements{};
+    std::vector<gfx::layout_element> elements(skinned_material_slots.size(),
+                                              {gfx::resource_kind::uniform_buffer, gfx::shader_stage::fragment});
     size_t count = 0;
     for (const auto& binding : *reflection) {
         if (binding.set != 1)

@@ -13,10 +13,14 @@ constexpr auto displaced_vertices = [] {
     return bytes;
 }();
 
-khaoz_assets_skinned_mesh_desc view_request(khaoz_render_resource_token source, khaoz_render_resource_token material,
-                                            uint64_t key) {
-    auto desc = skin_request(material, key);
-    desc.source = source;
+struct view_links {
+    khaoz_render_resource_token source;
+    khaoz_render_resource_token material;
+};
+
+khaoz_assets_skinned_mesh_desc view_request(const view_links& links, uint64_t key) {
+    auto desc = skin_request(links.material, key);
+    desc.source = links.source;
     desc.vertices = nullptr;
     desc.vertex_count = desc.vertex_stride = desc.vertex_bytes = 0;
     desc.indices = skin_indices.data() + 3;
@@ -92,7 +96,7 @@ TEST_SUITE("RenderSkinnedAssets") {
             expect_buffer(state.gpu, drawn.vertices, rest_vertices);
             expect_buffer(state.gpu, drawn.indices, std::as_bytes(std::span{skin_indices}));
 
-            const auto view = create_skin(scene, view_request(source, other, first_skin_key + 1));
+            const auto view = create_skin(scene, view_request({source, other}, first_skin_key + 1));
             const auto shared = present(state.assets.skinned_mesh_for_packet(first_skin_key + 1));
             CHECK(shared.vertices.id() == drawn.vertices.id());
             CHECK(shared.skinned_set.id() != drawn.skinned_set.id());
@@ -108,7 +112,7 @@ TEST_SUITE("RenderSkinnedAssets") {
             if (retired != 0)
                 ok(khaoz_assets_release(scene.renderer, retired, nullptr));
 
-            auto displaced_desc = view_request(source, material, first_skin_key + 2);
+            auto displaced_desc = view_request({source, material}, first_skin_key + 2);
             displaced_desc.vertices = displaced_vertices.data();
             displaced_desc.vertex_count = 2;
             displaced_desc.vertex_stride = 96;
@@ -150,11 +154,11 @@ TEST_SUITE("RenderSkinnedAssets") {
             auto& state = resolve(scene.renderer);
             const auto material = create_material(scene, 0);
             const auto source = create_skin(scene, skin_request(material));
-            const auto view = create_skin(scene, view_request(source, material, first_skin_key + 1));
+            const auto view = create_skin(scene, view_request({source, material}, first_skin_key + 1));
             const auto key = first_skin_key + 2;
 
             auto desc = skin_request(material, key);
-            const auto shared = view_request(source, material, key);
+            const auto shared = view_request({source, material}, key);
             expected_refusal expected{KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_ASSETS_REASON_DESCRIPTOR_FIELD, 0};
             SUBCASE("view of a view") {
                 desc = shared;

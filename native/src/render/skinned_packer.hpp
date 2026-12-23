@@ -53,7 +53,9 @@ struct packed_skin {
     bool main_pass{};
     bool dissolving{};
 
-    [[nodiscard]] bool in_cascade(uint32_t cascade) const noexcept { return ((cascades >> cascade) & 1U) != 0; }
+    [[nodiscard]] bool in_cascade(uint32_t cascade) const noexcept {
+        return ((uint32_t{cascades} >> cascade) & 1U) != 0;
+    }
 };
 
 class packed_skins {

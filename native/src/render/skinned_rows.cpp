@@ -14,9 +14,8 @@ khaoz_render_skinned_instance skinned_row(std::span<const std::byte> rows, std::
     return row;
 }
 
-std::optional<skinned_row_failure> check_skinned_rows(std::span<const std::byte> rows, std::span<const std::byte> bones,
+std::optional<skinned_row_failure> check_skinned_rows(std::span<const std::byte> rows, std::size_t palette_bones,
                                                       skinned_mesh_lookup meshes) noexcept {
-    const auto palette = bones.size() / sizeof(khaoz_render_bone_matrix);
     const auto count = static_cast<uint32_t>(skinned_row_count(rows));
     for (uint32_t index = 0; index < count; ++index) {
         const auto row = skinned_row(rows, index);
@@ -27,8 +26,8 @@ std::optional<skinned_row_failure> check_skinned_rows(std::span<const std::byte>
         if (mesh && mesh->bone_count != row.bone_count)
             return skinned_row_failure{KHAOZ_RENDER_REASON_SKIN_BONE_COUNT, index, mesh->bone_count, row.bone_count};
         const auto end = uint64_t{row.first_bone} + row.bone_count;
-        if (end > palette)
-            return skinned_row_failure{KHAOZ_RENDER_REASON_SKIN_BONE_RANGE, index, palette, end};
+        if (end > palette_bones)
+            return skinned_row_failure{KHAOZ_RENDER_REASON_SKIN_BONE_RANGE, index, palette_bones, end};
     }
     return std::nullopt;
 }

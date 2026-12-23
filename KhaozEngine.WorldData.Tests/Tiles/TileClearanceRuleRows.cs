@@ -54,7 +54,7 @@ internal static class TileClearanceRuleRows
         var results = new List<(TileStoreHandle Held, bool Report)>();
         try
         {
-            using (document.NativeMirror)
+            using (document.StartNativeMirror())
                 foreach (var scene in ClearanceRulesOracle.Scenes(command))
                 {
                     catalogs = Apply(document, scene, catalogs);

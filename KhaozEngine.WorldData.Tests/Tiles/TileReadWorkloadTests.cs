@@ -52,13 +52,15 @@ public sealed unsafe class TileReadWorkloadTests(ITestOutputHelper output)
     /// <summary>The only code that opens or closes a native read or ends a native copy.</summary>
     private sealed class NativeCopy(TileWorldDocument document, TileWorldCatalogs catalogs) : IDisposable
     {
+        private readonly TileNativeMirror _owner = document.StartNativeMirror();
+
         internal TileWorldDocument Document => document;
 
         internal TileNativeRead Open() => TileNativeMirror.Read(document, catalogs, TileReadScope.Full);
         internal static TileMapRead Open(TileCollisionMap map) => TileMapMirror.Read(map);
 
         internal static void End(TileCollisionMap map) => map.NativeMirror?.Dispose();
-        public void Dispose() => document.NativeMirror.Dispose();
+        public void Dispose() => _owner.Dispose();
     }
 
     private readonly record struct Held(ulong Lease, khaoz_tiles_read_context Context);

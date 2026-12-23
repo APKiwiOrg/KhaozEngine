@@ -135,19 +135,20 @@ public sealed class NativeRendererLaterViewTests(ITestOutputHelper output)
     [NativeRendererCandidateTheory]
     [InlineData("lit")]
     [InlineData("motion")]
+    [InlineData("resolve")]
     public void TwoViewsRecordIntoOneOpenCommandList(string sceneName)
     {
         using var gpu = OpenCandidate();
         const int width = 160, height = 112;
         bool lit = sceneName == "lit";
-        int wide = lit ? 224 : width;
+        int wide = sceneName == "motion" ? width : 224;
         CompareTwoViews(gpu.GpuDevice, sceneName, width, wide, height, () => lit
             ? new ShadowSettings
             {
                 Mode = ShadowMode.ShadowMap, ShadowMapResolution = 256, ShadowCascadeCount = 3, ShadowNearDistance = 8f,
                 ShadowMaxDistance = 42f,
             }
-            : null, scene => lit ? Lit(scene) : Motion(scene), output);
+            : null, scene => sceneName switch { "lit" => Lit(scene), "motion" => Motion(scene), _ => Resolve(scene) }, output);
         CheckValidation(gpu.GpuDevice);
 
         (Action<int> First, Action<int> Second) Lit(Scene3D scene)
@@ -174,6 +175,18 @@ public sealed class NativeRendererLaterViewTests(ITestOutputHelper output)
                     Position = new(.1f, 1.2f, -.2f), Size = 2.4f, Shape = DistortionShape.Heat, ShapeParam = .52f,
                     Strength = 2.5f, Seed = .73f, LifeNorm = .35f, Rotation = .74f, SoftFadeScale = 1.4f,
                 });
+            });
+        }
+
+        static (Action<int> First, Action<int> Second) Resolve(Scene3D scene)
+        {
+            NativeRendererResolveTests.Resolving(scene, TemporalUpscale.Quality);
+            scene.Post.Bloom.Enabled = true;
+            var draw = NativeRendererResolveTests.Stage(scene);
+            return (frame => draw(frame), frame =>
+            {
+                scene.Camera.Azimuth += .3f;
+                draw(frame + 3);
             });
         }
 

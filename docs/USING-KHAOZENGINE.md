@@ -6180,8 +6180,9 @@ operator and precedes palette effects and GUI. It preserves alpha and keeps the 
 AO affects only opaque indirect diffuse lighting and sees visible depth. HDR, a single-sample
 render target and a spare colour attachment are required. With Native TAA the normal six-attachment
 layout retains key-shadow visibility and motion. Devices without a spare slot keep the existing
-lighting and AA. Check `scene.EffectiveAmbientOcclusion` after preparation. GPU allocation failures
-are reported by `scene.AmbientOcclusionFailure` and `scene.ColorGradeFailure`. See the
+lighting and AA. Check `scene.EffectiveAmbientOcclusion` after preparation, or after the draw with
+the native renderer, which allocates while it records. GPU allocation failures are reported by
+`scene.AmbientOcclusionFailure` and `scene.ColorGradeFailure`. See the
 [render pipeline](RENDER-PIPELINE.md#opaque-ambient-occlusion) for pass order and resource lifetime.
 
 - **Water** (`Scene3D.DrawWater(in WaterPlane)` + `Post.Water`, a `WaterSettings`, **default off/no-op**): an opt-in

@@ -15,6 +15,9 @@ class ground_decal_upload final : public recording_pass {
     void discard() noexcept override { pending_.reset(); }
     void abandon() noexcept override;
 
+    // Creates the blob pipeline and framebuffer that also attenuate the indirect diffuse, blobs queued or not.
+    void reserve_ambient_blobs(pass_context& context);
+
     [[nodiscard]] gfx::layout_handle layout() const noexcept { return layout_.borrow(); }
     [[nodiscard]] gfx::resource_binding frame() const noexcept;
     [[nodiscard]] gfx::buffer_handle instances() const noexcept {
@@ -22,6 +25,8 @@ class ground_decal_upload final : public recording_pass {
     }
 
   private:
+    void ensure_layout(gfx::device gpu);
+
     gfx::owned_handle<gfx::object_kind::resource_layout> layout_;
     pass_uniform<sizeof(ground_decal_images::frame)> frame_;
     std::unique_ptr<p1_vertex_buffer> live_;

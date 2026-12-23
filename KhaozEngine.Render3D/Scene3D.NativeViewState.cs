@@ -17,6 +17,10 @@ public sealed partial class Scene3D
         readonly bool _latched, _temporalActive, _resolves, _resolveThisRender, _internalChainKept, _hasDisplayArea;
         readonly int _phaseCount, _displayWidth, _displayHeight;
         readonly SceneDebugView _debugView;
+        readonly AmbientOcclusionStatus _ambientOcclusion;
+        readonly Exception? _ambientOcclusionFailure;
+        readonly (int Width, int Height, int ColorAttachments)? _failedAoLayout;
+        readonly long _aoBytes;
 
         internal NativeViewState(Scene3D scene, IIsoCamera3D? camera)
         {
@@ -36,6 +40,10 @@ public sealed partial class Scene3D
             _displayWidth = scene._latchedDisplayWidth;
             _displayHeight = scene._latchedDisplayHeight;
             _hasDisplayArea = scene._frameHasDisplayArea;
+            _ambientOcclusion = scene.EffectiveAmbientOcclusion;
+            _ambientOcclusionFailure = scene.AmbientOcclusionFailure;
+            _failedAoLayout = scene._failedAoLayout;
+            _aoBytes = scene._nativeAoBytes;
         }
 
         internal void ReturnOrigin(Scene3D scene)
@@ -59,6 +67,10 @@ public sealed partial class Scene3D
             scene._latchedDisplayWidth = _displayWidth;
             scene._latchedDisplayHeight = _displayHeight;
             scene._frameHasDisplayArea = _hasDisplayArea;
+            scene.EffectiveAmbientOcclusion = _ambientOcclusion;
+            scene.AmbientOcclusionFailure = _ambientOcclusionFailure;
+            scene._failedAoLayout = _failedAoLayout;
+            scene._nativeAoBytes = _aoBytes;
             scene._lastOriginCamera = _lastOriginCamera;
             if (_originCamera is null) return;
             try

@@ -117,7 +117,7 @@ public sealed class NativeRendererDecalTests(ITestOutputHelper output)
         CheckValidation(gpu.GpuDevice);
     }
 
-    static Action<int> Setup(Scene3D scene, string route)
+    internal static Action<int> Setup(Scene3D scene, string route)
     {
         var post = scene.Post;
         post.UseSmoothPreset();

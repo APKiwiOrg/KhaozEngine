@@ -30,10 +30,28 @@ template <decal_stage Stage> bool draws_decals(const prepared_frame& frame) noex
     return has_decals<Stage>(frame) && frame.images.decals.supported;
 }
 
+bool requests_ambient_occlusion(const prepared_frame& frame) noexcept {
+    return frame.images.ambient_occlusion.requested;
+}
+
+bool draws_ambient_occlusion(const prepared_frame& frame) noexcept {
+    return frame.images.ambient_occlusion.valid && (frame.post.flags & KHAOZ_RENDER_POST_HDR) != 0 &&
+           frame.quality.sample_count <= 1;
+}
+
 bool requests_grade(const prepared_frame& frame) noexcept { return requests_color_grade(frame.post); }
 
 bool requests_fxaa(const prepared_frame& frame) noexcept {
     return (frame.quality.flags & KHAOZ_RENDER_QUALITY_FXAA) != 0;
+}
+
+// A later view of a resolving frame draws like a view without the resolve.
+bool resolves_natively(const prepared_frame& frame) noexcept {
+    const auto& request = frame.temporal_resolve;
+    return !frame.temporal.resolve() ||
+           (frame.temporal.primary.settings.history_detail == KHAOZ_RENDER_HISTORY_DISPLAY &&
+            request.counts_requested == 0 &&
+            (request.entry == KHAOZ_RENDER_TEMPORAL_ENTRY_FUSED || request.entry == KHAOZ_RENDER_TEMPORAL_ENTRY_SPLIT));
 }
 
 constexpr std::array frame_feature_rules{
@@ -46,8 +64,8 @@ constexpr std::array frame_feature_rules{
                        .producer = "model.rigid-motion",
                        .available_for =
                            [](const prepared_frame& frame) noexcept {
-                               return frame.temporal.active() && !frame.temporal.primary.resolves &&
-                                      frame.quality.sample_count <= 1;
+                               return frame.temporal.active() && frame.quality.sample_count <= 1 &&
+                                      resolves_natively(frame);
                            }},
     frame_feature_rule{
         .feature = KHAOZ_RENDER_FEATURE_DEBUG_VIEW,
@@ -59,6 +77,10 @@ constexpr std::array frame_feature_rules{
                 return frame.temporal.active() &&
                        frame.temporal.primary.diagnostics.debug_mode == KHAOZ_RENDER_DEBUG_MOTION_VECTORS;
             }},
+    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_AMBIENT_OCCLUSION,
+                       .implied_by = requests_ambient_occlusion,
+                       .producer = "ao.horizon and ao.composite",
+                       .available_for = draws_ambient_occlusion},
     frame_feature_rule{
         .feature = KHAOZ_RENDER_FEATURE_DISTORTION,
         .implied_by = [](const prepared_frame& frame) noexcept { return !frame.images.distortion.instances.empty(); },
@@ -192,8 +214,15 @@ uint32_t first_unported_feature(const prepared_frame& frame, std::span<const fra
     return unsupported == 0 ? 0 : static_cast<uint32_t>(std::countr_zero(unsupported) + 1);
 }
 
-uint32_t prepared_frame::first_unported_feature() const noexcept {
-    return render::first_unported_feature(*this, frame_feature_rules);
+uint32_t prepared_frame::first_unported_feature(uint32_t max_color_attachments) const noexcept {
+    // The split entry writes four prepared images and the previous depth in one pass.
+    constexpr uint32_t split_attachments = 5;
+    constexpr uint32_t resolve_feature = KHAOZ_RENDER_FEATURE_TEMPORAL;
+    const auto feature = render::first_unported_feature(*this, frame_feature_rules);
+    if (!temporal.resolve() || temporal_resolve.entry != KHAOZ_RENDER_TEMPORAL_ENTRY_SPLIT ||
+        max_color_attachments >= split_attachments)
+        return feature;
+    return feature == 0 ? resolve_feature : std::min(feature, resolve_feature);
 }
 
 } // namespace khaoz::render

@@ -6,6 +6,17 @@
 
 namespace khaoz::render {
 
+std::string_view frame_output_signature::model_variant() const noexcept {
+    if (lit_visibility) {
+        if (ambient)
+            return motion ? "visibility4-ambient5" : "visibility3-ambient4";
+        return motion ? "visibility4" : "visibility3";
+    }
+    if (ambient)
+        return motion ? "ambient4" : "ambient3";
+    return {};
+}
+
 frame_target_layout::frame_target_layout(frame_target_key key)
     : key_(key), colors_{frame_target::color, frame_target::normal, frame_target::depth_color} {
     if (key.output.motion)

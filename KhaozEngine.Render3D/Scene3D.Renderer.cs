@@ -56,6 +56,7 @@ public sealed partial class Scene3D
         new(0, 0, width, height, width, height, ActiveCamera.Eye, _cameraCutRequested, EffectTimeSeconds)
         {
             Temporal = CaptureTemporalPacket(),
+            TemporalResolve = CaptureTemporalResolvePacket(width, height),
             DebugView = _frameViewLatchedThisFrame ? _frameDebugView : _debugView,
             PreviousRigid = _unpreparedRigid,
             InactiveMotion = TemporalActive || _firstActiveMotionRow >= 0 ? InactiveMotionRows() : default,
@@ -127,6 +128,7 @@ public sealed partial class Scene3D
         var (internalWidth, internalHeight) = ComputeTargetSize(Post, width, height);
         Camera.AspectRatio = (float)width / height;
         LatchFrameViewAtSize(width, height, internalWidth, internalHeight);
+        ConfigureNativeAmbientOcclusion();
         var inputs = FramePacketInputs(width, height);
         var (settings, features) = CaptureNativeFrameSettings(width, height);
         var visibility = CapturePacketVisibility();
@@ -177,6 +179,7 @@ public sealed partial class Scene3D
         _viewRecordedThisFrame = true;
         _deliveredDrawCount = _packetDrawCount;
         NativeEnvironmentPacket.PublishLighting(Post, in _preparedNativeEnvironment);
+        PublishNativeAmbientOcclusionRefusal(native);
         PublishNativeFrameStats(failure.RecordResults);
         return true;
     }

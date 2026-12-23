@@ -58,7 +58,8 @@ class atmosphere_pass final : public recording_pass {
 
 class sky_background_pass final : public recording_pass {
   public:
-    sky_background_pass() : recording_pass(recording_slot::after_opaque) {}
+    explicit sky_background_pass(background_stage stage)
+        : recording_pass(recording_slot::after_opaque), stage_(stage) {}
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
@@ -66,6 +67,7 @@ class sky_background_pass final : public recording_pass {
     void abandon() noexcept override { uniform_.abandon(); }
 
   private:
+    background_stage stage_;
     pass_uniform<sizeof(sky_uniform)> uniform_;
     const frame_pipeline* pipeline_{};
     gfx::framebuffer_handle framebuffer_;

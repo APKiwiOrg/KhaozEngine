@@ -31,9 +31,9 @@ namespace KhaozEngine.Gpu
     /// </para>
     /// <para>
     /// SINCE 18.0.0 THE THREE NATIVE MEMBERS ARE THE ONLY LIVE ONES. The OS probe answers
-    /// <see cref="MetalNative"/> on macOS, <see cref="Direct3D11Native"/> on Windows and
-    /// <see cref="VulkanNative"/> on Linux and everything else, and the Veldrid backend that implemented the
-    /// other four was deleted by https://github.com/APKiwiOrg/KhaozEngine/issues/687.
+    /// <see cref="MetalNative"/> on macOS and <see cref="VulkanNative"/> on everything else,
+    /// <see cref="Direct3D11Native"/> runs only when it is asked for, and the Veldrid backend that implemented
+    /// the other four was deleted by https://github.com/APKiwiOrg/KhaozEngine/issues/687.
     /// </para>
     /// <para>
     /// THE FOUR MEMBERS THEMSELVES ARE KEPT FOREVER, because the enum is append-only and a game has persisted
@@ -83,42 +83,10 @@ namespace KhaozEngine.Gpu
         /// </summary>
         OpenGL = 3,
 
-        /// <summary>
-        /// Direct3D 11 through the engine's OWN native backend (<c>KhaozEngine.Gpu.D3D11</c>) rather than through
-        /// Veldrid. THE WINDOWS DEFAULT since 17.40.0, still selectable by name
-        /// (<c>KE_GRAPHICS_BACKEND=d3d11-native</c>), and created by the
-        /// <see cref="IGpuBackendProvider"/> that package registers, never by this one: it is a separate member
-        /// precisely so a session log, a telemetry header and a frame time are attributed to the implementation
-        /// that actually ran. It renders the SAME images as <see cref="Direct3D11"/>, and from <c>17.41.0</c> it
-        /// OWNS the <c>direct3d11-native</c> golden family. It was a GUEST in the incumbent's <c>direct3d11</c>
-        /// family until then (decision I3), which was the strongest free proof the port had, and row 2 of the
-        /// Veldrid removal promoted it because the incumbent that owned <c>direct3d11</c> was being deleted and a
-        /// family whose owner is gone is a set of references nothing may ever re-bake
-        /// (<see href="https://github.com/APKiwiOrg/KhaozEngine/issues/685">#685</see>). The new family was
-        /// seeded as a byte-identical COPY of the incumbent's, so the guest-era agreement survives as committed
-        /// bytes.
-        /// </summary>
+        /// <summary>Direct3D 11 through <c>KhaozEngine.Gpu.D3D11</c>, never a default and selectable on Windows by stored preference or <c>KE_GRAPHICS_BACKEND=d3d11-native</c>.</summary>
         Direct3D11Native = 4,
 
-        /// <summary>
-        /// Vulkan through the engine's OWN native backend (<c>KhaozEngine.Gpu.Vulkan</c>) rather than through
-        /// Veldrid. THE LINUX DEFAULT since 17.40.0, and the catch-all for an OS the probe does not recognize,
-        /// still selectable by name (<c>KE_GRAPHICS_BACKEND=vulkan-native</c>, or the shorter
-        /// <c>vk-native</c>) and created by the <see cref="IGpuBackendProvider"/> that package registers, never
-        /// by this one, for the same attribution reason <see cref="Direct3D11Native"/> is a separate member: a
-        /// session log, a telemetry header and a frame time have to name the implementation that actually ran.
-        /// It renders the SAME images as <see cref="Vulkan"/>, and from <c>17.41.0</c> it OWNS the
-        /// <c>vulkan-native</c> golden family, promoted out of the incumbent's for the reason and in the way
-        /// <see cref="Direct3D11Native"/> was.
-        /// <para>
-        /// The one place this differs from its Direct3D 11 sibling is what the default flip MEANT. The Windows
-        /// flip moved that platform onto <see cref="Direct3D11Native"/>. This one moved LINUX, and with it the
-        /// catch-all arm, so a machine the probe does not recognize lands here too. The flip was taken by
-        /// decision on 2026-08-22 ahead of two of decision V-RO3's rollout gates, which stay open as issues and
-        /// are named in the dated addendum to section 17 of
-        /// <c>docs/design/VULKAN-NATIVE-BACKEND-DESIGN-2026-08-05.md</c>.
-        /// </para>
-        /// </summary>
+        /// <summary>Vulkan through <c>KhaozEngine.Gpu.Vulkan</c>, the default on every system except macOS and selectable by <c>KE_GRAPHICS_BACKEND=vulkan-native</c>.</summary>
         VulkanNative = 5,
 
         /// <summary>

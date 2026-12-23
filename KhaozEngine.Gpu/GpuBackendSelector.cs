@@ -170,11 +170,10 @@ namespace KhaozEngine.Gpu
     /// environment variable as an override (case-insensitive, one of
     /// <c>metal-native</c>/<c>vulkan-native</c>/<c>d3d11-native</c>, with the retired
     /// <c>metal</c>/<c>vulkan</c>/<c>d3d11</c>/<c>gl</c> tokens still accepted and redirected) and otherwise
-    /// probes the OS (macOS -> MetalNative, Windows -> Direct3D11Native, Linux -> VulkanNative, with
-    /// VulkanNative as the catch-all default). <see cref="Resolve()"/> answers the same question but also
-    /// reports WHERE the answer came from, via <see cref="GpuBackendSelection"/>. The pure overloads
-    /// <see cref="Select(string?, OSPlatformKind)"/> / <see cref="Resolve(string?, OSPlatformKind)"/> make the
-    /// logic headless-testable without touching the real environment.
+    /// probes the OS (macOS -> MetalNative, everything else -> VulkanNative). <see cref="Resolve()"/> answers the
+    /// same question but also reports WHERE the answer came from, via <see cref="GpuBackendSelection"/>. The pure
+    /// overloads <see cref="Select(string?, OSPlatformKind)"/> / <see cref="Resolve(string?, OSPlatformKind)"/>
+    /// make the logic headless-testable without touching the real environment.
     /// <para>
     /// RETIREMENT LIVES HERE, and deliberately not in the provider registry. The four members the removed
     /// Veldrid incumbent owned still parse, still deserialize and still name a backend a player may have stored,
@@ -288,15 +287,8 @@ namespace KhaozEngine.Gpu
                 // ahead of GpuBackendProviders.Require, is decision 5.2 of the removal design: Require throws by
                 // contract, and a saved settings file must never be able to make the engine throw at boot.
                 //
-                // WHAT IT LANDS ON IS THE SAME MAP THE ENV TOKEN TAKES, NativeReplacementFor rather than
-                // ProbeOS, and the two used to disagree: a Windows player's stored Vulkan resolved to
-                // Direct3D11Native while KE_GRAPHICS_BACKEND=vulkan on the same machine resolved to
-                // VulkanNative. The player chose Vulkan OVER this platform's default, so the faithful
-                // replacement is that API's native backend, and dropping them onto the default silently
-                // reverses a choice they made deliberately. Where the replacement cannot be created, the
-                // ordinary fallback at creation still takes them to the platform default and warns. OpenGL has
-                // no native sibling and NativeReplacementFor answers ProbeOS for it, so that one arm is
-                // unchanged.
+                // It takes the same map as the environment token, so the API the player named is never swapped
+                // for the platform default here. Creation falls back to that default when the API cannot run.
                 if (IsRetired(preferred))
                 {
                     return new GpuBackendSelection(NativeReplacementFor(preferred, os),
@@ -423,41 +415,9 @@ namespace KhaozEngine.Gpu
         /// </summary>
         internal const string RecognizedTokens = "metal-native/vulkan-native/d3d11-native";
 
-        /// <summary>
-        /// The default backend for an OS family: macOS -> <see cref="GpuBackendKind.MetalNative"/>,
-        /// Windows -> <see cref="GpuBackendKind.Direct3D11Native"/>, Linux and everything else ->
-        /// <see cref="GpuBackendKind.VulkanNative"/>.
-        /// <para>
-        /// FLIPPED IN 17.40.0. Every arm used to answer the API's Veldrid incumbent and to say, at length, that
-        /// it was waiting on the last gate of that backend's rollout (decisions I4, V-RO3 and M-RO5). The flip
-        /// was taken by decision on 2026-08-22 ahead of the gates that were still open, and each of the three
-        /// designs carries a dated addendum in its rollout record saying so, naming which gates remain open as
-        /// issues. Read those before concluding from a green run that every gate was met.
-        /// </para>
-        /// <para>
-        /// SINCE 18.0.0 THIS IS ALSO WHAT A FALLBACK LANDS ON. The Veldrid incumbent is gone and
-        /// <c>IncumbentFor</c> went with it, so a failed device creation and an unrecognized override both end
-        /// up here, as does a stored preference for <see cref="GpuBackendKind.OpenGL"/>, the one retired member
-        /// with no native sibling. The other three retired members resolve to their own API's native backend
-        /// (<see cref="NativeReplacementFor"/>) and reach this only if that backend cannot be created. There is exactly one default per platform now,
-        /// which is what makes the fallback's "nothing to fall back TO when the request already IS the default"
-        /// guard a complete statement rather than a first approximation.
-        /// </para>
-        /// <para>
-        /// This stays PURE, and answers the same whether or not the platform's native provider is registered in
-        /// this process. Making the probe read the provider registry would have made an OS default depend on
-        /// process-wide mutable state, so the same call would answer differently before and after a registration
-        /// line. A consumer that registered nothing is handled at CREATION instead, where
-        /// <see cref="GpuBackendProviders.Require"/> throws and names the package and the call.
-        /// </para>
-        /// </summary>
-        public static GpuBackendKind ProbeOS(OSPlatformKind os) => os switch
-        {
-            OSPlatformKind.MacOS => GpuBackendKind.MetalNative,
-            OSPlatformKind.Windows => GpuBackendKind.Direct3D11Native,
-            OSPlatformKind.Linux => GpuBackendKind.VulkanNative,
-            _ => GpuBackendKind.VulkanNative,
-        };
+        /// <summary>The default backend and fallback target of a system: Metal on macOS and Vulkan everywhere else, whether or not a provider is registered.</summary>
+        public static GpuBackendKind ProbeOS(OSPlatformKind os)
+            => os == OSPlatformKind.MacOS ? GpuBackendKind.MetalNative : GpuBackendKind.VulkanNative;
 
         // The backends the engine can create a WINDOWED device on, in a stable presentation order. One row per
         // API since 18.0.0, because there is one implementation of each again: the pair of rows the 17.40.0 flip

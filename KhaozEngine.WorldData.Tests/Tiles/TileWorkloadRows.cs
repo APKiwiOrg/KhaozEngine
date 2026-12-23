@@ -18,21 +18,21 @@ internal sealed class TileWorkloadRows
     internal TileWorkloadRows(TextWriter target)
     {
         _target = target;
-        Write("case", "side", "part", "calls", "total_us", "ns_per_call", "bytes");
+        Write("case", "side", "part", "calls", "total_us", "ns_per_call", "bytes", "first_us");
     }
 
-    /// <summary>Keeps the second of two equal measurements, because the first one also compiles the code.</summary>
+    /// <summary>Writes the second of two equal measurements, and the time of the first one, which also compiles the code.</summary>
     internal void Add(string name, string side, string part, int calls, Func<Cost> measure)
     {
-        measure();
+        double first = measure().Time.TotalMicroseconds;
         var (time, bytes) = measure();
-        Write(name, side, part, Text(calls), Text(time.TotalMicroseconds), Text(time.TotalNanoseconds / calls), Text(bytes));
+        Write(name, side, part, Text(calls), Text(time.TotalMicroseconds), Text(time.TotalNanoseconds / calls), Text(bytes), Text(first));
 
         static string Text(IFormattable value) => value.ToString(value is double ? "F1" : null, CultureInfo.InvariantCulture);
     }
 
     /// <summary>A case that managed code cannot call.</summary>
-    internal void AddMissing(string name) => Write(name, NativeSide, Kernel, NotThere, NotThere, NotThere, NotThere);
+    internal void AddMissing(string name) => Write(name, NativeSide, Kernel, NotThere, NotThere, NotThere, NotThere, NotThere);
 
     internal static Cost Of(Action run) => Of(run, static run => run());
 

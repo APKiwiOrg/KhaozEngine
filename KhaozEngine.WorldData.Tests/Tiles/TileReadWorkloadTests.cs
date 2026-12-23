@@ -22,20 +22,31 @@ public sealed unsafe class TileReadWorkloadTests(ITestOutputHelper output)
     [Fact]
     public void BothSidesAnswerTheSameQuestions()
     {
-        string? folder = Environment.GetEnvironmentVariable("M5_WORKLOAD_OUT"), source = Environment.GetEnvironmentVariable("M5_WORLD");
-        var world = string.IsNullOrEmpty(source) ? TileWorkloadWorld.Generate() : TileWorkloadWorld.Read(source);
-        using TextWriter rows = string.IsNullOrEmpty(folder) ? new StringWriter(CultureInfo.InvariantCulture) : Export(world, folder);
-        using (var copy = new NativeCopy(world.Document, world.Catalogs)) new Workload(world, copy, new(rows)).Run();
-        if (rows is StringWriter) output.WriteLine(rows.ToString()!);
+        string? folder = Environment.GetEnvironmentVariable("M5_WORKLOAD_OUT");
+        if (string.IsNullOrEmpty(folder))
+        {
+            using var text = new StringWriter(CultureInfo.InvariantCulture);
+            Measure(World(), text);
+            output.WriteLine(text.ToString());
+            return;
+        }
+
+        string finished = Path.Combine(folder, "tile-reads.tsv"), running = finished + ".partial";
+        if (File.Exists(finished)) throw new IOException($"{finished} already holds a run.");
+        var world = World();
+        Directory.CreateDirectory(folder);
+        world.Write(folder);
+        using (var file = new StreamWriter(running)) Measure(world, file);
+        File.Move(running, finished);
     }
 
-    /// <summary>Refuses a folder that already holds a run, so that no raw result is lost.</summary>
-    private static StreamWriter Export(TileWorkloadWorld world, string folder)
+    private static TileWorkloadWorld World() => Environment.GetEnvironmentVariable("M5_WORLD") is { Length: > 0 } source
+        ? TileWorkloadWorld.Read(source) : TileWorkloadWorld.Generate();
+
+    private static void Measure(TileWorkloadWorld world, TextWriter rows)
     {
-        Directory.CreateDirectory(folder);
-        var rows = new StreamWriter(new FileStream(Path.Combine(folder, "tile-reads.tsv"), FileMode.CreateNew, FileAccess.Write));
-        world.Write(folder);
-        return rows;
+        using var copy = new NativeCopy(world.Document, world.Catalogs);
+        new Workload(world, copy, new(rows)).Run();
     }
 
     /// <summary>The only code that opens or closes a native read or ends a native copy.</summary>
@@ -59,7 +70,7 @@ public sealed unsafe class TileReadWorkloadTests(ITestOutputHelper output)
     private delegate int RayCall(ulong lease, khaoz_tiles_read_context* context, khaoz_tiles_ray_request* request,
         khaoz_tiles_ray_hit* hit, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
 
-    /// <summary>One pass over all cases. A native kernel row holds its read open, and a native whole row opens one for each call.</summary>
+    /// <summary>One pass over all cases. A native kernel row asks on a read that is already open, and a native whole row opens one for each call.</summary>
     private sealed class Workload(TileWorkloadWorld world, NativeCopy copy, TileWorkloadRows rows)
     {
         private readonly TileWorldDocument _document = world.Document;
@@ -205,42 +216,27 @@ public sealed unsafe class TileReadWorkloadTests(ITestOutputHelper output)
                 }), matrix => matrix is not null);
         }
 
-        /// <summary>The held read builds into arrays of the final size. The whole operation builds into kept room for the largest mesh and cuts its result.</summary>
+        /// <summary>One native build into kept room for the largest mesh, and the public result cut from it.</summary>
         private void Meshes()
         {
             const int most = TileRegion.TileCount * TileTriangulation.MaxTriangles * 3;
             var positions = new khaoz_tiles_vec3[most];
             var indices = new int[most];
-            Assert.Contains(Compare("mesh", _regions.Length, i => TileGroundTriangles.Build(_document, _regions[i], 0),
-                (expected, answers) =>
+            Assert.Contains(OnWorld("mesh", _regions.Length, i => TileGroundTriangles.Build(_document, _regions[i], 0),
+                (in held, i) =>
                 {
-                    var room = Array.ConvertAll(expected, mesh => (Positions: new khaoz_tiles_vec3[mesh.Positions.Length], Indices: new int[mesh.Indices.Length]));
-                    TimeHeld("mesh", _regions.Length, held =>
-                    {
-                        for (int i = 0; i < room.Length; i++) Fill(held, _regions[i], room[i].Positions, room[i].Indices);
-                    });
-                    for (int i = 0; i < room.Length; i++) answers[i] = Cut(_regions[i], room[i].Positions, room[i].Indices, room[i].Indices.Length);
-                },
-                i =>
-                {
-                    using var read = copy.Open();
-                    return Cut(_regions[i], positions, indices, Fill(Hold(read), _regions[i], positions, indices));
+                    int status = TileMeshParityTests.Fill(held.Lease, held.Context, _regions[i], 0, positions, indices,
+                        out var counts, out var outcome, out var refusal);
+                    Check(status, outcome, refusal);
+                    return new TileGroundMesh(_regions[i], 0,
+                        MemoryMarshal.Cast<khaoz_tiles_vec3, Vector3>(positions.AsSpan(0, (int)counts.positions_written)).ToArray(),
+                        indices[..(int)counts.indices_written]);
                 },
                 (mesh, other) =>
                 {
                     Assert.Equal(mesh.Positions, other.Positions);
                     Assert.Equal(mesh.Indices, other.Indices);
                 }), mesh => mesh.Indices.Length > 0);
-
-            static TileGroundMesh Cut(RegionCoord region, khaoz_tiles_vec3[] positions, int[] indices, int count) =>
-                new(region, 0, MemoryMarshal.Cast<khaoz_tiles_vec3, Vector3>(positions.AsSpan(0, count)).ToArray(), indices[..count]);
-
-            static int Fill(in Held held, RegionCoord region, khaoz_tiles_vec3[] positions, int[] indices)
-            {
-                int status = TileMeshParityTests.Fill(held.Lease, held.Context, region, 0, positions, indices, out var counts, out var outcome, out var refusal);
-                Check(status, outcome, refusal);
-                return (int)counts.indices_written;
-            }
         }
 
         /// <summary>Takes room as the mesh does, for at most one body and one rectangle on each tile.</summary>
@@ -248,47 +244,31 @@ public sealed unsafe class TileReadWorkloadTests(ITestOutputHelper output)
         {
             var bodies = new khaoz_tiles_water_body[TileRegion.TileCount];
             var rectangles = new khaoz_tiles_water_rectangle[TileRegion.TileCount];
-            Assert.Contains(Compare("water", _regions.Length, i => TileWaterBodies.Collect(_document, _catalogs, _regions[i], 0),
-                (expected, answers) =>
+            Assert.Contains(OnWorld("water", _regions.Length, i => TileWaterBodies.Collect(_document, _catalogs, _regions[i], 0),
+                (in held, i) =>
                 {
-                    var room = Array.ConvertAll(expected, water =>
-                        (Bodies: new khaoz_tiles_water_body[water.Count], Rectangles: new khaoz_tiles_water_rectangle[water.Sum(body => body.Rects.Count)]));
-                    TimeHeld("water", _regions.Length, held =>
-                    {
-                        for (int i = 0; i < room.Length; i++) Fill(held, _regions[i], room[i].Bodies, room[i].Rectangles);
-                    });
-                    for (int i = 0; i < room.Length; i++) answers[i] = Cut(room[i].Bodies, room[i].Rectangles, room[i].Bodies.Length);
-                },
-                i =>
-                {
-                    using var read = copy.Open();
-                    return Cut(bodies, rectangles, Fill(Hold(read), _regions[i], bodies, rectangles));
+                    int status = TileWaterParityTests.Fill(held.Lease, held.Context, _regions[i], 0, bodies, rectangles,
+                        out var counts, out var outcome, out var refusal);
+                    Check(status, outcome, refusal);
+                    return Bodies(bodies.AsSpan(0, (int)counts.bodies_written), rectangles.AsSpan(0, (int)counts.rectangles_written));
                 },
                 (water, other) => Assert.Equal(water.Select(Row), other.Select(Row))), water => water.Count > 0);
 
             static (float, string) Row(TileWaterBody body) => (body.SurfaceY, string.Join(' ', body.Rects));
 
-            static TileWaterBody[] Cut(khaoz_tiles_water_body[] bodies, khaoz_tiles_water_rectangle[] rectangles, int count)
+            static TileWaterBody[] Bodies(ReadOnlySpan<khaoz_tiles_water_body> bodies, ReadOnlySpan<khaoz_tiles_water_rectangle> rectangles)
             {
-                var water = new TileWaterBody[count];
-                for (int i = 0; i < count; i++)
+                var water = new TileWaterBody[bodies.Length];
+                int used = 0;
+                for (int i = 0; i < water.Length; i++)
                 {
-                    var rects = new TileRect[bodies[i].rectangle_count];
-                    for (int j = 0; j < rects.Length; j++)
-                    {
-                        var rect = rectangles[bodies[i].rectangle_offset + j];
-                        rects[j] = new(rect.x, rect.z, rect.width, rect.height);
-                    }
+                    var rows = rectangles.Slice((int)bodies[i].rectangle_offset, (int)bodies[i].rectangle_count);
+                    var rects = new TileRect[rows.Length];
+                    for (int j = 0; j < rects.Length; j++) rects[j] = new(rows[j].x, rows[j].z, rows[j].width, rows[j].height);
                     water[i] = new(rects, bodies[i].surface_y_metres);
+                    used += rects.Length;
                 }
-                return water;
-            }
-
-            static int Fill(in Held held, RegionCoord region, khaoz_tiles_water_body[] bodies, khaoz_tiles_water_rectangle[] rectangles)
-            {
-                int status = TileWaterParityTests.Fill(held.Lease, held.Context, region, 0, bodies, rectangles, out var counts, out var outcome, out var refusal);
-                Check(status, outcome, refusal);
-                return (int)counts.bodies_written;
+                return used == rectangles.Length ? water : throw new InvalidDataException("A water rectangle without a body.");
             }
         }
 
@@ -296,7 +276,7 @@ public sealed unsafe class TileReadWorkloadTests(ITestOutputHelper output)
         {
             int planes = _document.PlaneCount;
             Compare("full bake", 1, _ => TileCollisionBaker.Bake(_document, _catalogs),
-                (_, answers) => rows.Add("full bake", NativeSide, Kernel, 1, () =>
+                answers => rows.Add("full bake", NativeSide, Kernel, 1, () =>
                 {
                     using var read = copy.Open();
                     return Of(read, held => answers[0] = TileBakeAdapter.Bake(held, planes));
@@ -436,21 +416,25 @@ public sealed unsafe class TileReadWorkloadTests(ITestOutputHelper output)
             Assert.Equal(issues, TileClearanceRuleRows.Exposed(opened));
         }
 
-        private T[] OnWorld<T>(string name, int calls, Func<int, T> managed, WorldQuery<T> native) =>
+        private T[] OnWorld<T>(string name, int calls, Func<int, T> managed, WorldQuery<T> native, Action<T, T>? same = null) =>
             Compare(name, calls, managed,
-                (_, answers) => TimeHeld(name, calls, held =>
+                answers => rows.Add(name, NativeSide, Kernel, calls, () =>
                 {
-                    for (int i = 0; i < calls; i++) answers[i] = native(held, i);
+                    using var read = copy.Open();
+                    return Of(Hold(read), held =>
+                    {
+                        for (int i = 0; i < calls; i++) answers[i] = native(held, i);
+                    });
                 }),
                 i =>
                 {
                     using var read = copy.Open();
                     return native(Hold(read), i);
-                });
+                }, same);
 
         private T[] OnMap<T>(string name, int calls, Func<int, T> managed, MapQuery<T> native, Action<T, T>? same = null) =>
             Compare(name, calls, managed,
-                (_, answers) => rows.Add(name, NativeSide, Kernel, calls, () =>
+                answers => rows.Add(name, NativeSide, Kernel, calls, () =>
                 {
                     using var read = NativeCopy.Open(_map);
                     return Of(read, held =>
@@ -465,10 +449,10 @@ public sealed unsafe class TileReadWorkloadTests(ITestOutputHelper output)
                 }, same);
 
         /// <summary>Times the managed operation, the native kernel on a held read and the whole native operation, and then compares their answers.</summary>
-        private T[] Compare<T>(string name, int calls, Func<int, T> managed, Action<T[], T[]> kernel, Func<int, T> whole, Action<T, T>? same = null)
+        private T[] Compare<T>(string name, int calls, Func<int, T> managed, Action<T[]> kernel, Func<int, T> whole, Action<T, T>? same = null)
         {
             T[] expected = Answers(ManagedSide, managed), held = new T[calls];
-            kernel(expected, held);
+            kernel(held);
             foreach (var answers in (T[][])[held, Answers(NativeSide, whole)])
                 if (same is null) Assert.Equal(expected, answers);
                 else foreach (var (answer, other) in expected.Zip(answers)) same(answer, other);
@@ -485,18 +469,13 @@ public sealed unsafe class TileReadWorkloadTests(ITestOutputHelper output)
             }
         }
 
-        private void TimeHeld(string name, int calls, Action<Held> run) => rows.Add(name, NativeSide, Kernel, calls, () =>
-        {
-            using var read = copy.Open();
-            return Of(Hold(read), run);
-        });
-
         private static Held Hold(in TileNativeRead read) => new(read.ProductLease(out var context), context);
 
-        // The full check of an outcome costs more than some of the calls.
+        // The full check decodes every field, so an answer without a failure or a refusal goes past it.
         private static void Check(int status, in khaoz_tiles_product_outcome outcome, in khaoz_tiles_refusal refusal)
         {
-            if (status != (int)khaoz_status_code.KHAOZ_OK || outcome.kind != 0) TileProductOutcome.ThrowIfFailed(status, outcome, refusal);
+            if (status != (int)khaoz_status_code.KHAOZ_OK || outcome.kind != 0 || refusal.present != 0)
+                TileProductOutcome.ThrowIfFailed(status, outcome, refusal);
         }
 
         private static void SameMap(TileCollisionMap map, TileCollisionMap other) =>

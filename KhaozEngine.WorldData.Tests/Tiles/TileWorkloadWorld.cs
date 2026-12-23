@@ -80,8 +80,6 @@ internal sealed class TileWorkloadWorld
         Line("tile_size", Document.TileSize);
         Line("plane_height", Document.PlaneHeight);
         Line("planes", Document.PlaneCount);
-        Line("objects", Document.AllObjects().Count());
-        Line("archetypes", Catalogs.Archetypes.Count);
         Line("header", Save("header.rows", image.Header), image.Header.Length);
         Line("catalog", Save("catalog.rows", image.Catalog), image.Catalog.Length);
         for (int i = 0; i < image.Regions.Length; i++)

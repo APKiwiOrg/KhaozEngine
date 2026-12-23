@@ -2430,17 +2430,24 @@ private evidence. The normal test runs exclude diagnostics.
 
 The diagnostic [TileReadWorkloadTests](../KhaozEngine.WorldData.Tests/Tiles/TileReadWorkloadTests.cs) times each managed
 tile read beside its native counterpart, on a generated world or on the world folder in `M5_WORLD`. Run it in Release
-with `DOTNET_TieredCompilation=0`. Its rows go to the test output, or to `tile-reads.tsv` in the folder that
-`M5_WORKLOAD_OUT` names, which must not hold an earlier run. The columns are the case, the side, the part, the calls, the
-total microseconds, the nanoseconds per call and the allocated bytes. The part is `open` for opening a read, `kernel` for
-the native operation on a read that is already open, and `whole` for the public operation, which on the native side opens
-a read of its own. A case that managed code cannot call says `not there`. The folder also gets the measured world, so
-that a native program can load the same one. `header.rows`, `catalog.rows` and one `region-NNN.rows` for each region hold
-the bytes that `TilePatchWriter` sends as the header, the catalog and the rows of a full patch. The canonical region text
-is left out, because only identity reads need it. The index `world.tsv` has one tab-separated record per line:
-`tile_size`, `plane_height`, `planes`, `objects` and `archetypes` with their value, `header` and `catalog` with file and
-byte count, and one `region` per resident, in the order of the patch, with file, byte count, x and z. The folder is as
-private as its world.
+with `DOTNET_TieredCompilation=0`. Its rows go to the test output, or to the folder that `M5_WORKLOAD_OUT` names, which
+must not hold a finished run. There they get the name `tile-reads.tsv` only after every answer of both sides has matched,
+so a failed run leaves `tile-reads.tsv.partial`. The columns are the case, the side, the part, the calls, the total
+microseconds, the nanoseconds per call, the managed bytes that the calling thread allocated, and the microseconds of an
+equal measurement just before, which also compiled the code. The two times show how far a row can be trusted. The part is
+`open` for opening a read, `kernel` for the native call and its public answer on a read that is already open, and `whole`
+for the public operation, which on the native side also opens the read. A native `whole` finds a current copy of the
+world, with two exceptions. The rebake opens the first read after an edit, so it copies the world again. The clearance
+check starts without a copy, makes one and ends it. Any other operation that finds no copy also pays the `open` row for
+the first of a document. A case that managed code cannot call says `not there`.
+
+The folder also gets the measured world, so that a native program can load the same one. A world without a clearance rule
+is measured with a made-up one, and the exported header holds it. `header.rows`, `catalog.rows` and one `region-NNN.rows`
+for each region hold the bytes that `TilePatchWriter` sends as the header, the catalog and the rows of a full patch. The
+canonical region text is left out, because only identity reads need it. The index `world.tsv` has one tab-separated
+record per line: `tile_size`, `plane_height` and `planes` with their value, `header` and `catalog` with file and byte
+count, and one `region` per resident, in the order of the patch, with file, byte count, x and z. The folder is as private
+as its world.
 
 The internal JSON reader checks syntax with a [shared token reader](src/worlddata/json/token_reader.cpp)
 before yyjson builds the document. It follows System.Text.Json with comments skipped, trailing

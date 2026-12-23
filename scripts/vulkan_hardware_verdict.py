@@ -63,7 +63,8 @@ def judge_system(folder, kind, system, committed):
         rows.append({"run": key, "ended": record["ended"], "selected": record["selected"],
                      "passed": record["outcomes"].get("Passed", 0), "skipped": record["outcomes"].get("NotExecuted", 0),
                      "failed": list(causes(evidence, system, record)), "not_run": len(record["not_run"]),
-                     "seconds": record.get("seconds", 0),
+                     "seconds": record.get("seconds", 0), "peak_mb": record.get("peak_mb", 0),
+                     "running": record.get("running", []),
                      "validation_errors": sum(row["count"] for row in record.get("validation_errors", []))})
     drift = golden_drift(evidence / "goldens/grids", committed)
     result = {"system": system, "adapter": session["adapter"], "runs": rows,
@@ -105,11 +106,13 @@ def table(result, kind):
     lines += [f"Adapter {adapter.get('name')}, {adapter.get('driver_name')} {adapter.get('driver_info')}. Commit "
               f"{result['commit']}, library {result['native_sha256']} from Product CI run {result['product_run']}. "
               f"Validation layer {'on where asked' if result['validation'] else 'unavailable'}.", "",
-              "| Run | Ended | Selected | Passed | Skipped | Red | Not run | Validation errors | Seconds |",
-              "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+              "| Run | Ended | Selected | Passed | Skipped | Red | Not run | Validation errors | Seconds | Peak MB |",
+              "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
     for row in result["runs"]:
         lines.append(f"| {row['run']} | {row['ended']} | {row['selected']} | {row['passed']} | {row.get('skipped', 0)} | "
-                     f"{len(row['failed'])} | {row['not_run']} | {row['validation_errors']} | {row['seconds']:.0f} |")
+                     f"{len(row['failed'])} | {row['not_run']} | {row['validation_errors']} | {row['seconds']:.0f} | {row.get('peak_mb', 0)} |")
+    lines += [f"- {row['run']} ended ({row['ended']}) during {', '.join(row['running'])}"
+              for row in result["runs"] if row.get("running")]
     red = [(row["run"], failure) for row in result["runs"] for failure in row["failed"]]
     if red:
         lines += ["", "| Red test | Run | Red on | Reason |", "| --- | --- | --- | --- |"]

@@ -32,7 +32,7 @@ jobs:
     uses: ./.github/workflows/cpp-vulkan-prepare.yml
     with:
       ref: ${{ github.sha }}
-      product-run: ${{ inputs.product-run || '51406569792' }}
+      product-run: ${{ inputs.product-run || '51434900305' }}
       systems: '["linux", "windows"]'
 
   rehearsal:
@@ -41,13 +41,13 @@ jobs:
     runs-on: ${{ matrix.runner }}
     # Software drawing runs into the stage limits, so the verdict judges the route and this job never fails the run.
     continue-on-error: true
-    timeout-minutes: 65
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
         include:
           - system: linux
-            runner: ubuntu-24.04
+            runner: ubuntu-22.04
             shell: bash
             root: /home/runner/ke-hardware
             tool: /usr/bin/python3 -B /home/runner/ke-hardware/source/scripts/vulkan-hardware.py
@@ -62,6 +62,10 @@ jobs:
     env:
       BUNDLE_ROOT: ${{ matrix.root }}
       BUNDLE_SHA256: ${{ needs.prepare.outputs[matrix.system] }}
+      # The paid Linux image exports these.
+      DOTNET_MULTILEVEL_LOOKUP: '0'
+      DOTNET_NOLOGO: '1'
+      DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1'
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         timeout-minutes: 5
@@ -89,7 +93,7 @@ jobs:
           exit $LASTEXITCODE
       - name: Start the clock and check the native library
         timeout-minutes: 3
-        run: ${{ matrix.tool }} begin rehearsal --minutes 50
+        run: ${{ matrix.tool }} begin rehearsal --minutes 55
 
       - name: Install lavapipe (Windows)
         if: runner.os == 'Windows'
@@ -105,9 +109,12 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           set -euo pipefail
-          sh "$BUNDLE_ROOT/source/native/scripts/ci-install-lavapipe.sh"
-          sudo apt-get install -y -qq --no-install-recommends xauth xvfb libx11-6 libxcursor1 libxext6 \
-            libxfixes3 libxi6 libxinerama1 libxrandr2 libxss1
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends mesa-vulkan-drivers libvulkan1 xauth xvfb libx11-6 \
+            libxcursor1 libxext6 libxfixes3 libxi6 libxinerama1 libxrandr2 libxss1
+          icd=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+          test -f "$icd"
+          printf '%s\n' "VK_DRIVER_FILES=$icd" "VK_ICD_FILENAMES=$icd" >> "$GITHUB_ENV"
 
       - id: adapter
         name: 'Test: adapter and driver of the C++ provider'
@@ -127,7 +134,7 @@ jobs:
         run: ${{ matrix.tool }} goldens
       - name: 'Test: temporal resolve'
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
-        timeout-minutes: 14
+        timeout-minutes: 17
         run: ${{ matrix.tool }} temporal
       - name: 'Test: a window on screen'
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}

@@ -144,19 +144,28 @@ def outcomes(bundle, run, folder):
             "unfinished": sorted({case[1] for case in census["missing"]})}
 
 
-def with_references(bundle, run):
-    """Compare only what the managed backend had the time to record. The rest counts as not run."""
-    recorded = json.loads((bundle.evidence / run.stage / "reference/run.json").read_text(encoding="utf-8"))
-    without = "".join(f"&FullyQualifiedName!={method}" for method in recorded["unfinished"])
-    return replace(run, selection=f"({run.selection}){without}")
+def unrecorded(bundle, run):
+    """The pictures the managed backend did not get to. Without a reference they count as not run."""
+    if run.golden != "compare" or run.stage != "goldens":
+        return []
+    reference = bundle.evidence / run.stage / run.name.replace("compare", "reference") / "run.json"
+    return json.loads(reference.read_text(encoding="utf-8"))["unfinished"]
+
+
+def interrupted(folder):
+    """The tests that were running when their process ended, from the record vstest keeps of the order."""
+    return [case.get("Name") for path in folder.rglob("Sequence_*.xml") for case in ET.parse(path).iter("Test")
+            if case.get("Completed") == "False"]
 
 
 def run_tests(session, run, seconds=None):
     bundle = session.bundle
     folder = bundle.evidence / run.stage / run.name
     folder.mkdir(parents=True)
-    if run.golden == "compare" and run.stage == "goldens":
-        run = with_references(bundle, run)
+    without = unrecorded(bundle, run)
+    if without:
+        excluded = "".join(f"&FullyQualifiedName!={method}" for method in without)
+        run = replace(run, selection=f"({run.selection}){excluded}")
     seconds = min(run.minutes * 60 if seconds is None else seconds, session.seconds_left())
     record = {"stage": run.stage, "run": run.name, "provider": run.provider, "selection": run.selection,
               "validation": run.validation if session.state["validation"] or run.stage == "adapter" else ""}
@@ -164,19 +173,25 @@ def run_tests(session, run, seconds=None):
         (bundle.evidence / "goldens/grids").mkdir(parents=True, exist_ok=True)
     if seconds < 20:
         record.update(ended="dropped", seconds=0)
+        record.update(outcomes(bundle, run, folder))
     else:
         started = time.monotonic()
         env = environment(bundle, run, session.kind, folder, validation=bool(record["validation"]))
-        code = launch(test_command(bundle, run, folder, seconds), env, folder / "run.log", seconds + GRACE_SECONDS,
-                      show=RESULT_LINE.match)
+        ending = launch(test_command(bundle, run, folder, seconds), env, folder / "run.log", seconds + GRACE_SECONDS,
+                        show=RESULT_LINE.match)
         elapsed = time.monotonic() - started
-        ended = "killed" if code is None else "limit" if elapsed >= seconds else "finished"
-        record.update(ended=ended, exit=code, seconds=round(elapsed, 1))
-    record.update(outcomes(bundle, run, folder))
+        record.update(outcomes(bundle, run, folder))
+        ended = ending.how
+        if ended == "finished" and set(record["unfinished"]) - set(without):
+            ended = "limit" if elapsed >= seconds else "crashed"
+        record.update(ended=ended, exit=ending.code, seconds=round(elapsed, 1), peak_mb=ending.peak_mb,
+                      free_mb=ending.free_mb, running=[] if ended == "finished" else interrupted(folder))
     # The fixture tests replace the loader with their own and create the C++ provider themselves.
     if run.loader == "audit" and record["ended"] != "dropped":
         record.update(inspect(folder, run, session.kind, bundle.facts["qualification"]["sha256"]))
-        if record["problems"] and run.stage != "adapter":
+        # A process that was gone before its first test proves nothing, and the next one gets its chance.
+        ran = {"Passed", "Failed"} & set(record["outcomes"])
+        if (ran or record["problems"] != ["DEVICE_PROOF_MISSING"]) and record["problems"] and run.stage != "adapter":
             session.stop(f"{run.stage}/{run.name} reported {', '.join(record['problems'])}")
     write(folder / "run.json", record)
     return record
@@ -218,17 +233,18 @@ def run_native(session, run):
             results.append({"name": case["name"], "outcome": "NotRun"})
             continue
         command = [home / case["command"][0], *case["command"][1:]]
-        code = launch(command, env, folder / f"{case['name']}.log", min(60, left), cwd=home)
-        outcome = "Passed" if code == 0 else "Failed"
-        results.append({"name": case["name"], "outcome": outcome, "exit": code})
+        ending = launch(command, env, folder / f"{case['name']}.log", min(60, left), cwd=home)
+        outcome = "Passed" if (ending.how, ending.code) == ("finished", 0) else "Failed"
+        results.append({"name": case["name"], "outcome": outcome, "ending": ending})
         print(f"  {outcome} {case['name']}", flush=True)
     counts = Counter(row["outcome"] for row in results)
     record = {"stage": run.stage, "run": run.name, "provider": "candidate", "selected": len(results),
               "seconds": round(time.monotonic() - started, 1),
+              "peak_mb": max((row["ending"].peak_mb for row in results if "ending" in row), default=0),
               "ended": "finished" if not counts["NotRun"] else "limit", "validation": "1",
               "outcomes": {key: value for key, value in counts.items() if key != "NotRun"},
               "not_run": [row["name"] for row in results if row["outcome"] == "NotRun"],
-              "failed": [{"test": row["name"], "method": row["name"], "assembly": "native", "reason": f"exit {row['exit']}"}
+              "failed": [{"test": row["name"], "method": row["name"], "assembly": "native", "reason": f"{row['ending'].how}, exit {row['ending'].code}"}
                          for row in results if row["outcome"] == "Failed"]}
     write(folder / "run.json", record)
     return record
@@ -268,17 +284,18 @@ def open_window(session, run, provider, host, folder):
         env["XDG_SESSION_TYPE"] = "x11"
         command = ["xvfb-run", "-a", *command]
     try:
-        code = launch(command, env, folder / f"{name}.log", min(45, max(5, session.seconds_left())))
+        ending = launch(command, env, folder / f"{name}.log", min(45, max(5, session.seconds_left())))
     except OSError as error:
-        return {"window": name, "failures": [f"launch:{error}"], "opened": False}
+        return {"window": name, "failures": [f"launch:{error}"], "opened": False, "peak_mb": 0}
     try:
         receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         receipt = {"error": {"operation": "no receipt"}}
-    failures = window_failures(receipt, code, provider, kind, host, session)
+    failures = window_failures(receipt, ending.code if ending.how == "finished" else ending.how, provider, kind, host,
+                               session)
     if not session.state["validation"]:
         failures = [failure for failure in failures if failure.rpartition(":")[2] != "validation"]
-    return {"window": name, "failures": failures, "opened": bool(receipt.get("frames"))}
+    return {"window": name, "failures": failures, "opened": bool(receipt.get("frames")), "peak_mb": ending.peak_mb}
 
 
 def run_window(session, run):
@@ -299,6 +316,7 @@ def run_window(session, run):
         print(f"::error::NOT TESTED, window {verdict}: this is no pass. See the logs of this stage", flush=True)
     record = {"stage": run.stage, "run": run.name, "provider": "candidate", "ended": verdict, "selected": 2,
               "seconds": round(time.monotonic() - started, 1),
+              "peak_mb": max((row["peak_mb"] for row in results), default=0),
               "validation": run.validation if session.state["validation"] else "", "windows": results,
               "outcomes": {"Passed": len(cpp) - len(failed), "Failed": len(failed)} if presentable else {},
               "not_run": [] if presentable else ["cpp-silk", "cpp-sdl"],
@@ -332,17 +350,23 @@ def stage(bundle, name):
     if session.state["stopped"]:
         print(f"::error::Not started, the run was stopped: {session.state['stopped']}")
         return 2
-    kinds = {"native": run_native, "window": run_window, "recheck": recheck, "tests": run_tests}
-    records = []
+    kinds = {"native": run_native, "window": run_window, "recheck": recheck}
+    records, until = [], {}
     for run in (run for run in bundle.runs if run.stage == name):
         print(f"::group::{run.stage}/{run.name}", flush=True)
-        action = adapter if run.stage == "adapter" else kinds[run.kind]
-        record = action(session, run)
+        if run.stage == "adapter":
+            record = adapter(session, run)
+        elif run.kind == "tests":
+            # The parts of one run share its minutes.
+            end = until.setdefault(run.group or run.name, time.monotonic() + run.minutes * 60)
+            record = run_tests(session, run, end - time.monotonic())
+        else:
+            record = kinds[run.kind](session, run)
         print("::endgroup::", flush=True)
         if record is not None:
             records.append(record)
             print(f"{run.stage}/{run.name}: {record['ended']}, {record.get('outcomes')}, "
-                  f"{len(record.get('not_run', []))} not run", flush=True)
+                  f"{len(record.get('not_run', []))} not run, peak {record.get('peak_mb', 0)} MB", flush=True)
         if session.state["stopped"]:
             return 2
     red = [record for record in records if record.get("failed") or record.get("not_run") or record["ended"] != "finished"

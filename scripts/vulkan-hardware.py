@@ -14,8 +14,8 @@ from vulkan_hardware_plan import (GRID_SHA256, GRID_URL, HARDWARE, OTHER_MODES, 
                                   AdmissionRefusal, admit, matrix_row)
 
 ROOT = Path(__file__).resolve().parents[1]
-INPUTS = (*OTHER_MODES, "TESTED_REF", "CPP_VULKAN_PRODUCT_RUN", "CPP_VULKAN_SYSTEMS", "WORKFLOW_REF",
-          "WORKFLOW_RUN_ATTEMPT")
+INPUTS = (*OTHER_MODES, "TESTED_REF", "CPP_VULKAN_PRODUCT_RUN", "CPP_VULKAN_SYSTEMS", "WORKFLOW_EVENT",
+          "WORKFLOW_REF", "WORKFLOW_RUN_ATTEMPT")
 
 
 def admission():
@@ -25,7 +25,8 @@ def admission():
         print(f"::error::{refusal.reason}: {refusal}", file=sys.stderr)
         return 1
     print(f"systems={json.dumps(systems)}")
-    print(f"matrix={json.dumps({'include': [matrix_row(name) for name in systems]})}")
+    rows = [matrix_row(name, os.environ["WORKFLOW_RUN_ID"], os.environ["WORKFLOW_RUN_ATTEMPT"]) for name in systems]
+    print(f"matrix={json.dumps({'include': rows})}")
     return 0
 
 

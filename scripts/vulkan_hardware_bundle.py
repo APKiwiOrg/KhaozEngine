@@ -1,5 +1,6 @@
 """Pack everything a paid machine needs into one archive, and list its tests from there."""
 
+from dataclasses import replace
 import json
 import os
 from pathlib import Path
@@ -148,18 +149,35 @@ def list_cases(bundle, run):
         return rows
 
 
+def split(run, rows):
+    """Deal the test classes of a long run out to its processes, the largest class first."""
+    if run.parts == 1:
+        return [(run, rows)]
+    classes = {}
+    for row in rows:
+        classes.setdefault(row[1].rpartition(".")[0], []).append(row)
+    parts = [[] for _ in range(run.parts)]
+    for name in sorted(classes, key=lambda name: (-len(classes[name]), name)):
+        min(parts, key=lambda part: sum(len(classes[other]) for other in part)).append(name)
+    return [(replace(run, name=f"{run.name}-{number}", group=run.name, parts=1,
+                     selection=f"({run.selection})&({'|'.join(f'FullyQualifiedName~{name}.' for name in part)})"),
+             sorted(row for name in part for row in classes[name])) for number, part in enumerate(parts, 1) if part]
+
+
 def write_inventories(bundle):
     (bundle.root / "discovery").mkdir()
-    counts = {}
+    runs, counts = [], {}
     for run in bundle.runs:
         if run.kind != "tests":
+            runs.append(run)
             continue
-        rows = list_cases(bundle, run)
-        bundle.inventory(run).write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
-        counts[f"{run.stage}/{run.name}"] = len(rows)
+        for part, rows in split(run, list_cases(bundle, run)):
+            bundle.inventory(part).write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+            counts[f"{part.stage}/{part.name}"] = len(rows)
+            runs.append(part)
     left = {name: len(list_cases(bundle, Run("left-out", name, 0, selection=selection)))
             for name, selection in LEFT_OUT.items()}
-    return counts, left
+    return [describe(run) for run in runs], counts, left
 
 
 def build(args, golden_filter):
@@ -200,7 +218,7 @@ def build(args, golden_filter):
              "layer": layer, "runner": runner, "native_cases": cases,
              "runs": [describe(run) for run in runs(golden_filter) if args.system in run.systems]}
     (root / "bundle.json").write_text(json.dumps(facts, indent=2) + "\n", encoding="utf-8")
-    facts["selected"], facts["left_out"] = write_inventories(Bundle(root))
+    facts["runs"], facts["selected"], facts["left_out"] = write_inventories(Bundle(root))
     facts["selected"]["rings/native"] = len(cases)
     (root / "bundle.json").write_text(json.dumps(facts, indent=2) + "\n", encoding="utf-8")
 

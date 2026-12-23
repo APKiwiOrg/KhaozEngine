@@ -289,7 +289,7 @@ compatibility, reference gaps and compact summaries. Native admission and execut
 coverage mode retain their jobs, device checks and artifact layout. Renderer mode accepts only
 `renderer-perf-unit`, `renderer-perf-manifest-sha256` and `renderer-perf-workload-sha`, with one named
 leg and the default filter. It refuses combined coverage inputs, `all`, free-form filters, mutable
-refs and attempts after one. This public repository uses hosted runners exclusively.
+refs and attempts after one. This mode uses GitHub's hosted runners exclusively.
 
 The dispatch-only workflow uses GitHub's T4 larger runners, `gpu-t4-linux` for Linux Vulkan and
 `gpu-t4-windows` for Windows Direct3D 11 and Vulkan. The organization runner group `gpu-bench` admits this
@@ -521,9 +521,9 @@ a paid pilot.
 
 ## C++ Vulkan run on a real NVIDIA driver
 
-`gpu-hosted-bench.yml` has a mode that runs the C++ Vulkan provider on the T4 under Windows, Linux or both.
-Software drivers hide missing synchronization, timing faults and layout faults, so this is the run that shows them.
-It spends paid minutes and needs the owner's word. Dispatch it from `main` with the commit as `ref`:
+`gpu-hosted-bench.yml` has a mode that runs the C++ Vulkan provider on a T4 under Windows, Linux or both. Software
+drivers hide missing synchronization, timing faults and layout faults, so this is the run that shows them. It spends
+paid minutes and needs the owner's word. Dispatch it from `main` with the commit as `ref`:
 
 ```sh
 gh workflow run gpu-hosted-bench.yml --ref main -f ref=<commit SHA> \
@@ -531,19 +531,30 @@ gh workflow run gpu-hosted-bench.yml --ref main -f ref=<commit SHA> \
 ```
 
 The Product CI run must be a successful one that built the native library for the same `native/` tree and still
-retains it, about seven days. Admission refuses an input of any other mode, a branch name as `ref` and a re-run.
+retains it, about seven days. A push run on `main` that reused the merge queue's result has none, so name the
+`merge_group` run then.
 
+- **Machines.** Windows runs on `gpu-t4-windows`. Linux runs on a machine.dev on-demand T4 with Ubuntu 22.04, 4 CPUs
+  and 16 GB. No other mode uses machine.dev. Its runner is outside the `gpu-bench` group, so the workflow is the
+  guard: it has no trigger but a dispatch, and the admission and the paid job each refuse any ref but `main`, any
+  re-run and, in the admission, an input of another mode or a branch name as `ref`. The paid job has no token
+  permissions and no secret.
 - **Free first.** `cpp-vulkan-prepare.yml` resolves the library, builds the tests, lists them and packs one archive
   per system. The paid machine unpacks it, installs the driver and runs. It needs no checkout, SDK or restore. The
-  build maps source paths to `/home/runner/ke-hardware/source` and `C:\ke-hardware\source`, and the archive unpacks
-  there, because the tests find their goldens through the path that the compiler recorded.
+  Linux files are built on Ubuntu 22.04 because a newer one would need a C library the paid machine lacks. The build
+  maps source paths to `/home/runner/ke-hardware/source` and `C:\ke-hardware\source`, and the archive unpacks there,
+  because the tests find their goldens through the path that the compiler recorded.
 - **Adapter first.** The first test opens the C++ provider and fails unless the device reports NVIDIA's vendor ID and
   the proprietary driver ID, with a driver version. Every later run is checked for provider, library digest and
   adapter. A substitution stops the job.
 - **Stages.** Rings, uploads, copies, fences and threads come first, then compute and timestamps, goldens, temporal,
   a window, and last a repeat of the red render tests on the managed backend. `scripts/vulkan_hardware_plan.py` holds
-  the selections and time limits. Whatever does not fit into 40 minutes is listed as not run and is no pass. The
+  the selections and time limits. Whatever does not fit into 45 minutes is listed as not run and is no pass. The
   long temporal picture sweeps are left out.
+- **Memory.** Each run is a process of its own, and the long ones are split by test class into several. A process is
+  stopped when the machine has less than 1.5 GB left, because the kernel would otherwise kill it and take the
+  runner's service along. It counts as `killed` with its tests not run, and the next one starts. Every run records
+  its peak.
 - **Goldens.** The committed grids come from lavapipe, and another GPU may differ from them without a fault. So the
   managed backend records its pictures on the T4 first, into the evidence folder, and the C++ backend has to match
   those within the usual 0.01. A red golden is a difference between the backends on one GPU. The distance of the
@@ -551,9 +562,10 @@ retains it, about seven days. Admission refuses an input of any other mode, a br
 - **Red tests.** The verdict job says for each one whether the managed backend fails it on the same machine too.
 - **Window.** If neither backend can open a window there, the step says `NOT TESTED` and the run is no pass.
 
-`cpp-vulkan-rehearsal.yml` runs the same archive and stages on free runners with lavapipe, and passes only if the
-adapter is llvmpipe. Its evidence and receipt carry `REHEARSAL` in their names and a schema of their own, and the
-verdict of the paid mode does not accept them. Rehearse the commit before every paid dispatch.
+`cpp-vulkan-rehearsal.yml` runs the same archive and stages with lavapipe on free Ubuntu 22.04 and Windows Server 2022
+runners, and passes only if the adapter is llvmpipe. Its evidence and receipt carry `REHEARSAL` in their names and a
+schema of their own, and the verdict of the paid mode does not accept them. Rehearse the commit before every paid
+dispatch.
 
 ## CI matrix (`.github/workflows/cross-platform-gpu.yml`)
 

@@ -21,7 +21,7 @@ class System:
 # The root is the same absolute path on the free and the paid machine, because the tests find their goldens
 # through the source path that the compiler recorded.
 SYSTEMS = {
-    "linux": System("linux-x64", "gpu-t4-linux", "bash", "/home/runner/ke-hardware", "/usr/bin/python3"),
+    "linux": System("linux-x64", "machine/gpu=t4/cpu=4/tenancy=on_demand/regions=us-east-1/id={job}", "bash", "/home/runner/ke-hardware", "/usr/bin/python3"),
     "windows": System("win-x64", "gpu-t4-windows", "powershell", "C:/ke-hardware",
                       "C:/ke-hardware/tools/python/python.exe"),
 }
@@ -61,6 +61,9 @@ class Run:
     loader: str = "audit"
     golden: str = ""
     systems: tuple = tuple(SYSTEMS)
+    # A long run is split by test class into this many processes, so none of them grows for long. They share the minutes.
+    parts: int = 1
+    group: str = ""
 
 
 def any_of(*names):
@@ -120,9 +123,9 @@ def runs(golden_filter):
         Run("rings", "native", 3, kind="native"),
         Run("compute", "render", 4, selection=f"{COMPUTE}&{FACTS}&{ORDINARY}", validation="strict"),
         # The managed backend draws the reference on this very GPU, so a driver difference cancels out.
-        Run("goldens", "reference", 5, selection=f"{golden_filter}&{ORDINARY}", provider="control", golden="record"),
-        Run("goldens", "compare", 5, selection=f"{golden_filter}&{ORDINARY}", golden="compare"),
-        Run("temporal", "core", 12, selection=f"{TEMPORAL}&{none_of(*SWEEPS)}"),
+        Run("goldens", "reference", 5, selection=f"{golden_filter}&{ORDINARY}", provider="control", golden="record", parts=2),
+        Run("goldens", "compare", 5, selection=f"{golden_filter}&{ORDINARY}", golden="compare", parts=2),
+        Run("temporal", "core", 15, selection=f"{TEMPORAL}&{none_of(*SWEEPS)}", parts=4),
         Run("window", "smoke", 4, kind="window", validation="sync"),
         Run("recheck", "managed", 5, kind="recheck", provider="control"),
     )
@@ -155,8 +158,10 @@ def admit(inputs):
     """Return the chosen systems, or refuse before any paid runner is asked for."""
     if inputs["WORKFLOW_RUN_ATTEMPT"] != "1":
         raise AdmissionRefusal("RERUN", "A re-run would spend paid minutes again. Dispatch a new run")
+    if inputs["WORKFLOW_EVENT"] != "workflow_dispatch":
+        raise AdmissionRefusal("EVENT", "Only a person may start paid machines, by a dispatch")
     if inputs["WORKFLOW_REF"] != "refs/heads/main":
-        raise AdmissionRefusal("WORKFLOW_REF", "The paid runners admit only main's workflow. Dispatch it from main")
+        raise AdmissionRefusal("WORKFLOW_REF", "Only main's workflow may start paid machines. Dispatch it from main")
     changed = [name for name, off in OTHER_MODES.items() if inputs[name] != off]
     if changed:
         raise AdmissionRefusal("MIXED_MODES", f"The C++ Vulkan run cannot be mixed with {', '.join(changed)}")
@@ -170,8 +175,9 @@ def admit(inputs):
     return chosen
 
 
-def matrix_row(name):
+def matrix_row(name, run_id="", attempt=""):
+    """The machine for one system. machine.dev gives a machine to the job that asks for its exact label."""
     system = SYSTEMS[name]
-    row = {"system": name, "runner": system.runner, "shell": system.shell, "root": system.root,
+    row = {"system": name, "runner": system.runner.format(job=f"{run_id}-{attempt}-cpp-vulkan-{name}"), "shell": system.shell, "root": system.root,
            "tool": f"{system.python} -B {system.root}/source/scripts/vulkan-hardware.py"}
     return row if name == "linux" else {**row, "driver": GRID_URL, "driver-sha256": GRID_SHA256}

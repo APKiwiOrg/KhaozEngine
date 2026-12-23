@@ -4,14 +4,17 @@ from dataclasses import asdict
 import json
 import os
 from pathlib import Path
-import signal
 import subprocess
 import threading
+import time
+from typing import NamedTuple
 from xml.sax.saxutils import escape
 
+from vulkan_hardware_memory import RESERVE_MB, Tree
 from vulkan_hardware_plan import ADAPTERS, CANDIDATE, Run
 
 FRAMEWORK = "net10.0"
+WATCH_SECONDS = 0.25
 SETTINGS = """<?xml version="1.0" encoding="utf-8"?>
 <RunSettings>
   <RunConfiguration>
@@ -23,7 +26,7 @@ SETTINGS = """<?xml version="1.0" encoding="utf-8"?>
 </RunSettings>
 """
 # What the test process could inherit from the workflow and would change a result.
-OWNED = ("KE_", "KHAOZ_", "Khaoz", "VK_LAYER_PATH", "VK_INSTANCE_LAYERS")
+OWNED = ("KE_", "KHAOZ_", "Khaoz", "DOTNET_", "VK_LAYER_PATH", "VK_INSTANCE_LAYERS")
 
 
 class Bundle:
@@ -88,31 +91,37 @@ def environment(bundle, run, kind, folder=None, *, validation=True):
     return env
 
 
-def stop_tree(process):
-    if os.name == "nt":
-        subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True, check=False)
-    else:
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+class Ending(NamedTuple):
+    """How a process tree ended: finished, hung at its limit, or killed over memory."""
+
+    how: str
+    code: int
+    peak_mb: int
+    free_mb: int
 
 
-def launch(command, env, log, seconds, *, cwd=None, show=lambda line: False):
-    """Run one process tree with a hard limit. Returns its exit code, or None when the limit ended it."""
+def launch(command, env, log, seconds, *, cwd=None, show=lambda line: False, tree=Tree):
+    """Run one process tree with a hard time limit, and stop it before the machine runs out of memory."""
     log.parent.mkdir(parents=True, exist_ok=True)
     process = subprocess.Popen([str(part) for part in command], env=env, cwd=cwd, stdin=subprocess.DEVNULL,
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=os.name != "nt")
-    expired = threading.Event()
+    watched = tree(process)
+    ended = threading.Event()
+    seen = {"how": "finished", "peak": watched.used_mb(), "free": watched.free_mb()}
 
-    def expire():
-        expired.set()
-        stop_tree(process)
+    def watch():
+        limit = time.monotonic() + seconds
+        while not ended.wait(WATCH_SECONDS):
+            seen["peak"], seen["free"] = max(seen["peak"], watched.used_mb()), min(seen["free"], watched.free_mb())
+            if seen["free"] < RESERVE_MB or time.monotonic() > limit:
+                seen["how"] = "killed" if seen["free"] < RESERVE_MB else "hung"
+                watched.stop()
+                return
 
-    timer = threading.Timer(seconds, expire)
-    timer.start()
+    watcher = threading.Thread(target=watch)
+    watcher.start()
     try:
-        with log.open("wb") as stream:
+        with process.stdout, log.open("wb") as stream:
             for raw in process.stdout:
                 stream.write(raw)
                 stream.flush()
@@ -121,8 +130,10 @@ def launch(command, env, log, seconds, *, cwd=None, show=lambda line: False):
                     print(line, flush=True)
         code = process.wait()
     finally:
-        timer.cancel()
-    return None if expired.is_set() else code
+        ended.set()
+        watcher.join()
+    how = "killed" if watched.killed_by_kernel() else seen["how"]
+    return Ending(how, code, seen["peak"], seen["free"])
 
 
 def console(bundle):

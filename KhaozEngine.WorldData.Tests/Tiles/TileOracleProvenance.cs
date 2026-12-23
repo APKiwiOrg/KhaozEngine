@@ -381,6 +381,19 @@ internal static class TileOracleProvenance
         },
     };
 
+    internal static object Geometry => new
+    {
+        sources = SourceInventory.ClearanceSources.Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Command payload -> u32 operation, counted meshes with counted positions and indices, and in sample steps the counted pitches of each mesh",
+            "ClearanceMesh -> Mesh, IReadOnlyList -> array, its ArgumentException -> the parameter name and the element that the message names",
+            "ForEachSample callback and List<Vector3> -> rows in visiting order, RequireSamplePitch ArgumentOutOfRangeException -> the parameter name",
+            "Vector3 and its operators, Min, Max, Distance, Cross and Length -> the same System.Numerics members",
+            "ArgumentNullException for the lists and the mesh left out",
+        },
+    };
+
     internal static object PublicationContract => new
     {
         sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||

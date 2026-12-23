@@ -128,6 +128,7 @@ public sealed class TileOracleGeneration
             rebakeOracle = TileOracleProvenance.Rebake,
             pathOracle = TileOracleProvenance.Paths,
             placementOracle = TileOracleProvenance.Placement,
+            geometryOracle = TileOracleProvenance.Geometry,
             publicationContract = TileOracleProvenance.PublicationContract,
             originalReadback = new
             {
@@ -216,6 +217,7 @@ public sealed class TileOracleGeneration
                     rebake = "TilesRebake",
                     path = "TilesPath",
                     placement = "TilesPlacement",
+                    geometry = "TilesGeometry",
                 },
             },
             residencyCanonical = new[] { ResidencyOracle.Canonical(1), ResidencyOracle.Canonical(9) },

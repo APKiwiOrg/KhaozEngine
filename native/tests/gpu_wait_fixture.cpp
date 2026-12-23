@@ -168,6 +168,7 @@ bool attachment_profile{};
 bool limit_next_color_attachments{};
 bool limit_color_attachments{};
 gpu_fixture_live_objects live_objects{};
+uint32_t live_buffers{};
 bool limit_next_fragment_storage{};
 bool limit_fragment_storage{};
 bool disable_next_timestamps{};
@@ -1194,6 +1195,8 @@ VKAPI_ATTR void VKAPI_CALL destroy_buffer(VkDevice device, VkBuffer buffer, cons
     transfer_source.destroy(buffer);
     upload_target.destroy(buffer);
     upload.destroy_buffer(buffer);
+    if (buffer != VK_NULL_HANDLE)
+        --live_buffers;
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL create_command_pool(VkDevice device, const VkCommandPoolCreateInfo* desc,
@@ -1324,7 +1327,12 @@ VKAPI_ATTR VkResult VKAPI_CALL create_buffer(VkDevice device, const VkBufferCrea
                                              const VkAllocationCallbacks* allocation, VkBuffer* result) {
     if (refuse_creation(buffer_creations))
         return VK_ERROR_OUT_OF_DEVICE_MEMORY;
-    return find<PFN_vkCreateBuffer>(device, "vkCreateBuffer")(device, desc, allocation, result);
+    const auto status = find<PFN_vkCreateBuffer>(device, "vkCreateBuffer")(device, desc, allocation, result);
+    if (status == VK_SUCCESS) {
+        std::lock_guard lock(control);
+        ++live_buffers;
+    }
+    return status;
 }
 
 void park_compute_recording() {
@@ -1892,6 +1900,11 @@ gpu_fixture_setup_texture_state(gpu_fixture_setup_lifetime* out) {
 extern "C" __attribute__((visibility("default"))) void gpu_fixture_count_live_objects(gpu_fixture_live_objects* out) {
     std::lock_guard lock(control);
     *out = live_objects;
+}
+
+extern "C" __attribute__((visibility("default"))) uint32_t gpu_fixture_count_live_buffers() {
+    std::lock_guard lock(control);
+    return live_buffers;
 }
 
 extern "C" __attribute__((visibility("default"))) void gpu_fixture_count_creations(gpu_fixture_creations* out) {

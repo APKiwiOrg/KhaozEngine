@@ -17,12 +17,16 @@ public sealed partial class NativeShadowAtlasFaultTests
     [StructLayout(LayoutKind.Sequential)]
     struct FixtureCreations { internal uint Images, Buffers, DescriptorSets, Pipelines; }
 
+    [StructLayout(LayoutKind.Sequential)]
+    struct FixtureLiveObjects { internal uint Images, DescriptorSets; }
+
     // Every buffer and descriptor set a load asks for is refused once. The last ones belong to the native mesh.
     [NativeRendererFaultTheory]
-    [InlineData("load")]
-    [InlineData("view")]
-    [InlineData("displaced view")]
-    public unsafe void ARefusedSkinnedLoadLeavesNothingBehindAndLoadsOnARetry(string load)
+    // The managed and the native copy each hold an index buffer, and vertices unless the view shares its source's.
+    [InlineData("load", 4)]
+    [InlineData("view", 2)]
+    [InlineData("displaced view", 4)]
+    public unsafe void ARefusedSkinnedLoadLeavesNothingBehindAndLoadsOnARetry(string load, int buffers)
     {
         using var gpu = NativeRendererParityTests.OpenCandidate();
         var device = Assert.IsType<CppGpuDevice>(gpu.GpuDevice);
@@ -33,6 +37,8 @@ public sealed partial class NativeShadowAtlasFaultTests
         {
             var control = (delegate* unmanaged[Cdecl]<byte, void>)NativeLibrary.GetExport(fixture, "gpu_fixture_control");
             var count = (delegate* unmanaged[Cdecl]<FixtureCreations*, void>)NativeLibrary.GetExport(fixture, "gpu_fixture_count_creations");
+            var countObjects = (delegate* unmanaged[Cdecl]<FixtureLiveObjects*, void>)NativeLibrary.GetExport(fixture, "gpu_fixture_count_live_objects");
+            var countBuffers = (delegate* unmanaged[Cdecl]<uint>)NativeLibrary.GetExport(fixture, "gpu_fixture_count_live_buffers");
             using var scene = new Scene3D(device, target.Outputs, renderer: RendererKind.Native);
             var tube = SkinnedMeshBuilder.BuildTube(.22f, 1.5f, 6, 4, 3, Axis.Y);
             var positions = tube.Vertices.Select(vertex => vertex.Position * 1.1f).ToArray();
@@ -48,6 +54,13 @@ public sealed partial class NativeShadowAtlasFaultTests
                 Drain();
             }
             int live = scene.LiveSkinnedMeshCount;
+            var idle = LiveObjects();
+            var held = Load();
+            Drain();
+            Assert.Equal(buffers, LiveObjects().Buffers - idle.Buffers);
+            scene.UnloadSkinnedMesh(held);
+            Drain();
+            Assert.Equal(idle, LiveObjects());
             foreach (var (fault, creations) in new[] { (DelayBufferFailure, after.Buffers - before.Buffers),
                          (DelayDescriptorFailure, after.DescriptorSets - before.DescriptorSets) })
             {
@@ -58,6 +71,7 @@ public sealed partial class NativeShadowAtlasFaultTests
                     last = Record.Exception(() => Load()) as NativeRendererException;
                     Drain();
                     Assert.Equal(live, scene.LiveSkinnedMeshCount);
+                    Assert.Equal(idle, LiveObjects());
                     var retried = Load();
                     Assert.Equal(NativeResourceGap.None, scene.NativeResource(retried).Gap);
                     scene.UnloadSkinnedMesh(retried);
@@ -76,6 +90,13 @@ public sealed partial class NativeShadowAtlasFaultTests
                 "view" => scene.CreateSkinnedMeshView(source, tube.Indices32.AsSpan(0, 6)),
                 _ => scene.CreateSkinnedMeshView(source, tube.Indices32.AsSpan(0, 6), positions),
             };
+
+            (int Images, int DescriptorSets, int Buffers) LiveObjects()
+            {
+                FixtureLiveObjects objects = default;
+                countObjects(&objects);
+                return ((int)objects.Images, (int)objects.DescriptorSets, (int)countBuffers());
+            }
 
             void Drain()
             {

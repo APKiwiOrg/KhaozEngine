@@ -534,8 +534,8 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
-                f'ARefusedSkinnedLoadLeavesNothingBehindAndLoadsOnARetry(load: "{load}")'
-                for load in ("load", "view", "displaced view")
+                f'ARefusedSkinnedLoadLeavesNothingBehindAndLoadsOnARetry(load: "{load}", buffers: {buffers})'
+                for load, buffers in (("load", 4), ("view", 2), ("displaced view", 4))
             ),
             "KhaozEngine.Tests.Gpu.NativeGradeFaultTests.GradeSetRefusalKeepsPlainToneUntilTheLookChanges(extent: 64)",
             *(

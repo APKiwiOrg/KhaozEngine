@@ -38,7 +38,7 @@ public sealed partial class CandidateTests
         khaoz_gpu_borrowed_window_desc sent = default;
         ulong device;
         khaoz_gpu_refusal refusal;
-        CppVulkanWindowedDevice.Open(in host, default, admissionOnly: false, &device, &refusal, (wire, _, _) =>
+        CppVulkanWindowedDevice.Open(in host, default, &device, &refusal, (wire, _, _) =>
         {
             sent = wire->window;
             return 0;
@@ -57,7 +57,7 @@ public sealed partial class CandidateTests
     [InlineData((uint)KHAOZ_GPU_REASON_WINDOW_HANDLES, VulkanBackendCreationRefusal.InvalidWindowHandles)]
     public unsafe void CandidatePlatformWindowRefusalNamesTheRealWindowKind(uint reason, VulkanBackendCreationRefusal expected)
     {
-        var candidate = new CppVulkanProvider(createWindow: (_, _, refusal) =>
+        IGpuWindowHostPreparation candidate = new CppVulkanProvider(createWindow: (_, _, refusal) =>
         {
             *refusal = new()
             {
@@ -70,7 +70,7 @@ public sealed partial class CandidateTests
         var host = new GpuWindowHostRequest(new(new(GpuWindowKind.Wayland, 7, 9), 320, 240, true), PlatformWindow: 41);
         using (VulkanTestAudit.Enter(VulkanTestPurpose.ExpectedCreationRefusal))
         {
-            var failure = Assert.Throws<VulkanBackendCreationUnsupportedException>(() => candidate.OpenWindowFixture(in host));
+            var failure = Assert.Throws<VulkanBackendCreationUnsupportedException>(() => candidate.CreateForPreparedWindow(in host));
             Assert.Equal(expected, failure.Reason);
             Assert.Equal(GpuWindowKind.Wayland, failure.WindowKind);
         }
@@ -148,7 +148,7 @@ public sealed partial class CandidateTests
     [NativeFact]
     public void CandidateWindowedRefusalIdentifiesTheCocoaRouteAndMalformedPair()
     {
-        var provider = KhaozEngineVulkan.CreateCandidate();
+        var provider = new CppVulkanProvider();
         var request = new GpuWindowedDeviceRequest(new(GpuWindowKind.Cocoa, 1), 320, 240, true);
         VulkanBackendCreationUnsupportedException cocoa, pair;
         using (VulkanTestAudit.Enter(VulkanTestPurpose.ExpectedCreationRefusal))

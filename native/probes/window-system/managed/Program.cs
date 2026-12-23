@@ -43,7 +43,7 @@ static class Program
             Console.WriteLine("operation=open");
             receipt.LoadedNative = NativeImage.Read();
             if (args[0] == "cpp")
-                GpuBackendProviders.Register(GpuBackendKind.VulkanNative, new CppVulkanProvider(qualifyWindows: true));
+                GpuBackendProviders.Register(GpuBackendKind.VulkanNative, new CppVulkanProvider());
             else
                 KhaozEngineVulkan.Register();
             return OpenWindow();

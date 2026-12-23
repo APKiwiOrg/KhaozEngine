@@ -13,11 +13,9 @@ internal static unsafe partial class CppVulkanWindowedDevice
     internal delegate int NativeCreate(khaoz_gpu_device_windowed_desc* request, ulong* device, khaoz_gpu_refusal* refusal);
 
     internal static int Open(in GpuWindowHostRequest host, khaoz_gpu_device_diagnostic_desc startup,
-        bool admissionOnly, ulong* device, khaoz_gpu_refusal* refusal, NativeCreate? create)
+        ulong* device, khaoz_gpu_refusal* refusal, NativeCreate? create)
     {
         var request = BuildRequest(in host, startup);
-        if (admissionOnly)
-            request.flags |= (uint)khaoz_gpu_window_flag.KHAOZ_GPU_WINDOW_ADMISSION_ONLY;
         return create is null ? khaoz_gpu_device_create_windowed(&request, device, refusal) : create(&request, device, refusal);
     }
 
@@ -45,7 +43,6 @@ internal static unsafe partial class CppVulkanWindowedDevice
             KHAOZ_GPU_REASON_WINDOW_HANDLES => VulkanBackendCreationRefusal.InvalidWindowHandles,
             KHAOZ_GPU_REASON_WINDOW_THREAD => VulkanBackendCreationRefusal.WindowOwnerThreadRequired,
             KHAOZ_GPU_REASON_WINDOW_PLATFORM_LEASE_UNAVAILABLE => VulkanBackendCreationRefusal.PlatformWindowLeaseUnavailable,
-            KHAOZ_GPU_REASON_WINDOW_PRESENTATION_UNAVAILABLE => VulkanBackendCreationRefusal.CandidateHeadlessOnly,
             KHAOZ_GPU_REASON_WINDOW_SURFACE_UNAVAILABLE => VulkanBackendCreationRefusal.WindowSurfaceUnavailable,
             KHAOZ_GPU_REASON_DESCRIPTOR or KHAOZ_GPU_REASON_INVALID_ARGUMENT
                 => VulkanBackendCreationRefusal.InvalidWindowedOptions,
@@ -65,10 +62,6 @@ internal static unsafe partial class CppVulkanWindowedDevice
         KHAOZ_GPU_REASON_WINDOW_SELECTION_DECLINED => VulkanBackendCreationRefusal.WindowAdapterSelectionDeclined,
         _ => null,
     };
-
-    internal static VulkanBackendCreationUnsupportedException PresentationUnavailable(GpuWindowKind kind)
-        => Refusal(VulkanBackendCreationRefusal.CandidateHeadlessOnly, kind,
-            "The Vulkan candidate does not provide a swapchain for the admitted window.");
 
     internal static khaoz_gpu_device_windowed_desc BuildRequest(in GpuWindowHostRequest host,
         khaoz_gpu_device_diagnostic_desc startup)

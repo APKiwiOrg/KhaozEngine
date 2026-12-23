@@ -19,8 +19,6 @@ public enum VulkanBackendCreationRefusal
     EligibleDeviceMissing,
     /// <summary>Refuses creation when the shared native runtime cannot load with the required ABI.</summary>
     NativeLibraryUnavailable,
-    /// <summary>Refuses windowed creation on the headless candidate.</summary>
-    CandidateHeadlessOnly,
     /// <summary>Refuses a malformed borrowed native window handle pair.</summary>
     InvalidWindowHandles,
     /// <summary>Refuses acquisition or use from outside the window owner thread.</summary>

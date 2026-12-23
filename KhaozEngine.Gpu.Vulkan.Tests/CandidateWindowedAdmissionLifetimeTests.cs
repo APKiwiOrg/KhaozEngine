@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Native.Interop;
@@ -15,13 +16,28 @@ public sealed partial class CandidateTests
     [Trait("VulkanFixture", "Window")]
     [InlineData(false)]
     [InlineData(true)]
-    public void ManagedWindowAdmissionReleasesBeforeRefusingPresentation(bool idleFails)
+    public unsafe void WindowAdmissionReturnsTheLeaseWithoutADevice(bool idleFails)
     {
-        WithWindowFixture(idleFails ? 1u : 0u, provider =>
+        WithWindowFixture(idleFails ? 1u : 0u, create =>
         {
-            var failure = Assert.Throws<VulkanBackendCreationUnsupportedException>(() => provider.CreateForWindow(WindowRequest()));
-            Assert.Equal(VulkanBackendCreationRefusal.CandidateHeadlessOnly, failure.Reason);
-            Assert.Equal(GpuWindowKind.X11, failure.WindowKind);
+            var startup = new khaoz_gpu_device_diagnostic_desc
+            {
+                size = (uint)sizeof(khaoz_gpu_device_diagnostic_desc),
+                version = KhaozNative.KHAOZ_GPU_DESCRIPTOR_VERSION,
+                legacy = new()
+                {
+                    size = (uint)sizeof(khaoz_gpu_device_desc),
+                    version = KhaozNative.KHAOZ_GPU_DESCRIPTOR_VERSION,
+                },
+                backend = (uint)khaoz_gpu_backend.KHAOZ_GPU_BACKEND_VULKAN,
+                frames_in_flight = 2,
+            };
+            var wire = CppVulkanWindowedDevice.BuildRequest(new GpuWindowHostRequest(WindowRequest()), startup);
+            wire.flags |= (uint)khaoz_gpu_window_flag.KHAOZ_GPU_WINDOW_ADMISSION_ONLY;
+            ulong device = 1;
+            khaoz_gpu_refusal refusal;
+            Assert.Equal((int)khaoz_status_code.KHAOZ_OK, create(&wire, &device, &refusal));
+            Assert.Equal(0ul, device);
         });
     }
 
@@ -29,8 +45,9 @@ public sealed partial class CandidateTests
     [Trait("VulkanFixture", "Window")]
     public void ManagedWindowAdmissionKeepsEachAdapterRefusal()
     {
-        WithWindowFixture(2, provider =>
+        WithWindowFixture(2, create =>
         {
+            var provider = new CppVulkanProvider(createWindow: create);
             var failure = Assert.Throws<VulkanBackendCreationStateException>(() => provider.CreateForWindow(WindowRequest()));
             Assert.Equal(VulkanBackendCreationRefusal.WindowAdaptersRejected, failure.Reason);
             Assert.Equal(GpuWindowKind.X11, failure.WindowKind);
@@ -46,7 +63,7 @@ public sealed partial class CandidateTests
     static GpuWindowedDeviceRequest WindowRequest()
         => new(new(GpuWindowKind.X11, 1, 2), 320, 240, true);
 
-    static unsafe void WithWindowFixture(uint scenario, Action<CppVulkanProvider> check)
+    static unsafe void WithWindowFixture(uint scenario, Action<CppVulkanWindowedDevice.NativeCreate> check)
     {
         nint fixture = NativeLibrary.Load(FixturePath("KE_GPU_WINDOW_FIXTURE_LIBRARY"));
         try
@@ -62,8 +79,7 @@ public sealed partial class CandidateTests
             begin(scenario);
             try
             {
-                var provider = new CppVulkanProvider(createWindow: (request, device, refusal) => open(request, device, refusal));
-                check(provider);
+                check((request, device, refusal) => open(request, device, refusal));
                 Assert.Equal(1u, released());
             }
             finally

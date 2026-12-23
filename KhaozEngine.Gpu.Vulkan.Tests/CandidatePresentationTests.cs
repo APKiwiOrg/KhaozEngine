@@ -78,8 +78,7 @@ public sealed partial class CandidateTests
         try
         {
             var provider = new CppVulkanProvider(createWindow: (request, device, refusal) => open(request, device, refusal));
-            var request = new GpuWindowHostRequest(WindowRequest());
-            using var device = Assert.IsAssignableFrom<CppGpuDevice>(provider.OpenWindowFixture(in request).Device);
+            using var device = Assert.IsAssignableFrom<CppGpuDevice>(provider.CreateForWindow(WindowRequest()).Device);
             if (verify is not null)
             {
                 verify(device);

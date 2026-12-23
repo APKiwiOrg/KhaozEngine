@@ -8,7 +8,7 @@ namespace KhaozEngine.Gpu.Qualification;
 
 public sealed class CandidateStartup
 {
-    static readonly CppVulkanProvider Vulkan = new(qualifyWindows: true);
+    static readonly CppVulkanProvider Vulkan = new();
     static readonly CppMetalProvider Metal = new(observeIdentity: true);
 
     readonly string _pin;

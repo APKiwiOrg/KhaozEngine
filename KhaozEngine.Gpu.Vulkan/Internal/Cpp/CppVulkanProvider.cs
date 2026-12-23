@@ -10,10 +10,10 @@ using static KhaozEngine.Native.Interop.khaoz_gpu_reason;
 namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 
 internal sealed unsafe class CppVulkanProvider(Func<GpuWindowHandle, nint>? resolveWin32Module = null,
-    CppVulkanWindowedDevice.NativeCreate? createWindow = null, bool qualifyWindows = false)
+    CppVulkanWindowedDevice.NativeCreate? createWindow = null)
     : IGpuBackendProvider, IGpuHeadlessDiagnosticProvider, IGpuWindowHostPreparation
 {
-    enum CreationPurpose { Selection, Diagnostics, SupportProbe, WindowFixture }
+    enum CreationPurpose { Selection, Diagnostics, SupportProbe }
 
     static readonly ILogger LogSink = Log.For<CppVulkanProvider>();
 
@@ -33,16 +33,13 @@ internal sealed unsafe class CppVulkanProvider(Func<GpuWindowHandle, nint>? reso
     }
 
     public GpuProviderDevice CreateForWindow(in GpuWindowedDeviceRequest request)
-        => OpenPreparedWindow(PrepareWindow(new GpuWindowHostRequest(request)));
+        => OpenFromEnvironment(PrepareWindow(new GpuWindowHostRequest(request)));
 
     GpuWindowHostRequest IGpuWindowHostPreparation.PrepareWindow(in GpuWindowHostRequest request)
         => PrepareWindow(in request);
 
     GpuProviderDevice IGpuWindowHostPreparation.CreateForPreparedWindow(in GpuWindowHostRequest request)
-        => OpenPreparedWindow(request);
-
-    GpuProviderDevice OpenPreparedWindow(in GpuWindowHostRequest request)
-        => OpenFromEnvironment(request, qualifyWindows ? CreationPurpose.WindowFixture : CreationPurpose.Selection);
+        => OpenFromEnvironment(request);
 
     GpuWindowHostRequest PrepareWindow(in GpuWindowHostRequest request)
     {
@@ -80,15 +77,13 @@ internal sealed unsafe class CppVulkanProvider(Func<GpuWindowHandle, nint>? reso
 
     public GpuProviderDevice CreateHeadless() => OpenFromEnvironment(null);
 
-    internal GpuProviderDevice OpenWindowFixture(in GpuWindowHostRequest window)
-        => OpenFromEnvironment(PrepareWindow(in window), CreationPurpose.WindowFixture);
-
-    GpuProviderDevice OpenFromEnvironment(GpuWindowHostRequest? window, CreationPurpose purpose = CreationPurpose.Selection)
+    GpuProviderDevice OpenFromEnvironment(GpuWindowHostRequest? window)
     {
         var mode = VulkanValidation.FromEnvironment(out string? unrecognized);
         if (unrecognized is not null) LogSink.Warn(VulkanValidation.UnrecognizedWarning(unrecognized));
         return Open(VulkanPhysicalDeviceSelection.FromEnvironment(), null, mode,
-            VulkanFramesInFlight.FromEnvironment(out _), purpose, window: window, createWindow: createWindow);
+            VulkanFramesInFlight.FromEnvironment(out _), CreationPurpose.Selection, window: window,
+            createWindow: createWindow);
     }
 
     static GpuProviderDevice Open(VulkanDeviceRequest request, string? adapterKey, VulkanValidationMode mode,
@@ -122,10 +117,9 @@ internal sealed unsafe class CppVulkanProvider(Func<GpuWindowHandle, nint>? reso
             using var audit = validation?.AuditScope() ?? VulkanTestAudit.WithPump(null);
             khaoz_gpu_refusal refusal;
             int status;
-            bool frameFixture = purpose == CreationPurpose.WindowFixture;
             if (window is { } windowed)
-                status = CppVulkanWindowedDevice.Open(windowed, DiagnosticRequest(in desc, null), !frameFixture,
-                    &handle, &refusal, createWindow);
+                status = CppVulkanWindowedDevice.Open(windowed, DiagnosticRequest(in desc, null), &handle, &refusal,
+                    createWindow);
             else if (diagnostics is null)
                 status = KhaozNative.khaoz_gpu_device_create(&desc.legacy, &handle, &refusal);
             else
@@ -144,10 +138,8 @@ internal sealed unsafe class CppVulkanProvider(Func<GpuWindowHandle, nint>? reso
                 RefuseCreation(status, in refusal, selection, operation, selecting: purpose != CreationPurpose.Diagnostics);
             }
             validation?.ThrowIfLatched(operation);
-            if (window is { } admitted && !frameFixture)
-                throw CppVulkanWindowedDevice.PresentationUnavailable(admitted.Device.Window.Kind);
             var diagnosticRequest = diagnostics ?? new(false, false);
-            var device = frameFixture
+            var device = window is not null
                 ? new CppGpuWindowDevice(handle, validation, diagnosticRequest, mode)
                 : new CppGpuDevice(handle, validation, diagnosticRequest, mode);
             return new(device, new GpuThreadingCaps(true, false), null);

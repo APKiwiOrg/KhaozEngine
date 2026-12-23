@@ -42,6 +42,7 @@ internal static class TileOracleRunner
         TileOpcode.Boxes when input.Step >= PhysicsRowsOracle.First => PhysicsRowsOracle.Evaluate(input),
         TileOpcode.Boxes when input.Step >= BoxesOracle.First => BoxesOracle.Evaluate(input),
         TileOpcode.Boxes => LowestOracle.Evaluate(input),
+        TileOpcode.Water => WaterMaskOracle.Evaluate(input),
         TileOpcode.Clearance when input.Step >= ProbeOracle.First => ProbeOracle.Evaluate(input),
         TileOpcode.Clearance when input.Step >= SolidOracle.First => SolidOracle.Evaluate(input),
         TileOpcode.Clearance => GeometryOracle.Evaluate(input),
@@ -102,6 +103,7 @@ internal static class TileOracleRunner
         .. LowestOracle.Cases(),
         .. BoxesOracle.Cases(),
         .. PhysicsRowsOracle.Cases(),
+        .. WaterMaskOracle.Cases(),
         .. GeometryOracle.Cases(),
         .. SolidOracle.Cases(),
         .. ProbeOracle.Cases(),
@@ -121,7 +123,7 @@ internal static class TileOracleRunner
         TileOpcode.Catalog, TileOpcode.Live, TileOpcode.Identity, TileOpcode.Edit, TileOpcode.Unload,
         TileOpcode.Delete, TileOpcode.Reload, TileOpcode.Coordinates, TileOpcode.Ground,
         TileOpcode.Collision, TileOpcode.Pathfinder, TileOpcode.Placement, TileOpcode.Walk,
-        TileOpcode.Boxes, TileOpcode.Clearance,
+        TileOpcode.Boxes, TileOpcode.Water, TileOpcode.Clearance,
     ];
 
     internal static int SourceVersion(TileCommand command)

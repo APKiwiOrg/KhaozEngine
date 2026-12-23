@@ -509,6 +509,19 @@ internal static class TileOracleProvenance
         },
     };
 
+    internal static object WaterMask => new
+    {
+        sources = SourceInventory.WaterSources.Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Command payload -> u32 operation, then counted masks, each with its width, its height and one word per cell in X-fast order",
+            "bool[x, z] -> the same array filled from the payload, TileRect -> Rect, the cell tuples -> Cell",
+            "Components and Rectangles -> copies that return arrays, foreach over the cells -> an index loop",
+            "Rows -> the list of Rectangles without bodies, then the lists of Components end to end with the offset and length of each",
+            "ArgumentNullException for the mask left out",
+        },
+    };
+
     internal static object Geometry => new
     {
         sources = SourceInventory.ClearanceSources.Select(pin => new { path = pin.Path, blob = pin.Blob }),

@@ -46,6 +46,7 @@ worlddata.TilesPathWire
 worlddata.TilesPlacement
 worlddata.TilesWalkRows
 worlddata.TilesWalk
+worlddata.TilesWaterMask
 worlddata.TilesGeometry
 worlddata.TilesSolid
 worlddata.TilesProbe

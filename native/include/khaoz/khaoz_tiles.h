@@ -883,6 +883,52 @@ typedef struct khaoz_tiles_authored_counts {
     uint32_t decks_required;
 } khaoz_tiles_authored_counts;
 
+enum khaoz_tiles_mask_mode { KHAOZ_TILES_MASK_RECTANGLES = 0, KHAOZ_TILES_MASK_COMPONENTS = 1 };
+
+/* One byte for each cell, 1 when the mask covers it and 0 when not. Cell x, z is byte z * width + x. The count is */
+/* width times height, and either of them can be zero. */
+typedef struct khaoz_tiles_mask_desc {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    const uint8_t* cells;
+    uint32_t cell_count;
+    int32_t width;
+    int32_t height;
+    uint32_t reserved;
+} khaoz_tiles_mask_desc;
+
+/* The far edges x + width and z + height are exclusive. */
+typedef struct khaoz_tiles_water_rectangle {
+    int32_t x;
+    int32_t z;
+    int32_t width;
+    int32_t height;
+} khaoz_tiles_water_rectangle;
+
+/* One body and its part of the rectangle array. The height is zero unless has_surface is 1. */
+typedef struct khaoz_tiles_water_body {
+    float surface_y_metres;
+    uint32_t rectangle_offset;
+    uint32_t rectangle_count;
+    uint8_t has_surface;
+    uint8_t reserved[3];
+} khaoz_tiles_water_body;
+
+/* Each capacity counts elements of its own array. */
+typedef struct khaoz_tiles_water_buffers {
+    khaoz_tiles_water_body* bodies;
+    khaoz_tiles_water_rectangle* rectangles;
+    uint32_t body_capacity;
+    uint32_t rectangle_capacity;
+} khaoz_tiles_water_buffers;
+
+typedef struct khaoz_tiles_water_counts {
+    uint32_t bodies_written;
+    uint32_t bodies_required;
+    uint32_t rectangles_written;
+    uint32_t rectangles_required;
+} khaoz_tiles_water_counts;
+
 enum khaoz_tiles_identity_kind {
     KHAOZ_TILES_IDENTITY_WORLD = 1,
     KHAOZ_TILES_IDENTITY_CATALOGS = 2,
@@ -1377,6 +1423,17 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_physics_rows(
     khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, khaoz_tiles_region_coord region,
     int32_t plane, float thickness, const khaoz_tiles_authored_buffers* buffers, khaoz_tiles_authored_counts* counts,
     khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+
+/* Cuts a mask into disjoint rectangles in mask cells, without a document. The mode is a khaoz_tiles_mask_mode. The */
+/* rows are scanned by z, then x. A run of covered cells extends the rectangle that ends in the row before it with */
+/* the same x and width, and any other run opens a new one. Rectangle mode keeps the order in which they open and has */
+/* no bodies. Component mode groups them by body, joined through the four sides of a cell. The bodies are ordered by */
+/* the first cell that the scan meets, and none has a surface. A short array reports both required counts and leaves */
+/* both arrays as they are. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_water_mask_rectangles(const khaoz_tiles_mask_desc* mask, uint8_t mode,
+                                                                    const khaoz_tiles_water_buffers* buffers,
+                                                                    khaoz_tiles_water_counts* counts,
+                                                                    khaoz_tiles_refusal* refusal);
 
 /* Bakes the ground of every resident region, then every object, with the exact catalog of the context. The result is */
 /* a handle that needs neither the lease nor the document. It is zero after a refusal, an outcome or an error. */

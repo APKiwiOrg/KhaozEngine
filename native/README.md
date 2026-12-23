@@ -1792,7 +1792,7 @@ it. Each registry fixes:
 - The product segments that have landed, each with its first and last step.
 
 The gate alone fixes `companions`, in the Python registry, because it is the only consumer that requires
-their results. It holds the 84 managed and 26 native names and needs one passing result for each, and for
+their results. It holds the 85 managed and 27 native names and needs one passing result for each, and for
 the six W0c witness cases.
 
 No validator compares `engineFormat`, `formatCasesSha256`, `oracleApi`, `originalReadback`,
@@ -2181,6 +2181,21 @@ others.
 `TileAuthoredProjectionTests` reads the same commands and frames in the tile physics tests. It builds every world again
 and compares the colliders of `TileColliderBuilder` with the frozen rows, so the WorldData tests need no reference to
 physics. A collider keeps no slot, so that comparison takes the order, the kind, the id, the pose and the half extents.
+
+Steps 21001 to 21007 replay the [water mask cut](src/worlddata/tiles/water_mask.hpp). The native side calls the kernel. The
+managed side calls the C export and compares it with `TileWaterBodies`. Their payload is operation 1 `cover-mask` and the
+counted masks. A mask is its width, its height and one word for each cell, 0 or 1, by z and then x. Each mask is cut in
+rectangle mode and then in component mode, and each cut gives all of these fields.
+
+| Fields | Value |
+| --- | --- |
+| 1 | How many rectangles follow |
+| 2 to 5 | The x, z, width and height of each rectangle, in cells |
+| 6 | How many bodies follow, which is 0 in rectangle mode |
+| 7, 8 | The first rectangle of each body and how many it has |
+
+In the case names a mask is its rows from z 0 on with a slash between them, and `#` is a covered cell. A mask without cells
+is its width and height.
 
 Steps 22001 to 22008 replay the [clearance mesh checks and samples](src/worlddata/tiles/clearance_geometry.hpp), which
 have no C export. The native side runs the kernel. The managed side runs the shipping `ClearanceMesh` and
@@ -2909,6 +2924,27 @@ edges, but builds no rows.
 - The limit can be infinite. The tile of a hit is the floor of its point, so it can lie beside the footprint.
 - The edges of a region wrap in 32 bits in the ray test. A vertical ray over the last column of the tile range finds
   nothing, while an oblique one does.
+
+`khaoz_tiles_water_mask_rectangles` cuts a mask into disjoint rectangles, as `TileWaterBodies` cuts the water tiles of one
+region and plane. It takes the mask itself, so it needs no document and no lease. The managed mask is indexed `[x, z]`, and
+this one has cell x, z at byte `z * width + x`.
+
+| Mode | Answer | Order |
+| --- | --- | --- |
+| `KHAOZ_TILES_MASK_RECTANGLES` | `Rectangles`, without bodies | The order in which a scan by z, then x opens the rectangles |
+| `KHAOZ_TILES_MASK_COMPONENTS` | `Components`, with a body for each | The bodies by the first cell that the scan meets, and the rectangles of a body in the order they open |
+
+- A run of covered cells extends the rectangle that ends in the row before it when both have the same x and width. Any other
+  run opens a rectangle, so a bare row in between ends every one.
+- Cells belong to one body through their four sides. Cells that meet only at a corner do not.
+- Both modes give the same rectangles. Equal runs in neighbouring rows touch, so a rectangle never spans two bodies, and
+  component mode only groups them.
+- Rectangles are in mask cells. A mask has no heights, so `has_surface` is 0 on every body.
+- Either axis can be zero, and the answer is then empty. A negative axis, a count that is not width times height, a cell
+  above 1 and an unknown mode are `KHAOZ_ERROR_INVALID_ARGUMENT`.
+
+The [kernel](src/worlddata/tiles/water_mask.hpp) passes over the mask at most three times, however many bodies it has, and
+allocates one block beside its two results.
 
 `validate_mesh` and `sample_mesh` in [clearance_geometry.hpp](src/worlddata/tiles/clearance_geometry.hpp) repeat
 `ClearanceMesh` and `ClearanceSamples` for the clearance check. They have no C export. A mesh is refused for the first of

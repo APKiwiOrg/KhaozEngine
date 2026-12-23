@@ -150,8 +150,13 @@ public sealed class NativeRendererFirstFrameTests(ITestOutputHelper output)
 
         using (GpuRecording.Open(device, commands, nameof(AnObserverFailureIsReportedOnceTheFrameIsRecorded)))
         {
-            var reported = Assert.Throws<InvalidOperationException>(() => scene.RenderInternal(commands, 32, 24, target));
-            Assert.Same(failure, reported.InnerException);
+            // A later view of the same Begin reports it again.
+            for (int view = 0; view < 2; view++)
+            {
+                var reported = Assert.Throws<InvalidOperationException>(
+                    () => scene.RenderInternal(commands, 32, 24, target));
+                Assert.Same(failure, reported.InnerException);
+            }
         }
         device.Submit(commands);
         device.WaitForIdle();

@@ -974,6 +974,8 @@
         "KhaozEngine.Tests.WorldData.TileWalkRowsParityTests.HeldRowsKeepTheirCatalogThroughEdits",
         "KhaozEngine.Tests.WorldData.TileWalkRowsParityTests.OverhangBelongsToItsOriginalSlot",
         "KhaozEngine.Tests.WorldData.TileWalkRowsParityTests.RowsFollowTheLivePlacementOfEverySurfaceSlot",
+        "KhaozEngine.Tests.WorldData.TileWaterMaskParityTests.DiagonalOnlyContactLeavesTwoBodies",
+        "KhaozEngine.Tests.WorldData.TileWaterMaskParityTests.MasksFollowTheLiveCutsAtEveryShapeAndDensity",
         "KhaozEngine.Tests.WorldData.WorldstoreAbiTests.ChangesBetweenLeasesOfAnEmptyDocumentAreEmpty",
         "KhaozEngine.Tests.WorldData.WorldstoreAbiTests.DocumentLeaseAndReleaseRoundTrip"
       ]

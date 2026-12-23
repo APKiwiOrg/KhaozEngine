@@ -27,6 +27,7 @@ void replay_walk_rows(const tile_command& step, row_sink& sink);
 void replay_walk(const tile_command& step, row_sink& sink);
 void replay_lowest(const tile_command& step, row_sink& sink);
 void replay_boxes(const tile_command& step, row_sink& sink);
+void replay_water_mask(const tile_command& step, row_sink& sink);
 void replay_geometry(const tile_command& step, row_sink& sink);
 void replay_solid(const tile_command& step, row_sink& sink);
 
@@ -100,6 +101,8 @@ void replay(const tile_command& step, row_sink& sink) {
         return replay_lowest(step, sink);
     case 201:
         return replay_boxes(step, sink);
+    case 210:
+        return replay_water_mask(step, sink);
     case 220:
         return replay_geometry(step, sink);
     case 221:

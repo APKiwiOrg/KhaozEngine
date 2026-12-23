@@ -24,7 +24,7 @@ TILE_FAMILIES = (
     "Unload", "Delete", "Reload", "Coordinates", "Ground", "Collision", "Pathfinder", "Placement", "Walk", "Boxes",
     "Water", "Clearance", "Channels",
 )
-TILE_ACTIVE = (1, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 23)
+TILE_ACTIVE = (1, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23)
 TILE_RESIDENCY = (11, 12, 13, 14)
 # Opcode, first step, last step, then the executing sides in order.
 TILE_COMMON = (
@@ -74,6 +74,7 @@ TILE_LANDED = (
     (19100, 19111),
     (20001, 20008),
     (20100, 20109),
+    (21001, 21007),
     (22001, 22008),
     (22100, 22108),
 )
@@ -160,6 +161,8 @@ TILE_COMPANIONS = {
         "heldWalkRows": "TileWalkRowsParityTests.HeldRowsKeepTheirCatalogThroughEdits",
         "walkLanding": "TileWalkParityTests.WalkRayKeepsTheNearestCoveredPoint",
         "liveWalkQueries": "TileWalkParityTests.QueriesFollowTheLiveSurfacesAcrossTurnsAndSeams",
+        "diagonalMask": "TileWaterMaskParityTests.DiagonalOnlyContactLeavesTwoBodies",
+        "liveMasks": "TileWaterMaskParityTests.MasksFollowTheLiveCutsAtEveryShapeAndDensity",
     },
     "native": {
         "scope": "TilesPatch",
@@ -184,6 +187,7 @@ TILE_COMPANIONS = {
         "placement": "TilesPlacement",
         "walkRows": "TilesWalkRows",
         "walk": "TilesWalk",
+        "waterMask": "TilesWaterMask",
         "geometry": "TilesGeometry",
         "solid": "TilesSolid",
     },

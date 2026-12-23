@@ -494,6 +494,36 @@ public sealed unsafe class TileLayoutTests
         CheckLayout<khaoz_tiles_box_counts>(8, 4,
             (nameof(khaoz_tiles_box_counts.boxes_written), 0),
             (nameof(khaoz_tiles_box_counts.boxes_required), 4));
+        CheckVocabulary<khaoz_tiles_mask_mode>(2, "2fd65e9a7925797e41610ffc4fd35e4675edaa3130c2bde14287442533c42499");
+        CheckLayout<khaoz_tiles_mask_desc>(32, 8,
+            (nameof(khaoz_tiles_mask_desc.byte_size), 0),
+            (nameof(khaoz_tiles_mask_desc.abi_version), 4),
+            (nameof(khaoz_tiles_mask_desc.cells), 8),
+            (nameof(khaoz_tiles_mask_desc.cell_count), 16),
+            (nameof(khaoz_tiles_mask_desc.width), 20),
+            (nameof(khaoz_tiles_mask_desc.height), 24),
+            (nameof(khaoz_tiles_mask_desc.reserved), 28));
+        CheckLayout<khaoz_tiles_water_rectangle>(16, 4,
+            (nameof(khaoz_tiles_water_rectangle.x), 0),
+            (nameof(khaoz_tiles_water_rectangle.z), 4),
+            (nameof(khaoz_tiles_water_rectangle.width), 8),
+            (nameof(khaoz_tiles_water_rectangle.height), 12));
+        CheckLayout<khaoz_tiles_water_body>(16, 4,
+            (nameof(khaoz_tiles_water_body.surface_y_metres), 0),
+            (nameof(khaoz_tiles_water_body.rectangle_offset), 4),
+            (nameof(khaoz_tiles_water_body.rectangle_count), 8),
+            (nameof(khaoz_tiles_water_body.has_surface), 12),
+            (nameof(khaoz_tiles_water_body.reserved), 13));
+        CheckLayout<khaoz_tiles_water_buffers>(24, 8,
+            (nameof(khaoz_tiles_water_buffers.bodies), 0),
+            (nameof(khaoz_tiles_water_buffers.rectangles), 8),
+            (nameof(khaoz_tiles_water_buffers.body_capacity), 16),
+            (nameof(khaoz_tiles_water_buffers.rectangle_capacity), 20));
+        CheckLayout<khaoz_tiles_water_counts>(16, 4,
+            (nameof(khaoz_tiles_water_counts.bodies_written), 0),
+            (nameof(khaoz_tiles_water_counts.bodies_required), 4),
+            (nameof(khaoz_tiles_water_counts.rectangles_written), 8),
+            (nameof(khaoz_tiles_water_counts.rectangles_required), 12));
         CheckLayout<khaoz_tiles_cell_request>(24, 4,
             (nameof(khaoz_tiles_cell_request.byte_size), 0),
             (nameof(khaoz_tiles_cell_request.abi_version), 4),

@@ -167,6 +167,12 @@ internal static class SourceInventory
             "c1bc1ff10a6cbf5b73b366332aa2005dff88b252a46f1ca76762af97d2a3d962"),
     ];
 
+    internal static readonly Pin[] WaterSources =
+    [
+        new("KhaozEngine.TileWorld/TileWaterBodies.cs", "a3d6b2f773d28bdae34b303a3bc3acfbea7b84ca",
+            "32204f9aac92aa616ecbf5fc9a16fe701fd6827229767d1a16ecbb5cd2b05760"),
+    ];
+
     internal static readonly Pin[] ClearanceSources =
     [
         new("KhaozEngine.Primitives/Clearance/ClearanceMesh.cs", "cd32e32173d8e7d7dcd7eaaa26cacfa794a33590",
@@ -230,6 +236,7 @@ internal static class SourceInventory
         .. WalkSources,
         .. WalkRaySources,
         .. BoxSources,
+        .. WaterSources,
         .. ClearanceSources,
         .. SolidSources,
     ];

@@ -133,6 +133,7 @@ public sealed class TileOracleGeneration
             walkOracle = TileOracleProvenance.WalkQueries,
             lowestOracle = TileOracleProvenance.Lowest,
             boxesOracle = TileOracleProvenance.Boxes,
+            waterMaskOracle = TileOracleProvenance.WaterMask,
             geometryOracle = TileOracleProvenance.Geometry,
             solidOracle = TileOracleProvenance.Solid,
             publicationContract = TileOracleProvenance.PublicationContract,
@@ -233,6 +234,8 @@ public sealed class TileOracleGeneration
                     heldWalkRows = "TileWalkRowsParityTests.HeldRowsKeepTheirCatalogThroughEdits",
                     walkLanding = "TileWalkParityTests.WalkRayKeepsTheNearestCoveredPoint",
                     liveWalkQueries = "TileWalkParityTests.QueriesFollowTheLiveSurfacesAcrossTurnsAndSeams",
+                    diagonalMask = "TileWaterMaskParityTests.DiagonalOnlyContactLeavesTwoBodies",
+                    liveMasks = "TileWaterMaskParityTests.MasksFollowTheLiveCutsAtEveryShapeAndDensity",
                 },
                 native = new
                 {
@@ -250,6 +253,7 @@ public sealed class TileOracleGeneration
                     placement = "TilesPlacement",
                     walkRows = "TilesWalkRows",
                     walk = "TilesWalk",
+                    waterMask = "TilesWaterMask",
                     geometry = "TilesGeometry",
                     solid = "TilesSolid",
                 },

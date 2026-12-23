@@ -339,6 +339,32 @@ internal static class TileOracleAllowedCalls
         "System.Runtime:System.UInt128::op_Equality(System.UInt128,System.UInt128)->System.Boolean",
     };
 
+    private static readonly HashSet<string> WaterMaskCalls = new(StringComparer.Ordinal)
+    {
+        ":System.Boolean[,*]::.ctor(System.Int32,System.Int32)->System.Void",
+        ":System.Boolean[,*]::Get(System.Int32,System.Int32)->System.Boolean",
+        ":System.Boolean[,*]::Set(System.Int32,System.Int32,System.Boolean)->System.Void",
+        "System.Runtime:System.Array::GetLength(System.Int32)->System.Int32",
+        "System.Collections:System.Collections.Generic.List`1::get_Count()->System.Int32",
+        "System.Collections:System.Collections.Generic.List`1::Clear()->System.Void",
+        "System.Collections:System.Collections.Generic.List`1::RemoveAt(System.Int32)->System.Void",
+        "System.Collections:System.Collections.Generic.List`1::Add(System.Int32)->System.Void",
+        "System.Collections:System.Collections.Generic.List`1::get_Item(System.Int32)->System.Int32",
+        "System.Collections:System.Collections.Generic.List`1::Add(KhaozEngine.Tests.WorldData.Tiles.Oracle.WaterMaskOracle+Cell)->System.Void",
+        "System.Collections:System.Collections.Generic.List`1::get_Item(System.Int32)->KhaozEngine.Tests.WorldData.Tiles.Oracle.WaterMaskOracle+Cell",
+        "System.Collections:System.Collections.Generic.List`1::Add(KhaozEngine.Tests.WorldData.Tiles.Oracle.WaterMaskOracle+Rect)->System.Void",
+        "System.Collections:System.Collections.Generic.List`1::get_Item(System.Int32)->KhaozEngine.Tests.WorldData.Tiles.Oracle.WaterMaskOracle+Rect",
+        "System.Collections:System.Collections.Generic.List`1::set_Item(System.Int32,KhaozEngine.Tests.WorldData.Tiles.Oracle.WaterMaskOracle+Rect)->System.Void",
+        "System.Collections:System.Collections.Generic.List`1::ToArray()->KhaozEngine.Tests.WorldData.Tiles.Oracle.WaterMaskOracle+Rect[]",
+        "System.Collections:System.Collections.Generic.List`1::Add(KhaozEngine.Tests.WorldData.Tiles.Oracle.WaterMaskOracle+Rect[])->System.Void",
+        "System.Collections:System.Collections.Generic.List`1::ToArray()->KhaozEngine.Tests.WorldData.Tiles.Oracle.WaterMaskOracle+Rect[][]",
+        "System.Collections:System.Collections.Generic.Stack`1::.ctor()->System.Void",
+        "System.Collections:System.Collections.Generic.Stack`1::get_Count()->System.Int32",
+        "System.Collections:System.Collections.Generic.Stack`1::Clear()->System.Void",
+        "System.Collections:System.Collections.Generic.Stack`1::Push(KhaozEngine.Tests.WorldData.Tiles.Oracle.WaterMaskOracle+Cell)->System.Void",
+        "System.Collections:System.Collections.Generic.Stack`1::Pop()->KhaozEngine.Tests.WorldData.Tiles.Oracle.WaterMaskOracle+Cell",
+    };
+
     private static readonly HashSet<string> GeometryCalls = new(StringComparer.Ordinal)
     {
         "System.Runtime:System.Math::Ceiling(System.Double)->System.Double",
@@ -506,6 +532,7 @@ internal static class TileOracleAllowedCalls
         [typeof(WalkOracle).FullName!] = Plain(WalkQueryCalls, SharedDtoCalls),
         [typeof(LowestOracle).FullName!] = Plain(LowestCalls, SharedDtoCalls),
         [typeof(BoxesOracle).FullName!] = Plain(BoxesCalls, SharedDtoCalls),
+        [typeof(WaterMaskOracle).FullName!] = Plain(WaterMaskCalls, SharedDtoCalls),
         [typeof(GeometryOracle).FullName!] = Plain(GeometryCalls, SharedDtoCalls),
         [typeof(SolidOracle).FullName!] = Plain(SolidCalls, SharedDtoCalls),
     };

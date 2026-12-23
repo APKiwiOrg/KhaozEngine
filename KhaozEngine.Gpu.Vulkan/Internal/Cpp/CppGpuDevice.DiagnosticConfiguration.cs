@@ -36,7 +36,7 @@ internal unsafe partial class CppGpuDevice : IGpuDeviceDiagnosticConfiguration
             "VkPhysicalDeviceProperties.driverVersion=" + info.driver_version.ToString(CultureInfo.InvariantCulture),
             diagnostics, capture, false, false, validationEnabled, SupportsPipelineDiagnostics, capture,
             info.capture_flags, [new("frontend", "khaozengine.shader-bundle/1")],
-            [new("cache.pipeline", capture ? "disabled" : PipelineCache?.Path ?? "device-memory"), new("drain", "timeline"),
+            [new("cache.pipeline", (capture ? null : PipelineCache?.Path) ?? "disabled"), new("drain", "timeline"),
              new("recording", "vulkan-cpp"), new("validation.actual", validation.DiagnosticConfiguration)]);
     }
 }

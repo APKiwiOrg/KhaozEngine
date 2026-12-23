@@ -78,7 +78,7 @@ public sealed partial class CandidateTests
         using var candidate = OpenWithExecutableFixture(fixture, supported ? CandidateFixture.Command.AdvertisePipelineExecutables
             : CandidateFixture.Command.OmitPipelineExecutableFeature);
         var profile = new VulkanDiagnosticDeviceProfile(new(true, true, supported, supported ? fixture : null, "fixture"));
-        var settings = VulkanHeadlessDiagnosticSettings.Resolve(new(true, false), _ => null);
+        var settings = VulkanHeadlessDiagnosticSettings.Resolve(new(true, false), _ => null) with { PipelineCache = "off" };
         using var control = VulkanGpuDevice.CreateHeadless(settings, profile).Device;
         var program = LoadCompiledProgram();
         using var candidateShaders = candidate.Factory.CreateShaders(program);

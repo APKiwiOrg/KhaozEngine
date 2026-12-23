@@ -1237,7 +1237,8 @@ are all defensive:
 
 **The C++ candidate reads and writes the same file under the same rules.** It seeds the native cache before the
 device is handed out and writes it back on close, after the submitted work has finished. A lost device writes
-nothing, and neither does a cold run that created no pipeline.
+nothing, and neither does a cold run that created no pipeline. A window close that was refused does not write when
+it is tried again, so a run whose GPU work outlasts the first close does not save its new pipelines.
 
 `KE_VULKAN_PIPELINE_CACHE=<directory>` relocates it and `KE_VULKAN_PIPELINE_CACHE=off` turns it off, so a session
 chasing a pipeline miscompile can prove it is compiling fresh rather than believing it.

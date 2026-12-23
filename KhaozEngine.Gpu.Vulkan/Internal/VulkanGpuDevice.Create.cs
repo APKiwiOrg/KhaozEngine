@@ -178,20 +178,24 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                     MeetsRequirements: rejection is null, RejectionReason: rejection);
             }
 
-            VulkanDeviceRequest request = settings?.Device ?? VulkanPhysicalDeviceSelection.FromEnvironment();
-            int chosen = VulkanPhysicalDeviceSelection.Choose(request, candidates, OperatingSystem.IsWindows(),
-                out string? warning);
+            int chosen;
             if (settings?.AdapterKey is { } pinned)
             {
-                chosen = -1;
+                chosen = VulkanPhysicalDeviceSelection.NoDevice;
                 for (int i = 0; i < handles.Length; i++)
                     if (candidates[i].MeetsRequirements && AdapterKey(vk, handles[i]) == pinned) { chosen = i; break; }
                 VulkanBackendCreationChecks.RequirePinnedAdapterForTests(chosen, pinned);
+                log.Info($"Vulkan device selection: device {chosen} ('{candidates[chosen].Name}'), pinned by its adapter key.");
             }
-            if (warning != null) log.Warn(warning);
-            VulkanBackendCreationChecks.RequireEligibleDeviceForTests(chosen != VulkanPhysicalDeviceSelection.NoDevice, candidates);
-
-            log.Info(VulkanPhysicalDeviceSelection.Describe(chosen, request, candidates));
+            else
+            {
+                VulkanDeviceRequest request = settings?.Device ?? VulkanPhysicalDeviceSelection.FromEnvironment();
+                chosen = VulkanPhysicalDeviceSelection.Choose(request, candidates, OperatingSystem.IsWindows(),
+                    out string? warning);
+                if (warning != null) log.Warn(warning);
+                VulkanBackendCreationChecks.RequireEligibleDeviceForTests(chosen != VulkanPhysicalDeviceSelection.NoDevice, candidates);
+                log.Info(VulkanPhysicalDeviceSelection.Describe(chosen, request, candidates));
+            }
 
             VulkanPhysicalDeviceRead read = reads[chosen];
             VulkanFeatureSelection features = VulkanFeatureChain.Select(read.Features, read.Facts.DeviceName);

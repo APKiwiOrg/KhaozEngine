@@ -304,13 +304,14 @@ retry. Out-of-date and surface-lost presents still enqueue their waits. An out-o
 enqueue rejection keeps the graphics signal available for retry.
 
 A driver without swapchain maintenance opens too, and `device_features` in the v2 presentation read then reports
-`KHAOZ_GPU_WINDOW_DEVICE_PRESENT_QUEUE_IDLE` in place of a present fence. Frames never wait on this route, because
-an image comes back from acquire only after its previous present released the render-finished semaphore. A replaced
-generation waits for the present queue to go idle once its graphics work has finished, and close does the same before
-it releases anything. The wait holds the submission gate only when graphics and presentation share a queue. It has
-no timeout of its own, so close enters it only after the graphics wait has finished inside its budget. Device loss
-ends the wait, and any other failure keeps the window for a close retry. Vulkan promises the release of presentation
-engine references only with the maintenance extension, so this route is best effort.
+`KHAOZ_GPU_WINDOW_DEVICE_PRESENT_QUEUE_IDLE` in place of a present fence. Reusing a render-finished semaphore never
+waits on this route, because an image comes back from acquire only after its previous present released it. A replaced
+generation waits for the present queue to go idle once its graphics work has finished. That wait runs inside a frame
+boundary and blocks it. Close waits the same way before it releases anything. The wait holds the submission gate only
+when graphics and presentation share a queue. It has no timeout of its own, so close enters it only after the graphics
+wait has finished inside its budget. Device loss ends the wait, and any other failure keeps the window for a close
+retry. Vulkan promises the release of presentation engine references only with the maintenance extension, so this
+route is best effort.
 
 An out-of-date acquire allows one recreate and reacquire at a boundary. Suboptimal acquire keeps
 the drawable for its frame. Out-of-date and suboptimal presents request recreation. Either a zero

@@ -71,6 +71,7 @@ public sealed partial class CandidateTests
         using var device = Assert.IsType<CppGpuDevice>(Open());
         BuildPipeline(device, compute: true);
         Assert.Null(device.PipelineCache);
+        Assert.Contains(new("cache.pipeline", "disabled"), device.DiagnosticConfiguration.ObservationOptions);
     }
 
     [NativeFact]

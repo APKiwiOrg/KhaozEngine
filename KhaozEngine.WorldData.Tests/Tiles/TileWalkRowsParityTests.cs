@@ -162,17 +162,7 @@ public sealed unsafe class TileWalkRowsParityTests
         var scenes = WalkRowsOracle.Scenes(command, ref queries);
         var catalogs = new TileWorldCatalogs();
         var reaches = new Dictionary<ulong, int>();
-        return TileWorldReplay.Run(command, scenes, Apply, Answer, () => catalogs);
-
-        void Apply(TileWorldDocument document, WalkRowsOracle.Scene scene)
-        {
-            catalogs = TilePlacementParityTests.Apply(document, scene.Placed, catalogs);
-            foreach (var (archetype, surfaces) in scene.Placed.Archetypes.Zip(scene.Surfaces))
-                catalogs.Archetypes[Id(archetype.Key)!].WalkSurfaces = surfaces?.Select(slot => !slot.Filled ? null! : new TileWalkSurface
-                {
-                    Height = slot.Height, MinX = slot.MinX, MaxX = slot.MaxX, MinZ = slot.MinZ, MaxZ = slot.MaxZ,
-                }).ToList();
-        }
+        return TileWorldReplay.Run(command, scenes, (document, scene) => catalogs = Apply(document, scene, catalogs), Answer, () => catalogs);
 
         // The reach has no C export, so a held read repeats what the live catalog gave when it was published.
         List<TileRow> Answer(in TileNativeRead read, TileWorldDocument? live)
@@ -193,6 +183,18 @@ public sealed unsafe class TileWalkRowsParityTests
             }
             return rows;
         }
+    }
+
+    /// <summary>Writes a scene over a live document and returns the catalogs that hold its archetypes, the given ones if they list them.</summary>
+    internal static TileWorldCatalogs Apply(TileWorldDocument document, WalkRowsOracle.Scene scene, TileWorldCatalogs catalogs)
+    {
+        catalogs = TilePlacementParityTests.Apply(document, scene.Placed, catalogs);
+        foreach (var (archetype, surfaces) in scene.Placed.Archetypes.Zip(scene.Surfaces))
+            catalogs.Archetypes[Id(archetype.Key)!].WalkSurfaces = surfaces?.Select(slot => !slot.Filled ? null! : new TileWalkSurface
+            {
+                Height = slot.Height, MinX = slot.MinX, MaxX = slot.MaxX, MinZ = slot.MinZ, MaxZ = slot.MaxZ,
+            }).ToList();
+        return catalogs;
     }
 
     private static List<TileRow> Fields(Row row)

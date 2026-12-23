@@ -969,6 +969,8 @@
         "KhaozEngine.Tests.WorldData.TileResidencyTests.ReorderWhileALoadAwaitsFullCoveragePublishesTheOrderAsAnEditAndTheLoadAsResidency",
         "KhaozEngine.Tests.WorldData.TileResidencyTests.ResidentOrderCarriesTheJournalsNetCauseAcrossBatchesAndRetries",
         "KhaozEngine.Tests.WorldData.TileTraceTests.TileTraceMatchesGolden",
+        "KhaozEngine.Tests.WorldData.TileWalkParityTests.QueriesFollowTheLiveSurfacesAcrossTurnsAndSeams",
+        "KhaozEngine.Tests.WorldData.TileWalkParityTests.WalkRayKeepsTheNearestCoveredPoint",
         "KhaozEngine.Tests.WorldData.TileWalkRowsParityTests.HeldRowsKeepTheirCatalogThroughEdits",
         "KhaozEngine.Tests.WorldData.TileWalkRowsParityTests.OverhangBelongsToItsOriginalSlot",
         "KhaozEngine.Tests.WorldData.TileWalkRowsParityTests.RowsFollowTheLivePlacementOfEverySurfaceSlot",

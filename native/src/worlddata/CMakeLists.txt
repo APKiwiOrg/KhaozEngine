@@ -18,6 +18,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_path_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_placement_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_walk_rows_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/tiles_walk_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/worldstore_abi.cpp"
     common/base64.cpp
     common/hacl_sha256.c
@@ -57,6 +58,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     tiles/pathfinder.cpp
     tiles/placement.cpp
     tiles/walk_rows.cpp
+    tiles/walk_queries.cpp
     tiles/clearance_geometry.cpp
     tiles/clearance_solid.cpp
     tiles/tile_identity.cpp
@@ -113,6 +115,7 @@ set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_path_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_placement_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_walk_rows_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/tiles_walk_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/worldstore_abi.cpp"
     json/json_reader.cpp json/json_writer.cpp terrain/chunk_samples.cpp
     tiles/ground_height.cpp
@@ -124,6 +127,7 @@ set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     tiles/ground_triangles.cpp
     tiles/placement.cpp
     tiles/walk_rows.cpp
+    tiles/walk_queries.cpp
     tiles/clearance_geometry.cpp
     tiles/clearance_solid.cpp
     tiles/tile_identity.cpp tiles/tile_math.cpp tiles/patch.cpp tiles/catalog_copy.cpp
@@ -155,6 +159,7 @@ set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_path_wire.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_placement.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_walk_rows.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_tiles_walk.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_geometry.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_solid.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_patch.cpp"
@@ -235,6 +240,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_path_wire.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_placement.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_walk_rows.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_walk.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_geometry.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_solid.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_live.cpp"
@@ -295,6 +301,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesPathWire 5 --test-suite=tiles_path_wire)
     khaoz_add_doctest(worlddata.TilesPlacement 7 --test-suite=tiles_placement)
     khaoz_add_doctest(worlddata.TilesWalkRows 8 --test-suite=tiles_walk_rows)
+    khaoz_add_doctest(worlddata.TilesWalk 2 --test-suite=tiles_walk)
     khaoz_add_doctest(worlddata.TilesGeometry 5 --test-suite=tiles_geometry)
     khaoz_add_doctest(worlddata.TilesSolid 4 --test-suite=tiles_solid)
     set_tests_properties(worlddata.TilesInventory worlddata.TilesContract worlddata.TilesLineage worlddata.TilesIdentity worlddata.TilesFormat worlddata.TilesPatch worlddata.TilesLive worlddata.TilesCatalog worlddata.TilesManifest worlddata.TilesMetadata worlddata.TilesRegions worlddata.TilesSchema

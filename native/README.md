@@ -1792,7 +1792,7 @@ it. Each registry fixes:
 - The product segments that have landed, each with its first and last step.
 
 The gate alone fixes `companions`, in the Python registry, because it is the only consumer that requires
-their results. It holds the 79 managed and 23 native names and needs one passing result for each, and for
+their results. It holds the 81 managed and 24 native names and needs one passing result for each, and for
 the six W0c witness cases.
 
 No validator compares `engineFormat`, `formatCasesSha256`, `oracleApi`, `originalReadback`,
@@ -2087,6 +2087,20 @@ A row query that fails emits its outcome fields instead. O keeps no such table. 
 of the object and surface loops in `TryHeightAt` and `Raycast`, with the values they test a point against. In the case
 names a deck is a filled slot, given by its height in metres. A reversed slot has its min at 1 and its max at -1.
 Queries are for region 0 0 and plane 0 unless the name gives others, and `held` marks the world before the edit.
+
+Steps 19100 to 19111 replay the two [walk queries](src/worlddata/tiles/walk_queries.hpp) with the payload of steps 19001
+to 19009 and two more operations. The native side calls the kernels. The managed side calls the C exports and compares
+them with `TileWalkSurfaces`.
+
+| Operation | Query | Result fields |
+| --- | --- | --- |
+| 2 `sample-walk-surface` | f32 world x, z, plane | 1 found, 2 height in metres |
+| 3 `raycast-walk-surface` | f32 origin x, y, z, f32 direction x, y, z, f32 limit in metres, plane | 1 found, 2 to 4 the tile x, z and plane, 5 to 7 the point in metres, 8 the distance in metres |
+
+A height that is not found is zero, and fields 2 to 8 of a ray are absent after a miss. A query that fails emits its
+outcome fields instead. The case names use the words of steps 19001 to 19009. A deck is given by its height over the
+ground under it. A tile alone is asked for at its middle, and a ray goes straight down with a limit of 10 metres unless
+the name says otherwise. Heights that end at corner 1 1 are a layer whose last element is that corner.
 
 Steps 20001 to 20008 replay the [lowest corner](src/worlddata/tiles/lowest_corner.hpp) of a range. The native side calls
 the kernel. The managed side calls the C export and compares it with `TileCollisionBoxes.LowestCornerCm`. The corners under
@@ -2387,11 +2401,12 @@ Product exports share [tiles_product_io.hpp](src/abi/tiles_product_io.hpp). `cle
 overlap between inputs, destinations and output records before the first write, for any number of arrays. It then
 clears each record that shares no storage. `read_product` admits a world lease and passes it to `deliver_product`,
 which evaluates, records a failure or delivers. A refusal skips the evaluation and a failure skips the delivery, so
-neither leaves a partial payload. A read of another document family admits its own lease, then calls
-`deliver_product` directly if it can end in an outcome. `khaoz_tiles_read_map` cannot, so it calls `copy_product`
-alone. `copy_product` reports every required count and fills all arrays or none. A flag map read admits its lease
-with `acquire_map` in [tiles_map_io.hpp](src/abi/tiles_map_io.hpp). A product that is too large to compute twice is
-delivered into a [handle table](src/abi/tiles_handles.hpp) and copied from there.
+neither leaves a partial payload. The height and the ray queries share `answer_query` in
+[tiles_query_io.hpp](src/abi/tiles_query_io.hpp), which does all of this around one kernel. A read of another document
+family admits its own lease, then calls `deliver_product` directly if it can end in an outcome. `khaoz_tiles_read_map`
+cannot, so it calls `copy_product` alone. `copy_product` reports every required count and fills all arrays or none. A
+flag map read admits its lease with `acquire_map` in [tiles_map_io.hpp](src/abi/tiles_map_io.hpp). A product that is too
+large to compute twice is delivered into a [handle table](src/abi/tiles_handles.hpp) and copied from there.
 
 On the managed side `TileNativeRead.ProductLease` hands out the raw lease and context for one call inside the
 borrow. It checks the borrow's slot, stamp and requested scope on every use. Only a borrow requested with
@@ -2790,6 +2805,30 @@ resident or not. `walk_reach` is the search window of `TileWalkSurfaces` in tile
 rounded up, plus the longest footprint side and one, at most 4096. It is -1 without a surface. It counts archetypes that are
 not placed, extents out of order and the side of an archetype whose slots are all null. A NaN corner does not count. A
 renderer has to bound its own reach, because this one covers points and not whole draw volumes. The reach has no C export.
+
+`khaoz_tiles_sample_walk_surface` answers `TileWalkSurfaces.TryHeightAt`, and `khaoz_tiles_raycast_walk_surface` answers
+`Raycast` without its two filters. The filters stay managed, because the ABI has no callbacks. Both take the records of the
+ground queries. Their [kernel](src/worlddata/tiles/walk_queries.hpp) places a surface as its walk row does, with inclusive
+edges, but builds no rows.
+
+| Rule | Height | Ray |
+| --- | --- | --- |
+| Answer | The highest surface over the point | The nearest landing from above, at the limit or before it |
+| Regions, in this order | Those within reach of the point, by Z, then X | Those whose box, grown by the reach, meets the ray before its limit, in document order |
+| Objects | An anchor tile within reach on both axes | An anchor tile whose southwest corner is within reach of the shadow of the ray on the ground |
+| Ground under an object | Read once a surface covers the point | Read for every such object with a surface slot, null slots included |
+| Always a miss | A plane outside the document, a NaN position, and one 2^28 tiles from the origin or farther | A plane outside the document, a negative or NaN limit, an origin that is not finite, a squared direction length below 1e-12 or past the float range, and a level or rising ray |
+
+- The reach is `walk_reach`. Neither query finds the part of a surface beyond its cap of 4096 tiles, a surface that a
+  negative footprint moves farther than the reach from its tile, or an object listed by a region that lies far from it.
+- A null object in a region that a query visits is an outcome, whatever its place in the list. So is a height that cannot
+  be read where the table says that one is read. The first failure ends the query, and the two queries visit regions in
+  different orders, so they can fail differently at the same place.
+- The first of equal answers stays. The height shows that only through NaN, because a first NaN top is kept and a later one
+  is not. A ray never lands on a NaN top, and a hit does not name its object.
+- The limit can be infinite. The tile of a hit is the floor of its point, so it can lie beside the footprint.
+- The edges of a region wrap in 32 bits in the ray test. A vertical ray over the last column of the tile range finds
+  nothing, while an oblique one does.
 
 `validate_mesh` and `sample_mesh` in [clearance_geometry.hpp](src/worlddata/tiles/clearance_geometry.hpp) repeat
 `ClearanceMesh` and `ClearanceSamples` for the clearance check. They have no C export. A mesh is refused for the first of

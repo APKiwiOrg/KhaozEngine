@@ -7,6 +7,8 @@
 #include "tiles_manifest_frame.hpp"
 #include "tiles_outcome_rows.hpp"
 #include "tiles_product_fixture.hpp"
+#include "tiles_query_rows.hpp"
+#include "tiles_query_storage.hpp"
 #include "tiles_world_replay.hpp"
 #include "worlddata/tiles/vector_math.hpp"
 #include "worldstore_checks.hpp"
@@ -16,9 +18,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <optional>
 #include <ostream>
-#include <string_view>
 #include <vector>
 
 #include <doctest/doctest.h>
@@ -26,29 +26,11 @@
 namespace khaoz::worlddata::tiles::trace {
 namespace {
 
-vec3 read_vector(row_reader& input) {
-    const auto x = single(input), y = single(input);
-    return {x, y, single(input)};
-}
-
 void ray_rows(const fp::FpScope& scope, const version& world, row_reader& input, manifest_frame& rows) {
-    const auto origin = read_vector(input), direction = read_vector(input);
-    const auto max_metres = single(input);
     product_outcome outcome;
-    const auto hit = raycast_ground(scope, world, {integer(input), origin, direction, max_metres}, outcome);
-    if (add_failure(rows, outcome))
-        return;
-    rows.present_row(1, hit.found);
-    const auto add = [&](std::uint32_t id, field_type type, auto value) {
-        rows.number(id, type, hit.found ? std::optional(value) : std::nullopt);
-    };
-    add(2, field_type::i32, hit.tile.x);
-    add(3, field_type::i32, hit.tile.z);
-    add(4, field_type::i32, hit.tile.plane);
-    add(5, field_type::f32, hit.point.x);
-    add(6, field_type::f32, hit.point.y);
-    add(7, field_type::f32, hit.point.z);
-    add(8, field_type::f32, hit.distance_metres);
+    const auto hit = raycast_ground(scope, world, read_ray_request(input), outcome);
+    if (!add_failure(rows, outcome))
+        add_hit(rows, hit);
 }
 
 } // namespace
@@ -95,30 +77,6 @@ khaoz_tiles_ray_request request_at(const vec3& origin, const vec3& direction, st
 bool is_at(const vec3& point, const vec3& wanted) {
     return point.x == wanted.x && point.y == wanted.y && point.z == wanted.z;
 }
-
-/// Where each record of one call lies in an arena, in the order hit, outcome, refusal.
-struct placement {
-    static constexpr std::size_t context = 0, request = 64, hit = 192, outcome = 256, refusal = 320, bytes = 448,
-                                 absent = std::numeric_limits<std::size_t>::max();
-    static constexpr std::array<std::size_t, 3> sizes{sizeof(khaoz_tiles_ray_hit), sizeof(khaoz_tiles_product_outcome),
-                                                      sizeof(khaoz_tiles_refusal)};
-
-    std::string_view name;
-    std::array<std::size_t, 3> records{hit, outcome, refusal};
-    std::array<bool, 3> clears{true, true, true};
-    std::size_t context_place = context, request_place = request;
-
-    template <class T> static T* place(test::arena& storage, std::size_t offset) {
-        return offset == absent ? nullptr : storage.at<T>(offset);
-    }
-
-    [[nodiscard]] khaoz_status call(khaoz_worldstore_token lease, test::arena& storage) const {
-        return khaoz_tiles_raycast_ground(
-            lease, place<khaoz_tiles_read_context>(storage, context_place),
-            place<khaoz_tiles_ray_request>(storage, request_place), place<khaoz_tiles_ray_hit>(storage, records[0]),
-            place<khaoz_tiles_product_outcome>(storage, records[1]), place<khaoz_tiles_refusal>(storage, records[2]));
-    }
-};
 
 } // namespace
 
@@ -234,58 +192,11 @@ TEST_SUITE("tiles_ground_ray") {
     }
 
     TEST_CASE("RayExportLeavesSharedStorageAloneAndClearsTheRest") {
-        using at = placement;
-        constexpr std::size_t context_end = at::context + sizeof(khaoz_tiles_read_context),
-                              request_end = at::request + sizeof(khaoz_tiles_ray_request);
-        const std::vector<placement> refused{
-            {"hit in the context", {context_end - 4, at::outcome, at::refusal}, {false, true, true}},
-            {"outcome in the context", {at::hit, context_end - 4, at::refusal}, {true, false, true}},
-            {"refusal in the context", {at::hit, at::outcome, context_end - 8}, {true, true, false}},
-            {"hit in the request", {request_end - 4, at::outcome, at::refusal}, {false, true, true}},
-            {"outcome in the request", {at::hit, request_end - 4, at::refusal}, {true, false, true}},
-            {"refusal in the request", {at::hit, at::outcome, request_end - 8}, {true, true, false}},
-            {"hit in the outcome", {at::outcome + at::sizes[1] - 4, at::outcome, at::refusal}, {false, false, true}},
-            {"hit in the refusal", {at::refusal + at::sizes[2] - 4, at::outcome, at::refusal}, {false, true, false}},
-            {"outcome in the refusal", {at::hit, at::refusal + 24, at::refusal}, {true, false, false}},
-            {"misaligned hit", {at::hit + 2, at::outcome, at::refusal}, {false, true, true}},
-            {"misaligned outcome", {at::hit, at::outcome + 2, at::refusal}, {true, false, true}},
-            {"misaligned refusal", {at::hit, at::outcome, at::refusal + 4}, {true, true, false}},
-            {"no hit", {at::absent, at::outcome, at::refusal}, {false, true, true}},
-            {"no outcome", {at::hit, at::absent, at::refusal}, {true, false, true}},
-            {"no refusal", {at::hit, at::outcome, at::absent}, {true, true, false}},
-            {"no context", {at::hit, at::outcome, at::refusal}, {true, true, true}, at::absent},
-            {"no request", {at::hit, at::outcome, at::refusal}, {true, true, true}, at::context, at::absent},
-        };
         auto input = test::empty_world();
         input.residents = {soil_on({{0, 0}})};
         test::product_document document;
         const auto world = document.publish(input);
-        auto context = world.context;
-        auto request = request_at({0.5F, 2.0F, -0.5F}, down);
-        const auto check = [&](const placement& tried, khaoz_status status) {
-            CAPTURE(tried.name);
-            test::arena storage(at::bytes);
-            storage.put(at::context, context);
-            storage.put(at::request, request);
-            auto wanted = storage;
-            for (std::size_t i = 0; i < tried.records.size(); ++i)
-                if (tried.clears.at(i))
-                    wanted.clear(tried.records.at(i), at::sizes.at(i));
-            if (status == KHAOZ_OK)
-                wanted.put(at::hit, khaoz_tiles_ray_hit{{0, 0, 0}, {0.5F, 0.0F, -0.5F}, 2.0F, 1, {}});
-            CHECK(tried.call(world.lease.token, storage) == status);
-            CHECK((storage.bytes() == wanted.bytes()));
-        };
-        check({"apart"}, KHAOZ_OK);
-        for (const auto& tried : refused)
-            check(tried, KHAOZ_ERROR_INVALID_ARGUMENT);
-        --request.byte_size;
-        check({"short request"}, KHAOZ_ERROR_INVALID_ARGUMENT);
-        ++request.byte_size;
-        ++request.abi_version;
-        check({"other ABI version"}, KHAOZ_ERROR_UNSUPPORTED);
-        --request.abi_version;
-        --context.byte_size;
-        check({"short context"}, KHAOZ_ERROR_INVALID_ARGUMENT);
+        test::query::check_storage(khaoz_tiles_raycast_ground, world, request_at({0.5F, 2.0F, -0.5F}, down),
+                                   khaoz_tiles_ray_hit{{0, 0, 0}, {0.5F, 0.0F, -0.5F}, 2.0F, 1, {}});
     }
 }

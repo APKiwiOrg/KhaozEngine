@@ -18,6 +18,7 @@ khaoz_tiles_patch_collision_map
 khaoz_tiles_place_box
 khaoz_tiles_place_object
 khaoz_tiles_raycast_ground
+khaoz_tiles_raycast_walk_surface
 khaoz_tiles_read_collision
 khaoz_tiles_read_corner
 khaoz_tiles_read_ground_mesh
@@ -34,5 +35,6 @@ khaoz_tiles_release_collision
 khaoz_tiles_release_refusal
 khaoz_tiles_sample_bilinear
 khaoz_tiles_sample_ground
+khaoz_tiles_sample_walk_surface
 khaoz_tiles_set_canonical
 khaoz_tiles_yaw_radians

@@ -91,6 +91,7 @@ public sealed class TileTraceTests(ITestOutputHelper output)
         TileOpcode.Collision => TileMapParityTests.Replay(command),
         TileOpcode.Pathfinder => TilePathRows.Replay(command),
         TileOpcode.Placement => TilePlacementParityTests.Replay(command),
+        TileOpcode.Walk when command.Step >= WalkOracle.First => TileWalkParityTests.Replay(command),
         TileOpcode.Walk => TileWalkRowsParityTests.Replay(command),
         TileOpcode.Boxes when command.Step >= BoxesOracle.First => TileBoxParityTests.Replay(command),
         TileOpcode.Boxes => TileLowestParityTests.Replay(command),

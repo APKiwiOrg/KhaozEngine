@@ -130,6 +130,7 @@ public sealed class TileOracleGeneration
             pathWireOracle = TileOracleProvenance.PathWindows,
             placementOracle = TileOracleProvenance.Placement,
             walkRowsOracle = TileOracleProvenance.WalkRows,
+            walkOracle = TileOracleProvenance.WalkQueries,
             lowestOracle = TileOracleProvenance.Lowest,
             boxesOracle = TileOracleProvenance.Boxes,
             geometryOracle = TileOracleProvenance.Geometry,
@@ -230,6 +231,8 @@ public sealed class TileOracleGeneration
                     walkOverhang = "TileWalkRowsParityTests.OverhangBelongsToItsOriginalSlot",
                     liveWalkRows = "TileWalkRowsParityTests.RowsFollowTheLivePlacementOfEverySurfaceSlot",
                     heldWalkRows = "TileWalkRowsParityTests.HeldRowsKeepTheirCatalogThroughEdits",
+                    walkLanding = "TileWalkParityTests.WalkRayKeepsTheNearestCoveredPoint",
+                    liveWalkQueries = "TileWalkParityTests.QueriesFollowTheLiveSurfacesAcrossTurnsAndSeams",
                 },
                 native = new
                 {
@@ -246,6 +249,7 @@ public sealed class TileOracleGeneration
                     pathWire = "TilesPathWire",
                     placement = "TilesPlacement",
                     walkRows = "TilesWalkRows",
+                    walk = "TilesWalk",
                     geometry = "TilesGeometry",
                     solid = "TilesSolid",
                 },

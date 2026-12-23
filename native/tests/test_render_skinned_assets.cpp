@@ -24,8 +24,24 @@ khaoz_assets_skinned_mesh_desc view_request(khaoz_render_resource_token source, 
     return desc;
 }
 
-khaoz_render_resource_token create_material(const assets_fixture& scene, float cutoff) {
-    const auto desc = material_request(0, cutoff);
+khaoz_render_resource_token create_texture(const assets_fixture& scene) {
+    constexpr uint32_t texel = 0xffce4517;
+    const khaoz_assets_texture_desc desc{sizeof(desc),
+                                         KHAOZ_ASSETS_DESCRIPTOR_VERSION,
+                                         1,
+                                         1,
+                                         KHAOZ_GPU_FORMAT_RGBA8_UNORM,
+                                         KHAOZ_ASSETS_MIPS_NONE,
+                                         &texel,
+                                         sizeof(texel)};
+    khaoz_render_resource_token texture{};
+    ok(khaoz_assets_texture_create(scene.renderer, &desc, &texture, nullptr));
+    return texture;
+}
+
+khaoz_render_resource_token create_material(const assets_fixture& scene, float cutoff,
+                                            khaoz_render_resource_token albedo = 0) {
+    const auto desc = material_request(albedo, cutoff);
     khaoz_render_resource_token material{};
     ok(khaoz_assets_material_create(scene.renderer, &desc, &material, nullptr));
     return material;
@@ -57,9 +73,11 @@ TEST_SUITE("RenderSkinnedAssets") {
         {
             const assets_fixture scene(device.id);
             register_rigid(scene.renderer, false, rigid_reflection());
+            register_model(scene.renderer, "model.skinned", false, skinned_reflection());
             auto& state = resolve(scene.renderer);
             const auto material = create_material(scene, .25F);
-            const auto other = create_material(scene, .75F);
+            const auto texture = create_texture(scene);
+            const auto other = create_material(scene, .75F, texture);
 
             const auto source = create_skin(scene, skin_request(material));
             const auto drawn = present(state.assets.skinned_mesh_for_packet(first_skin_key));
@@ -69,15 +87,25 @@ TEST_SUITE("RenderSkinnedAssets") {
             CHECK(drawn.alpha_cutoff == .25F);
             CHECK(drawn.bounds.radius == 4);
             CHECK(drawn.rigid_set.id() != 0);
+            CHECK(drawn.skinned_set.id() != 0);
             expect_buffer(state.gpu, drawn.vertices, rest_vertices);
             expect_buffer(state.gpu, drawn.indices, std::as_bytes(std::span{skin_indices}));
 
             const auto view = create_skin(scene, view_request(source, other, first_skin_key + 1));
             const auto shared = present(state.assets.skinned_mesh_for_packet(first_skin_key + 1));
             CHECK(shared.vertices.id() == drawn.vertices.id());
-            CHECK(shared.rigid_set.id() != drawn.rigid_set.id());
+            CHECK(shared.skinned_set.id() != drawn.skinned_set.id());
             CHECK(shared.alpha_cutoff == .75F);
             expect_buffer(state.gpu, shared.indices, std::as_bytes(std::span{skin_indices}.last(3)));
+
+            khaoz_render_resource_token retired{};
+            ok(khaoz_assets_set_anisotropy(scene.renderer, 0, &retired, nullptr));
+            CHECK((retired != 0) == state.gpu.supports_sampler_anisotropy());
+            CHECK((present(state.assets.skinned_mesh(view)).skinned_set.id() != shared.skinned_set.id()) ==
+                  state.gpu.supports_sampler_anisotropy());
+            CHECK(present(state.assets.skinned_mesh(source)).skinned_set.id() == drawn.skinned_set.id());
+            if (retired != 0)
+                ok(khaoz_assets_release(scene.renderer, retired, nullptr));
 
             auto displaced_desc = view_request(source, material, first_skin_key + 2);
             displaced_desc.vertices = displaced_vertices.data();
@@ -86,7 +114,7 @@ TEST_SUITE("RenderSkinnedAssets") {
             displaced_desc.vertex_bytes = sizeof(displaced_vertices);
             const auto displaced = create_skin(scene, displaced_desc);
             const auto moved = present(state.assets.skinned_mesh(displaced));
-            CHECK(moved.rigid_set.id() == drawn.rigid_set.id());
+            CHECK(moved.skinned_set.id() == drawn.skinned_set.id());
             expect_buffer(state.gpu, moved.vertices, displaced_vertices);
 
             constexpr std::array<float, 4> grown{0, 0, 0, 9};
@@ -107,6 +135,7 @@ TEST_SUITE("RenderSkinnedAssets") {
             expect_stale_release(scene, KHAOZ_ASSETS_SKINNED_MESH, source);
             ok(khaoz_assets_release(scene.renderer, material, nullptr));
             ok(khaoz_assets_release(scene.renderer, other, nullptr));
+            ok(khaoz_assets_release(scene.renderer, texture, nullptr));
         }
         device.verify_and_close();
     }
@@ -116,6 +145,7 @@ TEST_SUITE("RenderSkinnedAssets") {
         {
             const assets_fixture scene(device.id);
             register_rigid(scene.renderer, false, rigid_reflection());
+            register_model(scene.renderer, "model.skinned", false, skinned_reflection());
             auto& state = resolve(scene.renderer);
             const auto material = create_material(scene, 0);
             const auto source = create_skin(scene, skin_request(material));
@@ -190,6 +220,40 @@ TEST_SUITE("RenderSkinnedAssets") {
             CHECK(state.assets.skinned_mesh_for_packet(key));
             for (const auto token : {retried, view, source, material})
                 ok(khaoz_assets_release(scene.renderer, token, nullptr));
+        }
+        device.verify_and_close();
+    }
+
+    TEST_CASE("SkinnedMeshRequiresACompleteSkinnedProgram") {
+        khaoz::gpu::test::headless device;
+        {
+            const assets_fixture scene(device.id);
+            register_rigid(scene.renderer, false, rigid_reflection());
+            auto reflected = skinned_reflection();
+            uint32_t reason = KHAOZ_ASSETS_REASON_PROGRAM_LAYOUT;
+            SUBCASE("absent") { reason = KHAOZ_ASSETS_REASON_PROGRAM_REQUIRED; }
+            SUBCASE("missing binding") {
+                register_model(scene.renderer, "model.skinned", false, std::span{reflected}.first(12));
+            }
+            SUBCASE("other kind") {
+                reflected[4].kind = KHAOZ_GPU_RESOURCE_SAMPLER;
+                reflected[4].metal_namespace = KHAOZ_GPU_METAL_NAMESPACE_SAMPLER;
+                register_model(scene.renderer, "model.skinned", false, reflected);
+            }
+
+            const auto material = create_material(scene, 0);
+            const auto desc = skin_request(material);
+            khaoz_render_resource_token mesh = 1;
+            khaoz_render_refusal refusal{};
+            CHECK(khaoz_assets_skinned_mesh_create(scene.renderer, &desc, &mesh, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
+            CHECK(refusal.reason == reason);
+            CHECK(refusal.block_kind == KHAOZ_ASSETS_SKINNED_MESH);
+            CHECK(mesh == 0);
+            if (reason == KHAOZ_ASSETS_REASON_PROGRAM_REQUIRED) {
+                register_model(scene.renderer, "model.skinned", false, reflected);
+                ok(khaoz_assets_release(scene.renderer, create_skin(scene, desc), nullptr));
+            }
+            ok(khaoz_assets_release(scene.renderer, material, nullptr));
         }
         device.verify_and_close();
     }

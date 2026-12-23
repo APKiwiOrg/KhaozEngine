@@ -3,6 +3,7 @@
 #include "khaoz/khaoz_assets.h"
 #include "rigid_material_image.hpp"
 #include "rigid_resources.hpp"
+#include "skinned_material_sets.hpp"
 
 #include <map>
 #include <optional>
@@ -34,6 +35,7 @@ struct skinned_mesh_view {
     uint32_t index_count;
     gfx::index_format index_format;
     gfx::set_handle rigid_set;
+    gfx::set_handle skinned_set;
     float alpha_cutoff;
     uint32_t bone_count;
     mesh_shadow_bounds bounds;
@@ -47,7 +49,7 @@ struct texture_view {
 class asset_store {
   public:
     asset_store(gfx::device gpu, program_table& programs, rigid_resources& rigid)
-        : gpu_(gpu), programs_(programs), rigid_(rigid) {}
+        : gpu_(gpu), programs_(programs), rigid_(rigid), skinned_sets_(gpu) {}
 
     void initialize();
     void abandon() noexcept;
@@ -98,16 +100,23 @@ class asset_store {
         bool operator==(const material_generations&) const = default;
     };
 
+    struct material_sets {
+        rigid_material_set rigid;
+        // Empty until a skinned mesh uses the material.
+        set_owner skinned;
+    };
+
     struct material_entry {
         std::array<resource_token, 4> maps{};
         float alpha_cutoff{};
         std::array<float, 4> emissive{};
         buffer_owner params;
-        rigid_material_set set;
+        material_sets sets;
         material_generations generation{};
         size_t references{};
 
         [[nodiscard]] bool has_map() const noexcept;
+        [[nodiscard]] bool has_skin() const noexcept { return sets.skinned.borrow().id() != 0; }
     };
 
     struct mesh_entry {
@@ -141,8 +150,9 @@ class asset_store {
     };
 
     [[nodiscard]] buffer_owner upload(gfx::buffer_usage usage, const void* bytes, uint32_t size) const;
-    [[nodiscard]] rigid_material_set create_material_set(const material_entry& material, gfx::sampler_handle sampler,
-                                                         const rigid_binding_table& bindings);
+    [[nodiscard]] rigid_material_bindings material_bindings(const material_entry& material) const;
+    [[nodiscard]] material_sets create_material_sets(const material_entry& material, gfx::sampler_handle sampler,
+                                                     const rigid_binding_table& bindings);
     [[nodiscard]] sampler_owner create_material_sampler(int32_t requested) const;
     [[nodiscard]] gfx::sampler_handle sampler_or_linear(const sampler_owner& sampler) const;
     void release_grade_look(resource_token token);
@@ -159,6 +169,7 @@ class asset_store {
     gfx::device gpu_;
     program_table& programs_;
     rigid_resources& rigid_;
+    skinned_material_sets skinned_sets_;
     bool supports_anisotropy_{};
     int32_t anisotropy_{16};
     uint64_t asset_generation_{};

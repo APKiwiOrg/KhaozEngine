@@ -83,10 +83,27 @@ inline auto rigid_reflection() {
     return result;
 }
 
-inline void register_rigid(khaoz_renderer_token renderer, bool metal,
+// Set 1 of model.skinned.
+inline auto skinned_reflection() {
+    constexpr std::array<uint32_t, 13> kinds{KHAOZ_GPU_RESOURCE_TEXTURE_READ_ONLY, KHAOZ_GPU_RESOURCE_TEXTURE_READ_ONLY,
+                                             KHAOZ_GPU_RESOURCE_TEXTURE_READ_ONLY, KHAOZ_GPU_RESOURCE_SAMPLER,
+                                             KHAOZ_GPU_RESOURCE_TEXTURE_READ_ONLY, KHAOZ_GPU_RESOURCE_SAMPLER,
+                                             KHAOZ_GPU_RESOURCE_TEXTURE_READ_ONLY, KHAOZ_GPU_RESOURCE_TEXTURE_READ_ONLY,
+                                             KHAOZ_GPU_RESOURCE_SAMPLER,           KHAOZ_GPU_RESOURCE_SAMPLER,
+                                             KHAOZ_GPU_RESOURCE_TEXTURE_READ_ONLY, KHAOZ_GPU_RESOURCE_SAMPLER,
+                                             KHAOZ_GPU_RESOURCE_UNIFORM_BUFFER};
+    std::array<khaoz_gpu_shader_binding_v2, kinds.size()> result{};
+    std::array<uint32_t, 3> slots{};
+    for (uint32_t index = 0; index < result.size(); ++index) {
+        result[index] = reflected_binding(index, kinds[index], KHAOZ_GPU_SHADER_FRAGMENT, slots);
+        result[index].set = 1;
+    }
+    return result;
+}
+
+inline void register_model(khaoz_renderer_token renderer, std::string_view id, bool metal,
                            std::span<const khaoz_gpu_shader_binding_v2> reflected) {
     program_fixture program;
-    constexpr std::string_view id = "model.rigid";
     program.record.key = {id.data(), nullptr, static_cast<uint32_t>(id.size()), 0};
     program.record.bindings = reflected.data();
     program.record.binding_count = static_cast<uint32_t>(reflected.size());
@@ -96,6 +113,11 @@ inline void register_rigid(khaoz_renderer_token renderer, bool metal,
         table.payload_kind = KHAOZ_GPU_SHADER_PAYLOAD_MSL;
     }
     ok(khaoz_render_programs_register(renderer, &table, nullptr, 0, nullptr));
+}
+
+inline void register_rigid(khaoz_renderer_token renderer, bool metal,
+                           std::span<const khaoz_gpu_shader_binding_v2> reflected) {
+    register_model(renderer, "model.rigid", metal, reflected);
 }
 
 inline khaoz::render::renderer_state& resolve(khaoz_renderer_token token) {

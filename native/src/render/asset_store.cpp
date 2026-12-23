@@ -54,7 +54,8 @@ void asset_store::abandon() noexcept {
         entry.indices.abandon();
     }
     for (auto& [token, entry] : materials_) {
-        entry.set.handle.abandon();
+        entry.sets.rigid.handle.abandon();
+        entry.sets.skinned.abandon();
         entry.params.abandon();
     }
     for (auto& [token, entry] : retired_sampling_) {
@@ -66,6 +67,7 @@ void asset_store::abandon() noexcept {
         entry.image.abandon();
     for (auto& [_, entry] : grade_looks_)
         entry.atlas.abandon();
+    skinned_sets_.abandon();
     material_sampler_.abandon();
 }
 
@@ -76,6 +78,7 @@ void asset_store::clear_completed() noexcept {
     skin_keys_.clear();
     skins_.clear();
     materials_.clear();
+    skinned_sets_.clear();
     textures_.clear();
     grade_keys_.clear();
     grade_looks_.clear();
@@ -196,7 +199,7 @@ resource_token asset_store::create_material(const khaoz_assets_material_desc& de
         std::ranges::copy(desc.emissive_factor, material.emissive.begin());
         material.params = upload(gfx::buffer_usage::uniform, material.emissive.data(), sizeof(material.emissive));
     }
-    material.set = create_material_set(material, sampler_or_linear(material_sampler_), rigid_.bindings());
+    material.sets = create_material_sets(material, sampler_or_linear(material_sampler_), rigid_.bindings());
     material.generation = {asset_generation_, rigid_.bindings().generation()};
     const auto token = next_asset_token(KHAOZ_ASSETS_MATERIAL);
     const auto entry = materials_.emplace(token, std::move(material)).first;
@@ -267,28 +270,29 @@ resource_token asset_store::set_anisotropy(int32_t requested) {
         return 0;
 
     auto sampler = create_material_sampler(next);
-    std::vector<std::pair<material_entry*, rigid_material_set>> replacements;
+    std::vector<std::pair<material_entry*, material_sets>> replacements;
     const bool changed = sampler.borrow().id() != material_sampler_.borrow().id();
     if (changed) {
         for (auto& [token, material] : materials_) {
             if (!material.has_map())
                 continue;
             replacements.emplace_back(&material,
-                                      create_material_set(material, sampler_or_linear(sampler), rigid_.bindings()));
+                                      create_material_sets(material, sampler_or_linear(sampler), rigid_.bindings()));
         }
     }
 
     resource_token retirement{};
     if (!replacements.empty()) {
         retirement = next_asset_token(KHAOZ_ASSETS_SAMPLING_RETIREMENT);
-        auto& old =
-            retired_sampling_.emplace(retirement, sampling_retirement{{}, std::vector<set_owner>(replacements.size())})
-                .first->second;
+        auto& old = retired_sampling_
+                        .emplace(retirement, sampling_retirement{{}, std::vector<set_owner>(replacements.size() * 2)})
+                        .first->second;
         old.sampler = std::move(material_sampler_);
         size_t index = 0;
         for (auto& [material, replacement] : replacements) {
-            old.sets[index++] = std::move(material->set.handle);
-            material->set = std::move(replacement);
+            old.sets[index++] = std::move(material->sets.rigid.handle);
+            old.sets[index++] = std::move(material->sets.skinned);
+            material->sets = std::move(replacement);
             material->generation = {asset_generation_ + 1, rigid_.bindings().generation()};
         }
     }
@@ -316,7 +320,8 @@ void asset_store::release_material(resource_token token) {
     const auto found = require_live_entry(token, materials_);
     auto& entry = found->second;
     require_unused(token, entry.references);
-    entry.set.handle.reset();
+    entry.sets.skinned.reset();
+    entry.sets.rigid.handle.reset();
     entry.params.reset();
     for (const auto texture : entry.maps)
         if (texture != 0)
@@ -391,8 +396,8 @@ std::optional<mesh_view> asset_store::mesh(resource_token token) const {
                      mesh.indices.borrow(),
                      mesh.index_count,
                      mesh.index_format,
-                     material.set.handle.borrow(),
-                     {material.emissive, material.alpha_cutoff, material.set.overrides},
+                     material.sets.rigid.handle.borrow(),
+                     {material.emissive, material.alpha_cutoff, material.sets.rigid.overrides},
                      mesh.shadow_bounds,
                      albedo};
 }

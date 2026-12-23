@@ -61,9 +61,9 @@ enum khaoz_assets_reason {
     KHAOZ_ASSETS_REASON_KIND = 68,
     /* actual is the supplied token and expected is the number of outstanding references. */
     KHAOZ_ASSETS_REASON_IN_USE = 69,
-    /* The default model.rigid graphics program has no registration. */
+    /* The default model.rigid graphics program has no registration, or model.skinned has none for a skinned mesh. */
     KHAOZ_ASSETS_REASON_PROGRAM_REQUIRED = 70,
-    /* The default model.rigid registration cannot provide the P1 set 0. */
+    /* The default model.rigid registration cannot provide the P1 set 0, or model.skinned its material set 1. */
     KHAOZ_ASSETS_REASON_PROGRAM_LAYOUT = 71,
     /* descriptor_value is the nested khaoz_gpu_reason, or 0 if the drain did not complete. */
     KHAOZ_ASSETS_REASON_GPU_FAILURE = 72,

@@ -1498,6 +1498,10 @@ after all active passes prepare and before any pass records. A set that orders t
 differently reads each shared one by its `model.rigid` slot. Its pass builds the set at that same
 point, so a binding published anywhere in preparation reaches it in the same frame. The set is
 replaced only when one of its bindings changed.
+A material that a skinned mesh uses also holds set 1 of `model.skinned`, whose reflected bindings come
+from that program's default registration. Its 13 bindings are bindings 3 to 10 and 18 to 22 of the
+material's `model.rigid` set in ascending order. Both sets are replaced together, so a new sampler, a new shadow
+atlas or a binding published late in preparation reaches skins in the same frame as rigid draws.
 Viewport resizing preserves material sets. All real maps use the clamped anisotropic wrap sampler
 where supported. Missing maps use the shared linear wrap sampler. An anisotropy change replaces the textured sets
 and returns a token for their previous sets and sampler. The host releases that token after the

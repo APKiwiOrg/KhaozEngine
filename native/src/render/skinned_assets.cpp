@@ -37,6 +37,11 @@ resource_token asset_store::create_skinned_mesh(const khaoz_assets_skinned_mesh_
                             {0, desc.caller_key}};
 
     try {
+        set_owner skinned;
+        if (!material.has_skin())
+            skinned =
+                skinned_sets_.create(programs_, rigid_.bindings().for_material(material_bindings(material),
+                                                                               sampler_or_linear(material_sampler_)));
         auto vertices =
             shares_vertices ? buffer_owner{} : upload(gfx::buffer_usage::vertex, desc.vertices, desc.vertex_bytes);
         const auto& sphere = desc.bounds;
@@ -49,6 +54,8 @@ resource_token asset_store::create_skinned_mesh(const khaoz_assets_skinned_mesh_
                                                  static_cast<gfx::index_format>(desc.index_format),
                                                  desc.bone_count,
                                                  {{sphere[0], sphere[1], sphere[2]}, sphere[3]}});
+        if (skinned.borrow().id() != 0)
+            material.sets.skinned = std::move(skinned);
     } catch (...) {
         skin_keys_.erase(key_entry);
         throw;
@@ -97,7 +104,8 @@ std::optional<skinned_mesh_view> asset_store::skinned_mesh(resource_token token)
                              mesh.indices.borrow(),
                              mesh.index_count,
                              mesh.index_format,
-                             material.set.handle.borrow(),
+                             material.sets.rigid.handle.borrow(),
+                             material.sets.skinned.borrow(),
                              material.alpha_cutoff,
                              mesh.bone_count,
                              mesh.bounds};

@@ -122,6 +122,7 @@ class Runtime {
     khaoz_status create(const khaoz_platform_window_settings& settings, khaoz_platform_window*& handle,
                         khaoz_platform_result& result);
     void destroy(Window& window);
+    void update_display_sleep() const;
     khaoz_status pump(khaoz_platform_result& result);
     khaoz_status set_capture(Window& window, bool enabled, khaoz_platform_result& result);
     khaoz_status poll(Window& window, const khaoz_platform_poll_request& request, khaoz_platform_poll_result& result);

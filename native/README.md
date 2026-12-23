@@ -108,6 +108,12 @@ the first typed failure. Hooks detach before SDL destroys their window. SDL rece
 and scroll momentum hints before video initialization. If SDL selects Cocoa, the platform applies process-local
 overrides before creating the first window, including when another part of the process created NSApp first.
 
+SDL would keep the display awake from the first window on, so the platform sets the hint that allows a screen saver.
+It then asks SDL to hold the screen saver off while a window that is visible and not minimized is in fullscreen or
+has no border, which is how borderless fullscreen looks to SDL. The state is read again after each window event,
+after a border change, which gives no event, and after a window is destroyed. A refusal by the desktop is not an
+error of the window.
+
 The fullscreen flag follows SDL enter and leave events. Show, fullscreen and geometry controls validate
 the owner and handle under the runtime mutex, then release the mutex for SDL. All platform ABI calls
 refuse owner-thread re-entry with `KHAOZ_PLATFORM_REASON_OPERATION_IN_PROGRESS` until the active call

@@ -1,7 +1,8 @@
-target_sources(khaoz_native_tests PRIVATE test_sdl.cpp test_platform_replay.cpp clipboard_replay_driver.c)
+target_sources(khaoz_native_tests PRIVATE test_sdl.cpp test_platform_replay.cpp clipboard_replay_driver.c
+    display_replay_driver.c)
 target_include_directories(khaoz_native_tests SYSTEM PRIVATE
     "${sdl_source}/src" "${sdl_build}/include-config-$<LOWER_CASE:$<CONFIG>>/build_config")
-set_source_files_properties(clipboard_replay_driver.c TARGET_DIRECTORY khaoz_native_tests PROPERTIES
+set_source_files_properties(clipboard_replay_driver.c display_replay_driver.c TARGET_DIRECTORY khaoz_native_tests PROPERTIES
     COMPILE_DEFINITIONS "SDL_dynapi_h_;SDL_DYNAMIC_API=0;SDL_DECLSPEC=")
 target_link_libraries(khaoz_native_tests PRIVATE SDL3::SDL3-static)
 khaoz_add_doctest(platform.OffscreenWindow 1 --test-suite=platform --test-case=OffscreenWindow)
@@ -9,10 +10,7 @@ khaoz_add_doctest(platform.UnavailableVideoDriver 1 --test-suite=platform --test
 
 if("gpu" IN_LIST KHAOZ_NATIVE_DOMAINS)
     target_compile_definitions(khaoz_native_tests PRIVATE KHAOZ_PLATFORM_WINDOW_LEASE)
-    target_sources(khaoz_native_tests PRIVATE display_replay_driver.c
-        "${PROJECT_SOURCE_DIR}/tests/test_gpu_vulkan_platform_window.cpp")
-    set_source_files_properties(display_replay_driver.c TARGET_DIRECTORY khaoz_native_tests PROPERTIES
-        COMPILE_DEFINITIONS "SDL_dynapi_h_;SDL_DYNAMIC_API=0;SDL_DECLSPEC=")
+    target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_gpu_vulkan_platform_window.cpp")
     set(lease_cases WindowAbiLeaseRefusesDestroy WindowAbiLeaseSnapshotFollowsControls
         WindowAbiLeaseSnapshotCoalescesEvents WindowAbiLeaseSnapshotNeedsShownPixels)
     set(lease_contract_cases PlatformWindowReportsItsSystem PlatformWindowRefusesAnUnleasableRequest
@@ -37,7 +35,7 @@ if("gpu" IN_LIST KHAOZ_NATIVE_DOMAINS)
 endif()
 
 foreach(case IN ITEMS WindowAbiLifecycle WindowAbiOffscreenHandles WindowAbiOrderedRetainedBatch WindowAbiFocusRepeatCapture
-                      WindowAbiTouchIsTheLeftButton
+                      WindowAbiTouchIsTheLeftButton WindowAbiDisplaySleepsOutsideFullscreen
                       WindowAbiOverflowResynchronizes WindowAbiControllerReconnect WindowAbiClipboardCapacity
                       WindowAbiClipboardReadFailure FullscreenSettlementEvidence)
     khaoz_add_doctest(platform.${case} 1 --test-suite=platform --test-case=${case})

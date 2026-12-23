@@ -31,9 +31,10 @@
 extern "C" void ke_test_inject_clipboard_read_fault();
 extern "C" bool SDL_SetKeyboardFocus(SDL_Window* window);
 extern "C" bool SDL_GetRelativeMouseMode();
+extern "C" void ke_test_accept_borders();
+extern "C" bool SDL_SendWindowEvent(SDL_Window* window, SDL_EventType type, int first, int second);
 #if defined(KHAOZ_PLATFORM_WINDOW_LEASE)
 extern "C" void ke_test_set_pixel_density(SDL_Window* window, float density);
-extern "C" bool SDL_SendWindowEvent(SDL_Window* window, SDL_EventType type, int first, int second);
 #endif
 extern "C" void SDL_SendMouseMotion(Uint64 timestamp, SDL_Window* window, SDL_MouseID mouse_id, bool relative, float x,
                                     float y);
@@ -553,6 +554,58 @@ TEST_CASE("WindowAbiTouchIsTheLeftButton") {
                                         {KHAOZ_PLATFORM_EVENT_MOUSE_UP, 32, 24, 0, 0},
                                         {KHAOZ_PLATFORM_EVENT_MOUSE_DOWN, 32, 24, 0, 0},
                                         {KHAOZ_PLATFORM_EVENT_MOUSE_UP, 32, 24, 0, 0}});
+}
+
+TEST_CASE("WindowAbiDisplaySleepsOutsideFullscreen") {
+    select_driver();
+    const auto open = [](Window& window, const char* title) {
+        window.create(title);
+        khaoz_platform_result result{};
+        REQUIRE(khaoz_platform_window_show(window.handle, 0, &result) == KHAOZ_OK);
+        pump();
+        return SDL_GetWindowFromID(window.route(title));
+    };
+    const auto send = [](SDL_Window* native, SDL_EventType type) {
+        REQUIRE(SDL_SendWindowEvent(native, type, 0, 0));
+        pump();
+    };
+    Window window;
+    auto* native = open(window, "display sleep");
+    CHECK(SDL_ScreenSaverEnabled());
+
+    SUBCASE("fullscreen") {
+        send(native, SDL_EVENT_WINDOW_ENTER_FULLSCREEN);
+        CHECK_FALSE(SDL_ScreenSaverEnabled());
+        send(native, SDL_EVENT_WINDOW_MINIMIZED);
+        CHECK(SDL_ScreenSaverEnabled());
+        send(native, SDL_EVENT_WINDOW_RESTORED);
+        CHECK_FALSE(SDL_ScreenSaverEnabled());
+        send(native, SDL_EVENT_WINDOW_LEAVE_FULLSCREEN);
+        CHECK(SDL_ScreenSaverEnabled());
+    }
+    SUBCASE("borderless") {
+        ke_test_accept_borders();
+        khaoz_platform_result result{};
+        REQUIRE(khaoz_platform_window_set_bordered(window.handle, 0, &result) == KHAOZ_OK);
+        CHECK_FALSE(SDL_ScreenSaverEnabled());
+        send(native, SDL_EVENT_WINDOW_MINIMIZED);
+        CHECK(SDL_ScreenSaverEnabled());
+        send(native, SDL_EVENT_WINDOW_RESTORED);
+        CHECK_FALSE(SDL_ScreenSaverEnabled());
+        REQUIRE(khaoz_platform_window_set_bordered(window.handle, 1, &result) == KHAOZ_OK);
+        CHECK(SDL_ScreenSaverEnabled());
+    }
+    SUBCASE("two windows") {
+        Window other;
+        auto* second = open(other, "display sleep, second");
+        send(native, SDL_EVENT_WINDOW_ENTER_FULLSCREEN);
+        send(second, SDL_EVENT_WINDOW_ENTER_FULLSCREEN);
+        send(native, SDL_EVENT_WINDOW_LEAVE_FULLSCREEN);
+        CHECK_FALSE(SDL_ScreenSaverEnabled());
+        khaoz_platform_result result{};
+        REQUIRE(khaoz_platform_window_destroy(std::exchange(other.handle, nullptr), &result) == KHAOZ_OK);
+        CHECK(SDL_ScreenSaverEnabled());
+    }
 }
 
 TEST_CASE("WindowAbiOverflowResynchronizes") {

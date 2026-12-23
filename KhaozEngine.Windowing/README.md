@@ -573,7 +573,7 @@ The public API is the same on both hosts. A game or its player can tell them apa
 | The green button on macOS | `WindowMode` becomes `ExclusiveFullscreen` until the player leaves it | `WindowMode` stays `Windowed` | Read `WindowMode` when the settings screen opens, not a copy of the last choice |
 | A window dragged to a display of another scale on Windows | Its size in pixels changes with the scale | Its size in pixels stays | Nothing, when the layout follows the frame size |
 | Dragging a window edge on Windows and macOS | No frame until the player lets go | GLFW can ask for frames during the drag | Nothing. `Dt` stays at most 0.1 seconds |
-| Screen saver and display sleep | Held off as long as a window exists, also a minimized one | Held off in exclusive fullscreen only, and not on macOS | A game that idles for hours can be started with `SDL_VIDEO_ALLOW_SCREENSAVER=1` in its environment |
+| Screen saver and display sleep | The host asks the system to hold them off while a window that is not minimized is in borderless or exclusive fullscreen | Held off in exclusive fullscreen only, and not on macOS | Nothing |
 
 | Input | SDL | Silk | In the game |
 |---|---|---|---|
@@ -623,6 +623,10 @@ and `InputState.Touches` stays empty. While the pointer is captured a touch stil
 nothing.
 Gamepad edges follow the connected controller instance. A refused input batch exposes no gamepad
 sample. Rumble is a no-op.
+
+The host asks the system to keep the display awake while at least one window is in borderless or exclusive fullscreen,
+or in one the system started, and is neither hidden nor minimized. At all other times the system's own settings apply.
+A desktop without such a service refuses, and the window works as before.
 
 `Scaled` fits the hidden native window before creating presentation, and centres it in the usable bounds of the
 primary display. A window larger than those bounds keeps its top left corner inside them. The centre counts as nobody's

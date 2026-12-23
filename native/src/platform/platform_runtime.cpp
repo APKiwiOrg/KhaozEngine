@@ -124,6 +124,8 @@ khaoz_status Runtime::create(const khaoz_platform_window_settings& settings, kha
         if (!SDL_SetHintWithPriority("SDL_BORDERLESS_WINDOWED_STYLE", "0", SDL_HINT_OVERRIDE) ||
             !SDL_SetHintWithPriority("SDL_BORDERLESS_RESIZABLE_STYLE", "0", SDL_HINT_OVERRIDE))
             return sdl_failure(result);
+        if (!SDL_SetHintWithPriority(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1", SDL_HINT_OVERRIDE))
+            return sdl_failure(result);
         if (!SDL_Init(SDL_INIT_VIDEO))
             return refuse(result, KHAOZ_ERROR_UNSUPPORTED, KHAOZ_PLATFORM_REASON_NO_VIDEO_DRIVER, SDL_GetError());
 #ifdef __APPLE__
@@ -176,7 +178,20 @@ void Runtime::destroy(Window& window) {
         gamepads_.clear();
         SDL_Quit();
         WindowIcons::release_class_icon();
+    } else {
+        update_display_sleep();
     }
+}
+
+void Runtime::update_display_sleep() const {
+    const bool fullscreen = std::ranges::any_of(windows_, [](const auto& entry) {
+        const auto flags = SDL_GetWindowFlags(entry.second.native);
+        // Borderless fullscreen is only an undecorated window to SDL.
+        return (flags & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_BORDERLESS)) != 0 &&
+               (flags & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED)) == 0;
+    });
+    // A desktop without a screen saver service refuses both calls, and the window works without it.
+    static_cast<void>(fullscreen ? SDL_DisableScreenSaver() : SDL_EnableScreenSaver());
 }
 
 void Runtime::route(SDL_Event& event) {
@@ -206,6 +221,8 @@ void Runtime::route(SDL_Event& event) {
     const auto found = windows_.find(target_window(event));
     if (found != windows_.end())
         found->second.route(event, event_modifiers);
+    if (event.type >= SDL_EVENT_WINDOW_FIRST && event.type <= SDL_EVENT_WINDOW_LAST)
+        update_display_sleep();
 }
 
 void Runtime::lose_input() {

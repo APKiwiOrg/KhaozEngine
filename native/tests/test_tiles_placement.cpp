@@ -378,14 +378,14 @@ TEST_SUITE("tiles_placement") {
         const auto still = pose();
         CHECK((bits(still.local_to_world) == matrix(one, 0, 0)));
         CHECK((bits(still.orientation) == identity));
-        for (const auto& [rotation, offset, cosine, sine, minus_sine, orientation] : cases) {
+        for (const auto& [rotation, offset, cosine, sine, minus_sine, turned] : cases) {
             CAPTURE(rotation);
             CAPTURE(offset);
             object.rotation = rotation;
             archetype.yaw_offset_degrees = offset;
             const auto found = pose();
             CHECK((bits(found.local_to_world) == matrix(cosine, sine, minus_sine)));
-            CHECK((bits(found.orientation) == orientation));
+            CHECK((bits(found.orientation) == turned));
             CHECK((bits(local_to_world(scope, *world.snapshot, {archetype, object}, outcome)) ==
                    bits(found.local_to_world)));
         }

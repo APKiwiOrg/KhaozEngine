@@ -693,7 +693,8 @@ typedef struct khaoz_tiles_placement_desc {
 
 /* The region, the slot, has_object, object_id and roof are zero for a supplied placement. From rotated_size_x to */
 /* orientation every field is zero unless resolved is 1. The anchor is in world metres. The matrix holds M11 to M44 */
-/* for row vectors, and the orientation X, Y, Z and W. */
+/* for row vectors, and the orientation X, Y, Z and W. It is the orientation of a box whose sizes turned with the */
+/* object, so it is the identity when cos_yaw and sin_yaw are exact axes. */
 typedef struct khaoz_tiles_placement_row {
     int64_t object_id;
     khaoz_tiles_region_coord region;

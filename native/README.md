@@ -1925,9 +1925,9 @@ query with a bad size emits fields 900 and 901 instead. In the case names a tile
 holds it, and a goal is outside when the window does not reach it.
 
 Steps 18001 to 18011 replay the [object placement](src/worlddata/tiles/placement.hpp). The native side calls the kernel,
-and asks `place_object` for each attached object by key. The managed side calls the C exports and compares them with
-`TileObjectPlacement`. Their payload is operation 1 `place-object`, the counted worlds and the queries. Every world is
-published before the first query.
+and asks `place_object` for each attached object whose key resolves. The managed side calls the C exports and compares
+them with `TileObjectPlacement`. Their payload is operation 1 `place-object`, the counted worlds and the queries. Every
+world is published before the first query.
 
 | Block | Values |
 | --- | --- |
@@ -1955,7 +1955,10 @@ show that a supplied query ignores a listed archetype under the same key.
 | 37 to 40 | The orientation as x, y, z, w | Resolved |
 
 A query that fails emits its outcome fields instead. In the case names a turn is one quarter turn, `held` marks the world
-before the edit, and a lifted plane has no heights of its own.
+before the edit, and a lifted plane has no heights of its own. A tile or an origin is its x, then its z. Corner heights
+run southwest, southeast, northwest, northeast around the tile under the anchor. A name leaves out plane 0, turn 0, a
+missing offset and the origin of tile 0 0. Attached objects are asked for in slot order from slot 0, in region 0 0 unless
+the name gives another.
 
 The [format comparison](../KhaozEngine.WorldData.Tests/Tiles/TileFormatCorpus.cs) checks the original
 format 1 reader and a trusted live publication against frozen control rows and a separately loaded

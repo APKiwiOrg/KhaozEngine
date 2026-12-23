@@ -72,7 +72,13 @@ khaoz_render_record_results frame_recording::record(renderer_state& renderer, co
     try {
         record_slots(
             steps, [&](size_t index) { passes_[index]->prepare(context); },
-            [&] { renderer.assets.ensure_material_sets(); }, [&](size_t index) { passes_[index]->record(context); });
+            [&] {
+                renderer.assets.ensure_material_sets();
+                for (size_t index = 0; index < passes_.size(); ++index)
+                    if (steps[index].access.active)
+                        passes_[index]->bind_shared_rows(context);
+            },
+            [&](size_t index) { passes_[index]->record(context); });
     } catch (...) {
         for (const auto& pass : passes_)
             pass->discard();

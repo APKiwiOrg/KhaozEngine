@@ -981,13 +981,16 @@ and the corresponding Vulkan evidence in their TRX outputs. Changes selected by 
 require these two processes. Partial scene scopes can use the verified Linux x64 asset from a
 prior four-RID stage when the native inputs match the scope baseline, any Render.Tests changes are
 in `Gpu/`, and Render.Tests is the only selected native test or project. The gate always runs
-the current managed scene and trace tests. A run that builds
-native code also repeats the candidate test against the dedicated ASan and UBSan library and retains
-all three TRX results. With strict validation the same library then draws real `Scene3D` packets through both
-renderers: the paired parity controls, the six combined rows that resolve with ambient occlusion, and the
-combined point shadow scenario.
+the current managed scene and trace tests. `Test: native-gpu-linux-x64` keeps both TRX results in
+`vulkan-textured-results`.
 
-The sanitized `gpu-driver` CTest roster runs on the pinned lavapipe driver with ASan, UBSan and
+When the run also builds native code, `Test: native-gpu-sanitized-linux-x64` runs beside it. It builds its
+own ASan and UBSan library, repeats the candidate test against it and keeps its results in
+`vulkan-sanitized-results`. With strict validation the same library then draws real `Scene3D` packets
+through both renderers: the paired parity controls, the six combined rows that resolve with ambient
+occlusion, and the combined point shadow scenario. A run without a native build skips the job.
+
+The same job runs the `gpu-driver` CTest roster on the pinned lavapipe driver with ASan, UBSan and
 LeakSanitizer. It checks native host-memory leaks across the same resource lifetimes using only
 Mesa, LLVM, loader and validation-layer module suppressions. ASan and UBSan stay fatal in the
 managed golden. Candidate allocation stacks there include managed runtime frames, so suppressing
@@ -1364,6 +1367,11 @@ transferring ownership and preserves both wrappers' tokens if release refuses. T
 destructor makes a best-effort release.
 Validation sinks must return before calling the render ABI. Nested GPU refusals retain their
 operation, status and structured fields independently of the thread-local diagnostic.
+Compute pipelines have their own handle type and their own pipeline, set and dispatch calls, so a
+dispatch leaves the bound draw state alone. A pass can dispatch between its draws and keeps its
+framebuffer, clears and scissor. The GPU library orders each dispatch against the draws, dispatches
+and copies that read its buffers and images. A compute pipeline takes its set layouts from the
+registered program's reflected bindings, as a graphics pipeline does, and refuses like one.
 
 The renderer creation descriptor declares the GPU backend and the ordered color formats, optional
 depth format and sample count of the host framebuffer. The blit and line pipelines use that output
@@ -1381,9 +1389,13 @@ Shader entry points name the compiled payload's entry. Render3D passes `main` fo
 adds the binary32 float-controls declaration to precise stages. It keeps the compiled MSL entry
 names and passes the stage precision options to Metal. The graphics pipeline cache holds one entry
 per distinct request for the renderer's lifetime. A request identifies the program, variant, output
-attachments, sample count, pipeline state and any shared set 0 layout. Blit and display lines use the
-host output description from the renderer descriptor. Each pipeline assembles the reflected sets in slot order, with an empty layout for any
-intervening slot. Draws can bind several sets with their individual slot and dynamic offset.
+attachments, sample count, pipeline state, the uniforms with a dynamic offset and any shared set 0
+layout. The reflection does not say which uniforms take an offset, so the pass names them by set and
+binding in ascending order. A name that repeats, runs out of order or is not a uniform of the program
+is refused before the program is created. Blit and display lines use the host output description
+from the renderer descriptor. Each pipeline assembles the reflected sets in slot order, with an empty
+layout for any intervening slot. Draws can bind several sets with their individual slot and dynamic
+offset.
 
 Viewport targets, framebuffer aliases and resource sets share a generation keyed by size, color and
 depth formats, sample count, mip allocation and optional motion and lit visibility outputs. The bloom and
@@ -1471,7 +1483,10 @@ It contains the 16-byte material uniform, float alpha cutoff and a 32-bit mask o
 different from the shared set 0 defaults, with bit `n` for binding `n`. A stale key has a zero row.
 Asset sampling and shared binding generations determine when material sets are replaced.
 Producers publish changed set 0 bindings during preparation. The recorder refreshes material sets
-after all active passes prepare and before any pass records.
+after all active passes prepare and before any pass records. A set that orders these bindings
+differently reads each shared one by its `model.rigid` slot. Its pass builds the set at that same
+point, so a binding published anywhere in preparation reaches it in the same frame. The set is
+replaced only when one of its bindings changed.
 Viewport resizing preserves material sets. All real maps use the clamped anisotropic wrap sampler
 where supported. Missing maps use the shared linear wrap sampler. An anisotropy change replaces the textured sets
 and returns a token for their previous sets and sampler. The host releases that token after the

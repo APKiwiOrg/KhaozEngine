@@ -65,6 +65,8 @@ class device {
     [[nodiscard]] owned_handle<object_kind::resource_set> create_set(layout_handle layout,
                                                                      std::span<const resource_binding> bindings) const;
     [[nodiscard]] owned_handle<object_kind::pipeline> create_pipeline(const pipeline_desc& desc) const;
+    [[nodiscard]] owned_handle<object_kind::compute_pipeline>
+    create_compute_pipeline(compute_program_handle program, std::span<const layout_handle> layouts) const;
     [[nodiscard]] owned_handle<object_kind::framebuffer> create_framebuffer(std::span<const texture_handle> colors,
                                                                             texture_handle depth = {}) const;
     [[nodiscard]] owned_handle<object_kind::commands> create_commands() const;

@@ -37,7 +37,8 @@ def pinned_jobs(resolver, run, attempt):
     names = {job["name"] for job in successful}
     build_jobs = set(resolver["RID_ARTIFACTS"])
     required = {"Scope", "Linux x64 product", "macOS ARM64 water", "Test: native-lint", "CI passed",
-                "Test: native-gpu-linux-x64", "Test: native-gpu-osx-arm64", "Test: native-smoke-unsupported",
+                "Test: native-gpu-linux-x64", "Test: native-gpu-sanitized-linux-x64", "Test: native-gpu-osx-arm64",
+                "Test: native-smoke-unsupported",
                 *(f"Test: native-smoke-{rid}" for rid in resolver["LIBRARIES"])}
     if missing := sorted(build_jobs - names):
         raise FeedRefusal("PARTIAL_STAGE", run=run_id, attempt=attempt, missing=missing)

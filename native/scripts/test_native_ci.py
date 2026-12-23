@@ -1522,12 +1522,14 @@ class NativeHandoffTests(unittest.TestCase):
 
     def test_native_gpu_workflow_restores_the_manifest_keyed_cache_before_install(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        gpu = workflow.split("\n  native-gpu-linux-x64:\n", 1)[1]
-        before, install, after = gpu.partition("      - name: Install pinned driver and validation layer")
-        self.assertTrue(install)
-        self.assertIn("path: ${{ runner.temp }}/lavapipe-debs", before)
-        self.assertIn("hashFiles('native/scripts/lavapipe-packages.txt')", before)
-        self.assertIn("run: sh native/scripts/ci-install-lavapipe.sh", after)
+        for job in ("native-gpu-linux-x64", "native-gpu-sanitized-linux-x64"):
+            with self.subTest(job):
+                gpu = re.split(r"\n  [a-z0-9-]+:\n", workflow.split(f"\n  {job}:\n", 1)[1], maxsplit=1)[0]
+                before, install, after = gpu.partition("      - name: Install pinned driver and validation layer")
+                self.assertTrue(install)
+                self.assertIn("path: ${{ runner.temp }}/lavapipe-debs", before)
+                self.assertIn("hashFiles('native/scripts/lavapipe-packages.txt')", before)
+                self.assertIn("run: sh native/scripts/ci-install-lavapipe.sh", after)
 
     @staticmethod
     def lavapipe(root, *, warm=False, bad_hash=False, loader_matches=False):

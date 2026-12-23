@@ -1066,11 +1066,6 @@ jobs:
       KE_GPU_TESTS: '1'
       KE_VULKAN_DEVICE: llvmpipe
       KE_VULKAN_VALIDATION: '1'
-      CC: ${{ fromJSON(needs.scope.outputs.native-llvm).cc }}
-      CXX: ${{ fromJSON(needs.scope.outputs.native-llvm).cxx }}
-      CLANG_RUNTIME_PACKAGE: ${{ fromJSON(needs.scope.outputs.native-llvm).runtime_package }}
-      SANITIZER_PRESET: ${{ fromJSON(needs.scope.outputs.native-llvm).preset }}
-      SANITIZER_DOMAINS: ${{ fromJSON(needs.scope.outputs.native-llvm).scene_domains }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1221,31 +1216,79 @@ jobs:
             python3 -B native/scripts/check-required-tests.py "$results/textured-$provider.trx" \
               --suite "vulkan-textured-$provider"
           done
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: vulkan-textured-results
+          path: |
+            ${{ runner.temp }}/gpu-results/managed.trx
+            ${{ runner.temp }}/gpu-results/wait.trx
+            ${{ runner.temp }}/gpu-results/render-*.trx
+            ${{ runner.temp }}/gpu-results/textured-*.trx
+          if-no-files-found: ignore
+          retention-days: 7
+
+  native-gpu-sanitized-linux-x64:
+    name: 'Test: native-gpu-sanitized-linux-x64'
+    needs: [scope, linux, native-build]
+    if: >-
+      ${{ !cancelled() && needs.scope.result == 'success' && needs.linux.result == 'success' &&
+          needs.scope.outputs.reuse == 'false' && needs.scope.outputs.candidate == 'true' &&
+          needs.scope.outputs.native == 'true' && needs.native-build.result == 'success' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 25
+    env:
+      KE_GPU_TESTS: '1'
+      KE_VULKAN_DEVICE: llvmpipe
+      CC: ${{ fromJSON(needs.scope.outputs.native-llvm).cc }}
+      CXX: ${{ fromJSON(needs.scope.outputs.native-llvm).cxx }}
+      CLANG_RUNTIME_PACKAGE: ${{ fromJSON(needs.scope.outputs.native-llvm).runtime_package }}
+      SANITIZER_PRESET: ${{ fromJSON(needs.scope.outputs.native-llvm).preset }}
+      SANITIZER_DOMAINS: ${{ fromJSON(needs.scope.outputs.native-llvm).scene_domains }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-gpu-managed
+          path: ${{ runner.temp }}/gpu-artifacts
+      - name: Unpack the current render tests
+        run: |
+          mkdir -p "$RUNNER_TEMP/gpu-render" "$RUNNER_TEMP/gpu-results"
+          tar -xf "$RUNNER_TEMP/gpu-artifacts/gpu-render.tar" -C "$RUNNER_TEMP/gpu-render"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/lavapipe-debs
+          key: lavapipe-noble-amd64-${{ hashFiles('native/scripts/lavapipe-packages.txt') }}
+      - name: Install pinned driver and validation layer
+        run: sh native/scripts/ci-install-lavapipe.sh
       - name: Restore recipe build tool archives
-        if: needs.scope.outputs.native == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/native-build-tool-archives
           key: native-build-tool-archives-linux-x64-${{ hashFiles('native/ci/build-recipe.json') }}
       - name: Install and verify recipe build tools
-        if: needs.scope.outputs.native == 'true'
         run: |
           python3 -B native/scripts/install-build-tools.py linux-x64 "$RUNNER_TEMP/native-build-tools" \
             --archive-cache "$RUNNER_TEMP/native-build-tool-archives" --github-path "$GITHUB_PATH"
       - name: Build native GPU sanitizer binaries
-        if: needs.scope.outputs.native == 'true'
         run: |
           sudo apt-get -o Acquire::Retries=6 install -y --no-install-recommends "$CC" "$CLANG_RUNTIME_PACKAGE"
           cd native
           cmake --preset "$SANITIZER_PRESET" -DKHAOZ_NATIVE_DOMAINS="$SANITIZER_DOMAINS"
           cmake --build --preset "$SANITIZER_PRESET"
       - name: 'Test: sanitized native GPU resource lifetimes'
-        if: needs.scope.outputs.native == 'true'
         run: |
           sh native/scripts/test-sanitized-gpu-driver.sh "$PWD/native/out/build/$SANITIZER_PRESET" \
             "$RUNNER_TEMP/gpu-results/sanitized-gpu-driver.xml" "$SANITIZER_DOMAINS"
       - name: 'Test: textured Vulkan golden with ASan and UBSan'
-        if: needs.scope.outputs.native == 'true'
         env:
           KE_GRAPHICS_BACKEND: vulkan-native
           KE_VULKAN_VALIDATION: sync
@@ -1272,7 +1315,6 @@ jobs:
           python3 -B native/scripts/check-required-tests.py "$results/textured-sanitized.trx" \
             --suite vulkan-textured-candidate
       - name: 'Test: paired Vulkan renderer with ASan and UBSan'
-        if: needs.scope.outputs.native == 'true'
         env:
           KE_GRAPHICS_BACKEND: vulkan-native
           KE_VULKAN_VALIDATION: strict
@@ -1297,15 +1339,12 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:
-          name: vulkan-textured-results
+          name: vulkan-sanitized-results
           path: |
-            ${{ runner.temp }}/gpu-results/managed.trx
-            ${{ runner.temp }}/gpu-results/wait.trx
-            ${{ runner.temp }}/gpu-results/render-*.trx
-            ${{ runner.temp }}/gpu-results/textured-*.trx
+            ${{ runner.temp }}/gpu-results/sanitized-gpu-driver.xml
+            ${{ runner.temp }}/gpu-results/textured-sanitized.trx
             ${{ runner.temp }}/gpu-results/paired-sanitized.trx
             ${{ runner.temp }}/gpu-results/paired-evidence/
-            ${{ runner.temp }}/gpu-results/sanitized-gpu-driver.xml
           if-no-files-found: ignore
           retention-days: 7
 
@@ -1487,7 +1526,7 @@ jobs:
 
   ci-passed:
     name: CI passed
-    needs: [test-secrets, scope, linux, water-arm64, native-build, native-physics, native-lint, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, native-gpu-osx-arm64, gpu-pr, terrain-pr, tooling-pr]
+    needs: [test-secrets, scope, linux, water-arm64, native-build, native-physics, native-lint, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, native-gpu-sanitized-linux-x64, native-gpu-osx-arm64, gpu-pr, terrain-pr, tooling-pr]
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -1538,12 +1577,13 @@ jobs:
             ${{ needs.scope.result == 'success' && needs.scope.outputs.group-reuse == 'true' && steps.carried-skips.outputs.jobs ||
                 (github.event.action == 'unlabeled' && github.event.label.name != 'ci/product-only' && github.event.label.name != 'ci/gpu-by-dispatch') &&
                 steps.carried-skips.outputs.jobs ||
-                needs.scope.result == 'success' && format('{0} {1} {2} {3} {4} {5} {6} {7}',
+                needs.scope.result == 'success' && format('{0} {1} {2} {3} {4} {5} {6} {7} {8}',
                 (needs.scope.outputs.reuse == 'true' || github.event.action == 'unlabeled') && 'linux' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.water == 'false' || github.event.action == 'unlabeled') && 'water-arm64' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false') && 'native-build' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false' || github.event.action == 'unlabeled') && 'native-physics native-lint native-pack native-smoke native-smoke-unsupported' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.candidate == 'false') && 'native-gpu-linux-x64 native-gpu-osx-arm64' || '',
+                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.candidate == 'false' || needs.scope.outputs.native == 'false') && 'native-gpu-sanitized-linux-x64' || '',
                 (contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) && needs.scope.outputs.pr-gpu != 'true') && 'gpu-pr' || '',
                 (contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) && needs.scope.outputs.pr-terrain != 'true') && 'terrain-pr' || '',
                 (contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) && needs.scope.outputs.pr-nav != 'true' && needs.scope.outputs.pr-tooling != 'true') && 'tooling-pr' || '') || '' }}

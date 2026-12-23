@@ -42,11 +42,14 @@ def native_trx(path, suite):
     ET.ElementTree(root).write(path)
 
 
-def product(directory):
-    for name, suite in (("managed", "managed-gpu"), ("wait", "managed-gpu-wait"),
-                        ("textured-control", "vulkan-textured-control"), ("textured-candidate", "vulkan-textured-candidate"),
-                        ("textured-sanitized", "vulkan-textured-candidate"), ("paired-sanitized", "vulkan-paired-renderer")):
-        native_trx(directory / (name + ".trx"), suite)
+def product(folder):
+    textured, sanitized = folder / "vulkan-textured-results", folder / "vulkan-sanitized-results"
+    for path, suite in ((textured / "managed.trx", "managed-gpu"), (textured / "wait.trx", "managed-gpu-wait"),
+                        (textured / "textured-control.trx", "vulkan-textured-control"),
+                        (textured / "textured-candidate.trx", "vulkan-textured-candidate"),
+                        (sanitized / "textured-sanitized.trx", "vulkan-textured-candidate"),
+                        (sanitized / "paired-sanitized.trx", "vulkan-paired-renderer")):
+        native_trx(path, suite)
     cases = set(REQUIRED["REQUIRED"]["ctest-gpu"])
     for domain in ("gpu", "render"):
         if domain in REQUIRED["DRIVER_CTEST_PREFIXES"]:
@@ -54,7 +57,7 @@ def product(directory):
     root = ET.Element("testsuite")
     for name in cases:
         ET.SubElement(root, "testcase", name=name, status="run")
-    ET.ElementTree(root).write(directory / "sanitized-gpu-driver.xml")
+    ET.ElementTree(root).write(sanitized / "sanitized-gpu-driver.xml")
 
 
 def trx_case(root, assembly, method, suffix, number, stdout, *, outcome="Passed", message=""):

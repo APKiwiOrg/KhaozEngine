@@ -215,6 +215,14 @@ owned_handle<object_kind::pipeline> device::create_pipeline(const pipeline_desc&
     return {handle_, create(operation::create_pipeline, khaoz_gpu_graphics_pipeline_create, handle_, &wire)};
 }
 
+owned_handle<object_kind::compute_pipeline>
+device::create_compute_pipeline(compute_program_handle program, std::span<const layout_handle> layouts) const {
+    const auto sets = tokens(layouts);
+    const khaoz_gpu_compute_pipeline_desc wire{sizeof(wire), KHAOZ_GPU_DESCRIPTOR_VERSION, program.id(), sets.data(),
+                                               count(sets.size())};
+    return {handle_, create(operation::create_pipeline, khaoz_gpu_compute_pipeline_create, handle_, &wire)};
+}
+
 owned_handle<object_kind::framebuffer> device::create_framebuffer(std::span<const texture_handle> colors,
                                                                   texture_handle depth) const {
     const auto images = tokens(colors);

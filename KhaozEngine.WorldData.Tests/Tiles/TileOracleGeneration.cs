@@ -234,8 +234,7 @@ public sealed class TileOracleGeneration
                     heldWalkRows = "TileWalkRowsParityTests.HeldRowsKeepTheirCatalogThroughEdits",
                     walkLanding = "TileWalkParityTests.WalkRayKeepsTheNearestCoveredPoint",
                     liveWalkQueries = "TileWalkParityTests.QueriesFollowTheLiveSurfacesAcrossTurnsAndSeams",
-                    diagonalMask = "TileWaterMaskParityTests.DiagonalOnlyContactLeavesTwoBodies",
-                    liveMasks = "TileWaterMaskParityTests.MasksFollowTheLiveCutsAtEveryShapeAndDensity",
+                    liveMasks = "TileWaterMaskParityTests.MasksFollowTheLiveCutsAcrossShapesAndDensities",
                 },
                 native = new
                 {

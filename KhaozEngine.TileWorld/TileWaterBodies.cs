@@ -130,9 +130,9 @@ public static class TileWaterBodies
     /// cells either EXTEND the rectangle directly below them when the x span is identical, or open a new one.
     /// Deterministic, and pinned by tests rather than left to the implementation, because the plane count a body
     /// costs the water pass is exactly the count this returns.
-    /// <para>Connectivity is not consulted, so this is the per-body primitive: hand it one body's cells
-    /// (<see cref="Components"/> does) rather than a mask holding several, or two bodies that happen to share a
-    /// row span merge into one rectangle spanning the gap between them.</para></summary>
+    /// <para>Connectivity is not consulted, so the rectangles of several bodies come back in one scan order, and
+    /// <see cref="Components"/> groups them by body. No rectangle spans two bodies, because identical runs in
+    /// adjacent rows touch.</para></summary>
     /// <param name="mask">Cells indexed <c>[x, z]</c>, true where the cell is covered.</param>
     /// <returns>The rectangles, in the order the row scan opens them, together covering exactly the set cells.</returns>
     public static IReadOnlyList<TileRect> Rectangles(bool[,] mask)

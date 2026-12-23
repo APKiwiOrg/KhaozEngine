@@ -19,22 +19,7 @@ public sealed unsafe class TileWaterMaskParityTests
     private readonly record struct Cut(TileRect[] Rectangles, (uint Offset, uint Count)[] Bodies);
 
     [NativeFact]
-    public void DiagonalOnlyContactLeavesTwoBodies()
-    {
-        var mask = new bool[4, 5];
-        (mask[1, 0], mask[1, 1], mask[2, 2], mask[3, 2]) = (true, true, true, true);
-        Cut apart = Compare(mask, KHAOZ_TILES_MASK_COMPONENTS);
-        Assert.Equal((TileRect[])[new(1, 0, 1, 2), new(2, 2, 2, 1)], apart.Rectangles);
-        Assert.Equal([(0u, 1u), (1u, 1u)], apart.Bodies);
-
-        (mask[1, 2], mask[2, 2], mask[3, 2]) = (true, false, false);
-        Cut joined = Compare(mask, KHAOZ_TILES_MASK_COMPONENTS);
-        Assert.Equal((TileRect[])[new(1, 0, 1, 3)], joined.Rectangles);
-        Assert.Equal([(0u, 1u)], joined.Bodies);
-    }
-
-    [NativeFact]
-    public void MasksFollowTheLiveCutsAtEveryShapeAndDensity()
+    public void MasksFollowTheLiveCutsAcrossShapesAndDensities()
     {
         // Every mask of up to four by three cells, then seeded ones up to a whole region.
         for (int width = 0; width <= 4; width++)

@@ -345,7 +345,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesProbe 2 --test-suite=tiles_probe)
     khaoz_add_doctest(worlddata.TilesPlan 7 --test-suite=tiles_plan)
     khaoz_add_doctest(worlddata.TilesClearanceRules 5 --test-suite=tiles_clearance_rules)
-    khaoz_add_doctest(worlddata.TilesClearance 7 --test-suite=tiles_clearance)
+    khaoz_add_doctest(worlddata.TilesClearance 8 --test-suite=tiles_clearance)
     set_tests_properties(worlddata.TilesInventory worlddata.TilesContract worlddata.TilesLineage worlddata.TilesIdentity worlddata.TilesFormat worlddata.TilesPatch worlddata.TilesLive worlddata.TilesCatalog worlddata.TilesManifest worlddata.TilesMetadata worlddata.TilesRegions worlddata.TilesSchema worlddata.TilesProbe
                          PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     khaoz_add_doctest(worlddata.TilesWire 5 --test-suite=tiles_wire)

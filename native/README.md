@@ -3272,6 +3272,10 @@ mesh is read:
 Managed code never reaches the last one, because the constructor of `TileClearanceSettings` refuses such a size. Only a raw
 patch can publish it. A loaded mesh without a position or an index passes these checks and becomes a mesh issue.
 
+After the check, a result with more than 2^32 - 1 issues, tags or bytes of text returns `KHAOZ_ERROR_UNSUPPORTED` as well,
+and so does a used-up range of handles. Each overlap repeats the name of its rule, so one long name can lead there. The
+result is measured before any of it is copied, by the pass that also copies it.
+
 The call shares the plan until its result is complete, so another thread can release the plan or its document during the
 check. [materialize_clearance_result](src/worlddata/tiles/clearance_result.hpp) then turns the places in the plan into
 records with their own texts. The result is a handle of its own kind. It refers to neither the plan, the document nor the

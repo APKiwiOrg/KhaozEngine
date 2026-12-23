@@ -125,12 +125,8 @@ class walk_pass {
         const auto [found, added] = keys_.try_emplace(&archetype);
         if (added) {
             const auto key = ordinal_key(archetype.key).value_or(std::u16string{});
-            auto& text = arrays_.text;
-            found->second = {narrow(text.size()), narrow(key.size() * 2), true};
-            for (const char16_t unit : key) {
-                text.add(static_cast<std::uint8_t>(unit & 0xffU));
-                text.add(static_cast<std::uint8_t>(unit >> 8U));
-            }
+            found->second = {narrow(arrays_.text.size()), narrow(key.size() * 2), true};
+            add_utf16le(arrays_.text, key);
         }
         return found->second;
     }

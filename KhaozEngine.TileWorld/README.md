@@ -120,6 +120,7 @@ The answers differ in these cases, which that later change has to settle:
 | Case | Native answer | Managed answer |
 | --- | --- | --- |
 | A clearance mesh so tall that it needs more samples than an array holds, or an archetype without an id | `TileClearanceUnsupportedException` | Checks the world |
+| A clearance check whose findings need more than 2^32 - 1 rows, tags or bytes of text | `InvalidOperationException` | Checks the world |
 | A mesh source that edits the document during a clearance check | The world as it was borrowed | Can place an object where the edit moved it |
 | A path search that is refused for its agent size | Leaves the `Capacity` of the scratch alone | Can raise it first |
 | A rebake of a map with another plane count than the world, or a bake whose result passes the 32-bit counts | `NotSupportedException` | Takes the input |

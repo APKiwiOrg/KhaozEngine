@@ -24,6 +24,7 @@
 #include <barrier>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -400,10 +401,12 @@ khaoz_tiles_clearance_issue without_texts(khaoz_tiles_clearance_issue row) {
 TEST_SUITE("tiles_clearance") {
     TEST_CASE("ResultOutlivesItsPlanAndOwnsEveryIdentifier") {
         auto source = two_objects();
-        const auto owned = materialize_clearance_result(
-            source.plan(), {{rule_issue{0, rule_side::obstacle}, mesh_issue{1, acquisition_fault::null_success},
-                             overlap_issue{0, 0, 1, {7, 8}, 0.25F}},
-                            {}});
+        const clearance_result found{{rule_issue{0, rule_side::obstacle},
+                                      mesh_issue{1, acquisition_fault::null_success},
+                                      overlap_issue{0, 0, 1, {7, 8}, 0.25F}},
+                                     {}};
+        const auto owned = materialize_clearance_result(source.plan(), found);
+        CHECK((measure_clearance_result(source.plan(), found) == clearance_sizes{3, 2, owned.text_utf16le.size()}));
         auto& rule = writable(writable(source.settings.rules).front());
         overwrite(rule.name);
         for (auto* tags : {&rule.subject_tags, &rule.obstacle_tags})
@@ -493,6 +496,45 @@ TEST_SUITE("tiles_clearance") {
         counts.failure.kind = static_cast<std::uint8_t>(KHAOZ_TILES_CLEARANCE_FATAL_TOO_MANY_SAMPLES);
         counts.failure.resource = 1;
         CHECK(same_bytes(copy.counts, counts));
+    }
+
+    TEST_CASE("AResultPast32BitsIsRefusedBeforeItIsCopied") {
+        constexpr std::int64_t side = 256;
+        constexpr std::uint64_t name_bytes = 65536, most = std::numeric_limits<std::uint32_t>::max();
+        std::vector<std::optional<region_object>> objects;
+        for (std::int64_t id = 0; id < side; ++id) {
+            objects.emplace_back(object_on("s", id));
+            objects.emplace_back(object_on("o", side + id));
+        }
+        const std::string name(name_bytes / 2, 'n');
+        product_document document;
+        const owned_plan plan(
+            document.publish(ruled({listing({0, 0}, std::move(objects))},
+                                   {archetype_with("s", "dot", {utf8("s")}), archetype_with("o", "slab", {utf8("o")})},
+                                   {rule_between(name, {utf8("s")}, {utf8("o")})})));
+        const std::vector<mesh_input> meshes{slab(2.0F), {{{0.0F, 0.5F, 0.0F}}, {0, 0, 0}}};
+
+        std::shared_ptr<const clearance_plan> held;
+        REQUIRE(acquire_clearance_plan(plan.token, held) == KHAOZ_OK);
+        const std::vector<clearance_mesh_input> views{meshes[0].view(), meshes[1].view()};
+        auto found = check_clearance(FpScope{}, *held, views, plain);
+        // Each overlap holds the name and the keys of both objects.
+        constexpr std::uint64_t overlap_bytes = name_bytes + 4, overlaps = side * side;
+        REQUIRE(found.issues.size() == overlaps);
+        CHECK((measure_clearance_result(*held, found) == clearance_sizes{overlaps, 0, overlaps * overlap_bytes}));
+        for (const bool fits : {false, true}) {
+            CAPTURE(fits);
+            found.issues.resize(static_cast<std::size_t>(most / overlap_bytes) + (fits ? 0 : 1), found.issues.front());
+            const auto sizes = measure_clearance_result(*held, found);
+            CHECK((sizes == clearance_sizes{found.issues.size(), 0, found.issues.size() * overlap_bytes}));
+            CHECK(sizes.fit_records() == fits);
+        }
+        CHECK((clearance_sizes{most, most, most}.fit_records() && !clearance_sizes{most + 1, 0, 0}.fit_records() &&
+               !clearance_sizes{0, most + 1, 0}.fit_records()));
+
+        const mesh_records given(std::vector<given_mesh>(meshes.begin(), meshes.end()));
+        const auto refused = check(plan.token, math_record(plain), given.rows);
+        CHECK((refused.status == KHAOZ_ERROR_UNSUPPORTED && refused.token == 0));
     }
 
     TEST_CASE("RefusedIndexCountsStayApart") {

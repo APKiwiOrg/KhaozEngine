@@ -1663,7 +1663,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_release_clearance_plan(khaoz_world
 /* khaoz_tiles_read_clearance_inputs lists them. Another number of descriptors, an ordinal that is not the place of */
 /* its descriptor, counts that do not fit the outcome, a fact other than 0 or 1 and a reserved byte that is not zero */
 /* are KHAOZ_ERROR_INVALID_ARGUMENT. KHAOZ_ERROR_UNSUPPORTED stands for a descriptor of another version, for settings */
-/* with a cell size outside 0.02 to 1, which the managed settings cannot hold, and for a used-up range of handles. */
+/* with a cell size outside 0.02 to 1, which the managed settings cannot hold, for a result with more than 2^32 - 1 */
+/* issues, tags or bytes of text, and for a used-up range of handles. */
 /* The geometry is read during the call only. The result is a handle that needs neither the plan nor the geometry, */
 /* and it is zero after an error. An object without readable ground, a singular obstacle and a mesh with too many */
 /* samples do not fail the call. The result carries them in its counts. */

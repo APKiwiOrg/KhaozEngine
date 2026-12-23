@@ -99,9 +99,11 @@ khaoz_status khaoz::worlddata::tiles::check_acquired_plan(const fp::FpScope& sco
     for (const auto& mesh : inputs.meshes)
         meshes.push_back(input_of(mesh, positions.emplace_back(positions_of(mesh))));
     const runtime_math math{inputs.math.fused_steps != 0, inputs.math.sse_inverse != 0};
-    return clearance_results.insert(std::make_shared<const owned_clearance_result>(materialize_clearance_result(
-                                        *plan, check_clearance(scope, *plan, meshes, math))),
-                                    result);
+    const auto found = check_clearance(scope, *plan, meshes, math);
+    if (!measure_clearance_result(*plan, found).fit_records())
+        return KHAOZ_ERROR_UNSUPPORTED;
+    return clearance_results.insert(
+        std::make_shared<const owned_clearance_result>(materialize_clearance_result(*plan, found)), result);
 }
 
 khaoz_status KHAOZ_CALL khaoz_tiles_check_clearance(khaoz_worldstore_token plan, const khaoz_tiles_clearance_math* math,

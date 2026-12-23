@@ -2,17 +2,20 @@
 
 #include "abi/tiles_product_io.hpp"
 #include "clearance_query.hpp"
+#include "row_tally.hpp"
 
+#include <algorithm>
 #include <cstddef>
+#include <limits>
 #include <optional>
 #include <string>
-#include <utility>
+#include <unordered_map>
 #include <variant>
 
 namespace khaoz::worlddata::tiles {
 namespace {
 
-std::uint32_t place(std::size_t value) noexcept { return static_cast<std::uint32_t>(value); }
+std::uint32_t place(std::uint64_t value) noexcept { return static_cast<std::uint32_t>(value); }
 
 void mark(khaoz_tiles_clearance_issue& row, khaoz_tiles_clearance_issue_presence part) noexcept {
     row.presence = static_cast<std::uint8_t>(row.presence | part);
@@ -69,35 +72,43 @@ class mesh_failure {
     khaoz_tiles_clearance_issue& row_;
 };
 
-class materializer {
-  public:
-    explicit materializer(const clearance_plan& plan) noexcept : plan_(plan) {}
+struct result_lists {
+    row_tally<khaoz_tiles_clearance_issue> issues;
+    row_tally<khaoz_tiles_text_range> tags;
+    row_tally<std::uint8_t> text;
+};
 
-    [[nodiscard]] owned_clearance_result run(const clearance_result& result) {
+/// Goes over a result once, either to measure its lists or to fill them.
+class result_pass {
+  public:
+    result_pass(const clearance_plan& plan, const result_lists& lists) noexcept : plan_(plan), lists_(lists) {}
+
+    khaoz_tiles_clearance_failure run(const clearance_result& result) {
         for (const auto& issue : result.issues)
             std::visit(*this, issue);
         if (result.failure)
             std::visit(*this, *result.failure);
-        return std::move(owned_);
+        return failure_;
     }
 
     void operator()(const rule_issue& issue) {
         const auto& rule = rule_at(issue.rule);
         const bool lacks_obstacle = issue.side == rule_side::obstacle;
         const auto& tags = required_row(lacks_obstacle ? rule.obstacle_tags : rule.subject_tags);
-        auto& row = add_issue(KHAOZ_TILES_CLEARANCE_RULE_ISSUE);
+        auto row = issue_of(KHAOZ_TILES_CLEARANCE_RULE_ISSUE);
         row.side =
             static_cast<std::uint8_t>(lacks_obstacle ? KHAOZ_TILES_CLEARANCE_OBSTACLE : KHAOZ_TILES_CLEARANCE_SUBJECT);
         row.rule = copy(rule.name);
-        row.tag_offset = place(owned_.tags.size());
+        row.tag_offset = place(lists_.tags.size());
         row.tag_count = place(tags.size());
         for (const auto& tag : tags)
-            owned_.tags.push_back(copy(tag));
+            lists_.tags.add(copy(tag));
+        lists_.issues.add(row);
     }
 
     void operator()(const mesh_issue& issue) {
         const auto& piece = plan_.pieces.at(issue.piece);
-        auto& row = add_issue(KHAOZ_TILES_CLEARANCE_MESH_ISSUE);
+        auto row = issue_of(KHAOZ_TILES_CLEARANCE_MESH_ISSUE);
         row.piece = copy(piece.archetype->id);
         row.mesh_ref = copy(piece.archetype->mesh_ref);
         if (piece.resource) {
@@ -105,21 +116,23 @@ class materializer {
             row.resource = place(*piece.resource);
         }
         std::visit(mesh_failure(row), issue.fault);
+        lists_.issues.add(row);
     }
 
     void operator()(const overlap_issue& issue) {
-        auto& row = add_issue(KHAOZ_TILES_CLEARANCE_OVERLAP_ISSUE);
+        auto row = issue_of(KHAOZ_TILES_CLEARANCE_OVERLAP_ISSUE);
         mark(row, KHAOZ_TILES_CLEARANCE_HAS_PLACE);
         row.rule = copy(rule_at(issue.rule).name);
         row.region = {issue.region.rx, issue.region.rz};
         row.subject = object_record(issue.subject);
         row.obstacle = object_record(issue.obstacle);
         row.depth = issue.depth;
+        lists_.issues.add(row);
     }
 
     void operator()(const unplaced_object& failure) {
         name_object(KHAOZ_TILES_CLEARANCE_FATAL_PLACEMENT, failure.object);
-        owned_.failure.outcome = outcome_record(failure.outcome);
+        failure_.outcome = outcome_record(failure.outcome);
     }
 
     void operator()(const singular_object& failure) {
@@ -127,8 +140,8 @@ class materializer {
     }
 
     void operator()(const tall_piece& failure) {
-        owned_.failure.kind = static_cast<std::uint8_t>(KHAOZ_TILES_CLEARANCE_FATAL_TOO_MANY_SAMPLES);
-        owned_.failure.resource = place(required_row(plan_.pieces.at(failure.piece).resource));
+        failure_.kind = static_cast<std::uint8_t>(KHAOZ_TILES_CLEARANCE_FATAL_TOO_MANY_SAMPLES);
+        failure_.resource = place(required_row(plan_.pieces.at(failure.piece).resource));
     }
 
   private:
@@ -136,22 +149,26 @@ class materializer {
         return required_row(required_row(plan_.settings->rules).at(index));
     }
 
-    khaoz_tiles_clearance_issue& add_issue(khaoz_tiles_clearance_issue_code code) {
-        auto& row = owned_.issues.emplace_back();
+    static khaoz_tiles_clearance_issue issue_of(khaoz_tiles_clearance_issue_code code) noexcept {
+        khaoz_tiles_clearance_issue row{};
         row.code = static_cast<std::uint8_t>(code);
         return row;
+    }
+
+    /// Overlaps repeat their texts, so each one is decoded once.
+    const std::u16string& units_of(const manifest_text& text) {
+        const auto [found, added] = units_.try_emplace(&text);
+        if (added)
+            found->second = required_row(ordinal_key(text));
+        return found->second;
     }
 
     khaoz_tiles_text_range copy(const nullable_manifest_text& text) {
         if (!text)
             return {};
-        const auto units = required_row(ordinal_key(*text));
-        auto& bytes = owned_.text_utf16le;
-        const khaoz_tiles_text_range range{place(bytes.size()), place(units.size() * 2), 1, {}};
-        for (const char16_t unit : units) {
-            bytes.push_back(static_cast<std::uint8_t>(unit & 0xffU));
-            bytes.push_back(static_cast<std::uint8_t>(unit >> 8U));
-        }
+        const auto& units = units_of(*text);
+        const khaoz_tiles_text_range range{place(lists_.text.size()), place(units.size() * 2), 1, {}};
+        add_utf16le(lists_.text, units);
         return range;
     }
 
@@ -162,22 +179,38 @@ class materializer {
 
     void name_object(khaoz_tiles_clearance_fatal kind, std::size_t index) {
         const auto& [region, slot, object, piece] = plan_.objects.at(index);
-        auto& failure = owned_.failure;
-        failure.kind = static_cast<std::uint8_t>(kind);
-        failure.region = {region.rx, region.rz};
-        failure.slot = place(slot);
-        failure.object_id = object->id;
-        failure.plane = object->plane;
+        failure_.kind = static_cast<std::uint8_t>(kind);
+        failure_.region = {region.rx, region.rz};
+        failure_.slot = place(slot);
+        failure_.object_id = object->id;
+        failure_.plane = object->plane;
     }
 
     const clearance_plan& plan_;
-    owned_clearance_result owned_;
+    result_lists lists_;
+    khaoz_tiles_clearance_failure failure_{};
+    std::unordered_map<const manifest_text*, std::u16string> units_;
 };
 
 } // namespace
 
+bool clearance_sizes::fit_records() const noexcept {
+    return std::max({issues, tags, text_bytes}) <= std::numeric_limits<std::uint32_t>::max();
+}
+
+clearance_sizes measure_clearance_result(const clearance_plan& plan, const clearance_result& result) {
+    clearance_sizes sizes;
+    result_pass(plan, {row_tally<khaoz_tiles_clearance_issue>(sizes.issues),
+                       row_tally<khaoz_tiles_text_range>(sizes.tags), row_tally<std::uint8_t>(sizes.text_bytes)})
+        .run(result);
+    return sizes;
+}
+
 owned_clearance_result materialize_clearance_result(const clearance_plan& plan, const clearance_result& result) {
-    return materializer(plan).run(result);
+    owned_clearance_result owned;
+    owned.failure =
+        result_pass(plan, {row_tally(owned.issues), row_tally(owned.tags), row_tally(owned.text_utf16le)}).run(result);
+    return owned;
 }
 
 } // namespace khaoz::worlddata::tiles

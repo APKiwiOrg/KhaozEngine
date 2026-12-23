@@ -225,6 +225,17 @@ internal static class TileOracleAllowedCalls
         : target == "System.Runtime:System.Array::Empty()->!!0[]<1>" && arguments is [var element] &&
             element == new TypeName("System.UInt32[]");
 
+    private static readonly HashSet<string> WalkCalls = new(StringComparer.Ordinal)
+    {
+        "System.Runtime:System.Nullable`1::.ctor(System.Single)->System.Void",
+        "System.Runtime:System.Nullable`1::GetValueOrDefault(System.Single)->System.Single",
+        "System.Runtime:System.Char::ToString()->System.String",
+        "System.Runtime:System.Math::Max(System.Int32,System.Int32)->System.Int32",
+        "System.Runtime:System.Math::Ceiling(System.Double)->System.Double",
+        "System.Runtime:System.MathF::Max(System.Single,System.Single)->System.Single",
+        "System.Runtime:System.MathF::Sqrt(System.Single)->System.Single",
+    };
+
     private static readonly HashSet<string> MapCalls = new(StringComparer.Ordinal)
     {
         "System.Collections:System.Collections.Generic.Dictionary`2::.ctor()->System.Void",
@@ -434,6 +445,7 @@ internal static class TileOracleAllowedCalls
         [typeof(PathOracle).FullName!] = AllowedPathCall,
         [typeof(PathWireOracle).FullName!] = AllowedPathWireCall,
         [typeof(PlacementOracle).FullName!] = Plain(SharedDtoCalls),
+        [typeof(WalkRowsOracle).FullName!] = Plain(WalkCalls, SharedDtoCalls),
         [typeof(GeometryOracle).FullName!] = Plain(GeometryCalls, SharedDtoCalls),
     };
 }

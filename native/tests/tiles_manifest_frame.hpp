@@ -44,6 +44,11 @@ class manifest_frame {
         field(id, field_type::utf8, value.value_or(""), value.has_value());
     }
 
+    /// Literal UTF-16LE bytes.
+    void units(std::uint32_t id, std::optional<std::string_view> value) {
+        field(id, field_type::raw_utf16le, value.value_or(""), value.has_value());
+    }
+
     void digest(std::uint32_t id, std::string_view hex) { field(id, field_type::sha256, unhex(hex), true); }
 
     template <typename Number> void number(std::uint32_t id, field_type type, std::optional<Number> value) {

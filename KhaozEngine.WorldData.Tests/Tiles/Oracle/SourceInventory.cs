@@ -155,6 +155,12 @@ internal static class SourceInventory
             "1651e8aff32402d6ffabacc874dc207a23b95dd79f7903c9c61efe1c098999c9"),
     ];
 
+    internal static readonly Pin[] WalkSources =
+    [
+        new("KhaozEngine.TileWorld/TileWalkSurfaces.cs", "d8050e7400eb2062b50803aa7294a1c924b62523",
+            "53b690dee2f8ea71892152a7fd9ba02b76bce9061f55cd258b360d4fe85fc4a8"),
+    ];
+
     internal static readonly Pin[] ClearanceSources =
     [
         new("KhaozEngine.Primitives/Clearance/ClearanceMesh.cs", "cd32e32173d8e7d7dcd7eaaa26cacfa794a33590",
@@ -201,6 +207,7 @@ internal static class SourceInventory
         .. GroundRaySources,
         .. CollisionSources,
         .. MovementSources,
+        .. WalkSources,
         .. ClearanceSources,
     ];
 

@@ -164,28 +164,31 @@ public sealed unsafe class TilePlacementParityTests
         int queries = 1;
         var scenes = PlacementOracle.Scenes(command, ref queries);
         var catalogs = new TileWorldCatalogs();
-        return TileWorldReplay.Run(command, scenes, Apply, (in read, live) => Answer(read, command, queries, live, catalogs), () => catalogs);
+        return TileWorldReplay.Run(command, scenes, (document, scene) => catalogs = Apply(document, scene, catalogs),
+            (in read, live) => Answer(read, command, queries, live, catalogs), () => catalogs);
+    }
 
-        void Apply(TileWorldDocument document, PlacementOracle.Scene scene)
+    /// <summary>Writes a scene over a live document and returns the catalogs that hold its archetypes, the given ones if they list them.</summary>
+    internal static TileWorldCatalogs Apply(TileWorldDocument document, PlacementOracle.Scene scene, TileWorldCatalogs catalogs)
+    {
+        TileCellsParityTests.Apply(document, scene.World);
+        foreach (var (region, placed) in scene.World.Heights.Regions.Zip(scene.Objects))
         {
-            TileCellsParityTests.Apply(document, scene.World);
-            foreach (var (region, placed) in scene.World.Heights.Regions.Zip(scene.Objects))
+            var objects = document.GetRegion(new(region.Coord.Rx, region.Coord.Rz))!.Objects;
+            objects.Clear();
+            objects.AddRange(placed.Select(item => item.Words is null ? null! : new TileObject
             {
-                var objects = document.GetRegion(new(region.Coord.Rx, region.Coord.Rz))!.Objects;
-                objects.Clear();
-                objects.AddRange(placed.Select(item => item.Words is null ? null! : new TileObject
-                {
-                    Id = item.Id, ArchetypeId = Id(item.Key)!, X = item.X, Z = item.Z, Plane = item.Plane, Rotation = item.Rotation,
-                }));
-            }
-            catalogs = KeepOrLoad(catalogs, [.. scene.Archetypes.Select(archetype => archetype.Key)]);
-            foreach (var archetype in scene.Archetypes)
-            {
-                var live = catalogs.Archetypes[Id(archetype.Key)!];
-                (live.SizeX, live.SizeZ, live.YawOffsetDegrees, live.IsRoof) =
-                    (archetype.SizeX, archetype.SizeZ, archetype.YawOffset, archetype.Roof);
-            }
+                Id = item.Id, ArchetypeId = Id(item.Key)!, X = item.X, Z = item.Z, Plane = item.Plane, Rotation = item.Rotation,
+            }));
         }
+        catalogs = KeepOrLoad(catalogs, [.. scene.Archetypes.Select(archetype => archetype.Key)]);
+        foreach (var archetype in scene.Archetypes)
+        {
+            var live = catalogs.Archetypes[Id(archetype.Key)!];
+            (live.SizeX, live.SizeZ, live.YawOffsetDegrees, live.IsRoof) =
+                (archetype.SizeX, archetype.SizeZ, archetype.YawOffset, archetype.Roof);
+        }
+        return catalogs;
     }
 
     private static List<TileRow> Answer(in TileNativeRead read, TileCommand command, int at, TileWorldDocument? live, TileWorldCatalogs catalogs)

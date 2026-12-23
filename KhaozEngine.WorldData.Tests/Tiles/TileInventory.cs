@@ -52,6 +52,7 @@ internal static class TileInventory
         new(17001, 17012),
         new(17100, 17106),
         new(18001, 18011),
+        new(19001, 19009),
         new(22001, 22008),
     ];
 

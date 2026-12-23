@@ -24,7 +24,7 @@ TILE_FAMILIES = (
     "Unload", "Delete", "Reload", "Coordinates", "Ground", "Collision", "Pathfinder", "Placement", "Walk", "Boxes",
     "Water", "Clearance", "Channels",
 )
-TILE_ACTIVE = (1, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17, 18, 19, 23)
+TILE_ACTIVE = (1, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 23)
 TILE_RESIDENCY = (11, 12, 13, 14)
 # Opcode, first step, last step, then the executing sides in order.
 TILE_COMMON = (
@@ -70,6 +70,7 @@ TILE_LANDED = (
     (17001, 17012),
     (17100, 17106),
     (18001, 18011),
+    (19001, 19009),
     (22001, 22008),
 )
 TILE_COMPANIONS = {
@@ -139,6 +140,9 @@ TILE_COMPANIONS = {
         "placementMatrix": "TilePlacementParityTests.MatrixKeepsUnsnappedPortableYaw",
         "livePlacements": "TilePlacementParityTests.SuppliedPlacementsFollowTheLiveOnesAtEveryTurnAndOffset",
         "attachedPlacements": "TilePlacementParityTests.AttachedPlacementsFollowTheirSlotThroughCatalogEdits",
+        "walkOverhang": "TileWalkRowsParityTests.OverhangBelongsToItsOriginalSlot",
+        "liveWalkRows": "TileWalkRowsParityTests.RowsFollowTheLivePlacementOfEverySurfaceSlot",
+        "heldWalkRows": "TileWalkRowsParityTests.HeldRowsKeepTheirCatalogThroughEdits",
     },
     "native": {
         "scope": "TilesPatch",
@@ -159,6 +163,7 @@ TILE_COMPANIONS = {
         "path": "TilesPath",
         "pathWire": "TilesPathWire",
         "placement": "TilesPlacement",
+        "walkRows": "TilesWalkRows",
         "geometry": "TilesGeometry",
     },
 }

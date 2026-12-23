@@ -1719,7 +1719,7 @@ it. Each registry fixes:
 - The product segments that have landed, each with its first and last step.
 
 The gate alone fixes `companions`, in the Python registry, because it is the only consumer that requires
-their results. It holds the 65 managed and 19 native names and needs one passing result for each, and for
+their results. It holds the 68 managed and 20 native names and needs one passing result for each, and for
 the six W0c witness cases.
 
 No validator compares `engineFormat`, `formatCasesSha256`, `oracleApi`, `originalReadback`,
@@ -1978,6 +1978,42 @@ before the edit, and a lifted plane has no heights of its own. A tile or an orig
 run southwest, southeast, northwest, northeast around the tile under the anchor. A name leaves out plane 0, turn 0, a
 missing offset and the origin of tile 0 0. Attached objects are asked for in slot order from slot 0, in region 0 0 unless
 the name gives another.
+
+Steps 19001 to 19009 replay the [walk rows](src/worlddata/tiles/walk_rows.hpp) and the reach of the catalog. The native
+side calls the kernel. The managed side reads the rows through the C export and builds the same table from the live
+document with `TileObjectPlacement`. The reach has no C export, so that side takes it from `TileWalkSurfaces`. Their
+payload is operation 1 `read-walk-surfaces`, the counted worlds and the queries. Every world is published before the first
+query.
+
+| Block | Values |
+| --- | --- |
+| World | A world of steps 18001 to 18011, then a surface list for each of its archetypes |
+| Surface list | -1 for no list, or the counted slots |
+| Surface slot | 0 for a null slot, or 1, f32 height, a mask of the extents given, then f32 min x, max x, min z, max z |
+| Row query | 0, region x, region z, plane |
+| Reach query | 1 |
+
+The mask has bit 1 for min x, 2 for max x, 4 for min z and 8 for max z. The word of an extent that is not given is zero.
+
+| Fields | Value | Present |
+| --- | --- | --- |
+| 1 | The reach in tiles, the whole answer to a reach query | Always |
+| 2 | How many rows follow | Always |
+| 3 to 7 | Region x, region z, plane, object slot, surface slot | Always |
+| 8, 9 | Object id, and the archetype key in UTF-16LE | Always |
+| 10 to 12 | Anchor tile x, z, plane | Always |
+| 13, 14 | The turned footprint in tiles | Always |
+| 15 | Whether the row is valid | Always |
+| 16 to 19 | Mesh min x, max x, min z, max z | Valid |
+| 20, 21 | The anchor in metres from the southwest corner of the region | Valid |
+| 22 to 26 | The anchor in world metres as x and z, its height, the height of the surface over it, and the top | Valid |
+| 27, 28 | The cosine and sine of the planar basis | Valid |
+| 29 | Roof | Valid |
+
+A row query that fails emits its outcome fields instead. O keeps no such table. Its oracle writes one row for each step
+of the object and surface loops in `TryHeightAt` and `Raycast`, with the values they test a point against. In the case
+names a deck is a filled slot, given by its height in metres. A reversed slot has its min at 1 and its max at -1.
+Queries are for region 0 0 and plane 0 unless the name gives others, and `held` marks the world before the edit.
 
 Steps 22001 to 22008 replay the [clearance mesh checks and samples](src/worlddata/tiles/clearance_geometry.hpp), which
 have no C export. The native side runs the kernel. The managed side runs the shipping `ClearanceMesh` and
@@ -2542,6 +2578,26 @@ has `has_object` 1 and the id, tile and turns of the object if there is one, and
 is not resident. An empty slot, a slot past the end of the list and a height that cannot be read are outcomes with a clear
 row.
 
+`khaoz_tiles_read_walk_rows` lists the walk surfaces of one region and plane. Each row holds what `TileWalkSurfaces` places
+one surface by. The [rows and frames](#walk-rows-and-frames) are those of the internal Walk channel, with the archetype
+keys in a second array of literal UTF-16LE bytes. Each key is in it once. A short array reports both required counts and
+leaves both arrays as they are.
+
+- A row belongs to the region that lists its object, however far the surface reaches and wherever the anchor tile lies.
+- Null slots and extents out of order keep their row and their ordinal with `valid` 0. An extent of zero width is in order,
+  and a NaN one is not.
+- A missing extent is half of the footprint before the turn. A turn never swaps the extents.
+- Only an object with a valid slot reads the ground, once. A height that cannot be read is an outcome without rows, and so
+  is a null object, for every plane of the document.
+- A plane outside the document, a region that is not resident and a catalog without a surface give no rows and no outcome.
+  No object is read for them.
+
+The [kernel](src/worlddata/tiles/walk_rows.hpp) also returns the keys of every region that the anchor heights looked in,
+resident or not. `walk_reach` is the search window of `TileWalkSurfaces` in tiles: the farthest extent corner in the catalog,
+rounded up, plus the longest footprint side and one, at most 4096. It is -1 without a surface. It counts archetypes that are
+not placed, extents out of order and the side of an archetype whose slots are all null. A NaN corner does not count. A
+renderer has to bound its own reach, because this one covers points and not whole draw volumes. The reach has no C export.
+
 `validate_mesh` and `sample_mesh` in [clearance_geometry.hpp](src/worlddata/tiles/clearance_geometry.hpp) repeat
 `ClearanceMesh` and `ClearanceSamples` for the clearance check. They have no C export. A mesh is refused for the first of
 these reasons:
@@ -2810,8 +2866,9 @@ declares the internal C++ contract alongside the terrain reader in `khaoz/worldd
 The [worked reader](tests/test_tiles_contract.cpp) consumes example rows. The region and
 generation reads and the cache have declarations only. The lattice position and the two
 triangle rules are in [ground_triangles.cpp](src/worlddata/tiles/ground_triangles.cpp), and the
-placement by key is in [placement.cpp](src/worlddata/tiles/placement.cpp). There is no
-renderer C export or change to the managed TileWorld routes.
+placement by key is in [placement.cpp](src/worlddata/tiles/placement.cpp). The rows of the Walk
+channel come from [walk_rows.cpp](src/worlddata/tiles/walk_rows.cpp), which no channel uses yet. There
+is no renderer C export or change to the managed TileWorld routes.
 
 `read_region_products` takes a single version lease and a request for signed region
 `(rx, rz)`, plane, channel mask, expected document lineage and exact catalog binding.

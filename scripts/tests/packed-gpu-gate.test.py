@@ -6,13 +6,14 @@ import json
 from pathlib import Path
 import runpy
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
 SCRIPTS = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(SCRIPTS))
+sys.path[:0] = [str(SCRIPTS), str(SCRIPTS.parent / "native/probes/window-system")]
 from packed_gpu_gate import collect, required_rows
 from packed_gpu_gate_campaign import Campaign, KIT
 from packed_gpu_refusals import refusal
@@ -20,8 +21,10 @@ from packed_gpu_gate_distribution import cell, showcase
 from packed_gpu_gate_cells import cells, player, probes, write
 from packed_gpu_assets import CellRefusal, LIBRARIES, read_json, sha256
 from packed_gpu_gate_cocoa import callback, observation
-from packed_gpu_gate_physical import Physical
+from packed_gpu_gate_physical import COCOA, Physical, cocoa_captures
 from packed_gpu_gate_suites import portability, vulkan
+from native_stage import abi_version
+from test_compare_receipts import receipt as vulkan_receipt
 from vulkan_suite_lifecycle import EXPECTED_VALIDATION_ERROR
 
 SOURCE = dict(commit="a" * 40, tree="b" * 40, native_inputs="c" * 40)
@@ -532,11 +535,13 @@ class ReceiptTests(unittest.TestCase):
                 return root / name
         showcase(Local(), identity)
         original = read_json(receipt)
-        for change, reason in (("fault", "WINDOW_PRESENT"), ("raw", "SHOWCASE_RECEIPT_HASH")):
+        for change, reason in (("fault", "WINDOW_PRESENT"), ("host", "WINDOW_HOST"), ("raw", "SHOWCASE_RECEIPT_HASH")):
             with self.subTest(change=change):
                 report = deepcopy(original)
                 if change == "fault":
                     report["captures"][0]["observed"]["driverResult"] = -4
+                elif change == "host":
+                    report.update(windowHost="sdl", windowRoute="platform-window")
                 else:
                     report["worldFrames"] += 1
                 write(receipt, report)
@@ -614,6 +619,72 @@ class ReceiptTests(unittest.TestCase):
                 change(changed)
                 self.record("managed", "retina-resize", changed)
                 self.refused(key, reason)
+
+    def test_gate_three_takes_physical_receipts_from_the_silk_host_only(self):
+        windows = self.identity["libraries"]["win-x64"] = dict(sha256="7" * 64, abi=1, rid="win-x64")
+
+        def cocoa(provider, host):
+            return observation("retina-resize", IMAGE, provider, host=host)
+
+        def vulkan(provider, host):
+            row = vulkan_receipt(provider, host)
+            row["instanceFeatures"]["surfaceExtension"] = "VK_KHR_win32_surface"
+            return dict(row, windowKind="Win32", driverId=4, frames=[], loadedNative=windows, abi=windows["abi"],
+                        deviceLoss=None, cleanupError=None)
+
+        for scenario, receipt in (("retina-resize", cocoa), ("win-x64-Win32", vulkan)):
+            for provider in ("cpp", "managed"):
+                control = receipt(provider, "silk")
+                for case, reason, change in (
+                        ("no host", "WINDOW_HOST", lambda r: r.pop("windowHost")),
+                        ("other host", "WINDOW_HOST", lambda r: r.update(receipt(provider, "sdl"))),
+                        ("no route", "WINDOW_ROUTE", lambda r: r.pop("windowRoute")),
+                        ("other route", "WINDOW_ROUTE", lambda r: r.update(windowRoute="platform-window"))):
+                    with self.subTest(scenario=scenario, provider=provider, case=case):
+                        self.record(provider, scenario, control)
+                        self.passed()
+                        changed = deepcopy(control)
+                        change(changed)
+                        self.record(provider, scenario, changed)
+                        self.refused(f"physical/{provider}-{scenario}", reason)
+                self.record(provider, scenario, control)
+
+    def captures(self, image, change=lambda name, receipt: None):
+        folder = self.root / "captures"
+        for name in COCOA:
+            provider, scenario = name.split("-", 1)
+            receipt = observation(scenario, image, provider, host="sdl")
+            change(name, receipt)
+            write(folder / f"metal-{name}.json", receipt)
+        return folder
+
+    def test_sdl_captures_form_their_own_set_with_the_same_checks(self):
+        def check(host="sdl", change=lambda name, receipt: None):
+            results = cocoa_captures(self.captures(IMAGE, change), IMAGE, SOURCE["commit"], host)
+            return {name: row.get("reason", row["outcome"]) for name, row in results.items()}
+
+        self.assertEqual(dict.fromkeys(COCOA, "passed"), check())
+        self.assertEqual(dict.fromkeys(COCOA, "WINDOW_HOST"), check("silk"))
+        for name, route in (("cpp-in-flight-close", "borrowed-handles"), ("managed-in-flight-close", "platform-window")):
+            with self.subTest(name=name):
+                swapped = check(change=lambda row, receipt: row == name and receipt.update(windowRoute=route))
+                self.assertEqual(dict.fromkeys(COCOA, "passed") | {name: "WINDOW_ROUTE"}, swapped)
+        mixed = check(change=lambda name, receipt: name.startswith("cpp-retina") and
+                      receipt["assemblies"]["KhaozEngine.Windowing"].update(sha256="3" * 64))
+        self.assertEqual(dict.fromkeys(COCOA, "MANAGED_MIXED"), mixed)
+        dark = check(change=lambda name, receipt: name == "cpp-in-flight-close" and
+                     receipt["frames"][0]["drawable"].update(presentedTime=0))
+        self.assertEqual("VISIBLE_PRESENT", dark["cpp-in-flight-close"])
+
+    def test_the_capture_check_exits_by_the_requested_host(self):
+        library = self.root / "libkhaoz_native.dylib"
+        library.write_bytes(b"verified library")
+        folder = self.captures(dict(sha256=sha256(library), abi=abi_version(), rid="osx-arm64"))
+        command = [sys.executable, "-B", str(SCRIPTS / "check-metal-window-receipts.py"), "--receipts", str(folder),
+                   "--library", str(library), "--commit", SOURCE["commit"]]
+        exits = {host: subprocess.run([*command, *host], capture_output=True).returncode
+                 for host in (("--host", "sdl"), ("--host", "silk"), ())}
+        self.assertEqual({("--host", "sdl"): 0, ("--host", "silk"): 1, (): 2}, exits)
 
     def test_physical_receipts_come_from_one_build(self):
         for name in ("MetalWindowSmoke", "KhaozEngine.Gpu.Metal"):

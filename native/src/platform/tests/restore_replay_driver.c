@@ -1,0 +1,136 @@
+#include "khaoz/khaoz_core.h"
+
+#include <events/SDL_keyboard_c.h>
+#include <events/SDL_windowevents_c.h>
+#include <video/SDL_sysvideo.h>
+
+// Follows SDL's X11 driver, where the window manager answers a state request at a sync or later. SDL holds one position
+// and one size for a restore it still waits for, and stops waiting when a sync times out.
+static struct {
+    bool slow;
+    bool minimize_asked;
+    bool restore_asked;
+    bool restore_awaited;
+    bool position_held;
+    bool size_held;
+} manager;
+
+static const int panel = 32;
+
+static bool maximized(const SDL_Window* window) { return (window->flags & SDL_WINDOW_MAXIMIZED) != 0; }
+
+static bool display_bounds(const SDL_Rect* area, SDL_Rect* bounds) {
+    return SDL_GetDisplayBounds(SDL_GetDisplayForRect(area), bounds);
+}
+
+// The panel holds a window off the top edge unless the window covers its display.
+static void place(SDL_Window* window, int x, int y) {
+    const SDL_Rect area = {x, y, window->w, window->h};
+    SDL_Rect bounds;
+    if (display_bounds(&area, &bounds) && (window->w < bounds.w || window->h < bounds.h))
+        y = SDL_max(y, bounds.y + panel);
+    SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_MOVED, x, y);
+}
+
+static void answer(SDL_Window* window) {
+    if (manager.minimize_asked)
+        SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_MINIMIZED, 0, 0);
+    manager.minimize_asked = false;
+    if (!manager.restore_asked)
+        return;
+
+    const SDL_Rect floating = window->floating;
+    const SDL_Rect held = window->pending;
+    SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESTORED, 0, 0);
+    SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_MOVED, floating.x, floating.y);
+    SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, floating.w, floating.h);
+    if (manager.position_held)
+        place(window, held.x, held.y);
+    if (manager.size_held)
+        SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, held.w, held.h);
+    manager.restore_asked = manager.restore_awaited = manager.position_held = manager.size_held = false;
+}
+
+static bool request_position(SDL_VideoDevice* device, SDL_Window* window) {
+    (void)device;
+    if (maximized(window))
+        manager.position_held |= manager.restore_awaited;
+    else
+        place(window, window->pending.x, window->pending.y);
+    return true;
+}
+
+static void request_size(SDL_VideoDevice* device, SDL_Window* window) {
+    (void)device;
+    if (!maximized(window))
+        SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, window->pending.w, window->pending.h);
+    else if (manager.restore_awaited)
+        manager.size_held = true;
+    else
+        window->last_size_pending = false;
+}
+
+static void maximize_below_panel(SDL_VideoDevice* device, SDL_Window* window) {
+    (void)device;
+    const SDL_Rect area = {window->x, window->y, window->w, window->h};
+    SDL_Rect bounds;
+    if (!display_bounds(&area, &bounds))
+        return;
+    SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_MAXIMIZED, 0, 0);
+    SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_MOVED, bounds.x, bounds.y + panel);
+    SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, bounds.w, bounds.h - panel);
+}
+
+static void request_minimize(SDL_VideoDevice* device, SDL_Window* window) {
+    (void)device;
+    (void)window;
+    manager.minimize_asked = true;
+}
+
+// SDL's own restore waits for a minimize that is still on its way, and activates the window whatever its state.
+static void request_restore(SDL_VideoDevice* device, SDL_Window* window) {
+    (void)device;
+    if (manager.minimize_asked)
+        answer(window);
+    if ((window->flags & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED)) != 0)
+        manager.restore_asked = manager.restore_awaited = true;
+    SDL_SetKeyboardFocus(window);
+}
+
+static bool sync_window(SDL_VideoDevice* device, SDL_Window* window) {
+    (void)device;
+    if (manager.slow && manager.restore_asked) {
+        manager.restore_awaited = false;
+        return SDL_SetError("Window synchronization timed out");
+    }
+    answer(window);
+    return true;
+}
+
+KHAOZ_API int KHAOZ_CALL ke_platform_fixture_follow_window_manager(int slow) {
+    const char* driver = SDL_GetCurrentVideoDriver();
+    if (driver == NULL || SDL_strcmp(driver, "offscreen") != 0)
+        return 0;
+
+    manager.slow = slow != 0;
+    SDL_VideoDevice* device = SDL_GetVideoDevice();
+    device->SetWindowPosition = request_position;
+    device->SetWindowSize = request_size;
+    device->MaximizeWindow = maximize_below_panel;
+    device->MinimizeWindow = request_minimize;
+    device->RestoreWindow = request_restore;
+    device->SyncWindow = sync_window;
+    return 1;
+}
+
+KHAOZ_API int KHAOZ_CALL ke_platform_fixture_answer_requests(SDL_WindowID id) {
+    SDL_Window* window = SDL_GetWindowFromID(id);
+    if (window == NULL)
+        return 0;
+    answer(window);
+    return 1;
+}
+
+KHAOZ_API int KHAOZ_CALL ke_platform_fixture_focused(SDL_WindowID id) {
+    return (SDL_GetWindowFlags(SDL_GetWindowFromID(id)) & SDL_WINDOW_INPUT_FOCUS) != 0;
+}

@@ -771,12 +771,29 @@ directory must be an absolute path.
 dotnet build native/probes/window-system/managed-metal/MetalWindowSmoke.csproj -c Release --no-incremental -p:KhaozNativeLibPath=VERIFIED_LIBRARY_DIRECTORY
 ```
 
-Set `KE_WINDOW_PROVIDER=silk`, `KE_GRAPHICS_BACKEND=metal-native`, `KE_METAL_REQUIRED=1` and
-`MTL_DEBUG_LAYER=1`, then start that built executable four times. `dotnet run` builds again and marks
-the smoke as unqualified. Pass `cpp retina-resize RECEIPT_DIRECTORY` and
-`cpp in-flight-close RECEIPT_DIRECTORY` in separate processes. Use `managed` in place of
-`cpp` for the Objective-C control. Leave the smoke window visible and unobscured. It moves
-the window when a connected display has a different backing scale.
+Set `KE_WINDOW_PROVIDER` to `silk` or `native`, and set `KE_GRAPHICS_BACKEND=metal-native`,
+`KE_METAL_REQUIRED=1` and `MTL_DEBUG_LAYER=1`. Then start that built executable four times for each
+window host. `dotnet run` builds again and marks the smoke as unqualified. Pass
+`cpp retina-resize RECEIPT_DIRECTORY` and `cpp in-flight-close RECEIPT_DIRECTORY` in separate
+processes. Use `managed` in place of `cpp` for the Objective-C control. Leave the smoke window
+visible and unobscured. It moves the window when a connected display has a different backing scale.
+
+Both hosts run the same scenarios with the same witness and checks. The receipt reads its host and
+route from the opened window. The run stops when they differ from this table.
+
+| `KE_WINDOW_PROVIDER` | `windowHost` | `windowRoute` for `cpp` | `windowRoute` for `managed` |
+| --- | --- | --- | --- |
+| `silk` | `silk` | `borrowed-handles` | `borrowed-handles` |
+| `native` | `sdl` | `platform-window` | `borrowed-handles` |
+
+File names are the same on both hosts, so give each host its own receipt directory.
+[Gate 3](#gate-3-receipt) takes the Silk set only. Check a set with the commit the smoke was built
+from. A receipt from the other host is refused with `WINDOW_HOST` and one on the wrong route with
+`WINDOW_ROUTE`.
+
+```sh
+python3 -B scripts/check-metal-window-receipts.py --host sdl --receipts RECEIPT_DIRECTORY --library VERIFIED_LIBRARY_DIRECTORY/libkhaoz_native.dylib --commit COMMIT
+```
 
 Both providers wait until the window is shown before presenting. Each qualification scenario
 waits until its app is active and its key window is occlusion-visible on a screen, the state Gate 3
@@ -1325,28 +1342,46 @@ image and notices. The stock head keeps its normal backend registrations.
 The private head checks the pinned player and feed manifests, Native archive and inventory,
 published files, loaded assemblies and native ABI before window creation. It registers the C++
 Vulkan candidate before constructing the app and verifies the selected provider and live device
-on the normal Silk Win32 window. It refuses loader overrides and forced ICDs. Startup refusals
+on the Win32 window. It refuses loader overrides and forced ICDs. Startup refusals
 and capture failures leave structured reasons in `showcase.json`. The first refused assembly
 identity survives unloading. The player checks it before opening and again at receipt completion.
 
+The same package runs on both window hosts. `KE_WINDOW_PROVIDER` has to be `silk` or `native`, and
+the player refuses an unset or other value. The host in the receipt is read from the opened window,
+and the route from asking for a second lease on it. The player refuses with `WindowHost` when they
+do not match the request.
+
+| `KE_WINDOW_PROVIDER` | `windowHost` | `windowRoute` |
+| --- | --- | --- |
+| `silk` | `silk` | `borrowed-handles` |
+| `native` | `sdl` | `platform-window` |
+
+Every other field means the same on both hosts, so one set of checks covers both.
+
 The bounded hosted run uses the Win32 cell's pinned lavapipe, validation layer, registry scope
-and loader witness. Only this profile requires software rendering. It sets `KE_SHOWCASE_ROOM=3D`,
+and loader witness. It starts the player once per host, each in its own process, and both have to
+pass. Only this profile requires software rendering. It sets `KE_SHOWCASE_ROOM=3D`,
 requires actual overworld entry and a rendered world pass, drives the same screenshot action as
 F12 and closes after an accepted present and completed save. A room miss, timeout, incorrect
 decoded dimensions, insufficient color variation in the central half of the image, mismatched
 file hash, validation error or incomplete disposal fails the job. The launchable artifact is
 `showcase-packed-win-x64`. The separate `showcase-packed-win-x64-evidence` artifact includes
-`handoff.json`, the hosted receipt, loader logs and build checks. Screenshots stay local.
+`handoff.json`, both hosted receipts, loader logs and build checks. The Silk files are
+`showcase.json`, `hosted.json` and `window.log`. The SDL files are `showcase-sdl.json`,
+`hosted-sdl.json` and `window-sdl.log`. Gate 3 reads the Silk receipt. Screenshots stay local.
 
 For the physical check, extract the player into a writable directory on a Windows x64 machine
 with a hardware Vulkan 1.3 driver. Use the same checkout and qualified feed as the Windows
 goldens. In Windows Git Bash replace `<player-dir>` with the absolute extraction directory
 (for example `C:/KhaozEngine/qualification/player`). Replace each other placeholder with the
 same-named field of the verified job's `handoff.json`. Keep the digest values from that independent
-artifact. Do not regenerate them from the install being tested.
+artifact. Do not regenerate them from the install being tested. Run all steps below once per host
+from the same directory. The first command is the Silk host and the second is SDL. They differ only in
+`KE_WINDOW_PROVIDER`.
 
 ```bash
 KE_WINDOW_PROVIDER=silk KE_GRAPHICS_BACKEND=vulkan-native '<player-dir>/KhaozEngine.Showcase.exe' --profile hardware --provider cpp-vulkan --engine-commit '<commit>' --native-package '<nativePackage>' --package-sha256 '<packageSha256>' --manifest-sha256 '<manifestSha256>' --player-sha256 '<playerSha256>'
+KE_WINDOW_PROVIDER=native KE_GRAPHICS_BACKEND=vulkan-native '<player-dir>/KhaozEngine.Showcase.exe' --profile hardware --provider cpp-vulkan --engine-commit '<commit>' --native-package '<nativePackage>' --package-sha256 '<packageSha256>' --manifest-sha256 '<manifestSha256>' --player-sha256 '<playerSha256>'
 ```
 
 Leave `KE_MAX_FRAMES`, `KE_SHOWCASE_ROOM`, `KE_RUNTIME_IMAGE_CODEC` and driver overrides unset.
@@ -1360,10 +1395,14 @@ between checks.
 3. Cycle F10 three times, capturing 1280 by 720, 1600 by 900 and 1024 by 640.
 4. Toggle F7 off and on, capturing both.
 5. Cycle F9 through borderless fullscreen, exclusive fullscreen and windowed, capturing each.
-6. Close normally. Inspect all twelve images and record `pass` or `fail` in the receipt's
-   `ownerVerdict` field. The hosted run always leaves it `pending`.
+   In both fullscreen modes, look at the screen itself. If any part of the taskbar shows, the run
+   is a `fail`. The images and the receipt cannot show it.
+6. Close normally. After the last F9 the title bar can be above the screen. Then close with Alt+F4.
+   That alone does not fail the run. Inspect all twelve images and record `pass` or `fail` in the
+   receipt's `ownerVerdict` field. The hosted run always leaves it `pending`.
 
-The receipt and images are under `checks/<launch>/` beside the executable. The receipt records
+The receipt and images are under `checks/<launch>/` beside the executable. Each run gets its own
+launch directory, and `windowHost` in its `showcase.json` says which host it is. The receipt records
 Windows build, .NET runtime, player path and file hashes, feed, archive and loaded module
 identities, adapter and driver, capabilities, graphics and present queues, and supported and
 selected present modes. Each requested action is paired with its observed state, window coordinates,
@@ -1375,17 +1414,25 @@ in normal window state and cover the monitor rectangle measured before F9. Unkno
 geometry fails the check. The checker also requires the maximized window state, restored dimensions,
 clean close, zero errors and a passing owner verdict.
 
+`state` and `border` come from the window, not from the requested mode. On Silk they are Silk's own
+answers. On SDL the fullscreen state is SDL's, the maximized state is `IsZoomed`, and the border is
+`Hidden` when the client area fills the whole window. The monitor on SDL is the one that holds the
+window. Silk names a monitor only in fullscreen. A windowed run there uses the primary monitor, which is
+where `AppWindow` opens the borderless window.
+
 Each image must have its own file and a plain filename in the receipt. Two distinct files may
 show identical pixels. The checker decodes the recorder's PNGs directly and uses the verified
 player's native image decoder for JPEGs. It checks the actual dimensions, color variation and
 encoded and decoded hashes. Run the checker with x64 Python on Windows from the matching checkout
-using the original player directory, receipt path and independent handoff digest.
+using the original player directory, receipt path and independent handoff digest. Pass `--host silk`
+or `--host sdl` for the run being checked. The checker refuses a receipt with no host with
+`WINDOW_HOST`, as it does one from the other host. The wrong route gives `WINDOW_ROUTE`.
 
 ```bash
-python -B scripts/run-packed-gpu-showcase.py check --player '<player-dir>' --receipt '<receipt-path>' --player-sha256 '<playerSha256>'
+python -B scripts/run-packed-gpu-showcase.py check --host silk --player '<player-dir>' --receipt '<receipt-path>' --player-sha256 '<playerSha256>'
 ```
 
-The hosted Showcase must request and observe `Sync` and show the synchronization feature
+Each hosted Showcase run must request and observe `Sync` and show the synchronization feature
 on the actual Vulkan instance. Windows validates the capture and records the SHA-256 of
 the entire raw receipt. Local replay verifies both modes and the same world, swapchain
 and presentation outcomes, then checks the digest without loading a Windows decoder.
@@ -1463,8 +1510,9 @@ The index has this shape, with one observation shown.
 ```
 
 Include `cpp-retina-resize`, `cpp-in-flight-close`, `managed-retina-resize` and
-`managed-in-flight-close`. The index does not vouch for the code that ran. The collector compares
-each receipt's `assemblies` with the gate's commit and keeps them in the row. It refuses an absent
+`managed-in-flight-close` from the Silk window host. A receipt from the SDL host gives `WINDOW_HOST`,
+because those captures form a [separate set](#metal-physical-cocoa-checks). The index does not
+vouch for the code that ran. The collector compares each receipt's `assemblies` with the gate's commit and keeps them in the row. It refuses an absent
 or malformed record with `MANAGED_RECORD`, so a receipt from an older smoke or from a build marked
 `.unqualified` is refused. A record without the smoke or the Gpu, Gpu.Metal, Windowing or
 Native assembly gives `MANAGED_MISSING`. An assembly from another commit gives `MANAGED_SOURCE`, even
@@ -1489,6 +1537,7 @@ through retirement. ID zero is valid and a reopened window starts a new sequence
 
 Optional Vulkan physical smoke keys combine the provider,
 RID and window kind, for example `cpp-win-x64-Win32` or `managed-linux-arm64-Wayland`.
+They come from the Silk window host as well. The other host gives `WINDOW_HOST`.
 Keep physical monitor and DPI observations separate from the hosted profiles. If the source,
 package or loaded native image changes, repeat the named observation against the final bytes.
 Never upload this index or the physical receipts.

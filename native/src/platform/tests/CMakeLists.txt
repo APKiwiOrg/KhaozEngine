@@ -61,10 +61,10 @@ add_executable(khaoz_native_sdl_dependency_probe sdl_dependency_probe.c)
 target_link_libraries(khaoz_native_sdl_dependency_probe PRIVATE SDL3::SDL3-static khaoz_native_warnings)
 
 # Replay the shipping objects with one SDL instance shared by the ABI and fixture entry points.
-set_source_files_properties(fullscreen_replay_driver.c PROPERTIES
+set_source_files_properties(fullscreen_replay_driver.c restore_replay_driver.c PROPERTIES
     COMPILE_DEFINITIONS "SDL_dynapi_h_;SDL_DYNAMIC_API=0;SDL_DECLSPEC=")
 foreach(fixture IN ITEMS khaoz_native_platform_fixture khaoz_native_platform_partial_fixture)
-    add_library(${fixture} SHARED managed_platform_fixture.cpp fullscreen_replay_driver.c)
+    add_library(${fixture} SHARED managed_platform_fixture.cpp fullscreen_replay_driver.c restore_replay_driver.c)
     target_link_libraries(${fixture} PRIVATE khaoz_native_objects SDL3::SDL3-static khaoz_native_warnings)
     target_include_directories(${fixture} PRIVATE "${PROJECT_SOURCE_DIR}/src")
     target_include_directories(${fixture} SYSTEM PRIVATE

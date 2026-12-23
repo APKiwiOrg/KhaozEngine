@@ -661,6 +661,8 @@ Paired parity uses one candidate device and two instances of the same scene in o
 managed run writes a frame packet for comparison and the native run returns its digest from prepare.
 A frame's first view must match digests before native recording. A later view captures its packet
 when drawn, so its digests are compared after the draw and before the full-resolution RGBA8 comparison.
+Every native frame also compares the published frame statistics, shadow workload and point shadow layout,
+and the environment cases compare the key, ambient, fill and horizon colors that atmosphere writes to `Post`.
 The packed-image cases compare native prepare output against the managed renderer's actual uploads.
 The harness also compares two managed captures on the same device to verify both readbacks and the pixel bar. The
 initial bar is 2/255 per channel with at most 0.1% of pixels above 1/255. Failures of the pixel bar

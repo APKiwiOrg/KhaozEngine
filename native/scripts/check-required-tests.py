@@ -427,6 +427,7 @@ REQUIRED = {
             'PipelineCacheReplacesAFileFromElsewhere(defect: "corrupt")',
             'PipelineCacheReplacesAFileFromElsewhere(defect: "foreign")',
             "PipelineCacheTurnedOffOpensNoFile",
+            "PipelineCacheOfAWindowIsWrittenOnlyOnceItsWorkFinished",
             "ContextPreparesTheWin32PairOutsideTheCreationGate",
             "ResourceSetCreatesGraphicsDescriptors",
             'GraphicsLayoutAdmitsWritableDescriptors(kind: StructuredBufferReadWrite)',

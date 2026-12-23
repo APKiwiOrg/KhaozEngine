@@ -1,10 +1,12 @@
 using System;
 using System.Buffers.Binary;
 using System.IO;
+using System.Threading.Tasks;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
+using KhaozEngine.Native.Interop;
 using KhaozEngine.Tests.Native;
 using Xunit;
 
@@ -69,6 +71,36 @@ public sealed partial class CandidateTests
         using var device = Assert.IsType<CppGpuDevice>(Open());
         BuildPipeline(device, compute: true);
         Assert.Null(device.PipelineCache);
+    }
+
+    [NativeFact]
+    [Trait("VulkanFixture", "Window")]
+    public Task PipelineCacheOfAWindowIsWrittenOnlyOnceItsWorkFinished()
+        => RunWindowFrameFixture("window-pipeline-cache-fixture");
+
+    static int VerifyWindowPipelineCache()
+    {
+        using var cache = new PipelineCacheFolder();
+        VerifyWindowFrameFixture(WindowFrameFixture.HeldAcquire, device =>
+        {
+            SubmitWithSeededCache(device);
+            VerifyWindowCloseRetry(Assert.IsType<CppGpuWindowDevice>(device), NativeLibraryGate.Require(), heldAcquire: true);
+        });
+        Assert.Empty(Directory.GetFiles(cache.Path));
+
+        VerifyWindowFrameFixture(WindowFrameFixture.Rendering, SubmitWithSeededCache);
+        Assert.Equal("window frame driver"u8, File.ReadAllBytes(cache.File).AsSpan(VulkanPipelineCacheFile.HeaderLength));
+        return 0;
+    }
+
+    static unsafe void SubmitWithSeededCache(IGpuDevice device)
+    {
+        byte seed = 1;
+        khaoz_gpu_refusal refusal;
+        ulong handle = Assert.IsType<CppGpuWindowDevice>(device).Handle;
+        Assert.Equal(0, KhaozNative.khaoz_gpu_device_seed_pipeline_cache(handle, &seed, sizeof(byte), &refusal));
+        using var writer = RecordClear(device, Assert.IsAssignableFrom<IGpuFramebuffer>(device.SwapchainFramebuffer));
+        device.Submit(writer);
     }
 
     [NativeFact]

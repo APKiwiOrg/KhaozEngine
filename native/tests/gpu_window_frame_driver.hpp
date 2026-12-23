@@ -558,6 +558,37 @@ struct frame_driver {
         return active->held_present != VK_NULL_HANDLE ? VK_TIMEOUT : window_driver::wait_idle(device);
     }
 
+    static std::vector<uint8_t> pipeline_cache_data() {
+        VkPhysicalDeviceProperties adapter{};
+        window_driver::properties(window_driver::second(), &adapter);
+        VkPipelineCacheHeaderVersionOne header{
+            sizeof(header), VK_PIPELINE_CACHE_HEADER_VERSION_ONE, adapter.vendorID, adapter.deviceID, {}};
+        std::ranges::copy(adapter.pipelineCacheUUID, header.pipelineCacheUUID);
+        std::vector<uint8_t> data(sizeof(header));
+        std::memcpy(data.data(), &header, sizeof(header));
+        constexpr std::string_view pipelines{"window frame driver"};
+        data.insert(data.end(), pipelines.begin(), pipelines.end());
+        return data;
+    }
+
+    static VKAPI_ATTR VkResult VKAPI_CALL create_pipeline_cache(VkDevice, const VkPipelineCacheCreateInfo*,
+                                                                const VkAllocationCallbacks*, VkPipelineCache* out) {
+        *out = window_token<VkPipelineCache>(960);
+        return VK_SUCCESS;
+    }
+
+    static VKAPI_ATTR void VKAPI_CALL destroy_pipeline_cache(VkDevice, VkPipelineCache, const VkAllocationCallbacks*) {}
+
+    static VKAPI_ATTR VkResult VKAPI_CALL read_pipeline_cache(VkDevice, VkPipelineCache, size_t* size, void* out) {
+        const auto data = pipeline_cache_data();
+        if (out != nullptr && *size < data.size())
+            return VK_INCOMPLETE;
+        *size = data.size();
+        if (out != nullptr)
+            std::ranges::copy(data, static_cast<uint8_t*>(out));
+        return VK_SUCCESS;
+    }
+
     static VKAPI_ATTR VkResult VKAPI_CALL create_query_pool(VkDevice, const VkQueryPoolCreateInfo*,
                                                             const VkAllocationCallbacks*, VkQueryPool* pool) {
         *pool = window_token<VkQueryPool>(800);
@@ -574,6 +605,9 @@ struct frame_driver {
         static const std::pair<std::string_view, PFN_vkVoidFunction> commands[]{
             {"vkDeviceWaitIdle", window_driver::command(device_idle)},
             {"vkQueueWaitIdle", window_driver::command(queue_idle)},
+            {"vkCreatePipelineCache", window_driver::command(create_pipeline_cache)},
+            {"vkDestroyPipelineCache", window_driver::command(destroy_pipeline_cache)},
+            {"vkGetPipelineCacheData", window_driver::command(read_pipeline_cache)},
             {"vkCreateQueryPool", window_driver::command(create_query_pool)},
             {"vkDestroyQueryPool", window_driver::command(destroy_query_pool)},
             {"vkCmdResetQueryPool", window_driver::command(reset_queries)},

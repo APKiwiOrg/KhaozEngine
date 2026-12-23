@@ -100,11 +100,13 @@ the cursor restore SDL emits during an explicit release. Pointer modifiers are s
 posts each event. Mouse coordinates use window points, with event-time scales for
 conversion to framebuffer pixels. Captured movement carries relative deltas while the pointer
 position stays anchored.
-The platform turns SDL's mouse events for touches off and makes its own from the finger events. SDL sends the release
-to the window under the mouse, so it would be lost when the mouse leaves during a touch. The tracked finger belongs to
-its window and is forgotten on a lift, a cancel, a focus loss and an input reset. Mouse motion is ignored until then,
-unless the pointer is captured, because enter and leave events that come with a touch look like it. Fingers that SDL
-reports for a mouse, a trackpad or a pen are ignored, because those already give pointer events.
+The platform makes the pointer of a touch from the finger events and ignores the mouse events that SDL makes
+from it. SDL sends their release to the window under the mouse, so it would be lost when the mouse leaves
+during a touch. SDL's translation stays on all the same, because it moves SDL's own mouse place to the
+finger. The next real mouse event takes its delta, and a click without a move its place, from there. The
+tracked finger belongs to its window and is forgotten on a lift, a cancel, a focus loss and an input reset.
+Its last place is kept during capture too, so motion after a capture starts from the finger. Fingers that
+SDL reports for a mouse, a trackpad or a pen are ignored, because those already give pointer events.
 Two-axis wheel records are independent of native gesture samples. Cocoa and Win32 hooks run on the UI owner
 thread and enqueue window-scoped gesture records in SDL event order. Wheel records identify whether they need
 a fallback gesture sample. Cocoa preserves precise scrolling, phase, momentum and magnification, while Win32

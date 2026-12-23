@@ -12,7 +12,6 @@
 #include <mutex>
 #include <optional>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 namespace khaoz::platform {
@@ -77,6 +76,12 @@ class Window {
                       const std::vector<khaoz_platform_gamepad>& gamepads, uint64_t new_id);
 
   private:
+    struct Finger {
+        SDL_TouchID touch;
+        SDL_FingerID id;
+        SDL_FPoint place;
+    };
+
     EventBuffer pending_;
     RetainedBatch retained_;
     int logical_width_{};
@@ -86,7 +91,7 @@ class Window {
     float pointer_x_{};
     float pointer_y_{};
     bool pointer_valid_{};
-    std::optional<std::pair<SDL_TouchID, SDL_FingerID>> finger_;
+    std::optional<Finger> finger_;
     bool captured_{};
     bool overrun_{};
     bool close_requested_{};

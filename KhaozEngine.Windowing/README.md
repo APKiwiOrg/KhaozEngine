@@ -623,10 +623,10 @@ phase, momentum and magnification. The Win32 hook preserves wheel message anchor
 Control-wheel gestures. Each hook follows its own window and leaves regular OS processing in place. The SDL
 wheel record supplies the gesture sample when there is no hook, including on X11 and Wayland. Inspect
 `NativeGestureFailure.Stage` when a Cocoa or Win32 hook fails to attach or detach.
-On a touch screen the first finger on a window is the cursor and the left mouse button, and the mouse does not move the
-cursor until it lifts. Further fingers do nothing, and `InputState.Touches` stays empty. The button is released when the
-finger lifts, the system cancels the touch or the window loses the focus. While the pointer is captured a touch still
-presses the button, but it moves nothing.
+On a touch screen the first finger on a window is the cursor and the left mouse button. Further fingers do nothing until
+it lifts, and `InputState.Touches` stays empty. The button is released when the finger lifts, the system cancels the
+touch or the window loses the focus. While the pointer is captured a touch still presses the button, but it moves
+nothing.
 Gamepad edges follow the connected controller instance. A refused input batch exposes no gamepad
 sample. Rumble is a no-op.
 

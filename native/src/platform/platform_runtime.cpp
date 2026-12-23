@@ -132,9 +132,8 @@ khaoz_status Runtime::create(const khaoz_platform_window_settings& settings, kha
             return sdl_failure(result);
         if (!SDL_SetHintWithPriority(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1", SDL_HINT_OVERRIDE))
             return sdl_failure(result);
-        // The mouse events SDL makes from a touch lose the release when the mouse leaves, so the host reads the
-        // fingers.
-        if (!SDL_SetHintWithPriority(SDL_HINT_TOUCH_MOUSE_EVENTS, "0", SDL_HINT_OVERRIDE))
+        // The host reads the fingers, but SDL's own mouse has to follow them, or the next mouse event is off.
+        if (!SDL_SetHintWithPriority(SDL_HINT_TOUCH_MOUSE_EVENTS, "1", SDL_HINT_OVERRIDE))
             return sdl_failure(result);
 #ifdef __linux__
         prefer_a_framed_video_driver();

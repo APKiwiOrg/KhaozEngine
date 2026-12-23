@@ -1,6 +1,7 @@
 #include "platform_state.hpp"
 
 #include <algorithm>
+#include <utility>
 
 namespace khaoz::platform {
 namespace {
@@ -167,24 +168,25 @@ void Window::touch(const SDL_TouchFingerEvent& event, uint32_t event_modifiers) 
     // SDL can report a mouse, a trackpad or a pen as fingers too, next to the pointer events they already give.
     if (event.touchID == SDL_MOUSE_TOUCHID || event.touchID == SDL_PEN_TOUCHID)
         return;
-    const std::pair finger{event.touchID, event.fingerID};
     const bool down = event.type == SDL_EVENT_FINGER_DOWN;
     const bool moved = event.type == SDL_EVENT_FINGER_MOTION;
-    if (down ? finger_.has_value() : finger_ != finger)
+    const SDL_FPoint place{touch_place(event.x, logical_width_), touch_place(event.y, logical_height_)};
+    if (down) {
+        if (finger_)
+            return;
+        finger_ = Finger{event.touchID, event.fingerID, place};
+    } else if (!finger_ || finger_->touch != event.touchID || finger_->id != event.fingerID) {
         return;
-    if (down)
-        finger_ = finger;
-    else if (!moved)
+    }
+    const auto previous = std::exchange(finger_->place, place);
+    if (!down && !moved)
         finger_.reset();
 
-    const SDL_FPoint previous{pointer_x_, pointer_y_};
-    place_pointer({touch_place(event.x, logical_width_), touch_place(event.y, logical_height_)});
+    place_pointer(place);
     if (!captured_ && (down || moved)) {
         auto motion = pointer_event(KHAOZ_PLATFORM_EVENT_MOUSE_MOVE, event_modifiers);
-        if (moved) {
-            motion.dx = pointer_x_ - previous.x;
-            motion.dy = pointer_y_ - previous.y;
-        }
+        motion.dx = place.x - previous.x;
+        motion.dy = place.y - previous.y;
         enqueue(motion);
     }
     if (!moved)
@@ -273,8 +275,7 @@ void Window::route(const SDL_Event& event, uint32_t event_modifiers) {
         break;
     }
     case SDL_EVENT_MOUSE_MOTION: {
-        // Enter and leave events that the system makes from a touch arrive as motion of the mouse.
-        if (finger_ && !captured_)
+        if (event.motion.which == SDL_TOUCH_MOUSEID)
             break;
         place_pointer({event.motion.x, event.motion.y});
         auto motion = pointer_event(KHAOZ_PLATFORM_EVENT_MOUSE_MOVE, event_modifiers);
@@ -285,7 +286,8 @@ void Window::route(const SDL_Event& event, uint32_t event_modifiers) {
     }
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
     case SDL_EVENT_MOUSE_BUTTON_UP: {
-        if (event.button.button < SDL_BUTTON_LEFT || event.button.button > SDL_BUTTON_X2)
+        if (event.button.which == SDL_TOUCH_MOUSEID || event.button.button < SDL_BUTTON_LEFT ||
+            event.button.button > SDL_BUTTON_X2)
             break;
         place_pointer({event.button.x, event.button.y});
         press(static_cast<uint32_t>(event.button.button - SDL_BUTTON_LEFT), event.type == SDL_EVENT_MOUSE_BUTTON_DOWN,
@@ -299,6 +301,8 @@ void Window::route(const SDL_Event& event, uint32_t event_modifiers) {
         touch(event.tfinger, event_modifiers);
         break;
     case SDL_EVENT_MOUSE_WHEEL: {
+        if (event.wheel.which == SDL_TOUCH_MOUSEID)
+            break;
         auto wheel = pointer_event(KHAOZ_PLATFORM_EVENT_WHEEL, event_modifiers);
         wheel.code = gestures.installed() ? KHAOZ_PLATFORM_WHEEL_NATIVE_GESTURE : KHAOZ_PLATFORM_WHEEL_FALLBACK_GESTURE;
         // SDL deltas already follow the OS scroll direction, and FLIPPED only reports that they oppose the device.

@@ -1178,7 +1178,8 @@ typedef struct khaoz_tiles_path_requirements {
 } khaoz_tiles_path_requirements;
 
 /* Scratch that the caller owns and lends to one call at a time. Active and used are zero before the first search. */
-/* Each completed search writes them, and khaoz_tiles_read_path needs them and the arrays unchanged. */
+/* Each completed search writes them, and khaoz_tiles_read_path needs them and the arrays unchanged. The reserved */
+/* word of active has to be zero for both calls. */
 typedef struct khaoz_tiles_path_workspace {
     uint32_t byte_size;
     uint32_t abi_version;
@@ -1454,9 +1455,10 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_can_step(khaoz_worldstore_token le
                                                        uint8_t* result, khaoz_tiles_product_outcome* outcome,
                                                        khaoz_tiles_refusal* refusal);
 
-/* Searches a square window around the start on one flag map lease. A bad radius, window or size leaves an outcome. */
-/* Short scratch reports all four required counts. Both leave the workspace and its arrays as they were, as a refusal */
-/* does. A completed search has a new id, which makes every earlier result of the workspace stale. */
+/* Searches a square window around the start on one flag map lease. A bad radius, window or size leaves an outcome, */
+/* and a bad radius or window does so before any goal is read. Short scratch reports all four required counts. Both */
+/* leave the workspace and its arrays as they were, as a refusal does. A completed search has a new id, which makes */
+/* every earlier result of the workspace stale. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_find_path(
     khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_path_request* request,
     khaoz_tiles_path_workspace* workspace, khaoz_tiles_path_requirements* required, khaoz_tiles_path_result* result,

@@ -118,13 +118,13 @@ public static class TilePathfinder
         return Rebuild(window, endIndex, reached: true, start, plane);
     }
 
-    static void RequireRadius(int maxRadius)
+    internal static void RequireRadius(int maxRadius)
     {
         if (maxRadius < 1 || maxRadius > MaxSearchRadius)
             throw new ArgumentOutOfRangeException(nameof(maxRadius), maxRadius, $"maxRadius must be 1..{MaxSearchRadius}");
     }
 
-    static void RequireRepresentableWindow(TileCoord start, int maxRadius)
+    internal static void RequireRepresentableWindow(TileCoord start, int maxRadius)
     {
         long x0 = (long)start.X - maxRadius, z0 = (long)start.Z - maxRadius;
         long x1 = (long)start.X + maxRadius + 1, z1 = (long)start.Z + maxRadius + 1;

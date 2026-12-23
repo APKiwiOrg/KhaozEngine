@@ -148,8 +148,10 @@ public sealed class TilePathBridgeTests
             {
                 failure = TileOutcomeRows.Failure(error);
             }
-            int cells = scratch.Capacity, goals = scratch.Native!.GoalCells.Length;
-            Assert.Equal((cells, cells), (scratch.Parent.Length, scratch.Native.Queue.Length));
+            // A search that never got past its window has no workspace.
+            var workspace = scratch.Native ?? new();
+            int cells = scratch.Capacity, goals = workspace.GoalCells.Length;
+            Assert.Equal((cells, cells), (scratch.Parent.Length, workspace.Queue.Length));
             if (failure is null) return Sizes((uint)(counted && cells != 0 ? (2 * LargestRadius + 1) * (2 * LargestRadius + 1) : cells), (uint)goals);
             Assert.Equal((0, 0), (cells, goals));
             return failure;
@@ -182,6 +184,16 @@ public sealed class TilePathBridgeTests
                 Assert.Equal(parameter, Assert.Throws<ArgumentOutOfRangeException>(() => Native(map, refused, scratch, out _)).ParamName);
                 AssertHeld();
             }
+        }
+        // A bad window throws the exception of the managed search, before the goals are copied and the arrays are pinned.
+        var many = Walk with { Ordered = true, Goals = new TileCoord[100_000] };
+        foreach (var refused in (Query[])[many with { Radius = 0 }, many with { Start = Start with { X = int.MaxValue } }])
+        {
+            object? value = Assert.Throws<ArgumentOutOfRangeException>(() => refused.Live(map, new(), out _)).ActualValue;
+            long allocated = AllocationMeasurement.Measure("a refused search of 100,000 goals", () =>
+                Assert.Equal(value, Assert.Throws<ArgumentOutOfRangeException>(() => Native(map, refused, scratch, out _)).ActualValue));
+            Assert.True(allocated < many.Goals.Length, $"allocated {allocated} bytes, less than one for each goal expected");
+            AssertHeld();
         }
         foreach (TileCoord[] goals in (TileCoord[][])[[], [Goal, Goal]])
             Assert.Equal("goals", Assert.Throws<ArgumentException>(() => Native(map, Walk with { Goals = goals }, scratch, out _)).ParamName);

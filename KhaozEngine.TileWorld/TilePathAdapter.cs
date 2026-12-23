@@ -27,6 +27,8 @@ internal static unsafe class TilePathAdapter
     {
         if (!multi && goals.Length != 1) throw new ArgumentException("A single search takes one goal.", nameof(goals));
         ulong lease = map.Borrow(out var context);
+        TilePathfinder.RequireRadius(radius);
+        TilePathfinder.RequireRepresentableWindow(start, radius);
         khaoz_tiles_tile_coord[] list = multi ? new khaoz_tiles_tile_coord[goals.Length] : [];
         for (int i = 0; i < list.Length; i++) list[i] = TileMapRead.Coord(goals[i]);
         var request = new khaoz_tiles_path_request

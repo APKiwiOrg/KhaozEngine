@@ -30,16 +30,6 @@ bool fits_window(plane_tile start, std::int32_t radius) noexcept {
     return fits(start.x) && fits(start.z);
 }
 
-bool check_window(const path_request& request, product_outcome& outcome) noexcept {
-    if (request.radius < 1 || request.radius > max_search_radius)
-        fail_argument(outcome, KHAOZ_TILES_PARAMETER_MAX_RADIUS);
-    else if (!fits_window(without_plane(request.start), request.radius))
-        fail_argument(outcome, KHAOZ_TILES_PARAMETER_START);
-    else
-        return true;
-    return false;
-}
-
 /// The cells of a window count by Z, then X.
 std::int32_t cell_of(const path_record& window, plane_tile tile) noexcept {
     const auto x = std::int64_t{tile.x} - window.origin.x, z = std::int64_t{tile.z} - window.origin.z;
@@ -202,6 +192,16 @@ std::uint64_t search_ids::take() noexcept {
     while (id != 0 && !next_.compare_exchange_weak(id, id + 1, std::memory_order_relaxed)) {
     }
     return id;
+}
+
+bool check_window(const path_request& request, product_outcome& outcome) noexcept {
+    if (request.radius < 1 || request.radius > max_search_radius)
+        fail_argument(outcome, KHAOZ_TILES_PARAMETER_MAX_RADIUS);
+    else if (!fits_window(without_plane(request.start), request.radius))
+        fail_argument(outcome, KHAOZ_TILES_PARAMETER_START);
+    else
+        return true;
+    return false;
 }
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): Keeps the window before the goals, as in path_requirements.

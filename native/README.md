@@ -2926,10 +2926,11 @@ the walk needs them and the arrays as that search left them. It needs no lease.
   included. Only its input records and the goal list can share storage with each other. An overlap returns
   `KHAOZ_ERROR_INVALID_ARGUMENT`, leaves the shared bytes alone and clears the other output records. A request or a
   workspace of another size names no arrays, so what it may point at is not compared.
-- A search then checks the context and its lease, the two descriptors and last the rules above. A search that opens no
-  window still needs an admitted context.
+- A search then checks the context and its lease, the two descriptors and last the rules above. The radius and the window
+  come before it reads or copies a goal. A search that opens no window still needs an admitted context.
 - A single search has a goal and no list, and an ordered one has a list and a zero goal. Anything else, an unknown mode
-  or a nonzero reserved byte returns `KHAOZ_ERROR_INVALID_ARGUMENT`.
+  or a nonzero reserved byte returns `KHAOZ_ERROR_INVALID_ARGUMENT`. The reserved word in the active record of the
+  workspace counts too, for a search as for a read.
 - An outcome, a refusal and short scratch leave the workspace and its arrays as they were, so the last walk can still be
   read.
 - `khaoz_tiles_read_path` checks the chain before it looks at the capacity of the output, so a required count always

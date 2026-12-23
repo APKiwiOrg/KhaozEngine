@@ -203,8 +203,10 @@ that refusal can raise `Capacity`.
 - The scratch keeps the record of its last completed native search. Each one gets a new id, also one without a window.
   The walk that the record names ends with the next completed native search, or with the next one that opens a window,
   native or managed.
-- A bad radius, window or size throws the exception of the managed search with the same parameter name. The map has to
-  be borrowed for every search, also for one that opens no window.
+- The adapter checks the radius and the window with the two checks of the managed search, after the borrow and before it
+  allocates or pins anything, so both searches throw the same exception. A bad size comes back from the native search and
+  throws the exception with the same parameter name. The map has to be borrowed for every search, also for one that opens
+  no window.
 
 ### Clearance check comparison
 

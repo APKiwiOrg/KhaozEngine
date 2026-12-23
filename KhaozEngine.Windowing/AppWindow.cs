@@ -183,6 +183,7 @@ namespace KhaozEngine.Windowing
             if (width <= 0 || height <= 0) return;
             if (UsesNativeWindow) RefreshNativeFullscreen();
             _windowedSize = new Vector2D<int>(width, height);
+            _nativeFollowsSize = false;
             if (UsesNativeWindow && _windowMode == WindowMode.ExclusiveFullscreen)
                 _nativeRestoreSizeOnExit = true;
             if (_windowMode == WindowMode.Windowed)
@@ -201,6 +202,7 @@ namespace KhaozEngine.Windowing
         {
             if (UsesNativeWindow) RefreshNativeFullscreen();
             _windowedPos = new Vector2D<int>(x, y);
+            _nativeFollowsPosition = false;
             if (UsesNativeWindow && _windowMode == WindowMode.ExclusiveFullscreen)
                 _nativeRestorePositionOnExit = true;
             if (_windowMode == WindowMode.Windowed) SetWindowPosition(x, y, rememberIfInterrupted: true);
@@ -221,8 +223,11 @@ namespace KhaozEngine.Windowing
             IReadOnlyList<MonitorInfo> monitors = Monitors;
             if (index < 0 || index >= monitors.Count) return;
             MonitorInfo m = monitors[index];
-            // Wayland cannot place a window, so a windowed one stays maximized there.
-            if (UsesNativeWindow && _nativeWindowKind != GpuWindowKind.Wayland) RestoreMaximizedNativeWindow();
+            if (UsesNativeWindow)
+            {
+                MoveNativeToMonitor(m);
+                return;
+            }
             var (x, y) = WindowPlacement.CenterOn(m, WindowWidth, WindowHeight);
             if (_windowMode == WindowMode.BorderlessFullscreen)
             {
@@ -305,7 +310,7 @@ namespace KhaozEngine.Windowing
                 ApplyNativeMode(mode);
                 return;
             }
-            WindowModePlan plan = ComputeWindowModePlan(mode);
+            WindowModePlan plan = ComputeWindowModePlan(mode, CurrentMonitorBounds());
             if (mode == WindowMode.ExclusiveFullscreen)
                 SilkWindow.Monitor ??= Monitor.GetMainMonitor(_window);
 
@@ -313,24 +318,16 @@ namespace KhaozEngine.Windowing
             _windowMode = mode;
         }
 
-        WindowModePlan ComputeWindowModePlan(WindowMode mode)
-        {
-            var (mx, my, mw, mh) = CurrentMonitorBounds();
-            return WindowModePlanner.Compute(mode, mx, my, mw, mh,
+        WindowModePlan ComputeWindowModePlan(WindowMode mode, (int X, int Y, int W, int H) monitor) =>
+            WindowModePlanner.Compute(mode, monitor.X, monitor.Y, monitor.W, monitor.H,
                 _windowedSize.X, _windowedSize.Y,
                 _windowedPos.HasValue, _windowedPos?.X ?? 0, _windowedPos?.Y ?? 0);
-        }
 
         /// <summary>Write a <see cref="WindowModePlan"/> onto the Silk window: border, then state (enter/leave
         /// fullscreen), then the size / position the plan gates. Shared by <see cref="ApplyWindowMode"/> and
         /// <see cref="MoveToMonitor"/> (which computes a borderless plan for a specific monitor's bounds).</summary>
         void RealizePlan(WindowModePlan plan)
         {
-            if (UsesNativeWindow)
-            {
-                RealizeNativePlan(plan);
-                return;
-            }
             SilkWindow.WindowBorder = plan.Border == WindowBorderTarget.Hidden ? WindowBorder.Hidden : WindowBorder.Resizable;
             SilkWindow.WindowState = plan.State == WindowStateTarget.Fullscreen ? WindowState.Fullscreen : WindowState.Normal;
             if (plan.SetSize) SetWindowSize(plan.Width, plan.Height);

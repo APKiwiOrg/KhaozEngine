@@ -106,7 +106,10 @@ internal static class PlatformReplayProcess
             case "startup-missing-metrics-export": AppWindowDisposalTests.ReplayMissingMetricsExport(); break;
             case "startup-provider-missing-export": AppWindowDisposalTests.ReplayProviderMissingExport(); break;
             case "qualification-handles": QualificationStartupTests.VerifyOffscreenHandleRefusal(); break;
-            default: throw new ArgumentOutOfRangeException(nameof(scenario));
+            default:
+                if (!scenario.StartsWith("state-", StringComparison.Ordinal)) throw new ArgumentOutOfRangeException(nameof(scenario));
+                AppWindowDisposalTests.ReplayStateRequest(scenario);
+                break;
         }
         return 0;
     }

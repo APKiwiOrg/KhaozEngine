@@ -526,7 +526,9 @@ Assigning windowed or borderless mode, or calling `MoveToMonitor`, first restore
 SDL ignores a size or position requested while a window is maximized. Borderless then covers the whole
 monitor, and windowed returns at the remembered size. On Wayland a windowed `MoveToMonitor` leaves the window
 maximized, because only the compositor can move it. On this host `Resize` and `MoveTo` on a maximized window, and a
-change to windowed or borderless on a minimized one, do not take effect yet.
+change to windowed or borderless on a minimized one, do not take effect yet. If a window leaves fullscreen by
+itself, or fullscreen is refused, while it is maximized, windowed mode still returns to its size from before it was
+maximized.
 SDL synchronizes visible fullscreen requests and settles a hidden request in `Show()`. When the compositor
 or window manager stops responding, the engine waits as SDL does. If SDL declines entry, the previous
 mode and border apply and SDL releases the requested display mode. If synchronization fails, the window

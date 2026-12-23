@@ -104,7 +104,7 @@ public sealed partial class AppWindow
     void FinishNativeExit(WindowMode mode)
     {
         _windowMode = mode;
-        RealizeNativePlan(ComputeWindowModePlan(mode));
+        RealizeNativeMode(mode, CurrentMonitorBounds());
     }
 
     void RefreshNativeFullscreen()
@@ -163,15 +163,12 @@ public sealed partial class AppWindow
         ulong interval = _nativeFullscreenInterval;
         SetNativeWindowBorder(true);
         if (interval != _nativeFullscreenInterval) return;
-        var bounds = _nativeMetrics.bounds;
-        if (_nativeRestoreSizeOnExit) SetWindowSize(_windowedSize.X, _windowedSize.Y);
-        else if (bounds.width > 0 && bounds.height > 0)
-            _windowedSize = new Vector2D<int>(bounds.width, bounds.height);
-
-        if (interval != _nativeFullscreenInterval) return;
-        if (_nativeRestorePositionOnExit && _windowedPos is { } requested)
-            SetWindowPosition(requested.X, requested.Y);
-        else
-            _windowedPos = new Vector2D<int>(_nativeMetrics.bounds.x, _nativeMetrics.bounds.y);
+        Vector2D<int>? size = _nativeRestoreSizeOnExit ? _windowedSize : null;
+        var position = _nativeRestorePositionOnExit ? _windowedPos : null;
+        _nativeFollowsSize = size is null;
+        _nativeFollowsPosition = position is null;
+        if (size.HasValue || (position.HasValue && NativeWindowCanMove)) RestoreMaximizedNativeWindow();
+        if (size is { } kept && interval == _nativeFullscreenInterval) SetWindowSize(kept.X, kept.Y);
+        if (position is { } place && interval == _nativeFullscreenInterval) SetWindowPosition(place.X, place.Y);
     }
 }

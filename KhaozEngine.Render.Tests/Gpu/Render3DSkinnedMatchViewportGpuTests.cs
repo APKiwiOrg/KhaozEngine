@@ -29,7 +29,7 @@ namespace KhaozEngine.Tests.Gpu
 
         static (int top, int bot) RenderBoth(IGpuDevice gd, RenderScale scale, bool straightDownLight)
         {
-            using var preview = new Render3DPreview(gd, W, H);
+            using var preview = new SkinnedFixturePreview(gd, W, H);
             preview.Scene.Post.RenderScale = scale;
             if (straightDownLight) preview.Scene.Post.LightDirection = new Vector3(0.02f, -1f, 0.02f);
 
@@ -41,11 +41,11 @@ namespace KhaozEngine.Tests.Gpu
             Matrix4x4 top = Matrix4x4.CreateTranslation(0, 1.6f, 0);
             Matrix4x4 bottom = Matrix4x4.CreateTranslation(0, -1.6f, 0);
 
-            byte[] px = GpuReadback.ToRgba(gd, preview.Capture(s =>
+            byte[] px = preview.Capture(s =>
             {
                 s.Draw(box, top, Tint);                        // rigid, top
                 s.DrawSkinned(skin, tube.RestPose, bottom, Tint); // skinned, bottom
-            }).Handle, W, H);
+            });
             var r = Halves(px);
             preview.Scene.UnloadSkinnedMesh(skin);
             return r;
@@ -59,7 +59,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             using GpuDeviceContext ctx = GpuDeviceContext.CreateHeadless();
             IGpuDevice gd = ctx.GpuDevice;
-            using var preview = new Render3DPreview(gd, W, H);
+            using var preview = new SkinnedFixturePreview(gd, W, H);
             var tube = SkinnedMeshBuilder.BuildTube(0.5f, 4f, 8, 8, 6, Axis.Z);
             SkinnedMeshHandle h = preview.Scene.LoadSkinnedMesh(tube);
             preview.Scene.Camera.Frame(new Vector3(0, 0, 2f), new Vector3(4f, 4f, 5f));
@@ -69,7 +69,7 @@ namespace KhaozEngine.Tests.Gpu
             var reflect = Matrix4x4.CreateScale(-1f, 1f, 1f);
             for (int b = 0; b < reflected.Length; b++) reflected[b] = reflect * tube.RestPose[b];
 
-            byte[] px = GpuReadback.ToRgba(gd, preview.Capture(s => s.DrawSkinned(h, reflected, Matrix4x4.Identity, Tint)).Handle, W, H);
+            byte[] px = preview.Capture(s => s.DrawSkinned(h, reflected, Matrix4x4.Identity, Tint));
             int opaque = 0; for (int p = 0; p < px.Length / 4; p++) if (px[p * 4 + 3] > 200) opaque++;
             Assert.True(opaque > 100, $"a reflected (det -1) skinned pose should still rasterize under cull None, got {opaque}");
             preview.Scene.UnloadSkinnedMesh(h);

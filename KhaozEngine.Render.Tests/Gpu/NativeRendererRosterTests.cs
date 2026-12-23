@@ -119,23 +119,15 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
     [Trait("GpuCandidate", "Required")]
     [NativeRendererCandidateTheory]
     [InlineData(Feature.InteriorCut)]
-    [InlineData(Feature.Skinning)]
-    public void ADissolveStillRefusesWithACutOrOnASkin(NativeRendererFeature feature)
+    public void ADissolveStillRefusesWithACut(NativeRendererFeature feature)
     {
         MeshHandle box = default;
-        SkinnedMeshHandle skin = default;
-        var tube = SkinnedMeshBuilder.BuildTube(.22f, 1.5f, 6, 4, 3, Axis.Y);
         VerifyRefusal(64, 48, (scene, _) =>
         {
             box = scene.LoadMesh(MeshPrimitives.Box());
-            if (feature == Feature.Skinning) skin = scene.LoadSkinnedMesh(tube);
-            else SetInteriorCut(scene);
-        }, (scene, _) =>
-        {
-            scene.Draw(new RigidInstanceDraw(box, Matrix4x4.Identity) { Dissolve = .4f, CutInsideInteriors = true });
-            if (feature == Feature.Skinning)
-                scene.DrawSkinned(new SkinnedInstanceDraw(skin, Matrix4x4.Identity) { Dissolve = .4f }, tube.RestPose);
-        }, shadows: null, feature);
+            SetInteriorCut(scene);
+        }, (scene, _) => scene.Draw(new RigidInstanceDraw(box, Matrix4x4.Identity) { Dissolve = .4f, CutInsideInteriors = true }),
+            shadows: null, feature);
     }
 
     static void SetInteriorCut(Scene3D scene) => scene.InteriorCut = InteriorHeightFieldBuilder.Build([new InteriorVolume

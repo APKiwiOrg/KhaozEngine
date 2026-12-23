@@ -101,8 +101,10 @@ void packed_skins::pack(const frame_packet& packet, std::span<const point_shadow
     bones.clear();
     lights.clear();
     live_count = 0;
+    caster_count = 0;
     drawn_count = 0;
     culled_count = 0;
+    deforms_on_cpu = packet.skinning.cpu_skinning != 0;
     const auto count = skinned_row_count(packet.skins);
     if (count == 0)
         return;
@@ -122,6 +124,7 @@ void packed_skins::pack(const frame_packet& packet, std::span<const point_shadow
         ++live_count;
         const bool shadow_only = (row.flags & KHAOZ_RENDER_RIGID_SHADOW_ONLY) != 0;
         packed_skin skin{.mesh_key = row.mesh_key, .kind = cast_kind(row), .dissolving = dissolves(row)};
+        caster_count += static_cast<uint32_t>(skin.kind != shadow_cast_kind::none);
         skin.main_pass = !shadow_only && (row.flags & KHAOZ_RENDER_RIGID_MAIN_PASS_CULLED) == 0;
         drawn_count += static_cast<uint32_t>(skin.main_pass);
         culled_count += static_cast<uint32_t>(!shadow_only && !skin.main_pass);

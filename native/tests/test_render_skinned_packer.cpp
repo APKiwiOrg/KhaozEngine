@@ -221,28 +221,78 @@ TEST_SUITE("RenderSkinnedPacker") {
         }
     }
 
-    TEST_CASE("AFrameWithALiveSkinIsRefusedWhateverItsRowHoldsAndAStaleOneIsNot") {
+    TEST_CASE("OnlyALiveSkinThatWouldCastDeformOnTheCpuOrMoveIsRefused") {
+        enum class part : uint8_t { none, cascades, point_light, cpu, motion, maps, declared };
         struct refusal_case {
-            uint64_t mesh;
+            part extra;
             uint32_t flags;
-            uint32_t feature;
+            bool refused;
+            uint64_t mesh{live_mesh};
         };
+        constexpr uint32_t shadow_only = casts | KHAOZ_RENDER_RIGID_SHADOW_ONLY;
         constexpr std::array cases{
-            refusal_case{live_mesh, casts, KHAOZ_RENDER_FEATURE_SKINNING},
-            refusal_case{live_mesh, KHAOZ_RENDER_RIGID_MAIN_PASS_CULLED, KHAOZ_RENDER_FEATURE_SKINNING},
-            refusal_case{live_mesh, KHAOZ_RENDER_RIGID_SHADOW_ONLY, KHAOZ_RENDER_FEATURE_SKINNING},
-            refusal_case{live_mesh + 1, casts, 0},
+            refusal_case{part::none, casts, false},
+            refusal_case{part::none, shadow_only, false},
+            refusal_case{part::maps, casts, false},
+            refusal_case{part::cascades, casts, true},
+            refusal_case{part::cascades, off_camera, true},
+            refusal_case{part::cascades, shadow_only, true},
+            refusal_case{part::cascades, 0, false},
+            refusal_case{part::cascades, casts, false, live_mesh + 1},
+            refusal_case{part::point_light, casts, true},
+            refusal_case{part::point_light, 0, false},
+            refusal_case{part::cpu, 0, true},
+            refusal_case{part::cpu, 0, false, live_mesh + 1},
+            refusal_case{part::motion, 0, true},
+            refusal_case{part::motion, 0, false, live_mesh + 1},
+            refusal_case{part::declared, 0, true, live_mesh + 1},
         };
         for (const auto& row : cases) {
-            CAPTURE(row.mesh);
+            CAPTURE(static_cast<uint32_t>(row.extra));
             CAPTURE(row.flags);
+            CAPTURE(row.mesh);
             skin_stage stage;
-            stage.add({}, row.flags).mesh_key = row.mesh;
-            stage.packet.skins = std::as_bytes(std::span{stage.rows});
-            stage.packet.bone_palette = std::as_bytes(std::span{stage.bones});
+            // Far from every cascade and lamp, where a casting skin still makes managed redraw the maps.
+            stage.add({500.0F, 0.0F, 0.0F}, row.flags).mesh_key = row.mesh;
+            auto& packet = stage.packet;
+            packet.skins = std::as_bytes(std::span{stage.rows});
+            packet.bone_palette = std::as_bytes(std::span{stage.bones});
+            khaoz_render_point_light light{};
+            light.shadow_mode = KHAOZ_RENDER_POINT_SHADOW_DYNAMIC;
+            light.position_radius[3] = 6.0F;
+            switch (row.extra) {
+            case part::cascades:
+                packet.shadow.effective_mode = KHAOZ_RENDER_SHADOW_MAP;
+                packet.shadow.resolution = 256;
+                packet.shadow.cascade_count = 1;
+                break;
+            case part::point_light:
+                packet.point_shadow.enabled = 1;
+                packet.point_shadow.face_resolution = 64;
+                packet.point_shadow.row_floor = 2;
+                packet.point_shadow.projection_scale = 1.0F;
+                packet.point_lights = std::as_bytes(std::span{&light, 1});
+                break;
+            case part::cpu:
+                packet.skinning.cpu_skinning = 1;
+                break;
+            case part::motion:
+                packet.quality.flags = KHAOZ_RENDER_QUALITY_MOTION;
+                packet.temporal.display_over_internal = 1.0F;
+                break;
+            case part::maps:
+                packet.required_features = UINT64_C(1) << (KHAOZ_RENDER_FEATURE_MATERIAL_MAPS - 1U);
+                break;
+            case part::declared:
+                packet.required_features = UINT64_C(1) << (KHAOZ_RENDER_FEATURE_SKINNING - 1U);
+                break;
+            case part::none:
+                break;
+            }
             prepared_frame prepared;
-            stage.packet.pack(prepared, KHAOZ_GPU_BACKEND_VULKAN, {}, {}, nullptr, stage.scene);
-            CHECK(prepared.first_unported_feature() == row.feature);
+            packet.pack(prepared, KHAOZ_GPU_BACKEND_VULKAN, {}, {}, nullptr, stage.scene);
+            const uint32_t expected = row.refused ? uint32_t{KHAOZ_RENDER_FEATURE_SKINNING} : 0U;
+            CHECK(prepared.first_unported_feature() == expected);
         }
     }
 }

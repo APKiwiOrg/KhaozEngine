@@ -222,7 +222,7 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         // Golden3D_SkinnedNormalRoughness's maps: the normal tilts toward +x as u grows, roughness ramps 0 to 1 along u.
-        static (byte[] Normal, byte[] Roughness) NormalAndRoughnessMaps(int n)
+        internal static (byte[] Normal, byte[] Roughness) NormalAndRoughnessMaps(int n)
         {
             var normalPx = new byte[n * n * 4];
             var roughPx = new byte[n * n * 4];

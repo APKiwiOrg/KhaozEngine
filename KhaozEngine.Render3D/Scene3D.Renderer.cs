@@ -199,10 +199,11 @@ public sealed partial class Scene3D
         _frameStats = new RenderFrameStats
         {
             DrawCalls = (int)result.scene_draw_count,
-            Instances = (int)result.drawn_rigid_instance_count,
-            Triangles = (long)result.rigid_triangle_count,
+            Instances = (int)(result.drawn_rigid_instance_count + result.drawn_skinned_instance_count),
+            Triangles = (long)(result.rigid_triangle_count + result.skinned_triangle_count),
         };
         _frameStats.AddInstanceUpload(result.rigid_instance_upload_bytes);
+        _frameStats.AddSkinnedUniformUpload(result.skinned_upload_bytes);
         PublishNativeTemporalDiagnostics(native);
         _drawnInstances = (int)result.visible_rigid_instance_count;
         _culledInstances = (int)result.culled_rigid_instance_count;

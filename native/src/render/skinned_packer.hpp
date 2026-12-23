@@ -71,8 +71,10 @@ class packed_skins {
     std::vector<khaoz_render_bone_matrix> bones;
     std::vector<uint32_t> lights; // Packet indices of the point lights that see each caster.
     uint32_t live_count{};        // Rows whose mesh is live, kept or not.
+    uint32_t caster_count{};      // Live rows that cast, kept or not.
     uint32_t drawn_count{};
     uint32_t culled_count{};
+    bool deforms_on_cpu{};
 
   private:
     void collect_requests(const frame_packet& packet, std::span<const point_shadow_source> sources, bool atlas);

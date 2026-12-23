@@ -34,6 +34,7 @@ public sealed class NativeSkinnedFrameTests
     [InlineData("static light", 1)]
     [InlineData("dynamic light", 1)]
     [InlineData("past the light budget", 0)]
+    [InlineData("motion turned on", 2)]
     public void ASkinnedFrameIsPreparedLikeManagedAndRefusedWithoutATrace(string scenario, int kept)
     {
         var managed = Run(RendererKind.Managed, scenario);
@@ -154,6 +155,7 @@ public sealed class NativeSkinnedFrameTests
 
         internal void DrawRigid()
         {
+            _scene.DebugView = SceneDebugView.None;
             _scene.Draw(_floor, World(0f, -1f, 0f));
             _scene.Draw(_box, World(1.5f, 0f, 0f));
             _scene.AddLight(_origin + new Vector3(0f, 2f, 1f), Color.White, 5f, 2f, new LightShadow(LightShadowMode.Static, 1));
@@ -202,6 +204,12 @@ public sealed class NativeSkinnedFrameTests
                     if (_scenario == "past the light budget") Lamp(0f, mode);
                     Lamp(200f, mode);
                     _scene.DrawSkinned(one with { Model = World(0f, 0f, 200f) }, bent);
+                    break;
+                case "motion turned on":
+                    // A keyed skin queued before the frame writes motion is told apart from one queued after.
+                    _scene.DrawSkinned(one, bent);
+                    _scene.DebugView = SceneDebugView.MotionVectors;
+                    _scene.DrawSkinned(one with { Model = World(-1f, 0f, .5f), Motion = MotionKey.From(4) }, bent);
                     break;
                 default:
                     _scene.DrawSkinned(one, bent);

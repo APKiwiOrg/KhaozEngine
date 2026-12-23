@@ -144,7 +144,22 @@ SKINNED_FRAME_CASES = {
     f'(scenario: "{scenario}", kept: {kept})'
     for scenario, kept in (("one skin", 1), ("shared mesh", 2), ("two materials", 2), ("views", 2), ("shadow only", 1),
                            ("grown bounds", 1), ("culled", 1), ("dissolving", 2), ("cpu skinning", 1), ("far origin", 1),
-                           ("second view", 1), ("static light", 1), ("dynamic light", 1), ("past the light budget", 0))
+                           ("second view", 1), ("static light", 1), ("dynamic light", 1), ("past the light budget", 0),
+                           ("motion turned on", 2))
+}
+SKIN_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererSkinTests."
+OPAQUE_SKIN_CASES = {
+    SKIN_CLASS + f'SkinsMatchManagedOnEveryOutput(row: "{row}")'
+    for row in ("hdr", "ldr", "msaa", "supersampled", "occluded", "lights", "cascade", "far_origin", "later_view", "combined")
+} | {
+    SKIN_CLASS + f'AFrameNativeDoesNotDrawLeavesTheNextOneToMatchManaged(part: "{part}")'
+    for part in ("cascade", "point light", "cpu skinning", "temporal", "dropped")
+} | {
+    SKIN_CLASS + f'SkinnedFixturesHoldOnNative(fixture: "{fixture}")'
+    for fixture in ("LastOfManySkinnedDraws_StillRenders", "SecondMesh_AfterAFirstMeshDraw_StillRenders",
+                    "SkinnedWithReflectedBones_StillRasterizes", "SkinnedRendersUnderMatchViewport_LikeRigid",
+                    "TwoInstancesOfSameMesh_EachReadsItsOwnBonePalette", "EachDrawReadsItsOwnBoneSlot_NotTheFirst",
+                    "Limb_BuildsUpdatesDrawsAndUnloadsOnDispose")
 }
 LATER_VIEW_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererLaterViewTests."
 P4_MOTION_CASES |= {
@@ -367,8 +382,7 @@ P3_DISSOLVE_CASES = {
     DISSOLVE_CLASS + f'AMovingDissolveMatchesManagedOnEveryOutput(row: "{row}")'
     for row in ("hdr", "ldr", "msaa", "motion", "occluded", "occluded_motion", "resolved", "combined")
 } | {
-    f"KhaozEngine.Tests.Gpu.NativeRendererRosterTests.ADissolveStillRefusesWithACutOrOnASkin(feature: {feature})"
-    for feature in ("InteriorCut", "Skinning")
+    "KhaozEngine.Tests.Gpu.NativeRendererRosterTests.ADissolveStillRefusesWithACut(feature: InteriorCut)",
 }
 
 REQUIRED = {
@@ -1020,7 +1034,7 @@ NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER
                                   | P1_RIGID_ROW_CASES | P1_FRAME_CASES | P2_DIRECTIONAL_SHADOW_CASES | P4_OUTPUT_CASES | P4_POST_CASES
                                   | P2_POINT_LIGHT_CASES | P2_POINT_SHADOW_CASES | P3_DISSOLVE_CASES | COMBINED_RENDERER_CASES
                                   | P4_ENVIRONMENT_CASES | P2_MATERIAL_CASES | P2_DECAL_CASES | P2_OCCLUSION_CASES
-                                  | P4_EFFECTS_CASES | P4_MOTION_CASES | SKINNED_FRAME_CASES | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES
+                                  | P4_EFFECTS_CASES | P4_MOTION_CASES | SKINNED_FRAME_CASES | OPAQUE_SKIN_CASES | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES
                                   | REQUIRED["managed-gpu-render-programs"])
 REQUIRED["metal-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-metal-render-packet"]
 REQUIRED["vulkan-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-gpu-render-packet"]

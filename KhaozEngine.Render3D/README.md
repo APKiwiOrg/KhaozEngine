@@ -42,6 +42,7 @@ temporally with either history detail. The native renderer creates its GPU resou
 leaves the status, failure and texture bytes alone.
 Rigid draws dissolve natively on every one of these outputs, with their edge colour and complement, and their
 key and point shadows dissolve with them, inverted or not.
+Skinned draws that cast no shadow dissolve natively too, outside motion frames.
 Interior cut, skinned casters and foliage retain their respective feature refusals, dissolving or not.
 Call `PrepareFrame(width, height)` before opening the host command list, then record against that viewport.
 The first sized native preparation of a `Begin` captures the view, settings and queued inputs and
@@ -119,9 +120,15 @@ A texture unloaded ahead of its dependent meshes stays resident until those mesh
 `LoadSkinnedMesh` and both `CreateSkinnedMeshView` overloads mirror a skinned mesh with its maps, and its
 views share its vertices and material as they do in the managed renderer. A load that native refuses
 leaves nothing behind, so it can be tried again.
-Native prepares a frame with skinned draws, down to their poses and which of them the camera and each shadow
-map see. It draws none of them yet. Recording such a frame raises `FeatureUnported` for `Skinning` before
-anything is recorded, and the next frame without a live skin draws.
+Native draws skinned meshes through GPU skinning, in HDR, LDR, 4x MSAA, supersampling and ambient occlusion, and
+they receive key and point shadows from rigid casters. `DrawnSkinnedInstances`, `CulledSkinnedInstances` and
+`LastFrameStats` count them as the managed renderer does. Three kinds of frame still raise `FeatureUnported` for
+`Skinning` before anything is recorded, and the next frame without the cause draws:
+
+- a skin casts (`CastsShadows`, the default) while the scene has shadow maps or a point light that asks for
+  shadows. With shadows off or blob shadows only, a casting skin draws
+- `UseGpuSkinning` is false
+- the frame writes motion, for temporal anti-aliasing or the MotionVectors view
 
 Textures with other mip policies, props, splat and tile ground, and progressive
 uploads still load through their existing paths.
@@ -182,7 +189,7 @@ Record raises `NativeRendererException` with `Reason == FeatureUnported` and the
 frame's set of unported features, including packet settings and gaps reported by live mesh assets.
 Prepare can succeed for a frame that record refuses. The default `Post` settings are native with
 temporal anti-aliasing, with and without ambient occlusion, and no temporal setting is refused. What a
-frame contains still can be: skinned meshes, coverage, foliage, splat ground, tile ground and terrain,
+frame contains still can be: skinned meshes that cast, deform on the CPU or move in a temporal frame, coverage, foliage, splat ground, tile ground and terrain,
 an interior cut, water, particles, billboards, beams, trails, overlay meshes,
 silhouettes, target outlines, display fills, depth-tested lines, and the asset gaps above.
 `Scene3D.LastFrameRenderer` starts at null and identifies the latest recording attempt, including a

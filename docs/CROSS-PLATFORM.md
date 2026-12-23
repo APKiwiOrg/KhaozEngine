@@ -600,6 +600,16 @@ decals on it whose threshold moves each frame, in HDR, LDR, 4x MSAA, MotionVecto
 temporal frames, the last with default settings and occlusion. Four point shadow rows compare the raw atlases of
 dissolving casters under static and dynamic lights and moving casters, and the rebuilds of a threshold that
 crosses a signature step.
+The skinned pairs draw eight skins in several poses, among them a view and a displaced view of one mesh, a mapped
+material with a cutoff and a half dissolved skin next to its complement, with blob shadows under them and ground
+decals over them. From the third frame there are twelve, which outgrows the palette buffer. The rows cover HDR
+with bloom, LDR, 4x MSAA, supersampling, ambient occlusion, clustered and shadowed point lights, received
+cascades, a far render origin, a second view in one frame and most of these together over six frames. Five more pairs put a frame between two drawn ones that is dropped or refused for a caster in a
+cascade or under a point light, CPU skinning or temporal anti-aliasing. The fixture pairs run seven managed
+skinning tests on each renderer and compare every capture.
+The skinned frame rows check what native prepares for skins it does not draw yet. Every skin in them casts into a
+shadow map or writes motion. They compare the packet digest, the drawn and culled counts and the header slots with
+managed, expect the `Skinning` refusal with nothing recorded, and compare the next frame's pixels.
 The Vulkan grade fault rows fail an atlas build on a dropped first view and refuse a record after the
 grade set failed, then check that the next look is graded with no reported failure. Two more rows
 make the log clock throw while each failure is reported. They check that the view still draws, that

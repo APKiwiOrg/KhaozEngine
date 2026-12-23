@@ -1037,7 +1037,26 @@ The near plane of a cascade hides nothing, because casters in front of it are cl
 light is eligible while its atlas exists, and dynamic ones, nearest first, while the frame's budget lasts. The
 kept skins take consecutive 256-byte header slots (image kind 36) and a compact copy of their bones. The
 prepare results count the live skins the camera sees and those it culls. Shadow-only skins are in neither count.
-Nothing draws a skin yet, so record refuses a frame with a live one as Skinning (34), whatever its row holds.
+
+Record uploads the headers and one 8192-byte palette slot for each kept skin before the first draw, into two
+uniform buffers that hold at least eight slots and at least double when they grow. A slot past a skin's own
+bones keeps what an earlier frame left there, or zero in a slot never used, and the shader never reads it. A
+refused growth refuses the record and keeps the recorded buffers. After the blob shadows, the skins the camera
+sees draw one by one in submission order with `model.skinned` or `model.skinned-dissolve`, in the variant of the
+output. Both programs share a frame set built from the shared `model.rigid` rows with the header at a dynamic
+offset, a palette set at a dynamic offset and set 1 of the material. The record results count the drawn skins,
+their triangles and the skin bytes of the frame, 64 for each bone of a kept skin and 128 for each drawn one.
+
+Native does not yet draw a skin into a shadow map, deform one before upload or write its motion. A frame with a
+live skin therefore refuses as Skinning (34) before anything is recorded when one of them applies:
+
+- a live skin casts and the frame has directional shadow maps or a point shadow request, wherever that skin
+  stands. Outside every map it would still make the managed renderer redraw them
+- the settings ask for deformation before upload
+- the frame writes motion, which temporal frames and the MotionVectors view do
+
+Without a shadow map the cast flag changes nothing, so such a frame draws. A stale skin never refuses a frame,
+but an explicit Skinning requirement needs a live one.
 
 Environment settings (kind 6) carry the sky anchors, colors and up to eight directional discs.
 For `BACKGROUND_SKY`, set `ENVIRONMENT_SKY`. For `BACKGROUND_ATMOSPHERE`, set both
@@ -1271,8 +1290,9 @@ scene color and keeps its alpha. Without an inverse projection neither draw runs
 attachment stays. Both images are pass images of the current targets and stay out of the target key,
 so switching ambient occlusion on or off keeps scene color and the source of a crossfade.
 
-Record creates the images, uniform, framebuffers, sets and pipelines before any pass prepares. If the
-GPU refuses one, the frame records the ordinary opaque output. Its reset reason, motion upload, resolve
+Record creates the images, uniform, framebuffers, sets and pipelines before any pass prepares. Without motion
+these include both skinned pipelines, queued skins or not, so a skin that walks in cannot end the occlusion. If
+the GPU refuses one, the frame records the ordinary opaque output. Its reset reason, motion upload, resolve
 uniform and recorded settings are the ones a frame without ambient occlusion has, because history compares
 what was drawn. `KHAOZ_RENDER_DIAGNOSTIC_AMBIENT_OCCLUSION_FAILURE` returns that refusal. Native tries
 again whenever a packet asks, so the caller decides how long to hold a refused request. A driver that runs

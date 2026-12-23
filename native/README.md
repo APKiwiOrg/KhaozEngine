@@ -108,10 +108,12 @@ the first typed failure. Hooks detach before SDL destroys their window. SDL rece
 and scroll momentum hints before video initialization. If SDL selects Cocoa, the platform applies process-local
 overrides before creating the first window, including when another part of the process created NSApp first.
 
-The fullscreen flag follows SDL enter and leave events. Show, fullscreen and geometry controls validate
-the owner and handle under the runtime mutex, then release the mutex for SDL. All platform ABI calls
-refuse owner-thread re-entry with `KHAOZ_PLATFORM_REASON_OPERATION_IN_PROGRESS` until the active call
-returns. This keeps the window and SDL runtime alive while a host callback runs.
+The fullscreen flag follows SDL enter and leave events. `KHAOZ_PLATFORM_WINDOW_MAXIMIZED` is SDL's own flag,
+which a minimized window does not have and a fullscreen one can. On X11 it can come a turn after the window's
+return from a minimized state. Show, fullscreen and geometry controls validate the owner and handle under the
+runtime mutex, then release the mutex for SDL. All platform ABI calls refuse owner-thread re-entry with
+`KHAOZ_PLATFORM_REASON_OPERATION_IN_PROGRESS` until the active call returns. This keeps the window and SDL
+runtime alive while a host callback runs.
 Visible fullscreen requests and deferred requests at show use SDL's synchronization result.
 `KHAOZ_PLATFORM_REASON_FULLSCREEN_UNRESOLVED` means synchronization failed and the request may still
 complete. The window then reports `KHAOZ_PLATFORM_WINDOW_FULLSCREEN_UNSETTLED` until a later

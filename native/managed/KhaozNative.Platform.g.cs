@@ -236,6 +236,7 @@ internal enum khaoz_platform_window_flag
     KHAOZ_PLATFORM_WINDOW_CLOSE_REQUESTED = 64,
     KHAOZ_PLATFORM_WINDOW_FULLSCREEN = 128,
     KHAOZ_PLATFORM_WINDOW_FULLSCREEN_UNSETTLED = 256,
+    KHAOZ_PLATFORM_WINDOW_MAXIMIZED = 512,
 }
 
 internal partial struct khaoz_platform_result

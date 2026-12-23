@@ -13,7 +13,6 @@
 namespace khaoz::worlddata::tiles {
 namespace {
 
-constexpr float degrees_per_rotation = 90.0F;
 constexpr float radians_per_degree = std::numbers::pi_v<float> / 180.0F;
 constexpr double snapping_limit = 1e15;
 
@@ -45,8 +44,10 @@ mat4 multiply(const mat4& left, const mat4& right) noexcept {
 
 } // namespace
 
-float yaw_radians(const fp::FpScope&, std::int32_t rotation, float offset_degrees) noexcept {
-    return -(static_cast<float>(rotation) * degrees_per_rotation + offset_degrees) * radians_per_degree;
+float yaw_of_turn(const fp::FpScope&, float turn_degrees) noexcept { return -turn_degrees * radians_per_degree; }
+
+float yaw_radians(const fp::FpScope& scope, std::int32_t rotation, float offset_degrees) noexcept {
+    return yaw_of_turn(scope, static_cast<float>(rotation) * degrees_per_rotation + offset_degrees);
 }
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): Keeps the degrees before the radians, as in PlanarBasis.

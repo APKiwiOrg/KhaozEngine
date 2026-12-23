@@ -144,7 +144,9 @@ void replay_placement(const tile_command& step, row_sink& sink) {
 namespace {
 using namespace khaoz::worlddata::tiles;
 namespace test = khaoz::test;
+using test::absent;
 using test::all_zero;
+using test::place_in;
 
 constexpr std::size_t tiles_per_region = 4096;
 constexpr std::int32_t highest = std::numeric_limits<std::int32_t>::max(),
@@ -242,13 +244,6 @@ khaoz_tiles_placement_desc supplied_desc(std::int32_t plane = 0) {
     desc.size_z = 2;
     desc.rotation = 1;
     return desc;
-}
-
-/// Offsets into one arena for the inputs and the records of a call.
-constexpr std::size_t absent = std::numeric_limits<std::size_t>::max();
-
-template <class T> T* place_in(test::arena& storage, std::size_t offset) {
-    return offset == absent ? nullptr : storage.at<T>(offset);
 }
 
 struct object_call {

@@ -144,7 +144,7 @@ internal static class LowestOracle
         static TileRow Edge(uint id, int value, bool under) => new(id, TileFieldType.I32, (uint)value, Present: under);
     }
 
-    private static Corners CornersUnder(World document, Extents metres)
+    internal static Corners CornersUnder(World document, Extents metres)
     {
         long minX = long.MaxValue, maxX = long.MinValue, minZ = long.MaxValue, maxZ = long.MinValue;
         for (int i = 0; i < document.Regions.Length; i++)
@@ -169,7 +169,7 @@ internal static class LowestOracle
 
     private static int Clamp(double corner, int min, int max) => !(corner > min) ? min : !(corner < max) ? max : (int)corner;
 
-    private static short LowestCornerCm(World document, int plane, int x0, int x1, int z0, int z1, out long cornersRead)
+    internal static short LowestCornerCm(World document, int plane, int x0, int x1, int z0, int z1, out long cornersRead)
     {
         cornersRead = 0;
         if (x0 > x1 || z0 > z1) return short.MaxValue;

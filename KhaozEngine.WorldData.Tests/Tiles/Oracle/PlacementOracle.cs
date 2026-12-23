@@ -161,10 +161,10 @@ internal static class PlacementOracle
         return new(false, default, 0, archetype, ReadPlaced(input, ref at), Next(input, ref at), Next(input, ref at));
     }
 
-    private static Archetype ReadArchetype(in TileCommand input, ref int at) =>
+    internal static Archetype ReadArchetype(in TileCommand input, ref int at) =>
         new(Next(input, ref at), Next(input, ref at), Next(input, ref at), Real(input, ref at), Next(input, ref at) != 0);
 
-    private static Placed ReadPlaced(in TileCommand input, ref int at) => new([Next(input, ref at), Next(input, ref at),
+    internal static Placed ReadPlaced(in TileCommand input, ref int at) => new([Next(input, ref at), Next(input, ref at),
         Next(input, ref at), Next(input, ref at), Next(input, ref at), Next(input, ref at)]);
 
     private static TileRow[] Answer(Scene scene, Query query)
@@ -191,16 +191,19 @@ internal static class PlacementOracle
 
     private static bool TryArchetype(Archetype[] archetypes, int key, out Archetype found)
     {
-        found = default;
-        if (key is EmptyKey or NullKey) return false;
-        for (int i = 0; i < archetypes.Length; i++)
-        {
-            if (archetypes[i].Key != key) continue;
-            found = archetypes[i];
-            return true;
-        }
-        return false;
+        int at = Resolve(archetypes, key);
+        found = at < 0 ? default : archetypes[at];
+        return at >= 0;
     }
+
+    internal static int Resolve(Archetype[] archetypes, int key)
+    {
+        if (key is EmptyKey or NullKey) return -1;
+        for (int i = 0; i < archetypes.Length; i++)
+            if (archetypes[i].Key == key) return i;
+        return -1;
+    }
+
 
     private static Pose PlaceObject(Scene scene, Archetype archetype, Placed o, Query query)
     {
@@ -246,7 +249,7 @@ internal static class PlacementOracle
 
     internal static Archetype Row(int key, int sizeX, int sizeZ, float offset, bool roof = false) => new(key, sizeX, sizeZ, offset, roof);
 
-    private static uint[] Words(Archetype row) =>
+    internal static uint[] Words(Archetype row) =>
         [Word(row.Key), Word(row.SizeX), Word(row.SizeZ), Bits(row.YawOffset), row.Roof ? 1u : 0u];
 
     internal static uint[] Rows(params Archetype[] rows)

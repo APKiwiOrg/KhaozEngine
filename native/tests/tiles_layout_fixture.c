@@ -323,6 +323,49 @@ CHECK_OFFSET(khaoz_tiles_walk_counts, rows_written, 0);
 CHECK_OFFSET(khaoz_tiles_walk_counts, rows_required, 4);
 CHECK_OFFSET(khaoz_tiles_walk_counts, text_written, 8);
 CHECK_OFFSET(khaoz_tiles_walk_counts, text_required, 12);
+CHECK_LAYOUT(khaoz_tiles_box, 28, 4);
+CHECK_OFFSET(khaoz_tiles_box, min_x, 0);
+CHECK_OFFSET(khaoz_tiles_box, max_x, 4);
+CHECK_OFFSET(khaoz_tiles_box, min_y, 8);
+CHECK_OFFSET(khaoz_tiles_box, max_y, 12);
+CHECK_OFFSET(khaoz_tiles_box, min_z, 16);
+CHECK_OFFSET(khaoz_tiles_box, max_z, 20);
+CHECK_OFFSET(khaoz_tiles_box, yaw_degrees, 24);
+CHECK_LAYOUT(khaoz_tiles_box_request, 84, 4);
+CHECK_OFFSET(khaoz_tiles_box_request, byte_size, 0);
+CHECK_OFFSET(khaoz_tiles_box_request, abi_version, 4);
+CHECK_OFFSET(khaoz_tiles_box_request, region, 8);
+CHECK_OFFSET(khaoz_tiles_box_request, object_slot, 16);
+CHECK_OFFSET(khaoz_tiles_box_request, box_slot, 20);
+CHECK_OFFSET(khaoz_tiles_box_request, anchor_tile, 24);
+CHECK_OFFSET(khaoz_tiles_box_request, size_x, 36);
+CHECK_OFFSET(khaoz_tiles_box_request, size_z, 40);
+CHECK_OFFSET(khaoz_tiles_box_request, rotation, 44);
+CHECK_OFFSET(khaoz_tiles_box_request, yaw_offset_degrees, 48);
+CHECK_OFFSET(khaoz_tiles_box_request, box, 52);
+CHECK_OFFSET(khaoz_tiles_box_request, mode, 80);
+CHECK_OFFSET(khaoz_tiles_box_request, reserved, 81);
+CHECK_LAYOUT(khaoz_tiles_placed_box, 88, 8);
+CHECK_OFFSET(khaoz_tiles_placed_box, object_id, 0);
+CHECK_OFFSET(khaoz_tiles_placed_box, region, 8);
+CHECK_OFFSET(khaoz_tiles_placed_box, plane, 16);
+CHECK_OFFSET(khaoz_tiles_placed_box, object_slot, 20);
+CHECK_OFFSET(khaoz_tiles_placed_box, box_slot, 24);
+CHECK_OFFSET(khaoz_tiles_placed_box, centre, 28);
+CHECK_OFFSET(khaoz_tiles_placed_box, half_extents, 40);
+CHECK_OFFSET(khaoz_tiles_placed_box, bottom, 52);
+CHECK_OFFSET(khaoz_tiles_placed_box, top, 56);
+CHECK_OFFSET(khaoz_tiles_placed_box, yaw_degrees, 60);
+CHECK_OFFSET(khaoz_tiles_placed_box, orientation, 64);
+CHECK_OFFSET(khaoz_tiles_placed_box, found, 80);
+CHECK_OFFSET(khaoz_tiles_placed_box, reserved, 81);
+CHECK_LAYOUT(khaoz_tiles_box_buffers, 16, 8);
+CHECK_OFFSET(khaoz_tiles_box_buffers, boxes, 0);
+CHECK_OFFSET(khaoz_tiles_box_buffers, box_capacity, 8);
+CHECK_OFFSET(khaoz_tiles_box_buffers, reserved, 12);
+CHECK_LAYOUT(khaoz_tiles_box_counts, 8, 4);
+CHECK_OFFSET(khaoz_tiles_box_counts, boxes_written, 0);
+CHECK_OFFSET(khaoz_tiles_box_counts, boxes_required, 4);
 CHECK_LAYOUT(khaoz_tiles_cell_request, 24, 4);
 CHECK_OFFSET(khaoz_tiles_cell_request, byte_size, 0);
 CHECK_OFFSET(khaoz_tiles_cell_request, abi_version, 4);
@@ -539,7 +582,8 @@ _Static_assert(KHAOZ_TILES_OUTCOME_FIELD_NONE == 0 && KHAOZ_TILES_OUTCOME_FIELD_
                    KHAOZ_TILES_OUTCOME_FIELD_UNDERLAY == 2 && KHAOZ_TILES_OUTCOME_FIELD_OVERLAY == 3 &&
                    KHAOZ_TILES_OUTCOME_FIELD_OVERLAY_SHAPE == 4 && KHAOZ_TILES_OUTCOME_FIELD_OVERLAY_ROTATION == 5 &&
                    KHAOZ_TILES_OUTCOME_FIELD_SETTINGS == 6 && KHAOZ_TILES_OUTCOME_FIELD_OBJECTS == 7 &&
-                   KHAOZ_TILES_OUTCOME_FIELD_X_FAR_EDGE == 8 && KHAOZ_TILES_OUTCOME_FIELD_Z_FAR_EDGE == 9,
+                   KHAOZ_TILES_OUTCOME_FIELD_X_FAR_EDGE == 8 && KHAOZ_TILES_OUTCOME_FIELD_Z_FAR_EDGE == 9 &&
+                   KHAOZ_TILES_OUTCOME_FIELD_COLLISION_BOXES == 10,
                "outcome fields");
 _Static_assert(KHAOZ_TILES_OUTCOME_HAS_KEY == 1 && KHAOZ_TILES_OUTCOME_HAS_PLANE == 2 &&
                    KHAOZ_TILES_OUTCOME_HAS_INDEX == 4,

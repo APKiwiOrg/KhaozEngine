@@ -49,7 +49,11 @@ struct attached_object {
     const catalog_archetype* archetype;
 };
 
-/// Negative for a clockwise turn seen from above. It rounds to float before it converts to radians.
+inline constexpr float degrees_per_rotation = 90.0F;
+
+/// Negative for a clockwise turn seen from above.
+[[nodiscard]] float yaw_of_turn(const fp::FpScope& scope, float turn_degrees) noexcept;
+/// The yaw of an instance rotation and the offset of its archetype, which add up in float.
 [[nodiscard]] float yaw_radians(const fp::FpScope& scope, std::int32_t rotation, float offset_degrees) noexcept;
 
 /// Exact axes for a whole number of quarter turns below 1e15, otherwise the cosine and sine of the yaw.

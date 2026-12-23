@@ -720,6 +720,26 @@ sys.exit(main())
                                 capture_output=True, text=True)
         return result, runner / "qualified/qualification.json"
 
+    def test_hardware_run_takes_the_library_of_the_named_product_run_only(self):
+        self.publish(run_id=41)
+        self.publish()
+        workflow = (ROOT / ".github/workflows/cpp-vulkan-prepare.yml").read_text()
+        step = workflow.split("      - name: Resolve the native library of the Product CI run\n", 1)[1].split("\n\n", 1)[0]
+        command = textwrap.dedent(step.split("        run: |\n", 1)[1])
+        for run_id, code in ((41, 0), (40, 22)):
+            with self.subTest(run_id=run_id):
+                runner = self.temp / f"hardware-runner-{run_id}"
+                runner.mkdir()
+                result = subprocess.run(["bash", "-e", "-c", command], cwd=self.repo, capture_output=True, text=True,
+                                        env={**self.env, "FIXTURE_HOSTED": "true", "FIXTURE_RUNS": "[42,41]", "RID": RID,
+                                             "PYTHON": sys.executable, "RUNNER_OS": "Linux", "PRODUCT_RUN": str(run_id),
+                                             "RUNNER_TEMP": str(runner), "GITHUB_ENV": str(runner / "env")})
+                self.assertEqual(result.returncode, code, result.stderr)
+                qualification = runner / "qualification.json"
+                self.assertEqual(qualification.exists(), code == 0)
+                if code == 0:
+                    self.assertEqual(json.loads(qualification.read_text())["producer"]["run"], run_id)
+
     def test_window_system_workflow_resolves_the_verified_rid_part(self):
         self.publish(event="workflow_dispatch")
         output, runner = self.window_probe_stage()

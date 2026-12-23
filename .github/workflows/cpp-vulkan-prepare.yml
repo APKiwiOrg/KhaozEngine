@@ -36,6 +36,7 @@ jobs:
     runs-on: ${{ matrix.system == 'windows' && 'windows-2022' || 'ubuntu-24.04' }}
     timeout-minutes: 45
     strategy:
+      fail-fast: false
       matrix:
         system: ${{ fromJSON(inputs.systems) }}
     outputs:
@@ -132,8 +133,8 @@ jobs:
             "/Fo$env:WORK/vulkan-suite-loader.obj" scripts/vulkan-suite-loader.cpp /link "/OUT:$audit"
           $layer = Join-Path $env:WORK 'vulkan-profile/sdk/Bin/VkLayer_khronos_validation.json'
           $layerLibrary = [IO.Path]::ChangeExtension($layer, 'dll')
-          dumpbin.exe /nologo /dependents $layerLibrary
-          "AUDIT=$audit", "LAYER=$layer", "LAYER_LIBRARY=$layerLibrary" |
+          $crt = Join-Path $env:VCToolsRedistDir 'x64/Microsoft.VC*.CRT' -Resolve
+          "AUDIT=$audit", "LAYER=$layer", "LAYER_LIBRARY=$layerLibrary", "C_RUNTIME=$crt" |
             Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: List the tests and pack the archive
@@ -145,7 +146,7 @@ jobs:
           "$PYTHON" -B scripts/vulkan-hardware.py bundle --system "$SYSTEM" --library "$LIBRARY" \
             --qualification "$WORK/qualification.json" --native-build "$WORK/native-tests" --audit "$AUDIT" \
             --layer-manifest "$LAYER" --layer-library "$LAYER_LIBRARY" --window "$WORK/window" \
-            --archive "$WORK/$archive" | tee "$WORK/pack.txt"
+            ${C_RUNTIME:+--c-runtime "$C_RUNTIME"} --archive "$WORK/$archive" | tee "$WORK/pack.txt"
           digest=$(sed -n 's/^sha256=//p' "$WORK/pack.txt" | tr -d '\r')
           [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
           echo "$SYSTEM=$digest" >> "$GITHUB_OUTPUT"

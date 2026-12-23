@@ -84,6 +84,13 @@ def copy_layer(manifest, library, target):
     return {"version": record["layer"]["api_version"], "sha256": sha256(library)}
 
 
+def copy_c_runtime(source, folders):
+    """The validation layer needs a current Visual C++ runtime, and a program's own folder wins over System32."""
+    for name in ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"):
+        for folder in folders:
+            shutil.copyfile(source / name, folder / name)
+
+
 def roster(text):
     """Read the portable CTest roster that the native build writes for its driver tests."""
     cases = {}
@@ -131,7 +138,11 @@ def list_cases(bundle, run):
                                 capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
         if result.returncode:
             raise ValueError(f"Listing {run.stage}/{run.name} exited {result.returncode}: {result.stdout[-2000:]}")
-        return sorted(row for path in scratch.glob("discovery.host.*.log") for row in host_cases(path))
+        rows = sorted(row for path in scratch.glob("discovery.host.*.log") for row in host_cases(path))
+        if not rows:
+            logs = [path.name for path in scratch.iterdir()]
+            raise ValueError(f"{run.stage}/{run.name} selects no test, logs {logs}: {result.stdout[-4000:]}")
+        return rows
 
 
 def write_inventories(bundle):
@@ -141,8 +152,6 @@ def write_inventories(bundle):
         if run.kind != "tests":
             continue
         rows = list_cases(bundle, run)
-        if not rows:
-            raise ValueError(f"{run.stage}/{run.name} selects no test")
         bundle.inventory(run).write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
         counts[f"{run.stage}/{run.name}"] = len(rows)
     left = {name: len(list_cases(bundle, Run("left-out", name, 0, selection=selection)))
@@ -175,6 +184,8 @@ def build(args, golden_filter):
 
     hosts = [root / "source" / assembly / "bin/Release" / FRAMEWORK for assembly in (RENDER, CANDIDATE)]
     hosts.append(tools / "window")
+    if args.c_runtime:
+        copy_c_runtime(args.c_runtime, [*hosts, tools / "dotnet", tools / "native"])
     images = [path for host in hosts for path in (host_library(host, system.rid), host / LIBRARIES[system.rid])]
     images.append(tools / "native" / LIBRARIES[system.rid])
     for image in images:

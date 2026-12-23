@@ -215,6 +215,9 @@ static bool sync_window(SDL_VideoDevice* device, SDL_Window* window) {
         leave_fullscreen(window);
         return true;
     }
+    // The fullscreen state ends the wait for a restore, whoever asked for it.
+    if ((window->flags & SDL_WINDOW_FULLSCREEN) != 0)
+        manager.restore_asked = manager.restore_awaited = manager.position_held = manager.size_held = false;
     // xfwm4 reports the new WM_STATE first. SDL then takes the maximized state for a restore it still waits for.
     const bool misread = manager.reply == returns_maximized && (window->flags & SDL_WINDOW_MINIMIZED) != 0;
     const bool ignored = manager.reply == ignores_minimize && manager.minimize_asked;

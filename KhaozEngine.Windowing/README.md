@@ -575,7 +575,8 @@ nothing is thrown, the other steps still run and `WindowMode` reports the mode t
 A window that comes back maximized is restored first, and takes the request once SDL no longer reports it as maximized.
 An X11 window manager can report that only after the host has sent the request to a window that looked normal, and it
 drops the request then. So the host restores such a window and sends the request once more. While the window manager
-leaves the window maximized, the request waits.
+leaves the window maximized, the request waits until somebody asks for something else. Then both go to the window at
+once, and only a refusal of the new request is thrown. Exclusive fullscreen needs no restore, so it never waits for one.
 
 While a request waits, `WindowMode` and `CurrentDisplay` report what the window will have, so a game can save that
 snapshot. `WindowWidth`, `WindowHeight`, `WindowX` and `WindowY` still report the window. Exclusive fullscreen takes

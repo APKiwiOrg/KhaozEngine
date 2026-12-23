@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 using KhaozEngine.Gpu;
 using Silk.NET.Maths;
 using static KhaozEngine.Native.Interop.khaoz_platform_window_flag;
@@ -22,6 +23,8 @@ public sealed partial class AppWindow
 
         public readonly bool Any => Mode.HasValue || Display.HasValue;
     }
+
+    enum NativeRequest { None, Mode, Bounds, Display }
 
     readonly WindowedBounds _bounds = new();
     WaitingPlan _waiting;
@@ -63,7 +66,11 @@ public sealed partial class AppWindow
 
         _bounds.Ask(size, position);
         if (position.HasValue) _waiting.Display = windowed || _waiting.Display is not { } display ? null : display with { Centres = false };
-        if (waits) return;
+        if (waits)
+        {
+            EndNativeWait(NativeRequest.Bounds);
+            return;
+        }
         RestoreMaximizedNativeWindow();
         SendNativeBounds();
     }
@@ -126,7 +133,11 @@ public sealed partial class AppWindow
         var monitors = ReadNativeMonitors();
         if (index < 0 || index >= monitors.Count) return;
         RefreshNativeFullscreen();
-        if (NativeRequestWaits) _waiting.Display = new(monitors[index].Display, Centres: true);
+        if (NativeRequestWaits)
+        {
+            _waiting.Display = new(monitors[index].Display, Centres: true);
+            EndNativeWait(NativeRequest.Display);
+        }
         else PlaceNativeOnMonitor(monitors[index].Monitor, centres: true);
     }
 
@@ -207,8 +218,10 @@ public sealed partial class AppWindow
 
     bool IsRestoredForPlan()
     {
+        // Exclusive fullscreen takes a maximized window as it is.
+        if (!NativeWindowMaximized || _waiting.Mode == WindowMode.ExclusiveFullscreen) return true;
         // Only the compositor moves a Wayland window, so a display alone is no reason to restore one.
-        if (!NativeWindowMaximized || !(_waiting.Mode.HasValue || _bounds.Owes || NativeWindowCanMove)) return true;
+        if (!(_waiting.Mode.HasValue || _bounds.Owes || NativeWindowCanMove)) return true;
         // An X11 window manager can take longer than SDL waits for it. The window tells when it is done.
         if (_waiting.RestoreAsked) return false;
         _waiting.RestoreAsked = true;
@@ -217,23 +230,45 @@ public sealed partial class AppWindow
         return !NativeWindowMaximized;
     }
 
-    void ApplyNativeWaiting(WaitingPlan waiting)
+    /// <summary>Applies what waits for a restored window, because somebody has asked for something else since.</summary>
+    void EndNativeWait(NativeRequest asked)
     {
+        if (!_waiting.RestoreAsked || NativeWindowMinimized) return;
+        var waiting = _waiting;
+        _waiting = default;
+        ApplyNativeWaiting(waiting, asked);
+    }
+
+    void ApplyNativeWaiting(WaitingPlan waiting, NativeRequest asked = NativeRequest.None)
+    {
+        NativeWindowException? refusal = null;
         var mode = waiting.Mode;
         MonitorInfo? monitor = null;
         if (waiting.Display is { } target) TryNative(() => monitor = FindNativeMonitor(target.Id));
         bool centres = waiting.Display is { Centres: true };
         // An exclusive window cannot move, so it goes to its display before the entry.
-        if (mode == WindowMode.ExclusiveFullscreen && monitor is { } first) TryNative(() => PlaceNativeOnMonitor(first, centres));
-        if (mode is { } wanted) TryNative(() => ChangeNativeMode(wanted));
+        if (mode == WindowMode.ExclusiveFullscreen && monitor is { } first)
+            Take(NativeRequest.Display, () => PlaceNativeOnMonitor(first, centres));
+        if (mode is { } wanted) Take(NativeRequest.Mode, () => ChangeNativeMode(wanted));
         else if (_windowMode == WindowMode.Windowed && _bounds.Owes)
-            TryNative(() => ApplyNativePlan(SendNativeBounds, () => HasWindowedBounds));
+            Take(NativeRequest.Bounds, () =>
+            {
+                if (asked != NativeRequest.None) RestoreMaximizedNativeWindow();
+                ApplyNativePlan(SendNativeBounds, () => HasWindowedBounds);
+            });
         if (mode != WindowMode.ExclusiveFullscreen && monitor is { } last &&
             (centres || _windowMode == WindowMode.BorderlessFullscreen))
-            TryNative(() => PlaceNativeOnMonitor(last, centres));
+            Take(NativeRequest.Display, () => PlaceNativeOnMonitor(last, centres));
+        if (refusal is not null) ExceptionDispatchInfo.Throw(refusal);
+
+        // Whoever asked for what waited has gone on, and a refusal thrown from the poll would end the game's loop.
+        void Take(NativeRequest request, Action step)
+        {
+            try { step(); }
+            catch (NativeWindowException failure) { if (request == asked) refusal = failure; }
+        }
     }
 
-    // Whoever asked has gone on, and a refusal thrown from the poll would end the game's loop.
     static void TryNative(Action step)
     {
         try { step(); }

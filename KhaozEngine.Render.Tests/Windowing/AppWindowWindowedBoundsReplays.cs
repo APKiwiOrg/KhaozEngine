@@ -35,6 +35,16 @@ public sealed partial class AppWindowDisposalTests
     [InlineData("bounds-frame-first")]
     [InlineData("bounds-frame-in-turns")]
     [InlineData("bounds-frame-size-refused")]
+    [InlineData("bounds-held-mode")]
+    [InlineData("bounds-held-repeated")]
+    [InlineData("bounds-held-size")]
+    [InlineData("bounds-held-place")]
+    [InlineData("bounds-held-monitor")]
+    [InlineData("bounds-held-minimized")]
+    [InlineData("bounds-held-again")]
+    [InlineData("bounds-held-refused")]
+    [InlineData("bounds-held-refused-earlier")]
+    [InlineData("bounds-exclusive-unrestored")]
     [InlineData("bounds-gone-borderless")]
     [InlineData("bounds-gone-exclusive")]
     [InlineData("bounds-gone-system")]
@@ -65,6 +75,11 @@ public sealed partial class AppWindowDisposalTests
         if (scenario.StartsWith("bounds-frame-", StringComparison.Ordinal))
         {
             ReplayFrameOnTheWayBack(scenario);
+            return;
+        }
+        if (scenario.StartsWith("bounds-held-", StringComparison.Ordinal) || scenario == "bounds-exclusive-unrestored")
+        {
+            ReplayHeldPlan(scenario);
             return;
         }
         if (scenario.StartsWith("bounds-gone-put-back", StringComparison.Ordinal) ||
@@ -438,6 +453,113 @@ public sealed partial class AppWindowDisposalTests
             var dragged = window.CurrentDisplay;
             Assert.Equal((x + 20, y + 10), (dragged.X, dragged.Y));
             Assert.Equal((x + 20, y + 10), (window.WindowX, window.WindowY));
+        }
+    }
+
+    // The window manager does not restore the window, and a plan waits for that until somebody asks for something else.
+    static void ReplayHeldPlan(string scenario)
+    {
+        using var window = CreateWindow("held replay");
+        uint id = Open(window, "held replay", WindowManagerReply.AnswersLate);
+        var placed = (60, 40, 400, 300);
+        RestoreCompositorBounds(id, 60, 40, 400, 300);
+        window.ServiceWindow();
+        switch (scenario)
+        {
+            case "bounds-held-mode":
+                Hold(() => window.WindowMode = WindowMode.BorderlessFullscreen);
+                window.WindowMode = WindowMode.ExclusiveFullscreen;
+                Assert.Equal(HostWindowState.Fullscreen, window.HostState.State);
+                AssertReports(WindowMode.ExclusiveFullscreen, placed, window);
+                break;
+            case "bounds-held-repeated":
+                // The window manager maximizes the window by itself after a return from borderless.
+                window.WindowMode = WindowMode.BorderlessFullscreen;
+                window.ServiceWindow();
+                HoldMaximized(id);
+                window.WindowMode = WindowMode.Windowed;
+                window.ServiceWindow();
+                AnswerRequests(id);
+                for (int turn = 0; turn < 3; turn++) window.ServiceWindow();
+                Assert.Equal(HostWindowState.Maximized, window.HostState.State);
+                window.WindowMode = WindowMode.ExclusiveFullscreen;
+                Assert.Equal(HostWindowState.Fullscreen, window.HostState.State);
+                AssertReports(WindowMode.ExclusiveFullscreen, placed, window);
+                break;
+            case "bounds-held-size":
+                Hold(() => window.WindowMode = WindowMode.BorderlessFullscreen);
+                window.Resize(500, 350);
+                Assert.Equal(0, Bordered(id));
+                AnswerRequests(id);
+                // SDL places the window before it grows, so the panel holds it lower.
+                Assert.Equal((window.Monitors[0].Width, window.Monitors[0].Height), (window.WindowWidth, window.WindowHeight));
+                window.WindowMode = WindowMode.Windowed;
+                AssertBounds((60, 40, 500, 350), window);
+                break;
+            case "bounds-held-place":
+                Hold(() => window.Resize(500, 350));
+                window.MoveTo(200, 150);
+                AnswerRequests(id);
+                AssertBounds((200, 150, 500, 350), window);
+                break;
+            case "bounds-held-monitor":
+                Hold(() => window.MoveTo(200, 150));
+                window.MoveToMonitor(1);
+                AnswerRequests(id);
+                var (x, y) = WindowPlacement.CenterOn(window.Monitors[1], 400, 300);
+                AssertBounds((x, y, 400, 300), window);
+                break;
+            case "bounds-held-minimized":
+                Hold(() => window.Resize(500, 350));
+                Minimized(id, true);
+                window.WindowMode = WindowMode.BorderlessFullscreen;
+                window.MoveTo(200, 150);
+                Assert.Equal((HostWindowState.Minimized, 1), (window.HostState.State, Bordered(id)));
+                Minimized(id, false);
+                AssertReports(WindowMode.BorderlessFullscreen, (200, 150, 500, 350), window);
+                window.ServiceWindow();
+                AssertCovers(window.Monitors[0], window);
+                break;
+            case "bounds-held-again":
+                // Restored and maximized again since the last turn, the window has to be restored once more.
+                Hold(() => window.Resize(500, 350));
+                AnswerRequests(id);
+                Maximize(id);
+                window.MoveTo(200, 150);
+                AnswerRequests(id);
+                AssertBounds((200, 150, 500, 350), window);
+                break;
+            case "bounds-held-refused":
+                Hold(() => window.Resize(500, 350));
+                RefuseRestores();
+                Assert.Throws<NativeWindowException>(() => window.WindowMode = WindowMode.BorderlessFullscreen);
+                Assert.Equal(WindowMode.Windowed, window.WindowMode);
+                break;
+            case "bounds-held-refused-earlier":
+                // Whoever asked for the mode has gone on, and the size is nobody's reason to hear of it.
+                Hold(() => window.WindowMode = WindowMode.BorderlessFullscreen);
+                RefuseRestores();
+                window.Resize(500, 350);
+                Assert.Equal(WindowMode.Windowed, window.WindowMode);
+                break;
+            case "bounds-exclusive-unrestored":
+                Hold(() => window.WindowMode = WindowMode.ExclusiveFullscreen, holds: false);
+                Assert.Equal(HostWindowState.Fullscreen, window.HostState.State);
+                AssertReports(WindowMode.ExclusiveFullscreen, placed, window);
+                break;
+            default: throw new ArgumentOutOfRangeException(nameof(scenario));
+        }
+
+        void Hold(Action plan, bool holds = true)
+        {
+            Maximize(id);
+            window.ServiceWindow();
+            Minimized(id, true);
+            plan();
+            Minimized(id, false);
+            Maximize(id);
+            for (int turn = 0; turn < 3; turn++) window.ServiceWindow();
+            if (holds) Assert.Equal((HostWindowState.Maximized, WindowBorderTarget.Resizable), window.HostState);
         }
     }
 

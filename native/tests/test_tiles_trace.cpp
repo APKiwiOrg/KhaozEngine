@@ -21,6 +21,7 @@ void replay_map(const tile_command& step, row_sink& sink);
 void replay_movement(const tile_command& step, row_sink& sink);
 void replay_bake(const tile_command& step, row_sink& sink);
 void replay_path(const tile_command& step, row_sink& sink);
+void replay_placement(const tile_command& step, row_sink& sink);
 
 namespace {
 std::string fixture(const char* name) {
@@ -79,6 +80,8 @@ void replay(const tile_command& step, row_sink& sink) {
         return replay_bake(step, sink);
     case 170:
         return replay_path(step, sink);
+    case 180:
+        return replay_placement(step, sink);
     default:
         return replay_format(step, sink);
     }

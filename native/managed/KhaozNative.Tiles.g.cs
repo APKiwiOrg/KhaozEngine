@@ -1042,6 +1042,135 @@ internal partial struct khaoz_tiles_ray_hit
     }
 }
 
+internal partial struct khaoz_tiles_yaw_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint byte_size;
+
+    [NativeTypeName("uint32_t")]
+    public uint abi_version;
+
+    [NativeTypeName("int32_t")]
+    public int rotation;
+
+    public float yaw_offset_degrees;
+}
+
+internal enum khaoz_tiles_placement_mode
+{
+    KHAOZ_TILES_PLACEMENT_SUPPLIED = 0,
+    KHAOZ_TILES_PLACEMENT_ATTACHED = 1,
+}
+
+internal partial struct khaoz_tiles_placement_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint byte_size;
+
+    [NativeTypeName("uint32_t")]
+    public uint abi_version;
+
+    public khaoz_tiles_region_coord region;
+
+    [NativeTypeName("uint32_t")]
+    public uint object_slot;
+
+    public khaoz_tiles_tile_coord anchor_tile;
+
+    [NativeTypeName("int32_t")]
+    public int size_x;
+
+    [NativeTypeName("int32_t")]
+    public int size_z;
+
+    [NativeTypeName("int32_t")]
+    public int rotation;
+
+    public float yaw_offset_degrees;
+
+    [NativeTypeName("int32_t")]
+    public int origin_x;
+
+    [NativeTypeName("int32_t")]
+    public int origin_z;
+
+    [NativeTypeName("uint8_t")]
+    public byte mode;
+
+    [NativeTypeName("uint8_t[3]")]
+    public _reserved_e__FixedBuffer reserved;
+
+    [InlineArray(3)]
+    public partial struct _reserved_e__FixedBuffer
+    {
+        public byte e0;
+    }
+}
+
+internal partial struct khaoz_tiles_placement_row
+{
+    [NativeTypeName("int64_t")]
+    public long object_id;
+
+    public khaoz_tiles_region_coord region;
+
+    [NativeTypeName("uint32_t")]
+    public uint object_slot;
+
+    public khaoz_tiles_tile_coord anchor_tile;
+
+    [NativeTypeName("int32_t")]
+    public int rotation;
+
+    [NativeTypeName("int32_t")]
+    public int rotated_size_x;
+
+    [NativeTypeName("int32_t")]
+    public int rotated_size_z;
+
+    public float yaw_radians;
+
+    public float cos_yaw;
+
+    public float sin_yaw;
+
+    public khaoz_tiles_vec3 anchor;
+
+    public float anchor_local_x;
+
+    public float anchor_local_z;
+
+    [NativeTypeName("float[16]")]
+    public _local_to_world_e__FixedBuffer local_to_world;
+
+    [NativeTypeName("float[4]")]
+    public _orientation_e__FixedBuffer orientation;
+
+    [NativeTypeName("uint8_t")]
+    public byte has_object;
+
+    [NativeTypeName("uint8_t")]
+    public byte resolved;
+
+    [NativeTypeName("uint8_t")]
+    public byte roof;
+
+    [NativeTypeName("uint8_t")]
+    public byte reserved;
+
+    [InlineArray(16)]
+    public partial struct _local_to_world_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _orientation_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
 internal enum khaoz_tiles_identity_kind
 {
     KHAOZ_TILES_IDENTITY_WORLD = 1,
@@ -1589,6 +1718,14 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_tiles_raycast_ground([NativeTypeName("khaoz_worldstore_token")] ulong lease, [NativeTypeName("const khaoz_tiles_read_context *")] khaoz_tiles_read_context* context, [NativeTypeName("const khaoz_tiles_ray_request *")] khaoz_tiles_ray_request* request, khaoz_tiles_ray_hit* hit, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_yaw_radians([NativeTypeName("const khaoz_tiles_yaw_desc *")] khaoz_tiles_yaw_desc* desc, float* radians, khaoz_tiles_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_place_object([NativeTypeName("khaoz_worldstore_token")] ulong lease, [NativeTypeName("const khaoz_tiles_read_context *")] khaoz_tiles_read_context* context, [NativeTypeName("const khaoz_tiles_placement_desc *")] khaoz_tiles_placement_desc* desc, khaoz_tiles_placement_row* row, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

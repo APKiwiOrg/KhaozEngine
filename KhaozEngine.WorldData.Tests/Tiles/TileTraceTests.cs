@@ -89,6 +89,7 @@ public sealed class TileTraceTests(ITestOutputHelper output)
         TileOpcode.Collision when command.Step >= MovementOracle.First => TileMovementParityTests.Replay(command),
         TileOpcode.Collision => TileMapParityTests.Replay(command),
         TileOpcode.Pathfinder => TilePathRows.Replay(command),
+        TileOpcode.Placement => TilePlacementParityTests.Replay(command),
         _ => throw new InvalidDataException($"Unregistered TileWorld step {command.Step}."),
     };
 }

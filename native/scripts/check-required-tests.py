@@ -24,7 +24,7 @@ TILE_FAMILIES = (
     "Unload", "Delete", "Reload", "Coordinates", "Ground", "Collision", "Pathfinder", "Placement", "Walk", "Boxes",
     "Water", "Clearance", "Channels",
 )
-TILE_ACTIVE = (1, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17, 18)
+TILE_ACTIVE = (1, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17, 18, 19)
 TILE_RESIDENCY = (11, 12, 13, 14)
 # Opcode, first step, last step, then the executing sides in order.
 TILE_COMMON = (
@@ -67,6 +67,7 @@ TILE_LANDED = (
     (16100, 16114),
     (16200, 16209),
     (17001, 17012),
+    (18001, 18011),
 )
 TILE_COMPANIONS = {
     "managed": {
@@ -120,6 +121,9 @@ TILE_COMPANIONS = {
         "hiddenGround": "TileBakeParityTests.FullBakeRetainsHiddenGroundAndDropsSpill",
         "liveBake": "TileBakeParityTests.EveryKindAndTurnAlongTheSeamsMatchesTheLiveBake",
         "failedBake": "TileBakeParityTests.FailedBakesNameTheirRegionAndLeaveTheWorldReadable",
+        "placementMatrix": "TilePlacementParityTests.MatrixKeepsUnsnappedPortableYaw",
+        "livePlacements": "TilePlacementParityTests.SuppliedPlacementsFollowTheLiveOnesAtEveryTurnAndOffset",
+        "attachedPlacements": "TilePlacementParityTests.AttachedPlacementsFollowTheirSlotThroughCatalogEdits",
     },
     "native": {
         "scope": "TilesPatch",
@@ -137,6 +141,7 @@ TILE_COMPANIONS = {
         "movement": "TilesMovement",
         "bake": "TilesBake",
         "path": "TilesPath",
+        "placement": "TilesPlacement",
     },
 }
 TILE_REPLAY_INPUTS = ("nativeInput", "liveCanonical", "liveInput")

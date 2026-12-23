@@ -126,6 +126,7 @@ public sealed class TileOracleGeneration
             movementOracle = TileOracleProvenance.Movement,
             bakeOracle = TileOracleProvenance.Bake,
             pathOracle = TileOracleProvenance.Paths,
+            placementOracle = TileOracleProvenance.Placement,
             publicationContract = TileOracleProvenance.PublicationContract,
             originalReadback = new
             {
@@ -193,6 +194,9 @@ public sealed class TileOracleGeneration
                     hiddenGround = "TileBakeParityTests.FullBakeRetainsHiddenGroundAndDropsSpill",
                     liveBake = "TileBakeParityTests.EveryKindAndTurnAlongTheSeamsMatchesTheLiveBake",
                     failedBake = "TileBakeParityTests.FailedBakesNameTheirRegionAndLeaveTheWorldReadable",
+                    placementMatrix = "TilePlacementParityTests.MatrixKeepsUnsnappedPortableYaw",
+                    livePlacements = "TilePlacementParityTests.SuppliedPlacementsFollowTheLiveOnesAtEveryTurnAndOffset",
+                    attachedPlacements = "TilePlacementParityTests.AttachedPlacementsFollowTheirSlotThroughCatalogEdits",
                 },
                 native = new
                 {
@@ -205,6 +209,7 @@ public sealed class TileOracleGeneration
                     movement = "TilesMovement",
                     bake = "TilesBake",
                     path = "TilesPath",
+                    placement = "TilesPlacement",
                 },
             },
             residencyCanonical = new[] { ResidencyOracle.Canonical(1), ResidencyOracle.Canonical(9) },

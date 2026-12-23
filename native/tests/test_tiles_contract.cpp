@@ -12,6 +12,7 @@
 #include <ostream>
 #include <span>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <type_traits>
 
@@ -28,12 +29,15 @@ using retire_signature = void (tile_product_cache::*)(region_coord, int32_t, uin
 using split_signature = bool(corner_heights_cm, cell_cut) noexcept;
 using triangulate_signature = uint32_t(cell_cut, bool, std::span<lattice_triangle, 4>) noexcept;
 using position_signature = vec3(const khaoz::fp::FpScope&, const version&, tile_coord, lattice_point, tile_origin);
+using placement_signature = object_placement(const khaoz::fp::FpScope&, const version&, std::u16string_view, tile_coord,
+                                             int32_t, tile_origin);
 static_assert(std::is_same_v<decltype(read_region_products), read_signature>);
 static_assert(std::is_same_v<decltype(read_region_generations), generations_signature>);
 static_assert(std::is_same_v<decltype(&tile_product_cache::retire), retire_signature>);
 static_assert(std::is_same_v<decltype(split_sw_ne), split_signature>);
 static_assert(std::is_same_v<decltype(triangulate), triangulate_signature>);
 static_assert(std::is_same_v<decltype(lattice_position), position_signature>);
+static_assert(std::is_same_v<decltype(place_object), placement_signature>);
 static_assert(tile_channel::Height == 1 && tile_channel::Ground == 2 && tile_channel::Walk == 4 &&
               tile_channel::Reach == 8 && tile_channel::Water == 16 && tile_channel::Materials == 32);
 static_assert(tile_setting::Blocked == 1 && tile_setting::Indoors == 2 && tile_setting::Bridge == 4 &&
@@ -44,7 +48,8 @@ static_assert(tile_cut::Full == 0 && tile_cut::DiagonalHalf == 1 && tile_cut::Co
 template <typename T> constexpr bool plain = std::is_standard_layout_v<T> && std::is_trivially_copyable_v<T>;
 static_assert(plain<corner_result> && plain<cell_desc> && plain<ground_triangle> && plain<material_row> &&
               plain<walk_descriptor> && plain<surface_source> && plain<water_body> && plain<water_rectangle> &&
-              plain<region_generations> && plain<corner_heights_cm> && plain<cell_cut> && plain<lattice_triangle>);
+              plain<region_generations> && plain<corner_heights_cm> && plain<cell_cut> && plain<lattice_triangle> &&
+              plain<object_placement>);
 
 template <typename Product> size_t halo_offset(int32_t x, int32_t z) {
     return static_cast<size_t>(z + Product::halo) * Product::stride + static_cast<size_t>(x + Product::halo);

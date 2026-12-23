@@ -661,6 +661,61 @@ typedef struct khaoz_tiles_ray_hit {
     uint8_t reserved[3];
 } khaoz_tiles_ray_hit;
 
+/* Quarter turns, and the yaw offset of the archetype. */
+typedef struct khaoz_tiles_yaw_desc {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    int32_t rotation;
+    float yaw_offset_degrees;
+} khaoz_tiles_yaw_desc;
+
+/* A supplied placement takes every value from the request and reads no catalog. An attached one names a slot in the */
+/* object list of a resident region and takes the archetype that the object resolves to. */
+enum khaoz_tiles_placement_mode { KHAOZ_TILES_PLACEMENT_SUPPLIED = 0, KHAOZ_TILES_PLACEMENT_ATTACHED = 1 };
+
+/* The region and the slot belong to an attached request. The tile, the sizes, the rotation and the offset belong to */
+/* a supplied one. The fields of the other mode are zero. Both use the origin, where the local anchor starts from. */
+typedef struct khaoz_tiles_placement_desc {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    khaoz_tiles_region_coord region;
+    uint32_t object_slot;
+    khaoz_tiles_tile_coord anchor_tile;
+    int32_t size_x;
+    int32_t size_z;
+    int32_t rotation;
+    float yaw_offset_degrees;
+    int32_t origin_x;
+    int32_t origin_z;
+    uint8_t mode;
+    uint8_t reserved[3];
+} khaoz_tiles_placement_desc;
+
+/* The region, the slot, has_object, object_id and roof are zero for a supplied placement. From rotated_size_x to */
+/* orientation every field is zero unless resolved is 1. The anchor is in world metres. The matrix holds M11 to M44 */
+/* for row vectors, and the orientation X, Y, Z and W. */
+typedef struct khaoz_tiles_placement_row {
+    int64_t object_id;
+    khaoz_tiles_region_coord region;
+    uint32_t object_slot;
+    khaoz_tiles_tile_coord anchor_tile;
+    int32_t rotation;
+    int32_t rotated_size_x;
+    int32_t rotated_size_z;
+    float yaw_radians;
+    float cos_yaw;
+    float sin_yaw;
+    khaoz_tiles_vec3 anchor;
+    float anchor_local_x;
+    float anchor_local_z;
+    float local_to_world[16];
+    float orientation[4];
+    uint8_t has_object;
+    uint8_t resolved;
+    uint8_t roof;
+    uint8_t reserved;
+} khaoz_tiles_placement_row;
+
 enum khaoz_tiles_identity_kind {
     KHAOZ_TILES_IDENTITY_WORLD = 1,
     KHAOZ_TILES_IDENTITY_CATALOGS = 2,
@@ -990,6 +1045,16 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_ground_mesh(
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_raycast_ground(
     khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_ray_request* request,
     khaoz_tiles_ray_hit* hit, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+
+/* The yaw that an instance rotation and an archetype's offset give. It reads no document, so refusal stays clear. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_yaw_radians(const khaoz_tiles_yaw_desc* desc, float* radians,
+                                                          khaoz_tiles_refusal* refusal);
+/* Places one mesh on the ground under the centre of its rotated footprint. An attached slot whose region is not */
+/* resident or whose archetype does not resolve leaves no outcome. The row then names the slot, and the object when */
+/* there is one, with resolved 0. An empty slot, one past the end of the list and a failed height leave an outcome. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_place_object(
+    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_placement_desc* desc,
+    khaoz_tiles_placement_row* row, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
 
 /* Bakes the ground of every resident region, then every object, with the exact catalog of the context. The result is */
 /* a handle that needs neither the lease nor the document. It is zero after a refusal, an outcome or an error. */

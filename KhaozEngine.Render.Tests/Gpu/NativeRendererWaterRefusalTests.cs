@@ -19,7 +19,6 @@ public sealed class NativeRendererWaterRefusalTests
     const int Width = 64, Height = 48;
 
     [NativeRendererCandidateTheory]
-    [InlineData("clipmap")]
     [InlineData("ocean")]
     [InlineData("optics")]
     [InlineData("bathymetry")]
@@ -81,14 +80,29 @@ public sealed class NativeRendererWaterRefusalTests
             Assert.Equal(setting, Assert.Throws<ArgumentException>(() => scene.PrepareFrame(Width, Height)).ParamName);
 
             look.UnderwaterCaustics = look.WaterColumnLight = false;
-            scene.PrepareFrame(Width, Height);
-            using var commands = device.Factory.CreateCommandList();
-            using (GpuRecording.Open(device, commands, nameof(NativeRendererWaterRefusalTests)))
-                scene.RenderInternal(commands, Width, Height, target);
-            device.Submit(commands);
-            device.WaitForIdle();
+            Record(device, scene, target);
         }
+
+        // Managed finds this one only while it draws the clipmap.
+        var water = scene.Post.Water;
+        (water.GridMode, water.SwellAmplitude, water.SwellWavelength) = (WaterGridMode.Clipmap, .05f, 3f);
+        scene.Begin();
+        scene.DrawWater(new WaterPlane(0f, 0f, 0f, -4f));
+        Assert.Throws<ArgumentException>(() => Record(device, scene, target));
+        scene.Begin();
+        scene.DrawWater(new WaterPlane(0f, 0f, 0f, 4f));
+        Record(device, scene, target);
         CheckValidation(device);
+    }
+
+    static void Record(IGpuDevice device, Scene3D scene, IGpuFramebuffer target)
+    {
+        scene.PrepareFrame(Width, Height);
+        using var commands = device.Factory.CreateCommandList();
+        using (GpuRecording.Open(device, commands, nameof(NativeRendererWaterRefusalTests)))
+            scene.RenderInternal(commands, Width, Height, target);
+        device.Submit(commands);
+        device.WaitForIdle();
     }
 
     static Action<Scene3D> Queue(Scene3D scene, string part)
@@ -96,7 +110,6 @@ public sealed class NativeRendererWaterRefusalTests
         var water = scene.Post.Water;
         switch (part)
         {
-            case "clipmap": water.GridMode = WaterGridMode.Clipmap; break;
             case "ocean": water.WaveSource = WaterWaveSource.FftOcean; break;
             case "bathymetry": water.Bathymetry = new WaterBathymetry(8, 0f, 0f, 4f); break;
             case "volume": water.UnderwaterSunlight = true; break;
@@ -117,7 +130,6 @@ public sealed class NativeRendererWaterRefusalTests
 
     static khaoz_render_water_parts CarriedParts(string part) => part switch
     {
-        "clipmap" => KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_CLIPMAP,
         "ocean" => KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_OCEAN,
         "optics" => KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_OPTICS,
         "bathymetry" => KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_BATHYMETRY,

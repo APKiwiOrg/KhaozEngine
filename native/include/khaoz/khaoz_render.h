@@ -73,7 +73,8 @@ enum khaoz_render_reason {
     /* descriptor_value is that vertex of its mesh. expected is MAX_SKIN_BONES, actual the mesh's caller key. */
     KHAOZ_RENDER_REASON_SKIN_BONE_INDEX = 48,
     KHAOZ_RENDER_REASON_WATER_DISC_COUNT = 49,
-    KHAOZ_RENDER_REASON_WATER_ROW = 50
+    KHAOZ_RENDER_REASON_WATER_ROW = 50,
+    KHAOZ_RENDER_REASON_WATER_LEVEL_COUNT = 51
 };
 
 enum khaoz_render_feature {
@@ -756,6 +757,10 @@ typedef struct khaoz_render_water_settings {
     float ocean_rotation_cosine[4]; /* Per cascade, then the domain warp in metres. */
     float ocean_rotation_sine[4];   /* Per cascade, then the domain warp wavelength. */
     float ocean_sector[4];          /* Sector count, then the cosine and sine of one sector. */
+    float clipmap_cell_size;
+    int32_t clipmap_ring_cells; /* As requested. The renderer rounds it to a ring it can build. */
+    float clipmap_geomorph_band;
+    uint32_t reserved;
 } khaoz_render_water_settings;
 
 enum khaoz_render_water_wave_source { KHAOZ_RENDER_WATER_PROCEDURAL = 0, KHAOZ_RENDER_WATER_FFT_OCEAN = 1 };
@@ -815,14 +820,17 @@ typedef struct khaoz_render_water_look {
 #define KHAOZ_RENDER_WATER_GRID_RESOLUTION 97u
 #define KHAOZ_RENDER_WATER_PLANE_SLOT_BYTES 1280u
 #define KHAOZ_RENDER_WATER_GRID_SLICE_BYTES 112908u
+#define KHAOZ_RENDER_WATER_CLIPMAP_MAX_LEVELS 10u
+#define KHAOZ_RENDER_WATER_CLIPMAP_VERTEX_BYTES 28u
 
-/* The centre is absolute. A plane drawn through the focused grid names its row of focus axes. */
+/* The centre is absolute. A plane drawn through the focused grid names its row of focus axes, and one drawn */
+/* through the clipmap grid carries its level count. A plane that uses neither carries zero levels. */
 typedef struct khaoz_render_water_plane {
     float center[3];
     float half_extents[2];
     uint32_t look;
     uint32_t focus_axes;
-    uint32_t reserved;
+    uint32_t clipmap_levels;
 } khaoz_render_water_plane;
 
 /* Grid line positions relative to the render origin, concentrated around the eye. */
@@ -1047,7 +1055,12 @@ enum khaoz_render_diagnostic_kind {
     KHAOZ_RENDER_DIAGNOSTIC_AMBIENT_OCCLUSION_FAILURE = 17,
     KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL_RESOLVE = 18,
     KHAOZ_RENDER_DIAGNOSTIC_HISTORY_DETAIL_FAILURE = 19,
-    KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL_COUNTS = 20
+    KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL_COUNTS = 20,
+    /* One uint32_t with the clipmap grids a view with water built. A view without water has none. */
+    KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_REBUILDS = 21,
+    /* The 28-byte vertices and the uint32_t indices of those grids, in queue order. */
+    KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_VERTICES = 22,
+    KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_INDICES = 23
 };
 
 typedef struct khaoz_render_atmosphere_counts {
@@ -1167,7 +1180,8 @@ typedef struct khaoz_render_program_table {
 /* STRIDE: record size and declared stride. */
 /* SIZE: count times stride and declared block size. */
 /* COUNT and MISSING: required count and actual count. */
-/* ENVIRONMENT_DISC_COUNT, ENVIRONMENT_FOG_TAP_COUNT and WATER_DISC_COUNT: maximum and supplied nested count. */
+/* ENVIRONMENT_DISC_COUNT, ENVIRONMENT_FOG_TAP_COUNT, WATER_DISC_COUNT and WATER_LEVEL_COUNT: maximum and */
+/* supplied nested count. */
 /* WATER_ROW: rows in the block a water plane names a row of, and the row it names. */
 /* DUPLICATE and OVERLAP: the earlier and offending block indices. */
 typedef struct khaoz_render_refusal {
@@ -1235,7 +1249,9 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
 /* settings (24), skinned rows (25), the bone palette they index (26), skinning settings (27), water settings (28), */
 /* looks (29), planes (30) and focus axes (31). */
 /* Each water plane names a row of looks and, for the focused grid, of focus axes. Prepare refuses a missing */
-/* row with WATER_ROW and more than MAX_SKY_DISCS reflected discs with WATER_DISC_COUNT. */
+/* row with WATER_ROW, more than MAX_SKY_DISCS reflected discs with WATER_DISC_COUNT, more than */
+/* WATER_CLIPMAP_MAX_LEVELS levels with WATER_LEVEL_COUNT and more planes than a clipmap buffer holds at their */
+/* largest grid with BLOCK_COUNT. */
 /* Kind 19 replays the entire eligible generation from the preceding Begin when a packet was dropped, */
 /* refused or followed by further submissions. Eligibility is fixed at draw submission. */
 /* BACKGROUND_SKY requires ENVIRONMENT_SKY. BACKGROUND_ATMOSPHERE requires both ENVIRONMENT_SKY and */
@@ -1312,8 +1328,9 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_r
 /* admit it. Call khaoz_render_begin_point_shadows at the frame boundary to adopt prior demand. */
 /* A shadow blob that keeps a visible radius and alpha implies BlobShadows (15) and a nonempty ground decal */
 /* block implies GroundDecals (18). Both need decal settings with a defined quality. */
-/* Water planes or any water part imply Water (19). It is native with WATER_PLANES as the only part, procedural */
-/* waves in every look a plane names, and focus axes for each plane whose swell displaces it. */
+/* Water planes or any water part imply Water (19). It is native with WATER_PLANES and WATER_CLIPMAP as the only */
+/* parts, procedural waves in every look a plane names, and either focus axes or clipmap levels for each plane */
+/* whose swell displaces it. */
 /* Temporal render_scale only sets size. QUALITY_MOTION selects single-sample rigid motion and implies */
 /* Temporal (10). The first view of a frame with QUALITY_TEMPORAL_RESOLVE resolves, and is native with */
 /* a fused or split entry and one sample. A split entry also needs a device with five color attachments, */

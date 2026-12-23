@@ -60,17 +60,26 @@ internal sealed class NativeWaterCapture
         in khaoz_render_environment_settings environment)
     {
         if (plane.Optics.IsBound) Require(KHAOZ_RENDER_WATER_OPTICS);
-        uint focus = KhaozNative.KHAOZ_RENDER_WATER_NO_FOCUS;
+        uint focus = KhaozNative.KHAOZ_RENDER_WATER_NO_FOCUS, levels = 0;
         if (!WaterRenderer.UsesFlatQuad(in plane, scene))
         {
-            if (scene.GridMode == WaterGridMode.Clipmap) Require(KHAOZ_RENDER_WATER_CLIPMAP);
+            if (scene.GridMode == WaterGridMode.Clipmap)
+            {
+                Require(KHAOZ_RENDER_WATER_CLIPMAP);
+                // Throws for a plane whose edges are swapped, which managed refuses when it draws the clipmap.
+                _ = WaterClipmap.ClampFocus(in plane, plane.CenterX, plane.CenterZ);
+                levels = (uint)WaterRenderer.ClipmapLevels(in plane, scene);
+            }
             else
             {
                 focus = (uint)_focusAxes.Count;
                 _focusAxes.Add(PackFocusAxes(in plane, origin, eye, scene.GridFocusBias));
             }
         }
-        var row = new khaoz_render_water_plane { look = LookNumber(in plane, scene, in environment), focus_axes = focus };
+        var row = new khaoz_render_water_plane
+        {
+            look = LookNumber(in plane, scene, in environment), focus_axes = focus, clipmap_levels = levels,
+        };
         Write(row.center, new Vector3(plane.CenterX, plane.SurfaceY, plane.CenterZ));
         Write(row.half_extents, new Vector2(plane.HalfExtentX, plane.HalfExtentZ));
         _planes.Add(row);
@@ -109,7 +118,13 @@ internal sealed class NativeWaterCapture
         // The managed packing owns the palette, horizon and angle math, so its slot supplies the frame values.
         var frame = WaterRenderer.PackUbo(default, view.JitteredViewProjection, post.LightDirection, post.LightColor,
             default, post.Water, post.Sky, timeSeconds: 0f);
-        var packed = new khaoz_render_water_settings { disc_count = (uint)frame.SkyParams.X };
+        var packed = new khaoz_render_water_settings
+        {
+            disc_count = (uint)frame.SkyParams.X,
+            clipmap_cell_size = post.Water.ClipmapCellSize,
+            clipmap_ring_cells = post.Water.ClipmapRingCells,
+            clipmap_geomorph_band = post.Water.ClipmapGeomorphBand,
+        };
         Write(packed.inverse_view_projection, frame.InvViewProj);
         Write(packed.light_direction, frame.LightDir);
         Write(packed.sky_horizon, frame.SkyHorizon);

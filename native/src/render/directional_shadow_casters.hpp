@@ -33,7 +33,7 @@ class directional_shadow_casters {
         bool operator==(const caster& rhs) const noexcept {
             return key == rhs.key && source.transform == rhs.source.transform && source.anchor == rhs.source.anchor &&
                    source.anchored == rhs.source.anchored && source.kind == rhs.source.kind &&
-                   same_threshold(source.dissolve, rhs.source.dissolve) && source.complement == rhs.source.complement &&
+                   managed_equal(source.dissolve, rhs.source.dissolve) && source.complement == rhs.source.complement &&
                    source.cut == rhs.source.cut;
         }
     };

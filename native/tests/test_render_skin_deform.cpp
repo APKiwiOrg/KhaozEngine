@@ -39,7 +39,7 @@ using deformed_bits = std::array<uint32_t, 10>;
 } // namespace
 
 TEST_SUITE("RenderSkinDeform") {
-    // Printed by SkinningMath.SkinVertex, and for the plain form by the same method without fused instructions.
+    // Printed by SkinningMath.SkinVertex, and for the plain form by its formulas with a separate multiply and add.
     TEST_CASE("AVertexDeformsToTheBitsManagedWrites") {
         struct deform_case {
             const char* name;

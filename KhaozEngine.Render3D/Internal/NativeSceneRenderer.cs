@@ -100,6 +100,9 @@ internal sealed class NativeSceneRenderer : IDisposable
     internal bool TryReadTemporalCounts(out khaoz_render_temporal_counts counts) =>
         _renderer.TryReadRecorded(khaoz_render_diagnostic_kind.KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL_COUNTS, out counts);
 
+    internal bool TryReadClipmapRebuilds(out uint rebuilds) =>
+        _renderer.TryReadRecorded(khaoz_render_diagnostic_kind.KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_REBUILDS, out rebuilds);
+
     internal int CopyPackedImage(khaoz_render_image_kind kind, Span<byte> destination) =>
         _renderer.CopyPackedImage(kind, destination);
 

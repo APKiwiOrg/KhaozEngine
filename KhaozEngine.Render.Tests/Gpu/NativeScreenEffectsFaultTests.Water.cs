@@ -8,11 +8,14 @@ namespace KhaozEngine.Tests.Gpu;
 public sealed partial class NativeScreenEffectsFaultTests
 {
     [NativeRendererFaultTheory]
-    [InlineData(DelayImageFailure, 3)]
-    [InlineData(DelayBufferFailure, 5)]
-    [InlineData(DelayDescriptorFailure, 1)]
-    [InlineData(DelayPipelineFailure, 1)]
-    public void ARefusedWaterResourceIsReleasedAndTheRetryDraws(byte fault, int resources)
+    [InlineData(WaterGridMode.CameraFocused, DelayImageFailure, 3)]
+    [InlineData(WaterGridMode.CameraFocused, DelayBufferFailure, 5)]
+    [InlineData(WaterGridMode.CameraFocused, DelayDescriptorFailure, 1)]
+    [InlineData(WaterGridMode.CameraFocused, DelayPipelineFailure, 1)]
+    [InlineData(WaterGridMode.Clipmap, DelayBufferFailure, 5)]
+    [InlineData(WaterGridMode.Clipmap, DelayDescriptorFailure, 2)]
+    [InlineData(WaterGridMode.Clipmap, DelayPipelineFailure, 2)]
+    public void ARefusedWaterResourceIsReleasedAndTheRetryDraws(WaterGridMode grid, byte fault, int resources)
     {
         using var gpu = NativeRendererParityTests.OpenCandidate();
         using var idle = new Rig(gpu, 48);
@@ -31,7 +34,7 @@ public sealed partial class NativeScreenEffectsFaultTests
         (byte[] Dry, byte[] Wet) Draw(int refused)
         {
             using var rig = new Rig(gpu, 48);
-            var ponds = Ponds(rig.Scene);
+            var ponds = Ponds(rig.Scene, grid);
             rig.Record(_ => ponds(0));
             var dry = rig.Pixels();
             if (refused == 0) Assert.Equal(resources, rig.Created(fault, () => rig.Record(_ => ponds(1))));
@@ -49,38 +52,48 @@ public sealed partial class NativeScreenEffectsFaultTests
     }
 
     [NativeRendererFaultTheory]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(3)]
-    public void RefusedWaterGrowthKeepsTheRecordedPlanes(int creation)
+    [InlineData(WaterGridMode.CameraFocused, 1)]
+    [InlineData(WaterGridMode.CameraFocused, 2)]
+    [InlineData(WaterGridMode.CameraFocused, 3)]
+    [InlineData(WaterGridMode.Clipmap, 1)]
+    [InlineData(WaterGridMode.Clipmap, 2)]
+    [InlineData(WaterGridMode.Clipmap, 3)]
+    [InlineData(WaterGridMode.Clipmap, 4)]
+    public void RefusedWaterGrowthKeepsTheRecordedPlanes(WaterGridMode grid, int creation)
     {
         using var gpu = NativeRendererParityTests.OpenCandidate();
         using var rig = new Rig(gpu, 48);
-        var ponds = Ponds(rig.Scene);
+        bool rings = grid == WaterGridMode.Clipmap;
+        var ponds = Ponds(rig.Scene, grid);
         rig.Record(_ => ponds(1));
         var recorded = rig.Pixels();
+        Assert.Equal(rings ? 1 : 0, rig.Scene.LastWaterStats.ClipmapRebuilds);
 
         rig.Scene.Begin();
         ponds(6);
         Assert.False(rig.TryRecordView(DelayBufferFailure, creation));
+        Assert.Equal(rings ? 1 : 0, rig.Scene.LastWaterStats.ClipmapRebuilds);
         rig.Record(_ => ponds(1));
         Assert.Equal(recorded, rig.Pixels());
+        Assert.Equal(0, rig.Scene.LastWaterStats.ClipmapRebuilds);
         rig.Record(_ => ponds(6));
         Assert.NotEqual(recorded, rig.Pixels());
+        Assert.Equal(rings ? 6 : 0, rig.Scene.LastWaterStats.ClipmapRebuilds);
         rig.Close();
     }
 
     [NativeRendererFaultTheory]
-    [InlineData("gone")]
-    [InlineData("culled")]
-    [InlineData("gone after a refused record")]
-    public void AReplacedShadowAtlasLeavesWithTheWaterSetThatNamedIt(string water)
+    [InlineData(WaterGridMode.CameraFocused, "gone")]
+    [InlineData(WaterGridMode.CameraFocused, "culled")]
+    [InlineData(WaterGridMode.CameraFocused, "gone after a refused record")]
+    [InlineData(WaterGridMode.Clipmap, "gone")]
+    public void AReplacedShadowAtlasLeavesWithTheWaterSetThatNamedIt(WaterGridMode grid, string water)
     {
         using var gpu = NativeRendererParityTests.OpenCandidate();
         using var rig = new Rig(gpu, 48, shadows: new()
             { Mode = ShadowMode.ShadowMap, ShadowMapResolution = 256, ShadowCascadeCount = 1 });
         var scene = rig.Scene;
-        var ponds = Ponds(scene);
+        var ponds = Ponds(scene, grid);
         rig.Record(_ => ponds(1));
         uint images = rig.Live().Images;
 
@@ -106,8 +119,34 @@ public sealed partial class NativeScreenEffectsFaultTests
         rig.Close();
     }
 
-    static Action<int> Ponds(Scene3D scene)
+    [NativeRendererFaultTheory]
+    [InlineData(48)]
+    public void ASubmittedRefusalCostsTheClipmapGridsItWrote(int extent)
     {
+        using var gpu = NativeRendererParityTests.OpenCandidate();
+        using var other = NativeRendererParityTests.OpenCandidate();
+        using var foreignTexture = other.GpuDevice.Factory.CreateTexture(Rig.HostTexture(extent));
+        using var foreignTarget = other.GpuDevice.Factory.CreateFramebuffer(null, foreignTexture);
+        using var rig = new Rig(gpu, extent);
+        var ponds = Ponds(rig.Scene, WaterGridMode.Clipmap);
+        rig.Record(_ => ponds(1));
+        var recorded = rig.Pixels();
+
+        // The host target is refused in the last passes, after the first slice holds the grid of another plane.
+        rig.Scene.Begin();
+        var at = rig.Scene.Camera.Target;
+        rig.Scene.DrawWater(new WaterPlane(at.X + 1f, at.Y, at.Z, 1f));
+        Assert.False(rig.TryRecordView(fault: null, host: foreignTarget, submitRefused: true));
+
+        rig.Record(_ => ponds(1));
+        Assert.Equal(recorded, rig.Pixels());
+        Assert.Equal(1, rig.Scene.LastWaterStats.ClipmapRebuilds);
+        rig.Close();
+    }
+
+    static Action<int> Ponds(Scene3D scene, WaterGridMode grid)
+    {
+        scene.Post.Water.GridMode = grid;
         var floor = scene.LoadMesh(MeshPrimitives.Tile(8f));
         var still = new WaterLook { SwellAmplitude = 0f };
         var at = scene.Camera.Target;

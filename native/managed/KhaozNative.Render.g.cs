@@ -55,6 +55,7 @@ internal enum khaoz_render_reason
     KHAOZ_RENDER_REASON_SKIN_BONE_INDEX = 48,
     KHAOZ_RENDER_REASON_WATER_DISC_COUNT = 49,
     KHAOZ_RENDER_REASON_WATER_ROW = 50,
+    KHAOZ_RENDER_REASON_WATER_LEVEL_COUNT = 51,
 }
 
 internal enum khaoz_render_feature
@@ -1776,6 +1777,16 @@ internal partial struct khaoz_render_water_settings
     [NativeTypeName("float[4]")]
     public _ocean_sector_e__FixedBuffer ocean_sector;
 
+    public float clipmap_cell_size;
+
+    [NativeTypeName("int32_t")]
+    public int clipmap_ring_cells;
+
+    public float clipmap_geomorph_band;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+
     [InlineArray(16)]
     public partial struct _inverse_view_projection_e__FixedBuffer
     {
@@ -1993,7 +2004,7 @@ internal partial struct khaoz_render_water_plane
     public uint focus_axes;
 
     [NativeTypeName("uint32_t")]
-    public uint reserved;
+    public uint clipmap_levels;
 
     [InlineArray(3)]
     public partial struct _center_e__FixedBuffer
@@ -2384,6 +2395,9 @@ internal enum khaoz_render_diagnostic_kind
     KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL_RESOLVE = 18,
     KHAOZ_RENDER_DIAGNOSTIC_HISTORY_DETAIL_FAILURE = 19,
     KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL_COUNTS = 20,
+    KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_REBUILDS = 21,
+    KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_VERTICES = 22,
+    KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_INDICES = 23,
 }
 
 internal partial struct khaoz_render_atmosphere_counts
@@ -2737,4 +2751,10 @@ internal static unsafe partial class KhaozNative
 
     [NativeTypeName("#define KHAOZ_RENDER_WATER_GRID_SLICE_BYTES 112908u")]
     public const uint KHAOZ_RENDER_WATER_GRID_SLICE_BYTES = 112908U;
+
+    [NativeTypeName("#define KHAOZ_RENDER_WATER_CLIPMAP_MAX_LEVELS 10u")]
+    public const uint KHAOZ_RENDER_WATER_CLIPMAP_MAX_LEVELS = 10U;
+
+    [NativeTypeName("#define KHAOZ_RENDER_WATER_CLIPMAP_VERTEX_BYTES 28u")]
+    public const uint KHAOZ_RENDER_WATER_CLIPMAP_VERTEX_BYTES = 28U;
 }

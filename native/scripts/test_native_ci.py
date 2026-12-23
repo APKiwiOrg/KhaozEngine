@@ -510,7 +510,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads")
         scissor_handoff = ("KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests."
                            "ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)")
-        for suite, expected_count in (("metal-native-renderer", 396), ("vulkan-native-renderer", 397)):
+        for suite, expected_count in (("metal-native-renderer", 404), ("vulkan-native-renderer", 405)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertIn(scissor_handoff, cases)
@@ -573,17 +573,24 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.RefusedDecalGrowthKeepsTheRecordedStream(fault: 106)",
             *(
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
-                f"ARefusedWaterResourceIsReleasedAndTheRetryDraws(fault: {fault}, resources: {resources})"
-                for fault, resources in ((110, 3), (114, 5), (111, 1), (112, 1))
+                f"ARefusedWaterResourceIsReleasedAndTheRetryDraws(grid: {grid}, fault: {fault}, resources: {resources})"
+                for grid, fault, resources in (("CameraFocused", 110, 3), ("CameraFocused", 114, 5),
+                                               ("CameraFocused", 111, 1), ("CameraFocused", 112, 1),
+                                               ("Clipmap", 114, 5), ("Clipmap", 111, 2), ("Clipmap", 112, 2))
             ),
             *(
-                f"KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.RefusedWaterGrowthKeepsTheRecordedPlanes(creation: {creation})"
-                for creation in (1, 2, 3)
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f"RefusedWaterGrowthKeepsTheRecordedPlanes(grid: {grid}, creation: {creation})"
+                for grid, creations in (("CameraFocused", 3), ("Clipmap", 4))
+                for creation in range(1, creations + 1)
             ),
             *(
-                f'KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AReplacedShadowAtlasLeavesWithTheWaterSetThatNamedIt(water: "{water}")'
-                for water in ("gone", "culled", "gone after a refused record")
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f'AReplacedShadowAtlasLeavesWithTheWaterSetThatNamedIt(grid: {grid}, water: "{water}")'
+                for grid, water in (("CameraFocused", "gone"), ("CameraFocused", "culled"),
+                                    ("CameraFocused", "gone after a refused record"), ("Clipmap", "gone"))
             ),
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ASubmittedRefusalCostsTheClipmapGridsItWrote(extent: 48)",
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
             "RefusedQueueWithdrawalKeepsTheRecordedBindings(withdrawalFault: 109)",
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FailedFirstCaptureReleasesItsSnapshot(extent: 32)",
@@ -624,7 +631,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 for frame, cpu, buffers, sets, pipelines in (
                     ("first", "False", 2, 2, 2), ("occluded", "False", 2, 2, 0), ("grown", "False", 2, 2, 0),
                     ("grown lights", "False", 1, 3, 0),
-                    ("first", "True", 2, 0, 1), ("occluded", "True", 2, 0, 0), ("grown", "True", 1, 0, 0))
+                    ("first", "True", 2, 0, 1), ("occluded", "True", 2, 0, 0), ("grown", "True", 3, 0, 0))
             ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."

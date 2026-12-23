@@ -10,7 +10,8 @@ namespace KhaozEngine.Tests.Gpu;
 
 public sealed partial class NativeScreenEffectsFaultTests
 {
-    // The counts are every creation of the frame, and each is refused once before the frame is let through.
+    // The counts are every creation of the frame, and each is refused once before the frame is let through. Only the upload
+    // buffer of a large stream is not, because the recording it ends takes a pooled upload buffer along.
     [NativeRendererFaultTheory]
     [InlineData("first", false, 2, 2, 2)]
     [InlineData("occluded", false, 2, 2, 0)]
@@ -18,11 +19,11 @@ public sealed partial class NativeScreenEffectsFaultTests
     [InlineData("grown lights", false, 1, 3, 0)]
     [InlineData("first", true, 2, 0, 1)]
     [InlineData("occluded", true, 2, 0, 0)]
-    [InlineData("grown", true, 1, 0, 0)]
+    [InlineData("grown", true, 3, 0, 0)]
     public void ARefusedSkinnedFrameLeavesTheRecordedOneAndDrawsOnARetry(string frame, bool cpuSkinning, int buffers, int sets, int pipelines)
     {
         bool lights = frame == "grown lights", grown = lights || frame == "grown";
-        // A first deformed stream holds 64 instances and 4096 vertices, and more vertices would add an upload buffer to the count.
+        // A first deformed stream holds 64 instances and 4096 vertices. 65 tubes outgrow both and need an upload buffer of their own.
         // The light list doubles from 16 and keeps its first buffer.
         int held = grown ? 8 : 0, wanted = lights ? held : !grown ? 4 : cpuSkinning ? 65 : 9;
         var managed = Draw(RendererKind.Managed, refuse: false);
@@ -37,7 +38,7 @@ public sealed partial class NativeScreenEffectsFaultTests
             scene.UseGpuSkinning = !cpuSkinning;
             scene.Post.Hdr.Enabled = true;
             scene.Camera.Frame(Vector3.Zero, new Vector3(4f, 2f, 4f));
-            var tube = SkinnedMeshBuilder.BuildTube(.3f, 1.4f, 10, 4, 3, Axis.Y);
+            var tube = SkinnedMeshBuilder.BuildTube(.3f, 1.4f, 15, 4, 3, Axis.Y);
             var mesh = scene.LoadSkinnedMesh(tube);
             // Growing skins leave a set behind for each output they were drawn on.
             foreach (bool occluded in frame switch { "first" => [false, false], "occluded" => [true, true], _ => new[] { true, false, false } })
@@ -50,7 +51,7 @@ public sealed partial class NativeScreenEffectsFaultTests
             if (refuse)
                 // The sets come last, because a frame that reaches them has already made its pipelines. A grown light list
                 // stays when a set after it is refused, so its row refuses none.
-                foreach (var (fault, creations) in new[] { (DelayBufferFailure, buffers), (DelayPipelineFailure, pipelines),
+                foreach (var (fault, creations) in new[] { (DelayBufferFailure, Math.Min(buffers, 2)), (DelayPipelineFailure, pipelines),
                              (DelayDescriptorFailure, lights ? 0 : sets) })
                     for (int creation = 1; creation <= creations; creation++)
                     {

@@ -14,8 +14,8 @@ supported native features, post filter order, grade fallback and frame lifecycle
 order and diagnostics.
 
 The flow below describes the managed renderer. The native renderer draws water planes with procedural
-waves at the same point of the frame, after the ground decals and before the scene color resolve, and
-refuses a frame that uses any other water input described here.
+waves, on either grid, at the same point of the frame, after the ground decals and before the scene color
+resolve, and refuses a frame that uses any other water input described here.
 
 ## The flow
 

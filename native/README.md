@@ -1308,26 +1308,46 @@ palette travels here because environment settings carry it only for a Sky backgr
 reflects it over any background. Look rows (kind 29) hold one distinct look each, with its overrides
 applied, and the row index is the look number. Plane rows (kind 30) keep queue order and absolute
 centres. Each names its look and, when it draws through the focused grid, a row of focus axes (kind 31)
-with 97 line positions per axis relative to the render origin. The producer computes the axes, the
-angles and the palette, because their powers, sines and cosines must match .NET bit for bit. Prepare
-refuses a plane that names a missing row with `WATER_ROW` and more than eight reflected discs with
-`WATER_DISC_COUNT`.
+with 97 line positions per axis relative to the render origin. A plane on the clipmap grid carries its
+level count instead, and the settings carry the cell size, ring size and geomorph band all planes share.
+The producer computes the axes, the level counts, the angles and the palette, because their powers,
+logarithms, sines and cosines must match .NET bit for bit. Prepare refuses a plane that names a missing
+row with `WATER_ROW`, more than eight reflected discs with `WATER_DISC_COUNT`, more than ten levels with
+`WATER_LEVEL_COUNT`, and more planes than a 32-bit buffer size can name at their largest grid with
+`BLOCK_COUNT`.
 
-Water (19) needs at least one plane and `WATER_PLANES` as its only part. Every look must use procedural
-waves, and a plane whose swell displaces it needs focus axes. Clipmap grids, the FFT ocean, optical
-fields, bathymetry, column light, volume records, caustics and bounded surfaces each refuse the frame
-as Water. Packing subtracts the render origin, skips each plane whose box, grown by the reach of its
-swell, lies outside the unjittered frustum, and writes one 1280-byte slot per queued plane, zero for a
-skipped one. A flat plane becomes a quad and a displaced one a 97 by 97 grid. Quads and grids take
-compact slices of their own vertex buffers, while the slot keeps the queue index.
+Water (19) needs at least one plane, and `WATER_PLANES` and `WATER_CLIPMAP` as its only parts. Every look
+must use procedural waves, and a plane whose swell displaces it needs either focus axes or clipmap levels.
+The FFT ocean, optical fields, bathymetry, column light, volume records, caustics and bounded surfaces each
+refuse the frame as Water. Packing subtracts the render origin, skips each plane whose box, grown by the
+reach of its swell, lies outside the unjittered frustum, and writes one 1280-byte slot per queued plane,
+zero for a skipped one. A flat plane becomes a quad and a displaced one a 97 by 97 grid or the rings of a
+clipmap. Quads and focused grids take compact slices of their own vertex buffers, while the slot keeps the
+queue index.
+
+A clipmap grid is a square of cells at level 0 and one ring for each further level, with twice the cell
+size and a hole where the finer level lies. Each level centres on the eye, clamped into the plane and
+snapped to a multiple of twice its cell in absolute space, so a moved render origin changes the vertex
+bytes but no ring. Toward its outer edge a ring blends into the lattice of the next one and meets it there
+without a gap. The snap indices, the plane, the render origin and the scene's cell size, ring size and blend
+band decide the whole grid, so the water pass keeps the last grid of each queue index in a slice of its
+clipmap buffers and builds it again only when one of them changed. A slice keeps its largest size, a culled
+plane keeps its grid, and more planes or a larger grid replace the buffers and build every visible grid again.
 
 The water pass runs after the ground decals and before the scene color resolve, so on a resolving
 frame the opaque copy holds no water. `water.surface` blends over scene color with the depth test on
-and depth writes off, and reads the resolved scene depth. Planes draw in queue order through one set
-whose slot is a dynamic uniform. The set takes the frame, cascade and atmosphere rows of the rigid set
-once every pass has published them, and binds black one-texel textures for the parts that are off.
+and depth writes off, and reads the resolved scene depth. `water.clipmap` does the same from a 28-byte
+vertex, and each program is created for the first frame that draws a plane through it. Planes draw in
+queue order through one set per program whose slot is a dynamic uniform. The sets take the frame, cascade
+and atmosphere rows of the rigid set once every pass has published them, and bind black one-texel textures
+for the parts that are off.
 `scene_draw_count` rises by one when any plane is queued, as the managed renderer counts the pass, and
 `recorded_draw_count` by one per plane the view reaches.
+
+New clipmap buffers and the grids in them replace the kept ones only after a successful record. A refused
+record forgets each kept slice it had already written, because the host can still submit its command list.
+Recorded diagnostics 21 to 23 hold the number of grids a view with water built and their vertex and index
+bytes. A view without water has none of the three.
 
 Ambient occlusion settings (kind 23) carry the radius, the strength and the inverse of the jittered
 projection with a flag that says whether one exists. The producer inverts that matrix for the same

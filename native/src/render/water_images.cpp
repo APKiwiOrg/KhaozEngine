@@ -7,7 +7,7 @@
 namespace khaoz::render {
 namespace {
 
-constexpr uint32_t accepted_parts = KHAOZ_RENDER_WATER_PLANES;
+constexpr uint32_t accepted_parts = KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_CLIPMAP;
 constexpr int32_t maximum_swell_components = 8;
 constexpr int32_t maximum_ripple_components = 12;
 
@@ -52,9 +52,17 @@ bool displaces(const khaoz_render_water_look& look) noexcept {
     return look.swell_amplitude > 0.0F && look.swell_wavelength > 0.0F;
 }
 
+// A displaced plane needs exactly one grid to draw through.
 bool draws_natively(const khaoz_render_water_plane& plane, const khaoz_render_water_look& look) noexcept {
+    const bool focused = plane.focus_axes != KHAOZ_RENDER_WATER_NO_FOCUS;
     return look.wave_source == KHAOZ_RENDER_WATER_PROCEDURAL &&
-           (!displaces(look) || plane.focus_axes != KHAOZ_RENDER_WATER_NO_FOCUS);
+           (!displaces(look) || focused != (plane.clipmap_levels != 0));
+}
+
+water_route route_of(const khaoz_render_water_plane& plane, const khaoz_render_water_look& look) noexcept {
+    if (!displaces(look))
+        return water_route::quad;
+    return plane.clipmap_levels != 0 ? water_route::clipmap : water_route::grid;
 }
 
 // The swell moves a point at most this far, so a culled plane has no crest in view.
@@ -157,15 +165,22 @@ void water_images::pack(const frame_packet& packet, const water_view& view) {
     slots.assign(count, {});
     quads.clear();
     grids.clear();
+    clipmaps.clear();
+    clipmap_extent = {};
     draws.clear();
     queued = count != 0 || packet.water.parts != 0;
-    supported = count != 0 && packet.water.parts == accepted_parts;
+    supported = count != 0 && (packet.water.parts & KHAOZ_RENDER_WATER_PLANES) != 0 &&
+                (packet.water.parts & ~accepted_parts) == 0;
     if (!supported)
         return;
 
     const view_frustum frustum{packet.view.view_projection};
     const auto frame = pack_frame(packet, view);
-    std::array<uint32_t, 2> slices{};
+    const water_clipmap_shape shape{packet.water};
+    const auto origin = xyz(packet.view.render_origin);
+    const water_clipmap_viewpoint viewpoint{xyz(packet.view.camera_position) - origin, origin};
+    water_clipmap_extent rings{.planes = static_cast<uint32_t>(count)};
+    std::array<uint32_t, 3> slices{};
     for (std::size_t i = 0; i < count; ++i) {
         auto plane = read_row<khaoz_render_water_plane>(packet.water_planes, i);
         const auto look = read_row<khaoz_render_water_look>(packet.water_looks, plane.look);
@@ -173,22 +188,33 @@ void water_images::pack(const frame_packet& packet, const water_view& view) {
         if (!supported)
             return;
         for (std::size_t axis = 0; axis < 3; ++axis)
-            plane.center[axis] -= packet.view.render_origin[axis];
+            plane.center[axis] -= origin.at(axis);
+        const auto route = route_of(plane, look);
+        if (route == water_route::clipmap)
+            rings.hold(shape.slice(plane.clipmap_levels));
         if (!may_be_visible(plane, look, frustum))
             continue;
 
-        const auto route = displaces(look) ? water_route::grid : water_route::quad;
         draws.push_back({static_cast<uint32_t>(i), route, slices.at(static_cast<std::size_t>(route))++});
-        if (route == water_route::quad)
+        switch (route) {
+        case water_route::quad:
             append_quad(quads, plane);
-        else
+            break;
+        case water_route::grid:
             append_grid(grids, read_row<khaoz_render_water_focus_axes>(packet.water_focus_axes, plane.focus_axes),
                         plane.center[1]);
+            break;
+        case water_route::clipmap:
+            clipmaps.emplace_back(shape, plane, viewpoint);
+            break;
+        }
         auto& uniform = slots[i].uniform;
         uniform = frame;
         pack_look(uniform, look, packet.view.effect_time_seconds);
         uniform.surf_shape[2] = plane.center[1];
     }
+    if (!clipmaps.empty())
+        clipmap_extent = rings;
 }
 
 bool water_images::image(uint32_t kind, std::span<const std::byte>& bytes) const noexcept {

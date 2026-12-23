@@ -479,7 +479,7 @@ public sealed partial class NativeScreenEffectsFaultTests
         }
 
         /// <summary>Records a native view, or proves that the device refused it.</summary>
-        internal bool TryRecordView(byte? fault, int creation = 1, IGpuFramebuffer? host = null)
+        internal bool TryRecordView(byte? fault, int creation = 1, IGpuFramebuffer? host = null, bool submitRefused = false)
         {
             Scene.PrepareFrame(View, View);
             using var commands = _device.Factory.CreateCommandList();
@@ -491,7 +491,7 @@ public sealed partial class NativeScreenEffectsFaultTests
                 recorded = Scene.TryRecordNativeFrame(commands, View, View, host ?? _target, out var failure);
                 if (!recorded) Assert.Equal(NativeRendererRefusal.RecordGpuFailure, failure.ToException().Reason);
             }
-            if (recorded) _device.Submit(commands);
+            if (recorded || submitRefused) _device.Submit(commands);
             return recorded;
         }
 

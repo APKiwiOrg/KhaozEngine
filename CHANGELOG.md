@@ -74,8 +74,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   domains), blob shadows, ground decals, clustered point lights with point shadows, directional
   indirect light, contact ambient occlusion on the HDR route, the MotionVectors debug view of keyed rigid
   motion, temporal antialiasing (Fine and Display history detail, the upscaling presets, sharpening, the
-  material mip bias, pixel counts and the History, Disocclusion, Reactive and Shimmer debug views), the
-  starfield, solid
+  material mip bias, pixel counts and the History, Disocclusion, Reactive and Shimmer debug views),
+  dissolving rigid instances and their shadows, skinned meshes with GPU or CPU skinning in frames where
+  none of them casts into a shadow map or writes motion, water planes with procedural waves on the flat,
+  focused and clipmap grids, the starfield, solid
   or stylized sky background, the physical atmosphere with rigid fog and aerial key shadow taps, the
   distortion field, the HDR or LDR route with 4x MSAA resolves, supersampling and a mipped final
   source, bloom, the HDR tonemap with color grade looks, palette quantization and dither, FXAA (also
@@ -111,6 +113,13 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   display size changes, Display is requested or the resolve stops, as the managed renderer does. On a native
   scene `Scene3D.RequestTemporalCounts` made after `PrepareFrame` samples the next frame. On both renderers
   the sampling command list must be submitted before the next `PrepareFrame`, or the counts are undefined.
+- A native scene refuses a second view with water in one `Begin` with `NativeRendererRefusal.LaterWaterView`.
+  The other water parts (the ocean FFT, optics, bathymetry, column light, volumes, caustics and bounded
+  surfaces) refuse as `NativeRendererFeature.Water`. A clipmap plane whose edges are swapped raises
+  `ArgumentException` when the frame is prepared, also when the camera does not see it.
+- Skinned meshes load natively on a native scene. `NativeRendererAssetKind.SkinnedMesh` with
+  `NativeRendererAssetField.BoneCount`, `Source` and `Bounds` names a refused one. With CPU skinning a mesh
+  whose weighted vertex names a bone outside 0 to 127 refuses the draw with `NativeRendererRefusal.SkinBoneIndex`.
 - On a native scene `Scene3D.PassTimingsMs` stays zero, also with `EnableTiming` on, and a `Scene3D.PassObserver`
   sees only the scene begin.
 - A refused point shadow growth on a native scene keeps its diagnostics when the host logger or its clock
@@ -142,6 +151,12 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   `scene_draw_count` in the record results counts decal, ambient occlusion, outline and resolve draws. A
   record whose occlusion or Fine history resources the device refuses draws the frame without them and
   reports the failure.
+- The native render ABI adds skinned instance, bone palette and skinning settings frame blocks (kinds 25 to
+  27), water settings, look, plane and focus axes blocks (28 to 31), packed images 36 to 41 for skins and
+  water, clipmap diagnostics (21 to 23) and six refusal reasons (46 to 51). The assets ABI adds skinned
+  meshes with `khaoz_assets_skinned_mesh_create` and `khaoz_assets_skinned_mesh_set_bounds`.
+  `khaoz_render_prepare_results` grows from 16 to 24 bytes and `khaoz_render_record_results` from 40 to 64,
+  a breaking size change for raw callers.
 - Fixed the bloom bright pass reading stale or uninitialised mips when
   `PixelPostProcessSettings.MipFilterFixedInternalDownscale` was on, in both renderers. The Render3D
   shader bundle hash changed.

@@ -648,6 +648,7 @@ TEST_SUITE("RenderPacket") {
                         khaoz_render_water_plane plane{};
                         plane.center[0] = 3.0F;
                         plane.focus_axes = KHAOZ_RENDER_WATER_NO_FOCUS;
+                        plane.clipmap_levels = KHAOZ_RENDER_WATER_CLIPMAP_MAX_LEVELS;
                         std::memcpy(bytes.data() + offset, &plane, sizeof(plane));
                     }
                     std::memcpy(bytes.data() + descriptor_offset, &block, sizeof(block));

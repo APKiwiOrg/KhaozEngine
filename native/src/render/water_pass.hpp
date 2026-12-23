@@ -1,6 +1,7 @@
 #pragma once
 
 #include "p1_recording_passes.hpp"
+#include "water_clipmap_buffers.hpp"
 
 namespace khaoz::render {
 
@@ -24,10 +25,23 @@ class water_pass final : public recording_pass {
     void prepare(pass_context& context) override;
     void bind_shared_rows(pass_context& context) override;
     void record(pass_context& context) override;
+    void publish() noexcept override { clipmap_.publish(); }
+    void discard() noexcept override { clipmap_.discard(); }
     void abandon() noexcept override;
 
   private:
+    struct surface_program {
+        std::string_view id;
+        const frame_pipeline* pipeline{};
+        gfx::set_handle set{};
+    };
+
+    [[nodiscard]] const surface_program& program(water_route route) const noexcept {
+        return route == water_route::clipmap ? rings_ : surface_;
+    }
     void ensure_buffers(gfx::device gpu, const water_images& water);
+    void bind_geometry(const gfx::recorder& commands, water_route route) const;
+    void draw_geometry(const gfx::recorder& commands, const water_images& water, const water_draw& draw) const;
 
     gfx::owned_handle<gfx::object_kind::buffer> slots_;
     uint32_t slot_capacity_{};
@@ -35,10 +49,11 @@ class water_pass final : public recording_pass {
     p1_vertex_buffer grids_{KHAOZ_RENDER_WATER_GRID_SLICE_BYTES, 1};
     gfx::owned_handle<gfx::object_kind::buffer> quad_indices_;
     gfx::owned_handle<gfx::object_kind::buffer> grid_indices_;
+    water_clipmap_buffers clipmap_;
     water_neutral_resources neutral_;
-    const frame_pipeline* pipeline_{};
+    surface_program surface_{"water.surface"};
+    surface_program rings_{"water.clipmap"};
     gfx::framebuffer_handle framebuffer_;
-    gfx::set_handle set_;
 };
 
 } // namespace khaoz::render

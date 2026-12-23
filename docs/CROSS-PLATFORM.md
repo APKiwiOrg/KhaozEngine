@@ -779,14 +779,17 @@ the smoke as unqualified. Pass `cpp retina-resize RECEIPT_DIRECTORY` and
 the window when a connected display has a different backing scale.
 
 Both providers wait until the window is shown before presenting. Each qualification scenario
-waits for an occlusion-visible window on a screen and presents one settle drawable immediately
-before its first measured capture on that window. This happens after the initial Retina move and on each
-new window in the close scenario. The control applies a pending resize and capture request
-after that present, so the settle texture can be framebuffer-only. The receipt's `settles` list
-records the phase, window state, drawable identity, callback and whether the one-second handler
-wait expired. A zero time or a missing callback on this drawable is diagnostic. Every measured
-capture still requires a matching callback with a positive time, matching geometry and the
-expected pixels. Resize and backing-scale changes on the same window get no extra settle frame.
+waits until its app is active and its key window is occlusion-visible on a screen, the state Gate 3
+requires. It then presents one settle drawable immediately before its first measured capture on that
+window. This happens after the initial Retina move and on each new window in the close scenario.
+macOS activates the app some time after the request, and working in another app can withhold it. The
+run stops when the state is not reached within 10 seconds, and its error names the last sample. The
+control applies a pending resize and capture request after that present, so the settle texture can be
+framebuffer-only. The receipt's `settles` list records the phase, window state, drawable identity,
+callback and whether the one-second handler wait expired. A zero time or a missing callback on this
+drawable is diagnostic. Every measured capture still requires a matching callback with a positive
+time, matching geometry and the expected pixels. Resize and backing-scale changes on the same window
+get no extra settle frame.
 
 - The Retina receipt requires matching point, backing-pixel, framebuffer, layer and drawable
   geometry, a uniform known-colour capture, and a callback for the exact drawable with positive

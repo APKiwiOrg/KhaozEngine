@@ -5,6 +5,7 @@ using System.Text.Json;
 using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
+using KhaozEngine.Gpu.Metal;
 using KhaozEngine.Gpu.Metal.Internal;
 using Xunit;
 using Xunit.Abstractions;
@@ -26,8 +27,7 @@ namespace KhaozEngine.Tests.Gpu
 
             // Replaying one deferred patch at the wrap must leave another pending for the snapshot.
             using var depth = new EnvScope(MetalFramesInFlight.EnvVarName, "3");
-            using GpuDeviceContext context = GpuDeviceContext.CreateHeadless(GpuBackendKind.MetalNative);
-            var device = (MetalGpuDevice)context.GpuDevice;
+            using var device = (MetalGpuDevice)KhaozEngineMetal.CreateControl().CreateHeadless().Device;
 
             using IGpuBuffer uniforms = device.Factory.CreateBuffer(
                 new GpuBufferDescription(256, GpuBufferUsage.UniformBuffer));
@@ -36,7 +36,7 @@ namespace KhaozEngine.Tests.Gpu
             DriveTheStallAndTheDeferral(device, uniforms, list);
             Assert.False(device.Diagnostics.IsDeviceLost);
 
-            GpuDeviceCounters counters = context.Counters;
+            GpuDeviceCounters counters = device.Counters;
 
             Assert.True(counters.HasValue,
                 "a native Metal device counts, so reporting the default value would say nobody looked.");

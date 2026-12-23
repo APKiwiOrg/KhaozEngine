@@ -14,8 +14,8 @@ internal static class VulkanTestProvider
 {
     internal const string Variable = "KE_VULKAN_TEST_PROVIDER";
     internal static string? ExplicitMode { get; } = Parse(Environment.GetEnvironmentVariable(Variable));
-    static readonly IGpuBackendProvider? Candidate =
-        ExplicitMode == "candidate" ? KhaozEngineVulkan.CreateCandidate() : null;
+    internal static bool RunsCpp => ExplicitMode != "control";
+    static readonly IGpuBackendProvider? Control = RunsCpp ? null : KhaozEngineVulkan.CreateControl();
 
     static nint _auditLibrary;
 
@@ -59,10 +59,10 @@ internal static class VulkanTestProvider
 
     internal static void Register()
     {
-        if (Candidate is null)
+        if (Control is null)
             KhaozEngineVulkan.Register();
         else
-            GpuBackendProviders.Register(GpuBackendKind.VulkanNative, Candidate);
+            GpuBackendProviders.Register(GpuBackendKind.VulkanNative, Control);
     }
 
     internal static string? Parse(string? value) => value switch

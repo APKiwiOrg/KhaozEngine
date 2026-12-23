@@ -134,12 +134,12 @@ public sealed class SceneShaderReuseControlGpuFactAttribute : FactAttribute
         Skip = GpuTestGate.SkipReason();
         if (Skip is not null) return;
 
-        bool candidate = GpuBackendSelector.Resolve().Backend switch
+        bool cpp = GpuBackendSelector.Resolve().Backend switch
         {
-            GpuBackendKind.VulkanNative => VulkanTestProvider.ExplicitMode == "candidate",
-            GpuBackendKind.MetalNative => MetalTestProvider.IsCandidate,
+            GpuBackendKind.VulkanNative => VulkanTestProvider.RunsCpp,
+            GpuBackendKind.MetalNative => MetalTestProvider.RunsCpp,
             _ => false,
         };
-        if (candidate) Skip = "Scene shader reuse checks require the control provider's shader cache evidence.";
+        if (cpp) Skip = "Scene shader reuse checks require the control provider's shader cache evidence.";
     }
 }

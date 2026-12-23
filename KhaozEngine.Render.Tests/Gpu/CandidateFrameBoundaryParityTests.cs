@@ -1,5 +1,4 @@
 using KhaozEngine.Gpu.Internal;
-using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Tests.Native;
@@ -23,7 +22,7 @@ public sealed class CandidateFrameBoundaryParityTests
         control.Device.WaitForIdle();
 
         using var fixture = new VulkanWaitFixture();
-        using var candidate = Assert.IsType<CppGpuDevice>(KhaozEngineVulkan.CreateCandidate().CreateHeadless().Device);
+        using var candidate = Assert.IsType<CppGpuDevice>(new CppVulkanProvider().CreateHeadless().Device);
         using var candidateList = candidate.Factory.CreateCommandList();
         candidateList.Begin();
         candidateList.End();

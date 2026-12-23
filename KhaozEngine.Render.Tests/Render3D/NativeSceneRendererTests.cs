@@ -2,7 +2,6 @@ using System;
 using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Metal.Internal.Cpp;
-using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Render3D;
@@ -24,7 +23,7 @@ public sealed partial class NativeSceneRendererTests
     [NativeFact]
     public void VulkanFramePreparesAndRecordsAnAnchoredPacket()
     {
-        using var device = Assert.IsType<CppGpuDevice>(KhaozEngineVulkan.CreateCandidate().CreateHeadless().Device);
+        using var device = Assert.IsType<CppGpuDevice>(new CppVulkanProvider().CreateHeadless().Device);
         AssertFrame(device);
     }
 
@@ -45,7 +44,7 @@ public sealed partial class NativeSceneRendererTests
     [NativeFact]
     public void VulkanSceneResolvesItsRegisteredProgram()
     {
-        using var device = KhaozEngineVulkan.CreateCandidate().CreateHeadless().Device;
+        using var device = new CppVulkanProvider().CreateHeadless().Device;
         AssertSceneProgram(device);
     }
 
@@ -84,7 +83,7 @@ public sealed partial class NativeSceneRendererTests
     [NativeFact]
     public void WarmVulkanBackHalfAllocatesNoManagedBytes()
     {
-        using var device = KhaozEngineVulkan.CreateCandidate().CreateHeadless().Device;
+        using var device = new CppVulkanProvider().CreateHeadless().Device;
         AssertWarmFrameAllocation(device);
     }
 

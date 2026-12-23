@@ -16,7 +16,7 @@ public sealed partial class CandidateTests
     public void QualificationReportsValidationErrorDrainedDuringClose()
     {
         using var fixture = new CandidateFixture();
-        var provider = Assert.IsAssignableFrom<IGpuHeadlessDiagnosticProvider>(KhaozEngineVulkan.CreateCandidate());
+        IGpuHeadlessDiagnosticProvider provider = new CppVulkanProvider();
         var settings = Assert.IsType<CppVulkanDiagnosticSettings>(provider.ResolveHeadlessSettings(new(false, false)));
         using var device = provider.CreateHeadless(settings with
         {
@@ -56,7 +56,7 @@ public sealed partial class CandidateTests
     public void FrozenDiagnosticsKeepSyncValidationAfterTheEnvironmentChanges()
     {
         using var fixture = new CandidateFixture();
-        var provider = Assert.IsAssignableFrom<IGpuHeadlessDiagnosticProvider>(KhaozEngineVulkan.CreateCandidate());
+        IGpuHeadlessDiagnosticProvider provider = new CppVulkanProvider();
         string? previous = Environment.GetEnvironmentVariable(VulkanValidation.EnvVarName);
         try
         {
@@ -84,7 +84,7 @@ public sealed partial class CandidateTests
     [InlineData("strict")]
     public void ValidationModesControlLayerFeaturesAndStrictDiagnostics(string mode)
     {
-        var provider = KhaozEngineVulkan.CreateCandidate();
+        var provider = new CppVulkanProvider();
         using var fixture = new CandidateFixture();
         if (mode == "off") fixture.Invoke(CandidateFixture.Command.RequireValidationOff);
         if (mode == "sync") fixture.Invoke(CandidateFixture.Command.RequireSyncValidation);

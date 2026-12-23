@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Threading.Tasks;
+using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal;
@@ -60,7 +61,7 @@ public sealed partial class CandidateTests
         else if (!transfer && !mipExtent && !scenario.StartsWith("texture-probe-msaa-copy-", StringComparison.Ordinal))
             fixture.Invoke(cube ? CandidateFixture.Command.DenyCubeArrays : CandidateFixture.Command.DenySampledStorageCombination);
         IGpuHeadlessDiagnosticProvider provider = managed ? new VulkanBackendProvider()
-            : Assert.IsAssignableFrom<IGpuHeadlessDiagnosticProvider>(KhaozEngineVulkan.CreateCandidate());
+            : new CppVulkanProvider();
         var settings = provider.ResolveHeadlessSettings(new(false, false));
         if (transfer) fixture.Invoke(CandidateFixture.Command.AdvertiseFourSamples);
         using var device = provider.CreateHeadless(settings).Device;

@@ -9,11 +9,11 @@ namespace KhaozEngine.Tests.Gpu;
 public sealed class MetalSuiteSelectionTests
 {
     [Fact]
-    public void RegistrationSelectsOnlyAnExplicitCandidate()
+    public void RegistrationSelectsTheManagedProviderOnlyForAnExplicitControl()
     {
         string? requested = Environment.GetEnvironmentVariable("KE_METAL_TEST_PROVIDER");
         IGpuBackendProvider provider = GpuBackendProviders.Require(GpuBackendKind.MetalNative);
-        Assert.Equal(requested == "candidate" ? "CppMetalProvider" : "MetalBackendProvider", provider.GetType().Name);
+        Assert.Equal(requested == "control" ? "MetalBackendProvider" : "CppMetalProvider", provider.GetType().Name);
     }
 
     [Theory]
@@ -47,17 +47,17 @@ public sealed class MetalSuiteSelectionTests
     [GpuFact]
     public void SelectedMetalDeviceReportsImplementedCapabilities()
     {
-        if (Environment.GetEnvironmentVariable("KE_GRAPHICS_BACKEND") != "metal-native") return;
+        if (GpuBackendSelector.Select() != GpuBackendKind.MetalNative) return;
 
         using var context = GpuDeviceContext.CreateHeadless(GpuBackendKind.MetalNative);
         IGpuDevice device = context.GpuDevice;
-        bool candidate = Environment.GetEnvironmentVariable("KE_METAL_TEST_PROVIDER") == "candidate";
-        Assert.Equal(candidate ? "CppMetalDevice" : "MetalGpuDevice", device.GetType().Name);
+        bool cpp = Environment.GetEnvironmentVariable("KE_METAL_TEST_PROVIDER") != "control";
+        Assert.Equal(cpp ? "CppMetalDevice" : "MetalGpuDevice", device.GetType().Name);
         Assert.Equal(GpuBackendKind.MetalNative, device.Backend);
         Assert.Null(device.SwapchainFramebuffer);
         Assert.False(string.IsNullOrWhiteSpace(device.Capabilities.DeviceName));
         Assert.True(device.Capabilities.SupportsCompute);
-        if (!candidate) return;
+        if (!cpp) return;
         Assert.True(device.Capabilities.SupportsCompletionFences);
         Assert.True(device.Capabilities.SupportsShadowMaps);
         var native = Assert.IsType<CppMetalDevice>(device);

@@ -2,7 +2,6 @@ using System;
 using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan;
-using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Probes.WindowSystem;
 using KhaozEngine.Windowing;
 
@@ -43,9 +42,9 @@ static class Program
             Console.WriteLine("operation=open");
             receipt.LoadedNative = NativeImage.Read();
             if (args[0] == "cpp")
-                GpuBackendProviders.Register(GpuBackendKind.VulkanNative, new CppVulkanProvider());
-            else
                 KhaozEngineVulkan.Register();
+            else
+                GpuBackendProviders.Register(GpuBackendKind.VulkanNative, KhaozEngineVulkan.CreateControl());
             return OpenWindow();
         }
 

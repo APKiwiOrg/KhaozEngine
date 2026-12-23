@@ -22,7 +22,7 @@ public sealed class NativeBundleProgramTests
     [Trait("NativeRendererGpu", "Required")]
     public unsafe void RealBundleWarmsRigidAndPrecisePrograms()
     {
-        var (backend, device, handle) = OpenCandidate();
+        var (backend, device, handle) = OpenDevice();
         using var owner = device;
         var desc = new khaoz_render_renderer_desc
         {
@@ -55,21 +55,17 @@ public sealed class NativeBundleProgramTests
         }
     }
 
-    static (GpuBackendKind Backend, IGpuDevice Device, ulong Handle) OpenCandidate()
+    static (GpuBackendKind Backend, IGpuDevice Device, ulong Handle) OpenDevice()
     {
-        if (VulkanTestProvider.ExplicitMode == "candidate")
+        var backend = GpuBackendSelector.Select();
+        var device = GpuBackendProviders.Require(backend).CreateHeadless().Device;
+        ulong handle = device switch
         {
-            const GpuBackendKind backend = GpuBackendKind.VulkanNative;
-            var device = Assert.IsType<CppGpuDevice>(GpuBackendProviders.Require(backend).CreateHeadless().Device);
-            return (backend, device, device.Handle);
-        }
-        if (MetalTestProvider.IsCandidate)
-        {
-            const GpuBackendKind backend = GpuBackendKind.MetalNative;
-            var device = Assert.IsType<CppMetalDevice>(GpuBackendProviders.Require(backend).CreateHeadless().Device);
-            return (backend, device, device.RequireHandle());
-        }
-        throw new InvalidOperationException("Select the Vulkan or Metal candidate for this native GPU test.");
+            CppGpuDevice vulkan => vulkan.Handle,
+            CppMetalDevice metal => metal.RequireHandle(),
+            _ => throw new InvalidOperationException($"{device.GetType().Name} has no native device handle."),
+        };
+        return (backend, device, handle);
     }
 
     static void AssertCreated(NativeBundleProgramResult[] results, string id, string variant)

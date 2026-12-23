@@ -5,9 +5,9 @@ using KhaozEngine.Diagnostics;
 namespace KhaozEngine.Gpu.Vulkan.Internal
 {
     /// <summary>
-    /// The engine's native Vulkan backend as the GPU seam sees it. Registered by
-    /// <see cref="KhaozEngineVulkan.Register"/> and consumed only through <see cref="IGpuBackendProvider"/>, so
-    /// nothing outside this package ever names a Silk.NET type.
+    /// The managed Vulkan backend as the GPU seam sees it. Created by
+    /// <see cref="KhaozEngineVulkan.CreateControl"/> for comparison and consumed only through
+    /// <see cref="IGpuBackendProvider"/>, so nothing outside this package ever names a Silk.NET type.
     /// <para>
     /// THE PROBE AND BOTH CREATION PATHS ARE REAL. <see cref="IsSupported"/> resolves a loader, creates a
     /// throwaway instance and reads every physical device against section 5.2's requirements.

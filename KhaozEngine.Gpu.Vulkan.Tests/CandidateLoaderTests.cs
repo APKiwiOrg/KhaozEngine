@@ -66,7 +66,7 @@ public sealed partial class CandidateTests
             RedirectStandardError = true,
             UseShellExecute = false,
         };
-        start.Environment["KE_VULKAN_TEST_PROVIDER"] = "candidate";
+        start.Environment["KE_VULKAN_TEST_PROVIDER"] = "control";
         start.Environment.Remove("KE_VULKAN_SUITE_EVIDENCE");
         start.ArgumentList.Add(typeof(CandidateTests).Assembly.Location);
         start.ArgumentList.Add("testkit-default");
@@ -146,10 +146,10 @@ public sealed partial class CandidateTests
         if (args[0] == "testkit-default")
         {
             _ = KhaozEngine.Gpu.TestKit.GpuTestGate.SkipReason();
-            Assert.IsType<VulkanBackendProvider>(GpuBackendProviders.Require(GpuBackendKind.VulkanNative));
+            Assert.IsType<CppVulkanProvider>(GpuBackendProviders.Require(GpuBackendKind.VulkanNative));
             return 0;
         }
-        var provider = KhaozEngineVulkan.CreateCandidate();
+        var provider = new CppVulkanProvider();
         if (args[0] == "missing-loader-bootstrap")
         {
             AssertMissingLoaderBootstrap(provider);
@@ -207,7 +207,7 @@ public sealed partial class CandidateTests
     static void AssertMissingLoaderBootstrap(IGpuBackendProvider candidate)
     {
         PointSilkAt(FixturePath("KHAOZ_NATIVE_VULKAN_LOADER"));
-        foreach (var provider in new[] { new VulkanBackendProvider(), candidate })
+        foreach (var provider in new IGpuBackendProvider[] { new VulkanBackendProvider(), candidate })
         {
             Assert.False(provider.IsSupported());
             var diagnostic = Assert.IsAssignableFrom<IGpuHeadlessDiagnosticProvider>(provider);

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
@@ -28,9 +29,14 @@ namespace KhaozEngine.Tests.Gpu
         // orthographic height and the square aspect hold, so a larger capture frames the same view in more pixels.
         static byte[] Render(AntiAliasing aa, int frames, TemporalUpscale upscale = TemporalUpscale.Native,
             bool cutEveryFrame = false, int scale = 1)
+            => Assert.Single(Sequence(aa, frames, frames - 1, upscale, cutEveryFrame, scale));
+
+        static List<byte[]> Sequence(AntiAliasing aa, int frames, int warmupFrames = 0,
+            TemporalUpscale upscale = TemporalUpscale.Native, bool cutEveryFrame = false, int scale = 1)
         {
             MeshHandle box = default;
-            return Render3DSnapshot.Capture(W * scale, H * scale,
+            var captures = new List<byte[]>(frames - warmupFrames);
+            Render3DSnapshot.CaptureSequence(W * scale, H * scale,
                 setup: scene =>
                 {
                     scene.Post.UseSmoothPreset();
@@ -44,7 +50,7 @@ namespace KhaozEngine.Tests.Gpu
                     scene.Camera.AspectRatio = 1f; scene.Camera.OrthoSize = 4.4f; scene.Camera.Target = Vector3.Zero;
                     box = scene.LoadMesh(MeshPrimitives.Box(1f));
                 },
-                drawFrame: scene =>
+                drawFrame: (scene, _) =>
                 {
                     if (cutEveryFrame) scene.CameraCut();
                     for (int i = 0; i < Bars; i++)
@@ -57,7 +63,8 @@ namespace KhaozEngine.Tests.Gpu
                     scene.Draw(box, Matrix4x4.CreateScale(2.4f, 0.4f, 0.2f) * Matrix4x4.CreateTranslation(0f, 1.7f, 0.5f),
                         new Color(0.9f, 0.2f, 0.15f, 1f));
                 },
-                frames: frames);
+                frames, (_, capture) => captures.Add(capture.Rgba), warmupFrames);
+            return captures;
         }
 
         // Anti-aliasing off at 4x the width and height, 960 by 960 and inside the default 3840 by 2160 render cap, then
@@ -70,13 +77,12 @@ namespace KhaozEngine.Tests.Gpu
         {
             byte[] off = Render(AntiAliasing.Off, 2);
             byte[] reference = Reference();
-            byte[] first = Render(AntiAliasing.Temporal, 1);
-            byte[] second = Render(AntiAliasing.Temporal, 2);
+            List<byte[]> start = Sequence(AntiAliasing.Temporal, 2);
             byte[] converged = Render(AntiAliasing.Temporal, 32);
             byte[] next = Render(AntiAliasing.Temporal, 33);
             byte[] single = Render(AntiAliasing.Temporal, 32, cutEveryFrame: true);   // frame 32's phase, no history
 
-            double early = MeanAbs(first, second), late = MeanAbs(converged, next);
+            double early = MeanAbs(start[0], start[1]), late = MeanAbs(converged, next);
             double offFromReference = MeanAbs(off, reference), taaFromReference = MeanAbs(converged, reference);
             string ctx = $"(early={early:0.000} late={late:0.000} refOff={offFromReference:0.000} refTaa={taaFromReference:0.000} "
                 + $"midOff={MidCount(off)} midTaa={MidCount(converged)} "

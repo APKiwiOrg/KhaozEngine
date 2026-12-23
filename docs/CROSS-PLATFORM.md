@@ -657,10 +657,19 @@ four color attachments. The allocation fixture checks that warm keyed frames reu
 and without ambient occlusion.
 The managed suite includes the CPU comparison tests and excludes the candidate renderer GPU rows.
 
+`NativeRendererCostDiagnosticTests` prints what a warm frame costs with each renderer on one C++ device: the
+CPU time of prepare and record, the native packet call repeated on a prepared frame, and the GPU time where the
+device has timestamps. The repeated call finds its storage and caches warm, so it is not the call's share of
+prepare. The test checks no time, and its `Diagnostic` category keeps it out of every hosted selection. Run it
+alone in a heavy build slot, without a validation layer, with `KE_NATIVE_RENDER_TESTS=1`, `KE_GPU_TESTS=1`
+and `KE_METAL_TEST_PROVIDER=candidate` or `KE_VULKAN_TEST_PROVIDER=candidate`.
+
 Paired parity uses one candidate device and two instances of the same scene in one process. The
 managed run writes a frame packet for comparison and the native run returns its digest from prepare.
 A frame's first view must match digests before native recording. A later view captures its packet
 when drawn, so its digests are compared after the draw and before the full-resolution RGBA8 comparison.
+Every native frame also compares the published frame statistics, shadow workload and point shadow layout,
+and the environment cases compare the key, ambient, fill and horizon colors that atmosphere writes to `Post`.
 The packed-image cases compare native prepare output against the managed renderer's actual uploads.
 The harness also compares two managed captures on the same device to verify both readbacks and the pixel bar. The
 initial bar is 2/255 per channel with at most 0.1% of pixels above 1/255. Failures of the pixel bar
@@ -668,8 +677,10 @@ write managed, native and difference PNGs to `KE_GOLDEN_EVIDENCE_DIR` or the def
 folder. Native golden checks read the same committed grids as the managed renderer on that backend.
 
 The first native frames cover textured rigid meshes, the asymmetric scene with display lines,
-perspective edges, both outline modes and the atmosphere-off captures. The LDR and HDR MSAA snapshot
-scenes run as paired output-route cases. Unported 3D snapshot scenes remain in
+perspective edges, both outline modes and the atmosphere-off captures. The output-route cases also check
+the LDR and HDR MSAA grids on the native image, and the directional cases check the shadow map grid and
+both cascade grids. A close-up of a 12 cm box 100 km out on X and Z must match the same box at the origin,
+and must differ from it when the render origin is switched off. Unported 3D snapshot scenes remain in
 `NativeRendererRosterTests`. They refuse the first recording attempt with the specific
 `NativeRendererRefusal.FeatureUnported` feature and report zero recorded passes and draws. The
 candidate roster also verifies asset-gap refusals, main-pass culling parity and the final-frame

@@ -35,7 +35,7 @@ public sealed class NativeRendererOutputTests(ITestOutputHelper output)
                 {
                     setup(scene);
                     return frame => draw(scene, frame);
-                }, output, compareGolden: false, frames: frames, shadows: shadows,
+                }, output, frames: frames, shadows: shadows,
                     verifyFrame: scene => Assert.Equal(samples, scene.RenderTargetSampleCount));
                 throw new NativeGoldenCapture.Verified();
             },

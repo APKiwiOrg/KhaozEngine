@@ -455,7 +455,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         with self.assertRaises(ValueError):
             CHECK_RESULTS(results(suite, names, skipped=case), suite)
 
-    def test_sanitized_renderer_requires_all_four_paired_cases(self):
+    def test_sanitized_renderer_requires_every_paired_case(self):
         suite = "vulkan-paired-renderer"
         prefix = "KhaozEngine.Tests.Gpu.NativeRendererParityTests."
         cases = [
@@ -463,10 +463,20 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             prefix + "ManagedCaptureControlReachesFullResolutionComparison(differentMesh: True)",
             prefix + "PairedCaptureChecksTheRealPacketsBeforeRecordingNative(changeNativeInput: False)",
             prefix + "PairedCaptureChecksTheRealPacketsBeforeRecordingNative(changeNativeInput: True)",
+            "KhaozEngine.Tests.Gpu.NativePointShadowTests.PointShadowsMatchManagedPixelsAtlasesAndUploads"
+            '(scenario: "combined")',
+            *(f"KhaozEngine.Tests.Gpu.NativeRendererWave6Tests.OccludedFramesResolveLikeManaged({arguments})"
+              for arguments in ('preset: Native, entry: "split", outline: False',
+                                'preset: Native, entry: "fused", outline: True',
+                                'preset: Quality, entry: "split", outline: True',
+                                'preset: Performance, entry: "fused", outline: False',
+                                'preset: Native, entry: "fine", outline: True',
+                                'preset: Quality, entry: "fine", outline: False')),
         ]
         self.assertEqual(CHECK_RESULTS(results(suite, cases), suite), len(cases))
-        with self.assertRaises(ValueError):
-            CHECK_RESULTS(results(suite, cases[1:]), suite)
+        for missing in cases:
+            with self.subTest(missing=missing), self.assertRaises(ValueError):
+                CHECK_RESULTS(results(suite, [name for name in cases if name != missing]), suite)
         with self.assertRaises(ValueError):
             CHECK_RESULTS(results(suite, cases, skipped=cases[0]), suite)
 
@@ -479,7 +489,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads")
         scissor_handoff = ("KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests."
                            "ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)")
-        for suite, expected_count in (("metal-native-renderer", 275), ("vulkan-native-renderer", 276)):
+        for suite, expected_count in (("metal-native-renderer", 278), ("vulkan-native-renderer", 279)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertIn(scissor_handoff, cases)

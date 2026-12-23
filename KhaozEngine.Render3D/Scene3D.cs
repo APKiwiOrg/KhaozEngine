@@ -260,8 +260,8 @@ namespace KhaozEngine.Render3D
 
         Scene3DPassTimingsMs _passTimingsMs;
 
-        /// <summary>Last-frame per-pass CPU encode milliseconds. All fields are 0 unless <see cref="EnableTiming"/>
-        /// is (or was) true; stays at the last-recorded value once turned off (it is not reset to 0 by disabling).</summary>
+        /// <summary>Last-frame per-pass CPU encode milliseconds, always 0 on a native scene. On a managed one 0 until
+        /// <see cref="EnableTiming"/> is true, and the last recorded value once it is turned off again.</summary>
         public Scene3DPassTimingsMs PassTimingsMs => _passTimingsMs;
 
         // Always-on per-frame draw counters (draw calls / instances / triangles / buffer-update bytes). Plain

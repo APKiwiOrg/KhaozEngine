@@ -280,7 +280,7 @@ public sealed class ManyPointLightsScene : IDisposable
         scene.UseGpuSkinning = surface == Surface.GpuSkinned;
         DrawReceiver(scene, surface);
         QueueLights(scene, lights);
-        scene.PrepareFrame();
+        scene.PrepareFrame(Width, Height);
         using (GpuRecording.Open(device, _commands!, "ManyPointLightsScene.Capture"))
             scene.RenderInternal(_commands!, Width, Height, _framebuffer!);
         device.Submit(_commands!);

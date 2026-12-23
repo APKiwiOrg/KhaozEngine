@@ -155,6 +155,7 @@ internal static class PairedRendererParity
         }
         Assert.Equal(managed.ShadowCasterCandidateCount, native.ShadowCasterCandidateCount);
         Assert.Equal(managed.PointShadowedLights, native.PointShadowedLights);
+        Assert.Equal(managed.ResolvedPointShadows, native.ResolvedPointShadows);
         Assert.Equal(PointShadowWork(managed.LastShadowPassDiagnostics), PointShadowWork(native.LastShadowPassDiagnostics));
         Assert.Equal(managed.PointLightClusters, native.PointLightClusters);
         Assert.Equal(managed.WaterVolumeClusters, native.WaterVolumeClusters);

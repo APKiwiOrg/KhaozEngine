@@ -79,7 +79,7 @@ public sealed class NativeDirectionalShadowTests(ITestOutputHelper output)
             {
                 setup(scene);
                 return frame => draw(scene, frame);
-            }, output, compareGolden: false, frames: frames, shadows: settings,
+            }, output, compareGolden: fixture == ShadowMapFixture, frames: frames, shadows: settings,
                 captureComparison: capture => pixels = capture, compareCascadeUploads: fixture == ShadowMapFixture);
             return Assert.IsType<byte[]>(pixels);
         }

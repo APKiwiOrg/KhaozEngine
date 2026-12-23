@@ -727,12 +727,14 @@ writes the shared cache only.
 The shared cache has no owner, so parallel builds in several worktrees read and write it together. An entry's
 file name holds its key and a hash of its dependency contents. Checkouts with different shader edits therefore
 keep separate entries, and two builds that compile the same stage write the same file. A build
-that cannot read or write the shared cache compiles instead of failing. A hit marks the entry as used, to the
-nearest day. Once a day a build removes entries unused for 14 days, then the least recently used ones above 1 GiB.
+that cannot read or write the shared cache compiles instead of failing. A shared hit marks the entry as used, to
+the nearest day. A project cache hit does not. Once a day a build removes entries unused for 14 days, then the
+least recently used ones above 1 GiB.
 
-`KHAOZ_SHADER_STAGE_CACHE` names another folder for the shared cache, and `off` disables it. To time or check a
-full compile, run `dotnet clean` on the project and build with `off`. The shared cache is also off when `CI` is
-`true` and the variable is unset, because CI restores the project caches instead.
+`KHAOZ_SHADER_STAGE_CACHE` names another folder for the shared cache by absolute path, and `off` disables it. Any
+other value produces the `InvalidSharedCache` refusal. To time or check a full compile, run `dotnet clean` on the
+project and build with `off`. The shared cache is also off when `CI` is `true` and the variable is unset, because
+CI restores the project caches instead.
 
 The tool compiles a stage afresh if slangc reports a dependency outside the staged tree or outputs that
 refer to the temporary work folder. A direct invocation without `--cache-dir` uses neither cache. A

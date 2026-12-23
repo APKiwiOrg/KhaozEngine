@@ -22,9 +22,15 @@ public static class SlangcResolver
     {
         var configured = (environment ?? Environment.GetEnvironmentVariable)(CacheVariable);
         return string.IsNullOrWhiteSpace(configured)
-            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "khaozengine", "slangc")
+            ? MachineFolder("slangc")
             : configured;
     }
+
+    // By default .NET returns an empty path on Unix when the folder does not exist yet, which would land in the project folder.
+    // https://learn.microsoft.com/en-us/dotnet/api/system.environment.specialfolderoption
+    internal static string MachineFolder(string name) => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify),
+        "khaozengine", name);
 
     /// <summary>Returns the path of a slangc that reports the pinned version, downloading it into the cache when needed.</summary>
     public static string Resolve(

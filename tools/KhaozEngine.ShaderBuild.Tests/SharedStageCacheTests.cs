@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection.Metadata;
@@ -31,15 +32,18 @@ public sealed class SharedStageCacheTests : IDisposable
         Assert.Equal(first.Bundle, reused.Bundle);
     }
 
-    [Fact]
-    public void Checkouts_with_different_sources_each_keep_their_own_entries()
+    [Theory]
+    [InlineData("khaoz/shared.slang", true)]
+    [InlineData("a/khaoz/shared.slang", false)]
+    public void Checkouts_with_an_edited_or_shadowing_module_each_keep_their_own_entries(string module, bool sharesOtherStages)
     {
         var original = Build(Checkout("original"));
         var edited = Checkout("edited", EditModule);
 
         var changed = Build(edited);
 
-        Assert.InRange(changed.Stages.Compiled, 1, original.Stages.Compiled - 1);
+        Assert.True(changed.Stages.Compiled > 0);
+        Assert.Equal(sharesOtherStages, changed.Stages.Shared > 0);
         Assert.Equal(BuildUncached(edited), changed.Bundle);
         Assert.NotEqual(original.Bundle, changed.Bundle);
         var originalAgain = Build(Checkout("original-again"));
@@ -48,10 +52,15 @@ public sealed class SharedStageCacheTests : IDisposable
         Assert.Equal(original.Bundle, originalAgain.Bundle);
         Assert.Equal(changed.Bundle, editedAgain.Bundle);
 
-        static void EditModule(string checkout) => File.WriteAllText(Path.Combine(checkout, "khaoz", "shared.slang"), """
-            module "khaoz.shared";
-            public float4 sharedColor() { return float4(0.0, 0.5, 0.0, 1.0); }
-            """);
+        void EditModule(string checkout)
+        {
+            var path = Path.Combine(checkout, module);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, """
+                module "khaoz.shared";
+                public float4 sharedColor() { return float4(0.0, 0.5, 0.0, 1.0); }
+                """);
+        }
     }
 
     [Theory]
@@ -148,7 +157,7 @@ public sealed class SharedStageCacheTests : IDisposable
         foreach (var path in new[] { reused, unused, foreign })
             File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-30));
         File.SetLastWriteTimeUtc(recent, DateTime.UtcNow.AddHours(-2));
-        Assert.NotNull(store.Read(Key('A'), _ => new CachedStage("", new System.Collections.Generic.Dictionary<string, string>(), [], "", ""), out _));
+        Assert.NotNull(store.Read(Key('A'), _ => new CachedStage("", new Dictionary<string, string>(), [], "", ""), out _));
 
         store.Prune(TimeSpan.FromDays(14), maxBytes: 1024);
 
@@ -159,21 +168,45 @@ public sealed class SharedStageCacheTests : IDisposable
         Assert.Equal([reused, foreign], new[] { reused, recent, foreign }.Where(File.Exists));
     }
 
-    [Theory]
-    [InlineData("off", null, false)]
-    [InlineData(null, "true", false)]
-    [InlineData("stages", null, true)]
-    [InlineData("stages", "true", true)]
-    public void The_variable_names_the_shared_folder_and_CI_has_none_without_it(string? configured, string? ci, bool named)
+    [Fact]
+    public void A_build_prunes_the_shared_cache_once_a_day()
     {
-        var root = SharedStageStore.DefaultRoot(name => name switch
+        Build(Checkout("first"));
+        var unused = Path.Combine(Shared, "AA", $"{new string('A', SlangStageCache.KeyLength)}.{new string('0', SlangStageCache.ContentsLength)}.stage");
+        Directory.CreateDirectory(Path.GetDirectoryName(unused)!);
+        File.WriteAllText(unused, "");
+        File.SetLastWriteTimeUtc(unused, DateTime.UtcNow.AddYears(-1));
+
+        Build(Checkout("second"));
+        Assert.True(File.Exists(unused));
+
+        File.SetLastWriteTimeUtc(Path.Combine(Shared, SharedStageStore.PruneMarker), DateTime.UtcNow.AddDays(-2));
+        Build(Checkout("third"));
+        Assert.False(File.Exists(unused));
+    }
+
+    [Fact]
+    public void The_variable_names_the_shared_folder_and_CI_has_none_without_it()
+    {
+        static string? Root(string? configured, string? ci) => SharedStageStore.DefaultRoot(name => name switch
         {
             SharedStageStore.Variable => configured,
             "CI" => ci,
             _ => null,
         });
 
-        Assert.Equal(named ? Path.GetFullPath(configured!) : null, root);
+        Assert.Null(Root(configured: null, ci: "true"));
+        Assert.Null(Root(configured: "off", ci: null));
+        Assert.Equal(Shared, Root(Shared, ci: "true"));
+        Assert.True(Path.IsPathFullyQualified(Root(configured: null, ci: null)!));
+    }
+
+    [Fact]
+    public void A_relative_shared_folder_is_refused_because_each_project_would_get_its_own()
+    {
+        var refusal = Assert.Throws<ShaderBuildException>(() => SharedStageStore.DefaultRoot(_ => "stages"));
+
+        Assert.Equal((ShaderBuildFailure.InvalidSharedCache, SharedStageStore.Variable), (refusal.Failure, refusal.OverrideVariable));
     }
 
     [Fact]

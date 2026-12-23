@@ -9,7 +9,7 @@ namespace KhaozEngine.ShaderBuild;
 internal sealed class SharedStageStore(string root)
 {
     public const string Variable = "KHAOZ_SHADER_STAGE_CACHE";
-    private const string PruneMarker = ".pruned";
+    internal const string PruneMarker = ".pruned";
     private const long MaxBytes = 1L << 30;
     private static readonly TimeSpan MaxUnused = TimeSpan.FromDays(14);
     private static readonly TimeSpan Upkeep = TimeSpan.FromDays(1);
@@ -19,12 +19,18 @@ internal sealed class SharedStageStore(string root)
     {
         var configured = environment(Variable)?.Trim();
         if (!string.IsNullOrEmpty(configured))
-            return configured.ToLowerInvariant() is "off" or "0" or "false" or "no" or "none" ? null : Path.GetFullPath(configured);
+        {
+            if (configured.ToLowerInvariant() is "off" or "0" or "false" or "no" or "none")
+                return null;
+            return Path.IsPathFullyQualified(configured)
+                ? configured
+                : throw new ShaderBuildException(ShaderBuildFailure.InvalidSharedCache,
+                    $"{Variable} must be an absolute folder path or 'off'.", overrideVariable: Variable);
+        }
         // The shader-stage-cache action restores each project's own entries, and a hosted runner's disk ends with the job.
         if (string.Equals(environment("CI"), "true", StringComparison.OrdinalIgnoreCase))
             return null;
-        var data = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        return data.Length == 0 ? null : Path.Combine(data, "khaozengine", "shader-stages");
+        return SlangcResolver.MachineFolder("shader-stages");
     }
 
     public CachedStage? Read(string key, Func<byte[], CachedStage?> decode, out byte[]? entry)

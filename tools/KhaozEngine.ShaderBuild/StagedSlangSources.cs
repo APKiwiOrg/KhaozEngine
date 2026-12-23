@@ -9,18 +9,17 @@ internal sealed class StagedSlangSources
 {
     private readonly Dictionary<string, string> _originals = new(StringComparer.Ordinal);
 
-    public string OriginalRoot { get; }
     public string Root { get; }
     public IEnumerable<string> RelativePaths => _originals.Keys;
 
     public StagedSlangSources(string manifestFolder, string workFolder)
     {
-        OriginalRoot = Path.GetFullPath(manifestFolder);
+        var originalRoot = Path.GetFullPath(manifestFolder);
         Root = Path.GetFullPath(Path.Combine(workFolder, "src"));
         Directory.CreateDirectory(Root);
-        foreach (var original in Directory.EnumerateFiles(OriginalRoot, "*.slang", SearchOption.AllDirectories))
+        foreach (var original in Directory.EnumerateFiles(originalRoot, "*.slang", SearchOption.AllDirectories))
         {
-            var relative = Path.GetRelativePath(OriginalRoot, original);
+            var relative = Path.GetRelativePath(originalRoot, original);
             var staged = Path.Combine(Root, relative);
             Directory.CreateDirectory(Path.GetDirectoryName(staged)!);
             File.WriteAllBytes(staged, WithoutCarriageReturns(File.ReadAllBytes(original)));

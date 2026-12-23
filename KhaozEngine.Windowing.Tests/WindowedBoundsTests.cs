@@ -137,6 +137,30 @@ public sealed class WindowedBoundsTests
     }
 
     [Fact]
+    public void A_place_nobody_asked_for_ends_the_wait_for_a_size()
+    {
+        _bounds.Ask(Asked.Size, null);
+        _bounds.Told(Boot.Size, null);
+        Follow(Boot);
+        Assert.Equal(Asked.Size, _bounds.Size);
+        _bounds.Follow(Boot.Size, Moved.Position);
+        Assert.Equal((Boot.Size, Moved.Position), (_bounds.Size, _bounds.Position));
+        Assert.False(_bounds.Moves);
+    }
+
+    // The window manager can give the window its place first, also another one than the game asked for.
+    [Theory]
+    [InlineData(200, 150)]
+    [InlineData(200, 180)]
+    public void A_place_that_answers_a_request_leaves_the_size_to_come(int x, int y)
+    {
+        Request(Asked, shown: Boot);
+        _bounds.Follow(Boot.Size, new(x, y));
+        Assert.Equal((Asked.Size, new Vector2D<int>(x, y)), (_bounds.Size, _bounds.Position));
+        Assert.True(_bounds.Moves);
+    }
+
+    [Fact]
     public void Bounds_the_window_has_not_been_told_yet_are_not_answered()
     {
         _bounds.Ask(null, Asked.Position);
@@ -314,6 +338,8 @@ public sealed class WindowedBoundsTests
             _bounds.Follow(Display.Size, dragged);
             Assert.Equal((false, dragged), (_bounds.Owes, _bounds.Position));
         }
+        // The next return still asks for the size it had.
+        Assert.Equal(Asked.Size, _bounds.Size);
     }
 
     // The frame comes back once, so the next step in the corner is the player's.

@@ -80,9 +80,11 @@ internal sealed class WindowedBounds
             if (_returning) return;
             _left = null;
         }
-        // A window that has a size nobody asked for is in someone else's hands, wherever it is.
+        // A window that has a size nobody asked for is in someone else's hands, wherever it is. So is one that moves by itself.
+        bool open = _position.Owed || _position.Returns || _position.Waits;
         bool resized = _size.Follow(size, answered: false);
-        _position.Follow(position, answered: resized);
+        bool moved = _position.Follow(position, answered: resized);
+        if (moved && !open && !_size.Returns) _size.Follow(size, answered: true);
     }
 
     sealed class Bound(bool shrinks)

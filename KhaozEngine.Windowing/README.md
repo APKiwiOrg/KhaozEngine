@@ -138,7 +138,8 @@ Windowing and input foundation for KhaozEngine.
   - When no connected display shows that place any more, the window returns onto one that is connected. That is decided at
     the return. In fullscreen `CurrentDisplay` keeps the place, because its display can come back.
   - A request counts until the window has taken it, because X11 answers later. If the window manager gives the window
-    other bounds, those count from then on. If it does nothing, the request holds until the window next changes.
+    other bounds, those count from then on. If it does nothing, the request holds until the player moves or resizes the
+    window.
   - On Wayland only the compositor places a window, so only the size is kept.
   - `Monitors` (an `IReadOnlyList<MonitorInfo>` of index / name / bounds, empty on headless), `CurrentMonitorIndex`
     (the monitor holding the window, or -1), and `MoveToMonitor(index)` (centre on that monitor when windowed, cover

@@ -444,7 +444,7 @@ public sealed partial class AppWindowDisposalTests
                 window.WindowMode = WindowMode.BorderlessFullscreen;
                 window.ApplyDisplay(window.CurrentDisplay with { FrameCapHz = 60 });
                 window.EnsureVisible();
-                AssertReports(WindowMode.BorderlessFullscreen, Covering(monitors[0]), window);
+                AssertReports(WindowMode.BorderlessFullscreen, windowed, window);
                 window.ApplyDisplay(window.CurrentDisplay with { WindowMode = WindowMode.Windowed });
                 ReturnsTo(windowed, window, id);
                 // The compositor chose these bounds, so the engine learns them from the window.

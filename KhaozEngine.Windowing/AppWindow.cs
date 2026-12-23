@@ -160,10 +160,9 @@ namespace KhaozEngine.Windowing
             set => ApplyWindowMode(value);
         }
 
-        /// <summary>Current window width in GLFW window coordinates (points on Cocoa and Wayland, pixels on Win32 and
-        /// X11), the unit placement and <see cref="Resize"/> use.</summary>
+        /// <summary>Current width of the window on screen, also in fullscreen, in window coordinates (points on Cocoa and Wayland, pixels on Win32 and X11).</summary>
         public int WindowWidth => UsesNativeWindow ? ReadNativeMetrics().bounds.width : SilkWindow.Size.X;
-        /// <summary>Current window height in GLFW window coordinates (see <see cref="WindowWidth"/>).</summary>
+        /// <summary>Current height of the window on screen, also in fullscreen (see <see cref="WindowWidth"/>).</summary>
         public int WindowHeight => UsesNativeWindow ? ReadNativeMetrics().bounds.height : SilkWindow.Size.Y;
 
         /// <summary>Sets the windowed size in window coordinates, which fullscreen keeps for its exit and a minimized window on the SDL host for its return.</summary>
@@ -178,9 +177,9 @@ namespace KhaozEngine.Windowing
             RequestSilkBounds(new(width, height), null);
         }
 
-        /// <summary>Current window top-left X in virtual-desktop (screen) coordinates.</summary>
+        /// <summary>Current top-left X of the window on screen in virtual-desktop coordinates, also in fullscreen.</summary>
         public int WindowX => UsesNativeWindow ? ReadNativeMetrics().bounds.x : SilkWindow.Position.X;
-        /// <summary>Current window top-left Y in virtual-desktop (screen) coordinates.</summary>
+        /// <summary>Current top-left Y of the window on screen in virtual-desktop coordinates, also in fullscreen.</summary>
         public int WindowY => UsesNativeWindow ? ReadNativeMetrics().bounds.y : SilkWindow.Position.Y;
 
         /// <summary>Moves the windowed top-left in virtual-desktop coordinates, which fullscreen keeps for its exit and a minimized window on the SDL host for its return.</summary>
@@ -253,29 +252,18 @@ namespace KhaozEngine.Windowing
             return list;
         }
 
-        /// <summary>The display state with the resolved frame cap, or the one a minimized SDL window will have when it returns. In fullscreen it has the fullscreen window's size and position.</summary>
+        /// <summary>The display state with the resolved frame cap, or the one a minimized SDL window will have when it returns. In fullscreen it has the size and position that windowed mode returns to.</summary>
         public DisplaySettings CurrentDisplay
         {
             get
             {
-                var (x, y, width, height) =
-                    WindowMode == WindowMode.Windowed ? WindowedDisplayBounds() : FullscreenDisplayBounds();
+                var (x, y, width, height) = WindowedDisplayBounds();
                 return new(_presentMode, _effectiveBaseCapHz, WindowMode, width, height, x, y);
             }
         }
 
         (int X, int Y, int Width, int Height) WindowedDisplayBounds() =>
             UsesNativeWindow ? NativeWindowedBounds() : SilkWindowedBounds();
-
-        // The bounds of the fullscreen window, or those of the display that a waiting mode will cover.
-        (int X, int Y, int Width, int Height) FullscreenDisplayBounds()
-        {
-            var own = (X: WindowX, Y: WindowY, Width: WindowWidth, Height: WindowHeight);
-            if (!_waiting.Any || (_windowMode == WindowMode.ExclusiveFullscreen && WindowMode == _windowMode)) return own;
-            var covered = _waiting.Display is { } target && FindNativeMonitor(target.Id) is { } monitor
-                ? (monitor.X, monitor.Y, monitor.Width, monitor.Height) : CurrentMonitorBounds();
-            return NativeWindowCanMove ? covered : own with { Width = covered.Item3, Height = covered.Item4 };
-        }
 
         /// <summary>Applies window mode, size, position clamped on-screen, frame cap and present mode, in that order. Fullscreen bounds in the snapshot do not become the windowed ones while their display is connected and unchanged.</summary>
         public void ApplyDisplay(in DisplaySettings settings)

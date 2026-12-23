@@ -397,9 +397,9 @@ DisplaySettings s = app.Display.CurrentDisplay with { PresentMode = PresentMode.
 app.Display.ApplyDisplay(s);
 ```
 
-The snapshot is safe to apply in every window mode. In fullscreen it has the size and position of the fullscreen
-window, and `ApplyDisplay` does not take those as the windowed ones. It knows them by the position, so when you change
-or clear that in fullscreen, set the windowed size too.
+The snapshot is safe to apply in every window mode. In fullscreen it has the windowed size and position that the window
+returns to, so a settings screen can show and change them there. `WindowWidth`, `WindowHeight`, `WindowX` and
+`WindowY` give the window that is on screen.
 
 `PresentMode` reconfigures the live swapchain's `SyncToVerticalBlank` in place (no recreate). `WindowMode` /
 `Resize` drive the window and the swapchain follows the new framebuffer via the resize hook, so the HiDPI
@@ -435,7 +435,7 @@ foreach (MonitorInfo m in app.Display.Monitors)   // drive a monitor dropdown (i
 app.Display.MoveToMonitor(1);                      // centre on / cover monitor 1
 
 // Persist on exit: CurrentDisplay carries position (X/Y) alongside size + mode + present.
-// In fullscreen those are the screen's bounds, so save the windowed size before that if the game needs it back.
+// In fullscreen those are the windowed ones, so it can be saved in every mode.
 DisplaySettings saved = app.Display.CurrentDisplay;   // serialize saved to settings.json
 
 // Restore on boot: ApplyDisplay clamps a stale position on-screen before moving, so a saved
@@ -524,9 +524,10 @@ serialises `Display.CurrentDisplay` (mode, size, position) into its own settings
 through `ApplyDisplay` in `OnLoad`, which clamps a stale position on-screen for it. The reference consumer's `MenuController`
 is the reference shape, with `BuildDisplaySnapshot` mapping its persisted settings to a `DisplaySettings` and
 `PositionUnspecified` standing in for "no saved position yet". Do not rebuild any of that. A snapshot saved in
-fullscreen has the screen's bounds. `ApplyDisplay` does not take them as the windowed ones, so after the next launch
-windowed mode returns to the size and position the window was created with. That needs the same screen, connected and
-unchanged. On the GLFW host a moved taskbar or Dock already changes it. The saved bounds then become the windowed ones.
+fullscreen has the windowed bounds, so after the next launch windowed mode returns to them. One saved before 25.0.0 can
+have the screen's bounds instead. `ApplyDisplay` does not take those as the windowed ones while that screen is
+connected and unchanged, and windowed mode then has the size and position the window was created with. On the GLFW host
+a moved taskbar or Dock already changes the screen.
 
 The one thing to add is the override flag:
 

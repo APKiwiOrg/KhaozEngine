@@ -14,6 +14,8 @@ public sealed partial class AppWindowDisposalTests
     [InlineData("bounds-borderless")]
     [InlineData("bounds-exclusive")]
     [InlineData("bounds-system")]
+    [InlineData("bounds-saved")]
+    [InlineData("bounds-reported-centre")]
     [InlineData("bounds-maximized")]
     [InlineData("bounds-maximized-elsewhere")]
     [InlineData("bounds-other-scale")]
@@ -33,6 +35,11 @@ public sealed partial class AppWindowDisposalTests
 
     internal static void ReplayWindowedBounds(string scenario)
     {
+        if (scenario == "bounds-saved")
+        {
+            ReplaySavedBounds();
+            return;
+        }
         if (scenario == "bounds-other-scale")
         {
             ReplayBoundsOnAnotherScale();
@@ -59,6 +66,7 @@ public sealed partial class AppWindowDisposalTests
                         Leaves(left);
                         var mode = Enter(window, id, scenario);
                         AssertCovers(monitors[0], window);
+                        AssertReports(mode, left, window);
 
                         if (bySystem && mode == WindowMode.ExclusiveFullscreen)
                         {
@@ -73,6 +81,22 @@ public sealed partial class AppWindowDisposalTests
                         AssertReports(WindowMode.Windowed, left, window);
                     }
                 break;
+            case "bounds-reported-centre":
+                foreach (var mode in new[] { WindowMode.BorderlessFullscreen, WindowMode.ExclusiveFullscreen })
+                {
+                    window.WindowMode = mode;
+                    window.MoveToMonitor(1);
+                    var (x, y) = WindowPlacement.CenterOn(monitors[1], placed.Width, placed.Height);
+                    var centre = (x, y, placed.Width, placed.Height);
+                    AssertReports(mode, centre, window);
+                    window.Resize(500, 350);
+                    window.MoveTo(200, 150);
+                    AssertReports(mode, (200, 150, 500, 350), window);
+                    window.WindowMode = WindowMode.Windowed;
+                    AssertBounds((200, 150, 500, 350), window);
+                    Leaves(placed);
+                }
+                break;
             case "bounds-maximized":
                 Maximize(id);
                 window.ServiceWindow();
@@ -83,7 +107,7 @@ public sealed partial class AppWindowDisposalTests
                 foreach (string entry in new[] { "bounds-borderless", "bounds-exclusive", "bounds-system" })
                 {
                     if (entry == "bounds-system") ReportExitFirst();
-                    Enter(window, id, entry);
+                    AssertReports(Enter(window, id, entry), placed, window);
                     window.WindowMode = WindowMode.Windowed;
                     AnswerRequests(id);
                     window.ServiceWindow();
@@ -117,6 +141,7 @@ public sealed partial class AppWindowDisposalTests
                     window.MoveTo(200, 150);
                     window.Resize(500, 350);
                     window.WindowMode = mode;
+                    AssertReports(mode, (200, 150, 500, 350), window);
                     AnswerRequests(id);
                     window.ServiceWindow();
                     window.WindowMode = WindowMode.Windowed;
@@ -173,6 +198,7 @@ public sealed partial class AppWindowDisposalTests
                 ReportExitFirst();
                 window.WindowMode = WindowMode.ExclusiveFullscreen;
                 window.WindowMode = WindowMode.BorderlessFullscreen;
+                AssertReports(WindowMode.BorderlessFullscreen, placed, window);
                 AnswerRequests(id);
                 window.ServiceWindow();
                 window.WindowMode = WindowMode.Windowed;
@@ -186,6 +212,7 @@ public sealed partial class AppWindowDisposalTests
                     window.WindowMode = mode;
                     window.ApplyDisplay(new DisplaySettings(PresentMode.Immediate, 0, mode,
                         monitors[0].Width, monitors[0].Height, monitors[0].X, monitors[0].Y));
+                    AssertReports(mode, placed, window);
                     window.WindowMode = WindowMode.Windowed;
                     window.ServiceWindow();
                     Leaves((200, 150, 500, 350));
@@ -278,7 +305,7 @@ public sealed partial class AppWindowDisposalTests
                 {
                     window.ServiceWindow();
                     Assert.Equal((HostWindowState.Maximized, WindowBorderTarget.Resizable), window.HostState);
-                    Assert.Equal(WindowMode.BorderlessFullscreen, window.WindowMode);
+                    AssertReports(WindowMode.BorderlessFullscreen, placed, window);
                     // Asked once, SDL's restore does not take the focus on every turn.
                     Assert.Equal(turn == 0 ? 1 : 0, IsFocused(id));
                     Focus(0);
@@ -301,6 +328,9 @@ public sealed partial class AppWindowDisposalTests
                 {
                     Leaves((originX, originY, 500, 350));
                     window.WindowMode = mode;
+                    var reported = window.CurrentDisplay;
+                    Assert.Equal((mode, 500, 350), (reported.WindowMode, reported.Width, reported.Height));
+                    Assert.Equal((window.WindowX, window.WindowY), (reported.X, reported.Y));
                     window.WindowMode = WindowMode.Windowed;
                     Assert.Equal((500, 350), (window.WindowWidth, window.WindowHeight));
                     window.ServiceWindow();
@@ -343,6 +373,34 @@ public sealed partial class AppWindowDisposalTests
         AssertCovers(monitors[0], window);
         window.WindowMode = WindowMode.Windowed;
         AssertBounds(placed, window);
+    }
+
+    // A game saves what CurrentDisplay gives at any time, and applies it at its next start.
+    static void ReplaySavedBounds()
+    {
+        var placed = (X: 200, Y: 150, Width: 500, Height: 350);
+        foreach (string entry in new[] { "bounds-borderless", "bounds-exclusive", "bounds-system" })
+        {
+            DisplaySettings saved;
+            using (var closing = CreateWindow("closing replay"))
+            {
+                uint id = Open(closing, "closing replay", WindowManagerReply.Answers);
+                closing.MoveTo(90, 70);
+                RestoreCompositorBounds(id, placed.X, placed.Y, placed.Width, placed.Height);
+                closing.ServiceWindow();
+                Enter(closing, id, entry);
+                saved = closing.CurrentDisplay;
+            }
+
+            using var window = CreateWindow("saved replay");
+            Open(window, "saved replay", WindowManagerReply.Answers);
+            window.ApplyDisplay(saved);
+            window.EnsureVisible();
+            AssertCovers(window.Monitors[0], window);
+            Assert.Equal(saved, window.CurrentDisplay);
+            window.WindowMode = WindowMode.Windowed;
+            AssertBounds(placed, window);
+        }
     }
 
     static uint Open(AppWindow window, string title, WindowManagerReply reply)

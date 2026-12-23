@@ -94,20 +94,19 @@ namespace KhaozEngine.Windowing
         /// <summary>How the window occupies the display, taken by a minimized SDL window when it returns. Windowed mode puts the window back at the size and position it last had there.</summary>
         WindowMode WindowMode { get; set; }
 
-        /// <summary>Current logical window width in points (the windowed size; the design/render size derives from the
-        /// framebuffer, which is this scaled by the HiDPI factor).</summary>
+        /// <summary>Current width of the window on screen in window coordinates, also in fullscreen. <see cref="CurrentDisplay"/> has the windowed one.</summary>
         int WindowWidth { get; }
 
-        /// <summary>Current logical window height in points.</summary>
+        /// <summary>Current height of the window on screen in window coordinates, also in fullscreen.</summary>
         int WindowHeight { get; }
 
         /// <summary>Sets the windowed size, which fullscreen keeps for its exit and a minimized window on the SDL host for its return.</summary>
         void Resize(int width, int height);
 
-        /// <summary>Current window top-left X in virtual-desktop (screen) coordinates.</summary>
+        /// <summary>Current top-left X of the window on screen in virtual-desktop coordinates, also in fullscreen.</summary>
         int WindowX { get; }
 
-        /// <summary>Current window top-left Y in virtual-desktop (screen) coordinates.</summary>
+        /// <summary>Current top-left Y of the window on screen in virtual-desktop coordinates, also in fullscreen.</summary>
         int WindowY { get; }
 
         /// <summary>Moves the windowed top-left, which fullscreen keeps for its exit and a minimized window on the SDL host for its return.</summary>
@@ -127,7 +126,7 @@ namespace KhaozEngine.Windowing
         /// <summary>Moves the window, or in fullscreen the position it returns to, back on-screen when its monitor is gone. A visible one stays.</summary>
         void EnsureVisible();
 
-        /// <summary>The display state, or the one a minimized SDL window will have when it returns. In fullscreen it has the fullscreen window's size and position.</summary>
+        /// <summary>The display state, or the one a minimized SDL window will have when it returns. In fullscreen it has the size and position that windowed mode returns to.</summary>
         DisplaySettings CurrentDisplay { get; }
 
         /// <summary>Applies window mode, size, position clamped on-screen, frame cap and present mode, in that order. Fullscreen bounds in the snapshot do not become the windowed ones while their display is connected and unchanged.</summary>

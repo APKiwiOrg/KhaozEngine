@@ -108,21 +108,24 @@ Windowing and input foundation for KhaozEngine.
     window position `X`/`Y`); `CurrentDisplay` reads it, `ApplyDisplay(in DisplaySettings)` applies a whole snapshot
     at once (window mode, then resolution, then placement, then frame cap, then present mode). Every member is safe
     to call any time after the window exists.
-  - In fullscreen `CurrentDisplay` has the size and position of the fullscreen window, and `ApplyDisplay` takes neither
-    as a windowed bound. So `ApplyDisplay(CurrentDisplay with { PresentMode = ... })` keeps the windowed size and
-    position, and the same snapshot with `WindowMode.Windowed` returns to them. A size changed in the snapshot is a
-    request, and the unchanged origin beside it is not. A snapshot saved in fullscreen and applied at the next launch
-    leaves the window the bounds it was created with, also when it was saved on another connected display.
-  - The size counts as the fullscreen one only beside that origin. A windowed size as large as the display is a
-    request when the snapshot has the windowed position or `PositionUnspecified`. The price is that a snapshot read in
-    fullscreen whose position alone was changed or cleared asks for the fullscreen size, so leave the position in or
-    set the size too. Only `CurrentDisplay with { Width = ..., Height = ... }` set to exactly the display's own size
-    in fullscreen cannot be told from an unchanged snapshot. `Resize` and `MoveTo` are requests whatever their values.
+  - In fullscreen `CurrentDisplay` has the windowed size and position the window returns to, in borderless, exclusive
+    and the system's own fullscreen. `WindowWidth`, `WindowHeight`, `WindowX` and `WindowY` give the fullscreen window
+    itself. So a game can save `CurrentDisplay` at any time and apply it at the next launch, and
+    `ApplyDisplay(CurrentDisplay with { PresentMode = ... })` keeps the windowed bounds. On Wayland the position is the
+    one of the fullscreen window, because no window there knows its place.
+  - A maximized window in windowed mode has its real bounds in `CurrentDisplay`. Applied as it was read, that snapshot
+    leaves the window maximized.
+  - `ApplyDisplay` does not take the bounds of a fullscreen window as windowed ones. Games saved such snapshots before
+    25.0.0, when `CurrentDisplay` had them in fullscreen. Applied at the next launch, one leaves the window the bounds
+    it was created with, also when it was saved on another connected display.
+  - The size counts as a fullscreen one only beside the origin of that display. A windowed size as large as the display
+    is a request when the snapshot has the windowed position or `PositionUnspecified`. `Resize` and `MoveTo` are
+    requests whatever their values.
   - Fullscreen bounds are recognised only while their display is connected and unchanged. On the GLFW host that
     includes the work area, which borderless covers there, so a moved taskbar or Dock is enough. Otherwise they become
     the windowed bounds, and the position is clamped onto a connected display.
   - A snapshot without a size asks for no position when that is on no connected display. The GLFW host reads one like
-    that from a minimized window on Windows.
+    that from a minimized window in windowed mode on Windows.
 - **Runtime window placement** (since 9.26.0). Window position + monitor are gettable / settable live, so a consumer
   can persist and restore the full placement (which monitor + position + size) across launches. On `IDisplaySettings`
   (implemented by `AppWindow`, surfaced on `GameApp.Display`):
@@ -572,8 +575,7 @@ An X11 window manager can report that only after the host has sent the request t
 drops the request then. So the host restores such a window and sends the request once more. While the window manager
 leaves the window maximized, the request waits.
 
-While a request waits, `WindowMode` and `CurrentDisplay` report what the window will have: the requested mode, with
-the windowed size and position or with the bounds of the display that fullscreen covers. A game can save that
+While a request waits, `WindowMode` and `CurrentDisplay` report what the window will have, so a game can save that
 snapshot. `WindowWidth`, `WindowHeight`, `WindowX` and `WindowY` still report the window. Exclusive fullscreen takes
 the closest mode the display offers, which can be larger than the desktop. A size or position handed to `ApplyDisplay`
 as `CurrentDisplay` gave it is not a new request, so changing one setting keeps what waits.

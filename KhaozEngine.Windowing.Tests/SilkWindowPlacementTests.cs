@@ -130,6 +130,7 @@ public sealed class SilkWindowPlacementTests
         window.ServiceWindow();
         AssertReports(WindowMode.Windowed, (320, 90, 800, 600), window);
         window.WindowMode = WindowMode.BorderlessFullscreen;
+        AssertReports(WindowMode.BorderlessFullscreen, (320, 90, 800, 600), window);
         host.Answer();
         window.WindowMode = WindowMode.Windowed;
         AssertBounds((320, 90, 800, 600), window);
@@ -165,6 +166,7 @@ public sealed class SilkWindowPlacementTests
         window.ApplyDisplay(maximized with { FrameCapHz = 30 });
         Assert.Equal(HostWindowState.Maximized, window.HostState.State);
         window.WindowMode = WindowMode.ExclusiveFullscreen;
+        AssertReports(WindowMode.ExclusiveFullscreen, At(50, 50), window);
         window.WindowMode = WindowMode.Windowed;
         AssertBounds(At(50, 50), window);
     }

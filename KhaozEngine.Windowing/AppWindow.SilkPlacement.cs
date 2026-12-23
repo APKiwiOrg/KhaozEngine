@@ -117,7 +117,6 @@ public sealed partial class AppWindow
     void ApplySilkDisplay(in DisplaySettings settings)
     {
         var read = WindowedDisplayBounds();
-        var shown = CurrentDisplay;
         var before = _windowMode;
         List<(int X, int Y, int Width, int Height)> covered = [];
         if (before != WindowMode.Windowed) covered.AddRange([(WindowX, WindowY, WindowWidth, WindowHeight), .. CoveredSilkMonitor()]);
@@ -125,8 +124,6 @@ public sealed partial class AppWindow
         if (_windowMode != WindowMode.Windowed) covered.AddRange(CoveredSilkMonitor());
 
         var asked = SnapshotBounds.Asked(settings, before, covered, SilkFullscreenBounds(SilkMonitors));
-        // The place of a fullscreen window is no request, not even off every display, where Windows has it while minimized.
-        if (before != WindowMode.Windowed && (settings.X, settings.Y) == (shown.X, shown.Y)) asked.Position = false;
         // A maximized window's own size is not the windowed one.
         bool resizes = asked.Size && (settings.Width, settings.Height) != (read.Width, read.Height);
         bool moves = asked.Position && (settings.X, settings.Y) != (read.X, read.Y);

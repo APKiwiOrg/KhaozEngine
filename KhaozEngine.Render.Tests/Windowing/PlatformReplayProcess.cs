@@ -162,6 +162,8 @@ internal static class PlatformReplayProcess
     internal static void Maximize(uint window) => Assert.Equal(1, SetMaximized(window));
     internal static void FollowWindowManager(WindowManagerReply reply) => Assert.Equal(1, SetupWindowManager(reply));
     internal static void AnswerRequests(uint window) => Assert.Equal(1, AnswerWindowRequests(window));
+    internal static void AnswerInTurns(bool takesSize = true) => SetupTurns(takesSize ? 1 : 0);
+    internal static bool AnswerNext(uint window) => AnswerNextRequest(window) != 0;
     internal static void Lease(nint window, bool held) => Assert.Equal(1, SetLease(window, held ? 1 : 0));
     internal static void DeferFullscreenEntry(bool accepted) => Assert.Equal(1, SetDeferredFullscreenEntry(accepted ? FullscreenReply.Accept : FullscreenReply.Decline));
     internal static void RestoreCompositorBounds(uint window, int x, int y, int width, int height) =>
@@ -310,6 +312,12 @@ internal static class PlatformReplayProcess
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_leave_system_fullscreen", CallingConvention = CallingConvention.Cdecl)]
     internal static extern void LeaveSystemFullscreen(uint window);
+
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_answer_in_turns", CallingConvention = CallingConvention.Cdecl)]
+    static extern void SetupTurns(int takesSize);
+
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_answer_next", CallingConvention = CallingConvention.Cdecl)]
+    static extern int AnswerNextRequest(uint window);
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_hold_bounds", CallingConvention = CallingConvention.Cdecl)]
     internal static extern void HoldBounds(uint window);

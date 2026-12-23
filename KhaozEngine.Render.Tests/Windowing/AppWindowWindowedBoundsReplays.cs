@@ -31,6 +31,10 @@ public sealed partial class AppWindowDisposalTests
     [InlineData("bounds-maximized-again")]
     [InlineData("bounds-restored-late")]
     [InlineData("bounds-wayland")]
+    [InlineData("bounds-frame-at-once")]
+    [InlineData("bounds-frame-first")]
+    [InlineData("bounds-frame-in-turns")]
+    [InlineData("bounds-frame-size-refused")]
     public Task Native_window_keeps_the_windowed_bounds_it_last_had(string scenario) => Run(scenario);
 
     internal static void ReplayWindowedBounds(string scenario)
@@ -43,6 +47,12 @@ public sealed partial class AppWindowDisposalTests
         if (scenario == "bounds-other-scale")
         {
             ReplayBoundsOnAnotherScale();
+            return;
+        }
+
+        if (scenario.StartsWith("bounds-frame-", StringComparison.Ordinal))
+        {
+            ReplayFrameOnTheWayBack(scenario);
             return;
         }
 
@@ -353,6 +363,53 @@ public sealed partial class AppWindowDisposalTests
             if (bounds == (window.WindowX, window.WindowY, window.WindowWidth, window.WindowHeight)) return;
             RestoreCompositorBounds(id, bounds.X, bounds.Y, bounds.Width, bounds.Height);
             window.ServiceWindow();
+        }
+    }
+
+    // SDL places an X11 window by the frame it knows, and the window manager can take turns to give it back.
+    static void ReplayFrameOnTheWayBack(string scenario)
+    {
+        using var window = CreateWindow("frame replay");
+        uint id = Open(window, "frame replay", WindowManagerReply.Answers);
+        window.MoveTo(90, 70);
+        window.ServiceWindow();
+        bool refused = scenario == "bounds-frame-size-refused";
+        foreach (var (x, y) in new[] { (200, 150), (60, 40), (4, 30) })
+        {
+            RestoreCompositorBounds(id, x, y, 400, 300);
+            window.ServiceWindow();
+            for (int trip = 0; trip < 4; trip++)
+            {
+                AnswerInTurns();
+                window.WindowMode = WindowMode.BorderlessFullscreen;
+                AnswerRequests(id);
+                window.ServiceWindow();
+                AssertCovers(window.Monitors[0], window);
+
+                AnswerInTurns(takesSize: !refused);
+                window.WindowMode = WindowMode.Windowed;
+                if (scenario == "bounds-frame-at-once") AnswerRequests(id);
+                if (scenario == "bounds-frame-first")
+                {
+                    Assert.True(AnswerNext(id));
+                    window.ServiceWindow();
+                    AnswerRequests(id);
+                }
+                do window.ServiceWindow();
+                while (AnswerNext(id));
+                if (refused) break;
+                AssertBounds((x, y, 400, 300), window);
+                AssertReports(WindowMode.Windowed, (x, y, 400, 300), window);
+            }
+            if (!refused) continue;
+
+            Assert.Equal((x, y), (window.WindowX, window.WindowY));
+            RestoreCompositorBounds(id, x + 20, y + 10, window.WindowWidth, window.WindowHeight);
+            window.ServiceWindow();
+            Assert.False(AnswerNext(id));
+            var dragged = window.CurrentDisplay;
+            Assert.Equal((x + 20, y + 10), (dragged.X, dragged.Y));
+            Assert.Equal((x + 20, y + 10), (window.WindowX, window.WindowY));
         }
     }
 

@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using KhaozEngine.Windowing;
 using Silk.NET.Maths;
 using Xunit;
@@ -232,6 +234,104 @@ public sealed class WindowedBoundsTests
         }
     }
 
+    // Each word is a turn, and "+" joins what one turn shows. Near the corner a place can be the frame's push or the return.
+    [Theory]
+    [InlineData("frame+size+move", 200, 150)]
+    [InlineData("frame size+move", 200, 150)]
+    [InlineData("frame size move", 200, 150)]
+    [InlineData("frame move size", 200, 150)]
+    [InlineData("size frame move", 200, 150)]
+    [InlineData("frame+room size move", 200, 150)]
+    [InlineData("frame+size+move", 60, 40)]
+    [InlineData("frame size move", 60, 40)]
+    [InlineData("frame move size", 60, 40)]
+    [InlineData("frame size move", 4, 30)]
+    [InlineData("frame move size", 0, 10)]
+    public void A_window_whose_frame_comes_back_ends_where_the_player_left_it(string turns, int x, int y)
+    {
+        var left = (new Vector2D<int>(500, 350), new Vector2D<int>(x, y));
+        Follow(left);
+        var window = new FramedWindow(_bounds, knowsFrame: true);
+        for (int trip = 0; trip < 4; trip++)
+        {
+            window.Return(turns);
+            Assert.Equal(left, window.Shown);
+            AssertAt(left);
+        }
+
+        // From here on it is the player's again.
+        foreach (var step in new[] { new Vector2D<int>(50, 30), FramedWindow.Frame })
+        {
+            left.Item2 += step;
+            Follow(left);
+            Assert.False(_bounds.Owes);
+            AssertAt(left);
+        }
+    }
+
+    // Then every request lands beside its place, but never farther with each trip.
+    [Theory]
+    [InlineData("frame+size+move", 200, 150)]
+    [InlineData("frame size move", 200, 150)]
+    [InlineData("frame+size+move", 60, 40)]
+    [InlineData("frame size move", 60, 40)]
+    public void A_window_manager_that_keeps_its_frame_to_itself_moves_the_window_once(string turns, int x, int y)
+    {
+        var left = (new Vector2D<int>(500, 350), new Vector2D<int>(x, y));
+        Follow(left);
+        var window = new FramedWindow(_bounds, knowsFrame: false);
+        for (int trip = 0; trip < 4; trip++)
+        {
+            window.Return(turns);
+            Assert.Equal((left.Item1, left.Item2 + FramedWindow.Frame), window.Shown);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_window_manager_that_fits_the_frame_into_the_size_makes_the_window_smaller_once(bool knowsFrame)
+    {
+        Follow(Asked);
+        var window = new FramedWindow(_bounds, knowsFrame) { FitsFrame = true };
+        for (int trip = 0; trip < 4; trip++)
+        {
+            window.Return("frame size move");
+            Assert.Equal((Asked.Size - FramedWindow.Frame, Asked.Position + (knowsFrame ? default : FramedWindow.Frame)), window.Shown);
+            AssertAt(window.Shown);
+        }
+    }
+
+    [Fact]
+    public void A_window_that_keeps_the_display_size_can_be_dragged()
+    {
+        Follow(Asked);
+        var window = new FramedWindow(_bounds, knowsFrame: true) { TakesSize = false };
+        window.Return("frame size move");
+        Assert.Equal((Display.Size, Asked.Position), window.Shown);
+        foreach (var dragged in new[] { Asked.Position + new Vector2D<int>(20, 10), Moved.Position })
+        {
+            _bounds.Follow(Display.Size, dragged);
+            Assert.Equal((false, dragged), (_bounds.Owes, _bounds.Position));
+        }
+    }
+
+    // The frame comes back once, so the next step in the corner is the player's.
+    [Fact]
+    public void A_window_that_takes_nothing_it_is_asked_for_can_be_dragged()
+    {
+        Follow(Asked);
+        _bounds.Elsewhere(Display.Size, Display.Position);
+        _bounds.Return();
+        _bounds.Told(Display.Size, Display.Position);
+        _bounds.Follow(Display.Size, FramedWindow.Frame);
+        Assert.Equal((Asked.Position, true), (_bounds.Position, _bounds.Owes));
+        _bounds.Told(null, FramedWindow.Frame);
+        _bounds.Follow(Display.Size, FramedWindow.Frame);
+        _bounds.Follow(Display.Size, new(24, 40));
+        Assert.Equal((new Vector2D<int>(24, 40), false), (_bounds.Position, _bounds.Owes));
+    }
+
     // Farther than a frame can shift it, the window was moved by the player before a turn saw it at its place.
     [Fact]
     public void A_window_dragged_on_its_way_back_returns_to_where_it_was_dragged()
@@ -283,4 +383,72 @@ public sealed class WindowedBoundsTests
 
     void AssertAt((Vector2D<int> Size, Vector2D<int> Position) expected) =>
         Assert.Equal(expected, (_bounds.Size, _bounds.Position));
+
+    /// <summary>An X11 window on its way back from borderless. SDL places it by the frame it knows, which is none until the frame is back.</summary>
+    sealed class FramedWindow(WindowedBounds bounds, bool knowsFrame)
+    {
+        internal static readonly Vector2D<int> Frame = new(4, 30);
+
+        readonly List<(string Name, Action Answer)> _answers = [];
+        Vector2D<int> _known;
+        bool _framed;
+
+        internal (Vector2D<int> Size, Vector2D<int> Position) Shown { get; private set; }
+        internal bool TakesSize { get; init; } = true;
+        internal bool FitsFrame { get; init; }
+
+        internal void Return(string turns)
+        {
+            (Shown, _framed, _known) = (Display, false, default);
+            bounds.Elsewhere(Shown.Size, Shown.Position);
+            bounds.Return();
+            _answers.Add(("frame", () =>
+            {
+                Shown = (Shown.Size, Shown.Position + Frame);
+                (_framed, _known) = (true, knowsFrame ? Frame : default);
+            }));
+            _answers.Add(("room", () => Shown = (Shown.Size - Frame, Shown.Position)));
+            Tell();
+            foreach (string turn in turns.Split(' '))
+            {
+                foreach (string name in turn.Split('+')) Answer(_answers.FindIndex(answer => answer.Name == name));
+                Read();
+            }
+            _answers.RemoveAll(answer => answer.Name == "room");
+            while (_answers.Count > 0)
+            {
+                Answer(0);
+                Read();
+            }
+        }
+
+        void Answer(int index)
+        {
+            var answer = _answers[index].Answer;
+            _answers.RemoveAt(index);
+            answer();
+        }
+
+        void Read()
+        {
+            bounds.Follow(Shown.Size, Shown.Position);
+            Tell();
+        }
+
+        void Tell()
+        {
+            var (size, position) = (bounds.OwedSize, bounds.OwedPosition);
+            if (size is { } asked)
+            {
+                var taken = FitsFrame ? asked - Frame : asked;
+                _answers.Add(("size", () => Shown = (TakesSize ? taken : Shown.Size, Shown.Position)));
+            }
+            if (position is { } place)
+            {
+                var corner = place - _known;
+                _answers.Add(("move", () => Shown = (Shown.Size, _framed ? corner + Frame : corner)));
+            }
+            bounds.Told(size.HasValue ? Shown.Size : null, position.HasValue ? Shown.Position : null);
+        }
+    }
 }

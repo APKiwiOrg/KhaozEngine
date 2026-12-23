@@ -104,9 +104,56 @@ static SDL_FullscreenResult request_fullscreen(SDL_VideoDevice* device, SDL_Wind
     return fullscreen.leaving ? SDL_FULLSCREEN_PENDING : SDL_FULLSCREEN_SUCCEEDED;
 }
 
+// An X11 window manager that takes a turn for each answer and puts the frame around the window where the window is. SDL
+// places a window by the frame it knows, which is none until then.
+enum turn_kind { frame_turn, place_turn, size_turn };
+struct turn {
+    enum turn_kind kind;
+    int x;
+    int y;
+};
+static struct {
+    bool on;
+    bool takes_size;
+    SDL_Point known;
+    struct turn next[16];
+    int count;
+} turns;
+
+static void hold_turn(enum turn_kind kind, int x, int y) {
+    if (turns.count < (int)SDL_arraysize(turns.next))
+        turns.next[turns.count++] = (struct turn){kind, x, y};
+}
+
+static bool take_turn(SDL_Window* window) {
+    if (turns.count == 0)
+        return false;
+    const struct turn turn = turns.next[0];
+    SDL_memmove(&turns.next[0], &turns.next[1], (size_t)--turns.count * sizeof(turns.next[0]));
+    if (turn.kind == frame_turn) {
+        turns.known = (SDL_Point){turn.x, turn.y};
+        SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_MOVED, window->x + turn.x, window->y + turn.y);
+    } else if (turn.kind == place_turn)
+        SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_MOVED, turn.x + turns.known.x, turn.y + turns.known.y);
+    else if (turns.takes_size)
+        SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, turn.x, turn.y);
+    return true;
+}
+
+static void request_border(SDL_VideoDevice* device, SDL_Window* window, bool bordered) {
+    (void)device;
+    (void)window;
+    if (bordered)
+        hold_turn(frame_turn, 4, 30);
+    else
+        turns.known = (SDL_Point){0, 0};
+}
+
 static bool request_position(SDL_VideoDevice* device, SDL_Window* window) {
     (void)device;
-    if (fullscreen.bounds_owed) {
+    if (turns.on)
+        hold_turn(place_turn, window->pending.x - turns.known.x, window->pending.y - turns.known.y);
+    else if (fullscreen.bounds_owed) {
         if (!fullscreen.was_maximized) {
             fullscreen.bounds.x = window->pending.x;
             fullscreen.bounds.y = window->pending.y;
@@ -120,7 +167,9 @@ static bool request_position(SDL_VideoDevice* device, SDL_Window* window) {
 
 static void request_size(SDL_VideoDevice* device, SDL_Window* window) {
     (void)device;
-    if (fullscreen.bounds_owed) {
+    if (turns.on)
+        hold_turn(size_turn, window->pending.w, window->pending.h);
+    else if (fullscreen.bounds_owed) {
         if (!fullscreen.was_maximized) {
             fullscreen.bounds.w = window->pending.w;
             fullscreen.bounds.h = window->pending.h;
@@ -204,7 +253,19 @@ KHAOZ_API int KHAOZ_CALL ke_platform_fixture_answer_requests(SDL_WindowID id) {
         return 0;
     answer(window);
     put_back(window);
+    while (take_turn(window)) {
+    }
     return 1;
+}
+
+KHAOZ_API void KHAOZ_CALL ke_platform_fixture_answer_in_turns(int takes_size) {
+    turns.on = true;
+    turns.takes_size = takes_size != 0;
+    SDL_GetVideoDevice()->SetWindowBordered = request_border;
+}
+
+KHAOZ_API int KHAOZ_CALL ke_platform_fixture_answer_next(SDL_WindowID id) {
+    return take_turn(SDL_GetWindowFromID(id)) ? 1 : 0;
 }
 
 KHAOZ_API void KHAOZ_CALL ke_platform_fixture_report_exit_first(void) {

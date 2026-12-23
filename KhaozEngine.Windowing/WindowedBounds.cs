@@ -6,7 +6,8 @@ namespace KhaozEngine.Windowing;
 /// <summary>The size and position windowed mode has and returns to. They are the window's own, until something else is asked of it.</summary>
 internal sealed class WindowedBounds
 {
-    readonly Bound _size = new(), _position = new();
+    // A frame pushes the place of its window, and can take its room from the size.
+    readonly Bound _size = new(shrinks: true), _position = new(shrinks: false);
     (Vector2D<int> Size, Vector2D<int> Position)? _left;
     bool _returning;
 
@@ -38,8 +39,8 @@ internal sealed class WindowedBounds
     /// <summary>Owes the window again what it has not shown yet, or only what was asked for when the system puts it back.</summary>
     public void OweUnanswered(bool putBack = false)
     {
-        _size.Owed |= putBack ? _size.Requested : _returning || _size.Waits;
-        _position.Owed |= putBack ? _position.Requested : _returning || _position.Waits;
+        _size.OweUnanswered(_returning, putBack);
+        _position.OweUnanswered(_returning, putBack);
     }
 
     /// <summary>Notes that the window was asked for a bound, and what it showed before that.</summary>
@@ -74,17 +75,19 @@ internal sealed class WindowedBounds
         _position.Follow(position, answered: resized);
     }
 
-    sealed class Bound
+    sealed class Bound(bool shrinks)
     {
         const int MostPassing = 4, LargestFrame = 96;
 
         // What the window can still show on its way to the value, oldest first.
         readonly List<Vector2D<int>> _passing = [];
         Vector2D<int>? _askedFor;
+        // How far the frame moved a window on its way back.
+        Vector2D<int>? _push;
         bool _returns;
 
         public Vector2D<int> Value { get; private set; }
-        public bool Owed { get; set; }
+        public bool Owed { get; private set; }
         public bool Requested { get; private set; }
         public bool Waits => _passing.Count > 0;
         public Vector2D<int> ToAsk => _askedFor ?? Value;
@@ -92,10 +95,17 @@ internal sealed class WindowedBounds
         public void Ask(Vector2D<int> value)
         {
             if (value != Value) Passes(Value);
-            (Value, _askedFor, _returns, Owed, Requested) = (value, null, false, true, true);
+            (Value, _askedFor, _push, _returns, Owed, Requested) = (value, null, null, false, true, true);
         }
 
-        public void Return() => (_returns, Owed) = (true, true);
+        public void Return() => (_push, _returns, Owed) = (null, true, true);
+
+        public void OweUnanswered(bool returning, bool putBack)
+        {
+            Owed |= putBack ? Requested : returning || Waits;
+            // Put back by the system, the window can be anywhere, also a frame away from here.
+            if (putBack && !Owed) _returns = false;
+        }
 
         public void Told(Vector2D<int> shown)
         {
@@ -106,7 +116,10 @@ internal sealed class WindowedBounds
         public void Arrives(Vector2D<int> shown)
         {
             // A window that has not left the value yet for an older request will show it once more.
-            if (!Owed && shown == Value && !_passing.Contains(shown)) Settle();
+            if (Owed || shown != Value || _passing.Contains(shown) || !(_returns || Waits || Requested)) return;
+            // The frame alone can bring the window here, before it is moved.
+            _push = _returns ? PushOnTheWay(shown) : null;
+            Settle();
         }
 
         void Passes(Vector2D<int> shown)
@@ -117,7 +130,7 @@ internal sealed class WindowedBounds
             _passing.Add(shown);
         }
 
-        /// <summary>Takes over what the window shows unless it can still answer, and returns whether it did.</summary>
+        /// <summary>Takes over what the window shows unless it can still answer, and returns whether nobody asked for it.</summary>
         public bool Follow(Vector2D<int> shown, bool answered)
         {
             if (Owed) return false;
@@ -128,16 +141,41 @@ internal sealed class WindowedBounds
             }
             _passing.Remove(Value);
             if (!answered && _passing.Contains(shown)) return false;
+            if (!answered && _returns && _push is null && PushOnTheWay(shown) is { } push)
+            {
+                // The frame is back around the place the window left, and no request has moved it yet.
+                _push = push;
+                Passes(shown);
+                Owed = true;
+                return false;
+            }
 
-            // SDL places an X11 window by the frame it knows, which is none right after the border came back. Asked for
-            // the place where that put the window, the next return would move it by the frame again.
-            var shift = shown - ToAsk;
-            bool framed = shift is { X: >= 0 and <= LargestFrame, Y: >= 0 and <= LargestFrame };
-            _askedFor = _returns && framed ? ToAsk : null;
+            // SDL places an X11 window by the frame it knows, which is none right after the border came back. Asked again
+            // it knows. A window that still lands beside its place is asked for the same place at the next return.
+            bool pushed = shown - ToAsk == _push || (_returns && Push(ToAsk, shown) is not null);
+            _askedFor = pushed ? ToAsk : null;
             Value = shown;
+            _push = null;
             Settle();
-            return true;
+            Owed = pushed;
+            return !pushed;
         }
+
+        Vector2D<int>? PushOnTheWay(Vector2D<int> shown)
+        {
+            foreach (var from in _passing)
+                if (Push(from, shown) is { } push) return push;
+            return null;
+        }
+
+        Vector2D<int>? Push(Vector2D<int> from, Vector2D<int> to)
+        {
+            var push = to - from;
+            return IsFrame(push) || (shrinks && IsFrame(-push)) ? push : null;
+        }
+
+        static bool IsFrame(Vector2D<int> room) =>
+            room != default && room is { X: >= 0 and <= LargestFrame, Y: >= 0 and <= LargestFrame };
 
         void Settle()
         {

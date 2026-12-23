@@ -103,9 +103,9 @@ public sealed partial class AppWindow
         => _clipboardRegistration = Clipboard.RegisterScopedTextProvider(read, write);
 
     internal static AppWindow CreateNativeReplayWindow(string title, Func<GpuDeviceContext> headlessDevice,
-        GpuWindowKind kind = default, WindowHostChoice? choice = null)
+        GpuWindowKind kind = default)
     {
-        var host = (choice ?? WindowHostChoice.ForWindow).Require();
+        var host = WindowHostChoice.ForWindow.Require();
         if (host != WindowHost.Sdl) throw new InvalidOperationException("The replay requires the native window provider.");
         return new AppWindow(title, 64, 48, PresentMode.Immediate, FrameCap.Uncapped, null, false, null, headlessDevice, host)
         {

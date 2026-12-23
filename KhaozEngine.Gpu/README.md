@@ -318,7 +318,7 @@ What it owns today:
 - **`GpuWindowHandle`** - a native window handle (kind + handle/display) the windowing layer hands over, so
   this package needs no reference to the windowing library.
 - **`GpuDeviceContext`** - `CreateForWindow(in GpuWindowHandle, width, height, syncToVerticalBlank = true)` (device
-  + swapchain for a Silk.NET/GLFW window; the vsync flag feeds both the device options and the swapchain, since
+  + swapchain for a native window handle, and the vsync flag feeds both the device options and the swapchain, since
   9.23.0) and `CreateHeadless()` (offscreen device) on the selected backend. Two further `CreateForWindow`
   overloads since 17.23.0: a nullable `GpuBackendKind?` preference (resolved against the environment, WITH the
   fallback below) and a non-nullable `GpuBackendKind` (exactly that backend, no resolution and no fallback, the

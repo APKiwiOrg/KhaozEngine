@@ -1397,8 +1397,8 @@ file hash, validation error or incomplete disposal fails the job. The launchable
 `showcase-packed-win-x64`. The separate `showcase-packed-win-x64-evidence` artifact includes
 `handoff.json`, both hosted receipts, loader logs and build checks. The
 [stock window host](#gate-3-receipt) writes `showcase.json`, `hosted.json` and `window.log`, and Gate 3
-reads those. The other host adds its name, which today gives `showcase-sdl.json`, `hosted-sdl.json` and
-`window-sdl.log`. Screenshots stay local.
+reads those. The other host adds its name, which today gives `showcase-silk.json`, `hosted-silk.json` and
+`window-silk.log`. Screenshots stay local.
 
 For the physical check, extract the player into a writable directory on a Windows x64 machine
 with a hardware Vulkan 1.3 driver. Use the same checkout and qualified feed as the Windows
@@ -1484,7 +1484,7 @@ managed Vulkan and Objective-C Metal backends, and D3D11 is the Windows default.
 hardware acceptance uses the [packaged Showcase](#packed-windows-showcase) separately.
 
 Gate 3 qualifies one window host, the stock one that `AppWindow` opens when `KE_WINDOW_PROVIDER` is
-unset. Today that is Silk. `STOCK_HOST` in [`packed_gpu_window.py`](../scripts/packed_gpu_window.py)
+unset. That is SDL, and Silk is the other host. `STOCK_HOST` in [`packed_gpu_window.py`](../scripts/packed_gpu_window.py)
 names it, and the launchers, evidence file names and checks of the gate all follow that constant. Change
 it together with the default in `AppWindow`. A test in `KhaozEngine.Windowing.Tests` fails when the
 two differ.
@@ -2469,11 +2469,10 @@ legacy emissions and layout comparisons. Use the bundled payload for current com
 This release delivers the **verification mechanism**, not a finished cross-platform product. Open items:
 
 1. **Windowed-app native bundling (mostly resolved).** The headless golden tests use `CreateHeadless`
-   (no window), so they need no windowing natives. The stock window provider uses Silk.NET.Windowing (GLFW), which
-   bundles its natives per-RID across desktop, so a shipped windowed game needs no hand-bundled SDL2 (no
-   `brew install sdl2` on macOS). The [SDL3 candidate](../KhaozEngine.Windowing/README.md#native-desktop-provider)
-   uses the platform domain in the native RID asset. The remaining work is run-verifying the windowed path on Windows/Linux hardware (the headless matrix
-   above does not open a window).
+   (no window), so they need no windowing natives. The [stock window host](../KhaozEngine.Windowing/README.md#native-desktop-provider)
+   is the SDL3 linked into the native RID asset, and the Silk host brings GLFW for every desktop RID, so a shipped
+   windowed game needs nothing installed. The remaining work is run-verifying the windowed path on Windows/Linux
+   hardware (the headless matrix above does not open a window).
 2. **There is no OpenGL backend and there is not going to be one.** The engine never wrote one, the incumbent's
    was never verified, and `OpenGL` is a RETIRED `GpuBackendKind` member since `18.0.0`: the token still parses,
    so a script that sets `KE_GRAPHICS_BACKEND=gl` keeps working, and it runs the platform's own default and

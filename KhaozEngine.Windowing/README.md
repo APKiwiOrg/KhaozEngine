@@ -3,11 +3,15 @@
 Windowing and input foundation for KhaozEngine.
 
 - `AppWindow` - owns the desktop window, the GPU device + swapchain (via `KhaozEngine.Gpu`), and the
-  frame loop. By default `Run(onFrame)` clears and presents around your callback. Each `Frame` gives `Dt`, an engine-native
+  frame loop. The window is an SDL3 window on win-x64, linux-x64, linux-arm64 and osx-arm64, and a GLFW window
+  through Silk.NET elsewhere. The [native desktop provider](#native-desktop-provider) section says what SDL needs
+  and [what differs](#differences-between-the-window-hosts). By default `Run(onFrame)` clears and presents around
+  your callback. Each `Frame` gives `Dt`, an engine-native
   `InputState`, framebuffer size, and the GPU command list to draw into. `AppWindow.Scaled(...)` fits a
   design-sized window to the display.
-- The stock Silk.NET (GLFW) provider wires a text provider into `KhaozEngine.Platform.Clipboard` and releases
-  its registration before window teardown. Only the current window's registration can clear the provider.
+- The window host wires a text provider into `KhaozEngine.Platform.Clipboard` and releases its registration
+  before window teardown. The newest window's registration serves reads and writes, and only it can clear the
+  provider.
 - `GpuBackends` (18.0.0) - the one call that puts a graphics backend in the process, and the reason a repinned
   game needs no startup line of its own. `KhaozEngine.Gpu` builds no device since 18.0.0 and cannot reference a
   backend package without a dependency cycle, so something above that seam has to close it, and this package is
@@ -80,7 +84,7 @@ Windowing and input foundation for KhaozEngine.
     tripped it: `AppWindow.WarnIfMetalVsyncUncapped` and its `_warnedMetalVsync` latch were deleted, and nothing
     writes to `Console.Error` from the frame-cap path any more.
   - `AppWindow.BackgroundThrottle` (a `BackgroundThrottlePolicy`, default `Default` = ON) throttles a backgrounded
-    window. **Minimized** (detected via Silk's `WindowState.Minimized`): skip render + present and idle at `MinimizedHz`
+    window. **Minimized**: skip render + present and idle at `MinimizedHz`
     (default 10). `Run` sets `Frame.RenderSuppressed` and still calls the callback so update-side simulation keeps
     advancing. **Unfocused but visible:** render capped to `UnfocusedHz` (default 15, or lower). `Disabled` opts out
     (render full-rate in the background). `BackgroundThrottlePolicy.Plan(activity, baseCapHz)` is the pure,
@@ -145,24 +149,24 @@ Windowing and input foundation for KhaozEngine.
     the window where it is); when a snapshot carries a position, `ApplyDisplay` clamps it on-screen before moving, so
     a stale saved position self-corrects.
   - All placement math is pure and headless-tested in `WindowPlacement` (`MonitorIndexFor` / `CenterOn` /
-    `ClampVisible`) plus the `MonitorInfo` record; only `AppWindow` touches the Silk monitor statics.
+    `ClampVisible`) plus the `MonitorInfo` record. Only `AppWindow` reads the monitors.
 - **Launch placement** (since 18.14.0). The half of the above that happens at window CREATION, and it persists
   nothing.
-  - The `AppWindow` constructor takes a trailing `focusOnLaunch` (default true). False writes the GLFW `FOCUSED`
-    and `FOCUS_ON_SHOW` hints as false before the native window exists, so the window appears without taking the
-    keyboard or the foreground. On macOS the keyboard part holds (GLFW's `[NSApp activateIgnoringOtherApps]` is
-    on the focus path both hints skip), but the process can still become the active application on the first
-    window of a run, which no GLFW 3.4 hint controls. See `AppWindow.Launch.cs` for the full per-platform note.
+  - The `AppWindow` constructor takes a trailing `focusOnLaunch` (default true). False shows the window without
+    asking for the keyboard or the foreground. On Windows that is all it takes. On X11 and Wayland the window
+    manager decides whether a new window gets the focus. On macOS the window does not become the key window, but
+    the process can still become the active application on the first window of a run. Both hosts register it as a
+    regular application, and macOS decides whether a newly launched one comes to the front.
   - `AppWindow.Scaled(title, designWidth, designHeight, ...)` keeps its existing signature and requests focus.
     To choose launch focus, use the overload with a required first argument:
     `AppWindow.Scaled(focusOnLaunch, title, designWidth, designHeight, ...)`. Both use `screenFraction = 0.9f`,
     `maxScale = 2f`, `PresentMode.Vsync`, `frameCapHz = 0` (explicitly uncapped), and no backend preference by
     default. Positive caps request that Hz, and non-positive caps stay uncapped. `KE_WINDOW_FOCUS` still wins.
-    `maxScale` counts logical points. Where GLFW window coordinates are pixels (Win32 and X11) the factory
+    `maxScale` counts logical points. Where window coordinates are pixels (Win32 and X11) the factory
     multiplies the cap by the primary monitor's content scale, so a 3840x2160 screen at 250% opens a 1280x720
     design at 3456x1944 instead of stopping at 2560x1440. Cocoa and Wayland coordinates are already points, and an
     unknown platform or unreadable scale keeps the plain cap. The pure `FitToScreen` keeps its screen-coordinate
-    meaning, and no automatic `GLFW_SCALE_TO_MONITOR` resize is enabled.
+    meaning.
     A custom `GameAppOptions.WindowFactory` forwards the nullable option as `o.FocusOnLaunch ?? true`:
 
     ```csharp
@@ -217,9 +221,9 @@ Windowing and input foundation for KhaozEngine.
     `GpuTelemetryChannels.AppendTo(row, window.Counters)`, which appends nothing at all in the absent case.
 - `InputState` - per-frame keyboard + mouse + gamepad + touch snapshot (`IsDown`/`WasPressed` for
   `Key`/`MouseButton`, mouse position/delta/scroll, `Gamepad(i)`). Immutable. `WasRepeated(Key)` /
-  `WasTyped(Key)` surface OS key auto-repeat (`AppWindow` fills it from GLFW's `REPEAT` action; `WasPressed` stays
+  `WasTyped(Key)` surface OS key auto-repeat (`AppWindow` fills it from the host's key repeat, and `WasPressed` stays
   press-edge only) so text fields hold-to-repeat. `TextInput` carries the ordered Unicode text committed by the
-  OS this frame. `TextInputAvailable` remains true on an empty GLFW text frame, so dead keys do not type through
+  OS this frame. `TextInputAvailable` remains true on an empty text frame, so dead keys do not type through
   the fallback key map. Hand-built snapshots default to no text source. `IsCommandDown` is true while either Ctrl key or either Super
   (Cmd) key is held, the one cross-platform check for a "command modifier" keyboard chord (Ctrl+Z / Cmd+Z,
   Ctrl+S / Cmd+S, and so on) so a game or editor tests one property instead of OR-ing all four keys itself.
@@ -276,8 +280,8 @@ Windowing and input foundation for KhaozEngine.
 - `InputAccumulator` (since 14.25.0) - the raw-event to snapshot state machine, split out of `AppWindow` so it is
   headless-testable. It owns the held/pressed/released sets and turns OS callbacks (`OnKeyDown`, `OnMouseUp`,
   `OnScroll`, `OnFocusChanged`, ...) into one immutable `InputState` per `Snapshot(...)` call, with the platform
-  reads passed in as arguments. `AppWindow` keeps the Silk/GLFW binding and delegates, so the input hard rule is
-  unchanged: `AppWindow` is still the only class touching the Silk input statics. Games do not construct this
+  reads passed in as arguments. `AppWindow` keeps the host binding and delegates, so the input hard rule is
+  unchanged: `AppWindow` is still the only class that reads raw input. Games do not construct this
   directly, they read `Frame.Input`. It exists so focus-loss release semantics and first-frame cursor priming can
   be tested without a window. `Snapshot(..., pointerCaptured, framebufferScale)` (since 20.17.0) takes the capture
   state and the framebuffer pixels per window point. The points baseline remains stable across scale changes.
@@ -288,8 +292,8 @@ Windowing and input foundation for KhaozEngine.
   native monitor enrich a callback without counting it twice. Focus and capture transitions discard pending
   gesture samples. Empty accumulation reuses `PointerGestureFrame.Empty`.
 - `AppWindow` supplies native macOS precise scroll and magnify through a window-filtered AppKit monitor.
-  It preserves event-time anchors, Ctrl/Cmd modifiers, phase and momentum, returns the original event to GLFW,
-  and keeps Silk's legacy wheel units independently. Windows wheel messages supply event-time Ctrl and both
+  It preserves event-time anchors, Ctrl/Cmd modifiers, phase and momentum, returns the original event to the window
+  host, and keeps the legacy wheel units independent. Windows wheel messages supply event-time Ctrl and both
   wheel axes through a chained window subclass. Ctrl+wheel is `ModifierWheelCompatibility`, while fractional
   wheel values alone never imply precision. Other platforms and unavailable native registrations use
   unclassified wheel samples with event-time Ctrl/Cmd compatibility. Native registration is removed before
@@ -305,14 +309,14 @@ Windowing and input foundation for KhaozEngine.
   Cocoa and Wayland leave the application icon alone. Use `SetMacDockIcon` for the Cocoa Dock icon. The Windows
   executable icon comes from the application's `<ApplicationIcon>` setting.
 - `AppWindow.SetMacDockIcon(byte[] pngBytes)` sets the macOS **Dock / Cmd-Tab** icon from PNG bytes (the Cocoa
-  counterpart to `SetIcon`, delegating to `Platform.ApplicationIcon`). GLFW cannot set the Dock icon and an
+  counterpart to `SetIcon`, delegating to `Platform.ApplicationIcon`). `SetIcon` does nothing on macOS and an
   unbundled `dotnet run` app has no `.app` icns, so without this such a run shows the generic document icon.
   Returns `false` off macOS / on empty input; never throws. `GameApp` calls it automatically from
   `GameAppOptions.WindowIconPath`.
 - `AppWindow` is **born hidden** and `AppWindow.Show()` reveals it (idempotent). The Windows taskbar button is
   created when the window is first shown and reads the window *class* icon at that instant, so a host applies the
   runtime icon while hidden (which `SetIcon` syncs onto the class icon) then calls `Show()`, and the button is born
-  with the right icon rather than GLFW's generic default. `Run(...)` also calls `Show()`, so a bare `AppWindow` host
+  with the right icon rather than the generic one. `Run(...)` also calls `Show()`, so a bare `AppWindow` host
   that never calls it still gets a visible window. `GameApp` calls `SetIcon` then `Show` in its constructor.
 - `AppWindow.TrySetProcessAppUserModelId(string? appId)` (static) sets the process's Windows **AppUserModelID**
   before the first window is created, so Windows 10/11 groups and pins the running app's taskbar button by it. This
@@ -324,7 +328,7 @@ Windowing and input foundation for KhaozEngine.
   first if minimized). This is the OS-touching seam `KhaozEngine.App.SingleInstanceGuard` drives so a losing
   second launch attempt can hand control back to this already-running instance instead of opening a second
   window - see `KhaozEngine.Game`'s `GameApp` (`GameAppOptions.SingleInstance`). MUST be called from the
-  main/window thread (GLFW is not thread-safe for this call); best-effort and never throws otherwise.
+  thread that owns the window. A refusal by the OS leaves the window unfocused and never throws.
 - `AppWindow.TryAttachParentConsole(bool enable = true)` (static) makes a Windows `WinExe` head keep its console
   output: a Windows-subsystem exe (`OutputType=WinExe`, so no stray console window opens behind the game) has no
   console, so it attaches the process to the launching terminal's console and rewires stdout/stderr, keeping
@@ -382,21 +386,21 @@ Windowing and input foundation for KhaozEngine.
   load persisted -> evaluate per frame -> auto-save on rebind. Action ids are opaque IDENTIFIERS, never localized;
   games localize labels game-side. Fully headless-testable.
 - **Gamepad rumble** (`KhaozEngine.Windowing.Rumble`) - the OUTPUT seam mirroring the input rule: only `AppWindow`
-  touches the Silk vibration motors, games reach it off `AppWindow.Rumble` / `GameApp.Rumble` (an `IRumble`), and a
+  touches the vibration motors, games reach it off `AppWindow.Rumble` / `GameApp.Rumble` (an `IRumble`), and a
   headless `NoopRumble` backs servers/tests. `SetRumble(player, low, high)` is a sustained per-motor level (heavy/low
   + light/high, each `[0,1]`); `Pulse(player, intensity, duration, highScale, shape)` is a fire-and-forget envelope
   (`RumbleDecay` = `Constant`/`Linear`/`EaseOut`) that the frame loop ticks to decay + auto-stop. Stacking policy:
   effective level per motor = MAX of the sustained level and every live pulse (not sum, so it never clips past 1 and
   a weak effect ending never drops a stronger one). The pure `RumbleMixer` (envelope + stacking) drives an
-  `IRumbleOutput` sink and is headless-tested against a recording fake. **Reality: the current GLFW input backend
-  exposes zero vibration motors (GLFW has no haptics API), so rumble is a graceful no-op today; the wiring is correct
-  and a future SDL-backed window lights up through the same seam. On-device feel needs a physical smoke test.**
+  `IRumbleOutput` sink and is headless-tested against a recording fake. **Neither window
+  host drives a motor today: the SDL host supplies the `NoopRumble`, and GLFW has no haptics API. A game can call
+  rumble unconditionally, and nothing vibrates.**
 - **Pointer capture** (since 20.17.0) - the mouse-look output beside rumble. `AppWindow.SetPointerCaptured(bool)`
   records the request and `AppWindow.PointerCaptured` reads the result. `GameApp.SetPointerCaptured` is the
   protected forwarder. Once a frame, before the snapshot, a pure policy captures only while requested and focused,
-  releases on focus loss, and waits for a false then true request before capturing again after refocus. It sets
-  GLFW's cursor mode through `SetInputMode`, never Silk's `CursorMode` setter, and turns on raw motion only where
-  GLFW supports it. See docs/USING-KHAOZENGINE.md.
+  releases on focus loss, and waits for a false then true request before capturing again after refocus. The
+  SDL host uses SDL's relative mouse mode. The Silk host sets GLFW's cursor mode through `SetInputMode`, never Silk's
+  `CursorMode` setter, and turns on raw motion only where GLFW supports it. See docs/USING-KHAOZENGINE.md.
 - `PointerGesture(button, thresholdPixels = 4)` (since 20.17.0) - splits one mouse button into a tap and a drag.
   `Advance(input, uiBlocked)` once a frame, then read `Phase` (`Idle`, `Pending`, `Dragging`), `DragDelta`,
   `TapThisFrame` and `TapPosition`. Travel is path length, crossing replays the pending travel, and above a zero
@@ -501,10 +505,10 @@ corrected value needs a restart of the game, and so does the way back to Silk.
 
 | `KE_WINDOW_PROVIDER` | Platform | Host |
 |---|---|---|
-| `native` | Any | SDL3, which needs the platform domain in `KhaozEngine.Native` |
-| `silk` | Any | Silk.NET and GLFW |
-| Unset or blank | win-x64, linux-x64, linux-arm64, osx-arm64 | The stock host, which is Silk.NET and GLFW |
+| Unset or blank | win-x64, linux-x64, linux-arm64, osx-arm64 | SDL3 from `KhaozEngine.Native`, the stock host |
 | Unset or blank | Any other | Silk.NET and GLFW, because the native library does not ship there |
+| `native` | Any | SDL3, which is refused where the library does not ship |
+| `silk` | Any | Silk.NET and GLFW |
 | Anything else | Any | None, the window is refused |
 
 A value that names no host throws `NativeWindowException` with reason `WindowPlatformFailureReason.UnknownProvider`
@@ -512,11 +516,25 @@ before anything opens. `RequestedProvider` holds the value as it was given. `Pri
 for such a value and does not throw.
 
 The SDL host never falls back to Silk, because that would hide a broken install. A native library that is missing,
-stale or incomplete refuses the window, and `KE_WINDOW_PROVIDER=silk` is the way back. Choosing a host loads neither
-the native library nor GLFW, so a process that opens no window needs neither of them for windowing.
+stale or incomplete refuses the window, and `KE_WINDOW_PROVIDER=silk` is the way back. The Silk host stays for one
+release line. Choosing a host loads neither the native library nor GLFW, so a process that opens no window needs
+neither of them for windowing.
 
-On macOS, create and run the native window on the process main thread. On all desktop platforms, keep
-window operations and disposal on the UI owner thread.
+### What a game ships
+
+The window needs the native library from the `KhaozEngine.Native` package, in the same version as this package. This
+package depends on it, so a restore brings it in once its nupkg is in the game's feed. A publish for one RID puts the
+library beside the executable, as `khaoz_native.dll`, `libkhaoz_native.dylib` or `libkhaoz_native.so`. A publish
+without a RID keeps it under `runtimes/<rid>/native`. It is built for macOS 15.0 and for glibc 2.28.
+A game that runs from the engine's source builds the library with the platform domain and passes its directory as
+`KhaozNativeLibPath`, as the [Showcase](../KhaozEngine.Showcase/README.md) does.
+
+Without a matching library `new AppWindow`, `AppWindow.Scaled` and the `GameApp` constructor throw
+`NativeWindowException`, and no window appears. A game that reports a failed start to the player catches that type.
+The [refusals](#refusals) below name the cause.
+
+### Refusals
+
 Windows that cannot supply native presentation handles throw `NativeWindowHandleException`, a
 `NotSupportedException` with reason `NativeWindowHandleFailureReason.NoNativeHandles`.
 
@@ -535,6 +553,53 @@ When the native library cannot host a window, creating one throws `NativeWindowE
 exception from opening the GPU device, including an `EntryPointNotFoundException`, is not a window refusal.
 `AppWindow` closes the window and passes that exception on unchanged.
 
+### Differences between the window hosts
+
+The public API is the same on both hosts. A game or its player can tell them apart here:
+
+| Start | SDL | Silk | In the game |
+|---|---|---|---|
+| `PrimaryScreenSize()` before the first window | `(0, 0)`, so a size worked out with `FitToScreen` is silently the design size | The primary display | Use `AppWindow.Scaled`, which is not affected, or ask when a window exists |
+| A new `Scaled` window | Windows and macOS centre the design size, and the window then grows to the right and down. It can reach past those edges of the display | 50 by 50 from the desktop's origin | Restore a saved position, or call `MoveToMonitor(0)` once the window exists |
+| A new window that nothing places | In the centre of the primary display on Windows and macOS. On X11 the window manager chooses | 50 by 50 from the desktop's origin | Nothing |
+| Focus at launch on macOS | macOS decides whether the app becomes active | GLFW activates the app when it shows a focused window | Call `RequestForeground()` to come to the front |
+| A machine without a display | `NativeWindowException` with reason `NoVideoDriver` or `NoDisplay` | `PlatformNotSupportedException` | Catch the new type where the old one was caught |
+
+| Window | SDL | Silk | In the game |
+|---|---|---|---|
+| `Monitors` and borderless fullscreen | The whole display. On Windows borderless covers the taskbar | The work area, so the taskbar stays visible | Nothing. With a taskbar or Dock, a snapshot saved in borderless on Silk becomes the windowed size on the first start on SDL |
+| Exclusive fullscreen | The display that holds the window | Always the primary display | Nothing |
+| A mode asked of a minimized window | Waits until the window returns, and so does a size or position | Brings the window back at once | Nothing |
+| A size or position asked of a maximized window | Restores the window first | Goes to GLFW as it is | Nothing |
+| The green button on macOS | `WindowMode` becomes `ExclusiveFullscreen` until the player leaves it | `WindowMode` stays `Windowed` | Read `WindowMode` when the settings screen opens, not a copy of the last choice |
+| A window dragged to a display of another scale on Windows | Its size in pixels changes with the scale | Its size in pixels stays | Nothing, when the layout follows the frame size |
+| Dragging a window edge on Windows and macOS | No frame until the player lets go | GLFW can ask for frames during the drag | Nothing. `Dt` stays at most 0.1 seconds |
+| Screen saver and display sleep | Held off as long as a window exists, also a minimized one | Held off in exclusive fullscreen only, and not on macOS | A game that idles for hours can be started with `SDL_VIDEO_ALLOW_SCREENSAVER=1` in its environment |
+
+| Input | SDL | Silk | In the game |
+|---|---|---|---|
+| The click that activates the window | Does not reach the game | Reaches the game | Nothing |
+| A touch screen | Touches do not reach the game | The mouse clicks that the system makes from touches reach the game | A player who needs them starts the game on Silk |
+| Gamepad triggers | 0 at rest and 1 when pulled, as `GamepadState` says | -1 at rest and 1 when pulled | Remove a correction for -1. A binding on a trigger fires earlier in the pull |
+| Which gamepads work | SDL's drivers and mappings | GLFW's mapping list | Test the controllers the game names |
+| A gamepad that comes back | Counts after the ones still connected | Takes the first free slot | Do not tie a player to an index across a reconnect |
+| A wheel mouse on macOS | A wheel event counts at least 1 | The system's own value, which can be a fraction | Check the speed of zoom and scroll |
+| Command+W on macOS | Closes the window, from SDL's Window menu | Does nothing by itself | Do not use it as a shortcut |
+
+| Linux | SDL | Silk | In the game |
+|---|---|---|---|
+| X11 or Wayland | Wayland when the compositor has the `fifo-v1` protocol, otherwise X11. `SDL_VIDEO_DRIVER` set to `x11` or `wayland` decides | `XDG_SESSION_TYPE` | Nothing |
+| The window frame on Wayland | Only the compositor draws one. Without that the window has no title bar | GLFW draws one itself | A player without a title bar sets `SDL_VIDEO_DRIVER=x11` |
+| The window's class | The name of the executable, or `SDL_APP_ID` | The window title on X11, none on Wayland | Match it in the desktop file's `StartupWMClass` |
+
+Held-key repeat, committed text, precise scroll, pinch, the sign of the wheel, clipboard text, window icons on Windows
+and the main thread rule on macOS are the same on both hosts. Rumble does nothing on either.
+
+### Behaviour of the SDL host
+
+On macOS, create and run the window on the process main thread. On all desktop platforms, keep
+window operations and disposal on the UI owner thread.
+
 A registered C++ GPU candidate receives the SDL window itself and holds an exclusive
 [lease](../native/README.md#gpu-domain) on it until the device's close is definitive. Each window has its own
 lease. The managed Vulkan, Metal and Direct3D 11 providers take the window's native handles instead, so a
@@ -542,13 +607,13 @@ failed candidate can fall back to one of them on the same window. `AppWindow` op
 constructor, before it pumps events.
 
 One blocking `Run` pumps SDL once per iteration and takes a separate input snapshot for each
-live window. Only the active window runs frame callbacks. The candidate feeds the same
-`InputState` and input filter as the stock provider. Committed Unicode stays available on
+live window. Only the active window runs frame callbacks. The host feeds the same
+`InputState` and input filter as Silk. Committed Unicode stays available on
 empty frames. On macOS, held keys repeat and AppKit delivers scroll momentum. Relative capture keeps the cursor at its original hit-test position and zeros
 motion on both capture transitions. A later cursor restore still updates the hit-test position,
 and movement uses SDL's reported deltas. If the driver refuses to enable relative mode, the pointer
 stays uncaptured until a new capture request. A focus loss releases keys, buttons and capture
-before refocus. Wheel records always populate the legacy scroll axes with the stock provider's signs, so
+before refocus. Wheel records always populate the legacy scroll axes with the same signs as on Silk, so
 positive values scroll toward the top and left edges once the OS scroll direction setting, such as macOS
 natural scrolling, has been applied. The Cocoa hook records precise scroll,
 phase, momentum and magnification. The Win32 hook preserves wheel message anchors, fractional deltas and
@@ -623,7 +688,7 @@ call receives `WindowPlatformFailureReason.OperationInProgress` and can retry af
 or at zero drawable extent, the loop services events and update callbacks but does not resize, render or present.
 On return it applies the newest valid drawable size before rendering or presenting. A C++ GPU candidate also renews
 its presentation before it records that frame, so the first frame after a restore presents at the live pixel size even
-when the size did not change. The native provider registers SDL text clipboard transport when its
+when the size did not change. The host registers SDL text clipboard transport when its
 window is ready. The newest registration handles reads and writes, and disposal clears it only when that
 window still owns it.
 
@@ -682,10 +747,10 @@ submit. Window disposal releases the copy texture whatever the tap count.
 | Member | Meaning |
 |--------|---------|
 | `LogicalWidth` / `LogicalHeight` | logical window size in points, the framebuffer divided by `DpiScale` and rounded to the nearest point, so `LogicalWidth * DpiScale` can differ from the framebuffer edge by at most half a logical point |
-| `DpiScale` | the window's OS content scale (`glfwGetWindowContentScale`), e.g. 1 standard, 2 Retina, 1.5 on a 150%-scaled Windows display |
+| `DpiScale` | the window's OS content scale, e.g. 1 standard, 2 Retina, 1.5 on a 150%-scaled Windows display |
 
 `AppWindow` reads the content scale every frame, so a monitor move or OS scale change reaches the next frame
-while an ordinary resize leaves it exact. When the export or backend is unavailable, or it reports a zero,
+while an ordinary resize leaves it exact. When the host has no scale, or it reports a zero,
 negative or non-finite scale, the frame keeps the earlier behavior: logical size is the window size and `DpiScale`
 is `Width / LogicalWidth`. A manually constructed `Frame` uses that same fallback. `Frame.Width`/`Height` remain
 the device-pixel framebuffer size, `AppWindow.WindowWidth`/`WindowHeight` and placement stay in window
@@ -694,8 +759,8 @@ window coordinate). `AppWindow.LogicalWidth`/`LogicalHeight` report the same log
 the active window provider on each read, so read them on the window thread (the thread that runs the frame loop). Bake
 point-space UI fonts at `frame.DpiScale` and snap UI geometry to whole multiples of it.
 
-The renderers (`Render2D`, `Render3D`) build on this. Silk.NET windowing ships GLFW natives bundled per-RID,
-so there is no SDL2/brew step. A mobile-windowing head is not available yet.
+The renderers (`Render2D`, `Render3D`) build on this. SDL3 is linked into `khaoz_native` and Silk.NET brings the GLFW
+natives for every RID, so there is nothing to install. A mobile-windowing head is not available yet.
 
 **Linux host natives, packed here as well as in `KhaozEngine.Foundation`
 ([#723](https://github.com/APKiwiOrg/KhaozEngine/issues/723)).** Silk.NET resolves its bindings itself rather

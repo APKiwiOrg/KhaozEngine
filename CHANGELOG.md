@@ -241,14 +241,21 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   [Audio](KhaozEngine.Audio/README.md)
 - On glibc Linux, `KhaozEngine.Native` finds the packaged binaries by process architecture when .NET
   reports a distro-specific RID. Audio and image decoding use the native providers by default on those hosts.
-- `KE_WINDOW_PROVIDER=native` opts into the SDL3 window and input provider, with trackpad gestures,
-  clipboard text, window icons and fullscreen tracking. GLFW stays the default. [Windowing](KhaozEngine.Windowing/README.md)
-- `KE_WINDOW_PROVIDER=silk` selects the GLFW host by name, and case and surrounding spaces in the value do not matter.
-  Any other value throws `NativeWindowException` before anything opens, with the new
-  `WindowPlatformFailureReason.UnknownProvider` and the value in `RequestedProvider`. Before, every value except
-  `native` opened a GLFW window. [Windowing](KhaozEngine.Windowing/README.md)
-- `AppWindow` on `KE_WINDOW_PROVIDER=native` lends its SDL window to a registered C++ Vulkan or Metal device, and
-  the managed devices keep getting the native handles. The device leases the window until its close succeeds, and
+- **Breaking.** `AppWindow` opens an SDL3 window instead of a GLFW window on win-x64, linux-x64, linux-arm64 and
+  osx-arm64. The window lives in the `KhaozEngine.Native` library, so a game ships that library in the same version.
+  Without it the window is refused with `NativeWindowException`, and the engine does not fall back to GLFW.
+  `KE_WINDOW_PROVIDER=silk` in the game's environment opens the GLFW window as before, for one release line. The
+  public API is the same, and other platforms keep GLFW. A player can notice the change. Borderless fullscreen covers
+  the taskbar, exclusive fullscreen stays on the display the window is on, a new window opens in another place, and
+  touches on a touch screen do not reach the game. In code, `PrimaryScreenSize()` returns `(0, 0)` until a window
+  exists, and gamepad triggers rest at 0 instead of -1.
+  [Migrate to the SDL window](docs/USING-KHAOZENGINE.md#window-host)
+  [Differences](KhaozEngine.Windowing/README.md#differences-between-the-window-hosts)
+- `KE_WINDOW_PROVIDER` takes `native` and `silk`, in any case and with surrounding spaces. Any other value throws
+  `NativeWindowException` before anything opens, with the reason `WindowPlatformFailureReason.UnknownProvider` and the
+  value in `RequestedProvider`. [Windowing](KhaozEngine.Windowing/README.md#native-desktop-provider)
+- `AppWindow` lends its SDL window to a registered C++ Vulkan or Metal device, and the managed devices keep getting
+  the native handles. The device leases the window until its close succeeds, and
   a `Dispose` before that throws `NativeWindowException` with the new `WindowPlatformFailureReason.WindowLeased`.
   The next `Dispose` repeats the GPU close. The first frame after a minimize presents at the live size on the C++
   devices. [Windowing](KhaozEngine.Windowing/README.md)

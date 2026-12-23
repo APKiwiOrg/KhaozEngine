@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using KhaozEngine.Native.Interop;
@@ -25,21 +24,26 @@ public sealed partial class AppWindowDisposalTests
     [InlineData("startup-missing-metrics-export", "khaoz_native_platform_partial_fixture")]
     [InlineData("startup-provider-missing-export", "khaoz_native_platform_fixture")]
     public Task Native_startup_refusal_names_only_library_failures(string scenario, string? library) =>
-        RunWithLibrary(scenario, library);
+        RunOnStockHost(scenario, library);
 
     internal static void ReplayUnsupportedRid()
     {
         const string rid = "linux-musl-x64";
         // RuntimeInformation caches the host's RUNTIME_IDENTIFIER property on its first read.
         AppContext.SetData("RUNTIME_IDENTIFIER", rid);
+        Assert.Equal(WindowHost.Silk, WindowHostChoice.Current.Host);
+        Environment.SetEnvironmentVariable("KE_WINDOW_PROVIDER", "native");
         VerifyStartupRefusal(OpenWindow, new(NativeWindowBackendStatus.UnsupportedRid, rid, NativeTestAbi.Current, null));
-        Assert.Equal(WindowHost.Silk, StockSdl.Host);
     }
 
     internal static void ReplayStartupRefusal(NativeWindowBackendStatus status, uint? actualAbi)
     {
-        VerifyStartupRefusal(OpenWindow, LibraryFailure(status, actualAbi));
-        VerifyStartupRefusal(OpenStockWindow, LibraryFailure(status, actualAbi));
+        // On the Silk host the calls below would open a real window.
+        Assert.Equal(WindowHost.Sdl, WindowHostChoice.Current.Host);
+        var expected = new NativeWindowBackendFailure(status, RuntimeInformation.RuntimeIdentifier, NativeTestAbi.Current, actualAbi);
+        VerifyStartupRefusal(OpenWindow, expected);
+        VerifyStartupRefusal(OpenScaledWindow, expected);
+        Assert.Empty(LoadedImages.Named("glfw"));
     }
 
     [NativeTheory]
@@ -49,7 +53,7 @@ public sealed partial class AppWindowDisposalTests
 
     internal static void ReplayHostChoice(bool scaled)
     {
-        Func<AppWindow> open = scaled ? () => AppWindow.Scaled(RefusedTitle, 64, 48) : OpenWindow;
+        Func<AppWindow> open = scaled ? OpenScaledWindow : OpenWindow;
         const string variable = "KE_WINDOW_PROVIDER";
         foreach (string? value in new[] { null, "silk", "native" })
         {
@@ -110,13 +114,7 @@ public sealed partial class AppWindowDisposalTests
 
     static AppWindow OpenWindow() => new(RefusedTitle, 64, 48);
 
-    static WindowHostChoice StockSdl => WindowHostChoice.From(null, NativeRuntimeRid.CurrentAssetRid, WindowHost.Sdl);
-
-    static AppWindow OpenStockWindow() => AppWindow.CreateNativeReplayWindow(RefusedTitle,
-        () => throw new UnreachableException(), choice: StockSdl);
-
-    static NativeWindowBackendFailure LibraryFailure(NativeWindowBackendStatus status, uint? actualAbi) =>
-        new(status, RuntimeInformation.RuntimeIdentifier, NativeTestAbi.Current, actualAbi);
+    static AppWindow OpenScaledWindow() => AppWindow.Scaled(RefusedTitle, 64, 48);
 
     static void VerifyStartupRefusal(Func<AppWindow> open, NativeWindowBackendFailure expected)
     {

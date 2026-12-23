@@ -131,7 +131,7 @@ out BEFORE the sockets close, so a client parked on `step 9999` reads the reason
 at.
 
 Positions are in WINDOW PIXELS, matching `InputState.MousePosition`, which `AppWindow` has already scaled out of
-Silk's logical points. Anything higher level than a pixel (a tile, a widget, an inventory slot) is a game `call`
+the window's logical points. Anything higher level than a pixel (a tile, a widget, an inventory slot) is a game `call`
 verb, because the projection from world to screen belongs to the game and the engine has no business guessing it.
 
 ## How injected input reaches the frame

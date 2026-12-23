@@ -28,13 +28,13 @@ internal static class PlatformReplayProcess
             fixture ? FixturePath("khaoz_native_platform_fixture") : null, "window-platform", scenario);
     }
 
-    internal static Task<string> RunWithLibrary(string scenario, string? library) =>
-        NativeTestProcess.RunWithNativeAsset(typeof(PlatformReplayProcess).Assembly, ReplayEnvironment("offscreen"),
+    internal static Task<string> RunOnStockHost(string scenario, string? library) =>
+        NativeTestProcess.RunWithNativeAsset(typeof(PlatformReplayProcess).Assembly, ReplayEnvironment("offscreen", provider: null),
             library is null ? null : FixturePath(library), "window-platform", scenario);
 
-    static Dictionary<string, string?> ReplayEnvironment(string driver) => new()
+    static Dictionary<string, string?> ReplayEnvironment(string driver, string? provider = "native") => new()
     {
-        ["KE_WINDOW_PROVIDER"] = "native",
+        ["KE_WINDOW_PROVIDER"] = provider,
         ["SDL_VIDEO_DRIVER"] = driver,
         ["KE_WINDOW_MONITOR"] = null,
         ["KE_WINDOW_FOCUS"] = "0",

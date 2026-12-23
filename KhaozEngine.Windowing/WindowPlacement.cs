@@ -3,9 +3,7 @@ using System.Collections.Generic;
 
 namespace KhaozEngine.Windowing
 {
-    /// <summary>A connected monitor's identity and bounds in virtual-desktop (window) coordinates.
-    /// Silk-free plain data so placement math is headless-testable; <see cref="AppWindow"/> builds
-    /// these from Silk's monitor enumeration.</summary>
+    /// <summary>A connected monitor's identity and bounds in virtual-desktop (window) coordinates.</summary>
     public readonly record struct MonitorInfo(int Index, string Name, int X, int Y, int Width, int Height)
     {
         /// <summary>X of the monitor centre.</summary>
@@ -14,12 +12,7 @@ namespace KhaozEngine.Windowing
         public int CenterY => Y + Height / 2;
     }
 
-    /// <summary>
-    /// Pure window-placement policy: which monitor a window rect belongs to, where to centre a window
-    /// on a monitor, and how to clamp a window back on-screen. No Silk / GPU access (mirrors
-    /// <see cref="WindowModePlanner"/>), so it is fully headless-testable. <see cref="AppWindow"/>
-    /// builds the <see cref="MonitorInfo"/> list from Silk and delegates all geometry here.
-    /// </summary>
+    /// <summary>The placement math for a window: which monitor it is on, where its centre goes and how it stays on a screen.</summary>
     public static class WindowPlacement
     {
         /// <summary>A window must keep at least this many points visible on both axes (or its whole

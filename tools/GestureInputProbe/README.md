@@ -21,8 +21,8 @@ Owner-run command from this checkout, after the build:
 build-slot --kind capture --label gesture-probe-device -- dotnet run --project "$PWD/tools/GestureInputProbe/GestureInputProbe.csproj" -c Release --no-build
 ```
 
-The build puts the native library beside the tool, so it opens on both window hosts. `KE_WINDOW_PROVIDER=native`
-asks for SDL and `KE_WINDOW_PROVIDER=silk` for GLFW.
+The build puts the native library beside the tool, which SDL, the stock window host, needs. `KE_WINDOW_PROVIDER=silk`
+opens the tool on GLFW instead.
 [Window hosts](../../KhaozEngine.Windowing/README.md#native-desktop-provider)
 
 The implementation session compiles this tool but does not launch it. Headless tests prove

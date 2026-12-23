@@ -25,17 +25,14 @@ namespace KhaozEngine.Windowing
         readonly IGpuCommandList _cl;
         readonly Frame _frame = new();
 
-        // The edge-tracking input state machine. Silk and GLFW fire key/button down, up, repeat and scroll on the
-        // event pump, this window translates each raw event into engine types and hands it over, and the frame
-        // loop asks for one immutable snapshot per render callback. Everything past the translation lives in
-        // InputAccumulator so it is testable without a window.
+        // The host callbacks only translate raw events. The edge tracking behind them needs no window, so it is testable alone.
         readonly InputAccumulator _accumulator = new();
         readonly SilkGamepadReader _gamepads = new();
         // Rumble OUTPUT seam. The Silk sink is the ONLY place touching the vibration motors (mirror of the
         // AppWindow-only input-static rule); the driver wraps it with the pure envelope mixer. Built lazily on first
         // access so a window that never rumbles pays nothing. Ticked each frame in Run so pulses decay + auto-stop.
         Rumble.IRumble? _rumble;
-        bool _minimized;        // OS-iconified. Silk's StateChanged keeps this in sync. Drives the background throttle.
+        bool _minimized;        // Drives the background throttle.
 
         readonly int _maxFrames;
         int _frameCount;
@@ -53,23 +50,13 @@ namespace KhaozEngine.Windowing
         /// if it is below the monitor's native pixels, the OS is upscaling the window.</summary>
         public int FramebufferWidth => UsesNativeWindow ? ReadNativeMetrics().drawable_width : SilkWindow.FramebufferSize.X;
         public int FramebufferHeight => UsesNativeWindow ? ReadNativeMetrics().drawable_height : SilkWindow.FramebufferSize.Y;
-        /// <summary>Logical window size in points: the framebuffer divided by the window's OS content scale, the same
-        /// size <see cref="Frame.LogicalWidth"/> reports. Falls back to the window-coordinate size when the scale is
-        /// unavailable. Window placement uses <see cref="WindowWidth"/> / <see cref="WindowHeight"/> instead. Each read
-        /// queries GLFW, so read it on the window thread that runs the frame loop.</summary>
+        /// <summary>The window's size in points, as <see cref="Frame.LogicalWidth"/> reports it. Read it on the window thread.</summary>
         public int LogicalWidth => CurrentLogicalMetrics().Width;
         public int LogicalHeight => CurrentLogicalMetrics().Height;
         /// <summary>Host clear colour, used unless <see cref="RendererInitializesSwapchain"/> is enabled.</summary>
         public Color ClearColor = new(0.10f, 0.12f, 0.16f, 1f);
 
-        /// <summary>
-        /// Gamepad rumble (vibration) OUTPUT seam. Call <see cref="Rumble.IRumble.SetRumble"/> for a sustained level
-        /// or <see cref="Rumble.IRumble.Pulse"/> for a fire-and-forget envelope; the frame loop ticks decay/auto-stop.
-        /// Only this window touches the Silk vibration motors - games reach them exclusively through this seam.
-        /// A backend/pad with no motors (the current GLFW backend has none - GLFW has no haptics API) returns a
-        /// graceful no-op, so a game can call rumble unconditionally. On-device feel needs a physical smoke test;
-        /// the seam itself is compile-verified and headless-tested.
-        /// </summary>
+        /// <summary>The gamepad rumble output, which is safe to call on a host or a pad without motors.</summary>
         public Rumble.IRumble Rumble
         {
             get
@@ -160,10 +147,9 @@ namespace KhaozEngine.Windowing
             set => ApplyWindowMode(value);
         }
 
-        /// <summary>Current window width in GLFW window coordinates (points on Cocoa and Wayland, pixels on Win32 and
-        /// X11), the unit placement and <see cref="Resize"/> use.</summary>
+        /// <summary>The window's width in the units of <see cref="Resize"/>: points on macOS and Wayland, pixels on Windows and X11.</summary>
         public int WindowWidth => UsesNativeWindow ? ReadNativeMetrics().bounds.width : SilkWindow.Size.X;
-        /// <summary>Current window height in GLFW window coordinates (see <see cref="WindowWidth"/>).</summary>
+        /// <summary>The window's height in the units of <see cref="WindowWidth"/>.</summary>
         public int WindowHeight => UsesNativeWindow ? ReadNativeMetrics().bounds.height : SilkWindow.Size.Y;
 
         /// <summary>Sets the windowed size in window coordinates, which fullscreen keeps for its exit and a minimized window on the SDL host for its return.</summary>
@@ -249,10 +235,7 @@ namespace KhaozEngine.Windowing
             if ((x, y) != (kept.X, kept.Y)) MoveTo(x, y);
         }
 
-        /// <summary>Build the <see cref="MonitorInfo"/> list from Silk's monitor enumeration (index, name, bounds in
-        /// window coordinates). Empty on headless / no display (same try-guard style as <see cref="CurrentMonitorBounds"/>).
-        /// AppWindow is the only class that touches the Silk monitor statics; the placement math is pure in
-        /// <see cref="WindowPlacement"/>.</summary>
+        /// <summary>The connected monitors, or none when the host cannot list them.</summary>
         IReadOnlyList<MonitorInfo> EnumerateMonitors()
         {
             if (UsesNativeWindow) return EnumerateNativeMonitors();
@@ -354,9 +337,7 @@ namespace KhaozEngine.Windowing
         void ApplyFrameCap()
             => _effectiveBaseCapHz = _requestedCap.Resolve(Backend, _presentMode, DisplayRefreshHz());
 
-        /// <summary>The live display's refresh rate in Hz for the window's current monitor (0 when unknown / headless).
-        /// AppWindow is the only class that touches the Silk monitor statics. The pure cap math is
-        /// <see cref="Windowing.FrameCap.Resolve"/>, which takes this as a plain int so it stays headless-testable.</summary>
+        /// <summary>The refresh rate of the window's monitor in Hz, or 0 when it is unknown.</summary>
         int DisplayRefreshHz()
         {
             if (UsesNativeWindow) return (int)MathF.Round(ReadNativeDisplay(ReadNativeMetrics().display_id).refresh_hz);
@@ -424,14 +405,7 @@ namespace KhaozEngine.Windowing
             else SilkWindow.Close();
         }
 
-        /// <summary>
-        /// Reveal the window (it is born hidden - see the ctor). Call once the runtime icon has been applied so
-        /// that on Windows the taskbar button is created with the correct icon rather than GLFW's generic default.
-        /// Idempotent: the first call shows the window, later calls no-op. <see cref="Run(Action{Frame})"/> also calls this, so a
-        /// host that drives <see cref="Run(Action{Frame})"/> without ever calling <see cref="Show"/> still gets a visible window
-        /// (just without the pre-show icon guarantee unless it set the icon first). The GameApp facade calls
-        /// <see cref="SetIcon"/> then <see cref="Show"/> in its constructor.
-        /// </summary>
+        /// <summary>Shows the window, which is created hidden so that the Windows taskbar button starts with the icon from <see cref="SetIcon"/>.</summary>
         public void Show()
         {
             if (_shown) return;
@@ -440,18 +414,7 @@ namespace KhaozEngine.Windowing
             _shown = true;
         }
 
-        /// <summary>
-        /// Brings this window to the foreground and gives it input focus: restores it first if minimized (a
-        /// bare focus call is inert on a minimized GLFW window), then focuses it. This is the OS-touching seam
-        /// <c>KhaozEngine.App.SingleInstanceGuard</c> drives when a second launch attempt hands control back to
-        /// this already-running instance instead of opening a second window - see <c>GameApp</c>'s constructor
-        /// and per-frame foreground-request check. MUST be called from the main/window thread (the same thread
-        /// that pumps <see cref="Run(Action{Frame})"/>): GLFW itself is not thread-safe for this call, which is why
-        /// <c>GameApp</c> only ever calls it from inside its <see cref="Run(Action{Frame})"/> frame callback, never from the
-        /// background thread that listens for the request. Best-effort: a no-op on a non-GLFW backend or once
-        /// the window has started closing, and never throws (an OS focus-steal denial, e.g. Windows' foreground
-        /// lock, just leaves the window unfocused - no worse than the status quo).
-        /// </summary>
+        /// <summary>Asks the system to bring the window to the front with input focus, restoring it first if minimized. Call it on the window thread.</summary>
         public unsafe void RequestForeground()
         {
             if (!Exists) return;
@@ -532,14 +495,7 @@ namespace KhaozEngine.Windowing
                 KhaozEngine.Platform.WindowsWindowIcon.TrySyncTaskbarIconFromWindow(SilkWindow.Native?.Win32?.Hwnd ?? 0);
         }
 
-        /// <summary>
-        /// macOS only: set the running app's Dock / Cmd-Tab icon from PNG-encoded bytes, via
-        /// <c>NSApplication.setApplicationIconImage:</c> (<see cref="KhaozEngine.Platform.ApplicationIcon"/>). This
-        /// is the Cocoa counterpart to <see cref="SetIcon"/>: GLFW cannot set the Dock icon and an unbundled
-        /// <c>dotnet run</c> app has no <c>.app</c> icns, so without this such a run shows the generic document
-        /// icon. A no-op returning <c>false</c> off macOS or on empty input; never throws. Call once at startup
-        /// (the window ctor has already created the shared NSApplication this drives).
-        /// </summary>
+        /// <summary>Sets the app's Dock and Cmd-Tab icon on macOS from PNG bytes, and returns false elsewhere or for empty input.</summary>
         public bool SetMacDockIcon(byte[] pngBytes) => KhaozEngine.Platform.ApplicationIcon.TrySetMacDockIcon(pngBytes);
 
         /// <summary>Pure WindowIcon -> Silk <see cref="RawImage"/> mapping (RGBA8, top-left origin) feeding GLFW's

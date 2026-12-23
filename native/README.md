@@ -2815,12 +2815,14 @@ first deck, so a caller joins the arrays of several regions one kind at a time.
 
 - A box row is a box of `khaoz_tiles_read_placed_boxes` without its bottom, top and turn. A deck has to pass the same
   final check as a box.
-- A solid or diagonal archetype that lists no box collides by its footprint. Those solids have no row, so a missing
-  collision height goes unnoticed here. A roof has neither boxes nor decks.
+- A solid or diagonal archetype that lists no box gets a fallback collider from the builder, over its footprint or its
+  anchor tile. It has no box row, so a missing collision height goes unnoticed here. Its decks have their rows. A roof
+  has neither boxes nor decks.
 - The bounds of a deck need a min below the max. Walk rows accept equal ones.
 - A thickness that is not finite and positive gives no deck and is no error. `TileColliderOptions` refuses it.
-- Decks read the ground under every object that lists a surface slot before they look at the slots. An object with only
-  null slots can fail, while walk rows read a height for a valid slot alone.
+- Decks read the ground under an object before they look at its surface slots, so an object with only null slots can
+  fail, while walk rows read a height for a valid slot alone. A roof, an archetype that does not resolve and one without
+  a slot read nothing.
 - All boxes are placed before the first deck, so an outcome can belong to a box of a later object. A null object is an
   outcome for every plane. An outcome leaves both arrays empty.
 

@@ -136,9 +136,11 @@ internal static class PhysicsRowsOracle
 
     private static TileRow[] Answer(Scene scene, Query query)
     {
+        int region = IndexOf(scene.Walk.Placed, query.Region);
+        if (region < 0) throw new InvalidOperationException();
         try
         {
-            Placed[] objects = scene.Walk.Placed.Objects[IndexOf(scene.Walk.Placed, query.Region)];
+            Placed[] objects = scene.Walk.Placed.Objects[region];
             int[] placed = PlacedObjects(objects, query.Plane);
             var boxes = new List<TileRow>();
             var decks = new List<TileRow>();

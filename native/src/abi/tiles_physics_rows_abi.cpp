@@ -14,22 +14,15 @@ namespace {
 using namespace khaoz::worlddata;
 using namespace khaoz::worlddata::tiles;
 
-struct row_source {
-    region_coord region;
-    std::int32_t plane;
-    std::uint32_t object_slot, part_slot;
-    std::int64_t object_id;
-};
-
 template <class Shape>
-khaoz_tiles_authored_row row_record(khaoz_tiles_collider_kind kind, const row_source& source,
+khaoz_tiles_authored_row row_record(khaoz_tiles_collider_kind kind, const box_source& source,
                                     const Shape& shape) noexcept {
     khaoz_tiles_authored_row record{};
     record.object_id = source.object_id;
     record.region = {source.region.rx, source.region.rz};
     record.plane = source.plane;
     record.object_slot = source.object_slot;
-    record.part_slot = source.part_slot;
+    record.part_slot = source.box_slot;
     record.centre = {shape.centre.x, shape.centre.y, shape.centre.z};
     record.half_extents = {shape.half_extents.x, shape.half_extents.y, shape.half_extents.z};
     const std::array turn{shape.orientation.x, shape.orientation.y, shape.orientation.z, shape.orientation.w};
@@ -39,8 +32,7 @@ khaoz_tiles_authored_row row_record(khaoz_tiles_collider_kind kind, const row_so
 }
 
 khaoz_tiles_authored_row box_record(const sourced_box& box) noexcept {
-    const auto& [region, plane, object_slot, box_slot, object_id] = box.source;
-    return row_record(KHAOZ_TILES_COLLIDER_OBJECT, {region, plane, object_slot, box_slot, object_id}, box.placed);
+    return row_record(KHAOZ_TILES_COLLIDER_OBJECT, box.source, box.placed);
 }
 
 khaoz_tiles_authored_row deck_record(const sourced_deck& deck) noexcept {

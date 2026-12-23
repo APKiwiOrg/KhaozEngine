@@ -1355,14 +1355,11 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_placed_boxes(
     khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
 
 /* The authored collision boxes and the walk decks that physics installs for the objects of one region and plane, in */
-/* two arrays. Both ascend by the Z, X and id of the object, then by its slot and the part slot. A box is a box of */
-/* khaoz_tiles_read_placed_boxes. A deck is a box as thick as asked, under a walk surface of an archetype that is no */
-/* roof. A thickness that is not finite and positive gives no deck and is no error. A solid or diagonal archetype */
-/* without boxes has no row, and a missing collision height goes unnoticed. A slot that places nothing has no row, */
-/* and the others keep their slots. A region that is not resident has no row. A null object, and a height that cannot */
-/* be read, leave an outcome. All boxes are placed before the first deck, so the outcome can belong to a later */
-/* object. Decks read the ground under every object that lists a surface slot. A short array reports both required */
-/* counts and leaves both arrays as they are. */
+/* two arrays. Both ascend by the Z, X and id of the object, then by its slot and the part slot. A slot that places */
+/* nothing has no row, and neither has the fallback collider of a solid without boxes. All boxes are placed before */
+/* the first deck, so the outcome of a null object or of a height that cannot be read can belong to a later object. */
+/* A region that is not resident has no row. A short array reports both required counts and leaves both arrays as */
+/* they are. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_physics_rows(
     khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, khaoz_tiles_region_coord region,
     int32_t plane, float thickness, const khaoz_tiles_authored_buffers* buffers, khaoz_tiles_authored_counts* counts,

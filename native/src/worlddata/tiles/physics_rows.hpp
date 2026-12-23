@@ -22,12 +22,8 @@ struct authored_rows {
     std::vector<sourced_deck> decks;
 };
 
-/// The authored boxes and the walk decks that TileColliderBuilder places for one region on one plane. Both lists ascend
-/// by the Z, X and id of the object, then by its slot and the slot of the box or surface. A roof has neither. A solid
-/// or diagonal archetype without boxes has a fallback collider in the builder, which is left out here together with
-/// its reads and the refusal of a missing collision height. The thickness is taken as it is, and one that is not
-/// finite and positive places no deck. All boxes come before the first deck, so the first failure can belong to a
-/// later object, and it leaves both lists empty.
+/// The authored boxes and walk decks of TileColliderBuilder for one region on one plane, without its fallback solids.
+/// The first failure leaves both lists empty.
 [[nodiscard]] authored_rows physics_rows(const fp::FpScope& scope, const version& snapshot, region_coord region,
                                          std::int32_t plane, float thickness, product_outcome& outcome);
 

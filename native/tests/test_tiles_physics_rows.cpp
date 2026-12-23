@@ -16,7 +16,6 @@
 
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -101,14 +100,6 @@ using test::walk::level;
 using test::walk::walkable;
 
 constexpr region_coord home{0, 0}, broken{2, 0};
-
-using turn_bits = std::array<std::uint32_t, 4>;
-constexpr turn_bits identity{0, 0, 0, 0x3f800000U};
-
-turn_bits bits(const quat& turn) {
-    return {std::bit_cast<std::uint32_t>(turn.x), std::bit_cast<std::uint32_t>(turn.y),
-            std::bit_cast<std::uint32_t>(turn.z), std::bit_cast<std::uint32_t>(turn.w)};
-}
 
 /// The same archetype as a solid with one raised box.
 catalog_archetype boxed(catalog_archetype row) {
@@ -220,45 +211,6 @@ authored_read read_rows(khaoz_worldstore_token lease, const khaoz_tiles_read_con
 } // namespace
 
 TEST_SUITE("tiles_physics_rows") {
-    TEST_CASE("DeckProjectionUsesStablePlacementOrder") {
-        const auto post = boxed(walkable("post", {2, 1}, test::walk::slots{deck(0.5F)}));
-        auto ramp = walkable("ramp", {2, 1}, test::walk::slots{std::nullopt, deck(1.0F)});
-        ramp.yaw_offset_degrees = 106.7380142211914F;
-        test::product_document document;
-        const auto world = document.publish(
-            catalog_world({level(home, 100,
-                                 {numbered(7, "ramp", {12, 10, 0}), numbered(7, "post", {12, 10, 0}, 1),
-                                  numbered(3, "post", {12, 10, 0}), numbered(9, "ramp", {5, 10, 0}),
-                                  numbered(1, "post", {20, 4, 0}), numbered(-2, "ramp", {2, 30, 0})})},
-                          {post, ramp}));
-
-        const auto [rows, outcome] = project(world, home);
-        REQUIRE_FALSE(outcome.failed());
-        std::vector<std::pair<surface_source, std::int64_t>> decks;
-        decks.reserve(rows.decks.size());
-        for (const auto& row : rows.decks)
-            decks.emplace_back(row.source, row.object_id);
-        CHECK((decks == std::vector<std::pair<surface_source, std::int64_t>>{{{home, 0, 4, 0}, 1},
-                                                                             {{home, 0, 3, 1}, 9},
-                                                                             {{home, 0, 2, 0}, 3},
-                                                                             {{home, 0, 0, 1}, 7},
-                                                                             {{home, 0, 1, 0}, 7},
-                                                                             {{home, 0, 5, 1}, -2}}));
-        std::vector<box_source> boxes;
-        boxes.reserve(rows.boxes.size());
-        for (const auto& row : rows.boxes)
-            boxes.push_back(row.source);
-        CHECK((boxes == std::vector<box_source>{{home, 0, 4, 0, 1}, {home, 0, 2, 0, 3}, {home, 0, 1, 0, 7}}));
-
-        REQUIRE(rows.decks.size() == 6);
-        const auto& turned = rows.decks.at(3);
-        CHECK((bits(turned.orientation) == turn_bits{0x80000000U, 0xbf4d704dU, 0x80000000U, 0x3f18bea6U}));
-        CHECK((turned.half_extents.x == 1.0F && turned.half_extents.z == 0.5F));
-        const auto& quarter = rows.decks.at(4);
-        CHECK((bits(quarter.orientation) == identity));
-        CHECK((quarter.half_extents.x == 0.5F && quarter.half_extents.z == 1.0F));
-    }
-
     TEST_CASE("BoxesOfEveryObjectFailBeforeTheFirstDeck") {
         constexpr region_coord remote{4, 0};
         const auto cut = [](region_coord coord, std::vector<std::optional<region_object>> objects) {

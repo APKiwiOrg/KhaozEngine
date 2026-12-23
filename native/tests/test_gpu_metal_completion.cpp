@@ -533,20 +533,23 @@ TEST_SUITE("GpuMetal") {
         const auto owner = device.owner;
         const auto candidate = device_for(owner);
         shared_event_gate gate(candidate->adapter());
-        constexpr uint32_t initial = 0xd753a620;
-        constexpr uint32_t updated = 0x7a08f125;
+        using contents = std::array<uint32_t, 3>;
+        constexpr contents initial{0xd753a620, 0x1c6b90f4, 0x2ea8d517};
+        constexpr std::array<uint32_t, 2> older{0x7a08f125, 0x63bd4c9a};
+        constexpr std::array<uint32_t, 2> newer{0x95e7123f, 0x40dc8ab6};
+        constexpr contents updated{older[0], newer[0], newer[1]};
         khaoz_gpu_handle uniform{};
         khaoz_gpu_handle staging{};
         khaoz_gpu_handle wrap{};
         const khaoz_gpu_buffer_desc uniform_desc{sizeof(uniform_desc), KHAOZ_GPU_DESCRIPTOR_VERSION, sizeof(initial),
                                                  abi_u32(KHAOZ_GPU_BUFFER_UNIFORM)};
-        const khaoz_gpu_buffer_desc staging_desc{sizeof(staging_desc), KHAOZ_GPU_DESCRIPTOR_VERSION, sizeof(initial),
-                                                 abi_u32(KHAOZ_GPU_BUFFER_STAGING)};
+        const khaoz_gpu_buffer_desc staging_desc{sizeof(staging_desc), KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                                 2 * sizeof(initial), abi_u32(KHAOZ_GPU_BUFFER_STAGING)};
         ok(khaoz_gpu_buffer_create(owner, &uniform_desc, &uniform, nullptr));
         ok(khaoz_gpu_buffer_create(owner, &staging_desc, &staging, nullptr));
         ok(khaoz_gpu_commands_create(owner, &wrap, nullptr));
         const auto buffer = buffer_for(owner, uniform);
-        ok(khaoz_gpu_buffer_update(owner, uniform, 0, &initial, sizeof(initial), nullptr));
+        ok(khaoz_gpu_buffer_update(owner, uniform, 0, initial.data(), sizeof(initial), nullptr));
 
         device.begin();
         const auto list = list_for(owner, device.commands);
@@ -573,19 +576,22 @@ TEST_SUITE("GpuMetal") {
         dispatch_semaphore_wait(entered_or_mapped, DISPATCH_TIME_FOREVER);
         const bool reserved_before_waiting = completion_wait_test_access::was_observed(*submitted->completion);
         const auto rotate = khaoz_gpu_commands_begin(owner, wrap, nullptr);
-        const auto update = khaoz_gpu_buffer_update(owner, uniform, 0, &updated, sizeof(updated), nullptr);
+        const std::array updates{
+            khaoz_gpu_buffer_update(owner, uniform, 0, older.data(), sizeof(older), nullptr),
+            khaoz_gpu_buffer_update(owner, uniform, sizeof(uint32_t), newer.data(), sizeof(newer), nullptr)};
         gate.release();
         const auto map_status = mapping.get();
         dispatch_release(entered_or_mapped);
         REQUIRE(reserved_before_waiting);
         ok(rotate);
-        ok(update);
+        for (const auto update : updates)
+            ok(update);
         ok(map_status);
         REQUIRE(mapped != nullptr);
         ok(khaoz_gpu_commands_end(owner, wrap, nullptr));
         ok(khaoz_gpu_commands_begin(owner, wrap, nullptr));
 
-        CHECK(*static_cast<const uint32_t*>(mapped) == initial);
+        CHECK(std::memcmp(mapped, initial.data(), sizeof(initial)) == 0);
         khaoz_gpu_refusal refusal{};
         CHECK(khaoz_gpu_commands_copy_buffer(owner, wrap, uniform, 0, staging, 0, sizeof(initial), &refusal) ==
               KHAOZ_ERROR_INVALID_ARGUMENT);
@@ -594,15 +600,21 @@ TEST_SUITE("GpuMetal") {
         ok(khaoz_gpu_buffer_unmap(owner, uniform, nullptr));
         ok(khaoz_gpu_commands_copy_buffer(owner, wrap, uniform, 0, staging, 0, sizeof(updated), nullptr));
         ok(khaoz_gpu_commands_end(owner, wrap, nullptr));
+        ok(khaoz_gpu_submit(owner, wrap, nullptr, 0, nullptr));
+        ok(khaoz_gpu_commands_begin(owner, wrap, nullptr));
+        ok(khaoz_gpu_commands_copy_buffer(owner, wrap, uniform, 0, staging, sizeof(updated), sizeof(updated), nullptr));
+        ok(khaoz_gpu_commands_end(owner, wrap, nullptr));
         ok(khaoz_gpu_fence_reset(owner, device.fence, nullptr));
         ok(khaoz_gpu_submit(owner, wrap, &device.fence, 1, nullptr));
         uint32_t complete{};
         ok(khaoz_gpu_device_wait(owner, forever, &complete, nullptr));
         REQUIRE(complete == 1);
-        uint32_t actual{};
-        ok(khaoz_gpu_buffer_try_read(owner, staging, device.fence, 0, &actual, sizeof(actual), &complete, nullptr));
+        std::array<contents, 2> actual{};
+        ok(khaoz_gpu_buffer_try_read(owner, staging, device.fence, 0, actual.data(), sizeof(actual), &complete,
+                                     nullptr));
         REQUIRE(complete == 1);
-        CHECK(actual == updated);
+        CHECK(actual[0] == updated);
+        CHECK(actual[1] == updated);
     }
 
     TEST_CASE("MetalWrappedUniformWaitsForAnEarlierCompletionReceipt") {

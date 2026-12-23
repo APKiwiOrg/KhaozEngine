@@ -426,6 +426,11 @@ fragment float4 shade(constant float4& tint [[buffer(3)]], texture2d<float> colo
         ok(khaoz_gpu_commands_set_framebuffer(owner, list, fb, nullptr, nullptr));
         ok(khaoz_gpu_commands_set_pipeline(owner, list, pso, nullptr));
         auto scissor = record<khaoz_gpu_scissor_desc>();
+        scissor.index = 1;
+        CHECK(khaoz_gpu_commands_set_scissor(owner, list, &scissor, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_SCISSOR_INDEX));
+        CHECK(refusal.invalid_value == scissor.index);
+        scissor.index = 0;
         ok(khaoz_gpu_commands_set_scissor(owner, list, &scissor, nullptr));
         auto draw = record<khaoz_gpu_draw_desc>();
         draw.vertex_count = 3;

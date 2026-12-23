@@ -18,8 +18,14 @@ public sealed partial class AppWindow
     unsafe void ApplyNativeMode(WindowMode mode)
     {
         RequireNativeOwner();
+        if (_nativeWaiting is { } waiting) _nativeWaiting = waiting with { Mode = null };
         _nativeMetrics = ReadNativeMetrics();
         _nativeDesiredMode = mode;
+        if (NativeWindowMinimized)
+        {
+            _nativeWaiting = _nativeWaiting.GetValueOrDefault() with { Mode = mode };
+            return;
+        }
         ObserveNativeFullscreen();
         bool entering = mode == WindowMode.ExclusiveFullscreen;
         bool changesMode = entering != (_windowMode == WindowMode.ExclusiveFullscreen);
@@ -121,6 +127,7 @@ public sealed partial class AppWindow
         if (HasNativeFlag(_nativeMetrics, KHAOZ_PLATFORM_WINDOW_VISIBLE) &&
             fullscreen != (_windowMode == WindowMode.ExclusiveFullscreen))
             AcceptNativeFullscreenEdge(fullscreen);
+        ApplyNativeWaiting();
         if (_windowMode != WindowMode.Windowed) return;
         var bounds = _nativeMetrics.bounds;
         if (bounds.width == _windowedSize.X && bounds.height == _windowedSize.Y)

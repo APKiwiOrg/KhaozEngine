@@ -161,7 +161,7 @@ namespace KhaozEngine.Windowing
         /// <summary>Gets or sets the active display mode, including OS fullscreen transitions under the SDL provider.</summary>
         public WindowMode WindowMode
         {
-            get => _windowMode;
+            get => _nativeWaiting?.Mode ?? _windowMode;
             set => ApplyWindowMode(value);
         }
 
@@ -278,7 +278,7 @@ namespace KhaozEngine.Windowing
         /// <see cref="Windowing.FrameCap.Auto"/> captures the concrete cap the loop is running (e.g. the Metal
         /// display refresh), which re-applies as an explicit fixed cap.</summary>
         public DisplaySettings CurrentDisplay =>
-            new(_presentMode, _effectiveBaseCapHz, _windowMode, WindowWidth, WindowHeight, WindowX, WindowY);
+            new(_presentMode, _effectiveBaseCapHz, WindowMode, WindowWidth, WindowHeight, WindowX, WindowY);
 
         /// <summary>
         /// Apply a whole <see cref="DisplaySettings"/> snapshot mid-session (a settings-screen "Apply"): window mode
@@ -289,7 +289,7 @@ namespace KhaozEngine.Windowing
         /// </summary>
         public void ApplyDisplay(in DisplaySettings settings)
         {
-            if (settings.WindowMode != _windowMode || _nativeOutstandingFullscreen.HasValue) ApplyWindowMode(settings.WindowMode);
+            if (settings.WindowMode != WindowMode || _nativeOutstandingFullscreen.HasValue) ApplyWindowMode(settings.WindowMode);
             if (UsesNativeWindow) ApplyNativeDisplayBounds(settings);
             else
             {

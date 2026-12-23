@@ -19,6 +19,15 @@ public sealed partial class AppWindowDisposalTests
     [InlineData("state-maximized-apply")]
     [InlineData("state-maximized-apply-changed")]
     [InlineData("state-maximized-wayland")]
+    [InlineData("state-minimized-borderless")]
+    [InlineData("state-minimized-from-maximized")]
+    [InlineData("state-minimized-replaced")]
+    [InlineData("state-minimized-exclusive")]
+    [InlineData("state-minimized-refused")]
+    [InlineData("state-minimized-leaves-fullscreen")]
+    [InlineData("state-minimized-monitor")]
+    [InlineData("state-minimized-bounds")]
+    [InlineData("state-minimized-apply")]
     public Task Native_requests_on_a_maximized_or_minimized_window_take_effect(string scenario) => Run(scenario);
 
     internal static void ReplayStateRequest(string scenario)
@@ -27,10 +36,13 @@ public sealed partial class AppWindowDisposalTests
             kind: scenario == "state-maximized-wayland" ? GpuWindowKind.Wayland : default);
         EnableFullscreenControls();
         AddScaledDisplay(1);
-        if (scenario == "state-refused-entry") DeferFullscreenEntry(false);
-        FollowWindowManager(WindowManagerReply.Answers);
+        if (scenario is "state-refused-entry" or "state-minimized-refused") DeferFullscreenEntry(false);
+        // The minimized rows keep the first fixture, which drops what SDL drops for a minimized Win32 window.
+        if (!scenario.StartsWith("state-minimized", StringComparison.Ordinal) || scenario == "state-minimized-apply")
+            FollowWindowManager(WindowManagerReply.Answers);
         window.Show();
         uint id = Window("state replay");
+        var monitors = window.Monitors;
         var windowed = (X: 60, Y: 40, Width: 400, Height: 300);
         window.Resize(windowed.Width, windowed.Height);
         window.MoveTo(windowed.X, windowed.Y);
@@ -100,6 +112,106 @@ public sealed partial class AppWindowDisposalTests
                 Assert.Equal(unplaced, window.CurrentDisplay);
                 window.Resize(500, 350);
                 Assert.Equal((500, 350), (window.WindowWidth, window.WindowHeight));
+                break;
+            case "state-minimized-borderless":
+                Minimized(id, true);
+                window.WindowMode = WindowMode.BorderlessFullscreen;
+                Assert.Equal(WindowMode.BorderlessFullscreen, window.WindowMode);
+                Assert.Equal(HostWindowState.Minimized, window.HostState.State);
+                Minimized(id, false);
+                window.ServiceWindow();
+                AssertCovers(monitors[0], window);
+                // Applied once, so a later turn leaves what the player did since.
+                RestoreCompositorBounds(id, 10, 20, 300, 200);
+                window.ServiceWindow();
+                AssertBounds((10, 20, 300, 200), window);
+                window.WindowMode = WindowMode.Windowed;
+                AssertBounds(windowed, window);
+                break;
+            case "state-minimized-from-maximized":
+                Maximize(id);
+                Minimized(id, true);
+                window.WindowMode = WindowMode.BorderlessFullscreen;
+                window.MoveToMonitor(1);
+                Minimized(id, false);
+                Maximize(id);
+                window.ServiceWindow();
+                AssertCovers(monitors[1], window);
+                break;
+            case "state-minimized-replaced":
+                Minimized(id, true);
+                window.WindowMode = WindowMode.BorderlessFullscreen;
+                window.MoveToMonitor(1);
+                window.WindowMode = WindowMode.Windowed;
+                window.Resize(500, 350);
+                window.MoveTo(200, 150);
+                Assert.Equal(WindowMode.Windowed, window.WindowMode);
+                Minimized(id, false);
+                window.ServiceWindow();
+                AssertBounds((200, 150, 500, 350), window);
+                break;
+            case "state-minimized-exclusive":
+                Minimized(id, true);
+                window.WindowMode = WindowMode.ExclusiveFullscreen;
+                Assert.Equal(WindowMode.ExclusiveFullscreen, window.WindowMode);
+                window.MoveToMonitor(1);
+                window.Resize(500, 350);
+                AssertBounds(windowed, window);
+                Minimized(id, false);
+                window.ServiceWindow();
+                Assert.Equal(HostWindowState.Fullscreen, window.HostState.State);
+                Assert.Equal(WindowMode.ExclusiveFullscreen, window.WindowMode);
+                AssertCovers(monitors[1], window);
+                Fullscreen(id, false);
+                window.ServiceWindow();
+                Assert.Equal((500, 350), (window.WindowWidth, window.WindowHeight));
+                break;
+            case "state-minimized-refused":
+                Minimized(id, true);
+                window.WindowMode = WindowMode.ExclusiveFullscreen;
+                Minimized(id, false);
+                window.ServiceWindow();
+                Assert.Equal(WindowMode.Windowed, window.WindowMode);
+                AssertBounds(windowed, window);
+                break;
+            case "state-minimized-leaves-fullscreen":
+                window.WindowMode = WindowMode.ExclusiveFullscreen;
+                Minimized(id, true);
+                window.WindowMode = WindowMode.BorderlessFullscreen;
+                window.WindowMode = WindowMode.Windowed;
+                Assert.Equal(HostWindowState.Minimized, window.HostState.State);
+                Minimized(id, false);
+                window.ServiceWindow();
+                Assert.Equal(HostWindowState.Normal, window.HostState.State);
+                AssertBounds(windowed, window);
+                break;
+            case "state-minimized-monitor":
+                Minimized(id, true);
+                window.MoveToMonitor(1);
+                Minimized(id, false);
+                window.ServiceWindow();
+                var (x, y) = WindowPlacement.CenterOn(monitors[1], windowed.Width, windowed.Height);
+                AssertBounds((x, y, windowed.Width, windowed.Height), window);
+                break;
+            case "state-minimized-bounds":
+                Minimized(id, true);
+                window.Resize(500, 350);
+                window.MoveTo(200, 150);
+                Minimized(id, false);
+                window.ServiceWindow();
+                AssertBounds((200, 150, 500, 350), window);
+                break;
+            case "state-minimized-apply":
+                Maximize(id);
+                var saved = window.CurrentDisplay;
+                Minimized(id, true);
+                Focus(0);
+                window.ApplyDisplay(saved);
+                Minimized(id, false);
+                Maximize(id);
+                window.ServiceWindow();
+                Assert.Equal(saved, window.CurrentDisplay);
+                Assert.Equal(0, IsFocused(id));
                 break;
             default: throw new ArgumentOutOfRangeException(nameof(scenario));
         }

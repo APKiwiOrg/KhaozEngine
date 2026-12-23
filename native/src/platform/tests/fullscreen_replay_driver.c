@@ -40,10 +40,15 @@ static SDL_DisplayID covering_display(SDL_Window* window) {
 }
 
 // SDL's Win32 driver keeps the size it asks for, and takes the size Windows suggests when a move reaches another scale.
-// It drops both requests while the window is maximized.
+// It drops both requests while the window is maximized. For a minimized one it drops the move and ignores the size
+// Windows then reports.
+static bool unplaced(const SDL_Window* window) {
+    return (window->flags & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED)) != 0;
+}
+
 static void resize_across_scales(SDL_VideoDevice* device, SDL_Window* window) {
     (void)device;
-    if ((window->flags & SDL_WINDOW_MAXIMIZED) != 0) {
+    if (unplaced(window)) {
         window->last_size_pending = false;
         return;
     }
@@ -52,7 +57,7 @@ static void resize_across_scales(SDL_VideoDevice* device, SDL_Window* window) {
 }
 
 static bool move_across_scales(SDL_VideoDevice* device, SDL_Window* window) {
-    if ((window->flags & SDL_WINDOW_MAXIMIZED) != 0)
+    if (unplaced(window))
         return true;
     const SDL_PropertiesID properties = SDL_GetWindowProperties(window);
     const SDL_DisplayID before =
@@ -101,7 +106,7 @@ KHAOZ_API int KHAOZ_CALL ke_platform_fixture_add_scaled_display(float scale) {
         return 0;
     const SDL_DisplayMode mode = {.format = desktop->format, .w = desktop->w, .h = desktop->h};
     SDL_VideoDisplay* added = SDL_GetVideoDisplay(SDL_AddBasicVideoDisplay(&mode));
-    if (added == NULL)
+    if (added == NULL || !SDL_AddFullscreenDisplayMode(added, &added->desktop_mode))
         return 0;
     SDL_SetDisplayContentScale(added, scale);
 

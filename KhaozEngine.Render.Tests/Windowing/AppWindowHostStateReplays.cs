@@ -167,6 +167,21 @@ public sealed partial class AppWindowDisposalTests
         MaximizeWin32(window);
         window.ApplyDisplay(window.CurrentDisplay);
         Assert.Equal(HostWindowState.Maximized, window.HostState.State);
+
+        // Minimized from maximized, Windows brings the window back maximized.
+        foreach (var mode in new[] { WindowMode.BorderlessFullscreen, WindowMode.ExclusiveFullscreen })
+        {
+            MaximizeWin32(window);
+            ShowWindow(Win32Handle(window), 6);
+            window.WindowMode = mode;
+            Assert.Equal(HostWindowState.Minimized, window.HostState.State);
+            ShowWindow(Win32Handle(window), 9);
+            window.ServiceWindow();
+            AssertCovers(window.Monitors[monitor], window);
+            window.WindowMode = WindowMode.Windowed;
+            Assert.Equal(framed, window.HostState);
+            Assert.Equal((500, 340), (window.WindowWidth, window.WindowHeight));
+        }
     }
 
     static void MaximizeWin32(AppWindow window)

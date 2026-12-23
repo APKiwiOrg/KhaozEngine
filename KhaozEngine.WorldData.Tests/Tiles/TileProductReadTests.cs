@@ -258,7 +258,7 @@ public sealed class TileProductReadTests
         var present = TileProductOutcome.Read(value);
         Assert.Equal(default(RegionCoord), present.Region);
         Assert.Equal(0, present.Plane);
-        Assert.Equal(0, present.Index);
+        Assert.Equal(0u, present.Index);
     }
 
     [Fact]

@@ -38,6 +38,19 @@ std::array<float, 13> values_of(const walk_descriptor& row) noexcept {
             row.top_y,          row.cos_yaw,        row.sin_yaw};
 }
 
+/// The rows of a region, with a count that has to agree with them.
+walk_product counted_rows(const fp::FpScope& scope, const version& world, region_coord region, std::int32_t plane,
+                          product_outcome& outcome) {
+    auto product = build_walk_rows(scope, world, region, plane, outcome);
+    walk_sizes sizes;
+    product_outcome counted;
+    count_walk_rows(scope, world, region, plane, sizes, counted);
+    CHECK((counted == outcome));
+    CHECK((outcome.failed() ||
+           (sizes.surfaces == product.surfaces.size() && sizes.text_bytes == product.text_utf16le.size())));
+    return product;
+}
+
 } // namespace
 } // namespace khaoz::worlddata::tiles
 
@@ -71,7 +84,7 @@ void walk_rows(const fp::FpScope& scope, const version& world, row_reader& input
         return rows.signed_word(1, walk_reach(scope, world));
     const auto rx = integer(input), rz = integer(input), plane = integer(input);
     product_outcome outcome;
-    const auto product = build_walk_rows(scope, world, {rx, rz}, plane, outcome);
+    const auto product = counted_rows(scope, world, {rx, rz}, plane, outcome);
     if (add_failure(rows, outcome))
         return;
     rows.number(2, field_type::u32, std::optional(static_cast<std::uint32_t>(product.surfaces.size())));
@@ -115,7 +128,7 @@ struct walk_answer {
 walk_answer walk(const test::product_publication& world, region_coord region, std::int32_t plane = 0) {
     const khaoz::fp::FpScope scope;
     walk_answer answer;
-    answer.product = build_walk_rows(scope, *world.snapshot, region, plane, answer.outcome);
+    answer.product = counted_rows(scope, *world.snapshot, region, plane, answer.outcome);
     return answer;
 }
 
@@ -502,6 +515,52 @@ TEST_SUITE("tiles_walk_rows") {
         ++context.byte_size;
         REQUIRE(world.lease.release() == KHAOZ_OK);
         CHECK(all_zero(refused(KHAOZ_ERROR_STALE_HANDLE)));
+    }
+
+    TEST_CASE("ACountTakesEverySlotAndEndsPast32Bits") {
+        constexpr region_coord broken{4, 0};
+        constexpr std::uint64_t most = std::numeric_limits<std::uint32_t>::max();
+        constexpr std::size_t slot_count = 4000;
+        slots surfaces(slot_count);
+        for (std::size_t slot = 0; slot < slot_count; slot += 4)
+            surfaces.at(slot) = slot % 8 == 0 ? deck(0.5F) : reversed();
+        const auto pier = [](std::int32_t x) { return stored_object("pier", {x, 5, 0}); };
+        test::product_document document;
+        const auto world = document.publish(
+            catalog_world({level(home, 100, {pier(5), pier(9), stored_object("post", {5, 6, 0}), pier(13)}),
+                           level(broken, 100, {pier(261), std::nullopt})},
+                          {walkable("pier", {1, 1}, surfaces), walkable("post", {1, 1}, slots{std::nullopt})}));
+
+        constexpr std::uint64_t rows = 3 * slot_count + 1, text = 16;
+        CHECK(walk(world, home).product.surfaces.size() == rows);
+        const auto sized = read_walk(world.lease.token, world.context, home, {0, 0});
+        CHECK(sized.status == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
+        CHECK((sized.counts.rows_required == rows && sized.counts.text_required == text));
+        const auto unsized = read_walk(world.lease.token, world.context, broken, {0, 0});
+        CHECK((unsized.status == KHAOZ_OK && all_zero(unsized.counts)));
+        CHECK((unsized.outcome.kind == KHAOZ_TILES_OUTCOME_NULL_REFERENCE && unsized.outcome.index == 1));
+
+        struct count_case {
+            std::string_view name;
+            region_coord region;
+            walk_sizes from, to;
+        };
+        constexpr std::array cases{
+            count_case{"the last count that fits", home, {most - rows, 0}, {most, text}},
+            count_case{"one row more", home, {most - rows + 1, 0}, {most + 1, text}},
+            count_case{"rows end the count at the second slot", home, {most - 1, 0}, {most + 1, 8}},
+            count_case{"text ends the count before a row", home, {0, most - 7}, {0, most + 1}},
+            count_case{"an overflow before a null object", broken, {most, 0}, {most + 1, 8}},
+        };
+        for (const auto& [name, region, from, to] : cases) {
+            CAPTURE(name);
+            auto sizes = from;
+            product_outcome outcome;
+            count_walk_rows(khaoz::fp::FpScope{}, *world.snapshot, region, 0, sizes, outcome);
+            CHECK_FALSE(outcome.failed());
+            CHECK(sizes.surfaces == to.surfaces);
+            CHECK(sizes.text_bytes == to.text_bytes);
+        }
     }
 
     TEST_CASE("WalkExportLeavesSharedStorageAloneAndClearsTheRest") {

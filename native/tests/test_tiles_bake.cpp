@@ -24,6 +24,7 @@
 #include <span>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <doctest/doctest.h>
@@ -61,6 +62,7 @@ using test::empty_copy;
 using test::fill;
 using test::full_request;
 using test::oak;
+using test::oak_catalog;
 using test::outcome_at;
 using test::owned_result;
 using test::read_result;
@@ -71,7 +73,8 @@ using test::soil;
 using test::with_objects;
 using test::world_of;
 
-constexpr std::int32_t limit = std::numeric_limits<std::int32_t>::max(), last_key = limit / 64;
+constexpr std::int32_t limit = std::numeric_limits<std::int32_t>::max(), last_key = limit / 64,
+                       least = std::numeric_limits<std::int32_t>::min();
 constexpr region_coord home{0, 0};
 
 constexpr auto plane_flags = static_cast<std::uint32_t>(plane_tiles);
@@ -181,7 +184,7 @@ TEST_SUITE("tiles_bake") {
             body.planes.front().settings.emplace(7, std::uint8_t{0});
             return body;
         };
-        const auto null_slot = [](region_coord coord, std::int32_t slot) {
+        const auto null_slot = [](region_coord coord, std::uint32_t slot) {
             auto outcome = outcome_at(KHAOZ_TILES_OUTCOME_NULL_REFERENCE, KHAOZ_TILES_OUTCOME_FIELD_OBJECTS, coord);
             outcome.index = slot;
             return outcome;
@@ -246,6 +249,63 @@ TEST_SUITE("tiles_bake") {
             CHECK(copy.status == KHAOZ_OK);
             CHECK((copy.counts.plane_count == 1 && copy.counts.regions_written == regions));
             CHECK(std::ranges::all_of(copy.flags, [](std::uint16_t bits) { return bits == 0; }));
+        }
+    }
+
+    TEST_CASE("ASolidMarksTheStoredTilesOfItsFootprint") {
+        constexpr std::uint16_t held = 0x4000;
+        constexpr tile_coord kept{4, 5, 1};
+        // The origin of the last key wraps to the home region, but none of its tiles is in range.
+        const std::vector<region_coord> stored{
+            home, {2, 0}, {-1, -1}, {-1, 1}, {last_key, last_key}, {least / 64, least / 64}, {67'108'864, 0}};
+        struct solid_case {
+            std::string_view name;
+            tile_dimensions size;
+            std::int32_t x, z;
+            khaoz_tiles_outcome_field overflow;
+        };
+        constexpr auto fits = KHAOZ_TILES_OUTCOME_FIELD_NONE, x_edge = KHAOZ_TILES_OUTCOME_FIELD_X_FAR_EDGE,
+                       z_edge = KHAOZ_TILES_OUTCOME_FIELD_Z_FAR_EDGE;
+        constexpr std::array cases{
+            solid_case{"inside one region", {2, 5}, 3, 4, fits},
+            solid_case{"over a region without storage", {80, 3}, 60, 10, fits},
+            solid_case{"over more regions than are stored", {10, 200}, -5, -70, fits},
+            solid_case{"last tiles of the range", {3, 2}, limit - 3, limit - 2, fits},
+            solid_case{"first tiles of the range", {2, 3}, least, least, fits},
+            solid_case{"no width", {0, 5}, 3, 4, fits},
+            solid_case{"no depth", {5, 0}, 3, 4, fits},
+            solid_case{"negative width", {-2, 5}, 3, 4, fits},
+            solid_case{"negative depth", {5, -2}, 3, 4, fits},
+            solid_case{"no depth past the last column", {2, 0}, limit, 4, fits},
+            solid_case{"past the last column", {2, 1}, limit, 4, x_edge},
+            solid_case{"past the last row and column", {2, 2}, limit, limit, z_edge},
+            solid_case{"negative width before the first column", {-1, 1}, least, 4, x_edge},
+        };
+        for (const auto& [name, size, x, z, overflow] : cases) {
+            CAPTURE(name);
+            flag_canvas canvas(2, stored.size());
+            for (const auto region : stored)
+                canvas.add(region);
+            canvas.mark(kept, held);
+            auto catalog = oak_catalog(size);
+            catalog.archetype_index.emplace(u"oak", 0);
+            product_outcome outcome;
+            apply_object(catalog, oak({x, z, 1}), home, canvas, outcome);
+            CHECK((outcome == (overflow == fits ? product_outcome{}
+                                                : outcome_at(KHAOZ_TILES_OUTCOME_INVALID_OPERATION, overflow, home))));
+
+            auto expected = test::flat(2 * stored.size(), {{plane_tiles + 5 * std::size_t{64} + 4, held}});
+            for (auto row = std::int64_t{z}; overflow == fits && row < std::int64_t{z} + size.z; ++row)
+                for (auto column = std::int64_t{x}; column < std::int64_t{x} + size.x; ++column) {
+                    const tile_coord tile{static_cast<std::int32_t>(column), static_cast<std::int32_t>(row), 1};
+                    const auto slot = std::ranges::find(stored, region_of(tile.x, tile.z)) - stored.begin();
+                    if (std::cmp_equal(slot, stored.size()))
+                        continue;
+                    auto& flags = expected.at((2 * static_cast<std::size_t>(slot) + 1) * plane_tiles +
+                                              static_cast<std::size_t>(local_index(tile)));
+                    flags = static_cast<std::uint16_t>(flags | blocked_flags);
+                }
+            CHECK((std::move(canvas).finish({}).flags == expected));
         }
     }
 

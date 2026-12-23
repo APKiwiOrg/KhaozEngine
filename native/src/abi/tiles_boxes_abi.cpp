@@ -130,7 +130,16 @@ khaoz_status KHAOZ_CALL khaoz_tiles_read_placed_boxes(
             destinations = {output_range(buffers->boxes, buffers->box_capacity)};
         if (!clear_product_records(inputs, destinations, counts, outcome, refusal) || buffers->reserved != 0)
             return KHAOZ_ERROR_INVALID_ARGUMENT;
-        const auto evaluate = [&](const std::shared_ptr<const version>& owner, product_outcome& failure) {
+        const auto measure = [&](const std::shared_ptr<const version>& owner, product_outcome& failure) {
+            std::uint64_t count = 0;
+            count_placed_boxes(scope, *owner, {region.rx, region.rz}, plane, count, failure);
+            return count;
+        };
+        const auto fit = [&](std::uint64_t count) {
+            return size_product(
+                {product_size{count, buffers->box_capacity, {counts->boxes_written, counts->boxes_required}}});
+        };
+        const auto build = [&](const std::shared_ptr<const version>& owner, product_outcome& failure) {
             return read_placed_boxes(scope, *owner, {region.rx, region.rz}, plane, failure);
         };
         const auto deliver = [&](const std::vector<sourced_box>& found) {
@@ -139,6 +148,7 @@ khaoz_status KHAOZ_CALL khaoz_tiles_read_placed_boxes(
             return copy_product(
                 {{rows, buffers->boxes, buffers->box_capacity, {counts->boxes_written, counts->boxes_required}}});
         };
-        return read_product({lease, context, product_need::catalog}, *outcome, *refusal, evaluate, deliver);
+        return read_measured_product({lease, context, product_need::catalog}, *outcome, *refusal, measure, fit, build,
+                                     deliver);
     });
 }

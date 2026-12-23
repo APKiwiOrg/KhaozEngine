@@ -21,6 +21,16 @@ struct walk_product {
 [[nodiscard]] walk_product build_walk_rows(const fp::FpScope& scope, const version& snapshot, region_coord region,
                                            std::int32_t plane, product_outcome& outcome);
 
+/// The lengths of the two arrays of a walk product.
+struct walk_sizes {
+    std::uint64_t surfaces = 0, text_bytes = 0;
+};
+
+/// Adds up the lengths of the same product and stores none of it. It stops at the first failure, or once a length no
+/// longer fits in 32 bits.
+void count_walk_rows(const fp::FpScope& scope, const version& snapshot, region_coord region, std::int32_t plane,
+                     walk_sizes& sizes, product_outcome& outcome);
+
 /// The search window of a point query in tiles, over placed and unplaced archetypes, or -1 without a surface.
 [[nodiscard]] std::int32_t walk_reach(const fp::FpScope& scope, const version& snapshot);
 

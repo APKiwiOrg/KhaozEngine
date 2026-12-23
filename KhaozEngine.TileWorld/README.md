@@ -119,12 +119,15 @@ The answers differ in these cases, which that later change has to settle:
 
 | Case | Native answer | Managed answer |
 | --- | --- | --- |
-| A clearance mesh so tall that it needs more samples than an array holds, or an archetype without an id | `TileClearanceUnsupportedException` | Checks the world |
+| A clearance mesh so tall that it needs more samples than an array holds | `TileClearanceUnsupportedException` | Checks the world |
+| A clearance check with at least one rule, in a world with an object without the waiver tag whose archetype has a null `Id` | `TileClearanceUnsupportedException` | `ArgumentNullException` for `key` |
+| A clearance check whose findings need more than 2^32 - 1 rows, tags or bytes of text | `InvalidOperationException` | Checks the world |
 | A mesh source that edits the document during a clearance check | The world as it was borrowed | Can place an object where the edit moved it |
 | A path search that is refused for its agent size | Leaves the `Capacity` of the scratch alone | Can raise it first |
 | A rebake of a map with another plane count than the world, or a bake whose result passes the 32-bit counts | `NotSupportedException` | Takes the input |
 
-The sections below give the details, and what a failed rebake and a source that writes into its own mesh do.
+A catalog that only holds an archetype with a null `Id` fails neither check. The sections below give the details, and
+what a failed rebake and a source that writes into its own mesh do.
 
 ### Collision map comparison reads
 
@@ -203,8 +206,10 @@ that refusal can raise `Capacity`.
 - The scratch keeps the record of its last completed native search. Each one gets a new id, also one without a window.
   The walk that the record names ends with the next completed native search, or with the next one that opens a window,
   native or managed.
-- A bad radius, window or size throws the exception of the managed search with the same parameter name. The map has to
-  be borrowed for every search, also for one that opens no window.
+- The adapter checks the radius and the window with the two checks of the managed search, after the borrow and before it
+  allocates or pins anything, so both searches throw the same exception. A bad size comes back from the native search and
+  throws the exception with the same parameter name. The map has to be borrowed for every search, also for one that opens
+  no window.
 
 ### Clearance check comparison
 
@@ -235,9 +240,10 @@ check throws an `IndexOutOfRangeException`. The public check is not routed, so o
 
 - An object that cannot be placed throws the exception of the managed check, with the same parameter name. An obstacle
   without an inverse throws its `ArgumentException` for `obstacleToWorld`.
-- `TileClearanceUnsupportedException` means that only the managed check takes the world. `MeshRef` names a mesh with too
-  many samples, and is null when the native plan refused the world, as it does for an archetype without an id. The type is
-  its own, so a `NotSupportedException` of the source never looks like it.
+- `TileClearanceUnsupportedException` leaves the world to the managed check. `MeshRef` names a mesh with too many samples,
+  which that check takes. It is null when the native plan refused the world because an object without the waiver tag has an
+  archetype with a null `Id`. The managed check throws an `ArgumentNullException` for `key` there, also before the first
+  mesh. The type is its own, so a `NotSupportedException` of the source never looks like it.
 - The check needs a full borrow with catalogs. Another one throws `TileAdmissionException` before the first mesh.
 
 ## Coordinates and rotation

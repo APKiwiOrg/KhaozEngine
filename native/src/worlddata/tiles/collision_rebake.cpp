@@ -19,11 +19,6 @@ struct region_changes {
     std::vector<collision_operation> operations;
 };
 
-/// A part of one region in local tiles, with exclusive far edges.
-struct local_area {
-    std::int32_t x0, z0, x1, z1;
-};
-
 struct cleared_part {
     const region_block* body;
     std::span<std::uint16_t> flags;
@@ -95,14 +90,6 @@ flag_canvas copied_flags(const collision_map_view& prior, std::span<const region
     return canvas;
 }
 
-local_area part_of(region_coord region, const tile_rect& area) noexcept {
-    const auto inside = [](std::int64_t tile) {
-        return static_cast<std::int32_t>(std::clamp(tile, std::int64_t{0}, std::int64_t{region_edge}));
-    };
-    const auto x = area.x - std::int64_t{region.rx} * region_edge, z = area.z - std::int64_t{region.rz} * region_edge;
-    return {inside(x), inside(z), inside(x + area.width), inside(z + area.height)};
-}
-
 /// Goes row by row across the regions of one Z, because the first bad tile decides the failure.
 void bake_strip(std::span<const cleared_part> strip, std::int32_t plane, product_outcome& outcome) {
     for (auto z = strip.front().tiles.z0; z < strip.front().tiles.z1; ++z)
@@ -144,7 +131,7 @@ void apply_near(const product_view& view, region_coord region, const tile_rect& 
         const auto around = expanded(footprint(*archetype, *object), 1);
         if (!around)
             fail(outcome, {KHAOZ_TILES_OUTCOME_ARGUMENT_OUT_OF_RANGE, KHAOZ_TILES_PARAMETER_N,
-                           KHAOZ_TILES_OUTCOME_FIELD_OBJECTS, region, std::nullopt, static_cast<std::int32_t>(slot)});
+                           KHAOZ_TILES_OUTCOME_FIELD_OBJECTS, region, std::nullopt, static_cast<std::uint32_t>(slot)});
         else if (share_a_tile(*around, cleared))
             apply_object(*view.catalog, *object, region, canvas, outcome);
     }

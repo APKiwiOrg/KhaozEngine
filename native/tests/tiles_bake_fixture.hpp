@@ -117,6 +117,14 @@ inline product_input world_of(std::vector<tiles::region_block> residents, std::i
     return input;
 }
 
+/// The fixture catalog with another size for its only archetype.
+inline tiles::catalog_data oak_catalog(tiles::tile_dimensions size) {
+    auto catalog = world_catalog();
+    catalog.archetypes.front().size_x = size.x;
+    catalog.archetypes.front().size_z = size.z;
+    return catalog;
+}
+
 inline khaoz_tiles_collision_request full_request() {
     khaoz_tiles_collision_request request{};
     request.byte_size = static_cast<std::uint32_t>(sizeof(request));

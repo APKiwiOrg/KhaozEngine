@@ -13,7 +13,7 @@ internal readonly record struct TileProductOutcome(khaoz_tiles_outcome_kind Kind
 {
     internal RegionCoord? Region { get; init; }
     internal int? Plane { get; init; }
-    internal int? Index { get; init; }
+    internal uint? Index { get; init; }
 
     internal static TileProductOutcome Read(in khaoz_tiles_product_outcome value)
     {

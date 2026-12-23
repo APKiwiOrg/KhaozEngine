@@ -2,6 +2,7 @@
 
 #include "lowest_corner.hpp"
 #include "placement.hpp"
+#include "row_tally.hpp"
 
 #include <cstdint>
 #include <optional>
@@ -53,9 +54,9 @@ struct sourced_box {
                                                   product_outcome& outcome);
 
 /// Adds the boxes that one object places, ascending by box slot. The source names the object, and its box slot is where
-/// the count starts. It stops at the first failure.
+/// the count starts. It stops at the first failure or overflow.
 void add_placed_boxes(const fp::FpScope& scope, const version& snapshot, const loaded_corners& loaded,
-                      const placement& placed, box_source source, std::vector<sourced_box>& boxes,
+                      const placement& placed, box_source source, row_tally<sourced_box>& boxes,
                       product_outcome& outcome);
 
 /// The boxes of the objects that one region lists on one plane, ascending by object slot, then box slot. A slot that
@@ -63,6 +64,11 @@ void add_placed_boxes(const fp::FpScope& scope, const version& snapshot, const l
 [[nodiscard]] std::vector<sourced_box> read_placed_boxes(const fp::FpScope& scope, const version& snapshot,
                                                          region_coord region, std::int32_t plane,
                                                          product_outcome& outcome);
+
+/// Adds the number of the same boxes and stores none. It stops at the first failure, or once the number no longer fits
+/// in 32 bits.
+void count_placed_boxes(const fp::FpScope& scope, const version& snapshot, region_coord region, std::int32_t plane,
+                        std::uint64_t& count, product_outcome& outcome);
 
 /// One named box slot. The object is null without a resident region, the archetype when the key of the object does not
 /// resolve, and the box for a null slot.

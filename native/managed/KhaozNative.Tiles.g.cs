@@ -666,8 +666,8 @@ internal partial struct khaoz_tiles_product_outcome
     [NativeTypeName("int32_t")]
     public int plane;
 
-    [NativeTypeName("int32_t")]
-    public int index;
+    [NativeTypeName("uint32_t")]
+    public uint index;
 }
 
 internal enum khaoz_tiles_file_tag

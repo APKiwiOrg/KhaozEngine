@@ -2589,8 +2589,9 @@ Settings that the publication omits are refused. Settings that it covers and cle
 
 An admitted read can still reach a value that the managed read throws on. That result is a
 `khaoz_tiles_product_outcome` and never a refusal. It gives the exception kind, the managed parameter name, the
-layer, list or far edge, and the key, plane and index with a presence bit for each. The checked accessors make the
-managed checks in the managed order and only when a product reaches the value:
+layer, list or far edge, and the key, plane and index with a presence bit for each. The index is unsigned, so any slot
+that a request can name comes back as it was given. The checked accessors make the managed checks in the managed order
+and only when a product reaches the value:
 
 | Managed read | Accessor | Failure |
 | --- | --- | --- |
@@ -2619,9 +2620,11 @@ which evaluates, records a failure or delivers. A refusal skips the evaluation a
 neither leaves a partial payload. The height and the ray queries share `answer_query` in
 [tiles_query_io.hpp](src/abi/tiles_query_io.hpp), which does all of this around one kernel. A read of another document
 family admits its own lease, then calls `deliver_product` directly if it can end in an outcome. `khaoz_tiles_read_map`
-cannot, so it calls `copy_product` alone. `copy_product` reports every required count and fills all arrays or none. A
-flag map read admits its lease with `acquire_map` in [tiles_map_io.hpp](src/abi/tiles_map_io.hpp). A product that is too
-large to compute twice is delivered into a [handle table](src/abi/tiles_handles.hpp) and copied from there.
+cannot, so it calls `copy_product` alone. `copy_product` reports every required count and fills all arrays or none.
+`read_measured_product` serves lists that can be far longer than what they are made from. It measures the product first,
+and builds it only when `size_product` has found room for every array. A flag map read admits its lease with
+`acquire_map` in [tiles_map_io.hpp](src/abi/tiles_map_io.hpp). A product that is too large to compute twice is delivered
+into a [handle table](src/abi/tiles_handles.hpp) and copied from there.
 
 On the managed side `TileNativeRead.ProductLease` hands out the raw lease and context for one call inside the
 borrow. It checks the borrow's slot, stamp and requested scope on every use. Only a borrow requested with
@@ -2830,6 +2833,8 @@ is reported when a world holds more than one.
   underlay stay unread, and `NoDraw` alone leaves the tile open.
 - A solid blocks its turned footprint and a diagonal blocks its anchor. A wall and a wall corner set the bits on their
   own tile and the mirrored bits on the tiles behind them. That one step wraps in 32 bits.
+- A solid writes only the stored tiles of its footprint, and it never goes over the empty space between them. So a size
+  far beyond the world costs no more than the world does.
 - An object is skipped before its plane is looked at when its archetype is missing, and after that when the document does
   not have its plane. Other collision kinds block nothing.
 - A flag outside the resident regions is dropped. No footprint and no mirrored bit adds a region.
@@ -2922,10 +2927,11 @@ the walk needs them and the arrays as that search left them. It needs no lease.
   included. Only its input records and the goal list can share storage with each other. An overlap returns
   `KHAOZ_ERROR_INVALID_ARGUMENT`, leaves the shared bytes alone and clears the other output records. A request or a
   workspace of another size names no arrays, so what it may point at is not compared.
-- A search then checks the context and its lease, the two descriptors and last the rules above. A search that opens no
-  window still needs an admitted context.
+- A search then checks the context and its lease, the two descriptors and last the rules above. The radius and the window
+  come before it reads or copies a goal. A search that opens no window still needs an admitted context.
 - A single search has a goal and no list, and an ordered one has a list and a zero goal. Anything else, an unknown mode
-  or a nonzero reserved byte returns `KHAOZ_ERROR_INVALID_ARGUMENT`.
+  or a nonzero reserved byte returns `KHAOZ_ERROR_INVALID_ARGUMENT`. The reserved word in the active record of the
+  workspace counts too, for a search as for a read.
 - An outcome, a refusal and short scratch leave the workspace and its arrays as they were, so the last walk can still be
   read.
 - `khaoz_tiles_read_path` checks the chain before it looks at the capacity of the output, so a required count always
@@ -3047,6 +3053,12 @@ resident or not. `walk_reach` is the search window of `TileWalkSurfaces` in tile
 rounded up, plus the longest footprint side and one, at most 4096. It is -1 without a surface. It counts archetypes that are
 not placed, extents out of order and the side of an archetype whose slots are all null. A NaN corner does not count. A
 renderer has to bound its own reach, because this one covers points and not whole draw volumes. The reach has no C export.
+
+`khaoz_tiles_read_placed_boxes`, `khaoz_tiles_read_physics_rows` and `khaoz_tiles_read_walk_rows` count in 64 bits before
+they build a row, because a region can list one archetype with many slots many times. The count goes over the same objects
+and slots by the same rules, so it also ends in the outcome that the rows would end in. Short storage gets every required
+count and costs no row. A count past 2^32 - 1 ends the call with `KHAOZ_ERROR_UNSUPPORTED` and clear counts. Only a call
+with room for everything goes over the slots a second time.
 
 `khaoz_tiles_sample_walk_surface` answers `TileWalkSurfaces.TryHeightAt`, and `khaoz_tiles_raycast_walk_surface` answers
 `Raycast` without its two filters. The filters stay managed, because the ABI has no callbacks. Both take the records of the
@@ -3260,6 +3272,10 @@ mesh is read:
 
 Managed code never reaches the last one, because the constructor of `TileClearanceSettings` refuses such a size. Only a raw
 patch can publish it. A loaded mesh without a position or an index passes these checks and becomes a mesh issue.
+
+After the check, a result with more than 2^32 - 1 issues, tags or bytes of text returns `KHAOZ_ERROR_UNSUPPORTED` as well,
+and so does a used-up range of handles. Each overlap repeats the name of its rule, so one long name can lead there. The
+result is measured before any of it is copied, by the pass that also copies it.
 
 The call shares the plan until its result is complete, so another thread can release the plan or its document during the
 check. [materialize_clearance_result](src/worlddata/tiles/clearance_result.hpp) then turns the places in the plan into

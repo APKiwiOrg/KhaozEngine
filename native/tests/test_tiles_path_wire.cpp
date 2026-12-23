@@ -20,6 +20,7 @@
 #include <ostream>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <doctest/doctest.h>
@@ -505,6 +506,21 @@ TEST_SUITE("tiles_path_wire") {
             CHECK((all_zero(answer.outcome) && all_zero(answer.refusal)));
         };
 
+        // A bad window is found before the goals, which lie at an address that nothing may read.
+        auto unread = good.request;
+        unread.goals = std::bit_cast<const khaoz_tiles_tile_coord*>(std::uintptr_t{1} << 62U);
+        unread.goal_count = 1000;
+        auto beyond = unread;
+        unread.radius = 0;
+        beyond.start.x = std::numeric_limits<std::int32_t>::max();
+        for (const auto& [request, parameter] :
+             {std::pair{unread, KHAOZ_TILES_PARAMETER_MAX_RADIUS}, std::pair{beyond, KHAOZ_TILES_PARAMETER_START}}) {
+            CAPTURE(parameter);
+            const auto answer = ask(own.lease.token, own.context, request, KHAOZ_OK);
+            CHECK((answer.outcome.parameter == parameter && all_zero(answer.refusal)));
+            check_walk(scratch, found, direct);
+        }
+
         // Each of these fails before the storage counts, which is one element short.
         --scratch.workspace.distance_capacity;
         check_failed(walk_to_any(goals, 0), KHAOZ_TILES_PARAMETER_MAX_RADIUS);
@@ -583,6 +599,14 @@ TEST_SUITE("tiles_path_wire") {
         check_transport(own.lease.token, own.context, good.request, KHAOZ_ERROR_UNSUPPORTED);
         check_unread(scratch, found.result, KHAOZ_ERROR_UNSUPPORTED);
         scratch.workspace = lent;
+        // The word is settled before the window, and a search that opens none settles it too.
+        scratch.workspace.active.reserved = 1;
+        for (const auto* request :
+             std::array<const khaoz_tiles_path_request*, 3>{&good.request, &home.request, &unread})
+            check_transport(own.lease.token, own.context, *request, KHAOZ_ERROR_INVALID_ARGUMENT);
+        check_unread(scratch, found.result, KHAOZ_ERROR_INVALID_ARGUMENT);
+        scratch.workspace.active.reserved = 0;
+        check_walk(scratch, found, direct);
         const khaoz_tiles_path_buffers reserved{nullptr, 0, 1};
         khaoz_tiles_path_counts counts;
         khaoz_tiles_refusal refusal;

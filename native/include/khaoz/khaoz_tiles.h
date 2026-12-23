@@ -465,7 +465,8 @@ enum khaoz_tiles_outcome_presence {
     KHAOZ_TILES_OUTCOME_HAS_INDEX = 4
 };
 
-/* An identifier counts only with its presence bit, zero included. Index is a layer element or a slot. */
+/* An identifier counts only with its presence bit, zero included. Index is a layer element, or a slot over the whole */
+/* unsigned range that a request can name. */
 typedef struct khaoz_tiles_product_outcome {
     uint8_t kind;
     uint8_t parameter;
@@ -475,7 +476,7 @@ typedef struct khaoz_tiles_product_outcome {
     int32_t rx;
     int32_t rz;
     int32_t plane;
-    int32_t index;
+    uint32_t index;
 } khaoz_tiles_product_outcome;
 
 enum khaoz_tiles_file_tag { KHAOZ_TILES_ORIGINAL = 0, KHAOZ_TILES_MIGRATED_ORIGINAL = 1 };
@@ -1178,7 +1179,8 @@ typedef struct khaoz_tiles_path_requirements {
 } khaoz_tiles_path_requirements;
 
 /* Scratch that the caller owns and lends to one call at a time. Active and used are zero before the first search. */
-/* Each completed search writes them, and khaoz_tiles_read_path needs them and the arrays unchanged. */
+/* Each completed search writes them, and khaoz_tiles_read_path needs them and the arrays unchanged. The reserved */
+/* word of active has to be zero for both calls. */
 typedef struct khaoz_tiles_path_workspace {
     uint32_t byte_size;
     uint32_t abi_version;
@@ -1454,9 +1456,10 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_can_step(khaoz_worldstore_token le
                                                        uint8_t* result, khaoz_tiles_product_outcome* outcome,
                                                        khaoz_tiles_refusal* refusal);
 
-/* Searches a square window around the start on one flag map lease. A bad radius, window or size leaves an outcome. */
-/* Short scratch reports all four required counts. Both leave the workspace and its arrays as they were, as a refusal */
-/* does. A completed search has a new id, which makes every earlier result of the workspace stale. */
+/* Searches a square window around the start on one flag map lease. A bad radius, window or size leaves an outcome, */
+/* and a bad radius or window does so before any goal is read. Short scratch reports all four required counts. Both */
+/* leave the workspace and its arrays as they were, as a refusal does. A completed search has a new id, which makes */
+/* every earlier result of the workspace stale. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_find_path(
     khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_path_request* request,
     khaoz_tiles_path_workspace* workspace, khaoz_tiles_path_requirements* required, khaoz_tiles_path_result* result,
@@ -1539,10 +1542,11 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_place_object(
     khaoz_tiles_placement_row* row, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
 /* The walk surfaces of the objects that a region lists on one plane, null surface slots included, ascending by */
 /* object slot and then surface slot. An object whose archetype does not resolve or has no surface has no row. The */
-/* text holds the archetype keys. A short array reports both required counts and leaves both arrays as they are. A */
-/* region that is not resident, a plane outside the document and a catalog without a surface have both counts zero */
-/* and read no object. Otherwise a null object, and a height under a valid surface that cannot be read, leave an */
-/* outcome. */
+/* text holds the archetype keys. A short array reports both required counts and leaves both arrays as they are. */
+/* Both are counted before a row is built. A count past 2^32 - 1 is KHAOZ_ERROR_UNSUPPORTED with clear counts, unless */
+/* an outcome comes before it. A region that is not resident, a plane outside the document and a catalog without a */
+/* surface have both counts zero and read no object. Otherwise a null object, and a height under a valid surface that */
+/* cannot be read, leave an outcome. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_walk_rows(
     khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, khaoz_tiles_region_coord region,
     int32_t plane, const khaoz_tiles_walk_buffers* buffers, khaoz_tiles_walk_counts* counts,
@@ -1571,7 +1575,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_place_box(
 /* The boxes of the objects that a region lists on one plane, for solid and diagonal archetypes that are no roof. */
 /* They ascend by object slot and then box slot. A box that would be a miss has no row, and the others keep their */
 /* slots. A region that is not resident has no box. A null object, and a height that cannot be read, leave an */
-/* outcome. A short array reports the required count and stays as it is. */
+/* outcome. A short array reports the required count and stays as it is. The boxes are counted before a row is built. */
+/* A count past 2^32 - 1 is KHAOZ_ERROR_UNSUPPORTED with clear counts, unless an outcome comes before it. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_placed_boxes(
     khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, khaoz_tiles_region_coord region,
     int32_t plane, const khaoz_tiles_box_buffers* buffers, khaoz_tiles_box_counts* counts,
@@ -1582,7 +1587,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_placed_boxes(
 /* nothing has no row, and neither has the fallback collider of a solid without boxes. All boxes are placed before */
 /* the first deck, so the outcome of a null object or of a height that cannot be read can belong to a later object. */
 /* A region that is not resident has no row. A short array reports both required counts and leaves both arrays as */
-/* they are. */
+/* they are. Both are counted before a row is built. A count past 2^32 - 1 is KHAOZ_ERROR_UNSUPPORTED with clear */
+/* counts, unless an outcome comes before it. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_physics_rows(
     khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, khaoz_tiles_region_coord region,
     int32_t plane, float thickness, const khaoz_tiles_authored_buffers* buffers, khaoz_tiles_authored_counts* counts,
@@ -1658,7 +1664,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_release_clearance_plan(khaoz_world
 /* khaoz_tiles_read_clearance_inputs lists them. Another number of descriptors, an ordinal that is not the place of */
 /* its descriptor, counts that do not fit the outcome, a fact other than 0 or 1 and a reserved byte that is not zero */
 /* are KHAOZ_ERROR_INVALID_ARGUMENT. KHAOZ_ERROR_UNSUPPORTED stands for a descriptor of another version, for settings */
-/* with a cell size outside 0.02 to 1, which the managed settings cannot hold, and for a used-up range of handles. */
+/* with a cell size outside 0.02 to 1, which the managed settings cannot hold, for a result with more than 2^32 - 1 */
+/* issues, tags or bytes of text, and for a used-up range of handles. */
 /* The geometry is read during the call only. The result is a handle that needs neither the plan nor the geometry, */
 /* and it is zero after an error. An object without readable ground, a singular obstacle and a mesh with too many */
 /* samples do not fail the call. The result carries them in its counts. */

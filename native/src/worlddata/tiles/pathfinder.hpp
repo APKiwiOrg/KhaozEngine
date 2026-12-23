@@ -82,6 +82,9 @@ class search_ids {
     std::atomic<std::uint64_t> next_;
 };
 
+/// The first check of every search: the radius, then the edges of the window. It reads no goal.
+[[nodiscard]] bool check_window(const path_request& request, product_outcome& outcome) noexcept;
+
 /// The scratch of a valid radius, or nothing for more goals than an i32 index can name.
 [[nodiscard]] std::optional<path_requirements> path_sizes(std::int32_t radius, std::uint64_t goal_count) noexcept;
 

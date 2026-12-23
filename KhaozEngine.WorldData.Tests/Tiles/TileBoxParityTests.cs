@@ -176,16 +176,19 @@ public sealed unsafe class TileBoxParityTests
         Assert.Equal(Bytes(before[0]), Bytes(Place(held, null, null, Attached(default, 0, 0), out _)));
 
         Assert.Empty(Placed(edited, document, catalogs, default, 0, out var outcome));
-        Assert.Equal((KHAOZ_TILES_OUTCOME_NULL_REFERENCE, 1), (TileProductOutcome.Read(outcome).Kind, TileProductOutcome.Read(outcome).Index));
+        Assert.Equal((KHAOZ_TILES_OUTCOME_NULL_REFERENCE, 1u), (TileProductOutcome.Read(outcome).Kind, TileProductOutcome.Read(outcome).Index));
         Fails(edited, 1, 0, new(KHAOZ_TILES_OUTCOME_NULL_REFERENCE, KHAOZ_TILES_PARAMETER_NONE, KHAOZ_TILES_OUTCOME_FIELD_OBJECTS)
         { Region = default(RegionCoord), Index = 1 }, document);
         Fails(edited, 2, 0, new(KHAOZ_TILES_OUTCOME_ARGUMENT_OUT_OF_RANGE, KHAOZ_TILES_PARAMETER_PLANE, KHAOZ_TILES_OUTCOME_FIELD_NONE)
         { Plane = 2 }, document);
         // No live read takes a slot, so nothing shows how it fails past the end.
-        Fails(edited, 3, 0, new(KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE, KHAOZ_TILES_PARAMETER_NONE, KHAOZ_TILES_OUTCOME_FIELD_OBJECTS)
-        { Region = default(RegionCoord), Index = 3 }, null);
-        Fails(edited, 0, 3, new(KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE, KHAOZ_TILES_PARAMETER_NONE, KHAOZ_TILES_OUTCOME_FIELD_COLLISION_BOXES)
-        { Region = default(RegionCoord), Index = 3 }, null);
+        foreach (uint slot in (uint[])[3, 1u << 31, uint.MaxValue])
+        {
+            Fails(edited, slot, 0, new(KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE, KHAOZ_TILES_PARAMETER_NONE, KHAOZ_TILES_OUTCOME_FIELD_OBJECTS)
+            { Region = default(RegionCoord), Index = slot }, null);
+            Fails(edited, 0, slot, new(KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE, KHAOZ_TILES_PARAMETER_NONE, KHAOZ_TILES_OUTCOME_FIELD_COLLISION_BOXES)
+            { Region = default(RegionCoord), Index = slot }, null);
+        }
 
         using var bare = Read(document, null);
         Assert.Equal(1, Place(bare, document, null, Supplied(new(), new() { X = 3, Z = 4 }, trunk), out _).found);

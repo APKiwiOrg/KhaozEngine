@@ -16,7 +16,7 @@ using static KhaozEngine.Native.Interop.khaoz_tiles_clearance_mesh_failure;
 
 namespace KhaozEngine.TileWorld;
 
-/// <summary>Only the managed clearance check takes this world. MeshRef names a mesh with too many samples, and is null when the native plan refused the world.</summary>
+/// <summary>The native clearance check does not take this world. MeshRef names a mesh with too many samples, and is null when the native plan refused the world.</summary>
 internal sealed class TileClearanceUnsupportedException(string? meshRef) : NotSupportedException(meshRef is null
     ? "The native clearance check does not take this world, for example because of an archetype without an id."
     : $"The native clearance check does not take mesh '{meshRef}', which needs too many samples.")

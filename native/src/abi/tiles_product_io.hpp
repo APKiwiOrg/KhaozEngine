@@ -85,9 +85,16 @@ struct product_array {
           counts(outputs) {}
 };
 
-/// Reports every required count, then fills all arrays or none.
-[[nodiscard]] inline khaoz_status copy_product(std::initializer_list<product_array> arrays) noexcept {
-    if (std::ranges::any_of(arrays, [](const product_array& array) { return array.count > UINT32_MAX; }))
+/// One result array that does not exist yet.
+struct product_size {
+    std::uint64_t count;
+    std::uint32_t capacity;
+    product_counts counts;
+};
+
+/// Reports every required count, or none when one needs more than 32 bits. KHAOZ_OK means that all arrays have room.
+template <class Array> [[nodiscard]] khaoz_status size_product(std::initializer_list<Array> arrays) noexcept {
+    if (std::ranges::any_of(arrays, [](const Array& array) { return array.count > UINT32_MAX; }))
         return KHAOZ_ERROR_UNSUPPORTED;
     bool fits = true;
     for (const auto& array : arrays) {
@@ -95,8 +102,13 @@ struct product_array {
         array.counts.required = static_cast<std::uint32_t>(array.count);
         fits = fits && array.count <= array.capacity;
     }
-    if (!fits)
-        return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
+    return fits ? KHAOZ_OK : KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
+}
+
+/// Reports every required count, then fills all arrays or none.
+[[nodiscard]] inline khaoz_status copy_product(std::initializer_list<product_array> arrays) noexcept {
+    if (const auto status = size_product(arrays); status != KHAOZ_OK)
+        return status;
     for (const auto& array : arrays) {
         if (array.count != 0)
             std::memcpy(array.destination, array.rows, array.count * array.row_bytes);
@@ -186,6 +198,21 @@ template <class Evaluate, class Deliver>
         status != KHAOZ_OK || !owner)
         return status;
     return deliver_product(owner, outcome, std::move(evaluate), std::move(deliver));
+}
+
+/// Admits a world lease and measures its product. Only KHAOZ_OK from `fit` builds the product and delivers it.
+template <class Measure, class Fit, class Build, class Deliver>
+[[nodiscard]] khaoz_status read_measured_product(const product_request& request, khaoz_tiles_product_outcome& outcome,
+                                                 khaoz_tiles_refusal& refusal, Measure measure, Fit fit, Build build,
+                                                 Deliver deliver) {
+    std::shared_ptr<const version> owner;
+    if (const auto status = acquire_product(request.lease, request.context, request.need, owner, refusal);
+        status != KHAOZ_OK || !owner)
+        return status;
+    return deliver_product(owner, outcome, std::move(measure), [&](const auto& sizes) {
+        const khaoz_status status = fit(sizes);
+        return status == KHAOZ_OK ? deliver_product(owner, outcome, std::move(build), std::move(deliver)) : status;
+    });
 }
 
 } // namespace khaoz::worlddata::tiles

@@ -86,6 +86,12 @@ class lent_workspace {
     path_record held_;
 };
 
+khaoz_status check_workspace(const khaoz_tiles_path_workspace* workspace) noexcept {
+    if (const auto status = check_descriptor(workspace); status != KHAOZ_OK)
+        return status;
+    return workspace->active.reserved == 0 ? KHAOZ_OK : KHAOZ_ERROR_INVALID_ARGUMENT;
+}
+
 /// Settles what each mode leaves unused and that a goal index fits its signed 32-bit field.
 khaoz_status check_request(const khaoz_tiles_path_request* request) noexcept {
     if (const auto status = check_descriptor(request); status != KHAOZ_OK)
@@ -145,14 +151,18 @@ khaoz_status KHAOZ_CALL khaoz_tiles_find_path(khaoz_worldstore_token lease, cons
             return status;
         if (const auto status = check_request(request); status != KHAOZ_OK)
             return status;
-        if (const auto status = check_descriptor(workspace); status != KHAOZ_OK)
+        if (const auto status = check_workspace(workspace); status != KHAOZ_OK)
             return status;
+        product_outcome failure;
+        if (!check_window(search_of(*request, {}), failure)) {
+            *outcome = outcome_record(failure);
+            return KHAOZ_OK;
+        }
 
         const auto goals = goal_list(*request);
         lent_workspace lent(*workspace);
         path_requirements needed;
         path_result found;
-        product_outcome failure;
         const auto status =
             find_path(scope, map_view(*owner), search_of(*request, goals), lent.scratch, needed, found, failure);
         *required = to_wire(needed);
@@ -177,9 +187,9 @@ khaoz_status KHAOZ_CALL khaoz_tiles_read_path(const khaoz_tiles_path_workspace* 
         const std::array exclusive{distances, parents, queue, goal_cells, destination};
         if (!clear_product_records(inputs, exclusive, counts, refusal))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
-        if (const auto status = check_descriptor(workspace); status != KHAOZ_OK)
+        if (const auto status = check_workspace(workspace); status != KHAOZ_OK)
             return status;
-        if (buffers->reserved != 0 || workspace->active.reserved != 0 || result->path.reserved != 0)
+        if (buffers->reserved != 0 || result->path.reserved != 0)
             return KHAOZ_ERROR_INVALID_ARGUMENT;
 
         const auto scratch = lend(*workspace);

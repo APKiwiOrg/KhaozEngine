@@ -3,6 +3,7 @@
 #include "collision_map.hpp"
 #include "movement.hpp"
 
+#include <algorithm>
 #include <array>
 #include <span>
 #include <stdexcept>
@@ -61,11 +62,8 @@ void block_area(flag_canvas& canvas, const tile_rect& area, std::int32_t plane, 
     if (outcome.failed() || area.z >= z1)
         return;
     const auto x1 = rect_x1(area, region, outcome);
-    if (outcome.failed())
-        return;
-    for (auto z = area.z; z < z1; ++z)
-        for (auto x = area.x; x < x1; ++x)
-            canvas.mark({x, z, plane}, blocked_flags);
+    if (!outcome.failed() && area.x < x1)
+        canvas.block(area, plane);
 }
 
 void apply_objects(const product_view& view, region_coord region, flag_canvas& canvas, product_outcome& outcome) {
@@ -111,9 +109,41 @@ void flag_canvas::mark(tile_coord tile, std::uint16_t bits) {
         add_bits(flags[static_cast<std::size_t>(local_index(tile))], bits);
 }
 
+void flag_canvas::block(const tile_rect& area, std::int32_t plane) {
+    const auto block_part = [&](region_coord region) {
+        const auto [x0, z0, x1, z1] = part_of(region, area);
+        if (x0 >= x1 || z0 >= z1)
+            return;
+        const auto flags = layer(region, plane);
+        for (auto z = z0; z < z1 && !flags.empty(); ++z)
+            for (auto& tile : flags.subspan(static_cast<std::size_t>(std::int64_t{z} * region_edge + x0),
+                                            static_cast<std::size_t>(x1 - x0)))
+                add_bits(tile, blocked_flags);
+    };
+    const auto low = region_of(area.x, area.z);
+    const auto high = region_of(area.x + (area.width - 1), area.z + (area.height - 1));
+    const auto touched = (std::int64_t{high.rx} - low.rx + 1) * (std::int64_t{high.rz} - low.rz + 1);
+    if (std::cmp_less(touched, result_.regions.size())) {
+        for (auto rz = low.rz; rz <= high.rz; ++rz)
+            for (auto rx = low.rx; rx <= high.rx; ++rx)
+                block_part({rx, rz});
+        return;
+    }
+    for (const auto& stored : result_.regions)
+        block_part(stored.region);
+}
+
 collision_result flag_canvas::finish(std::vector<collision_operation> operations) && {
     result_.operations = std::move(operations);
     return std::move(result_);
+}
+
+local_area part_of(region_coord region, const tile_rect& area) noexcept {
+    const auto inside = [](std::int64_t tile) {
+        return static_cast<std::int32_t>(std::clamp(tile, std::int64_t{0}, std::int64_t{region_edge}));
+    };
+    const auto x = area.x - std::int64_t{region.rx} * region_edge, z = area.z - std::int64_t{region.rz} * region_edge;
+    return {inside(x), inside(z), inside(x + area.width), inside(z + area.height)};
 }
 
 tile_dimensions rotated_dimensions(const catalog_archetype& archetype, std::int32_t rotation) noexcept {

@@ -1,6 +1,7 @@
 #include "physics_rows.hpp"
 
 #include "common/fp_scope.hpp"
+#include "row_tally.hpp"
 #include "walk_extents.hpp"
 
 #include <algorithm>
@@ -45,7 +46,7 @@ class deck_pass {
         : scope_(scope), view_(view), thickness_(thickness) {}
 
     /// The ground is read before any slot, so an object without a usable one can fail too.
-    void add(const placement& placed, surface_source source, std::vector<sourced_deck>& decks,
+    void add(const placement& placed, surface_source source, row_tally<sourced_deck>& decks,
              product_outcome& outcome) const {
         const auto& [archetype, object] = placed;
         const auto at = anchor(scope_, *view_.snapshot, archetype, object, outcome);
@@ -58,8 +59,10 @@ class deck_pass {
             if (surface) {
                 const auto extents = extents_of(scope_, archetype, *surface, view_.geometry.tile_size);
                 if (const auto deck = hang({at, turn, facing}, extents, surface->height))
-                    decks.push_back({source, object.id, deck->centre, deck->half_extents, deck->orientation});
+                    decks.add({source, object.id, deck->centre, deck->half_extents, deck->orientation});
             }
+            if (decks.overflowed())
+                return;
             ++source.surface_slot;
         }
     }
@@ -107,34 +110,50 @@ class deck_pass {
     float thickness_;
 };
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): Keeps the plane before the thickness, as in the export.
+void list_physics_rows(const fp::FpScope& scope, const version& snapshot, region_coord region, std::int32_t plane,
+                       float thickness, row_tally<sourced_box> boxes, row_tally<sourced_deck> decks,
+                       product_outcome& outcome) {
+    const auto view = product_view_of(snapshot, product_need::catalog);
+    const auto* body = view.resident(region);
+    if (!body)
+        return;
+    const auto listed = list_objects(view, *body, plane, outcome);
+
+    const loaded_corners loaded(view);
+    for (const auto& [slot, object, archetype] : listed) {
+        if (collides_by_boxes(*archetype))
+            add_placed_boxes(scope, snapshot, loaded, {*archetype, *object}, {region, plane, slot, 0, object->id},
+                             boxes, outcome);
+        if (outcome.failed() || boxes.overflowed())
+            return;
+    }
+    const deck_pass pass(scope, view, thickness);
+    for (const auto& [slot, object, archetype] : listed) {
+        if (!slots_of(*archetype).empty())
+            pass.add({*archetype, *object}, {region, plane, slot, 0}, decks, outcome);
+        if (outcome.failed() || decks.overflowed())
+            return;
+    }
+}
+
 } // namespace
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): Keeps the plane before the thickness, as in the export.
 authored_rows physics_rows(const fp::FpScope& scope, const version& snapshot, region_coord region, std::int32_t plane,
                            float thickness, product_outcome& outcome) {
-    const auto view = product_view_of(snapshot, product_need::catalog);
-    const auto* body = view.resident(region);
-    if (!body)
-        return {};
-    const auto listed = list_objects(view, *body, plane, outcome);
-
     authored_rows rows;
-    const loaded_corners loaded(view);
-    for (const auto& [slot, object, archetype] : listed) {
-        if (collides_by_boxes(*archetype))
-            add_placed_boxes(scope, snapshot, loaded, {*archetype, *object}, {region, plane, slot, 0, object->id},
-                             rows.boxes, outcome);
-        if (outcome.failed())
-            return {};
-    }
-    const deck_pass decks(scope, view, thickness);
-    for (const auto& [slot, object, archetype] : listed) {
-        if (!slots_of(*archetype).empty())
-            decks.add({*archetype, *object}, {region, plane, slot, 0}, rows.decks, outcome);
-        if (outcome.failed())
-            return {};
-    }
+    list_physics_rows(scope, snapshot, region, plane, thickness, row_tally(rows.boxes), row_tally(rows.decks), outcome);
+    if (outcome.failed())
+        return {};
     return rows;
+}
+
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): Keeps the plane before the thickness, as in the export.
+void count_physics_rows(const fp::FpScope& scope, const version& snapshot, region_coord region, std::int32_t plane,
+                        float thickness, authored_sizes& sizes, product_outcome& outcome) {
+    list_physics_rows(scope, snapshot, region, plane, thickness, row_tally<sourced_box>(sizes.boxes),
+                      row_tally<sourced_deck>(sizes.decks), outcome);
 }
 
 } // namespace khaoz::worlddata::tiles

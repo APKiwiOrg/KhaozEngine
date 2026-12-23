@@ -245,6 +245,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   clipboard text, window icons and fullscreen tracking. GLFW stays the default. [Windowing](KhaozEngine.Windowing/README.md)
 - The opt-in C++ Vulkan candidate opens windows on drivers without swapchain maintenance. It waits for an idle present
   queue there and logs the managed provider's warning. [Resize and close](KhaozEngine.Gpu.Vulkan/README.md#windowed-candidate)
+- With `KE_VULKAN_DEVICE` unset on Windows, both Vulkan backends pick the first discrete GPU, then any other GPU,
+  then a CPU device. Other systems keep the driver's order. [Environment controls](KhaozEngine.Gpu.Vulkan/README.md#environment-controls)
 - `AppWindow` on `KE_WINDOW_PROVIDER=native` lends its SDL window to a registered C++ Vulkan or Metal device, and
   the managed devices keep getting the native handles. The device leases the window until its close succeeds, and
   a `Dispose` before that throws `NativeWindowException` with the new `WindowPlatformFailureReason.WindowLeased`.

@@ -90,7 +90,7 @@ internal sealed unsafe class CppAdapterSelection(VulkanDeviceRequest request, st
             return -1;
         }
 
-        int chosen = VulkanPhysicalDeviceSelection.Choose(request, _candidates, out string? warning);
+        int chosen = VulkanPhysicalDeviceSelection.Choose(request, _candidates, OperatingSystem.IsWindows(), out string? warning);
         if (warning != null) LogSink.Warn(warning);
         if (chosen >= 0) LogSink.Info(VulkanPhysicalDeviceSelection.Describe(chosen, request, _candidates));
         return chosen;

@@ -8,8 +8,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
     /// <summary>What <c>KE_VULKAN_DEVICE</c> was understood to be asking for (decision V-N3).</summary>
     internal enum VulkanDeviceRequestKind
     {
-        /// <summary>Unset or blank: the first enumerated device that meets the requirements, which reproduces the
-        /// incumbent's <c>physicalDevices[0]</c> on every machine where device zero qualifies.</summary>
+        /// <summary>Unset or blank: the machine's default device.</summary>
         Default = 0,
 
         /// <summary>A zero-based index into the <c>vkEnumeratePhysicalDevices</c> order.</summary>
@@ -97,13 +96,6 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
     /// <summary>
     /// DECISION V-N3 and V-G2: <c>KE_VULKAN_DEVICE</c>, and the policy that turns it into one physical device.
     /// <para>
-    /// THE DEFAULT REPRODUCES THE INCUMBENT'S <c>physicalDevices[0]</c>, filtered by the requirements, and that
-    /// is a decision rather than a shortcut. Scoring devices was rejected in section 2.9: it changes which GPU the
-    /// engine runs on for reasons unrelated to swapping the backend, it breaks <c>DeviceName</c> parity in a
-    /// design demanding ZERO capability differences, and it adds a second variable to the one gate that has to
-    /// isolate the swap. Preferring a discrete device by default is follow-up VF3, with its own change note.
-    /// </para>
-    /// <para>
     /// THE HOLE THIS CLOSES IS WORSE THAN THE DIRECT3D 11 ONE. There, <c>KE_D3D11_ADAPTER</c> guards against a
     /// runner image growing a paravirtual adapter. Here the Linux leg pins lavapipe through
     /// <c>VK_ICD_FILENAMES</c> and <c>VK_DRIVER_FILES</c>, a LOADER-level pin the workflow has already had to
@@ -129,7 +121,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
     {
         /// <summary>The env var, following the engine's <c>KE_</c> convention. Recognized values: <c>llvmpipe</c>,
         /// <c>discrete</c>, <c>integrated</c>, <c>cpu</c>, a zero-based index, or any other text as a
-        /// case-insensitive substring of a device name. Unset takes the first eligible device.</summary>
+        /// case-insensitive substring of a device name. Unset takes the machine's default device.</summary>
         internal const string EnvVarName = "KE_VULKAN_DEVICE";
 
         /// <summary>What no device at all looks like, so a caller cannot read "nothing qualified" as device
@@ -173,19 +165,14 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         internal static VulkanDeviceRequest FromEnvironment()
             => Parse(Environment.GetEnvironmentVariable(EnvVarName));
 
-        /// <summary>
-        /// Which device <paramref name="request"/> names in <paramref name="devices"/>, or
-        /// <see cref="NoDevice"/> when nothing in the list meets the requirements at all.
-        /// <paramref name="warning"/> is set when the request could not be honoured and the default is being used
-        /// instead. Never throws for a bad request, by design.
-        /// </summary>
+        /// <summary>The eligible device <paramref name="request"/> names, or the default with a warning when none matches it.</summary>
         internal static int Choose(in VulkanDeviceRequest request, IReadOnlyList<VulkanPhysicalDeviceInfo> devices,
-            out string? warning)
+            bool onWindows, out string? warning)
         {
             ArgumentNullException.ThrowIfNull(devices);
             warning = null;
 
-            int fallback = FirstEligible(devices);
+            int fallback = onWindows ? PreferredEligible(devices) : FirstEligible(devices);
             // Nothing qualifies, so there is nothing to warn ABOUT: the caller's failure names every device and
             // its own rejection reason, which is strictly more than a warning about a variable could say.
             if (fallback == NoDevice) return NoDevice;
@@ -198,7 +185,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 case VulkanDeviceRequestKind.Index:
                     if (request.Index >= 0 && request.Index < devices.Count && devices[request.Index].MeetsRequirements)
                         return request.Index;
-                    warning = IndexWarning(request, devices);
+                    warning = IndexWarning(request, devices, fallback);
                     return fallback;
 
                 case VulkanDeviceRequestKind.NameSubstring:
@@ -210,7 +197,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                             return i;
                         }
                     }
-                    warning = NoMatchWarning(request, $"a device whose name contains '{request.Name}'", devices);
+                    warning = NoMatchWarning(request, $"a device whose name contains '{request.Name}'", devices, fallback);
                     return fallback;
 
                 case VulkanDeviceRequestKind.Llvmpipe:
@@ -218,7 +205,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                     {
                         if (devices[i].MeetsRequirements && devices[i].IsLlvmpipe) return i;
                     }
-                    warning = NoMatchWarning(request, "the Mesa llvmpipe software rasterizer", devices);
+                    warning = NoMatchWarning(request, "the Mesa llvmpipe software rasterizer", devices, fallback);
                     return fallback;
 
                 case VulkanDeviceRequestKind.Discrete:
@@ -237,22 +224,12 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                     // Every member above is spelled out, so a member appended to VulkanDeviceRequestKind without a
                     // decision here reports itself rather than quietly reading as the default.
                     warning = $"{EnvVarName} produced a device request this build does not understand (kind "
-                        + $"{(int)request.Kind}). Taking the first device that meets the requirements.";
+                        + $"{(int)request.Kind}). {TakingDefault(devices, fallback)}";
                     return fallback;
             }
         }
 
-        /// <summary>
-        /// The INFO line naming which device the session ran on and why. The DEFAULT case says which index was
-        /// taken and, when that is not index zero, says so as a SUBSTITUTION in as many words.
-        /// <para>
-        /// That distinction is the whole reason this line exists on the default path where the D3D11 equivalent
-        /// stays quiet. A soak session comparing this backend against the incumbent had to be able to tell "this
-        /// run chose device 1" from "device 0 could not run the backend and device 1 was substituted", because
-        /// those are different machines from the measurement's point of view and only one of them is comparable
-        /// with an incumbent run that took device zero unconditionally.
-        /// </para>
-        /// </summary>
+        /// <summary>The INFO line naming the session's device, and whether it was pinned, the default, preferred or a substitution.</summary>
         internal static string Describe(int chosen, in VulkanDeviceRequest request,
             IReadOnlyList<VulkanPhysicalDeviceInfo> devices)
         {
@@ -275,14 +252,36 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                     + $"{EnvVarName}=llvmpipe|discrete|integrated|cpu|<index>|<name substring> to pin one.";
             }
 
+            int first = FirstEligible(devices);
+            if (first != NoDevice && first != chosen)
+            {
+                string kind = devices[chosen].Class == VulkanPhysicalDeviceClass.Discrete ? "discrete" : "hardware";
+                return $"Vulkan device selection: device {chosen} ('{name}'), the default because a {kind} GPU is "
+                    + $"preferred here. It passed over device {first} ('{devices[first].Name}'). Set {EnvVarName} to "
+                    + "pin a device explicitly.";
+            }
+
             return $"Vulkan device selection: device {chosen} ('{name}'{software}) SUBSTITUTED for device 0, "
                 + $"which cannot run this backend ({devices[0].RejectionReason ?? "no reason recorded"}). This is "
                 + "a substitution and not a selection, so a measurement taken here is not comparable with one "
                 + $"taken on device 0. Set {EnvVarName} to pin a device explicitly.";
         }
 
-        // The default, and the fallback every unhonourable request lands on: the FIRST device that meets the
-        // requirements, which is physicalDevices[0] on every machine where device zero qualifies.
+        // Windows can list the integrated GPU first on a laptop that has two. Linux orders devices for the desktop
+        // through Mesa's device selection and DRI_PRIME, so the driver's order stands there.
+        static int PreferredEligible(IReadOnlyList<VulkanPhysicalDeviceInfo> devices)
+        {
+            int best = NoDevice;
+            for (int i = 0; i < devices.Count; i++)
+            {
+                if (devices[i].MeetsRequirements && (best == NoDevice || Rank(devices[i]) < Rank(devices[best]))) best = i;
+            }
+            return best;
+
+            static int Rank(VulkanPhysicalDeviceInfo device) => device.IsSoftwareRasterizer ? 2
+                : device.Class == VulkanPhysicalDeviceClass.Discrete ? 0 : 1;
+        }
+
         static int FirstEligible(IReadOnlyList<VulkanPhysicalDeviceInfo> devices)
         {
             for (int i = 0; i < devices.Count; i++)
@@ -300,29 +299,31 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             {
                 if (devices[i].MeetsRequirements && devices[i].Class == wanted) return i;
             }
-            warning = NoMatchWarning(request, described, devices);
+            warning = NoMatchWarning(request, described, devices, fallback);
             return fallback;
         }
 
-        static string IndexWarning(in VulkanDeviceRequest request, IReadOnlyList<VulkanPhysicalDeviceInfo> devices)
+        static string TakingDefault(IReadOnlyList<VulkanPhysicalDeviceInfo> devices, int fallback)
+            => $"Taking the default, device {fallback} ('{devices[fallback].Name}').";
+
+        static string IndexWarning(in VulkanDeviceRequest request, IReadOnlyList<VulkanPhysicalDeviceInfo> devices,
+            int fallback)
         {
             if (request.Index < 0 || request.Index >= devices.Count)
             {
                 return $"{EnvVarName}='{request.RawValue}' asked for device index {request.Index}, and this "
-                    + $"machine enumerates {devices.Count} ({DescribeList(devices)}). Taking the first device "
-                    + "that meets the requirements.";
+                    + $"machine enumerates {devices.Count} ({DescribeList(devices)}). {TakingDefault(devices, fallback)}";
             }
 
             return $"{EnvVarName}='{request.RawValue}' asked for device index {request.Index}, which cannot run "
-                + $"this backend ({devices[request.Index].RejectionReason ?? "no reason recorded"}). Taking the "
-                + "first device that meets the requirements instead, because honouring the pin would trade a "
-                + "warning now for a crash on frame one.";
+                + $"this backend ({devices[request.Index].RejectionReason ?? "no reason recorded"}). "
+                + $"{TakingDefault(devices, fallback)} Honouring the pin would trade a warning now for a crash on frame one.";
         }
 
         static string NoMatchWarning(in VulkanDeviceRequest request, string described,
-            IReadOnlyList<VulkanPhysicalDeviceInfo> devices)
+            IReadOnlyList<VulkanPhysicalDeviceInfo> devices, int fallback)
             => $"{EnvVarName}='{request.RawValue}' asked for {described} and this machine has none that can run "
-                + $"the backend ({DescribeList(devices)}). Taking the first device that meets the requirements.";
+                + $"the backend ({DescribeList(devices)}). {TakingDefault(devices, fallback)}";
 
         // The list is part of every warning above, for the same reason the Direct3D 11 adapter warnings carry
         // theirs: "nothing matched" without it is a message that sends the reader to check their spelling.

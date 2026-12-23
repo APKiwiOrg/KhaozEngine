@@ -21906,13 +21906,16 @@ KE_VULKAN_DEVICE=1            # a zero-based index into the vkEnumeratePhysicalD
 KE_VULKAN_DEVICE=GeForce      # a case-insensitive substring of a device name
 ```
 
-Unset takes the first device that meets the backend's requirements, which is `physicalDevices[0]` on every
-machine where device zero qualifies. There is no unrecognized VALUE, because anything that is not one of the
+Unset takes a device that meets the backend's requirements. On Windows that is the first discrete GPU, then the
+first other GPU, then a CPU device, so a laptop that lists its integrated GPU first still runs on the fast one.
+Elsewhere it is the first one the driver lists, because `DRI_PRIME` and the Mesa device selection layer order the
+list there. There is no unrecognized VALUE, because anything that is not one of the
 four names or an integer is read as a name substring. A device that cannot run the backend is never chosen even
 by an explicit index: honouring that pin would trade a warning now for a crash on frame one, so the warning
-names the device's own rejection reason instead. When the default has to skip past an ineligible device zero the
-INFO line says SUBSTITUTED in as many words, which is the distinction a soak session needs: "this run chose
-device 1" and "device 0 cannot run the backend" are different machines from a measurement's point of view.
+names the device's own rejection reason instead. When the default prefers a GPU over an earlier eligible device,
+the INFO line names the device it passed over. When it has to skip past an ineligible device zero the line says
+SUBSTITUTED in as many words, which is the distinction a soak session needs: "this run chose device 1" and
+"device 0 cannot run the backend" are different machines from a measurement's point of view.
 
 Pin it if you gate anything on golden images. The Linux Vulkan leg gets lavapipe from a loader-level pin, and
 that pin has needed repairing before when a runner image moved the ICD manifest, so a device-level pin is the

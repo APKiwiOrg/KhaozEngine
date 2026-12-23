@@ -179,7 +179,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             }
 
             VulkanDeviceRequest request = settings?.Device ?? VulkanPhysicalDeviceSelection.FromEnvironment();
-            int chosen = VulkanPhysicalDeviceSelection.Choose(request, candidates, out string? warning);
+            int chosen = VulkanPhysicalDeviceSelection.Choose(request, candidates, OperatingSystem.IsWindows(),
+                out string? warning);
             if (settings?.AdapterKey is { } pinned)
             {
                 chosen = -1;

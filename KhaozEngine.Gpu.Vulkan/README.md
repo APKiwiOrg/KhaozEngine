@@ -1656,9 +1656,11 @@ paragraph prescribes.
 ## Environment controls
 
 **`KE_VULKAN_DEVICE` selects a physical device.** Use `llvmpipe`, `discrete`, `integrated`, `cpu`, a zero-based
-enumeration index or a case-insensitive substring of the device name. Unset chooses the first device that meets
-the backend's requirements. A request that cannot be honoured warns with the enumeration and uses the first
-eligible device instead. An explicit index never bypasses the capability requirements.
+enumeration index or a case-insensitive substring of the device name. Unset chooses among the devices that meet
+the backend's requirements. On Windows it takes the first discrete GPU, then the first other GPU, then a CPU
+device. Elsewhere it takes the first one in the driver's order, which `DRI_PRIME` and the Mesa device selection
+layer control. The managed backend and the C++ candidate share the rule. A request that cannot be honoured warns
+with the enumeration and uses that default instead. An explicit index never bypasses the capability requirements.
 
 **`KE_VULKAN_VALIDATION` selects a validation level.** Unset or `0` disables validation. `1` enables
 `VK_LAYER_KHRONOS_validation` and a debug-utils messenger. `strict` adds an error latch that throws at the next

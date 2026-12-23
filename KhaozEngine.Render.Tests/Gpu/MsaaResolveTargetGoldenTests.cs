@@ -189,7 +189,7 @@ namespace KhaozEngine.Tests.Gpu
                         new Color(0.8f, 0.55f, 0.2f, 1f));
                     scene.Draw(sphere, Matrix4x4.CreateTranslation(0.9f, 0.8f, 1.5f),
                         new Color(0.85f, 0.2f, 0.25f, 1f), Material.Shiny(0.7f));
-                    scene.PrepareFrame();
+                    scene.PrepareFrame(W, H);
                     cl.Begin();
                     scene.RenderInternal(cl, W, H, finalFB);
                     cl.End();

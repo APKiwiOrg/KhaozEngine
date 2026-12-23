@@ -1060,7 +1060,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       KE_NATIVE_TESTS: '1'
       KE_GPU_TESTS: '1'
@@ -1285,9 +1285,11 @@ jobs:
             "$render/runtimes/linux-x64/native/libkhaoz_native.so"
           asan="$("$CC" -print-file-name=libclang_rt.asan-x86_64.so)"
           test -f "$asan"
+          occluded='FullyQualifiedName~NativeRendererWave6Tests.OccludedFramesResolveLikeManaged'
+          point_shadows='FullyQualifiedName~NativePointShadowTests.PointShadowsMatchManagedPixelsAtlasesAndUploads'
           LD_PRELOAD="$asan" ASAN_OPTIONS=detect_leaks=0:abort_on_error=1 UBSAN_OPTIONS=halt_on_error=1 \
             KE_GOLDEN_EVIDENCE_DIR="$results/paired-evidence" dotnet vstest "$render/KhaozEngine.Render.Tests.dll" \
-            '/TestCaseFilter:FullyQualifiedName~NativeRendererParityTests' \
+            "/TestCaseFilter:FullyQualifiedName~NativeRendererParityTests|$occluded|($point_shadows&DisplayName~combined)" \
             "/ResultsDirectory:$results" \
             '/Logger:trx;LogFileName=paired-sanitized.trx' '/Logger:console;verbosity=detailed'
           python3 -B native/scripts/check-required-tests.py "$results/paired-sanitized.trx" \

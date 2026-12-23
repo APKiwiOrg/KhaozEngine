@@ -221,7 +221,7 @@ public sealed class RigidPointShadowScene : IDisposable
         head.Sequence++;
         scene.Begin();
         if (pose is Pose current) Draw(head, current, full);
-        scene.PrepareFrame();
+        scene.PrepareFrame(Width, Height);
         using (GpuRecording.Open(gpu, _commands!, "RigidPointShadowScene.Capture"))
             scene.RenderInternal(_commands!, Width, Height, _framebuffer!);
         gpu.Submit(_commands!);

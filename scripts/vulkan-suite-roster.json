@@ -919,6 +919,8 @@
         "KhaozEngine.Tests.WorldData.TileLayoutTests.DisposedLeaseStaysLiveUntilBorrowEnds",
         "KhaozEngine.Tests.WorldData.TileLayoutTests.RecordsMatchC11Layout",
         "KhaozEngine.Tests.WorldData.TileLiveProjectionTests.WarmComparisonIncludingSteepCatalogAndNestedValuesAllocatesNothing",
+        "KhaozEngine.Tests.WorldData.TileLowestParityTests.FullDomainIncludesTheUnsuppliedBase",
+        "KhaozEngine.Tests.WorldData.TileLowestParityTests.RangesFollowTheLiveScanAcrossSeamsAndLimits",
         "KhaozEngine.Tests.WorldData.TileMapBridgeTests.EditsThatChangeNothingStayOffTheWriterAndWarmReadsAllocateNothing",
         "KhaozEngine.Tests.WorldData.TileMapBridgeTests.EndedMapReadsCannotReleaseAnotherBorrow",
         "KhaozEngine.Tests.WorldData.TileMapBridgeTests.FailedMapCaptureRepairsBeforeReusingAnOldMatch",

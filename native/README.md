@@ -1719,7 +1719,7 @@ it. Each registry fixes:
 - The product segments that have landed, each with its first and last step.
 
 The gate alone fixes `companions`, in the Python registry, because it is the only consumer that requires
-their results. It holds the 73 managed and 20 native names and needs one passing result for each, and for
+their results. It holds the 75 managed and 21 native names and needs one passing result for each, and for
 the six W0c witness cases.
 
 No validator compares `engineFormat`, `formatCasesSha256`, `oracleApi`, `originalReadback`,
@@ -2015,6 +2015,29 @@ of the object and surface loops in `TryHeightAt` and `Raycast`, with the values 
 names a deck is a filled slot, given by its height in metres. A reversed slot has its min at 1 and its max at -1.
 Queries are for region 0 0 and plane 0 unless the name gives others, and `held` marks the world before the edit.
 
+Steps 20001 to 20008 replay the [lowest corner](src/worlddata/tiles/lowest_corner.hpp) of a range. The native side calls
+the kernel. The managed side calls the C export and compares it with `TileCollisionBoxes.LowestCornerCm`. The corners under
+world extents have no C export, so that side takes them from `TileLoadedCorners`. Their payload is operation 1
+`lowest-corner`, the counted worlds of steps 15001 to 15015 and the queries. Every world is published before the first
+query.
+
+| Block | Values |
+| --- | --- |
+| Range query | 0, plane, x0, x1, z0, z1 |
+| Extents query | 1, plane, then f64 min x, max x, min z and max z in world metres, each as its low and its high word |
+
+| Fields | Value | Present |
+| --- | --- | --- |
+| 1 to 4 | The x0, x1, z0 and z1 that the extents give inside the loaded regions | Extents |
+| 5 | The lowest height in centimetres, 32767 for an empty range | Always |
+| 6 | How many corners were read | Always |
+
+A query that fails emits its outcome fields instead. In the case names a range is its x corners, then its z corners, and one
+number stands for both ends. The highest and the lowest x or z are the ends of the signed 32-bit range, and `every-corner`
+is the range between them. A region is its x, then its z, and its own corners are given by their local x and z. A level
+region has one height on plane 0, and a lifted plane has no heights of its own. A name leaves out plane 0, and `held` marks
+the world before the edit.
+
 Steps 22001 to 22008 replay the [clearance mesh checks and samples](src/worlddata/tiles/clearance_geometry.hpp), which
 have no C export. The native side runs the kernel. The managed side runs the shipping `ClearanceMesh` and
 `ClearanceSamples`. Their payload is a u32 operation and the counted meshes. A mesh is its counted positions as f32 x, y
@@ -2276,6 +2299,26 @@ centimetre with ties to even. The lift wraps in signed 32-bit arithmetic before 
 reads. `khaoz_tiles_sample_bilinear` repeats `HeightAt` with four legacy corners in the order southwest, southeast,
 northwest, northeast. It converts each corner to metres once, then interpolates the south edge, the north edge and
 between them. An admitted read always finds a height unless a corner fails.
+
+`khaoz_tiles_lowest_corner` repeats `TileCollisionBoxes.LowestCornerCm`, the ground search under a collision box, for a
+range with both ends included. The [kernel](src/worlddata/tiles/lowest_corner.hpp) goes through the resident regions in
+document order and never through the space between them, so a range over the whole signed domain costs no more than the
+regions in it.
+
+- A region is read for its own corners in the range, then for the seam to its east, the one to its north and the corner
+  northeast of it, each only where the region beside it is not resident. Those are all the corners that a legacy read takes
+  from a region.
+- The seams wrap like the managed arithmetic, so the last region column supplies the first column of the domain. A region
+  whose own origin wraps supplies nothing, because no corner is looked up under its key.
+- `corners_read` counts each corner once, at the region that supplies it. Up to three seams meet in the southwest corner of
+  a missing region. Each of them reads it, because the first read in document order decides which failure is reported.
+- Every other corner has the base height, zero lifted to the plane. That height is compared once, when the range holds more
+  corners than were counted. The number of corners in the range is exact beyond 64 bits.
+- An empty range answers 32767 and 0 before the plane is checked. Any other range on a plane outside the document fails,
+  even when it reaches no region.
+
+`loaded_corners` has no C export. It holds the bounding corners of all resident regions and turns world extents in double
+into a range inside them, as `TileLoadedCorners` does. An extent past the bounds stops at them, and NaN takes the lower one.
 
 Three exports repeat [TileGroundTriangles](../KhaozEngine.TileWorld/TileGroundTriangles.cs) through one
 [native kernel](src/worlddata/tiles/ground_triangles.hpp). `khaoz_tiles_is_drawable` answers `IsDrawable`.

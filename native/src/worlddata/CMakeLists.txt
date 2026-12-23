@@ -9,6 +9,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_ground_ray_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_identity_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_lattice_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/tiles_lowest_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_map_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_mesh_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_movement_abi.cpp"
@@ -41,6 +42,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     tiles/admission.cpp
     tiles/ground_height.cpp
     tiles/ground_lattice.cpp
+    tiles/lowest_corner.cpp
     tiles/ground_mesh.cpp
     tiles/ground_ray.cpp
     tiles/ground_triangles.cpp
@@ -99,6 +101,7 @@ set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_ground_ray_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_identity_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_lattice_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/tiles_lowest_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_map_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_mesh_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_movement_abi.cpp"
@@ -110,6 +113,7 @@ set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     json/json_reader.cpp json/json_writer.cpp terrain/chunk_samples.cpp
     tiles/ground_height.cpp
     tiles/ground_lattice.cpp
+    tiles/lowest_corner.cpp
     tiles/ground_mesh.cpp
     tiles/ground_ray.cpp
     tiles/ground_triangles.cpp
@@ -125,6 +129,7 @@ set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_format.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_coordinates.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_lattice.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_tiles_lowest.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_cells.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_mesh.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_drawn.cpp"
@@ -199,6 +204,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_format.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_coordinates.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_lattice.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_lowest.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_cells.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_mesh.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_drawn.cpp"
@@ -251,6 +257,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesInventory 4 --test-suite=tiles_inventory)
     khaoz_add_doctest(worlddata.TilesCoordinates 2 --test-suite=tiles_coordinates)
     khaoz_add_doctest(worlddata.TilesLattice 3 --test-suite=tiles_lattice)
+    khaoz_add_doctest(worlddata.TilesLowest 6 --test-suite=tiles_lowest)
     khaoz_add_doctest(worlddata.TilesCells 6 --test-suite=tiles_cells)
     khaoz_add_doctest(worlddata.TilesMesh 3 --test-suite=tiles_mesh)
     khaoz_add_doctest(worlddata.TilesDrawn 4 --test-suite=tiles_drawn)

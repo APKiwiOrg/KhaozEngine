@@ -264,7 +264,7 @@ internal static class LatticeOracle
         return LiftedCm(world, ground is null ? 0 : ground[index], plane);
     }
 
-    private static short LiftedCm(World world, int baseCm, int plane) =>
+    internal static short LiftedCm(World world, int baseCm, int plane) =>
         (short)Math.Clamp(baseCm + plane * PlaneHeightCm(world), short.MinValue, short.MaxValue);
 
     private static bool TryResolveCorner(World world, int x, int z, bool strict, Key[] inspectedRegions,

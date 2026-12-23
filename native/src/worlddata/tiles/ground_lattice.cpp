@@ -110,7 +110,8 @@ corner_result strict_corner(const product_view& view, tile_coord tile, product_o
 
 } // namespace
 
-corner_sample legacy_corner(const fp::FpScope&, const product_view& view, tile_coord tile, product_outcome& outcome) {
+corner_sample legacy_corner(const fp::FpScope& scope, const product_view& view, tile_coord tile,
+                            product_outcome& outcome) {
     if (!check_plane(view, tile.plane, outcome))
         return {};
     for (const auto step : search_order) {
@@ -118,7 +119,14 @@ corner_sample legacy_corner(const fp::FpScope&, const product_view& view, tile_c
         if (const auto* body = view.resident(region_of(next.x, next.z)))
             return owned_corner(view, *body, next, outcome);
     }
-    return sample_of(lifted_cm(view.geometry, 0, tile.plane));
+    return unsupplied_corner(scope, view, tile.plane, outcome);
+}
+
+corner_sample unsupplied_corner(const fp::FpScope&, const product_view& view, std::int32_t plane,
+                                product_outcome& outcome) noexcept {
+    if (!check_plane(view, plane, outcome))
+        return {};
+    return sample_of(lifted_cm(view.geometry, 0, plane));
 }
 
 corner_result read_corner(const fp::FpScope& scope, const version& snapshot, tile_coord tile, corner_mode mode,

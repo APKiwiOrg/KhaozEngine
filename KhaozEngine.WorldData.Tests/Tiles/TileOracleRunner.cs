@@ -38,6 +38,7 @@ internal static class TileOracleRunner
         TileOpcode.Pathfinder => PathOracle.Evaluate(input),
         TileOpcode.Placement => PlacementOracle.Evaluate(input),
         TileOpcode.Walk => WalkRowsOracle.Evaluate(input),
+        TileOpcode.Boxes => LowestOracle.Evaluate(input),
         TileOpcode.Clearance => GeometryOracle.Evaluate(input),
         TileOpcode.Region => RegionOracle.Evaluate(input),
         TileOpcode.Protocol => Protocol(input.Payload[0]),
@@ -92,6 +93,7 @@ internal static class TileOracleRunner
         .. PathWireOracle.Cases(),
         .. PlacementOracle.Cases(),
         .. WalkRowsOracle.Cases(),
+        .. LowestOracle.Cases(),
         .. GeometryOracle.Cases(),
     ];
 
@@ -109,7 +111,7 @@ internal static class TileOracleRunner
         TileOpcode.Catalog, TileOpcode.Live, TileOpcode.Identity, TileOpcode.Edit, TileOpcode.Unload,
         TileOpcode.Delete, TileOpcode.Reload, TileOpcode.Coordinates, TileOpcode.Ground,
         TileOpcode.Collision, TileOpcode.Pathfinder, TileOpcode.Placement, TileOpcode.Walk,
-        TileOpcode.Clearance,
+        TileOpcode.Boxes, TileOpcode.Clearance,
     ];
 
     internal static int SourceVersion(TileCommand command)

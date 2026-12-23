@@ -55,24 +55,25 @@ TEST_SUITE("RenderWater") {
         khaoz_render_refusal refusal{};
         REQUIRE(read_frame_packet(&packet, sizeof(packet), decoded, refusal));
 
-        const auto refuses = [&](khaoz_render_reason reason, uint32_t block, uint64_t expected, uint64_t actual) {
+        using bounds = std::array<uint64_t, 2>;
+        const auto refuses = [&](khaoz_render_reason reason, uint32_t block) {
             refusal = {};
             CHECK_FALSE(read_frame_packet(&packet, sizeof(packet), decoded, refusal));
             CHECK(refusal.reason == reason);
             CHECK(refusal.block_index == block);
             CHECK(refusal.block_kind == packet.blocks.at(block).kind);
-            CHECK(refusal.expected == expected);
-            CHECK(refusal.actual == actual);
             packet = {};
+            return bounds{refusal.expected, refusal.actual};
         };
         packet.planes[1].look = 2;
-        refuses(KHAOZ_RENDER_REASON_WATER_ROW, 3, 2, 2);
+        CHECK(refuses(KHAOZ_RENDER_REASON_WATER_ROW, 3) == bounds{2, 2});
         packet.planes[2].focus_axes = 1;
-        refuses(KHAOZ_RENDER_REASON_WATER_ROW, 3, 1, 1);
+        CHECK(refuses(KHAOZ_RENDER_REASON_WATER_ROW, 3) == bounds{1, 1});
         packet.header.block_count = 4;
-        refuses(KHAOZ_RENDER_REASON_WATER_ROW, 3, 0, 0);
+        CHECK(refuses(KHAOZ_RENDER_REASON_WATER_ROW, 3) == bounds{0, 0});
         packet.settings.disc_count = KHAOZ_RENDER_MAX_SKY_DISCS + 1;
-        refuses(KHAOZ_RENDER_REASON_WATER_DISC_COUNT, 1, KHAOZ_RENDER_MAX_SKY_DISCS, KHAOZ_RENDER_MAX_SKY_DISCS + 1);
+        CHECK(refuses(KHAOZ_RENDER_REASON_WATER_DISC_COUNT, 1) ==
+              bounds{KHAOZ_RENDER_MAX_SKY_DISCS, KHAOZ_RENDER_MAX_SKY_DISCS + 1});
     }
 
     TEST_CASE("OnlyProceduralPlanesAreAdmitted") {

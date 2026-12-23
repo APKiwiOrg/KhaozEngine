@@ -207,7 +207,7 @@ internal static class GeometryOracle
 
     private static int Steps(float length, float pitch) => Math.Max(1, (int)Math.Ceiling(length / (double)pitch));
 
-    private static void AddVector(List<TileRow> rows, uint first, Vector3 value)
+    internal static void AddVector(List<TileRow> rows, uint first, Vector3 value)
     {
         rows.Add(TileRow.Float(first, value.X));
         rows.Add(TileRow.Float(first + 1, value.Y));

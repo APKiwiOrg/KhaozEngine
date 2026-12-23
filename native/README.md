@@ -1792,7 +1792,7 @@ it. Each registry fixes:
 - The product segments that have landed, each with its first and last step.
 
 The gate alone fixes `companions`, in the Python registry, because it is the only consumer that requires
-their results. It holds the 81 managed and 24 native names and needs one passing result for each, and for
+their results. It holds the 82 managed and 25 native names and needs one passing result for each, and for
 the six W0c witness cases.
 
 No validator compares `engineFormat`, `formatCasesSha256`, `oracleApi`, `originalReadback`,
@@ -2180,6 +2180,31 @@ their payload is followed by its f32 cell size, its u32 product mask (1 samples,
 Fields 8 and 9 are absent without their fault. A product outside the mask has no field at all, and points without an
 accepted solid give none. A cell in the case names is its place along x and z, counted from zero. A one-point triangle
 uses one position three times, so it fills one cell.
+
+Steps 22200 to 22207 replay the [clearance probe](src/worlddata/tiles/clearance_probe.hpp), which has no C export either.
+The managed side runs the shipping `ClearanceProbe` and `Matrix4x4.Invert`. A matrix is its 16 f32 values from M11 to M44.
+
+| Operation | Payload | Result fields |
+| --- | --- | --- |
+| 4 `world-bounds` | Counted meshes, each with its counted matrices | For each matrix, 1 and 2 the lowest x and z, 3 and 4 the highest |
+| 5 `invert-obstacle` | Counted matrices | For each matrix, 1 inverted, then 2 to 17 the inverse |
+| 6 `probe-depth` | Counted pairs. A pair is the subject mesh, its f32 pitch and its matrix, then the obstacle mesh, its f32 cell size and its matrix, then the counted f32 tolerances | For each tolerance, 1 inverted, 2 the parameter at fault, 3 found, 4 the depth and 5 to 7 the world point |
+
+A singular matrix of operation 5 has field 1 alone, and a singular obstacle has fields 1 and 2 alone. Field 2 is absent for
+any other obstacle. Fields 4 to 7 follow only a penetration. In the case names a subject is its points, and the 8x8 cell
+solid has cells of 0.5 from -2 to 2 in x and z and fills the heights from -1 to 1. A tolerance belongs to every pair named
+since the last one.
+
+.NET inverts a matrix and adds a product in more than one way, as the kernel section below says. These rows hold only
+inputs on which all ways agree, and the native replay runs every step in all four forms. The answers that differ are in
+[clearance-forms.json](tests/fixtures/tiles/clearance-forms.json), outside the streams. Each entry has the payload of an
+operation and one result frame for each form, with the operation in place of the step. The frames come from the shipping
+probe on .NET 10.0.16: `fusedCofactor` on osx-arm64, `fusedSse` on osx-x64, `sse` there without FMA and `cofactor` there
+with `DOTNET_EnableHWIntrinsic=0`. `TileProbeParityTests` finds the form of its own runtime and compares that frame, so
+it fails when a .NET update changes one. `TilesProbe` compares the kernel with all four frames. The oracle generator does
+not write this file, because one runtime shows one form. To capture it again, run `TileProbeRows.Answer` on each input
+under each of the four runtimes, encode the rows with `TileRowCodec.EncodeFrame` and the operation as the step, and then
+run `TilesProbe`.
 
 The [format comparison](../KhaozEngine.WorldData.Tests/Tiles/TileFormatCorpus.cs) checks the original
 format 1 reader and a trusted live publication against frozen control rows and a separately loaded
@@ -2890,6 +2915,26 @@ over a filled cell gives NaN.
 `prepare_clearance_geometry` validates one mesh and prepares the samples, the solid or both. Each product has its own
 outcome, so a refused solid leaves the samples usable, and a cell size can suit one product alone. A caller that needs no
 samples after a refused solid asks `build_solid` first and `sample_mesh` afterwards, on the same mesh.
+
+`clearance_world_bounds` and `clearance_depth` in [clearance_probe.hpp](src/worlddata/tiles/clearance_probe.hpp) repeat
+`ClearanceProbe` for placed pieces. The bounds cover the eight corners of the mesh bounds in the world. They order
+negative zero below positive zero, and a NaN corner makes its axis NaN. `clearance_depth` moves each sample to the world,
+rounds it to float there and then moves it into the frame of the obstacle, because one combined matrix gives other bits
+far from the origin. It returns one of three outcomes:
+
+| Outcome | Meaning |
+| --- | --- |
+| `clear` | No depth is greater than the tolerance. An equal depth is clear, and a NaN tolerance finds nothing. A negative one finds even a depth of zero. |
+| `penetration` | The deepest sample with its depth and its world point. The first of equal depths wins. |
+| `singular_obstacle` | The determinant of the obstacle matrix is zero, where the managed probe throws an `ArgumentException` for `obstacleToWorld`. The inverse comes first, so this holds without samples as well. A NaN determinant is no failure and leaves every depth at zero. |
+
+.NET takes the SSE form of `Matrix4x4.Invert` where it has SSE, and a plain cofactor form elsewhere. It adds a product in
+one fused step where the processor has one, in `Vector3.Transform` and in the SSE form. So a turned obstacle far from the
+origin can have another inverse on arm64 than on x64, by up to 0.00024 metres at 2,000 metres, and an almost singular
+matrix can fail on one of them alone. `runtime_math` holds both choices as an argument, so the kernel gives the bits of
+the managed check on every machine without asking the processor. The caller finds them by what the runtime answers, as
+[TileRuntimeMath](../KhaozEngine.TileWorld/TileRuntimeMath.cs) does. Both the argument and the SSE form go when the
+managed check does. The cofactor form then stays for every machine.
 
 Input failures without a world reason use `khaoz_tiles_input_failure` in the input contract
 family. An inner cause is one length-prefixed row containing a byte for JSON (1), foliage (2),

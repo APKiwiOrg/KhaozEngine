@@ -135,6 +135,7 @@ public sealed class TileOracleGeneration
             boxesOracle = TileOracleProvenance.Boxes,
             geometryOracle = TileOracleProvenance.Geometry,
             solidOracle = TileOracleProvenance.Solid,
+            probeOracle = TileOracleProvenance.Probe,
             publicationContract = TileOracleProvenance.PublicationContract,
             originalReadback = new
             {
@@ -233,6 +234,7 @@ public sealed class TileOracleGeneration
                     heldWalkRows = "TileWalkRowsParityTests.HeldRowsKeepTheirCatalogThroughEdits",
                     walkLanding = "TileWalkParityTests.WalkRayKeepsTheNearestCoveredPoint",
                     liveWalkQueries = "TileWalkParityTests.QueriesFollowTheLiveSurfacesAcrossTurnsAndSeams",
+                    probeForms = "TileProbeParityTests.GenericTurnsAnswerInTheFormsThatThisRuntimeShows",
                 },
                 native = new
                 {
@@ -252,6 +254,7 @@ public sealed class TileOracleGeneration
                     walk = "TilesWalk",
                     geometry = "TilesGeometry",
                     solid = "TilesSolid",
+                    probe = "TilesProbe",
                 },
             },
             residencyCanonical = new[] { ResidencyOracle.Canonical(1), ResidencyOracle.Canonical(9) },

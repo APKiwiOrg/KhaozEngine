@@ -47,4 +47,5 @@ worlddata.TilesWalkRows
 worlddata.TilesWalk
 worlddata.TilesGeometry
 worlddata.TilesSolid
+worlddata.TilesProbe
 worlddata.TilesTrace

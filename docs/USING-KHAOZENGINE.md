@@ -439,6 +439,10 @@ app.Display.ApplyDisplay(saved);
 // (or call app.Display.EnsureVisible() after any restore to re-clamp explicitly.)
 ```
 
+A window returns from a fullscreen mode to the position the game set with `MoveTo`, `MoveToMonitor` or a changed
+position in `ApplyDisplay`. If the game set none, it returns to where it was, also after the player has dragged it. The
+[Windowing README](../KhaozEngine.Windowing/README.md) names the cases where it is centred instead.
+
 A hand-built `DisplaySettings` without a position (`X`/`Y` default to `DisplaySettings.PositionUnspecified`) leaves
 the window where it is. All placement math is pure and headless-tested in `WindowPlacement` (`MonitorIndexFor` /
 `CenterOn` / `ClampVisible`) with the `MonitorInfo` record; only `AppWindow` touches the Silk monitor statics.

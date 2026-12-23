@@ -240,6 +240,13 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   a `Dispose` before that throws `NativeWindowException` with the new `WindowPlatformFailureReason.WindowLeased`.
   The next `Dispose` repeats the GPU close. The first frame after a minimize presents at the live size on the C++
   devices. [Windowing](KhaozEngine.Windowing/README.md)
+- A window that leaves borderless fullscreen goes back to where it was, on the GLFW and the SDL host. Before, it
+  stayed at the top left corner of the screen, with its title bar out of reach on Windows, unless the game had set a
+  position. The place is read on every trip, so a window the player has dragged since returns to its new place. If
+  the place is unknown, the window is centred on the screen it covered. `ApplyDisplay(CurrentDisplay)` and
+  `EnsureVisible` no longer pin the window to the place it has at that moment. A monitor chosen in fullscreen with
+  `MoveToMonitor` centres the windowed size there. Before, the window returned to that monitor's corner.
+  [Windowing](KhaozEngine.Windowing/README.md)
 - The native window request takes a `khaoz_platform` window token in `KHAOZ_GPU_WINDOW_PLATFORM`, and destroying a
   leased window reports `KHAOZ_PLATFORM_REASON_WINDOW_LEASED`. `PlatformWindowLeaseUnavailable` on the Vulkan and
   Metal creation refusals names a window that cannot be lent. [Native package](native/README.md)

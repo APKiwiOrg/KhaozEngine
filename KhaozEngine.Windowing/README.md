@@ -114,9 +114,17 @@ Windowing and input foundation for KhaozEngine.
   - `WindowX` / `WindowY` (get) + `MoveTo(x, y)` set the window top-left in virtual-desktop coordinates - symmetric
     with `WindowWidth` / `WindowHeight` + `Resize`. `MoveTo` applies immediately when windowed and is remembered as
     the windowed position to restore from a fullscreen mode.
+  - A window returns from fullscreen to the position the game set. If the game set none, it returns to where it was.
+    That place is read every time the window leaves windowed mode, so a window the player has dragged returns to its
+    new place. `MoveTo`, `MoveToMonitor` and a changed position in `ApplyDisplay` set a position. Handing back the
+    one the window has, through `ApplyDisplay(CurrentDisplay)` or `EnsureVisible`, sets none, and a different one set
+    before no longer holds. On the SDL host `MoveTo` to where the window already is counts as handing back.
+  - When nobody could read the place, leaving borderless centres the window on the display it covered. That happens
+    on X11 when the window manager answers late, and after a maximized window went through exclusive fullscreen to
+    borderless on the Silk host. On Wayland only the compositor places a window.
   - `Monitors` (an `IReadOnlyList<MonitorInfo>` of index / name / bounds, empty on headless), `CurrentMonitorIndex`
     (the monitor holding the window, or -1), and `MoveToMonitor(index)` (centre on that monitor when windowed, cover
-    it when borderless) drive a monitor picker.
+    it when borderless, and centre the windowed size there on the return from fullscreen) drive a monitor picker.
   - `EnsureVisible()` clamps the window back on-screen when a restored position's monitor is gone. The `DisplaySettings`
     `X`/`Y` default to `PositionUnspecified` (leave the window where it is); when a snapshot carries a position,
     `ApplyDisplay` clamps it on-screen before moving, so a stale saved position self-corrects.
@@ -529,19 +537,23 @@ happens when windowed or borderless mode is assigned, and when `Resize`, `MoveTo
 `ApplyDisplay(CurrentDisplay)` does, leaves it maximized and does not activate it. On Wayland only the compositor
 can move a window, so a new position or monitor leaves a maximized window alone.
 
-Windowed mode returns to the size from before the window was maximized. That also holds after a request for the
-bounds it already had, and after a maximized window left fullscreen by itself or was refused fullscreen. The exception
-is an X11 window manager that restores the window later than SDL waits for it, about 100 ms. The host has read the
-maximized size by then, and windowed mode returns to that one.
+Windowed mode returns to the size from before the window was maximized, and to its place from then unless the game set
+another one. That also holds after a request for the bounds it already had, and after a maximized window left
+fullscreen by itself or was refused fullscreen. The exception is an X11 window manager that restores the window later
+than SDL waits for it, about 100 ms. The host has read the maximized bounds by then, and windowed mode returns to
+those.
 
 In those cases the host also restores a maximized window before it enters exclusive fullscreen, because only then does
 it see the size to return to. On Windows and X11 that activates the window. If the entry is refused, the window stays
-normal.
+normal. Otherwise the host reads no place before exclusive fullscreen, because it cannot tell a maximized window from
+a normal one, and SDL puts its own window back. Borderless assigned from there reads the place after that. On X11 the
+window is not back by then, so leaving borderless centres it.
 
 When the system itself starts a fullscreen, it also puts the window back. X11 reports the end before the new bounds,
 so the host leaves the bounds it does not know to the system. If borderless mode is assigned in that moment, the
-window never shows them, and windowed mode returns to the last size and position the host knew. A window that covers
-its display exactly after a fullscreen looks the same to the host, except on Wayland.
+window never shows them, and windowed mode returns to the last size and position the host knew, or to the centre of
+the display when it knew no position. A window that covers its display exactly after a fullscreen looks the same to
+the host, except on Wayland.
 
 A mode, monitor, size or position asked of a minimized window waits until the window returns. The Silk host brings
 the window back at once when its mode changes. SDL's restore would take the focus on Windows and X11, even for a

@@ -1,0 +1,81 @@
+#pragma once
+
+#include "directional_cascade_math.hpp"
+#include "point_shadow_geometry.hpp"
+#include "shadow_cast_kind.hpp"
+#include "skinned_rows.hpp"
+
+#include <array>
+#include <cstddef>
+#include <span>
+#include <vector>
+
+namespace khaoz::render {
+
+struct frame_packet;
+
+// The live meshes and the shadow maps a skin is tested against. The passes that own the maps supply them.
+struct skin_scene {
+    skinned_mesh_lookup meshes;
+    cascade_fits cascades{};
+    bool point_atlas{};
+};
+
+struct skin_header {
+    std::array<float, 16> model{};
+    std::array<float, 4> tint{};
+    std::array<float, 4> emissive{};
+    std::array<float, 4> spec_params{};
+    float dynamic{1.0F};
+    float dissolve_complement{};
+    float dissolve{};
+    float dissolve_edge_width{};
+};
+
+static_assert(sizeof(skin_header) == 128);
+
+struct skin_header_slot {
+    skin_header header;
+    std::array<std::byte, 128> tail{};
+};
+
+static_assert(sizeof(skin_header_slot) == 256);
+
+struct packed_skin {
+    uint64_t mesh_key{};
+    mesh_shadow_bounds sphere{}; // Absolute, grown for poses that leave the rest bounds.
+    uint32_t first_bone{};
+    uint32_t bone_count{};
+    uint32_t first_light{};
+    uint32_t light_count{};
+    shadow_cast_kind kind{};
+    uint8_t cascades{};
+    bool main_pass{};
+    bool dissolving{};
+
+    [[nodiscard]] bool in_cascade(uint32_t cascade) const noexcept { return ((cascades >> cascade) & 1U) != 0; }
+};
+
+class packed_skins {
+  public:
+    void pack(const frame_packet& packet, std::span<const point_shadow_source> requests, const skin_scene& scene);
+
+    [[nodiscard]] std::span<const uint32_t> lights_of(const packed_skin& skin) const noexcept {
+        return std::span{lights}.subspan(skin.first_light, skin.light_count);
+    }
+
+    std::vector<packed_skin> skins; // One per header slot.
+    std::vector<skin_header_slot> headers;
+    std::vector<khaoz_render_bone_matrix> bones;
+    std::vector<uint32_t> lights; // Packet indices of the point lights that see each caster.
+    uint32_t drawn_count{};
+    uint32_t culled_count{};
+
+  private:
+    void collect_requests(const frame_packet& packet, std::span<const point_shadow_source> sources, bool atlas);
+    void find_lights(packed_skin& skin);
+
+    std::vector<point_shadow_request> requests_;
+};
+
+} // namespace khaoz::render

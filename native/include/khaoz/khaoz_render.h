@@ -903,7 +903,8 @@ enum khaoz_render_image_kind {
     KHAOZ_RENDER_IMAGE_AMBIENT_OCCLUSION = 32,
     KHAOZ_RENDER_IMAGE_TEMPORAL_RESOLVE = 33, /* As prepared. A record without readable history uploads another form. */
     KHAOZ_RENDER_IMAGE_TEMPORAL_DEPTH_STORE = 34,
-    KHAOZ_RENDER_IMAGE_SHARPEN = 35
+    KHAOZ_RENDER_IMAGE_SHARPEN = 35,
+    KHAOZ_RENDER_IMAGE_SKINNED_HEADERS = 36 /* A 256-byte slot per skin the camera or a light sees. */
 };
 
 enum khaoz_render_diagnostic_kind {
@@ -949,6 +950,8 @@ typedef struct khaoz_render_prepare_results {
     uint64_t packet_digest;
     uint32_t block_count;
     uint32_t rigid_instance_count;
+    uint32_t drawn_skinned_count; /* Live skins the camera sees. Shadow-only skins are in neither count. */
+    uint32_t culled_skinned_count;
 } khaoz_render_prepare_results;
 
 /* Optional grade preparation failure from a successful record that fell back to plain tonemap. */

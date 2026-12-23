@@ -19,6 +19,10 @@ bool matrix_changed(const cascade_fits& current, const cascade_fits& previous) {
                                std::span{previous.matrices}.first(previous.count));
 }
 
+cascade_vec live_light(const khaoz_render_post_settings& post) noexcept {
+    return {post.key_direction[0], post.key_direction[1], post.key_direction[2]};
+}
+
 } // namespace
 
 bool has_directional_shadow(const khaoz_render_shadow_settings& settings) noexcept {
@@ -62,18 +66,30 @@ void directional_shadow_pass::configure(renderer_state& renderer, const khaoz_re
     atlas_rendered_ = false;
 }
 
-void directional_shadow_pass::prepare(pass_context& context) {
-    const auto& frame = context.frame;
-    auto settings = frame.shadow;
-    diagnostics_ = {};
+khaoz_render_shadow_settings
+directional_shadow_pass::with_live_layout(khaoz_render_shadow_settings settings) const noexcept {
     if (atlas_) {
         settings.resolution = atlas_->resolution;
         settings.cascade_count = atlas_->count;
     }
-    const auto live =
-        cascade_vec{frame.post.key_direction[0], frame.post.key_direction[1], frame.post.key_direction[2]};
+    return settings;
+}
+
+cascade_fits directional_shadow_pass::fits_for(const frame_packet& packet) const {
+    if (!has_directional_shadow(packet.shadow))
+        return {};
+    auto light = held_light_;
+    return fit_directional_cascades(with_live_layout(packet.shadow), packet.view, packet.shadow_capture,
+                                    live_light(packet.post), light);
+}
+
+void directional_shadow_pass::prepare(pass_context& context) {
+    const auto& frame = context.frame;
+    const auto settings = with_live_layout(frame.shadow);
+    diagnostics_ = {};
     pending_light_ = held_light_;
-    const auto fits = fit_directional_cascades(settings, frame.view, frame.shadow_capture, live, pending_light_);
+    const auto fits =
+        fit_directional_cascades(settings, frame.view, frame.shadow_capture, live_light(frame.post), pending_light_);
     if (pending_light_) {
         diagnostics_.has_held_light = 1;
         std::ranges::copy(pending_light_->live, diagnostics_.held_light_direction);

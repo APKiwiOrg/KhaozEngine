@@ -141,9 +141,10 @@ P4_MOTION_CASES = {
 }
 SKINNED_FRAME_CASES = {
     "KhaozEngine.Tests.Gpu.NativeSkinnedFrameTests.ASkinnedFrameIsPreparedLikeManagedAndRefusedWithoutATrace"
-    f'(scenario: "{scenario}")'
-    for scenario in ("one skin", "shared mesh", "two materials", "views", "shadow only", "culled", "dissolving",
-                     "cpu skinning", "far origin", "second view")
+    f'(scenario: "{scenario}", kept: {kept})'
+    for scenario, kept in (("one skin", 1), ("shared mesh", 2), ("two materials", 2), ("views", 2), ("shadow only", 1),
+                           ("culled", 1), ("dissolving", 2), ("cpu skinning", 1), ("far origin", 1), ("second view", 1),
+                           ("static light", 1), ("dynamic light", 1), ("past the light budget", 0))
 }
 LATER_VIEW_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererLaterViewTests."
 P4_MOTION_CASES |= {

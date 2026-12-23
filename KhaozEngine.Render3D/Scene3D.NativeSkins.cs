@@ -7,6 +7,8 @@ public sealed partial class Scene3D
     readonly NativeMotionRowTracker _skinnedMotionRows = new();
     NativeSkinStream? _packetSkins;
 
+    internal (int Drawn, int Culled)? PreparedNativeSkins => _nativeRenderer?.PreparedSkins;
+
     void NotePacketMotion(in SkinnedInstanceDraw draw)
     {
         if (!draw.Motion.IsNone && !draw.ShadowOnly && WritesPacket)

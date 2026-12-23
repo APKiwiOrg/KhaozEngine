@@ -92,7 +92,7 @@ struct renderer_refusal_expectation {
 
 void check_packet_refusal(khaoz_renderer_token renderer, const void* packet, uint32_t size,
                           const packet_refusal_expectation& expected) {
-    khaoz_render_prepare_results results{1, 1, 1};
+    khaoz_render_prepare_results results{1, 1, 1, 1, 1};
     khaoz_render_refusal refusal{};
     CHECK(khaoz_render_prepare(renderer, packet, size, &results, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
     CHECK(refusal.reason == expected.reason);
@@ -673,7 +673,9 @@ TEST_SUITE("RenderPacket") {
         static constexpr uint32_t mesh_bones = 4;
         constexpr uint64_t stale = 8;
         const skinned_mesh_lookup meshes{nullptr, [](const void*, uint64_t key) noexcept {
-                                             return key == live ? std::optional{mesh_bones} : std::nullopt;
+                                             return key == live
+                                                        ? std::optional{skinned_mesh_facts{mesh_bones, 0.0F, {}}}
+                                                        : std::nullopt;
                                          }};
         struct bone_case {
             uint64_t key;
@@ -822,7 +824,7 @@ TEST_SUITE("RenderDeviceLoss") {
         REQUIRE(info.legacy.device_lost == 1);
 
         const packet_fixture packet;
-        khaoz_render_prepare_results prepared{1, 1, 1};
+        khaoz_render_prepare_results prepared{1, 1, 1, 1, 1};
         khaoz_render_refusal refusal{};
         CHECK(khaoz_render_prepare(renderer.id, &packet, sizeof(packet), &prepared, &refusal) == KHAOZ_ERROR_FAULTED);
         CHECK(refusal.reason == KHAOZ_RENDER_REASON_DEVICE_UNAVAILABLE);

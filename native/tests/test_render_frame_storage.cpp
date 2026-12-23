@@ -201,7 +201,7 @@ TEST_CASE("FailedPrepareLeavesTheLastSuccessfulFramePublished" * doctest::test_s
         return khaoz_render_prepare(renderer.id, &packet, sizeof(packet), &results, nullptr);
     };
     auto fail_prepare = [&] {
-        khaoz_render_prepare_results results{1, 1, 1};
+        khaoz_render_prepare_results results{1, 1, 1, 1, 1};
         fail_size = allocation;
         fail_mode = mode;
         const auto status = prepare(candidate, results);

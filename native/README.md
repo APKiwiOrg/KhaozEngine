@@ -1031,6 +1031,13 @@ many as its mesh has. The skinning settings (kind 27) say whether the scene defo
 before upload. Prepare refuses a range outside the palette, more than 128 bones and a count that differs from
 the live mesh, and names the row. A stale key skips the draw.
 
+Prepare also decides which skins later passes draw. A skin stays when the camera sees it, or when it casts and
+a cascade or an eligible point light sees its rest sphere, grown by half for poses that leave the rest bounds.
+The near plane of a cascade hides nothing, because casters in front of it are clamped onto it. A static point
+light is eligible while its atlas exists, and dynamic ones, nearest first, while the frame's budget lasts. The
+kept skins take consecutive 256-byte header slots (image kind 36) and a compact copy of their bones. The
+prepare results count the live skins the camera sees and those it culls. Shadow-only skins are in neither count.
+
 Environment settings (kind 6) carry the sky anchors, colors and up to eight directional discs.
 For `BACKGROUND_SKY`, set `ENVIRONMENT_SKY`. For `BACKGROUND_ATMOSPHERE`, set both
 `ENVIRONMENT_SKY` and `ENVIRONMENT_ATMOSPHERE`. Recording reports `FEATURE_UNPORTED` with

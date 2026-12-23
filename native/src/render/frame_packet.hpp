@@ -2,7 +2,6 @@
 
 #include "ambient_occlusion_fallback.hpp"
 #include "frame_packers.hpp"
-#include "skinned_rows.hpp"
 
 #include <optional>
 
@@ -64,13 +63,14 @@ struct frame_packet {
     khaoz_render_skinning_settings skinning{};
 
     void pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_material_lookup lookup = {},
-              const transition_history& previous = {}, const temporal_latch* last = nullptr) const;
+              const transition_history& previous = {}, const temporal_latch* last = nullptr,
+              const skin_scene& skins = {}) const;
 };
 
 class prepared_frame_storage {
   public:
     void prepare(const frame_packet& packet, khaoz_gpu_backend backend, mesh_material_lookup lookup = {},
-                 bool grade_resolved = false);
+                 bool grade_resolved = false, const skin_scene& skins = {});
     void note_recorded() noexcept { note_recorded(live_.temporal.primary.diagnostics, false); }
     // A record can lower the validity and the detail its packet asked for. A repeat, later views and the next
     // frame follow the record.

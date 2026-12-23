@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Gpu;
+using KhaozEngine.Native.Interop;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Tests.Render3D;
@@ -14,30 +15,39 @@ namespace KhaozEngine.Tests.Gpu;
 [Trait("GpuCandidate", "Required")]
 public sealed class NativeSkinnedFrameTests
 {
-    const int Extent = 64;
+    const int Extent = 64, HeaderSlotBytes = 256;
     static readonly Vector3 FarOrigin = new(65536f, 0f, -32768f);
 
     // Two frames without skins, then one with them, then the first scene again.
     [NativeRendererCandidateTheory]
-    [InlineData("one skin")]
-    [InlineData("shared mesh")]
-    [InlineData("two materials")]
-    [InlineData("views")]
-    [InlineData("shadow only")]
-    [InlineData("culled")]
-    [InlineData("dissolving")]
-    [InlineData("cpu skinning")]
-    [InlineData("far origin")]
-    [InlineData("second view")]
-    public void ASkinnedFrameIsPreparedLikeManagedAndRefusedWithoutATrace(string scenario)
+    [InlineData("one skin", 1)]
+    [InlineData("shared mesh", 2)]
+    [InlineData("two materials", 2)]
+    [InlineData("views", 2)]
+    [InlineData("shadow only", 1)]
+    [InlineData("culled", 1)]
+    [InlineData("dissolving", 2)]
+    [InlineData("cpu skinning", 1)]
+    [InlineData("far origin", 1)]
+    [InlineData("second view", 1)]
+    [InlineData("static light", 1)]
+    [InlineData("dynamic light", 1)]
+    [InlineData("past the light budget", 0)]
+    public void ASkinnedFrameIsPreparedLikeManagedAndRefusedWithoutATrace(string scenario, int kept)
     {
         var managed = Run(RendererKind.Managed, scenario);
         var native = Run(RendererKind.Native, scenario);
         Assert.Equal(managed.Digest, native.Digest);
+        Assert.Equal(managed.Counts, native.Counts);
+        Assert.Equal(kept * HeaderSlotBytes, native.Headers.Length);
+        // Managed fills only the slots its camera pass draws from, and none when it deforms on the CPU.
+        if (managed.Counts.Drawn != 0 && scenario != "cpu skinning")
+            Assert.Contains(managed.Uploads, upload => upload.Data.AsSpan().StartsWith(native.Headers));
         Assert.Equal(managed.NextFrame, native.NextFrame);
     }
 
-    sealed record SkinnedFrame(ulong Digest, byte[] NextFrame);
+    sealed record SkinnedFrame(ulong Digest, (int Drawn, int Culled) Counts, byte[] Headers,
+        RecordingGpuCommandList.Upload[] Uploads, byte[] NextFrame);
 
     static SkinnedFrame Run(RendererKind renderer, string scenario)
     {
@@ -49,6 +59,7 @@ public sealed class NativeSkinnedFrameTests
         var shadows = new ShadowSettings { Mode = ShadowMode.ShadowMap, ShadowMapResolution = 256, ShadowCascadeCount = 2 };
         using var scene = new Scene3D(device, target.Outputs, shadows, renderer: renderer);
         if (renderer == RendererKind.Managed) scene.EnableManagedFrameDigestCapture();
+        using var commands = new RecordingGpuCommandList(device.Factory.CreateCommandList()) { CapturePayloads = true };
         var stage = new Stage(scene, scenario);
         bool secondView = scenario == "second view";
 
@@ -60,10 +71,13 @@ public sealed class NativeSkinnedFrameTests
             Record(refused: true);
         }
         ulong digest = Assert.IsType<ulong>(renderer == RendererKind.Native ? scene.LastNativePacketDigest : scene.LastManagedPacketDigest);
+        var counts = scene.PreparedNativeSkins ?? (scene.DrawnSkinnedInstances, scene.CulledSkinnedInstances);
+        byte[] headers = renderer == RendererKind.Native ? Headers() : [];
+        RecordingGpuCommandList.Upload[] uploads = [.. commands.Uploads];
         Draw(skins: false);
         byte[] pixels = GpuReadback.ToRgba(device, texture, Extent, Extent);
         NativeRendererAtmosphereTests.CheckValidation(device);
-        return new(digest, pixels);
+        return new(digest, counts, headers, uploads, pixels);
 
         void Draw(bool skins)
         {
@@ -76,18 +90,27 @@ public sealed class NativeSkinnedFrameTests
 
         void Record(bool refused)
         {
-            using var commands = device.Factory.CreateCommandList();
-            using (GpuRecording.Open(device, commands, nameof(NativeSkinnedFrameTests)))
+            commands.Clear();
+            using (GpuRecording.Open(device, commands.Inner, nameof(NativeSkinnedFrameTests)))
             {
-                if (renderer == RendererKind.Managed || !refused) scene.RenderInternal(commands, Extent, Extent, target);
+                if (renderer == RendererKind.Managed) scene.RenderInternal(commands, Extent, Extent, target);
+                else if (!refused) scene.RenderInternal(commands.Inner, Extent, Extent, target);
                 else
                 {
-                    Assert.False(scene.TryRecordNativeFrame(commands, Extent, Extent, target, out var failure));
+                    Assert.False(scene.TryRecordNativeFrame(commands.Inner, Extent, Extent, target, out var failure));
                     Assert.Equal(NativeRendererFeature.Skinning, failure.ToException().Feature);
                     Assert.Equal(default, failure.RecordResults);
                 }
             }
-            device.Submit(commands);
+            device.Submit(commands.Inner);
+        }
+
+        byte[] Headers()
+        {
+            const khaoz_render_image_kind kind = khaoz_render_image_kind.KHAOZ_RENDER_IMAGE_SKINNED_HEADERS;
+            var bytes = new byte[scene.CopyNativePackedImage(kind, [])];
+            Assert.Equal(bytes.Length, scene.CopyNativePackedImage(kind, bytes));
+            return bytes;
         }
     }
 
@@ -112,6 +135,7 @@ public sealed class NativeSkinnedFrameTests
             scene.Post.RenderScale = RenderScale.MatchViewport;
             scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
             scene.Post.Quality.Shadows.PointShadows.Enabled = true;
+            scene.Post.Quality.Shadows.PointShadows.MaxDynamicLightsPerFrame = 1;
             scene.Post.LightDirection = new Vector3(.4f, -1f, .3f);
             scene.Camera.Frame(_origin, new Vector3(5f, 3f, 5f));
             _box = scene.LoadMesh(MeshPrimitives.Box(.5f));
@@ -167,11 +191,20 @@ public sealed class NativeSkinnedFrameTests
                     _scene.DrawSkinned(eroding, bent);
                     _scene.DrawSkinned(eroding with { DissolveComplement = 1f, InvertShadowDissolve = true }, bent);
                     break;
+                case "static light" or "dynamic light" or "past the light budget":
+                    var mode = _scenario == "static light" ? LightShadowMode.Static : LightShadowMode.Dynamic;
+                    if (_scenario == "past the light budget") Lamp(0f, mode);
+                    Lamp(200f, mode);
+                    _scene.DrawSkinned(one with { Model = World(0f, 0f, 200f) }, bent);
+                    break;
                 default:
                     _scene.DrawSkinned(one, bent);
                     break;
             }
         }
+
+        void Lamp(float z, LightShadowMode mode) =>
+            _scene.AddLight(_origin + new Vector3(0f, 2f, z), Color.White, 5f, 2f, new LightShadow(mode, 2));
 
         Matrix4x4 World(float x, float y, float z) => Matrix4x4.CreateTranslation(_origin + new Vector3(x, y, z));
     }

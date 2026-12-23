@@ -25,6 +25,7 @@ internal sealed class NativeSceneRenderer : IDisposable
     bool _hasRecordedFrame;
 
     internal ulong? LastPacketDigest { get; private set; }
+    internal (int Drawn, int Culled) PreparedSkins { get; private set; }
 
     internal ReadOnlySpan<byte> LastPacket => _writer.Packet;
 
@@ -62,7 +63,9 @@ internal sealed class NativeSceneRenderer : IDisposable
     {
         var packet = _writer.Write(in view, in inputs, instances, visibility, in settings, features, lines, out _,
             lights, in pointClusterView, effects, decals);
-        LastPacketDigest = _renderer.Prepare(packet);
+        var prepared = _renderer.Prepare(packet);
+        LastPacketDigest = prepared.packet_digest;
+        PreparedSkins = ((int)prepared.drawn_skinned_count, (int)prepared.culled_skinned_count);
         _viewport = (inputs.ViewportWidth, inputs.ViewportHeight);
     }
 

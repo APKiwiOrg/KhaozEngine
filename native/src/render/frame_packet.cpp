@@ -172,10 +172,12 @@ PIN_FIELD(environment_settings, atmosphere, 368);
 PIN_FIELD(environment_settings, sample, 492);
 PIN_FIELD(atmosphere_settings, aerial_shadow_samples, 120);
 
-PIN_SIZE(prepare_results, 16);
+PIN_SIZE(prepare_results, 24);
 PIN_FIELD(prepare_results, packet_digest, 0);
 PIN_FIELD(prepare_results, block_count, 8);
 PIN_FIELD(prepare_results, rigid_instance_count, 12);
+PIN_FIELD(prepare_results, drawn_skinned_count, 16);
+PIN_FIELD(prepare_results, culled_skinned_count, 20);
 
 PIN_SIZE(record_results, 40);
 PIN_FIELD(record_results, recorded_pass_count, 0);
@@ -432,7 +434,7 @@ frame_target_key prepared_frame::target_key() const noexcept {
 }
 
 void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_material_lookup lookup,
-                        const transition_history& previous, const temporal_latch* last) const {
+                        const transition_history& previous, const temporal_latch* last, const skin_scene& scene) const {
     const auto line_count = lines.size() / sizeof(khaoz_render_line_vertex);
     frame.images.rigid.reserve(results.rigid_instance_count);
     frame.images.display_lines.reserve(line_count);
@@ -468,6 +470,9 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_m
                             shadow.effective_mode == KHAOZ_RENDER_SHADOW_MAP ||
                                 !frame.images.point_lights.requests.empty(),
                             frame.temporal.active());
+    frame.images.skins.pack(*this, frame.images.point_lights.requests, scene);
+    frame.results.drawn_skinned_count = frame.images.skins.drawn_count;
+    frame.results.culled_skinned_count = frame.images.skins.culled_count;
     frame.images.display_lines.resize(line_count);
     if (!lines.empty())
         std::memcpy(frame.images.display_lines.data(), lines.data(), lines.size());
@@ -493,9 +498,9 @@ void prepared_frame_storage::note_recorded(const khaoz_render_temporal_diagnosti
 }
 
 void prepared_frame_storage::prepare(const frame_packet& packet, khaoz_gpu_backend backend, mesh_material_lookup lookup,
-                                     bool grade_resolved) {
+                                     bool grade_resolved, const skin_scene& skins) {
     const auto* last = last_ ? &*last_ : nullptr;
-    packet.pack(staging_, backend, lookup, previous_, last);
+    packet.pack(staging_, backend, lookup, previous_, last, skins);
     staging_.without_ambient_occlusion.prepare(packet, staging_, submissions_, last);
     if (!grade_resolved)
         staging_.images.tone[3] = 0.0F;

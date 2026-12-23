@@ -2043,6 +2043,7 @@ internal enum khaoz_render_image_kind
     KHAOZ_RENDER_IMAGE_TEMPORAL_RESOLVE = 33,
     KHAOZ_RENDER_IMAGE_TEMPORAL_DEPTH_STORE = 34,
     KHAOZ_RENDER_IMAGE_SHARPEN = 35,
+    KHAOZ_RENDER_IMAGE_SKINNED_HEADERS = 36,
 }
 
 internal enum khaoz_render_diagnostic_kind
@@ -2106,6 +2107,12 @@ internal partial struct khaoz_render_prepare_results
 
     [NativeTypeName("uint32_t")]
     public uint rigid_instance_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint drawn_skinned_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint culled_skinned_count;
 }
 
 internal partial struct khaoz_render_grade_failure

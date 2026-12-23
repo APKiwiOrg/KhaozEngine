@@ -7,16 +7,6 @@
 namespace khaoz::render {
 namespace {
 
-bool request_less(const point_shadow_request& a, const point_shadow_request& b) noexcept {
-    if (a.is_static() != b.is_static())
-        return a.is_static();
-    if (!a.is_static()) {
-        if (const int distance = compare_shadow_distance(a.distance_squared, b.distance_squared); distance != 0)
-            return distance < 0;
-    }
-    return std::tie(a.key, a.source->index) < std::tie(b.key, b.source->index);
-}
-
 bool transient_less(const point_shadow_request& a, const point_shadow_request& b) noexcept {
     if (const int distance = compare_shadow_distance(a.distance_squared, b.distance_squared); distance != 0)
         return distance < 0;
@@ -49,7 +39,7 @@ void point_shadow_schedule::prepare(const point_shadow_history& current, const k
     if (history_.slots.size() == 0)
         return;
 
-    std::ranges::sort(requests_, request_less);
+    std::ranges::sort(requests_, point_request_less);
     work_.assign(requests_.size(), point_base_work::none);
     selected_.assign(requests_.size(), 0);
     base_.clear();

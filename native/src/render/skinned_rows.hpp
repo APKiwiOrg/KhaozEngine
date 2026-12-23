@@ -1,6 +1,7 @@
 #pragma once
 
 #include "khaoz/khaoz_render.h"
+#include "mesh_bounds.hpp"
 
 #include <cstddef>
 #include <optional>
@@ -8,13 +9,19 @@
 
 namespace khaoz::render {
 
-// Resolves a packet key to its mesh's bone count, or to nothing when the key is stale.
+struct skinned_mesh_facts {
+    uint32_t bone_count;
+    float alpha_cutoff;
+    mesh_shadow_bounds bounds;
+};
+
+// Resolves a packet key to its mesh, or to nothing when the key is stale.
 struct skinned_mesh_lookup {
     const void* context{};
-    std::optional<uint32_t> (*bones)(const void*, uint64_t key) noexcept {};
+    std::optional<skinned_mesh_facts> (*resolve)(const void*, uint64_t key) noexcept {};
 
-    [[nodiscard]] std::optional<uint32_t> operator()(uint64_t key) const noexcept {
-        return bones == nullptr ? std::nullopt : bones(context, key);
+    [[nodiscard]] std::optional<skinned_mesh_facts> operator()(uint64_t key) const noexcept {
+        return resolve == nullptr ? std::nullopt : resolve(context, key);
     }
 };
 

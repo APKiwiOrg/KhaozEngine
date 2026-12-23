@@ -1,6 +1,7 @@
 #pragma once
 
 #include "khaoz/khaoz_assets.h"
+#include "mesh_bounds.hpp"
 #include "rigid_material_image.hpp"
 #include "rigid_resources.hpp"
 #include "skinned_material_sets.hpp"
@@ -9,11 +10,6 @@
 #include <optional>
 
 namespace khaoz::render {
-
-struct mesh_shadow_bounds {
-    std::array<float, 3> center;
-    float radius;
-};
 
 struct mesh_view {
     gfx::buffer_handle vertices;

@@ -248,7 +248,9 @@ public sealed partial class NativeLoaderTests
             CheckNativeLayout<khaoz_render_prepare_results>(native, ref member,
                 [nameof(khaoz_render_prepare_results.packet_digest),
                  nameof(khaoz_render_prepare_results.block_count),
-                 nameof(khaoz_render_prepare_results.rigid_instance_count)]);
+                 nameof(khaoz_render_prepare_results.rigid_instance_count),
+                 nameof(khaoz_render_prepare_results.drawn_skinned_count),
+                 nameof(khaoz_render_prepare_results.culled_skinned_count)]);
             CheckNativeLayout<khaoz_render_record_results>(native, ref member,
                 [nameof(khaoz_render_record_results.recorded_pass_count),
                  nameof(khaoz_render_record_results.recorded_draw_count),

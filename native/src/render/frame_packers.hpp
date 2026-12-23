@@ -9,6 +9,7 @@
 #include "rigid_material_image.hpp"
 #include "screen_effect_images.hpp"
 #include "shadow_cast_kind.hpp"
+#include "skinned_packer.hpp"
 #include "temporal_resolve_images.hpp"
 #include "temporal_state.hpp"
 
@@ -86,6 +87,7 @@ struct packed_frame_images {
     std::array<float, 384> model{};
     point_light_images point_lights;
     packed_rigid_instances rigid;
+    packed_skins skins;
     motion_images motion;
     bool has_motion{};
     temporal_resolve_images temporal_resolve;

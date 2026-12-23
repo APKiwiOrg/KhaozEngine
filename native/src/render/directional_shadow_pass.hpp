@@ -25,6 +25,8 @@ class directional_shadow_pass final : public recording_pass {
     void publish() noexcept override;
     void abandon() noexcept override;
     void configure(renderer_state& renderer, const khaoz_render_shadow_layout& layout);
+    // The cascades the next record of this packet fits, without moving the held light.
+    [[nodiscard]] cascade_fits fits_for(const frame_packet& packet) const;
 
     [[nodiscard]] const cascade_receiver_tail& receivers() const noexcept { return receivers_; }
 
@@ -40,6 +42,7 @@ class directional_shadow_pass final : public recording_pass {
         gfx::owned_handle<gfx::object_kind::framebuffer> framebuffer;
     };
 
+    [[nodiscard]] khaoz_render_shadow_settings with_live_layout(khaoz_render_shadow_settings settings) const noexcept;
     void prepare_depth(pass_context& context, const cascade_fits& fits, const khaoz_render_shadow_settings& settings);
     void prepare_routes(pass_context& context, uint32_t cascade_count);
     void draw_cascade(pass_context& context, uint32_t cascade);

@@ -111,4 +111,12 @@ const point_shadow_atlas* frame_recording::point_atlas(bool transient) const noe
     return calls_.point_shadows != nullptr ? calls_.point_shadows->atlas(transient) : nullptr;
 }
 
+skin_scene frame_recording::scene_for(const frame_packet& packet, skinned_mesh_lookup meshes) const {
+    if (packet.skins.empty())
+        return {};
+    return {.meshes = meshes,
+            .cascades = calls_.shadows != nullptr ? calls_.shadows->fits_for(packet) : cascade_fits{},
+            .point_atlas = point_atlas(false) != nullptr};
+}
+
 } // namespace khaoz::render

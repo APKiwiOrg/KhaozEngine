@@ -23,9 +23,9 @@ std::optional<skinned_row_failure> check_skinned_rows(std::span<const std::byte>
         if (row.bone_count > KHAOZ_RENDER_MAX_SKIN_BONES)
             return skinned_row_failure{KHAOZ_RENDER_REASON_SKIN_BONE_COUNT, index, KHAOZ_RENDER_MAX_SKIN_BONES,
                                        row.bone_count};
-        const auto mesh_bones = meshes(row.mesh_key);
-        if (mesh_bones && *mesh_bones != row.bone_count)
-            return skinned_row_failure{KHAOZ_RENDER_REASON_SKIN_BONE_COUNT, index, *mesh_bones, row.bone_count};
+        const auto mesh = meshes(row.mesh_key);
+        if (mesh && mesh->bone_count != row.bone_count)
+            return skinned_row_failure{KHAOZ_RENDER_REASON_SKIN_BONE_COUNT, index, mesh->bone_count, row.bone_count};
         const auto end = uint64_t{row.first_bone} + row.bone_count;
         if (end > palette)
             return skinned_row_failure{KHAOZ_RENDER_REASON_SKIN_BONE_RANGE, index, palette, end};

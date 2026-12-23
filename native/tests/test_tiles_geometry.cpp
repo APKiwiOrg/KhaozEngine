@@ -22,27 +22,11 @@
 namespace khaoz::worlddata::tiles::trace {
 namespace {
 
-std::optional<std::string_view> parameter_of(mesh_fault fault) {
-    switch (fault) {
-    case mesh_fault::none:
-        break;
-    case mesh_fault::position_not_finite:
-        return "positions";
-    case mesh_fault::partial_triangle:
-    case mesh_fault::no_triangles:
-    case mesh_fault::index_out_of_range:
-        return "indices";
-    }
-    return std::nullopt;
-}
-
 void add_mesh(manifest_frame& rows, const mesh_result& result) {
     const auto& [mesh, fault, element] = result;
     REQUIRE(mesh.has_value() == (fault == mesh_fault::none));
-    const bool single_element = fault == mesh_fault::position_not_finite || fault == mesh_fault::index_out_of_range;
     rows.present_row(1, mesh.has_value());
-    rows.text(2, parameter_of(fault));
-    rows.number(3, field_type::u32, single_element ? std::optional(static_cast<std::uint32_t>(element)) : std::nullopt);
+    add_mesh_fault(rows, 2, fault, element);
     if (!mesh)
         return;
     add_vector(rows, 4, mesh->lowest());

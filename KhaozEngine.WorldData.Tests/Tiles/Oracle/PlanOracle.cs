@@ -28,7 +28,7 @@ internal static class PlanOracle
     /// <summary>Rules are null without settings.</summary>
     internal readonly record struct Scene(string? Waiver, Rule[]? Rules, Kind[] Kinds, Area[] Regions);
 
-    private readonly record struct Placed(long Id, int Piece);
+    internal readonly record struct Placed(long Id, int Piece);
 
     internal static TileCommand[] Cases()
     {
@@ -122,7 +122,7 @@ internal static class PlanOracle
         return scenes;
     }
 
-    private static string? ReadText(in TileCommand input, ref int at)
+    internal static string? ReadText(in TileCommand input, ref int at)
     {
         int length = Next(input, ref at);
         if (length == NoText) return null;
@@ -131,7 +131,7 @@ internal static class PlanOracle
         return new string(units);
     }
 
-    private static string[]? ReadTags(in TileCommand input, ref int at)
+    internal static string[]? ReadTags(in TileCommand input, ref int at)
     {
         int length = Next(input, ref at);
         if (length == NoList) return null;
@@ -213,7 +213,7 @@ internal static class PlanOracle
         return rows.ToArray();
     }
 
-    private static Placed[] PlacedObjects(Scene scene, Kind[] pieces, ref int found)
+    internal static Placed[] PlacedObjects(Scene scene, Kind[] pieces, ref int found)
     {
         int slots = 0;
         for (int i = 0; i < scene.Regions.Length; i++) slots += scene.Regions[i].Slots.Length;
@@ -263,7 +263,7 @@ internal static class PlanOracle
         for (int i = 0; i < listed.Length; i++) rows.Add(listed[i]);
     }
 
-    private static int[] Ordered(Kind[] pieces, int found, bool[] needsSamples, bool[] needsSolid)
+    internal static int[] Ordered(Kind[] pieces, int found, bool[] needsSamples, bool[] needsSolid)
     {
         int count = 0;
         for (int i = 0; i < found; i++)
@@ -280,14 +280,14 @@ internal static class PlanOracle
         return order;
     }
 
-    private static bool AnyKind(Kind[] kinds, string[] tags)
+    internal static bool AnyKind(Kind[] kinds, string[] tags)
     {
         for (int i = 0; i < kinds.Length; i++)
             if (HasAnyTag(kinds[i].Tags, tags)) return true;
         return false;
     }
 
-    private static bool HasAnyTag(string?[]? tags, string[] wanted)
+    internal static bool HasAnyTag(string?[]? tags, string[] wanted)
     {
         if (tags is null) return false;
         for (int i = 0; i < wanted.Length; i++)
@@ -304,7 +304,7 @@ internal static class PlanOracle
 
     private static TileRow Count(uint id, int value) => new(id, TileFieldType.U32, (uint)value);
 
-    private static uint[] Text(string? text)
+    internal static uint[] Text(string? text)
     {
         if (text is null) return [Word(NoText)];
         var words = new uint[text.Length + 1];
@@ -313,7 +313,7 @@ internal static class PlanOracle
         return words;
     }
 
-    private static uint[] Tags(string?[]? tags)
+    internal static uint[] Tags(string?[]? tags)
     {
         if (tags is null) return [Word(NoList)];
         var words = new uint[tags.Length][];

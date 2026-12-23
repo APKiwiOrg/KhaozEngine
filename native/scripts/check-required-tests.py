@@ -80,6 +80,7 @@ TILE_LANDED = (
     (22100, 22108),
     (22200, 22207),
     (22300, 22310),
+    (22400, 22413),
 )
 TILE_COMPANIONS = {
     "managed": {
@@ -200,6 +201,7 @@ TILE_COMPANIONS = {
         "solid": "TilesSolid",
         "probe": "TilesProbe",
         "plan": "TilesPlan",
+        "clearanceRules": "TilesClearanceRules",
     },
 }
 TILE_REPLAY_INPUTS = ("nativeInput", "liveCanonical", "liveInput")

@@ -17,7 +17,7 @@ internal static class ProbeOracle
     // The depth that the first pair of step 22203 finds.
     private const uint BothTurnedDepth = 0x3eca3d70;
 
-    private readonly record struct Penetration(float Depth, Vector3 WorldPoint);
+    internal readonly record struct Penetration(float Depth, Vector3 WorldPoint);
 
     internal static TileCommand[] Cases()
     {
@@ -131,7 +131,7 @@ internal static class ProbeOracle
         }
     }
 
-    private static bool TryDeepest(Vector3[] points, Matrix4x4 subjectToWorld, SolidOracle.Grid obstacle, Matrix4x4 obstacleToWorld,
+    internal static bool TryDeepest(Vector3[] points, Matrix4x4 subjectToWorld, SolidOracle.Grid obstacle, Matrix4x4 obstacleToWorld,
         float tolerance, out Penetration? deepest)
     {
         deepest = null;
@@ -153,7 +153,7 @@ internal static class ProbeOracle
         return true;
     }
 
-    private static void PlanarBounds(Vector3 localMin, Vector3 localMax, Matrix4x4 toWorld, out Vector2 min, out Vector2 max)
+    internal static void PlanarBounds(Vector3 localMin, Vector3 localMax, Matrix4x4 toWorld, out Vector2 min, out Vector2 max)
     {
         min = new Vector2(float.PositiveInfinity);
         max = new Vector2(float.NegativeInfinity);

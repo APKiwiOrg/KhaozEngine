@@ -10,6 +10,7 @@
 #include "tiles_map_fixture.hpp"
 #include "tiles_outcome_rows.hpp"
 #include "tiles_product_fixture.hpp"
+#include "tiles_rule_fixture.hpp"
 #include "tiles_trace_rows.hpp"
 #include "tiles_world_replay.hpp"
 #include "worlddata/tiles/clearance_solid.hpp"
@@ -33,32 +34,6 @@
 
 namespace khaoz::worlddata::tiles::trace {
 namespace {
-
-/// Counted units, or -1 for null. A text goes to the patch as raw units unless it is ASCII.
-nullable_manifest_text read_text(row_reader& input) {
-    const auto length = integer(input);
-    if (length < 0)
-        return std::nullopt;
-    std::u16string units;
-    for (std::int32_t i = 0; i < length; ++i)
-        units.push_back(static_cast<char16_t>(input.word()));
-    if (std::ranges::any_of(units, [](char16_t unit) { return unit >= 0x80; }))
-        return units;
-    std::string text;
-    for (const char16_t unit : units)
-        text.push_back(static_cast<char>(unit));
-    return text;
-}
-
-std::optional<manifest_text_rows> read_tags(row_reader& input) {
-    const auto length = integer(input);
-    if (length < 0)
-        return std::nullopt;
-    manifest_text_rows tags;
-    for (std::int32_t i = 0; i < length; ++i)
-        tags.push_back(read_text(input));
-    return tags;
-}
 
 void read_settings(row_reader& input, manifest& header) {
     if (input.word() == 0)
@@ -110,13 +85,6 @@ test::product_input read_plan_world(row_reader& input) {
 
 void add_number(manifest_frame& rows, std::uint32_t id, std::size_t value) {
     rows.number(id, field_type::u32, std::optional(static_cast<std::uint32_t>(value)));
-}
-
-std::string little_endian(std::u16string_view units) {
-    std::string bytes;
-    for (const char16_t unit : units)
-        write_little(bytes, static_cast<std::uint16_t>(unit));
-    return bytes;
 }
 
 void add_plan(manifest_frame& rows, const clearance_plan& plan) {
@@ -176,49 +144,17 @@ using namespace khaoz::worlddata::tiles;
 namespace test = khaoz::test;
 using test::absent;
 using test::all_zero;
+using test::archetype_with;
+using test::listing;
+using test::object_named;
 using test::place_in;
+using test::rule_between;
+using test::ruled;
+using test::tag_list;
+using test::utf8;
 
 constexpr region_coord home{0, 0}, east{2, 0};
 constexpr std::uint8_t both_products = samples_product | solid_product;
-
-using tag_list = std::vector<nullable_manifest_text>;
-
-manifest_text utf8(std::string_view value) { return std::string(value); }
-
-/// Its key is its id.
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): Keeps the id before the mesh, as in the catalog.
-catalog_archetype archetype_with(std::string_view id, std::string_view mesh, tag_list tags) {
-    catalog_archetype row;
-    row.key = utf8(id);
-    row.id = utf8(id);
-    row.source_name = utf8("plan");
-    row.mesh_ref = utf8(mesh);
-    row.tags = std::move(tags);
-    return row;
-}
-
-clearance_rule rule_between(std::string_view name, tag_list subjects, tag_list obstacles) {
-    return {utf8(name), std::move(subjects), std::move(obstacles), 0.0F};
-}
-
-region_object object_named(std::string_view key) { return test::stored_object(utf8(key), {1, 1, 0}); }
-
-region_block listing(region_coord coord, std::vector<std::optional<region_object>> objects) {
-    auto body = test::empty_region(coord);
-    body.objects = std::move(objects);
-    return body;
-}
-
-test::product_input ruled(std::vector<region_block> residents, std::vector<catalog_archetype> archetypes,
-                          std::vector<std::optional<clearance_rule>> rules, nullable_manifest_text waiver = {}) {
-    auto input = test::catalog_world(std::move(residents), std::move(archetypes));
-    input.header.clearance_action = block_action::replace;
-    auto& settings = input.header.clearance.emplace();
-    settings.mesh_root = utf8("meshes");
-    settings.waiver_tag = std::move(waiver);
-    settings.rules = std::move(rules);
-    return input;
-}
 
 /// A subject "a" and an obstacle "c" that share the mesh "k" unless "a" gets another one, and an obstacle "b" with the
 /// mesh "m" between them.

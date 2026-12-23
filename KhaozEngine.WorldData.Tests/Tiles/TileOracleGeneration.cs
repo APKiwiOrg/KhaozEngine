@@ -139,6 +139,7 @@ public sealed class TileOracleGeneration
             solidOracle = TileOracleProvenance.Solid,
             probeOracle = TileOracleProvenance.Probe,
             planOracle = TileOracleProvenance.Plan,
+            clearanceRulesOracle = TileOracleProvenance.ClearanceRules,
             publicationContract = TileOracleProvenance.PublicationContract,
             originalReadback = new
             {
@@ -265,6 +266,7 @@ public sealed class TileOracleGeneration
                     solid = "TilesSolid",
                     probe = "TilesProbe",
                     plan = "TilesPlan",
+                    clearanceRules = "TilesClearanceRules",
                 },
             },
             residencyCanonical = new[] { ResidencyOracle.Canonical(1), ResidencyOracle.Canonical(9) },

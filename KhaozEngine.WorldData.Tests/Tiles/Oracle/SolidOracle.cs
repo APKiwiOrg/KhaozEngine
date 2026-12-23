@@ -74,16 +74,10 @@ internal static class SolidOracle
             return;
         }
 
-        double countX = AxisCells(mesh.Max.X - mesh.Min.X, cellSize);
-        double countZ = AxisCells(mesh.Max.Z - mesh.Min.Z, cellSize);
-        double total = countX * countZ;
-        if (total > MaxCells)
-        {
-            AddOutcome(rows, null, total >= long.MaxValue ? long.MaxValue : (long)total);
-            return;
-        }
+        long? refused = RefusedCells(mesh, cellSize);
+        AddOutcome(rows, null, refused);
+        if (refused.HasValue) return;
 
-        AddOutcome(rows, null, null);
         Grid grid = Build(mesh, cellSize);
         for (int i = 0; i < points.Length; i++) rows.Add(TileRow.Float(10, DepthAt(grid, points[i])));
     }
@@ -93,6 +87,16 @@ internal static class SolidOracle
         rows.Add(new(7, TileFieldType.Bool, parameter is null && !cells.HasValue ? 1u : 0u));
         rows.Add(TileRow.String(8, TileFieldType.Utf8, parameter));
         rows.Add(new(9, TileFieldType.I64, (ulong)cells.GetValueOrDefault(), Present: cells.HasValue));
+    }
+
+    /// <summary>The cells of a solid past the budget, or null for one that fits.</summary>
+    internal static long? RefusedCells(Mesh mesh, float cellSize)
+    {
+        double countX = AxisCells(mesh.Max.X - mesh.Min.X, cellSize);
+        double countZ = AxisCells(mesh.Max.Z - mesh.Min.Z, cellSize);
+        double total = countX * countZ;
+        if (total > MaxCells) return total >= long.MaxValue ? long.MaxValue : (long)total;
+        return null;
     }
 
     /// <summary>The caller answers for the cell size and the budget.</summary>

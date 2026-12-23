@@ -3,6 +3,7 @@
 #include "tiles_manifest_frame.hpp"
 #include "tiles_trace_rows.hpp"
 #include "worlddata/tiles/clearance_geometry.hpp"
+#include "worlddata/tiles/clearance_probe.hpp"
 
 #include <array>
 #include <bit>
@@ -58,6 +59,17 @@ inline std::vector<point_bits> bits(std::span<const worlddata::tiles::vec3> poin
 
 namespace khaoz::worlddata::tiles::trace {
 
+/// Every form of the arithmetic that a .NET runtime can take.
+struct named_math {
+    std::string_view name;
+    runtime_math math;
+};
+
+inline constexpr std::array<named_math, 4> every_math{{{"cofactor", {false, false}},
+                                                       {"fusedCofactor", {true, false}},
+                                                       {"sse", {false, true}},
+                                                       {"fusedSse", {true, true}}}};
+
 inline vec3 read_vector(row_reader& input) {
     const auto x = single(input), y = single(input);
     return {x, y, single(input)};
@@ -94,6 +106,28 @@ inline void add_samples(manifest_frame& rows, const samples_result& result) {
     add_count(rows, 3, samples->points.size());
     for (const auto& point : samples->points)
         add_vector(rows, 4, point);
+}
+
+inline std::optional<std::string_view> parameter_of(mesh_fault fault) {
+    switch (fault) {
+    case mesh_fault::none:
+        break;
+    case mesh_fault::position_not_finite:
+        return "positions";
+    case mesh_fault::partial_triangle:
+    case mesh_fault::no_triangles:
+    case mesh_fault::index_out_of_range:
+        return "indices";
+    }
+    return std::nullopt;
+}
+
+/// The parameter that the managed exception names, then the element unless the number of indices is at fault.
+inline void add_mesh_fault(manifest_frame& rows, std::uint32_t first, mesh_fault fault, std::size_t element) {
+    const bool single_element = fault == mesh_fault::position_not_finite || fault == mesh_fault::index_out_of_range;
+    rows.text(first, parameter_of(fault));
+    rows.number(first + 1, field_type::u32,
+                single_element ? std::optional(static_cast<std::uint32_t>(element)) : std::nullopt);
 }
 
 } // namespace khaoz::worlddata::tiles::trace

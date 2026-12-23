@@ -7,11 +7,13 @@
 #include "tiles_trace_rows.hpp"
 #include "worlddata/store/version.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace khaoz::worlddata::tiles::trace {
@@ -84,6 +86,39 @@ inline nullable_manifest_text read_key(row_reader& input) {
     if (key < 0x80)
         return std::string(1, static_cast<char>(key));
     return std::u16string(1, static_cast<char16_t>(key));
+}
+
+/// Counted units, or -1 for null. A text goes to the patch as raw units unless it is ASCII.
+inline nullable_manifest_text read_text(row_reader& input) {
+    const auto length = integer(input);
+    if (length < 0)
+        return std::nullopt;
+    std::u16string units;
+    for (std::int32_t i = 0; i < length; ++i)
+        units.push_back(static_cast<char16_t>(input.word()));
+    if (std::ranges::any_of(units, [](char16_t unit) { return unit >= 0x80; }))
+        return units;
+    std::string text;
+    for (const char16_t unit : units)
+        text.push_back(static_cast<char>(unit));
+    return text;
+}
+
+inline std::optional<manifest_text_rows> read_tags(row_reader& input) {
+    const auto length = integer(input);
+    if (length < 0)
+        return std::nullopt;
+    manifest_text_rows tags;
+    for (std::int32_t i = 0; i < length; ++i)
+        tags.push_back(read_text(input));
+    return tags;
+}
+
+inline std::string little_endian(std::u16string_view units) {
+    std::string bytes;
+    for (const char16_t unit : units)
+        write_little(bytes, static_cast<std::uint16_t>(unit));
+    return bytes;
 }
 
 } // namespace khaoz::worlddata::tiles::trace

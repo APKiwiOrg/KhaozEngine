@@ -423,6 +423,30 @@ internal static class TileOracleAllowedCalls
         "System.Runtime:System.String::CompareOrdinal(System.String,System.String)->System.Int32",
     };
 
+    private static readonly HashSet<string> ClearanceRulesCalls = new(StringComparer.Ordinal)
+    {
+        "System.Runtime:System.Int64::CompareTo(System.Int64)->System.Int32",
+        "System.Runtime:System.Math::Clamp(System.Double,System.Double,System.Double)->System.Double",
+        "System.Runtime:System.String::op_Inequality(System.String,System.String)->System.Boolean",
+        "System.Runtime:System.Nullable`1::GetValueOrDefault()->System.Int64",
+        "System.Runtime:System.Nullable`1::GetValueOrDefault()->KhaozEngine.Tests.WorldData.Tiles.Oracle.ProbeOracle+Penetration",
+        "System.Runtime:System.ValueTuple`2::.ctor(System.Int64,System.Int64)->System.Void",
+        "System.Runtime:System.Comparison`1::.ctor(System.Object,System.IntPtr)->System.Void",
+        "System.Numerics.Vectors:System.Numerics.Vector2::get_Item(System.Int32)->System.Single",
+        "System.Collections:System.Collections.Generic.List`1::Add(System.Int32)->System.Void",
+        "System.Collections:System.Collections.Generic.List`1::Clear()->System.Void",
+        "System.Collections:System.Collections.Generic.List`1::Sort()->System.Void",
+        "System.Collections:System.Collections.Generic.List`1::Sort(System.Comparison`1[System.Int32])->System.Void",
+        "System.Collections:System.Collections.Generic.List`1::get_Count()->System.Int32",
+        "System.Collections:System.Collections.Generic.List`1::get_Item(System.Int32)->System.Int32",
+        "System.Collections:System.Collections.Generic.List`1::ToArray()->System.Int32[]",
+        "System.Collections:System.Collections.Generic.List`1::Add(KhaozEngine.Tests.WorldData.Tiles.Oracle.ClearanceRulesOracle+Listed)->System.Void",
+        "System.Collections:System.Collections.Generic.List`1::ToArray()->KhaozEngine.Tests.WorldData.Tiles.Oracle.ClearanceRulesOracle+Listed[]",
+        "System.Collections:System.Collections.Generic.Dictionary`2::.ctor()->System.Void",
+        "System.Collections:System.Collections.Generic.Dictionary`2::Add(System.ValueTuple`2[System.Int64,System.Int64],System.Collections.Generic.List`1[System.Int32])->System.Void",
+        "System.Collections:System.Collections.Generic.Dictionary`2::TryGetValue(System.ValueTuple`2[System.Int64,System.Int64],System.Collections.Generic.List`1[System.Int32]&)->System.Boolean",
+    };
+
     private static readonly HashSet<string> RegionCalls = new(StringComparer.Ordinal)
     {
         "System.Runtime:System.ReadOnlySpan`1::.ctor(System.Byte[],System.Int32,System.Int32)->System.Void",
@@ -566,5 +590,6 @@ internal static class TileOracleAllowedCalls
         [typeof(SolidOracle).FullName!] = Plain(SolidCalls, SharedDtoCalls),
         [typeof(ProbeOracle).FullName!] = Plain(ProbeCalls, SharedDtoCalls),
         [typeof(PlanOracle).FullName!] = Plain(PlanCalls, SharedDtoCalls),
+        [typeof(ClearanceRulesOracle).FullName!] = Plain(ClearanceRulesCalls, SharedDtoCalls),
     };
 }

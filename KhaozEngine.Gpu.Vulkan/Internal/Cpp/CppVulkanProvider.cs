@@ -28,9 +28,7 @@ internal sealed unsafe class CppVulkanProvider(Func<GpuWindowHandle, nint>? reso
         }
         catch (Exception error)
         {
-            string reason = (error as VulkanBackendCreationUnsupportedException)?.MissingRequirement
-                ?? (error.InnerException ?? error).Message;
-            LogSink.Info(VulkanBackendProvider.UnavailableDescription(reason));
+            LogSink.Info(VulkanBackendProvider.UnavailableDescription(CppVulkanStartup.UnsupportedReason(error)));
             return false;
         }
     }
@@ -225,7 +223,7 @@ internal sealed unsafe class CppVulkanProvider(Func<GpuWindowHandle, nint>? reso
                 throw new VulkanBackendCreationUnsupportedException(VulkanBackendCreationRefusal.MachineUnsupported,
                     CppGpuCall.Message(operation))
                 {
-                    MissingRequirement = "A compatible Vulkan driver",
+                    MissingRequirement = CppVulkanStartup.MissingDriver,
                     Probe = "GpuBackendSelector.IsBackendSupported",
                 };
             case KHAOZ_GPU_REASON_NO_DEVICES:

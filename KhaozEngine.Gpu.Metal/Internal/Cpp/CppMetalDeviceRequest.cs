@@ -18,8 +18,7 @@ internal static class CppMetalDeviceRequest
         IReadOnlyList<MetalDeviceCandidate> devices, ulong systemDefault)
     {
         int chosen = MetalDeviceSelection.Choose(in request, devices, out string? warning);
-        if (warning is not null || chosen == MetalDeviceSelection.NoDevice
-            || devices[chosen].RegistryId == systemDefault) return warning;
+        if (chosen == MetalDeviceSelection.NoDevice || devices[chosen].RegistryId == systemDefault) return warning;
 
         int opened = 0;
         while (opened < devices.Count && devices[opened].RegistryId != systemDefault) opened++;

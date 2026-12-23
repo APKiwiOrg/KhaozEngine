@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Runtime.InteropServices;
 using Silk.NET.Vulkan;
 
@@ -55,7 +56,7 @@ internal static unsafe class CppValidationLayer
         if (Environment.GetEnvironmentVariable(LoaderOverride) is { } path)
             return NativeLibrary.TryLoad(path, out loader);
         if (OperatingSystem.IsWindows())
-            return NativeLibrary.TryLoad("vulkan-1.dll", typeof(CppValidationLayer).Assembly, DllImportSearchPath.System32, out loader);
+            return NativeLibrary.TryLoad(Path.Combine(Environment.SystemDirectory, "vulkan-1.dll"), out loader);
         foreach (string name in OperatingSystem.IsMacOS() ? MacLoaders : LinuxLoaders)
             if (NativeLibrary.TryLoad(name, out loader)) return true;
         loader = 0;

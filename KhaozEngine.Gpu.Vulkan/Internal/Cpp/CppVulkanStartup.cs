@@ -6,6 +6,17 @@ namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 /// <summary>Reads and reports the settings of one C++ Vulkan device, as the managed backend does.</summary>
 internal static class CppVulkanStartup
 {
+    internal const string MissingDriver = "A compatible Vulkan driver";
+
+    /// <summary>The sentence that says why the support probe answered no.</summary>
+    internal static string UnsupportedReason(Exception error)
+        => (error as VulkanBackendCreationUnsupportedException)?.MissingRequirement switch
+        {
+            MissingDriver => VulkanSupportProbe.NoDriverInstalled,
+            { } requirement => requirement,
+            null => (error.InnerException ?? error).Message,
+        };
+
     /// <summary>Reads the environment of an ordinary device and warns about every setting the backend cannot use.</summary>
     internal static (VulkanValidationMode Validation, int FramesInFlight, GpuPipelineDiagnosticRequest? Diagnostics)
         ReadEnvironment(bool windowed, ILogger log)
@@ -13,7 +24,7 @@ internal static class CppVulkanStartup
         var validation = VulkanValidation.FromEnvironment(out string? unrecognized);
         if (unrecognized is not null) log.Warn(VulkanValidation.UnrecognizedWarning(unrecognized));
         int framesInFlight = VulkanFramesInFlight.FromEnvironment(out unrecognized);
-        if (unrecognized is not null) log.Warn(VulkanFramesInFlight.UnrecognizedWarning(unrecognized));
+        if (unrecognized is not null) log.Warn(VulkanFramesInFlight.UnrecognizedWarning(unrecognized, poolsPerFrame: false));
         if (windowed) ReportAcquire(log);
         bool statistics = Environment.GetEnvironmentVariable(VulkanPipelineDiagnostics.EnvVarName) == "1";
         return (validation, framesInFlight, statistics ? new(CompilerMetadata: true, RuntimeInvocations: false) : null);
@@ -46,8 +57,8 @@ internal static class CppVulkanStartup
             device = open(false);
         }
 
-        log.Info(VulkanFramesInFlight.ActiveDescription(framesInFlight));
-        if (armed) log.Info(VulkanValidation.ActiveDescription(validation));
+        log.Info(VulkanFramesInFlight.ActiveDescription(framesInFlight, poolsPerFrame: false));
+        if (armed) log.Info(VulkanValidation.ActiveDescription(validation, namesObjects: false));
         return device;
     }
 }

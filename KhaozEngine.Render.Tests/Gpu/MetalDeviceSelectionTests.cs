@@ -235,13 +235,15 @@ namespace KhaozEngine.Tests.Gpu
         [InlineData("0", true)]
         [InlineData("Radeon", true)]
         [InlineData("99", true)]
+        [InlineData("GeForce", true)]
         public void TheCppBackendWarnsUnlessTheRequestLandsOnTheSystemDefault(string value, bool warns)
         {
             MetalDeviceCandidate[] devices =
                 [Eligible("Radeon Pro", registryId: 5), Eligible("Apple M2 Max", registryId: 7)];
 
-            Assert.Equal(warns, CppMetalDeviceRequest.SubstitutionWarning(
-                MetalDeviceSelection.Parse(value), devices, systemDefault: 7) is not null);
+            var request = MetalDeviceSelection.Parse(value);
+            string? opened = warns ? MetalDeviceSelection.Describe(1, in request, devices, requestHonoured: false) : null;
+            Assert.Equal(opened, CppMetalDeviceRequest.SubstitutionWarning(in request, devices, systemDefault: 7));
         }
 
         /// <summary>

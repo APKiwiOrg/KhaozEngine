@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gpu/diagnostic_json.hpp"
+#include "pipeline_cache.hpp"
 #include "resource_layout.hpp"
 #include "shader_program.hpp"
 #include "vertex_pipeline_input.hpp"
@@ -71,18 +72,17 @@ class graphics_pipeline {
 
 class graphics_pipeline_compiler {
   public:
-    graphics_pipeline_compiler(const VolkDeviceTable& api, const VkDevice& device) : api_(api), device_(device) {}
+    graphics_pipeline_compiler(const VolkDeviceTable& api, const VkDevice& device, pipeline_cache& cache)
+        : api_(api), device_(device), cache_(cache) {}
     std::shared_ptr<graphics_pipeline> compile(std::shared_ptr<const pipeline_layout> layout,
                                                const VkGraphicsPipelineCreateInfo& desc,
                                                graphics_pipeline_outputs outputs);
-    void clear() noexcept;
 
   private:
     const VolkDeviceTable& api_;
     const VkDevice& device_;
+    pipeline_cache& cache_;
     std::mutex mutex_;
-    VkPipelineCache cache_{};
-    bool attempted_cache_{};
 };
 
 class device;

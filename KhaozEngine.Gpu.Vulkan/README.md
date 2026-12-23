@@ -1235,6 +1235,10 @@ are all defensive:
   clean teardown, and a refused seed is exactly where a launch is likely to end without one, so the same blob
   would be read, seeded and refused once per launch for as long as it survived.
 
+**The C++ candidate reads and writes the same file under the same rules.** It seeds the native cache before the
+device is handed out and writes it back on close, after the submitted work has finished. A lost device writes
+nothing, and neither does a cold run that created no pipeline.
+
 `KE_VULKAN_PIPELINE_CACHE=<directory>` relocates it and `KE_VULKAN_PIPELINE_CACHE=off` turns it off, so a session
 chasing a pipeline miscompile can prove it is compiling fresh rather than believing it.
 

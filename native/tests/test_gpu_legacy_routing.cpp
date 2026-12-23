@@ -79,6 +79,12 @@ void check_legacy_routes(khaoz_gpu_handle owner, legacy_route expected) {
     check_description("device_describe", khaoz_gpu_device_describe);
     check_description("device_describe_v2", khaoz_gpu_device_describe_v2);
     check_description("device_describe_diagnostics", khaoz_gpu_device_describe_diagnostics);
+    check_description(
+        "device_read_pipeline_cache",
+        +[](khaoz_gpu_handle device, khaoz_gpu_pipeline_cache_info* info, khaoz_gpu_refusal* details) {
+            return khaoz_gpu_device_read_pipeline_cache(device, nullptr, 0, info, details);
+        });
+    CHECK_LEGACY(device_seed_pipeline_cache, nullptr, 0);
     check_description("device_read_counters", khaoz_gpu_device_read_counters, true);
     if (verify_lifecycle) {
         for (const auto timeout : {uint64_t{0}, forever}) {

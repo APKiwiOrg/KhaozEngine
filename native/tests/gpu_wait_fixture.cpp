@@ -139,6 +139,9 @@ bool disable_float_controls{};
 bool hold_shader_creation{};
 bool shader_creation_entered{};
 bool fail_shader_creation{};
+bool refuse_cache_seed{};
+VkPipelineCache graphics_cache{};
+VkPipelineCache compute_cache{};
 bool fail_device_creation{};
 bool fail_instance_version{};
 bool omit_instance_version{};
@@ -872,6 +875,16 @@ bool refuse_creation(creation_kind& kind) {
     return kind.refuse();
 }
 
+VKAPI_ATTR VkResult VKAPI_CALL create_pipeline_cache(VkDevice device, const VkPipelineCacheCreateInfo* desc,
+                                                     const VkAllocationCallbacks* allocator, VkPipelineCache* cache) {
+    {
+        const std::lock_guard lock(control);
+        if (desc->initialDataSize != 0 && std::exchange(refuse_cache_seed, false))
+            return VK_ERROR_INITIALIZATION_FAILED;
+    }
+    return find<PFN_vkCreatePipelineCache>(device, "vkCreatePipelineCache")(device, desc, allocator, cache);
+}
+
 VKAPI_ATTR VkResult VKAPI_CALL create_graphics(VkDevice device, VkPipelineCache cache, uint32_t count,
                                                const VkGraphicsPipelineCreateInfo* infos,
                                                const VkAllocationCallbacks* allocator, VkPipeline* result) {
@@ -883,6 +896,7 @@ VKAPI_ATTR VkResult VKAPI_CALL create_graphics(VkDevice device, VkPipelineCache 
     if (status != VK_SUCCESS || count == 0)
         return status;
     std::lock_guard lock(control);
+    graphics_cache = cache;
     last_pipeline = {std::bit_cast<uint64_t>(infos->layout), 0, 0, 0, 0};
     for (auto* entry = static_cast<const VkBaseInStructure*>(infos->pNext); entry != nullptr; entry = entry->pNext) {
         if (entry->sType != VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO)
@@ -898,6 +912,17 @@ VKAPI_ATTR VkResult VKAPI_CALL create_graphics(VkDevice device, VkPipelineCache 
         break;
     }
     return status;
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL create_compute(VkDevice device, VkPipelineCache cache, uint32_t count,
+                                              const VkComputePipelineCreateInfo* infos,
+                                              const VkAllocationCallbacks* allocator, VkPipeline* result) {
+    {
+        const std::lock_guard lock(control);
+        compute_cache = cache;
+    }
+    return find<PFN_vkCreateComputePipelines>(device, "vkCreateComputePipelines")(device, cache, count, infos,
+                                                                                  allocator, result);
 }
 
 VKAPI_ATTR void VKAPI_CALL begin_rendering(VkCommandBuffer command, const VkRenderingInfo* rendering) {
@@ -1416,8 +1441,12 @@ PFN_vkVoidFunction device_interception(std::string_view symbol) {
         return entry_point<PFN_vkVoidFunction>(create_sampler);
     if (symbol == "vkCreateShaderModule")
         return entry_point<PFN_vkVoidFunction>(create_shader);
+    if (symbol == "vkCreatePipelineCache")
+        return entry_point<PFN_vkVoidFunction>(create_pipeline_cache);
     if (symbol == "vkCreateGraphicsPipelines")
         return entry_point<PFN_vkVoidFunction>(create_graphics);
+    if (symbol == "vkCreateComputePipelines")
+        return entry_point<PFN_vkVoidFunction>(create_compute);
     if (executables.enabled() && symbol == "vkGetPipelineExecutablePropertiesKHR")
         return entry_point<PFN_vkVoidFunction>(executable_properties);
     if (executables.enabled() && symbol == "vkGetPipelineExecutableStatisticsKHR")
@@ -1621,6 +1650,9 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
         break;
     case gpu_fixture_command::fail_next_device_creation:
         fail_device_creation = true;
+        break;
+    case gpu_fixture_command::refuse_next_pipeline_cache_seed:
+        refuse_cache_seed = true;
         break;
     case gpu_fixture_command::fail_next_shader_creation:
         fail_shader_creation = true;
@@ -1874,6 +1906,11 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_mipmap_view_s
 
 extern "C" __attribute__((visibility("default"))) float gpu_fixture_sampler_lod_bias() {
     return portability.sampler_bias();
+}
+
+extern "C" __attribute__((visibility("default"))) uint32_t gpu_fixture_pipelines_share_cache() {
+    const std::lock_guard lock(control);
+    return graphics_cache != VK_NULL_HANDLE && graphics_cache == compute_cache ? 1 : 0;
 }
 
 extern "C" __attribute__((visibility("default"))) uint32_t gpu_fixture_recorded_commands() {

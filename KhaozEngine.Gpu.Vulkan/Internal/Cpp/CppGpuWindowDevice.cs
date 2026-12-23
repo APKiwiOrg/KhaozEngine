@@ -14,8 +14,8 @@ internal sealed unsafe class CppGpuWindowDevice : CppGpuDevice, IGpuSwapchainCap
     static readonly ILogger LogSink = Log.For<CppGpuWindowDevice>();
 
     internal CppGpuWindowDevice(ulong handle, CppValidationDelivery? validation,
-        GpuPipelineDiagnosticRequest diagnostics, VulkanValidationMode validationMode)
-        : base(handle, validation, diagnostics, validationMode, frameFixture: true)
+        GpuPipelineDiagnosticRequest diagnostics, VulkanValidationMode validationMode, string? pipelineCache)
+        : base(handle, validation, diagnostics, validationMode, pipelineCache, frameFixture: true)
     {
         const uint queueIdle = (uint)khaoz_gpu_window_device_feature.KHAOZ_GPU_WINDOW_DEVICE_PRESENT_QUEUE_IDLE;
         if ((ReadPresentationObservation().device_features & queueIdle) != 0)

@@ -309,7 +309,8 @@ class device final : public gpu::backend_device {
     shader_module_cache shader_modules{api, handle};
     resource_layout_cache descriptor_layouts{api, handle};
     pipeline_layout_cache pipeline_layouts{api, handle};
-    graphics_pipeline_compiler pipelines{api, handle};
+    pipeline_cache cached_pipelines{api, handle};
+    graphics_pipeline_compiler pipelines{api, handle, cached_pipelines};
     descriptor_pools descriptors;
     VmaAllocator allocator{};
     adapter physical{};

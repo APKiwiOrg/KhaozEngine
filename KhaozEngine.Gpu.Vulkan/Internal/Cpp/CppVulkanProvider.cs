@@ -23,7 +23,7 @@ internal sealed unsafe class CppVulkanProvider(Func<GpuWindowHandle, nint>? reso
         {
             using var audit = VulkanTestAudit.Enter(VulkanTestPurpose.SupportProbe);
             using var device = Open(VulkanPhysicalDeviceSelection.FromEnvironment(), null,
-                VulkanValidationMode.Off, VulkanFramesInFlight.Default, CreationPurpose.SupportProbe).Device;
+                VulkanValidationMode.Off, VulkanFramesInFlight.Default, CreationPurpose.SupportProbe, "off").Device;
             return true;
         }
         catch (Exception)
@@ -75,7 +75,7 @@ internal sealed unsafe class CppVulkanProvider(Func<GpuWindowHandle, nint>? reso
             },
         };
         return Open(frozen.Startup.Device, frozen.Startup.AdapterKey, frozen.Startup.Validation,
-            frozen.Startup.FramesInFlight, CreationPurpose.Diagnostics, frozen.Diagnostics);
+            frozen.Startup.FramesInFlight, CreationPurpose.Diagnostics, frozen.Startup.PipelineCache, frozen.Diagnostics);
     }
 
     public GpuProviderDevice CreateHeadless() => OpenFromEnvironment(null);
@@ -88,11 +88,12 @@ internal sealed unsafe class CppVulkanProvider(Func<GpuWindowHandle, nint>? reso
         var mode = VulkanValidation.FromEnvironment(out string? unrecognized);
         if (unrecognized is not null) LogSink.Warn(VulkanValidation.UnrecognizedWarning(unrecognized));
         return Open(VulkanPhysicalDeviceSelection.FromEnvironment(), null, mode,
-            VulkanFramesInFlight.FromEnvironment(out _), purpose, window: window, createWindow: createWindow);
+            VulkanFramesInFlight.FromEnvironment(out _), purpose,
+            Environment.GetEnvironmentVariable(VulkanPipelineCacheFile.EnvVarName), window: window, createWindow: createWindow);
     }
 
     static GpuProviderDevice Open(VulkanDeviceRequest request, string? adapterKey, VulkanValidationMode mode,
-        int framesInFlight, CreationPurpose purpose, GpuPipelineDiagnosticRequest? diagnostics = null,
+        int framesInFlight, CreationPurpose purpose, string? pipelineCache, GpuPipelineDiagnosticRequest? diagnostics = null,
         GpuWindowHostRequest? window = null, CppVulkanWindowedDevice.NativeCreate? createWindow = null)
     {
         CppNativeExports.Require();
@@ -148,8 +149,8 @@ internal sealed unsafe class CppVulkanProvider(Func<GpuWindowHandle, nint>? reso
                 throw CppVulkanWindowedDevice.PresentationUnavailable(admitted.Device.Window.Kind);
             var diagnosticRequest = diagnostics ?? new(false, false);
             var device = frameFixture
-                ? new CppGpuWindowDevice(handle, validation, diagnosticRequest, mode)
-                : new CppGpuDevice(handle, validation, diagnosticRequest, mode);
+                ? new CppGpuWindowDevice(handle, validation, diagnosticRequest, mode, pipelineCache)
+                : new CppGpuDevice(handle, validation, diagnosticRequest, mode, pipelineCache);
             return new(device, new GpuThreadingCaps(true, false), null);
         }
         catch

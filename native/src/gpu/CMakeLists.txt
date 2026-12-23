@@ -17,6 +17,7 @@ target_sources(khaoz_native_objects PRIVATE
     vulkan/swapchain_generation.cpp vulkan/swapchain_capture.cpp vulkan/validation.cpp
     vulkan/shader_module_cache.cpp vulkan/shader_program_api.cpp
     vulkan/vertex_shader_inputs.cpp vulkan/spirv_vertex_specialization.cpp vulkan/vertex_pipeline_input.cpp
+    vulkan/pipeline_cache.cpp vulkan/pipeline_cache_api.cpp
     vulkan/graphics_pipeline.cpp vulkan/graphics_pipeline_state.cpp vulkan/graphics_pipeline_api.cpp
     vulkan/attachment_support.cpp vulkan/capability_contract.cpp vulkan/framebuffer.cpp vulkan/rendering.cpp
     vulkan/compute.cpp vulkan/compute_recording.cpp vulkan/shader_access_tracker.cpp
@@ -71,7 +72,7 @@ if(BUILD_TESTING)
         ../../tests/test_gpu_vulkan_surface_admission.cpp ../../tests/test_gpu_vulkan_window_lifetime.cpp
         ../../tests/test_gpu_vulkan_window_frames.cpp ../../tests/test_gpu_vulkan_window_present_idle.cpp
         ../../tests/test_gpu_vulkan_swapchain_capture.cpp
-        ../../tests/test_gpu_vulkan_validation.cpp)
+        ../../tests/test_gpu_vulkan_validation.cpp ../../tests/test_gpu_vulkan_pipeline_cache.cpp)
     add_library(khaoz_gpu_window_fixture SHARED ../../tests/gpu_window_fixture.cpp)
     target_include_directories(khaoz_gpu_window_fixture PRIVATE "${PROJECT_SOURCE_DIR}/src")
     target_compile_definitions(khaoz_gpu_window_fixture PRIVATE KHAOZ_NATIVE_FIXTURE_BUILD)
@@ -122,6 +123,11 @@ if(BUILD_TESTING)
         WindowCaptureCopiesThePendingClearOfTheBoundImage)
         khaoz_add_doctest("gpu.Abi.${case}" 1
             --case-sensitive=true --test-suite=GpuVulkanWindowCapture "--test-case=${case}")
+    endforeach()
+    foreach(case PipelineCacheServesItsSeedToEveryPipelineAndTakesNoSecondOne
+        PipelineCacheRefusedSeedLeavesAnEmptyCacheForTheFirstPipeline PipelineCacheReadWritesTheWholeCacheOrNothing)
+        khaoz_add_doctest("gpu.Abi.${case}" 1
+            --case-sensitive=true --test-suite=GpuVulkanPipelineCache "--test-case=${case}")
     endforeach()
     khaoz_add_doctest(gpu.Abi.ValidationCountsEveryErrorExceptUnknownPortabilityStructures 1
         --case-sensitive=true --test-suite=GpuVulkanValidation

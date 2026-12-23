@@ -244,6 +244,18 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_diagnostics(khaoz_gpu_handle o
     return route<khaoz::vulkan::legacy::device_describe_diagnostics>(owner, refusal, result);
 }
 
+khaoz_status KHAOZ_CALL khaoz_gpu_device_seed_pipeline_cache(khaoz_gpu_handle owner, const uint8_t* bytes,
+                                                             uint64_t byte_count, khaoz_gpu_refusal* refusal) {
+    return route<khaoz::vulkan::legacy::device_seed_pipeline_cache>(owner, refusal, bytes, byte_count);
+}
+
+khaoz_status KHAOZ_CALL khaoz_gpu_device_read_pipeline_cache(khaoz_gpu_handle owner, uint8_t* bytes,
+                                                             uint64_t byte_capacity,
+                                                             khaoz_gpu_pipeline_cache_info* result,
+                                                             khaoz_gpu_refusal* refusal) {
+    return route<khaoz::vulkan::legacy::device_read_pipeline_cache>(owner, refusal, bytes, byte_capacity, result);
+}
+
 khaoz_status KHAOZ_CALL khaoz_gpu_commands_create(khaoz_gpu_handle owner, khaoz_gpu_handle* id,
                                                   khaoz_gpu_refusal* refusal) {
     return route_output<KHAOZ_LEGACY_BACKENDS(commands_create)>(owner, refusal, id);

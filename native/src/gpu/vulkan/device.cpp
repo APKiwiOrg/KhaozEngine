@@ -440,7 +440,7 @@ void device::release() noexcept {
         window_frames_.orphan.reset();
         window_frames_.generation.reset();
         window_frames_.retiring.clear();
-        pipelines.clear();
+        cached_pipelines.clear();
         pipeline_layouts.clear();
         descriptors.clear();
         descriptor_layouts.clear();

@@ -852,8 +852,17 @@ keep the full set alive through submission retirement. Resource sets support fra
 uniforms, read-only and writable structured buffers, sampled and storage textures, and samplers.
 Graphics pipelines compile from the program's shader modules and entry points. Each ordered
 set layout list shares one pipeline layout. Dynamic rendering takes the color and depth formats
-from the pipeline description, and the driver cache lives in memory for the device's lifetime.
+from the pipeline description.
 The pipeline and its layout stay alive through any recording that retains them.
+
+One `VkPipelineCache` per device serves graphics and compute pipelines.
+`khaoz_gpu_device_seed_pipeline_cache` gives it the bytes of an earlier run, once and before the
+first pipeline. A driver that refuses them returns `KHAOZ_GPU_REASON_PIPELINE_CACHE_SEED`, and the
+device goes on with an empty cache. `khaoz_gpu_device_read_pipeline_cache` reports the adapter identity
+that keys a cache file, the size, and the bytes when the caller's buffer holds all of them. A lost
+device refuses the read. The caller owns the file, and the library opens none. Both calls run
+outside the device mutex, and teardown waits for them. A device that captures compiler statistics
+compiles without the cache.
 Color and depth attachments and graphics pipelines share the framebuffer's sample count. The device
 description reports separate masks for attachment-only and sampled attachment use. The common sample
 mask intersects the engine's render target formats and color, depth and stencil framebuffer limits.

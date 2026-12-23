@@ -263,7 +263,9 @@ enum khaoz_gpu_reason {
     KHAOZ_GPU_REASON_WINDOW_COCOA_VIEW_MISSING = 148,
     KHAOZ_GPU_REASON_WINDOW_COCOA_LAYER_UNAVAILABLE = 149,
     /* actual_kind is Cocoa and invalid_value is Metal. The existing presentation owner keeps custody. */
-    KHAOZ_GPU_REASON_WINDOW_COCOA_PRESENTATION_IN_USE = 150
+    KHAOZ_GPU_REASON_WINDOW_COCOA_PRESENTATION_IN_USE = 150,
+    /* driver_result: vkCreatePipelineCache result. The device stays usable and starts with an empty cache. */
+    KHAOZ_GPU_REASON_PIPELINE_CACHE_SEED = 151
 };
 
 enum khaoz_gpu_loader_entry_point {
@@ -1446,6 +1448,21 @@ typedef struct khaoz_gpu_device_diagnostic_info {
     uint8_t adapter_id[16];
 } khaoz_gpu_device_diagnostic_info;
 
+/* The vendor, device and UUID are the ones the driver writes into its own pipeline cache header. */
+typedef struct khaoz_gpu_pipeline_cache_info {
+    uint32_t size;
+    uint32_t version;
+    uint32_t vendor_id;
+    uint32_t device_id;
+    uint32_t driver_version;
+    uint32_t reserved;
+    uint8_t cache_uuid[16];
+    /* Zero until a seed or a first pipeline creates the cache. */
+    uint64_t required_bytes;
+    /* Zero unless the whole cache fits the caller's bytes. */
+    uint64_t written_bytes;
+} khaoz_gpu_pipeline_cache_info;
+
 typedef struct khaoz_gpu_pipeline_witness_desc {
     uint32_t size;
     uint32_t version;
@@ -1502,6 +1519,14 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_pipeline_read_diagnostics(khaoz_gpu_
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_diagnostics(khaoz_gpu_handle device,
                                                                         khaoz_gpu_device_diagnostic_info* info,
                                                                         khaoz_gpu_refusal* refusal);
+/* Vulkan only. Seed once, before the first pipeline. A driver refusal reports PIPELINE_CACHE_SEED. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_seed_pipeline_cache(khaoz_gpu_handle device, const uint8_t* bytes,
+                                                                       uint64_t byte_count, khaoz_gpu_refusal* refusal);
+/* Vulkan only. Zero byte capacity reads the identity and the size. A lost device refuses. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_read_pipeline_cache(khaoz_gpu_handle device, uint8_t* bytes,
+                                                                       uint64_t byte_capacity,
+                                                                       khaoz_gpu_pipeline_cache_info* info,
+                                                                       khaoz_gpu_refusal* refusal);
 /* Vulkan and Metal require and copy the caller's compact UTF-8 JSON witness. Limit: 32 KiB and eight value levels. */
 /* CompilerFlags is limited to 16,384 decoded UTF-8 bytes. Vulkan requires literal flags. Metal accepts JSON escapes. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_graphics_pipeline_create_v2(khaoz_gpu_handle device,

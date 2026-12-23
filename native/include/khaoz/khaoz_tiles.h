@@ -556,6 +556,17 @@ typedef struct khaoz_tiles_height_result {
     uint8_t reserved[3];
 } khaoz_tiles_height_result;
 
+/* Lattice corners of one plane, both ends of each axis included. A first corner past the last one is an empty range. */
+typedef struct khaoz_tiles_corner_range {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    int32_t plane;
+    int32_t x0;
+    int32_t x1;
+    int32_t z0;
+    int32_t z1;
+} khaoz_tiles_corner_range;
+
 /* The four corners of a tile, then the midpoint of each edge. */
 enum khaoz_tiles_lattice_point {
     KHAOZ_TILES_LATTICE_SW = 0,
@@ -1112,6 +1123,15 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_corner(
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_sample_bilinear(
     khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_height_request* request,
     khaoz_tiles_height_result* result, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+/* The lowest legacy corner of the range in centimetres. corners_read counts the corners that a resident region owns */
+/* or supplies across its seams, each one once. Any other corner has the base height of the plane and is not counted. */
+/* An empty range answers 32767 with no corner read, whatever its plane. Otherwise a plane outside the document and a */
+/* corner that fails leave an outcome with both values zero. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_lowest_corner(khaoz_worldstore_token lease,
+                                                            const khaoz_tiles_read_context* context,
+                                                            const khaoz_tiles_corner_range* range, int16_t* lowest,
+                                                            int64_t* corners_read, khaoz_tiles_product_outcome* outcome,
+                                                            khaoz_tiles_refusal* refusal);
 /* The height of the triangle drawn under the point. A plane outside the document, a point outside the signed tile */
 /* range and a tile that draws nothing are misses without an outcome. A read that fails leaves an outcome. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_sample_ground(

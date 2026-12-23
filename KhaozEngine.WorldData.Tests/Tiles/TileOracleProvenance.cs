@@ -397,6 +397,23 @@ internal static class TileOracleProvenance
         },
     };
 
+    internal static object Lowest => new
+    {
+        sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileCollisionBoxes.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldDocument.Heights.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileCoords.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldSpace.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Command payload -> the worlds of the cell steps, then corner ranges or f64 world extents with a plane that every world answers",
+            "TileLoadedCorners -> Corners, taken again for each query, TileWorldSpace.TileX and TileZ over double inlined",
+            "CornerHeightCm, RequirePlane, LiftedCm and RegionCoord.Of -> the frozen copies in latticeOracle, UnsuppliedCornerHeightCm -> both of them",
+            "Regions.Keys and GetRegion -> the captured regions in order, RegionCoord -> Key",
+            "ArgumentOutOfRangeException and IndexOutOfRangeException -> fields 900 and 901",
+        },
+    };
+
     internal static object PublicationContract => new
     {
         sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||

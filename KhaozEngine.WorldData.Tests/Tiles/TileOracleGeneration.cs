@@ -129,6 +129,7 @@ public sealed class TileOracleGeneration
             pathOracle = TileOracleProvenance.Paths,
             pathWireOracle = TileOracleProvenance.PathWindows,
             placementOracle = TileOracleProvenance.Placement,
+            lowestOracle = TileOracleProvenance.Lowest,
             publicationContract = TileOracleProvenance.PublicationContract,
             originalReadback = new
             {
@@ -173,6 +174,8 @@ public sealed class TileOracleGeneration
                     productAccess = "TileProductReadTests.ValuesThatFailOnlyWhenReachedLeaveTheirWorldAdmissible",
                     strictOwner = "TileLatticeParityTests.StrictOwnerStopsAtKnownUnloaded",
                     farHeight = "TileLatticeParityTests.HeightsFollowTheLiveReadPastTheLattice",
+                    unsuppliedBase = "TileLowestParityTests.FullDomainIncludesTheUnsuppliedBase",
+                    liveLowest = "TileLowestParityTests.RangesFollowTheLiveScanAcrossSeamsAndLimits",
                     authoredSplit = "TileCellsParityTests.MissingOverlayKeepsAuthoredDiagonal",
                     liveCells = "TileCellsParityTests.EveryShapeTurnAndSettingByteMatchesTheLiveCell",
                     localMesh = "TileMeshParityTests.MeshKeepsOrderedRegionLocalVertices",
@@ -216,7 +219,7 @@ public sealed class TileOracleGeneration
                 {
                     scope = "TilesPatch", format = "TilesFormat", restart = "TilesCatalogFailure",
                     layout = "TilesLayout", refusal = "TilesWire", product = "TilesProductRead",
-                    lattice = "TilesLattice", cells = "TilesCells", mesh = "TilesMesh",
+                    lattice = "TilesLattice", lowest = "TilesLowest", cells = "TilesCells", mesh = "TilesMesh",
                     drawn = "TilesDrawn",
                     groundRay = "TilesGroundRay",
                     map = "TilesMapAbi",

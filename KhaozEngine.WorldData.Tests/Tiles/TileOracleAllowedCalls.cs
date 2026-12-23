@@ -188,6 +188,23 @@ internal static class TileOracleAllowedCalls
         "System.Runtime:System.ArgumentOutOfRangeException::.ctor(System.String)->System.Void",
     };
 
+    private static readonly HashSet<string> LowestCalls = new(StringComparer.Ordinal)
+    {
+        "System.Runtime:System.BitConverter::UInt64BitsToDouble(System.UInt64)->System.Double",
+        "System.Runtime:System.Math::Ceiling(System.Double)->System.Double",
+        "System.Runtime:System.Math::Clamp(System.Int64,System.Int64,System.Int64)->System.Int64",
+        "System.Runtime:System.Math::Min(System.Int64,System.Int64)->System.Int64",
+        "System.Runtime:System.Math::Max(System.Int64,System.Int64)->System.Int64",
+        "System.Runtime:System.Math::Min(System.Int16,System.Int16)->System.Int16",
+        "System.Runtime:System.Int128::op_Implicit(System.Int64)->System.Int128",
+        "System.Runtime:System.Int128::op_Multiply(System.Int128,System.Int128)->System.Int128",
+        "System.Runtime:System.Int128::op_GreaterThan(System.Int128,System.Int128)->System.Boolean",
+        "System.Runtime:System.ValueTuple`2::.ctor(System.Int32,System.Int32)->System.Void",
+        "System.Collections:System.Collections.Generic.HashSet`1::.ctor()->System.Void",
+        "System.Collections:System.Collections.Generic.HashSet`1::Add(System.ValueTuple`2[System.Int32,System.Int32])->System.Boolean",
+        "System.Collections:System.Collections.Generic.HashSet`1::get_Count()->System.Int32",
+    };
+
     private static readonly HashSet<string> CellsCalls = new(StringComparer.Ordinal)
     {
         "System.Runtime:System.Math::Abs(System.Int32)->System.Int32",
@@ -419,5 +436,6 @@ internal static class TileOracleAllowedCalls
         [typeof(PathOracle).FullName!] = AllowedPathCall,
         [typeof(PathWireOracle).FullName!] = AllowedPathWireCall,
         [typeof(PlacementOracle).FullName!] = Plain(SharedDtoCalls),
+        [typeof(LowestOracle).FullName!] = Plain(LowestCalls, SharedDtoCalls),
     };
 }

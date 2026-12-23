@@ -79,11 +79,11 @@ sealed class MetalWindow : IDisposable
         Until(() =>
         {
             gate = Witness.Presentation;
-            if (!gate.CanObservePresentation) return false;
+            if (!gate.QualifiesSettle) return false;
             if (TrySubmit(phase, Color.Black, Submission.Settle) is not { } frame) return false;
             submitted = frame.Drawable;
             return true;
-        }, $"present the settle drawable before {phase}");
+        }, $"present the settle drawable before {phase} on a visible key window of the active app");
 
         var drawable = ObserveHandler(out bool expired);
         Require(drawable.Serial == submitted.Serial && drawable.Drawable == submitted.Drawable && drawable.AtPresent.Sampled != 0,

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.Versioning;
 using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 using Xunit;
@@ -170,9 +171,11 @@ namespace KhaozEngine.Tests.Gpu
                 Assert.False(ordinary.VertexPreciseMath);
                 programs = [ordinary, precise, ordinary, precise];
             }
+            var compiled = new HashSet<(string Source, bool FastMath)>();
             foreach (GpuShaderProgram program in programs)
             {
-                using IGpuShaderSet pair = verifyCompilePolicy ? CreateGraphicsShaders(device, program) : factory.CreateShaders(program);
+                using IGpuShaderSet pair = verifyCompilePolicy && ObservesCompiles(device)
+                    ? CreateObservedShaders(device, program, compiled) : factory.CreateShaders(program);
                 if (!program.VertexPreciseMath) continue;
                 using IGpuPipeline graphicsPipeline = factory.CreateGraphicsPipeline(new GpuPipelineDescription
                 {
@@ -202,32 +205,35 @@ namespace KhaozEngine.Tests.Gpu
                 byte[] centerRgba = { rgba[center], rgba[center + 1], rgba[center + 2], rgba[center + 3] };
                 Assert.Equal(expected, centerRgba);
             }
+
+            // A device may keep a library per source and policy, so only all programs together need every compile.
+            if (verifyCompilePolicy && ObservesCompiles(device))
+                Assert.Equal(programs.SelectMany(CompilePolicies).ToHashSet(), compiled);
         }
 
-        static IGpuShaderSet CreateGraphicsShaders(IGpuDevice device, GpuShaderProgram program)
-        {
-            if (!OperatingSystem.IsMacOS() || device.Backend != GpuBackendKind.MetalNative)
-                return device.Factory.CreateShaders(program);
+        [SupportedOSPlatformGuard("macos")]
+        static bool ObservesCompiles(IGpuDevice device)
+            => OperatingSystem.IsMacOS() && device.Backend == GpuBackendKind.MetalNative;
 
+        static (string Source, bool FastMath)[] CompilePolicies(GpuShaderProgram program)
+            => [(program.Vertex.Msl, !program.VertexPreciseMath), (program.Fragment.Msl, true)];
+
+        [SupportedOSPlatform("macos")]
+        static IGpuShaderSet CreateObservedShaders(IGpuDevice device, GpuShaderProgram program,
+            HashSet<(string Source, bool FastMath)> compiled)
+        {
             IGpuShaderSet? pair = null;
             try
             {
                 var observed = MetalLibraryCompileObservation.Capture(device,
                     () => pair = device.Factory.CreateShaders(program));
-                var expected = new Dictionary<string, bool>(StringComparer.Ordinal)
-                {
-                    [program.Vertex.Msl] = !program.VertexPreciseMath,
-                    [program.Fragment.Msl] = true,
-                };
-                var observedSources = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var options in observed)
                 {
                     Assert.NotEqual(IntPtr.Zero, options.Handle);
-                    Assert.True(expected.TryGetValue(options.Source, out bool fastMath));
-                    Assert.Equal(fastMath, options.FastMathEnabled);
-                    observedSources.Add(options.Source);
+                    var compile = (options.Source, options.FastMathEnabled!.Value);
+                    Assert.Contains(compile, CompilePolicies(program));
+                    compiled.Add(compile);
                 }
-                Assert.Equal(expected.Keys.Order(StringComparer.Ordinal), observedSources.Order(StringComparer.Ordinal));
                 return pair!;
             }
             catch

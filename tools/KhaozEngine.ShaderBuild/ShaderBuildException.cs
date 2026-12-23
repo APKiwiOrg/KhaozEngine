@@ -14,6 +14,7 @@ public enum ShaderBuildFailure
     MetalIndexInStreamRange,
     ToolTimedOut,
     InvalidParallelism,
+    InvalidSharedCache,
     StructuredStorageUnsupported,
     ResourcePlacementUnsupported,
     AmbiguousFragmentEntryPoint,

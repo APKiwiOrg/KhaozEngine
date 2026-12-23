@@ -215,7 +215,7 @@ TEST_SUITE("RenderSkinnedPacker") {
         for (uint32_t kept = 0; kept < 3; ++kept) {
             CAPTURE(kept);
             const auto& skin = packed.skins[kept];
-            CHECK(skin.first_bone == kept * mesh_bones);
+            REQUIRE(skin.first_bone == kept * mesh_bones);
             CHECK(skin.bone_count == mesh_bones);
             CHECK(packed.bones[skin.first_bone].matrix[0] == static_cast<float>((2 * kept + 1) * mesh_bones));
         }

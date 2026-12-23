@@ -126,7 +126,7 @@ void visit_between(const fp::FpScope& scope, const vec3& from, const vec3& to, s
 }
 
 /// Calls visit(point) for each sample: the rows of a triangle, its apex, then the insides of its start and end sides.
-/// The pitch has to pass is_sample_pitch. Ask count_samples first, because an edge can hold two billion points.
+/// The pitch has to pass is_sample_pitch. Nothing limits the points here, and an edge alone can hold two billion.
 template <typename Visit>
 void for_each_sample(const fp::FpScope& scope, const clearance_mesh& mesh, float pitch, Visit visit) {
     for (std::size_t ordinal = 0; ordinal < mesh.triangle_count(); ++ordinal) {

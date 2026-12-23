@@ -2544,7 +2544,8 @@ whole number.
 The pitch has to be finite and at least 0.01. `for_each_sample` visits the points without storing them, so the solid can
 share it. `count_samples` counts them first by walking the rows alone. `sample_mesh` refuses more than 2147483591 points,
 the length of the longest .NET array, before it stores any. The managed sampler has no such check. It would walk about two
-billion points for an edge whose length overflows, and then run out of memory.
+billion points for an edge whose length overflows, and then run out of memory. The managed solid visits the
+points without storing them, so past this number it only takes longer.
 
 Input failures without a world reason use `khaoz_tiles_input_failure` in the input contract
 family. An inner cause is one length-prefixed row containing a byte for JSON (1), foliage (2),

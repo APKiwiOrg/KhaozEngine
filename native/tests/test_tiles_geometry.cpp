@@ -162,9 +162,12 @@ clearance_mesh accept(const FpScope& scope, const mesh_input& input) {
 }
 
 std::vector<point_bits> sampled(const FpScope& scope, const mesh_input& input, float pitch) {
-    auto result = sample_mesh(scope, accept(scope, input), pitch);
+    const auto mesh = accept(scope, input);
+    auto result = sample_mesh(scope, mesh, pitch);
     REQUIRE(result.fault == sample_fault::none);
-    return bits(taken(std::move(result.samples)).points);
+    const auto points = taken(std::move(result.samples)).points;
+    CHECK(count_samples(scope, mesh, pitch) == points.size());
+    return bits(points);
 }
 
 /// One triangle flat along x, so it has one row. Its third corner is the first one again.

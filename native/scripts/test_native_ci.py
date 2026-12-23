@@ -479,7 +479,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads")
         scissor_handoff = ("KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests."
                            "ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)")
-        for suite, expected_count in (("metal-native-renderer", 273), ("vulkan-native-renderer", 274)):
+        for suite, expected_count in (("metal-native-renderer", 275), ("vulkan-native-renderer", 276)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertIn(scissor_handoff, cases)
@@ -579,6 +579,11 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
                 f"ARefusedStoreTakesTheHistoryItsFrameWasPreparedWith(refused: {view})"
                 for view in ("None", "MotionVectors")
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f"AFrameThatLosesOcclusionAndFineRecordsWhatIsLeft(history: {history})"
+                for history in ("False", "True")
             ),
             "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
             "FailedAtlasReplacementKeepsTheLiveProfileAndReceiverImage(resolution: 512, cascades: 2)",

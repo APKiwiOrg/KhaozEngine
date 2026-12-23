@@ -36,8 +36,8 @@ Native rigid draws support clustered point lights and point shadows through both
 Point shadow requests carry their map from the next `Begin`, after a warm-up frame. `PointLightClusters`
 reports the last recorded grid and `ResolvedPointShadows` reports the live atlas layout and any degradation.
 Blob shadows and ground decals draw natively in HDR, LDR, 4x MSAA, atmosphere fog and motion frames.
-Contact ambient occlusion draws natively in the lit and MotionVectors views and on frames with a native
-temporal resolve. The native renderer creates its GPU resources while it records, so a refusal shows in
+Contact ambient occlusion draws natively in the lit and MotionVectors views and on frames that resolve
+temporally with either history detail. The native renderer creates its GPU resources while it records, so a refusal shows in
 `EffectiveAmbientOcclusion` after the draw and not after `PrepareFrame`. A later view that does not record
 leaves the status, failure and texture bytes alone.
 Interior cut, skinned casters and foliage retain their respective feature refusals.

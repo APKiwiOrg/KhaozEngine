@@ -588,10 +588,10 @@ distortion, a frozen crossfade, bloom, a grade look, edges and FXAA. One runs at
 shows keyed models in the MotionVectors view and returns to the lit 4x MSAA image for its last frame.
 Both draw a wider second view, and both first check that a flat normal map, zeroed directional
 irradiance lanes and either shadow mode switched off change the image.
-Four more combined pairs resolve a moving contact under a sky with a blob and ground decals: they switch
+Six more combined pairs resolve a moving contact under a sky with a blob and ground decals: they switch
 ambient occlusion on, change its strength, cut the camera and switch it off again, with a wider later view
-between two frames. They cover both resolve entries, three presets and outlines, and compare the reset
-reasons and the resolve uniforms of every frame.
+between two frames. They cover both resolve entries, both history details, three presets and outlines, and
+compare the reset reasons and the resolve uniforms of every frame.
 The Vulkan grade fault rows fail an atlas build on a dropped first view and refuse a record after the
 grade set failed, then check that the next look is graded with no reported failure. Two more rows
 make the log clock throw while each failure is reported. They check that the view still draws, that
@@ -646,7 +646,8 @@ itself, and resolves on a device limited to four color attachments, where both r
 entry without the visibility attachment. It refuses each Fine image, pipeline and set. Both renderers
 then draw Display history until a resize, a Display request or a stopped resolve releases the hold, and
 a frame that is refused releases nothing. One case refuses the set that a later view's targets replaced,
-which takes a history the frame was prepared with.
+which takes a history the frame was prepared with. Another refuses an ambient occlusion image and a Fine
+set in one record, with and without such a history.
 The pairs check packet digests, temporal diagnostics, the raster matrix, motion uploads and display
 pixels. Native target tests check history across dropped views, refused replacements, scene HDR changes
 and detail changes, plus motion buffer retirement and reactivation. They record one prepared packet

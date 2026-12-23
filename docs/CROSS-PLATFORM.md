@@ -668,8 +668,9 @@ write managed, native and difference PNGs to `KE_GOLDEN_EVIDENCE_DIR` or the def
 folder. Native golden checks read the same committed grids as the managed renderer on that backend.
 
 The first native frames cover textured rigid meshes, the asymmetric scene with display lines,
-perspective edges, both outline modes and the atmosphere-off captures. The LDR and HDR MSAA snapshot
-scenes run as paired output-route cases. Unported 3D snapshot scenes remain in
+perspective edges, both outline modes and the atmosphere-off captures. The output-route cases also check
+the LDR and HDR MSAA grids on the native image, and the directional cases check the shadow map grid and
+both cascade grids. Unported 3D snapshot scenes remain in
 `NativeRendererRosterTests`. They refuse the first recording attempt with the specific
 `NativeRendererRefusal.FeatureUnported` feature and report zero recorded passes and draws. The
 candidate roster also verifies asset-gap refusals, main-pass culling parity and the final-frame

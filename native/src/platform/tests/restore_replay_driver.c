@@ -6,8 +6,9 @@
 
 // Follows SDL's X11 driver, where the window manager answers a state request at a sync or later. SDL holds one position
 // and one size for a restore it still waits for, and stops waiting when a sync times out.
+enum manager_reply { answers, answers_late, ignores_minimize, returns_maximized };
 static struct {
-    bool slow;
+    enum manager_reply reply;
     bool minimize_asked;
     bool restore_asked;
     bool restore_awaited;
@@ -51,9 +52,63 @@ static void answer(SDL_Window* window) {
     manager.restore_asked = manager.restore_awaited = manager.position_held = manager.size_held = false;
 }
 
+// X11 reports the end of fullscreen before the new bounds, and SDL's sync then ends with the display's bounds. A
+// request made in between reaches the window manager after it has put the window back.
+static struct {
+    bool leaving;
+    bool bounds_owed;
+    bool was_maximized;
+    SDL_Rect bounds;
+} fullscreen;
+
+static void enter_fullscreen(SDL_Window* window) {
+    SDL_Rect covered;
+    fullscreen.was_maximized = maximized(window);
+    fullscreen.bounds = (SDL_Rect){window->x, window->y, window->w, window->h};
+    if (!display_bounds(&fullscreen.bounds, &covered))
+        return;
+    SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESTORED, 0, 0);
+    SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_ENTER_FULLSCREEN, 0, 0);
+    SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_MOVED, covered.x, covered.y);
+    SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, covered.w, covered.h);
+}
+
+static void leave_fullscreen(SDL_Window* window) {
+    fullscreen.leaving = false;
+    fullscreen.bounds_owed = true;
+    SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_LEAVE_FULLSCREEN, 0, 0);
+    SDL_UpdateFullscreenMode(window, SDL_FULLSCREEN_OP_LEAVE, false);
+}
+
+static void put_back(SDL_Window* window) {
+    if (!fullscreen.bounds_owed)
+        return;
+    fullscreen.bounds_owed = false;
+    if (fullscreen.was_maximized)
+        SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_MAXIMIZED, 0, 0);
+    SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_MOVED, fullscreen.bounds.x, fullscreen.bounds.y);
+    SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, fullscreen.bounds.w, fullscreen.bounds.h);
+}
+
+static SDL_FullscreenResult request_fullscreen(SDL_VideoDevice* device, SDL_Window* window, SDL_VideoDisplay* display,
+                                               SDL_FullscreenOp operation) {
+    (void)device;
+    (void)display;
+    const bool active = (window->flags & SDL_WINDOW_FULLSCREEN) != 0;
+    fullscreen.leaving = active && operation == SDL_FULLSCREEN_OP_LEAVE;
+    if (!active && operation != SDL_FULLSCREEN_OP_LEAVE)
+        enter_fullscreen(window);
+    return fullscreen.leaving ? SDL_FULLSCREEN_PENDING : SDL_FULLSCREEN_SUCCEEDED;
+}
+
 static bool request_position(SDL_VideoDevice* device, SDL_Window* window) {
     (void)device;
-    if (maximized(window))
+    if (fullscreen.bounds_owed) {
+        if (!fullscreen.was_maximized) {
+            fullscreen.bounds.x = window->pending.x;
+            fullscreen.bounds.y = window->pending.y;
+        }
+    } else if (maximized(window))
         manager.position_held |= manager.restore_awaited;
     else
         place(window, window->pending.x, window->pending.y);
@@ -62,7 +117,12 @@ static bool request_position(SDL_VideoDevice* device, SDL_Window* window) {
 
 static void request_size(SDL_VideoDevice* device, SDL_Window* window) {
     (void)device;
-    if (!maximized(window))
+    if (fullscreen.bounds_owed) {
+        if (!fullscreen.was_maximized) {
+            fullscreen.bounds.w = window->pending.w;
+            fullscreen.bounds.h = window->pending.h;
+        }
+    } else if (!maximized(window))
         SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, window->pending.w, window->pending.h);
     else if (manager.restore_awaited)
         manager.size_held = true;
@@ -90,7 +150,7 @@ static void request_minimize(SDL_VideoDevice* device, SDL_Window* window) {
 // SDL's own restore waits for a minimize that is still on its way, and activates the window whatever its state.
 static void request_restore(SDL_VideoDevice* device, SDL_Window* window) {
     (void)device;
-    if (manager.minimize_asked)
+    if (manager.minimize_asked && manager.reply != ignores_minimize)
         answer(window);
     if ((window->flags & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED)) != 0)
         manager.restore_asked = manager.restore_awaited = true;
@@ -99,20 +159,32 @@ static void request_restore(SDL_VideoDevice* device, SDL_Window* window) {
 
 static bool sync_window(SDL_VideoDevice* device, SDL_Window* window) {
     (void)device;
-    if (manager.slow && manager.restore_asked) {
-        manager.restore_awaited = false;
+    if (fullscreen.leaving) {
+        leave_fullscreen(window);
+        return true;
+    }
+    // xfwm4 reports the new WM_STATE first. SDL then takes the maximized state for a restore it still waits for.
+    const bool misread = manager.reply == returns_maximized && (window->flags & SDL_WINDOW_MINIMIZED) != 0;
+    const bool ignored = manager.reply == ignores_minimize && manager.minimize_asked;
+    if (misread && manager.restore_asked) {
+        manager.restore_asked = false;
+        SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESTORED, 0, 0);
+        maximize_below_panel(device, window);
+    }
+    if (misread || ignored || (manager.reply == answers_late && manager.restore_asked)) {
+        manager.minimize_asked = manager.restore_awaited = false;
         return SDL_SetError("Window synchronization timed out");
     }
     answer(window);
     return true;
 }
 
-KHAOZ_API int KHAOZ_CALL ke_platform_fixture_follow_window_manager(int slow) {
+KHAOZ_API int KHAOZ_CALL ke_platform_fixture_follow_window_manager(int reply) {
     const char* driver = SDL_GetCurrentVideoDriver();
     if (driver == NULL || SDL_strcmp(driver, "offscreen") != 0)
         return 0;
 
-    manager.slow = slow != 0;
+    manager.reply = (enum manager_reply)reply;
     SDL_VideoDevice* device = SDL_GetVideoDevice();
     device->SetWindowPosition = request_position;
     device->SetWindowSize = request_size;
@@ -128,7 +200,22 @@ KHAOZ_API int KHAOZ_CALL ke_platform_fixture_answer_requests(SDL_WindowID id) {
     if (window == NULL)
         return 0;
     answer(window);
+    put_back(window);
     return 1;
+}
+
+KHAOZ_API void KHAOZ_CALL ke_platform_fixture_report_exit_first(void) {
+    SDL_VideoDevice* device = SDL_GetVideoDevice();
+    device->SetWindowFullscreen = request_fullscreen;
+    device->device_caps |= (Uint32)VIDEO_DEVICE_CAPS_SENDS_FULLSCREEN_DIMENSIONS;
+}
+
+KHAOZ_API void KHAOZ_CALL ke_platform_fixture_enter_system_fullscreen(SDL_WindowID id) {
+    enter_fullscreen(SDL_GetWindowFromID(id));
+}
+
+KHAOZ_API void KHAOZ_CALL ke_platform_fixture_leave_system_fullscreen(SDL_WindowID id) {
+    leave_fullscreen(SDL_GetWindowFromID(id));
 }
 
 KHAOZ_API int KHAOZ_CALL ke_platform_fixture_focused(SDL_WindowID id) {

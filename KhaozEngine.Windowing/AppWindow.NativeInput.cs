@@ -91,7 +91,7 @@ public sealed partial class AppWindow
 
         if (overflow)
         {
-            ObserveNativeFullscreen();
+            SettleNativeWindow();
             _nativePadCount = null;
             ResetNativeInput(HasNativeFlag(_nativeMetrics, KHAOZ_PLATFORM_WINDOW_FOCUSED));
             bool captured = HasNativeFlag(_nativeMetrics, KHAOZ_PLATFORM_WINDOW_CAPTURED);
@@ -101,7 +101,7 @@ public sealed partial class AppWindow
         }
 
         CheckNative(status, batch.result, "read window input");
-        ObserveNativeFullscreen();
+        SettleNativeWindow();
         var text = _nativeText.AsSpan(0, checked((int)batch.text_bytes));
         foreach (ref readonly var e in _nativeEvents.AsSpan(0, checked((int)batch.event_count)))
             RecordNativeEvent(e, text);

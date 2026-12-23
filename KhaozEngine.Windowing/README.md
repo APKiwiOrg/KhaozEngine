@@ -522,11 +522,43 @@ Wayland leaves placement to the compositor. An OS fullscreen entry, including th
 reports `ExclusiveFullscreen` in `WindowMode` and `CurrentDisplay`. Leaving restores the previous
 mode. Windowed exits use the compositor's restored bounds, with any explicit `Resize` or `MoveTo`
 request made during fullscreen applied to that geometry. Borderless exits cover the current monitor.
-Assigning windowed or borderless mode, or calling `MoveToMonitor`, first restores a maximized window, because
-SDL ignores a size or position requested while a window is maximized. Borderless then covers the whole
-monitor, and windowed returns at the remembered size. On Wayland a windowed `MoveToMonitor` leaves the window
-maximized, because only the compositor can move it. On this host `Resize` and `MoveTo` on a maximized window, and a
-change to windowed or borderless on a minimized one, do not take effect yet.
+
+SDL ignores a size or position requested while a window is maximized, so the host restores the window first. That
+happens when windowed or borderless mode is assigned, and when `Resize`, `MoveTo`, `MoveToMonitor` or
+`ApplyDisplay` asks for bounds the window does not have. Asking for the bounds it already has, as
+`ApplyDisplay(CurrentDisplay)` does, leaves it maximized and does not activate it. On Wayland only the compositor
+can move a window, so a new position or monitor leaves a maximized window alone.
+
+Windowed mode returns to the size from before the window was maximized. That also holds after a request for the
+bounds it already had, and after a maximized window left fullscreen by itself or was refused fullscreen. The exception
+is an X11 window manager that restores the window later than SDL waits for it, about 100 ms. The host has read the
+maximized size by then, and windowed mode returns to that one.
+
+In those cases the host also restores a maximized window before it enters exclusive fullscreen, because only then does
+it see the size to return to. On Windows and X11 that activates the window. If the entry is refused, the window stays
+normal.
+
+When the system itself starts a fullscreen, it also puts the window back. X11 reports the end before the new bounds,
+so the host leaves the bounds it does not know to the system. If borderless mode is assigned in that moment, the
+window never shows them, and windowed mode returns to the last size and position the host knew. A window that covers
+its display exactly after a fullscreen looks the same to the host, except on Wayland.
+
+A mode, monitor, size or position asked of a minimized window waits until the window returns. The Silk host brings
+the window back at once when its mode changes. SDL's restore would take the focus on Windows and X11, even for a
+settings load, and Wayland has no such restore. A later request replaces the one it changes, so a `MoveTo` after
+`MoveToMonitor` sets the windowed position and a waiting fullscreen mode still covers that monitor. A monitor that
+is gone when the window returns is dropped, and the rest of the request holds. If the system then refuses a step,
+nothing is thrown, the other steps still run and `WindowMode` reports the mode the window has.
+
+While a request waits, `WindowMode` and `CurrentDisplay` report what the window will have: the requested mode, with
+the windowed size and position or with the bounds of the display that fullscreen covers. A game can save that
+snapshot, except in a fullscreen that the system started, where it can hold the display's size as the windowed size.
+`WindowWidth`, `WindowHeight`, `WindowX` and `WindowY` still report the window. `CurrentDisplay` also gives the
+window's own value where only the return can tell, such as the position of a maximized window that was asked for a new
+size. Exclusive fullscreen takes the closest mode the display offers, which can be larger than the desktop. A size or
+position handed to `ApplyDisplay` as `CurrentDisplay` gave it is not a new request during the wait, so changing one
+setting keeps the remembered windowed size.
+
 SDL synchronizes visible fullscreen requests and settles a hidden request in `Show()`. When the compositor
 or window manager stops responding, the engine waits as SDL does. If SDL declines entry, the previous
 mode and border apply and SDL releases the requested display mode. If synchronization fails, the window

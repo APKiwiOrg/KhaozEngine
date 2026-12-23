@@ -19,6 +19,9 @@ namespace KhaozEngine.Windowing
         /// extent, when smaller) to count as adequately on-screen.</summary>
         const int MinVisible = 48;
 
+        // More than a title bar needs, because X11 gives its real height only for a window that is shown.
+        const int TitleBarPoints = 40;
+
         /// <summary>The monitor a window rect belongs to: the one containing the window centre, else
         /// the one it overlaps most, else the nearest by centre distance. Returns -1 when
         /// <paramref name="monitors"/> is empty (headless / no display).</summary>
@@ -73,6 +76,14 @@ namespace KhaozEngine.Windowing
         /// window on <paramref name="m"/>.</summary>
         public static (int X, int Y) CenterOn(MonitorInfo m, int ww, int wh)
             => (m.X + (m.Width - ww) / 2, m.Y + (m.Height - wh) / 2);
+
+        /// <summary>The client top-left that centres a new window in <paramref name="area"/> and leaves room for its title bar.</summary>
+        internal static (int X, int Y) OpenIn(MonitorInfo area, int ww, int wh, float coordinatesPerPoint)
+        {
+            float scale = DisplayScale.IsUsable(coordinatesPerPoint) ? coordinatesPerPoint : 1f;
+            var (x, y) = CenterOn(area, ww, wh);
+            return (Math.Max(x, area.X), Math.Max(y, area.Y + (int)MathF.Ceiling(TitleBarPoints * scale)));
+        }
 
         /// <summary>Clamp a window rect back on-screen. When the window already keeps at least
         /// <see cref="MinVisible"/> points visible on both axes it is returned unchanged; otherwise it

@@ -72,16 +72,18 @@ public sealed partial class AppWindow
             var (width, height) = FitScaledSize(screen, _owed.Size.X, _owed.Size.Y,
                 sizing.Fraction, sizing.MaxScale);
             if (width != _owed.Size.X || height != _owed.Size.Y) Resize(width, height);
-            CentreNativeWindow(display.usable_bounds, width, height);
+            CentreNativeWindow(display, width, height);
         }
     }
 
     // SDL centres the size it is given, and a window that grows keeps its top left corner. Nobody asked for this place.
-    void CentreNativeWindow(khaoz_platform_rect area, int width, int height)
+    void CentreNativeWindow(in khaoz_platform_display display, int width, int height)
     {
         if (!NativeWindowCanMove) return;
-        var (x, y) = WindowPlacement.CenterOn(new(0, "", area.x, area.y, area.width, area.height), width, height);
-        SetWindowPosition(Math.Max(x, area.x), Math.Max(y, area.y));
+        var area = display.usable_bounds;
+        var (x, y) = WindowPlacement.OpenIn(new(0, "", area.x, area.y, area.width, area.height), width, height,
+            display.coordinates_per_point);
+        SetWindowPosition(x, y);
     }
 
     void BeginNativeDisposal()

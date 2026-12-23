@@ -356,26 +356,26 @@ public sealed partial class AppWindowDisposalTests
     {
         using var first = CreateWindow("first");
         EnableFullscreenControls();
-        var fit = (Fraction: 0.9f, MaxScale: 2f);
-        (int X, int Y, int Width, int Height) placedBySdl = (290, 230, 400, 300), centred = (106, 92, 768, 576);
+        var fit = (Fraction: 0.75f, MaxScale: 2f);
+        (int X, int Y, int Width, int Height) placedBySdl = (290, 230, 400, 300), centred = (170, 140, 640, 480);
 
         using (var plain = CreateWindow("plain", width: 400, height: 300)) AssertBounds(placedBySdl, plain);
         using (var wayland = CreateWindow("wayland", kind: GpuWindowKind.Wayland, width: 400, height: 300, fit: fit))
-            AssertBounds(placedBySdl with { Width = 768, Height = 576 }, wayland);
+            AssertBounds(placedBySdl with { Width = 640, Height = 480 }, wayland);
 
         using var window = CreateWindow("scaled", width: 400, height: 300, fit: fit);
         AssertBounds(centred, window);
         window.Show();
         ReturnsThroughBorderless(window, centred);
         // Nobody asked for the centre, so it does not hold once the player has moved the window.
-        RestoreCompositorBounds(Window("scaled"), 200, 150, 768, 576);
+        RestoreCompositorBounds(Window("scaled"), 200, 150, 640, 480);
         window.ServiceWindow();
-        ReturnsThroughBorderless(window, (200, 150, 768, 576));
+        ReturnsThroughBorderless(window, (200, 150, 640, 480));
         window.MoveTo(90, 70);
-        ReturnsThroughBorderless(window, (90, 70, 768, 576));
+        ReturnsThroughBorderless(window, (90, 70, 640, 480));
 
-        // Larger than the usable bounds, a window keeps its top left corner inside them.
-        using var large = CreateWindow("large", width: 950, height: 600, fit: fit);
-        AssertBounds((40, 80, 950, 600), large);
+        // Larger than the usable bounds, a window keeps its left edge and its title bar inside them.
+        using var large = CreateWindow("large", width: 950, height: 700, fit: fit);
+        AssertBounds((40, 100, 950, 700), large);
     }
 }

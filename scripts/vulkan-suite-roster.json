@@ -978,6 +978,7 @@
         "KhaozEngine.Tests.WorldData.TileWalkRowsParityTests.OverhangBelongsToItsOriginalSlot",
         "KhaozEngine.Tests.WorldData.TileWalkRowsParityTests.RowsFollowTheLivePlacementOfEverySurfaceSlot",
         "KhaozEngine.Tests.WorldData.TileWaterMaskParityTests.MasksFollowTheLiveCutsAcrossShapesAndDensities",
+        "KhaozEngine.Tests.WorldData.TileWaterParityTests.BodiesFollowTheLiveCollectionAcrossSeamsAndPlanes",
         "KhaozEngine.Tests.WorldData.WorldstoreAbiTests.ChangesBetweenLeasesOfAnEmptyDocumentAreEmpty",
         "KhaozEngine.Tests.WorldData.WorldstoreAbiTests.DocumentLeaseAndReleaseRoundTrip"
       ]

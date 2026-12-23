@@ -1435,6 +1435,23 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_water_mask_rectangles(const khaoz_
                                                                     khaoz_tiles_water_counts* counts,
                                                                     khaoz_tiles_refusal* refusal);
 
+/* Whether a tile draws and its underlay names a water material. The underlay is the key of the material, whatever id */
+/* its row holds, and a key without a material is no water. An overlay plays no part. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_is_water(khaoz_worldstore_token lease,
+                                                       const khaoz_tiles_read_context* context,
+                                                       khaoz_tiles_tile_coord tile, uint8_t* water,
+                                                       khaoz_tiles_product_outcome* outcome,
+                                                       khaoz_tiles_refusal* refusal);
+/* The water of one region and plane as rectangles of world tiles, grouped by body and ordered as in component mode. */
+/* Bodies end at the edges of the region. The surface of each lies 2 cm under the highest corner that its rectangles */
+/* touch, far edges included, so a neighbour that loads or unloads can move it. All tiles are read before the first */
+/* corner, and one that cannot be read leaves an outcome. A region that is not resident or holds no water has both */
+/* counts zero. A short array reports both required counts and leaves both arrays as they are. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_water(
+    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, khaoz_tiles_region_coord region,
+    int32_t plane, const khaoz_tiles_water_buffers* buffers, khaoz_tiles_water_counts* counts,
+    khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+
 /* Bakes the ground of every resident region, then every object, with the exact catalog of the context. The result is */
 /* a handle that needs neither the lease nor the document. It is zero after a refusal, an outcome or an error. */
 /* An incremental request copies its prior flag map and bakes the dirty rectangle, grown by one tile, on one plane of */

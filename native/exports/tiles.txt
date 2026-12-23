@@ -11,6 +11,7 @@ khaoz_tiles_find_path
 khaoz_tiles_finish_catalog
 khaoz_tiles_hash_bytes
 khaoz_tiles_is_drawable
+khaoz_tiles_is_water
 khaoz_tiles_lattice_position
 khaoz_tiles_load_catalog_source
 khaoz_tiles_lowest_corner
@@ -32,6 +33,7 @@ khaoz_tiles_read_placed_boxes
 khaoz_tiles_read_refusal
 khaoz_tiles_read_region
 khaoz_tiles_read_walk_rows
+khaoz_tiles_read_water
 khaoz_tiles_release_collision
 khaoz_tiles_release_refusal
 khaoz_tiles_sample_bilinear

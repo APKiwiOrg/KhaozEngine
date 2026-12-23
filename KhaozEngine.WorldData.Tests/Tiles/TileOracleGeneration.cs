@@ -135,6 +135,7 @@ public sealed class TileOracleGeneration
             boxesOracle = TileOracleProvenance.Boxes,
             physicsRowsOracle = TileOracleProvenance.PhysicsRows,
             waterMaskOracle = TileOracleProvenance.WaterMask,
+            waterOracle = TileOracleProvenance.Water,
             geometryOracle = TileOracleProvenance.Geometry,
             solidOracle = TileOracleProvenance.Solid,
             probeOracle = TileOracleProvenance.Probe,
@@ -240,6 +241,7 @@ public sealed class TileOracleGeneration
                     liveWalkQueries = "TileWalkParityTests.QueriesFollowTheLiveSurfacesAcrossTurnsAndSeams",
                     probeForms = "TileProbeParityTests.GenericTurnsAnswerInTheFormsThatThisRuntimeShows",
                     liveMasks = "TileWaterMaskParityTests.MasksFollowTheLiveCutsAcrossShapesAndDensities",
+                    liveWater = "TileWaterParityTests.BodiesFollowTheLiveCollectionAcrossSeamsAndPlanes",
                 },
                 native = new
                 {
@@ -258,6 +260,7 @@ public sealed class TileOracleGeneration
                     walkRows = "TilesWalkRows",
                     walk = "TilesWalk",
                     waterMask = "TilesWaterMask",
+                    water = "TilesWater",
                     geometry = "TilesGeometry",
                     solid = "TilesSolid",
                     probe = "TilesProbe",

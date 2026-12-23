@@ -1792,7 +1792,7 @@ it. Each registry fixes:
 - The product segments that have landed, each with its first and last step.
 
 The gate alone fixes `companions`, in the Python registry, because it is the only consumer that requires
-their results. It holds the 85 managed and 27 native names and needs one passing result for each, and for
+their results. It holds the 86 managed and 28 native names and needs one passing result for each, and for
 the six W0c witness cases.
 
 No validator compares `engineFormat`, `formatCasesSha256`, `oracleApi`, `originalReadback`,
@@ -2196,6 +2196,21 @@ rectangle mode and then in component mode, and each cut gives all of these field
 
 In the case names a mask is its rows from z 0 on with a slash between them, and `#` is a covered cell. A mask without cells
 is its width and height.
+
+Steps 21100 to 21109 replay the [water of a document](src/worlddata/tiles/water_bodies.hpp). The native side calls the
+kernel. The managed side calls the C exports and compares them with `TileWaterBodies` on the live document. Their payload is
+the operation, the counted worlds and the queries. Every world is published before the first query, and every query runs
+on every world.
+
+| Operation | Query | Fields |
+| --- | --- | --- |
+| 2 `is-water` | Tile x, tile z, plane | 1, whether the tile is water |
+| 3 `read-water` | Region x, region z, plane | 1 to 8 as for a mask in component mode, in world tiles, and 9 after each field 8, the f32 surface height in metres |
+
+A world is one of steps 15001 to 15015, then its counted materials as key, id and kind, then the counted keys of its known
+but unloaded regions. A query that fails emits its outcome fields instead. In the case names water is key 4 and soil key 9
+unless the name gives keys, tiles and corners are in world tiles, and a tile that no name covers is void. Queries are for
+region 0 0 and plane 0 unless the name gives others, and `held` marks the world before the edit.
 
 Steps 22001 to 22008 replay the [clearance mesh checks and samples](src/worlddata/tiles/clearance_geometry.hpp), which
 have no C export. The native side runs the kernel. The managed side runs the shipping `ClearanceMesh` and
@@ -2945,6 +2960,22 @@ this one has cell x, z at byte `z * width + x`.
 
 The [kernel](src/worlddata/tiles/water_mask.hpp) passes over the mask at most three times, however many bodies it has, and
 allocates one block beside its two results.
+
+`khaoz_tiles_is_water` answers `TileWaterBodies.IsWater`, and `khaoz_tiles_read_water` answers `Collect` for one region and
+plane. Both need the catalog, because the kind of a material decides.
+
+- A tile is water when it draws and its underlay is the key of a `Water` material. The id inside the material plays no part,
+  a key without a material is no water, and neither is a tile with only a water overlay.
+- The bodies are those of component mode over the 64 by 64 tiles of the region, in world tiles. Water that crosses the edge
+  of a region gives a body on either side, and each has its own height.
+- The surface lies 2 cm under the highest corner that the rectangles of the body touch, far edges included. The corner in
+  metres and the drop round one after the other. `has_surface` is 1 on every body, so a height of 0 is a real one.
+- A corner on a far edge belongs to the neighbour behind it. While that one is not resident, the corner comes from the west,
+  south or southwest, as in every legacy corner read. So the answer depends on the regions to the east, north and northeast,
+  resident or not, and on the northwest one while the north one is not resident. A lease keeps its answer when a neighbour
+  loads or unloads.
+- All tiles are read by z, then x, before the first corner. Corners are read body by body and rectangle by rectangle, by z,
+  then x. The first failure in that order is the outcome, and it leaves no body at all. A region without water reads no corner.
 
 `validate_mesh` and `sample_mesh` in [clearance_geometry.hpp](src/worlddata/tiles/clearance_geometry.hpp) repeat
 `ClearanceMesh` and `ClearanceSamples` for the clearance check. They have no C export. A mesh is refused for the first of

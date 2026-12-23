@@ -122,6 +122,7 @@ The answers differ in these cases, which that later change has to settle:
 | A clearance mesh so tall that it needs more samples than an array holds, or an archetype without an id | `TileClearanceUnsupportedException` | Checks the world |
 | A mesh source that edits the document during a clearance check | The world as it was borrowed | Can place an object where the edit moved it |
 | A path search that is refused for its agent size | Leaves the `Capacity` of the scratch alone | Can raise it first |
+| A rebake of a map with another plane count than the world, or a bake whose result passes the 32-bit counts | `NotSupportedException` | Takes the input |
 
 The sections below give the details, and what a failed rebake and a source that writes into its own mesh do.
 

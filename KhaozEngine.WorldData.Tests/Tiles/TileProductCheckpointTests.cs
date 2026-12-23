@@ -17,6 +17,14 @@ public sealed class TileProductCheckpointTests
     private const int Size = TileRegion.Size;
     private const ushort Soil = 9, Water = 4;
 
+    /// <summary>Every product that the shore has an answer for, by name.</summary>
+    private static readonly string[] Families =
+    [
+        "bake", "bilinear height", "cells", "clearance", "corners", "drawn height", "flag map", "ground mesh", "ground ray", "lattice positions",
+        "lowest corner", "movement", "path", "physics rows", "placed boxes", "placements", "rebake", "single boxes", "walk height", "walk ray",
+        "walk rows", "water", "water mask", "water tiles",
+    ];
+
     private static TileWorldCatalogs Stock() => TileWorldCatalogs.LoadJson("""
         {"materials":[{"id":9,"name":"soil","color":"#887755"},{"id":4,"name":"water","color":"#3355aa","kind":"Water"}],
          "archetypes":[
@@ -76,21 +84,22 @@ public sealed class TileProductCheckpointTests
         CompareProducts(control, subject, catalogs, selected);
 
         var asked = Questions.Of(subject);
-        var map = TileCollisionBaker.Bake(subject, selected);
+        TileCollisionMap map = TileCollisionBaker.Bake(subject, selected), unedited = TileCollisionBaker.Bake(subject, selected);
         using var mapMirror = map.StartNativeMirror();
         using var held = Read(subject, selected);
         using var flags = TileMapMirror.Read(map);
         var earlier = Products(held, flags, asked, selected, subject, map);
+        Assert.Equal(Families, earlier.Select(product => product.Name).Order(StringComparer.Ordinal));
         using var baked = new TileBakeParityTests.Baked(TileBakeParityTests.Bake(held, out _));
         using var plan = TileClearanceAdapter.Prepare(held);
         using var result = Check(plan);
         var (collision, findings) = (TileBakeParityTests.Rows(baked.Copy()), Findings(result));
 
-        TileRow[] unedited = Filled(held, () => { });
+        TileRow[] filled = Filled(held, () => { });
         Assert.Equal([
             .. TileMeshParityTests.MeshRows(TileMeshParityTests.Build(held, subject, default, 0, out _)),
-            .. TileWaterParityTests.Rows(TileWaterParityTests.Collect(held, subject, selected, default, 0, out _))], unedited);
-        Assert.Equal(unedited, Filled(held, () =>
+            .. TileWaterParityTests.Rows(TileWaterParityTests.Collect(held, subject, selected, default, 0, out _))], filled);
+        Assert.Equal(filled, Filled(held, () =>
         {
             Edit(control);
             Edit(subject);
@@ -101,8 +110,18 @@ public sealed class TileProductCheckpointTests
 
         using (var next = Read(subject, selected))
         using (var nextFlags = TileMapMirror.Read(map))
-            Assert.All(earlier.Zip(Products(next, nextFlags, asked, selected, subject, map)),
-                pair => Assert.NotEqual(pair.First.Rows, pair.Second.Rows));
+        {
+            var later = Products(next, nextFlags, asked, selected, subject, map);
+            Assert.Equal(earlier.Select(product => product.Name), later.Select(product => product.Name));
+            Assert.All(earlier.Zip(later), pair => Assert.NotEqual(pair.First.Rows, pair.Second.Rows));
+
+            // Only the held flags still lack the edit, so only this rebake has something to change.
+            var region = default(RegionCoord).Rect;
+            using var rebaked = new TileBakeParityTests.Baked(TileBakeParityTests.Rebake(next, flags, region, 0, out _));
+            var changed = rebaked.Copy();
+            TileRebakeParityTests.AssertLive(unedited, changed, region, 0, subject, selected);
+            Assert.NotEqual(TileBakeParityTests.Rows(new(TileMapParityTests.Capture(unedited), [])), TileBakeParityTests.Rows(changed with { Operations = [] }));
+        }
         CompareProducts(control, subject, catalogs, selected);
 
         // The edited region is still clean, so only a forced save writes it.

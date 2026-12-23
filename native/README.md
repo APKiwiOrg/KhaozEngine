@@ -3565,13 +3565,14 @@ An unreadable region has the reason `ManagedOnlyInputs`, because only the manage
 A resident region is readable for a channel when all of these hold:
 
 - It holds plane zero and the requested plane.
-- On those planes, each layer that the channel reads is absent or has at least 4,096 values.
+- Each layer that the channel reads on the requested plane is absent or has at least 4,096 values. So are the heights
+  of plane zero, if the channel reads heights.
 - No object slot is null, if the channel reads the objects of that region.
 
 The region and generation reads check this before any build, for every region that a requested channel depends on.
 If one is not readable, the whole read is refused with the key of the first such region by signed `rx`, then `rz`.
 So one bad region never hides behind a partial result, and nothing of that read is cached. The managed read is less
-strict and throws only when it reaches the bad value. A load refuses every such region. Only code that changes the
+strict and throws only when it reaches the bad value. No load produces such a region. Only code that changes the
 managed document directly can make one, with a layer array that is too short, a null object or a higher `PlaneCount`
 after the regions exist.
 
@@ -3608,7 +3609,8 @@ plane, and never touches a held handle. A later read on the same lease rebuilds 
 with the same generation. A build in flight finishes for its callers and is not kept.
 
 Materials and Archetypes are whole-catalog channels. For one catalog binding every request returns the same shared
-product, whichever region and plane it names. Retiring either bit drops that product for every region.
+product, whichever region and plane it names. `retire` names no binding, so either bit drops that channel's products
+of every binding for every region.
 
 A region covers 64 by 64 tiles. Its signed integer tile origin and float32 metres per
 tile define the local frame. East is +X, up is +Y and north is negative world Z.
@@ -3630,8 +3632,8 @@ wide for Ground. Both index with `(z+halo)*stride+x+halo`, using the channel's o
 | Reach 8 | Unique references to `(rx, rz, plane, object_slot, surface_slot)`, sorted ascending by that tuple with signed coordinates. Invalid Walk rows never appear. Resolve Walk on the same lease and deduplicate that tuple across windows. An overhanging deck belongs to its source. Stamp catalog reach, missing selectors and every candidate dependency. Test exact intersection inside a conservative neighbourhood. Without a proven bound, stamp complete membership and scan sparse residents. |
 | Water 16 | Each region-clipped body carries absolute float32 surface Y in metres and a rectangle offset and count in elements. Signed world-tile rectangles use x, z, width and height with exclusive far edges. Bodies and rectangles keep the managed discovery and row scan order. Stamp drawable ground, underlay material and every rim tap across seams. |
 | Materials 32 | The whole effective catalog. Rows sorted by lookup key for binary search. The editable record id is separate. Rows carry kind, name, color, texture paths, source name and file provenance, scale, relief, feather, anti-tiling, steep companion and threshold presence. `steep_material_key` is a lookup key in the same channel, never a record id. `texture_repeats_per_metre` counts texture repeats per world metre and is unrelated to `tile_origin.metres_per_tile`. Catalog value edits leave id-only Ground reusable. |
-| Objects 64 | One row per object of the requested plane in slot order, objects whose key does not resolve included. `object_slot` counts as in Walk. A row without an archetype has `placement.resolved` false and keeps its slot, id, key, tile and raw rotation. Other placements are those of [`place_object`](#placement-by-archetype-key) for the object's own key, and `origin` is the one their anchors were scaled with. Tags, the solid flag and door clearance are not in the row. They belong to ground cover placement, which reads the managed document. |
-| Archetypes 128 | One row per key that an object can resolve, sorted by the UTF-16 units of the key. An empty key can never resolve, so its row is left out. A catalog with a null lookup key is [refused before it is copied](../KhaozEngine.TileWorld/TileCatalogRows.cs). `size_x` and `size_z` are the footprint in tiles before any turn. Slice `tags` by element offset and count. A missing tag list and an empty one both give `tag_count` zero. |
+| Objects 64 | One row per object of the requested plane in slot order, objects whose key does not resolve included. `object_slot` counts as in Walk. A row without an archetype has `placement.resolved` false and keeps its slot, id, key, tile and raw rotation. Other placements are those of [`place_object`](#placement-by-archetype-key) for the object's own key, and `origin` is the one their anchors were scaled with. Tags, the solid flag and door clearance are not in the row. They belong to ground cover placement, which reads the managed document. The generation changes with the catalog, the scale and every corner height that an anchor was sampled from. Under a large footprint those corners can lie in a neighbouring or diagonal region. |
+| Archetypes 128 | One row per key that an object can resolve, sorted by the UTF-16 units of the key. An empty key can never resolve, so its row is left out. A catalog with a null lookup key is [refused before it is copied](../KhaozEngine.TileWorld/TileCatalogRows.cs). `size_x` and `size_z` are the footprint in tiles before any turn. Slice `tags` by element offset and count. A missing tag list and an empty one both give `tag_count` zero. A null tag inside a list keeps its element with `present` false. |
 
 #### Ground cells and triangles
 
@@ -3713,7 +3715,8 @@ document, so `retire` has no bit for it.
 
 `resident` and `known_unloaded` are each sorted by z, then x. They say nothing about the document's own order. The
 generation changes when a region is created, loads, unloads or is deleted, and when the plane count or the tile size
-changes. An edit inside a region leaves it alone.
+changes. It can also change when no field does, for example with the plane height. An edit inside a region leaves it
+alone.
 
 #### When to open a read
 

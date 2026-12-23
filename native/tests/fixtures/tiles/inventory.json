@@ -8414,7 +8414,7 @@
       "step": 22107,
       "opcode": 23,
       "operation": "prepare-geometry",
-      "case": "sloped-triangle-and-a-one-point-triangle-at-x-4-at-cell-size-1-for-both-products-asked-for-a-depth-under-each",
+      "case": "sloped-triangle-and-a-one-point-triangle-at-x-4-at-cell-size-1-for-both-products-asked-for-depths-at-0.5-0.5-0.5-and-3.5-0.75-0.5",
       "pair": "extent-past-the-budget",
       "phase": "before",
       "executingSides": [
@@ -8428,7 +8428,7 @@
       "step": 22108,
       "opcode": 23,
       "operation": "prepare-geometry",
-      "case": "sloped-triangle-and-a-one-point-triangle-at-x-4194304.5-at-cell-size-1-for-both-products-asked-for-a-depth-under-each",
+      "case": "sloped-triangle-and-a-one-point-triangle-at-x-4194304.5-at-cell-size-1-for-both-products-asked-for-depths-at-0.5-0.5-0.5-and-3.5-0.75-0.5",
       "pair": "extent-past-the-budget",
       "phase": "after",
       "executingSides": [

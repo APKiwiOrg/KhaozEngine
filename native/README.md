@@ -3565,8 +3565,8 @@ An unreadable region has the reason `ManagedOnlyInputs`, because only the manage
 A resident region is readable for a channel when all of these hold:
 
 - It holds plane zero and the requested plane.
-- Each layer that the channel reads is absent or has at least 4,096 values.
-- No object slot is null, if the channel reads objects.
+- On those planes, each layer that the channel reads is absent or has at least 4,096 values.
+- No object slot is null, if the channel reads the objects of that region.
 
 The region and generation reads check this before any build, for every region that a requested channel depends on.
 If one is not readable, the whole read is refused with the key of the first such region by signed `rx`, then `rz`.
@@ -3707,7 +3707,9 @@ or a sampled region lacks, or over heights that end early.
 
 `read_world_description` returns the plane count, the tile size and the loaded and unloaded regions of one version. It
 takes no catalog binding, because nothing in it depends on the catalog. It reports statuses and refusals as
-`read_region_products` does, and every status other than `KHAOZ_OK` leaves the result empty.
+`read_region_products` does, and every status other than `KHAOZ_OK` leaves the result empty. The `request` in a
+refusal holds the expected lineage, and its other fields are zero. The cache keeps only the newest description of its
+document, so `retire` has no bit for it.
 
 `resident` and `known_unloaded` are each sorted by z, then x. They say nothing about the document's own order. The
 generation changes when a region is created, loads, unloads or is deleted, and when the plane count or the tile size

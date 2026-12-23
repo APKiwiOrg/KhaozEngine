@@ -533,11 +533,18 @@ maximized.
 
 A mode, monitor, size or position asked of a minimized window waits until the window returns. The Silk host brings
 the window back at once when its mode changes. SDL's restore would take the focus on Windows and X11, even for a
-settings load, and Wayland has no such restore. `WindowMode` reports the requested mode meanwhile. A later request
-replaces the one it changes, so a `MoveTo` after `MoveToMonitor` sets the windowed position and a waiting fullscreen
-mode still covers that monitor. A monitor that is gone when the window returns is dropped, and the rest of the request
-holds. If the system then refuses a step, nothing is thrown, the other steps still run and `WindowMode` reports the
-mode the window has.
+settings load, and Wayland has no such restore. A later request replaces the one it changes, so a `MoveTo` after
+`MoveToMonitor` sets the windowed position and a waiting fullscreen mode still covers that monitor. A monitor that
+is gone when the window returns is dropped, and the rest of the request holds. If the system then refuses a step,
+nothing is thrown, the other steps still run and `WindowMode` reports the mode the window has.
+
+While a request waits, `WindowMode` and `CurrentDisplay` report what the window will have: the requested mode, with
+the windowed size and position or with the bounds of the display that fullscreen covers. A game can save that
+snapshot at any time. `WindowWidth`, `WindowHeight`, `WindowX` and `WindowY` still report the window. `CurrentDisplay`
+also gives the window's own value where only the return can tell, such as the position of a maximized window that was
+asked for a new size. Exclusive fullscreen takes the closest mode the display offers, which can be smaller than the
+display. A size or position handed to `ApplyDisplay` as `CurrentDisplay` gave it is not a new request during the
+wait, so changing one setting keeps the remembered windowed size.
 
 SDL synchronizes visible fullscreen requests and settles a hidden request in `Show()`. When the compositor
 or window manager stops responding, the engine waits as SDL does. If SDL declines entry, the previous

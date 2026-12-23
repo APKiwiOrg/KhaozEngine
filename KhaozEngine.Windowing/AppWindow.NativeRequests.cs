@@ -43,17 +43,22 @@ public sealed partial class AppWindow
             _owed.Ask(size, position, OwedSource.FullscreenExit, keepsMonitor: false);
     }
 
-    void ApplyNativeDisplayBounds(in DisplaySettings settings)
+    void ApplyNativeDisplay(in DisplaySettings settings)
     {
-        Vector2D<int>? size = settings.Width > 0 && settings.Height > 0 ? new(settings.Width, settings.Height) : null;
-        Vector2D<int>? position = null;
-        if (settings.HasPosition)
+        // A size or position left as CurrentDisplay gave it asks for nothing while a request waits.
+        DisplaySettings? read = _owed.Waits ? CurrentDisplay : null;
+        if (settings.WindowMode != WindowMode || _nativeOutstandingFullscreen.HasValue) ApplyNativeMode(settings.WindowMode);
+        Vector2D<int>? size = null, position = null;
+        if (settings.Width > 0 && settings.Height > 0 && (settings.Width, settings.Height) != (read?.Width, read?.Height))
+            size = new(settings.Width, settings.Height);
+        if (settings.HasPosition && (settings.X, settings.Y) != (read?.X, read?.Y))
         {
+            var shown = CurrentDisplay;
             var (x, y) = WindowPlacement.ClampVisible(settings.X, settings.Y,
-                size?.X ?? WindowWidth, size?.Y ?? WindowHeight, Monitors);
+                size?.X ?? shown.Width, size?.Y ?? shown.Height, Monitors);
             position = new(x, y);
         }
-        RequestNativeBounds(size, position);
+        if (size.HasValue || position.HasValue) RequestNativeBounds(size, position);
     }
 
     void MoveNativeToMonitor(int index)
@@ -100,8 +105,8 @@ public sealed partial class AppWindow
         var mode = waiting.Mode;
         MonitorInfo? monitor = waiting.Monitor is { } owed ? FindNativeMonitor(owed.Display) : null;
         bool centres = waiting.Monitor is { Centres: true };
-        // The bounds and the monitor pick the display that exclusive fullscreen takes. The other modes set them again.
-        if (mode is null or WindowMode.ExclusiveFullscreen) TryNative(() => RequestNativeBounds(waiting.Size, waiting.Position));
+        // Fullscreen covers the display the window is on, and an exclusive window cannot move. Windowed mode sets its own bounds.
+        if (mode != WindowMode.Windowed) TryNative(() => RequestNativeBounds(waiting.Size, waiting.Position));
         if (mode == WindowMode.ExclusiveFullscreen && monitor is { } first) TryNative(() => PlaceNativeOnMonitor(first, centres));
         if (mode is { } wanted) TryNative(() => ApplyNativeMode(wanted));
         if (mode != WindowMode.ExclusiveFullscreen && monitor is { } last &&
@@ -114,5 +119,47 @@ public sealed partial class AppWindow
     {
         try { step(); }
         catch (NativeWindowException) { }
+    }
+
+    /// <summary>The window's bounds, or the ones it takes on its return while a request waits.</summary>
+    (int X, int Y, int Width, int Height) NativeDisplayBounds()
+    {
+        var bounds = ReadNativeMetrics().bounds;
+        var own = (X: bounds.x, Y: bounds.y, Width: bounds.width, Height: bounds.height);
+        var mode = WindowMode;
+        if (!_owed.Waits || (mode == WindowMode.ExclusiveFullscreen && _windowMode == mode)) return own;
+
+        var placed = own;
+        if (Takes(_owed.SizeFrom)) (placed.Width, placed.Height) = (_owed.Size.X, _owed.Size.Y);
+        if (NativeWindowCanMove && _owed.Position is { } position && Takes(_owed.PositionFrom))
+            (placed.X, placed.Y) = (position.X, position.Y);
+        MonitorInfo? monitor = _owed.Monitor is { } owed ? FindNativeMonitor(owed.Display) : null;
+        if (mode == WindowMode.Windowed)
+        {
+            if (NativeWindowCanMove && monitor is { } target && _owed.Monitor is { Centres: true })
+                (placed.X, placed.Y) = WindowPlacement.CenterOn(target, placed.Width, placed.Height);
+            return placed;
+        }
+
+        var covered = own;
+        // A borderless window takes a monitor's size even where only the compositor can move it.
+        if (monitor is { } m && (NativeWindowCanMove || mode == WindowMode.BorderlessFullscreen))
+            covered = (m.X, m.Y, m.Width, m.Height);
+        else if (_owed.Mode.HasValue) covered = DisplayHolding(placed);
+        if (covered.Width <= 0 || covered.Height <= 0) return own;
+        return NativeWindowCanMove ? covered : own with { Width = covered.Width, Height = covered.Height };
+
+        // Windowed mode sets every bound it knows. A windowed window that left fullscreen by itself keeps its own.
+        bool Takes(OwedSource from) => from == OwedSource.Return || (mode == WindowMode.Windowed && _owed.Mode.HasValue &&
+            (from != OwedSource.Window || _windowMode != WindowMode.Windowed));
+    }
+
+    (int X, int Y, int Width, int Height) DisplayHolding((int X, int Y, int Width, int Height) placed)
+    {
+        if (_owed.PositionFrom != OwedSource.Return || _windowMode != WindowMode.Windowed || !NativeWindowCanMove)
+            return CurrentMonitorBounds();
+        var monitors = Monitors;
+        int index = WindowPlacement.MonitorIndexFor(placed.X, placed.Y, placed.Width, placed.Height, monitors);
+        return index < 0 ? default : (monitors[index].X, monitors[index].Y, monitors[index].Width, monitors[index].Height);
     }
 }

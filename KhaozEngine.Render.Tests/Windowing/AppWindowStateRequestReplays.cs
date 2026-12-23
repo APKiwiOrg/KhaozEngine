@@ -32,6 +32,7 @@ public sealed partial class AppWindowDisposalTests
     [InlineData("state-minimized-exit-timeout")]
     [InlineData("state-minimized-move-refused")]
     [InlineData("state-minimized-restore-refused")]
+    [InlineData("state-minimized-snapshot")]
     [InlineData("state-minimized-monitor")]
     [InlineData("state-minimized-monitor-then-move")]
     [InlineData("state-minimized-monitor-gone")]
@@ -131,6 +132,9 @@ public sealed partial class AppWindowDisposalTests
                 window.MoveToMonitor(1);
                 ReturnsTo((window.WindowX, window.WindowY, 500, 350), window, id);
                 Minimized(id, true);
+                window.ApplyDisplay(window.CurrentDisplay with { Width = 520, Height = 360, X = 10, Y = 20 });
+                ReturnsTo((window.WindowX, window.WindowY, 520, 360), window, id);
+                Minimized(id, true);
                 window.WindowMode = WindowMode.BorderlessFullscreen;
                 ReturnsTo((window.WindowX, window.WindowY, monitors[0].Width, monitors[0].Height), window, id);
                 break;
@@ -184,6 +188,7 @@ public sealed partial class AppWindowDisposalTests
                 AssertBounds(windowed, window);
                 window.ServiceWindow();
                 calls.Clear();
+                var fullscreen = window.CurrentDisplay;
                 Minimized(id, false);
                 bool returned = false;
                 window.Run(frame =>
@@ -199,6 +204,7 @@ public sealed partial class AppWindowDisposalTests
                     AssertCovers(monitors[1], window);
                     Assert.Equal((monitors[1].Width, monitors[1].Height), (frame.Width, frame.Height));
                     Assert.Equal([$"resize {monitors[1].Width}x{monitors[1].Height}", "resume"], calls);
+                    Assert.Equal(fullscreen, window.CurrentDisplay);
                     Fullscreen(id, false);
                 });
                 Assert.True(returned);
@@ -290,6 +296,28 @@ public sealed partial class AppWindowDisposalTests
                 Assert.Equal(1, Bordered(id));
                 Assert.Equal(unrestored, window.CurrentDisplay);
                 break;
+            case "state-minimized-snapshot":
+                window.WindowMode = WindowMode.BorderlessFullscreen;
+                Minimized(id, true);
+                window.WindowMode = WindowMode.Windowed;
+                AssertReports(WindowMode.Windowed, windowed, window);
+                window.ApplyDisplay(window.CurrentDisplay with { FrameCapHz = 30 });
+                window.WindowMode = WindowMode.BorderlessFullscreen;
+                window.ApplyDisplay(window.CurrentDisplay with { FrameCapHz = 60 });
+                window.EnsureVisible();
+                AssertReports(WindowMode.BorderlessFullscreen, Covering(monitors[0]), window);
+                window.ApplyDisplay(window.CurrentDisplay with { WindowMode = WindowMode.Windowed });
+                ReturnsTo(windowed, window, id);
+                // The compositor chose these bounds, so the engine learns them from the window.
+                Fullscreen(id, true);
+                window.ServiceWindow();
+                Fullscreen(id, false);
+                RestoreCompositorBounds(id, 70, 50, 320, 240);
+                window.ServiceWindow();
+                Minimized(id, true);
+                window.WindowMode = WindowMode.Windowed;
+                ReturnsTo((70, 50, 320, 240), window, id);
+                break;
             case "state-minimized-monitor":
                 Minimized(id, true);
                 window.MoveToMonitor(1);
@@ -324,11 +352,22 @@ public sealed partial class AppWindowDisposalTests
                 ReturnsTo((windowed.X, windowed.Y, 500, 350), window, id);
                 Minimized(id, true);
                 window.MoveTo(200, 150);
+                window.EnsureVisible();
                 ReturnsTo((200, 150, 500, 350), window, id);
+                Minimized(id, true);
+                window.MoveTo(5000, 5000);
+                window.EnsureVisible();
+                var (seenX, seenY) = WindowPlacement.ClampVisible(5000, 5000, 500, 350, monitors);
+                ReturnsTo((seenX, seenY, 500, 350), window, id);
                 Minimized(id, true);
                 window.Resize(windowed.Width, windowed.Height);
                 window.MoveTo(windowed.X, windowed.Y);
                 ReturnsTo(windowed, window, id);
+                Minimized(id, true);
+                window.MoveToMonitor(0);
+                window.MoveTo(monitors[1].X + 60, 40);
+                window.WindowMode = WindowMode.BorderlessFullscreen;
+                ReturnsTo(Covering(monitors[1]), window, id);
                 break;
             case "state-minimized-apply":
                 Maximize(id);
@@ -353,12 +392,21 @@ public sealed partial class AppWindowDisposalTests
         AssertBounds(windowed, window);
     }
 
+    // CurrentDisplay names the bounds before the window has them, because a game can save it at any time.
     static void ReturnsTo((int X, int Y, int Width, int Height) expected, AppWindow window, uint id, bool maximized = false)
     {
+        var reported = window.CurrentDisplay;
         Minimized(id, false);
         if (maximized) Maximize(id);
         window.ServiceWindow();
         AssertBounds(expected, window);
+        Assert.Equal(reported, window.CurrentDisplay);
+    }
+
+    static void AssertReports(WindowMode mode, (int X, int Y, int Width, int Height) bounds, AppWindow window)
+    {
+        var reported = window.CurrentDisplay;
+        Assert.Equal((mode, bounds), (reported.WindowMode, (reported.X, reported.Y, reported.Width, reported.Height)));
     }
 
     static unsafe bool StaysFullscreen(AppWindow window)

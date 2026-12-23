@@ -151,7 +151,13 @@ void check_object_rows(tile_origin origin) {
     const objects_channel objects{4, origin, rows, object_text};
     for (const auto& row : objects.objects) {
         const auto key = read_text(objects.text_utf16le, row.archetype_key);
-        CHECK(row.placement.resolved == (find_archetype_row(archetypes, key) != nullptr));
+        const auto* kind = find_archetype_row(archetypes, key);
+        REQUIRE(row.placement.resolved == (kind != nullptr));
+        if (!kind)
+            continue;
+        const auto centre =
+            static_cast<float>(row.anchor_tile.x - objects.origin.x) + static_cast<float>(kind->size_x) / 2.0F;
+        CHECK(row.placement.anchor_local_x == centre * objects.origin.metres_per_tile);
     }
     const auto found = std::ranges::lower_bound(objects.objects, 5U, {}, &object_row::object_slot);
     REQUIRE(found != objects.objects.end());

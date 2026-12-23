@@ -243,6 +243,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   reports a distro-specific RID. Audio and image decoding use the native providers by default on those hosts.
 - `KE_WINDOW_PROVIDER=native` opts into the SDL3 window and input provider, with trackpad gestures,
   clipboard text, window icons and fullscreen tracking. GLFW stays the default. [Windowing](KhaozEngine.Windowing/README.md)
+- `KE_WINDOW_PROVIDER=silk` selects the GLFW host by name, and case and surrounding spaces in the value do not matter.
+  Any other value throws `NativeWindowException` before anything opens, with the new
+  `WindowPlatformFailureReason.UnknownProvider` and the value in `RequestedProvider`. Before, every value except
+  `native` opened a GLFW window. [Windowing](KhaozEngine.Windowing/README.md)
 - `AppWindow` on `KE_WINDOW_PROVIDER=native` lends its SDL window to a registered C++ Vulkan or Metal device, and
   the managed devices keep getting the native handles. The device leases the window until its close succeeds, and
   a `Dispose` before that throws `NativeWindowException` with the new `WindowPlatformFailureReason.WindowLeased`.

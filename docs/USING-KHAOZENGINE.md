@@ -484,8 +484,12 @@ The `KE_WINDOW_FOCUS` run override applies to either factory.
 
 For desktop qualification, set `KE_WINDOW_PROVIDER=native` before constructing the first window.
 The switch selects the SDL3 window and input provider for the process while the game continues to read
-`InputState`. A missing or incompatible native library throws `NativeWindowException` with reason
-`WindowPlatformFailureReason.BackendUnavailable` before a window exists. Its `BackendFailure` record gives the
+`InputState`. `KE_WINDOW_PROVIDER=silk` selects the Silk.NET and GLFW host, which is also what an unset or blank
+variable opens. Any other value throws `NativeWindowException` with reason
+`WindowPlatformFailureReason.UnknownProvider` before anything opens, with the value in `RequestedProvider`.
+A missing or incompatible native library throws the same exception with reason
+`WindowPlatformFailureReason.BackendUnavailable` before a window exists, and the engine never opens a Silk window
+instead. Its `BackendFailure` record gives the
 status, the runtime identifier, the expected ABI and the library's ABI. An exception from opening the GPU device
 closes the window and reaches the caller unchanged.
 See the [native desktop provider](../KhaozEngine.Windowing/README.md#native-desktop-provider).

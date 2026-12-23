@@ -58,11 +58,13 @@ namespace KhaozEngine.Windowing
         }
 
         /// <summary>
-        /// The primary monitor's size in window coordinates, or (0, 0) before the selected provider is available.
+        /// The primary monitor's size in window coordinates, or (0, 0) when no provider is selected or available yet.
         /// </summary>
         public static (int Width, int Height) PrimaryScreenSize()
         {
-            if (NativeProviderRequested) return NativePrimaryScreenSize();
+            var host = WindowHostChoice.Current.Host;
+            if (host is null) return (0, 0);
+            if (host == WindowHost.Sdl) return NativePrimaryScreenSize();
             try
             {
                 IMonitor? monitor = Monitor.GetMainMonitor(null);

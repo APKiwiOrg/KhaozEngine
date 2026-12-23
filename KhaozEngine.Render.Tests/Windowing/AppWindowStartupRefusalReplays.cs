@@ -1,6 +1,8 @@
 using System;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
+using KhaozEngine.Native.Interop;
 using KhaozEngine.Tests.Native;
 using KhaozEngine.Windowing;
 using Xunit;
@@ -30,10 +32,42 @@ public sealed partial class AppWindowDisposalTests
         // RuntimeInformation caches the host's RUNTIME_IDENTIFIER property on its first read.
         AppContext.SetData("RUNTIME_IDENTIFIER", rid);
         VerifyStartupRefusal(OpenWindow, new(NativeWindowBackendStatus.UnsupportedRid, rid, NativeTestAbi.Current, null));
+        Assert.Equal(WindowHost.Silk, StockSdl.Host);
     }
 
-    internal static void ReplayStartupRefusal(NativeWindowBackendStatus status, uint? actualAbi) =>
+    internal static void ReplayStartupRefusal(NativeWindowBackendStatus status, uint? actualAbi)
+    {
         VerifyStartupRefusal(OpenWindow, LibraryFailure(status, actualAbi));
+        VerifyStartupRefusal(OpenStockWindow, LibraryFailure(status, actualAbi));
+    }
+
+    [NativeFact]
+    public Task Choosing_a_host_and_refusing_an_unknown_one_loads_no_window_library() => Run("host-choice", fixture: false);
+
+    internal static void ReplayHostChoice()
+    {
+        const string variable = "KE_WINDOW_PROVIDER";
+        foreach (string? value in new[] { null, "silk", "native" })
+        {
+            Environment.SetEnvironmentVariable(variable, value);
+            Assert.NotNull(WindowHostChoice.Current.Host);
+        }
+
+        const string unknown = " Sdl3 ";
+        Environment.SetEnvironmentVariable(variable, unknown);
+        Assert.Null(WindowHostChoice.Current.Host);
+        Assert.Equal((0, 0), AppWindow.PrimaryScreenSize());
+        foreach (Func<AppWindow> open in new[] { OpenWindow, () => AppWindow.Scaled(RefusedTitle, 64, 48) })
+        {
+            var refusal = Assert.Throws<NativeWindowException>(open);
+            Assert.Equal(WindowPlatformFailureReason.UnknownProvider, refusal.Reason);
+            Assert.Equal(unknown, refusal.RequestedProvider);
+        }
+        Assert.Empty(LoadedImages.Named("khaoz_native", "glfw"));
+
+        Assert.Equal(NativeProbeStatus.Ready, NativeLibraryGate.Probe().Status);
+        Assert.Single(LoadedImages.Named("khaoz_native", "glfw"));
+    }
 
     internal static void ReplayMissingMetricsExport()
     {
@@ -63,6 +97,11 @@ public sealed partial class AppWindowDisposalTests
     }
 
     static AppWindow OpenWindow() => new(RefusedTitle, 64, 48);
+
+    static WindowHostChoice StockSdl => WindowHostChoice.From(null, NativeRuntimeRid.CurrentAssetRid, WindowHost.Sdl);
+
+    static AppWindow OpenStockWindow() => AppWindow.CreateNativeReplayWindow(RefusedTitle,
+        () => throw new UnreachableException(), choice: StockSdl);
 
     static NativeWindowBackendFailure LibraryFailure(NativeWindowBackendStatus status, uint? actualAbi) =>
         new(status, RuntimeInformation.RuntimeIdentifier, NativeTestAbi.Current, actualAbi);

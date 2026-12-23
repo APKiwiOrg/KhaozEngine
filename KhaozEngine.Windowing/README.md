@@ -494,10 +494,26 @@ close of that call failed, its error is the inner exception. Only the GPU close 
 
 ## Native desktop provider
 
-Set `KE_WINDOW_PROVIDER=native` before the first `AppWindow` or `AppWindow.Scaled` call to select
-the SDL3 candidate for the process. It requires the platform domain in `KhaozEngine.Native`.
-The stock Silk.NET and GLFW path does not load the native runtime for windowing. On macOS,
-create and run the native window on the process main thread. On all desktop platforms, keep
+`KE_WINDOW_PROVIDER` chooses the window host. The first `AppWindow` or `AppWindow.Scaled` call reads it, and that
+choice holds for the process. Case and surrounding spaces do not matter.
+
+| `KE_WINDOW_PROVIDER` | Platform | Host |
+|---|---|---|
+| `native` | Any | SDL3, which needs the platform domain in `KhaozEngine.Native` |
+| `silk` | Any | Silk.NET and GLFW |
+| Unset or blank | win-x64, linux-x64, linux-arm64, osx-arm64 | The stock host, which is Silk.NET and GLFW |
+| Unset or blank | Any other | Silk.NET and GLFW, because the native library does not ship there |
+| Anything else | Any | None, the window is refused |
+
+A value that names no host throws `NativeWindowException` with reason `WindowPlatformFailureReason.UnknownProvider`
+before anything opens. `RequestedProvider` holds the value as it was given. `PrimaryScreenSize()` returns `(0, 0)`
+for such a value and does not throw.
+
+The SDL host never falls back to Silk, because that would hide a broken install. A native library that is missing,
+stale or incomplete refuses the window, and `KE_WINDOW_PROVIDER=silk` is the way back. Choosing a host loads neither
+the native library nor GLFW, so a process that opens no window needs neither of them for windowing.
+
+On macOS, create and run the native window on the process main thread. On all desktop platforms, keep
 window operations and disposal on the UI owner thread.
 Windows that cannot supply native presentation handles throw `NativeWindowHandleException`, a
 `NotSupportedException` with reason `NativeWindowHandleFailureReason.NoNativeHandles`.

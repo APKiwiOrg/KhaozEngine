@@ -21,7 +21,7 @@ public sealed partial class AppWindow
         PresentMode presentMode = PresentMode.Vsync, int frameCapHz = 0,
         GpuBackendKind? backendPreference = null)
     {
-        var host = WindowHostChoice.ForWindow.Require();
+        var host = WindowHostChoice.RequireForWindow();
         if (host == WindowHost.Sdl)
         {
             return new AppWindow(title, designWidth, designHeight, presentMode,

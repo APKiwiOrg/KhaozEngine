@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
@@ -10,21 +12,26 @@ using KhaozEngine.Probes.WindowSystem;
 using KhaozEngine.Tests.Native;
 using KhaozEngine.Windowing;
 using Xunit;
+using Xunit.Abstractions;
 using static KhaozEngine.Tests.Windowing.PlatformReplayProcess;
 
 namespace KhaozEngine.Tests.Windowing;
 
-public sealed partial class AppWindowDisposalTests
+public sealed partial class AppWindowDisposalTests(ITestOutputHelper output)
 {
     const int FramesPerStep = 3;
+    const int PresentShown = 0;
+
+    // An occluded present succeeds and shows nothing, so a step waits this long for one that did show.
+    static readonly TimeSpan ShownWithin = TimeSpan.FromSeconds(5);
 
     [WindowsNativeFact]
-    public Task Direct3D11_follows_an_SDL_window_through_its_life() =>
-        Run("d3d11-life", "windows", fixture: false, backendPin: "d3d11-native");
+    public async Task Direct3D11_follows_an_SDL_window_through_its_life() =>
+        output.WriteLine(await Run("d3d11-life", "windows", fixture: false, backendPin: "d3d11-native"));
 
     // Compared as one value, so a failure prints the step and everything it showed.
     readonly record struct WindowStep(string Name, bool Suppressed, (int Width, int Height) Client,
-        (int Width, int Height) Frame, (int Width, int Height) Swapchain, long Presents, string? LastPresent);
+        (int Width, int Height) Frame, (int Width, int Height) Swapchain, long Presents);
 
     [SupportedOSPlatform("windows")]
     internal static void ReplayDirect3D11Life()
@@ -32,6 +39,10 @@ public sealed partial class AppWindowDisposalTests
         using var window = new AppWindow("Direct3D 11 life", 320, 240) { BackgroundThrottle = BackgroundThrottlePolicy.Disabled };
         var device = Assert.IsType<D3D11GpuDevice>(window.GpuDevice);
         Assert.Equal("sdl", PlatformWindow.Host(window));
+        // run-managed-tests.py prints this line for a run that passes. A failure shows only the error stream.
+        string adapter = $"Direct3D 11 adapter: {window.AdapterDescription}";
+        Console.WriteLine(adapter);
+        Console.Error.WriteLine(adapter);
         nint handle = Win32Handle(window);
         var display = window.Monitors[window.CurrentMonitorIndex];
         var covered = (display.Width, display.Height);
@@ -51,21 +62,41 @@ public sealed partial class AppWindowDisposalTests
         int step = 0;
         int frames = 0;
         long presented = 0;
+        var presents = new List<string>();
+        var clock = new Stopwatch();
         window.Run(frame =>
         {
-            // A new size reaches the swapchain after the next frame's present, so a step is read once it has settled.
-            if (++frames == 1) presented = window.Counters.FramesBegun;
-            if (frames <= FramesPerStep) return;
+            if (++frames == 1)
+            {
+                presented = window.Counters.FramesBegun;
+                presents.Clear();
+                clock.Restart();
+                return;
+            }
 
             var (name, _, shows) = life[step];
-            var target = device.SwapchainFramebuffer!;
-            Assert.Equal(
-                shows is { } size
-                    ? new WindowStep(name, false, size, size, size, FramesPerStep, "0x00000000")
-                    : new WindowStep(name, true, (0, 0), (0, 0), resized, 0, null),
-                new WindowStep(name, frame.RenderSuppressed, ClientSize(handle), (frame.Width, frame.Height),
-                    ((int)target.Width, (int)target.Height), window.Counters.FramesBegun - presented,
-                    frame.RenderSuppressed ? null : $"0x{device.LastPresentResultForTests:X8}"));
+            int? result = device.LastPresentResultForTests;
+            if (!presents.Contains($"0x{result:X8}")) presents.Add($"0x{result:X8}");
+            if (frames <= FramesPerStep) return;
+
+            // A new size reaches the swapchain after the next frame's present, so a step is read once it has settled.
+            if (frames == FramesPerStep + 1)
+            {
+                var target = device.SwapchainFramebuffer!;
+                Assert.Equal(
+                    shows is { } size
+                        ? new WindowStep(name, false, size, size, size, FramesPerStep)
+                        : new WindowStep(name, true, (0, 0), (0, 0), resized, 0),
+                    new WindowStep(name, frame.RenderSuppressed, ClientSize(handle), (frame.Width, frame.Height),
+                        ((int)target.Width, (int)target.Height), window.Counters.FramesBegun - presented));
+            }
+
+            if (shows is not null && result != PresentShown)
+            {
+                Assert.True(clock.Elapsed < ShownWithin,
+                    $"No present was shown in the step '{name}'. The results were {string.Join(", ", presents)}.");
+                return;
+            }
 
             if (++step == life.Length)
             {

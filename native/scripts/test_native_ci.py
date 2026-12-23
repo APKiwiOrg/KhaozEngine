@@ -1,6 +1,6 @@
 """Check required native results and the selected domain through the lint wiring."""
 
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stdout
 import hashlib
 from io import BytesIO, StringIO
 import json
@@ -818,6 +818,9 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "absent": results("managed", ["unrelated passing case", *RENDER_STEEP_NAMES]),
             "skipped": results("managed", [*RENDER_STEEP_NAMES, WINDOWS_WINDOW_CASE], skipped=WINDOWS_WINDOW_CASE),
         }
+        adapter = "Direct3D 11 adapter: Microsoft Basic Render Driver"
+        window_case = reports["passed"].find(f"UnitTestResult[@testName='{WINDOWS_WINDOW_CASE}']")
+        ET.SubElement(ET.SubElement(window_case, "Output"), "StdOut").text = f"unrelated output\n{adapter}\n"
 
         def write_report(args, **_):
             directory = Path(args[args.index("--results-directory") + 1])
@@ -831,7 +834,9 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                                                ("skipped", True, False), ("absent", False, True)):
                 with self.subTest(outcome=outcome, windows=windows):
                     if accepted:
-                        run_managed([project], root, root, windows=windows)
+                        with redirect_stdout(StringIO()) as log:
+                            run_managed([project], root, root, windows=windows)
+                        self.assertEqual([adapter] if outcome == "passed" else [], log.getvalue().splitlines()[1:])
                     else:
                         with self.assertRaises(ValueError):
                             run_managed([project], root, root, windows=windows)

@@ -28,6 +28,8 @@ REQUIRED_SUITES = {
 }
 # Only a Windows host collects these cases, so only there can their absence be a failure.
 WINDOWS_SUITES = {RENDER_PROJECT: "managed-render-windows"}
+# Written by the Direct3D 11 window case. The console logger drops the output of a passing test.
+ADAPTER_LINE = "Direct3D 11 adapter: "
 JOBS = ("build", "physics")
 
 
@@ -78,8 +80,13 @@ def run_managed_tests(projects, library, fixtures=None, *, job="build", windows=
                 check=True, cwd=ROOT, env=environment,
             )
             suite = suites.get(project, "managed")
-            count = check_results(ET.parse(results / "native.trx").getroot(), suite)
+            report = ET.parse(results / "native.trx").getroot()
+            count = check_results(report, suite)
             print(f"{project}: verified {count} passing native cases", flush=True)
+            for output in report.iterfind(".//{*}UnitTestResult/{*}Output/{*}StdOut"):
+                for line in (output.text or "").splitlines():
+                    if line.startswith(ADAPTER_LINE):
+                        print(line, flush=True)
 
 
 def main():

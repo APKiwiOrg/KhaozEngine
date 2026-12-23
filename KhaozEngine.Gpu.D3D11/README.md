@@ -1166,10 +1166,11 @@ present at sync interval 1 or 0 with no other throttling. Flipping vsync live re
 Direct3D 11 the interval is an argument of `Present`, so there is no swapchain to recreate and none to leak.
 
 There is deliberately no flip model, no `ALLOW_TEARING`, no waitable frame-latency object and no pacing. One
-automated test presents through this swapchain, `Direct3D11_follows_an_SDL_window_through_its_life`, on the
-software adapter of the hosted Windows native build. It takes a real SDL window through a resize, borderless and
-exclusive fullscreen, a minimize and the close, and reads the backbuffer size and the present's `HRESULT` after
-each step. It never sees the picture on the screen. A flip model is therefore validated only by a human
+automated test presents through this swapchain, `Direct3D11_follows_an_SDL_window_through_its_life`, in the hosted
+Windows native build, whose log names the adapter. It takes a real SDL window through a resize, borderless and
+exclusive fullscreen, a minimize and the close. After each step it reads the backbuffer size, and unless the window
+is minimized it waits for a present that answers `S_OK`. An occluded present answers a different success code and
+does not count. The test never sees the picture on the screen. A flip model is therefore validated only by a human
 looking at a window, which is exactly the evidence class that produced the Windows black screen and the fork's
 resize hazard, so all of it is one sequenced follow-up with its own manual validation. Do not modernise the
 description in place.

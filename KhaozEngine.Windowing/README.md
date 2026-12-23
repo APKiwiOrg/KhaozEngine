@@ -331,9 +331,10 @@ Windowing and input foundation for KhaozEngine.
   `Console.Write*` visible under `dotnet run` / cmd / PowerShell. `AppWindow.ProcessHasConsole` (static) reports
   whether a console is now owned. Both forward to `Platform.WindowsConsole`; no-ops off Windows / for a console exe
   / with no parent console / with both output streams redirected, never throwing. Missing native handles can
-  attach, while real redirection is preserved per stream. The constructor calls the attach itself (so a
-  bare `AppWindow` host is covered - it also un-loses the Metal-vsync `Console.Error` warning above on a WinExe),
-  and `GameApp` calls it first (opt out with `GameAppOptions.SuppressParentConsoleAttach`).
+  attach, while real redirection is preserved per stream. The constructor and `AppWindow.Scaled` call the attach
+  before they can refuse a `KE_WINDOW_PROVIDER` value (so a bare `AppWindow` host is covered - it also un-loses the
+  Metal-vsync `Console.Error` warning above on a WinExe), and `GameApp` calls it first (opt out with
+  `GameAppOptions.SuppressParentConsoleAttach`).
 - `InputManager` / `Pointer` - the higher-level read: unified pointer, edges, bounds helpers (`IsTapIn` etc.),
   region blocking, keyboard/gamepad/menu navigation. A tap whose press AND release land inside one frame still
   registers: the button is already up when `Update` runs, so the down transition sees nothing and the pointer
@@ -495,7 +496,8 @@ close of that call failed, its error is the inner exception. Only the GPU close 
 ## Native desktop provider
 
 `KE_WINDOW_PROVIDER` chooses the window host. The first `AppWindow` or `AppWindow.Scaled` call reads it, and that
-choice holds for the process. Case and surrounding spaces do not matter.
+choice holds for the process. Case and surrounding spaces do not matter. A refused call fixes the choice too, so a
+corrected value needs a restart of the game, and so does the way back to Silk.
 
 | `KE_WINDOW_PROVIDER` | Platform | Host |
 |---|---|---|

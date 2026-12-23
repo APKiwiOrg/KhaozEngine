@@ -2217,8 +2217,9 @@ which has only the core exports, and `khaoz_native_platform_partial_fixture`, wh
 without its metrics export. Their provider failure control runs against `khaoz_native_platform_fixture`. The
 capture replay uses SDL's headless dummy driver, which supports relative mouse mode. On Windows the host state
 replay and `Direct3D11_follows_an_SDL_window_through_its_life` use SDL's real driver. The second opens the
-Direct3D 11 backend on the staged shipping library. The hosted runner has no graphics card and the job pins no
-adapter, so the engine takes the software adapter DXGI ranks first.
+Direct3D 11 backend on the staged shipping library. The job pins no adapter, so the engine takes the one DXGI ranks
+first for performance. `run-managed-tests.py` prints that adapter's name when the case passes, and a failure
+includes it.
 
 List a test project in [managed-tests.txt](ci/managed-tests.txt) using one repository-relative
 project path per line. Each RID's native build runs the listed projects against its staged shipping

@@ -17,13 +17,12 @@ public sealed partial class AppWindow
     public AppWindow(string title, int width, int height, PresentMode presentMode, FrameCap frameCap,
         GpuBackendKind? backendPreference = null, bool focusOnLaunch = true)
         : this(title, width, height, presentMode, frameCap, backendPreference, focusOnLaunch, null, null,
-            WindowHostChoice.ForWindow.Require()) { }
+            WindowHostChoice.RequireForWindow()) { }
 
     AppWindow(string title, int width, int height, PresentMode presentMode, FrameCap frameCap,
         GpuBackendKind? backendPreference, bool focusOnLaunch, (float Fraction, float MaxScale)? fit,
         Func<GpuDeviceContext>? headlessDevice, WindowHost host)
     {
-        WindowsConsole.EnsureParentConsoleAttached();
         _requestedCap = frameCap;
         _presentMode = presentMode;
         _owed.Size = new Vector2D<int>(width, height);

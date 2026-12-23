@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using KhaozEngine.Native.Interop;
+using KhaozEngine.Platform;
 using KhaozEngine.Tests.Native;
 using KhaozEngine.Windowing;
 using Xunit;
@@ -41,11 +42,14 @@ public sealed partial class AppWindowDisposalTests
         VerifyStartupRefusal(OpenStockWindow, LibraryFailure(status, actualAbi));
     }
 
-    [NativeFact]
-    public Task Choosing_a_host_and_refusing_an_unknown_one_loads_no_window_library() => Run("host-choice", fixture: false);
+    [NativeTheory]
+    [InlineData("host-choice-window")]
+    [InlineData("host-choice-scaled")]
+    public Task Choosing_a_host_and_refusing_an_unknown_one_loads_no_window_library(string scenario) => Run(scenario, fixture: false);
 
-    internal static void ReplayHostChoice()
+    internal static void ReplayHostChoice(bool scaled)
     {
+        Func<AppWindow> open = scaled ? () => AppWindow.Scaled(RefusedTitle, 64, 48) : OpenWindow;
         const string variable = "KE_WINDOW_PROVIDER";
         foreach (string? value in new[] { null, "silk", "native" })
         {
@@ -57,16 +61,24 @@ public sealed partial class AppWindowDisposalTests
         Environment.SetEnvironmentVariable(variable, unknown);
         Assert.Null(WindowHostChoice.Current.Host);
         Assert.Equal((0, 0), AppWindow.PrimaryScreenSize());
-        foreach (Func<AppWindow> open in new[] { OpenWindow, () => AppWindow.Scaled(RefusedTitle, 64, 48) })
+        Assert.False(WindowsConsole.AttachAttempted);
+        VerifyRefused();
+        // A WinExe has no console, so the refusal is lost unless the attach came first.
+        Assert.True(WindowsConsole.AttachAttempted);
+
+        Environment.SetEnvironmentVariable(variable, "native");
+        VerifyRefused();
+        Assert.Empty(LoadedImages.Named("khaoz_native", "glfw"));
+
+        Assert.Equal(NativeProbeStatus.Ready, NativeLibraryGate.Probe().Status);
+        Assert.Single(LoadedImages.Named("khaoz_native", "glfw"));
+
+        void VerifyRefused()
         {
             var refusal = Assert.Throws<NativeWindowException>(open);
             Assert.Equal(WindowPlatformFailureReason.UnknownProvider, refusal.Reason);
             Assert.Equal(unknown, refusal.RequestedProvider);
         }
-        Assert.Empty(LoadedImages.Named("khaoz_native", "glfw"));
-
-        Assert.Equal(NativeProbeStatus.Ready, NativeLibraryGate.Probe().Status);
-        Assert.Single(LoadedImages.Named("khaoz_native", "glfw"));
     }
 
     internal static void ReplayMissingMetricsExport()

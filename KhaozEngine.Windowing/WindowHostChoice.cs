@@ -1,5 +1,6 @@
 using System;
 using KhaozEngine.Native.Interop;
+using KhaozEngine.Platform;
 
 namespace KhaozEngine.Windowing;
 
@@ -18,6 +19,13 @@ internal readonly record struct WindowHostChoice(WindowHost? Host, string? Unkno
 
     /// <summary>The choice for a new window, which the first one fixes for the process.</summary>
     internal static WindowHostChoice ForWindow => Process.Value;
+
+    /// <summary>The host for a new window, with the parent console attached first so that a WinExe's terminal shows a refusal.</summary>
+    internal static WindowHost RequireForWindow()
+    {
+        WindowsConsole.EnsureParentConsoleAttached();
+        return ForWindow.Require();
+    }
 
     /// <summary>The choice as it stands, without fixing it.</summary>
     internal static WindowHostChoice Current => Process.IsValueCreated ? Process.Value : Read();

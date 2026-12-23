@@ -2312,9 +2312,10 @@ D3D11 or Vulkan. The golden matrix above has caught the failures below.
   rejection to the entry. `MslDiscardTerminationTests` checks every Render3D fragment variant against an
   independent roster, including routes with zero discards. It also checks that the pulled point shadow shader
   exits its entry at every discard.
-  MoltenVK translates the SPIR-V of the same programs itself and still leaves that stale memory where a discarded
-  fragment is a pixel's only one, with either renderer. Two managed frames of a dissolving box over a bare
-  background differ there, so a paired row on MoltenVK needs a surface behind its holes.
+  MoltenVK translates SPIR-V itself, and the lit rigid model still leaves that stale memory in its colour targets
+  where a discarded fragment is a pixel's only one, with either renderer. Two managed frames of a dissolving box
+  over a bare background differ there, so a paired colour row on MoltenVK needs a surface behind its holes. The
+  raw atlases of dissolving point shadow casters match there without one.
 - **Texture sampling order follows the shader.** Metal uses the argument indices stored in the bundle.
   The higher-binding-first conditional pixel-readback case in
   `MetalConditionalTextureOrderGpuTests` verifies both runtime branches. Samples can be conditional

@@ -2,6 +2,7 @@
 
 #include "khaoz/khaoz_render.h"
 
+#include <cmath>
 #include <cstdint>
 
 namespace khaoz::render {
@@ -19,6 +20,11 @@ inline shadow_cast_kind cast_kind(const khaoz_render_rigid_instance& source) noe
         return shadow_cast_kind::opaque;
     return (source.flags & KHAOZ_RENDER_RIGID_INVERT_SHADOW_DISSOLVE) != 0 ? shadow_cast_kind::dissolving_inverted
                                                                            : shadow_cast_kind::dissolving;
+}
+
+// Managed compares thresholds with float.Equals, which holds for two NaN values.
+inline bool same_threshold(float left, float right) noexcept {
+    return left == right || (std::isnan(left) && std::isnan(right));
 }
 
 } // namespace khaoz::render

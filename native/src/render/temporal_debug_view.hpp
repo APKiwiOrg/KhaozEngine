@@ -4,8 +4,7 @@
 
 namespace khaoz::render {
 
-// Shows what the resolve of this view decided, over the finished image. A later view of the frame has no resolve to
-// show.
+// Shows what the resolve of this view decided, so a later view of the frame draws nothing.
 class temporal_debug_view final : public recording_pass {
   public:
     temporal_debug_view(const temporal_uniform_upload& uniforms, const temporal_resolve_pass& resolve)

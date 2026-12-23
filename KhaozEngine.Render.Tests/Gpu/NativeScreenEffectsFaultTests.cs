@@ -141,7 +141,7 @@ public sealed partial class NativeScreenEffectsFaultTests
 
     [NativeRendererFaultTheory]
     [InlineData("outline")]
-    [InlineData("fine outline")]
+    [InlineData("fine scene format")]
     [InlineData("outlined resolve")]
     [InlineData("scene format")]
     [InlineData("distortion")]
@@ -151,7 +151,7 @@ public sealed partial class NativeScreenEffectsFaultTests
         using var gpu = NativeRendererParityTests.OpenCandidate();
         using var rig = new Rig(gpu, 48);
         var scene = rig.Scene;
-        bool fine = change == "fine outline", outline = fine || change == "outline", quality = change == "distortion quality";
+        bool fine = change == "fine scene format", outline = change == "outline", quality = change == "distortion quality";
         NativeRendererResolveTests.Resolving(scene, TemporalUpscale.Native, fine);
         scene.Post.Quality.Shadows.Mode = ShadowMode.Off;
         scene.Post.Hdr.Enabled = false;
@@ -164,7 +164,7 @@ public sealed partial class NativeScreenEffectsFaultTests
         int frame = 0;
 
         // The odd stretch restarts the next one on the other history slot, where an old set could survive.
-        // One frame leaves the second slot on the set of the replaced field, or of the outline that stopped.
+        // One frame leaves the second slot on the set of the replaced field or scene targets.
         var before = Settle(changed: false, frames: 4);
         var during = Settle(changed: true, frames: quality ? 1 : 5);
         var after = Settle(changed: false, frames: fine ? 1 : 4);
@@ -176,7 +176,7 @@ public sealed partial class NativeScreenEffectsFaultTests
         Rig.LiveObjects Settle(bool changed, int frames)
         {
             if (outline) scene.Post.Outline = changed;
-            if (change == "scene format") scene.Post.Hdr.Enabled = changed;
+            if (fine || change == "scene format") scene.Post.Hdr.Enabled = changed;
             if (change == "outlined resolve")
                 scene.Post.Quality.AntiAliasing = changed ? AntiAliasing.Temporal : AntiAliasing.Off;
             for (int end = frame + frames; frame < end; frame++)

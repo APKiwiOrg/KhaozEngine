@@ -534,7 +534,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             *(
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
                 f'ResolveSetsLeaveWithTheImagesTheyName(change: "{change}")'
-                for change in ("outline", "fine outline", "outlined resolve", "scene format", "distortion", "distortion quality")
+                for change in ("outline", "fine scene format", "outlined resolve", "scene format", "distortion", "distortion quality")
             ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
@@ -582,8 +582,8 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
-                f"AFrameThatLosesOcclusionAndFineRecordsWhatIsLeft(history: {history})"
-                for history in ("False", "True")
+                f"AFrameThatLosesOcclusionRecordsWhatIsLeft(history: {history}, keepsFine: {kept})"
+                for history, kept in (("False", "False"), ("True", "False"), ("True", "True"))
             ),
             "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
             "FailedAtlasReplacementKeepsTheLiveProfileAndReceiverImage(resolution: 512, cascades: 2)",

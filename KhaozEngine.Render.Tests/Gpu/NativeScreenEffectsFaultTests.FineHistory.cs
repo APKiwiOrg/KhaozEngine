@@ -115,17 +115,20 @@ public sealed partial class NativeScreenEffectsFaultTests
     private const int NativeOcclusionImage = 9, ManagedOcclusionImage = 10;
 
     [NativeRendererFaultTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AFrameThatLosesOcclusionAndFineRecordsWhatIsLeft(bool history)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void AFrameThatLosesOcclusionRecordsWhatIsLeft(bool history, bool keepsFine)
     {
         var views = CompareFine(Views);
         var recorded = views.TakeLast(6).ToArray();
         Assert.Equal([ResourceUnavailable, ResourceUnavailable, ResourceUnavailable, Active, Active, Active],
             recorded.Select(view => view.State.Occlusion));
-        Assert.Equal([Refused, Refused, Refused, Fine, Fine, Fine], recorded.Select(view => view.State.Detail));
-        Assert.Equal([false, true, true, false, true, true], recorded.Select(view => view.State.Temporal.HistoryValid));
-        Assert.Equal(TemporalResetReason.HistoryDetail, recorded[0].State.Temporal.LastReset);
+        var kept = keepsFine ? Fine : Refused;
+        Assert.Equal([kept, kept, kept, Fine, Fine, Fine], recorded.Select(view => view.State.Detail));
+        Assert.Equal([keepsFine, true, true, false, true, true], recorded.Select(view => view.State.Temporal.HistoryValid));
+        Assert.Equal(keepsFine ? TemporalResetReason.FirstFrame : TemporalResetReason.HistoryDetail,
+            recorded[0].State.Temporal.LastReset);
         Assert.Equal(TemporalResetReason.Resize, recorded[3].State.Temporal.LastReset);
 
         List<FineView> Views(RendererKind renderer)
@@ -147,7 +150,8 @@ public sealed partial class NativeScreenEffectsFaultTests
             // Replaced scene targets come before the occlusion images.
             int image = !history ? 1 : native ? NativeOcclusionImage : ManagedOcclusionImage;
             for (int i = 0; i < image; i++) rig.Control(DelayImageFailure);
-            fine.Draw(DelayDescriptorFailure, native || !history ? 1 : ManagedStoreSet);
+            if (keepsFine) fine.Draw();
+            else fine.Draw(DelayDescriptorFailure, native || !history ? 1 : ManagedStoreSet);
             fine.Draw();
             fine.Draw();
             rig.View = FineScene.Resized;

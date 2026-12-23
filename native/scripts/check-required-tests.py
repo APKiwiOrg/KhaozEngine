@@ -794,7 +794,7 @@ REQUIRED = {
         "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AFourAttachmentDeviceResolvesLikeManaged(preset: Performance)",
         *(
             f'KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ResolveSetsLeaveWithTheImagesTheyName(change: "{change}")'
-            for change in ("outline", "fine outline", "outlined resolve", "scene format", "distortion", "distortion quality")
+            for change in ("outline", "fine scene format", "outlined resolve", "scene format", "distortion", "distortion quality")
         ),
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
@@ -842,8 +842,8 @@ REQUIRED = {
         ),
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
-            f"AFrameThatLosesOcclusionAndFineRecordsWhatIsLeft(history: {history})"
-            for history in ("False", "True")
+            f"AFrameThatLosesOcclusionRecordsWhatIsLeft(history: {history}, keepsFine: {kept})"
+            for history, kept in (("False", "False"), ("True", "False"), ("True", "True"))
         ),
         "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
         "RefusedMaterialSamplerKeepsBothReceiverSetsUntilRequestChanges(requested: 4)",

@@ -280,11 +280,8 @@ temporal_draw temporal_resolve_pass::replay(pass_context& context, const replay_
     const auto program = fine ? programs.fine : programs.display;
     temporal_draw draw;
     draw.pipeline = &context.pipeline({program, fine ? std::string_view{} : evaluation_.variant()}, description);
-    auto& scratch = context.history->scratch();
-    // The other slot still binds the outlined color of a frame before the outline changed.
-    scratch.release_sets_without(program, evaluation_.inputs.front().resource);
-    draw.sets[0] =
-        scratch.resource_set(program, draw.pipeline->layout(0), evaluation_.bindings(), context.history->write_index());
+    draw.sets[0] = context.history->scratch().resource_set(program, draw.pipeline->layout(0), evaluation_.bindings(),
+                                                           context.history->write_index());
     if (fine)
         draw.sets.at(detail_slot) =
             temporal_fine_route::read_set(context, program, draw.pipeline->layout(static_cast<uint32_t>(detail_slot)));

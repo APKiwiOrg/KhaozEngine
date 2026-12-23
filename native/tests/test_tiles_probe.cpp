@@ -25,16 +25,6 @@
 namespace khaoz::worlddata::tiles::trace {
 namespace {
 
-struct named_math {
-    std::string_view name;
-    runtime_math math;
-};
-
-constexpr std::array<named_math, 4> every_math{{{"cofactor", {false, false}},
-                                                {"fusedCofactor", {true, false}},
-                                                {"sse", {false, true}},
-                                                {"fusedSse", {true, true}}}};
-
 mat4 read_matrix(row_reader& input) {
     mat4 matrix{};
     for (auto& row : matrix.rows)

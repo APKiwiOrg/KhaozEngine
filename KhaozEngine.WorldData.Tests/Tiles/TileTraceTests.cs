@@ -98,6 +98,7 @@ public sealed class TileTraceTests(ITestOutputHelper output)
         TileOpcode.Boxes => TileLowestParityTests.Replay(command),
         TileOpcode.Water when command.Step >= WaterOracle.First => TileWaterParityTests.Replay(command),
         TileOpcode.Water => TileWaterMaskParityTests.Replay(command),
+        TileOpcode.Clearance when command.Step >= ClearanceRulesOracle.First => TileClearanceRuleRows.Replay(command),
         TileOpcode.Clearance when command.Step >= PlanOracle.First => TilePlanParityTests.Replay(command),
         TileOpcode.Clearance when command.Step >= ProbeOracle.First => TileProbeRows.Replay(command),
         TileOpcode.Clearance when command.Step >= SolidOracle.First => TileSolidRows.Replay(command),

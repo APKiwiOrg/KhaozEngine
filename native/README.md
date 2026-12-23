@@ -1795,7 +1795,7 @@ it. Each registry fixes:
 - The product segments that have landed, each with its first and last step.
 
 The gate alone fixes `companions`, in the Python registry, because it is the only consumer that requires
-their results. It holds the 88 managed and 29 native names and needs one passing result for each, and for
+their results. It holds the 88 managed and 30 native names and needs one passing result for each, and for
 the six W0c witness cases.
 
 No validator compares `engineFormat`, `formatCasesSha256`, `oracleApi`, `originalReadback`,
@@ -2294,6 +2294,42 @@ null. In a slot, key 0 is an empty text and -1 is null. Object ids count every s
 A world whose check fails emits its outcome fields instead. In the case names an archetype is its key, and its id and its
 mesh are the same letter unless the name gives them. A subject is tagged s and an obstacle o, and the rule is s over o.
 The objects are in region 0 0 without a tag list of their own. All of that holds unless the name gives others.
+
+Steps 22400 to 22413 replay the [clearance rules](src/worlddata/tiles/clearance_query.hpp), which have no C export either.
+The native side holds each plan until its document is gone, and then runs every world in all four forms of the arithmetic
+that the probe steps describe. The managed side runs the shipping `TileWorldClearance.Check` and compares the code, the
+region, the tile and the overlap of each issue, or the exception with its parameter. The other fields come from the frozen
+check alone, because the shipping one shows them only in its messages.
+
+| Operation | Payload | Result fields |
+| --- | --- | --- |
+| 8 `check-clearance` | The counted worlds of one document | The fields below for each world |
+| 9 `sort-ids` | Counted lists of counted i64 ids, each as its low and then its high word | For each list, 1 its count, then 2 the original place of each id in sorted order |
+
+A world is one of steps 18001 to 18011, followed by these words:
+
+| Part of a world | Words |
+| --- | --- |
+| Settings | The f32 cell size, the waiver text and the counted rules, each with its name, its subject tags, its obstacle tags and its f32 tolerance |
+| Archetypes | For each one, its id, its mesh and its tags |
+| Objects | For each one, its tags |
+| Counted sources | A mesh text and u32 0 for geometry, 2 for none, 3 for none on success or 4 for a refused argument. Geometry is followed by a mesh of steps 22001 to 22008 |
+
+Texts and tag lists are as in the schedule above.
+
+| Fields | Value |
+| --- | --- |
+| 1 | The issue count |
+| 2 | For each issue its kind as U8: 1 rule, 2 mesh, 3 overlap |
+| 3 and 4 | A rule issue: the rule name, and whether its obstacle side is the missing one |
+| 5 to 10 | A mesh issue: the archetype id, the mesh, the reason, the requested cells as I64, the parameter at fault and the element at fault. The reason is 1 for a blank mesh, 2 to 4 as in the sources, 5 for refused geometry and 6 for too many cells. The mesh is absent when it is blank, the cells are there only for reason 6, and the parameter and element only for reason 5 |
+| 3 and 11 to 18 | An overlap: the rule name, region x and z, tile x and z, plane, subject id, obstacle id and depth |
+| 19 to 23 | Behind the outcome fields of a check that failed: the region x and z that lists the object, its slot, its i64 id and its plane |
+
+The names follow the ones of the schedule steps, and a number behind an archetype is the object id. The rule has a
+tolerance of zero and the cell size is 1. An archetype covers one tile and has no yaw offset, and an object is not turned.
+A dot is one point half a metre above its anchor. A slab is 2 by 2 metres and stands at its anchor height with a flat top
+2 metres up. All of that holds unless the name gives others.
 
 The [format comparison](../KhaozEngine.WorldData.Tests/Tiles/TileFormatCorpus.cs) checks the original
 format 1 reader and a trusted live publication against frozen control rows and a separately loaded
@@ -3115,6 +3151,34 @@ plan can outlive its handle.
 An archetype whose `Id` is null has no outcome, because the managed check throws an `ArgumentNullException` for a
 parameter of the dictionary behind it. When the scan reaches such an object, the prepare call returns
 `KHAOZ_ERROR_UNSUPPORTED` and no handle. A caller has to run the managed check for that world.
+
+`check_clearance` in [clearance_query.hpp](src/worlddata/tiles/clearance_query.hpp) does the rest of the check. It takes the
+plan and one input for each of its meshes, which is the borrowed geometry or the reason why the source gave none. Another
+number of inputs throws a `std::logic_error`. The issues come out in this order:
+
+1. The missing sides, in the order of the rules, the subject side before the obstacle side.
+2. One mesh issue for each piece without usable geometry, in the order of the pieces. Its objects take no part in any rule.
+   A mesh is checked once, but each piece fails for itself. The solid comes first and only a piece with an obstacle needs
+   it, so a mesh with too many cells still serves a piece that has subjects alone.
+3. The overlaps, by rule, subject id and obstacle id.
+
+Each rule places its subjects in the order of the plan and then its obstacles, and an object is placed once for the whole
+check. This happens even when the other side is empty. All objects of a piece use the archetype that the plan gives the
+piece. The first object whose ground cannot be read ends the check, and so does the first probed obstacle without an
+inverse. Such a failure leaves no issue, as an exception of the managed check does. An overlap names the region of the
+anchor tile of its subject, which can differ from the region that lists the object.
+
+`sort_as_list` in [list_sort.hpp](src/worlddata/tiles/list_sort.hpp) puts each side into id order with the steps of the .NET
+10 `List.Sort`. That sort is not stable, so objects that share an id come out in an order that `std::sort` and
+`std::stable_sort` do not give. It goes when the managed check does.
+
+`find_overlaps` puts the obstacles of a rule into buckets of 16 metres in x and z. An obstacle over more than 1024 buckets
+stays out of them and is considered for every subject, and a subject over more than that considers every obstacle. A pair
+is probed when its planar bounds touch, shared edges included, whichever planes its objects stand on. Two objects with the
+same id are never probed, even when they are different objects.
+
+A mesh whose heights need more samples than a .NET array holds ends the check as a `tall_piece`. The managed check has no
+such limit, so a caller has to run it for that world.
 
 Input failures without a world reason use `khaoz_tiles_input_failure` in the input contract
 family. An inner cause is one length-prefixed row containing a byte for JSON (1), foliage (2),

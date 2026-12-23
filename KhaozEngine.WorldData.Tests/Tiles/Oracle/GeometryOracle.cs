@@ -91,7 +91,7 @@ internal static class GeometryOracle
         return points;
     }
 
-    private static Mesh Validate(Vector3[] positions, int[] indices)
+    internal static Mesh Validate(Vector3[] positions, int[] indices)
     {
         if (indices.Length % 3 != 0) return Refused("indices", -1);
         if (indices.Length == 0) return Refused("indices", -1);

@@ -44,6 +44,7 @@ internal static class TileOracleRunner
         TileOpcode.Boxes => LowestOracle.Evaluate(input),
         TileOpcode.Water when input.Step >= WaterOracle.First => WaterOracle.Evaluate(input),
         TileOpcode.Water => WaterMaskOracle.Evaluate(input),
+        TileOpcode.Clearance when input.Step >= ClearanceRulesOracle.First => ClearanceRulesOracle.Evaluate(input),
         TileOpcode.Clearance when input.Step >= PlanOracle.First => PlanOracle.Evaluate(input),
         TileOpcode.Clearance when input.Step >= ProbeOracle.First => ProbeOracle.Evaluate(input),
         TileOpcode.Clearance when input.Step >= SolidOracle.First => SolidOracle.Evaluate(input),
@@ -111,6 +112,7 @@ internal static class TileOracleRunner
         .. SolidOracle.Cases(),
         .. ProbeOracle.Cases(),
         .. PlanOracle.Cases(),
+        .. ClearanceRulesOracle.Cases(),
     ];
 
     internal static TileRow[] Portable(TileCommand command)

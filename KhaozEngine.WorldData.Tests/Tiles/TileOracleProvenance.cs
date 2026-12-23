@@ -602,6 +602,29 @@ internal static class TileOracleProvenance
         },
     };
 
+    internal static object ClearanceRules => new
+    {
+        sources = SourceInventory.Sources.Where(pin => SourceInventory.ClearanceSources.Contains(pin) || SourceInventory.SolidSources.Contains(pin) ||
+            SourceInventory.ProbeSources.Contains(pin) || pin.Path.EndsWith("/TileWorldClearance.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileObjectPlacement.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileObject.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileCoords.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldDocument.Heights.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldSpace.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Command payload -> u32 operation, then counted worlds, each a world of the placement steps with its settings, ids, meshes, tags and mesh sources, or counted lists of i64 ids",
+            "PlacedObjects, the tag tests and the order of the pieces -> the frozen copies in planOracle",
+            "Piece and Geometry -> Prepared, built again for each piece instead of shared, ITileMeshGeometry.TryLoad -> the outcome and geometry of the source",
+            "ClearanceMesh, ClearanceSamples, ClearanceSolid and ClearanceProbe -> the frozen copies in geometryOracle, solidOracle and probeOracle, ClearanceTooLargeException -> its Cells",
+            "TileObjectPlacement.LocalToWorld -> the checked excerpt in TileOracleWitness, AnchorPosition -> locals, HeightAt and RegionCoord.Of -> the frozen copies in latticeOracle",
+            "List<Placed>.Sort by id -> List<int>.Sort by the ids of the same objects, which makes the same comparisons",
+            "Messages -> typed fields, a mesh reason -> a number with the cells, parameter or element behind it",
+            "ArgumentOutOfRangeException and IndexOutOfRangeException of a placement -> fields 900 and 901 with the object that was being placed",
+        },
+    };
+
     internal static object PublicationContract => new
     {
         sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||

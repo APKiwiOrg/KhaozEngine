@@ -60,6 +60,37 @@ public sealed class NativeRendererWaterRefusalTests
         CheckValidation(device);
     }
 
+    [NativeRendererCandidateTheory]
+    [InlineData(RendererKind.Managed)]
+    [InlineData(RendererKind.Native)]
+    public void AnInvalidLookIsRefusedAtThePreparationAndTheNextFrameRecords(RendererKind renderer)
+    {
+        using var gpu = OpenCandidate();
+        var device = gpu.GpuDevice;
+        using var texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(Width, Height,
+            GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
+        using var target = device.Factory.CreateFramebuffer(null, texture);
+        using var scene = new Scene3D(device, target.Outputs, renderer: renderer);
+        var look = new WaterLook { CausticStrength = float.NaN, Clarity = 0f };
+        foreach (string setting in (string[])[nameof(WaterSettings.CausticStrength), nameof(WaterSettings.Clarity)])
+        {
+            scene.Begin();
+            scene.DrawWater(new WaterPlane(0f, 0f, 0f, 4f, look: look));
+            look.UnderwaterCaustics = setting == nameof(WaterSettings.CausticStrength);
+            look.WaterColumnLight = setting == nameof(WaterSettings.Clarity);
+            Assert.Equal(setting, Assert.Throws<ArgumentException>(() => scene.PrepareFrame(Width, Height)).ParamName);
+
+            look.UnderwaterCaustics = look.WaterColumnLight = false;
+            scene.PrepareFrame(Width, Height);
+            using var commands = device.Factory.CreateCommandList();
+            using (GpuRecording.Open(device, commands, nameof(NativeRendererWaterRefusalTests)))
+                scene.RenderInternal(commands, Width, Height, target);
+            device.Submit(commands);
+            device.WaitForIdle();
+        }
+        CheckValidation(device);
+    }
+
     static Action<Scene3D> Queue(Scene3D scene, string part)
     {
         var water = scene.Post.Water;

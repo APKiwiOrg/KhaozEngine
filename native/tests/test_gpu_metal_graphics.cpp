@@ -7,7 +7,9 @@
 
 #include <array>
 #include <span>
+#include <string>
 #include <string_view>
+#include <vector>
 
 using namespace khaoz::gpu;
 using namespace khaoz::gpu::test;
@@ -81,6 +83,8 @@ struct pipeline_inputs {
     khaoz_gpu_handle shader;
     std::span<const khaoz_gpu_handle> layouts{};
     bool use_depth{};
+    std::span<const khaoz_gpu_vertex_binding> streams{};
+    std::span<const khaoz_gpu_vertex_attribute> attributes{};
 };
 
 khaoz_status create_pipeline(khaoz_gpu_handle owner, const pipeline_inputs& inputs, khaoz_gpu_handle& id,
@@ -99,6 +103,10 @@ khaoz_status create_pipeline(khaoz_gpu_handle owner, const pipeline_inputs& inpu
     }
     desc.layouts = inputs.layouts.data();
     desc.layout_count = static_cast<uint32_t>(inputs.layouts.size());
+    desc.vertex_bindings = inputs.streams.data();
+    desc.vertex_binding_count = static_cast<uint32_t>(inputs.streams.size());
+    desc.vertex_attributes = inputs.attributes.data();
+    desc.vertex_attribute_count = static_cast<uint32_t>(inputs.attributes.size());
     return witness == nullptr ? khaoz_gpu_graphics_pipeline_create(owner, &desc, &id, refusal)
                               : khaoz_gpu_graphics_pipeline_create_v2(owner, &desc, witness, &id, refusal);
 }
@@ -116,19 +124,236 @@ void draw_triangle(khaoz_gpu_handle owner, khaoz_gpu_handle list) {
     ok(khaoz_gpu_commands_draw(owner, list, &draw, nullptr));
 }
 
-void check_pixels(khaoz_gpu_handle owner, khaoz_gpu_handle staging, std::array<uint8_t, 4> expected) {
+using pixel = std::array<uint8_t, 4>;
+
+void check_cells(khaoz_gpu_handle owner, khaoz_gpu_handle staging, const std::array<pixel, 16>& expected) {
     khaoz_gpu_texture_mapping mapped{};
     ok(khaoz_gpu_texture_try_map(owner, staging, 0, KHAOZ_GPU_MAP_READ, &mapped, nullptr));
     REQUIRE(mapped.data != nullptr);
     const auto* pixels = static_cast<const uint8_t*>(mapped.data);
-    for (size_t y = 0; y < 4; ++y) {
-        for (size_t x = 0; x < 4; ++x) {
-            const auto* pixel = pixels + y * mapped.row_pitch + x * 4;
-            CHECK((std::array{pixel[0], pixel[1], pixel[2], pixel[3]} == expected));
-        }
+    for (size_t cell = 0; cell < expected.size(); ++cell) {
+        CAPTURE(cell);
+        const auto* bytes = pixels + cell / 4 * mapped.row_pitch + cell % 4 * 4;
+        CHECK((pixel{bytes[0], bytes[1], bytes[2], bytes[3]} == expected.at(cell)));
     }
     ok(khaoz_gpu_texture_unmap(owner, staging, nullptr));
 }
+
+void check_pixels(khaoz_gpu_handle owner, khaoz_gpu_handle staging, pixel expected) {
+    std::array<pixel, 16> cells{};
+    cells.fill(expected);
+    check_cells(owner, staging, cells);
+}
+
+khaoz_gpu_handle floats(khaoz_gpu_handle owner, khaoz_gpu_buffer_usage usage, std::span<const float> values) {
+    auto desc = record<khaoz_gpu_buffer_desc>();
+    desc.size_bytes = static_cast<uint32_t>(values.size_bytes());
+    desc.usage = abi_u32(usage);
+    khaoz_gpu_handle id{};
+    ok(khaoz_gpu_buffer_create(owner, &desc, &id, nullptr));
+    ok(khaoz_gpu_buffer_update(owner, id, 0, values.data(), desc.size_bytes, nullptr));
+    return id;
+}
+
+khaoz_gpu_handle halves(khaoz_gpu_handle owner, std::array<uint8_t, 2> values) {
+    const auto id = image(owner, {.usage = abi_u32(KHAOZ_GPU_TEXTURE_SAMPLED)});
+    std::array<uint8_t, 64> texels{};
+    for (size_t index = 0; index < texels.size(); ++index)
+        texels.at(index) = values.at(index / 8 % 2);
+    auto region = record<khaoz_gpu_texture_region>();
+    region.width = region.height = 4;
+    ok(khaoz_gpu_texture_update(owner, id, &region, texels.data(), sizeof(texels), nullptr));
+    return id;
+}
+
+khaoz_gpu_handle point_sampler(khaoz_gpu_handle owner, khaoz_gpu_sampler_address address) {
+    auto desc = record<khaoz_gpu_sampler_desc>();
+    desc.filter = abi_u32(KHAOZ_GPU_FILTER_POINT);
+    desc.address_u = desc.address_v = desc.address_w = abi_u32(address);
+    khaoz_gpu_handle id{};
+    ok(khaoz_gpu_sampler_create(owner, &desc, &id, nullptr));
+    return id;
+}
+
+// Each channel of a pixel reads one binding: red the tint, green the mask, blue the vertex shade, alpha the texture.
+struct channel_scene {
+    static constexpr uint32_t second_tint = 256;
+    static constexpr uint32_t second_shade = 3 * sizeof(float);
+
+    metal_fixture device;
+    khaoz_gpu_handle owner{device.owner};
+    khaoz_gpu_handle tints{};
+    khaoz_gpu_handle tint_set{};
+    khaoz_gpu_handle clamped{};
+    khaoz_gpu_handle retextured{};
+    khaoz_gpu_handle wrapped{};
+    std::array<khaoz_gpu_handle, 2> shades{};
+    std::array<khaoz_gpu_handle, 2> pipelines{};
+    khaoz_gpu_handle target{image(owner, {.usage = abi_u32(KHAOZ_GPU_TEXTURE_RENDER_TARGET)})};
+    khaoz_gpu_handle staging{image(owner, {.usage = abi_u32(KHAOZ_GPU_TEXTURE_STAGING)})};
+    khaoz_gpu_handle target_framebuffer{framebuffer(owner, {.color = target})};
+    khaoz_gpu_handle list{device.list()};
+
+    channel_scene() {
+        std::array<float, second_tint / sizeof(float) + 4> tint_windows{};
+        tint_windows.front() = 1.f;
+        tint_windows.at(second_tint / sizeof(float)) = 0.8f;
+        tints = floats(owner, KHAOZ_GPU_BUFFER_UNIFORM, tint_windows);
+        const auto mask = floats(owner, KHAOZ_GPU_BUFFER_UNIFORM, std::array{0.2f, 0.f, 0.f, 0.f});
+        shades = {floats(owner, KHAOZ_GPU_BUFFER_VERTEX, std::array{1.f, 1.f, 1.f, 0.4f, 0.4f, 0.4f}),
+                  floats(owner, KHAOZ_GPU_BUFFER_VERTEX, std::array{1.f, 1.f, 1.f, 0.6f, 0.6f, 0.6f})};
+
+        const std::array layouts{layout({&uniform_kind, 1}, true), layout(material_kinds, false)};
+        const auto clamp = point_sampler(owner, KHAOZ_GPU_ADDRESS_CLAMP);
+        const auto first = halves(owner, {0x40, 0x80});
+        tint_set = set(layouts[0], std::array{tints});
+        clamped = set(layouts[1], std::array{mask, first, clamp});
+        retextured = set(layouts[1], std::array{mask, halves(owner, {0xa0, 0xc0}), clamp});
+        wrapped = set(layouts[1], std::array{mask, first, point_sampler(owner, KHAOZ_GPU_ADDRESS_WRAP)});
+        pipelines = {pipeline_with(layouts, {.tint = 0, .mask = 1, .color = 0, .filter = 0}),
+                     pipeline_with(layouts, {.tint = 1, .mask = 0, .color = 1, .filter = 1})};
+    }
+
+    void begin() const {
+        ok(khaoz_gpu_commands_begin(owner, list, nullptr));
+        ok(khaoz_gpu_commands_set_framebuffer(owner, list, target_framebuffer, nullptr, nullptr));
+        const auto clear = record<khaoz_gpu_color_clear_desc>();
+        ok(khaoz_gpu_commands_clear_color(owner, list, &clear, nullptr));
+    }
+
+    void bind_pipeline(uint32_t index) const {
+        ok(khaoz_gpu_commands_set_framebuffer(owner, list, target_framebuffer, nullptr, nullptr));
+        ok(khaoz_gpu_commands_set_pipeline(owner, list, pipelines.at(index), nullptr));
+    }
+
+    void bind_tint(uint32_t offset) const {
+        ok(khaoz_gpu_commands_set_graphics_resource_set(owner, list, tint_set, 0, offset, nullptr));
+    }
+
+    void bind_material(khaoz_gpu_handle material) const {
+        ok(khaoz_gpu_commands_set_graphics_resource_set(owner, list, material, 1, 0, nullptr));
+    }
+
+    void bind_shade(uint32_t index, uint32_t offset) const {
+        ok(khaoz_gpu_commands_set_vertex_buffer(owner, list, shades.at(index), 0, offset, nullptr));
+    }
+
+    void clip_to_cell(uint32_t cell) const {
+        auto rect = record<khaoz_gpu_scissor_desc>();
+        rect.x = cell % 4;
+        rect.y = cell / 4;
+        rect.width = rect.height = 1;
+        ok(khaoz_gpu_commands_set_scissor(owner, list, &rect, nullptr));
+    }
+
+    void clip_to_target() const {
+        auto rect = record<khaoz_gpu_scissor_desc>();
+        rect.width = rect.height = 4;
+        ok(khaoz_gpu_commands_set_scissor(owner, list, &rect, nullptr));
+    }
+
+    void submit() const {
+        ok(khaoz_gpu_commands_copy_texture(owner, list, target, staging, nullptr, nullptr));
+        ok(khaoz_gpu_commands_end(owner, list, nullptr));
+        ok(khaoz_gpu_submit(owner, list, nullptr, 0, nullptr));
+    }
+
+  private:
+    struct argument_indices {
+        uint32_t tint;
+        uint32_t mask;
+        uint32_t color;
+        uint32_t filter;
+    };
+
+    static constexpr auto uniform_kind = KHAOZ_GPU_RESOURCE_UNIFORM_BUFFER;
+    static constexpr std::array material_kinds{KHAOZ_GPU_RESOURCE_UNIFORM_BUFFER, KHAOZ_GPU_RESOURCE_TEXTURE_READ_ONLY,
+                                               KHAOZ_GPU_RESOURCE_SAMPLER};
+
+    khaoz_gpu_handle layout(std::span<const khaoz_gpu_resource_kind> kinds, bool dynamic) const {
+        std::vector<khaoz_gpu_resource_layout_element> elements;
+        for (const auto kind : kinds) {
+            auto& element = elements.emplace_back(record<khaoz_gpu_resource_layout_element>());
+            element.kind = abi_u32(kind);
+            element.stages = abi_u32(KHAOZ_GPU_SHADER_FRAGMENT);
+            element.dynamic_offset = dynamic ? 1u : 0u;
+        }
+        auto desc = record<khaoz_gpu_resource_layout_desc>();
+        desc.elements = elements.data();
+        desc.element_count = static_cast<uint32_t>(elements.size());
+        khaoz_gpu_handle id{};
+        ok(khaoz_gpu_resource_layout_create(owner, &desc, &id, nullptr));
+        return id;
+    }
+
+    khaoz_gpu_handle set(khaoz_gpu_handle layout, std::span<const khaoz_gpu_handle> resources) const {
+        std::vector<khaoz_gpu_resource_binding> bindings;
+        for (const auto resource : resources) {
+            auto& binding = bindings.emplace_back(record<khaoz_gpu_resource_binding>());
+            binding.resource = resource;
+        }
+        bindings.front().range_bytes = 4 * sizeof(float);
+        auto desc = record<khaoz_gpu_resource_set_desc>();
+        desc.layout = layout;
+        desc.bindings = bindings.data();
+        desc.binding_count = static_cast<uint32_t>(bindings.size());
+        khaoz_gpu_handle id{};
+        ok(khaoz_gpu_resource_set_create(owner, &desc, &id, nullptr));
+        return id;
+    }
+
+    khaoz_gpu_handle pipeline_with(std::span<const khaoz_gpu_handle> layouts, const argument_indices& indices) const {
+        const auto define = [](std::string_view name, uint32_t value) {
+            return "#define " + std::string(name) + " " + std::to_string(value) + "\n";
+        };
+        const auto source = define("TINT", indices.tint) + define("MASK", indices.mask) +
+                            define("COLOR", indices.color) + define("FILTER", indices.filter) + R"(
+#include <metal_stdlib>
+using namespace metal;
+struct shaded_vertex { float shade [[attribute(0)]]; };
+struct shaded_point { float4 position [[position]]; float shade; };
+vertex shaded_point triangle(shaded_vertex input [[stage_in]], uint id [[vertex_id]]) {
+    const float2 corners[] = { float2(-1, -1), float2(3, -1), float2(-1, 3) };
+    return { float4(corners[id], 0, 1), input.shade };
+}
+fragment float4 shade(shaded_point input [[stage_in]], constant float4& tint [[buffer(TINT)]],
+                      constant float4& mask [[buffer(MASK)]], texture2d<float> color [[texture(COLOR)]],
+                      sampler filtered [[sampler(FILTER)]]) {
+    return float4(tint.x, mask.x, input.shade, color.sample(filtered, float2(1.3, 0.5)).x);
+}
+)";
+        struct layout_slot {
+            uint32_t set;
+            uint32_t binding;
+        };
+        const auto declare = [](layout_slot slot, khaoz_gpu_resource_kind kind, khaoz_gpu_metal_namespace space,
+                                uint32_t index) {
+            auto row = record<khaoz_gpu_shader_binding_v2>();
+            row.set = slot.set;
+            row.binding = slot.binding;
+            row.kind = abi_u32(kind);
+            row.stages = abi_u32(KHAOZ_GPU_SHADER_FRAGMENT);
+            row.metal_namespace = abi_u32(space);
+            row.metal_index = index;
+            return row;
+        };
+        const std::array declared{
+            declare({0, 0}, uniform_kind, KHAOZ_GPU_METAL_NAMESPACE_BUFFER, indices.tint),
+            declare({1, 0}, material_kinds[0], KHAOZ_GPU_METAL_NAMESPACE_BUFFER, indices.mask),
+            declare({1, 1}, material_kinds[1], KHAOZ_GPU_METAL_NAMESPACE_TEXTURE, indices.color),
+            declare({1, 2}, material_kinds[2], KHAOZ_GPU_METAL_NAMESPACE_SAMPLER, indices.filter),
+        };
+        khaoz_gpu_handle shader{};
+        khaoz_gpu_refusal refusal{};
+        ok(program(owner, shader, refusal, {.vertex_source = source, .fragment_source = source, .bindings = declared}));
+        auto stream = record<khaoz_gpu_vertex_binding>();
+        stream.stride = sizeof(float);
+        auto attribute = record<khaoz_gpu_vertex_attribute>();
+        attribute.format = abi_u32(KHAOZ_GPU_VERTEX_FORMAT_FLOAT1);
+        return pipeline(owner,
+                        {.shader = shader, .layouts = layouts, .streams = {&stream, 1}, .attributes = {&attribute, 1}});
+    }
+};
 
 } // namespace
 
@@ -454,81 +679,72 @@ fragment float4 shade(constant float4& tint [[buffer(3)]], texture2d<float> colo
         check_pixels(owner, staging, {0, 0, 255, 255});
     }
 
+    TEST_CASE("MetalDrawsUseTheStateBoundSinceThePreviousDraw") {
+        const channel_scene scene;
+        const auto owner = scene.owner;
+        std::array<pixel, 16> expected{};
+        pixel bound{255, 51, 255, 0x80};
+        uint32_t cell = 0;
+        const auto paint_next_cell = [&] {
+            scene.clip_to_cell(cell);
+            draw_triangle(owner, scene.list);
+            expected.at(cell++) = bound;
+        };
+        scene.begin();
+        scene.bind_pipeline(0);
+        scene.bind_tint(0);
+        scene.bind_material(scene.clamped);
+        scene.bind_shade(0, 0);
+        paint_next_cell();
+
+        scene.bind_pipeline(1);
+        paint_next_cell();
+
+        scene.bind_shade(0, channel_scene::second_shade);
+        bound[2] = 102;
+        paint_next_cell();
+        scene.bind_shade(1, channel_scene::second_shade);
+        bound[2] = 153;
+        paint_next_cell();
+
+        scene.bind_material(scene.retextured);
+        bound[3] = 0xc0;
+        paint_next_cell();
+        scene.bind_material(scene.clamped);
+        bound[3] = 0x80;
+        paint_next_cell();
+        scene.bind_material(scene.wrapped);
+        bound[3] = 0x40;
+        paint_next_cell();
+        paint_next_cell();
+
+        // The recorded copy ends the pass, and the next draw binds nothing again.
+        constexpr float darker = 0.6f;
+        ok(khaoz_gpu_commands_update_buffer(owner, scene.list, scene.tints, 0, &darker, sizeof(darker), nullptr));
+        bound[0] = 153;
+        draw_triangle(owner, scene.list);
+        expected.at(cell - 1) = bound;
+
+        scene.submit();
+        check_cells(owner, scene.staging, expected);
+    }
+
     TEST_CASE("MetalRepeatedBindsAndInstancesRecordNoExtraCommands") {
         const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
-        metal_fixture device;
-        const auto owner = device.owner;
-        constexpr std::string_view source = R"(
-#include <metal_stdlib>
-using namespace metal;
-fragment float4 shade(constant float4& tint [[buffer(0)]], constant float4& mask [[buffer(1)]]) {
-    return tint * mask;
-}
-)";
-        constexpr uint32_t second_window = 256;
-        constexpr std::array red{1.f, 0.f, 1.f, 1.f};
-        constexpr std::array green{0.f, 1.f, 1.f, 1.f};
-        constexpr std::array without_blue{1.f, 1.f, 0.f, 1.f};
-        auto buffer_desc = record<khaoz_gpu_buffer_desc>();
-        buffer_desc.size_bytes = second_window + sizeof(green);
-        buffer_desc.usage = abi_u32(KHAOZ_GPU_BUFFER_UNIFORM);
-        std::array<khaoz_gpu_handle, 2> uniforms{};
-        ok(khaoz_gpu_buffer_create(owner, &buffer_desc, uniforms.data(), nullptr));
-        uniforms[1] = device.buffer(abi_u32(KHAOZ_GPU_BUFFER_UNIFORM));
-        ok(khaoz_gpu_buffer_update(owner, uniforms[0], 0, red.data(), sizeof(red), nullptr));
-        ok(khaoz_gpu_buffer_update(owner, uniforms[0], second_window, green.data(), sizeof(green), nullptr));
-        ok(khaoz_gpu_buffer_update(owner, uniforms[1], 0, without_blue.data(), sizeof(without_blue), nullptr));
-
-        std::array<khaoz_gpu_shader_binding_v2, 2> declared{};
-        std::array<khaoz_gpu_handle, 2> layouts{};
-        std::array<khaoz_gpu_handle, 2> sets{};
-        for (uint32_t slot = 0; slot < sets.size(); ++slot) {
-            declared[slot] = record<khaoz_gpu_shader_binding_v2>();
-            declared[slot].set = slot;
-            declared[slot].kind = abi_u32(KHAOZ_GPU_RESOURCE_UNIFORM_BUFFER);
-            declared[slot].stages = abi_u32(KHAOZ_GPU_SHADER_FRAGMENT);
-            declared[slot].metal_namespace = abi_u32(KHAOZ_GPU_METAL_NAMESPACE_BUFFER);
-            declared[slot].metal_index = slot;
-            auto element = record<khaoz_gpu_resource_layout_element>();
-            element.kind = declared[slot].kind;
-            element.stages = declared[slot].stages;
-            element.dynamic_offset = slot == 0 ? 1u : 0u;
-            auto layout_desc = record<khaoz_gpu_resource_layout_desc>();
-            layout_desc.elements = &element;
-            layout_desc.element_count = 1;
-            ok(khaoz_gpu_resource_layout_create(owner, &layout_desc, &layouts[slot], nullptr));
-            auto binding = record<khaoz_gpu_resource_binding>();
-            binding.resource = uniforms[slot];
-            binding.range_bytes = sizeof(red);
-            auto set_desc = record<khaoz_gpu_resource_set_desc>();
-            set_desc.layout = layouts[slot];
-            set_desc.bindings = &binding;
-            set_desc.binding_count = 1;
-            ok(khaoz_gpu_resource_set_create(owner, &set_desc, &sets[slot], nullptr));
-        }
-        khaoz_gpu_handle shader{};
-        khaoz_gpu_refusal refusal{};
-        ok(program(owner, shader, refusal, {.fragment_source = source, .bindings = declared}));
-        const auto pso = pipeline(owner, {.shader = shader, .layouts = layouts});
-        const auto target = image(owner, {.usage = abi_u32(KHAOZ_GPU_TEXTURE_RENDER_TARGET)});
-        const auto staging = image(owner, {.usage = abi_u32(KHAOZ_GPU_TEXTURE_STAGING)});
-        const auto fb = framebuffer(owner, {.color = target});
-
-        const auto list = device.list();
-        ok(khaoz_gpu_commands_begin(owner, list, nullptr));
-        const auto bind_pipeline = [&] {
-            ok(khaoz_gpu_commands_set_framebuffer(owner, list, fb, nullptr, nullptr));
-            ok(khaoz_gpu_commands_set_pipeline(owner, list, pso, nullptr));
-        };
+        const channel_scene scene;
+        const auto owner = scene.owner;
         const auto bind_sets = [&](uint32_t offset) {
-            ok(khaoz_gpu_commands_set_graphics_resource_set(owner, list, sets[0], 0, offset, nullptr));
-            ok(khaoz_gpu_commands_set_graphics_resource_set(owner, list, sets[1], 1, 0, nullptr));
+            scene.bind_tint(offset);
+            scene.bind_material(scene.clamped);
         };
-        bind_pipeline();
+        scene.begin();
+        scene.bind_pipeline(0);
         bind_sets(0);
-        draw_triangle(owner, list);
+        scene.bind_shade(0, 0);
+        scene.clip_to_target();
+        draw_triangle(owner, scene.list);
         {
-            auto& work = *khaoz::metal::list_for(owner, list)->work;
+            auto& work = *khaoz::metal::list_for(owner, scene.list)->work;
             metal_command_witness witness(work.render.pass.prepare(work.buffer()));
             const auto draw_after = [&](auto change, uint32_t instances = 1) {
                 auto draw = record<khaoz_gpu_draw_desc>();
@@ -536,19 +752,19 @@ fragment float4 shade(constant float4& tint [[buffer(0)]], constant float4& mask
                 draw.instance_count = instances;
                 return witness.count([&] {
                     change();
-                    ok(khaoz_gpu_commands_draw(owner, list, &draw, nullptr));
+                    ok(khaoz_gpu_commands_draw(owner, scene.list, &draw, nullptr));
                 });
             };
             CHECK(draw_after([] {}) == 1);
-            CHECK(draw_after(bind_pipeline) == 1);
+            CHECK(draw_after([&] { scene.bind_pipeline(0); }) == 1);
             CHECK(draw_after([&] { bind_sets(0); }) == 1);
+            CHECK(draw_after([&] { scene.bind_shade(0, 0); }) == 1);
+            CHECK(draw_after([&] { scene.clip_to_target(); }) == 1);
             CHECK(draw_after([] {}, 64) == 1);
-            CHECK(draw_after([&] { bind_sets(second_window); }) == 2);
+            CHECK(draw_after([&] { bind_sets(channel_scene::second_tint); }) == 2);
         }
-        ok(khaoz_gpu_commands_copy_texture(owner, list, target, staging, nullptr, nullptr));
-        ok(khaoz_gpu_commands_end(owner, list, nullptr));
-        ok(khaoz_gpu_submit(owner, list, nullptr, 0, nullptr));
-        check_pixels(owner, staging, {0, 255, 0, 255});
+        scene.submit();
+        check_pixels(owner, scene.staging, {204, 51, 255, 0x80});
     }
 
     TEST_CASE("MetalWholeTextureCopyRequiresMatchingMipCounts") {

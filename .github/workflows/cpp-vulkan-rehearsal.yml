@@ -1,0 +1,177 @@
+# Rehearses the C++ Vulkan mode of gpu-hosted-bench.yml on free runners: the same archive, stages and evidence, with
+# lavapipe in place of the NVIDIA driver. It proves the route and says nothing about a real driver. No job in this
+# file or in cpp-vulkan-prepare.yml names a paid runner.
+#
+# Example: gh workflow run cpp-vulkan-rehearsal.yml --ref main -f product-run=<Product CI run>
+name: REHEARSAL C++ Vulkan run on software
+
+on:
+  workflow_dispatch:
+    inputs:
+      product-run:
+        description: Successful Product CI run whose native library is used
+        required: true
+        type: string
+  # TEMPORARY: GitHub dispatches a workflow only once it is on main.
+  push:
+    branches: [feature/native-core-m1-t4-run]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cpp-vulkan-rehearsal-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  prepare:
+    name: C++ Vulkan
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/cpp-vulkan-prepare.yml
+    with:
+      ref: ${{ github.sha }}
+      product-run: ${{ inputs.product-run || '51406569792' }}
+      systems: '["linux", "windows"]'
+
+  rehearsal:
+    needs: prepare
+    name: REHEARSAL / ${{ matrix.system }} lavapipe
+    runs-on: ${{ matrix.runner }}
+    # Software drawing runs into the stage limits, so the verdict judges the route and this job never fails the run.
+    continue-on-error: true
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: linux
+            runner: ubuntu-24.04
+            shell: bash
+            root: /home/runner/ke-hardware
+            tool: /usr/bin/python3 -B /home/runner/ke-hardware/source/scripts/vulkan-hardware.py
+          - system: windows
+            runner: windows-2022
+            shell: powershell
+            root: C:/ke-hardware
+            tool: C:/ke-hardware/tools/python/python.exe -B C:/ke-hardware/source/scripts/vulkan-hardware.py
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    env:
+      BUNDLE_ROOT: ${{ matrix.root }}
+      BUNDLE_SHA256: ${{ needs.prepare.outputs[matrix.system] }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        timeout-minutes: 5
+        with:
+          name: cpp-vulkan-bundle-${{ matrix.system }}
+          path: ${{ runner.temp }}
+      - name: Unpack the verified archive (Linux)
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          echo "$BUNDLE_SHA256  $RUNNER_TEMP/cpp-vulkan-linux.tar.gz" | sha256sum -c -
+          mkdir -p "$BUNDLE_ROOT"
+          tar -xzf "$RUNNER_TEMP/cpp-vulkan-linux.tar.gz" -C "$BUNDLE_ROOT"
+      - name: Unpack the verified archive (Windows)
+        if: runner.os == 'Windows'
+        timeout-minutes: 8
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archive = Join-Path $env:RUNNER_TEMP 'cpp-vulkan-windows.tar.gz'
+          $actual = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant()
+          if ($actual -cne $env:BUNDLE_SHA256) { throw "The archive has SHA-256 $actual, not $env:BUNDLE_SHA256" }
+          New-Item -ItemType Directory $env:BUNDLE_ROOT | Out-Null
+          & "$env:SystemRoot\System32\tar.exe" -xzf $archive -C $env:BUNDLE_ROOT
+          exit $LASTEXITCODE
+      - name: Start the clock and check the native library
+        timeout-minutes: 3
+        run: ${{ matrix.tool }} begin rehearsal --minutes 50
+
+      - name: Install lavapipe (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & "$env:BUNDLE_ROOT/source/native/probes/window-system/setup-windows.ps1" "$env:RUNNER_TEMP/vulkan-profile"
+          $drivers = 'HKLM:\SOFTWARE\Khronos\Vulkan\Drivers'
+          New-Item -Path $drivers -Force | Out-Null
+          $manifest = (Resolve-Path "$env:RUNNER_TEMP/vulkan-profile/mesa/lavapipe.json").Path
+          New-ItemProperty -Path $drivers -Name $manifest -Value 0 -PropertyType DWord | Out-Null
+      - name: Install lavapipe and a virtual display (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          sh "$BUNDLE_ROOT/source/native/scripts/ci-install-lavapipe.sh"
+          sudo apt-get install -y -qq --no-install-recommends xauth xvfb libx11-6 libxcursor1 libxext6 \
+            libxfixes3 libxi6 libxinerama1 libxrandr2 libxss1
+
+      - id: adapter
+        name: 'Test: adapter and driver of the C++ provider'
+        timeout-minutes: 8
+        run: ${{ matrix.tool }} adapter
+      - name: 'Test: uniform rings, uploads, copies, maps, fences and threads'
+        if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
+        timeout-minutes: 16
+        run: ${{ matrix.tool }} rings
+      - name: 'Test: compute, storage buffers and timestamps'
+        if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
+        timeout-minutes: 6
+        run: ${{ matrix.tool }} compute
+      - name: 'Test: goldens against the managed backend on this GPU'
+        if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
+        timeout-minutes: 13
+        run: ${{ matrix.tool }} goldens
+      - name: 'Test: temporal resolve'
+        if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
+        timeout-minutes: 12
+        run: ${{ matrix.tool }} temporal
+      - name: 'Test: a window on screen'
+        if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
+        timeout-minutes: 5
+        run: ${{ matrix.tool }} window
+      - name: 'Test: red tests again on the managed backend'
+        if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
+        timeout-minutes: 7
+        run: ${{ matrix.tool }} recheck
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: REHEARSAL-cpp-vulkan-evidence-${{ matrix.system }}
+          path: ${{ matrix.root }}/evidence
+          if-no-files-found: warn
+          retention-days: 7
+
+  verdict:
+    name: 'Test: verdict'
+    needs: rehearsal
+    if: ${{ !cancelled() && needs.rehearsal.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: REHEARSAL-cpp-vulkan-evidence-*
+          path: ${{ runner.temp }}/evidence
+      - name: Say what each red result means
+        shell: bash
+        env:
+          SYSTEMS: '["linux", "windows"]'
+        run: |
+          mkdir -p "$RUNNER_TEMP/evidence"
+          python3 -B scripts/vulkan-hardware.py verdict rehearsal "$SYSTEMS" "$RUNNER_TEMP/evidence" \
+            "$RUNNER_TEMP/REHEARSAL-cpp-vulkan-receipt.json"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: REHEARSAL-cpp-vulkan-receipt
+          path: ${{ runner.temp }}/REHEARSAL-cpp-vulkan-receipt.json
+          if-no-files-found: warn
+          retention-days: 30

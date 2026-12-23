@@ -1,0 +1,337 @@
+"""Run the stages on the machine with the graphics driver and record what each one proved."""
+
+from collections import Counter
+from dataclasses import replace
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import time
+import xml.etree.ElementTree as ET
+
+from gpu_suite_stage import sha256
+from vulkan_hardware_host import environment, launch, test_command
+from vulkan_hardware_plan import ADAPTERS, HARDWARE
+from vulkan_suite_results import discoveries, reconcile, result_rows
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "native/probes/window-system"))
+from compare_receipts import PHASES, UNMINIMIZED, check_frame, check_successor, check_window
+
+PROVIDERS = {"control": ("VulkanBackendProvider", "VulkanGpuDevice"), "candidate": ("CppVulkanProvider", "CppGpuDevice")}
+WINDOW_HOSTS = {"silk": "silk", "sdl": "native"}
+ADAPTER_KEYS = ("name", "vendor", "device", "device_type", "driver_id", "driver_name", "driver_info", "driver_version",
+                "api_version")
+RESULT_LINE = re.compile(r"\s+(Passed|Failed|Skipped) \S")
+# A session that reached its limit still needs time to write its results.
+GRACE_SECONDS = 40
+
+
+def write(path, record):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+class Session:
+    """The facts one machine keeps between its steps."""
+
+    def __init__(self, bundle):
+        self.bundle = bundle
+        self.path = bundle.evidence / "session.json"
+        self.state = json.loads(self.path.read_text(encoding="utf-8")) if self.path.is_file() else None
+
+    def save(self):
+        write(self.path, self.state)
+
+    def stop(self, reason):
+        self.state["stopped"] = reason
+        self.save()
+        print(f"::error::Stopped: {reason}", flush=True)
+
+    @property
+    def kind(self):
+        return self.state["kind"]
+
+    def seconds_left(self):
+        return self.state["deadline"] - time.time()
+
+
+def begin(bundle, kind, minutes):
+    session = Session(bundle)
+    if session.state is not None:
+        raise ValueError("This machine already began a run")
+    expected = bundle.facts["qualification"]["sha256"]
+    for image in bundle.facts["images"]:
+        if sha256(bundle.root / image) != expected:
+            raise ValueError(f"{image} is not the qualified native library")
+    if bundle.windows:
+        register_layer(bundle.layer)
+    now = time.time()
+    session.state = {"kind": kind, "began": now, "deadline": now + minutes * 60, "stopped": None, "adapter": None,
+                     "validation": False, "github_run": os.environ.get("GITHUB_RUN_ID"),
+                     "runner": os.environ.get("RUNNER_NAME")}
+    session.save()
+    write(bundle.evidence / "bundle.json", bundle.facts)
+    producer = bundle.facts["qualification"]["producer"]
+    print(f"{kind} run of commit {bundle.facts['source']['commit']} on {bundle.facts['system']}, library {expected} "
+          f"from Product CI run {producer['run']}, {minutes} minutes from now")
+    return 0
+
+
+def register_layer(manifest):
+    # The loader ignores VK_LAYER_PATH in an elevated process, and hosted Windows runners are elevated.
+    import winreg
+
+    with winreg.CreateKeyEx(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Khronos\Vulkan\ExplicitLayers", 0,
+                            winreg.KEY_WRITE | winreg.KEY_WOW64_64KEY) as key:
+        winreg.SetValueEx(key, str(manifest), 0, winreg.REG_DWORD, 0)
+
+
+def read_lines(path):
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] if path.is_file() else []
+
+
+def adapter_problems(device, kind):
+    expected = ADAPTERS[kind]
+    problems = []
+    if device.get("vendor") != expected.vendor or device.get("driver_id") != expected.driver_id:
+        problems.append("ADAPTER_MISMATCH")
+    elif not device.get("driver_info") or not device.get("driver_version"):
+        problems.append("DRIVER_VERSION_MISSING")
+    return problems
+
+
+def inspect(folder, run, kind, digest):
+    """Read which provider, library and adapter the test processes of one run really used."""
+    observations = folder / "observations"
+    problems, devices, errors, proofs = set(), [], [], 0
+    for path in sorted(observations.glob("*.device.json")):
+        proof = json.loads(path.read_text(encoding="utf-8"))
+        proofs += 1
+        if (proof["Provider"], proof["Device"]) != PROVIDERS[run.provider]:
+            problems.add("PROVIDER_SUBSTITUTION")
+        if run.provider == "candidate" and proof["NativeSha256"] != digest:
+            problems.add("NATIVE_LIBRARY_SUBSTITUTION")
+        pumps = path.with_name(path.name.replace(".device.json", ".pumps.json"))
+        for pump in json.loads(pumps.read_text(encoding="utf-8")) if pumps.is_file() else []:
+            if pump["Purpose"] == 0 and pump["Errors"]:
+                errors.append({"process": path.name, "count": pump["Errors"], "events": pump.get("ErrorEvents")})
+    for path in observations.glob("vulkan-*.jsonl"):
+        devices.extend(row for row in read_lines(path) if row["kind"] == "device")
+    if not proofs or not devices:
+        problems.add("DEVICE_PROOF_MISSING")
+    for device in devices:
+        problems.update(adapter_problems(device, kind))
+    adapters = {json.dumps({key: device.get(key) for key in ADAPTER_KEYS}, sort_keys=True) for device in devices}
+    return {"problems": sorted(problems), "adapters": [json.loads(row) for row in sorted(adapters)],
+            "devices_opened": len(devices), "validation_errors": errors}
+
+
+def outcomes(bundle, run, folder):
+    inventory = discoveries(bundle.inventory(run))
+    names = {row[0].casefold(): row[0] for row in inventory} if bundle.windows else None
+    path = folder / "results.trx"
+    try:
+        rows = list(result_rows([path] if path.is_file() else [], assemblies=names))
+    except ET.ParseError:
+        rows = []
+    census = reconcile(inventory, rows)
+    failed = [{"method": row["method"], "test": row["test"], "assembly": row["assembly"], "reason": row["reason"][:2000]}
+              for row in rows if row["outcome"] == "Failed"]
+    return {"selected": sum(inventory.values()) or len(rows), "outcomes": dict(Counter(row["outcome"] for row in rows)),
+            "passed": sorted(row["test"] for row in rows if row["outcome"] == "Passed") if not inventory else [],
+            "not_run": [case[2] for case in census["missing"]], "failed": failed}
+
+
+def run_tests(session, run, seconds=None):
+    bundle = session.bundle
+    folder = bundle.evidence / run.stage / run.name
+    folder.mkdir(parents=True)
+    seconds = min(run.minutes * 60 if seconds is None else seconds, session.seconds_left())
+    record = {"stage": run.stage, "run": run.name, "provider": run.provider, "selection": run.selection,
+              "validation": run.validation if session.state["validation"] or run.stage == "adapter" else ""}
+    if run.golden:
+        (bundle.evidence / "goldens/grids").mkdir(parents=True, exist_ok=True)
+    if seconds < 20:
+        record.update(ended="dropped", seconds=0)
+    else:
+        started = time.monotonic()
+        env = environment(bundle, run, session.kind, folder, validation=bool(record["validation"]))
+        code = launch(test_command(bundle, run, folder, seconds), env, folder / "run.log", seconds + GRACE_SECONDS,
+                      show=RESULT_LINE.match)
+        elapsed = time.monotonic() - started
+        ended = "killed" if code is None else "limit" if elapsed >= seconds else "finished"
+        record.update(ended=ended, exit=code, seconds=round(elapsed, 1))
+    record.update(outcomes(bundle, run, folder))
+    # The fixture tests replace the loader with their own and create the C++ provider themselves.
+    if run.loader == "audit" and record["ended"] != "dropped":
+        record.update(inspect(folder, run, session.kind, bundle.facts["qualification"]["sha256"]))
+        if record["problems"] and run.stage != "adapter":
+            session.stop(f"{run.stage}/{run.name} reported {', '.join(record['problems'])}")
+    write(folder / "run.json", record)
+    return record
+
+
+def adapter(session, run):
+    """Name the adapter the C++ provider opened. Nothing else runs on a machine that fails here."""
+    record = run_tests(session, run)
+    session.state["validation"] = record["outcomes"].get("Passed") == 1
+    if not session.state["validation"]:
+        print("::warning::The device did not open under the validation layer. Trying once without the layer", flush=True)
+        record = run_tests(session, replace(run, name="report-unvalidated", validation=""))
+    for seen in record.get("adapters", []):
+        session.state["adapter"] = seen
+        print(f"Adapter: {seen['name']}, vendor 0x{seen['vendor']:04X}, driver ID {seen['driver_id']}, "
+              f"driver {seen['driver_name']} {seen['driver_info']}, opened by the C++ provider, "
+              f"validation layer {'on' if session.state['validation'] else 'unavailable'}", flush=True)
+    session.save()
+    if record.get("problems") or record["outcomes"].get("Passed") != 1:
+        session.stop(f"no {session.kind} adapter: {', '.join(record.get('problems') or ['DEVICE_REPORT_FAILED'])}")
+    elif session.kind != HARDWARE:
+        print("::notice::This is a rehearsal, the adapter is llvmpipe. It says nothing about an NVIDIA driver", flush=True)
+    return record
+
+
+def run_native(session, run):
+    bundle = session.bundle
+    home = bundle.tools / "native"
+    folder = bundle.evidence / run.stage / run.name
+    deadline = time.monotonic() + min(run.minutes * 60, session.seconds_left())
+    results = []
+    for case in bundle.facts["native_cases"]:
+        env = {**environment(bundle, replace(run, loader="fixture"), session.kind), "LD_LIBRARY_PATH": str(home)}
+        env.pop("KHAOZ_NATIVE_VULKAN_LOADER")
+        env.update(case["env"])
+        left = deadline - time.monotonic()
+        if left < 5 or not session.state["validation"]:
+            results.append({"name": case["name"], "outcome": "NotRun"})
+            continue
+        command = [home / case["command"][0], *case["command"][1:]]
+        code = launch(command, env, folder / f"{case['name']}.log", min(60, left), cwd=home)
+        outcome = "Passed" if code == 0 else "Failed"
+        results.append({"name": case["name"], "outcome": outcome, "exit": code})
+        print(f"  {outcome} {case['name']}", flush=True)
+    counts = Counter(row["outcome"] for row in results)
+    record = {"stage": run.stage, "run": run.name, "provider": "candidate", "selected": len(results),
+              "ended": "finished" if not counts["NotRun"] else "limit", "validation": "1",
+              "outcomes": {key: value for key, value in counts.items() if key != "NotRun"},
+              "not_run": [row["name"] for row in results if row["outcome"] == "NotRun"],
+              "failed": [{"test": row["name"], "method": row["name"], "assembly": "native", "reason": f"exit {row['exit']}"}
+                         for row in results if row["outcome"] == "Failed"]}
+    write(folder / "run.json", record)
+    return record
+
+
+def window_failures(receipt, code, provider, kind, host, session):
+    failures = [] if code == 0 else [f"exit:{code}"]
+    if receipt.get("error"):
+        return [*failures, f"error:{receipt['error'].get('operation')}"]
+    failures += check_window(receipt, provider, kind, host)
+    phases = {**PHASES, **({"unminimized": UNMINIMIZED} if kind == "Win32" else {})}
+    frames = {frame.get("phase"): frame for frame in receipt.get("frames") or []}
+    for phase, extent in phases.items():
+        failures += [f"{phase}:{failure}" for failure in check_frame(frames.get(phase, {}), extent)]
+    if host == "sdl":
+        failures += check_successor(receipt.get("successor"), provider, kind, host)
+    if receipt.get("driverId") != ADAPTERS[session.kind].driver_id:
+        failures.append("driver")
+    loaded = receipt.get("loadedNative") or {}
+    if provider == "cpp" and loaded.get("sha256") != session.bundle.facts["qualification"]["sha256"]:
+        failures.append("library")
+    return failures
+
+
+def open_window(session, run, provider, host, folder):
+    bundle = session.bundle
+    kind = "Win32" if bundle.windows else "X11"
+    name = f"{provider}-{host}"
+    receipt_path = folder / f"{name}.json"
+    env = environment(bundle, run, session.kind, validation=session.state["validation"])
+    env.update(KE_WINDOW_PROVIDER=WINDOW_HOSTS[host], KE_VULKAN_PIPELINE_CACHE="off", KE_VULKAN_SPIRV_CACHE="off",
+               KHAOZ_NATIVE_VULKAN_LOADER=str(bundle.system_loader))
+    for key in ("KE_VULKAN_DEVICE", "KE_VULKAN_TEST_PROVIDER", "KE_VULKAN_SUITE_LOADER"):
+        env.pop(key)
+    command = [bundle.dotnet, bundle.tools / "window/VulkanWindowSmoke.dll", provider, kind, receipt_path]
+    if not bundle.windows:
+        env["XDG_SESSION_TYPE"] = "x11"
+        command = ["xvfb-run", "-a", *command]
+    try:
+        code = launch(command, env, folder / f"{name}.log", min(45, max(5, session.seconds_left())))
+    except OSError as error:
+        return {"window": name, "failures": [f"launch:{error}"], "opened": False}
+    try:
+        receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        receipt = {"error": {"operation": "no receipt"}}
+    failures = window_failures(receipt, code, provider, kind, host, session)
+    if not session.state["validation"]:
+        failures = [failure for failure in failures if failure.rpartition(":")[2] != "validation"]
+    return {"window": name, "failures": failures, "opened": bool(receipt.get("frames"))}
+
+
+def run_window(session, run):
+    """The managed backend tells a machine that cannot present from a fault in the C++ backend."""
+    folder = session.bundle.evidence / run.stage / run.name
+    folder.mkdir(parents=True)
+    results = []
+    if session.seconds_left() >= 60:
+        results = [open_window(session, run, provider, host, folder)
+                   for provider, host in (("managed", "silk"), ("cpp", "silk"), ("cpp", "sdl"))]
+    cpp = [row for row in results if row["window"].startswith("cpp-")]
+    failed = [row for row in cpp if row["failures"]]
+    presentable = any(row["opened"] for row in results)
+    verdict = "dropped" if not results else "passed" if not failed else "failed" if presentable else "unavailable"
+    for row in results:
+        print(f"  {row['window']}: {' '.join(row['failures']) or 'ok'}", flush=True)
+    if verdict in ("unavailable", "dropped"):
+        print(f"::error::NOT TESTED, window {verdict}: this is no pass. See the logs of this stage", flush=True)
+    record = {"stage": run.stage, "run": run.name, "provider": "candidate", "ended": verdict, "selected": 2,
+              "validation": run.validation if session.state["validation"] else "", "windows": results,
+              "outcomes": {"Passed": len(cpp) - len(failed), "Failed": len(failed)} if presentable else {},
+              "not_run": [] if presentable else ["cpp-silk", "cpp-sdl"],
+              "failed": [{"test": row["window"], "method": row["window"], "assembly": "window",
+                          "reason": " ".join(row["failures"])} for row in failed] if presentable else []}
+    write(folder / "run.json", record)
+    return record
+
+
+def recheck(session, run):
+    """Repeat the red render tests on the managed backend of this machine. Red there too is not a C++ fault."""
+    bundle = session.bundle
+    until = time.monotonic() + run.minutes * 60
+    for source in bundle.runs:
+        path = bundle.evidence / source.stage / source.name / "run.json"
+        if (source.kind, source.assembly, source.loader, source.provider) != ("tests", run.assembly, "audit", "candidate") \
+                or source.stage == "adapter" or not path.is_file():
+            continue
+        methods = sorted({row["method"] for row in json.loads(path.read_text(encoding="utf-8"))["failed"]})
+        if not methods or session.state["stopped"]:
+            continue
+        repeated = replace(run, name=f"{source.stage}-{source.name}", validation=source.validation, golden=source.golden,
+                           selection="|".join(f"FullyQualifiedName={method}" for method in methods))
+        run_tests(session, repeated, until - time.monotonic())
+
+
+def stage(bundle, name):
+    session = Session(bundle)
+    if session.state is None:
+        raise ValueError("The run has not begun")
+    if session.state["stopped"]:
+        print(f"::error::Not started, the run was stopped: {session.state['stopped']}")
+        return 2
+    kinds = {"native": run_native, "window": run_window, "recheck": recheck, "tests": run_tests}
+    records = []
+    for run in (run for run in bundle.runs if run.stage == name):
+        print(f"::group::{run.stage}/{run.name}", flush=True)
+        action = adapter if run.stage == "adapter" else kinds[run.kind]
+        record = action(session, run)
+        print("::endgroup::", flush=True)
+        if record is not None:
+            records.append(record)
+            print(f"{run.stage}/{run.name}: {record['ended']}, {record.get('outcomes')}, "
+                  f"{len(record.get('not_run', []))} not run", flush=True)
+        if session.state["stopped"]:
+            return 2
+    red = [record for record in records if record.get("failed") or record.get("not_run") or record["ended"] != "finished"
+           and record["ended"] != "passed"]
+    return int(bool(red))

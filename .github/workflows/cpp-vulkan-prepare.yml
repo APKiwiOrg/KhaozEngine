@@ -1,0 +1,158 @@
+# Builds everything the C++ Vulkan run on a T4 needs, on free runners, and packs it into one archive per system.
+# gpu-hosted-bench.yml calls it before the paid machine starts, cpp-vulkan-rehearsal.yml before the free rehearsal.
+name: C++ Vulkan run preparation
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit to test
+        type: string
+        required: true
+      product-run:
+        description: Successful Product CI run whose native library is used
+        type: string
+        required: true
+      systems:
+        description: JSON list of linux and windows
+        type: string
+        required: true
+    outputs:
+      linux:
+        description: SHA-256 of the Linux archive
+        value: ${{ jobs.build.outputs.linux }}
+      windows:
+        description: SHA-256 of the Windows archive
+        value: ${{ jobs.build.outputs.windows }}
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  build:
+    name: Build / ${{ matrix.system }}
+    # The operating system releases of the two paid images.
+    runs-on: ${{ matrix.system == 'windows' && 'windows-2022' || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    strategy:
+      matrix:
+        system: ${{ fromJSON(inputs.systems) }}
+    outputs:
+      linux: ${{ steps.pack.outputs.linux }}
+      windows: ${{ steps.pack.outputs.windows }}
+    env:
+      SYSTEM: ${{ matrix.system }}
+      RID: ${{ matrix.system == 'windows' && 'win-x64' || 'linux-x64' }}
+      PYTHON: ${{ matrix.system == 'windows' && 'python' || 'python3' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Check the driver download of the paid machine
+        if: runner.os == 'Windows'
+        run: python -B scripts/vulkan-hardware.py driver
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - uses: ./.github/actions/slangc-cache
+        with:
+          save: 'false'
+      - uses: ./.github/actions/shader-stage-cache
+
+      - name: Resolve the native library of the Product CI run
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRODUCT_RUN: ${{ inputs.product-run }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP"
+          if [[ "$RUNNER_OS" == Windows ]]; then work=$(cygpath -am "$work"); fi
+          stage=$("$PYTHON" -B scripts/resolve-native-stage.py --hosted-only --single-rid --gpu-suite-rid "$RID" \
+            --gpu-suite-run "$PRODUCT_RUN" --gpu-suite-qualification "$work/qualification.json")
+          mkdir -p "$work/qualified"
+          cp "$stage/lib/$RID/"* "$work/qualified/"
+          library="$work/qualified/libkhaoz_native.so"
+          if [[ "$RUNNER_OS" == Windows ]]; then library="$work/qualified/khaoz_native.dll"; fi
+          printf '%s\n' "WORK=$work" "LIBRARY=$library" >> "$GITHUB_ENV"
+
+      # The tests find their goldens through the source path the compiler recorded, so it records the path on the
+      # machine that runs them.
+      - name: Build the tests and the window smoke
+        shell: bash
+        env:
+          MAPPED_SOURCE: ${{ matrix.system == 'windows' && 'C:\ke-hardware\source' || '/home/runner/ke-hardware/source' }}
+          CHECKOUT: ${{ github.workspace }}
+        run: |
+          set -euo pipefail
+          export KhaozNativeLibPath="$WORK/qualified" KhaozNativeLibraryOnly=true PathMap="$CHECKOUT=$MAPPED_SOURCE"
+          mkdir -p local-feed
+          sh scripts/build-release-tests.sh KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj
+          sh scripts/build-release-tests.sh KhaozEngine.Gpu.Vulkan.Tests/KhaozEngine.Gpu.Vulkan.Tests.csproj
+          dotnet build native/probes/window-system/managed/VulkanWindowSmoke.csproj -c Release -o "$WORK/window"
+          "$PYTHON" -B scripts/vulkan-suite-evidence.py stage "$LIBRARY" --qualification "$WORK/qualification.json"
+
+      - name: Build the driver tests and the audit library (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh native/scripts/ci-install-lavapipe.sh
+          cmake -S native -B "$WORK/native-tests" -G Ninja -DCMAKE_BUILD_TYPE=Release -DKHAOZ_NATIVE_DOMAINS=gpu \
+            -DBUILD_TESTING=ON
+          cmake --build "$WORK/native-tests" --target khaoz_native_gpu_tests khaoz_native_tests khaoz_gpu_wait_fixture
+          c++ -std=c++20 -fPIC -shared -fvisibility=hidden -Wall -Wextra -Werror \
+            -I native/third_party/vulkan-headers/include scripts/vulkan-suite-loader.cpp \
+            -ldl -o "$WORK/vulkan-suite-loader.so"
+          layer=$(dpkg -L vulkan-validationlayers | grep '/VkLayer_khronos_validation\.json$')
+          layer_library=$(dpkg -L vulkan-validationlayers | grep '/libVkLayer_khronos_validation\.so$')
+          printf '%s\n' "AUDIT=$WORK/vulkan-suite-loader.so" "LAYER=$layer" "LAYER_LIBRARY=$layer_library" >> "$GITHUB_ENV"
+
+      - name: Build the driver tests and the audit library (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          native/probes/window-system/setup-windows.ps1 "$env:WORK/vulkan-profile"
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * `
+            -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'No Visual Studio x64 toolchain was found' }
+          & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          # The static runtime, because the paid image can carry an older Visual C++ runtime.
+          cmake -S native -B "$env:WORK/native-tests" -G Ninja -DCMAKE_BUILD_TYPE=Release -DKHAOZ_NATIVE_DOMAINS=gpu `
+            -DBUILD_TESTING=ON -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          cmake --build "$env:WORK/native-tests" --target khaoz_native_gpu_tests
+          $audit = "$env:WORK/vulkan-suite-loader.dll"
+          cl.exe /nologo /std:c++20 /EHsc /MT /W4 /WX /LD /I native/third_party/vulkan-headers/include `
+            "/Fo$env:WORK/vulkan-suite-loader.obj" scripts/vulkan-suite-loader.cpp /link "/OUT:$audit"
+          $layer = Join-Path $env:WORK 'vulkan-profile/sdk/Bin/VkLayer_khronos_validation.json'
+          $layerLibrary = [IO.Path]::ChangeExtension($layer, 'dll')
+          dumpbin.exe /nologo /dependents $layerLibrary
+          "AUDIT=$audit", "LAYER=$layer", "LAYER_LIBRARY=$layerLibrary" |
+            Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: List the tests and pack the archive
+        id: pack
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="cpp-vulkan-$SYSTEM.tar.gz"
+          "$PYTHON" -B scripts/vulkan-hardware.py bundle --system "$SYSTEM" --library "$LIBRARY" \
+            --qualification "$WORK/qualification.json" --native-build "$WORK/native-tests" --audit "$AUDIT" \
+            --layer-manifest "$LAYER" --layer-library "$LAYER_LIBRARY" --window "$WORK/window" \
+            --archive "$WORK/$archive" | tee "$WORK/pack.txt"
+          digest=$(sed -n 's/^sha256=//p' "$WORK/pack.txt" | tr -d '\r')
+          [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+          echo "$SYSTEM=$digest" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: cpp-vulkan-bundle-${{ matrix.system }}
+          path: ${{ runner.temp }}/cpp-vulkan-${{ matrix.system }}.tar.gz
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1

@@ -122,7 +122,7 @@ def runs(golden_filter):
         Run("goldens", "reference", 5, selection=f"{golden_filter}&{ORDINARY}", provider="control", golden="record"),
         Run("goldens", "compare", 5, selection=f"{golden_filter}&{ORDINARY}", golden="compare"),
         Run("temporal", "core", 10, selection=f"{TEMPORAL}&{none_of(*SWEEPS)}"),
-        Run("window", "smoke", 5, kind="window", validation="sync"),
+        Run("window", "smoke", 4, kind="window", validation="sync"),
         Run("recheck", "managed", 5, kind="recheck", provider="control"),
     )
 

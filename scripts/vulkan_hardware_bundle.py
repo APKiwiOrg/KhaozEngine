@@ -50,12 +50,13 @@ def copy_output(source, target, rid):
     shutil.copytree(source, target, ignore=foreign)
 
 
-def copy_runner(checkout, tools, windows):
+def copy_runner(tools, windows):
     """Take the runtime and the test console out of the SDK. The rest of it costs a minute to unpack on Windows."""
-    listing = subprocess.check_output(["dotnet", "--list-sdks"], cwd=checkout, text=True)
-    version = subprocess.check_output(["dotnet", "--version"], cwd=checkout, text=True).strip()
-    base = Path(re.search(rf"^{re.escape(version)} \[(.+)\]$", listing, re.M)[1])
-    sdk, home = base / version, base.parent
+    # A newer SDK can be the default one, but its runtime does not start tests built for this framework.
+    listing = subprocess.check_output(["dotnet", "--list-sdks"], text=True)
+    version, base = max(re.findall(rf"^({re.escape(FRAMEWORK[3:])}\.\d+) \[(.+)\]$", listing, re.M),
+                        key=lambda found: int(found[0].rpartition(".")[2]))
+    sdk, home = Path(base) / version, Path(base).parent
     console_files = json.loads((sdk / "vstest.console.deps.json").read_text(encoding="utf-8"))
     runtime = json.loads((sdk / "vstest.console.runtimeconfig.json").read_text())["runtimeOptions"]["framework"]["version"]
     name = "dotnet.exe" if windows else "dotnet"
@@ -140,8 +141,10 @@ def list_cases(bundle, run):
             raise ValueError(f"Listing {run.stage}/{run.name} exited {result.returncode}: {result.stdout[-2000:]}")
         rows = sorted(row for path in scratch.glob("discovery.host.*.log") for row in host_cases(path))
         if not rows:
-            logs = [path.name for path in scratch.iterdir()]
-            raise ValueError(f"{run.stage}/{run.name} selects no test, logs {logs}: {result.stdout[-4000:]}")
+            log = (scratch / "discovery.log").read_text(encoding="utf-8", errors="replace").splitlines()
+            print(result.stdout, *(line for line in log if "Warning" in line or "Error" in line), *log[-60:], sep="\n",
+                  file=sys.stderr)
+            raise ValueError(f"{run.stage}/{run.name} selects no test")
         return rows
 
 
@@ -175,7 +178,7 @@ def build(args, golden_filter):
         output = Path(assembly, "bin/Release", FRAMEWORK)
         copy_output(ROOT / output, root / "source" / output, system.rid)
     copy_output(args.window, tools / "window", system.rid)
-    runner = copy_runner(ROOT, tools, windows)
+    runner = copy_runner(tools, windows)
     if windows:
         shutil.copytree(sys.base_prefix, tools / "python", ignore=PYTHON_EXTRAS)
     shutil.copyfile(args.audit, tools / args.audit.name)

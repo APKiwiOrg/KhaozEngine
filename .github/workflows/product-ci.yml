@@ -352,6 +352,7 @@ jobs:
           python3 -B scripts/tests/packed-gpu-sizes.test.py
           python3 -B scripts/tests/packed-gpu-gate-roster.test.py
           python3 -B scripts/tests/packed-gpu-gate.test.py
+          python3 -B scripts/tests/vulkan-hardware.test.py
           sh scripts/tests/pack-packages.test.sh
           sh scripts/tests/release-lock.test.sh
           sh scripts/tests/tag-collision-guard.test.sh

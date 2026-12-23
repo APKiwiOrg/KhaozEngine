@@ -519,6 +519,42 @@ and upload path. It adds no alternate entrypoint or paid allocation. Each mode r
 execution class. Successful software execution is never performance evidence and does not authorize
 a paid pilot.
 
+## C++ Vulkan run on a real NVIDIA driver
+
+`gpu-hosted-bench.yml` has a mode that runs the C++ Vulkan provider on the T4 under Windows, Linux or both.
+Software drivers hide missing synchronization, timing faults and layout faults, so this is the run that shows them.
+It spends paid minutes and needs the owner's word. Dispatch it from `main` with the commit as `ref`:
+
+```sh
+gh workflow run gpu-hosted-bench.yml --ref main -f ref=<commit SHA> \
+  -f cpp-vulkan-systems=both -f cpp-vulkan-product-run=<Product CI run ID>
+```
+
+The Product CI run must be a successful one that built the native library for the same `native/` tree and still
+retains it, about seven days. Admission refuses an input of any other mode, a branch name as `ref` and a re-run.
+
+- **Free first.** `cpp-vulkan-prepare.yml` resolves the library, builds the tests, lists them and packs one archive
+  per system. The paid machine unpacks it, installs the driver and runs. It needs no checkout, SDK or restore. The
+  build maps source paths to `/home/runner/ke-hardware/source` and `C:\ke-hardware\source`, and the archive unpacks
+  there, because the tests find their goldens through the path that the compiler recorded.
+- **Adapter first.** The first test opens the C++ provider and fails unless the device reports NVIDIA's vendor ID and
+  the proprietary driver ID, with a driver version. Every later run is checked for provider, library digest and
+  adapter. A substitution stops the job.
+- **Stages.** Rings, uploads, copies, fences and threads come first, then compute and timestamps, goldens, temporal,
+  a window, and last a repeat of the red render tests on the managed backend. `scripts/vulkan_hardware_plan.py` holds
+  the selections and time limits. Whatever does not fit into 40 minutes is listed as not run and is no pass. The
+  long temporal picture sweeps are left out.
+- **Goldens.** The committed grids come from lavapipe, and another GPU may differ from them without a fault. So the
+  managed backend records its pictures on the T4 first, into the evidence folder, and the C++ backend has to match
+  those within the usual 0.01. A red golden is a difference between the backends on one GPU. The distance of the
+  managed pictures from the committed grids is reported for information. The run never writes a committed golden.
+- **Red tests.** The verdict job says for each one whether the managed backend fails it on the same machine too.
+- **Window.** If neither backend can open a window there, the step says `NOT TESTED` and the run is no pass.
+
+`cpp-vulkan-rehearsal.yml` runs the same archive and stages on free runners with lavapipe, and passes only if the
+adapter is llvmpipe. Its evidence and receipt carry `REHEARSAL` in their names and a schema of their own, and the
+verdict of the paid mode does not accept them. Rehearse the commit before every paid dispatch.
+
 ## CI matrix (`.github/workflows/cross-platform-gpu.yml`)
 
 Pull requests targeting `main` use Product CI Scope. Main pushes use the standalone hosted scope

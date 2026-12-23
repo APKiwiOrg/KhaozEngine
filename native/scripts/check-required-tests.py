@@ -410,8 +410,8 @@ REQUIRED = {
         GPU_CLASS + case for case in (
             "HeadlessCreationUsesTheCandidate",
             "CandidateWindowedRefusalIdentifiesTheCocoaRouteAndMalformedPair",
-            "ManagedWindowAdmissionReleasesBeforeRefusingPresentation(idleFails: False)",
-            "ManagedWindowAdmissionReleasesBeforeRefusingPresentation(idleFails: True)",
+            "WindowAdmissionReturnsTheLeaseWithoutADevice(idleFails: False)",
+            "WindowAdmissionReturnsTheLeaseWithoutADevice(idleFails: True)",
             "ManagedWindowAdmissionKeepsEachAdapterRefusal",
             'ManagedMixedSoftwareAdapterSelection(request: "llvmpipe", expectedAdapter: "llvmpipe")',
             'ManagedMixedSoftwareAdapterSelection(request: "0", expectedAdapter: "SwiftShader")',

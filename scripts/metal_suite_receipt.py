@@ -288,7 +288,7 @@ def receipt(provider, directory, results, discovery, tier, scope, qualification)
             "devices": [{"assembly": assembly, "case_id": case_id, "observations": observed}
                         for (assembly, case_id), observed in devices.items()],
             "device_free_cases": device_free, "case_failures": failures, "known_control_failures": known,
-            "control_only_hosts": sorted(set(ROSTER["control_only_hosts"]) & {row["assembly"] for row in rows}),
+            "stock_hosts": sorted(set(ROSTER["stock_hosts"]) & {row["assembly"] for row in rows}),
             "control_only_cases": ROSTER["control_only_cases"],
             "control_only_executed": [{"assembly": row["assembly"], "test": row["test"], "outcome": row["outcome"]}
                                       for row in control_only],

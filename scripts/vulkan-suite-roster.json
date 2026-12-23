@@ -429,7 +429,7 @@
     },
     {
       "assembly": "KhaozEngine.Render.Tests",
-      "reason": "Requires the explicitly selected Metal candidate.",
+      "reason": "Requires the C++ Metal provider on the Metal backend.",
       "methods": [
         "KhaozEngine.Tests.Gpu.MetalBufferQueueGpuTests.A_fence_stays_pending_during_healthy_device_disposal",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.CandidateRejectsAMissingCocoaHandle",

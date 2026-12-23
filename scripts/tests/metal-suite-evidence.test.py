@@ -9,6 +9,7 @@ from pathlib import Path
 import tempfile
 import textwrap
 import unittest
+from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -267,6 +268,17 @@ class ReceiptTests(unittest.TestCase):
 
     def test_control_only_shader_fixture_is_outside_candidate_receipts(self):
         self.assertIn("CONTROL_ONLY_CASE_ON_CANDIDATE", self.replay("focused", [(self.objective_c, "")])["problems"])
+
+    def test_a_host_that_ignores_the_provider_choice_is_named_as_stock(self):
+        wire = ("KhaozEngine.MapEditor.Tests", "KhaozEngine.Tests.MapEditTool.NativeMapCaptureWireTests."
+                                               "NativeRenderWire_TransportsExactRequest")
+        for provider in ("control", "candidate"):
+            for assembly, stock in (("KhaozEngine.WorldMap.Gui.Tests", True), ("KhaozEngine.MapEditor.Tests", False)):
+                with self.subTest(provider=provider, assembly=assembly), patch.object(ReceiptTests, "assembly", assembly):
+                    result = self.replay("projects-1", [(self.live, "")], provider=provider)
+                    self.assertEqual([assembly] if stock else [], result["stock_hosts"])
+                    self.assertIn(wire, map(tuple, result["missing"]))
+                    self.assertEqual(stock or provider == "candidate", "CONTROL_ONLY_HOST_INSTRUMENTED" in result["problems"])
 
     def test_live_oracle_requires_its_actual_case_device(self):
         self.assertIn("METAL_CASE_DEVICE_UNPROVEN",

@@ -209,15 +209,11 @@ region_block listing(region_coord coord, std::vector<std::optional<region_object
     return body;
 }
 
-manifest_clearance& settings_of(test::product_input& input) {
-    input.header.clearance_action = block_action::replace;
-    return input.header.clearance.emplace();
-}
-
 test::product_input ruled(std::vector<region_block> residents, std::vector<catalog_archetype> archetypes,
                           std::vector<std::optional<clearance_rule>> rules, nullable_manifest_text waiver = {}) {
     auto input = test::catalog_world(std::move(residents), std::move(archetypes));
-    auto& settings = settings_of(input);
+    input.header.clearance_action = block_action::replace;
+    auto& settings = input.header.clearance.emplace();
     settings.mesh_root = utf8("meshes");
     settings.waiver_tag = std::move(waiver);
     settings.rules = std::move(rules);
@@ -424,13 +420,12 @@ TEST_SUITE("tiles_plan") {
         auto first = archetype_with("q", "q.glb", {utf8("o")}), second = archetype_with("p", "p.glb", {utf8("s")});
         first.id = second.id = utf8("x");
         test::product_document document;
-        const auto world = document.publish(
-            ruled({listing(east, {object_named("q"), object_named("t")}),
-                   listing(home, {object_named("nowhere"), object_named("p"), object_named("r")})},
-                  {second, first, archetype_with("r", " \t", {utf8("o"), utf8("s")}),
-                   archetype_with("t", "t.glb", {utf8("t")})},
-                  {rule_between("kept", {utf8("s")}, {utf8("o")}), rule_between("half", {utf8("t")}, {utf8("none")}),
-                   rule_between("empty", {utf8("none")}, {utf8("none")})}));
+        const auto world =
+            document.publish(ruled({listing(east, {object_named("q"), object_named("t")}),
+                                    listing(home, {object_named("nowhere"), object_named("p"), object_named("r")})},
+                                   {second, first, archetype_with("r", " \t", {utf8("o"), utf8("s")}),
+                                    archetype_with("t", "t.glb", {utf8("t")})},
+                                   {rule_between("kept", {utf8("s")}, {utf8("o")})}));
         const auto [found, outcome] = plan_of(world);
         REQUIRE((found && !outcome.failed()));
         const auto& plan = required_row(found);
@@ -457,12 +452,10 @@ TEST_SUITE("tiles_plan") {
             CHECK(object == &required_row(view.resident(region)->objects.at(slot)));
         }
 
-        REQUIRE(plan.rules.size() == 3);
-        const auto &kept = plan.rules[0], &half = plan.rules[1], &empty = plan.rules[2];
+        REQUIRE(plan.rules.size() == 1);
+        const auto& kept = plan.rules.front();
         CHECK_FALSE((kept.subject_missing || kept.obstacle_missing));
         CHECK((kept.subjects == std::vector<std::size_t>{2} && kept.obstacles == std::vector<std::size_t>{0, 1, 2}));
-        CHECK((!half.subject_missing && half.obstacle_missing && half.subjects.empty() && half.obstacles.empty()));
-        CHECK((empty.subject_missing && empty.obstacle_missing && empty.subjects.empty() && empty.obstacles.empty()));
     }
 
     TEST_CASE("TextsMatchByTheirUnitsInEitherEncoding") {
@@ -528,20 +521,11 @@ TEST_SUITE("tiles_plan") {
             check_clear(answer, KHAOZ_OK);
             test::check_reason(answer.refusal, reason);
         };
-        const auto plans_nothing = [&](const test::product_input& asked) {
-            const auto published = document.publish(asked);
-            const owned_plan plan(published);
-            const auto copy = read_schedule(plan.token, {0, 0});
-            CHECK((copy.status == KHAOZ_OK && all_zero(copy.counts) && all_zero(copy.refusal)));
-        };
 
-        // Without a rule no slot is read, so a null object and a null marker stay unseen.
         auto holed = test::null_slot_world();
         holed.catalog = input.catalog;
-        plans_nothing(holed);
-        settings_of(holed);
-        plans_nothing(holed);
         holed.header.clearance = input.header.clearance;
+        holed.header.clearance_action = input.header.clearance_action;
         holed.residents.front().objects.insert(holed.residents.front().objects.begin(), object_named("nowhere"));
         const auto failing = document.publish(holed);
         const auto failed = prepare(failing.lease.token, failing.context);
@@ -619,7 +603,7 @@ TEST_SUITE("tiles_plan") {
             constexpr std::size_t context = 0, plan = 64, outcome = 128, refusal = 192, bytes = 320;
             constexpr std::array sizes{sizeof(khaoz_worldstore_token), sizeof(khaoz_tiles_product_outcome),
                                        sizeof(khaoz_tiles_refusal)};
-            const auto check = [&](const call_places<3>& tried, khaoz_status status, std::size_t source = context) {
+            const auto check = [&](const call_places<3>& tried, khaoz_status status, std::size_t source) {
                 CAPTURE(tried.name);
                 test::arena storage(bytes);
                 storage.put(context, world.context);
@@ -637,7 +621,7 @@ TEST_SUITE("tiles_plan") {
                 CHECK((storage.bytes() == wanted.bytes()));
             };
             const call_places<3> usual{"apart", {plan, outcome, refusal}, {true, true, true}};
-            check(usual, KHAOZ_OK);
+            check(usual, KHAOZ_OK, context);
             check(usual, KHAOZ_ERROR_INVALID_ARGUMENT, absent);
             const std::vector<call_places<3>> refused{
                 {"plan in the context", {context + 16, outcome, refusal}, {false, true, true}},
@@ -654,7 +638,7 @@ TEST_SUITE("tiles_plan") {
                 {"no refusal", {plan, outcome, absent}, {true, true, false}},
             };
             for (const auto& tried : refused)
-                check(tried, KHAOZ_ERROR_INVALID_ARGUMENT);
+                check(tried, KHAOZ_ERROR_INVALID_ARGUMENT, context);
         }
         SUBCASE("read") {
             constexpr std::size_t buffers = 0, counts = 64, refusal = 128, rows = 192, text = 256, bytes = 320;

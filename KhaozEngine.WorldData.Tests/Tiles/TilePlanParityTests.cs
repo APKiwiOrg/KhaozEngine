@@ -141,7 +141,7 @@ public sealed unsafe class TilePlanParityTests
             int blank = MeshIssues(document, catalogs, _ => Small).Length;
             foreach (var (mesh, products) in schedule)
             {
-                // Only a piece that needs the solid can fail on its cells.
+                // Only a piece that needs the solid can fail on its cells. The frozen rows alone check the samples bit.
                 int failed = MeshIssues(document, catalogs, asked => asked == mesh ? Sprawling : Small).Length - blank;
                 Assert.Equal(failed != 0, (products & Solid) != 0);
                 seen.Add(products);

@@ -1382,9 +1382,9 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_release_collision(khaoz_worldstore
 /* Fixes what a clearance check reads before its first mesh: the settings, the rules, the objects that take part and */
 /* the meshes to acquire. The plan is a handle that needs neither the lease nor the document, so no later edit */
 /* reaches it. It is zero after a refusal, an outcome or an error. Settings without a rule give an empty plan and */
-/* read no object. Otherwise a null object leaves an outcome. An archetype with a null id is */
-/* KHAOZ_ERROR_UNSUPPORTED when an object without the waiver tag names it, because no outcome stands for what the */
-/* managed check throws there. */
+/* read no object. Otherwise the first object that the scan cannot take decides. A null object leaves an outcome. An */
+/* object without the waiver tag whose archetype has a null id is KHAOZ_ERROR_UNSUPPORTED, because no outcome stands */
+/* for what the managed check throws there. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_prepare_clearance(khaoz_worldstore_token lease,
                                                                 const khaoz_tiles_read_context* context,
                                                                 khaoz_worldstore_token* plan,

@@ -145,7 +145,7 @@ public sealed class NativeRendererCostDiagnosticTests(ITestOutputHelper output)
 
         internal void Report(ITestOutputHelper output)
         {
-            string packet = _packet.Count == 0 ? "" : $", packet call alone {Summary(_packet)}";
+            string packet = _packet.Count == 0 ? "" : $", packet call repeated on a prepared frame {Summary(_packet)}";
             string gpu = _gpu.Count == 0 ? "not available" : $"{Summary(_gpu)} over {_gpu.Count} frames";
             output.WriteLine($"  {_renderer}: prepare {Summary(_prepare)}, record {Summary(_record)}, both {Summary(_both)}"
                 + $"{packet}, GPU {gpu}, {_scene.LastFrameStats.DrawCalls} scene draws, "

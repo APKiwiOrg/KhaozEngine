@@ -658,8 +658,9 @@ and without ambient occlusion.
 The managed suite includes the CPU comparison tests and excludes the candidate renderer GPU rows.
 
 `NativeRendererCostDiagnosticTests` prints what a warm frame costs with each renderer on one C++ device: the
-CPU time of prepare and record, the native packet call alone, and the GPU time where the device has
-timestamps. It checks no time, and its `Diagnostic` category keeps it out of every hosted selection. Run it
+CPU time of prepare and record, the native packet call repeated on a prepared frame, and the GPU time where the
+device has timestamps. The repeated call finds its storage and caches warm, so it is not the call's share of
+prepare. The test checks no time, and its `Diagnostic` category keeps it out of every hosted selection. Run it
 alone in a heavy build slot, without a validation layer, with `KE_NATIVE_RENDER_TESTS=1`, `KE_GPU_TESTS=1`
 and `KE_METAL_TEST_PROVIDER=candidate` or `KE_VULKAN_TEST_PROVIDER=candidate`.
 

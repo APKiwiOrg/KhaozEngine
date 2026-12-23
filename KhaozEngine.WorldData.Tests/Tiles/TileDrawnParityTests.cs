@@ -14,7 +14,7 @@ namespace KhaozEngine.Tests.WorldData;
 /// <summary>Compares the native drawn ground sample with the live one, and replays the drawn steps.</summary>
 public sealed unsafe class TileDrawnParityTests
 {
-    private readonly record struct Point(float X, float Z, int Plane = 0);
+    internal readonly record struct Point(float X, float Z, int Plane = 0);
 
     [NativeFact]
     public void DrawnHeightDoesNotInterpolateAcrossTheSplit()
@@ -86,10 +86,9 @@ public sealed unsafe class TileDrawnParityTests
         var rows = new List<TileRow>();
         while (at < command.Payload.Length / sizeof(uint))
         {
-            var point = new Point(LatticeOracle.Real(command, ref at), LatticeOracle.Real(command, ref at), LatticeOracle.Next(command, ref at));
+            var point = ReadPoint(command, ref at);
             float? drawn = Sample(read, live, point, out var outcome);
-            rows.AddRange(TileLatticeParityTests.Failure(outcome) ??
-                [new(1, TileFieldType.Bool, drawn is null ? 0u : 1u), TileRow.Float(2, drawn.GetValueOrDefault())]);
+            rows.AddRange(TileLatticeParityTests.Failure(outcome) ?? HeightRows(drawn));
             if (!both) continue;
             float? bilinear = TileLatticeParityTests.Compare(read, live, point.X, point.Z, point.Plane, out outcome);
             rows.AddRange(TileLatticeParityTests.Failure(outcome) ?? [TileRow.Float(3, bilinear.GetValueOrDefault())]);
@@ -97,15 +96,23 @@ public sealed unsafe class TileDrawnParityTests
         return rows;
     }
 
+    internal static Point ReadPoint(TileCommand command, ref int at) =>
+        new(LatticeOracle.Real(command, ref at), LatticeOracle.Real(command, ref at), LatticeOracle.Next(command, ref at));
+
+    internal static TileRow[] HeightRows(float? height) =>
+        [new(1, TileFieldType.Bool, height is null ? 0u : 1u), TileRow.Float(2, height.GetValueOrDefault())];
+
+    internal static khaoz_tiles_height_request Request(Point point) => new()
+    {
+        byte_size = (uint)sizeof(khaoz_tiles_height_request), abi_version = KHAOZ_NATIVE_ABI_VERSION,
+        world_x = point.X, world_z = point.Z, plane = point.Plane,
+    };
+
     /// <summary>The native height or null for a miss, compared with the live sample unless there is no document.</summary>
     private static float? Sample(in TileNativeRead read, TileWorldDocument? live, Point point, out khaoz_tiles_product_outcome outcome)
     {
         ulong lease = read.ProductLease(out var context);
-        var request = new khaoz_tiles_height_request
-        {
-            byte_size = (uint)sizeof(khaoz_tiles_height_request), abi_version = KHAOZ_NATIVE_ABI_VERSION,
-            world_x = point.X, world_z = point.Z, plane = point.Plane,
-        };
+        var request = Request(point);
         khaoz_tiles_height_result height;
         khaoz_tiles_product_outcome failure;
         khaoz_tiles_refusal refusal;

@@ -1223,6 +1223,19 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_walk_rows(
     khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, khaoz_tiles_region_coord region,
     int32_t plane, const khaoz_tiles_walk_buffers* buffers, khaoz_tiles_walk_counts* counts,
     khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+/* The highest walk surface over the point, below the terrain or not. Without one, on a plane outside the document */
+/* and 2^28 tiles from the origin or farther it is a miss without an outcome. A null object leaves an outcome when */
+/* its region is within reach of the point, and so does a height that cannot be read under a surface over the point. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_sample_walk_surface(
+    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_height_request* request,
+    khaoz_tiles_height_result* result, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+/* The nearest walk surface that the ray lands on from above. A miss leaves a clear hit without an outcome. A plane */
+/* outside the document, a level or rising ray, a negative or NaN limit and values without a finite length or place */
+/* always miss. A null object in a region near the ray leaves an outcome, and so does a height that cannot be read */
+/* under an object near the ray, whether the ray lands on it or not. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_raycast_walk_surface(
+    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_ray_request* request,
+    khaoz_tiles_ray_hit* hit, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
 
 /* Bakes the ground of every resident region, then every object, with the exact catalog of the context. The result is */
 /* a handle that needs neither the lease nor the document. It is zero after a refusal, an outcome or an error. */

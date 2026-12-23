@@ -14,7 +14,8 @@ internal static class WalkRowsOracle
     private const int Size = 64, MaxReachTiles = 4096, Bridge = 0x6865;
     private const int HasMinX = 1, HasMaxX = 2, HasMinZ = 4, HasMaxZ = 8;
     // Each offset gives the yaw of one W0c input, from no turn and from one.
-    private const float W0cFirst = -53.3690071105957f, W0cSecondOn = 16.738014221191406f;
+    internal const float W0cFirst = -53.3690071105957f;
+    private const float W0cSecondOn = 16.738014221191406f;
 
     /// <summary>One slot of a surface list. An empty slot has only its flag, and a null extent takes half the unturned footprint.</summary>
     internal readonly record struct Surface(bool Filled, float Height, float? MinX, float? MaxX, float? MinZ, float? MaxZ);
@@ -254,7 +255,7 @@ internal static class WalkRowsOracle
         return false;
     }
 
-    private static int Resolve(Archetype[] archetypes, int key)
+    internal static int Resolve(Archetype[] archetypes, int key)
     {
         if (key is EmptyKey or NullKey) return -1;
         for (int i = 0; i < archetypes.Length; i++)
@@ -262,7 +263,7 @@ internal static class WalkRowsOracle
         return -1;
     }
 
-    private static int ReachTiles(Scene scene)
+    internal static int ReachTiles(Scene scene)
     {
         float tileSize = scene.Placed.World.Heights.TileSize;
         bool any = false;
@@ -290,11 +291,11 @@ internal static class WalkRowsOracle
         return tiles < MaxReachTiles ? (int)tiles : MaxReachTiles;
     }
 
-    private static uint[] List(params uint[][] slots) => MapOracle.Counted(slots);
+    internal static uint[] List(params uint[][] slots) => MapOracle.Counted(slots);
 
-    private static uint[] Gap() => [0];
+    internal static uint[] Gap() => [0];
 
-    private static uint[] Deck(float height, float? minX = null, float? maxX = null, float? minZ = null, float? maxZ = null)
+    internal static uint[] Deck(float height, float? minX = null, float? maxX = null, float? minZ = null, float? maxZ = null)
     {
         int given = (minX is null ? 0 : HasMinX) | (maxX is null ? 0 : HasMaxX) | (minZ is null ? 0 : HasMinZ) | (maxZ is null ? 0 : HasMaxZ);
         return [1, Bits(height), Word(given), Bits(minX ?? 0f), Bits(maxX ?? 0f), Bits(minZ ?? 0f), Bits(maxZ ?? 0f)];

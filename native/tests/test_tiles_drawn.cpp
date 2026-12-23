@@ -8,6 +8,7 @@
 #include "tiles_manifest_frame.hpp"
 #include "tiles_outcome_rows.hpp"
 #include "tiles_product_fixture.hpp"
+#include "tiles_query_rows.hpp"
 #include "tiles_world_replay.hpp"
 #include "worldstore_checks.hpp"
 
@@ -17,7 +18,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <optional>
 #include <ostream>
 #include <string_view>
 #include <vector>
@@ -27,34 +27,24 @@
 namespace khaoz::worlddata::tiles::trace {
 namespace {
 
-height_request read_query(row_reader& input) {
-    const auto x = single(input), z = single(input);
-    return {x, z, integer(input)};
-}
-
 void add_drawn(const fp::FpScope& scope, const version& world, height_request query, manifest_frame& rows) {
     product_outcome outcome;
     const auto drawn = sample_ground(scope, world, query, outcome);
-    if (add_failure(rows, outcome))
-        return;
-    rows.present_row(1, drawn.found);
-    rows.number(2, field_type::f32, std::optional(drawn.metres));
+    if (!add_failure(rows, outcome))
+        add_height(rows, drawn);
 }
 
 void ground_rows(const fp::FpScope& scope, const version& world, row_reader& input, manifest_frame& rows) {
-    add_drawn(scope, world, read_query(input), rows);
+    add_drawn(scope, world, read_height_request(input), rows);
 }
 
 void both_rows(const fp::FpScope& scope, const version& world, row_reader& input, manifest_frame& rows) {
-    const auto query = read_query(input);
+    const auto query = read_height_request(input);
     add_drawn(scope, world, query, rows);
     product_outcome outcome;
     const auto bilinear = sample_bilinear(scope, world, query, outcome);
-    // The bits of a computed NaN differ between processors, so its row has one fixed form.
     if (!add_failure(rows, outcome))
-        rows.number(
-            3, field_type::f32,
-            std::optional(std::isnan(bilinear.metres) ? std::numeric_limits<float>::quiet_NaN() : bilinear.metres));
+        rows.number(3, field_type::f32, portable(bilinear.metres));
 }
 
 } // namespace

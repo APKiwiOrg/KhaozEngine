@@ -15,7 +15,7 @@ namespace KhaozEngine.Tests.WorldData;
 /// <summary>Compares the native ground ray with the live pick, replays the ray steps and pins the vector rounding both share.</summary>
 public sealed unsafe class TileGroundRayParityTests
 {
-    private readonly record struct Ray(Vector3 Origin, Vector3 Direction, float Limit = 2000f, int Plane = 0);
+    internal readonly record struct Ray(Vector3 Origin, Vector3 Direction, float Limit = 2000f, int Plane = 0);
 
     private readonly record struct Vectors(Vector3 Cross, float Dot, float LengthSquared, Vector3 Unit, Vector3 Along);
 
@@ -123,15 +123,22 @@ public sealed unsafe class TileGroundRayParityTests
         var rows = new List<TileRow>();
         while (at < command.Payload.Length / sizeof(uint))
         {
-            var ray = new Ray(GroundRayOracle.Vector(command, ref at), GroundRayOracle.Vector(command, ref at),
-                LatticeOracle.Real(command, ref at), LatticeOracle.Next(command, ref at));
-            var hit = Cast(read, live, ray, out var outcome);
+            var hit = Cast(read, live, ReadRay(command, ref at), out var outcome);
             rows.AddRange(TileProductOutcome.Read(outcome).ToException() is { } error ? TileOutcomeRows.Failure(error) : HitRows(hit));
         }
         return rows;
     }
 
-    private static TileRow[] HitRows(khaoz_tiles_ray_hit hit)
+    internal static Ray ReadRay(TileCommand command, ref int at) => new(GroundRayOracle.Vector(command, ref at),
+        GroundRayOracle.Vector(command, ref at), LatticeOracle.Real(command, ref at), LatticeOracle.Next(command, ref at));
+
+    internal static khaoz_tiles_ray_request Request(Ray ray) => new()
+    {
+        byte_size = (uint)sizeof(khaoz_tiles_ray_request), abi_version = KHAOZ_NATIVE_ABI_VERSION, plane = ray.Plane,
+        origin = Record(ray.Origin), direction = Record(ray.Direction), max_metres = ray.Limit,
+    };
+
+    internal static TileRow[] HitRows(khaoz_tiles_ray_hit hit)
     {
         bool found = hit.found != 0;
         return
@@ -148,11 +155,7 @@ public sealed unsafe class TileGroundRayParityTests
     private static khaoz_tiles_ray_hit Cast(in TileNativeRead read, TileWorldDocument? live, Ray ray, out khaoz_tiles_product_outcome outcome)
     {
         ulong lease = read.ProductLease(out var context);
-        var request = new khaoz_tiles_ray_request
-        {
-            byte_size = (uint)sizeof(khaoz_tiles_ray_request), abi_version = KHAOZ_NATIVE_ABI_VERSION, plane = ray.Plane,
-            origin = Record(ray.Origin), direction = Record(ray.Direction), max_metres = ray.Limit,
-        };
+        var request = Request(ray);
         khaoz_tiles_ray_hit hit;
         khaoz_tiles_product_outcome failure;
         khaoz_tiles_refusal refusal;
@@ -160,13 +163,13 @@ public sealed unsafe class TileGroundRayParityTests
         TileNativeRefusal.ThrowIfFailed(status, refusal);
         outcome = failure;
         var answer = hit;
-        if (live is not null) TileCellsParityTests.AssertLive(() => LivePick(live, ray, answer), failure);
+        if (live is not null) TileCellsParityTests.AssertLive(
+            () => AssertHit(TileRaycast.Pick(live, ray.Plane, ray.Origin, ray.Direction, ray.Limit), answer), failure);
         return answer;
     }
 
-    private static void LivePick(TileWorldDocument live, Ray ray, khaoz_tiles_ray_hit hit)
+    internal static void AssertHit(TileHit? expected, khaoz_tiles_ray_hit hit)
     {
-        var expected = TileRaycast.Pick(live, ray.Plane, ray.Origin, ray.Direction, ray.Limit);
         Assert.Equal(expected is not null, hit.found != 0);
         if (expected is not { } picked) return;
         Assert.Equal((picked.X, picked.Z, picked.Plane), (hit.tile.x, hit.tile.z, hit.tile.plane));

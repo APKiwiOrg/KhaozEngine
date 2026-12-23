@@ -161,6 +161,12 @@ internal static class SourceInventory
             "53b690dee2f8ea71892152a7fd9ba02b76bce9061f55cd258b360d4fe85fc4a8"),
     ];
 
+    internal static readonly Pin[] WalkRaySources =
+    [
+        new("KhaozEngine.Primitives/RayMath.cs", "c92e3cff1eb7a4bb7cc781aa5c55fb6521f9dcfb",
+            "c1bc1ff10a6cbf5b73b366332aa2005dff88b252a46f1ca76762af97d2a3d962"),
+    ];
+
     internal static readonly Pin[] ClearanceSources =
     [
         new("KhaozEngine.Primitives/Clearance/ClearanceMesh.cs", "cd32e32173d8e7d7dcd7eaaa26cacfa794a33590",
@@ -208,6 +214,7 @@ internal static class SourceInventory
         .. CollisionSources,
         .. MovementSources,
         .. WalkSources,
+        .. WalkRaySources,
         .. ClearanceSources,
     ];
 

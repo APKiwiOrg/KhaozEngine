@@ -7,6 +7,7 @@
 #include "tiles_manifest_frame.hpp"
 #include "tiles_outcome_rows.hpp"
 #include "tiles_product_fixture.hpp"
+#include "tiles_query_rows.hpp"
 #include "tiles_world_replay.hpp"
 #include "worlddata/tiles/vector_math.hpp"
 #include "worldstore_checks.hpp"
@@ -16,7 +17,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <optional>
 #include <ostream>
 #include <string_view>
 #include <vector>
@@ -26,29 +26,11 @@
 namespace khaoz::worlddata::tiles::trace {
 namespace {
 
-vec3 read_vector(row_reader& input) {
-    const auto x = single(input), y = single(input);
-    return {x, y, single(input)};
-}
-
 void ray_rows(const fp::FpScope& scope, const version& world, row_reader& input, manifest_frame& rows) {
-    const auto origin = read_vector(input), direction = read_vector(input);
-    const auto max_metres = single(input);
     product_outcome outcome;
-    const auto hit = raycast_ground(scope, world, {integer(input), origin, direction, max_metres}, outcome);
-    if (add_failure(rows, outcome))
-        return;
-    rows.present_row(1, hit.found);
-    const auto add = [&](std::uint32_t id, field_type type, auto value) {
-        rows.number(id, type, hit.found ? std::optional(value) : std::nullopt);
-    };
-    add(2, field_type::i32, hit.tile.x);
-    add(3, field_type::i32, hit.tile.z);
-    add(4, field_type::i32, hit.tile.plane);
-    add(5, field_type::f32, hit.point.x);
-    add(6, field_type::f32, hit.point.y);
-    add(7, field_type::f32, hit.point.z);
-    add(8, field_type::f32, hit.distance_metres);
+    const auto hit = raycast_ground(scope, world, read_ray_request(input), outcome);
+    if (!add_failure(rows, outcome))
+        add_hit(rows, hit);
 }
 
 } // namespace

@@ -37,6 +37,7 @@ internal static class TileOracleRunner
         TileOpcode.Pathfinder when input.Step >= PathWireOracle.First => PathWireOracle.Evaluate(input),
         TileOpcode.Pathfinder => PathOracle.Evaluate(input),
         TileOpcode.Placement => PlacementOracle.Evaluate(input),
+        TileOpcode.Walk when input.Step >= WalkOracle.First => WalkOracle.Evaluate(input),
         TileOpcode.Walk => WalkRowsOracle.Evaluate(input),
         TileOpcode.Clearance => GeometryOracle.Evaluate(input),
         TileOpcode.Region => RegionOracle.Evaluate(input),
@@ -92,6 +93,7 @@ internal static class TileOracleRunner
         .. PathWireOracle.Cases(),
         .. PlacementOracle.Cases(),
         .. WalkRowsOracle.Cases(),
+        .. WalkOracle.Cases(),
         .. GeometryOracle.Cases(),
     ];
 

@@ -7,11 +7,10 @@
 #include "tiles_inventory.hpp"
 #include "tiles_manifest_frame.hpp"
 #include "tiles_outcome_rows.hpp"
-#include "tiles_placement_replay.hpp"
 #include "tiles_product_fixture.hpp"
+#include "tiles_walk_fixture.hpp"
 #include "tiles_world_replay.hpp"
 #include "worlddata/tiles/admission.hpp"
-#include "worlddata/tiles/collision_bake.hpp"
 #include "worldstore_checks.hpp"
 
 #include <algorithm>
@@ -44,35 +43,6 @@ std::array<float, 13> values_of(const walk_descriptor& row) noexcept {
 
 namespace khaoz::worlddata::tiles::trace {
 namespace {
-
-std::optional<catalog_surface> read_surface(row_reader& input) {
-    if (input.word() == 0)
-        return std::nullopt;
-    catalog_surface surface;
-    surface.height = single(input);
-    const auto given = input.word();
-    const auto extent = [&](unsigned bit) {
-        const auto value = single(input);
-        return ((given >> bit) & 1U) != 0 ? std::optional(value) : std::nullopt;
-    };
-    surface.min_x = extent(0);
-    surface.max_x = extent(1);
-    surface.min_z = extent(2);
-    surface.max_z = extent(3);
-    return surface;
-}
-
-/// A placement world, then a surface list for each of its archetypes. A length of -1 is no list.
-test::product_input read_walk_world(row_reader& input) {
-    auto world = read_placement_world(input);
-    if (!world.catalog)
-        return world;
-    for (auto& archetype : world.catalog->archetypes)
-        if (auto left = integer(input); left >= 0)
-            for (auto& surfaces = archetype.walk_surfaces.emplace(); left > 0; --left)
-                surfaces.push_back(read_surface(input));
-    return world;
-}
 
 void add_row(manifest_frame& rows, const walk_descriptor& row, std::span<const std::uint8_t> text) {
     rows.signed_word(3, row.source.region.rx);
@@ -124,56 +94,14 @@ namespace {
 using namespace khaoz::worlddata::tiles;
 using khaoz::worlddata::block_key;
 namespace test = khaoz::test;
+using namespace test::walk;
 using test::all_zero;
 
-constexpr std::size_t tiles_per_region = 4096;
 constexpr float infinite = std::numeric_limits<float>::infinity(),
                 not_a_number = std::numeric_limits<float>::quiet_NaN();
 
-using slots = std::vector<std::optional<catalog_surface>>;
-
-/// Ground at one height on the first plane. The others have no heights of their own.
-region_block level(region_coord coord, std::int16_t height_cm, std::vector<std::optional<region_object>> objects,
-                   std::size_t planes = 1) {
-    auto body = test::empty_region(coord, planes);
-    body.planes.front().heights.emplace(tiles_per_region, height_cm);
-    body.objects = std::move(objects);
-    return body;
-}
-
-region_object stored_object(manifest_text key, tile_coord tile, std::int32_t rotation = 0) {
-    region_object object;
-    object.id = -9;
-    object.archetype_id = std::move(key);
-    object.x = tile.x;
-    object.z = tile.z;
-    object.plane = tile.plane;
-    object.rotation = rotation;
-    return object;
-}
-
-catalog_archetype walkable(manifest_text key, tile_dimensions size, std::optional<slots> surfaces) {
-    catalog_archetype row;
-    row.id = key;
-    row.key = std::move(key);
-    row.source_name = std::string("walk");
-    row.size_x = size.x;
-    row.size_z = size.z;
-    row.walk_surfaces = std::move(surfaces);
-    return row;
-}
-
-catalog_surface deck(float height) { return {height, {}, {}, {}, {}}; }
-
 /// Its first two extents are out of order.
 catalog_surface reversed() { return {1.0F, 1.0F, -1.0F, {}, {}}; }
-
-test::product_input world_of(std::vector<region_block> residents, std::vector<catalog_archetype> archetypes) {
-    auto input = test::empty_world(static_cast<std::int32_t>(residents.front().planes.size()));
-    input.residents = std::move(residents);
-    input.catalog.emplace().archetypes = std::move(archetypes);
-    return input;
-}
 
 struct walk_answer {
     walk_product product;

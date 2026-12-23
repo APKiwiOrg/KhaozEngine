@@ -24,6 +24,7 @@ void replay_rebake(const tile_command& step, row_sink& sink);
 void replay_path(const tile_command& step, row_sink& sink);
 void replay_placement(const tile_command& step, row_sink& sink);
 void replay_walk_rows(const tile_command& step, row_sink& sink);
+void replay_walk(const tile_command& step, row_sink& sink);
 void replay_geometry(const tile_command& step, row_sink& sink);
 
 namespace {
@@ -90,6 +91,8 @@ void replay(const tile_command& step, row_sink& sink) {
         return replay_placement(step, sink);
     case 190:
         return replay_walk_rows(step, sink);
+    case 191:
+        return replay_walk(step, sink);
     case 220:
         return replay_geometry(step, sink);
     default:

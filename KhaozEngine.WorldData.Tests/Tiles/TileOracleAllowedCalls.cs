@@ -236,6 +236,19 @@ internal static class TileOracleAllowedCalls
         "System.Runtime:System.MathF::Sqrt(System.Single)->System.Single",
     };
 
+    private static readonly HashSet<string> WalkQueryCalls = new(StringComparer.Ordinal)
+    {
+        "System.Runtime:System.Nullable`1::.ctor(System.Single)->System.Void",
+        "System.Runtime:System.Nullable`1::GetValueOrDefault(System.Single)->System.Single",
+        "System.Runtime:System.Math::Clamp(System.Single,System.Single,System.Single)->System.Single",
+        "System.Runtime:System.MathF::Floor(System.Single)->System.Single",
+        "System.Runtime:System.Single::IsFinite(System.Single)->System.Boolean",
+        "System.Runtime:System.Single::IsPositiveInfinity(System.Single)->System.Boolean",
+        "System.Numerics.Vectors:System.Numerics.Vector3::LengthSquared()->System.Single",
+        "System.Numerics.Vectors:System.Numerics.Vector3::Normalize(System.Numerics.Vector3)->System.Numerics.Vector3",
+        "System.Numerics.Vectors:System.Numerics.Vector3::op_Addition(System.Numerics.Vector3,System.Numerics.Vector3)->System.Numerics.Vector3",
+    };
+
     private static readonly HashSet<string> MapCalls = new(StringComparer.Ordinal)
     {
         "System.Collections:System.Collections.Generic.Dictionary`2::.ctor()->System.Void",
@@ -446,6 +459,7 @@ internal static class TileOracleAllowedCalls
         [typeof(PathWireOracle).FullName!] = AllowedPathWireCall,
         [typeof(PlacementOracle).FullName!] = Plain(SharedDtoCalls),
         [typeof(WalkRowsOracle).FullName!] = Plain(WalkCalls, SharedDtoCalls),
+        [typeof(WalkOracle).FullName!] = Plain(WalkQueryCalls, SharedDtoCalls),
         [typeof(GeometryOracle).FullName!] = Plain(GeometryCalls, SharedDtoCalls),
     };
 }

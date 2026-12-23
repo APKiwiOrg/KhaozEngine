@@ -432,6 +432,31 @@ internal static class TileOracleProvenance
         },
     };
 
+    internal static object WalkQueries => new
+    {
+        sources = SourceInventory.Sources.Where(pin => SourceInventory.WalkSources.Contains(pin) ||
+            SourceInventory.WalkRaySources.Contains(pin) || SourceInventory.GroundRaySources.Contains(pin) ||
+            pin.Path.EndsWith("/TileWalkSurface.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileObjectPlacement.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldCatalogs.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileObject.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldDocument.Heights.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileCoords.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldSpace.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Command payload -> the worlds of the walk row steps, then height or ray queries that every world answers",
+            "Raycast -> a copy without the include and acceptPoint filters, TileHit -> the Hit of groundRayOracle",
+            "ReachTiles, the archetype lookup and the DTOs -> walkRowsOracle, HeightAt -> the frozen copy in latticeOracle",
+            "GetRegion -> an index lookup in the captured regions, LoadedRegions -> their captured order",
+            "AnchorPlanar and the TileWorldSpace conversions -> locals, PlanarBasis -> the checked excerpt in TileOracleWitness",
+            "IntersectSlabs -> its part of IntersectAabb, without the exit distance",
+            "ArgumentOutOfRangeException, IndexOutOfRangeException and NullReferenceException -> fields 900 and 901",
+        },
+    };
+
     internal static object PublicationContract => new
     {
         sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||

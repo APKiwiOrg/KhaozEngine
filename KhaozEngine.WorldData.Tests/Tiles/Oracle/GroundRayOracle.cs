@@ -12,9 +12,10 @@ internal static class GroundRayOracle
     internal const uint First = 15300, RaycastOperation = 7;
     private const float Reach = 10f;
 
-    private static readonly Vector3 Down = new(0f, -1f, 0f), Up = new(0f, 1f, 0f);
+    internal static readonly Vector3 Down = new(0f, -1f, 0f);
+    private static readonly Vector3 Up = new(0f, 1f, 0f);
 
-    private readonly record struct Hit(int X, int Z, int Plane, Vector3 Point, float Distance);
+    internal readonly record struct Hit(int X, int Z, int Plane, Vector3 Point, float Distance);
 
     internal static TileCommand[] Cases()
     {
@@ -181,20 +182,22 @@ internal static class GroundRayOracle
         try
         {
             bool found = Pick(world, plane, origin, direction, maxDistance, out Hit hit);
-            return
-            [
-                new(1, TileFieldType.Bool, found ? 1u : 0u),
-                new(2, TileFieldType.I32, (uint)hit.X, Present: found), new(3, TileFieldType.I32, (uint)hit.Z, Present: found),
-                new(4, TileFieldType.I32, (uint)hit.Plane, Present: found),
-                new(5, TileFieldType.F32, Bits(hit.Point.X), Present: found), new(6, TileFieldType.F32, Bits(hit.Point.Y), Present: found),
-                new(7, TileFieldType.F32, Bits(hit.Point.Z), Present: found), new(8, TileFieldType.F32, Bits(hit.Distance), Present: found),
-            ];
+            return HitRows(found, hit);
         }
         catch (Exception error)
         {
             return TileOutcomeRows.Failure(error);
         }
     }
+
+    internal static TileRow[] HitRows(bool found, Hit hit) =>
+    [
+        new(1, TileFieldType.Bool, found ? 1u : 0u),
+        new(2, TileFieldType.I32, (uint)hit.X, Present: found), new(3, TileFieldType.I32, (uint)hit.Z, Present: found),
+        new(4, TileFieldType.I32, (uint)hit.Plane, Present: found),
+        new(5, TileFieldType.F32, Bits(hit.Point.X), Present: found), new(6, TileFieldType.F32, Bits(hit.Point.Y), Present: found),
+        new(7, TileFieldType.F32, Bits(hit.Point.Z), Present: found), new(8, TileFieldType.F32, Bits(hit.Distance), Present: found),
+    ];
 
     private static bool Pick(Cells world, int plane, Vector3 origin, Vector3 direction, float maxDistance, out Hit hit)
     {
@@ -271,11 +274,11 @@ internal static class GroundRayOracle
     private static uint[] Covered(uint[] heights, uint[] underlay) => Plane(heights, underlay, Unset(), Unset(), Unset(), Unset());
 
     /// <summary>The next float toward zero from a positive one.</summary>
-    private static float Before(float value) => BitConverter.UInt32BitsToSingle(Bits(value) - 1);
+    internal static float Before(float value) => BitConverter.UInt32BitsToSingle(Bits(value) - 1);
 
-    private static float After(float value) => BitConverter.UInt32BitsToSingle(Bits(value) + 1);
+    internal static float After(float value) => BitConverter.UInt32BitsToSingle(Bits(value) + 1);
 
-    private static uint[] Ask(Vector3 origin, Vector3 direction, float maxDistance = Reach, int plane = 0) =>
+    internal static uint[] Ask(Vector3 origin, Vector3 direction, float maxDistance = Reach, int plane = 0) =>
         [Bits(origin.X), Bits(origin.Y), Bits(origin.Z), Bits(direction.X), Bits(direction.Y), Bits(direction.Z), Bits(maxDistance), Word(plane)];
 
     private static TileCommand Case(uint step, uint[][] worlds, uint[] queries) =>

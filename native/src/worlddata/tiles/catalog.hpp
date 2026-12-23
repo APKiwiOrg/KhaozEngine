@@ -5,7 +5,11 @@
 #include "manifest_text.hpp"
 #include "read_types.hpp"
 
+#include <cstddef>
+#include <functional>
 #include <map>
+#include <string>
+#include <string_view>
 #include <unordered_map>
 
 namespace khaoz::fp {
@@ -74,7 +78,7 @@ struct catalog_data {
     std::vector<catalog_material> materials;
     std::vector<catalog_archetype> archetypes;
     std::map<std::uint16_t, std::size_t> material_index;
-    std::unordered_map<std::u16string, std::size_t> archetype_index;
+    std::unordered_map<std::u16string, std::size_t, ordinal_hash, std::equal_to<>> archetype_index;
 };
 
 struct catalog_block final : block {

@@ -57,6 +57,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     tiles/ground_triangles.cpp
     tiles/patch.cpp
     tiles/product_read.cpp
+    tiles/version_facts.cpp
     tiles/collision_bake.cpp
     tiles/collision_rebake.cpp
     tiles/collision_map.cpp
@@ -82,6 +83,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     tiles/catalog_validation.cpp
     tiles/live_input.cpp
     tiles/manifest.cpp
+    tiles/manifest_text.cpp
     tiles/manifest_input.cpp
     tiles/manifest_foliage.cpp
     tiles/manifest_clearance.cpp
@@ -146,6 +148,7 @@ set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     tiles/placement.cpp
     tiles/walk_rows.cpp
     tiles/walk_queries.cpp
+    tiles/version_facts.cpp
     tiles/water_bodies.cpp
     tiles/clearance_geometry.cpp
     tiles/clearance_solid.cpp
@@ -162,6 +165,7 @@ set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_coordinates.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_lattice.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_lowest.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_tiles_facts.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_boxes.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_physics_rows.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_cells.cpp"
@@ -260,6 +264,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_contract.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_patch.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_product_read.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_facts.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_map.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_map_abi.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_movement.cpp"
@@ -328,6 +333,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesPatch 8 --test-suite=tiles_patch)
     khaoz_add_doctest(worlddata.TilesFormat 6 --test-suite=tiles_format)
     khaoz_add_doctest(worlddata.TilesProductRead 14 --test-suite=tiles_product_read)
+    khaoz_add_doctest(worlddata.TilesFacts 7 --test-suite=tiles_facts)
     khaoz_add_doctest(worlddata.TilesMap 7 --test-suite=tiles_map)
     khaoz_add_doctest(worlddata.TilesMapAbi 7 --test-suite=tiles_map_abi)
     khaoz_add_doctest(worlddata.TilesMovement 3 --test-suite=tiles_movement)

@@ -36,6 +36,10 @@ struct height_result {
 [[nodiscard]] height_result sample_bilinear(const fp::FpScope& scope, const version& snapshot, height_request request,
                                             product_outcome& outcome);
 
+/// The same through a view the caller already holds.
+[[nodiscard]] height_result bilinear_height(const fp::FpScope& scope, const product_view& view, height_request request,
+                                            product_outcome& outcome);
+
 /// Appends every region that this height looks in, resident or not. A corner stops at its first resident region.
 void add_bilinear_regions(const fp::FpScope& scope, const product_view& view, height_request request,
                           std::vector<region_coord>& regions);

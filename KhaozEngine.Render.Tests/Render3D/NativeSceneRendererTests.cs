@@ -121,8 +121,8 @@ public sealed partial class NativeSceneRendererTests
         var writer = new NativeFramePacketWriter();
         ulong meshKey = ((ulong)(uint)mesh.Generation << 32) | (uint)mesh.Index;
         var settings = new NativeFrameSettings(scene.Post);
-        writer.Write(in view, in inputs, [new(meshKey, draw, anchor, MainPassCulled: true)], out ulong digest, in settings);
-        Assert.Equal(digest, scene.LastNativePacketDigest);
+        writer.Write(in view, in inputs, [new(meshKey, draw, anchor, MainPassCulled: true)], in settings);
+        Assert.Equal(writer.ComputeDigest(), scene.LastNativePacketDigest);
         Assert.Null(scene.LastFrameRenderer);
 
         using (GpuRecording.Open(device, commands, nameof(AssertFrame)))

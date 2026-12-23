@@ -61,7 +61,7 @@ internal sealed class NativeSceneRenderer : IDisposable
         ReadOnlySpan<ModelRenderer.PointLightData> lights, in khaoz_render_point_cluster_view pointClusterView,
         NativeScreenEffects effects, NativeGroundDecals decals)
     {
-        var packet = _writer.Write(in view, in inputs, instances, visibility, in settings, features, lines, out _,
+        var packet = _writer.Write(in view, in inputs, instances, visibility, in settings, features, lines,
             lights, in pointClusterView, effects, decals);
         var prepared = _renderer.Prepare(packet);
         LastPacketDigest = prepared.packet_digest;

@@ -72,10 +72,10 @@ public sealed partial class Scene3D
         var inputs = FramePacketInputs(width, height, CaptureDetailRequest());
         var (settings, features) = CaptureNativeFrameSettings(width, height);
         packet.Write(in _currentFrameView, in inputs, _instances.Items, CapturePacketVisibility(), in settings,
-            features, CollectionsMarshal.AsSpan(_lineVerts), out ulong digest, CollectionsMarshal.AsSpan(_lights),
+            features, CollectionsMarshal.AsSpan(_lineVerts), CollectionsMarshal.AsSpan(_lights),
             CaptureNativePointClusterView(), CaptureScreenEffects(), CaptureGroundDecals());
         _packetDrawCount = _instances.Items.Count;
-        LastManagedPacketDigest = digest;
+        LastManagedPacketDigest = packet.ComputeDigest();
     }
 
     internal void RenderInternal(IGpuCommandList commands, int width, int height, IGpuFramebuffer target)

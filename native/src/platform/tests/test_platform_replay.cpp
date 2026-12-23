@@ -56,6 +56,8 @@ static_assert(sizeof(khaoz_platform_gamepad) == 32);
 static_assert(sizeof(khaoz_platform_metrics) == 48);
 static_assert(sizeof(khaoz_platform_poll_result) == 72);
 
+constexpr SDL_TouchID touch_screen = 7;
+
 void focus(SDL_WindowID window, bool focused) {
     SDL_Event event{};
     event.window.type = focused ? SDL_EVENT_WINDOW_FOCUS_GAINED : SDL_EVENT_WINDOW_FOCUS_LOST;
@@ -495,14 +497,14 @@ TEST_CASE("WindowAbiTouchIsTheLeftButton") {
     window.create("touch");
     auto* native = SDL_GetWindowFromID(window.route("touch"));
     REQUIRE(SDL_SetKeyboardFocus(native));
-    constexpr SDL_TouchID screen = 7;
-    REQUIRE(SDL_AddTouch(screen, SDL_TOUCH_DEVICE_DIRECT, "screen") >= 0);
+    REQUIRE(SDL_AddTouch(touch_screen, SDL_TOUCH_DEVICE_DIRECT, "screen") >= 0);
     REQUIRE(SDL_AddTouch(SDL_MOUSE_TOUCHID, SDL_TOUCH_DEVICE_INDIRECT_ABSOLUTE, "trackpad") >= 0);
     pump();
     Batch batch;
     REQUIRE(batch.poll(window) == KHAOZ_OK);
 
-    const auto touch = [&](SDL_FingerID finger, SDL_EventType type, float x, float y, SDL_TouchID device = screen) {
+    const auto touch = [&](SDL_FingerID finger, SDL_EventType type, float x, float y,
+                           SDL_TouchID device = touch_screen) {
         if (type == SDL_EVENT_FINGER_MOTION)
             SDL_SendTouchMotion(0, device, finger, native, x, y, 1.0f);
         else

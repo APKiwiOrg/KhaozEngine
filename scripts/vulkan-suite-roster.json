@@ -432,6 +432,7 @@
       "reason": "Requires the explicitly selected Metal candidate.",
       "methods": [
         "KhaozEngine.Tests.Gpu.MetalBufferQueueGpuTests.A_fence_stays_pending_during_healthy_device_disposal",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.AnUnusableSettingWarnsOnceAndTheDefaultOpens",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.CandidateRejectsAMissingCocoaHandle",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.DiagnosticSettingsFreezeTheRequestedEvidence",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.DisposedCompiledFactoryRevokesAdmission",
@@ -442,6 +443,7 @@
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampTailRefusalsLeaveTheRecordingAdmitted",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampOwnershipReportsControlContextsAndCandidateOwners",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.UndeclaredFragmentTextureReportsItsMetalArgument",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.ValidationRequestIsCheckedAgainstTheLaunchEnvironment",
         "KhaozEngine.Tests.Gpu.MetalNativeRecordingGpuTests.ManagedDrawUsesItsOwnScissorAfterFramebufferRebind"
       ]
     },

@@ -30,4 +30,7 @@ public sealed class MetalBackendCreationStateException : InvalidOperationExcepti
 
     /// <summary>The native operation that refused the request, when supplied.</summary>
     public string? NativeOperation { get; init; }
+
+    /// <summary>The adapter key the frozen settings name, when they do not match the opened device.</summary>
+    public string? AdapterKey { get; init; }
 }

@@ -22051,7 +22051,8 @@ two positions produce the same mean by construction, so the A/B capture is taken
 both off, and the discriminating number is near-zero acquire-wait milliseconds on the semaphore side against a
 substantial fraction of the frame interval on the stall side. An unrecognised value warns and leaves the default,
 deliberately: a typo that silently kept the default would produce a capture that reads as evidence about the
-stall path and was taken on the other one. **This variable is removed at rollout gate 4** with the losing path
+stall path and was taken on the other one. The opt-in C++ candidate has only the semaphore acquire, so `stall`
+warns there and changes nothing. **This variable is removed at rollout gate 4** with the losing path
 deleted, whichever way the measurement goes, so do not build anything on it.
 
 **`KE_VULKAN_REQUIRED=1` is a CI lever, not a device one**, and it is here because it changes what a green test
@@ -22262,7 +22263,8 @@ ordinary run never enumerates at all. Metal has exactly one classification flag 
 flag, so `discrete` means "not low-power" and `integrated` and `low-power` are the same predicate under two
 names. A request nothing matches WARNS with the full enumeration and falls back rather than failing, and the
 session log says SELECTION or SUBSTITUTED so a measurement taken under a pin is not mistaken for one taken on
-the default.
+the default. The opt-in C++ candidate opens only the system default device. It accepts a request that lands on
+that device, and warns and uses the default for any other.
 
 `KE_METAL_VALIDATION` takes `0`, `1` or `shaders`, and it REPORTS rather than arms. Metal reads
 `MTL_DEBUG_LAYER` and `MTL_SHADER_VALIDATION` from the environment before the first device exists and offers no
@@ -31587,7 +31589,9 @@ See the [D3D11 refusal table](../KhaozEngine.Gpu.D3D11/README.md#refusals) for t
 ### Native Metal creation and binding refusals
 
 `MetalBackendCreationRefusal` identifies platform, machine, Cocoa handle, native-layer and presentation
-custody failures.
+custody failures. When the C++ candidate cannot load a matching native library, headless and windowed creation
+throw `MetalBackendCreationUnsupportedException` with `NativeLibraryUnavailable`, `RuntimeIdentifier`,
+`ExpectedAbi`, and `ActualAbi` when the asset reports an ABI.
 The explicitly selected C++ candidate opens borrowed Cocoa windows through
 `GpuDeviceContext.CreateForWindow`. A busy or inconclusive close keeps the device and borrowed
 Cocoa host alive for another AppKit main-thread disposal. `AppWindow` hides the window and retains

@@ -3,6 +3,7 @@ using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.D3D11.Internal;
 using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal;
+using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -50,5 +51,15 @@ public sealed class VulkanCreationRefusalTests
         Assert.Equal(noDriver ? "mesa-vulkan-drivers" : null, refusal.DriverPackage);
         Assert.IsAssignableFrom<NotSupportedException>(refusal);
         VulkanBackendProvider.RequireMachineSupportForTests(null);
+    }
+
+    [Fact]
+    public void TheCppProbeReportsAMissingDriverAsMissing()
+    {
+        var refusal = new VulkanBackendCreationUnsupportedException(VulkanBackendCreationRefusal.MachineUnsupported, "native message")
+        {
+            MissingRequirement = CppVulkanStartup.MissingDriver,
+        };
+        Assert.Equal(VulkanSupportProbe.NoDriverInstalled, CppVulkanStartup.UnsupportedReason(refusal));
     }
 }

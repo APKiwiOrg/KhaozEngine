@@ -1672,6 +1672,9 @@ controlled engine point. `sync` adds synchronization validation and reports haza
 are case-insensitive and trimmed. `false`, `no` and `off` also disable validation, while `true`, `yes` and `on`
 enable the `1` level. An unrecognized value warns and leaves validation off. A missing validation layer warns
 and allows creation without it. Install `vulkan-validationlayers` on Linux or the Vulkan SDK elsewhere.
+The C++ candidate does the same for headless and windowed devices and reports that validation is not armed. It
+asks the Vulkan loader for its layers, so a layer that is installed but cannot start is still refused with
+`MessengerUnavailable`.
 
 The C++ candidate chains the `VK_KHR_portability_subset` structures on MoltenVK. A validation layer that does not
 know the extension, such as Homebrew's 1.4.370, rejects them. The candidate reports those two messages as
@@ -1725,6 +1728,8 @@ It is **NOT usable with `KE_VULKAN_VALIDATION`**, and that is a documented limit
 presenting with no wait semaphore is the specification violation the mode exists to reproduce, so the layer
 reports it on every present and buries whatever else it found. Both variables set together WARN and both stay
 on, because turning a diagnostic session into a startup failure is the wrong trade.
+
+The C++ candidate has only the semaphore acquire. A windowed device warns that `stall` has no effect there.
 
 Unlike the frames-in-flight knob this one keeps a SECOND IMPLEMENTATION alive, so it is REMOVED at rollout gate
 4 and the losing path deleted with it, whichever way the measurement goes. A switch that outlives its bet is how
@@ -1962,11 +1967,12 @@ own list. The candidate materializes a pending clear before copying. A supersede
 The candidate close drain waits for submitted commands up to the native window close budget.
 It leaves device ownership intact and can be tried again after a timeout. Device loss keeps its
 ordinary refusal. Definitive close retains all outstanding presentation ownership until graphics work and
-the matching fences complete, or until the present queue is idle on a driver without swapchain maintenance. On MoltenVK close retires completed timestamp submissions
-without allocating a fence snapshot. `VulkanResultRefusal.PresentationCloseInconclusive` leaves
-the device and host lease live for owner-thread retry. `GpuDeviceContext.Dispose` exposes that exception in the
-`gpu.context.dispose.native` failure of `GpuDiagnosticFailureException`. A timeout waiting for an
-unused acquire reports `vkWaitSemaphores` and the `Timeout` result token. A timestamp fence
+the matching fences complete, or until the present queue is idle on a driver without swapchain maintenance.
+On MoltenVK close retires completed timestamp submissions without allocating a fence snapshot.
+`VulkanResultRefusal.PresentationCloseInconclusive` leaves the device and host lease live for owner-thread retry.
+`GpuDeviceContext.Dispose` exposes that exception in the `gpu.context.dispose.native` failure of
+`GpuDiagnosticFailureException`. A timeout waiting for an unused acquire reports `vkWaitSemaphores` and the
+`Timeout` result token. A timestamp fence
 timeout reports `vkWaitForFences` with the same result token. A post-drain registry
 allocation failure reports `detach_device` with null `ResultCode` and `ResultToken`. `AppWindow` retains
 the window while close is pending and retries the candidate when the owner thread calls `Dispose()` again.

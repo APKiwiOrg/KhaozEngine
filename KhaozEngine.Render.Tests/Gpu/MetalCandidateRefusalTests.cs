@@ -1,15 +1,21 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Threading.Tasks;
+using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Gpu.Metal;
 using KhaozEngine.Gpu.Metal.Internal;
 using KhaozEngine.Gpu.Metal.Internal.Cpp;
 using KhaozEngine.Gpu.TestKit;
+using KhaozEngine.Native.Interop;
+using KhaozEngine.Tests.Native;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -276,6 +282,84 @@ public sealed class MetalCandidateRefusalTests
         Assert.Equal("window", failure.ParamName);
     }
 
+    [MetalCandidateTheory]
+    [InlineData(MetalDeviceSelection.EnvVarName, "0", 0)]
+    [InlineData(MetalDeviceSelection.EnvVarName, "99", 1)]
+    [InlineData(MetalDeviceSelection.EnvVarName, "a-gpu-this-machine-does-not-have", 1)]
+    [InlineData(MetalFramesInFlight.EnvVarName, "2", 0)]
+    [InlineData(MetalFramesInFlight.EnvVarName, "99", 1)]
+    public void AnUnusableSettingWarnsOnceAndTheDefaultOpens(string variable, string value, int warnings)
+    {
+        var provider = Assert.IsType<CppMetalProvider>(GpuBackendProviders.Require(GpuBackendKind.MetalNative));
+        string? previous = Environment.GetEnvironmentVariable(variable);
+        Environment.SetEnvironmentVariable(variable, null);
+        try
+        {
+            var expected = OpenAndCountWarnings(provider);
+            Environment.SetEnvironmentVariable(variable, value);
+            using (var probe = new LogCapture())
+            {
+                Assert.True(provider.IsSupported());
+                Assert.Empty(probe.Entries);
+            }
+
+            var actual = OpenAndCountWarnings(provider);
+            Assert.Equal((expected.Device, expected.Headless + warnings, expected.Windowed + warnings), actual);
+        }
+        finally { Environment.SetEnvironmentVariable(variable, previous); }
+    }
+
+    static unsafe (string Device, int Headless, int Windowed) OpenAndCountWarnings(CppMetalProvider provider)
+    {
+        string name;
+        int headless;
+        using (var log = new LogCapture())
+        {
+            using IGpuDevice device = provider.CreateHeadless().Device;
+            name = device.Capabilities.DeviceName;
+            headless = log.Count(LogLevel.Warn);
+        }
+
+        // The native open is replaced by a refusal, so no window appears.
+        var host = new GpuWindowHostRequest(new(new(GpuWindowKind.Cocoa, 7), 320, 240, false));
+        using var windowed = new LogCapture();
+        var refusal = Assert.Throws<MetalBackendCreationArgumentException>(() =>
+            CppMetalWindowedDevice.OpenFixture(in host, (_, _, refused) =>
+            {
+                *refused = new() { reason = (uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_WINDOW_THREAD };
+                return (int)khaoz_status_code.KHAOZ_ERROR_WRONG_OWNER;
+            }));
+        Assert.Equal(MetalBackendCreationRefusal.WindowOwnerThreadRequired, refusal.Reason);
+        return (name, headless, windowed.Count(LogLevel.Warn));
+    }
+
+    [MetalCandidateTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task ValidationRequestIsCheckedAgainstTheLaunchEnvironment(bool armed)
+        => NativeTestProcess.Run(typeof(MetalCandidateRefusalTests).Assembly, new Dictionary<string, string?>
+        {
+            [MetalValidation.EnvVarName] = "on",
+            [MetalValidation.DebugLayerVar] = armed ? "1" : null,
+            [MetalValidation.ShaderValidationVar] = null,
+            [MetalValidation.CaptureEnabledVar] = null,
+            [MetalDeviceSelection.EnvVarName] = null,
+            [MetalFramesInFlight.EnvVarName] = null,
+        }, null, "metal-validation-report", armed ? "armed" : "unarmed");
+
+    internal static int VerifyValidationReport(bool armed)
+    {
+        var provider = new CppMetalProvider();
+        using (var log = new LogCapture())
+        {
+            using var device = provider.CreateHeadless().Device;
+            Assert.Equal(armed ? (0, 2) : (1, 1), (log.Count(LogLevel.Warn), log.Count(LogLevel.Info)));
+        }
+        var (_, headless, windowed) = OpenAndCountWarnings(provider);
+        Assert.Equal(headless, windowed);
+        return 0;
+    }
+
     [MetalCandidateFact]
     public void DiagnosticSettingsFreezeTheRequestedEvidence()
     {
@@ -296,6 +380,10 @@ public sealed class MetalCandidateRefusalTests
         Assert.Equal(configuration.AdapterKey, replayConfiguration.AdapterKey);
         Assert.Equal(configuration.ValidationEnabled, replayConfiguration.ValidationEnabled);
         Assert.False(replayConfiguration.CompilerMetadataEnabled);
+        var pinned = Assert.Throws<MetalBackendCreationStateException>(() =>
+            provider.CreateHeadless(settings.WithAdapter("registry:absent")));
+        Assert.Equal(MetalBackendCreationRefusal.PinnedAdapterUnavailable, pinned.Reason);
+        Assert.Equal("registry:absent", pinned.AdapterKey);
 
         var program = ComputePreciseMathGpuTests.Program(precise: true);
         using var layout = device.Factory.CreateResourceLayout(ComputePreciseMathGpuTests.Layout);

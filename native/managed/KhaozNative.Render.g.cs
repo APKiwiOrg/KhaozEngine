@@ -1655,12 +1655,26 @@ internal partial struct khaoz_render_quality_settings
 internal enum khaoz_render_debug_view
 {
     KHAOZ_RENDER_DEBUG_MOTION_VECTORS = 1,
+    KHAOZ_RENDER_DEBUG_HISTORY = 2,
+    KHAOZ_RENDER_DEBUG_DISOCCLUSION = 3,
+    KHAOZ_RENDER_DEBUG_REACTIVE = 4,
+    KHAOZ_RENDER_DEBUG_SHIMMER = 5,
 }
 
 internal enum khaoz_render_history_detail
 {
     KHAOZ_RENDER_HISTORY_DISPLAY = 0,
     KHAOZ_RENDER_HISTORY_FINE = 1,
+}
+
+internal enum khaoz_render_history_fallback
+{
+    KHAOZ_RENDER_HISTORY_FALLBACK_NONE = 0,
+    KHAOZ_RENDER_HISTORY_FALLBACK_NO_RESOLVE = 1,
+    KHAOZ_RENDER_HISTORY_FALLBACK_COLOR_ATTACHMENTS = 2,
+    KHAOZ_RENDER_HISTORY_FALLBACK_PIXEL_BUDGET = 3,
+    KHAOZ_RENDER_HISTORY_FALLBACK_TEXTURE_SIZE = 4,
+    KHAOZ_RENDER_HISTORY_FALLBACK_CREATION_FAILED = 5,
 }
 
 internal partial struct khaoz_render_debug_settings
@@ -1961,6 +1975,8 @@ internal enum khaoz_render_diagnostic_kind
     KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL = 16,
     KHAOZ_RENDER_DIAGNOSTIC_AMBIENT_OCCLUSION_FAILURE = 17,
     KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL_RESOLVE = 18,
+    KHAOZ_RENDER_DIAGNOSTIC_HISTORY_DETAIL_FAILURE = 19,
+    KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL_COUNTS = 20,
 }
 
 internal partial struct khaoz_render_atmosphere_counts
@@ -1970,6 +1986,24 @@ internal partial struct khaoz_render_atmosphere_counts
 
     [NativeTypeName("uint32_t")]
     public uint sky_view_draws;
+}
+
+internal partial struct khaoz_render_temporal_counts
+{
+    [NativeTypeName("int64_t")]
+    public long frame_index;
+
+    [NativeTypeName("uint32_t")]
+    public uint disoccluded_samples;
+
+    [NativeTypeName("uint32_t")]
+    public uint reactive_samples;
+
+    [NativeTypeName("uint32_t")]
+    public uint clipped_samples;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
 }
 
 internal partial struct khaoz_render_prepare_results
@@ -1997,6 +2031,18 @@ internal partial struct khaoz_render_grade_failure
 }
 
 internal partial struct khaoz_render_ambient_occlusion_failure
+{
+    [NativeTypeName("khaoz_status")]
+    public int status;
+
+    [NativeTypeName("uint32_t")]
+    public uint reason;
+
+    [NativeTypeName("uint32_t")]
+    public uint gpu_reason;
+}
+
+internal partial struct khaoz_render_history_detail_failure
 {
     [NativeTypeName("khaoz_status")]
     public int status;

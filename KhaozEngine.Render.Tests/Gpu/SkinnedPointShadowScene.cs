@@ -289,7 +289,7 @@ public sealed class SkinnedPointShadowScene : IDisposable
         Setup(scene);
         scene.RequestPointShadowSettings(new PointShadowSettings { Enabled = false });
         scene.Begin();
-        scene.PrepareFrame();
+        scene.PrepareFrame(Width, Height);
         using (GpuRecording.Open(gd, _commands!, "SkinnedPointShadowScene.Reset"))
             scene.RenderInternal(_commands!, Width, Height, _framebuffer!);
         gd.Submit(_commands!);
@@ -350,7 +350,7 @@ public sealed class SkinnedPointShadowScene : IDisposable
         scene.UseGpuSkinning = gpuSkinning;
         scene.Begin();
         describe(scene);
-        scene.PrepareFrame();
+        scene.PrepareFrame(Width, Height);
         using (GpuRecording.Open(gd, _commands!, "SkinnedPointShadowScene.Capture"))
             scene.RenderInternal(_commands!, Width, Height, _framebuffer!);
         gd.Submit(_commands!);

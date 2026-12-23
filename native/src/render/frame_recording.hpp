@@ -9,14 +9,26 @@ class ambient_occlusion_pass;
 class directional_shadow_pass;
 class atmosphere_pass;
 class point_shadow_pass;
+class temporal_resolve_pass;
+class temporal_count_probe;
+struct temporal_count_grid;
 struct point_shadow_atlas;
+
+// The passes a recording also calls outside their slots. A list without one leaves it null.
+struct recording_calls {
+    directional_shadow_pass* shadows{};
+    atmosphere_pass* atmosphere{};
+    point_shadow_pass* point_shadows{};
+    ambient_occlusion_pass* ambient_occlusion{};
+    temporal_resolve_pass* temporal_resolve{};
+    const temporal_count_probe* temporal_counts{};
+};
 
 class frame_recording {
   public:
     explicit frame_recording(const khaoz_render_renderer_desc& desc);
     frame_recording(const khaoz_render_renderer_desc& desc, pass_list passes,
-                    std::span<const recorded_diagnostic_reader> readers,
-                    ambient_occlusion_pass* ambient_occlusion = nullptr);
+                    std::span<const recorded_diagnostic_reader> readers, recording_calls calls = {});
 
     khaoz_render_record_results record(renderer_state& renderer, const prepared_frame& frame,
                                        gfx::command_handle commands, gfx::framebuffer_handle target);
@@ -28,6 +40,7 @@ class frame_recording {
         return diagnostics_.copy(output, refusal, readers_);
     }
     [[nodiscard]] std::optional<recorded_lut> atmosphere_lut(uint32_t kind) const noexcept;
+    [[nodiscard]] std::optional<temporal_count_grid> armed_counts(uint32_t kind) const noexcept;
     [[nodiscard]] bool ambient_occlusion_refused() const noexcept {
         return diagnostics_.ambient_occlusion_failure.has_value();
     }
@@ -41,10 +54,7 @@ class frame_recording {
     temporal_history history_;
     display_post_targets display_;
     khaoz_render_temporal_diagnostics temporal_{};
-    directional_shadow_pass* shadows_{};
-    atmosphere_pass* atmosphere_{};
-    point_shadow_pass* point_shadows_{};
-    ambient_occlusion_pass* ambient_occlusion_{};
+    recording_calls calls_;
     pass_list passes_;
     std::vector<recorded_diagnostic_reader> readers_;
     recorded_frame_diagnostics diagnostics_;

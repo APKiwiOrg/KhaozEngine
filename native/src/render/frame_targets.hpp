@@ -37,6 +37,7 @@ class frame_targets {
     }
 
     [[nodiscard]] pass_resources& passes() noexcept { return passes_; }
+    [[nodiscard]] std::vector<uint64_t> images() const;
 
   private:
     using image = gfx::owned_handle<gfx::object_kind::texture>;
@@ -58,6 +59,8 @@ class frame_targets {
 class frame_target_cache {
   public:
     [[nodiscard]] frame_targets& ensure(gfx::device gpu, frame_target_key key);
+    // The images held here that a record over these targets leaves behind.
+    [[nodiscard]] std::vector<uint64_t> replaced_by(const frame_targets& targets) const;
     void abandon() noexcept;
 
   private:

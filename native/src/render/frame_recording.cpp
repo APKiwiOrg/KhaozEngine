@@ -2,6 +2,7 @@
 
 #include "ambient_occlusion_pass.hpp"
 #include "renderer_state.hpp"
+#include "temporal_resolve_passes.hpp"
 
 #include <utility>
 
@@ -13,10 +14,8 @@ const frame_pipeline& pass_context::pipeline(frame_pipeline_request request, con
 }
 
 frame_recording::frame_recording(const khaoz_render_renderer_desc& desc, pass_list passes,
-                                 std::span<const recorded_diagnostic_reader> readers,
-                                 ambient_occlusion_pass* ambient_occlusion)
-    : outputs_(desc), ambient_occlusion_(ambient_occlusion), passes_(std::move(passes)),
-      readers_(readers.begin(), readers.end()) {}
+                                 std::span<const recorded_diagnostic_reader> readers, recording_calls calls)
+    : outputs_(desc), calls_(calls), passes_(std::move(passes)), readers_(readers.begin(), readers.end()) {}
 
 khaoz_render_record_results frame_recording::record(renderer_state& renderer, const prepared_frame& prepared,
                                                     gfx::command_handle list, gfx::framebuffer_handle target) {
@@ -30,9 +29,9 @@ khaoz_render_record_results frame_recording::record(renderer_state& renderer, co
     };
     // The refusal changes the history validity, its uploads and the attachments, so it is settled before any of them.
     std::optional<prepared_frame> fallback;
-    if (ambient_occlusion_ != nullptr) {
+    if (calls_.ambient_occlusion != nullptr) {
         auto probe = open(prepared);
-        pending.ambient_occlusion_failure = ambient_occlusion_->reserve(probe);
+        pending.ambient_occlusion_failure = calls_.ambient_occlusion->reserve(probe);
         if (pending.ambient_occlusion_failure) {
             fallback = prepared;
             fallback->drop_ambient_occlusion();
@@ -42,8 +41,20 @@ khaoz_render_record_results frame_recording::record(renderer_state& renderer, co
     auto history = history_;
     auto temporal = frame.temporal.primary.diagnostics;
     history.prepare(renderer.gpu, frame.temporal, temporal);
+    const auto replaced = targets_.replaced_by(targets);
+    history.release_sets_naming(replaced);
+    auto context = open(frame);
+    context.history = &history;
+    context.temporal = &temporal;
+    // Follows the occlusion refusal, whose outcome the detail of this frame then lowers.
+    if (calls_.temporal_resolve != nullptr) {
+        pending.history_detail_failure = calls_.temporal_resolve->reserve(context);
+        if (pending.history_detail_failure)
+            history.drop_detail(temporal);
+    }
     auto display = display_;
     display.prepare(renderer.gpu, frame.temporal, temporal.generation);
+    display.resources().release_sets_naming(replaced);
     std::optional<motion_images> unreadable;
     const auto* motion = &frame.images.motion;
     if (frame.images.has_motion && motion->reads_history() && temporal.history_valid == 0)
@@ -51,11 +62,7 @@ khaoz_render_record_results frame_recording::record(renderer_state& renderer, co
     temporal.motion_upload_bytes = frame.images.has_motion ? motion->bytes() : 0U;
     temporal.lit_visibility = targets.layout().key().output.lit_visibility ? 1U : 0U;
     pending.publish(KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL, std::as_bytes(std::span{&temporal, 1}));
-    auto context = open(frame);
-
-    context.history = &history;
     context.display = &display;
-    context.temporal = &temporal;
     context.motion = motion;
     context.grade = staged_grade(renderer, frame.post);
     std::vector<recording_step> steps;

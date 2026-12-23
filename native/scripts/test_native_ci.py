@@ -455,7 +455,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         with self.assertRaises(ValueError):
             CHECK_RESULTS(results(suite, names, skipped=case), suite)
 
-    def test_sanitized_renderer_requires_all_four_paired_cases(self):
+    def test_sanitized_renderer_requires_every_paired_case(self):
         suite = "vulkan-paired-renderer"
         prefix = "KhaozEngine.Tests.Gpu.NativeRendererParityTests."
         cases = [
@@ -463,10 +463,20 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             prefix + "ManagedCaptureControlReachesFullResolutionComparison(differentMesh: True)",
             prefix + "PairedCaptureChecksTheRealPacketsBeforeRecordingNative(changeNativeInput: False)",
             prefix + "PairedCaptureChecksTheRealPacketsBeforeRecordingNative(changeNativeInput: True)",
+            "KhaozEngine.Tests.Gpu.NativePointShadowTests.PointShadowsMatchManagedPixelsAtlasesAndUploads"
+            '(scenario: "combined")',
+            *(f"KhaozEngine.Tests.Gpu.NativeRendererWave6Tests.OccludedFramesResolveLikeManaged({arguments})"
+              for arguments in ('preset: Native, entry: "split", outline: False',
+                                'preset: Native, entry: "fused", outline: True',
+                                'preset: Quality, entry: "split", outline: True',
+                                'preset: Performance, entry: "fused", outline: False',
+                                'preset: Native, entry: "fine", outline: True',
+                                'preset: Quality, entry: "fine", outline: False')),
         ]
         self.assertEqual(CHECK_RESULTS(results(suite, cases), suite), len(cases))
-        with self.assertRaises(ValueError):
-            CHECK_RESULTS(results(suite, cases[1:]), suite)
+        for missing in cases:
+            with self.subTest(missing=missing), self.assertRaises(ValueError):
+                CHECK_RESULTS(results(suite, [name for name in cases if name != missing]), suite)
         with self.assertRaises(ValueError):
             CHECK_RESULTS(results(suite, cases, skipped=cases[0]), suite)
 
@@ -479,7 +489,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads")
         scissor_handoff = ("KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests."
                            "ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)")
-        for suite, expected_count in (("metal-native-renderer", 262), ("vulkan-native-renderer", 263)):
+        for suite, expected_count in (("metal-native-renderer", 278), ("vulkan-native-renderer", 279)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertIn(scissor_handoff, cases)
@@ -534,7 +544,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             *(
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
                 f'ResolveSetsLeaveWithTheImagesTheyName(change: "{change}")'
-                for change in ("outline", "outlined resolve", "scene format", "distortion", "distortion quality")
+                for change in ("outline", "fine scene format", "outlined resolve", "scene format", "distortion", "distortion quality", "later view", "fine later view")
             ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
@@ -562,6 +572,40 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
                 f"RefusedOcclusionResolvesTheHistoryOfAFrameWithoutIt(survives: {survives})"
                 for survives in ("True", "False")
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f"ARefusedFineCreationKeepsDisplayUntilItsHoldEnds(preset: {preset}, fault: {fault}, beforeLast: {before}, "
+                f'release: "{release}")'
+                for preset, fault, refusals in (
+                    ("Native", 110, ((6, "resize"), (5, "display"), (4, "stop"), (3, "resize"), (2, "display"), (1, "stop"), (0, "resize"))),
+                    ("Native", 112, ((2, "display"), (1, "stop"), (0, "resize"))),
+                    ("Native", 111, ((1, "resize"), (0, "stop"))),
+                    ("Performance", 110, ((0, "display"),)),
+                    ("Performance", 112, ((3, "stop"), (0, "display"))),
+                    ("Performance", 111, ((7, "resize"), (6, "display"), (5, "stop"), (4, "resize"), (1, "display"), (0, "stop"))),
+                )
+                for before, release in refusals
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f"OnlyCreationsOfADisplayFrameRefuseAFineRecord(preset: {preset}, fault: {fault})"
+                for preset in ("Native", "Performance")
+                for fault in (110, 111, 112)
+            ),
+            *(
+                f'KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AViewPublishesTheDetailItWasPreparedWith(outcome: "{outcome}")'
+                for outcome in ("recorded", "refused", "unresolved")
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f"ARefusedStoreTakesTheHistoryItsFrameWasPreparedWith(refused: {view})"
+                for view in ("None", "MotionVectors")
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f"AFrameThatLosesOcclusionRecordsWhatIsLeft(history: {history}, keepsFine: {kept})"
+                for history, kept in (("False", "False"), ("True", "False"), ("True", "True"))
             ),
             "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
             "FailedAtlasReplacementKeepsTheLiveProfileAndReceiverImage(resolution: 512, cascades: 2)",

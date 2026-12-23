@@ -106,7 +106,7 @@ public sealed class TemporalFixture : IDisposable
         Scene.Begin();
         Scene.EffectTimeSeconds = n / 60f;
         draw(Scene, n);
-        Scene.PrepareFrame();
+        Scene.PrepareFrame(DisplayWidth, DisplayHeight);
         if (Scene.TemporalResolveRendererForTests is null
             && (Scene.TemporalHistory.CaptureDetailPathForTests || TemporalDetailGateVariants.Selected != TemporalDetailGate.Production))
             Scene.InstallTemporalResolveForTests(TemporalDetailFixturePrograms.ForGate(TemporalDetailGate.Production));
@@ -138,6 +138,7 @@ public sealed class TemporalFixture : IDisposable
     {
         using IGpuTexture texture = CreateTarget(Device.Factory, width, height);
         using IGpuFramebuffer target = Device.Factory.CreateFramebuffer(null, texture);
+        Scene.PrepareFrame(width, height);
         using (GpuRecording.Open(Device, _commands, "TemporalFixture.RenderSecond"))
             Scene.RenderInternal(_commands, width, height, target);
         Device.Submit(_commands);

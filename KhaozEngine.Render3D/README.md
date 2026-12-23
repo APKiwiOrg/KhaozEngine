@@ -36,8 +36,8 @@ Native rigid draws support clustered point lights and point shadows through both
 Point shadow requests carry their map from the next `Begin`, after a warm-up frame. `PointLightClusters`
 reports the last recorded grid and `ResolvedPointShadows` reports the live atlas layout and any degradation.
 Blob shadows and ground decals draw natively in HDR, LDR, 4x MSAA, atmosphere fog and motion frames.
-Contact ambient occlusion draws natively in the lit and MotionVectors views and on frames with a native
-temporal resolve. The native renderer creates its GPU resources while it records, so a refusal shows in
+Contact ambient occlusion draws natively in the lit and MotionVectors views and on frames that resolve
+temporally with either history detail. The native renderer creates its GPU resources while it records, so a refusal shows in
 `EffectiveAmbientOcclusion` after the draw and not after `PrepareFrame`. A later view that does not record
 leaves the status, failure and texture bytes alone.
 Interior cut, skinned casters and foliage retain their respective feature refusals.
@@ -74,14 +74,19 @@ even if motion turned off after submission. A view fixes the frame's temporal re
 draws only once it records, as the managed renderer fixes it at its first render. A successful
 motion-off record releases the GPU motion buffers. The motion view needs no resolve history textures.
 
-`AntiAliasing.Temporal` resolves natively with `Post.Temporal.HistoryDetail = TemporalHistoryDetail.Display`,
-at every `Post.Temporal.Upscale` preset and with sharpening and the material mip bias. The default detail
-is `Fine`, which is not native yet, so default temporal settings still raise `FeatureUnported` with
-`Temporal` at record wherever Fine is in effect. The native renderer never swaps in Display on its own.
-`RequestTemporalCounts()` before a resolving frame raises the same refusal, and the `History`,
-`Disocclusion`, `Reactive` and `Shimmer` views raise `DebugView`. A dropped, refused or throwing view
-leaves the resolved history, its jitter and `LastTemporalDiagnostics` as the last recorded frame left
-them. A later view of a resolving frame draws unresolved and changes none of them.
+`AntiAliasing.Temporal` resolves natively with either `Post.Temporal.HistoryDetail`, at every
+`Post.Temporal.Upscale` preset and with sharpening and the material mip bias. A Fine grid the device
+refuses falls back to Display and is held as with the managed renderer. A frame that is not drawn
+neither starts nor ends that hold. The `History`, `Disocclusion`, `Reactive` and `Shimmer` views replace
+the image of the view that resolved. A native view captures its settings when it is prepared, so a
+`RequestTemporalCounts()` made between `PrepareFrame` and the draw waits for the next frame. The managed
+renderer still samples that draw. A request ends when its frame records, and the counts arrive at the
+next `PrepareFrame`, whether or not that frame is drawn. The host must have submitted the list that
+sampled them by then, because reading waits for submitted work alone. Counts read from a list that was
+dropped or is still open are undefined. A dropped, refused or throwing view leaves the
+resolved history, its jitter and `LastTemporalDiagnostics` as the last recorded frame left them. A later
+view of a resolving frame draws unresolved and changes none of them.
+
 Create, prepare, record and dispose the native scene on the same thread. The host owns the device,
 command list, framebuffer and submission. If managed draws follow on the same list, rebind the
 framebuffer, pipeline, buffers and resource sets. On the C++ Metal candidate, the first scissored
@@ -165,10 +170,15 @@ the scene was created. A mismatch raises `NativeRendererRefusal.HostTargetMismat
 recording and identifies the field and host target token.
 
 Record raises `NativeRendererException` with `Reason == FeatureUnported` and the lowest id in the
-frame's set of unported features, including packet settings and gaps reported by live mesh assets. Prepare can
-succeed for a frame that record refuses. `Scene3D.LastFrameRenderer` starts at null and identifies
-the latest recording attempt, including a native refusal. Native final-image snapshots record at
-least two frames and read the last one. A 3D golden bake requires the managed renderer.
+frame's set of unported features, including packet settings and gaps reported by live mesh assets.
+Prepare can succeed for a frame that record refuses. The default `Post` settings are native with
+temporal anti-aliasing, with and without ambient occlusion, and no temporal setting is refused. What a
+frame contains still can be: skinned meshes, coverage, foliage, splat ground, tile ground and terrain,
+dissolving instances, an interior cut, water, particles, billboards, beams, trails, overlay meshes,
+silhouettes, target outlines, display fills, depth-tested lines, and the asset gaps above.
+`Scene3D.LastFrameRenderer` starts at null and identifies the latest recording attempt, including a
+native refusal. Native final-image snapshots record at least two frames and read the last one. A 3D
+golden bake requires the managed renderer.
 
 ### Cameras and scene features
 
@@ -968,14 +978,15 @@ least two frames and read the last one. A 3D golden bake requires the managed re
   rendering failure propagates unchanged. Attach observers before recording and keep them stable for the frame.
   Attach before `Begin` for scene-boundary work. The failure latch resets there and preserves preparation
   failures through rendering. CPU-only device leaves own scene begin, water geometry setup and bathymetry
-  updates without GPU markers. The complete geometry, shadow, water, effect, temporal, post and display
-  registry and occurrence rules are in `docs/USING-KHAOZENGINE.md`.
+  updates without GPU markers. A native scene reports only its scene begin. The complete geometry, shadow,
+  water, effect, temporal, post and display registry and occurrence rules are in `docs/USING-KHAOZENGINE.md`.
 - Per-pass timing: `Scene3D.EnableTiming` (default `false`, no cost when off - a single `bool` check, no
   `Stopwatch` call, no allocation) brackets each render pass with a CPU `Stopwatch` and exposes the result as
   `Scene3D.PassTimingsMs` (a `Scene3DPassTimingsMs`: `ShadowDepthMs`/`ModelMs`/`TransparentsMs`/`PostMs`). This is
   CPU time spent RECORDING each pass's commands. The optional `KhaozEngine.Gpu` timestamp-pool seam
   separately measures GPU execution on supported devices, with completed-frame tails and retained completion
-  fences. `Scene3D.EnableTiming` still reports CPU time. See `docs/USING-KHAOZENGINE.md` for the separate
+  fences. `Scene3D.EnableTiming` still reports CPU time. Only the managed renderer fills it: on a native scene
+  `PassTimingsMs` stays zero, whatever `EnableTiming` says. See `docs/USING-KHAOZENGINE.md` for the separate
   nonblocking GPU measurement contract. `Scene3D` has no
   dependency on `KhaozEngine.Diagnostics`, so feed these numbers into a `KhaozEngine.Diagnostics.PassTimings`
   meter yourself (one `Sample(name, ms)` call per pass per frame) to get rolling avg/min/max and a

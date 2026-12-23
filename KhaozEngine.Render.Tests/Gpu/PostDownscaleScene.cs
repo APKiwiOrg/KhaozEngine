@@ -56,7 +56,7 @@ public sealed class PostDownscaleScene : IDisposable
             };
             scene.Draw(bar, world, tint);
         }
-        scene.PrepareFrame();
+        scene.PrepareFrame(Width, Height);
         using (GpuRecording.Open(gpu.GpuDevice, commands!, "PostDownscaleTests"))
             scene.RenderInternal(commands!, Width, Height, framebuffer!);
         gpu.GpuDevice.Submit(commands!);

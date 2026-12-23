@@ -68,7 +68,8 @@ class prepared_frame_storage {
     void prepare(const frame_packet& packet, khaoz_gpu_backend backend, mesh_material_lookup lookup = {},
                  bool grade_resolved = false);
     void note_recorded() noexcept { note_recorded(live_.temporal.primary.diagnostics, false); }
-    // A record can clear the validity its packet proposed. A repeat, later views and the next frame follow the record.
+    // A record can lower the validity and the detail its packet asked for. A repeat, later views and the next
+    // frame follow the record.
     void note_recorded(const khaoz_render_temporal_diagnostics& recorded, bool ambient_occlusion_refused) noexcept;
     [[nodiscard]] const prepared_frame& current() const noexcept { return live_; }
 

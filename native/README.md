@@ -981,7 +981,9 @@ prior four-RID stage when the native inputs match the scope baseline, any Render
 in `Gpu/`, and Render.Tests is the only selected native test or project. The gate always runs
 the current managed scene and trace tests. A run that builds
 native code also repeats the candidate test against the dedicated ASan and UBSan library and retains
-all three TRX results.
+all three TRX results. With strict validation the same library then draws real `Scene3D` packets through both
+renderers: the paired parity controls, the six combined rows that resolve with ambient occlusion, and the
+combined point shadow scenario.
 
 The sanitized `gpu-driver` CTest roster runs on the pinned lavapipe driver with ASan, UBSan and
 LeakSanitizer. It checks native host-memory leaks across the same resource lifetimes using only
@@ -1079,9 +1081,8 @@ For single-sample rigid motion set `QUALITY_MOTION` and supply temporal settings
 Set `QUALITY_MOTION_VISIBILITY` on devices with at least five color attachments. Motion occupies
 RG16F output 3 and clears both channels to 65504. The optional R8 key visibility output occupies
 slot 4 and clears white. Both use `model.rigid-motion`, with variant `visibility4` for the fifth
-attachment. Debug settings (kind 7) select only `DEBUG_MOTION_VECTORS`. This view replaces the
-host image after blit and before lines. Another debug view refuses at record. Temporal sizing on its
-own remains independent of resolve.
+attachment. Debug settings (kind 7) with `DEBUG_MOTION_VECTORS` replace the host image after
+blit and before lines. Temporal sizing on its own remains independent of resolve.
 
 Advance the frame index once per Begin. The primary view fixes the AA mode, debug mode, dimensions
 and phase count. Native derives Halton jitter from the index and the unrounded display to internal
@@ -1122,10 +1123,22 @@ generation and pair intact. The motion-only route allocates no resolve history.
 Each visibility image carries a certificate that says whether it was fully lit, and the owner keeps
 the jitter it was rendered with. The next recorded frame reads both, and replacing the targets drops
 both. The owner also holds the opaque copy, the split route's images, the outline set and one
-resolve set per history slot, so none of them outlives the images it binds. When a record replaces
-the history of a frame whose reset rules allowed reuse, it reports a Resize reset, and motion, the
-resolve and the published view all use that final validity. The motion upload then holds the invalid
+resolve set per history slot, so none of them outlives the images it binds. Fine detail adds a color
+pair at twice the display on each axis, an R8 classification and four RGBA16F child images at display
+size, with the framebuffers and sets both slots need. They follow the same pair index. When a record
+replaces the history of a frame whose reset rules allowed reuse, it reports a Resize reset, and motion,
+the resolve and the published view all use that final validity. The motion upload then holds the invalid
 form, although the prepared image keeps the form the packet asked for.
+
+Record creates everything Fine adds before any pass prepares, after it settled an ambient occlusion
+refusal. That includes the Fine pipelines and sets of a count probe or a debug view. What Display
+history needs as well comes first, and a refusal there refuses the record. If the GPU refuses something
+only Fine asks for, the frame resolves Display history. It reports that detail with
+`KHAOZ_RENDER_HISTORY_FALLBACK_CREATION_FAILED` and the refusal as diagnostic kind 19, and a history that
+was still valid resets with HistoryDetail. The next frame compares the detail that was recorded, so it
+continues the Display history. Native tries again whenever a packet asks for Fine, so the caller decides
+how long to hold a refused request. The rules of an ambient occlusion refusal apply to device loss and to
+a failed allocation of the library itself.
 
 A view of a resolving frame supplies temporal resolve settings (kind 24). The first view carries the
 entry, sharpness, mip bias pair and camera travel. The producer computes them, because the entry
@@ -1142,13 +1155,16 @@ because a later view of the same frame can replace the scene targets. They leave
 replaced or released, since the chain's sets name its images. A grade or distortion set also names
 an image from outside the history, so it leaves as soon as a resolving view runs without that
 filter. A distortion set also leaves when a quality change replaces its field, whichever history slot
-it serves.
+it serves. When a view of any kind replaces the scene targets, every history and display set that names
+one of the old images leaves with that record, so no set keeps them alive. The history pair and the
+display images stay.
 
-The first view of a frame with `QUALITY_TEMPORAL_RESOLVE` resolves. Native supports Display detail with
-a fused or split entry, one sample and no counts request. The split entry writes five color
-attachments in one pass, so a device with fewer takes only the fused entry. Any other request
+The first view of a frame with `QUALITY_TEMPORAL_RESOLVE` resolves. Native supports Display and Fine
+detail with a fused or split entry and one sample. The split entry writes five color
+attachments in one pass and Fine writes six, so a device with fewer takes neither. Any other request
 refuses with Temporal (10) before the command list is touched, so it never turns into a Display
-image. Such a view records in this order after the opaque pass:
+image. Render3D sends none: a temporal scene is single sampled, and the facade picks a detail and an entry
+that the device can record. Such a view records in this order after the opaque pass:
 
 1. Blob shadows, the two ambient occlusion draws, then the background. A view that does not resolve draws
    its background after the depth and normal resolve instead.
@@ -1158,14 +1174,32 @@ image. Such a view records in this order after the opaque pass:
 5. The resolve. The split entry prepares at the internal size into four images and the next previous
    depth, then accumulates at display size. The fused entry resolves in one pass and then stores depth.
    Separate programs serve an upscaling accumulate and a record whose visibility certificates allow the
-   visibility reads to be skipped.
-6. The visibility store. Its certificate holds when the view has no visibility attachment or no
-   directional shadow with a positive strength.
-7. The post chain at display size, starting from the resolved history color.
+   visibility reads to be skipped. Fine detail overrides either entry and reports fused. It classifies
+   each display pixel, then resolves the history pair and the four children in one pass. At equal
+   internal and display sizes the classification also stores depth and visibility, and otherwise a third
+   pass stores both. One program serves every certificate, because a certified one could round the
+   stored detail differently.
+6. The visibility store, unless Fine drew it. Its certificate holds when the view has no visibility
+   attachment or no directional shadow with a positive strength.
+7. With a counts request, the probe that samples the resolve into a 32 by 18 RGBA8 image, copied to a
+   staging image. Fine detail has its own program, which reads the Fine pair before the update.
+8. With Fine detail, the update that writes the children into the Fine pair.
+9. The post chain at display size, starting from the resolved history color.
 
 Lanes 30 and 31 of the model uniform carry the material mip bias and its scale on the resolving view and
 zero on every other view. Diagnostic kind 18 reports the entry, validity, certificate, upscale and
 sharpen that the last view recorded, and is absent when that view did not resolve.
+
+The four resolve views draw after the blit, on the resolving view alone. They evaluate the resolve again
+over the same inputs and read slots with `temporal.debug`, or `temporal.detail-debug` under Fine detail. A
+later view of that frame draws its ordinary image. A frame that does not resolve refuses such a mode with
+DebugView (33), so Render3D leaves the debug block out of a view that managed would not draw it over.
+
+Diagnostic kind 20 returns the disoccluded, reactive and clipped samples of the last successful record
+with `counts_requested`, out of 9216, and the frame index they belong to. The staging image outlives the
+record, so later records without a request leave the counts readable. Reading them waits for the GPU.
+Submit the list that sampled them first, and read them before the next record with a request, which
+overwrites the image.
 
 A nonempty distortion sprite stream (kind 16) requires distortion settings (kind 17).
 Rows are 48 bytes in queue order with absolute positions. The producer supplies the camera
@@ -1350,8 +1384,9 @@ host output description from the renderer descriptor. Each pipeline assembles th
 intervening slot. Draws can bind several sets with their individual slot and dynamic offset.
 
 Viewport targets, framebuffer aliases and resource sets share a generation keyed by size, color and
-depth formats, sample count, mip allocation, bloom allocation and optional motion, lit visibility and
-ambient outputs. Each record works on a copy of the target cache that shares every image, framebuffer
+depth formats, sample count, mip allocation and optional motion and lit visibility outputs. The bloom and
+ambient occlusion images are released on their own, so switching either replaces no scene target. Each
+record works on a copy of the target cache that shares every image, framebuffer
 and set with the published cache. Creating, replacing or releasing an entry changes the copy alone,
 and the recorder publishes it after every pass records. A refusal discards the copy, so the published
 cache still records the earlier frame without another allocation and its resolved color still holds
@@ -1361,8 +1396,9 @@ description replaces the target with the framebuffers and sets built over it.
 A generation change replaces these resources, and GPU commands retain the previous resources through
 submission completion. A pass can keep persistent textures, such as shadow atlases, in its own state.
 Each pass declares which owned handles to abandon during registry shutdown, when the GPU registry
-may already have shut down. The P1 signature uses RGBA16Float color and post pings, RGBA8 normals, R32Float raster depth and
-D32FloatS8UInt depth, all at one sample.
+may already have shut down. Color and post pings are RGBA16Float in HDR and RGBA8 in LDR, normals RGBA8, raster
+depth R32Float and depth D32FloatS8UInt. The opaque attachments use the frame's sample count, and the pings
+and resolved images one sample.
 
 The recorder visits frame begin, before opaque, opaque, after opaque, post chain, final blit,
 after blit, display lines and after lines in that order. A pass defines its slot, activation condition,
@@ -1390,7 +1426,8 @@ Binding a framebuffer uses its full viewport. Scissor rectangles constrain draws
 The fence probe is nonblocking. An unsignaled result can mean a pending fence or a busy device gate.
 A device drain waits on submitted work and returns the GPU ABI's completion result. A fence-specific
 blocking wait requires GPU ABI support.
-The explicit frame-boundary operation follows GPU ABI support, which currently covers Vulkan.
+The explicit frame-boundary operation follows GPU ABI support, which covers Vulkan and, on Metal, a device
+with a window surface.
 RGBA readback takes the source description from the caller. Submit writes to the single-level,
 single-sample RGBA8 or RGBA16F source before calling it between recordings. The helper copies to a staging
 texture and returns packed top-left-origin rows.

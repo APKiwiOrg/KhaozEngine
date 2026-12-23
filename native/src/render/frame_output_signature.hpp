@@ -3,6 +3,7 @@
 #include "gfx/types.hpp"
 
 #include <compare>
+#include <string_view>
 
 namespace khaoz::render {
 
@@ -31,6 +32,9 @@ struct frame_output_signature {
     bool ambient{};
 
     auto operator<=>(const frame_output_signature&) const = default;
+
+    // The bundled model variant whose outputs match these attachments.
+    [[nodiscard]] std::string_view model_variant() const noexcept;
 };
 
 struct frame_target_key {

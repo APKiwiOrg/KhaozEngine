@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Native.Interop;
@@ -183,8 +184,9 @@ public sealed partial class NativeShadowAtlasFaultTests(ITestOutputHelper output
     }
 
     [NativeRendererFaultTheory]
-    [InlineData(64)]
-    public void FaceGrowthRefusalLogsOnceAfterAnotherPassRefuses(int resolution)
+    [InlineData(64, false)]
+    [InlineData(64, true)]
+    public void FaceGrowthRefusalLogsOnceAfterAnotherPassRefuses(int resolution, bool clockFails)
     {
         using var gpu = NativeRendererParityTests.OpenCandidate();
         var device = Assert.IsType<CppGpuDevice>(gpu.GpuDevice);
@@ -196,7 +198,10 @@ public sealed partial class NativeShadowAtlasFaultTests(ITestOutputHelper output
         };
         var settings = new ShadowSettings { Mode = ShadowMode.Off, PointShadows = budget };
         var logger = new RecordingLogger();
-        using var scene = new Scene3D(device, target.Outputs, settings, logger, renderer: RendererKind.Native);
+        var clock = new NativeGradeFaultTests.FailingClock();
+        using var logs = new LogManager(new LoggerOptions { Clock = clock, Synchronous = true });
+        using var scene = new Scene3D(device, target.Outputs, settings,
+            clockFails ? logs.GetLogger<Scene3D>() : logger, renderer: RendererKind.Native);
         PointShadowScene.Setup(scene);
         scene.Post.Background = BackgroundMode.Solid;
         scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
@@ -205,6 +210,7 @@ public sealed partial class NativeShadowAtlasFaultTests(ITestOutputHelper output
         Record();
         Record();
         Assert.Equal(1, scene.PointShadowedLights);
+        Assert.NotEqual(0, scene.LastShadowPassDiagnostics.PointFaceDrawCalls);
         Assert.Empty(logger.Errors);
 
         nint library = NativeLibrary.Load(Environment.GetEnvironmentVariable("KHAOZ_NATIVE_VULKAN_LOADER")!);
@@ -220,18 +226,26 @@ public sealed partial class NativeShadowAtlasFaultTests(ITestOutputHelper output
             });
             Assert.Empty(logger.Errors);
 
+            clock.Fails = clockFails;
             Record(secondStatic: true);
-            Assert.True(scene.ResolvedPointShadows.Degraded);
-            Assert.Single(logger.Errors);
+            clock.Fails = false;
+            CheckPublication();
             Record(secondStatic: true);
-            Assert.True(scene.ResolvedPointShadows.Degraded);
-            Assert.Single(logger.Errors);
+            CheckPublication();
         }
         finally
         {
             NativeLibrary.Free(library);
         }
         NativeShadowAssetAbiTests.CheckValidation(device);
+
+        void CheckPublication()
+        {
+            Assert.True(scene.ResolvedPointShadows.Degraded);
+            Assert.Equal(0, scene.LastShadowPassDiagnostics.PointFaceDrawCalls);
+            Assert.Equal(2, scene.PointLightClusters.SubmittedLightCount);
+            Assert.Equal(clockFails ? 0 : 1, logger.Errors.Count);
+        }
 
         void Record(bool secondStatic = false, Action? faults = null)
         {

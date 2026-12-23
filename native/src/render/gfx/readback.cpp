@@ -63,6 +63,12 @@ std::vector<uint8_t> read_rgba(const device& gpu, texture_handle source, const t
     throw std::invalid_argument("RGBA readback requires RGBA8 or RGBA16F pixels");
 }
 
+std::vector<uint8_t> read_r8(const device& gpu, texture_handle source, const texture_desc& source_desc) {
+    if (source_desc.format != pixel_format::r8_unorm)
+        throw std::invalid_argument("Mask readback requires R8 pixels");
+    return read_pixels(gpu, source, source_desc, 1);
+}
+
 std::vector<uint8_t> read_r32(const device& gpu, texture_handle source, const texture_desc& source_desc) {
     if (source_desc.format != pixel_format::r32_float)
         throw std::invalid_argument("Distance readback requires R32Float pixels");

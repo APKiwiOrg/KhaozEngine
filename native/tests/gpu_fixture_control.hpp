@@ -59,6 +59,11 @@ struct gpu_fixture_setup_lifetime {
     bool live;
 };
 
+struct gpu_fixture_live_objects {
+    uint32_t images;
+    uint32_t descriptor_sets;
+};
+
 struct gpu_fixture_upload_state {
     bool pool_live;
     bool staging_live;
@@ -183,4 +188,9 @@ enum class gpu_fixture_command : uint8_t {
     fail_third_image_creation,
     fail_second_buffer_creation,
     fail_fourth_descriptor_allocation,
+    // Each of these moves its failure one creation later, from none to the next one.
+    delay_image_failure,
+    delay_descriptor_failure,
+    delay_pipeline_failure,
+    limit_color_attachments,
 };

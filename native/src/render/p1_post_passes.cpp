@@ -14,7 +14,7 @@ constexpr std::array host_color{recording_target{host}};
 } // namespace
 
 pass_access p1_blit::access(const pass_context& context) const {
-    return {post_source_access(final_post_source(context.frame)), host_color};
+    return {post_source_access(context.frame), host_color};
 }
 
 void p1_blit::prepare(pass_context& context) {
@@ -22,10 +22,11 @@ void p1_blit::prepare(pass_context& context) {
     const bool point = context.frame.quality.pixelated != 0;
     const auto& rigid = context.renderer.rigid;
     const auto sampler = point ? rigid.point_sampler() : rigid.linear_sampler();
-    const auto source = context.targets.texture(final_post_source(context.frame));
-    set_ =
-        context.targets.resource_set("post.blit", pipeline_->layout(0),
-                                     std::array{binding{source.id()}, binding{sampler.id()}, buffers_.blit.binding()});
+    post_chain_targets chain{context};
+    const auto source = chain.texture(final_post_source(context.frame));
+    set_ = chain.resources().resource_set(
+        "post.blit", pipeline_->layout(0),
+        std::array{binding{source.id()}, binding{sampler.id()}, buffers_.blit.binding()}, chain.source_slot());
 }
 
 void p1_blit::record(pass_context& context) {

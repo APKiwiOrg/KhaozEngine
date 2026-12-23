@@ -3,7 +3,7 @@ using KhaozEngine.Gpu;
 
 namespace KhaozEngine.Tests.Gpu;
 
-internal sealed class SingleSampleCandidateDevice(IGpuDevice inner) : IGpuDevice, INativeGpuToken
+internal sealed class SingleSampleCandidateDevice(IGpuDevice inner, int? colorAttachments = null) : IGpuDevice, INativeGpuToken
 {
     ulong INativeGpuToken.NativeToken => ((INativeGpuToken)inner).NativeToken;
     public GpuBackendKind Backend => inner.Backend;
@@ -16,7 +16,7 @@ internal sealed class SingleSampleCandidateDevice(IGpuDevice inner) : IGpuDevice
                 caps.SamplerLodBias, maxMsaaSampleCount: 1, supportsShadowMaps: caps.SupportsShadowMaps,
                 supportsCompute: caps.SupportsCompute, supportsCompletionFences: caps.SupportsCompletionFences)
             {
-                MaxColorAttachments = caps.MaxColorAttachments,
+                MaxColorAttachments = colorAttachments ?? caps.MaxColorAttachments,
                 MaxFragmentStorageBuffers = caps.MaxFragmentStorageBuffers,
             };
         }

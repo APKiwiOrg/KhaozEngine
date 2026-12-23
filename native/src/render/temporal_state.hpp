@@ -38,6 +38,16 @@ struct motion_images {
     std::vector<float> slots;
     std::vector<std::array<float, 16>> transforms;
     [[nodiscard]] uint32_t bytes() const noexcept;
+    [[nodiscard]] bool reads_history() const noexcept { return frame[32] != 0.0F; }
+    // Zero motion for every row, as managed uploads when the record found no history to read.
+    [[nodiscard]] motion_images without_history() const;
+};
+
+// What the last recorded visibility store left for the slot this frame reads.
+struct visibility_read {
+    std::array<float, 2> jitter{};
+    bool ready{};
+    bool fully_lit{};
 };
 
 class motion_submissions {

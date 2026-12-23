@@ -79,14 +79,16 @@ sealed class MetalWindow : IDisposable
     {
         CocoaPresentationState gate = default;
         CocoaDrawableState submitted = default;
-        Until(() =>
+        bool settled = TryUntil(() =>
         {
             gate = Witness.Presentation;
-            if (!gate.CanObservePresentation) return false;
+            if (!gate.QualifiesSettle) return false;
             if (TrySubmit(phase, Color.Black, Submission.Settle) is not { } frame) return false;
             submitted = frame.Drawable;
             return true;
-        }, $"present the settle drawable before {phase}");
+        }, StepTimeout);
+        if (!settled) throw new TimeoutException($"No settle drawable was presented before {phase} on a visible key window " +
+            $"of the active app. The last sample was {gate}.");
 
         var drawable = ObserveHandler(out bool expired);
         Require(drawable.Serial == submitted.Serial && drawable.Drawable == submitted.Drawable && drawable.AtPresent.Sampled != 0,
@@ -206,9 +208,11 @@ sealed class MetalWindow : IDisposable
         return (WindowCapture.ReadAfterSubmit(Device, staging, fence, phase, Device.SyncToVerticalBlank), drawable, sequence);
     }
 
+    static readonly TimeSpan StepTimeout = TimeSpan.FromSeconds(10);
+
     internal void Until(Func<bool> condition, string operation)
     {
-        if (!TryUntil(condition, TimeSpan.FromSeconds(10)))
+        if (!TryUntil(condition, StepTimeout))
             throw new TimeoutException($"Timed out waiting to {operation}.");
     }
 

@@ -1,5 +1,6 @@
 #include "p1_recording_passes.hpp"
 
+#include "ambient_occlusion_pass.hpp"
 #include "directional_shadow_pass.hpp"
 #include "p4_environment_passes.hpp"
 #include "p4_output_passes.hpp"
@@ -16,10 +17,10 @@ namespace {
 using enum frame_target;
 using enum gfx::vertex_format;
 
-constexpr std::array rigid_writes{recording_target{color}, recording_target{normal}, recording_target{depth_color},
-                                  recording_target{depth}};
-constexpr std::array motion_writes{rigid_writes[0], rigid_writes[1],          rigid_writes[2],
-                                   rigid_writes[3], recording_target{motion}, recording_target{lit_visibility}};
+// The optional diffuse leads and the motion pair trails, so every single-sample output set is one span.
+constexpr std::array rigid_writes{ambient_diffuse_target,          recording_target{color}, recording_target{normal},
+                                  recording_target{depth_color},   recording_target{depth}, recording_target{motion},
+                                  recording_target{lit_visibility}};
 constexpr std::array ms_rigid_writes{ms_scene_color, ms_scene_normal, ms_scene_depth_color, recording_target{depth}};
 constexpr std::array starfield_reads{recording_target{color}, recording_target{depth}};
 constexpr std::array starfield_writes{recording_target{color}};
@@ -54,6 +55,19 @@ void enable_depth(gfx::pipeline_desc& pipeline, gfx::compare comparison, bool wr
     pipeline.depth->comparison = comparison;
 }
 
+gfx::color clear_value(frame_target target, const khaoz_render_post_settings& post) noexcept {
+    switch (target) {
+    case motion:
+        return {65504.0F, 65504.0F, 0.0F, 0.0F};
+    case lit_visibility:
+        return {1.0F, 1.0F, 1.0F, 1.0F};
+    case ambient:
+        return {};
+    default:
+        return {post.clear_color[0], post.clear_color[1], post.clear_color[2], 0.0F};
+    }
+}
+
 } // namespace
 
 void p1_vertex_buffer::ensure(gfx::device gpu, uint32_t count) {
@@ -77,8 +91,8 @@ void p1_frame_upload::prepare(pass_context& context) {
         replace_ = live_ != nullptr;
         return;
     }
-    const auto slots = static_cast<uint32_t>(images.motion.slots.size());
-    const auto count = static_cast<uint32_t>(images.motion.transforms.size());
+    const auto slots = static_cast<uint32_t>(context.motion->slots.size());
+    const auto count = static_cast<uint32_t>(context.motion->transforms.size());
     if (live_ && slots <= live_->slots.capacity && count <= live_->capacity)
         return;
     const auto old_slots = live_ ? live_->slots.capacity : 0U;
@@ -99,11 +113,11 @@ void p1_frame_upload::record(pass_context& context) {
         upload(context.commands, instances.storage.borrow(), images.rigid.images);
     if (images.has_motion) {
         const auto& buffers = *motion();
-        upload(context.commands, buffers.frame.buffer(), images.motion.frame);
-        if (!images.motion.slots.empty())
-            upload(context.commands, buffers.slots.storage.borrow(), images.motion.slots);
-        if (!images.motion.transforms.empty())
-            upload(context.commands, buffers.transforms.borrow(), images.motion.transforms);
+        upload(context.commands, buffers.frame.buffer(), context.motion->frame);
+        if (!context.motion->slots.empty())
+            upload(context.commands, buffers.slots.storage.borrow(), context.motion->slots);
+        if (!context.motion->transforms.empty())
+            upload(context.commands, buffers.transforms.borrow(), context.motion->transforms);
     }
 }
 
@@ -135,9 +149,12 @@ void p1_frame_upload::abandon() noexcept {
 
 pass_access p1_opaque::access(const pass_context& context) const {
     const auto& output = context.targets.layout().key().output;
-    std::span<const recording_target> writes = output.samples > 1 ? ms_rigid_writes : rigid_writes;
-    if (output.motion)
-        writes = std::span{motion_writes}.first(output.lit_visibility ? 6U : 5U);
+    std::span<const recording_target> writes = ms_rigid_writes;
+    if (output.samples <= 1) {
+        const auto motion_count = output.motion ? 1U + static_cast<uint32_t>(output.lit_visibility) : 0U;
+        const auto skipped = context.frame.images.ambient_occlusion.requested ? 0U : 1U;
+        writes = std::span{rigid_writes}.first(5U + motion_count).subspan(skipped);
+    }
     const bool directional = shadows_ != nullptr && has_directional_shadow(context.frame.shadow);
     const bool point = !context.frame.images.point_lights.records.empty();
     static constexpr std::array combined_shadows{directional_shadow_target.front(), point_shadow_target.front()};
@@ -161,8 +178,8 @@ pass_access p1_opaque::access(const pass_context& context) const {
     return {.writes = writes};
 }
 
-void p1_opaque::prepare(pass_context& context) {
-    const auto& layout = context.targets.layout();
+opaque_target prepare_opaque_target(pass_context& context) {
+    const auto layout = opaque_layout(context);
     const frame_outputs outputs{layout, layout.opaque_colors(), true};
     const auto& output = layout.key().output;
     gfx::pipeline_desc desc{.streams = std::span{rigid_streams}.first(output.motion ? 3U : 2U),
@@ -170,21 +187,25 @@ void p1_opaque::prepare(pass_context& context) {
     outputs.apply(desc);
     enable_depth(desc, gfx::compare::less_equal, true);
     auto& renderer = context.renderer;
-    const frame_pipeline_request request{output.motion ? "model.rigid-motion" : "model.rigid",
-                                         output.lit_visibility ? "visibility4" : ""};
-    pipeline_ = &context.pipeline(request, desc, renderer.rigid.layout(renderer.programs));
-    if (output.motion) {
-        const auto& motion_upload = *buffers_.motion();
-        const gfx::resource_binding transforms{motion_upload.transforms.borrow().id(), 0, motion_upload.capacity * 64U};
-        motion_set_ = context.targets.resource_set("model.rigid-motion", pipeline_->layout(1),
-                                                   std::array{motion_upload.frame.binding(), transforms});
-    }
+    const frame_pipeline_request request{output.motion ? "model.rigid-motion" : "model.rigid", output.model_variant()};
+    const auto& pipeline = context.pipeline(request, desc, renderer.rigid.layout(renderer.programs));
 
     std::array<gfx::texture_handle, frame_target_layout::max_color_count> colors{};
-    std::ranges::transform(layout.opaque_colors(), colors.begin(),
-                           [&](auto kind) { return context.targets.attachment(kind); });
-    framebuffer_ = context.targets.framebuffer(std::span{colors}.first(layout.opaque_colors().size()),
-                                               context.targets.attachment(depth));
+    std::ranges::transform(layout.opaque_colors(), colors.begin(), [&](auto kind) {
+        return kind == ambient ? ambient_diffuse_texture(context) : context.targets.attachment(kind);
+    });
+    return {&pipeline, context.targets.framebuffer(std::span{colors}.first(layout.opaque_colors().size()),
+                                                   context.targets.attachment(depth))};
+}
+
+void p1_opaque::prepare(pass_context& context) {
+    target_ = prepare_opaque_target(context);
+    if (context.targets.layout().key().output.motion) {
+        const auto& motion_upload = *buffers_.motion();
+        const gfx::resource_binding transforms{motion_upload.transforms.borrow().id(), 0, motion_upload.capacity * 64U};
+        motion_set_ = context.targets.resource_set("model.rigid-motion", target_.pipeline->layout(1),
+                                                   std::array{motion_upload.frame.binding(), transforms});
+    }
 }
 
 void p1_opaque::record(pass_context& context) {
@@ -192,15 +213,10 @@ void p1_opaque::record(pass_context& context) {
     const auto& commands = context.commands;
     auto& result = context.result;
     const auto& images = frame.images;
-    commands.set_framebuffer(framebuffer_);
-    const auto& clear = frame.post.clear_color;
-    for (uint32_t attachment = 0; attachment < 3; ++attachment)
-        commands.clear_color(attachment, {clear[0], clear[1], clear[2], 0.0F});
-    if (images.has_motion) {
-        commands.clear_color(3, {65504.0F, 65504.0F, 0.0F, 0.0F});
-        if (context.targets.layout().key().output.lit_visibility)
-            commands.clear_color(4, {1.0F, 1.0F, 1.0F, 1.0F});
-    }
+    commands.set_framebuffer(target_.framebuffer);
+    const auto layout = opaque_layout(context);
+    for (uint32_t attachment = 0; const auto kind : layout.opaque_colors())
+        commands.clear_color(attachment++, clear_value(kind, frame.post));
     commands.clear_depth(1.0F);
     const bool directional = shadows_ != nullptr && has_directional_shadow(frame.shadow);
     const auto point_tail = point_shadows_ != nullptr ? point_shadows_->receiver_tail() : std::span<const float>{};
@@ -213,7 +229,7 @@ void p1_opaque::record(pass_context& context) {
     } else {
         upload(commands, context.renderer.rigid.frame_uniform(), images.model);
     }
-    commands.set_pipeline(pipeline_->pipeline());
+    commands.set_pipeline(target_.pipeline->pipeline());
     ++result.recorded_pass_count;
     result.culled_rigid_instance_count = images.rigid.culled_count;
     result.shadow_only_rigid_instance_count = images.rigid.shadow_only_count;
@@ -265,9 +281,10 @@ void p1_opaque::draw_rigid(pass_context& context) const {
 }
 
 pass_access p1_starfield::access(const pass_context& context) const {
+    const bool active = context.frame.images.has_starfield && draws_background(stage_, context);
     if (context.targets.layout().key().output.samples > 1)
-        return {ms_starfield_reads, ms_starfield_writes, context.frame.images.has_starfield};
-    return {starfield_reads, starfield_writes, context.frame.images.has_starfield};
+        return {ms_starfield_reads, ms_starfield_writes, active};
+    return {starfield_reads, starfield_writes, active};
 }
 
 void p1_starfield::prepare(pass_context& context) {
@@ -278,7 +295,10 @@ void p1_starfield::prepare(pass_context& context) {
     pipeline_ = &context.pipeline({"sky.starfield", {}}, desc);
     uniform_.ensure(context.renderer.gpu);
     framebuffer_ = targets.framebuffer(std::array{targets.attachment(color)}, targets.attachment(depth));
-    set_ = targets.resource_set("sky.starfield", pipeline_->layout(0), std::array{uniform_.binding()});
+    // Each stage owns a uniform, so one set name for both would replace the set on every view of a resolving frame.
+    const std::string_view set_name =
+        stage_ == background_stage::ordinary ? "sky.starfield" : "sky.starfield.before-copy";
+    set_ = targets.resource_set(set_name, pipeline_->layout(0), std::array{uniform_.binding()});
 }
 
 void p1_starfield::record(pass_context& context) {

@@ -148,7 +148,9 @@ pass_access sky_background_pass::access(const pass_context& context) const {
         context.frame.images.environment.has_atmosphere
             ? std::span<const recording_target>{msaa ? msaa_physical_reads : physical_reads}
             : raster_reads;
-    return {.reads = reads, .writes = raster_reads.first<1>(), .active = context.frame.images.environment.has_sky};
+    return {.reads = reads,
+            .writes = raster_reads.first<1>(),
+            .active = context.frame.images.environment.has_sky && draws_background(stage_, context)};
 }
 
 void sky_background_pass::prepare(pass_context& context) {
@@ -163,7 +165,9 @@ void sky_background_pass::prepare(pass_context& context) {
     uniform_.ensure(context.renderer.gpu);
     const auto atmosphere = context.renderer.rigid.atmosphere();
     framebuffer_ = targets.framebuffer(std::array{targets.attachment(color)}, targets.attachment(depth));
-    bindings_ = targets.resource_set("sky.background", pipeline_->layout(0),
+    const std::string_view set_name =
+        stage_ == background_stage::ordinary ? "sky.background" : "sky.background.before-copy";
+    bindings_ = targets.resource_set(set_name, pipeline_->layout(0),
                                      std::array{uniform_.binding(), atmosphere_binding(atmosphere.uniform),
                                                 gfx::resource_binding{atmosphere.sky_view.id()},
                                                 gfx::resource_binding{atmosphere.sampler.id()}});

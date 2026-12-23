@@ -61,6 +61,13 @@ struct p1_frame_upload final : recording_pass {
     bool replace_{};
 };
 
+struct opaque_target {
+    const frame_pipeline* pipeline{};
+    gfx::framebuffer_handle framebuffer;
+};
+
+[[nodiscard]] opaque_target prepare_opaque_target(pass_context& context);
+
 class p1_opaque final : public recording_pass {
   public:
     explicit p1_opaque(const p1_frame_upload& buffers, const directional_shadow_pass* shadows = nullptr,
@@ -79,13 +86,19 @@ class p1_opaque final : public recording_pass {
     const directional_shadow_pass* shadows_;
     const point_shadow_pass* point_shadows_;
     gfx::set_handle motion_set_;
-    gfx::framebuffer_handle framebuffer_;
-    const frame_pipeline* pipeline_{};
+    opaque_target target_;
 };
+
+// A resolving view draws its background ahead of the opaque copy, so the copy holds it. Every other view draws it last.
+enum class background_stage : uint8_t { before_opaque_copy, ordinary };
+
+[[nodiscard]] inline bool draws_background(background_stage stage, const pass_context& context) noexcept {
+    return context.frame.temporal.resolve() == (stage == background_stage::before_opaque_copy);
+}
 
 class p1_starfield final : public recording_pass {
   public:
-    p1_starfield() : recording_pass(recording_slot::after_opaque) {}
+    explicit p1_starfield(background_stage stage) : recording_pass(recording_slot::after_opaque), stage_(stage) {}
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
@@ -93,6 +106,7 @@ class p1_starfield final : public recording_pass {
     void abandon() noexcept override { uniform_.abandon(); }
 
   private:
+    background_stage stage_;
     pass_uniform<sizeof(packed_frame_images::starfield)> uniform_;
     gfx::framebuffer_handle framebuffer_;
     const frame_pipeline* pipeline_{};

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ambient_occlusion_fallback.hpp"
 #include "frame_packers.hpp"
 
 #include <optional>
@@ -14,13 +15,16 @@ struct prepared_frame {
     khaoz_render_shadow_capture shadow_capture{};
     khaoz_render_point_shadow_settings point_shadow{};
     khaoz_render_environment_settings environment{};
+    khaoz_render_temporal_resolve_settings temporal_resolve{};
     khaoz_render_prepare_results results{};
     packed_frame_images images;
     temporal_frame temporal;
+    ambient_occlusion_fallback without_ambient_occlusion;
     uint64_t required_features{};
 
     [[nodiscard]] frame_target_key target_key() const noexcept;
-    uint32_t first_unported_feature() const noexcept;
+    uint32_t first_unported_feature(uint32_t max_color_attachments = KHAOZ_GPU_MAX_COLOR_ATTACHMENTS) const noexcept;
+    void drop_ambient_occlusion() noexcept { without_ambient_occlusion.apply(*this); }
 };
 
 struct frame_packet {
@@ -40,6 +44,7 @@ struct frame_packet {
         defaults.detail_fallback = 1;
         return defaults;
     }();
+    khaoz_render_temporal_resolve_settings temporal_resolve{};
     std::span<const std::byte> previous_rigid;
     std::span<const std::byte> rigid;
     std::span<const std::byte> lines;
@@ -51,6 +56,7 @@ struct frame_packet {
     std::span<const std::byte> shadow_blobs;
     std::span<const std::byte> ground_decals;
     khaoz_render_decal_settings decal_settings{};
+    khaoz_render_ambient_occlusion ambient_occlusion{};
     khaoz_render_point_cluster_view point_cluster_view{};
 
     void pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_material_lookup lookup = {},
@@ -61,12 +67,9 @@ class prepared_frame_storage {
   public:
     void prepare(const frame_packet& packet, khaoz_gpu_backend backend, mesh_material_lookup lookup = {},
                  bool grade_resolved = false);
-    void note_recorded() noexcept {
-        submissions_.note_recorded();
-        last_ = live_.temporal.primary;
-        previous_ = live_.images.transition.next;
-        live_.images.transition.capture = false;
-    }
+    void note_recorded() noexcept { note_recorded(live_.temporal.primary.diagnostics, false); }
+    // A record can clear the validity its packet proposed. A repeat, later views and the next frame follow the record.
+    void note_recorded(const khaoz_render_temporal_diagnostics& recorded, bool ambient_occlusion_refused) noexcept;
     [[nodiscard]] const prepared_frame& current() const noexcept { return live_; }
 
   private:

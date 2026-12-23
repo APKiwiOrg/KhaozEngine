@@ -48,6 +48,9 @@ namespace KhaozEngine.Tests.Gpu
 
         const string InitializedKey = "KhaozEngine.Tests.Gpu.ValidationConsoleLogging.Initialized";
 
+        /// <summary>The latest lines of the armed backends, for a failed validation check to list.</summary>
+        internal static RecentLogSink Recent { get; } = new(capacity: 64);
+
         /// <summary>
         /// THE MODULE INITIALIZER, and the only one in this assembly that touches the facade. It runs before any
         /// test does, which is what puts the configuration in place ahead of the <c>static readonly</c> logger
@@ -86,7 +89,9 @@ namespace KhaozEngine.Tests.Gpu
             // error-severity line split onto stderr can land next to the wrong test. That matters more on Metal
             // than it did on Vulkan: a command-buffer failure is an ERROR line, and which test provoked it is the
             // entire diagnostic.
-            Log.Configure(BuildOptions(new ConsoleSink(useStdErrForErrors: false), prefixes));
+            LoggerOptions options = BuildOptions(new ConsoleSink(useStdErrForErrors: false), prefixes);
+            options.Sinks.Add(new CategoryPrefixSink(Recent, prefixes));
+            Log.Configure(options);
 
             if (vulkanArmed)
             {

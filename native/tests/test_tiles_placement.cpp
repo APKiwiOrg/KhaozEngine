@@ -7,6 +7,7 @@
 #include "tiles_inventory.hpp"
 #include "tiles_manifest_frame.hpp"
 #include "tiles_outcome_rows.hpp"
+#include "tiles_placement_replay.hpp"
 #include "tiles_product_fixture.hpp"
 #include "tiles_world_replay.hpp"
 #include "worldstore_checks.hpp"
@@ -30,52 +31,6 @@
 
 namespace khaoz::worlddata::tiles::trace {
 namespace {
-
-/// A key is one UTF-16 unit, 0 for empty text or -1 for null.
-nullable_manifest_text read_key(row_reader& input) {
-    const auto key = integer(input);
-    if (key < 0)
-        return std::nullopt;
-    return key == 0 ? std::string{} : std::string(1, static_cast<char>(key));
-}
-
-catalog_archetype read_archetype(row_reader& input) {
-    catalog_archetype row;
-    row.id = read_key(input);
-    row.key = required_row(row.id);
-    row.source_name = std::string("placement");
-    row.size_x = integer(input);
-    row.size_z = integer(input);
-    row.yaw_offset_degrees = single(input);
-    row.is_roof = input.word() != 0;
-    return row;
-}
-
-region_object read_object(row_reader& input) {
-    region_object object;
-    object.id = integer(input);
-    object.archetype_id = read_key(input);
-    object.x = integer(input);
-    object.z = integer(input);
-    object.plane = integer(input);
-    object.rotation = integer(input);
-    return object;
-}
-
-/// A ground world, its counted archetypes, then the counted object slots of each region.
-test::product_input read_placement_world(row_reader& input) {
-    auto world = read_ground_world(input);
-    auto& archetypes = world.catalog.emplace().archetypes;
-    for (auto left = input.count(20); left > 0; --left)
-        archetypes.push_back(read_archetype(input));
-    for (auto& body : world.residents)
-        for (auto left = input.count(4); left > 0; --left) {
-            auto& slot = body.objects.emplace_back();
-            if (input.word() != 0)
-                slot = read_object(input);
-        }
-    return world;
-}
 
 std::array<float, 28> values_of(const placement_pose& pose) {
     std::array<float, 28> values{pose.yaw_radians, pose.turn.cos, pose.turn.sin,       pose.anchor.x,

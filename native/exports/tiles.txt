@@ -24,6 +24,7 @@ khaoz_tiles_read_map
 khaoz_tiles_read_original_region
 khaoz_tiles_read_refusal
 khaoz_tiles_read_region
+khaoz_tiles_read_walk_rows
 khaoz_tiles_release_collision
 khaoz_tiles_release_refusal
 khaoz_tiles_sample_bilinear

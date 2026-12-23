@@ -381,6 +381,28 @@ internal static class TileOracleProvenance
         },
     };
 
+    internal static object WalkRows => new
+    {
+        sources = SourceInventory.Sources.Where(pin => SourceInventory.WalkSources.Contains(pin) ||
+            pin.Path.EndsWith("/TileWalkSurface.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileObjectPlacement.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldCatalogs.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileObject.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldDocument.Heights.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldSpace.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Command payload -> the worlds of the placement steps, each with the surface list of every archetype, then row or reach queries that every world answers",
+            "TileWalkSurface -> Surface with a flag for a null slot, TileObject and TileObjectArchetype -> the copies in placementOracle",
+            "ReachTiles -> a copy over the archetypes in list order, which cannot change the result",
+            "Rows -> not in O, one per object and surface slot in the order of the loops in TryHeightAt and Raycast, without the search window",
+            "Anchor, extents and top of a row -> the values that TryHighestCovering and Covers test a point against, yaw axes -> the checked excerpt in TileOracleWitness",
+            "Validity -> whether any point can satisfy Covers, local anchor -> not in O, the exact tile difference from the region in the order of AnchorPlanar",
+            "HeightAt -> the frozen copy in latticeOracle, read once per object at its first valid slot, its exceptions -> fields 900 and 901",
+        },
+    };
+
     internal static object PublicationContract => new
     {
         sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||

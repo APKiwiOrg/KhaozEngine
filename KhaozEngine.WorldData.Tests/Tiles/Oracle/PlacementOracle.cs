@@ -131,21 +131,23 @@ internal static class PlacementOracle
     internal static Scene[] Scenes(in TileCommand input, ref int at)
     {
         var scenes = new Scene[Next(input, ref at)];
-        for (int i = 0; i < scenes.Length; i++)
-        {
-            Cells world = ReadWorld(input, ref at);
-            var archetypes = new Archetype[Next(input, ref at)];
-            for (int row = 0; row < archetypes.Length; row++) archetypes[row] = ReadArchetype(input, ref at);
-            var objects = new Placed[world.Planes.Length][];
-            for (int region = 0; region < objects.Length; region++)
-            {
-                objects[region] = new Placed[Next(input, ref at)];
-                for (int slot = 0; slot < objects[region].Length; slot++)
-                    objects[region][slot] = Next(input, ref at) == 0 ? default : ReadPlaced(input, ref at);
-            }
-            scenes[i] = new(world, archetypes, objects);
-        }
+        for (int i = 0; i < scenes.Length; i++) scenes[i] = ReadScene(input, ref at);
         return scenes;
+    }
+
+    internal static Scene ReadScene(in TileCommand input, ref int at)
+    {
+        Cells world = ReadWorld(input, ref at);
+        var archetypes = new Archetype[Next(input, ref at)];
+        for (int row = 0; row < archetypes.Length; row++) archetypes[row] = ReadArchetype(input, ref at);
+        var objects = new Placed[world.Planes.Length][];
+        for (int region = 0; region < objects.Length; region++)
+        {
+            objects[region] = new Placed[Next(input, ref at)];
+            for (int slot = 0; slot < objects[region].Length; slot++)
+                objects[region][slot] = Next(input, ref at) == 0 ? default : ReadPlaced(input, ref at);
+        }
+        return new(world, archetypes, objects);
     }
 
     internal static Query ReadQuery(in TileCommand input, ref int at)
@@ -242,26 +244,26 @@ internal static class PlacementOracle
         TileRow Real(uint id, float value) => new(id, TileFieldType.F32, Bits(value), Present: resolved);
     }
 
-    private static Archetype Row(int key, int sizeX, int sizeZ, float offset, bool roof = false) => new(key, sizeX, sizeZ, offset, roof);
+    internal static Archetype Row(int key, int sizeX, int sizeZ, float offset, bool roof = false) => new(key, sizeX, sizeZ, offset, roof);
 
     private static uint[] Words(Archetype row) =>
         [Word(row.Key), Word(row.SizeX), Word(row.SizeZ), Bits(row.YawOffset), row.Roof ? 1u : 0u];
 
-    private static uint[] Rows(params Archetype[] rows)
+    internal static uint[] Rows(params Archetype[] rows)
     {
         var words = new uint[rows.Length][];
         for (int i = 0; i < rows.Length; i++) words[i] = Words(rows[i]);
         return MapOracle.Counted(words);
     }
 
-    private static uint[] Put(int id, int key, int x, int z, int rotation = 0, int plane = 0) =>
+    internal static uint[] Put(int id, int key, int x, int z, int rotation = 0, int plane = 0) =>
         [1, Word(id), Word(key), Word(x), Word(z), Word(plane), Word(rotation)];
 
-    private static uint[] Hole() => [0];
+    internal static uint[] Hole() => [0];
 
-    private static uint[] None() => [0];
+    internal static uint[] None() => [0];
 
-    private static uint[] Objects(params uint[][] objects) => MapOracle.Counted(objects);
+    internal static uint[] Objects(params uint[][] objects) => MapOracle.Counted(objects);
 
     private static uint[] Ask(int rx, int rz, int slot, int originX, int originZ) =>
         [Attached, Word(rx), Word(rz), Word(slot), Word(originX), Word(originZ)];

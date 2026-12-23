@@ -54,6 +54,8 @@ struct attached_object {
 
 /// Exact axes for a whole number of quarter turns below 1e15, otherwise the cosine and sine of the yaw.
 [[nodiscard]] basis planar_basis(const fp::FpScope& scope, double turn_degrees, float yaw) noexcept;
+/// The axes of an object from its turns and the offset of its archetype.
+[[nodiscard]] basis planar_basis(const fp::FpScope& scope, const placement& placed) noexcept;
 
 /// Whether the turn takes each axis exactly onto an axis. An unsnapped one does when its yaw rounds to zero.
 [[nodiscard]] bool is_cardinal(const basis& turn) noexcept;

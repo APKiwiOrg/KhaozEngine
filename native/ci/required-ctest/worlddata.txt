@@ -40,4 +40,5 @@ worlddata.TilesBake
 worlddata.TilesRebake
 worlddata.TilesPath
 worlddata.TilesPlacement
+worlddata.TilesWalkRows
 worlddata.TilesTrace

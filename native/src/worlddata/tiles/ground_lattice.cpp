@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <limits>
 #include <span>
 
@@ -55,6 +56,25 @@ corner_sample owned_corner(const product_view& view, const region_block& body, t
     sample.source_cm = source_cm;
     sample.authored = authored.has_value();
     return sample;
+}
+
+/// The tile under a point and the point itself, in tiles.
+struct bilinear_cell {
+    float tile_x, tile_z;
+    std::int32_t west, south;
+};
+
+bilinear_cell cell_under(const fp::FpScope& scope, const tile_geometry& geometry, height_request request) noexcept {
+    const float tile_x = world_to_tile_x(scope, request.world_x, geometry.tile_size);
+    const float tile_z = world_to_tile_z(scope, request.world_z, geometry.tile_size);
+    return {tile_x, tile_z, truncate_i32(std::floor(tile_x)), truncate_i32(std::floor(tile_z))};
+}
+
+/// Southwest, southeast, northwest, northeast, in the order of the managed reads.
+std::array<tile_coord, 4> corners_of(const bilinear_cell& cell, std::int32_t plane) noexcept {
+    const auto east = wrap_add(cell.west, 1), north = wrap_add(cell.south, 1);
+    return {
+        {{cell.west, cell.south, plane}, {east, cell.south, plane}, {cell.west, north, plane}, {east, north, plane}}};
 }
 
 corner_result strict_corner(const product_view& view, tile_coord tile, product_outcome& outcome) {
@@ -114,20 +134,31 @@ corner_result read_corner(const fp::FpScope& scope, const version& snapshot, til
 height_result sample_bilinear(const fp::FpScope& scope, const version& snapshot, height_request request,
                               product_outcome& outcome) {
     const auto view = product_view_of(snapshot, product_need::world);
-    const float tile_x = world_to_tile_x(scope, request.world_x, view.geometry.tile_size);
-    const float tile_z = world_to_tile_z(scope, request.world_z, view.geometry.tile_size);
-    const auto west = truncate_i32(std::floor(tile_x)), south = truncate_i32(std::floor(tile_z));
-    const auto corner = [&](std::int32_t x, std::int32_t z) {
-        return outcome.failed() ? 0.0F : legacy_corner(scope, view, {x, z, request.plane}, outcome).height_metres;
-    };
-    const float southwest = corner(west, south), southeast = corner(wrap_add(west, 1), south);
-    const float northwest = corner(west, wrap_add(south, 1)), northeast = corner(wrap_add(west, 1), wrap_add(south, 1));
-    if (outcome.failed())
-        return {};
-    const float along_x = tile_x - static_cast<float>(west), along_z = tile_z - static_cast<float>(south);
+    const auto cell = cell_under(scope, view.geometry, request);
+    const auto corners = corners_of(cell, request.plane);
+    std::array<float, 4> metres{};
+    for (std::size_t i = 0; i < corners.size(); ++i) {
+        metres.at(i) = legacy_corner(scope, view, corners.at(i), outcome).height_metres;
+        if (outcome.failed())
+            return {};
+    }
+    const auto [southwest, southeast, northwest, northeast] = metres;
+    const float along_x = cell.tile_x - static_cast<float>(cell.west);
+    const float along_z = cell.tile_z - static_cast<float>(cell.south);
     const float south_edge = southwest + (southeast - southwest) * along_x;
     const float north_edge = northwest + (northeast - northwest) * along_x;
     return {true, south_edge + (north_edge - south_edge) * along_z};
+}
+
+void add_bilinear_regions(const fp::FpScope& scope, const product_view& view, height_request request,
+                          std::vector<region_coord>& regions) {
+    for (const auto tile : corners_of(cell_under(scope, view.geometry, request), request.plane))
+        for (const auto step : search_order) {
+            const auto next = step_from(tile, step);
+            regions.push_back(region_of(next.x, next.z));
+            if (view.resident(regions.back()))
+                break;
+        }
 }
 
 } // namespace khaoz::worlddata::tiles

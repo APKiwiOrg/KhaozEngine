@@ -717,6 +717,65 @@ typedef struct khaoz_tiles_placement_row {
     uint8_t reserved;
 } khaoz_tiles_placement_row;
 
+/* Literal UTF-16LE without a terminator. Offset and length count bytes from the start of the text array, so both */
+/* are even. An absent text has present 0 and zeros. An empty one has present 1 and length 0. */
+typedef struct khaoz_tiles_text_range {
+    uint32_t offset_bytes;
+    uint32_t length_bytes;
+    uint8_t present;
+    uint8_t reserved[3];
+} khaoz_tiles_text_range;
+
+/* One surface slot of one object, named by the region, the plane and both slots. The slots index the whole object */
+/* list of the region and the whole surface list of the archetype. The key is the one the archetype is listed under, */
+/* which an edit of its id does not change. The mesh extents are metres about the anchor before the turn. The local */
+/* anchor is metres from the southwest corner of the region. The world anchor repeats the managed query and is too */
+/* coarse far from the origin. top_y is anchor_y plus local_height, in metres. cos_yaw and sin_yaw are exact axes */
+/* for a quarter turn, unlike the yaw of a placement row. valid is 0 for a null slot and for extents out of order, */
+/* and then every field from mesh_min_x to roof is zero. */
+typedef struct khaoz_tiles_walk_row {
+    int64_t object_id;
+    khaoz_tiles_region_coord region;
+    int32_t plane;
+    uint32_t object_slot;
+    uint32_t surface_slot;
+    khaoz_tiles_text_range archetype_key;
+    khaoz_tiles_tile_coord anchor_tile;
+    int32_t rotated_size_x;
+    int32_t rotated_size_z;
+    float mesh_min_x;
+    float mesh_max_x;
+    float mesh_min_z;
+    float mesh_max_z;
+    float anchor_local_x;
+    float anchor_local_z;
+    float legacy_world_x;
+    float legacy_world_z;
+    float anchor_y;
+    float local_height;
+    float top_y;
+    float cos_yaw;
+    float sin_yaw;
+    uint8_t roof;
+    uint8_t valid;
+    uint8_t reserved[6];
+} khaoz_tiles_walk_row;
+
+/* The text capacity counts bytes. */
+typedef struct khaoz_tiles_walk_buffers {
+    khaoz_tiles_walk_row* rows;
+    uint8_t* text;
+    uint32_t row_capacity;
+    uint32_t text_capacity;
+} khaoz_tiles_walk_buffers;
+
+typedef struct khaoz_tiles_walk_counts {
+    uint32_t rows_written;
+    uint32_t rows_required;
+    uint32_t text_written;
+    uint32_t text_required;
+} khaoz_tiles_walk_counts;
+
 enum khaoz_tiles_identity_kind {
     KHAOZ_TILES_IDENTITY_WORLD = 1,
     KHAOZ_TILES_IDENTITY_CATALOGS = 2,
@@ -1056,6 +1115,16 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_yaw_radians(const khaoz_tiles_yaw_
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_place_object(
     khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_placement_desc* desc,
     khaoz_tiles_placement_row* row, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+/* The walk surfaces of the objects that a region lists on one plane, null surface slots included, ascending by */
+/* object slot and then surface slot. An object whose archetype does not resolve or has no surface has no row. The */
+/* text holds the archetype keys. A short array reports both required counts and leaves both arrays as they are. A */
+/* region that is not resident, a plane outside the document and a catalog without a surface have both counts zero */
+/* and read no object. Otherwise a null object, and a height under a valid surface that cannot be read, leave an */
+/* outcome. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_walk_rows(
+    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, khaoz_tiles_region_coord region,
+    int32_t plane, const khaoz_tiles_walk_buffers* buffers, khaoz_tiles_walk_counts* counts,
+    khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
 
 /* Bakes the ground of every resident region, then every object, with the exact catalog of the context. The result is */
 /* a handle that needs neither the lease nor the document. It is zero after a refusal, an outcome or an error. */

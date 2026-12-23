@@ -24,14 +24,6 @@
 
 namespace khaoz::worlddata::tiles::trace {
 
-/// A key is one UTF-16 unit, 0 for empty text or -1 for null.
-inline nullable_manifest_text read_key(row_reader& input) {
-    const auto key = integer(input);
-    if (key < 0)
-        return std::nullopt;
-    return key == 0 ? std::string{} : std::string(1, static_cast<char>(key));
-}
-
 /// A ground world, its counted archetypes, then the counted object slots of each region.
 inline test::product_input read_bake_world(row_reader& input) {
     auto world = read_ground_world(input);

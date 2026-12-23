@@ -3,6 +3,7 @@
 #include "product_read.hpp"
 
 #include <cstdint>
+#include <vector>
 
 namespace khaoz::worlddata::tiles {
 
@@ -30,5 +31,9 @@ struct height_result {
 /// Interpolates four legacy corners. It finds a height unless a corner records a failure.
 [[nodiscard]] height_result sample_bilinear(const fp::FpScope& scope, const version& snapshot, height_request request,
                                             product_outcome& outcome);
+
+/// Appends every region that this height looks in, resident or not. A corner stops at its first resident region.
+void add_bilinear_regions(const fp::FpScope& scope, const product_view& view, height_request request,
+                          std::vector<region_coord>& regions);
 
 } // namespace khaoz::worlddata::tiles

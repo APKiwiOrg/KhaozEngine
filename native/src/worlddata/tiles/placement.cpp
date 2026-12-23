@@ -57,6 +57,13 @@ basis planar_basis(const fp::FpScope&, double turn_degrees, float yaw) noexcept 
     return {math::cosf(yaw), math::sinf(yaw)};
 }
 
+basis planar_basis(const fp::FpScope& scope, const placement& placed) noexcept {
+    return planar_basis(scope,
+                        static_cast<double>(placed.object.rotation) * double{degrees_per_rotation} +
+                            double{placed.archetype.yaw_offset_degrees},
+                        yaw_of(scope, placed));
+}
+
 bool is_cardinal(const basis& turn) noexcept {
     return (turn.cos == 0.0F && std::abs(turn.sin) == 1.0F) || (turn.sin == 0.0F && std::abs(turn.cos) == 1.0F);
 }
@@ -114,9 +121,7 @@ placement_pose place(const fp::FpScope& scope, const version& snapshot, const pl
     if (outcome.failed())
         return {};
     const auto yaw = yaw_of(scope, placed);
-    const double turn_degrees =
-        static_cast<double>(object.rotation) * double{degrees_per_rotation} + double{archetype.yaw_offset_degrees};
-    const auto turn = planar_basis(scope, turn_degrees, yaw);
+    const auto turn = planar_basis(scope, placed);
     return {rotated_dimensions(archetype, object.rotation),
             yaw,
             turn,

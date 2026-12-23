@@ -1248,10 +1248,12 @@ palette travels here because environment settings carry it only for a Sky backgr
 reflects it over any background. Look rows (kind 26) hold one distinct look each, with its overrides
 applied, and the row index is the look number. Plane rows (kind 27) keep queue order and absolute
 centres. Each names its look and, when it draws through the focused grid, a row of focus axes (kind 28)
-with 97 line positions per axis relative to the render origin. The producer computes the axes, the
-angles and the palette, because their powers, sines and cosines must match .NET bit for bit. Prepare
-refuses a plane that names a missing row with `WATER_ROW` and more than eight reflected discs with
-`WATER_DISC_COUNT`.
+with 97 line positions per axis relative to the render origin. A plane on the clipmap grid carries its
+level count instead, and the settings carry the cell size, ring size and geomorph band all planes share.
+The producer computes the axes, the level counts, the angles and the palette, because their powers,
+logarithms, sines and cosines must match .NET bit for bit. Prepare refuses a plane that names a missing
+row with `WATER_ROW`, more than eight reflected discs with `WATER_DISC_COUNT` and more than ten levels with
+`WATER_LEVEL_COUNT`.
 
 Water (19) needs at least one plane and `WATER_PLANES` as its only part. Every look must use procedural
 waves, and a plane whose swell displaces it needs focus axes. Clipmap grids, the FFT ocean, optical

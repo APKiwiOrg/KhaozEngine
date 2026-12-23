@@ -52,6 +52,7 @@ internal enum khaoz_render_reason
     KHAOZ_RENDER_REASON_ENVIRONMENT_FOG_TAP_COUNT = 45,
     KHAOZ_RENDER_REASON_WATER_DISC_COUNT = 46,
     KHAOZ_RENDER_REASON_WATER_ROW = 47,
+    KHAOZ_RENDER_REASON_WATER_LEVEL_COUNT = 48,
 }
 
 internal enum khaoz_render_feature
@@ -1685,6 +1686,16 @@ internal partial struct khaoz_render_water_settings
     [NativeTypeName("float[4]")]
     public _ocean_sector_e__FixedBuffer ocean_sector;
 
+    public float clipmap_cell_size;
+
+    [NativeTypeName("int32_t")]
+    public int clipmap_ring_cells;
+
+    public float clipmap_geomorph_band;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+
     [InlineArray(16)]
     public partial struct _inverse_view_projection_e__FixedBuffer
     {
@@ -1902,7 +1913,7 @@ internal partial struct khaoz_render_water_plane
     public uint focus_axes;
 
     [NativeTypeName("uint32_t")]
-    public uint reserved;
+    public uint clipmap_levels;
 
     [InlineArray(3)]
     public partial struct _center_e__FixedBuffer
@@ -2622,4 +2633,7 @@ internal static unsafe partial class KhaozNative
 
     [NativeTypeName("#define KHAOZ_RENDER_WATER_GRID_SLICE_BYTES 112908u")]
     public const uint KHAOZ_RENDER_WATER_GRID_SLICE_BYTES = 112908U;
+
+    [NativeTypeName("#define KHAOZ_RENDER_WATER_CLIPMAP_MAX_LEVELS 10u")]
+    public const uint KHAOZ_RENDER_WATER_CLIPMAP_MAX_LEVELS = 10U;
 }

@@ -151,7 +151,11 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_render_water_settings.ocean_focus),
                  nameof(khaoz_render_water_settings.ocean_rotation_cosine),
                  nameof(khaoz_render_water_settings.ocean_rotation_sine),
-                 nameof(khaoz_render_water_settings.ocean_sector)]);
+                 nameof(khaoz_render_water_settings.ocean_sector),
+                 nameof(khaoz_render_water_settings.clipmap_cell_size),
+                 nameof(khaoz_render_water_settings.clipmap_ring_cells),
+                 nameof(khaoz_render_water_settings.clipmap_geomorph_band),
+                 nameof(khaoz_render_water_settings.reserved)]);
             CheckNativeLayout<khaoz_render_water_look>(native, ref member,
                 [nameof(khaoz_render_water_look.deep_color),
                  nameof(khaoz_render_water_look.shallow_color),
@@ -205,7 +209,7 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_render_water_plane.half_extents),
                  nameof(khaoz_render_water_plane.look),
                  nameof(khaoz_render_water_plane.focus_axes),
-                 nameof(khaoz_render_water_plane.reserved)]);
+                 nameof(khaoz_render_water_plane.clipmap_levels)]);
             CheckNativeLayout<khaoz_render_water_focus_axes>(native, ref member,
                 [nameof(khaoz_render_water_focus_axes.x),
                  nameof(khaoz_render_water_focus_axes.z)]);

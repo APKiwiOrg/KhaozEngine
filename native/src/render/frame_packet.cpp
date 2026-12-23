@@ -152,13 +152,14 @@ PIN_FIELD(environment_settings, discs, 48);
 PIN_FIELD(environment_settings, atmosphere, 368);
 PIN_FIELD(environment_settings, sample, 492);
 PIN_FIELD(atmosphere_settings, aerial_shadow_samples, 120);
-PIN_SIZE(water_settings, 520);
+PIN_SIZE(water_settings, 536);
 PIN_FIELD(water_settings, inverse_view_projection, 8);
 PIN_FIELD(water_settings, light_direction, 72);
 PIN_FIELD(water_settings, sky_horizon, 88);
 PIN_FIELD(water_settings, discs, 136);
 PIN_FIELD(water_settings, ocean_focus, 456);
 PIN_FIELD(water_settings, ocean_sector, 504);
+PIN_FIELD(water_settings, clipmap_geomorph_band, 528);
 PIN_SIZE(water_look, 248);
 PIN_FIELD(water_look, wave_scale, 80);
 PIN_FIELD(water_look, glint_strength, 112);
@@ -169,6 +170,7 @@ PIN_SIZE(water_plane, 32);
 PIN_FIELD(water_plane, half_extents, 12);
 PIN_FIELD(water_plane, look, 20);
 PIN_FIELD(water_plane, focus_axes, 24);
+PIN_FIELD(water_plane, clipmap_levels, 28);
 PIN_SIZE(water_focus_axes, 776);
 PIN_FIELD(water_focus_axes, z, 388);
 
@@ -314,12 +316,13 @@ bool validate_water(const frame_packet& frame, const block_ranges& ranges, khaoz
                                  .actual = frame.water.disc_count,
                                  .index = table_index(KHAOZ_RENDER_BLOCK_WATER_SETTINGS),
                                  .kind = KHAOZ_RENDER_BLOCK_WATER_SETTINGS});
+    const auto bad_planes = [&](packet_expectation details) {
+        details.index = table_index(KHAOZ_RENDER_BLOCK_WATER_PLANES);
+        details.kind = KHAOZ_RENDER_BLOCK_WATER_PLANES;
+        return invalid(refusal, details);
+    };
     const auto names_a_row = [&](uint32_t row, uint64_t count) {
-        return row < count || invalid(refusal, {.reason = KHAOZ_RENDER_REASON_WATER_ROW,
-                                                .expected = count,
-                                                .actual = row,
-                                                .index = table_index(KHAOZ_RENDER_BLOCK_WATER_PLANES),
-                                                .kind = KHAOZ_RENDER_BLOCK_WATER_PLANES});
+        return row < count || bad_planes({.reason = KHAOZ_RENDER_REASON_WATER_ROW, .expected = count, .actual = row});
     };
     const auto looks = frame.water_looks.size() / sizeof(khaoz_render_water_look);
     const auto axes = frame.water_focus_axes.size() / sizeof(khaoz_render_water_focus_axes);
@@ -329,6 +332,10 @@ bool validate_water(const frame_packet& frame, const block_ranges& ranges, khaoz
         if (!names_a_row(plane.look, looks) ||
             (plane.focus_axes != KHAOZ_RENDER_WATER_NO_FOCUS && !names_a_row(plane.focus_axes, axes)))
             return false;
+        if (plane.clipmap_levels > KHAOZ_RENDER_WATER_CLIPMAP_MAX_LEVELS)
+            return bad_planes({.reason = KHAOZ_RENDER_REASON_WATER_LEVEL_COUNT,
+                               .expected = KHAOZ_RENDER_WATER_CLIPMAP_MAX_LEVELS,
+                               .actual = plane.clipmap_levels});
     }
     return true;
 }

@@ -71,6 +71,9 @@ TEST_SUITE("RenderWater") {
         CHECK(refuses(KHAOZ_RENDER_REASON_WATER_ROW, 3) == bounds{1, 1});
         packet.header.block_count = 4;
         CHECK(refuses(KHAOZ_RENDER_REASON_WATER_ROW, 3) == bounds{0, 0});
+        packet.planes[2].clipmap_levels = KHAOZ_RENDER_WATER_CLIPMAP_MAX_LEVELS + 1;
+        CHECK(refuses(KHAOZ_RENDER_REASON_WATER_LEVEL_COUNT, 3) ==
+              bounds{KHAOZ_RENDER_WATER_CLIPMAP_MAX_LEVELS, KHAOZ_RENDER_WATER_CLIPMAP_MAX_LEVELS + 1});
         packet.settings.disc_count = KHAOZ_RENDER_MAX_SKY_DISCS + 1;
         CHECK(refuses(KHAOZ_RENDER_REASON_WATER_DISC_COUNT, 1) ==
               bounds{KHAOZ_RENDER_MAX_SKY_DISCS, KHAOZ_RENDER_MAX_SKY_DISCS + 1});

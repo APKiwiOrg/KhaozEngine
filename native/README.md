@@ -2428,6 +2428,20 @@ tree. The diagnostic writes the compared trees and a `receipt.json` with relativ
 bytes, hashes, decoded rows, validation findings and identities. Keep that output with the input's
 private evidence. The normal test runs exclude diagnostics.
 
+The diagnostic [TileReadWorkloadTests](../KhaozEngine.WorldData.Tests/Tiles/TileReadWorkloadTests.cs) times each managed
+tile read beside its native counterpart, on a generated world or on the world folder in `M5_WORLD`. Run it in Release
+with `DOTNET_TieredCompilation=0`. Its rows go to the test output, or to `tile-reads.tsv` in the folder that
+`M5_WORKLOAD_OUT` names, which must not hold an earlier run. The columns are the case, the side, the part, the calls, the
+total microseconds, the nanoseconds per call and the allocated bytes. The part is `open` for opening a read, `kernel` for
+the native operation on a read that is already open, and `whole` for the public operation, which on the native side opens
+a read of its own. A case that managed code cannot call says `not there`. The folder also gets the measured world, so
+that a native program can load the same one. `header.rows`, `catalog.rows` and one `region-NNN.rows` for each region hold
+the bytes that `TilePatchWriter` sends as the header, the catalog and the rows of a full patch. The canonical region text
+is left out, because only identity reads need it. The index `world.tsv` has one tab-separated record per line:
+`tile_size`, `plane_height`, `planes`, `objects` and `archetypes` with their value, `header` and `catalog` with file and
+byte count, and one `region` per resident, in the order of the patch, with file, byte count, x and z. The folder is as
+private as its world.
+
 The internal JSON reader checks syntax with a [shared token reader](src/worlddata/json/token_reader.cpp)
 before yyjson builds the document. It follows System.Text.Json with comments skipped, trailing
 commas allowed and a maximum depth of 64. Only whitespace can separate a property name from its

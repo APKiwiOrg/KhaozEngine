@@ -69,6 +69,11 @@ SDL_WindowID target_window(const SDL_Event& event) {
         return event.button.windowID;
     case SDL_EVENT_MOUSE_WHEEL:
         return event.wheel.windowID;
+    case SDL_EVENT_FINGER_DOWN:
+    case SDL_EVENT_FINGER_MOTION:
+    case SDL_EVENT_FINGER_UP:
+    case SDL_EVENT_FINGER_CANCELED:
+        return event.tfinger.windowID;
     default:
         return 0;
     }
@@ -126,6 +131,10 @@ khaoz_status Runtime::create(const khaoz_platform_window_settings& settings, kha
             !SDL_SetHintWithPriority("SDL_BORDERLESS_RESIZABLE_STYLE", "0", SDL_HINT_OVERRIDE))
             return sdl_failure(result);
         if (!SDL_SetHintWithPriority(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1", SDL_HINT_OVERRIDE))
+            return sdl_failure(result);
+        // The mouse events SDL makes from a touch lose the release when the mouse leaves, so the host reads the
+        // fingers.
+        if (!SDL_SetHintWithPriority(SDL_HINT_TOUCH_MOUSE_EVENTS, "0", SDL_HINT_OVERRIDE))
             return sdl_failure(result);
 #ifdef __linux__
         prefer_a_framed_video_driver();

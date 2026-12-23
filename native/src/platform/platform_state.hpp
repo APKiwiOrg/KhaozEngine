@@ -10,7 +10,9 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace khaoz::platform {
@@ -84,12 +86,16 @@ class Window {
     float pointer_x_{};
     float pointer_y_{};
     bool pointer_valid_{};
+    std::optional<std::pair<SDL_TouchID, SDL_FingerID>> finger_;
     bool captured_{};
     bool overrun_{};
     bool close_requested_{};
 
     void enqueue(khaoz_platform_event event, std::string_view utf8 = {});
     khaoz_platform_event pointer_event(khaoz_platform_event_kind kind, uint32_t event_modifiers) const;
+    void place_pointer(SDL_FPoint place);
+    void press(uint32_t button, bool down, uint32_t event_modifiers);
+    void touch(const SDL_TouchFingerEvent& event, uint32_t event_modifiers);
     void capture_changed(bool enabled, uint32_t event_modifiers);
     void seed_pointer();
 };

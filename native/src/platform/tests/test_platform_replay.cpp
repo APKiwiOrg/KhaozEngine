@@ -31,6 +31,7 @@
 // The dummy driver supports relative mode but does not assign keyboard focus.
 extern "C" void ke_test_inject_clipboard_read_fault();
 extern "C" bool SDL_SetKeyboardFocus(SDL_Window* window);
+extern "C" void SDL_SetMouseFocus(SDL_Window* window);
 extern "C" bool SDL_GetRelativeMouseMode();
 extern "C" void ke_test_accept_borders();
 extern "C" bool SDL_SendWindowEvent(SDL_Window* window, SDL_EventType type, int first, int second);
@@ -151,6 +152,48 @@ struct VirtualPad {
             SDL_DetachVirtualJoystick(id);
             id = 0;
         }
+    }
+};
+
+struct PointerSample {
+    uint32_t kind;
+    float x, y, dx, dy;
+    bool operator==(const PointerSample&) const = default;
+};
+
+struct TouchedWindow {
+    Window window;
+    SDL_Window* native{};
+    Batch<> batch;
+
+    void open(const char* title) {
+        select_driver("dummy");
+        window.create(title);
+        native = SDL_GetWindowFromID(window.route(title));
+        REQUIRE(SDL_AddTouch(touch_screen, SDL_TOUCH_DEVICE_DIRECT, "screen") >= 0);
+        REQUIRE(SDL_SetKeyboardFocus(native));
+        read();
+    }
+
+    void touch(SDL_EventType type, float x, float y, SDL_FingerID finger = 1, SDL_TouchID device = touch_screen) const {
+        if (type == SDL_EVENT_FINGER_MOTION)
+            SDL_SendTouchMotion(0, device, finger, native, x, y, 1.0f);
+        else
+            SDL_SendTouch(0, device, finger, native, type, x, y, 1.0f);
+    }
+
+    std::vector<PointerSample> read() {
+        pump();
+        REQUIRE(batch.poll(window) == KHAOZ_OK);
+        std::vector<PointerSample> samples;
+        for (const auto& event : std::span(batch.events).first(batch.result.event_count)) {
+            if (event.kind == KHAOZ_PLATFORM_EVENT_MOUSE_MOVE || event.kind == KHAOZ_PLATFORM_EVENT_MOUSE_DOWN ||
+                event.kind == KHAOZ_PLATFORM_EVENT_MOUSE_UP) {
+                CHECK(event.code == 0);
+                samples.push_back({event.kind, event.x, event.y, event.dx, event.dy});
+            }
+        }
+        return samples;
     }
 };
 
@@ -492,71 +535,128 @@ TEST_CASE("WindowAbiFocusRepeatCapture") {
 }
 
 TEST_CASE("WindowAbiTouchIsTheLeftButton") {
-    select_driver("dummy");
-    Window window;
-    window.create("touch");
-    auto* native = SDL_GetWindowFromID(window.route("touch"));
-    REQUIRE(SDL_SetKeyboardFocus(native));
-    REQUIRE(SDL_AddTouch(touch_screen, SDL_TOUCH_DEVICE_DIRECT, "screen") >= 0);
-    REQUIRE(SDL_AddTouch(SDL_MOUSE_TOUCHID, SDL_TOUCH_DEVICE_INDIRECT_ABSOLUTE, "trackpad") >= 0);
-    pump();
-    Batch batch;
-    REQUIRE(batch.poll(window) == KHAOZ_OK);
-
-    const auto touch = [&](SDL_FingerID finger, SDL_EventType type, float x, float y,
-                           SDL_TouchID device = touch_screen) {
-        if (type == SDL_EVENT_FINGER_MOTION)
-            SDL_SendTouchMotion(0, device, finger, native, x, y, 1.0f);
-        else
-            SDL_SendTouch(0, device, finger, native, type, x, y, 1.0f);
+    TouchedWindow target;
+    target.open("touch");
+    const auto tap = [](float x) {
+        return std::vector<PointerSample>{{KHAOZ_PLATFORM_EVENT_MOUSE_MOVE, x, 24, 0, 0},
+                                          {KHAOZ_PLATFORM_EVENT_MOUSE_DOWN, x, 24, 0, 0},
+                                          {KHAOZ_PLATFORM_EVENT_MOUSE_UP, x, 24, 0, 0}};
     };
-    struct Sample {
-        uint32_t kind;
-        float x, y, dx, dy;
-        bool operator==(const Sample&) const = default;
-    };
-    const auto read = [&] {
-        pump();
-        REQUIRE(batch.poll(window) == KHAOZ_OK);
-        std::vector<Sample> samples;
-        for (const auto& event : std::span(batch.events).first(batch.result.event_count)) {
-            CHECK(event.code == 0);
-            samples.push_back({event.kind, event.x, event.y, event.dx, event.dy});
-        }
-        return samples;
+    const auto tapped = [](TouchedWindow& touched, float x) {
+        touched.touch(SDL_EVENT_FINGER_DOWN, x / 64, 0.5f);
+        touched.touch(SDL_EVENT_FINGER_UP, x / 64, 0.5f);
+        return touched.read();
     };
 
-    touch(1, SDL_EVENT_FINGER_DOWN, 0.25f, 0.5f);
-    touch(2, SDL_EVENT_FINGER_DOWN, 0.75f, 0.75f);
-    touch(2, SDL_EVENT_FINGER_MOTION, 0.5f, 0.25f);
-    touch(1, SDL_EVENT_FINGER_MOTION, 0.5f, 0.5f);
-    touch(2, SDL_EVENT_FINGER_UP, 0.5f, 0.25f);
-    touch(1, SDL_EVENT_FINGER_UP, 0.5f, 0.5f);
-    CHECK(read() == std::vector<Sample>{{KHAOZ_PLATFORM_EVENT_MOUSE_MOVE, 16, 24, 0, 0},
-                                        {KHAOZ_PLATFORM_EVENT_MOUSE_DOWN, 16, 24, 0, 0},
-                                        {KHAOZ_PLATFORM_EVENT_MOUSE_MOVE, 32, 24, 16, 0},
-                                        {KHAOZ_PLATFORM_EVENT_MOUSE_UP, 32, 24, 0, 0}});
-
-    // The trackpad already moves the cursor and clicks.
-    touch(3, SDL_EVENT_FINGER_DOWN, 0.25f, 0.5f, SDL_MOUSE_TOUCHID);
-    touch(3, SDL_EVENT_FINGER_MOTION, 0.75f, 0.5f, SDL_MOUSE_TOUCHID);
-    touch(3, SDL_EVENT_FINGER_UP, 0.75f, 0.5f, SDL_MOUSE_TOUCHID);
-    CHECK(read().empty());
-
-    khaoz_platform_result result{};
-    REQUIRE(khaoz_platform_window_set_capture(window.handle, 1, &result) == KHAOZ_OK);
-    pump();
-    REQUIRE(batch.poll(window) == KHAOZ_OK);
-    for (const float place : {0.25f, 0.75f}) {
-        touch(1, SDL_EVENT_FINGER_DOWN, place, place);
-        touch(1, SDL_EVENT_FINGER_MOTION, 0.5f, place);
-        touch(1, SDL_EVENT_FINGER_UP, 0.5f, place);
+    SUBCASE("only the first finger counts") {
+        target.touch(SDL_EVENT_FINGER_DOWN, 0.25f, 0.5f);
+        target.touch(SDL_EVENT_FINGER_DOWN, 0.75f, 0.75f, 2);
+        target.touch(SDL_EVENT_FINGER_MOTION, 0.5f, 0.25f, 2);
+        target.touch(SDL_EVENT_FINGER_MOTION, 0.5f, 0.5f);
+        target.touch(SDL_EVENT_FINGER_UP, 0.5f, 0.25f, 2);
+        target.touch(SDL_EVENT_FINGER_MOTION, 2.0f, -1.0f);
+        target.touch(SDL_EVENT_FINGER_UP, 2.0f, -1.0f);
+        CHECK(target.read() == std::vector<PointerSample>{{KHAOZ_PLATFORM_EVENT_MOUSE_MOVE, 16, 24, 0, 0},
+                                                          {KHAOZ_PLATFORM_EVENT_MOUSE_DOWN, 16, 24, 0, 0},
+                                                          {KHAOZ_PLATFORM_EVENT_MOUSE_MOVE, 32, 24, 16, 0},
+                                                          {KHAOZ_PLATFORM_EVENT_MOUSE_MOVE, 63, 0, 31, -24},
+                                                          {KHAOZ_PLATFORM_EVENT_MOUSE_UP, 63, 0, 0, 0}});
     }
-    // A captured pointer has no place, so the way from one touch to the next must not turn the camera.
-    CHECK(read() == std::vector<Sample>{{KHAOZ_PLATFORM_EVENT_MOUSE_DOWN, 32, 24, 0, 0},
-                                        {KHAOZ_PLATFORM_EVENT_MOUSE_UP, 32, 24, 0, 0},
-                                        {KHAOZ_PLATFORM_EVENT_MOUSE_DOWN, 32, 24, 0, 0},
-                                        {KHAOZ_PLATFORM_EVENT_MOUSE_UP, 32, 24, 0, 0}});
+    SUBCASE("a held key counts from the moment of the touch") {
+        SDL_SetModState(SDL_KMOD_LSHIFT);
+        target.touch(SDL_EVENT_FINGER_DOWN, 0.25f, 0.5f);
+        SDL_SetModState(SDL_KMOD_NONE);
+        target.touch(SDL_EVENT_FINGER_UP, 0.25f, 0.5f);
+        REQUIRE(target.read() == tap(16));
+        CHECK(target.batch.events[1].modifiers == KHAOZ_PLATFORM_MOD_SHIFT);
+        CHECK(target.batch.events[2].modifiers == 0);
+    }
+    SUBCASE("a trackpad and a pen already are the pointer") {
+        for (const SDL_TouchID device : {SDL_MOUSE_TOUCHID, SDL_PEN_TOUCHID}) {
+            REQUIRE(SDL_AddTouch(device, SDL_TOUCH_DEVICE_INDIRECT_ABSOLUTE, "pointer") >= 0);
+            target.touch(SDL_EVENT_FINGER_DOWN, 0.25f, 0.5f, 1, device);
+            target.touch(SDL_EVENT_FINGER_MOTION, 0.75f, 0.5f, 1, device);
+            target.touch(SDL_EVENT_FINGER_UP, 0.75f, 0.5f, 1, device);
+            CHECK(target.read().empty());
+        }
+    }
+    SUBCASE("a captured pointer has no place") {
+        CHECK(tapped(target, 16) == tap(16));
+        khaoz_platform_result result{};
+        REQUIRE(khaoz_platform_window_set_capture(target.window.handle, 1, &result) == KHAOZ_OK);
+        for (const float place : {0.25f, 0.75f}) {
+            target.touch(SDL_EVENT_FINGER_DOWN, place, place);
+            target.touch(SDL_EVENT_FINGER_MOTION, 0.5f, place);
+            target.touch(SDL_EVENT_FINGER_UP, 0.5f, place);
+        }
+        // The way from one touch to the next must not turn the camera.
+        CHECK(target.read() == std::vector<PointerSample>{{KHAOZ_PLATFORM_EVENT_MOUSE_DOWN, 16, 24, 0, 0},
+                                                          {KHAOZ_PLATFORM_EVENT_MOUSE_UP, 16, 24, 0, 0},
+                                                          {KHAOZ_PLATFORM_EVENT_MOUSE_DOWN, 16, 24, 0, 0},
+                                                          {KHAOZ_PLATFORM_EVENT_MOUSE_UP, 16, 24, 0, 0}});
+    }
+    SUBCASE("the mouse leaves during the touch") {
+        target.touch(SDL_EVENT_FINGER_DOWN, 0.25f, 0.5f);
+        SDL_SetMouseFocus(nullptr);
+        target.touch(SDL_EVENT_FINGER_UP, 0.25f, 0.5f);
+        CHECK(target.read() == tap(16));
+    }
+    SUBCASE("the system moves the mouse during the touch") {
+        target.touch(SDL_EVENT_FINGER_DOWN, 0.25f, 0.5f);
+        SDL_SendMouseMotion(0, target.native, 0, false, 60, 40);
+        target.touch(SDL_EVENT_FINGER_UP, 0.25f, 0.5f);
+        CHECK(target.read() == tap(16));
+        SDL_SendMouseMotion(0, target.native, 0, false, 62, 40);
+        CHECK(target.read() == std::vector<PointerSample>{{KHAOZ_PLATFORM_EVENT_MOUSE_MOVE, 62, 40, 2, 0}});
+    }
+    SUBCASE("the system cancels the touch") {
+        target.touch(SDL_EVENT_FINGER_DOWN, 0.25f, 0.5f);
+        target.touch(SDL_EVENT_FINGER_CANCELED, 0.25f, 0.5f);
+        CHECK(target.read() == tap(16));
+        CHECK(tapped(target, 32) == tap(32));
+    }
+    SUBCASE("the window loses the focus") {
+        target.touch(SDL_EVENT_FINGER_DOWN, 0.25f, 0.5f);
+        CHECK(target.read().size() == 2);
+        SDL_SetKeyboardFocus(nullptr);
+        target.touch(SDL_EVENT_FINGER_MOTION, 0.75f, 0.5f);
+        target.touch(SDL_EVENT_FINGER_UP, 0.75f, 0.5f);
+        CHECK(target.read().empty());
+        // A touch that activates the window does not press, as the first click of a mouse does not.
+        target.touch(SDL_EVENT_FINGER_DOWN, 0.25f, 0.5f);
+        SDL_SetKeyboardFocus(target.native);
+        target.touch(SDL_EVENT_FINGER_UP, 0.25f, 0.5f);
+        CHECK(target.read() == std::vector<PointerSample>{tap(16).front(), tap(16).back()});
+        CHECK(tapped(target, 32) == tap(32));
+    }
+    SUBCASE("the input queue overruns") {
+        target.touch(SDL_EVENT_FINGER_DOWN, 0.25f, 0.5f);
+        for (int i = 0; i < 1100; ++i)
+            target.touch(SDL_EVENT_FINGER_MOTION, i % 2 == 0 ? 0.5f : 0.25f, 0.5f);
+        pump();
+        REQUIRE(target.batch.poll(target.window) == KHAOZ_ERROR_FAULTED);
+        target.touch(SDL_EVENT_FINGER_MOTION, 0.75f, 0.5f);
+        target.touch(SDL_EVENT_FINGER_UP, 0.75f, 0.5f);
+        CHECK(target.read().empty());
+        CHECK(tapped(target, 16) == tap(16));
+    }
+    SUBCASE("the window closes under the finger") {
+        const auto close = [](TouchedWindow& touched) {
+            touched.touch(SDL_EVENT_FINGER_DOWN, 0.25f, 0.5f);
+            pump();
+            khaoz_platform_result result{};
+            REQUIRE(khaoz_platform_window_destroy(std::exchange(touched.window.handle, nullptr), &result) == KHAOZ_OK);
+        };
+        TouchedWindow second;
+        second.open("touch, second");
+        close(target);
+        CHECK(tapped(second, 32) == tap(32));
+        close(second);
+        REQUIRE(SDL_WasInit(SDL_INIT_VIDEO) == 0);
+        TouchedWindow restarted;
+        restarted.open("touch, restarted");
+        CHECK(tapped(restarted, 32) == tap(32));
+    }
 }
 
 TEST_CASE("WindowAbiDisplaySleepsOutsideFullscreen") {

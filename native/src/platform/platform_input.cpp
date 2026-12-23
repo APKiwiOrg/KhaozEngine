@@ -1,5 +1,7 @@
 #include "platform_state.hpp"
 
+#include <algorithm>
+
 namespace khaoz::platform {
 namespace {
 
@@ -116,6 +118,10 @@ float pixel_scale(int logical, int pixels) {
     return logical > 0 && pixels > 0 ? static_cast<float>(pixels) / static_cast<float>(logical) : 1.0f;
 }
 
+float touch_place(float share, int size) {
+    return std::clamp(share * static_cast<float>(size), 0.0f, static_cast<float>(std::max(size - 1, 0)));
+}
+
 } // namespace
 
 uint32_t modifiers(SDL_Keymod value) {
@@ -140,6 +146,49 @@ khaoz_platform_event Window::pointer_event(khaoz_platform_event_kind kind, uint3
     event.pixel_scale_x = pixel_scale(logical_width_, pixel_width_);
     event.pixel_scale_y = pixel_scale(logical_height_, pixel_height_);
     return event;
+}
+
+void Window::place_pointer(SDL_FPoint place) {
+    if (captured_)
+        return;
+    pointer_x_ = place.x;
+    pointer_y_ = place.y;
+    pointer_valid_ = true;
+}
+
+void Window::press(uint32_t button, bool down, uint32_t event_modifiers) {
+    auto event = pointer_event(down ? KHAOZ_PLATFORM_EVENT_MOUSE_DOWN : KHAOZ_PLATFORM_EVENT_MOUSE_UP, event_modifiers);
+    event.code = button;
+    if (focused || !down)
+        enqueue(event);
+}
+
+void Window::touch(const SDL_TouchFingerEvent& event, uint32_t event_modifiers) {
+    // SDL can report a mouse, a trackpad or a pen as fingers too, next to the pointer events they already give.
+    if (event.touchID == SDL_MOUSE_TOUCHID || event.touchID == SDL_PEN_TOUCHID)
+        return;
+    const std::pair finger{event.touchID, event.fingerID};
+    const bool down = event.type == SDL_EVENT_FINGER_DOWN;
+    const bool moved = event.type == SDL_EVENT_FINGER_MOTION;
+    if (down ? finger_.has_value() : finger_ != finger)
+        return;
+    if (down)
+        finger_ = finger;
+    else if (!moved)
+        finger_.reset();
+
+    const SDL_FPoint previous{pointer_x_, pointer_y_};
+    place_pointer({touch_place(event.x, logical_width_), touch_place(event.y, logical_height_)});
+    if (!captured_ && (down || moved)) {
+        auto motion = pointer_event(KHAOZ_PLATFORM_EVENT_MOUSE_MOVE, event_modifiers);
+        if (moved) {
+            motion.dx = pointer_x_ - previous.x;
+            motion.dy = pointer_y_ - previous.y;
+        }
+        enqueue(motion);
+    }
+    if (!moved)
+        press(0, down, event_modifiers);
 }
 
 void Window::capture_changed(bool enabled, uint32_t event_modifiers) {
@@ -178,6 +227,8 @@ void Window::route(const SDL_Event& event, uint32_t event_modifiers) {
         focus.code = focused ? 1u : 0u;
         focus.modifiers = event_modifiers;
         enqueue(focus);
+        if (!focused)
+            finger_.reset();
         if (!focused && captured_ && PostedInput::set_relative_mode(native, false))
             capture_changed(false, event_modifiers);
         break;
@@ -222,11 +273,10 @@ void Window::route(const SDL_Event& event, uint32_t event_modifiers) {
         break;
     }
     case SDL_EVENT_MOUSE_MOTION: {
-        if (!captured_) {
-            pointer_x_ = event.motion.x;
-            pointer_y_ = event.motion.y;
-            pointer_valid_ = true;
-        }
+        // Enter and leave events that the system makes from a touch arrive as motion of the mouse.
+        if (finger_ && !captured_)
+            break;
+        place_pointer({event.motion.x, event.motion.y});
         auto motion = pointer_event(KHAOZ_PLATFORM_EVENT_MOUSE_MOVE, event_modifiers);
         motion.dx = event.motion.xrel;
         motion.dy = event.motion.yrel;
@@ -237,19 +287,17 @@ void Window::route(const SDL_Event& event, uint32_t event_modifiers) {
     case SDL_EVENT_MOUSE_BUTTON_UP: {
         if (event.button.button < SDL_BUTTON_LEFT || event.button.button > SDL_BUTTON_X2)
             break;
-        const bool down = event.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
-        if (!captured_) {
-            pointer_x_ = event.button.x;
-            pointer_y_ = event.button.y;
-            pointer_valid_ = true;
-        }
-        auto button =
-            pointer_event(down ? KHAOZ_PLATFORM_EVENT_MOUSE_DOWN : KHAOZ_PLATFORM_EVENT_MOUSE_UP, event_modifiers);
-        button.code = static_cast<uint32_t>(event.button.button - SDL_BUTTON_LEFT);
-        if (focused || !down)
-            enqueue(button);
+        place_pointer({event.button.x, event.button.y});
+        press(static_cast<uint32_t>(event.button.button - SDL_BUTTON_LEFT), event.type == SDL_EVENT_MOUSE_BUTTON_DOWN,
+              event_modifiers);
         break;
     }
+    case SDL_EVENT_FINGER_DOWN:
+    case SDL_EVENT_FINGER_MOTION:
+    case SDL_EVENT_FINGER_UP:
+    case SDL_EVENT_FINGER_CANCELED:
+        touch(event.tfinger, event_modifiers);
+        break;
     case SDL_EVENT_MOUSE_WHEEL: {
         auto wheel = pointer_event(KHAOZ_PLATFORM_EVENT_WHEEL, event_modifiers);
         wheel.code = gestures.installed() ? KHAOZ_PLATFORM_WHEEL_NATIVE_GESTURE : KHAOZ_PLATFORM_WHEEL_FALLBACK_GESTURE;

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Runtime.Versioning;
 using KhaozEngine.Diagnostics;
 
 namespace KhaozEngine.Gpu.Metal.Internal.Cpp;
@@ -8,10 +7,9 @@ namespace KhaozEngine.Gpu.Metal.Internal.Cpp;
 /// <summary>Reports a KE_METAL_DEVICE request that the C++ backend, which opens only the system default, cannot honour.</summary>
 internal static class CppMetalDeviceRequest
 {
-    [SupportedOSPlatform("macos")]
     internal static void WarnUnlessSystemDefault(in MetalDeviceRequest request, ILogger log)
     {
-        if (request.Kind == MetalDeviceRequestKind.Default) return;
+        if (request.Kind == MetalDeviceRequestKind.Default || !OperatingSystem.IsMacOS()) return;
         var (devices, systemDefault) = MetalDeviceEnumeration.ReadCandidates();
         if (SubstitutionWarning(in request, devices, systemDefault) is { } warning) log.Warn(warning);
     }

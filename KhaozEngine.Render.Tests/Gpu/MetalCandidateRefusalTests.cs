@@ -1,9 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Threading.Tasks;
 using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
@@ -13,6 +15,7 @@ using KhaozEngine.Gpu.Metal.Internal;
 using KhaozEngine.Gpu.Metal.Internal.Cpp;
 using KhaozEngine.Gpu.TestKit;
 using KhaozEngine.Native.Interop;
+using KhaozEngine.Tests.Native;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -283,6 +286,8 @@ public sealed class MetalCandidateRefusalTests
     [InlineData(MetalDeviceSelection.EnvVarName, "0", 0)]
     [InlineData(MetalDeviceSelection.EnvVarName, "99", 1)]
     [InlineData(MetalDeviceSelection.EnvVarName, "a-gpu-this-machine-does-not-have", 1)]
+    [InlineData(MetalFramesInFlight.EnvVarName, "2", 0)]
+    [InlineData(MetalFramesInFlight.EnvVarName, "99", 1)]
     public void AnUnusableSettingWarnsOnceAndTheDefaultOpens(string variable, string value, int warnings)
     {
         var provider = Assert.IsType<CppMetalProvider>(GpuBackendProviders.Require(GpuBackendKind.MetalNative));
@@ -326,6 +331,33 @@ public sealed class MetalCandidateRefusalTests
             }));
         Assert.Equal(MetalBackendCreationRefusal.WindowOwnerThreadRequired, refusal.Reason);
         return (name, headless, windowed.Count(LogLevel.Warn));
+    }
+
+    [MetalCandidateTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task ValidationRequestIsCheckedAgainstTheLaunchEnvironment(bool armed)
+        => NativeTestProcess.Run(typeof(MetalCandidateRefusalTests).Assembly, new Dictionary<string, string?>
+        {
+            [MetalValidation.EnvVarName] = "on",
+            [MetalValidation.DebugLayerVar] = armed ? "1" : null,
+            [MetalValidation.ShaderValidationVar] = null,
+            [MetalValidation.CaptureEnabledVar] = null,
+            [MetalDeviceSelection.EnvVarName] = null,
+            [MetalFramesInFlight.EnvVarName] = null,
+        }, null, "metal-validation-report", armed ? "armed" : "unarmed");
+
+    internal static int VerifyValidationReport(bool armed)
+    {
+        var provider = new CppMetalProvider();
+        using (var log = new LogCapture())
+        {
+            using var device = provider.CreateHeadless().Device;
+            Assert.Equal(armed ? (0, 2) : (1, 1), (log.Count(LogLevel.Warn), log.Count(LogLevel.Info)));
+        }
+        var (_, headless, windowed) = OpenAndCountWarnings(provider);
+        Assert.Equal(headless, windowed);
+        return 0;
     }
 
     [MetalCandidateFact]

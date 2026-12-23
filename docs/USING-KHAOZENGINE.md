@@ -22048,7 +22048,8 @@ two positions produce the same mean by construction, so the A/B capture is taken
 both off, and the discriminating number is near-zero acquire-wait milliseconds on the semaphore side against a
 substantial fraction of the frame interval on the stall side. An unrecognised value warns and leaves the default,
 deliberately: a typo that silently kept the default would produce a capture that reads as evidence about the
-stall path and was taken on the other one. **This variable is removed at rollout gate 4** with the losing path
+stall path and was taken on the other one. The opt-in C++ candidate has only the semaphore acquire, so `stall`
+warns there and changes nothing. **This variable is removed at rollout gate 4** with the losing path
 deleted, whichever way the measurement goes, so do not build anything on it.
 
 **`KE_VULKAN_REQUIRED=1` is a CI lever, not a device one**, and it is here because it changes what a green test

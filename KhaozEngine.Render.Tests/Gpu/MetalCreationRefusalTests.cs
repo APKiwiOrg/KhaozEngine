@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
+using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.D3D11.Internal;
 using KhaozEngine.Gpu.Internal;
@@ -246,6 +247,7 @@ public sealed class MetalCreationRefusalTests
             return;
         }
 
+        VerifyUnsupportedIsLoggedOnce(new CppMetalProvider());
         var platform = Assert.Throws<MetalBackendCreationPlatformException>(() => new CppMetalProvider().CreateHeadless());
         Assert.Equal(MetalBackendCreationRefusal.OperatingSystemUnsupported, platform.Reason);
     }
@@ -253,6 +255,7 @@ public sealed class MetalCreationRefusalTests
     internal static int VerifyMissingLibrary()
     {
         var provider = new CppMetalProvider();
+        VerifyUnsupportedIsLoggedOnce(provider);
         var settings = provider.ResolveHeadlessSettings(new(false, false));
         var window = new GpuWindowedDeviceRequest(new(GpuWindowKind.Cocoa, 7), 320, 240, false);
         string rid = RuntimeInformation.RuntimeIdentifier;
@@ -260,6 +263,13 @@ public sealed class MetalCreationRefusalTests
         VerifyLibraryRefusal(Record.Exception(() => provider.CreateHeadless(settings)), rid, null, null);
         VerifyLibraryRefusal(Record.Exception(() => provider.CreateForWindow(window)), rid, null, GpuWindowKind.Cocoa);
         return 0;
+    }
+
+    static void VerifyUnsupportedIsLoggedOnce(IGpuBackendProvider provider)
+    {
+        using var log = new LogCapture();
+        Assert.False(provider.IsSupported());
+        Assert.Equal(LogLevel.Info, Assert.Single(log.Entries).Level);
     }
 
     static void VerifyLibraryRefusal(Exception? error, string rid, uint? actualAbi, GpuWindowKind? window)

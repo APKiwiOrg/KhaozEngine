@@ -19,8 +19,9 @@ internal sealed unsafe class CppMetalProvider(bool observeIdentity = false)
             using var device = OpenHeadless(probing: true).Device;
             return true;
         }
-        catch (Exception)
+        catch (Exception error)
         {
+            DeviceLog.Info(MetalBackendProvider.UnavailableDescription((error.InnerException ?? error).Message));
             return false;
         }
     }
@@ -47,21 +48,30 @@ internal sealed unsafe class CppMetalProvider(bool observeIdentity = false)
                 ActualType = settings?.GetType(),
                 ExpectedBackend = GpuBackendKind.MetalNative,
             };
-        return Open(frozen.Device, frozen.FramesInFlight, MetalDeviceObservation.IsActive, frozen);
+        return Open(MetalDeviceObservation.IsActive, frozen);
     }
 
     public GpuProviderDevice CreateHeadless() => OpenHeadless(probing: false, captureIdentity: observeIdentity);
 
     static GpuProviderDevice OpenHeadless(bool probing, bool captureIdentity = false)
-        => Open(MetalDeviceSelection.FromEnvironment(), MetalFramesInFlight.FromEnvironment(out _),
-            !probing && MetalDeviceObservation.IsActive, captureIdentity: captureIdentity, probing: probing);
+        => Open(!probing && MetalDeviceObservation.IsActive, captureIdentity: captureIdentity, probing: probing);
 
-    static GpuProviderDevice Open(MetalDeviceRequest selection, int framesInFlight, bool observe,
-        MetalHeadlessDiagnosticSettings? frozen = null, bool captureIdentity = false, bool probing = false)
+    static GpuProviderDevice Open(bool observe, MetalHeadlessDiagnosticSettings? frozen = null,
+        bool captureIdentity = false, bool probing = false)
     {
         if (!OperatingSystem.IsMacOS()) throw MetalBackendProvider.PlatformRefusalForTests("headless");
         CppMetalCreationRefusal.RequireNativeLibrary(nameof(CreateHeadless));
-        if (!probing) CppMetalDeviceRequest.WarnUnlessSystemDefault(in selection, DeviceLog);
+        int framesInFlight = MetalFramesInFlight.Default;
+        if (frozen is not null)
+        {
+            CppMetalDeviceRequest.WarnUnlessSystemDefault(frozen.Device, DeviceLog);
+            framesInFlight = frozen.FramesInFlight;
+        }
+        else if (!probing)
+        {
+            framesInFlight = CppMetalStartup.ReportRequest(DeviceLog, presenting: false);
+            captureIdentity |= CppMetalStartup.ReadsDeviceClass;
+        }
 
         var request = new khaoz_gpu_device_diagnostic_desc
         {
@@ -89,6 +99,7 @@ internal sealed unsafe class CppMetalProvider(bool observeIdentity = false)
                 identity.RegistryId ?? throw new InvalidOperationException("The Metal provider did not report its registry ID."),
                 identity.DeviceClass?.Contains("Debug", StringComparison.Ordinal) == true, stageCache: "device-memory");
             var device = new CppMetalDevice(handle, configuration) { ObservedIdentity = identity };
+            if (!probing) CppMetalStartup.ReportOpened(DeviceLog, framesInFlight, frozen is null ? identity.DeviceClass : null);
             if (observe) MetalDeviceObservation.ReportCreated(device, identity, DeviceLog);
             return new(device, null, null);
         }

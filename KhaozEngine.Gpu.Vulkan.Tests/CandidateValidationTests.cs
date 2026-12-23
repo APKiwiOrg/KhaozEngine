@@ -98,6 +98,67 @@ public sealed partial class CandidateTests
         return 0;
     }
 
+    [NativeTheory]
+    [InlineData(VulkanFramesInFlight.EnvVarName, "2", 0, 0)]
+    [InlineData(VulkanFramesInFlight.EnvVarName, "99", 1, 1)]
+    [InlineData(VulkanAcquire.EnvVarName, "stall", 0, 1)]
+    [InlineData(VulkanAcquire.EnvVarName, "blocking", 0, 1)]
+    public void AnUnusableSettingWarnsOnceWhereItIsRead(string variable, string value, int headless, int windowed)
+    {
+        string? previous = Environment.GetEnvironmentVariable(variable);
+        Environment.SetEnvironmentVariable(variable, null);
+        try
+        {
+            var expected = OpenAndCountWarnings();
+            Environment.SetEnvironmentVariable(variable, value);
+            using (var probe = new LogCapture())
+            {
+                Assert.True(new CppVulkanProvider().IsSupported());
+                Assert.Empty(probe.Entries);
+            }
+            Assert.Equal((expected.Headless + headless, expected.Windowed + windowed), OpenAndCountWarnings());
+        }
+        finally { Environment.SetEnvironmentVariable(variable, previous); }
+    }
+
+    static unsafe (int Headless, int Windowed) OpenAndCountWarnings()
+    {
+        // The native window open is replaced by a refusal, so no window appears.
+        var provider = new CppVulkanProvider(createWindow: (_, _, refusal) =>
+        {
+            *refusal = new() { reason = (uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_WINDOW_THREAD };
+            return (int)khaoz_status_code.KHAOZ_ERROR_WRONG_OWNER;
+        });
+        using var audit = VulkanTestAudit.Enter(VulkanTestPurpose.ExpectedCreationRefusal);
+        int headless;
+        using (var log = new LogCapture())
+        {
+            provider.CreateHeadless().Device.Dispose();
+            headless = log.Count(LogLevel.Warn, nameof(CppVulkanProvider));
+        }
+
+        using var windowed = new LogCapture();
+        Assert.Throws<VulkanBackendCreationUnsupportedException>(() =>
+            provider.CreateForWindow(new(new(GpuWindowKind.Wayland, 7, 9), 320, 240, true)));
+        return (headless, windowed.Count(LogLevel.Warn, nameof(CppVulkanProvider)));
+    }
+
+    [NativeTheory]
+    [InlineData("off", 1)]
+    [InlineData("on", 2)]
+    public void OrdinaryCreationReportsItsDepthAndItsArmedValidation(string mode, int lines)
+    {
+        string? previous = Environment.GetEnvironmentVariable(VulkanValidation.EnvVarName);
+        Environment.SetEnvironmentVariable(VulkanValidation.EnvVarName, mode);
+        try
+        {
+            using var log = new LogCapture();
+            using var device = new CppVulkanProvider().CreateHeadless().Device;
+            Assert.Equal(lines, log.Count(LogLevel.Info, nameof(CppVulkanProvider)));
+        }
+        finally { Environment.SetEnvironmentVariable(VulkanValidation.EnvVarName, previous); }
+    }
+
     [NativeFact]
     public unsafe void AnInstalledValidationLayerThatFailsIsStillRefused()
     {

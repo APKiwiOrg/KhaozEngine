@@ -23,7 +23,8 @@ internal sealed class LogCapture : IDisposable
 
     internal IReadOnlyList<LogEntry> Entries => _sink.Entries;
 
-    internal int Count(LogLevel level) => Entries.Count(entry => entry.Level == level);
+    internal int Count(LogLevel level, string? category = null)
+        => Entries.Count(entry => entry.Level == level && (category is null || entry.Category == category));
 
     public void Dispose()
     {

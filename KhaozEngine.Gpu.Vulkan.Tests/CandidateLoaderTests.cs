@@ -4,6 +4,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
+using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal;
@@ -151,6 +152,11 @@ public sealed partial class CandidateTests
             return 0;
         }
         var provider = KhaozEngineVulkan.CreateCandidate();
+        using (var log = new LogCapture())
+        {
+            Assert.False(provider.IsSupported());
+            Assert.Equal(LogLevel.Info, Assert.Single(log.Entries).Level);
+        }
         if (args[0] == "missing-loader-bootstrap")
         {
             AssertMissingLoaderBootstrap(provider);

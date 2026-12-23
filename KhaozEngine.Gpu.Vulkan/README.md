@@ -1722,6 +1722,8 @@ presenting with no wait semaphore is the specification violation the mode exists
 reports it on every present and buries whatever else it found. Both variables set together WARN and both stay
 on, because turning a diagnostic session into a startup failure is the wrong trade.
 
+The C++ candidate has only the semaphore acquire. A windowed device warns that `stall` has no effect there.
+
 Unlike the frames-in-flight knob this one keeps a SECOND IMPLEMENTATION alive, so it is REMOVED at rollout gate
 4 and the losing path deleted with it, whichever way the measurement goes. A switch that outlives its bet is how
 phase 2 ended up with a gate blocked behind an unresolved A/B and two drivers still shipping. The measurement is

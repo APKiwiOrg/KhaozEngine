@@ -44,10 +44,10 @@ internal static unsafe class CppMetalWindowedDevice
     static GpuProviderDevice Open(in GpuWindowHostRequest host, NativeCreate create, bool observeIdentity = false)
     {
         CppMetalCreationRefusal.RequireNativeLibrary(Operation, host.Device.Window.Kind);
-        if (OperatingSystem.IsMacOS())
-            CppMetalDeviceRequest.WarnUnlessSystemDefault(MetalDeviceSelection.FromEnvironment(), CppMetalProvider.DeviceLog);
-        var request = BuildRequest(in host);
-        using var observation = CppMetalIdentity.Observe(ref request.startup.legacy, observeIdentity);
+        int framesInFlight = CppMetalStartup.ReportRequest(CppMetalProvider.DeviceLog, presenting: true);
+        var request = BuildRequest(in host, framesInFlight);
+        using var observation = CppMetalIdentity.Observe(ref request.startup.legacy,
+            observeIdentity || CppMetalStartup.ReadsDeviceClass);
         ulong token;
         khaoz_gpu_refusal refusal;
         int status = create(&request, &token, &refusal);
@@ -58,6 +58,7 @@ internal static unsafe class CppMetalWindowedDevice
         {
             var device = new CppMetalWindowDevice(token) { ObservedIdentity = observation.Identity };
             device.InitializePresentation();
+            CppMetalStartup.ReportOpened(CppMetalProvider.DeviceLog, framesInFlight, device.ObservedIdentity.DeviceClass);
             return new(device, null, null);
         }
         catch
@@ -68,7 +69,8 @@ internal static unsafe class CppMetalWindowedDevice
         }
     }
 
-    internal static khaoz_gpu_device_windowed_desc BuildRequest(in GpuWindowHostRequest host)
+    internal static khaoz_gpu_device_windowed_desc BuildRequest(in GpuWindowHostRequest host,
+        int framesInFlight = MetalFramesInFlight.Default)
     {
         var device = host.Device;
         bool platform = host.PlatformWindow != 0;
@@ -101,7 +103,7 @@ internal static unsafe class CppMetalWindowedDevice
                     version = KHAOZ_GPU_DESCRIPTOR_VERSION,
                 },
                 backend = (uint)khaoz_gpu_backend.KHAOZ_GPU_BACKEND_METAL,
-                frames_in_flight = (uint)MetalFramesInFlight.FromEnvironment(out _, presenting: true),
+                frames_in_flight = (uint)framesInFlight,
             },
         };
     }

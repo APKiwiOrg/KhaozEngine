@@ -813,7 +813,8 @@
       "KhaozEngine.Tests.Gpu.MetalSuiteSelectionTests.ProviderSelectionComesFromOneExplicitValue",
       "KhaozEngine.Tests.Gpu.MetalSuiteSelectionTests.TestProcessCannotSelectBothProviders",
       "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.CandidateRejectsAMissingCocoaHandle",
-      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.ForeignDiagnosticSettingsUseTheBackendArgumentContract"
+      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.ForeignDiagnosticSettingsUseTheBackendArgumentContract",
+      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.ValidationRequestIsCheckedAgainstTheLaunchEnvironment"
     ],
     "KhaozEngine.TileEdit.Tests": [
       "KhaozEngine.Tests.TileEdit.RenderServiceTests.RenderTopDown_RefusesAnUnknownOverlayBeforeAnyGpuWork",

@@ -1958,6 +1958,15 @@ internal partial struct khaoz_render_water_look
     [NativeTypeName("uint32_t")]
     public uint wave_source;
 
+    [NativeTypeName("float[4]")]
+    public _column_extinction_e__FixedBuffer column_extinction;
+
+    [NativeTypeName("float[4]")]
+    public _column_scattering_e__FixedBuffer column_scattering;
+
+    [NativeTypeName("float[4]")]
+    public _column_albedo_e__FixedBuffer column_albedo;
+
     [InlineArray(4)]
     public partial struct _deep_color_e__FixedBuffer
     {
@@ -1984,6 +1993,24 @@ internal partial struct khaoz_render_water_look
 
     [InlineArray(4)]
     public partial struct _foam_color_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _column_extinction_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _column_scattering_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _column_albedo_e__FixedBuffer
     {
         public float e0;
     }

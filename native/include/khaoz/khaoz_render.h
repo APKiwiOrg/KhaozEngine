@@ -814,6 +814,10 @@ typedef struct khaoz_render_water_look {
     float surf_trail_width;
     float surf_amplitude_collapse;
     uint32_t wave_source;
+    /* All zero without column light. RGB extinction and scattering are per metre. */
+    float column_extinction[4]; /* The last lane is one with column light. */
+    float column_scattering[4]; /* The last lane is zero. */
+    float column_albedo[4];     /* The last lane is zero. The renderer writes the noise phase there. */
 } khaoz_render_water_look;
 
 #define KHAOZ_RENDER_WATER_NO_FOCUS 0xffffffffu

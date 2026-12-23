@@ -223,7 +223,10 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_render_water_look.surf_crest_bias),
                  nameof(khaoz_render_water_look.surf_trail_width),
                  nameof(khaoz_render_water_look.surf_amplitude_collapse),
-                 nameof(khaoz_render_water_look.wave_source)]);
+                 nameof(khaoz_render_water_look.wave_source),
+                 nameof(khaoz_render_water_look.column_extinction),
+                 nameof(khaoz_render_water_look.column_scattering),
+                 nameof(khaoz_render_water_look.column_albedo)]);
             CheckNativeLayout<khaoz_render_water_plane>(native, ref member,
                 [nameof(khaoz_render_water_plane.center),
                  nameof(khaoz_render_water_plane.half_extents),

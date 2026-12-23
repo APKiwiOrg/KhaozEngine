@@ -199,6 +199,11 @@ internal sealed class NativeWaterCapture
         Write(row.horizon_color, water.HorizonColor.ToVector4());
         Write(row.absorption, water.AbsorptionPerMetre.ToVector4());
         Write(row.foam_color, water.FoamColor.ToVector4());
+        var column = default(WaterRenderer.WaterUbo);
+        WaterColumnPacking.Pack(ref column, water);
+        Write(row.column_extinction, column.ColumnExtinction);
+        Write(row.column_scattering, column.ColumnScattering);
+        Write(row.column_albedo, column.ColumnAlbedo);
         return row;
     }
 

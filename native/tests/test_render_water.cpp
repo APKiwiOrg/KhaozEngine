@@ -136,6 +136,23 @@ TEST_SUITE("RenderWater") {
         CHECK(packet.refused());
     }
 
+    TEST_CASE("TheColumnNoiseMovesOnlyWhileAFrameResolves") {
+        water_packet packet;
+        packet.looks[1].column_extinction[3] = 1.0F;
+        packet.view.frame_index = 70;
+        frame_packet decoded;
+        khaoz_render_refusal refusal{};
+        REQUIRE(read_frame_packet(&packet, sizeof(packet), decoded, refusal));
+        const auto phase = [&] {
+            prepared_frame frame;
+            decoded.pack(frame, KHAOZ_GPU_BACKEND_VULKAN);
+            return frame.images.water.slots.at(1).uniform.column_albedo[3];
+        };
+        CHECK(phase() == 0.0F);
+        decoded.quality.flags |= KHAOZ_RENDER_QUALITY_TEMPORAL_RESOLVE;
+        CHECK(phase() == 6.0F);
+    }
+
     TEST_CASE("AnUnseenPlaneKeepsItsSlotAndTakesNoGeometry") {
         water_packet packet;
         for (std::size_t lane = 0; lane < 16; lane += 5)
@@ -149,6 +166,10 @@ TEST_SUITE("RenderWater") {
         // Past the far edge by less than the swell can carry a crest.
         packet.planes[2].center[2] = 1.25F;
         packet.looks[0].swell_steepness = 0.6F;
+        packet.looks[0].column_extinction[0] = 1.5F;
+        packet.looks[0].column_extinction[3] = 1.0F;
+        packet.looks[0].column_scattering[1] = 0.5F;
+        packet.looks[0].column_albedo[2] = 0.25F;
         khaoz_render_refusal refusal{};
         // The raster matrix carries the jitter, so it must not decide which planes are seen.
         std::array<float, 16> raster{};
@@ -158,7 +179,7 @@ TEST_SUITE("RenderWater") {
         const auto pack = [&] {
             frame_packet decoded;
             REQUIRE(read_frame_packet(&packet, sizeof(packet), decoded, refusal));
-            water.pack(decoded, {.raster = raster, .light_color = light, .atmosphere = false});
+            water.pack(decoded, {.raster = raster, .light_color = light, .atmosphere = false, .column_noise = 5.0F});
         };
         pack();
 
@@ -175,6 +196,12 @@ TEST_SUITE("RenderWater") {
         CHECK(water.slots[2].uniform.shore_glint[3] == 0.25F);
         CHECK(water.slots[2].uniform.surf_shape[2] == 0.5F);
         CHECK(water.clipmap_extent == water_clipmap_extent{});
+        // The scene color is copied for an unseen plane too, and only a look that lights the column takes the noise.
+        CHECK(water.column_planes == 2);
+        CHECK(water.slots[1].uniform.column_albedo == frame_vec4{});
+        CHECK(water.slots[2].uniform.column_extinction == frame_vec4{1.5F, 0.0F, 0.0F, 1.0F});
+        CHECK(water.slots[2].uniform.column_scattering == frame_vec4{0.0F, 0.5F, 0.0F, 0.0F});
+        CHECK(water.slots[2].uniform.column_albedo == frame_vec4{0.0F, 0.0F, 0.25F, 5.0F});
 
         packet.settings.parts |= KHAOZ_RENDER_WATER_CLIPMAP;
         for (auto& plane : packet.planes)

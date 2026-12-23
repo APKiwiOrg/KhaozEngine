@@ -156,6 +156,8 @@ class RosterTests(unittest.TestCase):
                  ("metal", "candidate", "macos-26 / metal-native-candidate"),
                  ("direct3d11", "control", "windows-latest / direct3d11-native"))
               for shard in SHARDS["shards"](api + "-native")[-1:]}
+             | {(f"all/windows-vulkan/candidate/{shard}", "job", f"windows-latest / vulkan-native / {shard}")
+                for shard in SHARDS["shards"]("windows-vulkan-native")[-1:]}
              | {("all/cocoa-fixture", "job", "Build: Metal window fixture")}),
             ("ci_product_pr_routes.py", "('win32-lavapipe', 'win32-swiftshader')", "('win32-lavapipe',)",
              {(f"desktop-packed/window/{profile}", "job", f"{window} / Test: win-x64 packed window profiles")

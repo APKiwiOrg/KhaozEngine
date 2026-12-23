@@ -38,6 +38,7 @@ WINDOWS_JOBS = {"win-x64": ("windows-2025", "win32-lavapipe win32-swiftshader"),
                 "linux-arm64": ("ubuntu-26.04-arm", "linux-arm64-x11 linux-arm64-wayland"),
                 "osx-arm64": ("macos-26", "cocoa")}
 VULKAN_SCOPES = ["rest", "projects-1", "render-1", *(f"render-{n}" for n in range(3, 13)), "sync"]
+WINDOWS_VULKAN_SCOPES = ["rest", "projects-1", "render-1", *(f"render-{n}" for n in range(3, 13))]
 
 
 class Campaign:
@@ -275,6 +276,16 @@ class Campaign:
                         uploads.append(report)
                     self.job("all", job, steps, [name, *uploads], runner)
                 self.job("all", f"{os} / {leg} / full suite")
+        leg = "windows-vulkan-native"
+        for scope in WINDOWS_VULKAN_SCOPES:
+            name, report = f"vulkan-suite-{leg}-{scope}", f"shard-report-{leg}-{scope}"
+            samples.vulkan(folder/name, scope, "candidate", self.stage("win-x64"), ordinary=True,
+                           filename="vulkan-suite.json", tier="off", leg=leg)
+            samples.shard(folder/name, folder/report/f"{leg}-{scope}.json", leg, scope)
+            self.job("all", f"{WINDOWS_RUNNER} / vulkan-native / {scope}",
+                     ["Run test suite", "Validate the Vulkan suite receipt", "Record the shard report"],
+                     [report, name], WINDOWS_RUNNER)
+        self.job("all", f"{WINDOWS_RUNNER} / vulkan-native / full suite")
 
     def headless(self, route, rid):
         folder = self.root / route

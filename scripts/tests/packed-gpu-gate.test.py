@@ -93,6 +93,7 @@ class ReceiptTests(unittest.TestCase):
         for provider in ("candidate", "control"):
             for leg in ("all/metal", "all/vulkan", "vulkan-headless-windows", "vulkan-headless-linux-arm64"):
                 self.assertGreater(result["counts"][leg + "/" + provider]["Passed"], 0)
+        self.assertGreater(result["counts"]["all/windows-vulkan/candidate"]["Passed"], 0)
         for leg in ("vulkan-headless-windows", "vulkan-headless-linux-arm64"):
             differential = result["rows"][leg + "/render-10"]
             self.assertTrue(differential["matched_failures"])

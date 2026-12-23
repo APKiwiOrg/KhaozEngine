@@ -58,7 +58,7 @@ def device_identity(receipt):
         driver = entry["driver"]
         if driver["driver_id"] != 13:
             raise ValueError("Expected the Mesa llvmpipe driver")
-        layer, = entry["instances"]
+        layer, = entry["instances"] or [{"layer_spec": None, "layer_version": None}]
         identities.add((entry["device"]["Adapter"], driver["driver_id"], driver["driver_version"],
                         driver["api_version"], layer["layer_spec"], layer["layer_version"]))
     if len(identities) != 1:

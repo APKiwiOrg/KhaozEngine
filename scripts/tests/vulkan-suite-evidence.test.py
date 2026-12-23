@@ -218,6 +218,20 @@ class ReceiptTests(unittest.TestCase):
         self.proof["Armed"] = False
         self.assertIn("VALIDATION_NOT_ARMED", self.receipt()["problems"])
 
+    def test_the_off_tier_proves_the_host_and_refuses_an_armed_layer(self):
+        self.proof["Armed"] = False
+        self.trace = lifetime(1, layer=False)
+        self.pumps = []
+        self.assertEqual([], self.receipt("off")["problems"])
+        self.assertIn("VALIDATION_NOT_ARMED", self.receipt("strict")["problems"])
+        self.proof["NativeSha256"] = "another"
+        self.assertEqual(["NATIVE_DIGEST_MISMATCH"], self.receipt("off")["problems"])
+        self.proof.update(NativeSha256="digest", Armed=True)
+        self.assertEqual(["VALIDATION_TIER_MISMATCH"], self.receipt("off")["problems"])
+        self.proof["Armed"] = False
+        self.trace = lifetime(1)
+        self.assertIn("VALIDATION_TIER_MISMATCH", self.receipt("off")["problems"])
+
     def test_setup_proof_alone_does_not_cover_the_suite_host(self):
         setup = self.root / "setup"
         setup.mkdir()
@@ -585,6 +599,18 @@ class ReceiptTests(unittest.TestCase):
         EVIDENCE["stage_hosts"](library, self.root)
         self.assertEqual([library.read_bytes()] * 2,
                          [path.read_bytes() for path in self.root.rglob(f"native/{library.name}")])
+
+
+class RequiredRowTests(unittest.TestCase):
+    def test_every_required_row_runs_on_one_shard_of_the_windows_leg(self):
+        roster = json.loads((SCRIPTS / "vulkan-suite-roster.json").read_text())
+        shards, required = EVIDENCE["SHARDS"]["shards"], EVIDENCE["required_rows"]
+        for part, field in enumerate(("required", "required_theory_rows")):
+            linux = [row for scope in shards("vulkan-native") for row in required(roster, scope)[part]]
+            windows = [row for scope in shards("windows-vulkan-native")
+                       for row in required(roster, scope, "windows-vulkan-native")[part]]
+            self.assertTrue(linux, field)
+            self.assertCountEqual(map(json.dumps, linux), map(json.dumps, windows), field)
 
 
 class ProbeTests(unittest.TestCase):

@@ -33,7 +33,7 @@ def replay(saved, actual):
 
 
 def vulkan(directory, provider, tier, scope, source, library, *, ordinary=False, differential=False,
-           filename="suite.json", windows=False):
+           filename="suite.json", windows=False, leg=SHARDS["LINUX_VULKAN"]):
     prefix = "vulkan-" if ordinary else ""
     report = read_json(directory / filename)
     native = library if provider == "candidate" else None
@@ -42,7 +42,7 @@ def vulkan(directory, provider, tier, scope, source, library, *, ordinary=False,
             "VULKAN_IDENTITY")
     actual = VK["receipt"](provider, directory / (prefix + "observations"), directory,
                            directory / (prefix + "discovery.jsonl"), native, tier, scope, VULKAN,
-                           differential=differential, windows=windows)
+                           differential=differential, windows=windows, leg=leg)
     replay(report, actual)
     failed = report["outcomes"].get("Failed", 0)
     require(report["test_exit"] == int(bool(failed)) if differential else not failed, "TEST_EXIT")
@@ -127,6 +127,9 @@ def matrix(row, archives, identity, metal_stage):
                     gap="The WARP job records test results without a per-shard adapter or driver witness.")
     source = identity["source"]
     digest = identity["libraries"][row.platform]["sha256"]
+    if api == "windows-vulkan":
+        return vulkan(directory, provider, row.tier, scope, source, digest, ordinary=True, filename="vulkan-suite.json",
+                      windows=True, leg=SHARDS["WINDOWS_VULKAN"])
     result = vulkan(directory, provider, row.tier, scope, source, digest, ordinary=True, filename="vulkan-suite.json")
     result["probe"] = vulkan(directory / "vulkan-probe", provider, row.tier, "probe", source, digest,
                              filename="probe.json")["counts"]

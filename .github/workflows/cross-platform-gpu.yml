@@ -1306,15 +1306,9 @@ jobs:
           KE_DUMP_FOLIAGE_DXBC: ${{ github.event_name == 'workflow_dispatch' && inputs.renderTestFilter == 'FullyQualifiedName~DumpFoliageOpaqueDisassembly' && '1' || '' }}
           KE_FOLIAGE_DXBC_OUTPUT: ${{ runner.temp }}/foliage-dxbc.txt
           KE_DUMP_VISIBILITY_DXBC: ${{ (github.event_name == 'workflow_dispatch' && inputs.dumpDxbc) && '1' || '' }}
-        # THE ONE WINDOWS LEG. Nothing here creates a device or selects a backend, so the step is device-free
-        # and backend-independent, and it used to be pinned to `direct3d11` because the incumbent and native
-        # Windows legs would otherwise run byte-identical work twice at the Windows 2x rate. 18.0.0 deleted the
-        # incumbent leg, so this moved to `direct3d11-native`, which is now the only Windows leg there is.
-        # The pin key is LOAD-BEARING. Rename or retire that leg and this step silently stops running, with
-        # nothing failing anywhere: the TreatNoTestsAsError guard below catches a filter that matches nothing,
-        # not a matrix-key rename. `primary` keeps it to one run per leg when the full suite is sharded
-        # (#1438): the `rest` shard runs it, and an unsharded run is always primary.
-        if: runner.os == 'Windows' && matrix.osPrimary == '1'
+        # Device-free, so one Windows job per run is enough. The planner marks it with `osPrimary`, whichever
+        # Windows legs the trigger runs. The Vulkan leg's full suite holds these tests, so it skips the step.
+        if: runner.os == 'Windows' && matrix.osPrimary == '1' && (matrix.backend == 'direct3d11-native' || !matrix.full)
         run: |
           filter='FullyQualifiedName~D3D11FxcValidationTests|FullyQualifiedName~D3D11VorticeStructLayoutTests'
           if [[ "$KE_DUMP_FOLIAGE_DXBC" == 1 && "$KE_DUMP_VISIBILITY_DXBC" != 1 ]]; then

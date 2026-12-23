@@ -24,6 +24,8 @@ class program_table {
     gfx::payload_kind declared_format() const noexcept { return format_; }
     [[nodiscard]] std::optional<std::span<const gfx::shader_binding>>
     graphics_bindings(std::string_view id, std::string_view variant = {}) const noexcept;
+    [[nodiscard]] std::optional<std::span<const gfx::shader_binding>>
+    compute_bindings(std::string_view id, std::string_view variant) const noexcept;
 
   private:
     struct stage {

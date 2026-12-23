@@ -106,7 +106,7 @@ class RosterTests(unittest.TestCase):
              {("product/unsupported", "job", unsupported)}),
             ("two jobs with one name", (product, "native-gpu-osx-arm64", "Test: native-gpu-osx-arm64", linux),
              {("product/metal", "job", "Test: native-gpu-osx-arm64"), ("product/startup-refusals", "job", linux),
-              ("product/vulkan", "job", linux), ("product/sanitized", "job", linux)}),
+              ("product/vulkan", "job", linux)}),
             ("job removed from a called workflow",
              ("metal-packed-qualification.yml", "verdict", re.search(r"^  verdict:\n.*", WORKFLOWS[
                  "metal-packed-qualification.yml"], re.M | re.S)[0], ""),

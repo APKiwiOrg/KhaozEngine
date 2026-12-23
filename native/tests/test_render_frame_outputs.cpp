@@ -259,6 +259,43 @@ TEST_SUITE("RenderTargetPipelines") {
             CHECK(context.pipeline(request, rgba8).pipeline().id() != first);
             request.variant = program.variant;
             CHECK(context.pipeline(request, rgba16).pipeline().id() != first);
+            constexpr std::array dynamic{dynamic_uniform{0, 0}};
+            request.dynamic = dynamic;
+            const auto offset = context.pipeline(request, rgba8).pipeline().id();
+            CHECK(offset != first);
+            CHECK(context.pipeline(request, rgba8).pipeline().id() == offset);
+        }
+        host.verify_and_close();
+    }
+
+    TEST_CASE("DynamicNamesAreCheckedBeforeTheProgramIsCreated") {
+        headless host;
+        {
+            pipelines_fixture context{host.id};
+            program_fixture program;
+            program.vertex.entry_point = "missing";
+            program.vertex.entry_point_bytes = 7;
+            auto second = program.binding;
+            second.set = 1;
+            const std::array reflection{program.binding, second};
+            program.record.bindings = reflection.data();
+            program.record.binding_count = 2;
+            context.register_rows(std::span{&program.record, 1});
+
+            constexpr dynamic_uniform low{0, 0};
+            constexpr dynamic_uniform high{1, 0};
+            const auto refusal = [&](std::initializer_list<dynamic_uniform> names) -> uint32_t {
+                try {
+                    static_cast<void>(context.pipeline({program.id, program.variant, names}, rgba8));
+                } catch (const frame_program_failure& failure) {
+                    return failure.refusal.render.reason;
+                }
+                return KHAOZ_RENDER_REASON_NONE;
+            };
+            CHECK(refusal({{0, 1}}) == KHAOZ_RENDER_REASON_PROGRAM_MALFORMED);
+            CHECK(refusal({high, low}) == KHAOZ_RENDER_REASON_PROGRAM_MALFORMED);
+            CHECK(refusal({low, low}) == KHAOZ_RENDER_REASON_PROGRAM_MALFORMED);
+            CHECK(refusal({low, high}) == KHAOZ_RENDER_REASON_PROGRAM_CREATION);
         }
         host.verify_and_close();
     }

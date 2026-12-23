@@ -1719,7 +1719,7 @@ it. Each registry fixes:
 - The product segments that have landed, each with its first and last step.
 
 The gate alone fixes `companions`, in the Python registry, because it is the only consumer that requires
-their results. It holds the 65 managed and 18 native names and needs one passing result for each, and for
+their results. It holds the 65 managed and 19 native names and needs one passing result for each, and for
 the six W0c witness cases.
 
 No validator compares `engineFormat`, `formatCasesSha256`, `oracleApi`, `originalReadback`,
@@ -1978,6 +1978,21 @@ before the edit, and a lifted plane has no heights of its own. A tile or an orig
 run southwest, southeast, northwest, northeast around the tile under the anchor. A name leaves out plane 0, turn 0, a
 missing offset and the origin of tile 0 0. Attached objects are asked for in slot order from slot 0, in region 0 0 unless
 the name gives another.
+
+Steps 22001 to 22008 replay the [clearance mesh checks and samples](src/worlddata/tiles/clearance_geometry.hpp), which
+have no C export. The native side runs the kernel. The managed side runs the shipping `ClearanceMesh` and
+`ClearanceSamples`. Their payload is a u32 operation and the counted meshes. A mesh is its counted positions as f32 x, y
+and z, then its counted i32 indices. A mesh of operation 2 ends with its counted f32 pitches.
+
+| Operation | Result fields |
+| --- | --- |
+| 1 `validate-mesh` | For each mesh, 1 accepted, 2 the parameter at fault and 3 the first element at fault. An accepted mesh adds 4 to 6 the lowest corner of its bounds, 7 to 9 the highest one, 10 the position count, 11 to 13 for each position, 14 the index count and 15 for each index. |
+| 2 `sample-mesh` | For each pitch of each mesh, 1 accepted and 2 the parameter at fault. An accepted pitch adds 3 the point count and 4 to 6 for each point in visiting order. |
+
+Field 2 is absent without a fault. Field 3 is absent as well when the number of indices is at fault. The managed
+exception names its element only in the message, so the managed side finds it by offering each element alone. In the case
+names a position or an index is its place in its list, counted from zero, and the letters of an edge are the authored
+corners of its triangle.
 
 The [format comparison](../KhaozEngine.WorldData.Tests/Tiles/TileFormatCorpus.cs) checks the original
 format 1 reader and a trusted live publication against frozen control rows and a separately loaded
@@ -2526,6 +2541,39 @@ An attached object without a resolved archetype is a miss. The row has `resolved
 has `has_object` 1 and the id, tile and turns of the object if there is one, and it stays blank after that when the region
 is not resident. An empty slot, a slot past the end of the list and a height that cannot be read are outcomes with a clear
 row.
+
+`validate_mesh` and `sample_mesh` in [clearance_geometry.hpp](src/worlddata/tiles/clearance_geometry.hpp) repeat
+`ClearanceMesh` and `ClearanceSamples` for the clearance check. They have no C export. A mesh is refused for the first of
+these reasons:
+
+| Checked, in this order | Fault | Element |
+| --- | --- | --- |
+| The number of indices is no multiple of three | `partial_triangle` | None |
+| There are no indices | `no_triangles` | None |
+| A position is infinite or NaN, whether a triangle uses it or not | `position_not_finite` | The first such position |
+| An index is negative or names no position | `index_out_of_range` | The first such index |
+
+An accepted mesh owns its copy of both lists, so the caller can change or release the input. Its bounds cover every
+position and order negative zero below positive zero, as `Vector3.Min` and `Vector3.Max` do.
+
+Sampling goes through the triangles in authored order. The longest edge of a triangle runs from its start to its end, and
+AB wins a tie, then BC. The points come in this order:
+
+1. Rows parallel to the longest edge, each with both ends. The first row is that edge, and the last one stops short of
+   the apex.
+2. The apex.
+3. The points between the start and the apex, then between the end and the apex.
+
+A triangle whose edges all measure zero has one point, its first corner. That includes edges so short that their squares
+underflow. Lengths, weights and points round to float at every step. The number of steps is the length divided by the
+pitch in double, rounded up, and at least one. A float quotient would lose a step where the double one is just above a
+whole number.
+
+The pitch has to be finite and at least 0.01. `for_each_sample` visits the points without storing them, so the solid can
+share it. `count_samples` counts them first by walking the rows alone. `sample_mesh` refuses more than 2147483591 points,
+the length of the longest .NET array, before it stores any. The managed sampler has no such check. It would walk about two
+billion points for an edge whose length overflows, and then run out of memory. The managed solid visits the
+points without storing them, so past this number it only takes longer.
 
 Input failures without a world reason use `khaoz_tiles_input_failure` in the input contract
 family. An inner cause is one length-prefixed row containing a byte for JSON (1), foliage (2),

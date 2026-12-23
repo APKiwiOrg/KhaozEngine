@@ -286,6 +286,21 @@ internal static class TileOracleAllowedCalls
         "System.Runtime:System.UInt128::op_Equality(System.UInt128,System.UInt128)->System.Boolean",
     };
 
+    private static readonly HashSet<string> GeometryCalls = new(StringComparer.Ordinal)
+    {
+        "System.Runtime:System.Math::Ceiling(System.Double)->System.Double",
+        "System.Runtime:System.Math::Max(System.Int32,System.Int32)->System.Int32",
+        "System.Runtime:System.Single::IsFinite(System.Single)->System.Boolean",
+        "System.Numerics.Vectors:System.Numerics.Vector3::.ctor(System.Single)->System.Void",
+        "System.Numerics.Vectors:System.Numerics.Vector3::Min(System.Numerics.Vector3,System.Numerics.Vector3)->System.Numerics.Vector3",
+        "System.Numerics.Vectors:System.Numerics.Vector3::Max(System.Numerics.Vector3,System.Numerics.Vector3)->System.Numerics.Vector3",
+        "System.Numerics.Vectors:System.Numerics.Vector3::Distance(System.Numerics.Vector3,System.Numerics.Vector3)->System.Single",
+        "System.Numerics.Vectors:System.Numerics.Vector3::Cross(System.Numerics.Vector3,System.Numerics.Vector3)->System.Numerics.Vector3",
+        "System.Numerics.Vectors:System.Numerics.Vector3::Length()->System.Single",
+        "System.Numerics.Vectors:System.Numerics.Vector3::op_Addition(System.Numerics.Vector3,System.Numerics.Vector3)->System.Numerics.Vector3",
+        "System.Numerics.Vectors:System.Numerics.Vector3::op_Subtraction(System.Numerics.Vector3,System.Numerics.Vector3)->System.Numerics.Vector3",
+    };
+
     private static readonly HashSet<string> RegionCalls = new(StringComparer.Ordinal)
     {
         "System.Runtime:System.ReadOnlySpan`1::.ctor(System.Byte[],System.Int32,System.Int32)->System.Void",
@@ -419,5 +434,6 @@ internal static class TileOracleAllowedCalls
         [typeof(PathOracle).FullName!] = AllowedPathCall,
         [typeof(PathWireOracle).FullName!] = AllowedPathWireCall,
         [typeof(PlacementOracle).FullName!] = Plain(SharedDtoCalls),
+        [typeof(GeometryOracle).FullName!] = Plain(GeometryCalls, SharedDtoCalls),
     };
 }

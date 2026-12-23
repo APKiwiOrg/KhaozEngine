@@ -129,6 +129,7 @@ public sealed class TileOracleGeneration
             pathOracle = TileOracleProvenance.Paths,
             pathWireOracle = TileOracleProvenance.PathWindows,
             placementOracle = TileOracleProvenance.Placement,
+            geometryOracle = TileOracleProvenance.Geometry,
             publicationContract = TileOracleProvenance.PublicationContract,
             originalReadback = new
             {
@@ -226,6 +227,7 @@ public sealed class TileOracleGeneration
                     path = "TilesPath",
                     pathWire = "TilesPathWire",
                     placement = "TilesPlacement",
+                    geometry = "TilesGeometry",
                 },
             },
             residencyCanonical = new[] { ResidencyOracle.Canonical(1), ResidencyOracle.Canonical(9) },

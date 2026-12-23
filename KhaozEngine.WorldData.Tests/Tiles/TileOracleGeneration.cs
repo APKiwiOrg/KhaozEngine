@@ -141,6 +141,7 @@ public sealed class TileOracleGeneration
             probeOracle = TileOracleProvenance.Probe,
             planOracle = TileOracleProvenance.Plan,
             clearanceRulesOracle = TileOracleProvenance.ClearanceRules,
+            clearanceOracle = TileOracleProvenance.ClearanceReports,
             publicationContract = TileOracleProvenance.PublicationContract,
             originalReadback = new
             {
@@ -246,6 +247,8 @@ public sealed class TileOracleGeneration
                     liveWater = "TileWaterParityTests.BodiesFollowTheLiveCollectionAcrossSeamsAndPlanes",
                     planFirstUse = "TilePlanParityTests.PlanRetainsFirstUseAcrossCatalogReplacement",
                     liveSchedules = "TilePlanParityTests.SchedulesFollowTheLoadsOfTheLiveCheck",
+                    ownedClearance = "TileClearanceParityTests.ResultOutlivesItsPlanAndOwnsEveryIdentifier",
+                    farTurns = "TileClearanceParityTests.GenericTurnsFarFromTheOriginMatchTheLiveCheck",
                 },
                 native = new
                 {
@@ -270,6 +273,7 @@ public sealed class TileOracleGeneration
                     probe = "TilesProbe",
                     plan = "TilesPlan",
                     clearanceRules = "TilesClearanceRules",
+                    clearance = "TilesClearance",
                 },
             },
             residencyCanonical = new[] { ResidencyOracle.Canonical(1), ResidencyOracle.Canonical(9) },

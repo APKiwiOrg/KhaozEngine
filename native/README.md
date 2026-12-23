@@ -1795,7 +1795,7 @@ it. Each registry fixes:
 - The product segments that have landed, each with its first and last step.
 
 The gate alone fixes `companions`, in the Python registry, because it is the only consumer that requires
-their results. It holds the 88 managed and 30 native names and needs one passing result for each, and for
+their results. It holds the 90 managed and 31 native names and needs one passing result for each, and for
 the six W0c witness cases.
 
 No validator compares `engineFormat`, `formatCasesSha256`, `oracleApi`, `originalReadback`,
@@ -2295,11 +2295,12 @@ A world whose check fails emits its outcome fields instead. In the case names an
 mesh are the same letter unless the name gives them. A subject is tagged s and an obstacle o, and the rule is s over o.
 The objects are in region 0 0 without a tag list of their own. All of that holds unless the name gives others.
 
-Steps 22400 to 22413 replay the [clearance rules](src/worlddata/tiles/clearance_query.hpp), which have no C export either.
-The native side holds each plan until its document is gone, and then runs every world in all four forms of the arithmetic
-that the probe steps describe. The managed side runs the shipping `TileWorldClearance.Check` and compares the code, the
-region, the tile and the overlap of each issue, or the exception with its parameter. The other fields come from the frozen
-check alone, because the shipping one shows them only in its messages.
+Steps 22400 to 22413 replay the [clearance rules](src/worlddata/tiles/clearance_query.hpp). The native side holds each plan
+until its document is gone, and then runs the kernel on every world in all four forms of the arithmetic that the probe steps
+describe. The managed side takes its rows from `khaoz_tiles_check_clearance`, in the form of its own runtime. It also runs
+the shipping `TileWorldClearance.Check` and compares the code, the region, the tile and the overlap of each issue, or the
+exception with its parameter. The shipping check shows the other fields only in its messages, so they are compared with the
+frozen check alone.
 
 | Operation | Payload | Result fields |
 | --- | --- | --- |
@@ -2330,6 +2331,24 @@ The names follow the ones of the schedule steps, and a number behind an archetyp
 tolerance of zero and the cell size is 1. An archetype covers one tile and has no yaw offset, and an object is not turned.
 A dot is one point half a metre above its anchor. A slab is 2 by 2 metres and stands at its anchor height with a flat top
 2 metres up. All of that holds unless the name gives others.
+
+Steps 22500 to 22509 replay [clearance reports](src/worlddata/tiles/clearance_result.hpp), which hold every identifier behind
+an issue. Both sides take their rows from `khaoz_tiles_check_clearance` and `khaoz_tiles_read_clearance_issues`, and read
+each result once its plan and its document are gone. The native side does so in all four forms. The operation is 10
+`report-clearance`, and its worlds are those of operation 8. An issue has the fields of operation 8 with another field 6,
+and then fields 24 to 31:
+
+| Fields | Value |
+| --- | --- |
+| 6 | A mesh issue: the mesh as the archetype holds it, so a blank one keeps its text. Null is absent |
+| 24 and 25 | A rule issue: the tag count of the missing side, then each tag |
+| 26 | A mesh issue: the ordinal of the mesh in the order of the loads. A blank mesh has none, so its field is absent |
+| 27 to 31 | An overlap: the key of the subject, the key of the obstacle, then tile x, tile z and plane of the obstacle |
+
+The names follow the ones of the rule steps. A position, an index and its place are counted from zero, and `u-` stands
+before a UTF-16 unit in hexadecimal. In step 22501 a mesh of three positions has them at 0 0 0, 1 0 0 and 0 0 1. The worlds of
+steps 22504 to 22509 have two planes and the earlier ones have one. The ground has a height of zero, and each plane is 3
+metres above the last. An object stands on tile 0 0 of plane 0. All of that holds unless the name gives others.
 
 The [format comparison](../KhaozEngine.WorldData.Tests/Tiles/TileFormatCorpus.cs) checks the original
 format 1 reader and a trusted live publication against frozen control rows and a separately loaded
@@ -3179,6 +3198,38 @@ same id are never probed, even when they are different objects.
 
 A mesh whose heights need more samples than a .NET array holds ends the check as a `tall_piece`. The managed check has no
 such limit, so a caller has to run it for that world.
+
+`khaoz_tiles_check_clearance` runs the check on the handle of a plan. The caller gives one descriptor for each mesh of
+`khaoz_tiles_read_clearance_inputs`, in that order, with the geometry or with the reason why the source gave none. It also
+gives the two facts of `runtime_math`, which the library never works out itself. Every descriptor is checked before any
+mesh is read:
+
+| Input | Status |
+| --- | --- |
+| Another number of descriptors, or an ordinal that is not the place of its descriptor | `KHAOZ_ERROR_INVALID_ARGUMENT` |
+| Geometry beside an outcome other than loaded, or an unknown outcome | `KHAOZ_ERROR_INVALID_ARGUMENT` |
+| A fact other than 0 or 1, or a reserved byte that is not zero | `KHAOZ_ERROR_INVALID_ARGUMENT` |
+| Settings with a cell size outside 0.02 to 1 | `KHAOZ_ERROR_UNSUPPORTED` |
+
+Managed code never reaches the last one, because the constructor of `TileClearanceSettings` refuses such a size. Only a raw
+patch can publish it. A loaded mesh without a position or an index passes these checks and becomes a mesh issue.
+
+The call shares the plan until its result is complete, so another thread can release the plan or its document during the
+check. [materialize_clearance_result](src/worlddata/tiles/clearance_result.hpp) then turns the places in the plan into
+records with their own texts. The result is a handle of its own kind. It refers to neither the plan, the document nor the
+geometry, and `khaoz_tiles_release_clearance_result` retires it once.
+
+`khaoz_tiles_read_clearance_issues` copies the issues, the tags of the missing sides and the text. A mesh issue keeps the
+reference as it is authored, so null, empty and white space stay apart. Two texts that are equal take their place in the
+text array twice. The records hold what the managed messages say, but no message.
+
+A check that ended early has no issue. Its failure is in the counts, in one of three kinds:
+
+| Kind | Fields | In the managed check |
+| --- | --- | --- |
+| Placement | The object by region, slot, id and plane, and the outcome of the height that could not be read | The exception of that outcome |
+| Singular obstacle | The object | An `ArgumentException` for `obstacleToWorld`. No world leads there, because a yaw always has an inverse |
+| Too many samples | The ordinal of the mesh | No failure, so a caller has to run the managed check |
 
 Input failures without a world reason use `khaoz_tiles_input_failure` in the input contract
 family. An inner cause is one length-prefixed row containing a byte for JSON (1), foliage (2),

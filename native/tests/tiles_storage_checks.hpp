@@ -4,8 +4,10 @@
 #include "tiles_product_fixture.hpp"
 #include "worldstore_checks.hpp"
 
+#include <array>
 #include <cstddef>
 #include <initializer_list>
+#include <string_view>
 #include <vector>
 
 #include <doctest/doctest.h>
@@ -56,6 +58,23 @@ void check_storage(const product_publication& world, const Call& tried, khaoz_st
     if (status == KHAOZ_OK)
         fill(wanted, true);
     CHECK((storage.bytes() == wanted.bytes()));
+}
+
+/// Where the records of one call lie in an arena, and which of them it still has to clear when it refuses.
+template <std::size_t Records> struct call_places {
+    std::string_view name;
+    std::array<std::size_t, Records> records;
+    std::array<bool, Records> clears;
+};
+
+template <std::size_t Records>
+[[nodiscard]] arena cleared(const arena& storage, const call_places<Records>& tried,
+                            const std::array<std::size_t, Records>& sizes) {
+    auto wanted = storage;
+    for (std::size_t i = 0; i < Records; ++i)
+        if (tried.clears.at(i))
+            wanted.clear(tried.records.at(i), sizes.at(i));
+    return wanted;
 }
 
 } // namespace khaoz::test

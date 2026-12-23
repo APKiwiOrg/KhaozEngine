@@ -10,14 +10,14 @@ using static KhaozEngine.Tests.WorldData.TileKeyedCatalogs;
 
 namespace KhaozEngine.Tests.WorldData;
 
-/// <summary>Replays the clearance rule steps. The shipping check has to agree with the frozen rows on all that its issues expose.</summary>
+/// <summary>Replays the clearance rule and report steps through the native check. The shipping one has to agree with the frozen rows on all that its issues expose.</summary>
 internal static class TileClearanceRuleRows
 {
     /// <summary>One issue without its message.</summary>
     private readonly record struct Finding(string Code, RegionCoord? Region = null, TileCoord? Tile = null, TileClearanceOverlap? Overlap = null);
 
     /// <summary>Gives each reference what the payload says about it.</summary>
-    private sealed class Meshes(ClearanceRulesOracle.Source[] sources) : ITileMeshGeometry
+    internal sealed class Meshes(ClearanceRulesOracle.Source[] sources) : ITileMeshGeometry
     {
         public bool TryLoad(string meshRef, [NotNullWhen(true)] out ClearanceMesh? mesh, [NotNullWhen(false)] out string? error)
         {
@@ -48,15 +48,24 @@ internal static class TileClearanceRuleRows
 
         var document = new TileWorldDocument();
         var catalogs = new TileWorldCatalogs();
-        var rows = new List<TileRow>();
-        foreach (var scene in ClearanceRulesOracle.Scenes(command))
+        var results = new List<(TileClearanceParityTests.Result Held, bool Report)>();
+        try
         {
-            catalogs = Apply(document, scene, catalogs);
-            var frozen = ClearanceRulesOracle.Check(scene);
-            AssertLive(frozen, () => TileWorldClearance.Check(document, catalogs, new Meshes(scene.Sources)));
-            rows.AddRange(frozen);
+            using (document.NativeMirror)
+                foreach (var scene in ClearanceRulesOracle.Scenes(command))
+                {
+                    catalogs = Apply(document, scene, catalogs);
+                    AssertLive(ClearanceRulesOracle.Check(scene), () => TileWorldClearance.Check(document, catalogs, new Meshes(scene.Sources)));
+                    results.Add((TileClearanceParityTests.Check(document, catalogs, scene.Sources, TileClearanceParityTests.Arithmetic.OfRuntime), scene.Report));
+                }
+
+            // Every result is read after the later publications and without its plan or document.
+            return TileOracleTests.AssertRows(command, [.. results.SelectMany(result => result.Held.Copy().Rows(result.Report))]);
         }
-        return TileOracleTests.AssertRows(command, [.. rows]);
+        finally
+        {
+            foreach (var (held, _) in results) held.Dispose();
+        }
     }
 
     private static IEnumerable<TileRow> SortedRows(long[] ids)
@@ -83,7 +92,8 @@ internal static class TileClearanceRuleRows
         return catalogs;
     }
 
-    private static void AssertLive(TileRow[] frozen, Func<IReadOnlyList<TileWorldIssue>> check)
+    /// <summary>Compares what the issues or the exception of the shipping check expose with the rows of one world.</summary>
+    internal static void AssertLive(TileRow[] frozen, Func<IReadOnlyList<TileWorldIssue>> check)
     {
         IReadOnlyList<TileWorldIssue> issues;
         try
@@ -103,20 +113,22 @@ internal static class TileClearanceRuleRows
         Assert.Equal(1u, frozen[0].Id);
         int[] starts = [.. Enumerable.Range(0, frozen.Length).Where(i => frozen[i].Id == 2), frozen.Length];
         Assert.Equal(frozen[0].Bits, (ulong)starts.Length - 1);
-        return [.. starts.Zip(starts.Skip(1), (from, to) => Read(frozen[from..to].ToDictionary(row => row.Id)))];
+        return [.. starts.Zip(starts.Skip(1), (from, to) => Read(frozen[from..to]))];
     }
 
-    private static Finding Read(Dictionary<uint, TileRow> fields)
+    private static Finding Read(TileRow[] fields)
     {
-        return (int)fields[2].Bits switch
+        return (int)Field(2).Bits switch
         {
             ClearanceRulesOracle.RuleKind => new(TileWorldClearance.RuleCode),
             ClearanceRulesOracle.MeshKind => new(TileWorldClearance.MeshCode),
             ClearanceRulesOracle.OverlapKind => new(TileWorldClearance.OverlapCode, new(Whole(11), Whole(12)), new(Whole(13), Whole(14), Whole(15)),
-                new(fields[3].Text!, (long)fields[16].Bits, (long)fields[17].Bits, BitConverter.UInt32BitsToSingle((uint)fields[18].Bits))),
-            _ => throw new InvalidOperationException($"Unknown issue kind {fields[2].Bits}."),
+                new(Field(3).Text!, (long)Field(16).Bits, (long)Field(17).Bits, BitConverter.UInt32BitsToSingle((uint)Field(18).Bits))),
+            _ => throw new InvalidOperationException($"Unknown issue kind {Field(2).Bits}."),
         };
 
-        int Whole(uint id) => (int)(uint)fields[id].Bits;
+        TileRow Field(uint id) => fields.Single(row => row.Id == id);
+
+        int Whole(uint id) => (int)(uint)Field(id).Bits;
     }
 }

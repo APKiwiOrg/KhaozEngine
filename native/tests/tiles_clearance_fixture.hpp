@@ -40,6 +40,12 @@ inline worlddata::tiles::clearance_mesh accept(const fp::FpScope& scope, const m
     return taken(std::move(result.mesh));
 }
 
+/// A flat top of two by two metres over the ground. The reach of its last corner widens the bounds alone.
+inline mesh_input slab(float top, float reach = 1.0F) {
+    return {{{-1.0F, top, -1.0F}, {1.0F, top, -1.0F}, {-1.0F, top, 1.0F}, {1.0F, top, 1.0F}, {reach, 0.0F, 0.0F}},
+            {0, 1, 2, 1, 3, 2}};
+}
+
 using point_bits = std::array<std::uint32_t, 3>;
 
 inline point_bits bits(const worlddata::tiles::vec3& point) {

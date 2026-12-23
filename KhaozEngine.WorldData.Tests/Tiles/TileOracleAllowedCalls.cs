@@ -454,6 +454,13 @@ internal static class TileOracleAllowedCalls
         "System.Collections:System.Collections.Generic.Dictionary`2::TryGetValue(System.ValueTuple`2[System.Int64,System.Int64],System.Collections.Generic.List`1[System.Int32]&)->System.Boolean",
     };
 
+    private static readonly HashSet<string> ClearanceCalls = new(StringComparer.Ordinal)
+    {
+        "System.Runtime:System.String::.ctor(System.Char[])->System.Void",
+        "System.Runtime:System.String::op_Equality(System.String,System.String)->System.Boolean",
+        "System.Runtime:System.String::op_Inequality(System.String,System.String)->System.Boolean",
+    };
+
     private static readonly HashSet<string> RegionCalls = new(StringComparer.Ordinal)
     {
         "System.Runtime:System.ReadOnlySpan`1::.ctor(System.Byte[],System.Int32,System.Int32)->System.Void",
@@ -599,5 +606,6 @@ internal static class TileOracleAllowedCalls
         [typeof(ProbeOracle).FullName!] = Plain(ProbeCalls, SharedDtoCalls),
         [typeof(PlanOracle).FullName!] = Plain(PlanCalls, SharedDtoCalls),
         [typeof(ClearanceRulesOracle).FullName!] = Plain(ClearanceRulesCalls, SharedDtoCalls),
+        [typeof(ClearanceOracle).FullName!] = Plain(ClearanceCalls, SharedDtoCalls),
     };
 }

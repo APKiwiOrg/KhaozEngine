@@ -76,6 +76,9 @@ struct clearance_result {
     std::optional<clearance_failure> failure;
 };
 
+/// Whether solids can have the cell size of the settings. The managed settings hold no other size.
+[[nodiscard]] bool has_solid_cells(const clearance_plan& plan) noexcept;
+
 /// Checks every rule of a plan against one input for each of its resources, in their order. Another number of inputs,
 /// or settings whose cell size no solid accepts, is a std::logic_error. The geometry is read during the call only, and
 /// the plan has to outlive every read of the result, which names its rules, pieces and objects by their places in it.

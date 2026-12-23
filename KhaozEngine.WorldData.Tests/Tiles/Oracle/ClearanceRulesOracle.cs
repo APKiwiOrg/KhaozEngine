@@ -10,7 +10,7 @@ namespace KhaozEngine.Tests.WorldData.Tiles.Oracle;
 internal static class ClearanceRulesOracle
 {
     internal const uint First = 22400;
-    internal const int CheckOperation = 8, SortOperation = 9;
+    internal const int CheckOperation = 8, SortOperation = 9, ReportOperation = 10;
     internal const int Loaded = 0, Blank = 1, Missing = 2, NullSuccess = 3, ArgumentFailure = 4, RefusedGeometry = 5, TooManyCells = 6;
     internal const int RuleKind = 1, MeshKind = 2, OverlapKind = 3;
     private const float BucketMetres = 16f;
@@ -20,9 +20,9 @@ internal static class ClearanceRulesOracle
     /// <summary>What the source gives for one reference. Only a loaded one has geometry, which nothing has checked yet.</summary>
     internal readonly record struct Source(string Reference, int Outcome, Vector3[] Points, int[] Indices);
 
-    /// <summary>The plan holds the ids, meshes and tags of the archetypes and objects of the world.</summary>
+    /// <summary>The plan holds the ids, meshes and tags of the archetypes and objects of the world. A report adds the rows of ClearanceOracle.</summary>
     internal readonly record struct Scene(PlacementOracle.Scene World, PlanOracle.Scene Plan, float CellSize, string[] Names,
-        float[] Tolerances, Source[] Sources);
+        float[] Tolerances, Source[] Sources, bool Report);
 
     private readonly record struct Listed(Key Region, int Slot, PlacementOracle.Placed Object);
 
@@ -68,14 +68,15 @@ internal static class ClearanceRulesOracle
     internal static Scene[] Scenes(in TileCommand input)
     {
         int at = 0;
-        if (Next(input, ref at) != CheckOperation) throw new InvalidOperationException();
+        int operation = Next(input, ref at);
+        if (operation is not CheckOperation and not ReportOperation) throw new InvalidOperationException();
         var scenes = new Scene[Next(input, ref at)];
-        for (int i = 0; i < scenes.Length; i++) scenes[i] = ReadScene(input, ref at);
+        for (int i = 0; i < scenes.Length; i++) scenes[i] = ReadScene(input, ref at, operation == ReportOperation);
         if (at * sizeof(uint) != input.Payload.Length) throw new InvalidOperationException();
         return scenes;
     }
 
-    private static Scene ReadScene(in TileCommand input, ref int at)
+    private static Scene ReadScene(in TileCommand input, ref int at, bool report)
     {
         PlacementOracle.Scene world = PlacementOracle.ReadScene(input, ref at);
         float cellSize = Real(input, ref at);
@@ -111,7 +112,7 @@ internal static class ClearanceRulesOracle
             for (int index = 0; index < indices.Length; index++) indices[index] = Next(input, ref at);
             sources[i] = new(reference, outcome, points, indices);
         }
-        return new(world, new(waiver, rules, kinds, regions), cellSize, names, tolerances, sources);
+        return new(world, new(waiver, rules, kinds, regions), cellSize, names, tolerances, sources, report);
     }
 
     /// <summary>The issues of one scene, or its failure with the object that Check was placing.</summary>
@@ -155,8 +156,8 @@ internal static class ClearanceRulesOracle
         {
             bool subjectsExist = PlanOracle.AnyKind(plan.Kinds, rules[i].Subjects);
             bool obstaclesExist = PlanOracle.AnyKind(plan.Kinds, rules[i].Obstacles);
-            if (!subjectsExist) issues += AddRuleIssue(rows, scene.Names[i], false);
-            if (!obstaclesExist) issues += AddRuleIssue(rows, scene.Names[i], true);
+            if (!subjectsExist) issues += AddRuleIssue(rows, scene, i, false);
+            if (!obstaclesExist) issues += AddRuleIssue(rows, scene, i, true);
             bool kept = subjectsExist && obstaclesExist;
             subjects[i] = Side(placed, pieces, kept, rules[i].Subjects, needsSamples);
             obstacles[i] = Side(placed, pieces, kept, rules[i].Obstacles, needsSolid);
@@ -167,7 +168,9 @@ internal static class ClearanceRulesOracle
         for (int i = 0; i < order.Length; i++)
         {
             prepared[order[i]] = Prepare(scene, pieces[order[i]], needsSamples[order[i]], needsSolid[order[i]], rows);
-            if (!prepared[order[i]].Ready) issues++;
+            if (prepared[order[i]].Ready) continue;
+            issues++;
+            if (scene.Report) ClearanceOracle.AddResource(rows, pieces, order, i);
         }
 
         var stage = new Stage(scene, objects, placed, pieces, prepared, new Pose[objects.Length]);
@@ -193,7 +196,7 @@ internal static class ClearanceRulesOracle
 
     private static Prepared Prepare(Scene scene, PlanOracle.Kind piece, bool needsSamples, bool needsSolid, List<TileRow> rows)
     {
-        if (string.IsNullOrWhiteSpace(piece.MeshRef)) return Failed(rows, piece, Blank, null, default);
+        if (string.IsNullOrWhiteSpace(piece.MeshRef)) return Failed(rows, scene.Report ? piece : piece with { MeshRef = null }, Blank, null, default);
         int at = 0;
         while (scene.Sources[at].Reference != piece.MeshRef) at++;
         Source source = scene.Sources[at];
@@ -215,7 +218,7 @@ internal static class ClearanceRulesOracle
     {
         rows.Add(new(2, TileFieldType.U8, MeshKind));
         rows.Add(TileRow.String(5, TileFieldType.RawUtf16LE, piece.Id));
-        rows.Add(TileRow.String(6, TileFieldType.RawUtf16LE, reason == Blank ? null : piece.MeshRef));
+        rows.Add(TileRow.String(6, TileFieldType.RawUtf16LE, piece.MeshRef));
         rows.Add(new(7, TileFieldType.U8, (ulong)reason));
         rows.Add(new(8, TileFieldType.I64, (ulong)cells.GetValueOrDefault(), Present: cells.HasValue));
         rows.Add(TileRow.String(9, TileFieldType.Utf8, refused.Parameter));
@@ -303,6 +306,7 @@ internal static class ClearanceRulesOracle
         rows.Add(new(16, TileFieldType.I64, (ulong)(long)s.Id));
         rows.Add(new(17, TileFieldType.I64, (ulong)(long)o.Id));
         rows.Add(TileRow.Float(18, hit.GetValueOrDefault().Depth));
+        if (stage.Scene.Report) ClearanceOracle.AddObjects(rows, s, o);
         return 1;
     }
 
@@ -372,11 +376,12 @@ internal static class ClearanceRulesOracle
 
     private static long Bucket(float metres) => (long)Math.Clamp(Math.Floor(metres / (double)BucketMetres), -MaxIndex, MaxIndex);
 
-    private static int AddRuleIssue(List<TileRow> rows, string rule, bool obstacles)
+    private static int AddRuleIssue(List<TileRow> rows, Scene scene, int rule, bool obstacles)
     {
         rows.Add(new(2, TileFieldType.U8, RuleKind));
-        rows.Add(TileRow.String(3, TileFieldType.RawUtf16LE, rule));
+        rows.Add(TileRow.String(3, TileFieldType.RawUtf16LE, scene.Names[rule]));
         rows.Add(new(4, TileFieldType.Bool, obstacles ? 1u : 0u));
+        if (scene.Report) ClearanceOracle.AddTags(rows, obstacles ? scene.Plan.Rules![rule].Obstacles : scene.Plan.Rules![rule].Subjects);
         return 1;
     }
 

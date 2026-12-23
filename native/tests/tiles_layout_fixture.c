@@ -433,6 +433,90 @@ CHECK_OFFSET(khaoz_tiles_clearance_input_counts, rows_written, 0);
 CHECK_OFFSET(khaoz_tiles_clearance_input_counts, rows_required, 4);
 CHECK_OFFSET(khaoz_tiles_clearance_input_counts, text_written, 8);
 CHECK_OFFSET(khaoz_tiles_clearance_input_counts, text_required, 12);
+_Static_assert(KHAOZ_TILES_ACQUISITION_LOADED == 0 && KHAOZ_TILES_ACQUISITION_MISSING == 1 &&
+                   KHAOZ_TILES_ACQUISITION_NULL_SUCCESS == 2 && KHAOZ_TILES_ACQUISITION_ARGUMENT_FAILURE == 3,
+               "acquisition");
+_Static_assert(KHAOZ_TILES_CLEARANCE_RULE_ISSUE == 1 && KHAOZ_TILES_CLEARANCE_MESH_ISSUE == 2 &&
+                   KHAOZ_TILES_CLEARANCE_OVERLAP_ISSUE == 3,
+               "clearance issue code");
+_Static_assert(KHAOZ_TILES_CLEARANCE_SUBJECT == 0 && KHAOZ_TILES_CLEARANCE_OBSTACLE == 1, "clearance side");
+_Static_assert(KHAOZ_TILES_CLEARANCE_MESH_NONE == 0 && KHAOZ_TILES_CLEARANCE_MESH_BLANK_REFERENCE == 1 &&
+                   KHAOZ_TILES_CLEARANCE_MESH_MISSING == 2 && KHAOZ_TILES_CLEARANCE_MESH_NULL_SUCCESS == 3 &&
+                   KHAOZ_TILES_CLEARANCE_MESH_ARGUMENT_FAILURE == 4 &&
+                   KHAOZ_TILES_CLEARANCE_MESH_PARTIAL_TRIANGLE == 5 && KHAOZ_TILES_CLEARANCE_MESH_NO_TRIANGLES == 6 &&
+                   KHAOZ_TILES_CLEARANCE_MESH_POSITION_NOT_FINITE == 7 &&
+                   KHAOZ_TILES_CLEARANCE_MESH_INDEX_OUT_OF_RANGE == 8 && KHAOZ_TILES_CLEARANCE_MESH_TOO_MANY_CELLS == 9,
+               "clearance mesh failure");
+_Static_assert(KHAOZ_TILES_CLEARANCE_HAS_PLACE == 1 && KHAOZ_TILES_CLEARANCE_HAS_RESOURCE == 2 &&
+                   KHAOZ_TILES_CLEARANCE_HAS_ELEMENT == 4 && KHAOZ_TILES_CLEARANCE_HAS_CELLS == 8,
+               "clearance issue presence");
+_Static_assert(KHAOZ_TILES_CLEARANCE_FATAL_NONE == 0 && KHAOZ_TILES_CLEARANCE_FATAL_PLACEMENT == 1 &&
+                   KHAOZ_TILES_CLEARANCE_FATAL_SINGULAR_OBSTACLE == 2 &&
+                   KHAOZ_TILES_CLEARANCE_FATAL_TOO_MANY_SAMPLES == 3,
+               "clearance fatal");
+CHECK_LAYOUT(khaoz_tiles_clearance_mesh_desc, 40, 8);
+CHECK_OFFSET(khaoz_tiles_clearance_mesh_desc, byte_size, 0);
+CHECK_OFFSET(khaoz_tiles_clearance_mesh_desc, abi_version, 4);
+CHECK_OFFSET(khaoz_tiles_clearance_mesh_desc, positions, 8);
+CHECK_OFFSET(khaoz_tiles_clearance_mesh_desc, indices, 16);
+CHECK_OFFSET(khaoz_tiles_clearance_mesh_desc, position_count, 24);
+CHECK_OFFSET(khaoz_tiles_clearance_mesh_desc, index_count, 28);
+CHECK_OFFSET(khaoz_tiles_clearance_mesh_desc, ordinal, 32);
+CHECK_OFFSET(khaoz_tiles_clearance_mesh_desc, outcome, 36);
+CHECK_OFFSET(khaoz_tiles_clearance_mesh_desc, reserved, 37);
+CHECK_LAYOUT(khaoz_tiles_clearance_math, 12, 4);
+CHECK_OFFSET(khaoz_tiles_clearance_math, byte_size, 0);
+CHECK_OFFSET(khaoz_tiles_clearance_math, abi_version, 4);
+CHECK_OFFSET(khaoz_tiles_clearance_math, fused_steps, 8);
+CHECK_OFFSET(khaoz_tiles_clearance_math, sse_inverse, 9);
+CHECK_OFFSET(khaoz_tiles_clearance_math, reserved, 10);
+CHECK_LAYOUT(khaoz_tiles_clearance_object, 32, 8);
+CHECK_OFFSET(khaoz_tiles_clearance_object, id, 0);
+CHECK_OFFSET(khaoz_tiles_clearance_object, tile, 8);
+CHECK_OFFSET(khaoz_tiles_clearance_object, archetype, 20);
+CHECK_LAYOUT(khaoz_tiles_clearance_issue, 144, 8);
+CHECK_OFFSET(khaoz_tiles_clearance_issue, code, 0);
+CHECK_OFFSET(khaoz_tiles_clearance_issue, side, 1);
+CHECK_OFFSET(khaoz_tiles_clearance_issue, mesh_failure, 2);
+CHECK_OFFSET(khaoz_tiles_clearance_issue, presence, 3);
+CHECK_OFFSET(khaoz_tiles_clearance_issue, tag_offset, 4);
+CHECK_OFFSET(khaoz_tiles_clearance_issue, tag_count, 8);
+CHECK_OFFSET(khaoz_tiles_clearance_issue, resource, 12);
+CHECK_OFFSET(khaoz_tiles_clearance_issue, element, 16);
+CHECK_OFFSET(khaoz_tiles_clearance_issue, depth, 20);
+CHECK_OFFSET(khaoz_tiles_clearance_issue, requested_cells, 24);
+CHECK_OFFSET(khaoz_tiles_clearance_issue, rule, 32);
+CHECK_OFFSET(khaoz_tiles_clearance_issue, piece, 44);
+CHECK_OFFSET(khaoz_tiles_clearance_issue, mesh_ref, 56);
+CHECK_OFFSET(khaoz_tiles_clearance_issue, region, 68);
+CHECK_OFFSET(khaoz_tiles_clearance_issue, reserved, 76);
+CHECK_OFFSET(khaoz_tiles_clearance_issue, subject, 80);
+CHECK_OFFSET(khaoz_tiles_clearance_issue, obstacle, 112);
+CHECK_LAYOUT(khaoz_tiles_clearance_failure, 56, 8);
+CHECK_OFFSET(khaoz_tiles_clearance_failure, object_id, 0);
+CHECK_OFFSET(khaoz_tiles_clearance_failure, region, 8);
+CHECK_OFFSET(khaoz_tiles_clearance_failure, slot, 16);
+CHECK_OFFSET(khaoz_tiles_clearance_failure, plane, 20);
+CHECK_OFFSET(khaoz_tiles_clearance_failure, resource, 24);
+CHECK_OFFSET(khaoz_tiles_clearance_failure, kind, 28);
+CHECK_OFFSET(khaoz_tiles_clearance_failure, reserved, 29);
+CHECK_OFFSET(khaoz_tiles_clearance_failure, outcome, 32);
+CHECK_LAYOUT(khaoz_tiles_clearance_issue_buffers, 40, 8);
+CHECK_OFFSET(khaoz_tiles_clearance_issue_buffers, rows, 0);
+CHECK_OFFSET(khaoz_tiles_clearance_issue_buffers, tags, 8);
+CHECK_OFFSET(khaoz_tiles_clearance_issue_buffers, text, 16);
+CHECK_OFFSET(khaoz_tiles_clearance_issue_buffers, row_capacity, 24);
+CHECK_OFFSET(khaoz_tiles_clearance_issue_buffers, tag_capacity, 28);
+CHECK_OFFSET(khaoz_tiles_clearance_issue_buffers, text_capacity, 32);
+CHECK_OFFSET(khaoz_tiles_clearance_issue_buffers, reserved, 36);
+CHECK_LAYOUT(khaoz_tiles_clearance_issue_counts, 80, 8);
+CHECK_OFFSET(khaoz_tiles_clearance_issue_counts, rows_written, 0);
+CHECK_OFFSET(khaoz_tiles_clearance_issue_counts, rows_required, 4);
+CHECK_OFFSET(khaoz_tiles_clearance_issue_counts, tags_written, 8);
+CHECK_OFFSET(khaoz_tiles_clearance_issue_counts, tags_required, 12);
+CHECK_OFFSET(khaoz_tiles_clearance_issue_counts, text_written, 16);
+CHECK_OFFSET(khaoz_tiles_clearance_issue_counts, text_required, 20);
+CHECK_OFFSET(khaoz_tiles_clearance_issue_counts, failure, 24);
 CHECK_LAYOUT(khaoz_tiles_cell_request, 24, 4);
 CHECK_OFFSET(khaoz_tiles_cell_request, byte_size, 0);
 CHECK_OFFSET(khaoz_tiles_cell_request, abi_version, 4);

@@ -5,15 +5,15 @@ using static KhaozEngine.Tests.WorldData.Tiles.Oracle.LatticeOracle;
 
 namespace KhaozEngine.Tests.WorldData.Tiles.Oracle;
 
-/// <summary>The payloads of the clearance rule steps.</summary>
+/// <summary>The payloads of the clearance rule steps, and the words that the report steps share with them.</summary>
 internal static class ClearanceRulesCases
 {
     /// <summary>Ids from 0 for @ to 26 for Z. The last 24 of them that .NET sorts go to its heap, at the depth limit of its partitions.</summary>
     private const string Deep = "@ZBXDYFXHZJZLXNYPXRZTZVCEGIKMOQSUWXYXZZXYXZZXYXA";
 
-    private readonly record struct Piece(char Key, string Id, string? Mesh, string[] Tags, float Yaw = 0f, int SizeX = 1, int SizeZ = 1);
+    internal readonly record struct Piece(char Key, string Id, string? Mesh, string[] Tags, float Yaw = 0f, int SizeX = 1, int SizeZ = 1);
 
-    private readonly record struct Thing(uint[] Placed, string[]? Tags);
+    internal readonly record struct Thing(uint[] Placed, string[]? Tags);
 
     internal static TileCommand[] All() =>
     [
@@ -188,30 +188,30 @@ internal static class ClearanceRulesCases
         ],
         [Put(1, 's', 0, 0), Put(2, 'o', 0, 0), Put(3, 't', 0, 0, plane: plane)]);
 
-    private static Piece Of(string id, string mesh, params string[] tags) => new(id[0], id, mesh, tags);
+    internal static Piece Of(string id, string mesh, params string[] tags) => new(id[0], id, mesh, tags);
 
-    private static Thing Put(int id, char key, int x, int z, int rotation = 0, int plane = 0) =>
+    internal static Thing Put(int id, char key, int x, int z, int rotation = 0, int plane = 0) =>
         new(PlacementOracle.Put(id, key, x, z, rotation, plane), null);
 
-    private static uint[] Rule(string name, string[] subjects, string[] obstacles, float tolerance = 0f) =>
+    internal static uint[] Rule(string name, string[] subjects, string[] obstacles, float tolerance = 0f) =>
         Join(PlanOracle.Text(name), PlanOracle.Tags(subjects), PlanOracle.Tags(obstacles), [Bits(tolerance)]);
 
-    private static uint[] Mesh(string reference, uint[] shape) => Join(Refused(reference, ClearanceRulesOracle.Loaded), shape);
+    internal static uint[] Mesh(string reference, uint[] shape) => Join(Refused(reference, ClearanceRulesOracle.Loaded), shape);
 
-    private static uint[] Refused(string reference, int outcome) => Join(PlanOracle.Text(reference), [Word(outcome)]);
+    internal static uint[] Refused(string reference, int outcome) => Join(PlanOracle.Text(reference), [Word(outcome)]);
 
-    private static uint[] Dots(params uint[][] dots) => SolidOracle.Dots(new uint[0][], dots);
+    internal static uint[] Dots(params uint[][] dots) => SolidOracle.Dots(new uint[0][], dots);
 
-    private static uint[] Dot(float x, float y, float z) => Dots(At(x, y, z));
+    internal static uint[] Dot(float x, float y, float z) => Dots(At(x, y, z));
 
     /// <summary>A flat top over the lowest height, twice as wide and deep as these.</summary>
     private static uint[] Slab(float halfX, float halfZ, float lowest, float top) => Shape(
         [At(-halfX, top, -halfZ), At(halfX, top, -halfZ), At(-halfX, top, halfZ), At(halfX, top, halfZ), At(0f, lowest, 0f)],
         Faces(Face(0, 1, 2), Face(1, 3, 2)));
 
-    private static uint[] Slab(float half, float lowest, float top) => Slab(half, half, lowest, top);
+    internal static uint[] Slab(float half, float lowest, float top) => Slab(half, half, lowest, top);
 
-    private static uint[] World(uint[] document, float cellSize, string? waiver, Piece[] pieces, uint[][] rules, uint[][] sources,
+    internal static uint[] World(uint[] document, float cellSize, string? waiver, Piece[] pieces, uint[][] rules, uint[][] sources,
         params Thing[][] regions)
     {
         var archetypes = new PlacementOracle.Archetype[pieces.Length];
@@ -253,6 +253,6 @@ internal static class ClearanceRulesCases
 
     private static TileCommand Case(uint step, params uint[][] worlds) => Command(step, ClearanceRulesOracle.CheckOperation, worlds);
 
-    private static TileCommand Command(uint step, int operation, params uint[][] blocks) =>
+    internal static TileCommand Command(uint step, int operation, params uint[][] blocks) =>
         TileOracleInput.Clearance(step, Payload((uint)operation, blocks, new uint[0]));
 }

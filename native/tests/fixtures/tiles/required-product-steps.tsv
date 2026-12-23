@@ -256,3 +256,13 @@ opcode	segment	step	operation	case	pair	phase
 23	22400	22411	check-clearance	a-dot-s1-over-a-slab-o2-and-a-dot-t3-on-plane-1-of-2-under-a-rule-t-over-u-without-a-u-held-then-with-t3-on-plane-2	lone-plane	after
 23	22400	22412	check-clearance	a-dot-s1-over-a-slab-o2-and-a-dot-t3-on-plane-2-of-2-under-a-rule-t-over-u-without-a-u	lone-mesh	before
 23	22400	22413	check-clearance	a-dot-s1-over-a-slab-o2-and-a-dot-t3-on-plane-2-of-2-under-a-rule-t-over-u-without-a-u-held-then-with-the-mesh-of-t3-missing	lone-mesh	after
+23	22500	22500	report-clearance	subjects-a1-with-a-missing-mesh-and-b2-with-a-null-one-and-c3-with-an-argument-failure-and-a-dot-d4-over-a-slab-o5	-	control
+23	22500	22501	report-clearance	subjects-a1-with-4-indices-and-b2-with-none-and-c3-with-an-infinite-z-in-position-1-and-a-nan-y-in-position-2-and-d4-with-index-3-and-minus-1-of-3-positions-at-places-4-and-5-and-an-obstacle-o5-with-points-0-and-4194304.5-metres-along-x	-	control
+23	22500	22502	report-clearance	a-rule-u-00e9-u-d83d-u-de00-of-y-and-u-d800-over-o-then-a-rule-u-dc00-of-z-over-q-and-u-3042-and-p-beside-an-obstacle-o1-without-a-mesh-source	-	control
+23	22500	22503	report-clearance	subjects-a-to-g-with-the-ids-empty-and-u-d800-and-u-e000-and-d-and-e-and-f-and-u-00e9-and-the-meshes-k-missing-and-K-null-and-k-space-with-an-argument-failure-and-null-and-empty-and-space-u-3000-and-u-dc00-missing-beside-an-obstacle-kind-o-without-an-object	-	control
+23	22500	22504	report-clearance	a-dot-minus-3-of-the-key-u-00e9-at-tile-64-minus-1-on-plane-1-inside-a-4x4-tower-7-of-the-key-u-3042-10-metres-high-at-tile-63-minus-2-on-plane-0-both-listed-in-region-0-0	-	control
+23	22500	22505	report-clearance	a-dot-s1-on-plane-2-of-2-with-a-missing-mesh-over-a-slab-o2-then-dots-s1-at-tile-0-0-and-s3-at-tile-0-1-and-a-slab-o2-at-tile-65-0-with-s3-and-o2-listed-in-region-1-0-whose-height-layer-has-one-corner	-	control
+23	22500	22506	report-clearance	a-dot-s1-over-a-slab-o2	removed-mesh	before
+23	22500	22507	report-clearance	a-dot-s1-over-a-slab-o2-held-then-with-the-mesh-of-s1-missing	removed-mesh	after
+23	22500	22508	report-clearance	a-dot-s1-on-plane-2-of-2-over-a-slab-o2	restored-plane	before
+23	22500	22509	report-clearance	a-dot-s1-on-plane-2-of-2-over-a-slab-o2-held-then-with-s1-on-plane-0	restored-plane	after

@@ -82,6 +82,7 @@ TILE_LANDED = (
     (22200, 22207),
     (22300, 22310),
     (22400, 22413),
+    (22500, 22509),
 )
 TILE_COMPANIONS = {
     "managed": {
@@ -173,6 +174,8 @@ TILE_COMPANIONS = {
         "liveWater": "TileWaterParityTests.BodiesFollowTheLiveCollectionAcrossSeamsAndPlanes",
         "planFirstUse": "TilePlanParityTests.PlanRetainsFirstUseAcrossCatalogReplacement",
         "liveSchedules": "TilePlanParityTests.SchedulesFollowTheLoadsOfTheLiveCheck",
+        "ownedClearance": "TileClearanceParityTests.ResultOutlivesItsPlanAndOwnsEveryIdentifier",
+        "farTurns": "TileClearanceParityTests.GenericTurnsFarFromTheOriginMatchTheLiveCheck",
     },
     "native": {
         "scope": "TilesPatch",
@@ -205,6 +208,7 @@ TILE_COMPANIONS = {
         "probe": "TilesProbe",
         "plan": "TilesPlan",
         "clearanceRules": "TilesClearanceRules",
+        "clearance": "TilesClearance",
     },
 }
 TILE_REPLAY_INPUTS = ("nativeInput", "liveCanonical", "liveInput")

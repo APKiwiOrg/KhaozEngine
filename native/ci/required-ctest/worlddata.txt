@@ -53,4 +53,5 @@ worlddata.TilesSolid
 worlddata.TilesProbe
 worlddata.TilesPlan
 worlddata.TilesClearanceRules
+worlddata.TilesClearance
 worlddata.TilesTrace

@@ -1239,7 +1239,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       KE_GPU_TESTS: '1'
       KE_VULKAN_DEVICE: llvmpipe

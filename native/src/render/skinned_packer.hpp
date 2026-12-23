@@ -68,6 +68,7 @@ class packed_skins {
     std::vector<skin_header_slot> headers;
     std::vector<khaoz_render_bone_matrix> bones;
     std::vector<uint32_t> lights; // Packet indices of the point lights that see each caster.
+    uint32_t live_count{};        // Rows whose mesh is live, kept or not.
     uint32_t drawn_count{};
     uint32_t culled_count{};
 

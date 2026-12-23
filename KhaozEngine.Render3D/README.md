@@ -119,6 +119,9 @@ A texture unloaded ahead of its dependent meshes stays resident until those mesh
 `LoadSkinnedMesh` and both `CreateSkinnedMeshView` overloads mirror a skinned mesh with its maps, and its
 views share its vertices and material as they do in the managed renderer. A load that native refuses
 leaves nothing behind, so it can be tried again.
+Native prepares a frame with skinned draws, down to their poses and which of them the camera and each shadow
+map see. It draws none of them yet. Recording such a frame raises `FeatureUnported` for `Skinning` before
+anything is recorded, and the next frame without a live skin draws.
 
 Textures with other mip policies, props, splat and tile ground, and progressive
 uploads still load through their existing paths.

@@ -1037,6 +1037,7 @@ The near plane of a cascade hides nothing, because casters in front of it are cl
 light is eligible while its atlas exists, and dynamic ones, nearest first, while the frame's budget lasts. The
 kept skins take consecutive 256-byte header slots (image kind 36) and a compact copy of their bones. The
 prepare results count the live skins the camera sees and those it culls. Shadow-only skins are in neither count.
+Nothing draws a skin yet, so record refuses a frame with a live one as Skinning (34), whatever its row holds.
 
 Environment settings (kind 6) carry the sky anchors, colors and up to eight directional discs.
 For `BACKGROUND_SKY`, set `ENVIRONMENT_SKY`. For `BACKGROUND_ATMOSPHERE`, set both

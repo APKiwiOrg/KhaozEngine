@@ -178,6 +178,9 @@ constexpr std::array frame_feature_rules{
                        .producer = "post.palette",
                        .available_for = has_post_flags<KHAOZ_RENDER_POST_QUANTIZE | KHAOZ_RENDER_POST_DITHER>},
     frame_feature_rule{
+        .feature = KHAOZ_RENDER_FEATURE_SKINNING,
+        .implied_by = [](const prepared_frame& frame) noexcept { return frame.images.skins.live_count != 0; }},
+    frame_feature_rule{
         .feature = KHAOZ_RENDER_FEATURE_MATERIAL_MAPS,
         .producer = "model.rigid material bindings",
         .available_for = [](const prepared_frame& frame) noexcept { return !frame.images.rigid.materials.empty(); }},

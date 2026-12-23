@@ -220,4 +220,29 @@ TEST_SUITE("RenderSkinnedPacker") {
             CHECK(packed.bones[skin.first_bone].matrix[0] == static_cast<float>((2 * kept + 1) * mesh_bones));
         }
     }
+
+    TEST_CASE("AFrameWithALiveSkinIsRefusedWhateverItsRowHoldsAndAStaleOneIsNot") {
+        struct refusal_case {
+            uint64_t mesh;
+            uint32_t flags;
+            uint32_t feature;
+        };
+        constexpr std::array cases{
+            refusal_case{live_mesh, casts, KHAOZ_RENDER_FEATURE_SKINNING},
+            refusal_case{live_mesh, KHAOZ_RENDER_RIGID_MAIN_PASS_CULLED, KHAOZ_RENDER_FEATURE_SKINNING},
+            refusal_case{live_mesh, KHAOZ_RENDER_RIGID_SHADOW_ONLY, KHAOZ_RENDER_FEATURE_SKINNING},
+            refusal_case{live_mesh + 1, casts, 0},
+        };
+        for (const auto& row : cases) {
+            CAPTURE(row.mesh);
+            CAPTURE(row.flags);
+            skin_stage stage;
+            stage.add({}, row.flags).mesh_key = row.mesh;
+            stage.packet.skins = std::as_bytes(std::span{stage.rows});
+            stage.packet.bone_palette = std::as_bytes(std::span{stage.bones});
+            prepared_frame prepared;
+            stage.packet.pack(prepared, KHAOZ_GPU_BACKEND_VULKAN, {}, {}, nullptr, stage.scene);
+            CHECK(prepared.first_unported_feature() == row.feature);
+        }
+    }
 }

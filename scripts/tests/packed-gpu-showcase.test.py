@@ -157,9 +157,10 @@ class ShowcaseEvidenceTests(unittest.TestCase):
             startup=self.startup, windowsVulkan=self.images, playerPath=r"C:\player\KhaozEngine.Showcase.exe")
         path = self.root / "showcase.json"
 
-        def check(changed, host="silk"):
+        def check(changed, host="silk", rid="win-x64"):
             path.write_text(json.dumps(changed))
-            check_receipt(path, player, player_hash, host=host, hosted=True, images=self.images, launch="abc")
+            with patch.object(checker, "host_rid", return_value=rid):
+                check_receipt(path, player, player_hash, host=host, hosted=True, images=self.images, launch="abc")
 
         return report, check
 
@@ -184,17 +185,23 @@ class ShowcaseEvidenceTests(unittest.TestCase):
             used.append(native.read_bytes().decode())
             return rgba
 
-        def check_on(rid):
-            with patch.object(checker, "host_rid", return_value=rid), patch.object(checker, "decode_jpeg", decode):
-                check(report)
+        def refusal(rid):
+            with self.assertRaises(CellRefusal) as error:
+                check(report, rid=rid)
+            return error.exception.reason
 
-        for rid in ("win-x64", "osx-arm64", "linux-x64"):
-            check_on(rid)
-        self.assertEqual(["khaoz_native.dll", "osx-arm64 library", "linux-x64 library"], used)
-        for case, rid in (("no build for this machine", "osx-x64"), ("not in the package", "linux-arm64")):
-            with self.subTest(case=case), self.assertRaises(CellRefusal) as error:
-                check_on(rid)
-            self.assertEqual("CAPTURE_DECODER", error.exception.reason)
+        with patch.object(checker, "decode_jpeg", decode):
+            for rid in ("win-x64", "osx-arm64", "linux-x64"):
+                check(report, rid=rid)
+            decoded = ["khaoz_native.dll", "osx-arm64 library", "linux-x64 library"]
+            self.assertEqual(decoded, used)
+            for case, rid in (("no build for this machine", "osx-x64"), ("not in the package", "linux-arm64")):
+                with self.subTest(case=case):
+                    self.assertEqual("CAPTURE_DECODER", refusal(rid))
+            with ZipFile(self.root / "player/native.nupkg", "a") as package:
+                package.writestr("added", "after the player was built")
+            self.assertEqual("PACKAGE_HASH", refusal("osx-arm64"))
+            self.assertEqual(decoded, used)
 
     def test_receipt_names_the_expected_window_host_on_that_hosts_route(self):
         report, check = self.distributed()

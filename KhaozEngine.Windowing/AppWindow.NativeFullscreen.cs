@@ -110,10 +110,11 @@ public sealed partial class AppWindow
 
     void LeaveNativeFullscreen(WindowMode mode)
     {
-        if (_windowMode == WindowMode.ExclusiveFullscreen)
+        // SDL's Wayland driver reports the exit with the new size, and every window at its display's origin.
+        if (_windowMode == WindowMode.ExclusiveFullscreen && NativeWindowCanMove)
         {
             var display = CurrentMonitorBounds();
-            _owed.LeaveFullscreen(new(display.W, display.H));
+            _owed.LeaveFullscreen(new(display.W, display.H), new(display.X, display.Y));
         }
         _windowMode = mode;
     }

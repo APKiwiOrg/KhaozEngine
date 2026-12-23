@@ -27,7 +27,7 @@ public sealed partial class AppWindow
             leavesFullscreen ? OwedSource.FullscreenExit : waits ? OwedSource.Return : OwedSource.None, keepsMonitor: !windowed);
         if (!windowed || waits) return;
         // Sent now, these bounds would keep a window at the display's size that the system is about to put back.
-        if (own && _owed.IsLeavingFullscreen(NativeSize)) return;
+        if (own && _owed.IsLeavingFullscreen(NativeSize, NativePosition)) return;
 
         if (!own) RestoreMaximizedNativeWindow();
         if (_windowMode == WindowMode.Windowed && size is { } wantedSize)

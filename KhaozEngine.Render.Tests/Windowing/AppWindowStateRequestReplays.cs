@@ -20,6 +20,7 @@ public sealed partial class AppWindowDisposalTests
     [InlineData("state-exit-first-resized-maximized")]
     [InlineData("state-exit-first-unplaced")]
     [InlineData("state-exit-first-unplaced-maximized")]
+    [InlineData("state-exit-first-display-sized")]
     [InlineData("state-exit-first-system")]
     [InlineData("state-exit-first-system-apply")]
     [InlineData("state-exit-first-system-borderless")]
@@ -123,6 +124,19 @@ public sealed partial class AppWindowDisposalTests
                 window.WindowMode = WindowMode.Windowed;
                 AnswerRequests(id);
                 AssertBounds(resized ? (70, 50, 320, 240) : (70, 50, windowed.Width, windowed.Height), window);
+                break;
+            case "state-exit-first-display-sized":
+                window.Resize(monitors[0].Width, monitors[0].Height);
+                window.MoveTo(10, 40);
+                window.WindowMode = WindowMode.ExclusiveFullscreen;
+                window.WindowMode = WindowMode.Windowed;
+                AnswerRequests(id);
+                AssertBounds((10, 40, monitors[0].Width, monitors[0].Height), window);
+                // Dragged by the player, it keeps the size of the display it left.
+                RestoreCompositorBounds(id, 110, 90, monitors[0].Width, monitors[0].Height);
+                window.ApplyDisplay(window.CurrentDisplay with { WindowMode = WindowMode.BorderlessFullscreen });
+                window.WindowMode = WindowMode.Windowed;
+                AssertBounds((110, 90, monitors[0].Width, monitors[0].Height), window);
                 break;
             case "state-exit-first-system":
             case "state-exit-first-system-apply":
@@ -232,6 +246,16 @@ public sealed partial class AppWindowDisposalTests
                 Minimized(id, true);
                 window.WindowMode = WindowMode.BorderlessFullscreen;
                 ReturnsTo((window.WindowX, window.WindowY, monitors[0].Width, monitors[0].Height), window, id);
+                // SDL gives every Wayland window its display's origin, so a place cannot tell a window of the display's size.
+                window.WindowMode = WindowMode.Windowed;
+                RestoreCompositorBounds(id, monitors[0].X, monitors[0].Y, monitors[0].Width, monitors[0].Height);
+                Fullscreen(id, true);
+                window.ServiceWindow();
+                Fullscreen(id, false);
+                window.ServiceWindow();
+                window.WindowMode = WindowMode.BorderlessFullscreen;
+                window.WindowMode = WindowMode.Windowed;
+                Assert.Equal((monitors[0].Width, monitors[0].Height), (window.WindowWidth, window.WindowHeight));
                 break;
             case "state-minimized-borderless":
                 Minimized(id, true);

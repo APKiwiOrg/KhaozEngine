@@ -24,7 +24,7 @@ internal readonly record struct WaitingRequest(
 /// <summary>The bounds a window has in windowed mode, and everything it was asked for and has not taken yet.</summary>
 internal sealed class OwedPlacement
 {
-    Vector2D<int>? _leftDisplaySize;
+    (Vector2D<int> Size, Vector2D<int> Position)? _leftDisplay;
     bool _applies;
 
     public Vector2D<int> Size { get; set; }
@@ -78,14 +78,15 @@ internal sealed class OwedPlacement
         if (PositionFrom == OwedSource.None) PositionFrom = OwedSource.Window;
     }
 
-    public void LeaveFullscreen(Vector2D<int> displaySize) => _leftDisplaySize = displaySize;
+    public void LeaveFullscreen(Vector2D<int> displaySize, Vector2D<int> displayPosition) =>
+        _leftDisplay = (displaySize, displayPosition);
 
-    // X11 reports the end of fullscreen before the new bounds, so a window as large as the display is not back yet.
-    public bool IsLeavingFullscreen(Vector2D<int> size) => size == _leftDisplaySize;
+    // X11 reports the end of fullscreen before the new bounds, so a window that still covers the display is not back yet.
+    public bool IsLeavingFullscreen(Vector2D<int> size, Vector2D<int> position) => (size, position) == _leftDisplay;
 
     public void ReadWindow(Vector2D<int> size, Vector2D<int> position)
     {
-        if (IsLeavingFullscreen(size)) return;
+        if (IsLeavingFullscreen(size, position)) return;
         if (SizeFrom == OwedSource.Window)
         {
             if (size.X > 0 && size.Y > 0) Size = size;
@@ -104,7 +105,7 @@ internal sealed class OwedPlacement
     {
         // The window can be where a kept bound wants it only until the request that still waits moves it.
         if (Waits || _applies) return;
-        if (!IsLeavingFullscreen(size)) _leftDisplaySize = null;
+        if (!IsLeavingFullscreen(size, position)) _leftDisplay = null;
         if (SizeForExit == size) SizeFrom = OwedSource.None;
         if (PositionForExit == position) PositionFrom = OwedSource.None;
     }

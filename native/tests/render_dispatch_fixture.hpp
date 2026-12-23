@@ -120,7 +120,7 @@ struct dispatch_grid {
     uint32_t width{4};
     uint32_t height{2};
     uint32_t layers{3};
-    uint32_t step{7};
+    uint32_t step{1};
 
     [[nodiscard]] constexpr uint32_t cells() const noexcept { return width * height * layers; }
     [[nodiscard]] constexpr uint32_t value(uint32_t cell) const noexcept { return (cell + 1) * step; }

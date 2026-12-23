@@ -123,6 +123,11 @@ struct dispatch_pipelines {
                                               std::span<const khaoz::render::dynamic_uniform> dynamic = {}) {
         return graphics.ensure(gpu, programs, resources, {id, {}, dynamic}, {.colors = attachments});
     }
+    const khaoz::render::frame_pipeline& draw_added(std::string_view id) {
+        constexpr std::array added{gfx::color_attachment{
+            .format = triangle_target.format, .blend = true, .destination_color = gfx::blend_factor::one}};
+        return graphics.ensure(gpu, programs, resources, {id, {}}, {.colors = added});
+    }
 };
 
 std::vector<uint32_t> read_cells(const gfx::device& gpu, gfx::buffer_handle staging, uint32_t count) {
@@ -137,8 +142,8 @@ std::vector<uint32_t> read_cells(const gfx::device& gpu, gfx::buffer_handle stag
 }
 
 void check_dispatches_inside_a_pass(dispatch_pipelines& pipelines) {
-    constexpr khaoz::render::test::dispatch_grid overdrawn;
-    constexpr khaoz::render::test::dispatch_grid grid{.step = 9};
+    constexpr khaoz::render::test::dispatch_grid earlier{.step = 3};
+    constexpr khaoz::render::test::dispatch_grid grid{.step = 5};
     constexpr auto layers = grid.layers;
     constexpr uint32_t slot_bytes = 256;
     constexpr auto cell_bytes = static_cast<uint32_t>(grid.cells() * sizeof(uint32_t));
@@ -149,7 +154,7 @@ void check_dispatches_inside_a_pass(dispatch_pipelines& pipelines) {
     const auto& gpu = pipelines.gpu;
     const auto seed = pipelines.compute("seed");
     const auto paint = pipelines.compute("paint");
-    const auto& show = pipelines.draw("show");
+    const auto& show = pipelines.draw_added("show");
 
     const auto parameters = gpu.create_buffer(slot_bytes * 2, gfx::buffer_usage::uniform);
     const auto cells = gpu.create_buffer(cell_bytes, gfx::buffer_usage::structured_write);
@@ -166,7 +171,7 @@ void check_dispatches_inside_a_pass(dispatch_pipelines& pipelines) {
                              gfx::resource_binding{cells.borrow().id(), 0, cell_bytes},
                              gfx::resource_binding{map.borrow().id()}};
     const auto seed_set = gpu.create_set(seed.layout(0), std::span{written}.first<2>());
-    const auto overdrawn_set = gpu.create_set(
+    const auto earlier_set = gpu.create_set(
         seed.layout(0), std::array{gfx::resource_binding{parameters.borrow().id(), 0, sizeof(grid)}, written[1]});
     const auto paint_set = gpu.create_set(paint.layout(0), written);
     const auto show_set =
@@ -181,13 +186,13 @@ void check_dispatches_inside_a_pass(dispatch_pipelines& pipelines) {
     const auto commands = gpu.create_commands();
     const gfx::recorder record{gpu.borrow(), commands.borrow()};
     record.begin();
-    record.update_buffer(parameters.borrow(), 0, std::as_bytes(std::span{&overdrawn, 1}));
+    record.update_buffer(parameters.borrow(), 0, std::as_bytes(std::span{&earlier, 1}));
     record.update_buffer(parameters.borrow(), slot_bytes, std::as_bytes(std::span{&grid, 1}));
     record.set_framebuffer(target.borrow());
     record.clear_color(0, {0, 0, 1, 1});
     record.set_scissor(0, {0, 0, grid.width, grid.height * layers});
     show.bind(record, std::array{gfx::graphics_set_binding{0, show_set.borrow()}});
-    for (const auto cells_set : {overdrawn_set.borrow(), seed_set.borrow()}) {
+    for (const auto cells_set : {earlier_set.borrow(), seed_set.borrow()}) {
         record.set_compute_pipeline(seed.pipeline());
         record.set_compute_set(0, cells_set);
         record.dispatch(grid.width, grid.height, layers);
@@ -218,7 +223,7 @@ void check_dispatches_inside_a_pass(dispatch_pipelines& pipelines) {
             CAPTURE(cell);
             CHECK(seeded[cell] == grid.value(cell));
             CHECK(painted[size_t{texel} * 4] == grid.value(cell));
-            CHECK(drawn[size_t{cell} * 4] == grid.value(cell));
+            CHECK(drawn[size_t{cell} * 4] == earlier.value(cell) + grid.value(cell));
         }
     }
     constexpr std::array<uint8_t, 4> cleared{0, 0, 255, 255};

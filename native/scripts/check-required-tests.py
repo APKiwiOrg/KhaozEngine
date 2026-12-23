@@ -324,6 +324,7 @@ P2_DECAL_CASES = {
 WATER_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererWaterTests."
 WATER_REFUSAL_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererWaterRefusalTests."
 WATER_CLIPMAP_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererWaterClipmapTests."
+WATER_COLUMN_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererWaterColumnTests."
 P5_WATER_CASES = {
     WATER_CLASS + f'WaterGoldenMatchesManagedAndGolden(label: "{label}")'
     for label in ("scene3d_water", "scene3d_sky_two_discs", "scene3d_water_grid_focus")
@@ -353,6 +354,13 @@ P5_WATER_CASES = {
 } | {
     WATER_CLIPMAP_CLASS + f'TheSwellOnACoarseRingMatchesManaged(subject: "{subject}")'
     for subject in ("shading", "whitecaps")
+} | {
+    WATER_COLUMN_CLASS + f'ColumnLightMatchesManagedOnEveryRoute(route: "{route}")'
+    for route in ("hdr_bloom", "ldr", "hdr_msaa", "ldr_msaa", "supersampled", "orthographic", "far_origin", "fog",
+                  "temporal", "combined")
+} | {
+    WATER_COLUMN_CLASS + f'TheCopyFollowsOptInsSizesAndSamplesPastAViewThatNeverDraws(unrecorded: "{view}")'
+    for view in ("dropped", "refused")
 } | {
     WATER_REFUSAL_CLASS + f"AnInvalidLookIsRefusedAtThePreparationAndTheNextFrameRecords(renderer: {renderer})"
     for renderer in ("Managed", "Native")
@@ -908,6 +916,14 @@ REQUIRED = {
                                 ("CameraFocused", "gone after a refused record"), ("Clipmap", "gone"))
         ),
         "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ASubmittedRefusalCostsTheClipmapGridsItWrote(extent: 48)",
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f'ARefusedColumnResourceLeavesTheRecordedFrameAndTheRetryDraws(change: "{change}", fault: {fault})'
+            for change, faults in (("first water", (110, 114, 111, 112)), ("opted in", (110, 111)),
+                                   ("replaced targets", (110, 111, 112)))
+            for fault in faults
+        ),
+        "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.TheColumnCopyLivesAsLongAsManagedKeepsIt(extent: 48)",
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
             f"RefusedResizeFallsBackOnBothRenderers(resized: 40, retried: {retried}, fault: {fault})"

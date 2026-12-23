@@ -119,7 +119,7 @@ TEST_SUITE("RenderWater") {
         for (uint32_t part = KHAOZ_RENDER_WATER_OCEAN; part <= KHAOZ_RENDER_WATER_BOUNDED * 2U; part <<= 1U) {
             CAPTURE(part);
             packet.settings.parts = KHAOZ_RENDER_WATER_PLANES | part;
-            CHECK(packet.refused());
+            CHECK(packet.refused() == (part != KHAOZ_RENDER_WATER_COLUMN_LIGHT));
         }
         packet.settings.parts = 0;
         CHECK(packet.refused());

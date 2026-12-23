@@ -47,7 +47,8 @@ void water_column_copy::record(pass_context& context) {
     const auto& targets = context.targets;
     const auto source = targets.attachment(frame_target::color);
     const auto copy = copied_scene_color(context);
-    if (resolves(context)) {
+    const bool resolve = resolves(context);
+    if (resolve) {
         // The water loads every sample again.
         context.commands.resolve_texture(source, copy, gfx::resolve_source_store::preserve);
     } else {
@@ -55,6 +56,9 @@ void water_column_copy::record(pass_context& context) {
         const gfx::texture_copy base_level{key.width, key.height};
         context.commands.copy_texture(source, copy, &base_level);
     }
+    const auto path = resolve ? KHAOZ_RENDER_WATER_COLUMN_MSAA_RESOLVE : KHAOZ_RENDER_WATER_COLUMN_SINGLE_SAMPLE_COPY;
+    const khaoz_render_water_column column{context.frame.images.water.column_planes, static_cast<uint32_t>(path)};
+    context.diagnostics.publish(KHAOZ_RENDER_DIAGNOSTIC_WATER_COLUMN, std::as_bytes(std::span{&column, 1}));
     ++context.result.recorded_pass_count;
 }
 

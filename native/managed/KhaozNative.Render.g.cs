@@ -2425,6 +2425,22 @@ internal enum khaoz_render_diagnostic_kind
     KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_REBUILDS = 21,
     KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_VERTICES = 22,
     KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_INDICES = 23,
+    KHAOZ_RENDER_DIAGNOSTIC_WATER_COLUMN = 24,
+}
+
+internal enum khaoz_render_water_column_path
+{
+    KHAOZ_RENDER_WATER_COLUMN_MSAA_RESOLVE = 1,
+    KHAOZ_RENDER_WATER_COLUMN_SINGLE_SAMPLE_COPY = 2,
+}
+
+internal partial struct khaoz_render_water_column
+{
+    [NativeTypeName("uint32_t")]
+    public uint planes;
+
+    [NativeTypeName("uint32_t")]
+    public uint path;
 }
 
 internal partial struct khaoz_render_atmosphere_counts

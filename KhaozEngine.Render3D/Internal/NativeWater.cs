@@ -76,10 +76,10 @@ internal sealed class NativeWaterCapture
                 _focusAxes.Add(PackFocusAxes(in plane, origin, eye, scene.GridFocusBias));
             }
         }
-        var row = new khaoz_render_water_plane
-        {
-            look = LookNumber(in plane, scene, in environment), focus_axes = focus, clipmap_levels = levels,
-        };
+        uint look = LookNumber(in plane, scene, in environment);
+        // Managed lights the bed under a column plane through its volume record. An empty body lights nothing.
+        if (LightsColumn(_looks[(int)look]) && !(plane.FloorY >= plane.SurfaceY)) Require(KHAOZ_RENDER_WATER_VOLUMES);
+        var row = new khaoz_render_water_plane { look = look, focus_axes = focus, clipmap_levels = levels };
         Write(row.center, new Vector3(plane.CenterX, plane.SurfaceY, plane.CenterZ));
         Write(row.half_extents, new Vector2(plane.HalfExtentX, plane.HalfExtentZ));
         _planes.Add(row);
@@ -110,8 +110,10 @@ internal sealed class NativeWaterCapture
         if (effective.WaveSource == WaterWaveSource.FftOcean) Require(KHAOZ_RENDER_WATER_OCEAN);
         if (effective.WaterColumnLight) Require(KHAOZ_RENDER_WATER_COLUMN_LIGHT);
         if (caustics) Require(KHAOZ_RENDER_WATER_CAUSTICS);
-        if (caustics || effective.UnderwaterSunlight || effective.WaterColumnLight) Require(KHAOZ_RENDER_WATER_VOLUMES);
+        if (caustics || effective.UnderwaterSunlight) Require(KHAOZ_RENDER_WATER_VOLUMES);
     }
+
+    static bool LightsColumn(in khaoz_render_water_look look) => look.column_extinction[3] != 0f;
 
     static khaoz_render_water_settings PackSettings(in FrameView view, PixelPostProcessSettings post)
     {

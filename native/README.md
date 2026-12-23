@@ -1317,14 +1317,17 @@ level counts, the angles and the palette, because their powers, logarithms, sine
 reflected discs with `WATER_DISC_COUNT`, more than ten levels with `WATER_LEVEL_COUNT`, and more planes
 than a 32-bit buffer size can name at their largest grid with `BLOCK_COUNT`.
 
-Water (19) needs at least one plane, and `WATER_PLANES` and `WATER_CLIPMAP` as its only parts. Every look
-must use procedural waves, and a plane whose swell displaces it needs either focus axes or clipmap levels.
-The FFT ocean, optical fields, bathymetry, column light, volume records, caustics and bounded surfaces each
-refuse the frame as Water. Packing subtracts the render origin, skips each plane whose box, grown by the
-reach of its swell, lies outside the unjittered frustum, and writes one 1280-byte slot per queued plane,
-zero for a skipped one. A flat plane becomes a quad and a displaced one a 97 by 97 grid or the rings of a
-clipmap. Quads and focused grids take compact slices of their own vertex buffers, while the slot keeps the
-queue index.
+Water (19) needs at least one plane, and `WATER_PLANES`, `WATER_CLIPMAP` and `WATER_COLUMN_LIGHT` as its
+only parts. Every look must use procedural waves, and a plane whose swell displaces it needs either
+focus axes or clipmap levels. The FFT ocean, optical fields, bathymetry, volume records, caustics and
+bounded surfaces each refuse the frame as Water. A plane that lights the column also dims every lit
+receiver in its body, through a volume record. The producer therefore adds `WATER_VOLUMES` for such a
+plane, which refuses the frame, unless the floor of the body is its surface and the body holds no
+receiver. Packing subtracts the render origin, skips each plane whose box, grown by the reach of its
+swell, lies outside the unjittered frustum, and writes one 1280-byte slot per queued plane, zero for a
+skipped one. A flat plane becomes a quad and a displaced one a 97 by 97 grid or the rings of a clipmap.
+Quads and focused grids take compact slices of their own vertex buffers, while the slot keeps the queue
+index.
 
 A clipmap grid is a square of cells at level 0 and one ring for each further level, with twice the cell
 size and a hole where the finer level lies. Each level centres on the eye, clamped into the plane and
@@ -1354,7 +1357,8 @@ internal size. The copy belongs to the frame targets, is replaced with them, and
 recorded frame that has no such plane. It holds the ground decals, which the opaque copy of a resolving
 frame does not. The column also reads the cascade atlas and the frame block, whose shadow strength is
 zero without a shadow map. Its noise phase is the frame index modulo 64 on a resolving frame and zero on
-any other.
+any other. Recorded diagnostic 24 holds the number of planes that light the column, seen or not, and
+which of the two copies ran. A view without such a plane has none.
 
 New clipmap buffers and the grids in them replace the kept ones only after a successful record. A refused
 record forgets each kept slice it had already written, because the host can still submit its command list.

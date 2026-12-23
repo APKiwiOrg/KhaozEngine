@@ -322,6 +322,9 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_render_temporal_counts.reactive_samples),
                  nameof(khaoz_render_temporal_counts.clipped_samples),
                  nameof(khaoz_render_temporal_counts.reserved)]);
+            CheckNativeLayout<khaoz_render_water_column>(native, ref member,
+                [nameof(khaoz_render_water_column.planes),
+                 nameof(khaoz_render_water_column.path)]);
             CheckNativeLayout<khaoz_render_prepare_results>(native, ref member,
                 [nameof(khaoz_render_prepare_results.packet_digest),
                  nameof(khaoz_render_prepare_results.block_count),

@@ -20,6 +20,7 @@ static_assert(sizeof(khaoz_render_grade_failure) == 12);
 static_assert(sizeof(khaoz_render_ambient_occlusion_failure) == 12);
 static_assert(sizeof(khaoz_render_history_detail_failure) == 12);
 static_assert(sizeof(khaoz_render_temporal_counts) == 24);
+static_assert(sizeof(khaoz_render_water_column) == 8);
 
 struct recorded_diagnostic_reader {
     uint32_t kind;
@@ -98,6 +99,7 @@ inline constexpr std::initializer_list<recorded_diagnostic_reader> recorded_diag
     read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_REBUILDS>,
     read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_VERTICES>,
     read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_INDICES>,
+    read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_WATER_COLUMN>,
     {KHAOZ_RENDER_DIAGNOSTIC_SCENE_RASTER_SAMPLES,
      [](const recorded_frame_diagnostics& diagnostics) noexcept {
          return std::span<const std::byte>{std::as_bytes(std::span{&diagnostics.scene_raster_samples, 1})};

@@ -29,6 +29,7 @@ public sealed partial class AppWindowDisposalTests
     [InlineData("bounds-maximized-late-by-system")]
     [InlineData("bounds-maximized-after-the-answer")]
     [InlineData("bounds-maximized-again")]
+    [InlineData("bounds-maximized-after-a-request")]
     [InlineData("bounds-restored-late")]
     [InlineData("bounds-wayland")]
     [InlineData("bounds-frame-at-once")]
@@ -346,6 +347,38 @@ public sealed partial class AppWindowDisposalTests
                 }
                 window.ServiceWindow();
                 Assert.Equal(HostWindowState.Maximized, window.HostState.State);
+                break;
+            case "bounds-maximized-after-a-request":
+                // The window touches the panel and is in the centre, so nothing here moves it and nothing ever answers the plan.
+                var held = (X: (monitors[0].Width - 400) / 2, Y: 32, Width: 400, Height: monitors[0].Height - 64);
+                foreach (var request in new Action[]
+                {
+                    () => window.MoveTo(held.X, 10),
+                    () => window.Resize(held.Width, held.Height),
+                    () => window.ApplyDisplay(window.CurrentDisplay with { Y = 12 }),
+                    () => window.MoveToMonitor(0),
+                    () =>
+                    {
+                        DeferFullscreenEntry(false);
+                        FollowWindowManager(WindowManagerReply.Answers);
+                        Assert.Throws<NativeWindowException>(() => window.WindowMode = WindowMode.ExclusiveFullscreen);
+                    },
+                })
+                {
+                    Leaves(held);
+                    Minimized(id, true);
+                    window.MoveTo(held.X, 10);
+                    Minimized(id, false);
+                    window.ServiceWindow();
+                    request();
+                    window.ServiceWindow();
+                    AssertBounds(held, window);
+                    Maximize(id);
+                    window.ServiceWindow();
+                    Assert.Equal(HostWindowState.Maximized, window.HostState.State);
+                    window.MoveTo(300, 200);
+                    window.ServiceWindow();
+                }
                 break;
             case "bounds-restored-late":
                 Maximize(id);

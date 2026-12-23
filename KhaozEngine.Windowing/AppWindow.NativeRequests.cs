@@ -28,7 +28,7 @@ public sealed partial class AppWindow
 
     readonly WindowedBounds _bounds = new();
     WaitingPlan _waiting;
-    // What the window showed when a plan was applied that it has not answered yet.
+    // What the window showed when a plan was applied that it has not answered yet, until the next request.
     (Vector2D<int> Size, Vector2D<int> Position)? _unanswered;
     // Whether that plan ended an exclusive fullscreen that began in windowed mode, so the system has the window's bounds too.
     bool _systemPutsBack;
@@ -54,6 +54,12 @@ public sealed partial class AppWindow
     }
 
     void RequestNativeBounds(Vector2D<int>? size, Vector2D<int>? position)
+    {
+        _unanswered = null;
+        TakeNativeBounds(size, position);
+    }
+
+    void TakeNativeBounds(Vector2D<int>? size, Vector2D<int>? position)
     {
         RefreshNativeFullscreen();
         if (!NativeWindowCanMove) position = null;
@@ -113,10 +119,14 @@ public sealed partial class AppWindow
         bool moves = asked.Position && (settings.X, settings.Y) != (read.X, read.Y);
         // One changed bound restores a maximized window, which then takes both.
         if (NativeShowsOwnBounds && (resizes || moves)) (resizes, moves) = asked;
-        if (settings.WindowMode != WindowMode || _nativeOutstandingFullscreen.HasValue) ApplyNativeMode(settings.WindowMode);
+        bool changesMode = settings.WindowMode != WindowMode || _nativeOutstandingFullscreen.HasValue;
+        if (changesMode) ApplyNativeMode(settings.WindowMode);
 
         Vector2D<int>? size = resizes ? new(settings.Width, settings.Height) : null;
-        RequestNativeBounds(size, PlaceFrom(settings, asked, moves));
+        var position = PlaceFrom(settings, asked, moves);
+        // The bounds belong to the same request as the mode.
+        if (!changesMode && (size.HasValue || position.HasValue)) _unanswered = null;
+        TakeNativeBounds(size, position);
     }
 
     // On a MacBook with a notch SDL reports a fullscreen window below its display's origin.
@@ -132,6 +142,7 @@ public sealed partial class AppWindow
     {
         var monitors = ReadNativeMonitors();
         if (index < 0 || index >= monitors.Count) return;
+        _unanswered = null;
         RefreshNativeFullscreen();
         if (NativeRequestWaits)
         {

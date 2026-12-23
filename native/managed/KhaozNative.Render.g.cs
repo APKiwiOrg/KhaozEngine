@@ -2179,6 +2179,15 @@ internal partial struct khaoz_render_record_results
 
     [NativeTypeName("uint64_t")]
     public ulong rigid_triangle_count;
+
+    [NativeTypeName("uint64_t")]
+    public ulong skinned_triangle_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint drawn_skinned_instance_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint skinned_upload_bytes;
 }
 
 internal enum khaoz_render_program_options

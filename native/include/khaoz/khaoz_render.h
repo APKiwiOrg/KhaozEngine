@@ -980,8 +980,8 @@ typedef struct khaoz_render_history_detail_failure {
 typedef struct khaoz_render_record_results {
     uint32_t recorded_pass_count;
     uint32_t recorded_draw_count;
-    /* Rigid geometry, decals, ambient occlusion, background, distortion sprites, display lines, and the outline */
-    /* and resolve draws of a temporal resolve. */
+    /* Rigid and skinned geometry, decals, ambient occlusion, background, distortion sprites, display lines, and */
+    /* the outline and resolve draws of a temporal resolve. */
     uint32_t scene_draw_count;
     uint32_t drawn_rigid_instance_count;   /* Instances submitted to indexed draws. */
     uint32_t visible_rigid_instance_count; /* Main-pass visibility includes retained stale keys. */
@@ -989,6 +989,9 @@ typedef struct khaoz_render_record_results {
     uint32_t shadow_only_rigid_instance_count;
     uint32_t rigid_instance_upload_bytes; /* Includes every packed instance slot. */
     uint64_t rigid_triangle_count;
+    uint64_t skinned_triangle_count;
+    uint32_t drawn_skinned_instance_count; /* Skins submitted to indexed draws. */
+    uint32_t skinned_upload_bytes;         /* Bones of every kept skin and a 128-byte header of each drawn one. */
 } khaoz_render_record_results;
 
 enum khaoz_render_program_options { KHAOZ_RENDER_PROGRAM_EAGER = 1u };

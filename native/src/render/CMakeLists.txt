@@ -71,7 +71,8 @@ add_library(khaoz_render_objects OBJECT
     skinned_assets.cpp
     skinned_material_sets.cpp
     skinned_packer.cpp
-    skinned_rows.cpp)
+    skinned_rows.cpp
+    skinned_upload.cpp)
 if(MSVC)
     set(render_packer_fp /fp:precise)
 else()

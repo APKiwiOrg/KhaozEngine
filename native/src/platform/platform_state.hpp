@@ -58,6 +58,7 @@ class Window {
     khaoz_platform_window* handle;
     bool focused{};
     bool fullscreen_unsettled{};
+    bool minimize_pending{};
 
     Window(SDL_Window* native_window, khaoz_platform_window* token);
 
@@ -160,6 +161,7 @@ void* cocoa_content_view(void* window);
 #endif
 bool fullscreen_unsettled_after_sync(bool unsettled, bool synced, std::string_view driver);
 khaoz_status show_window(Window& window, bool activate, khaoz_platform_result& result);
+khaoz_status minimize_window(Window& window, khaoz_platform_result& result);
 khaoz_status restore_window(Window& window, khaoz_platform_result& result);
 khaoz_status set_fullscreen(Window& window, bool enabled, khaoz_platform_result& result);
 khaoz_status displays(uint32_t* ids, uint32_t capacity, uint32_t& required, khaoz_platform_result& result);

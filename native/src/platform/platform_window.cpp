@@ -4,6 +4,7 @@
 #include <limits>
 #include <memory>
 #include <string_view>
+#include <utility>
 
 namespace khaoz::platform {
 namespace {
@@ -94,11 +95,29 @@ khaoz_status show_window(Window& window, bool activate, khaoz_platform_result& r
     return deferred_fullscreen ? settle_fullscreen(window, result) : KHAOZ_OK;
 }
 
+khaoz_status minimize_window(Window& window, khaoz_platform_result& result) {
+    if (!SDL_MinimizeWindow(window.native))
+        return sdl_failure(result);
+    window.minimize_pending = (SDL_GetWindowFlags(window.native) & SDL_WINDOW_MINIMIZED) == 0;
+    return KHAOZ_OK;
+}
+
 khaoz_status restore_window(Window& window, khaoz_platform_result& result) {
     // SDL's Windows and X11 drivers activate the window even when it has nothing to restore.
-    if ((SDL_GetWindowFlags(window.native) & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED)) == 0)
+    if (!std::exchange(window.minimize_pending, false) &&
+        (SDL_GetWindowFlags(window.native) & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED)) == 0)
         return KHAOZ_OK;
-    return SDL_RestoreWindow(window.native) ? KHAOZ_OK : sdl_failure(result);
+    if (!SDL_RestoreWindow(window.native))
+        return sdl_failure(result);
+
+    // SDL's Cocoa restore leaves nothing to wait for, and its Wayland driver waits before the next size.
+    const std::string_view driver(SDL_GetCurrentVideoDriver());
+    if (driver == "cocoa" || driver == "wayland")
+        return KHAOZ_OK;
+    // SDL's X11 sync forgets a restore it timed out on, and SDL then drops the next size instead of holding it.
+    if (!SDL_SyncWindow(window.native))
+        SDL_RestoreWindow(window.native);
+    return KHAOZ_OK;
 }
 
 khaoz_status set_fullscreen(Window& window, bool enabled, khaoz_platform_result& result) {

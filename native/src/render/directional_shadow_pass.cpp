@@ -9,30 +9,8 @@ namespace khaoz::render {
 namespace {
 
 using enum gfx::pixel_format;
-using enum gfx::vertex_format;
 using enum gfx::texture_usage;
 using enum khaoz_render_shadow_pass_flags;
-
-constexpr std::array atlas_colors{gfx::color_attachment{r32_float}};
-constexpr gfx::depth_attachment atlas_depth{d32_float_s8_uint, true, true, gfx::compare::less_equal};
-constexpr std::array shadow_streams{gfx::vertex_stream{64}, gfx::vertex_stream{128, 1}};
-constexpr std::array<gfx::vertex_attribute, 15> shadow_attributes{{
-    {0, 0, float3},
-    {0, 12, float3},
-    {0, 24, float4},
-    {0, 40, float2},
-    {0, 48, float4},
-    {1, 0, float4},
-    {1, 16, float4},
-    {1, 32, float4},
-    {1, 48, float4},
-    {1, 64, float4},
-    {1, 80, float4},
-    {1, 96, float4},
-    {1, 112, float1},
-    {1, 116, float2},
-    {1, 124, float1},
-}};
 
 bool matrix_changed(const cascade_fits& current, const cascade_fits& previous) {
     if (current.count != previous.count)
@@ -63,32 +41,6 @@ void directional_shadow_pass::atlas::abandon() noexcept {
     framebuffer.abandon();
     depth.abandon();
     color.abandon();
-}
-
-void directional_shadow_pass::depth_route::ensure(pass_context& context, gfx::buffer_handle uniforms,
-                                                  bool alpha_masked) {
-    if (pipeline != nullptr)
-        return;
-    const auto gpu = context.renderer.gpu;
-    const auto stages =
-        alpha_masked ? gfx::shader_stage::vertex | gfx::shader_stage::fragment : gfx::shader_stage::vertex;
-    if (layout.borrow().id() == 0)
-        layout = gpu.create_layout(std::array{gfx::layout_element{gfx::resource_kind::uniform_buffer, stages, true}});
-    const uint32_t range = alpha_masked ? cascade_depth_slot_bytes : 64;
-    cascade_set = gpu.create_set(layout.borrow(), std::array{gfx::resource_binding{uniforms.id(), 0, range}});
-    const auto attributes = std::span{shadow_attributes}.first(alpha_masked ? shadow_attributes.size() : 12);
-    const gfx::pipeline_desc description{.streams = shadow_streams,
-                                         .attributes = attributes,
-                                         .colors = atlas_colors,
-                                         .depth = atlas_depth,
-                                         .cull = alpha_masked ? gfx::cull_mode::none : gfx::cull_mode::front};
-    pipeline = &context.pipeline({alpha_masked ? "shadow.cascade-cutout" : "shadow.cascade", {}}, description,
-                                 layout.borrow());
-}
-
-void directional_shadow_pass::depth_route::abandon() noexcept {
-    cascade_set.abandon();
-    layout.abandon();
 }
 
 pass_access directional_shadow_pass::access(const pass_context& context) const {
@@ -157,57 +109,43 @@ void directional_shadow_pass::prepare_depth(pass_context& context, const cascade
     pack_cascade_depth(pending_depth_image_, fits, settings.resolution, origin, settings.fused_transforms != 0);
     if (uniforms_.borrow().id() == 0)
         uniforms_ = gpu.create_buffer(sizeof(cascade_depth_image), gfx::buffer_usage::uniform);
-    opaque_.ensure(context, uniforms_.borrow(), false);
-    prepare_cutout_sets(context, fits.count);
+    prepare_routes(context, fits.count);
     diagnostics_.flags |= KHAOZ_RENDER_SHADOW_RENDERED;
 }
 
-void directional_shadow_pass::prepare_cutout_sets(pass_context& context, uint32_t cascade_count) {
-    auto& renderer = context.renderer;
-    const auto gpu = renderer.gpu;
+void directional_shadow_pass::prepare_routes(pass_context& context, uint32_t cascade_count) {
+    const auto& assets = context.renderer.assets;
+    routes_.ensure(context, cascade_route::opaque, uniforms_.borrow());
     for (uint32_t cascade = 0; cascade < cascade_count; ++cascade)
         for (const auto& span : casters_.for_cascade(cascade)) {
-            if (context.directional_cutouts.contains(span.key))
+            const auto mesh = assets.mesh_for_packet(span.key);
+            if (!mesh)
                 continue;
-            const auto mesh = renderer.assets.mesh_for_packet(span.key);
-            if (!mesh || !mesh->cuts_out_shadow())
-                continue;
-            cutout_.ensure(context, uniforms_.borrow(), true);
-            if (interior_.borrow().id() == 0) {
-                interior_ = gpu.create_set(cutout_.pipeline->layout(2),
-                                           std::array{gfx::resource_binding{renderer.rigid.placeholder(14).id()},
-                                                      gfx::resource_binding{renderer.rigid.point_sampler().id()}});
-            }
-            context.directional_cutouts.emplace(
-                span.key, gpu.create_set(cutout_.pipeline->layout(1),
-                                         std::array{gfx::resource_binding{mesh->albedo.id()},
-                                                    gfx::resource_binding{renderer.rigid.linear_sampler().id()}}));
+            const auto route = route_for(span.kind, mesh->cuts_out_shadow());
+            routes_.ensure(context, route, uniforms_.borrow());
+            if (cuts_out(route) && !context.directional_cutouts.contains(span.key))
+                context.directional_cutouts.emplace(span.key, routes_.create_albedo_set(context, route, mesh->albedo));
         }
 }
 
 void directional_shadow_pass::draw_cascade(pass_context& context, uint32_t cascade) {
     const auto& commands = context.commands;
     const auto resolution = atlas_->resolution;
-    const auto offset = cascade * cascade_depth_slot_bytes;
     commands.set_scissor(0, {cascade * resolution, 0, resolution, resolution});
     const auto spans = casters_.for_cascade(cascade);
     diagnostics_.rigid_span_counts[cascade] = static_cast<int32_t>(spans.size());
-    const auto* route = &opaque_;
-    route->pipeline->bind(commands, std::array{gfx::graphics_set_binding{0, route->cascade_set.borrow(), offset}});
+    auto bound = cascade_route::opaque;
+    routes_.bind(commands, bound, cascade);
     for (const auto& span : spans) {
         const auto mesh = context.renderer.assets.mesh_for_packet(span.key);
         if (!mesh)
             continue;
-        const bool masked = mesh->cuts_out_shadow();
-        const auto* next = masked ? &cutout_ : &opaque_;
-        if (route != next) {
-            route = next;
-            route->pipeline->bind(commands,
-                                  std::array{gfx::graphics_set_binding{0, route->cascade_set.borrow(), offset}});
-            if (masked)
-                commands.set_resource_set(2, interior_.borrow());
+        const auto route = route_for(span.kind, mesh->cuts_out_shadow());
+        if (route != bound) {
+            routes_.bind(commands, route, cascade);
+            bound = route;
         }
-        if (masked)
+        if (cuts_out(route))
             commands.set_resource_set(1, context.directional_cutouts.at(span.key).borrow());
         commands.set_vertex_buffer(0, mesh->vertices);
         commands.set_vertex_buffer(1, buffers_.instances.storage.borrow());
@@ -253,9 +191,7 @@ void directional_shadow_pass::publish() noexcept {
 }
 
 void directional_shadow_pass::abandon() noexcept {
-    interior_.abandon();
-    cutout_.abandon();
-    opaque_.abandon();
+    routes_.abandon();
     uniforms_.abandon();
     sampler_.abandon();
     if (atlas_)

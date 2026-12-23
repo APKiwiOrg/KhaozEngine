@@ -8,6 +8,7 @@ add_library(khaoz_render_objects OBJECT
     ambient_occlusion_pass.cpp
     asset_store.cpp
     assets_abi.cpp
+    cascade_depth_routes.cpp
     compute_pipeline.cpp
     directional_cascade_images.cpp
     directional_cascade_math.cpp

@@ -1428,7 +1428,14 @@ are discarded after an atlas draw. The pass culls casters by cascade, including 
 plane, and reuses the previous atlas while the fitted matrices and caster signature match.
 A rigid caster is opted out, solid, dissolving or dissolving with an inverted shadow. A dissolve threshold, a
 complement or the row's interior flag makes it dissolving. The signature compares that kind with the uploaded
-threshold, complement and flag, and a caster span ends where the kind changes.
+threshold, complement and flag, and a caster span ends where the kind changes. A solid mesh draws with
+`shadow.cascade`, `shadow.cascade-dissolve` or `shadow.cascade-dissolve-inverted` and culls front faces. A mesh
+that cuts out its shadow draws with `shadow.cascade-cutout`, or `shadow.cascade-cutout-inverted` when its shadow
+is inverted, and culls nothing. The cutout programs evaluate the dissolve too. The dissolving programs read the
+render origin and the noise scale from their cascade's uniform slot, so a wide cascade gets coarser noise. The
+first span of a kind creates its pipeline while the frame is prepared, so a refusal there refuses the record and
+leaves the atlas for the next frame. No scene cuts interiors yet, and the interior set of these programs holds
+the same placeholder the rigid set binds.
 The recorder publishes the reuse state after the entire recording succeeds, so a refused
 recording leaves its depth work pending for the retry.
 The rigid receiver consumes bindings 7 and 8 and the shadow tail of the model frame upload.

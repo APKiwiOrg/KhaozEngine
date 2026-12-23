@@ -52,8 +52,8 @@ static void answer(SDL_Window* window) {
     manager.restore_asked = manager.restore_awaited = manager.position_held = manager.size_held = false;
 }
 
-// X11 reports the end of fullscreen before the new bounds, and SDL's sync then ends with the display's bounds. A request
-// made in between reaches the window manager after it has put the window back.
+// X11 reports the end of fullscreen before the new bounds, and SDL's sync then ends with the display's bounds. A
+// request made in between reaches the window manager after it has put the window back.
 static struct {
     bool leaving;
     bool bounds_owed;

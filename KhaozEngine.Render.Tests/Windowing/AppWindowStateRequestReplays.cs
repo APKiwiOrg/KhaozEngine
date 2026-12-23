@@ -461,7 +461,14 @@ public sealed partial class AppWindowDisposalTests
                 window.ServiceWindow();
                 Minimized(id, true);
                 window.WindowMode = WindowMode.Windowed;
-                ReturnsTo((90, 70, 640, 400), window, id);
+                // Outside macOS, SDL gives a fullscreen window its display's origin, so only the return shows its own place.
+                var unknown = window.CurrentDisplay;
+                Assert.Equal(WindowMode.Windowed, unknown.WindowMode);
+                Assert.DoesNotContain((unknown.Width, unknown.Height), new[] { (320, 240), (700, 500) });
+                Assert.DoesNotContain((unknown.X, unknown.Y), new[] { (70, 50), (80, 60) });
+                Minimized(id, false);
+                window.ServiceWindow();
+                AssertBounds((90, 70, 640, 400), window);
                 break;
             case "state-minimized-monitor":
                 Minimized(id, true);

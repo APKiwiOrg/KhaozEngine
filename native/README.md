@@ -1474,7 +1474,10 @@ It contains the 16-byte material uniform, float alpha cutoff and a 32-bit mask o
 different from the shared set 0 defaults, with bit `n` for binding `n`. A stale key has a zero row.
 Asset sampling and shared binding generations determine when material sets are replaced.
 Producers publish changed set 0 bindings during preparation. The recorder refreshes material sets
-after all active passes prepare and before any pass records.
+after all active passes prepare and before any pass records. A set that orders these bindings
+differently reads each shared one by its `model.rigid` slot. Its pass builds the set at that same
+point, so a binding published anywhere in preparation reaches it in the same frame. The set is
+replaced only when one of its bindings changed.
 Viewport resizing preserves material sets. All real maps use the clamped anisotropic wrap sampler
 where supported. Missing maps use the shared linear wrap sampler. An anisotropy change replaces the textured sets
 and returns a token for their previous sets and sampler. The host releases that token after the

@@ -86,14 +86,14 @@ public sealed class NativeRendererWaterRefusalTests
         // Managed finds this one only while it draws the clipmap.
         var water = scene.Post.Water;
         (water.GridMode, water.SwellAmplitude, water.SwellWavelength) = (WaterGridMode.Clipmap, .05f, 3f);
-        scene.Begin();
-        scene.DrawWater(new WaterPlane(0f, 0f, 0f, 4f));
-        scene.DrawWater(new WaterPlane(0f, 0f, 0f, 4f, look: look));
-        scene.DrawWater(new WaterPlane(0f, 0f, 0f, -4f));
-        Assert.Throws<ArgumentException>(() => Record(device, scene, target));
-        // The refused frame had numbered both looks.
         foreach (var kept in (WaterLook?[])[null, look])
         {
+            scene.Begin();
+            scene.DrawWater(new WaterPlane(0f, 0f, 0f, 4f));
+            scene.DrawWater(new WaterPlane(0f, 0f, 0f, 4f, look: look));
+            scene.DrawWater(new WaterPlane(0f, 0f, 0f, -4f));
+            Assert.Throws<ArgumentException>(() => Record(device, scene, target));
+            // The refused frame has numbered both looks, and a frame that draws forgets them.
             scene.Begin();
             scene.DrawWater(new WaterPlane(0f, 0f, 0f, 4f, look: kept));
             Record(device, scene, target);

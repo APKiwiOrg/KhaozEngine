@@ -103,20 +103,24 @@ khaoz_status minimize_window(Window& window, khaoz_platform_result& result) {
 }
 
 khaoz_status restore_window(Window& window, khaoz_platform_result& result) {
+    SDL_Window* native = window.native;
+    // SDL's Cocoa restore leaves nothing to wait for, and its sync would run until a minimize has been animated.
+    // Its Wayland driver waits before the next size.
+    const std::string_view driver(SDL_GetCurrentVideoDriver());
+    const bool waits = driver != "cocoa" && driver != "wayland";
+    const bool minimizing = std::exchange(window.minimize_pending, false);
+    if (minimizing && waits)
+        SDL_SyncWindow(native);
+    const auto state = SDL_GetWindowFlags(native) & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED);
     // SDL's Windows and X11 drivers activate the window even when it has nothing to restore.
-    if (!std::exchange(window.minimize_pending, false) &&
-        (SDL_GetWindowFlags(window.native) & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED)) == 0)
+    if (state == 0 && (waits || !minimizing))
         return KHAOZ_OK;
-    if (!SDL_RestoreWindow(window.native))
+    if (!SDL_RestoreWindow(native))
         return sdl_failure(result);
 
-    // SDL's Cocoa restore leaves nothing to wait for, and its Wayland driver waits before the next size.
-    const std::string_view driver(SDL_GetCurrentVideoDriver());
-    if (driver == "cocoa" || driver == "wayland")
-        return KHAOZ_OK;
     // SDL's X11 sync forgets a restore it timed out on, and SDL then drops the next size instead of holding it.
-    if (!SDL_SyncWindow(window.native))
-        SDL_RestoreWindow(window.native);
+    if (waits && !SDL_SyncWindow(native) && (state & SDL_GetWindowFlags(native) & SDL_WINDOW_MAXIMIZED) != 0)
+        SDL_RestoreWindow(native);
     return KHAOZ_OK;
 }
 

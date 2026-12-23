@@ -118,9 +118,11 @@ complete. The window then reports `KHAOZ_PLATFORM_WINDOW_FULLSCREEN_UNSETTLED` u
 synchronization succeeds, which shows the backend drained or cancelled that request. X11 keeps the flag,
 because SDL's X11 synchronization drops a request once it times out and a later success says nothing
 about it. A settled windowed refusal clears SDL's requested display mode.
-`khaoz_platform_window_restore` leaves a window alone when it is neither maximized nor minimized and no minimize is
-on its way, because SDL's Windows and X11 drivers would activate it. On X11 the call waits for the window
-manager, usually up to 100 ms, and succeeds when that runs out. The restore then stays pending.
+`khaoz_platform_window_restore` leaves a window alone when it is neither maximized nor minimized, because SDL's
+Windows and X11 drivers would activate it. On X11 the call waits for the restore, usually for up to 100 ms. It
+succeeds when that runs out, and the restore of a maximized window then stays pending. After a minimize that SDL
+has not reported yet it first waits for the answer in the same way. A window manager that ignored the minimize
+therefore leaves the window alone too.
 
 `khaoz_platform_window_destroy` refuses with `KHAOZ_PLATFORM_REASON_WINDOW_LEASED` while a GPU device
 holds a [platform window lease](#gpu-domain), and changes nothing. Pump, poll, metrics and

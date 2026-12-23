@@ -6,8 +6,9 @@
 
 // Follows SDL's X11 driver, where the window manager answers a state request at a sync or later. SDL holds one position
 // and one size for a restore it still waits for, and stops waiting when a sync times out.
+enum manager_reply { answers, answers_late, ignores_minimize, returns_maximized };
 static struct {
-    bool slow;
+    enum manager_reply reply;
     bool minimize_asked;
     bool restore_asked;
     bool restore_awaited;
@@ -90,7 +91,7 @@ static void request_minimize(SDL_VideoDevice* device, SDL_Window* window) {
 // SDL's own restore waits for a minimize that is still on its way, and activates the window whatever its state.
 static void request_restore(SDL_VideoDevice* device, SDL_Window* window) {
     (void)device;
-    if (manager.minimize_asked)
+    if (manager.minimize_asked && manager.reply != ignores_minimize)
         answer(window);
     if ((window->flags & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED)) != 0)
         manager.restore_asked = manager.restore_awaited = true;
@@ -99,20 +100,28 @@ static void request_restore(SDL_VideoDevice* device, SDL_Window* window) {
 
 static bool sync_window(SDL_VideoDevice* device, SDL_Window* window) {
     (void)device;
-    if (manager.slow && manager.restore_asked) {
-        manager.restore_awaited = false;
+    // xfwm4 reports the new WM_STATE first. SDL then takes the maximized state for a restore it still waits for.
+    const bool misread = manager.reply == returns_maximized && (window->flags & SDL_WINDOW_MINIMIZED) != 0;
+    const bool ignored = manager.reply == ignores_minimize && manager.minimize_asked;
+    if (misread && manager.restore_asked) {
+        manager.restore_asked = false;
+        SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESTORED, 0, 0);
+        maximize_below_panel(device, window);
+    }
+    if (misread || ignored || (manager.reply == answers_late && manager.restore_asked)) {
+        manager.minimize_asked = manager.restore_awaited = false;
         return SDL_SetError("Window synchronization timed out");
     }
     answer(window);
     return true;
 }
 
-KHAOZ_API int KHAOZ_CALL ke_platform_fixture_follow_window_manager(int slow) {
+KHAOZ_API int KHAOZ_CALL ke_platform_fixture_follow_window_manager(int reply) {
     const char* driver = SDL_GetCurrentVideoDriver();
     if (driver == NULL || SDL_strcmp(driver, "offscreen") != 0)
         return 0;
 
-    manager.slow = slow != 0;
+    manager.reply = (enum manager_reply)reply;
     SDL_VideoDevice* device = SDL_GetVideoDevice();
     device->SetWindowPosition = request_position;
     device->SetWindowSize = request_size;

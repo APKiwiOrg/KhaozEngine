@@ -48,8 +48,10 @@ void frame_outputs::apply(gfx::pipeline_desc& pipeline) const {
 frame_pipeline::frame_pipeline(gfx::device gpu, program_table& programs, const resource_registry& resources,
                                frame_pipeline_request request, gfx::pipeline_desc description,
                                gfx::layout_handle set_zero) {
-    const auto token = program_token(programs, request.id, request.variant);
     const auto bindings = programs.graphics_bindings(request.id, request.variant);
+    if (bindings)
+        require_dynamic_uniforms(*bindings, request.dynamic);
+    const auto token = program_token(programs, request.id, request.variant);
     if (!bindings)
         throw frame_program_failure{KHAOZ_RENDER_REASON_PROGRAM_UNKNOWN};
     layouts_ = program_layouts{gpu, *bindings, request.dynamic, set_zero};

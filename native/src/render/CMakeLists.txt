@@ -132,7 +132,7 @@ if(BUILD_TESTING)
             set(portable PORTABLE "${PROJECT_BINARY_DIR}/gpu-ctest/CTestTestfile.cmake")
         endif()
 
-        khaoz_add_doctest(render.Device.TargetPipelines 11 ${portable} --test-suite=RenderTargetPipelines)
+        khaoz_add_doctest(render.Device.TargetPipelines 12 ${portable} --test-suite=RenderTargetPipelines)
         khaoz_add_doctest(render.Device.MaterialGenerations 3 ${portable} --test-suite=RenderMaterialGenerations)
         khaoz_add_doctest(render.Device.RecordingPass 4 ${portable} --test-suite=RenderRecordingPass)
         khaoz_add_doctest(render.Device.PointCasterIndex 1 ${portable} --test-suite=RenderPointCasterIndex)

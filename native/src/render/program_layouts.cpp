@@ -1,6 +1,7 @@
 #include "program_layouts.hpp"
 
 #include <algorithm>
+#include <functional>
 
 namespace khaoz::render {
 namespace {
@@ -24,18 +25,25 @@ std::vector<std::vector<gfx::layout_element>> reflect_layouts(std::span<const gf
         auto& set = sets.at(binding.set);
         if (binding.binding >= set.size())
             throw frame_program_failure{KHAOZ_RENDER_REASON_PROGRAM_MALFORMED};
-        set[binding.binding] = {binding.kind, binding.stages};
-    }
-    for (const auto& uniform : dynamic) {
-        if (uniform.set >= sets.size() || uniform.binding >= sets[uniform.set].size() ||
-            sets[uniform.set][uniform.binding].kind != gfx::resource_kind::uniform_buffer)
-            throw frame_program_failure{KHAOZ_RENDER_REASON_PROGRAM_MALFORMED};
-        sets[uniform.set][uniform.binding].dynamic_offset = true;
+        set[binding.binding] = {binding.kind, binding.stages,
+                                std::ranges::binary_search(dynamic, dynamic_uniform{binding.set, binding.binding})};
     }
     return sets;
 }
 
 } // namespace
+
+void require_dynamic_uniforms(std::span<const gfx::shader_binding> bindings, std::span<const dynamic_uniform> names) {
+    const auto names_uniform = [&](const dynamic_uniform& name) {
+        return std::ranges::any_of(bindings, [&](const auto& binding) {
+            return binding.kind == gfx::resource_kind::uniform_buffer &&
+                   dynamic_uniform{binding.set, binding.binding} == name;
+        });
+    };
+    if (std::ranges::adjacent_find(names, std::ranges::greater_equal{}) != names.end() ||
+        !std::ranges::all_of(names, names_uniform))
+        throw frame_program_failure{KHAOZ_RENDER_REASON_PROGRAM_MALFORMED};
+}
 
 resource_token program_token(program_table& programs, std::string_view id, std::string_view variant) {
     const khaoz_render_program_key key{id.data(), variant.data(), static_cast<uint32_t>(id.size()),

@@ -1384,9 +1384,11 @@ names and passes the stage precision options to Metal. The graphics pipeline cac
 per distinct request for the renderer's lifetime. A request identifies the program, variant, output
 attachments, sample count, pipeline state, the uniforms with a dynamic offset and any shared set 0
 layout. The reflection does not say which uniforms take an offset, so the pass names them by set and
-binding, and a name that is not a uniform of the program is refused. Blit and display lines use the
-host output description from the renderer descriptor. Each pipeline assembles the reflected sets in slot order, with an empty layout for any
-intervening slot. Draws can bind several sets with their individual slot and dynamic offset.
+binding in ascending order. A name that repeats, runs out of order or is not a uniform of the program
+is refused before the program is created. Blit and display lines use the host output description
+from the renderer descriptor. Each pipeline assembles the reflected sets in slot order, with an empty
+layout for any intervening slot. Draws can bind several sets with their individual slot and dynamic
+offset.
 
 Viewport targets, framebuffer aliases and resource sets share a generation keyed by size, color and
 depth formats, sample count, mip allocation and optional motion and lit visibility outputs. The bloom and

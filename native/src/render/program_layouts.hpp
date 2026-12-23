@@ -2,6 +2,7 @@
 
 #include "program_table.hpp"
 
+#include <compare>
 #include <exception>
 
 namespace khaoz::render {
@@ -29,10 +30,13 @@ struct dynamic_uniform {
     uint32_t set;
     uint32_t binding;
 
-    bool operator==(const dynamic_uniform&) const = default;
+    auto operator<=>(const dynamic_uniform&) const = default;
 };
 
-// The set layouts of a registered program in slot order, built from its reflected bindings.
+// Refuses names that repeat, run out of order or are no uniform of the program.
+void require_dynamic_uniforms(std::span<const gfx::shader_binding> bindings, std::span<const dynamic_uniform> names);
+
+// The set layouts of a registered program in slot order, built from its reflected bindings and its checked names.
 class program_layouts {
   public:
     program_layouts() = default;

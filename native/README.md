@@ -3209,6 +3209,7 @@ mesh is read:
 | Another number of descriptors, or an ordinal that is not the place of its descriptor | `KHAOZ_ERROR_INVALID_ARGUMENT` |
 | Geometry beside an outcome other than loaded, or an unknown outcome | `KHAOZ_ERROR_INVALID_ARGUMENT` |
 | A fact other than 0 or 1, or a reserved byte that is not zero | `KHAOZ_ERROR_INVALID_ARGUMENT` |
+| A descriptor of another ABI version | `KHAOZ_ERROR_UNSUPPORTED` |
 | Settings with a cell size outside 0.02 to 1 | `KHAOZ_ERROR_UNSUPPORTED` |
 
 Managed code never reaches the last one, because the constructor of `TileClearanceSettings` refuses such a size. Only a raw

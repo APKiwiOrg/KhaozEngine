@@ -509,7 +509,7 @@ TEST_SUITE("tiles_clearance") {
         CHECK(failure_of({}) == KHAOZ_TILES_CLEARANCE_MESH_NO_TRIANGLES);
     }
 
-    TEST_CASE("OnlyTheMeshesOfThePlanInTheirOrderAreChecked") {
+    TEST_CASE("ACheckTakesOnlyTheMeshesFactsAndSettingsItCanUse") {
         product_document document;
         const owned_plan plan(document.publish(reported_world()));
         const mesh_records given(reported_meshes());

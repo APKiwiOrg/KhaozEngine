@@ -10133,7 +10133,7 @@
       "step": 22503,
       "opcode": 23,
       "operation": "report-clearance",
-      "case": "subjects-a-to-g-with-the-ids-empty-and-u-d800-and-u-e000-and-d-and-e-and-f-and-u-00e9-and-the-meshes-k-missing-and-K-null-and-k-space-with-an-argument-failure-and-null-and-empty-and-space-u-3000-and-u-dc00-missing-beside-an-obstacle-kind-o-without-an-object",
+      "case": "subjects-a-to-g-with-the-ids-empty-and-u-d800-and-u-e000-and-d-and-e-and-f-and-u-00e9-and-the-meshes-k-missing-and-K-with-a-null-success-and-k-space-with-an-argument-failure-and-a-null-reference-and-empty-and-space-u-3000-and-u-dc00-missing-beside-an-obstacle-kind-o-without-an-object",
       "pair": "-",
       "phase": "control",
       "executingSides": [

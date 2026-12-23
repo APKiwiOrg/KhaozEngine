@@ -252,7 +252,12 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   framed window as large as the screen. The same happened to a game that was closed in fullscreen and applied its
   saved `CurrentDisplay` at the next launch. `EnsureVisible` in fullscreen no longer makes the corner of the screen
   the windowed position. It checks the position the window returns to. `Resize` and `MoveTo` in fullscreen still set
-  the windowed bounds, whatever their values. [Windowing](KhaozEngine.Windowing/README.md)
+  the windowed bounds, whatever their values. A snapshot's fullscreen bounds are recognised only while that screen is
+  connected and unchanged, which on the GLFW host includes the taskbar or Dock. A snapshot from fullscreen whose
+  position alone was changed or cleared asks for the fullscreen size too. [Windowing](KhaozEngine.Windowing/README.md)
+- A `CurrentDisplay` read from a minimized window on Windows no longer moves the window to the corner of the screen
+  when `ApplyDisplay` gets it back, in the session or at the next launch. This was only on the GLFW host.
+  [Windowing](KhaozEngine.Windowing/README.md)
 - The native window request takes a `khaoz_platform` window token in `KHAOZ_GPU_WINDOW_PLATFORM`, and destroying a
   leased window reports `KHAOZ_PLATFORM_REASON_WINDOW_LEASED`. `PlatformWindowLeaseUnavailable` on the Vulkan and
   Metal creation refusals names a window that cannot be lent. [Native package](native/README.md)

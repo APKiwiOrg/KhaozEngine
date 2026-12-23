@@ -63,6 +63,67 @@ public sealed class SilkFullscreenSnapshotTests
         AssertBounds((50, 50, 1280, 720), window);
     }
 
+    // Windows reports a minimized window far off every monitor and without a size.
+    [Theory]
+    [InlineData(WindowMode.BorderlessFullscreen)]
+    [InlineData(WindowMode.ExclusiveFullscreen)]
+    public void A_snapshot_read_while_fullscreen_is_minimized_keeps_the_windowed_bounds(WindowMode mode)
+    {
+        var host = new SilkPlacementHost();
+        using var window = host.Open();
+        host.Drag(200, 150);
+        foreach (var (width, height) in new[] { (0, 0), (1280, 720) })
+        {
+            window.WindowMode = mode;
+            host.Minimize();
+            var shown = window.CurrentDisplay;
+            window.ApplyDisplay(width == 0 ? shown with { FrameCapHz = 30 } : shown with { Width = width, Height = height });
+            host.Restore();
+            AssertBounds(Covered(0, mode), window);
+            window.WindowMode = WindowMode.Windowed;
+            AssertBounds(width == 0 ? At(200, 150) : (200, 150, width, height), window);
+        }
+    }
+
+    [Theory]
+    [InlineData(WindowMode.Windowed)]
+    [InlineData(WindowMode.BorderlessFullscreen)]
+    [InlineData(WindowMode.ExclusiveFullscreen)]
+    public void A_snapshot_saved_while_minimized_keeps_the_windowed_bounds_of_the_next_launch(WindowMode mode)
+    {
+        var last = new SilkPlacementHost();
+        using var closing = last.Open();
+        closing.WindowMode = mode;
+        last.Minimize();
+        var saved = closing.CurrentDisplay;
+
+        using var window = new SilkPlacementHost().Open();
+        window.ApplyDisplay(saved);
+        window.EnsureVisible();
+        Assert.Equal(mode, window.WindowMode);
+        window.WindowMode = WindowMode.Windowed;
+        AssertBounds(At(50, 50), window);
+    }
+
+    // A menu that offers the monitor's own size sends it without a position or with the windowed one.
+    [Theory]
+    [InlineData(WindowMode.BorderlessFullscreen, false)]
+    [InlineData(WindowMode.ExclusiveFullscreen, false)]
+    [InlineData(WindowMode.BorderlessFullscreen, true)]
+    [InlineData(WindowMode.ExclusiveFullscreen, true)]
+    public void A_windowed_size_as_large_as_the_monitor_is_a_request(WindowMode mode, bool launch)
+    {
+        var (_, _, width, height) = Covered(0, mode);
+        foreach (var (x, y) in new[] { (DisplaySettings.PositionUnspecified, DisplaySettings.PositionUnspecified), (260, 180) })
+        {
+            using var window = new SilkPlacementHost().Open();
+            if (!launch) window.WindowMode = mode;
+            window.ApplyDisplay(new DisplaySettings(PresentMode.Vsync, 0, mode, width, height, x, y));
+            window.WindowMode = WindowMode.Windowed;
+            AssertBounds(x == 260 ? (x, y, width, height) : (50, 50, width, height), window);
+        }
+    }
+
     [Theory]
     [InlineData(WindowMode.BorderlessFullscreen)]
     [InlineData(WindowMode.ExclusiveFullscreen)]
@@ -90,18 +151,18 @@ public sealed class SilkFullscreenSnapshotTests
         window.WindowMode = WindowMode.Windowed;
         AssertBounds(At(200, 150), window);
 
-        // A window as wide as the monitor would still show there.
-        foreach (Action<AppWindow> place in new Action<AppWindow>[]
+        // A window as large as the monitor would still show at the first place, and go elsewhere from the second.
+        foreach (var (place, expected) in new (Action<AppWindow>, (int, int, int, int))[]
         {
-            shown => shown.ApplyDisplay(shown.CurrentDisplay with { X = -900, Y = 150 }),
-            shown => { shown.MoveTo(-900, 150); shown.EnsureVisible(); },
+            (shown => { shown.MoveTo(-900, 150); shown.EnsureVisible(); }, At(0, 150)),
+            (shown => shown.ApplyDisplay(shown.CurrentDisplay with { X = 200, Y = 1020, Width = 0, Height = 0 }), At(200, 560)),
         })
         {
             window.MoveTo(200, 150);
             window.WindowMode = mode;
             place(window);
             window.WindowMode = WindowMode.Windowed;
-            AssertBounds(At(0, 150), window);
+            AssertBounds(expected, window);
         }
     }
 }

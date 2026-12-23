@@ -398,7 +398,8 @@ app.Display.ApplyDisplay(s);
 ```
 
 The snapshot is safe to apply in every window mode. In fullscreen it has the size and position of the fullscreen
-window, and `ApplyDisplay` does not take those as the windowed ones.
+window, and `ApplyDisplay` does not take those as the windowed ones. It knows them by the position, so when you change
+or clear that in fullscreen, set the windowed size too.
 
 `PresentMode` reconfigures the live swapchain's `SyncToVerticalBlank` in place (no recreate). `WindowMode` /
 `Resize` drive the window and the swapchain follows the new framebuffer via the resize hook, so the HiDPI
@@ -524,7 +525,8 @@ through `ApplyDisplay` in `OnLoad`, which clamps a stale position on-screen for 
 is the reference shape, with `BuildDisplaySnapshot` mapping its persisted settings to a `DisplaySettings` and
 `PositionUnspecified` standing in for "no saved position yet". Do not rebuild any of that. A snapshot saved in
 fullscreen has the screen's bounds. `ApplyDisplay` does not take them as the windowed ones, so after the next launch
-windowed mode returns to the size and position the window was created with.
+windowed mode returns to the size and position the window was created with. That needs the same screen, connected and
+unchanged. On the GLFW host a moved taskbar or Dock already changes it. The saved bounds then become the windowed ones.
 
 The one thing to add is the override flag:
 

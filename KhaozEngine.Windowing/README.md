@@ -112,8 +112,17 @@ Windowing and input foundation for KhaozEngine.
     as a windowed bound. So `ApplyDisplay(CurrentDisplay with { PresentMode = ... })` keeps the windowed size and
     position, and the same snapshot with `WindowMode.Windowed` returns to them. A size changed in the snapshot is a
     request, and the unchanged origin beside it is not. A snapshot saved in fullscreen and applied at the next launch
-    leaves the window the bounds it was created with, also when it was saved on another connected display. `Resize`
-    and `MoveTo` are requests whatever their values, so a menu that offers the display's own size calls `Resize`.
+    leaves the window the bounds it was created with, also when it was saved on another connected display.
+  - The size counts as the fullscreen one only beside that origin. A windowed size as large as the display is a
+    request when the snapshot has the windowed position or `PositionUnspecified`. The price is that a snapshot read in
+    fullscreen whose position alone was changed or cleared asks for the fullscreen size, so leave the position in or
+    set the size too. Only `CurrentDisplay with { Width = ..., Height = ... }` set to exactly the display's own size
+    in fullscreen cannot be told from an unchanged snapshot. `Resize` and `MoveTo` are requests whatever their values.
+  - Fullscreen bounds are recognised only while their display is connected and unchanged. On the GLFW host that
+    includes the work area, which borderless covers there, so a moved taskbar or Dock is enough. Otherwise they become
+    the windowed bounds, and the position is clamped onto a connected display.
+  - A snapshot without a size asks for no position when that is on no connected display. The GLFW host reads one like
+    that from a minimized window on Windows.
 - **Runtime window placement** (since 9.26.0). Window position + monitor are gettable / settable live, so a consumer
   can persist and restore the full placement (which monitor + position + size) across launches. On `IDisplaySettings`
   (implemented by `AppWindow`, surfaced on `GameApp.Display`):

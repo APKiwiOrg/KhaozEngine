@@ -24,6 +24,7 @@ public sealed partial class AppWindowDisposalTests
     [InlineData("place-snapshot-system")]
     [InlineData("place-snapshot-launch")]
     [InlineData("place-snapshot-minimized")]
+    [InlineData("place-snapshot-display-size")]
     [InlineData("place-snapshot-off-screen")]
     public Task Native_window_returns_from_fullscreen_to_its_place(string scenario) => Run(scenario);
 
@@ -264,6 +265,33 @@ public sealed partial class AppWindowDisposalTests
                         AssertBounds((60, 40, 500, 350), window);
                         window.Resize(400, 300);
                     }
+                // Saved by the GLFW host while minimized on Windows, far off every display and without a size.
+                foreach (var saved in new[] { WindowMode.Windowed, WindowMode.BorderlessFullscreen, WindowMode.ExclusiveFullscreen })
+                {
+                    window.ApplyDisplay(new DisplaySettings(PresentMode.Immediate, 0, saved, 0, 0, -32000, -32000));
+                    window.EnsureVisible();
+                    Assert.Equal(saved, window.WindowMode);
+                    window.WindowMode = WindowMode.Windowed;
+                    AssertBounds(At(60, 40), window);
+                }
+                break;
+            case "place-snapshot-display-size":
+                // A menu that offers the display's own size sends it without a position or with the windowed one.
+                foreach (var chosen in new[] { WindowMode.BorderlessFullscreen, WindowMode.ExclusiveFullscreen })
+                    foreach (bool launch in new[] { false, true })
+                        foreach (var (x, y) in new[]
+                        {
+                            (DisplaySettings.PositionUnspecified, DisplaySettings.PositionUnspecified), (90, 70),
+                        })
+                        {
+                            if (!launch) window.WindowMode = chosen;
+                            window.ApplyDisplay(new DisplaySettings(PresentMode.Immediate, 0, chosen,
+                                monitors[0].Width, monitors[0].Height, x, y));
+                            window.WindowMode = WindowMode.Windowed;
+                            AssertBounds((x == 90 ? 90 : 60, x == 90 ? 70 : 40, monitors[0].Width, monitors[0].Height), window);
+                            window.Resize(400, 300);
+                            window.MoveTo(60, 40);
+                        }
                 break;
             case "place-snapshot-minimized":
                 Minimized(id, true);
@@ -274,19 +302,19 @@ public sealed partial class AppWindowDisposalTests
                 AssertBounds(At(60, 40), window);
                 break;
             case "place-snapshot-off-screen":
-                // A window as wide as the display would still show there.
+                // A window as large as the display would still show at the first place, and go elsewhere from the second.
                 foreach (var fullscreen in new[] { WindowMode.BorderlessFullscreen, WindowMode.ExclusiveFullscreen })
-                    foreach (var place in new Action[]
+                    foreach (var (place, expected) in new (Action, (int, int, int, int))[]
                     {
-                        () => window.ApplyDisplay(window.CurrentDisplay with { X = -500, Y = 100 }),
-                        () => { window.MoveTo(-500, 100); window.EnsureVisible(); },
+                        (() => { window.MoveTo(-500, 100); window.EnsureVisible(); }, At(0, 100)),
+                        (() => window.ApplyDisplay(window.CurrentDisplay with { X = 60, Y = 748, Width = 0, Height = 0 }), At(60, 468)),
                     })
                     {
                         window.MoveTo(60, 40);
                         window.WindowMode = fullscreen;
                         place();
                         window.WindowMode = WindowMode.Windowed;
-                        AssertBounds(At(0, 100), window);
+                        AssertBounds(expected, window);
                     }
                 break;
             default: throw new ArgumentOutOfRangeException(nameof(scenario));

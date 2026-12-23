@@ -130,7 +130,7 @@ namespace KhaozEngine.Windowing
         /// <summary>The display state, or the one a minimized SDL window will have when it returns. In fullscreen it has the fullscreen window's size and position.</summary>
         DisplaySettings CurrentDisplay { get; }
 
-        /// <summary>Applies window mode, size, position clamped on-screen, frame cap and present mode, in that order. Fullscreen bounds in the snapshot never become the windowed ones.</summary>
+        /// <summary>Applies window mode, size, position clamped on-screen, frame cap and present mode, in that order. Fullscreen bounds in the snapshot do not become the windowed ones while their display is connected and unchanged.</summary>
         void ApplyDisplay(in DisplaySettings settings);
     }
 }

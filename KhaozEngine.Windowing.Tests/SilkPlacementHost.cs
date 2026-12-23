@@ -7,34 +7,38 @@ using static KhaozEngine.Tests.Windowing.SilkWindowLifecycleTests;
 
 namespace KhaozEngine.Tests.Windowing;
 
-/// <summary>A Silk window that places itself as GlfwWindow does, with a macOS title bar.</summary>
+/// <summary>A Silk window that places itself as GlfwWindow does, with a macOS title bar. Minimized, it reports what Windows does.</summary>
 sealed class SilkPlacementHost
 {
-    const int TitleBar = 28;
+    internal const int TitleBar = 28;
 
     Rectangle<int> _bounds = new(50, 50, 640, 480);
     Rectangle<int> _normal;
     Rectangle<int> _beforeFullscreen;
     WindowBorder _border = WindowBorder.Resizable;
     WindowState _state;
-    bool _maximizedBeforeMinimize;
+    (WindowState State, Rectangle<int> Bounds) _beforeMinimize;
+    bool _restoring;
     Action? _held;
 
-    /// <summary>The full bounds of each monitor and the work area Silk reports for it.</summary>
+    /// <summary>The full bounds of each monitor and the work area Silk reports for it, beside a panel on top and one on the left.</summary>
     internal static readonly (Rectangle<int> Full, Rectangle<int> Work)[] Monitors =
     [
-        (new(0, 0, 1920, 1080), new(0, 0, 1920, 1040)),
-        (new(1920, 0, 1600, 900), new(1920, 0, 1600, 860)),
+        (new(0, 0, 1920, 1080), new(0, 30, 1920, 1010)),
+        (new(1920, 0, 1600, 900), new(1980, 0, 1540, 900)),
     ];
 
-    readonly IMonitor[] _monitors = Array.ConvertAll(Monitors, Monitor);
+    readonly IMonitor[] _monitors = [Monitor(0), Monitor(1)];
 
     /// <summary>As on X11, where the window manager answers a request after the call that made it.</summary>
     internal bool AnswersLate { get; set; }
 
     internal AppWindow Open()
     {
-        var window = new AppWindow(CallbackProxy.Create<IWindow>(Call), new Device()) { SilkMonitorsForTests = () => _monitors };
+        var window = new AppWindow(CallbackProxy.Create<IWindow>(Call), new Device())
+        {
+            SilkMonitorsForTests = () => Array.ConvertAll(_monitors, monitor => (monitor, Monitors[monitor.Index].Full.Origin)),
+        };
         window.Resize(_bounds.Size.X, _bounds.Size.Y);
         return window;
     }
@@ -48,28 +52,37 @@ sealed class SilkPlacementHost
         _held = null;
     }
 
-    internal void Maximize()
+    /// <summary>Some X11 desktops take the title bar of a maximized window away.</summary>
+    internal void Maximize(bool titled = true)
     {
         _normal = _bounds;
         _state = WindowState.Maximized;
         var work = MonitorHolding(_bounds).Bounds;
-        _bounds = new(work.Origin.X, work.Origin.Y + TitleBar, work.Size.X, work.Size.Y - TitleBar);
+        int room = titled ? TitleBar : 0;
+        _bounds = new(work.Origin.X, work.Origin.Y + room, work.Size.X, work.Size.Y - room);
     }
 
     internal void Minimize()
     {
-        _maximizedBeforeMinimize = _state == WindowState.Maximized;
-        if (!_maximizedBeforeMinimize) _normal = _bounds;
-        _state = WindowState.Minimized;
-        _bounds = new(-32000, -32000, 0, 0);
+        _beforeMinimize = (_state, _bounds);
+        (_state, _bounds) = (WindowState.Minimized, new(-32000, -32000, 0, 0));
     }
 
-    static IMonitor Monitor((Rectangle<int> Full, Rectangle<int> Work) monitor) =>
+    /// <summary>Brings the window back as the player does, one state at a time.</summary>
+    internal void Restore()
+    {
+        _restoring = false;
+        if (_state == WindowState.Minimized) (_state, _bounds) = _beforeMinimize;
+        else if (_state == WindowState.Maximized) (_state, _bounds) = (WindowState.Normal, _normal);
+    }
+
+    static IMonitor Monitor(int index) =>
         CallbackProxy.Create<IMonitor>((member, _) => member switch
         {
-            "get_Bounds" => monitor.Work,
-            "get_VideoMode" => new VideoMode(monitor.Full.Size, 60),
+            "get_Bounds" => Monitors[index].Work,
+            "get_VideoMode" => new VideoMode(Monitors[index].Full.Size, 60),
             "get_Name" => "Monitor",
+            "get_Index" => index,
             _ => throw new InvalidOperationException(member),
         });
 
@@ -120,18 +133,13 @@ sealed class SilkPlacementHost
         else if (state != WindowState.Fullscreen) (_state, _bounds) = (WindowState.Normal, _beforeFullscreen);
 
         if (state == WindowState.Fullscreen) (_state, _bounds) = (state, Monitors[0].Full);
-        else if (state == WindowState.Normal && _state != WindowState.Normal) Ask(Restore);
-    }
-
-    void Restore()
-    {
-        var normal = _normal;
-        if (_state == WindowState.Minimized && _maximizedBeforeMinimize)
+        else if (state == WindowState.Normal && _state != WindowState.Normal)
         {
-            _bounds = normal;
-            Maximize();
+            // macOS zooms back with a toggle, so a second request before the answer can maximize the window again.
+            if (_restoring) throw new InvalidOperationException("The window was asked to restore twice.");
+            _restoring = true;
+            Ask(Restore);
         }
-        else if (_state != WindowState.Normal) (_state, _bounds) = (WindowState.Normal, normal);
     }
 
     sealed class Device : IGpuDevice

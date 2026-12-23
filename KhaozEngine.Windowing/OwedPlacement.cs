@@ -117,6 +117,9 @@ internal sealed class OwedPlacement
     public void LeaveFullscreen(Vector2D<int> coveredSize, Vector2D<int> coveredPosition) =>
         _leftDisplay = (coveredSize, coveredPosition);
 
+    /// <summary>Stops waiting for a window that has gone on from its return, to a maximized or minimized state.</summary>
+    public void ForgetExit() => _leftDisplay = null;
+
     // X11 reports the end of fullscreen before the new bounds, so a window that still covers the display is not back yet.
     public bool IsLeavingFullscreen(Vector2D<int> size, Vector2D<int> position) => (size, position) == _leftDisplay;
 

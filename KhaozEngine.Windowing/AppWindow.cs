@@ -285,7 +285,7 @@ namespace KhaozEngine.Windowing
             }
         }
 
-        /// <summary>Applies window mode, size, position clamped on-screen, frame cap and present mode, in that order. Fullscreen bounds in the snapshot never become the windowed ones.</summary>
+        /// <summary>Applies window mode, size, position clamped on-screen, frame cap and present mode, in that order. Fullscreen bounds in the snapshot do not become the windowed ones while their display is connected and unchanged.</summary>
         public void ApplyDisplay(in DisplaySettings settings)
         {
             if (UsesNativeWindow) ApplyNativeDisplay(settings);
@@ -314,13 +314,12 @@ namespace KhaozEngine.Windowing
         bool IsKeptOwnPosition(in DisplaySettings settings) =>
             _windowMode != WindowMode.Windowed && _owed.OwnPosition == new Vector2D<int>(settings.X, settings.Y);
 
-        /// <summary>Write a <see cref="WindowModePlan"/> onto the Silk window: border, then state (enter/leave
-        /// fullscreen), then the size / position the plan gates. Shared by <see cref="ApplySilkMode"/> and
-        /// <see cref="MoveToMonitor"/> (which computes a borderless plan for a specific monitor's bounds).</summary>
-        void RealizePlan(WindowModePlan plan)
+        /// <summary>Writes a plan onto the Silk window: border, then state unless the window was just restored, then size and position.</summary>
+        void RealizePlan(WindowModePlan plan, bool restored = false)
         {
             SilkWindow.WindowBorder = plan.Border == WindowBorderTarget.Hidden ? WindowBorder.Hidden : WindowBorder.Resizable;
-            SilkWindow.WindowState = plan.State == WindowStateTarget.Fullscreen ? WindowState.Fullscreen : WindowState.Normal;
+            if (!restored)
+                SilkWindow.WindowState = plan.State == WindowStateTarget.Fullscreen ? WindowState.Fullscreen : WindowState.Normal;
             if (plan.SetSize) SetWindowSize(plan.Width, plan.Height);
             if (plan.SetPosition) SetWindowPosition(plan.X, plan.Y);
         }

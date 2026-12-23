@@ -143,6 +143,7 @@ public sealed class SilkWindowPlacementTests
         host.AnswersLate = true;
         window.WindowMode = WindowMode.BorderlessFullscreen;
         host.Answer();
+        Assert.Equal(HostWindowState.Normal, window.HostState.State);
         AssertBounds(Covered(1, WindowMode.BorderlessFullscreen), window);
         window.WindowMode = WindowMode.Windowed;
         AssertBounds(Centred(1), window);
@@ -154,6 +155,43 @@ public sealed class SilkWindowPlacementTests
         window.WindowMode = WindowMode.BorderlessFullscreen;
         window.WindowMode = WindowMode.Windowed;
         AssertBounds(Centred(0), window);
+    }
+
+    // Its bounds are then those of the window that left fullscreen, but the player has moved it since.
+    [Theory]
+    [InlineData("minimized", WindowMode.BorderlessFullscreen)]
+    [InlineData("maximized without a title bar", WindowMode.BorderlessFullscreen)]
+    [InlineData("maximized without a title bar", WindowMode.ExclusiveFullscreen)]
+    public void A_window_that_looks_as_it_did_in_fullscreen_keeps_no_older_place(string state, WindowMode mode)
+    {
+        var host = new SilkPlacementHost();
+        using var window = host.Open();
+        host.Drag(200, 150);
+        window.WindowMode = WindowMode.BorderlessFullscreen;
+        if (state == "minimized") host.Minimize();
+        window.WindowMode = WindowMode.Windowed;
+        AssertBounds(At(200, 150), window);
+
+        host.Drag(320, 90);
+        if (state == "minimized") host.Minimize();
+        else host.Maximize(titled: false);
+        window.WindowMode = mode;
+        window.WindowMode = WindowMode.Windowed;
+        // Silk puts a window that entered exclusive fullscreen maximized back at that place.
+        var (x, y, _, _) = Covered(0, WindowMode.BorderlessFullscreen);
+        AssertBounds(mode == WindowMode.ExclusiveFullscreen ? At(x, y - SilkPlacementHost.TitleBar) : At(320, 90), window);
+    }
+
+    // The window manager answers after the call, so the window still has its old size when the position is checked.
+    [Fact]
+    public void A_position_is_checked_with_the_size_asked_for_beside_it()
+    {
+        var host = new SilkPlacementHost();
+        using var window = host.Open();
+        host.AnswersLate = true;
+        window.ApplyDisplay(window.CurrentDisplay with { X = -700, Y = 150, Width = 1200, Height = 800 });
+        host.Answer();
+        AssertBounds((-700, 150, 1200, 800), window);
     }
 
     [Fact]

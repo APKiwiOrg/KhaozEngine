@@ -1,5 +1,6 @@
 #include "khaoz/khaoz_platform.h"
 #include "platform/platform_state.hpp"
+#include "platform/platform_video_driver.hpp"
 #include "platform_replay.hpp"
 #if defined(KHAOZ_PLATFORM_WINDOW_LEASE)
 #include "platform_lease.hpp"
@@ -856,6 +857,30 @@ TEST_CASE("FullscreenSettlementEvidence") {
         CHECK_FALSE(fullscreen_unsettled_after_sync(false, true, driver));
         CHECK(fullscreen_unsettled_after_sync(true, true, driver) == (driver == "x11"));
     }
+}
+
+TEST_CASE("VideoDriverOrder") {
+    using khaoz::platform::FrameOffer;
+    using khaoz::platform::video_driver_order;
+    const char* order = video_driver_order(nullptr, FrameOffer::missing);
+    REQUIRE(order != nullptr);
+    CHECK(std::string_view(order) == "x11,wayland");
+    CHECK(video_driver_order(nullptr, FrameOffer::offered) == nullptr);
+    CHECK(video_driver_order(nullptr, FrameOffer::unknown) == nullptr);
+    for (const char* chosen : {"wayland", "x11", "no such driver", ""}) {
+        CAPTURE(chosen);
+        CHECK(video_driver_order(chosen, FrameOffer::missing) == nullptr);
+    }
+}
+
+TEST_CASE("WindowAbiDesktopDriverChoice") {
+    const char* driver = SDL_getenv("KE_NATIVE_DESKTOP_TEST_DRIVER");
+    REQUIRE(driver != nullptr);
+    Window window;
+    window.create("desktop driver choice");
+    const auto text = [](const char* value) { return std::string_view(value == nullptr ? "" : value); };
+    CHECK(text(SDL_GetCurrentVideoDriver()) == text(driver));
+    CHECK(text(SDL_GetHint(SDL_HINT_VIDEO_DRIVER)) == text(SDL_getenv("KE_NATIVE_DESKTOP_TEST_ORDER")));
 }
 
 TEST_CASE("WindowAbiDesktopDriver") {

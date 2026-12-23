@@ -247,8 +247,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   `KE_WINDOW_PROVIDER=silk` in the game's environment opens the GLFW window as before, for one release line. The
   public API is the same, and other platforms keep GLFW. A player can notice the change. Borderless fullscreen covers
   the taskbar, exclusive fullscreen stays on the display the window is on, a new window opens in another place, and
-  borderless fullscreen asks the system to keep the display awake, as exclusive fullscreen does. In code,
-  `PrimaryScreenSize()` returns `(0, 0)` until a window exists, and gamepad triggers rest at 0 instead of -1.
+  borderless fullscreen asks the system to keep the display awake, as exclusive fullscreen does. On Linux the window
+  prefers X11 where the Wayland compositor does not offer to draw window frames, unless `SDL_VIDEO_DRIVER` says
+  otherwise. In code, `PrimaryScreenSize()` returns `(0, 0)` until a window exists, and gamepad triggers rest at 0
+  instead of -1.
   [Migrate to the SDL window](docs/USING-KHAOZENGINE.md#window-host)
   [Differences](KhaozEngine.Windowing/README.md#differences-between-the-window-hosts)
 - `KE_WINDOW_PROVIDER` takes `native` and `silk`, in any case and with surrounding spaces. Any other value throws

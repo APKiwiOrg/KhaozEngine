@@ -11,6 +11,7 @@ platform.WindowAbiControllerReconnect
 platform.WindowAbiClipboardCapacity
 platform.WindowAbiClipboardReadFailure
 platform.FullscreenSettlementEvidence
+platform.VideoDriverOrder
 platform.WindowAbiLeaseRefusesDestroy
 platform.WindowAbiLeaseSnapshotFollowsControls
 platform.WindowAbiLeaseSnapshotCoalescesEvents

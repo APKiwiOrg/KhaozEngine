@@ -899,7 +899,7 @@ uses the window's native handles and the C++ candidate leases the platform windo
 vendored SDL3 linked statically in `khaoz_native`. The two standalone native probes run a separate provisioned
 SDL3, from the runner's archives on Linux and a pinned SDL release on Windows. Weston runs nested under Xvfb to supply
 a seat. The bundled GLFW crashes during startup on compositors without one. Wayland clients receive
-only the Wayland socket.
+only the Wayland socket. With an X display beside it the SDL host would take X11, because Weston offers no window frames.
 [GLFW issue #2517](https://github.com/glfw/glfw/issues/2517)
 
 Stage the branch in Product CI before dispatching the probe. Each hosted application job resolves its verified

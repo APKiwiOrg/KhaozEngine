@@ -37,7 +37,7 @@ endif()
 foreach(case IN ITEMS WindowAbiLifecycle WindowAbiOffscreenHandles WindowAbiOrderedRetainedBatch WindowAbiFocusRepeatCapture
                       WindowAbiTouchIsTheLeftButton WindowAbiDisplaySleepsOutsideFullscreen
                       WindowAbiOverflowResynchronizes WindowAbiControllerReconnect WindowAbiClipboardCapacity
-                      WindowAbiClipboardReadFailure FullscreenSettlementEvidence)
+                      WindowAbiClipboardReadFailure FullscreenSettlementEvidence VideoDriverOrder)
     khaoz_add_doctest(platform.${case} 1 --test-suite=platform --test-case=${case})
 endforeach()
 

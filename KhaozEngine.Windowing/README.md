@@ -586,8 +586,8 @@ The public API is the same on both hosts. A game or its player can tell them apa
 
 | Linux | SDL | Silk | In the game |
 |---|---|---|---|
-| X11 or Wayland | Wayland when the compositor has the `fifo-v1` protocol, otherwise X11. `SDL_VIDEO_DRIVER` set to `x11` or `wayland` decides | `XDG_SESSION_TYPE` | Nothing |
-| The window frame on Wayland | Only the compositor draws one. Without that the window has no title bar | GLFW draws one itself | A player without a title bar sets `SDL_VIDEO_DRIVER=x11` |
+| X11 or Wayland | X11 when the compositor does not offer to draw window frames. Otherwise Wayland when it has the `fifo-v1` protocol, and X11 when not. `SDL_VIDEO_DRIVER` set to `x11` or `wayland` decides | `XDG_SESSION_TYPE` | Nothing |
+| The window frame on Wayland | Only the compositor draws one. Where it does not and the window is on Wayland all the same, such as without an X server, the window has no title bar | GLFW draws one itself | Nothing |
 | The window's class | The name of the executable, or `SDL_APP_ID` | The window title on X11, none on Wayland | Match it in the desktop file's `StartupWMClass` |
 
 Held-key repeat, committed text, precise scroll, pinch, the sign of the wheel, clipboard text, window icons on Windows
@@ -632,6 +632,12 @@ A desktop without such a service refuses, and the window works as before.
 primary display. A window larger than those bounds keeps its top left corner inside them. The centre counts as nobody's
 request, so a window the player has moved since returns from fullscreen to where the player put it. A standalone
 `PrimaryScreenSize()` query returns `(0, 0)` until the owner thread has a live window.
+
+On Linux the host asks a Wayland compositor before the first window whether it offers to draw window frames, through
+the protocol `zxdg_decoration_manager_v1`. SDL draws none itself on Wayland, so without the offer the host prefers X11
+and keeps Wayland for a session without an X server. It waits half a second at most, and SDL chooses by itself when no
+compositor answers. `SDL_VIDEO_DRIVER` in the player's environment always decides, also when that driver fails.
+
 Wayland leaves placement to the compositor, `Scaled` included. An OS fullscreen entry, including the macOS green button,
 reports `ExclusiveFullscreen` in `WindowMode` and `CurrentDisplay`. Leaving restores the previous
 mode. Windowed exits use the compositor's restored bounds, with any explicit `Resize` or `MoveTo`

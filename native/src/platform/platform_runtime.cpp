@@ -1,4 +1,5 @@
 #include "platform_state.hpp"
+#include "platform_video_driver.hpp"
 
 #include "abi/last_error.hpp"
 
@@ -126,6 +127,9 @@ khaoz_status Runtime::create(const khaoz_platform_window_settings& settings, kha
             return sdl_failure(result);
         if (!SDL_SetHintWithPriority(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1", SDL_HINT_OVERRIDE))
             return sdl_failure(result);
+#ifdef __linux__
+        prefer_a_framed_video_driver();
+#endif
         if (!SDL_Init(SDL_INIT_VIDEO))
             return refuse(result, KHAOZ_ERROR_UNSUPPORTED, KHAOZ_PLATFORM_REASON_NO_VIDEO_DRIVER, SDL_GetError());
 #ifdef __APPLE__

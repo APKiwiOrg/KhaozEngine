@@ -41,7 +41,8 @@ struct water_clipmap_shape {
 
     explicit water_clipmap_shape(const khaoz_render_water_settings& settings) noexcept;
     [[nodiscard]] water_clipmap_extent slice(uint32_t levels) const noexcept;
-    bool operator==(const water_clipmap_shape&) const = default;
+    // A NaN equals itself, or its grid would be built again on every frame.
+    bool operator==(const water_clipmap_shape& other) const noexcept;
 };
 
 struct water_clipmap_viewpoint {
@@ -66,7 +67,7 @@ struct water_clipmap_grid {
                        const water_clipmap_viewpoint& view) noexcept;
     [[nodiscard]] water_clipmap_extent slice() const noexcept { return shape.slice(levels); }
     void append_to(std::vector<water_clipmap_vertex>& vertices, std::vector<uint32_t>& indices) const;
-    bool operator==(const water_clipmap_grid&) const = default;
+    bool operator==(const water_clipmap_grid& other) const noexcept;
 };
 
 // Which grid each queued plane's slice of the clipmap buffers holds.

@@ -124,6 +124,11 @@ water_clipmap_shape::water_clipmap_shape(const khaoz_render_water_settings& sett
           static_cast<uint32_t>(std::clamp(settings.clipmap_ring_cells, minimum_ring_cells, maximum_ring_cells)) & ~3U),
       geomorph_band(settings.clipmap_geomorph_band) {}
 
+bool water_clipmap_shape::operator==(const water_clipmap_shape& other) const noexcept {
+    return managed_equal(cell, other.cell) && ring_cells == other.ring_cells &&
+           managed_equal(geomorph_band, other.geomorph_band);
+}
+
 water_clipmap_extent water_clipmap_shape::slice(uint32_t levels) const noexcept {
     const uint32_t quads = ring_cells * ring_cells;
     return {1, levels * (ring_cells + 1) * (ring_cells + 1), (quads + (levels - 1) * (quads - quads / 4)) * 6};
@@ -145,6 +150,13 @@ water_clipmap_grid::water_clipmap_grid(const water_clipmap_shape& shared, const 
         snap_x[level] = to_integer(std::round(x / step));
         snap_z[level] = to_integer(std::round(z / step));
     }
+}
+
+bool water_clipmap_grid::operator==(const water_clipmap_grid& other) const noexcept {
+    return shape == other.shape && levels == other.levels && std::ranges::equal(center, other.center, managed_equal) &&
+           std::ranges::equal(half_extents, other.half_extents, managed_equal) &&
+           std::ranges::equal(render_origin, other.render_origin, managed_equal) && snap_x == other.snap_x &&
+           snap_z == other.snap_z;
 }
 
 void water_clipmap_grid::append_to(std::vector<water_clipmap_vertex>& vertices, std::vector<uint32_t>& indices) const {

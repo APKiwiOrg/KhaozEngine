@@ -80,14 +80,29 @@ public sealed class NativeRendererWaterRefusalTests
             Assert.Equal(setting, Assert.Throws<ArgumentException>(() => scene.PrepareFrame(Width, Height)).ParamName);
 
             look.UnderwaterCaustics = look.WaterColumnLight = false;
-            scene.PrepareFrame(Width, Height);
-            using var commands = device.Factory.CreateCommandList();
-            using (GpuRecording.Open(device, commands, nameof(NativeRendererWaterRefusalTests)))
-                scene.RenderInternal(commands, Width, Height, target);
-            device.Submit(commands);
-            device.WaitForIdle();
+            Record(device, scene, target);
         }
+
+        // Managed finds this one only while it draws the clipmap.
+        var water = scene.Post.Water;
+        (water.GridMode, water.SwellAmplitude, water.SwellWavelength) = (WaterGridMode.Clipmap, .05f, 3f);
+        scene.Begin();
+        scene.DrawWater(new WaterPlane(0f, 0f, 0f, -4f));
+        Assert.Throws<ArgumentException>(() => Record(device, scene, target));
+        scene.Begin();
+        scene.DrawWater(new WaterPlane(0f, 0f, 0f, 4f));
+        Record(device, scene, target);
         CheckValidation(device);
+    }
+
+    static void Record(IGpuDevice device, Scene3D scene, IGpuFramebuffer target)
+    {
+        scene.PrepareFrame(Width, Height);
+        using var commands = device.Factory.CreateCommandList();
+        using (GpuRecording.Open(device, commands, nameof(NativeRendererWaterRefusalTests)))
+            scene.RenderInternal(commands, Width, Height, target);
+        device.Submit(commands);
+        device.WaitForIdle();
     }
 
     static Action<Scene3D> Queue(Scene3D scene, string part)

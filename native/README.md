@@ -1269,10 +1269,10 @@ A clipmap grid is a square of cells at level 0 and one ring for each further lev
 size and a hole where the finer level lies. Each level centres on the eye, clamped into the plane and
 snapped to a multiple of twice its cell in absolute space, so a moved render origin changes the vertex
 bytes but no ring. Toward its outer edge a ring blends into the lattice of the next one and meets it there
-without a gap. The snap indices and the plane decide the whole grid, so the water pass keeps the last grid
-of each queue index in a slice of its clipmap buffers and builds it again only when one of them changed. A
-slice keeps its largest size, a culled plane keeps its grid, and more planes or a larger grid replace the
-buffers and build every visible grid again.
+without a gap. The snap indices, the plane, the render origin and the scene's cell size, ring size and blend
+band decide the whole grid, so the water pass keeps the last grid of each queue index in a slice of its
+clipmap buffers and builds it again only when one of them changed. A slice keeps its largest size, a culled
+plane keeps its grid, and more planes or a larger grid replace the buffers and build every visible grid again.
 
 The water pass runs after the ground decals and before the scene color resolve, so on a resolving
 frame the opaque copy holds no water. `water.surface` blends over scene color with the depth test on

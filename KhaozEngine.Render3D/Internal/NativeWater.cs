@@ -66,6 +66,8 @@ internal sealed class NativeWaterCapture
             if (scene.GridMode == WaterGridMode.Clipmap)
             {
                 Require(KHAOZ_RENDER_WATER_CLIPMAP);
+                // Throws for a plane whose edges are swapped, which managed refuses when it draws the clipmap.
+                _ = WaterClipmap.ClampFocus(in plane, plane.CenterX, plane.CenterZ);
                 levels = (uint)WaterRenderer.ClipmapLevels(in plane, scene);
             }
             else

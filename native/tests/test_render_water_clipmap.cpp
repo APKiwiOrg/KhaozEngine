@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <limits>
 #include <span>
 
 namespace khaoz::render {
@@ -212,6 +213,13 @@ TEST_SUITE("RenderWater") {
         CHECK_FALSE(slices.take(1, moved.grid()));
         slices.forget(1);
         CHECK(slices.take(1, moved.grid()));
+
+        // An unset value stays one grid, although a NaN differs from itself.
+        auto unset = lake;
+        unset.geomorph_band = unset.half_extents[0] = std::numeric_limits<float>::quiet_NaN();
+        CHECK(slices.take(0, unset.grid()));
+        CHECK_FALSE(slices.take(0, unset.grid()));
+        CHECK(slices.take(0, small.grid()));
 
         // New buffers hold nothing, and a slice keeps the room of the largest grid so far.
         CHECK(slices.fit(extent(3, small)));

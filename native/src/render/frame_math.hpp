@@ -47,6 +47,11 @@ constexpr float anchor_relative(int64_t anchor, float origin, float local) noexc
 inline float managed_min(float left, float right) noexcept { return left < right || std::isnan(left) ? left : right; }
 inline float managed_max(float left, float right) noexcept { return left > right || std::isnan(left) ? left : right; }
 
+// System.Single.Equals, for which NaN equals NaN.
+inline bool managed_equal(float left, float right) noexcept {
+    return left == right || (std::isnan(left) && std::isnan(right));
+}
+
 inline float frame_multiply_add(float a, float b, float c, bool fused) noexcept {
     return fused ? std::fma(a, b, c) : a * b + c;
 }

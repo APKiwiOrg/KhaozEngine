@@ -20,7 +20,7 @@ public sealed unsafe class TileWalkRowsParityTests
 {
     private const float W0cOffset = -53.3690071105957f;
 
-    private readonly record struct Row(khaoz_tiles_walk_row Values, string? Key);
+    internal readonly record struct Row(khaoz_tiles_walk_row Values, string? Key);
 
     [NativeFact]
     public void OverhangBelongsToItsOriginalSlot()
@@ -197,7 +197,7 @@ public sealed unsafe class TileWalkRowsParityTests
         return catalogs;
     }
 
-    private static List<TileRow> Fields(Row row)
+    internal static List<TileRow> Fields(Row row)
     {
         var values = row.Values;
         bool valid = values.valid != 0;
@@ -222,7 +222,7 @@ public sealed unsafe class TileWalkRowsParityTests
     }
 
     /// <summary>Sizes and fills on one lease, and compares with the live placement unless there is no document.</summary>
-    private static Row[] Walk(in TileNativeRead read, TileWorldDocument? live, TileWorldCatalogs? catalogs, RegionCoord region, int plane,
+    internal static Row[] Walk(in TileNativeRead read, TileWorldDocument? live, TileWorldCatalogs? catalogs, RegionCoord region, int plane,
         out khaoz_tiles_product_outcome outcome)
     {
         ulong lease = read.ProductLease(out var context);

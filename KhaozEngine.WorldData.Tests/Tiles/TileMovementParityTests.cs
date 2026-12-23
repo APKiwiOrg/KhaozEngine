@@ -15,7 +15,7 @@ namespace KhaozEngine.Tests.WorldData;
 public sealed unsafe class TileMovementParityTests
 {
     /// <summary>One step of a body, or its standing when there is no direction.</summary>
-    private readonly record struct Query(TileCoord Tile, TileDirection? Direction, int BodySize)
+    internal readonly record struct Query(TileCoord Tile, TileDirection? Direction, int BodySize)
     {
         internal bool Live(TileCollisionMap map) => Direction is { } direction
             ? TileCollision.CanStep(map, Tile.X, Tile.Z, Tile.Plane, direction, BodySize)

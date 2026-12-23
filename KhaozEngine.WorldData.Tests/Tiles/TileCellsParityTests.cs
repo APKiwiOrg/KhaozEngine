@@ -16,7 +16,7 @@ namespace KhaozEngine.Tests.WorldData;
 /// <summary>Compares the native ground cell and lattice position reads with the live document, and replays the cell steps.</summary>
 public sealed unsafe class TileCellsParityTests
 {
-    private readonly record struct Query(TileCoord Tile, bool IncludeNoDraw = false, byte Point = 0, int OriginX = 0, int OriginZ = 0);
+    internal readonly record struct Query(TileCoord Tile, bool IncludeNoDraw = false, byte Point = 0, int OriginX = 0, int OriginZ = 0);
 
     [NativeFact]
     public void MissingOverlayKeepsAuthoredDiagonal()
@@ -119,7 +119,7 @@ public sealed unsafe class TileCellsParityTests
         TileCoord Tile(ref int next) => new(Next(ref next), Next(ref next), Next(ref next));
     }
 
-    private static TileRow[] CellRows(khaoz_tiles_cell_desc cell, TileLatticeTriangle[] triangles) =>
+    internal static TileRow[] CellRows(khaoz_tiles_cell_desc cell, TileLatticeTriangle[] triangles) =>
     [
         Flag(1, cell.drawable != 0), new(2, TileFieldType.U16, cell.underlay), new(3, TileFieldType.U8, cell.settings),
         new(4, TileFieldType.U8, cell.authored_shape), new(5, TileFieldType.U8, cell.raw_rotation),
@@ -134,7 +134,7 @@ public sealed unsafe class TileCellsParityTests
 
     private static TileRow Flag(uint id, bool value) => new(id, TileFieldType.Bool, value ? 1u : 0u);
 
-    private static bool Drawable(in TileNativeRead read, TileWorldDocument? live, Query query, out khaoz_tiles_product_outcome outcome)
+    internal static bool Drawable(in TileNativeRead read, TileWorldDocument? live, Query query, out khaoz_tiles_product_outcome outcome)
     {
         ulong lease = read.ProductLease(out var context);
         byte drawable;
@@ -149,7 +149,7 @@ public sealed unsafe class TileCellsParityTests
         return draws;
     }
 
-    private static khaoz_tiles_cell_desc Cell(in TileNativeRead read, TileWorldDocument? live, Query query,
+    internal static khaoz_tiles_cell_desc Cell(in TileNativeRead read, TileWorldDocument? live, Query query,
         out TileLatticeTriangle[] triangles, out khaoz_tiles_product_outcome outcome)
     {
         ulong lease = read.ProductLease(out var context);
@@ -193,7 +193,7 @@ public sealed unsafe class TileCellsParityTests
         Assert.Equal(described ? live.GetOverlay(x, z, plane) : 0, cell.overlay);
     }
 
-    private static Vector3 Position(in TileNativeRead read, TileWorldDocument? live, Query query, out khaoz_tiles_product_outcome outcome)
+    internal static Vector3 Position(in TileNativeRead read, TileWorldDocument? live, Query query, out khaoz_tiles_product_outcome outcome)
     {
         ulong lease = read.ProductLease(out var context);
         var request = new khaoz_tiles_lattice_request

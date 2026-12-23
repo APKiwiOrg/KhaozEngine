@@ -21,6 +21,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   catalog sources. Comparison tests reconstruct streaming worlds and catalogs from retained rows
   and compare scheme 2 identities using canonical resident digests bound to their block revisions.
   Only comparison tests use the tiles ABI, and no TileWorld read routes through it yet.
+- The `tiles` ABI also answers what TileWorld derives from a published world: corner, bilinear and drawn heights,
+  ground cells, meshes and rays, collision bakes and rebakes, standing, stepping and path searches, object
+  placements, walk surfaces, collision boxes, physics rows, water and the clearance check. Comparison tests hold
+  each answer against the managed one across edits, saves and reloads. The public TileWorld methods stay managed.
 - `KhaozEngine.Terrain` uses portable native sampling for terrain, collision queries, prop scatter and
   ground cover. Built-in terrain samples use the same float bits across the four desktop RIDs.
 - Tile placement, collision box and collider orientations, and steep material checks use correctly rounded

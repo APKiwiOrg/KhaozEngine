@@ -111,6 +111,7 @@ TILE_COMPANIONS = {
         "productScope": "TileProductReadTests.NarrowBorrowCannotSpendFullCoverage",
         "productRefresh": "TileProductReadTests.EarlierPairStaysOnItsPublicationAcrossRefreshAndDisposal",
         "productAccess": "TileProductReadTests.ValuesThatFailOnlyWhenReachedLeaveTheirWorldAdmissible",
+        "productCheckpoint": "TileProductCheckpointTests.OneBorrowKeepsEveryProductOnTheSameEdit",
         "strictOwner": "TileLatticeParityTests.StrictOwnerStopsAtKnownUnloaded",
         "farHeight": "TileLatticeParityTests.HeightsFollowTheLiveReadPastTheLattice",
         "unsuppliedBase": "TileLowestParityTests.FullDomainIncludesTheUnsuppliedBase",

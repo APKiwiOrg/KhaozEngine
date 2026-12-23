@@ -16,7 +16,7 @@ namespace KhaozEngine.Tests.WorldData;
 /// <summary>Compares native mask cuts with the live TileWaterBodies, and replays the mask steps.</summary>
 public sealed unsafe class TileWaterMaskParityTests
 {
-    private readonly record struct Cut(TileRect[] Rectangles, (uint Offset, uint Count)[] Bodies);
+    internal readonly record struct Cut(TileRect[] Rectangles, (uint Offset, uint Count)[] Bodies);
 
     [NativeFact]
     public void MasksFollowTheLiveCutsAcrossShapesAndDensities()
@@ -59,7 +59,7 @@ public sealed unsafe class TileWaterMaskParityTests
         return TileOracleTests.AssertRows(command, [.. masks.SelectMany(rows => rows)]);
     }
 
-    private static IEnumerable<TileRow> Rows(Cut cut) =>
+    internal static IEnumerable<TileRow> Rows(Cut cut) =>
     [
         new(1, TileFieldType.U32, (uint)cut.Rectangles.Length),
         .. cut.Rectangles.SelectMany(rect => (TileRow[])
@@ -72,7 +72,7 @@ public sealed unsafe class TileWaterMaskParityTests
     ];
 
     /// <summary>Sizes and fills through the export, and compares the result with the live cut.</summary>
-    private static Cut Compare(bool[,] mask, khaoz_tiles_mask_mode mode)
+    internal static Cut Compare(bool[,] mask, khaoz_tiles_mask_mode mode)
     {
         int status = Fill(mask, mode, [], [], out var sizes);
         Assert.Equal((int)(sizes.rectangles_required == 0 ? KHAOZ_OK : KHAOZ_ERROR_INSUFFICIENT_CAPACITY), status);

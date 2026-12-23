@@ -18,7 +18,7 @@ public sealed unsafe class TileLowestParityTests
     // The corners of one region with the seams that it supplies when no neighbour is loaded.
     private const long Supplied = (Size + 1) * (Size + 1);
 
-    private readonly record struct CornerRange(int Plane, int X0, int X1, int Z0, int Z1);
+    internal readonly record struct CornerRange(int Plane, int X0, int X1, int Z0, int Z1);
 
     private static CornerRange Everywhere(int plane) => new(plane, int.MinValue, int.MaxValue, int.MinValue, int.MaxValue);
 
@@ -127,7 +127,7 @@ public sealed unsafe class TileLowestParityTests
         }
     }
 
-    private static (int Lowest, long Read) Lowest(in TileNativeRead read, TileWorldDocument? live, CornerRange range)
+    internal static (int Lowest, long Read) Lowest(in TileNativeRead read, TileWorldDocument? live, CornerRange range)
     {
         var answer = Lowest(read, live, range, out var outcome);
         Assert.Equal(0, outcome.kind);

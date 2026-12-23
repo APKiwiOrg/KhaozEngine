@@ -23,7 +23,7 @@ public sealed unsafe class TilePhysicsRowsParityTests
     private const float W0cSecond = 106.7380142211914f, Thickness = 0.25f;
     private static readonly uint[] Identity = [0, 0, 0, 0x3f800000];
 
-    private readonly record struct Rows(khaoz_tiles_authored_row[] Boxes, khaoz_tiles_authored_row[] Decks);
+    internal readonly record struct Rows(khaoz_tiles_authored_row[] Boxes, khaoz_tiles_authored_row[] Decks);
 
     [NativeFact]
     public void DeckProjectionUsesStablePlacementOrder()
@@ -127,7 +127,7 @@ public sealed unsafe class TilePhysicsRowsParityTests
         }
     }
 
-    private static List<TileRow> Fields(khaoz_tiles_authored_row row)
+    internal static List<TileRow> Fields(khaoz_tiles_authored_row row)
     {
         List<TileRow> rows =
         [
@@ -143,7 +143,7 @@ public sealed unsafe class TilePhysicsRowsParityTests
     }
 
     /// <summary>Sizes and fills on one lease on plane 0, and compares the boxes with the live ones unless there is no document or a failure.</summary>
-    private static Rows Project(in TileNativeRead read, TileWorldDocument? live, TileWorldCatalogs? catalogs, RegionCoord region, float thickness,
+    internal static Rows Project(in TileNativeRead read, TileWorldDocument? live, TileWorldCatalogs? catalogs, RegionCoord region, float thickness,
         out khaoz_tiles_product_outcome outcome)
     {
         ulong lease = read.ProductLease(out var context);

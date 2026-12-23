@@ -10,9 +10,9 @@ at run time. A NuGet publish for a supported RID picks it up from `KhaozEngine.N
 TileWorld is a sibling of `KhaozEngine.MapDoc`. See the
 [tile-world design](../docs/design/TILE-WORLD-DESIGN-2026-08-15.md).
 
-Only comparison tests use the native tiles ABI to read original manifests, regions and catalogs
-or publish detached snapshots. The comparison reader adopts each region or catalog request
-after the full readback succeeds. A failure preserves the previously loaded objects and
+Only comparison tests use the native tiles ABI to read original manifests, regions and catalogs,
+to publish detached snapshots or to answer the [compared products](#compared-products). The
+comparison reader adopts each region or catalog request after the full readback succeeds. A failure preserves the previously loaded objects and
 catalog selection. Catalogs load separately in caller order. A failed native append requires
 a fresh catalog request, even if allocation failed. The comparison reader can reconstruct
 a streaming source and catalog from a retained lease after file removal. It compares scheme 2
@@ -88,6 +88,43 @@ Swapping in the matching lease, installing the baseline and acknowledging the in
 and serial pairs then only assign prepared values. The reader then checks current inputs again.
 Existing borrows keep their snapshots through replacement and document disposal. Disposing
 any copy ends that acquisition once. Other borrows remain valid.
+
+### Compared products
+
+The [tiles ABI](../native/README.md#world-data-domain) also computes what this package derives from a document or a collision
+map. Comparison tests ask a borrow for each answer and compare it with the managed one:
+
+| Native answer | Managed counterpart |
+| --- | --- |
+| Corner heights, legacy and strict, and bilinear heights | `TileWorldDocument` |
+| Ground cells, lattice positions and region meshes | `TileGroundTriangles` |
+| Drawn ground heights and ground rays | `TileGroundHeight` and `TileRaycast` |
+| Collision bakes and rebakes, standing, stepping and paths | `TileCollisionBaker`, `TileCollision` and `TilePathfinder` |
+| Object placements | `TileObjectPlacement` |
+| Walk surface rows, heights and rays | `TileWalkSurfaces` |
+| The lowest corner under a range and placed collision boxes | `TileCollisionBoxes` |
+| Box and deck rows | The colliders of `KhaozEngine.TileWorld.Physics` |
+| Water bodies and mask cuts | `TileWaterBodies` |
+| The clearance check | `TileWorldClearance` |
+
+No game gets any of these native answers. The public methods read the managed document and map and create no mirror, so a
+document that no comparison has read tracks nothing. Moving a public method to its native answer is a separate, later
+change.
+
+All answers of one borrow are for the same version of its world or map. An edit, a new publication or a save changes none
+of them, even between the call that counts a result and the call that fills it. The next borrow answers for the edit.
+A comparison leaves the dirty flags, the layer arrays and the order of objects and tags as they were.
+
+The answers differ in these cases, which that later change has to settle:
+
+| Case | Native answer | Managed answer |
+| --- | --- | --- |
+| A clearance mesh so tall that it needs more samples than an array holds, or an archetype without an id | `TileClearanceUnsupportedException` | Checks the world |
+| A mesh source that edits the document during a clearance check | The world as it was borrowed | Can place an object where the edit moved it |
+| A path search that is refused for its agent size | Leaves the `Capacity` of the scratch alone | Can raise it first |
+| A rebake of a map with another plane count than the world, or a bake whose result passes the 32-bit counts | `NotSupportedException` | Takes the input |
+
+The sections below give the details, and what a failed rebake and a source that writes into its own mesh do.
 
 ### Collision map comparison reads
 

@@ -1832,7 +1832,7 @@ it. Each registry fixes:
 - The product segments that have landed, each with its first and last step.
 
 The gate alone fixes `companions`, in the Python registry, because it is the only consumer that requires
-their results. It holds the 95 managed and 31 native names and needs one passing result for each, and for
+their results. It holds the 96 managed and 31 native names and needs one passing result for each, and for
 the six W0c witness cases.
 
 No validator compares `engineFormat`, `formatCasesSha256`, `oracleApi`, `originalReadback`,
@@ -2396,6 +2396,14 @@ markers in unloaded regions can survive. The [fixture inventory](tests/fixtures/
 names the public inputs, migration callbacks, expected rows and save checks. Standalone prefab
 files stay in the managed tests.
 
+The streaming comparison also asks both worlds for every [compared product](../KhaozEngine.TileWorld/README.md#compared-products)
+after each edit, save, unload, failed load, deletion, restore and catalog repair. It publishes the control through a second
+document, so the control itself never gets a mirror. The two worlds have to give the same native rows, and each has to match
+its own managed answers. Only the deck rows have their managed comparison elsewhere, in the tile physics tests.
+[TileProductCheckpointTests](../KhaozEngine.WorldData.Tests/Tiles/TileProductCheckpointTests.cs) does the same on a world with
+a ramp, water, decks, boxes and a clearance overlap. It holds one borrow while the world is edited, published again and saved,
+and it reads a finished bake and a prepared clearance check after the mirror is gone.
+
 For a local corpus, the diagnostic `TilePrivateCorpusTests.CompareSuppliedCorpus` takes absolute
 paths in `M5_TILE_CORPUS` and `M5_TILE_OUT`. Supply a readable tree containing at least one
 `world.json` and its regions and catalogs, with no links. Use a new output path outside the input
@@ -2619,7 +2627,7 @@ On the managed side `TileNativeRead.ProductLease` hands out the raw lease and co
 borrow. It checks the borrow's slot, stamp and requested scope on every use. Only a borrow requested with
 `TileReadScope.Full` gets the pair, even when a narrower request was served by a complete cached publication.
 `TileProductOutcome` rebuilds the managed exception from the enums. Only comparison tests ask for the lease and call
-the product exports.
+the product exports. No public TileWorld read does, and none of them creates a mirror.
 
 `khaoz_tiles_read_corner` repeats one of the two managed corner reads. Both search the owner, west, south and then
 southwest region, and both take the height from the first resident one. A plane with its own heights returns the stored

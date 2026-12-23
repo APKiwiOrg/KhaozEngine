@@ -36,7 +36,7 @@ public sealed class TilePathBridgeTests
         return Native(read, query, scratch, out goalIndex);
     }
 
-    private static TilePath Native(in TileMapRead read, Query query, TilePathfinderScratch? scratch, out int goalIndex) =>
+    internal static TilePath Native(in TileMapRead read, Query query, TilePathfinderScratch? scratch, out int goalIndex) =>
         TilePathAdapter.Search(read, query.Plane, query.Start, query.Goals, query.Ordered, query.BodySize, query.Radius, scratch, out goalIndex);
 
     /// <summary>The arrays and the record of a scratch, for a read outside the adapter.</summary>
@@ -104,7 +104,7 @@ public sealed class TilePathBridgeTests
         }
     }
 
-    private static void AssertSame(TilePath expected, int winner, TilePath actual, int goalIndex)
+    internal static void AssertSame(TilePath expected, int winner, TilePath actual, int goalIndex)
     {
         Assert.Equal((expected.Reached, expected.End, winner), (actual.Reached, actual.End, goalIndex));
         Assert.Equal(expected.Tiles, actual.Tiles);

@@ -152,7 +152,7 @@ public sealed unsafe class TileGroundRayParityTests
     }
 
     /// <summary>The native hit, compared with the live pick unless there is no document.</summary>
-    private static khaoz_tiles_ray_hit Cast(in TileNativeRead read, TileWorldDocument? live, Ray ray, out khaoz_tiles_product_outcome outcome)
+    internal static khaoz_tiles_ray_hit Cast(in TileNativeRead read, TileWorldDocument? live, Ray ray, out khaoz_tiles_product_outcome outcome)
     {
         ulong lease = read.ProductLease(out var context);
         var request = Request(ray);

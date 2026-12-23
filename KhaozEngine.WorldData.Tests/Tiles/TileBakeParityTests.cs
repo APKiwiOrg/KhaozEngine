@@ -264,7 +264,7 @@ public sealed unsafe class TileBakeParityTests
         return rows;
     }
 
-    private static void AssertLive(TileCollisionMap live, BakedRows baked)
+    internal static void AssertLive(TileCollisionMap live, BakedRows baked)
     {
         var expected = Capture(live);
         Assert.Equal(expected.PlaneCount, baked.Map.PlaneCount);

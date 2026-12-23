@@ -109,7 +109,7 @@ public sealed unsafe class TileDrawnParityTests
     };
 
     /// <summary>The native height or null for a miss, compared with the live sample unless there is no document.</summary>
-    private static float? Sample(in TileNativeRead read, TileWorldDocument? live, Point point, out khaoz_tiles_product_outcome outcome)
+    internal static float? Sample(in TileNativeRead read, TileWorldDocument? live, Point point, out khaoz_tiles_product_outcome outcome)
     {
         ulong lease = read.ProductLease(out var context);
         var request = Request(point);

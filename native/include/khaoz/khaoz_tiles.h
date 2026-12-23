@@ -1230,9 +1230,9 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_sample_walk_surface(
     khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_height_request* request,
     khaoz_tiles_height_result* result, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
 /* The nearest walk surface that the ray lands on from above. A miss leaves a clear hit without an outcome. A plane */
-/* outside the document, a level or rising ray, a negative or NaN limit and values without a finite length or place */
-/* always miss. A null object in a region near the ray leaves an outcome, and so does a height that cannot be read */
-/* under an object near the ray, whether the ray lands on it or not. */
+/* outside the document, a level or rising ray, a direction shorter than 1e-6, a negative or NaN limit and values */
+/* without a finite length or place always miss. A null object in a region near the ray leaves an outcome, and so */
+/* does a height that cannot be read under an object near the ray, whether the ray lands on it or not. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_raycast_walk_surface(
     khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_ray_request* request,
     khaoz_tiles_ray_hit* hit, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);

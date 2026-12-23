@@ -283,7 +283,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesPathWire 5 --test-suite=tiles_path_wire)
     khaoz_add_doctest(worlddata.TilesPlacement 7 --test-suite=tiles_placement)
     khaoz_add_doctest(worlddata.TilesWalkRows 8 --test-suite=tiles_walk_rows)
-    khaoz_add_doctest(worlddata.TilesWalk 4 --test-suite=tiles_walk)
+    khaoz_add_doctest(worlddata.TilesWalk 2 --test-suite=tiles_walk)
     khaoz_add_doctest(worlddata.TilesGeometry 5 --test-suite=tiles_geometry)
     set_tests_properties(worlddata.TilesInventory worlddata.TilesContract worlddata.TilesLineage worlddata.TilesIdentity worlddata.TilesFormat worlddata.TilesPatch worlddata.TilesLive worlddata.TilesCatalog worlddata.TilesManifest worlddata.TilesMetadata worlddata.TilesRegions worlddata.TilesSchema
                          PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")

@@ -105,12 +105,13 @@ class Campaign:
                            ["khaoz-native-package"])
         self.producer = dict(repository=REPO, workflow="product-ci.yml", branch=self.branch, run=1, attempt=1,
                              rid_artifacts=uploads, package_archive=package, pack_sdk="10.0.405")
-        samples.product(self.root / "product/vulkan-textured-results")
+        samples.product(self.root / "product")
         self.job("product", "Test: native-gpu-linux-x64", ["Test: native GPU CTest", "Test: managed GPU candidate",
                  "Test: native GPU scene preflight", "Test: managed native render packet", "Test: native Vulkan renderer programs",
-                 "Test: textured Vulkan golden on the control and candidate", "Build native GPU sanitizer binaries",
+                 "Test: textured Vulkan golden on the control and candidate"], ["vulkan-textured-results"])
+        self.job("product", "Test: native-gpu-sanitized-linux-x64", ["Build native GPU sanitizer binaries",
                  "Test: sanitized native GPU resource lifetimes", "Test: textured Vulkan golden with ASan and UBSan",
-                 "Test: paired Vulkan renderer with ASan and UBSan"], ["vulkan-textured-results"])
+                 "Test: paired Vulkan renderer with ASan and UBSan"], ["vulkan-sanitized-results"])
         self.job("product", "Test: native-gpu-osx-arm64", ["Test: managed native render packet on Metal",
                                                         "Test: native Metal renderer programs"])
         self.job("product", "CI passed")

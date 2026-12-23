@@ -224,8 +224,9 @@ checks the native renderer packet and refusal on the Vulkan and Metal candidates
 renderer legs require passing TRX rows. Full runs and explicit native selections build and
 validate the native artifacts. The resolver refuses unverifiable or expired
 stages. A full Product CI dispatch can produce fresh artifacts. Native build runs also exercise the
-driver rosters and sanitizer tests. The additional candidate build roots are included when Product
-CI requests its candidate gate. The foliage workflow builds the roots selected for foliage.
+driver rosters and sanitizer tests. The sanitized GPU scenes have their own Linux job, which a run
+without a native build skips. The additional candidate build roots are included when Product CI
+requests its candidate gate. The foliage workflow builds the roots selected for foliage.
 
 The last job, `CI passed`, waits on every job and writes the run summary. A full-scope merge group
 or PR without a skip label selects all change validation lanes and tooling suites and gives a full

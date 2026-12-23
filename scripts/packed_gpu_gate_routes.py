@@ -63,8 +63,8 @@ def product():
               ("vulkan-textured-results",), ("Test: native GPU CTest", "Test: managed GPU candidate",
               "Test: native GPU scene preflight", "Test: managed native render packet",
               "Test: native Vulkan renderer programs", "Test: textured Vulkan golden on the control and candidate"))
-    yield Row("product", "sanitized", "Test: native-gpu-linux-x64", "linux-x64", "candidate", "ASan and UBSan",
-              ("vulkan-textured-results",), ("Build native GPU sanitizer binaries", "Test: sanitized native GPU resource lifetimes",
+    yield Row("product", "sanitized", "Test: native-gpu-sanitized-linux-x64", "linux-x64", "candidate", "ASan and UBSan",
+              ("vulkan-sanitized-results",), ("Build native GPU sanitizer binaries", "Test: sanitized native GPU resource lifetimes",
                      "Test: textured Vulkan golden with ASan and UBSan", "Test: paired Vulkan renderer with ASan and UBSan"))
     yield Row("product", "verdict", "CI passed")
 

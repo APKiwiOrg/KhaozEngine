@@ -974,13 +974,16 @@ and the corresponding Vulkan evidence in their TRX outputs. Changes selected by 
 require these two processes. Partial scene scopes can use the verified Linux x64 asset from a
 prior four-RID stage when the native inputs match the scope baseline, any Render.Tests changes are
 in `Gpu/`, and Render.Tests is the only selected native test or project. The gate always runs
-the current managed scene and trace tests. A run that builds
-native code also repeats the candidate test against the dedicated ASan and UBSan library and retains
-all three TRX results. With strict validation the same library then draws real `Scene3D` packets through both
-renderers: the paired parity controls, the six combined rows that resolve with ambient occlusion, and the
-combined point shadow scenario.
+the current managed scene and trace tests. `Test: native-gpu-linux-x64` keeps both TRX results in
+`vulkan-textured-results`.
 
-The sanitized `gpu-driver` CTest roster runs on the pinned lavapipe driver with ASan, UBSan and
+When the run also builds native code, `Test: native-gpu-sanitized-linux-x64` runs beside it. It builds its
+own ASan and UBSan library, repeats the candidate test against it and keeps its results in
+`vulkan-sanitized-results`. With strict validation the same library then draws real `Scene3D` packets
+through both renderers: the paired parity controls, the six combined rows that resolve with ambient
+occlusion, and the combined point shadow scenario. A run without a native build skips the job.
+
+The same job runs the `gpu-driver` CTest roster on the pinned lavapipe driver with ASan, UBSan and
 LeakSanitizer. It checks native host-memory leaks across the same resource lifetimes using only
 Mesa, LLVM, loader and validation-layer module suppressions. ASan and UBSan stay fatal in the
 managed golden. Candidate allocation stacks there include managed runtime frames, so suppressing

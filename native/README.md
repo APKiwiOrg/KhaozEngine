@@ -158,13 +158,14 @@ KMSDRM, libdecor and the Linux console keyboard path. X11 and Wayland handle the
 input, and the Linux joystick backend retains its evdev timestamps. Configuration writes the
 extracted timestamp source before Ninja records its compile dependency.
 
-SDL prefers Wayland when the compositor has `fifo-v1`, and without libdecor its window there has a title bar only if
-the compositor draws one. Before `SDL_Init` the platform therefore looks for `zxdg_decoration_manager_v1` in the
-compositor's registry. When it is missing, `SDL_HINT_VIDEO_DRIVER` becomes `x11,wayland`, and SDL takes the first of
-the two that opens. A hint or an environment variable that is already set skips the question. So do an inherited
-`WAYLAND_SOCKET`, which one connection uses up, and a session that names another type and no Wayland display. The
-question loads `libwayland-client.so.0` at use and ends after 500 ms at the latest, because libwayland's own
-roundtrip has no limit.
+SDL prefers Wayland when the compositor has `fifo-v1`, and without libdecor its window there has a title bar
+only if the compositor draws one. Before `SDL_Init` the platform therefore looks for
+`zxdg_decoration_manager_v1` in the compositor's registry. When it is missing, `SDL_HINT_VIDEO_DRIVER` becomes
+`x11,wayland`, and SDL takes the first of the two that opens. It goes on to Wayland only when the X11 driver
+does not open, not when that driver fails later. A hint or an environment variable that is already set skips the
+question. So do an inherited `WAYLAND_SOCKET`, which one connection uses up, and a session that names another
+type and no Wayland display. The question loads `libwayland-client.so.0` at use and ends after 500 ms at the
+latest, because libwayland's own roundtrip has no limit.
 
 The bundled build disables SDL's optional `.note.dlopen` metadata because the Ubuntu 24.04
 runtime-floor auditor cannot decode that FDO note type.

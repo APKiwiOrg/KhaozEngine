@@ -244,6 +244,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - **Breaking.** `AppWindow` opens an SDL3 window instead of a GLFW window on win-x64, linux-x64, linux-arm64 and
   osx-arm64. The window lives in the `KhaozEngine.Native` library, so a game ships that library in the same version.
   Without it the window is refused with `NativeWindowException`, and the engine does not fall back to GLFW.
+  The window now needs macOS 15.0, or glibc 2.28 on Linux. GLFW's library needs macOS 14.0 and glibc 2.34.
   `KE_WINDOW_PROVIDER=silk` in the game's environment opens the GLFW window as before, for one release line. The
   public API is the same, and other platforms keep GLFW. A player can notice the change. Borderless fullscreen covers
   the taskbar, exclusive fullscreen stays on the display the window is on, a new window opens in another place, and

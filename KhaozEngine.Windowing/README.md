@@ -526,6 +526,7 @@ The window needs the native library from the `KhaozEngine.Native` package, in th
 package depends on it, so a restore brings it in once its nupkg is in the game's feed. A publish for one RID puts the
 library beside the executable, as `khaoz_native.dll`, `libkhaoz_native.dylib` or `libkhaoz_native.so`. A publish
 without a RID keeps it under `runtimes/<rid>/native`. It is built for macOS 15.0 and for glibc 2.28.
+To check a published build, look for that file and start the build once on a machine that did not build it.
 A game that runs from the engine's source builds the library with the platform domain and passes its directory as
 `KhaozNativeLibPath`, as the [Showcase](../KhaozEngine.Showcase/README.md) does.
 
@@ -581,12 +582,16 @@ The public API is the same on both hosts. A game or its player can tell them apa
 | Gamepad triggers | 0 at rest and 1 when pulled, as `GamepadState` says | -1 at rest and 1 when pulled | Remove a correction for -1. A binding on a trigger fires earlier in the pull |
 | Which gamepads work | SDL's drivers and mappings | GLFW's mapping list | Test the controllers the game names |
 | A gamepad that comes back | Counts after the ones still connected | Takes the first free slot | Do not tie a player to an index across a reconnect |
+| A touch screen | The first finger on a window is the left button. A long press gives no right click from the host | GLFW reads no touches. The game gets the mouse events that the system makes from them | Offer another way to an action that needs a right click |
 | A wheel mouse on macOS | A wheel event counts at least 1 | The system's own value, which can be a fraction | Check the speed of zoom and scroll |
+| Scrolling on X11 | A touchpad or a fine wheel gives many small fractions | Whole steps of 1 | Add `ScrollDelta` up and act on whole steps, such as in a weapon or inventory switch |
+| The first wheel step on X11 after the pointer enters the window | Lost, because SDL uses it as the starting value only | Counts | Nothing |
+| `Key.Grave` on a Mac keyboard with the ISO layout | The key left of 1 | The key beside the left Shift. The key left of 1 gives no `Key` | Check a console key and the bindings that players saved |
 | Command+W on macOS | Closes the window, from SDL's Window menu | Does nothing by itself | Do not use it as a shortcut |
 
 | Linux | SDL | Silk | In the game |
 |---|---|---|---|
-| X11 or Wayland | X11 when the compositor does not offer to draw window frames. Otherwise Wayland when it has the `fifo-v1` protocol, and X11 when not. `SDL_VIDEO_DRIVER` set to `x11` or `wayland` decides | `XDG_SESSION_TYPE` | Nothing |
+| X11 or Wayland | X11 when the compositor does not offer to draw window frames. Otherwise Wayland when it has the `fifo-v1` protocol, and X11 when not. `SDL_VIDEO_DRIVER` set to `x11` or `wayland` decides | `XDG_SESSION_TYPE` | With fractional scaling a Wayland desktop can show an X11 window softer. `SDL_VIDEO_DRIVER=wayland` is the player's way back, without a title bar |
 | The window frame on Wayland | Only the compositor draws one. Where it does not and the window is on Wayland all the same, such as without an X server, the window has no title bar | GLFW draws one itself | Nothing |
 | The window's class | The name of the executable, or `SDL_APP_ID` | The window title on X11, none on Wayland | Match it in the desktop file's `StartupWMClass` |
 

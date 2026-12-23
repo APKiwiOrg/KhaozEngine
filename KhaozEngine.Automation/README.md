@@ -161,7 +161,7 @@ and released, with the button not down. That is the shape `Pointer` already comp
 sending press and release in one batch works and does not need a `step` between them. `holdFrames` is still the
 idiom when the game has to see the button held.
 
-Nothing here touches a Silk or GLFW static. `AppWindow` remains the only class in the engine near those, and
+Nothing here touches a window host's raw input. `AppWindow` remains the only class in the engine that does, and
 `InputState` is immutable, so a composed frame is a union of sets and a new instance.
 
 ## Public API

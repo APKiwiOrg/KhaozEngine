@@ -274,10 +274,11 @@ change needs a restart of the game.
 What a game has to do about it:
 
 - Ship the `KhaozEngine.Native` library in the engine's version. The SDL window lives in it, and the engine never
-  opens a Silk window instead when it is missing.
+  opens a Silk window instead when it is missing. It needs macOS 15.0, or glibc 2.28 on Linux. GLFW's own library
+  needs macOS 14.0 and glibc 2.34.
 - Report a `NativeWindowException` from the window or the `GameApp` constructor to the player.
 - Size the window with `AppWindow.Scaled`. `PrimaryScreenSize()` returns `(0, 0)` until a window exists.
-- Check the controllers the game names, scrolling with a wheel mouse and any use of Command+W on macOS.
+- Check the controllers the game names, scrolling on macOS and on Linux with X11, and any use of Command+W on macOS.
 
 The [differences between the window hosts](../KhaozEngine.Windowing/README.md#differences-between-the-window-hosts)
 lists what a game or its player can notice, with what to do about each.

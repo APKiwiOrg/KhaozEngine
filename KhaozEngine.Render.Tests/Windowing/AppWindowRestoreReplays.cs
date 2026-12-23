@@ -17,6 +17,8 @@ public sealed partial class AppWindowDisposalTests
     [InlineData("restore-unanswered")]
     [InlineData("restore-minimize")]
     [InlineData("restore-activation")]
+    [InlineData("restore-ignored-minimize")]
+    [InlineData("restore-returns-maximized")]
     [InlineData("restore-wayland")]
     public Task Native_restore_settles_before_the_window_takes_its_place(string scenario) => Run(scenario);
 
@@ -26,7 +28,13 @@ public sealed partial class AppWindowDisposalTests
             kind: scenario == "restore-wayland" ? GpuWindowKind.Wayland : default);
         EnableFullscreenControls();
         AddScaledDisplay(1);
-        FollowWindowManager(slow: scenario == "restore-unanswered");
+        FollowWindowManager(scenario switch
+        {
+            "restore-unanswered" => WindowManagerReply.AnswersLate,
+            "restore-ignored-minimize" => WindowManagerReply.IgnoresMinimize,
+            "restore-returns-maximized" => WindowManagerReply.ReturnsMaximized,
+            _ => WindowManagerReply.Answers,
+        });
         window.Show();
         uint id = Window("restore replay");
         var token = (khaoz_platform_window*)window.NativeWindowForTests;
@@ -76,6 +84,21 @@ public sealed partial class AppWindowDisposalTests
                 Maximize(id);
                 window.WindowMode = WindowMode.BorderlessFullscreen;
                 Assert.Equal(1, IsFocused(id));
+                break;
+            case "restore-ignored-minimize":
+                Assert.Equal(0, KhaozNative.khaoz_platform_window_minimize(token, &result));
+                Focus(0);
+                window.WindowMode = WindowMode.BorderlessFullscreen;
+                Assert.Equal(0, IsFocused(id));
+                break;
+            case "restore-returns-maximized":
+                Maximize(id);
+                var before = window.CurrentDisplay;
+                Minimized(id, true);
+                window.ServiceWindow();
+                window.RequestForeground();
+                AnswerRequests(id);
+                Assert.Equal(before, window.CurrentDisplay);
                 break;
             case "restore-wayland":
                 Maximize(id);

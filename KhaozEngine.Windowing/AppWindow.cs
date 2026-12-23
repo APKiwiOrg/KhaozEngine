@@ -89,13 +89,8 @@ namespace KhaozEngine.Windowing
         FrameLimiter _paceLimiter = new(0);
         int _paceHz = -1;   // Hz the pace limiter was last built for (-1 forces a rebuild on the first paced frame).
         BackgroundThrottlePolicy _backgroundThrottle = BackgroundThrottlePolicy.Default;
-        // Runtime display state. PresentMode/WindowMode start from the ctor; _windowedSize is the size to restore
-        // when leaving a fullscreen mode; _windowedPos is the windowed position to restore (null = leave it where
-        // the OS put it, until the first MoveTo).
         PresentMode _presentMode;
         WindowMode _windowMode = WindowMode.Windowed;
-        Vector2D<int> _windowedSize;
-        Vector2D<int>? _windowedPos;
 
         /// <summary>
         /// Software frame-rate cap in Hz for <see cref="Run(Action{Frame})"/>, paced by a monotonic-clock <see cref="FrameLimiter"/>
@@ -158,10 +153,10 @@ namespace KhaozEngine.Windowing
             }
         }
 
-        /// <summary>Gets or sets the active display mode, including OS fullscreen transitions under the SDL provider.</summary>
+        /// <summary>The display mode, including the system's own fullscreen changes on the SDL host, where a minimized window takes it when it returns.</summary>
         public WindowMode WindowMode
         {
-            get => _windowMode;
+            get => _owed.Mode ?? _windowMode;
             set => ApplyWindowMode(value);
         }
 
@@ -171,22 +166,17 @@ namespace KhaozEngine.Windowing
         /// <summary>Current window height in GLFW window coordinates (see <see cref="WindowWidth"/>).</summary>
         public int WindowHeight => UsesNativeWindow ? ReadNativeMetrics().bounds.height : SilkWindow.Size.Y;
 
-        /// <summary>
-        /// Set the windowed size in window coordinates (see <see cref="WindowWidth"/>). In
-        /// <see cref="Windowing.WindowMode.Windowed"/> it applies
-        /// immediately (Silk resizes the window and the <c>FramebufferResize</c> hook resizes the swapchain to the new
-        /// drawable); in a fullscreen mode it is stored as the size to restore when returning to windowed. Non-positive
-        /// sizes are ignored. HiDPI is preserved: the backbuffer tracks the physical framebuffer, not this logical size.
-        /// </summary>
+        /// <summary>Sets the windowed size in window coordinates, which fullscreen keeps for its exit and a minimized window on the SDL host for its return.</summary>
         public void Resize(int width, int height)
         {
             if (width <= 0 || height <= 0) return;
-            if (UsesNativeWindow) RefreshNativeFullscreen();
-            _windowedSize = new Vector2D<int>(width, height);
-            if (UsesNativeWindow && _windowMode == WindowMode.ExclusiveFullscreen)
-                _nativeRestoreSizeOnExit = true;
-            if (_windowMode == WindowMode.Windowed)
-                SetWindowSize(_windowedSize.X, _windowedSize.Y, rememberIfInterrupted: true);
+            if (UsesNativeWindow)
+            {
+                RequestNativeBounds(new(width, height), null);
+                return;
+            }
+            _owed.Size = new Vector2D<int>(width, height);
+            if (_windowMode == WindowMode.Windowed) SetWindowSize(width, height);
         }
 
         /// <summary>Current window top-left X in virtual-desktop (screen) coordinates.</summary>
@@ -194,16 +184,16 @@ namespace KhaozEngine.Windowing
         /// <summary>Current window top-left Y in virtual-desktop (screen) coordinates.</summary>
         public int WindowY => UsesNativeWindow ? ReadNativeMetrics().bounds.y : SilkWindow.Position.Y;
 
-        /// <summary>Move the window top-left to (<paramref name="x"/>, <paramref name="y"/>) in virtual-desktop
-        /// coordinates. Applied immediately when windowed; in a fullscreen mode it is remembered as the windowed
-        /// position to restore when returning to windowed (symmetric with <see cref="Resize"/>).</summary>
+        /// <summary>Moves the windowed top-left in virtual-desktop coordinates, which fullscreen keeps for its exit and a minimized window on the SDL host for its return.</summary>
         public void MoveTo(int x, int y)
         {
-            if (UsesNativeWindow) RefreshNativeFullscreen();
-            _windowedPos = new Vector2D<int>(x, y);
-            if (UsesNativeWindow && _windowMode == WindowMode.ExclusiveFullscreen)
-                _nativeRestorePositionOnExit = true;
-            if (_windowMode == WindowMode.Windowed) SetWindowPosition(x, y, rememberIfInterrupted: true);
+            if (UsesNativeWindow)
+            {
+                RequestNativeBounds(null, new(x, y));
+                return;
+            }
+            _owed.Position = new Vector2D<int>(x, y);
+            if (_windowMode == WindowMode.Windowed) SetWindowPosition(x, y);
         }
 
         /// <summary>The connected monitors (index, name, bounds in window coordinates); empty on headless / no display.</summary>
@@ -218,18 +208,21 @@ namespace KhaozEngine.Windowing
         /// host first restores a maximized window, except a windowed one on Wayland.</summary>
         public void MoveToMonitor(int index)
         {
+            if (UsesNativeWindow)
+            {
+                MoveNativeToMonitor(index);
+                return;
+            }
             IReadOnlyList<MonitorInfo> monitors = Monitors;
             if (index < 0 || index >= monitors.Count) return;
             MonitorInfo m = monitors[index];
-            // Wayland cannot place a window, so a windowed one stays maximized there.
-            if (UsesNativeWindow && _nativeWindowKind != GpuWindowKind.Wayland) RestoreMaximizedNativeWindow();
             var (x, y) = WindowPlacement.CenterOn(m, WindowWidth, WindowHeight);
             if (_windowMode == WindowMode.BorderlessFullscreen)
             {
                 // Cover the chosen monitor directly from its bounds (no SilkWindow.Monitor pinning needed).
                 RealizePlan(WindowModePlanner.Compute(WindowMode.BorderlessFullscreen,
-                    m.X, m.Y, m.Width, m.Height, _windowedSize.X, _windowedSize.Y));
-                _windowedPos = new Vector2D<int>(x, y); // remembered for a later return to windowed
+                    m.X, m.Y, m.Width, m.Height, _owed.Size.X, _owed.Size.Y));
+                _owed.Position = new Vector2D<int>(x, y); // remembered for a later return to windowed
             }
             else MoveTo(x, y);
         }
@@ -238,7 +231,9 @@ namespace KhaozEngine.Windowing
         /// A no-op when the window is already adequately visible.</summary>
         public void EnsureVisible()
         {
-            var (x, y) = WindowPlacement.ClampVisible(WindowX, WindowY, WindowWidth, WindowHeight, Monitors);
+            var shown = CurrentDisplay;
+            var (x, y) = WindowPlacement.ClampVisible(shown.X, shown.Y, shown.Width, shown.Height, Monitors);
+            if (_owed.Waits && (x, y) == (shown.X, shown.Y)) return;
             MoveTo(x, y);
         }
 
@@ -267,12 +262,16 @@ namespace KhaozEngine.Windowing
             return list;
         }
 
-        /// <summary>A snapshot of the current runtime display state, including window position. The frame-cap field
-        /// carries the RESOLVED effective cap (see <see cref="FrameCapHz"/>), so a snapshot taken with the default
-        /// <see cref="Windowing.FrameCap.Auto"/> captures the concrete cap the loop is running (e.g. the Metal
-        /// display refresh), which re-applies as an explicit fixed cap.</summary>
-        public DisplaySettings CurrentDisplay =>
-            new(_presentMode, _effectiveBaseCapHz, _windowMode, WindowWidth, WindowHeight, WindowX, WindowY);
+        /// <summary>The display state with the resolved frame cap, or the one a minimized window on the SDL host will have when it returns.</summary>
+        public DisplaySettings CurrentDisplay
+        {
+            get
+            {
+                var (x, y, width, height) = UsesNativeWindow
+                    ? NativeDisplayBounds() : (WindowX, WindowY, WindowWidth, WindowHeight);
+                return new(_presentMode, _effectiveBaseCapHz, WindowMode, width, height, x, y);
+            }
+        }
 
         /// <summary>
         /// Apply a whole <see cref="DisplaySettings"/> snapshot mid-session (a settings-screen "Apply"): window mode
@@ -283,13 +282,17 @@ namespace KhaozEngine.Windowing
         /// </summary>
         public void ApplyDisplay(in DisplaySettings settings)
         {
-            if (settings.WindowMode != _windowMode || _nativeOutstandingFullscreen.HasValue) ApplyWindowMode(settings.WindowMode);
-            if (settings.Width > 0 && settings.Height > 0) Resize(settings.Width, settings.Height);
-            if (settings.HasPosition)
+            if (UsesNativeWindow) ApplyNativeDisplay(settings);
+            else
             {
-                // Clamp against the final size so a stale saved position on a now-gone monitor self-corrects.
-                var (x, y) = WindowPlacement.ClampVisible(settings.X, settings.Y, WindowWidth, WindowHeight, Monitors);
-                MoveTo(x, y);
+                if (settings.WindowMode != WindowMode) ApplyWindowMode(settings.WindowMode);
+                if (settings.Width > 0 && settings.Height > 0) Resize(settings.Width, settings.Height);
+                if (settings.HasPosition)
+                {
+                    // Clamp against the final size so a stale saved position on a now-gone monitor self-corrects.
+                    var (x, y) = WindowPlacement.ClampVisible(settings.X, settings.Y, WindowWidth, WindowHeight, Monitors);
+                    MoveTo(x, y);
+                }
             }
             FrameCapHz = settings.FrameCapHz;
             PresentMode = settings.PresentMode;
@@ -305,7 +308,7 @@ namespace KhaozEngine.Windowing
                 ApplyNativeMode(mode);
                 return;
             }
-            WindowModePlan plan = ComputeWindowModePlan(mode);
+            WindowModePlan plan = ComputeWindowModePlan(mode, CurrentMonitorBounds());
             if (mode == WindowMode.ExclusiveFullscreen)
                 SilkWindow.Monitor ??= Monitor.GetMainMonitor(_window);
 
@@ -313,24 +316,16 @@ namespace KhaozEngine.Windowing
             _windowMode = mode;
         }
 
-        WindowModePlan ComputeWindowModePlan(WindowMode mode)
-        {
-            var (mx, my, mw, mh) = CurrentMonitorBounds();
-            return WindowModePlanner.Compute(mode, mx, my, mw, mh,
-                _windowedSize.X, _windowedSize.Y,
-                _windowedPos.HasValue, _windowedPos?.X ?? 0, _windowedPos?.Y ?? 0);
-        }
+        WindowModePlan ComputeWindowModePlan(WindowMode mode, (int X, int Y, int W, int H) monitor) =>
+            WindowModePlanner.Compute(mode, monitor.X, monitor.Y, monitor.W, monitor.H,
+                _owed.Size.X, _owed.Size.Y,
+                _owed.Position.HasValue, _owed.Position?.X ?? 0, _owed.Position?.Y ?? 0);
 
         /// <summary>Write a <see cref="WindowModePlan"/> onto the Silk window: border, then state (enter/leave
         /// fullscreen), then the size / position the plan gates. Shared by <see cref="ApplyWindowMode"/> and
         /// <see cref="MoveToMonitor"/> (which computes a borderless plan for a specific monitor's bounds).</summary>
         void RealizePlan(WindowModePlan plan)
         {
-            if (UsesNativeWindow)
-            {
-                RealizeNativePlan(plan);
-                return;
-            }
             SilkWindow.WindowBorder = plan.Border == WindowBorderTarget.Hidden ? WindowBorder.Hidden : WindowBorder.Resizable;
             SilkWindow.WindowState = plan.State == WindowStateTarget.Fullscreen ? WindowState.Fullscreen : WindowState.Normal;
             if (plan.SetSize) SetWindowSize(plan.Width, plan.Height);

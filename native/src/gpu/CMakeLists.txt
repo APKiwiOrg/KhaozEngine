@@ -69,7 +69,8 @@ if(BUILD_TESTING)
         ../../tests/test_gpu_staging_cleanup.cpp ../../tests/test_gpu_attachment_clear_contract.cpp
         ../../tests/test_gpu_windowed_contract.cpp
         ../../tests/test_gpu_vulkan_surface_admission.cpp ../../tests/test_gpu_vulkan_window_lifetime.cpp
-        ../../tests/test_gpu_vulkan_window_frames.cpp ../../tests/test_gpu_vulkan_swapchain_capture.cpp
+        ../../tests/test_gpu_vulkan_window_frames.cpp ../../tests/test_gpu_vulkan_window_present_idle.cpp
+        ../../tests/test_gpu_vulkan_swapchain_capture.cpp
         ../../tests/test_gpu_vulkan_validation.cpp)
     add_library(khaoz_gpu_window_fixture SHARED ../../tests/gpu_window_fixture.cpp)
     target_include_directories(khaoz_gpu_window_fixture PRIVATE "${PROJECT_SOURCE_DIR}/src")
@@ -99,10 +100,20 @@ if(BUILD_TESTING)
         WindowFrameFailedReplacementNeverReusesTheRetiredOldSwapchain WindowFrameIncompatibleReplacementPreservesTheFramebufferFormat
         WindowFrameSurfaceLossKeepsOffscreenRenderingAndEndsWsi WindowFrameDeviceLossLatchesAndReleasesTheInstanceChild
         WindowFramePresentEnqueueFailureCanRetryTheSameSignal WindowFrameCloseIsRefusedDuringFirstAcquireAndCanRetryWhileItsSignalIsHeld
-        WindowFrameCloseRetainsTheWindowWhenPresentDrainIsInconclusive WindowFrameFailedAttachReleasesTheWindowAndPartialGeneration
-        WindowFrameRefusesAnAdapterThatCannotProvePresentCompletion)
+        WindowFrameCloseRetainsTheWindowWhenPresentDrainIsInconclusive WindowFrameFailedAttachReleasesTheWindowAndPartialGeneration)
         khaoz_add_doctest("gpu.Abi.${case}" 1
             --case-sensitive=true --test-suite=GpuVulkanWindowFrames "--test-case=${case}")
+        set_tests_properties("gpu.Abi.${case}" PROPERTIES TIMEOUT 15)
+    endforeach()
+    foreach(case WindowPresentIdleOpensWithoutFencesAndWaitsOnlyBeforeItReleases
+        WindowPresentIdleRetiresAReplacedSwapchainAfterItsGraphicsWork
+        WindowPresentIdleReleasesTheSwapchainOfALostSurface
+        WindowPresentIdleKeepsTheWindowUntilTheCloseWaitSucceeds
+        WindowPresentIdleEndsWhenTheDeviceIsLost
+        WindowPresentIdleHoldsTheSubmissionGateOnlyForASharedQueue
+        WindowPresentFencesNeverWaitForAnIdleQueue)
+        khaoz_add_doctest("gpu.Abi.${case}" 1
+            --case-sensitive=true --test-suite=GpuVulkanWindowPresentIdle "--test-case=${case}")
         set_tests_properties("gpu.Abi.${case}" PROPERTIES TIMEOUT 15)
     endforeach()
     foreach(case WindowCaptureRequeriesSurfaceUsageOnRecreation WindowCaptureRejectsInvalidConfigurationWithoutQueuingAChange

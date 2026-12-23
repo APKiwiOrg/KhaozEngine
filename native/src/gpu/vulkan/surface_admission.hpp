@@ -8,7 +8,7 @@
 namespace khaoz::vulkan {
 
 struct present_fence_support {
-    bool required{};
+    bool requested{};
     bool khr{};
     bool ext{};
 };

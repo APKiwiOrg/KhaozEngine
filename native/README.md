@@ -297,12 +297,20 @@ frame until the boundary, which signals its present semaphore after the last wri
 receipt. Split families use concurrent image sharing. The window owner presents on the presenting
 queue and acquires the next image. A boundary with no image writer keeps its current acquire.
 Graphics timelines track acquire semaphore reuse, recording retirement and abandoned acquisition
-waits. The frame route requires KHR or EXT swapchain maintenance with its matching instance
-dependencies and device feature. A render-finished semaphore belongs to its image. The matching
-present fence gates reuse and generation retirement alongside all graphics use and recording
-references. A fence poll error preserves the remaining retirements for a retry. Out-of-date and
-surface-lost presents still enqueue their waits. An out-of-memory
+waits. A render-finished semaphore belongs to its image. With KHR or EXT swapchain maintenance, its matching
+instance dependencies and device feature, a present fence gates semaphore reuse and generation retirement
+alongside all graphics use and recording references. A fence poll error preserves the remaining retirements for a
+retry. Out-of-date and surface-lost presents still enqueue their waits. An out-of-memory
 enqueue rejection keeps the graphics signal available for retry.
+
+A driver without swapchain maintenance opens too, and `device_features` in the v2 presentation read then reports
+`KHAOZ_GPU_WINDOW_DEVICE_PRESENT_QUEUE_IDLE` in place of a present fence. Frames never wait on this route, because
+an image comes back from acquire only after its previous present released the render-finished semaphore. A replaced
+generation waits for the present queue to go idle once its graphics work has finished, and close does the same before
+it releases anything. The wait holds the submission gate only when graphics and presentation share a queue. It has
+no timeout of its own, so close enters it only after the graphics wait has finished inside its budget. Device loss
+ends the wait, and any other failure keeps the window for a close retry. Vulkan promises the release of presentation
+engine references only with the maintenance extension, so this route is best effort.
 
 An out-of-date acquire allows one recreate and reacquire at a boundary. Suboptimal acquire keeps
 the drawable for its frame. Out-of-date and suboptimal presents request recreation. Either a zero
@@ -527,6 +535,11 @@ discovery refuses. The same session then runs the [matched AppWindow comparison]
 on the Silk host and on the engine's SDL host. Both C++ probes link the provisioned SDL3. The engine's SDL host is the
 vendored SDL3 linked statically in `khaoz_native`, so it needs a library with the platform domain. The verified stage
 has it, and a job without a stage builds one with the GPU and platform domains for diagnostics.
+Each Linux session also runs one C++ AppWindow pass through `khaoz_gpu_wait_fixture` with
+`KE_GPU_FIXTURE_NO_PRESENT_FENCES=1`. The fixture forwards to the pinned driver and hides the surface and swapchain
+maintenance extensions and their feature. The pass resizes, enters borderless fullscreen, returns and closes under
+synchronization validation, and `present_idle.py` requires its receipt to name the present queue idle route. It proves
+that route alone and never counts towards a profile. Windows has no such pass, because the fixture is POSIX only.
 Profile qualification requires both native probes and the application comparison against the verified Product CI RID
 part. The Windows profiles also require the loader witness under the same registration, and the log of each AppWindow
 process must name the pinned manifest. Every pinned profile must qualify.

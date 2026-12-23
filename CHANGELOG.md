@@ -203,7 +203,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 39 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 40 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)
@@ -243,6 +243,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   reports a distro-specific RID. Audio and image decoding use the native providers by default on those hosts.
 - `KE_WINDOW_PROVIDER=native` opts into the SDL3 window and input provider, with trackpad gestures,
   clipboard text, window icons and fullscreen tracking. GLFW stays the default. [Windowing](KhaozEngine.Windowing/README.md)
+- The opt-in C++ Vulkan candidate opens windows on drivers without swapchain maintenance. It waits for an idle present
+  queue there and logs the managed provider's warning. [Resize and close](KhaozEngine.Gpu.Vulkan/README.md#windowed-candidate)
 - `AppWindow` on `KE_WINDOW_PROVIDER=native` lends its SDL window to a registered C++ Vulkan or Metal device, and
   the managed devices keep getting the native handles. The device leases the window until its close succeeds, and
   a `Dispose` before that throws `NativeWindowException` with the new `WindowPlatformFailureReason.WindowLeased`.

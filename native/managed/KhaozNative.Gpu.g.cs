@@ -1698,6 +1698,7 @@ internal enum khaoz_gpu_window_device_feature
     KHAOZ_GPU_WINDOW_DEVICE_TIMELINE_SEMAPHORE = 8,
     KHAOZ_GPU_WINDOW_DEVICE_KHR_PRESENT_FENCE = 16,
     KHAOZ_GPU_WINDOW_DEVICE_EXT_PRESENT_FENCE = 32,
+    KHAOZ_GPU_WINDOW_DEVICE_PRESENT_QUEUE_IDLE = 64,
 }
 
 internal partial struct khaoz_gpu_presentation_snapshot_v2

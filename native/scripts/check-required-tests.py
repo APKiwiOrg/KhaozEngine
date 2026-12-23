@@ -420,6 +420,7 @@ REQUIRED = {
             "ManagedWindowDetachAllocationFailureRetainsDeviceForRetry",
             "ManagedWindowCaptureSeparatesRequestedSupportAndCurrentImage",
             "ManagedWindowCopyReportsTheRefusingRuleAndIdentifiers",
+            "ManagedWindowWithoutPresentFencesWarnsOnceAndReportsItsRoute",
             "ContextPreparesTheWin32PairOutsideTheCreationGate",
             "ResourceSetCreatesGraphicsDescriptors",
             'GraphicsLayoutAdmitsWritableDescriptors(kind: StructuredBufferReadWrite)',
@@ -612,8 +613,6 @@ REQUIRED = {
             "(reason: 135, expected: WindowPresentQueueMissing, extension: null)",
             "CandidateRefusalIdentifiesTheWindowAdapterRule"
             "(reason: 136, expected: WindowSurfaceProfileUnsupported, extension: null)",
-            "CandidateRefusalIdentifiesTheWindowAdapterRule"
-            "(reason: 143, expected: WindowPresentCompletionUnavailable, extension: null)",
         )
     } | {
         COMPUTE_REFUSAL_CLASS + case for case in (

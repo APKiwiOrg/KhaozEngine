@@ -246,7 +246,7 @@ enum khaoz_gpu_reason {
     KHAOZ_GPU_REASON_WINDOW_FRAMEBUFFER_OWNED = 141,
     /* subject is the window device. */
     KHAOZ_GPU_REASON_WINDOW_QUEUE_BUSY = 142,
-    /* A window adapter needs a matching completion mechanism. actual_kind identifies the window kind. */
+    /* Reserved. An adapter without present fences opens and waits for the present queue to go idle. */
     KHAOZ_GPU_REASON_WINDOW_PRESENT_COMPLETION = 143,
     /* The device and window lease remain live. */
     /* subject is the device. actual_kind, driver_call and driver_result identify the close failure. */
@@ -1208,6 +1208,7 @@ enum khaoz_gpu_window_adapter_failure {
     KHAOZ_GPU_WINDOW_ADAPTER_SWAPCHAIN = 1,
     KHAOZ_GPU_WINDOW_ADAPTER_PRESENT_QUEUE = 2,
     KHAOZ_GPU_WINDOW_ADAPTER_SURFACE_PROFILE = 4,
+    /* Reserved with KHAOZ_GPU_REASON_WINDOW_PRESENT_COMPLETION. */
     KHAOZ_GPU_WINDOW_ADAPTER_PRESENT_COMPLETION = 8
 };
 
@@ -1285,13 +1286,15 @@ enum khaoz_gpu_window_instance_feature {
     KHAOZ_GPU_WINDOW_INSTANCE_SYNC_VALIDATION = 16
 };
 
+/* A window that presents on Vulkan reports exactly one of the last three, the route that retires its presents. */
 enum khaoz_gpu_window_device_feature {
     KHAOZ_GPU_WINDOW_DEVICE_SWAPCHAIN = 1,
     KHAOZ_GPU_WINDOW_DEVICE_DYNAMIC_RENDERING = 2,
     KHAOZ_GPU_WINDOW_DEVICE_SYNCHRONIZATION_2 = 4,
     KHAOZ_GPU_WINDOW_DEVICE_TIMELINE_SEMAPHORE = 8,
     KHAOZ_GPU_WINDOW_DEVICE_KHR_PRESENT_FENCE = 16,
-    KHAOZ_GPU_WINDOW_DEVICE_EXT_PRESENT_FENCE = 32
+    KHAOZ_GPU_WINDOW_DEVICE_EXT_PRESENT_FENCE = 32,
+    KHAOZ_GPU_WINDOW_DEVICE_PRESENT_QUEUE_IDLE = 64
 };
 
 #define KHAOZ_GPU_PRESENTATION_MODE_CAPACITY 8

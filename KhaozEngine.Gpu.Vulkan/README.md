@@ -129,7 +129,8 @@ the platform registry instead of borrowing its handles. A resize or a restore fr
 generation, and so does each pump that delivers an expose. An idle window takes none. The platform refuses to
 destroy a leased window, so `SDL_Quit` cannot run before the last lease returns. If GPU close is
 inconclusive, `AppWindow.Dispose` keeps the window and GPU context alive and propagates the Vulkan
-close result. See [retrying window disposal](../KhaozEngine.Windowing/README.md#retrying-window-disposal).
+close result. On a driver without KHR or EXT swapchain maintenance the candidate opens on the
+[present queue idle fallback](../native/README.md#gpu-domain) and logs the managed provider's warning. See [retrying window disposal](../KhaozEngine.Windowing/README.md#retrying-window-disposal).
 T8 owns Cocoa main-thread content-view and Metal layer handling and keeps SDL's view and backing layer
 intact. T9 owns packaged native proof and the Windows player run.
 
@@ -1605,8 +1606,8 @@ A wait-only queue submission consumes the acquire signal for an unused image or 
 for a submitted frame abandoned before present. Recreation publishes the replacement views on the same
 framebuffer before destroying the old views.
 
-The managed provider keeps older windowed drivers usable with a best-effort present queue idle fallback and
-logs one warning when opening a device on that path. Vulkan does not guarantee that queue idle releases
+Both providers keep older windowed drivers usable with a best-effort present queue idle fallback and log one
+warning when opening a device on that path. Vulkan does not guarantee that queue idle releases
 presentation engine references without the maintenance extension. The fallback cannot qualify a paired
 window-system run. [Vulkan swapchain semaphore reuse](https://docs.vulkan.org/guide/latest/swapchain_semaphore_reuse.html)
 
@@ -1954,8 +1955,8 @@ own list. The candidate materializes a pending clear before copying. A supersede
 `SwapchainNotBound`. Taps use the normal fenced staging path to read the copy.
 The candidate close drain waits for submitted commands up to the native window close budget.
 It leaves device ownership intact and can be tried again after a timeout. Device loss keeps its
-ordinary refusal. Definitive close retains all outstanding presentation ownership until the matching
-fences and graphics work complete. On MoltenVK close retires completed timestamp submissions
+ordinary refusal. Definitive close retains all outstanding presentation ownership until graphics work and
+the matching fences complete, or until the present queue is idle on a driver without swapchain maintenance. On MoltenVK close retires completed timestamp submissions
 without allocating a fence snapshot. `VulkanResultRefusal.PresentationCloseInconclusive` leaves
 the device and host lease live for owner-thread retry. `GpuDeviceContext.Dispose` exposes that exception in the
 `gpu.context.dispose.native` failure of `GpuDiagnosticFailureException`. A timeout waiting for an
@@ -2205,7 +2206,7 @@ The managed provider reports the same refusal when the instance cannot resolve `
 | `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.NativeLibraryUnavailable` | Refuses candidate creation when the shared native asset cannot load, fails ABI negotiation or lacks a required export. | `RuntimeIdentifier`, `ExpectedAbi`, `ActualAbi` when available |
 | `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.CandidateHeadlessOnly` | Refuses a swapchain after candidate surface and queue admission. | `WindowKind` |
 | `VulkanBackendCreationUnsupportedException`, `WindowInstanceExtensionMissing` | Refuses native instance creation when a required window-system extension is missing. | `WindowKind`, `RequiredExtension` |
-| `VulkanBackendCreationStateException`, `WindowSwapchainExtensionMissing`, `WindowPresentQueueMissing`, `WindowSurfaceProfileUnsupported`, or `WindowPresentCompletionUnavailable` | Identifies a missing device extension, presenting queue, usable surface format and present mode, or matching completion mechanism. | `WindowKind`, candidate names and rejections, `AdapterKey` when pinned, `RequiredExtension` for the swapchain extension refusal |
+| `VulkanBackendCreationStateException`, `WindowSwapchainExtensionMissing`, `WindowPresentQueueMissing`, or `WindowSurfaceProfileUnsupported` | Identifies a missing device extension, presenting queue, or usable surface format and present mode. | `WindowKind`, candidate names and rejections, `AdapterKey` when pinned, `RequiredExtension` for the swapchain extension refusal |
 | `VulkanBackendCreationStateException`, `WindowAdaptersRejected` or `WindowAdapterSelectionDeclined` | Identifies differing adapter surface failures or a selector decline with an admitted adapter. | `WindowKind`, candidate names and aligned `CandidateWindowRefusals` |
 | `VulkanBackendCreationUnsupportedException`, `InvalidWindowHandles`, `WindowOwnerThreadRequired`, `InvalidWindowedOptions`, or `WindowSurfaceUnavailable` | Identifies an invalid native window pair, the required owner thread, invalid startup flags or descriptors, or unavailable host surface operations. | `WindowKind` |
 | `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.PlatformWindowLeaseUnavailable` | Refuses a platform window that cannot lease itself to a GPU device. | `WindowKind` |

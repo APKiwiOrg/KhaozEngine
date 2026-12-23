@@ -201,7 +201,7 @@ class WindowReceiptTests(unittest.TestCase):
 
     def test_vulkan_requires_one_maintenance_present_fence(self):
         field = ("started", "adapter", "vulkan", "presentation", "deviceFeatures")
-        self.assert_refuses_changes("VULKAN_PRESENT_FENCE", ((field, 0x0f), (field, 0x3f)), "linux-x64-wayland")
+        self.assert_refuses_changes("VULKAN_PRESENT_FENCE", ((field, 0x0f), (field, 0x3f), (field, 0x4f)), "linux-x64-wayland")
         receipt, expected = self.fixture("linux-x64-wayland")
         receipt["started"]["adapter"]["vulkan"]["presentation"]["deviceFeatures"] = 0x2f
         check_window_receipt(receipt, 0, *expected)

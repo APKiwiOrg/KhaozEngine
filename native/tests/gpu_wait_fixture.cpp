@@ -5,6 +5,7 @@
 #include "gpu_mipmap_observer.hpp"
 #include "gpu_pipeline_executable_profile.hpp"
 #include "gpu_portability_profile.hpp"
+#include "gpu_present_fence_profile.hpp"
 #include "gpu_recorded_command_witness.hpp"
 #include "gpu_setup_lifetime_observer.hpp"
 #include "gpu_timestamp_wait_profile.hpp"
@@ -2001,6 +2002,10 @@ VKAPI_ATTR VkResult VKAPI_CALL no_present_queue(VkPhysicalDevice, uint32_t, VkSu
 }
 
 PFN_vkVoidFunction instance_dispatch(VkInstance instance, const char* name) {
+    using khaoz::gpu::test::hidden_present_fences;
+    // Held submissions would stall a real window, so this profile bypasses every other interception.
+    if (hidden_present_fences::requested())
+        return system_driver().ready() ? hidden_present_fences::dispatch(system_driver(), instance, name) : nullptr;
     const std::string_view symbol{name};
     if (symbol == "vkEnumerateInstanceVersion") {
         if (std::exchange(omit_instance_version, false))

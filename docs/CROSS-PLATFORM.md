@@ -906,8 +906,10 @@ Stage the branch in Product CI before dispatching the probe. Each hosted applica
 RID part for the committed native inputs. Both receipts must match the expected checkout, ABI, loaded library digest
 and pinned driver. A local diagnostic build can exercise the same path. Qualification requires the verified stage.
 The comparison records instance and device features, captured pixels and an accepted present for each designated frame.
-Each provider must report the KHR or EXT swapchain maintenance extension it enabled. The managed provider's
-queue idle fallback is for older drivers and cannot qualify on the pinned profiles.
+Each provider must report the KHR or EXT swapchain maintenance extension it enabled. The queue idle fallback both
+providers have is for older drivers and cannot qualify on the pinned profiles. On Linux a separate C++ pass per
+session hides the extension from the pinned driver and proves that fallback through a resize, borderless fullscreen,
+the return and close. Its `present-idle` receipt is no qualification evidence.
 The checker compares the active mode against the supported modes of that generation, including the preference for mailbox or
 immediate when VSync is off. Silk keeps the borrowed host live through final GPU close.
 

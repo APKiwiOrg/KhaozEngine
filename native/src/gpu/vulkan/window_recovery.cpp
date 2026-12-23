@@ -8,7 +8,7 @@
 namespace khaoz::vulkan {
 
 void device::configure_window_frames(bool vsync) {
-    if (!present_fences_.required)
+    if (!present_fences_.requested)
         return;
     const auto pixels = window_lease_->drawable();
     window_frames_.host_sequence = pixels.sequence;
@@ -167,6 +167,14 @@ void device::withdraw_window_generation() {
     frames.retiring.push_back(std::move(frames.generation));
 }
 
+VkResult device::wait_for_present_queue() {
+    // Only the window owner uses a separate present queue. A shared one is guarded by the submission gate.
+    std::unique_lock queue(submission_gate, std::defer_lock);
+    if (present_queue_ == queue_)
+        queue.lock();
+    return api.vkQueueWaitIdle(present_queue_);
+}
+
 void device::collect_window_generations() {
     auto& retiring = window_frames_.retiring;
     if (retiring.empty())
@@ -177,7 +185,7 @@ void device::collect_window_generations() {
         if ((*item)->graphics_through <= completed()) {
             const auto result = (*item)->complete_presents(0);
             if (result != VK_TIMEOUT) {
-                queue_check(result, {"vkWaitForFences", "Could not check a retired window present"});
+                queue_check(result, {present_completion_call(), "Could not check a retired window present"});
                 if (item->use_count() == 1) {
                     item = retiring.erase(item);
                     continue;
@@ -282,11 +290,11 @@ void device::close_window_frames() {
         throw;
     }
     for (const auto& generation : window_frames_.retiring) {
-        if (!accept(generation->complete_presents(window_wait_ns), "vkWaitForFences"))
+        if (!accept(generation->complete_presents(window_wait_ns), present_completion_call()))
             return;
     }
     if (window_frames_.generation != nullptr)
-        accept(window_frames_.generation->complete_presents(window_wait_ns), "vkWaitForFences");
+        accept(window_frames_.generation->complete_presents(window_wait_ns), present_completion_call());
 }
 
 } // namespace khaoz::vulkan

@@ -1,4 +1,5 @@
 using System;
+using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Gpu.Vulkan.Internal.Cpp.CppGpuCall;
@@ -8,11 +9,19 @@ using static KhaozEngine.Native.Interop.khaoz_gpu_reason;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 
-internal sealed unsafe class CppGpuWindowDevice(ulong handle, CppValidationDelivery? validation,
-    GpuPipelineDiagnosticRequest diagnostics, VulkanValidationMode validationMode)
-    : CppGpuDevice(handle, validation, diagnostics, validationMode, frameFixture: true), IGpuSwapchainCapture,
-        IGpuWindowHostResume
+internal sealed unsafe class CppGpuWindowDevice : CppGpuDevice, IGpuSwapchainCapture, IGpuWindowHostResume
 {
+    static readonly ILogger LogSink = Log.For<CppGpuWindowDevice>();
+
+    internal CppGpuWindowDevice(ulong handle, CppValidationDelivery? validation,
+        GpuPipelineDiagnosticRequest diagnostics, VulkanValidationMode validationMode)
+        : base(handle, validation, diagnostics, validationMode, frameFixture: true)
+    {
+        const uint queueIdle = (uint)khaoz_gpu_window_device_feature.KHAOZ_GPU_WINDOW_DEVICE_PRESENT_QUEUE_IDLE;
+        if ((ReadPresentationObservation().device_features & queueIdle) != 0)
+            LogSink.Warn(VulkanPresentFenceSupport.UnavailableWarning);
+    }
+
     public bool SwapchainCopySourceRequested
     {
         get => HasFlag(ReadPresentation(), KHAOZ_GPU_PRESENTATION_CAPTURE_REQUESTED);

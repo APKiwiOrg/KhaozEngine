@@ -1,10 +1,13 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
+using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Gpu.Vulkan;
+using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Primitives;
@@ -15,7 +18,14 @@ namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
 
 public sealed partial class CandidateTests
 {
-    enum WindowFrameFixture : uint { Rendering = 4, HeldAcquire = 5, DetachAllocationFailure = 6, MixedSoftwareAdapters = 7 }
+    enum WindowFrameFixture : uint
+    {
+        Rendering = 4,
+        HeldAcquire = 5,
+        DetachAllocationFailure = 6,
+        MixedSoftwareAdapters = 7,
+        WithoutPresentFences = 8,
+    }
 
     [NativeFact]
     [Trait("VulkanFixture", "Window")]
@@ -41,6 +51,11 @@ public sealed partial class CandidateTests
     [Trait("VulkanFixture", "Window")]
     public Task ManagedWindowCopyReportsTheRefusingRuleAndIdentifiers()
         => RunWindowFrameFixture("window-copy-refusals-fixture");
+
+    [NativeFact]
+    [Trait("VulkanFixture", "Window")]
+    public Task ManagedWindowWithoutPresentFencesWarnsOnceAndReportsItsRoute()
+        => RunWindowFrameFixture("window-present-idle-fixture");
 
     static async Task RunWindowFrameFixture(string scenario)
     {
@@ -136,6 +151,33 @@ public sealed partial class CandidateTests
         finally
         {
             end();
+        }
+    }
+
+    static int VerifyPresentCompletionRoute()
+    {
+        var recent = new RecentLogSink(capacity: 64);
+        var options = new LoggerOptions { Synchronous = true, MinimumLevel = LogLevel.Warn };
+        options.Sinks.Add(recent);
+        Log.Configure(options);
+
+        const uint queueIdle = (uint)khaoz_gpu_window_device_feature.KHAOZ_GPU_WINDOW_DEVICE_PRESENT_QUEUE_IDLE;
+        const uint fence = (uint)khaoz_gpu_window_device_feature.KHAOZ_GPU_WINDOW_DEVICE_KHR_PRESENT_FENCE;
+        VerifyWindowFrameFixture(WindowFrameFixture.Rendering, device => AssertRoute(device, fence, warnings: 0));
+        return VerifyWindowFrameFixture(WindowFrameFixture.WithoutPresentFences,
+            device => AssertRoute(device, queueIdle, warnings: 1));
+
+        void AssertRoute(IGpuDevice device, uint route, int warnings)
+        {
+            var window = Assert.IsType<CppGpuWindowDevice>(device);
+            var framebuffer = Assert.IsAssignableFrom<IGpuFramebuffer>(window.SwapchainFramebuffer);
+            using var writer = RecordClear(window, framebuffer);
+            window.Submit(writer);
+            window.Present();
+            var observed = window.ReadPresentationObservation();
+            Assert.Equal(1ul, observed.legacy.presents);
+            Assert.Equal(route, observed.device_features & (queueIdle | fence));
+            Assert.Equal(warnings, recent.Snapshot().Count(line => line.Contains(VulkanPresentFenceSupport.UnavailableWarning)));
         }
     }
 

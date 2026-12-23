@@ -319,8 +319,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 // until whatever the next call happens to be.
                 instance.Messenger?.Pump.ThrowIfLatched("vkCreateDevice");
                 if (windowed && presentFenceExtension is null)
-                    log.Warn("Vulkan swapchain maintenance is unavailable. Present retirement uses best-effort "
-                        + "present queue idle, which cannot guarantee presentation engine completion.");
+                    log.Warn(VulkanPresentFenceSupport.UnavailableWarning);
 
                 // No threading probe and no threading failure. That pair exists because a natively created
                 // Direct3D 11 device has no device object of its own for D3D11ThreadingProbe to read a raw pointer
@@ -430,7 +429,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                     VulkanDeviceEntryPoint.Create(vk, instance, physicalDevice, in createInfo, out Device device),
                     VulkanDeviceEntryPoint.CreateName);
                 windowFeatures = new(extensions.Contains(VulkanInstanceLayout.SwapchainDeviceExtension),
-                    features13.DynamicRendering, features13.Synchronization2, features12.TimelineSemaphore, presentFenceExtension);
+                    features13.DynamicRendering, features13.Synchronization2, features12.TimelineSemaphore, presentFenceExtension,
+                    PresentQueueIdle: windowed && presentFenceExtension is null);
                 return device;
             }
             finally

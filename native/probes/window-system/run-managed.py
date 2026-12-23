@@ -6,10 +6,10 @@ import json
 import os
 from pathlib import Path
 import platform
-import subprocess
 import sys
 import uuid
 
+from app_process import application_env, run_app
 from compare_receipts import qualify
 
 REPO = Path(__file__).resolve().parents[3]
@@ -28,40 +28,7 @@ def hash_file(path):
 
 def run_provider(binary, root, profile, kind, host, provider, provenance):
     name = f"profile-{profile}{host_suffix(host)}-{provider}"
-    path = root / f"{name}.json"
-    log = root / f"{name}-app.txt"
-    path.unlink(missing_ok=True)
-    env = dict(os.environ, KE_GRAPHICS_BACKEND="vulkan-native", KE_VULKAN_VALIDATION="sync",
-               KE_WINDOW_PROVIDER=WINDOW_HOSTS[host], KE_VULKAN_PIPELINE_CACHE="off", KE_VULKAN_SPIRV_CACHE="off")
-    for key in ("KE_MAX_FRAMES", "KE_VULKAN_DEVICE", "KE_VULKAN_ACQUIRE", "KE_WINDOW_MONITOR"):
-        env.pop(key, None)
-    command = ["dotnet", str(binary), provider, kind, str(path)]
-    status = "timeout"
-    with log.open("wb") as stream:
-        try:
-            status = subprocess.run(command, env=env, stdout=stream, stderr=subprocess.STDOUT,
-                                    check=False, timeout=45).returncode
-        except subprocess.TimeoutExpired:
-            pass
-        except OSError as error:
-            status = "launch-error"
-            stream.write(str(error).encode("utf-8"))
-    read_receipt = True
-    try:
-        receipt = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(receipt, dict):
-            raise ValueError("Expected an object receipt.")
-    except (OSError, ValueError):
-        receipt = {"provider": provider}
-        read_receipt = False
-    if (status != 0 or not read_receipt) and not receipt.get("error"):
-        launches = [line.removeprefix("operation=") for line in log.read_text(errors="replace").splitlines()
-                    if line.startswith("operation=")]
-        receipt["error"] = {"operation": launches[-1] if launches else "open",
-                            "type": "process-exit" if read_receipt else "missing-receipt"}
-    receipt.update(provenance, processExit=status)
-    path.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
-    return receipt
+    return run_app(binary, root / f"{name}.json", [provider, kind], application_env(WINDOW_HOSTS[host]), provenance)
 
 
 def main():

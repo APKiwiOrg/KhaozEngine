@@ -139,6 +139,8 @@ public sealed partial class CandidateTests
             return VerifyWindowFrameFixture(WindowFrameFixture.Rendering, VerifyWindowCapture);
         if (args[0] == "window-copy-refusals-fixture")
             return VerifyWindowFrameFixture(WindowFrameFixture.Rendering, VerifyWindowCopyRefusals);
+        if (args[0] == "window-present-idle-fixture")
+            return VerifyPresentCompletionRoute();
         if (args[0] == "window-close-fixture")
             return VerifyWindowFrameFixture(WindowFrameFixture.HeldAcquire);
         if (args[0] == "window-detach-fixture")

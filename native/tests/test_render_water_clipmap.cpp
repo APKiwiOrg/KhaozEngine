@@ -177,6 +177,56 @@ TEST_SUITE("RenderWater") {
             CHECK(built.vertices.at(index) == vertex);
         }
     }
+
+    TEST_CASE("ASliceIsBuiltOnlyWhenItHeldAnotherGrid") {
+        auto near = lake;
+        near.eye[0] = 3.3F;
+        auto crossed = lake;
+        crossed.eye[0] = 3.6F;
+        auto moved = lake;
+        moved.render_origin = {16.0F, 0.0F, 0.0F};
+        auto small = lake;
+        small.levels = 2;
+        const auto extent = [](uint32_t planes, const clipmap_case& largest) {
+            auto needed = largest.grid().slice();
+            needed.planes = planes;
+            return needed;
+        };
+
+        water_clipmap_slices slices;
+        CHECK(slices.fit(extent(2, lake)));
+        CHECK(slices.take(0, lake.grid()));
+        CHECK(slices.take(1, small.grid()));
+        CHECK_FALSE(slices.take(0, near.grid()));
+        CHECK(slices.take(0, crossed.grid()));
+        CHECK(slices.take(0, moved.grid()));
+        CHECK_FALSE(slices.take(1, small.grid()));
+        // Another queue order puts each grid in the other plane's slice.
+        CHECK(slices.take(0, small.grid()));
+        CHECK(slices.take(1, moved.grid()));
+
+        // Fewer planes and smaller grids fit what is there, and what is there keeps its grids.
+        CHECK_FALSE(slices.fit(extent(1, small)));
+        CHECK_FALSE(slices.take(0, small.grid()));
+        CHECK_FALSE(slices.fit(extent(2, lake)));
+        CHECK_FALSE(slices.take(1, moved.grid()));
+        slices.forget(1);
+        CHECK(slices.take(1, moved.grid()));
+
+        // New buffers hold nothing, and a slice keeps the room of the largest grid so far.
+        CHECK(slices.fit(extent(3, small)));
+        CHECK(slices.extent() == extent(3, lake));
+        CHECK(slices.take(0, small.grid()));
+        CHECK_FALSE(slices.fit(extent(3, lake)));
+
+        // Room kept from one huge grid gives way when it would push the buffer past a 32-bit size.
+        auto largest = lake;
+        largest.ring_cells = 256;
+        largest.levels = KHAOZ_RENDER_WATER_CLIPMAP_MAX_LEVELS;
+        CHECK(slices.fit(extent(1, largest)));
+        CHECK(slices.fit(extent(1000, small)));
+        CHECK(slices.extent() == extent(1000, small));
+    }
 }
 
 } // namespace khaoz::render

@@ -1007,7 +1007,12 @@ enum khaoz_render_diagnostic_kind {
     KHAOZ_RENDER_DIAGNOSTIC_AMBIENT_OCCLUSION_FAILURE = 17,
     KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL_RESOLVE = 18,
     KHAOZ_RENDER_DIAGNOSTIC_HISTORY_DETAIL_FAILURE = 19,
-    KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL_COUNTS = 20
+    KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL_COUNTS = 20,
+    /* One uint32_t with the clipmap grids a view with water built. A view without water has none. */
+    KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_REBUILDS = 21,
+    /* The 28-byte vertices and the uint32_t indices of those grids, in queue order. */
+    KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_VERTICES = 22,
+    KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_INDICES = 23
 };
 
 typedef struct khaoz_render_atmosphere_counts {

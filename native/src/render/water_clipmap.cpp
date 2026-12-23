@@ -2,7 +2,6 @@
 
 #include <cstdlib>
 #include <limits>
-#include <optional>
 
 namespace khaoz::render {
 namespace {
@@ -188,6 +187,25 @@ void water_clipmap_grid::append_to(std::vector<water_clipmap_vertex>& vertices, 
             }
         inner = ring;
     }
+}
+
+bool water_clipmap_slices::fit(const water_clipmap_extent& needed) {
+    if (needed.planes <= extent_.planes && needed.vertices <= extent_.vertices && needed.indices <= extent_.indices)
+        return false;
+    extent_.planes = needed.planes;
+    extent_.hold(needed);
+    if (extent_.planes > extent_.most_planes())
+        extent_ = needed;
+    grids_.assign(extent_.planes, std::nullopt);
+    return true;
+}
+
+bool water_clipmap_slices::take(uint32_t plane, const water_clipmap_grid& grid) {
+    auto& held = grids_.at(plane);
+    if (held == grid)
+        return false;
+    held = grid;
+    return true;
 }
 
 } // namespace khaoz::render

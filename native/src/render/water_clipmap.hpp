@@ -3,6 +3,7 @@
 #include "frame_math.hpp"
 #include "khaoz/khaoz_render.h"
 
+#include <optional>
 #include <vector>
 
 namespace khaoz::render {
@@ -66,6 +67,21 @@ struct water_clipmap_grid {
     [[nodiscard]] water_clipmap_extent slice() const noexcept { return shape.slice(levels); }
     void append_to(std::vector<water_clipmap_vertex>& vertices, std::vector<uint32_t>& indices) const;
     bool operator==(const water_clipmap_grid&) const = default;
+};
+
+// Which grid each queued plane's slice of the clipmap buffers holds.
+class water_clipmap_slices {
+  public:
+    // Returns whether the planes need new buffers, which hold no grid yet. A slice never shrinks.
+    bool fit(const water_clipmap_extent& needed);
+    // Returns whether the plane's slice held another grid, so this one has to be built.
+    bool take(uint32_t plane, const water_clipmap_grid& grid);
+    void forget(uint32_t plane) noexcept { grids_[plane].reset(); }
+    [[nodiscard]] const water_clipmap_extent& extent() const noexcept { return extent_; }
+
+  private:
+    water_clipmap_extent extent_;
+    std::vector<std::optional<water_clipmap_grid>> grids_;
 };
 
 } // namespace khaoz::render

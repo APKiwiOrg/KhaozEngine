@@ -2,6 +2,7 @@
 
 #include "frame_math.hpp"
 #include "khaoz/khaoz_render.h"
+#include "water_clipmap.hpp"
 
 #include <vector>
 
@@ -35,7 +36,7 @@ inline constexpr uint32_t water_grid_vertices = KHAOZ_RENDER_WATER_GRID_RESOLUTI
 
 static_assert(water_grid_vertices * sizeof(frame_vec3) == KHAOZ_RENDER_WATER_GRID_SLICE_BYTES);
 
-enum class water_route : uint8_t { quad, grid };
+enum class water_route : uint8_t { quad, grid, clipmap };
 
 struct water_draw {
     uint32_t plane;
@@ -55,6 +56,9 @@ struct water_images {
     std::vector<water_slot> slots;
     std::vector<frame_vec3> quads;
     std::vector<frame_vec3> grids;
+    std::vector<water_clipmap_grid> clipmaps;
+    // Room for the largest grid any queued plane needs, seen or not. Empty without a clipmap plane in view.
+    water_clipmap_extent clipmap_extent;
     std::vector<water_draw> draws;
     bool queued{};
     bool supported{};

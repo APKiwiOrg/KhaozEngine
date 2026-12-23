@@ -5,8 +5,6 @@
 #include "renderer_state.hpp"
 #include "water_column_copy.hpp"
 
-#include <algorithm>
-
 namespace khaoz::render {
 namespace {
 
@@ -106,13 +104,7 @@ pass_access water_pass::access(const pass_context& context) const {
 }
 
 void water_pass::ensure_buffers(gfx::device gpu, const water_images& water) {
-    const auto planes = static_cast<uint32_t>(water.slots.size());
-    if (planes > slot_capacity_) {
-        constexpr uint32_t limit = UINT32_MAX / sizeof(water_slot);
-        const auto next = std::max(planes, std::min(slot_capacity_, limit / 2) * 2);
-        slots_ = gpu.create_buffer(next * sizeof(water_slot), gfx::buffer_usage::uniform);
-        slot_capacity_ = next;
-    }
+    slots_.reserve(gpu, water.slots.size());
     if (!water.quads.empty()) {
         ensure_indices(gpu, quad_indices_, quad_side);
         quads_.ensure(gpu, static_cast<uint32_t>(water.quads.size() / water_quad_vertices));
@@ -156,7 +148,7 @@ void water_pass::bind_shared_rows(pass_context& context) {
                               binding{rigid.linear_sampler().id()},
                               binding{context.targets.texture(depth_color).id()},
                               point,
-                              binding{slots_.borrow().id(), 0, sizeof(water_slot)},
+                              binding{slots_.buffer().id(), 0, sizeof(water_slot)},
                               rows.shared(11),
                               rows.shared(12),
                               rows.shared(13),
@@ -167,9 +159,12 @@ void water_pass::bind_shared_rows(pass_context& context) {
                               rows.shared(0),
                               binding{scene_color.id()},
                               binding{neutral_.point_clamp.borrow().id()}};
-    for (auto* program : {&surface_, &rings_})
+    for (auto* program : {&surface_, &rings_}) {
         if (program->pipeline != nullptr)
             program->set = context.targets.resource_set(program->id, program->pipeline->layout(0), bindings);
+        // The set of a program that sits this frame out would keep a replaced slot buffer alive.
+        context.targets.passes().release_sets_except(program->id, bindings);
+    }
 }
 
 void water_pass::bind_geometry(const gfx::recorder& commands, water_route route) const {
@@ -200,7 +195,7 @@ void water_pass::record(pass_context& context) {
     const auto& water = context.frame.images.water;
     if (water.draws.empty())
         return;
-    upload(commands, slots_.borrow(), water.slots);
+    upload(commands, slots_.buffer(), water.slots);
     if (!water.quads.empty())
         upload(commands, quads_.storage.borrow(), water.quads);
     if (!water.grids.empty())
@@ -220,6 +215,16 @@ void water_pass::record(pass_context& context) {
         ++context.result.recorded_draw_count;
     }
     ++context.result.recorded_pass_count;
+}
+
+void water_pass::publish() noexcept {
+    slots_.publish();
+    clipmap_.publish();
+}
+
+void water_pass::discard() noexcept {
+    slots_.discard();
+    clipmap_.discard();
 }
 
 void water_pass::abandon() noexcept {

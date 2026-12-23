@@ -10,8 +10,34 @@ namespace KhaozEngine.Tests.Gpu;
 
 public sealed partial class NativeScreenEffectsFaultTests
 {
-    // The counts are every creation of the frame, and each is refused once before the frame is let through. Only the upload
-    // buffer of a large stream is not, because the recording it ends takes a pooled upload buffer along.
+    [NativeRendererFaultTheory]
+    [InlineData(48)]
+    public void AReplacedLightListLeavesWithTheSetOfTheArmThatSitsOut(int extent)
+    {
+        using var gpu = NativeRendererParityTests.OpenCandidate();
+        using var rig = new Rig(gpu, extent);
+        var scene = rig.Scene;
+        var tube = SkinnedMeshBuilder.BuildTube(.3f, 1.4f, 4, 4, 3, Axis.Y);
+        var mesh = scene.LoadSkinnedMesh(tube);
+        Record(gpuSkinning: true, lights: 17);
+        Record(gpuSkinning: false, lights: 17);
+        uint buffers = rig.LiveBuffers();
+
+        Record(gpuSkinning: false, lights: 33);
+        Assert.Equal(buffers, rig.LiveBuffers());
+        rig.Close();
+
+        void Record(bool gpuSkinning, int lights) => rig.Record(_ =>
+        {
+            scene.UseGpuSkinning = gpuSkinning;
+            for (int i = 0; i < lights; i++) scene.AddLight(new Vector3(i * .06f - 1f, 1.5f, 1f), Color.White, 3f, .4f);
+            scene.DrawSkinned(new SkinnedInstanceDraw(mesh, Matrix4x4.Identity), MotionTestScene.Bent(tube, .1f));
+        });
+    }
+
+    // The counts are every creation of the frame, and each is refused once before the frame is let through. The upload buffer
+    // of a large stream is not refused, because the recording it ends takes a pooled upload buffer along, nor the sets of a
+    // grown light list, because the list stays when they are.
     [NativeRendererFaultTheory]
     [InlineData("first", false, 2, 2, 2)]
     [InlineData("occluded", false, 2, 2, 0)]
@@ -49,8 +75,7 @@ public sealed partial class NativeScreenEffectsFaultTests
             var recorded = rig.Pixels();
             var (objects, live) = (rig.Live(), rig.LiveBuffers());
             if (refuse)
-                // The sets come last, because a frame that reaches them has already made its pipelines. A grown light list
-                // stays when a set after it is refused, so its row refuses none.
+                // The sets come last, because a frame that reaches them has already made its pipelines.
                 foreach (var (fault, creations) in new[] { (DelayBufferFailure, Math.Min(buffers, 2)), (DelayPipelineFailure, pipelines),
                              (DelayDescriptorFailure, lights ? 0 : sets) })
                     for (int creation = 1; creation <= creations; creation++)

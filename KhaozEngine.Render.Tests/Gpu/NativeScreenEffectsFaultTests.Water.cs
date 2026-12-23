@@ -121,6 +121,25 @@ public sealed partial class NativeScreenEffectsFaultTests
 
     [NativeRendererFaultTheory]
     [InlineData(48)]
+    public void AReplacedSlotBufferLeavesWithTheSetOfTheProgramThatSitsOut(int extent)
+    {
+        using var gpu = NativeRendererParityTests.OpenCandidate();
+        using var rig = new Rig(gpu, extent);
+        var ponds = Ponds(rig.Scene, WaterGridMode.Clipmap);
+        rig.Record(_ => ponds(1));
+        var both = rig.Live();
+
+        var at = rig.Scene.Camera.Target;
+        rig.Record(scene =>
+        {
+            for (int i = 0; i < 3; i++) scene.DrawWater(new WaterPlane(at.X - i, at.Y, at.Z, 1f));
+        });
+        Assert.Equal(both with { DescriptorSets = both.DescriptorSets - 1 }, rig.Live());
+        rig.Close();
+    }
+
+    [NativeRendererFaultTheory]
+    [InlineData(48)]
     public void ASubmittedRefusalCostsTheClipmapGridsItWrote(int extent)
     {
         using var gpu = NativeRendererParityTests.OpenCandidate();

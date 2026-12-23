@@ -46,9 +46,15 @@ internal sealed class NativeWaterCapture
             if (!planes.IsEmpty) Require(KHAOZ_RENDER_WATER_PLANES);
             if (boundedCount > 0) Require(KHAOZ_RENDER_WATER_BOUNDED);
             if (post.Water.Bathymetry is not null) Require(KHAOZ_RENDER_WATER_BATHYMETRY);
-            foreach (ref readonly var plane in planes) Add(in plane, view.RenderOrigin, eye, post.Water, in environment);
-            _numbers.Clear();
-            _sceneLook = null;
+            try
+            {
+                foreach (ref readonly var plane in planes) Add(in plane, view.RenderOrigin, eye, post.Water, in environment);
+            }
+            finally
+            {
+                _numbers.Clear();
+                _sceneLook = null;
+            }
         }
         return new(in _settings, CollectionsMarshal.AsSpan(_looks), CollectionsMarshal.AsSpan(_planes),
             CollectionsMarshal.AsSpan(_focusAxes));

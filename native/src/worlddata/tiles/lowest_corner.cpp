@@ -19,6 +19,8 @@ corner_range overlap(const corner_range& left, const corner_range& right) noexce
             std::min(left.z1, right.z1)};
 }
 
+bool is_empty(const corner_range& range) noexcept { return range.x0 > range.x1 || range.z0 > range.z1; }
+
 std::uint64_t corners_between(std::int32_t first, std::int32_t last) noexcept {
     return static_cast<std::uint64_t>(std::int64_t{last} - first + 1);
 }
@@ -41,9 +43,12 @@ struct corner_scan {
             corner_range{range.plane, x, last_x, z, last_z}, corner_range{range.plane, east, east, z, last_z},
             corner_range{range.plane, x, last_x, north, north}, corner_range{range.plane, east, east, north, north}};
         for (const auto& block : blocks) {
+            const auto wanted = overlap(block, range);
+            if (is_empty(wanted))
+                continue;
             const auto owner = region_of(block.x0, block.z0);
             if (owner == region || !view.resident(owner))
-                read_block(region, overlap(block, range));
+                read_block(region, wanted);
             if (outcome.failed())
                 return;
         }
@@ -81,7 +86,7 @@ corner_minimum lowest_corner(const fp::FpScope& scope, const version& snapshot, 
                              product_outcome& outcome) {
     const auto view = product_view_of(snapshot, product_need::world);
     corner_scan scan{scope, view, range, outcome};
-    if (range.x0 > range.x1 || range.z0 > range.z1)
+    if (is_empty(range))
         return scan.found;
     for (const auto region : view.order) {
         scan.read_region(region);
@@ -91,7 +96,7 @@ corner_minimum lowest_corner(const fp::FpScope& scope, const version& snapshot, 
     // Every counted corner is a different one, so a larger range holds a corner that no region supplies.
     const wide65 supplied{static_cast<std::uint64_t>(scan.found.corners_read)};
     if (supplied < area(corners_between(range.x0, range.x1), corners_between(range.z0, range.z1))) {
-        const auto base = unsupplied_corner(view, range.plane, outcome);
+        const auto base = unsupplied_corner(scope, view, range.plane, outcome);
         if (outcome.failed())
             return {};
         scan.found.height_cm = std::min(scan.found.height_cm, base.height_cm);

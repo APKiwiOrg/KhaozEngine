@@ -52,15 +52,14 @@ public sealed unsafe class TileLowestParityTests
             bool limits = world % 2 != 0;
             var document = new TileWorldDocument { PlaneCount = 2 };
             using var mirror = document.NativeMirror;
-            for (int left = random.Next(1, 7); left > 0; left--)
-            {
-                // Only a range that reaches past the end of a short layer fails.
-                var heights = new short[random.Next(8) == 0 ? random.Next(TileRegion.TileCount) : TileRegion.TileCount];
-                for (int i = 0; i < heights.Length; i++) heights[i] = (short)(random.Next(900) + 50);
-                document.GetOrCreateRegion(new(Region(), Region())).Planes[0].Heights = heights;
-            }
+            for (int left = random.Next(1, 7); left > 0; left--) Load(new(Region(), Region()));
             // The origin of this one wraps onto that of another region.
             document.GetOrCreateRegion(limits ? new(last + 1, last) : new(1 << 26, 0)).Planes[0].Heights = [-900];
+            // A region that loads into a freed slot comes before the ones that were there first.
+            var gone = document.Regions.Keys.First();
+            Assert.True(document.DetachRegion(gone));
+            Load(gone);
+            Assert.Equal(gone, document.Regions.Keys.First());
 
             using var read = Read(document, null);
             for (int i = 0; i < ranges; i++)
@@ -69,6 +68,14 @@ public sealed unsafe class TileLowestParityTests
                 var (lowest, _) = Lowest(read, document, new(plane, x, Past(x), z, Past(z)), out var outcome);
                 bool failed = outcome.kind != 0;
                 seen.Add((limits, !failed && lowest == plane * document.PlaneHeightCm, failed));
+            }
+
+            void Load(RegionCoord key)
+            {
+                // Only a range that reaches past the end of a short layer fails.
+                var heights = new short[random.Next(8) == 0 ? random.Next(TileRegion.TileCount) : TileRegion.TileCount];
+                for (int i = 0; i < heights.Length; i++) heights[i] = (short)(random.Next(900) + 50);
+                document.GetOrCreateRegion(key).Planes[0].Heights = heights;
             }
 
             int Region() => limits ? random.Next(2) == 0 ? last : first : random.Next(-1, 2);

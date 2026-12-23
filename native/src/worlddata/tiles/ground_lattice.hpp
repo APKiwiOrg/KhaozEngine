@@ -28,7 +28,7 @@ struct height_result {
                                           product_outcome& outcome);
 
 /// The legacy sample of every corner on a plane that no resident region supplies.
-[[nodiscard]] corner_sample unsupplied_corner(const product_view& view, std::int32_t plane,
+[[nodiscard]] corner_sample unsupplied_corner(const fp::FpScope& scope, const product_view& view, std::int32_t plane,
                                               product_outcome& outcome) noexcept;
 
 /// Interpolates four legacy corners. It finds a height unless a corner records a failure.

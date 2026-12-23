@@ -205,6 +205,7 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
         using (GpuRecording.Open(device, commands, nameof(Refuse)))
         {
             Assert.False(scene.TryRecordNativeFrame(commands, width, height, target, out var failure));
+            Assert.Equal(default, failure.RecordResults);
             var refusal = failure.ToException();
             Assert.Equal(NativeRendererRefusal.FeatureUnported, refusal.Reason);
             Assert.Equal(feature, refusal.Feature);

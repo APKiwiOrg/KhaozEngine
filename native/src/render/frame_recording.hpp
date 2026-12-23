@@ -36,6 +36,7 @@ class frame_recording {
     khaoz_render_point_shadow_layout configure_point_shadows(renderer_state& renderer,
                                                              const khaoz_render_point_shadow_settings& settings);
     [[nodiscard]] const point_shadow_atlas* point_atlas(bool transient) const noexcept;
+    [[nodiscard]] skin_scene scene_for(const frame_packet& packet, skinned_mesh_lookup meshes) const;
     khaoz_status copy_diagnostics(recorded_diagnostics_copy output, khaoz_render_refusal& refusal) const noexcept {
         return diagnostics_.copy(output, refusal, readers_);
     }

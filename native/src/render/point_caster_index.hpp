@@ -1,6 +1,6 @@
 #pragma once
 
-#include "asset_store.hpp"
+#include "mesh_bounds.hpp"
 #include "point_shadow_geometry.hpp"
 
 #include <cstdint>
@@ -8,6 +8,8 @@
 #include <vector>
 
 namespace khaoz::render {
+
+[[nodiscard]] bool touches_point_shell(mesh_shadow_bounds sphere, const point_shadow_shape& shape) noexcept;
 
 class point_caster_index {
   public:

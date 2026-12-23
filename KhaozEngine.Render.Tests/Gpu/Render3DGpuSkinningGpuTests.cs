@@ -222,7 +222,7 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         // Golden3D_SkinnedNormalRoughness's maps: the normal tilts toward +x as u grows, roughness ramps 0 to 1 along u.
-        static (byte[] Normal, byte[] Roughness) NormalAndRoughnessMaps(int n)
+        internal static (byte[] Normal, byte[] Roughness) NormalAndRoughnessMaps(int n)
         {
             var normalPx = new byte[n * n * 4];
             var roughPx = new byte[n * n * 4];
@@ -252,27 +252,27 @@ namespace KhaozEngine.Tests.Gpu
         {
             using GpuDeviceContext ctx = GpuDeviceContext.CreateHeadless();
             IGpuDevice gd = ctx.GpuDevice;
-            using var preview = new Render3DPreview(gd, W, H);
+            using var preview = new SkinnedFixturePreview(gd, W, H);
             preview.Scene.UseGpuSkinning = true;
             var tube = Tube();
             SkinnedMeshHandle h = preview.Scene.LoadSkinnedMesh(tube);
-            FrameTube(preview);
+            FrameTube(preview.Preview);
 
             Matrix4x4[] rest = tube.RestPose;
             Matrix4x4[] bent = BentPose(tube, 0.35f);
 
-            byte[] restOnly = GpuReadback.ToRgba(gd, preview.Capture(s => s.DrawSkinned(h, rest, Matrix4x4.Identity, Tint)).Handle, W, H);
-            byte[] bentOnly = GpuReadback.ToRgba(gd, preview.Capture(s => s.DrawSkinned(h, bent, Matrix4x4.Identity, Tint)).Handle, W, H);
+            byte[] restOnly = preview.Capture(s => s.DrawSkinned(h, rest, Matrix4x4.Identity, Tint));
+            byte[] bentOnly = preview.Capture(s => s.DrawSkinned(h, bent, Matrix4x4.Identity, Tint));
             int opaqueRest = OpaqueCount(restOnly);
             int bentContribRef = OpaqueBeyond(bentOnly, restOnly);
             Assert.True(opaqueRest > 100, $"rest reference should render, got {opaqueRest}");
             Assert.True(bentContribRef > 100, $"bent pose must differ from rest, got {bentContribRef}");
 
-            byte[] both = GpuReadback.ToRgba(gd, preview.Capture(s =>
+            byte[] both = preview.Capture(s =>
             {
                 s.DrawSkinned(h, rest, Matrix4x4.Identity, Tint);   // instance 0, slot 0
                 s.DrawSkinned(h, bent, Matrix4x4.Identity, Tint);   // instance 1, slot 1 (its own palette)
-            }).Handle, W, H);
+            });
 
             int opaqueBoth = OpaqueCount(both);
             int bentContribBoth = OpaqueBeyond(both, restOnly);

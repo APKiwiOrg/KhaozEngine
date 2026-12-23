@@ -69,6 +69,25 @@ PIN_FIELD(rigid_instance, dissolve_edge_width, 164);
 PIN_FIELD(rigid_instance, dissolve_complement, 168);
 PIN_FIELD(rigid_instance, flags, 172);
 
+PIN_SIZE(skinned_instance, 160);
+PIN_FIELD(skinned_instance, mesh_key, 0);
+PIN_FIELD(skinned_instance, motion_key, 8);
+PIN_FIELD(skinned_instance, transform, 16);
+PIN_FIELD(skinned_instance, tint, 80);
+PIN_FIELD(skinned_instance, emissive, 96);
+PIN_FIELD(skinned_instance, dissolve_edge_color, 112);
+PIN_FIELD(skinned_instance, specular, 128);
+PIN_FIELD(skinned_instance, shininess, 132);
+PIN_FIELD(skinned_instance, dissolve, 136);
+PIN_FIELD(skinned_instance, dissolve_edge_width, 140);
+PIN_FIELD(skinned_instance, dissolve_complement, 144);
+PIN_FIELD(skinned_instance, flags, 148);
+PIN_FIELD(skinned_instance, first_bone, 152);
+PIN_FIELD(skinned_instance, bone_count, 156);
+PIN_SIZE(bone_matrix, 64);
+PIN_SIZE(skinning_settings, 8);
+PIN_FIELD(skinning_settings, fused_transforms, 4);
+
 PIN_SIZE(post_settings, 216);
 PIN_FIELD(post_settings, grade_strength, 148);
 PIN_FIELD(post_settings, grade_look_key, 152);
@@ -153,12 +172,14 @@ PIN_FIELD(environment_settings, atmosphere, 368);
 PIN_FIELD(environment_settings, sample, 492);
 PIN_FIELD(atmosphere_settings, aerial_shadow_samples, 120);
 
-PIN_SIZE(prepare_results, 16);
+PIN_SIZE(prepare_results, 24);
 PIN_FIELD(prepare_results, packet_digest, 0);
 PIN_FIELD(prepare_results, block_count, 8);
 PIN_FIELD(prepare_results, rigid_instance_count, 12);
+PIN_FIELD(prepare_results, drawn_skinned_count, 16);
+PIN_FIELD(prepare_results, culled_skinned_count, 20);
 
-PIN_SIZE(record_results, 40);
+PIN_SIZE(record_results, 56);
 PIN_FIELD(record_results, recorded_pass_count, 0);
 PIN_FIELD(record_results, recorded_draw_count, 4);
 PIN_FIELD(record_results, scene_draw_count, 8);
@@ -168,6 +189,9 @@ PIN_FIELD(record_results, culled_rigid_instance_count, 20);
 PIN_FIELD(record_results, shadow_only_rigid_instance_count, 24);
 PIN_FIELD(record_results, rigid_instance_upload_bytes, 28);
 PIN_FIELD(record_results, rigid_triangle_count, 32);
+PIN_FIELD(record_results, skinned_triangle_count, 40);
+PIN_FIELD(record_results, drawn_skinned_instance_count, 48);
+PIN_FIELD(record_results, skinned_upload_bytes, 52);
 
 PIN_SIZE(refusal, 56);
 PIN_FIELD(refusal, reason, 0);
@@ -284,6 +308,20 @@ bool validate_environment(const khaoz_render_environment_settings& environment, 
     return true;
 }
 
+bool validate_skins(const frame_packet& frame, uint32_t index, skinned_mesh_lookup meshes,
+                    khaoz_render_refusal& refusal) noexcept {
+    const auto failure =
+        check_skinned_rows(frame.skins, frame.bone_palette.size() / sizeof(khaoz_render_bone_matrix), meshes);
+    if (!failure)
+        return true;
+    refusal.descriptor_value = failure->row;
+    return invalid(refusal, {.reason = failure->reason,
+                             .expected = failure->expected,
+                             .actual = failure->actual,
+                             .index = index,
+                             .kind = KHAOZ_RENDER_BLOCK_SKINNED_INSTANCES});
+}
+
 uint64_t hash_bytes(uint64_t hash, std::span<const std::byte> bytes) noexcept {
     for (auto value : bytes)
         hash = (hash ^ std::to_integer<uint8_t>(value)) * UINT64_C(1099511628211);
@@ -298,7 +336,8 @@ uint64_t hash_block(uint64_t hash, khaoz_render_block_kind kind, std::span<const
 
 } // namespace
 
-bool read_frame_packet(const void* packet, uint32_t size, frame_packet& frame, khaoz_render_refusal& refusal) noexcept {
+bool read_frame_packet(const void* packet, uint32_t size, frame_packet& frame, khaoz_render_refusal& refusal,
+                       skinned_mesh_lookup skinned_meshes) noexcept {
     if (packet == nullptr || size < header_bytes)
         return invalid(refusal, {.reason = KHAOZ_RENDER_REASON_PACKET_BUFFER,
                                  .expected = header_bytes,
@@ -366,6 +405,11 @@ bool read_frame_packet(const void* packet, uint32_t size, frame_packet& frame, k
             return false;
         digest = hash_block(digest, shape.kind, payload);
     }
+    constexpr auto skins =
+        std::ranges::find(frame_packet_blocks, KHAOZ_RENDER_BLOCK_SKINNED_INSTANCES, &frame_packet_block::kind) -
+        frame_packet_blocks.begin();
+    if (!validate_skins(frame, ranges[static_cast<std::size_t>(skins)].index, skinned_meshes, refusal))
+        return false;
     frame.results.rigid_instance_count =
         static_cast<uint32_t>(frame.rigid.size() / sizeof(khaoz_render_rigid_instance));
     frame.results.packet_digest = digest;
@@ -394,7 +438,7 @@ frame_target_key prepared_frame::target_key() const noexcept {
 }
 
 void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_material_lookup lookup,
-                        const transition_history& previous, const temporal_latch* last) const {
+                        const transition_history& previous, const temporal_latch* last, const skin_scene& scene) const {
     const auto line_count = lines.size() / sizeof(khaoz_render_line_vertex);
     frame.images.rigid.reserve(results.rigid_instance_count);
     frame.images.display_lines.reserve(line_count);
@@ -430,6 +474,9 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_m
                             shadow.effective_mode == KHAOZ_RENDER_SHADOW_MAP ||
                                 !frame.images.point_lights.requests.empty(),
                             frame.temporal.active());
+    frame.images.skins.pack(*this, frame.images.point_lights.requests, scene);
+    frame.results.drawn_skinned_count = frame.images.skins.drawn_count;
+    frame.results.culled_skinned_count = frame.images.skins.culled_count;
     frame.images.display_lines.resize(line_count);
     if (!lines.empty())
         std::memcpy(frame.images.display_lines.data(), lines.data(), lines.size());
@@ -455,9 +502,9 @@ void prepared_frame_storage::note_recorded(const khaoz_render_temporal_diagnosti
 }
 
 void prepared_frame_storage::prepare(const frame_packet& packet, khaoz_gpu_backend backend, mesh_material_lookup lookup,
-                                     bool grade_resolved) {
+                                     bool grade_resolved, const skin_scene& skins) {
     const auto* last = last_ ? &*last_ : nullptr;
-    packet.pack(staging_, backend, lookup, previous_, last);
+    packet.pack(staging_, backend, lookup, previous_, last, skins);
     staging_.without_ambient_occlusion.prepare(packet, staging_, submissions_, last);
     if (!grade_resolved)
         staging_.images.tone[3] = 0.0F;

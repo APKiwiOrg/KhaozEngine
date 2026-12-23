@@ -58,15 +58,19 @@ struct frame_packet {
     khaoz_render_decal_settings decal_settings{};
     khaoz_render_ambient_occlusion ambient_occlusion{};
     khaoz_render_point_cluster_view point_cluster_view{};
+    std::span<const std::byte> skins;
+    std::span<const std::byte> bone_palette;
+    khaoz_render_skinning_settings skinning{};
 
     void pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_material_lookup lookup = {},
-              const transition_history& previous = {}, const temporal_latch* last = nullptr) const;
+              const transition_history& previous = {}, const temporal_latch* last = nullptr,
+              const skin_scene& skins = {}) const;
 };
 
 class prepared_frame_storage {
   public:
     void prepare(const frame_packet& packet, khaoz_gpu_backend backend, mesh_material_lookup lookup = {},
-                 bool grade_resolved = false);
+                 bool grade_resolved = false, const skin_scene& skins = {});
     void note_recorded() noexcept { note_recorded(live_.temporal.primary.diagnostics, false); }
     // A record can lower the validity and the detail its packet asked for. A repeat, later views and the next
     // frame follow the record.
@@ -82,6 +86,7 @@ class prepared_frame_storage {
     motion_submissions submissions_;
 };
 
-bool read_frame_packet(const void* packet, uint32_t size, frame_packet& frame, khaoz_render_refusal& refusal) noexcept;
+bool read_frame_packet(const void* packet, uint32_t size, frame_packet& frame, khaoz_render_refusal& refusal,
+                       skinned_mesh_lookup skinned_meshes = {}) noexcept;
 
 } // namespace khaoz::render

@@ -141,7 +141,7 @@ public sealed class NativeShadowAssetAbiTests(ITestOutputHelper output)
             }),
         ];
         var writer = new NativeFramePacketWriter();
-        renderer.Prepare(writer.Write(in view, in viewport, draws, out _, in packetSettings));
+        renderer.Prepare(writer.Write(in view, in viewport, draws, in packetSettings));
 
         void CreateMesh(ulong key, ulong material, GltfMesh mesh)
         {

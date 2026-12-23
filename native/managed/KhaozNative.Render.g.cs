@@ -50,6 +50,8 @@ internal enum khaoz_render_reason
     KHAOZ_RENDER_REASON_SHADOW_LAYOUT = 43,
     KHAOZ_RENDER_REASON_ENVIRONMENT_DISC_COUNT = 44,
     KHAOZ_RENDER_REASON_ENVIRONMENT_FOG_TAP_COUNT = 45,
+    KHAOZ_RENDER_REASON_SKIN_BONE_COUNT = 46,
+    KHAOZ_RENDER_REASON_SKIN_BONE_RANGE = 47,
 }
 
 internal enum khaoz_render_feature
@@ -129,6 +131,9 @@ internal enum khaoz_render_block_kind
     KHAOZ_RENDER_BLOCK_DECAL_SETTINGS = 22,
     KHAOZ_RENDER_BLOCK_AMBIENT_OCCLUSION = 23,
     KHAOZ_RENDER_BLOCK_TEMPORAL_RESOLVE_SETTINGS = 24,
+    KHAOZ_RENDER_BLOCK_SKINNED_INSTANCES = 25,
+    KHAOZ_RENDER_BLOCK_BONE_PALETTE = 26,
+    KHAOZ_RENDER_BLOCK_SKINNING_SETTINGS = 27,
 }
 
 internal enum khaoz_render_rigid_flags
@@ -874,6 +879,91 @@ internal partial struct khaoz_render_rigid_instance
     {
         public float e0;
     }
+}
+
+internal partial struct khaoz_render_skinned_instance
+{
+    [NativeTypeName("uint64_t")]
+    public ulong mesh_key;
+
+    [NativeTypeName("uint64_t")]
+    public ulong motion_key;
+
+    [NativeTypeName("float[16]")]
+    public _transform_e__FixedBuffer transform;
+
+    [NativeTypeName("float[4]")]
+    public _tint_e__FixedBuffer tint;
+
+    [NativeTypeName("float[4]")]
+    public _emissive_e__FixedBuffer emissive;
+
+    [NativeTypeName("float[4]")]
+    public _dissolve_edge_color_e__FixedBuffer dissolve_edge_color;
+
+    public float specular;
+
+    public float shininess;
+
+    public float dissolve;
+
+    public float dissolve_edge_width;
+
+    public float dissolve_complement;
+
+    [NativeTypeName("uint32_t")]
+    public uint flags;
+
+    [NativeTypeName("uint32_t")]
+    public uint first_bone;
+
+    [NativeTypeName("uint32_t")]
+    public uint bone_count;
+
+    [InlineArray(16)]
+    public partial struct _transform_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _tint_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _emissive_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _dissolve_edge_color_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal partial struct khaoz_render_bone_matrix
+{
+    [NativeTypeName("float[16]")]
+    public _matrix_e__FixedBuffer matrix;
+
+    [InlineArray(16)]
+    public partial struct _matrix_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal partial struct khaoz_render_skinning_settings
+{
+    [NativeTypeName("uint32_t")]
+    public uint cpu_skinning;
+
+    [NativeTypeName("uint32_t")]
+    public uint fused_transforms;
 }
 
 internal partial struct khaoz_render_distortion_sprite
@@ -1953,6 +2043,7 @@ internal enum khaoz_render_image_kind
     KHAOZ_RENDER_IMAGE_TEMPORAL_RESOLVE = 33,
     KHAOZ_RENDER_IMAGE_TEMPORAL_DEPTH_STORE = 34,
     KHAOZ_RENDER_IMAGE_SHARPEN = 35,
+    KHAOZ_RENDER_IMAGE_SKINNED_HEADERS = 36,
 }
 
 internal enum khaoz_render_diagnostic_kind
@@ -2016,6 +2107,12 @@ internal partial struct khaoz_render_prepare_results
 
     [NativeTypeName("uint32_t")]
     public uint rigid_instance_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint drawn_skinned_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint culled_skinned_count;
 }
 
 internal partial struct khaoz_render_grade_failure
@@ -2082,6 +2179,15 @@ internal partial struct khaoz_render_record_results
 
     [NativeTypeName("uint64_t")]
     public ulong rigid_triangle_count;
+
+    [NativeTypeName("uint64_t")]
+    public ulong skinned_triangle_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint drawn_skinned_instance_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint skinned_upload_bytes;
 }
 
 internal enum khaoz_render_program_options
@@ -2282,6 +2388,9 @@ internal static unsafe partial class KhaozNative
 
     [NativeTypeName("#define KHAOZ_RENDER_POINT_CLUSTER_INTERIOR_SPLITS 23u")]
     public const uint KHAOZ_RENDER_POINT_CLUSTER_INTERIOR_SPLITS = 23U;
+
+    [NativeTypeName("#define KHAOZ_RENDER_MAX_SKIN_BONES 128u")]
+    public const uint KHAOZ_RENDER_MAX_SKIN_BONES = 128U;
 
     [NativeTypeName("#define KHAOZ_RENDER_MAX_PALETTE_ENTRIES 64u")]
     public const uint KHAOZ_RENDER_MAX_PALETTE_ENTRIES = 64U;

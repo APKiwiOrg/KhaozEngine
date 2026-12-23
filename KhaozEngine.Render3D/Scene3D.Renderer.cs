@@ -61,7 +61,8 @@ public sealed partial class Scene3D
             TemporalResolve = CaptureTemporalResolvePacket(width, height),
             DebugView = PacketDebugView(),
             PreviousRigid = _unpreparedRigid,
-            InactiveMotion = TemporalActive || _firstActiveMotionRow >= 0 ? InactiveMotionRows() : default,
+            InactiveMotion = TemporalActive || _rigidMotionRows.HasActive ? _rigidMotionRows.Inactive : default,
+            Skins = CapturePacketSkins(),
         };
 
     void CaptureManagedFrameDigest(int width, int height)
@@ -71,10 +72,10 @@ public sealed partial class Scene3D
         var inputs = FramePacketInputs(width, height, CaptureDetailRequest());
         var (settings, features) = CaptureNativeFrameSettings(width, height);
         packet.Write(in _currentFrameView, in inputs, _instances.Items, CapturePacketVisibility(), in settings,
-            features, CollectionsMarshal.AsSpan(_lineVerts), out ulong digest, CollectionsMarshal.AsSpan(_lights),
+            features, CollectionsMarshal.AsSpan(_lineVerts), CollectionsMarshal.AsSpan(_lights),
             CaptureNativePointClusterView(), CaptureScreenEffects(), CaptureGroundDecals());
         _packetDrawCount = _instances.Items.Count;
-        LastManagedPacketDigest = digest;
+        LastManagedPacketDigest = packet.ComputeDigest();
     }
 
     internal void RenderInternal(IGpuCommandList commands, int width, int height, IGpuFramebuffer target)
@@ -198,16 +199,16 @@ public sealed partial class Scene3D
         _frameStats = new RenderFrameStats
         {
             DrawCalls = (int)result.scene_draw_count,
-            Instances = (int)result.drawn_rigid_instance_count,
-            Triangles = (long)result.rigid_triangle_count,
+            Instances = (int)(result.drawn_rigid_instance_count + result.drawn_skinned_instance_count),
+            Triangles = (long)(result.rigid_triangle_count + result.skinned_triangle_count),
         };
         _frameStats.AddInstanceUpload(result.rigid_instance_upload_bytes);
+        _frameStats.AddSkinnedUniformUpload(result.skinned_upload_bytes);
         PublishNativeTemporalDiagnostics(native);
         _drawnInstances = (int)result.visible_rigid_instance_count;
         _culledInstances = (int)result.culled_rigid_instance_count;
         _shadowOnlyInstances = (int)result.shadow_only_rigid_instance_count;
-        _drawnSkinnedInstances = 0;
-        _culledSkinnedInstances = 0;
+        (_drawnSkinnedInstances, _culledSkinnedInstances) = native.PreparedSkins;
         LastFoliageStats = new(_foliagePatchTests, 0, 0, 0, 0);
         PublishNativeShadowDiagnostics();
         PublishNativePointShadowDiagnostics();

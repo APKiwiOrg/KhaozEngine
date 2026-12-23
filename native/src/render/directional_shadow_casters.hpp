@@ -10,6 +10,7 @@ struct directional_caster_span {
     uint64_t key;
     uint32_t first;
     uint32_t count;
+    shadow_cast_kind kind;
 };
 
 class directional_shadow_casters {
@@ -31,7 +32,9 @@ class directional_shadow_casters {
         mesh_shadow_bounds bounds;
         bool operator==(const caster& rhs) const noexcept {
             return key == rhs.key && source.transform == rhs.source.transform && source.anchor == rhs.source.anchor &&
-                   source.anchored == rhs.source.anchored && source.casts == rhs.source.casts;
+                   source.anchored == rhs.source.anchored && source.kind == rhs.source.kind &&
+                   same_threshold(source.dissolve, rhs.source.dissolve) && source.complement == rhs.source.complement &&
+                   source.cut == rhs.source.cut;
         }
     };
 

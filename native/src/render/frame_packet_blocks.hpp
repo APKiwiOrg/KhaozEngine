@@ -129,6 +129,17 @@ inline constexpr std::array frame_packet_blocks{
     frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_AMBIENT_OCCLUSION,
                        .stride = sizeof(khaoz_render_ambient_occlusion),
                        .payload = packet_member<&frame_packet::ambient_occlusion>()},
+    frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_SKINNED_INSTANCES,
+                       .stride = sizeof(khaoz_render_skinned_instance),
+                       .payload = packet_member<&frame_packet::skins>(),
+                       .max_count = std::numeric_limits<uint32_t>::max()},
+    frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_BONE_PALETTE,
+                       .stride = sizeof(khaoz_render_bone_matrix),
+                       .payload = packet_member<&frame_packet::bone_palette>(),
+                       .max_count = std::numeric_limits<uint32_t>::max()},
+    frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_SKINNING_SETTINGS,
+                       .stride = sizeof(khaoz_render_skinning_settings),
+                       .payload = packet_member<&frame_packet::skinning>()},
 };
 
 } // namespace khaoz::render

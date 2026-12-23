@@ -124,6 +124,17 @@ internal sealed unsafe class NativeFramePacketBlocks
         Block.Of<khaoz_render_ambient_occlusion>(KHAOZ_RENDER_BLOCK_AMBIENT_OCCLUSION,
             static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, in input.Settings.AmbientOcclusion),
             present: static (in Inputs input) => input.Settings.AmbientOcclusion.strength != 0),
+        Block.Of<khaoz_render_skinned_instance>(KHAOZ_RENDER_BLOCK_SKINNED_INSTANCES,
+            static (Span<byte> bytes, in Inputs input) => input.Viewport.Skins!.WriteRows(bytes),
+            count: static (in Inputs input) => input.Viewport.Skins!.RowCount,
+            present: static (in Inputs input) => input.Viewport.Skins is not null),
+        Block.Of<khaoz_render_bone_matrix>(KHAOZ_RENDER_BLOCK_BONE_PALETTE,
+            static (Span<byte> bytes, in Inputs input) => input.Viewport.Skins!.WriteBones(bytes),
+            count: static (in Inputs input) => input.Viewport.Skins!.BoneCount,
+            present: static (in Inputs input) => input.Viewport.Skins is { BoneCount: > 0 }),
+        Block.Of<khaoz_render_skinning_settings>(KHAOZ_RENDER_BLOCK_SKINNING_SETTINGS,
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, input.Viewport.Skins!.Settings),
+            present: static (in Inputs input) => input.Viewport.Skins is not null),
     ];
 
     private BlockRevision<khaoz_render_post_settings> _postRevision;

@@ -70,6 +70,7 @@ public enum NativeRendererAssetKind : uint
     Mesh,
     SamplingRetirement,
     GradeLook = 5,
+    SkinnedMesh,
 }
 
 /// <summary>A descriptor field identified by a native renderer asset refusal.</summary>
@@ -95,6 +96,9 @@ public enum NativeRendererAssetField : uint
     IndexBytes,
     CallerKey,
     EmissiveFactor,
+    BoneCount,
+    Source,
+    Bounds,
 }
 
 /// <summary>A native renderer operation whose refusal can be inspected without parsing its message.</summary>

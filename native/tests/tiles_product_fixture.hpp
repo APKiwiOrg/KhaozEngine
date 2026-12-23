@@ -255,4 +255,14 @@ class product_document {
     return input;
 }
 
+/// An admission refusal carries its reason alone.
+inline void check_reason(const khaoz_tiles_refusal& refusal, khaoz_tiles_admission_reason reason) {
+    CHECK(refusal.present == 1);
+    CHECK(refusal.family == KHAOZ_TILES_FAMILY_ADMISSION);
+    CHECK(refusal.has_reason == 1);
+    CHECK(refusal.reason == reason);
+    CHECK(refusal.scalar_presence == 0);
+    CHECK(refusal.detail == 0);
+}
+
 } // namespace khaoz::test

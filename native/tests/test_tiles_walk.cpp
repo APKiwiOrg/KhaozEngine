@@ -128,7 +128,8 @@ void check_answers(query_export<Request, Result> call, test::product_publication
 
     const auto refused = [&](khaoz_tiles_admission_reason reason) {
         CHECK(ask(cases.good) == KHAOZ_OK);
-        CHECK((refusal.reason == reason && all_zero(result) && all_zero(outcome)));
+        test::check_reason(refusal, reason);
+        CHECK((all_zero(result) && all_zero(outcome)));
     };
     ++context.expected_lineage;
     refused(KHAOZ_TILES_WRONG_LINEAGE);

@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Text.Json;
+using KhaozEngine.Tests.Native;
 using KhaozEngine.TileWorld;
 using Xunit;
 
@@ -9,7 +10,7 @@ namespace KhaozEngine.Tests.WorldData;
 /// <summary>Compares the live clearance probe with the captured answers of the arithmetic that this runtime takes.</summary>
 public sealed class TileProbeParityTests
 {
-    [Fact]
+    [NativeFact]
     public void GenericTurnsAnswerInTheFormsThatThisRuntimeShows()
     {
         string form = (TileRuntimeMath.FusedSteps, TileRuntimeMath.SseInverse) switch

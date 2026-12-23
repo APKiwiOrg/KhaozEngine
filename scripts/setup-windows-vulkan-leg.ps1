@@ -16,6 +16,7 @@ function Receive-VerifiedArchive {
 $runtime = Receive-VerifiedArchive `
     'https://sdk.lunarg.com/sdk/download/1.4.363.0/windows/VulkanRT-X64-1.4.363.0-Installer.exe' `
     'vulkan-runtime.exe' '3f03bda2522d1d10d05461ce8a47364f9af6f5dc8642b7c45e43943dba164303'
+# Not the 26.2.4 of native/probes/window-system: there 58 temporal and precision tests fail with both providers.
 $mesa = Receive-VerifiedArchive `
     'https://github.com/jakoch/rasterizers/releases/download/20260413/lavapipe-win64-25.2.5.zip' `
     'lavapipe.zip' '41abababf99235a47828e54af6d86f47cbea9c5b5baafecc4f20120dc969b6bd'

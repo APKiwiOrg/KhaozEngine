@@ -61,9 +61,9 @@ check "pull request runs only goldens" "3 none
 none $full 0" "$(expand pull_request false '')"
 check "merge group shards Metal only" "6 metal-native
 metal-native $scheduled 0" "$(expand merge_group false '')"
-check "dispatch shards every leg" "36 metal-native,direct3d11-native,vulkan-native,windows-vulkan-native
+check "dispatch shards every leg" "32 metal-native,direct3d11-native,vulkan-native,windows-vulkan-native
 $full,windows-vulkan-native none 1" "$(expand workflow_dispatch false '')"
-check "schedule matches dispatch" "36 metal-native,direct3d11-native,vulkan-native,windows-vulkan-native
+check "schedule matches dispatch" "32 metal-native,direct3d11-native,vulkan-native,windows-vulkan-native
 $full,windows-vulkan-native none 1" "$(expand schedule false '')"
 check "a bake shards nothing and leaves out the Windows Vulkan leg" "3 none
 $full none 0" "$(expand workflow_dispatch true '')"
@@ -126,9 +126,9 @@ check "every other call keeps all three legs" \
   '6 direct3d11-native,metal-native,vulkan-native metal-native metal-native ["osx-arm64","win-x64","linux-x64"]' \
   "$(called_legs all merge_group)"
 check "a dispatch can pick the Windows Vulkan leg alone" \
-  '13 windows-vulkan-native windows-vulkan-native windows-vulkan-native ["win-x64"]' "$(called_legs windows-vulkan-native workflow_dispatch)"
+  '9 windows-vulkan-native windows-vulkan-native windows-vulkan-native ["win-x64"]' "$(called_legs windows-vulkan-native workflow_dispatch)"
 check "the schedule adds the Windows Vulkan leg" \
-  '36 direct3d11-native,metal-native,vulkan-native,windows-vulkan-native direct3d11-native,metal-native,vulkan-native,windows-vulkan-native metal-native,direct3d11-native,vulkan-native,windows-vulkan-native ["osx-arm64","win-x64","linux-x64"]' \
+  '32 direct3d11-native,metal-native,vulkan-native,windows-vulkan-native direct3d11-native,metal-native,vulkan-native,windows-vulkan-native metal-native,direct3d11-native,vulkan-native,windows-vulkan-native ["osx-arm64","win-x64","linux-x64"]' \
   "$(called_legs all schedule)"
 
 echo "expand: native renderer dispatch"

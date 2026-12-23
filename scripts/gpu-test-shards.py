@@ -167,8 +167,18 @@ RENDER_SLICES = {
          + NATIVE_RESOURCE_UPLOAD),
         ("render-12", []),
     ],
+    "windows-vulkan-native": [
+        ("render-1", [("=", ORTHO_Q)]),
+        ("render-2", [("=", PERSPECTIVE_PU)]),
+        ("render-3", [("=", ORTHO_PU)] + gpu("D", "G")),
+        ("render-4", [("=", PERSPECTIVE_NQ)] + gpu("TemporalFollowCameraGpuTests.")),
+        ("render-5", [("=", LINES), ("=", ORTHO_N)] + gpu("TemporalFollowStopGpuTests.", "A", "B", "I")),
+        ("render-6", [("=", STOP)] + gpu("TemporalFollowLinesGpuTests.", "TemporalPerspectiveFollowGpuTests.",
+                                         "TemporalMovingShade", "TemporalR", "TemporalC")),
+        ("render-7", gpu("TemporalE", "TemporalF", "TemporalG", "TemporalM", "TemporalS", "TemporalV")),
+        ("render-8", []),
+    ],
 }
-RENDER_SLICES["windows-vulkan-native"] = RENDER_SLICES["vulkan-native"]
 
 REST = "rest"
 RENDER_PROJECT = f"{RENDER_ASSEMBLY}/{RENDER_ASSEMBLY}.csproj"
@@ -187,7 +197,6 @@ PROJECT_SLICES = {
             "KhaozEngine.MapEditor.Tests", "KhaozEngine.Game.Tests", "KhaozEngine.Movement.Tests"))),
     ],
 }
-PROJECT_SLICES["windows-vulkan-native"] = PROJECT_SLICES["vulkan-native"]
 NEGATE = {"=": "!=", "~": "!~"}
 
 

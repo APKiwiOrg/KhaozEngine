@@ -657,6 +657,12 @@ four color attachments. The allocation fixture checks that warm keyed frames reu
 and without ambient occlusion.
 The managed suite includes the CPU comparison tests and excludes the candidate renderer GPU rows.
 
+`NativeRendererCostDiagnosticTests` prints what a warm frame costs with each renderer on one C++ device: the
+CPU time of prepare and record, the native packet call alone, and the GPU time where the device has
+timestamps. It checks no time, and its `Diagnostic` category keeps it out of every hosted selection. Run it
+alone in a heavy build slot, without a validation layer, with `KE_NATIVE_RENDER_TESTS=1`, `KE_GPU_TESTS=1`
+and `KE_METAL_TEST_PROVIDER=candidate` or `KE_VULKAN_TEST_PROVIDER=candidate`.
+
 Paired parity uses one candidate device and two instances of the same scene in one process. The
 managed run writes a frame packet for comparison and the native run returns its digest from prepare.
 A frame's first view must match digests before native recording. A later view captures its packet

@@ -10,6 +10,7 @@ add_library(khaoz_render_objects OBJECT
     assets_abi.cpp
     cascade_depth_routes.cpp
     compute_pipeline.cpp
+    deformed_skin_pass.cpp
     directional_cascade_images.cpp
     directional_cascade_math.cpp
     directional_shadow_casters.cpp
@@ -74,7 +75,8 @@ add_library(khaoz_render_objects OBJECT
     skinned_material_sets.cpp
     skinned_packer.cpp
     skinned_rows.cpp
-    skinned_upload.cpp)
+    skinned_upload.cpp
+    staged_buffer.cpp)
 if(MSVC)
     set(render_packer_fp /fp:precise)
 else()

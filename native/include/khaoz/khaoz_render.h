@@ -998,7 +998,10 @@ typedef struct khaoz_render_record_results {
     uint64_t rigid_triangle_count;
     uint64_t skinned_triangle_count;
     uint32_t drawn_skinned_instance_count; /* Skins submitted to indexed draws. */
-    uint32_t skinned_upload_bytes;         /* Bones of every kept skin and a 128-byte header of each drawn one. */
+    /* Bones of every kept skin and a 128-byte header of each drawn one. Zero when the CPU deforms. */
+    uint32_t skinned_upload_bytes;
+    /* Deformed vertices and an instance of every kept skin. Zero when the vertex shader deforms. */
+    uint64_t skinned_stream_upload_bytes;
 } khaoz_render_record_results;
 
 enum khaoz_render_program_options { KHAOZ_RENDER_PROGRAM_EAGER = 1u };

@@ -2191,6 +2191,9 @@ internal partial struct khaoz_render_record_results
 
     [NativeTypeName("uint32_t")]
     public uint skinned_upload_bytes;
+
+    [NativeTypeName("uint64_t")]
+    public ulong skinned_stream_upload_bytes;
 }
 
 internal enum khaoz_render_program_options

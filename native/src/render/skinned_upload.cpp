@@ -3,41 +3,11 @@
 #include "renderer_state.hpp"
 
 #include <algorithm>
-#include <stdexcept>
-#include <utility>
 
 namespace khaoz::render {
-namespace {
-
-constexpr std::size_t minimum_slots = 8;
-
-} // namespace
-
-void skin_slot_buffer::reserve(gfx::device gpu, std::size_t slots) {
-    const auto held = live_ ? live_->slots : 0;
-    if (slots <= held)
-        return;
-    const std::size_t limit = UINT32_MAX / slot_bytes_;
-    if (slots > limit)
-        throw std::length_error("The skin data exceeds the GPU buffer size limit");
-    const auto grown = std::max({slots, minimum_slots, std::min(held * 2, limit)});
-    pending_ = std::make_unique<storage>(
-        gpu.create_buffer(static_cast<uint32_t>(grown) * slot_bytes_, gfx::buffer_usage::uniform), grown);
-}
-
-void skin_slot_buffer::publish() noexcept {
-    if (pending_)
-        live_ = std::move(pending_);
-}
-
-void skin_slot_buffer::abandon() noexcept {
-    for (auto* item : {live_.get(), pending_.get()})
-        if (item != nullptr)
-            item->buffer.abandon();
-}
 
 pass_access skinned_upload::access(const pass_context& context) const {
-    return {.active = !context.frame.images.skins.skins.empty()};
+    return {.active = !context.frame.images.skins.headers.empty()};
 }
 
 void skinned_upload::prepare(pass_context& context) {

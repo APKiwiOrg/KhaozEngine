@@ -263,7 +263,8 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_render_record_results.rigid_triangle_count),
                  nameof(khaoz_render_record_results.skinned_triangle_count),
                  nameof(khaoz_render_record_results.drawn_skinned_instance_count),
-                 nameof(khaoz_render_record_results.skinned_upload_bytes)]);
+                 nameof(khaoz_render_record_results.skinned_upload_bytes),
+                 nameof(khaoz_render_record_results.skinned_stream_upload_bytes)]);
             CheckNativeLayout<khaoz_render_program_key>(native, ref member,
                 [nameof(khaoz_render_program_key.id), nameof(khaoz_render_program_key.variant),
                  nameof(khaoz_render_program_key.id_bytes), nameof(khaoz_render_program_key.variant_bytes)]);

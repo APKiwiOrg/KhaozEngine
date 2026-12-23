@@ -1,6 +1,7 @@
 #include "frame_recording.hpp"
 
 #include "ambient_occlusion_pass.hpp"
+#include "deformed_skin_pass.hpp"
 #include "directional_shadow_pass.hpp"
 #include "ground_decal_pass.hpp"
 #include "p1_recording_passes.hpp"
@@ -33,6 +34,7 @@ pass_list production_passes(recording_calls& calls) {
     auto skins_upload = std::make_unique<skinned_upload>();
     const auto& skins = *skins_upload;
     passes.push_back(std::move(skins_upload));
+    passes.push_back(std::make_unique<deformed_skin_upload>());
     auto post_upload = std::make_unique<post_uniform_upload>();
     const auto& uniforms = *post_upload;
     passes.push_back(std::move(post_upload));

@@ -976,7 +976,9 @@ prior four-RID stage when the native inputs match the scope baseline, any Render
 in `Gpu/`, and Render.Tests is the only selected native test or project. The gate always runs
 the current managed scene and trace tests. A run that builds
 native code also repeats the candidate test against the dedicated ASan and UBSan library and retains
-all three TRX results.
+all three TRX results. With strict validation the same library then draws real `Scene3D` packets through both
+renderers: the paired parity controls, the six combined rows that resolve with ambient occlusion, and the
+combined point shadow scenario.
 
 The sanitized `gpu-driver` CTest roster runs on the pinned lavapipe driver with ASan, UBSan and
 LeakSanitizer. It checks native host-memory leaks across the same resource lifetimes using only

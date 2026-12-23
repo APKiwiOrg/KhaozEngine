@@ -1312,11 +1312,13 @@ until the next record, including a record with zero demand. Disabling clears it 
 The first request lights without a map.
 At the next boundary the base atlas reserves keyed static rows and a dynamic budget. Point shadow
 rows are drawn after the directional pass and before cluster and light uploads. Static casters keep
-cached base rows. Moving rigid casters use transient rows or the complete-base fallback. A static row's signature
-word holds the threshold in sixteen steps, rounded half to even, beside the complement, the interior flag and
-the cast kind, so the row keeps its image while a dissolve moves inside one step. The atlas
+cached base rows. Moving rigid casters use transient rows or the complete-base fallback. A dissolving caster
+draws with `shadow.point-dissolve` or `shadow.point-dissolve-inverted` into either atlas. Its signature word
+holds the threshold in sixteen steps, rounded half to even, beside the complement, the interior flag and the
+cast kind. A static row therefore keeps its image while a dissolve moves inside one step. The atlas
 pair is installed through bindings 9 and 10 after its receiver sets are ready. A new base layout
-also needs the face pipelines, uniform buffer and dynamic set before it can replace the live layout.
+also needs the face pipelines of every cast kind, their interior placeholder set, the uniform buffer and the
+dynamic set before it can replace the live layout.
 If growth or a resolution-only change fails, the live layout or the initial white fallback stays bound.
 The boundary returns the live and refused dimensions, the refusal cause and whether to log a newly
 refused shape.

@@ -578,7 +578,6 @@ The public API is the same on both hosts. A game or its player can tell them apa
 | Input | SDL | Silk | In the game |
 |---|---|---|---|
 | The click that activates the window | Does not reach the game | Reaches the game | Nothing |
-| A touch screen | Touches do not reach the game | The mouse clicks that the system makes from touches reach the game | A player who needs them starts the game on Silk |
 | Gamepad triggers | 0 at rest and 1 when pulled, as `GamepadState` says | -1 at rest and 1 when pulled | Remove a correction for -1. A binding on a trigger fires earlier in the pull |
 | Which gamepads work | SDL's drivers and mappings | GLFW's mapping list | Test the controllers the game names |
 | A gamepad that comes back | Counts after the ones still connected | Takes the first free slot | Do not tie a player to an index across a reconnect |
@@ -619,6 +618,9 @@ phase, momentum and magnification. The Win32 hook preserves wheel message anchor
 Control-wheel gestures. Each hook follows its own window and leaves regular OS processing in place. The SDL
 wheel record supplies the gesture sample when there is no hook, including on X11 and Wayland. Inspect
 `NativeGestureFailure.Stage` when a Cocoa or Win32 hook fails to attach or detach.
+On a touch screen the first finger is the cursor and the left mouse button. Further fingers do nothing until it lifts,
+and `InputState.Touches` stays empty. While the pointer is captured a touch still presses the button, but it moves
+nothing.
 Gamepad edges follow the connected controller instance. A refused input batch exposes no gamepad
 sample. Rumble is a no-op.
 

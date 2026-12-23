@@ -15,9 +15,11 @@
 #include <limits>
 #include <memory>
 #include <ostream>
+#include <span>
 #include <string_view>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -35,6 +37,11 @@ extern "C" bool SDL_SendWindowEvent(SDL_Window* window, SDL_EventType type, int 
 #endif
 extern "C" void SDL_SendMouseMotion(Uint64 timestamp, SDL_Window* window, SDL_MouseID mouse_id, bool relative, float x,
                                     float y);
+extern "C" int SDL_AddTouch(SDL_TouchID touch, SDL_TouchDeviceType type, const char* name);
+extern "C" void SDL_SendTouch(Uint64 timestamp, SDL_TouchID touch, SDL_FingerID finger, SDL_Window* window,
+                              SDL_EventType type, float x, float y, float pressure);
+extern "C" void SDL_SendTouchMotion(Uint64 timestamp, SDL_TouchID touch, SDL_FingerID finger, SDL_Window* window,
+                                    float x, float y, float pressure);
 
 namespace {
 using khaoz::platform::test::Batch;
@@ -478,6 +485,74 @@ TEST_CASE("WindowAbiFocusRepeatCapture") {
     CHECK(physical_motion.dy == 5);
     CHECK(full.events.back().kind == KHAOZ_PLATFORM_EVENT_CAPTURE);
     CHECK(full.events.back().code == 0);
+}
+
+TEST_CASE("WindowAbiTouchIsTheLeftButton") {
+    select_driver("dummy");
+    Window window;
+    window.create("touch");
+    auto* native = SDL_GetWindowFromID(window.route("touch"));
+    REQUIRE(SDL_SetKeyboardFocus(native));
+    constexpr SDL_TouchID screen = 7;
+    REQUIRE(SDL_AddTouch(screen, SDL_TOUCH_DEVICE_DIRECT, "screen") >= 0);
+    REQUIRE(SDL_AddTouch(SDL_MOUSE_TOUCHID, SDL_TOUCH_DEVICE_INDIRECT_ABSOLUTE, "trackpad") >= 0);
+    pump();
+    Batch batch;
+    REQUIRE(batch.poll(window) == KHAOZ_OK);
+
+    const auto touch = [&](SDL_FingerID finger, SDL_EventType type, float x, float y, SDL_TouchID device = screen) {
+        if (type == SDL_EVENT_FINGER_MOTION)
+            SDL_SendTouchMotion(0, device, finger, native, x, y, 1.0f);
+        else
+            SDL_SendTouch(0, device, finger, native, type, x, y, 1.0f);
+    };
+    struct Sample {
+        uint32_t kind;
+        float x, y, dx, dy;
+        bool operator==(const Sample&) const = default;
+    };
+    const auto read = [&] {
+        pump();
+        REQUIRE(batch.poll(window) == KHAOZ_OK);
+        std::vector<Sample> samples;
+        for (const auto& event : std::span(batch.events).first(batch.result.event_count)) {
+            CHECK(event.code == 0);
+            samples.push_back({event.kind, event.x, event.y, event.dx, event.dy});
+        }
+        return samples;
+    };
+
+    touch(1, SDL_EVENT_FINGER_DOWN, 0.25f, 0.5f);
+    touch(2, SDL_EVENT_FINGER_DOWN, 0.75f, 0.75f);
+    touch(2, SDL_EVENT_FINGER_MOTION, 0.5f, 0.25f);
+    touch(1, SDL_EVENT_FINGER_MOTION, 0.5f, 0.5f);
+    touch(2, SDL_EVENT_FINGER_UP, 0.5f, 0.25f);
+    touch(1, SDL_EVENT_FINGER_UP, 0.5f, 0.5f);
+    CHECK(read() == std::vector<Sample>{{KHAOZ_PLATFORM_EVENT_MOUSE_MOVE, 16, 24, 0, 0},
+                                        {KHAOZ_PLATFORM_EVENT_MOUSE_DOWN, 16, 24, 0, 0},
+                                        {KHAOZ_PLATFORM_EVENT_MOUSE_MOVE, 32, 24, 16, 0},
+                                        {KHAOZ_PLATFORM_EVENT_MOUSE_UP, 32, 24, 0, 0}});
+
+    // The trackpad already moves the cursor and clicks.
+    touch(3, SDL_EVENT_FINGER_DOWN, 0.25f, 0.5f, SDL_MOUSE_TOUCHID);
+    touch(3, SDL_EVENT_FINGER_MOTION, 0.75f, 0.5f, SDL_MOUSE_TOUCHID);
+    touch(3, SDL_EVENT_FINGER_UP, 0.75f, 0.5f, SDL_MOUSE_TOUCHID);
+    CHECK(read().empty());
+
+    khaoz_platform_result result{};
+    REQUIRE(khaoz_platform_window_set_capture(window.handle, 1, &result) == KHAOZ_OK);
+    pump();
+    REQUIRE(batch.poll(window) == KHAOZ_OK);
+    for (const float place : {0.25f, 0.75f}) {
+        touch(1, SDL_EVENT_FINGER_DOWN, place, place);
+        touch(1, SDL_EVENT_FINGER_MOTION, 0.5f, place);
+        touch(1, SDL_EVENT_FINGER_UP, 0.5f, place);
+    }
+    // A captured pointer has no place, so the way from one touch to the next must not turn the camera.
+    CHECK(read() == std::vector<Sample>{{KHAOZ_PLATFORM_EVENT_MOUSE_DOWN, 32, 24, 0, 0},
+                                        {KHAOZ_PLATFORM_EVENT_MOUSE_UP, 32, 24, 0, 0},
+                                        {KHAOZ_PLATFORM_EVENT_MOUSE_DOWN, 32, 24, 0, 0},
+                                        {KHAOZ_PLATFORM_EVENT_MOUSE_UP, 32, 24, 0, 0}});
 }
 
 TEST_CASE("WindowAbiOverflowResynchronizes") {

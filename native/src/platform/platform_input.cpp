@@ -222,8 +222,6 @@ void Window::route(const SDL_Event& event, uint32_t event_modifiers) {
         break;
     }
     case SDL_EVENT_MOUSE_MOTION: {
-        if (event.motion.which == SDL_TOUCH_MOUSEID)
-            break;
         if (!captured_) {
             pointer_x_ = event.motion.x;
             pointer_y_ = event.motion.y;
@@ -237,8 +235,7 @@ void Window::route(const SDL_Event& event, uint32_t event_modifiers) {
     }
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
     case SDL_EVENT_MOUSE_BUTTON_UP: {
-        if (event.button.which == SDL_TOUCH_MOUSEID || event.button.button < SDL_BUTTON_LEFT ||
-            event.button.button > SDL_BUTTON_X2)
+        if (event.button.button < SDL_BUTTON_LEFT || event.button.button > SDL_BUTTON_X2)
             break;
         const bool down = event.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
         if (!captured_) {
@@ -254,8 +251,6 @@ void Window::route(const SDL_Event& event, uint32_t event_modifiers) {
         break;
     }
     case SDL_EVENT_MOUSE_WHEEL: {
-        if (event.wheel.which == SDL_TOUCH_MOUSEID)
-            break;
         auto wheel = pointer_event(KHAOZ_PLATFORM_EVENT_WHEEL, event_modifiers);
         wheel.code = gestures.installed() ? KHAOZ_PLATFORM_WHEEL_NATIVE_GESTURE : KHAOZ_PLATFORM_WHEEL_FALLBACK_GESTURE;
         // SDL deltas already follow the OS scroll direction, and FLIPPED only reports that they oppose the device.

@@ -4,6 +4,7 @@ platform.WindowAbiLifecycle
 platform.WindowAbiOffscreenHandles
 platform.WindowAbiOrderedRetainedBatch
 platform.WindowAbiFocusRepeatCapture
+platform.WindowAbiTouchIsTheLeftButton
 platform.WindowAbiOverflowResynchronizes
 platform.WindowAbiControllerReconnect
 platform.WindowAbiClipboardCapacity

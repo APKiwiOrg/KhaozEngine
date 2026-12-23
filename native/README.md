@@ -2310,8 +2310,8 @@ Texts and tag lists are as in the schedule above.
 
 The names follow the ones of the schedule steps, and a number behind an archetype is the object id. The rule has a
 tolerance of zero and the cell size is 1. An archetype covers one tile and has no yaw offset, and an object is not turned.
-A dot is one point half a metre above its anchor. A slab is 2 by 2 metres with a flat top 2 metres up. All of that holds
-unless the name gives others.
+A dot is one point half a metre above its anchor. A slab is 2 by 2 metres and stands at its anchor height with a flat top
+2 metres up. All of that holds unless the name gives others.
 
 The [format comparison](../KhaozEngine.WorldData.Tests/Tiles/TileFormatCorpus.cs) checks the original
 format 1 reader and a trusted live publication against frozen control rows and a separately loaded

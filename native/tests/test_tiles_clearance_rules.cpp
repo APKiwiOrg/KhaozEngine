@@ -321,11 +321,17 @@ TEST_SUITE("tiles_clearance_rules") {
         CHECK_THROWS_AS(static_cast<void>(check_clearance(scope, plan, inputs.first(1), plain)), std::logic_error);
         CHECK_THROWS_AS(static_cast<void>(check_clearance(scope, plan, inputs, plain)), std::logic_error);
 
-        const auto coarse = plan_of({object_on("a", 1), object_on("b", 2)}, archetypes, 2.0F);
-        CHECK_THROWS_AS(static_cast<void>(check_clearance(scope, coarse, inputs.first(2), plain)), std::logic_error);
-
         const auto idle = check_clearance(scope, clearance_plan{}, {}, plain);
         CHECK((idle.issues.empty() && !idle.failure));
+    }
+
+    TEST_CASE("ACellSizeThatNoSolidAcceptsIsRefused") {
+        const auto coarse =
+            plan_of({object_on("a", 1), object_on("b", 2)},
+                    {archetype_with("a", "k", {utf8("s")}), archetype_with("b", "m", {utf8("o")})}, 2.0F);
+        const std::array<clearance_mesh_input, 2> inputs{acquisition_fault::missing, acquisition_fault::missing};
+        const FpScope scope;
+        CHECK_THROWS_AS(static_cast<void>(check_clearance(scope, coarse, inputs, plain)), std::logic_error);
     }
 
     TEST_CASE("AMeshWithTooManySamplesLeavesTheCheckToTheCaller") {

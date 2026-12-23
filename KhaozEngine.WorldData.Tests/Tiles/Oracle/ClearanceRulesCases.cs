@@ -25,7 +25,7 @@ internal static class ClearanceRulesCases
 
     private static TileCommand Sorts(uint step) => Command(step, ClearanceRulesOracle.SortOperation,
         Ids(Letters("", '0')), Ids(Letters("21", '0')), Ids(Letters("11", '0')), Ids(Letters("221", '0')),
-        Ids(Letters("0120120120120120", '0')), Ids(Letters("01201201201201201", '0')), Ids(Letters(Deep, '@')),
+        Ids(Letters("0120120120120120", '0')), Ids(Letters("01201201201201201", '0')), Ids(Letters("20221010201102120", '0')), Ids(Letters(Deep, '@')),
         Join([8], Wide(int.MaxValue, -1), Wide(1, 0), Wide(0, 1), Wide(0, 0), Wide(-1, -1), Wide(int.MinValue, 0), Wide(-1, 0), Wide(1, 1)));
 
     private static TileCommand Ties(uint step)

@@ -55,6 +55,7 @@ struct recording {
     void allocate(MTL::CommandQueue&, window_trace::buffer_ticket, bool retains_resources);
     MTL::CommandBuffer& buffer();
     void swap_buffer(recording& other) noexcept;
+    void reserve_uses(std::size_t count);
     void copy(MTL::Buffer& source, uint64_t source_offset, MTL::Buffer& target, byte_range window);
 
     NS::SharedPtr<MTL::BlitCommandEncoder> open_blit();

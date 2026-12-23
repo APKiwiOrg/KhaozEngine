@@ -191,7 +191,7 @@ MTL::RenderCommandEncoder* render_recording::prepare(device& device, recording& 
         for (const auto& use : buffers)
             require_gpu_access(use);
     }
-    work.uses.reserve(work.uses.size() + buffers.size());
+    work.reserve_uses(buffers.size());
     device.prepare_drawable_write(work);
     work.compute.close();
     auto& encoder = pass.prepare(work.buffer());

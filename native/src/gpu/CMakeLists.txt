@@ -371,7 +371,8 @@ if(BUILD_TESTING)
         target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_metal_completion.cpp
             ../../tests/test_gpu_metal_readback.cpp
             ../../tests/test_gpu_metal_graphics.cpp ../../tests/test_gpu_metal_transfers.cpp
-            ../../tests/test_gpu_metal_compute.cpp)
+            ../../tests/test_gpu_metal_compute.cpp ../../tests/test_gpu_metal_uniform_writes.cpp
+            ../../tests/gpu_metal_command_witness.mm)
         target_include_directories(khaoz_native_tests SYSTEM PRIVATE "${vendor}/metal-cpp")
         foreach(case MetalHeldCopyDoesNotBlockCompletionProbesOrFenceReset
             MetalIdleReadbackSurvivesRegistryContention MetalIdleUploadFenceSurvivesRegistryContention
@@ -383,6 +384,8 @@ if(BUILD_TESTING)
             MetalFiniteDrainDeclinesAnOccupiedStateGate MetalLossLatchesTheFirstFaultAndRevokesSubmission
             MetalTeardownDrainsTheHeldCommitBeforeRevokingChildren MetalWrappedUniformReplaysDeferredWritesAfterUnmap
             MetalWrappedUniformWaitsForAnEarlierCompletionReceipt MetalMslProgramDistinguishesSourceEntryAndStage
+            MetalUniformWriteDuringASubmitReachesEveryFrameSegment MetalRepeatedBindsAndInstancesRecordNoExtraCommands
+            MetalRepeatedComputeBindsRecordNoExtraCommands
             MetalUndeclaredFragmentTextureReportsItsArgumentIdentity
             MetalReflectedArgumentsSampleMipsWithTheRecordedUniformSegment MetalWholeTextureCopyRequiresMatchingMipCounts
             MetalAttachmentClearStateRequiresAnOpenOrSealedRecording
@@ -446,7 +449,12 @@ if(BUILD_TESTING)
         ComputeDispatchRequiresPipelineAndUsesTheDeviceLimit ComputeSetRequiresAStorageViewForAStorageImage
         ComputeWritableBufferCanAlsoBindReadOnly ComputeDynamicWindowChecksTheRotatedFrameSegment)
     if(UNIX)
-        target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_activity.cpp ../../tests/test_gpu_timestamp_drain.cpp)
+        target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_activity.cpp ../../tests/test_gpu_timestamp_drain.cpp
+            ../../tests/test_gpu_uniform_writes.cpp)
+        foreach(case DeviceUniformWriteDuringASubmitReachesEveryFrameSegment
+            DeviceUniformWritesToBusySegmentsApplyInArrivalOrder)
+            add_gpu_case("gpu.Wait.${case}" Wait "${case}" khaoz_native_tests)
+        endforeach()
         add_gpu_case(gpu.Wait.TimestampDrainDoesNotConsumeALaterSubmission Wait
             TimestampDrainDoesNotConsumeALaterSubmission khaoz_native_tests)
         add_gpu_case(gpu.Wait.BoundedCallsCompleteInsidePeerRelease Wait BoundedCallsCompleteInsidePeerRelease khaoz_native_tests)
@@ -485,6 +493,7 @@ if(BUILD_TESTING)
             RevokedStagingTextureReleasesItsBufferOutsideDeviceLock DepthStagingUpdateKeepsFenceAndMapAdmissionAvailable
             GraphicsPipelineRefusesAggregateDescriptorLimit GraphicsPipelineRequiresBlendSupportForEnabledColorAttachment
             FiniteDrainFlushesQueuedTextureSetup InconclusiveWait LaterSubmissionCannotOverwriteAnEarlierDrawUniform
+            RepeatedBindsAndInstancesRecordNoExtraCommands
             MalformedNativeCompilerStatisticLeavesOutputUntouched
             LaterGeometryWritesPreserveAnEarlierIndexedDraw ReplacedGeometryBuffersRetireWithTheirDraw
             PipelineAdmissionChecksPortableVertexSlotsAndStrideRules

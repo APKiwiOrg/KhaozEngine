@@ -498,6 +498,7 @@ REQUIRED = {
             "FramebufferBindChecksRecordingAndDisposalBeforeTheArgument",
             "FullscreenDrawUsesFramebufferViewportAndScissor",
             "GraphicsDrawRefusesMissingRecordingPipelineAndFramebufferInOrder",
+            "ScissorIndexRefusalCarriesTheIndex",
             "DrawChecksFramebufferOutputsAndAcceptsEitherBindOrder",
             "FullscreenDrawRestoresDynamicStateAcrossSwitches",
             'DrawRefusesInvalidBoundResources(mode: "on", scenario: "missing", indexed: False)',

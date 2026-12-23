@@ -113,6 +113,7 @@ class device final : public gpu::backend_device, public std::enable_shared_from_
     void flush_texture_setup();
     void write(const buffer_use& use, const void* data);
     void write_all(khaoz_gpu_handle owner, const buffer_use& use, const void* data);
+    void settle_current_segment(const buffer& target, bool wait);
     void unmap_buffer(khaoz_gpu_handle owner, khaoz_gpu_handle id);
     void release_child(khaoz_gpu_handle owner, khaoz_gpu_handle id);
 

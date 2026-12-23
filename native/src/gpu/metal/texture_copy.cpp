@@ -153,7 +153,7 @@ void record_copies(device& adapter, recording& work, std::span<const copy_job> j
             require_gpu_access(use);
     }
 
-    work.uses.reserve(work.uses.size() + uses.size());
+    work.reserve_uses(uses.size());
     work.finish();
     auto encoder = work.open_blit();
     for (const auto& job : jobs)

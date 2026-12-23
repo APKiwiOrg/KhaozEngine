@@ -1,5 +1,6 @@
 #pragma once
 
+#include "argument_bindings.hpp"
 #include "compute_pipeline.hpp"
 
 namespace khaoz::metal {
@@ -25,9 +26,8 @@ class compute_recording {
 
     NS::SharedPtr<MTL::ComputeCommandEncoder> encoder_;
     std::shared_ptr<const compute_pipeline> pipeline_;
-    std::array<set_binding, set_limit> sets_;
+    argument_sets sets_;
     bool pipeline_dirty_{true};
-    bool arguments_dirty_{true};
 };
 
 } // namespace khaoz::metal

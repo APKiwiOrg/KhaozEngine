@@ -44,6 +44,19 @@ public sealed class MetalCandidateRefusalTests
     }
 
     [MetalCandidateFact]
+    public void ScissorIndexRefusalCarriesTheIndex()
+    {
+        using IGpuDevice device = MetalTestProvider.CreateHeadless();
+        using var commands = device.Factory.CreateCommandList();
+        commands.Begin();
+        var refusal = Assert.Throws<ArgumentOutOfRangeException>(() => commands.SetScissorRect(1, 0, 0, 1, 1));
+        Assert.Equal("index", refusal.ParamName);
+        Assert.Equal(1u, refusal.ActualValue);
+        commands.SetScissorRect(0, 0, 0, 1, 1);
+        commands.End();
+    }
+
+    [MetalCandidateFact]
     public void TimestampTailRefusalsLeaveTheRecordingAdmitted()
     {
         using IGpuDevice device = MetalTestProvider.CreateHeadless();

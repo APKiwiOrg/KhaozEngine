@@ -16,7 +16,7 @@ namespace KhaozEngine.Tests.WorldData;
 /// <summary>Compares the native water reads with the live TileWaterBodies, and replays the water steps.</summary>
 public sealed unsafe class TileWaterParityTests
 {
-    private readonly record struct Water(TileRect[] Rectangles, khaoz_tiles_water_body[] Bodies);
+    internal readonly record struct Water(TileRect[] Rectangles, khaoz_tiles_water_body[] Bodies);
 
     [NativeFact]
     public void BodiesFollowTheLiveCollectionAcrossSeamsAndPlanes()
@@ -83,7 +83,7 @@ public sealed unsafe class TileWaterParityTests
         }
     }
 
-    private static IEnumerable<TileRow> Rows(Water water) =>
+    internal static IEnumerable<TileRow> Rows(Water water) =>
     [
         new(1, TileFieldType.U32, (uint)water.Rectangles.Length),
         .. water.Rectangles.SelectMany(rect => (TileRow[])
@@ -113,7 +113,7 @@ public sealed unsafe class TileWaterParityTests
         return catalogs;
     }
 
-    private static bool IsWater(in TileNativeRead read, TileWorldDocument? live, TileWorldCatalogs catalogs, TileCoord tile,
+    internal static bool IsWater(in TileNativeRead read, TileWorldDocument? live, TileWorldCatalogs catalogs, TileCoord tile,
         out khaoz_tiles_product_outcome outcome)
     {
         ulong lease = read.ProductLease(out var context);
@@ -131,7 +131,7 @@ public sealed unsafe class TileWaterParityTests
     }
 
     /// <summary>Sizes and fills on one lease, and compares with the live collection unless there is no document.</summary>
-    private static Water Collect(in TileNativeRead read, TileWorldDocument? live, TileWorldCatalogs catalogs, RegionCoord region, int plane,
+    internal static Water Collect(in TileNativeRead read, TileWorldDocument? live, TileWorldCatalogs catalogs, RegionCoord region, int plane,
         out khaoz_tiles_product_outcome outcome)
     {
         ulong lease = read.ProductLease(out var context);
@@ -163,7 +163,7 @@ public sealed unsafe class TileWaterParityTests
         }
     }
 
-    private static int Fill(ulong lease, khaoz_tiles_read_context context, RegionCoord region, int plane, khaoz_tiles_water_body[] bodies,
+    internal static int Fill(ulong lease, khaoz_tiles_read_context context, RegionCoord region, int plane, khaoz_tiles_water_body[] bodies,
         khaoz_tiles_water_rectangle[] rectangles, out khaoz_tiles_water_counts counts, out khaoz_tiles_product_outcome outcome,
         out khaoz_tiles_refusal refusal)
     {

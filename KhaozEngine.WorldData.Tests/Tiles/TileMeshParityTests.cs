@@ -16,7 +16,7 @@ namespace KhaozEngine.Tests.WorldData;
 /// <summary>Compares the native ground mesh of a region with the live build, and replays the mesh steps.</summary>
 public sealed unsafe class TileMeshParityTests
 {
-    private readonly record struct Mesh(Vector3[] Positions, int[] Indices);
+    internal readonly record struct Mesh(Vector3[] Positions, int[] Indices);
 
     [NativeFact]
     public void MeshKeepsOrderedRegionLocalVertices()
@@ -86,7 +86,7 @@ public sealed unsafe class TileMeshParityTests
         return rows;
     }
 
-    private static TileRow[] MeshRows(Mesh mesh) =>
+    internal static TileRow[] MeshRows(Mesh mesh) =>
     [
         new(1, TileFieldType.U32, (uint)mesh.Positions.Length), new(2, TileFieldType.U32, (uint)mesh.Indices.Length),
         .. mesh.Positions.SelectMany(at => (TileRow[])[TileRow.Float(3, at.X), TileRow.Float(4, at.Y), TileRow.Float(5, at.Z)]),
@@ -94,7 +94,7 @@ public sealed unsafe class TileMeshParityTests
     ];
 
     /// <summary>Sizes and fills on one lease, and compares with the live build unless there is none.</summary>
-    private static Mesh Build(in TileNativeRead read, TileWorldDocument? live, RegionCoord region, int plane,
+    internal static Mesh Build(in TileNativeRead read, TileWorldDocument? live, RegionCoord region, int plane,
         out khaoz_tiles_product_outcome outcome)
     {
         ulong lease = read.ProductLease(out var context);
@@ -118,7 +118,7 @@ public sealed unsafe class TileMeshParityTests
         Assert.Equal(expected.Indices, mesh.Indices);
     }
 
-    private static int Fill(ulong lease, khaoz_tiles_read_context context, RegionCoord region, int plane,
+    internal static int Fill(ulong lease, khaoz_tiles_read_context context, RegionCoord region, int plane,
         khaoz_tiles_vec3[] positions, int[] indices, out khaoz_tiles_mesh_counts counts,
         out khaoz_tiles_product_outcome outcome, out khaoz_tiles_refusal refusal)
     {

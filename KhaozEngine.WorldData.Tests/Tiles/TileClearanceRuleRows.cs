@@ -17,7 +17,7 @@ internal static class TileClearanceRuleRows
     internal readonly record struct Finding(string Code, RegionCoord? Region = null, TileCoord? Tile = null, TileClearanceOverlap? Overlap = null);
 
     /// <summary>Gives each reference what the payload says about it, and lists the references in the order of the calls.</summary>
-    private sealed class Meshes(ClearanceRulesOracle.Source[] sources) : ITileMeshGeometry
+    internal sealed class Meshes(ClearanceRulesOracle.Source[] sources) : ITileMeshGeometry
     {
         internal List<string> Asked { get; } = [];
 

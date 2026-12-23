@@ -262,7 +262,7 @@ public sealed unsafe class TileBoxParityTests
         MinX = box.MinX, MaxX = box.MaxX, MinY = box.MinY, MaxY = box.MaxY, MinZ = box.MinZ, MaxZ = box.MaxZ, YawDegrees = box.Yaw,
     };
 
-    private static List<TileRow> Fields(khaoz_tiles_placed_box box, bool attached)
+    internal static List<TileRow> Fields(khaoz_tiles_placed_box box, bool attached)
     {
         bool found = box.found != 0, sourced = found && attached;
         List<TileRow> rows =
@@ -283,7 +283,7 @@ public sealed unsafe class TileBoxParityTests
     }
 
     /// <summary>The native box, compared with the live placement unless there is no document.</summary>
-    private static khaoz_tiles_placed_box Place(in TileNativeRead read, TileWorldDocument? live, TileWorldCatalogs? catalogs,
+    internal static khaoz_tiles_placed_box Place(in TileNativeRead read, TileWorldDocument? live, TileWorldCatalogs? catalogs,
         khaoz_tiles_box_request asked, out khaoz_tiles_product_outcome outcome)
     {
         ulong lease = read.ProductLease(out var context);
@@ -300,7 +300,7 @@ public sealed unsafe class TileBoxParityTests
     }
 
     /// <summary>Sizes and fills on one lease, and compares with the live loops unless there is no document.</summary>
-    private static khaoz_tiles_placed_box[] Placed(in TileNativeRead read, TileWorldDocument? live, TileWorldCatalogs? catalogs, RegionCoord region,
+    internal static khaoz_tiles_placed_box[] Placed(in TileNativeRead read, TileWorldDocument? live, TileWorldCatalogs? catalogs, RegionCoord region,
         int plane, out khaoz_tiles_product_outcome outcome)
     {
         ulong lease = read.ProductLease(out var context);
@@ -399,7 +399,7 @@ public sealed unsafe class TileBoxParityTests
             },
         };
 
-    private static khaoz_tiles_box_request Attached(RegionCoord region, uint objectSlot, uint boxSlot) =>
+    internal static khaoz_tiles_box_request Attached(RegionCoord region, uint objectSlot, uint boxSlot) =>
         Request(KHAOZ_TILES_PLACEMENT_ATTACHED) with { region = new() { rx = region.Rx, rz = region.Rz }, object_slot = objectSlot, box_slot = boxSlot };
 
     private static khaoz_tiles_box_request Request(khaoz_tiles_placement_mode mode) =>

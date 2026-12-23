@@ -236,7 +236,7 @@ public sealed class TileRebakeParityTests
         return copy;
     }
 
-    private static void AssertLive(TileCollisionMap map, BakedRows copy, TileRect dirty, int plane, TileWorldDocument document, TileWorldCatalogs catalogs)
+    internal static void AssertLive(TileCollisionMap map, BakedRows copy, TileRect dirty, int plane, TileWorldDocument document, TileWorldCatalogs catalogs)
     {
         TileCollisionMap live = Twin(map), replayed = Twin(map);
         TileCollisionBaker.Rebake(live, document, catalogs, dirty, plane);

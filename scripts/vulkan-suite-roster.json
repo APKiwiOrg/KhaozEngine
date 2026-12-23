@@ -966,6 +966,7 @@
         "KhaozEngine.Tests.WorldData.TilePlanParityTests.PlanRetainsFirstUseAcrossCatalogReplacement",
         "KhaozEngine.Tests.WorldData.TilePlanParityTests.SchedulesFollowTheLoadsOfTheLiveCheck",
         "KhaozEngine.Tests.WorldData.TileProbeParityTests.GenericTurnsAnswerInTheFormsThatThisRuntimeShows",
+        "KhaozEngine.Tests.WorldData.TileProductCheckpointTests.OneBorrowKeepsEveryProductOnTheSameEdit",
         "KhaozEngine.Tests.WorldData.TileProductReadTests.EarlierPairStaysOnItsPublicationAcrossRefreshAndDisposal",
         "KhaozEngine.Tests.WorldData.TileProductReadTests.NarrowBorrowCannotSpendFullCoverage",
         "KhaozEngine.Tests.WorldData.TileProductReadTests.ValuesThatFailOnlyWhenReachedLeaveTheirWorldAdmissible",

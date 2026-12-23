@@ -107,7 +107,7 @@ public sealed unsafe class TileLatticeParityTests
     internal static TileRow[]? Failure(khaoz_tiles_product_outcome outcome) =>
         TileProductOutcome.Read(outcome).ToException() is { } error ? TileOutcomeRows.Failure(error) : null;
 
-    private static TileRow[] CornerRows(khaoz_tiles_corner_result corner, bool strict)
+    internal static TileRow[] CornerRows(khaoz_tiles_corner_result corner, bool strict)
     {
         bool found = corner.availability == (byte)KHAOZ_TILES_CORNER_AVAILABLE;
         if (!strict) return Sample(corner.legacy, true);
@@ -142,7 +142,7 @@ public sealed unsafe class TileLatticeParityTests
         return corner;
     }
 
-    private static khaoz_tiles_corner_result Compare(in TileNativeRead read, TileWorldDocument? live, bool strict, TileCoord tile,
+    internal static khaoz_tiles_corner_result Compare(in TileNativeRead read, TileWorldDocument? live, bool strict, TileCoord tile,
         out khaoz_tiles_product_outcome outcome)
     {
         ulong lease = read.ProductLease(out var context);

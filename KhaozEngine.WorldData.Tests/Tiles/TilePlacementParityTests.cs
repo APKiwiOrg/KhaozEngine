@@ -208,7 +208,7 @@ public sealed unsafe class TilePlacementParityTests
         return rows;
     }
 
-    private static List<TileRow> Fields(khaoz_tiles_placement_row row, bool attached)
+    internal static List<TileRow> Fields(khaoz_tiles_placement_row row, bool attached)
     {
         bool resolved = row.resolved != 0;
         List<TileRow> rows =
@@ -232,7 +232,7 @@ public sealed unsafe class TilePlacementParityTests
     }
 
     /// <summary>The native row, compared with the live placement unless there is no document. Its yaw also comes from the yaw call.</summary>
-    private static khaoz_tiles_placement_row Place(in TileNativeRead read, TileWorldDocument? live, TileWorldCatalogs? catalogs,
+    internal static khaoz_tiles_placement_row Place(in TileNativeRead read, TileWorldDocument? live, TileWorldCatalogs? catalogs,
         khaoz_tiles_placement_desc asked, out khaoz_tiles_product_outcome outcome)
     {
         ulong lease = read.ProductLease(out var context);
@@ -312,7 +312,7 @@ public sealed unsafe class TilePlacementParityTests
             anchor_tile = Coord(tile), size_x = sizeX, size_z = sizeZ, rotation = rotation, yaw_offset_degrees = offset,
         };
 
-    private static khaoz_tiles_placement_desc Attached(RegionCoord region, uint slot, TileCoord origin) =>
+    internal static khaoz_tiles_placement_desc Attached(RegionCoord region, uint slot, TileCoord origin) =>
         Desc(KHAOZ_TILES_PLACEMENT_ATTACHED, origin) with { region = new() { rx = region.Rx, rz = region.Rz }, object_slot = slot };
 
     private static khaoz_tiles_placement_desc Desc(khaoz_tiles_placement_mode mode, TileCoord origin) => new()

@@ -307,7 +307,7 @@ public sealed unsafe class TileWalkRowsParityTests
         }
     }
 
-    private static string? Text(byte[] text, khaoz_tiles_text_range range)
+    internal static string? Text(byte[] text, khaoz_tiles_text_range range)
     {
         if (range.present == 0) return null;
         Assert.Equal((0u, 0u), (range.offset_bytes % 2, range.length_bytes % 2));

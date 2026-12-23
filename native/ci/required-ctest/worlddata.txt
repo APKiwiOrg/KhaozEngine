@@ -50,4 +50,5 @@ worlddata.TilesWaterMask
 worlddata.TilesGeometry
 worlddata.TilesSolid
 worlddata.TilesProbe
+worlddata.TilesPlan
 worlddata.TilesTrace

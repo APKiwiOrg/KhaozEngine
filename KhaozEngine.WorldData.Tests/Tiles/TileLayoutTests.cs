@@ -546,6 +546,22 @@ public sealed unsafe class TileLayoutTests
             (nameof(khaoz_tiles_water_counts.bodies_required), 4),
             (nameof(khaoz_tiles_water_counts.rectangles_written), 8),
             (nameof(khaoz_tiles_water_counts.rectangles_required), 12));
+        CheckVocabulary<khaoz_tiles_clearance_demand>(2, "1ffb919b80cf1c217f1f6fd220e34c530e947f4343cf6caf09d542c44dda0384");
+        CheckLayout<khaoz_tiles_clearance_input>(20, 4,
+            (nameof(khaoz_tiles_clearance_input.ordinal), 0),
+            (nameof(khaoz_tiles_clearance_input.demand), 4),
+            (nameof(khaoz_tiles_clearance_input.reserved), 5),
+            (nameof(khaoz_tiles_clearance_input.mesh_ref), 8));
+        CheckLayout<khaoz_tiles_clearance_input_buffers>(24, 8,
+            (nameof(khaoz_tiles_clearance_input_buffers.rows), 0),
+            (nameof(khaoz_tiles_clearance_input_buffers.text), 8),
+            (nameof(khaoz_tiles_clearance_input_buffers.row_capacity), 16),
+            (nameof(khaoz_tiles_clearance_input_buffers.text_capacity), 20));
+        CheckLayout<khaoz_tiles_clearance_input_counts>(16, 4,
+            (nameof(khaoz_tiles_clearance_input_counts.rows_written), 0),
+            (nameof(khaoz_tiles_clearance_input_counts.rows_required), 4),
+            (nameof(khaoz_tiles_clearance_input_counts.text_written), 8),
+            (nameof(khaoz_tiles_clearance_input_counts.text_required), 12));
         CheckLayout<khaoz_tiles_cell_request>(24, 4,
             (nameof(khaoz_tiles_cell_request.byte_size), 0),
             (nameof(khaoz_tiles_cell_request.abi_version), 4),

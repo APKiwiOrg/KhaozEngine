@@ -137,6 +137,24 @@ public sealed unsafe class TileWalkRowsParityTests
             Refused<TileAdmissionException>(bare, read => Walk(read, null, null, default, 0, out _)).Reason);
     }
 
+    [Theory]
+    [InlineData(1f, float.NaN, 30f, 2)]
+    [InlineData(1f, 4f, -4f, 6)]
+    [InlineData(1f, -4f, 0f, 6)]
+    [InlineData(1f, 0f, float.PositiveInfinity, 4096)]
+    [InlineData(1f, 0f, 4093f, 4095)]
+    [InlineData(1f, 0f, 4094.5f, 4096)]
+    [InlineData(0.1f, 0f, 0.3f, 6)]
+    [InlineData(0f, 0f, 0f, 4096)]
+    [InlineData(-1f, 0f, 4f, -2)]
+    [InlineData(-1e-30f, 0f, 4f, int.MinValue)]
+    public void LiveReachHasTheLimitsOfTheNativeTest(float tileSize, float minX, float maxX, int reach)
+    {
+        var catalogs = Load(['p']);
+        catalogs.Archetypes["p"].WalkSurfaces = [new() { MinX = minX, MaxX = maxX, MinZ = 0f, MaxZ = 0f }];
+        Assert.Equal(reach, TileWalkSurfaces.ReachTiles(catalogs, tileSize));
+    }
+
     internal static TileRowFrame Replay(TileCommand command)
     {
         Assert.Equal(WalkRowsOracle.ReadOperation, command.Word(0));

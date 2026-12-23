@@ -29,6 +29,19 @@
 
 #include <doctest/doctest.h>
 
+namespace khaoz::worlddata::tiles {
+namespace {
+
+/// The metres and axes of a row, which an invalid one leaves clear.
+std::array<float, 13> values_of(const walk_descriptor& row) noexcept {
+    return {row.mesh_min_x,     row.mesh_max_x,     row.mesh_min_z,     row.mesh_max_z, row.anchor_local_x,
+            row.anchor_local_z, row.legacy_world_x, row.legacy_world_z, row.anchor_y,   row.local_height,
+            row.top_y,          row.cos_yaw,        row.sin_yaw};
+}
+
+} // namespace
+} // namespace khaoz::worlddata::tiles
+
 namespace khaoz::worlddata::tiles::trace {
 namespace {
 
@@ -76,12 +89,8 @@ void add_row(manifest_frame& rows, const walk_descriptor& row, std::span<const s
     rows.signed_word(13, row.rotated_size_x);
     rows.signed_word(14, row.rotated_size_z);
     rows.present_row(15, row.valid);
-    const std::array values{row.mesh_min_x,     row.mesh_max_x,     row.mesh_min_z,     row.mesh_max_z,
-                            row.anchor_local_x, row.anchor_local_z, row.legacy_world_x, row.legacy_world_z,
-                            row.anchor_y,       row.local_height,   row.top_y,          row.cos_yaw,
-                            row.sin_yaw};
     std::uint32_t id = 16;
-    for (const float value : values)
+    for (const float value : values_of(row))
         rows.number(id++, field_type::f32, row.valid ? std::optional(value) : std::nullopt);
     rows.number(id, field_type::boolean,
                 row.valid ? std::optional(static_cast<std::uint8_t>(row.roof ? 1 : 0)) : std::nullopt);
@@ -204,12 +213,8 @@ std::u16string text_of(const walk_product& product, const text_range& range) {
 
 /// Whether a row holds only what an invalid one defines.
 bool is_bare(const walk_descriptor& row) {
-    const std::array values{row.mesh_min_x,     row.mesh_max_x,     row.mesh_min_z,     row.mesh_max_z,
-                            row.anchor_local_x, row.anchor_local_z, row.legacy_world_x, row.legacy_world_z,
-                            row.anchor_y,       row.local_height,   row.top_y,          row.cos_yaw,
-                            row.sin_yaw};
-    return all_zero(values) && !row.roof && !row.valid && row.archetype_key.present && row.rotated_size_x != 0 &&
-           row.rotated_size_z != 0;
+    return all_zero(values_of(row)) && !row.roof && !row.valid && row.archetype_key.present &&
+           row.rotated_size_x != 0 && row.rotated_size_z != 0;
 }
 
 constexpr region_coord home{0, 0};

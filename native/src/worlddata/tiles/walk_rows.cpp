@@ -59,8 +59,8 @@ struct walk_anchor {
 
 class walk_table {
   public:
-    walk_table(const fp::FpScope& scope, const version& snapshot, region_coord region)
-        : scope_(scope), view_(product_view_of(snapshot, product_need::catalog)), region_(region) {}
+    walk_table(const fp::FpScope& scope, const product_view& view, region_coord region)
+        : scope_(scope), view_(view), region_(region) {}
 
     /// Stops at the first failure.
     void add(std::size_t slot, const region_object& object, product_outcome& outcome) {
@@ -149,7 +149,7 @@ class walk_table {
     }
 
     const fp::FpScope& scope_;
-    product_view view_;
+    const product_view& view_;
     region_coord region_;
     walk_product product_;
     std::map<const catalog_archetype*, text_range> keys_;
@@ -165,7 +165,7 @@ walk_product build_walk_rows(const fp::FpScope& scope, const version& snapshot, 
     const auto walkable = [](const catalog_archetype& archetype) { return !slots_of(archetype).empty(); };
     if (!body || std::ranges::none_of(view.catalog->archetypes, walkable))
         return {};
-    walk_table table(scope, snapshot, region);
+    walk_table table(scope, view, region);
     for (std::size_t slot = 0; slot < body->objects.size(); ++slot) {
         const auto* object = object_at(*body, slot, outcome);
         if (object && object->plane == plane)

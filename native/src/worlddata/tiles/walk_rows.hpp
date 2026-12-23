@@ -17,8 +17,7 @@ struct walk_product {
     std::vector<block_key> anchor_taps;
 };
 
-/// One row per surface slot of every object on the plane whose archetype resolves, null slots included. Its axes snap
-/// to quarter turns, unlike the yaw of place_object. Only a valid row reads a height. Empty when a read fails.
+/// One row per surface slot of every object on the plane whose archetype resolves, or nothing when a read fails.
 [[nodiscard]] walk_product build_walk_rows(const fp::FpScope& scope, const version& snapshot, region_coord region,
                                            std::int32_t plane, product_outcome& outcome);
 

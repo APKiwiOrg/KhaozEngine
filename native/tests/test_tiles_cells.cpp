@@ -344,7 +344,7 @@ TEST_SUITE("tiles_cells") {
         struct layer_lengths {
             std::size_t underlay, settings, heights, shape, rotation, overlay;
             khaoz_tiles_outcome_field field;
-            std::int32_t index;
+            std::uint32_t index;
         };
         constexpr std::array stages{
             layer_lengths{tile, tile, tile, tile, tile, tile, KHAOZ_TILES_OUTCOME_FIELD_UNDERLAY, tile},
@@ -379,7 +379,7 @@ TEST_SUITE("tiles_cells") {
             triangles.front().ordinal = 7;
             return describe_ground(scope, world, {1, 1, 0}, include_no_draw, triangles, outcome);
         };
-        const auto reached = [](khaoz_tiles_outcome_field field, std::int32_t index) {
+        const auto reached = [](khaoz_tiles_outcome_field field, std::uint32_t index) {
             if (field == KHAOZ_TILES_OUTCOME_FIELD_NONE)
                 return product_outcome{};
             return product_outcome{KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE,

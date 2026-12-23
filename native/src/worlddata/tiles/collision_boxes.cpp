@@ -189,9 +189,8 @@ attached_box find_box(const product_view& view, region_coord region, std::uint32
         return {owner, nullptr};
     const auto slots = slots_of(*owner.archetype);
     if (box_slot >= slots.size()) {
-        fail(outcome,
-             {KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE, KHAOZ_TILES_PARAMETER_NONE,
-              KHAOZ_TILES_OUTCOME_FIELD_COLLISION_BOXES, region, std::nullopt, static_cast<std::int32_t>(box_slot)});
+        fail(outcome, {KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE, KHAOZ_TILES_PARAMETER_NONE,
+                       KHAOZ_TILES_OUTCOME_FIELD_COLLISION_BOXES, region, std::nullopt, box_slot});
         return {owner, nullptr};
     }
     const auto& box = slots[box_slot];

@@ -184,7 +184,7 @@ TEST_SUITE("tiles_bake") {
             body.planes.front().settings.emplace(7, std::uint8_t{0});
             return body;
         };
-        const auto null_slot = [](region_coord coord, std::int32_t slot) {
+        const auto null_slot = [](region_coord coord, std::uint32_t slot) {
             auto outcome = outcome_at(KHAOZ_TILES_OUTCOME_NULL_REFERENCE, KHAOZ_TILES_OUTCOME_FIELD_OBJECTS, coord);
             outcome.index = slot;
             return outcome;

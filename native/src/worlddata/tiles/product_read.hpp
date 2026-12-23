@@ -64,7 +64,9 @@ struct product_outcome {
     khaoz_tiles_outcome_parameter parameter = KHAOZ_TILES_PARAMETER_NONE;
     khaoz_tiles_outcome_field field = KHAOZ_TILES_OUTCOME_FIELD_NONE;
     std::optional<region_coord> region;
-    std::optional<std::int32_t> plane, index;
+    std::optional<std::int32_t> plane;
+    /// A layer element or a slot.
+    std::optional<std::uint32_t> index;
 
     [[nodiscard]] bool failed() const noexcept { return kind != KHAOZ_TILES_OUTCOME_NONE; }
     bool operator==(const product_outcome&) const = default;

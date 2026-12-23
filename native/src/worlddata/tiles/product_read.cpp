@@ -182,8 +182,8 @@ bool check_element(const region_block& body, std::int32_t plane, khaoz_tiles_out
                    std::size_t count, product_outcome& outcome) noexcept {
     if (static_cast<std::size_t>(index) < count)
         return true;
-    fail(outcome,
-         {KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE, KHAOZ_TILES_PARAMETER_NONE, layer, body.coord, plane, index});
+    fail(outcome, {KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE, KHAOZ_TILES_PARAMETER_NONE, layer, body.coord, plane,
+                   static_cast<std::uint32_t>(index)});
     return false;
 }
 
@@ -202,7 +202,7 @@ const region_object* object_at(const region_block& body, std::size_t slot, produ
         return &**item;
     fail(outcome, {item ? KHAOZ_TILES_OUTCOME_NULL_REFERENCE : KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE,
                    KHAOZ_TILES_PARAMETER_NONE, KHAOZ_TILES_OUTCOME_FIELD_OBJECTS, body.coord, std::nullopt,
-                   static_cast<std::int32_t>(slot)});
+                   static_cast<std::uint32_t>(slot)});
     return nullptr;
 }
 

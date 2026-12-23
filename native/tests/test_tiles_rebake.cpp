@@ -251,7 +251,7 @@ TEST_SUITE("tiles_rebake") {
         const auto edge = [](khaoz_tiles_outcome_field axis, region_coord region) {
             return test::outcome_at(KHAOZ_TILES_OUTCOME_INVALID_OPERATION, axis, region);
         };
-        const auto slot = [](product_outcome outcome, region_coord region, std::int32_t index) {
+        const auto slot = [](product_outcome outcome, region_coord region, std::uint32_t index) {
             outcome.region = region;
             outcome.index = index;
             outcome.field = KHAOZ_TILES_OUTCOME_FIELD_OBJECTS;

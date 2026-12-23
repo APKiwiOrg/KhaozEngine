@@ -528,9 +528,9 @@ TEST_SUITE("tiles_boxes") {
 
         const auto short_heights = list(world, broken);
         CHECK(short_heights.boxes.empty());
-        CHECK((short_heights.outcome.field == KHAOZ_TILES_OUTCOME_FIELD_HEIGHTS && short_heights.outcome.index == 66));
+        CHECK((short_heights.outcome.field == KHAOZ_TILES_OUTCOME_FIELD_HEIGHTS && short_heights.outcome.index == 66U));
         const auto slot_failure = [&](khaoz_tiles_outcome_kind kind, khaoz_tiles_outcome_field field,
-                                      std::int32_t index) {
+                                      std::uint32_t index) {
             return product_outcome{kind, KHAOZ_TILES_PARAMETER_NONE, field, holed, std::nullopt, index};
         };
         const auto null_object = slot_failure(KHAOZ_TILES_OUTCOME_NULL_REFERENCE, KHAOZ_TILES_OUTCOME_FIELD_OBJECTS, 1);
@@ -602,6 +602,13 @@ TEST_SUITE("tiles_boxes") {
         fails(attached_request({0, 0}, 1, 0), KHAOZ_TILES_OUTCOME_NULL_REFERENCE);
         fails(attached_request({4, 0}, 0, 3), KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE);
         CHECK((outcome.field == KHAOZ_TILES_OUTCOME_FIELD_COLLISION_BOXES && outcome.index == 3 && outcome.rx == 4));
+        for (const std::uint32_t slot : {0x80000000U, 0xffffffffU}) {
+            CAPTURE(slot);
+            fails(attached_request({4, 0}, slot, slot - 1), KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE);
+            CHECK((outcome.field == KHAOZ_TILES_OUTCOME_FIELD_OBJECTS && std::int64_t{outcome.index} == slot));
+            fails(attached_request({4, 0}, 0, slot), KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE);
+            CHECK((outcome.field == KHAOZ_TILES_OUTCOME_FIELD_COLLISION_BOXES && std::int64_t{outcome.index} == slot));
+        }
         fails(supplied_request(3), KHAOZ_TILES_OUTCOME_ARGUMENT_OUT_OF_RANGE);
 
         // Only the attached lookup depends on the catalog.

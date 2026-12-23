@@ -465,7 +465,8 @@ enum khaoz_tiles_outcome_presence {
     KHAOZ_TILES_OUTCOME_HAS_INDEX = 4
 };
 
-/* An identifier counts only with its presence bit, zero included. Index is a layer element or a slot. */
+/* An identifier counts only with its presence bit, zero included. Index is a layer element, or a slot over the whole */
+/* unsigned range that a request can name. */
 typedef struct khaoz_tiles_product_outcome {
     uint8_t kind;
     uint8_t parameter;
@@ -475,7 +476,7 @@ typedef struct khaoz_tiles_product_outcome {
     int32_t rx;
     int32_t rz;
     int32_t plane;
-    int32_t index;
+    uint32_t index;
 } khaoz_tiles_product_outcome;
 
 enum khaoz_tiles_file_tag { KHAOZ_TILES_ORIGINAL = 0, KHAOZ_TILES_MIGRATED_ORIGINAL = 1 };

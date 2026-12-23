@@ -495,6 +495,11 @@ TEST_SUITE("tiles_placement") {
         CHECK((outcome.field == KHAOZ_TILES_OUTCOME_FIELD_OBJECTS && outcome.index == 1));
         fails(attached_desc({0, 0}, 4), KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE);
         CHECK((outcome.field == KHAOZ_TILES_OUTCOME_FIELD_OBJECTS && outcome.index == 4));
+        for (const std::uint32_t slot : {0x80000000U, 0xffffffffU}) {
+            CAPTURE(slot);
+            fails(attached_desc({0, 0}, slot), KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE);
+            CHECK((outcome.field == KHAOZ_TILES_OUTCOME_FIELD_OBJECTS && std::int64_t{outcome.index} == slot));
+        }
         fails(attached_desc({0, 0}, 3), KHAOZ_TILES_OUTCOME_ARGUMENT_OUT_OF_RANGE);
         CHECK((outcome.parameter == KHAOZ_TILES_PARAMETER_PLANE && outcome.plane == 2));
         fails(supplied_desc(-1), KHAOZ_TILES_OUTCOME_ARGUMENT_OUT_OF_RANGE);

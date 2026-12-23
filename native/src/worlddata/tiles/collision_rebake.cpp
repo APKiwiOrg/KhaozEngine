@@ -131,7 +131,7 @@ void apply_near(const product_view& view, region_coord region, const tile_rect& 
         const auto around = expanded(footprint(*archetype, *object), 1);
         if (!around)
             fail(outcome, {KHAOZ_TILES_OUTCOME_ARGUMENT_OUT_OF_RANGE, KHAOZ_TILES_PARAMETER_N,
-                           KHAOZ_TILES_OUTCOME_FIELD_OBJECTS, region, std::nullopt, static_cast<std::int32_t>(slot)});
+                           KHAOZ_TILES_OUTCOME_FIELD_OBJECTS, region, std::nullopt, static_cast<std::uint32_t>(slot)});
         else if (share_a_tile(*around, cleared))
             apply_object(*view.catalog, *object, region, canvas, outcome);
     }

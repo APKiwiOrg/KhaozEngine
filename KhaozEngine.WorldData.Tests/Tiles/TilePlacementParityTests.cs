@@ -143,8 +143,9 @@ public sealed unsafe class TilePlacementParityTests
         Fails(edited, 3, new(KHAOZ_TILES_OUTCOME_ARGUMENT_OUT_OF_RANGE, KHAOZ_TILES_PARAMETER_PLANE, KHAOZ_TILES_OUTCOME_FIELD_NONE)
         { Plane = 2 }, document);
         // No live read takes a slot, so nothing shows how it fails past the end.
-        Fails(edited, 4, new(KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE, KHAOZ_TILES_PARAMETER_NONE, KHAOZ_TILES_OUTCOME_FIELD_OBJECTS)
-        { Region = default(RegionCoord), Index = 4 }, null);
+        foreach (uint slot in (uint[])[4, 1u << 31, uint.MaxValue])
+            Fails(edited, slot, new(KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE, KHAOZ_TILES_PARAMETER_NONE, KHAOZ_TILES_OUTCOME_FIELD_OBJECTS)
+            { Region = default(RegionCoord), Index = slot }, null);
 
         using var bare = Read(document, null);
         Assert.Equal(1, Place(bare, document, null, Supplied(2, 1, 0f, default, 0, default), out _).resolved);

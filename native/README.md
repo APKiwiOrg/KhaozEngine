@@ -2589,8 +2589,9 @@ Settings that the publication omits are refused. Settings that it covers and cle
 
 An admitted read can still reach a value that the managed read throws on. That result is a
 `khaoz_tiles_product_outcome` and never a refusal. It gives the exception kind, the managed parameter name, the
-layer, list or far edge, and the key, plane and index with a presence bit for each. The checked accessors make the
-managed checks in the managed order and only when a product reaches the value:
+layer, list or far edge, and the key, plane and index with a presence bit for each. The index is unsigned, so any slot
+that a request can name comes back as it was given. The checked accessors make the managed checks in the managed order
+and only when a product reaches the value:
 
 | Managed read | Accessor | Failure |
 | --- | --- | --- |

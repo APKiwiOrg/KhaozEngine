@@ -85,7 +85,7 @@ public sealed unsafe class TilePhysicsRowsParityTests
         objects.Add(null!);
         using var holed = Read(document, catalogs);
         AssertEmpty(Project(holed, null, null, default, Thickness, out var outcome));
-        Assert.Equal((KHAOZ_TILES_OUTCOME_NULL_REFERENCE, 1), (TileProductOutcome.Read(outcome).Kind, TileProductOutcome.Read(outcome).Index));
+        Assert.Equal((KHAOZ_TILES_OUTCOME_NULL_REFERENCE, 1u), (TileProductOutcome.Read(outcome).Kind, TileProductOutcome.Read(outcome).Index));
 
         var after = Project(held, null, null, default, Thickness, out _);
         Assert.Equal(before.Boxes.Select(Bytes), after.Boxes.Select(Bytes));

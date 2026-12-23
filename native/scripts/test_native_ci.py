@@ -582,6 +582,16 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f'RefusedOcclusionDrawsTheOrdinaryFrameUntilAResize(fault: 112, creation: {creation}, refused: "still view")'
+                for creation in (4, 5)
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedSkinnedFrameLeavesTheRecordedOneAndDrawsOnARetry"
+                f'(frame: "{frame}", buffers: 2, sets: 2, pipelines: {pipelines})'
+                for frame, pipelines in (("first", 2), ("occluded", 0), ("grown", 0))
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
                 f'RefusedOcclusionOutlivesALaterViewThatDoesNotRecord(release: "{release}")'
                 for release in ("request", "attachments")
             ),

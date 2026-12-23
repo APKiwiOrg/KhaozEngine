@@ -622,6 +622,10 @@ the recorded one in use.
 It refuses each pipeline and set of the dissolving shadow casters once. A refused cascade route refuses the
 record and leaves the atlas for the retry. A refused point caster leaves the lights unshadowed until the request
 changes. Both renderers report the same work.
+It refuses each buffer and descriptor set of a skinned load, a view and a displaced view once, checks that the
+live objects match those before the load, and loads again. It also refuses each buffer, set and pipeline of the first
+skinned frame, of the first one under ambient occlusion and of one that outgrows the palette buffer. After each
+refusal the frame before it draws again without an allocation, and the retry matches managed.
 It also checks that a refused queue withdrawal leaves the earlier frame recordable without
 another descriptor allocation,
 that a refused ambient occlusion image, buffer, binding or pipeline draws the ordinary frame on both

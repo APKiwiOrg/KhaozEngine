@@ -30,6 +30,9 @@ public sealed partial class NativeScreenEffectsFaultTests
     [InlineData(DelayPipelineFailure, 2, "first view")]
     [InlineData(DelayPipelineFailure, 3, "first view")]
     [InlineData(DelayPipelineFailure, 4, "first view")]
+    // Without motion the occlusion asks for both skinned programs, whether a skin is queued or not.
+    [InlineData(DelayPipelineFailure, 4, "still view")]
+    [InlineData(DelayPipelineFailure, 5, "still view")]
     public void RefusedOcclusionDrawsTheOrdinaryFrameUntilAResize(byte fault, int creation, string refused)
     {
         const int extent = 32, resized = 41;
@@ -41,13 +44,14 @@ public sealed partial class NativeScreenEffectsFaultTests
         Assert.Equal(managed.Select(view => view.Pixels), native.Select(view => view.Pixels));
         Assert.Equal([Disabled, Disabled, .. Enumerable.Repeat(ResourceUnavailable, refusals.Length * 2), Active, Active],
             native.Select(view => view.State.Status));
-        Assert.True(native[2].State.Temporal.HistoryValid);
+        Assert.Equal(refused != "still view", native[2].State.Temporal.HistoryValid);
 
         List<OcclusionView> Views(RendererKind renderer)
         {
             using var gpu = OpenForOneRenderer();
             using var rig = new Rig(gpu, extent, renderer);
             var occlusion = new OcclusionScene(rig, extent);
+            if (refused == "still view") rig.Scene.ForceTemporalForTests = false;
             occlusion.Draw(enabled: false);
             occlusion.Draw(enabled: false);
             foreach (int size in refusals)

@@ -260,6 +260,14 @@ void motion_submissions::note_recorded() noexcept {
     index_ = std::exchange(prepared_index_, std::nullopt);
 }
 
+motion_images motion_images::without_history() const {
+    motion_images result;
+    std::copy_n(frame.begin(), 16, result.frame.begin());
+    std::copy_n(frame.begin(), 16, result.frame.begin() + 16);
+    result.slots.assign(slots.size(), -1.0F);
+    return result;
+}
+
 uint32_t motion_images::bytes() const noexcept {
     return static_cast<uint32_t>(sizeof(frame) + slots.size() * sizeof(float) +
                                  transforms.size() * sizeof(transforms[0]));

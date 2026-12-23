@@ -139,7 +139,9 @@ enum khaoz_render_block_kind {
     KHAOZ_RENDER_BLOCK_PREVIOUS_RIGID = 19,
     KHAOZ_RENDER_BLOCK_SHADOW_BLOBS = 20,
     KHAOZ_RENDER_BLOCK_GROUND_DECALS = 21,
-    KHAOZ_RENDER_BLOCK_DECAL_SETTINGS = 22
+    KHAOZ_RENDER_BLOCK_DECAL_SETTINGS = 22,
+    KHAOZ_RENDER_BLOCK_AMBIENT_OCCLUSION = 23,
+    KHAOZ_RENDER_BLOCK_TEMPORAL_RESOLVE_SETTINGS = 24
 };
 
 enum khaoz_render_rigid_flags {
@@ -509,6 +511,16 @@ typedef struct khaoz_render_decal_settings {
     uint32_t fused_transforms;
 } khaoz_render_decal_settings;
 
+/* Present only when the device can serve the request. Zero strength asks for nothing. The inverse is of the jittered */
+/* projection. Without one the opaque pass keeps its extra attachment and neither ambient occlusion draw runs. */
+typedef struct khaoz_render_ambient_occlusion {
+    float inverse_projection[16];
+    float radius;
+    float strength;
+    uint32_t has_inverse_projection;
+    uint32_t reserved;
+} khaoz_render_ambient_occlusion;
+
 enum khaoz_render_transition_style { KHAOZ_RENDER_TRANSITION_SOLID = 0, KHAOZ_RENDER_TRANSITION_FROZEN_CROSSFADE = 1 };
 
 /* Increment reset_generation when clearing a transition between two active records. */
@@ -685,6 +697,8 @@ typedef struct khaoz_render_quality_settings {
 
 enum khaoz_render_debug_view { KHAOZ_RENDER_DEBUG_MOTION_VECTORS = 1 };
 
+enum khaoz_render_history_detail { KHAOZ_RENDER_HISTORY_DISPLAY = 0, KHAOZ_RENDER_HISTORY_FINE = 1 };
+
 typedef struct khaoz_render_debug_settings {
     uint32_t mode;
 } khaoz_render_debug_settings;
@@ -750,6 +764,42 @@ typedef struct khaoz_render_temporal_diagnostics {
     uint32_t lit_visibility;
 } khaoz_render_temporal_diagnostics;
 
+enum khaoz_render_temporal_entry {
+    KHAOZ_RENDER_TEMPORAL_ENTRY_NONE = 0,
+    KHAOZ_RENDER_TEMPORAL_ENTRY_FUSED = 1, /* One pass, then the depth store. */
+    KHAOZ_RENDER_TEMPORAL_ENTRY_SPLIT = 2  /* Prepare and accumulate. Prepare needs five color attachments. */
+};
+
+/* Companion to Temporal on every view of a resolving frame. The first view resolves. Later views supply zeros */
+/* and their own internal_bloom. The producer limits the entry by its device and evaluates the mip bias pair and */
+/* camera travel with its own math. */
+typedef struct khaoz_render_temporal_resolve_settings {
+    uint32_t entry;
+    float sharpness; /* In [0, 1]. Zero skips the sharpen pass. */
+    float mip_bias;
+    float mip_scale;     /* Two to the power of mip_bias, less one. */
+    float camera_travel; /* Distance between the eyes of this view and the last recorded first view. */
+    uint32_t counts_requested;
+    uint32_t internal_bloom; /* Whether this view keeps bloom images at the internal size. */
+    uint32_t reserved;
+} khaoz_render_temporal_resolve_settings;
+
+/* What the resolving view recorded. Absent when the last recorded view ran no resolve. */
+typedef struct khaoz_render_temporal_resolve_diagnostics {
+    int64_t frame_index;
+    uint32_t entry;
+    uint32_t history_valid;    /* The validity every pass of the record used. */
+    uint32_t history_readable; /* Valid history with a view pair that reprojects. */
+    uint32_t certified;        /* Both visibility images were fully lit, so the resolve skipped the visibility reads. */
+    uint32_t upscaled;
+    uint32_t sharpened;
+    uint32_t history_detail;
+    uint32_t detail_fallback;
+    uint32_t visibility_fully_lit; /* The certificate stored with this frame's visibility. */
+    uint32_t visibility_ready;
+    float previous_jitter[2];
+} khaoz_render_temporal_resolve_diagnostics;
+
 /* A required feature with id n occupies bit n - 1. Unknown ids are refused at record. */
 typedef struct khaoz_render_required_features {
     uint64_t bits;
@@ -793,7 +843,11 @@ enum khaoz_render_image_kind {
     KHAOZ_RENDER_IMAGE_MOTION_TRANSFORMS = 28,
     KHAOZ_RENDER_IMAGE_DECAL_FRAME = 29, /* A 256-byte slot for blobs, then one for ground decals. */
     KHAOZ_RENDER_IMAGE_BLOB_DECAL_INSTANCES = 30,
-    KHAOZ_RENDER_IMAGE_GROUND_DECAL_INSTANCES = 31
+    KHAOZ_RENDER_IMAGE_GROUND_DECAL_INSTANCES = 31,
+    KHAOZ_RENDER_IMAGE_AMBIENT_OCCLUSION = 32,
+    KHAOZ_RENDER_IMAGE_TEMPORAL_RESOLVE = 33, /* As prepared. A record without readable history uploads another form. */
+    KHAOZ_RENDER_IMAGE_TEMPORAL_DEPTH_STORE = 34,
+    KHAOZ_RENDER_IMAGE_SHARPEN = 35
 };
 
 enum khaoz_render_diagnostic_kind {
@@ -813,7 +867,9 @@ enum khaoz_render_diagnostic_kind {
     KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_TRANSMITTANCE = 13,
     KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_MULTIPLE_SCATTERING = 14,
     KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_SKY_VIEW = 15,
-    KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL = 16
+    KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL = 16,
+    KHAOZ_RENDER_DIAGNOSTIC_AMBIENT_OCCLUSION_FAILURE = 17,
+    KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL_RESOLVE = 18
 };
 
 typedef struct khaoz_render_atmosphere_counts {
@@ -834,10 +890,20 @@ typedef struct khaoz_render_grade_failure {
     uint32_t gpu_reason; /* Nested khaoz_gpu_reason, or zero. */
 } khaoz_render_grade_failure;
 
+/* Optional creation failure from a successful record that fell back to the ordinary opaque output. */
+/* A first view then compares zero ambient occlusion settings. A later view keeps what the first compared. */
+typedef struct khaoz_render_ambient_occlusion_failure {
+    khaoz_status status;
+    uint32_t reason;     /* RECORD_GPU_FAILURE, or the program lookup's khaoz_render_reason. */
+    uint32_t gpu_reason; /* Nested khaoz_gpu_reason, or zero. */
+} khaoz_render_ambient_occlusion_failure;
+
 typedef struct khaoz_render_record_results {
     uint32_t recorded_pass_count;
     uint32_t recorded_draw_count;
-    uint32_t scene_draw_count;             /* Rigid geometry, decals, background and display lines. */
+    /* Rigid geometry, decals, ambient occlusion, background, distortion sprites, display lines, and the outline */
+    /* and resolve draws of a temporal resolve. */
+    uint32_t scene_draw_count;
     uint32_t drawn_rigid_instance_count;   /* Instances submitted to indexed draws. */
     uint32_t visible_rigid_instance_count; /* Main-pass visibility includes retained stale keys. */
     uint32_t culled_rigid_instance_count;
@@ -960,7 +1026,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
 /* rigid and display line streams, point-light rows (kind 12), a cluster-view record (kind 13), */
 /* palette rows (kind 14), point shadow settings (kind 15), distortion rows and settings (16 and 17), */
 /* temporal settings (18), prior rigid submissions missing a successful record (19), motion debug (7), */
-/* shadow blobs (20), ground decals (21) and their settings (22). */
+/* shadow blobs (20), ground decals (21) and their settings (22), ambient occlusion (23), temporal resolve */
+/* settings (24). */
 /* Kind 19 replays the entire eligible generation from the preceding Begin when a packet was dropped, */
 /* refused or followed by further submissions. Eligibility is fixed at draw submission. */
 /* BACKGROUND_SKY requires ENVIRONMENT_SKY. BACKGROUND_ATMOSPHERE requires both ENVIRONMENT_SKY and */
@@ -972,6 +1039,11 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
 /* quantization. Bloom uses POST_BLOOM and FXAA uses QUALITY_FXAA. A grade request carries HDR, a nonzero look */
 /* caller key and strength in (0, 1]. An unresolved key or refused optional grade preparation selects plain */
 /* tonemap. An explicit post requirement without matching settings is refused at record. */
+/* AmbientOcclusion (11) requires a positive finite radius, a strength in (0, 1], HDR and one sample, with or */
+/* without a temporal resolve. When the device refuses its images, framebuffers, sets or pipelines, that */
+/* record uses the ordinary opaque output and reports diagnostic kind 17. A driver that runs out of memory, */
+/* host memory included, refuses in the same way. Only device loss and a failed allocation of the library */
+/* itself refuse the record. */
 /* PointLights (16) requires */
 /* a nonempty light stream. Supply the backend-corrected raster inverse, the camera forward and the fused */
 /* policy in kind 13. For perspective supply log(far / near) and 23 interior split depths. An absent inverse */
@@ -991,6 +1063,9 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_prepare(khaoz_renderer_token rend
 
 /* Diagnostics copy of a shader-layout image from the last successful prepare. A null destination with zero */
 /* capacity queries the byte count. An absent image has size zero. Image layouts follow the shaders. */
+/* A record whose ambient occlusion request the device refuses changes the published images until the next */
+/* prepare: AMBIENT_OCCLUSION is absent, and the motion and TEMPORAL_RESOLVE images are those of the frame */
+/* without the request. A record that replaces the history changes none, although its uploads differ. */
 /* PACKED_IMAGE_KIND, PACKED_IMAGE_CAPACITY and FRAME_NOT_PREPARED set renderer and device. */
 /* They carry the requested kind in descriptor_value. PACKED_IMAGE_CAPACITY sets expected to the required */
 /* bytes and actual to the supplied capacity (zero for null), and still returns the image size. */
@@ -1029,8 +1104,13 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_r
 /* A shadow blob that keeps a visible radius and alpha implies BlobShadows (15) and a nonempty ground decal */
 /* block implies GroundDecals (18). Both need decal settings with a defined quality. */
 /* Temporal render_scale only sets size. QUALITY_MOTION selects single-sample rigid motion and implies */
-/* Temporal (10). QUALITY_TEMPORAL_RESOLVE still refuses with Temporal. DebugView (33) accepts only */
+/* Temporal (10). The first view of a frame with QUALITY_TEMPORAL_RESOLVE resolves, and is native with */
+/* HISTORY_DISPLAY, a fused or split entry, one sample and no counts request. A split entry also needs a */
+/* device with five color attachments. Anything else refuses with Temporal. DebugView (33) accepts only */
 /* DEBUG_MOTION_VECTORS with motion enabled. Use one frame_index per Begin across repeated views. */
+/* Recording a prepared packet that resolves again repeats its first record. It writes the same history */
+/* pair and uses the validity, visibility certificate and previous jitter that record used. A repeat keeps */
+/* the ordinary output of a refused ambient occlusion request, which only the first record reports. */
 /* RECORD_GPU_FAILURE identifies the renderer and device, carries the GPU reason in descriptor_value, */
 /* and stores the target and command list tokens in expected and actual. Results are zeroed on refusal. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_record(khaoz_renderer_token renderer, khaoz_gpu_handle host_command_list,

@@ -150,7 +150,7 @@ public sealed class WorldLookGoldenTests
         });
     }
 
-    static void Configure(Scene3D scene)
+    internal static void Configure(Scene3D scene)
     {
         scene.CameraOverride = new FlyCamera3D
         {

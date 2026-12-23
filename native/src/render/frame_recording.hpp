@@ -5,6 +5,7 @@
 
 namespace khaoz::render {
 
+class ambient_occlusion_pass;
 class directional_shadow_pass;
 class atmosphere_pass;
 class point_shadow_pass;
@@ -14,7 +15,8 @@ class frame_recording {
   public:
     explicit frame_recording(const khaoz_render_renderer_desc& desc);
     frame_recording(const khaoz_render_renderer_desc& desc, pass_list passes,
-                    std::span<const recorded_diagnostic_reader> readers);
+                    std::span<const recorded_diagnostic_reader> readers,
+                    ambient_occlusion_pass* ambient_occlusion = nullptr);
 
     khaoz_render_record_results record(renderer_state& renderer, const prepared_frame& frame,
                                        gfx::command_handle commands, gfx::framebuffer_handle target);
@@ -26,6 +28,10 @@ class frame_recording {
         return diagnostics_.copy(output, refusal, readers_);
     }
     [[nodiscard]] std::optional<recorded_lut> atmosphere_lut(uint32_t kind) const noexcept;
+    [[nodiscard]] bool ambient_occlusion_refused() const noexcept {
+        return diagnostics_.ambient_occlusion_failure.has_value();
+    }
+    [[nodiscard]] const khaoz_render_temporal_diagnostics& recorded_temporal() const noexcept { return temporal_; }
     void abandon() noexcept;
 
   private:
@@ -33,9 +39,12 @@ class frame_recording {
     frame_pipeline_cache pipelines_;
     frame_target_cache targets_;
     temporal_history history_;
+    display_post_targets display_;
+    khaoz_render_temporal_diagnostics temporal_{};
     directional_shadow_pass* shadows_{};
     atmosphere_pass* atmosphere_{};
     point_shadow_pass* point_shadows_{};
+    ambient_occlusion_pass* ambient_occlusion_{};
     pass_list passes_;
     std::vector<recorded_diagnostic_reader> readers_;
     recorded_frame_diagnostics diagnostics_;

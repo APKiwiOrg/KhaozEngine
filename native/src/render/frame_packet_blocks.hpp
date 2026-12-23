@@ -66,6 +66,9 @@ inline constexpr std::array frame_packet_blocks{
     frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_TEMPORAL_SETTINGS,
                        .stride = sizeof(khaoz_render_temporal_settings),
                        .payload = packet_member<&frame_packet::temporal>()},
+    frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_TEMPORAL_RESOLVE_SETTINGS,
+                       .stride = sizeof(khaoz_render_temporal_resolve_settings),
+                       .payload = packet_member<&frame_packet::temporal_resolve>()},
     frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_PREVIOUS_RIGID,
                        .stride = sizeof(khaoz_render_rigid_instance),
                        .payload = packet_member<&frame_packet::previous_rigid>(),
@@ -123,6 +126,9 @@ inline constexpr std::array frame_packet_blocks{
     frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_DECAL_SETTINGS,
                        .stride = sizeof(khaoz_render_decal_settings),
                        .payload = packet_member<&frame_packet::decal_settings>()},
+    frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_AMBIENT_OCCLUSION,
+                       .stride = sizeof(khaoz_render_ambient_occlusion),
+                       .payload = packet_member<&frame_packet::ambient_occlusion>()},
 };
 
 } // namespace khaoz::render

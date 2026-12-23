@@ -1299,6 +1299,7 @@ jobs:
           path: |
             ${{ runner.temp }}/gpu-results/managed.trx
             ${{ runner.temp }}/gpu-results/wait.trx
+            ${{ runner.temp }}/gpu-results/render-*.trx
             ${{ runner.temp }}/gpu-results/textured-*.trx
             ${{ runner.temp }}/gpu-results/paired-sanitized.trx
             ${{ runner.temp }}/gpu-results/paired-evidence/

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ambient_occlusion_images.hpp"
 #include "environment_images.hpp"
 #include "ground_decal_images.hpp"
 #include "khaoz/khaoz_render.h"
@@ -7,6 +8,7 @@
 #include "post_filter_images.hpp"
 #include "rigid_material_image.hpp"
 #include "screen_effect_images.hpp"
+#include "temporal_resolve_images.hpp"
 #include "temporal_state.hpp"
 
 #include <array>
@@ -82,11 +84,13 @@ struct packed_frame_images {
     packed_rigid_instances rigid;
     motion_images motion;
     bool has_motion{};
+    temporal_resolve_images temporal_resolve;
     post_filter_images filters;
     environment_images environment;
     distortion_images distortion;
     transition_image transition;
     ground_decal_images decals;
+    ambient_occlusion_image ambient_occlusion;
     std::array<float, 4> tone{};
     std::array<float, 16> edge{};
     std::array<float, 4> final{};

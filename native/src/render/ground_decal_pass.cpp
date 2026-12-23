@@ -1,5 +1,6 @@
 #include "ground_decal_pass.hpp"
 
+#include "ambient_occlusion_pass.hpp"
 #include "p4_environment_passes.hpp"
 #include "p4_output_passes.hpp"
 #include "renderer_state.hpp"
@@ -17,6 +18,10 @@ constexpr std::array decal_targets{recording_target{normal}, recording_target{co
                                    recording_target{depth_color}, atmosphere_sky_view_target[0]};
 constexpr std::array ms_decal_targets{decal_targets[0], ms_scene_color, decal_targets[2], decal_targets[3],
                                       decal_targets[4]};
+
+constexpr std::array ambient_blob_reads{ambient_diffuse_target, decal_targets[1], decal_targets[2], decal_targets[3],
+                                        decal_targets[4]};
+constexpr std::array ambient_blob_writes{decal_targets[1], ambient_diffuse_target};
 
 constexpr std::array decal_stream{gfx::vertex_stream{sizeof(decal_instance), 1}};
 constexpr auto decal_attributes = [] {
@@ -46,21 +51,44 @@ std::size_t pipeline_slot(const decal_run& run) noexcept {
     return (run.background ? 2U : 0U) + (run.blend == KHAOZ_RENDER_DECAL_ADDITIVE ? 1U : 0U);
 }
 
-const frame_pipeline& decal_pipeline(pass_context& context, const decal_run& run, gfx::layout_handle set_zero) {
-    const auto& layout = context.targets.layout();
-    frame_outputs outputs{layout, std::array{color}, true};
+bool attenuates_ambient(const pass_context& context, decal_stage stage) noexcept {
+    return stage == decal_stage::blob_shadows && context.frame.images.ambient_occlusion.requested;
+}
+
+const frame_pipeline& decal_pipeline(pass_context& context, const decal_run& run, gfx::layout_handle set_zero,
+                                     bool attenuates) {
+    const auto layout = opaque_layout(context);
+    constexpr std::array attachments{color, ambient};
+    frame_outputs outputs{layout, std::span{attachments}.first(attenuates ? 2U : 1U), true};
     auto& target = outputs.colors.front();
     target.blend = true;
     target.source_color = target.source_alpha = gfx::blend_factor::source_alpha;
     target.destination_color = target.destination_alpha =
         run.blend == KHAOZ_RENDER_DECAL_ADDITIVE ? gfx::blend_factor::one : gfx::blend_factor::inverse_source_alpha;
+    if (attenuates) {
+        // Ambient occlusion subtracts what is left of the indirect light, so the blob dims it and keeps its coverage.
+        auto& diffuse = outputs.colors[1];
+        diffuse.blend = true;
+        diffuse.source_color = diffuse.source_alpha = gfx::blend_factor::zero;
+        diffuse.destination_color = gfx::blend_factor::inverse_source_alpha;
+        diffuse.destination_alpha = gfx::blend_factor::one;
+    }
     gfx::pipeline_desc desc{.streams = decal_stream, .attributes = decal_attributes, .depth_clip = false};
     outputs.apply(desc);
     // The quad sits on the far plane, so greater and equal split geometry and background without an overlap.
     desc.depth = gfx::depth_attachment{.format = layout.describe(depth).format,
                                        .test = true,
                                        .comparison = run.background ? gfx::compare::equal : gfx::compare::greater};
-    return context.pipeline({decal_program, {}}, desc, set_zero);
+    return context.pipeline({decal_program, attenuates ? std::string_view{"ambient-blob"} : std::string_view{}}, desc,
+                            set_zero);
+}
+
+gfx::framebuffer_handle decal_framebuffer(pass_context& context, bool attenuates) {
+    auto& targets = context.targets;
+    const auto lit = targets.attachment(color);
+    if (attenuates)
+        return targets.framebuffer(std::array{lit, ambient_diffuse_texture(context)}, targets.attachment(depth));
+    return targets.framebuffer(std::array{lit}, targets.attachment(depth));
 }
 
 } // namespace
@@ -69,10 +97,21 @@ pass_access ground_decal_upload::access(const pass_context& context) const {
     return {.active = context.frame.images.decals.instance_count() != 0};
 }
 
-void ground_decal_upload::prepare(pass_context& context) {
-    const auto gpu = context.renderer.gpu;
+void ground_decal_upload::ensure_layout(gfx::device gpu) {
     if (layout_.borrow().id() == 0)
         layout_ = gpu.create_layout(decal_layout);
+}
+
+void ground_decal_upload::reserve_ambient_blobs(pass_context& context) {
+    constexpr decal_run blobs{KHAOZ_RENDER_DECAL_ALPHA, false, 0, 0};
+    ensure_layout(context.renderer.gpu);
+    static_cast<void>(decal_pipeline(context, blobs, layout(), true));
+    static_cast<void>(decal_framebuffer(context, true));
+}
+
+void ground_decal_upload::prepare(pass_context& context) {
+    const auto gpu = context.renderer.gpu;
+    ensure_layout(gpu);
     frame_.ensure(gpu);
     const auto count = context.frame.images.decals.instance_count();
     const auto capacity = live_ ? live_->capacity : 0U;
@@ -117,7 +156,12 @@ gfx::resource_binding ground_decal_upload::frame() const noexcept {
 pass_access ground_decal_pass::access(const pass_context& context) const {
     const auto& images = context.frame.images;
     const std::span targets = context.targets.layout().key().output.samples > 1 ? ms_decal_targets : decal_targets;
-    const auto used = targets.first(images.environment.has_atmosphere ? 5U : 4U);
+    const auto count = images.environment.has_atmosphere ? 5U : 4U;
+    if (attenuates_ambient(context, stage_))
+        return {.reads = std::span{ambient_blob_reads}.first(count),
+                .writes = ambient_blob_writes,
+                .active = !images.decals.batch(stage_).instances.empty()};
+    const auto used = targets.first(count);
     return {.reads = stage_ == decal_stage::blob_shadows ? used.subspan(1) : used,
             .writes = targets.subspan(1, 1),
             .active = !images.decals.batch(stage_).instances.empty()};
@@ -126,13 +170,14 @@ pass_access ground_decal_pass::access(const pass_context& context) const {
 void ground_decal_pass::prepare(pass_context& context) {
     auto& targets = context.targets;
     const auto layout = uploads_.layout();
+    const bool attenuates = attenuates_ambient(context, stage_);
     pipelines_ = {};
     for (const auto& run : context.frame.images.decals.batch(stage_).runs) {
         auto& pipeline = pipelines_.at(pipeline_slot(run));
         if (pipeline == nullptr)
-            pipeline = &decal_pipeline(context, run, layout);
+            pipeline = &decal_pipeline(context, run, layout, attenuates);
     }
-    framebuffer_ = targets.framebuffer(std::array{targets.attachment(color)}, targets.attachment(depth));
+    framebuffer_ = decal_framebuffer(context, attenuates);
     const auto atmosphere = context.renderer.rigid.atmosphere();
     set_ = targets.resource_set(decal_program, layout,
                                 std::array{binding{targets.texture(depth_color).id()},

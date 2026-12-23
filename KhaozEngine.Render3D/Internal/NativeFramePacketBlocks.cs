@@ -96,6 +96,9 @@ internal sealed unsafe class NativeFramePacketBlocks
         Block.Of<khaoz_render_temporal_settings>(KHAOZ_RENDER_BLOCK_TEMPORAL_SETTINGS,
             static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, input.Viewport.Temporal.GetValueOrDefault()),
             present: static (in Inputs input) => input.Viewport.Temporal.HasValue),
+        Block.Of<khaoz_render_temporal_resolve_settings>(KHAOZ_RENDER_BLOCK_TEMPORAL_RESOLVE_SETTINGS,
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, input.Viewport.TemporalResolve.GetValueOrDefault()),
+            present: static (in Inputs input) => input.Viewport.TemporalResolve.HasValue),
         Block.Of<khaoz_render_debug_settings>(KHAOZ_RENDER_BLOCK_DEBUG_SETTINGS,
             static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes,
                 new khaoz_render_debug_settings { mode = (uint)input.Viewport.DebugView }),
@@ -118,6 +121,9 @@ internal sealed unsafe class NativeFramePacketBlocks
         Block.Of<khaoz_render_decal_settings>(KHAOZ_RENDER_BLOCK_DECAL_SETTINGS,
             static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, in input.Decals.Settings),
             present: static (in Inputs input) => !input.Decals.IsEmpty),
+        Block.Of<khaoz_render_ambient_occlusion>(KHAOZ_RENDER_BLOCK_AMBIENT_OCCLUSION,
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, in input.Settings.AmbientOcclusion),
+            present: static (in Inputs input) => input.Settings.AmbientOcclusion.strength != 0),
     ];
 
     private BlockRevision<khaoz_render_post_settings> _postRevision;

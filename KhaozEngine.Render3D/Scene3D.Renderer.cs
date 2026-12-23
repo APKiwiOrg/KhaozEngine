@@ -25,6 +25,8 @@ public sealed partial class Scene3D
     internal ReadOnlySpan<byte> LastManagedFramePacket =>
         _managedFramePacket is { } packet ? packet.Packet : default;
 
+    internal ReadOnlySpan<byte> LastNativeFramePacket => _nativeRenderer is { } native ? native.LastPacket : default;
+
     internal bool ReadNativeGradeAtlas(Span<byte> destination) =>
         _nativeRenderer?.Assets.ReadGradeAtlas(destination) ?? false;
 

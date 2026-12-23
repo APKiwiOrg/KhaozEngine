@@ -2,10 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
+using KhaozEngine.Native.Interop;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
+using KhaozEngine.Tests.Render3D;
 using Xunit;
 using static KhaozEngine.Render3D.AmbientOcclusionStatus;
 using static KhaozEngine.Render3D.TemporalHistoryDetailFallback;
@@ -278,15 +281,46 @@ public sealed partial class NativeScreenEffectsFaultTests
     {
         var native = views(RendererKind.Native);
         var managed = views(RendererKind.Managed);
+        for (int i = 0; i < native.Count; i++)
+        {
+            bool losesOcclusion = native[i].State.Occlusion == ResourceUnavailable
+                && (i == 0 || native[i - 1].State.Occlusion != ResourceUnavailable);
+            if (losesOcclusion) Assert.Equal(WithoutOcclusion(managed[i].Packet), WithoutOcclusion(native[i].Packet));
+            else Assert.Equal(managed[i].Digest, native[i].Digest);
+        }
         Assert.Equal(managed.Select(view => view.State), native.Select(view => view.State));
         Assert.Equal(managed.Select(view => view.Pixels), native.Select(view => view.Pixels));
         return native;
     }
 
+    // Managed sizes its occlusion images before it writes the packet, so a frame that loses them no longer asks. Native
+    // meets the refusal while it records, after a packet that still does. Everything else of that packet must match.
+    static byte[] WithoutOcclusion(byte[] packet)
+    {
+        var rest = new List<byte>();
+        foreach (var block in NativeFrameSettingsTests.Blocks(packet))
+        {
+            var kind = (khaoz_render_block_kind)block.kind;
+            if (kind == khaoz_render_block_kind.KHAOZ_RENDER_BLOCK_AMBIENT_OCCLUSION) continue;
+            var payload = packet.AsSpan((int)block.offset, (int)block.size);
+            if (kind == khaoz_render_block_kind.KHAOZ_RENDER_BLOCK_REQUIRED_FEATURES)
+                MemoryMarshal.AsRef<khaoz_render_required_features>(payload).bits &=
+                    ~(1UL << ((int)NativeRendererFeature.AmbientOcclusion - 1));
+            if (kind == khaoz_render_block_kind.KHAOZ_RENDER_BLOCK_TEMPORAL_SETTINGS)
+            {
+                ref var temporal = ref MemoryMarshal.AsRef<khaoz_render_temporal_settings>(payload);
+                temporal.ao_radius = temporal.ao_strength = 0;
+            }
+            rest.AddRange(BitConverter.GetBytes(block.kind));
+            rest.AddRange(payload);
+        }
+        return [.. rest];
+    }
+
     readonly record struct FineState((TemporalHistoryDetail, TemporalHistoryDetailFallback) Detail,
         AmbientOcclusionStatus Occlusion, bool Readable, int DrawCalls, long UploadBytes, TemporalDiagnostics Temporal);
 
-    readonly record struct FineView(FineState State, byte[] Pixels);
+    readonly record struct FineView(FineState State, ulong? Digest, byte[] Packet, byte[] Pixels);
 
     /// <summary>Tells when the renderer returns the origin the camera had before a view was prepared.</summary>
     sealed class HandedBackCamera(IsoCamera3D inner) : IIsoCamera3D, IRenderOriginAware
@@ -328,6 +362,7 @@ public sealed partial class NativeScreenEffectsFaultTests
             _rig = rig;
             NativeRendererResolveTests.Resolving(rig.Scene, preset, fine: true);
             rig.Scene.Post.Quality.Shadows.Mode = ShadowMode.Off;
+            if (rig.Renderer == RendererKind.Managed) rig.Scene.EnableManagedFrameDigestCapture();
             _stage = NativeRendererResolveTests.Stage(rig.Scene);
         }
 
@@ -410,12 +445,24 @@ public sealed partial class NativeScreenEffectsFaultTests
         void Keep()
         {
             var scene = _rig.Scene;
-            bool readable = scene.LastFrameRenderer == RendererKind.Native
-                ? PairedResolveState.Recorded(scene) is { history_readable: not 0 }
-                : scene.ResolvedLastRenderForTests && scene.TemporalResolveRendererForTests!.LastUniforms.Jitter.W > 0;
-            Views.Add(new(new((scene.TemporalHistoryDetailInEffect, scene.TemporalHistoryDetailFallback),
-                scene.EffectiveAmbientOcclusion, readable, scene.LastFrameStats.DrawCalls,
-                scene.LastFrameStats.InstanceUploadBytes, scene.LastTemporalDiagnostics), _rig.Pixels()));
+            bool native = _rig.Renderer == RendererKind.Native;
+            var detail = (scene.TemporalHistoryDetailInEffect, scene.TemporalHistoryDetailFallback);
+            bool readable = scene.ResolvedLastRenderForTests && !native
+                && scene.TemporalResolveRendererForTests!.LastUniforms.Jitter.W > 0;
+            if (native)
+            {
+                var temporal = PairedResolveState.Temporal(scene);
+                Assert.Equal(detail, ((TemporalHistoryDetail)temporal.history_detail, (TemporalHistoryDetailFallback)temporal.detail_fallback));
+                if (PairedResolveState.Recorded(scene) is { } resolve)
+                {
+                    readable = resolve.history_readable != 0;
+                    Assert.Equal(detail, ((TemporalHistoryDetail)resolve.history_detail, (TemporalHistoryDetailFallback)resolve.detail_fallback));
+                }
+            }
+            Views.Add(new(new(detail, scene.EffectiveAmbientOcclusion, readable, scene.LastFrameStats.DrawCalls,
+                    scene.LastFrameStats.InstanceUploadBytes, scene.LastTemporalDiagnostics),
+                native ? scene.LastNativePacketDigest : scene.LastManagedPacketDigest,
+                (native ? scene.LastNativeFramePacket : scene.LastManagedFramePacket).ToArray(), _rig.Pixels()));
         }
     }
 }

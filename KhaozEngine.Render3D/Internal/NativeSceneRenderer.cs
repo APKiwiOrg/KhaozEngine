@@ -26,6 +26,8 @@ internal sealed class NativeSceneRenderer : IDisposable
 
     internal ulong? LastPacketDigest { get; private set; }
 
+    internal ReadOnlySpan<byte> LastPacket => _writer.Packet;
+
     internal int LastRecordedSampleCount
     {
         get

@@ -217,7 +217,7 @@ public sealed class NativeFrameSettingsTests
         throw new InvalidOperationException($"Missing frame block {kind}.");
     }
 
-    private static unsafe ReadOnlySpan<khaoz_render_packet_block> Blocks(ReadOnlySpan<byte> packet)
+    internal static unsafe ReadOnlySpan<khaoz_render_packet_block> Blocks(ReadOnlySpan<byte> packet)
     {
         var header = MemoryMarshal.Read<khaoz_render_packet_header>(packet);
         return MemoryMarshal.Cast<byte, khaoz_render_packet_block>(packet.Slice(

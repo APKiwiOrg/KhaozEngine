@@ -342,7 +342,6 @@ public sealed partial class NativeScreenEffectsFaultTests
         readonly IGpuFramebuffer _target;
         readonly nint _fixture;
         readonly int _extent;
-        readonly RendererKind _renderer;
 
         internal Rig(GpuDeviceContext gpu, int extent, RendererKind renderer = RendererKind.Native,
             ShadowSettings? shadows = null)
@@ -350,7 +349,7 @@ public sealed partial class NativeScreenEffectsFaultTests
             _device = Assert.IsType<CppGpuDevice>(gpu.GpuDevice);
             Assert.True(_device.ValidationState.Armed);
             _extent = View = extent;
-            _renderer = renderer;
+            Renderer = renderer;
             _texture = _device.Factory.CreateTexture(HostTexture(extent));
             _target = _device.Factory.CreateFramebuffer(null, _texture);
             Scene = new Scene3D(_device, _target.Outputs, shadows, renderer: renderer);
@@ -364,6 +363,8 @@ public sealed partial class NativeScreenEffectsFaultTests
         }
 
         internal Scene3D Scene { get; }
+
+        internal RendererKind Renderer { get; }
 
         /// <summary>The size views are drawn at, inside a target that keeps the size the rig was made with.</summary>
         internal int View { get; set; }
@@ -455,7 +456,7 @@ public sealed partial class NativeScreenEffectsFaultTests
         {
             Scene.Begin();
             draw?.Invoke(Scene);
-            if (_renderer == RendererKind.Managed)
+            if (Renderer == RendererKind.Managed)
             {
                 Control(fault!.Value);
                 var refused = Assert.Throws<VulkanResultException>(() => Scene.PrepareFrame(_extent, _extent));

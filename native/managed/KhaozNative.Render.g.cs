@@ -1663,6 +1663,16 @@ internal enum khaoz_render_history_detail
     KHAOZ_RENDER_HISTORY_FINE = 1,
 }
 
+internal enum khaoz_render_history_fallback
+{
+    KHAOZ_RENDER_HISTORY_FALLBACK_NONE = 0,
+    KHAOZ_RENDER_HISTORY_FALLBACK_NO_RESOLVE = 1,
+    KHAOZ_RENDER_HISTORY_FALLBACK_COLOR_ATTACHMENTS = 2,
+    KHAOZ_RENDER_HISTORY_FALLBACK_PIXEL_BUDGET = 3,
+    KHAOZ_RENDER_HISTORY_FALLBACK_TEXTURE_SIZE = 4,
+    KHAOZ_RENDER_HISTORY_FALLBACK_CREATION_FAILED = 5,
+}
+
 internal partial struct khaoz_render_debug_settings
 {
     [NativeTypeName("uint32_t")]
@@ -1961,6 +1971,7 @@ internal enum khaoz_render_diagnostic_kind
     KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL = 16,
     KHAOZ_RENDER_DIAGNOSTIC_AMBIENT_OCCLUSION_FAILURE = 17,
     KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL_RESOLVE = 18,
+    KHAOZ_RENDER_DIAGNOSTIC_HISTORY_DETAIL_FAILURE = 19,
 }
 
 internal partial struct khaoz_render_atmosphere_counts
@@ -1997,6 +2008,18 @@ internal partial struct khaoz_render_grade_failure
 }
 
 internal partial struct khaoz_render_ambient_occlusion_failure
+{
+    [NativeTypeName("khaoz_status")]
+    public int status;
+
+    [NativeTypeName("uint32_t")]
+    public uint reason;
+
+    [NativeTypeName("uint32_t")]
+    public uint gpu_reason;
+}
+
+internal partial struct khaoz_render_history_detail_failure
 {
     [NativeTypeName("khaoz_status")]
     public int status;

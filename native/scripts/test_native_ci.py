@@ -534,7 +534,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             *(
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
                 f'ResolveSetsLeaveWithTheImagesTheyName(change: "{change}")'
-                for change in ("outline", "outlined resolve", "scene format", "distortion", "distortion quality")
+                for change in ("outline", "fine outline", "outlined resolve", "scene format", "distortion", "distortion quality")
             ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
@@ -562,6 +562,23 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
                 f"RefusedOcclusionResolvesTheHistoryOfAFrameWithoutIt(survives: {survives})"
                 for survives in ("True", "False")
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f"ARefusedFineCreationKeepsDisplayUntilItsHoldEnds(preset: {preset}, fault: {fault}, creation: {creation}, "
+                f'release: "{release}")'
+                for preset, fault, refusals in (
+                    ("Native", 110, ((9, "resize"), (10, "display"), (11, "stop"), (12, "resize"), (13, "display"), (14, "stop"), (15, "resize"))),
+                    ("Native", 112, ((1, "display"), (2, "stop"), (3, "resize"))),
+                    ("Performance", 112, ((1, "stop"), (4, "display"))),
+                    ("Performance", 111, ((1, "resize"), (2, "display"), (3, "stop"), (4, "resize"))),
+                )
+                for creation, release in refusals
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f"ARefusedStoreTakesTheHistoryItsFrameWasPreparedWith(refused: {view})"
+                for view in ("None", "MotionVectors")
             ),
             "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
             "FailedAtlasReplacementKeepsTheLiveProfileAndReceiverImage(resolution: 512, cascades: 2)",

@@ -639,11 +639,15 @@ Vulkan fault suite refuses the resolve's descriptor set and checks that the next
 the history before it. It also counts the images alive before and after an outline, a distortion, a
 distortion quality change, an HDR switch and the resolve itself, and resolves on a device limited to
 four color attachments, where both renderers take the fused entry without the visibility attachment.
+It refuses each Fine image, pipeline and set. Both renderers then draw Display history until a resize, a
+Display request or a stopped resolve releases the hold, and a frame that is refused releases nothing. One
+case refuses the set that a later view's targets replaced, which takes a history the frame was prepared
+with.
 The pairs check packet digests, temporal diagnostics, the raster matrix, motion uploads and display
 pixels. Native target tests check history across dropped views, refused replacements, scene HDR
 changes and detail changes, plus motion buffer retirement and reactivation. They record one prepared
-packet twice, also after a refused ambient occlusion request, read the lit mask a resolve stores without
-the visibility attachment, and refuse a split entry on a device limited to four color attachments. The
+packet twice, also after a refused ambient occlusion request with and without a refused Fine grid, read the
+lit mask a resolve stores without the visibility attachment, and refuse a split entry on a device limited to four color attachments. The
 allocation fixture checks that warm keyed frames reuse their storage, with and without ambient occlusion.
 The managed suite includes the CPU comparison tests and excludes the candidate renderer GPU rows.
 

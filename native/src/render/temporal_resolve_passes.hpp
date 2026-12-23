@@ -3,6 +3,8 @@
 #include "temporal_fine_route.hpp"
 #include "temporal_resolve_images.hpp"
 
+#include <optional>
+
 namespace khaoz::render {
 
 inline constexpr recording_target temporal_opaque{std::string_view{"temporal.opaque"}};
@@ -74,8 +76,11 @@ struct resolve_evaluation {
 
 class temporal_resolve_pass final : public recording_pass {
   public:
-    temporal_resolve_pass(const temporal_uniform_upload& uniforms, const directional_shadow_pass* shadows)
+    temporal_resolve_pass(temporal_uniform_upload& uniforms, const directional_shadow_pass* shadows)
         : recording_pass(recording_slot::after_opaque), uniforms_(uniforms), shadows_(shadows) {}
+
+    // Creates everything Fine adds to the frame. A refusal names the creation that failed.
+    [[nodiscard]] std::optional<khaoz_render_history_detail_failure> reserve(pass_context& context);
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
@@ -93,12 +98,13 @@ class temporal_resolve_pass final : public recording_pass {
         gfx::texture_handle visibility;
     };
 
+    void ensure_shared(pass_context& context);
     [[nodiscard]] bool current_visibility_lit(const pass_context& context) const noexcept;
     [[nodiscard]] resolve_evaluation evaluate(pass_context& context, const scene_inputs& inputs, bool certified) const;
     void prepare_split(pass_context& context, const scene_inputs& inputs);
     void prepare_fused(pass_context& context, const scene_inputs& inputs);
 
-    const temporal_uniform_upload& uniforms_;
+    temporal_uniform_upload& uniforms_;
     const directional_shadow_pass* shadows_;
     gfx::owned_handle<gfx::object_kind::sampler> clamp_;
     temporal_fine_route fine_;

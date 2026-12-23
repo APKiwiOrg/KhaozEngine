@@ -143,6 +143,10 @@ public sealed partial class NativeLoaderTests
                 [nameof(khaoz_render_ambient_occlusion_failure.status),
                  nameof(khaoz_render_ambient_occlusion_failure.reason),
                  nameof(khaoz_render_ambient_occlusion_failure.gpu_reason)]);
+            CheckNativeLayout<khaoz_render_history_detail_failure>(native, ref member,
+                [nameof(khaoz_render_history_detail_failure.status),
+                 nameof(khaoz_render_history_detail_failure.reason),
+                 nameof(khaoz_render_history_detail_failure.gpu_reason)]);
             CheckNativeLayout<khaoz_render_transition_settings>(native, ref member,
                 [nameof(khaoz_render_transition_settings.active),
                  nameof(khaoz_render_transition_settings.style),

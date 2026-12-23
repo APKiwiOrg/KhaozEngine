@@ -2,6 +2,7 @@
 
 #include "directional_shadow_pass.hpp"
 #include "p4_post_chain.hpp"
+#include "refused_creation.hpp"
 #include "renderer_state.hpp"
 
 namespace khaoz::render {
@@ -138,14 +139,34 @@ resolve_evaluation temporal_resolve_pass::evaluate(pass_context& context, const 
             certified};
 }
 
+void temporal_resolve_pass::ensure_shared(pass_context& context) {
+    const auto gpu = context.renderer.gpu;
+    if (clamp_.borrow().id() == 0)
+        clamp_ = gpu.create_sampler({gfx::sampler_filter::linear});
+    uniforms_.depth_store.ensure(gpu);
+    visibility_ = context.targets.layout().key().output.lit_visibility ? context.targets.texture(lit_visibility)
+                                                                       : context.history->lit_visibility(gpu);
+}
+
+std::optional<khaoz_render_history_detail_failure> temporal_resolve_pass::reserve(pass_context& context) {
+    if (!resolves_fine(context))
+        return std::nullopt;
+    // Display history resolves with these too, so a refusal here refuses the record.
+    ensure_shared(context);
+    const auto refusal = refused_creation([&] {
+        fine_.create(context, {context.targets.texture(depth_color), context.targets.texture(motion), visibility_,
+                               binding{clamp_.borrow().id()}, uniforms_.depth_store.binding()});
+    });
+    if (!refusal)
+        return std::nullopt;
+    return khaoz_render_history_detail_failure{refusal->status, refusal->reason, refusal->gpu_reason};
+}
+
 void temporal_resolve_pass::prepare(pass_context& context) {
     auto& history = *context.history;
     auto& targets = context.targets;
-    if (clamp_.borrow().id() == 0)
-        clamp_ = context.renderer.gpu.create_sampler({gfx::sampler_filter::linear});
+    ensure_shared(context);
     visibility_lit_ = current_visibility_lit(context);
-    visibility_ = targets.layout().key().output.lit_visibility ? targets.texture(lit_visibility)
-                                                               : history.lit_visibility(context.renderer.gpu);
     auto& scratch = history.scratch();
     scratch.release_sets_without(targets.texture(depth_color).id());
     const bool outline = lifts_outline(context);
@@ -158,8 +179,6 @@ void temporal_resolve_pass::prepare(pass_context& context) {
     // One Fine program serves every certificate, because a certified one could round the stored detail differently.
     evaluation_ = evaluate(context, inputs, !fine && visibility_lit_ && history.visibility().fully_lit);
     if (fine) {
-        fine_.create(context, {inputs.depth, inputs.motion, inputs.visibility, binding{clamp_.borrow().id()},
-                               uniforms_.depth_store.binding()});
         fine_.bind(context, evaluation_.bindings());
         return;
     }

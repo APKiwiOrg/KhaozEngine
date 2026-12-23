@@ -1,0 +1,190 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using KhaozEngine.Gpu;
+using KhaozEngine.Primitives;
+using KhaozEngine.Render3D;
+using Xunit;
+using static KhaozEngine.Render3D.TemporalHistoryDetailFallback;
+
+namespace KhaozEngine.Tests.Gpu;
+
+public sealed partial class NativeScreenEffectsFaultTests
+{
+    // The managed family makes six display images first, so this one is the first the Fine grid adds.
+    private const int ManagedFineImage = 7;
+    // Managed rebuilds the post and resolve sets over new scene targets before the set of the Fine depth store.
+    private const int ManagedStoreSet = 6;
+
+    static readonly (TemporalHistoryDetail, TemporalHistoryDetailFallback) Fine = (TemporalHistoryDetail.Fine, None);
+    static readonly (TemporalHistoryDetail, TemporalHistoryDetailFallback) Display = (TemporalHistoryDetail.Display, None);
+    static readonly (TemporalHistoryDetail, TemporalHistoryDetailFallback) Refused =
+        (TemporalHistoryDetail.Display, CreationFailed);
+
+    [NativeRendererFaultTheory]
+    [InlineData(TemporalUpscale.Native, DelayImageFailure, 9, "resize")]
+    [InlineData(TemporalUpscale.Native, DelayImageFailure, 10, "display")]
+    [InlineData(TemporalUpscale.Native, DelayImageFailure, 11, "stop")]
+    [InlineData(TemporalUpscale.Native, DelayImageFailure, 12, "resize")]
+    [InlineData(TemporalUpscale.Native, DelayImageFailure, 13, "display")]
+    [InlineData(TemporalUpscale.Native, DelayImageFailure, 14, "stop")]
+    [InlineData(TemporalUpscale.Native, DelayImageFailure, 15, "resize")]
+    [InlineData(TemporalUpscale.Native, DelayPipelineFailure, 1, "display")]
+    [InlineData(TemporalUpscale.Native, DelayPipelineFailure, 2, "stop")]
+    [InlineData(TemporalUpscale.Native, DelayPipelineFailure, 3, "resize")]
+    [InlineData(TemporalUpscale.Performance, DelayPipelineFailure, 1, "stop")]
+    [InlineData(TemporalUpscale.Performance, DelayPipelineFailure, 4, "display")]
+    [InlineData(TemporalUpscale.Performance, DelayDescriptorFailure, 1, "resize")]
+    [InlineData(TemporalUpscale.Performance, DelayDescriptorFailure, 2, "display")]
+    [InlineData(TemporalUpscale.Performance, DelayDescriptorFailure, 3, "stop")]
+    [InlineData(TemporalUpscale.Performance, DelayDescriptorFailure, 4, "resize")]
+    public void ARefusedFineCreationKeepsDisplayUntilItsHoldEnds(TemporalUpscale preset, byte fault, int creation,
+        string release)
+    {
+        (TemporalHistoryDetail, TemporalHistoryDetailFallback)[] released = release switch
+        {
+            "display" => [Display], "stop" => [(TemporalHistoryDetail.Display, NoResolve)], _ => [],
+        };
+        var views = CompareFine(Views);
+        Assert.Equal([Display, Display, Refused, Refused, Refused, .. released, Fine, Fine],
+            views.Select(view => view.State.Detail));
+
+        List<FineView> Views(RendererKind renderer)
+        {
+            using var gpu = OpenForOneRenderer();
+            using var rig = new Rig(gpu, FineScene.Extent, renderer);
+            var fine = new FineScene(rig, preset);
+            var post = rig.Scene.Post;
+            post.Temporal.HistoryDetail = TemporalHistoryDetail.Display;
+            fine.Draw();
+            fine.Draw();
+            post.Temporal.HistoryDetail = TemporalHistoryDetail.Fine;
+            if (renderer == RendererKind.Native) fine.Draw(fault, creation);
+            else fine.Draw(DelayImageFailure, ManagedFineImage);
+            fine.Draw();
+
+            // A resize and a Display request would each release the hold if this view recorded.
+            post.Temporal.HistoryDetail = TemporalHistoryDetail.Display;
+            fine.Refuse(FineScene.Resized);
+            post.Temporal.HistoryDetail = TemporalHistoryDetail.Fine;
+            fine.Draw();
+
+            if (release == "resize") rig.View = FineScene.Resized;
+            if (release == "display") post.Temporal.HistoryDetail = TemporalHistoryDetail.Display;
+            if (release == "stop") post.Quality.AntiAliasing = AntiAliasing.Off;
+            if (release != "resize") fine.Draw();
+            post.Temporal.HistoryDetail = TemporalHistoryDetail.Fine;
+            post.Quality.AntiAliasing = AntiAliasing.Temporal;
+            fine.Draw();
+            fine.Draw();
+            rig.Close();
+            return fine.Views;
+        }
+    }
+
+    [NativeRendererFaultTheory]
+    [InlineData(SceneDebugView.None)]
+    [InlineData(SceneDebugView.MotionVectors)]
+    public void ARefusedStoreTakesTheHistoryItsFrameWasPreparedWith(SceneDebugView refused)
+    {
+        var views = CompareFine(Views);
+        Assert.Equal([Fine, Fine, Fine, Fine, Refused, Refused, Refused], views.Select(view => view.State.Detail));
+        // The fourth view is a later one, which leaves the state of its frame alone.
+        Assert.Equal([false, true, true, true, false, true, true], views.Select(view => view.State.Temporal.HistoryValid));
+        Assert.Equal(TemporalResetReason.HistoryDetail, views[4].State.Temporal.LastReset);
+        Assert.True(views[4].State.UploadBytes < views[2].State.UploadBytes);
+
+        List<FineView> Views(RendererKind renderer)
+        {
+            using var gpu = OpenForOneRenderer();
+            using var rig = new Rig(gpu, FineScene.Extent, renderer);
+            var fine = new FineScene(rig, TemporalUpscale.Performance);
+            for (int i = 0; i < 3; i++) fine.Draw();
+            fine.DrawLater();
+            rig.Scene.DebugView = refused;
+            fine.Draw(DelayDescriptorFailure, renderer == RendererKind.Native ? 1 : ManagedStoreSet);
+            rig.Scene.DebugView = SceneDebugView.None;
+            fine.Draw();
+            fine.Draw();
+            rig.Close();
+            return fine.Views;
+        }
+    }
+
+    static List<FineView> CompareFine(Func<RendererKind, List<FineView>> views)
+    {
+        var native = views(RendererKind.Native);
+        var managed = views(RendererKind.Managed);
+        Assert.Equal(managed.Select(view => view.State), native.Select(view => view.State));
+        Assert.Equal(managed.Select(view => view.Pixels), native.Select(view => view.Pixels));
+        return native;
+    }
+
+    readonly record struct FineState((TemporalHistoryDetail, TemporalHistoryDetailFallback) Detail,
+        AmbientOcclusionStatus Occlusion, bool Readable, int DrawCalls, long UploadBytes, TemporalDiagnostics Temporal);
+
+    readonly record struct FineView(FineState State, byte[] Pixels);
+
+    sealed class FineScene
+    {
+        internal const int Extent = 48, Resized = 40;
+        readonly Rig _rig;
+        readonly Action<int> _stage;
+        int _frame;
+
+        internal FineScene(Rig rig, TemporalUpscale preset)
+        {
+            _rig = rig;
+            NativeRendererResolveTests.Resolving(rig.Scene, preset, fine: true);
+            rig.Scene.Post.Quality.Shadows.Mode = ShadowMode.Off;
+            _stage = NativeRendererResolveTests.Stage(rig.Scene);
+        }
+
+        internal List<FineView> Views { get; } = [];
+
+        internal void Draw(byte? fault = null, int creation = 1)
+        {
+            Submit();
+            _rig.RecordView(fault, creation);
+            Keep();
+        }
+
+        internal void DrawLater()
+        {
+            _rig.View = Resized;
+            _rig.RecordView();
+            _rig.View = Extent;
+            Keep();
+        }
+
+        /// <summary>A frame the native renderer refuses. The managed control prepares it and never draws it.</summary>
+        internal void Refuse(int view)
+        {
+            _rig.View = view;
+            if (_rig.Scene.LastFrameRenderer == RendererKind.Native) _rig.RecordRefused(FailNextImageCreation, _ => _stage(_frame++));
+            else
+            {
+                Submit();
+                _rig.Scene.PrepareFrame(view, view);
+            }
+            _rig.View = Extent;
+        }
+
+        void Submit()
+        {
+            _rig.Scene.Begin();
+            _stage(_frame++);
+        }
+
+        void Keep()
+        {
+            var scene = _rig.Scene;
+            bool readable = scene.LastFrameRenderer == RendererKind.Native
+                ? PairedResolveState.Recorded(scene) is { history_readable: not 0 }
+                : scene.ResolvedLastRenderForTests && scene.TemporalResolveRendererForTests!.LastUniforms.Jitter.W > 0;
+            Views.Add(new(new((scene.TemporalHistoryDetailInEffect, scene.TemporalHistoryDetailFallback),
+                scene.EffectiveAmbientOcclusion, readable, scene.LastFrameStats.DrawCalls,
+                scene.LastFrameStats.InstanceUploadBytes, scene.LastTemporalDiagnostics), _rig.Pixels()));
+        }
+    }
+}

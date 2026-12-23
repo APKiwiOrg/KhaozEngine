@@ -79,11 +79,7 @@ public sealed partial class Scene3D
         if (!TemporalActive && aa.Mode == AntiAliasingMode.None && temporal.Upscale == TemporalUpscale.Native &&
             temporal.HistoryDetail == TemporalHistoryDetail.Fine)
             return null;
-        var caps = _gd.Capabilities;
-        var fallback = TemporalDetailMath.Fallback(temporal.HistoryDetail, _frameResolves, _latchedDisplayWidth,
-            _latchedDisplayHeight, caps.MaxRenderTexture2DDimension, temporal.HistoryDetailPixelLimit, caps.MaxColorAttachments);
-        var detail = fallback == TemporalHistoryDetailFallback.None && temporal.HistoryDetail == TemporalHistoryDetail.Fine
-            ? TemporalHistoryDetail.Fine : TemporalHistoryDetail.Display;
+        var (detail, fallback) = PacketTemporalDetail();
         var ao = Post.AmbientOcclusion;
         bool hasAo = PacketAmbientOcclusion() == AmbientOcclusionStatus.Active;
         return new khaoz_render_temporal_settings()
@@ -105,7 +101,7 @@ public sealed partial class Scene3D
         };
     }
 
-    void PublishNativeTemporalDiagnostics()
+    void PublishNativeTemporalDiagnostics(NativeSceneRenderer native)
     {
         khaoz_render_temporal_diagnostics state = default;
         CopyNativeRecordedDiagnostics((uint)khaoz_render_diagnostic_kind.KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL,
@@ -116,8 +112,7 @@ public sealed partial class Scene3D
         _publishedTemporalFrame = state.frame_index;
         _historyForward = _preparedForward;
         _historyView = _currentFrameView;
-        TemporalHistoryDetailInEffect = (TemporalHistoryDetail)state.history_detail;
-        TemporalHistoryDetailFallback = (TemporalHistoryDetailFallback)state.detail_fallback;
+        PublishNativeTemporalDetail(native);
         _lastTemporalDiagnostics = new(state.frame_index, (int)state.phase, new Vector2(state.jitter_x, state.jitter_y),
             (int)state.keyed_rigid, 0, (int)state.collisions, state.history_valid != 0, (TemporalResetReason)state.last_reset,
             state.internal_width, state.internal_height, state.display_width, state.display_height, (TemporalUpscale)state.preset,

@@ -20,6 +20,7 @@ class pass_resources {
     [[nodiscard]] gfx::texture_handle ensure_image(std::string_view name, const gfx::texture_desc& description);
     void release_image(std::string_view name);
     void release_sets(std::string_view name);
+    void release_sets() noexcept { sets_.clear(); }
     // Drops the sets that still hold the images a replaced scene target left behind.
     void release_sets_without(uint64_t resource);
     void release_sets_without(std::string_view name, uint64_t resource);

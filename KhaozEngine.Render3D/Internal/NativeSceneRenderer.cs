@@ -87,6 +87,8 @@ internal sealed class NativeSceneRenderer : IDisposable
 
     internal NativeRendererException? ReadAmbientOcclusionFailure() => _renderer.ReadRecordedAmbientOcclusionFailure();
 
+    internal NativeRendererException? ReadHistoryDetailFailure() => _renderer.ReadRecordedHistoryDetailFailure();
+
     internal int CopyPackedImage(khaoz_render_image_kind kind, Span<byte> destination) =>
         _renderer.CopyPackedImage(kind, destination);
 

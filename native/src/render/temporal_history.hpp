@@ -49,6 +49,8 @@ class temporal_history {
     [[nodiscard]] pass_resources& scratch() noexcept { return scratch_; }
     // Everything the Fine grid adds. Empty while the history keeps Display alone.
     [[nodiscard]] pass_resources& detail() noexcept { return detail_; }
+    // Keeps the Display images of a frame whose Fine grid the device refused, and resets what they held.
+    void drop_detail(khaoz_render_temporal_diagnostics& diagnostics) noexcept;
     void abandon() noexcept;
 
   private:

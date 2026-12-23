@@ -85,6 +85,23 @@ void temporal_history::prepare(gfx::device gpu, const temporal_frame& frame,
     diagnostics.allocated = targets_ ? 1U : 0U;
 }
 
+void temporal_history::drop_detail(khaoz_render_temporal_diagnostics& diagnostics) noexcept {
+    detail_ = {};
+    scratch_.release_sets();
+    grid_ = KHAOZ_RENDER_HISTORY_DISPLAY;
+    fully_lit_ = {};
+    seeded_.reset();
+    stored_jitter_ = {};
+    visibility_ = {};
+    diagnostics.generation = ++generation_;
+    diagnostics.history_detail = KHAOZ_RENDER_HISTORY_DISPLAY;
+    diagnostics.detail_fallback = KHAOZ_RENDER_HISTORY_FALLBACK_CREATION_FAILED;
+    if (diagnostics.history_valid != 0) {
+        diagnostics.history_valid = 0;
+        diagnostics.last_reset = KHAOZ_RENDER_RESET_DETAIL;
+    }
+}
+
 void temporal_history::store_visibility(bool fully_lit, std::array<float, 2> jitter) noexcept {
     fully_lit_[write_index()] = fully_lit;
     seeded_ = write_index();

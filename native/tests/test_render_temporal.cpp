@@ -257,13 +257,13 @@ struct packet_recorder {
         packet.quality.flags = KHAOZ_RENDER_QUALITY_MOTION;
     }
 
-    void run(pass_list passes, ambient_occlusion_pass* ambient_occlusion = nullptr) const {
+    void run(pass_list passes, recording_calls calls = {}) const {
         khaoz_render_renderer_desc desc{};
         desc.host_color_count = 1;
         desc.host_color_formats[0] = KHAOZ_GPU_FORMAT_RGBA8_UNORM;
         desc.host_depth_format = KHAOZ_RENDER_NO_DEPTH;
         desc.host_sample_count = 1;
-        renderer.recording = frame_recording{desc, std::move(passes), recorded_diagnostics_readers, ambient_occlusion};
+        renderer.recording = frame_recording{desc, std::move(passes), recorded_diagnostics_readers, calls};
     }
 
     template <class Diagnostic> Diagnostic diagnostics(uint32_t kind) const {
@@ -373,7 +373,7 @@ void register_resolve_programs(khaoz_renderer_token renderer) {
     add("temporal.depth-store", {}, store);
 }
 
-// Registers no occlusion program, so every ambient occlusion request meets a refusal.
+// Registers neither the occlusion nor the Fine programs, so a request for either meets a refusal.
 struct resolve_recorder : packet_recorder {
     const resolved_scene* targets{};
 
@@ -385,7 +385,7 @@ struct resolve_recorder : packet_recorder {
         auto resolve = std::make_unique<temporal_resolve_pass>(*uniforms, nullptr);
         auto decals = std::make_unique<ground_decal_upload>();
         auto occlusion = std::make_unique<ambient_occlusion_pass>(*decals);
-        auto* requested = occlusion.get();
+        const recording_calls calls{.ambient_occlusion = occlusion.get(), .temporal_resolve = resolve.get()};
         pass_list passes;
         passes.push_back(std::move(uniforms));
         passes.push_back(std::move(decals));
@@ -393,7 +393,7 @@ struct resolve_recorder : packet_recorder {
         passes.push_back(std::move(occlusion));
         passes.push_back(std::make_unique<temporal_opaque_copy>());
         passes.push_back(std::move(resolve));
-        run(std::move(passes), requested);
+        run(std::move(passes), calls);
 
         packet.quality.flags |= KHAOZ_RENDER_QUALITY_TEMPORAL_RESOLVE;
         packet.temporal.history_detail = KHAOZ_RENDER_HISTORY_DISPLAY;
@@ -695,7 +695,7 @@ TEST_SUITE("RenderTargetPipelines") {
         host.verify_and_close();
     }
 
-    TEST_CASE("ARepeatedRecordKeepsTheHistoryOfARefusedOcclusionRequest") {
+    TEST_CASE("ARepeatedRecordKeepsTheHistoryOfItsRefusedRequests") {
         khaoz::gpu::test::headless host;
         {
             resolve_recorder fixture{host.id};
@@ -708,20 +708,36 @@ TEST_SUITE("RenderTargetPipelines") {
                 packet.temporal.ao_radius = packet.temporal.ao_strength = strength;
             };
             // A refused frame compares zero settings, so its history is valid only if the last frame recorded those.
-            for (const bool valid : {true, false}) {
-                CAPTURE(valid);
-                compare_settings(valid ? 0.0F : 0.5F);
+            // A refused Fine grid was a change of its own, whichever settings the frame before it recorded.
+            constexpr std::array<std::array<bool, 2>, 4> cases{
+                {{true, false}, {false, false}, {true, true}, {false, true}}};
+            for (const auto& [previous_plain, requests_fine] : cases) {
+                const bool plain = previous_plain;
+                const bool fine = requests_fine;
+                CAPTURE(plain);
+                CAPTURE(fine);
+                const bool valid = plain && !fine;
+                compare_settings(plain ? 0.0F : 0.5F);
                 for (int frame = 0; frame < 2; ++frame) {
                     fixture.record();
                     ++packet.view.frame_index;
                 }
                 compare_settings(0.5F);
                 packet.ambient_occlusion.radius = packet.ambient_occlusion.strength = 0.5F;
+                packet.temporal.history_detail = fine ? KHAOZ_RENDER_HISTORY_FINE : KHAOZ_RENDER_HISTORY_DISPLAY;
                 const auto first = fixture.record();
                 const auto first_resolve = fixture.resolved();
                 const auto refusal = fixture.diagnostics<khaoz_render_ambient_occlusion_failure>(
                     KHAOZ_RENDER_DIAGNOSTIC_AMBIENT_OCCLUSION_FAILURE);
                 CHECK(refusal.reason == KHAOZ_RENDER_REASON_PROGRAM_UNKNOWN);
+                if (fine) {
+                    const auto detail = fixture.diagnostics<khaoz_render_history_detail_failure>(
+                        KHAOZ_RENDER_DIAGNOSTIC_HISTORY_DETAIL_FAILURE);
+                    CHECK(detail.reason == KHAOZ_RENDER_REASON_PROGRAM_UNKNOWN);
+                    CHECK(first.last_reset == KHAOZ_RENDER_RESET_DETAIL);
+                }
+                CHECK(first.history_detail == KHAOZ_RENDER_HISTORY_DISPLAY);
+                CHECK((first.detail_fallback == KHAOZ_RENDER_HISTORY_FALLBACK_CREATION_FAILED) == fine);
                 const uint32_t expected = valid ? 1U : 0U;
                 CHECK(first.history_valid == expected);
                 CHECK(first.motion_upload_bytes == sizeof(motion_images::frame) + sizeof(float) + (valid ? 64U : 0U));
@@ -734,6 +750,7 @@ TEST_SUITE("RenderTargetPipelines") {
                 CHECK_FALSE(fixture.frames.current().images.ambient_occlusion.requested);
 
                 packet.ambient_occlusion = {};
+                packet.temporal.history_detail = KHAOZ_RENDER_HISTORY_DISPLAY;
                 compare_settings(0.0F);
                 ++packet.view.frame_index;
                 CHECK(fixture.record().history_valid == 1);

@@ -144,7 +144,9 @@ public sealed partial class Scene3D
             clusters, effects, decals);
         _preparedNativeEnvironment = settings.Environment;
         _packetDrawCount = _instances.Items.Count;
-        if (first) _preparedOriginCamera = camera is IRenderOriginAware ? camera : null;
+        if (!first) return;
+        _preparedOriginCamera = camera is IRenderOriginAware ? camera : null;
+        _preparedDetail = CaptureDetailRequest();
     }
 
     internal bool TryRecordNativeFrame(IGpuCommandList commands, int width, int height, IGpuFramebuffer target,
@@ -180,11 +182,11 @@ public sealed partial class Scene3D
         _deliveredDrawCount = _packetDrawCount;
         NativeEnvironmentPacket.PublishLighting(Post, in _preparedNativeEnvironment);
         PublishNativeAmbientOcclusionRefusal(native);
-        PublishNativeFrameStats(failure.RecordResults);
+        PublishNativeFrameStats(native, failure.RecordResults);
         return true;
     }
 
-    void PublishNativeFrameStats(in khaoz_render_record_results result)
+    void PublishNativeFrameStats(NativeSceneRenderer native, in khaoz_render_record_results result)
     {
         _frameStats = new RenderFrameStats
         {
@@ -193,7 +195,7 @@ public sealed partial class Scene3D
             Triangles = (long)result.rigid_triangle_count,
         };
         _frameStats.AddInstanceUpload(result.rigid_instance_upload_bytes);
-        PublishNativeTemporalDiagnostics();
+        PublishNativeTemporalDiagnostics(native);
         _drawnInstances = (int)result.visible_rigid_instance_count;
         _culledInstances = (int)result.culled_rigid_instance_count;
         _shadowOnlyInstances = (int)result.shadow_only_rigid_instance_count;

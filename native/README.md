@@ -1124,6 +1124,14 @@ the history of a frame whose reset rules allowed reuse, it reports a Resize rese
 resolve and the published view all use that final validity. The motion upload then holds the invalid
 form, although the prepared image keeps the form the packet asked for.
 
+Record creates everything Fine adds before any pass prepares, after it settled an ambient occlusion
+refusal. If the GPU refuses one of them, the frame resolves Display history. It reports that detail with
+`KHAOZ_RENDER_HISTORY_FALLBACK_CREATION_FAILED` and the refusal as diagnostic kind 19, and a history that
+was still valid resets with HistoryDetail. The next frame compares the detail that was recorded, so it
+continues the Display history. Native tries again whenever a packet asks for Fine, so the caller decides
+how long to hold a refused request. The rules of an ambient occlusion refusal apply to device loss and to
+a failed allocation of the library itself.
+
 A view of a resolving frame supplies temporal resolve settings (kind 24). The first view carries the
 entry, sharpness, mip bias pair and camera travel. The producer computes them, because the entry
 depends on its device limits and the other values must match .NET bit for bit. Later views carry zeros

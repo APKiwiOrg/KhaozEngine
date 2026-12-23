@@ -75,7 +75,9 @@ draws only once it records, as the managed renderer fixes it at its first render
 motion-off record releases the GPU motion buffers. The motion view needs no resolve history textures.
 
 `AntiAliasing.Temporal` resolves natively with either `Post.Temporal.HistoryDetail`, at every
-`Post.Temporal.Upscale` preset and with sharpening and the material mip bias.
+`Post.Temporal.Upscale` preset and with sharpening and the material mip bias. A Fine grid the device
+refuses falls back to Display and is held as with the managed renderer. A frame that is not drawn
+neither starts nor ends that hold.
 `RequestTemporalCounts()` before a resolving frame raises `FeatureUnported` with `Temporal`, and the
 `History`, `Disocclusion`, `Reactive` and `Shimmer` views raise it with `DebugView`. A dropped, refused or throwing view
 leaves the resolved history, its jitter and `LastTemporalDiagnostics` as the last recorded frame left

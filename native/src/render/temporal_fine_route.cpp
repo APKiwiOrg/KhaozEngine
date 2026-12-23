@@ -87,6 +87,8 @@ void temporal_fine_route::create(pass_context& context, const scene_inputs& scen
 void temporal_fine_route::bind(pass_context& context, std::span<const gfx::resource_binding> resolve_inputs) {
     auto& scratch = context.history->scratch();
     const auto bind_inputs = [&](temporal_draw& draw, std::string_view name) {
+        // The other slot still binds the outlined color of a frame before the outline changed.
+        scratch.release_sets_without(name, resolve_inputs.front().resource);
         draw.sets[0] =
             scratch.resource_set(name, draw.pipeline->layout(0), resolve_inputs, context.history->write_index());
     };

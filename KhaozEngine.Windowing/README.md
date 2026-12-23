@@ -536,8 +536,8 @@ the window back at once when its mode changes. SDL's restore would take the focu
 settings load, and Wayland has no such restore. `WindowMode` reports the requested mode meanwhile. A later request
 replaces the one it changes, so a `MoveTo` after `MoveToMonitor` sets the windowed position and a waiting fullscreen
 mode still covers that monitor. A monitor that is gone when the window returns is dropped, and the rest of the request
-holds. If exclusive fullscreen is then refused, `WindowMode` returns to the mode the window kept and nothing is
-thrown.
+holds. If the system then refuses a step, nothing is thrown, the other steps still run and `WindowMode` reports the
+mode the window has.
 
 SDL synchronizes visible fullscreen requests and settles a hidden request in `Show()`. When the compositor
 or window manager stops responding, the engine waits as SDL does. If SDL declines entry, the previous

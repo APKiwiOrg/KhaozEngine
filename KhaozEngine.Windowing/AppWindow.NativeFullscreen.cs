@@ -51,7 +51,11 @@ public sealed partial class AppWindow
             }
             _nativeOutstandingFullscreen = null;
         }
-        if (entering) _windowMode = WindowMode.ExclusiveFullscreen;
+        if (entering)
+        {
+            _windowMode = WindowMode.ExclusiveFullscreen;
+            _nativeMetrics = ReadNativeMetrics();
+        }
         else FinishNativeExit(mode);
     }
 
@@ -106,7 +110,12 @@ public sealed partial class AppWindow
     void FinishNativeExit(WindowMode mode)
     {
         _windowMode = mode;
-        RealizeNativeMode(mode, CurrentMonitorBounds());
+        try { RealizeNativeMode(mode, CurrentMonitorBounds()); }
+        catch (NativeWindowException) when (_windowMode != WindowMode.ExclusiveFullscreen)
+        {
+            _windowMode = _nativeBorder == WindowBorderTarget.Hidden ? WindowMode.BorderlessFullscreen : WindowMode.Windowed;
+            throw;
+        }
     }
 
     void RefreshNativeFullscreen()

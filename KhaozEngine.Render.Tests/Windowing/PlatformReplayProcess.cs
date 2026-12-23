@@ -291,6 +291,12 @@ internal static class PlatformReplayProcess
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_remove_display", CallingConvention = CallingConvention.Cdecl)]
     static extern int DetachDisplay(int index);
 
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_refuse_moves", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void RefuseMoves();
+
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_refuse_restores", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void RefuseRestores();
+
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_fullscreen", CallingConvention = CallingConvention.Cdecl)]
     static extern int SetFullscreen(uint window, int fullscreen);
 

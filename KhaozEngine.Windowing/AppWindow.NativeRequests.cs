@@ -1,3 +1,4 @@
+using System;
 using KhaozEngine.Gpu;
 using Silk.NET.Maths;
 using static KhaozEngine.Native.Interop.khaoz_platform_window_flag;
@@ -100,13 +101,18 @@ public sealed partial class AppWindow
         MonitorInfo? monitor = waiting.Monitor is { } owed ? FindNativeMonitor(owed.Display) : null;
         bool centres = waiting.Monitor is { Centres: true };
         // The bounds and the monitor pick the display that exclusive fullscreen takes. The other modes set them again.
-        if (mode is null or WindowMode.ExclusiveFullscreen) RequestNativeBounds(waiting.Size, waiting.Position);
-        if (mode == WindowMode.ExclusiveFullscreen && monitor is { } first) PlaceNativeOnMonitor(first, centres);
-        // Whoever asked has gone on, and WindowMode reports the mode the window kept.
-        try { if (mode is { } wanted) ApplyNativeMode(wanted); }
-        catch (NativeWindowException) when (mode == WindowMode.ExclusiveFullscreen) { return; }
+        if (mode is null or WindowMode.ExclusiveFullscreen) TryNative(() => RequestNativeBounds(waiting.Size, waiting.Position));
+        if (mode == WindowMode.ExclusiveFullscreen && monitor is { } first) TryNative(() => PlaceNativeOnMonitor(first, centres));
+        if (mode is { } wanted) TryNative(() => ApplyNativeMode(wanted));
         if (mode != WindowMode.ExclusiveFullscreen && monitor is { } last &&
             (centres || _windowMode == WindowMode.BorderlessFullscreen))
-            PlaceNativeOnMonitor(last, centres);
+            TryNative(() => PlaceNativeOnMonitor(last, centres));
+    }
+
+    // Whoever asked has gone on, and a refusal thrown from the poll would end the game's loop.
+    static void TryNative(Action step)
+    {
+        try { step(); }
+        catch (NativeWindowException) { }
     }
 }

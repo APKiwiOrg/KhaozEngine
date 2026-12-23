@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using KhaozEngine.Gpu;
 using KhaozEngine.Native.Interop;
@@ -28,6 +29,9 @@ public sealed partial class AppWindowDisposalTests
     [InlineData("state-minimized-leaves-fullscreen")]
     [InlineData("state-minimized-edge")]
     [InlineData("state-minimized-edge-with-request")]
+    [InlineData("state-minimized-exit-timeout")]
+    [InlineData("state-minimized-move-refused")]
+    [InlineData("state-minimized-restore-refused")]
     [InlineData("state-minimized-monitor")]
     [InlineData("state-minimized-monitor-then-move")]
     [InlineData("state-minimized-monitor-gone")]
@@ -37,7 +41,12 @@ public sealed partial class AppWindowDisposalTests
 
     internal static void ReplayStateRequest(string scenario)
     {
+        var calls = new List<string>();
         using var window = CreateWindow("state replay",
+            new HostResumeDevice(() => calls.Add("resume"))
+            {
+                OnResizeSwapchain = (width, height) => calls.Add($"resize {width}x{height}"),
+            },
             kind: scenario == "state-maximized-wayland" ? GpuWindowKind.Wayland : default);
         EnableFullscreenControls();
         AddScaledDisplay(1);
@@ -173,13 +182,26 @@ public sealed partial class AppWindowDisposalTests
                 window.MoveTo(200, 150);
                 window.Resize(500, 350);
                 AssertBounds(windowed, window);
+                window.ServiceWindow();
+                calls.Clear();
                 Minimized(id, false);
-                window.ServiceWindow();
-                Assert.Equal(HostWindowState.Fullscreen, window.HostState.State);
-                AssertCovers(monitors[1], window);
-                Fullscreen(id, false);
-                window.ServiceWindow();
-                AssertBounds((200, 150, 500, 350), window);
+                bool returned = false;
+                window.Run(frame =>
+                {
+                    if (returned)
+                    {
+                        AssertBounds((200, 150, 500, 350), window);
+                        window.Close();
+                        return;
+                    }
+                    returned = true;
+                    Assert.Equal(HostWindowState.Fullscreen, window.HostState.State);
+                    AssertCovers(monitors[1], window);
+                    Assert.Equal((monitors[1].Width, monitors[1].Height), (frame.Width, frame.Height));
+                    Assert.Equal([$"resize {monitors[1].Width}x{monitors[1].Height}", "resume"], calls);
+                    Fullscreen(id, false);
+                });
+                Assert.True(returned);
                 break;
             case "state-minimized-refused":
                 Minimized(id, true);
@@ -219,6 +241,54 @@ public sealed partial class AppWindowDisposalTests
                 ReturnsTo(Covering(monitors[0]), window, id);
                 window.WindowMode = WindowMode.Windowed;
                 AssertBounds((windowed.X, windowed.Y, 500, 350), window);
+                break;
+            case "state-minimized-exit-timeout":
+                DeferFullscreenEntry(true);
+                window.WindowMode = WindowMode.ExclusiveFullscreen;
+                Assert.Equal(1, SetDeferredFullscreenEntry(FullscreenReply.TimeoutExit));
+                Minimized(id, true);
+                window.WindowMode = WindowMode.BorderlessFullscreen;
+                Minimized(id, false);
+                window.ServiceWindow();
+                Assert.Equal(WindowMode.ExclusiveFullscreen, window.WindowMode);
+                Assert.Equal(HostWindowState.Fullscreen, window.HostState.State);
+                Fullscreen(id, false);
+                window.ServiceWindow();
+                Assert.Equal(WindowMode.BorderlessFullscreen, window.WindowMode);
+                AssertCovers(monitors[0], window);
+                window.WindowMode = WindowMode.Windowed;
+                AssertBounds(windowed, window);
+                break;
+            case "state-minimized-move-refused":
+                Minimized(id, true);
+                window.MoveTo(200, 150);
+                window.MoveToMonitor(1);
+                window.WindowMode = WindowMode.ExclusiveFullscreen;
+                RefuseMoves();
+                Minimized(id, false);
+                window.ServiceWindow();
+                Assert.Equal(WindowMode.ExclusiveFullscreen, window.WindowMode);
+                AssertCovers(monitors[0], window);
+                Minimized(id, true);
+                window.WindowMode = WindowMode.Windowed;
+                window.MoveToMonitor(1);
+                Minimized(id, false);
+                window.ServiceWindow();
+                Assert.Equal(WindowMode.Windowed, window.WindowMode);
+                Assert.Equal(HostWindowState.Normal, window.HostState.State);
+                Assert.Equal((windowed.Width, windowed.Height), (window.WindowWidth, window.WindowHeight));
+                break;
+            case "state-minimized-restore-refused":
+                Maximize(id);
+                var unrestored = window.CurrentDisplay;
+                Minimized(id, true);
+                window.WindowMode = WindowMode.BorderlessFullscreen;
+                RefuseRestores();
+                Minimized(id, false);
+                Maximize(id);
+                window.ServiceWindow();
+                Assert.Equal(1, Bordered(id));
+                Assert.Equal(unrestored, window.CurrentDisplay);
                 break;
             case "state-minimized-monitor":
                 Minimized(id, true);

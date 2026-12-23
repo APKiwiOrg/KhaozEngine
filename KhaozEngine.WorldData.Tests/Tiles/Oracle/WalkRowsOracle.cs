@@ -113,14 +113,16 @@ internal static class WalkRowsOracle
     internal static Scene[] Scenes(in TileCommand input, ref int at)
     {
         var scenes = new Scene[Next(input, ref at)];
-        for (int i = 0; i < scenes.Length; i++)
-        {
-            PlacementOracle.Scene placed = ReadScene(input, ref at);
-            var surfaces = new Surface[]?[placed.Archetypes.Length];
-            for (int list = 0; list < surfaces.Length; list++) surfaces[list] = ReadList(input, ref at);
-            scenes[i] = new(placed, surfaces);
-        }
+        for (int i = 0; i < scenes.Length; i++) scenes[i] = ReadWalkScene(input, ref at);
         return scenes;
+    }
+
+    internal static Scene ReadWalkScene(in TileCommand input, ref int at)
+    {
+        PlacementOracle.Scene placed = ReadScene(input, ref at);
+        var surfaces = new Surface[]?[placed.Archetypes.Length];
+        for (int list = 0; list < surfaces.Length; list++) surfaces[list] = ReadList(input, ref at);
+        return new(placed, surfaces);
     }
 
     private static Surface[]? ReadList(in TileCommand input, ref int at)
@@ -282,11 +284,11 @@ internal static class WalkRowsOracle
         return tiles < MaxReachTiles ? (int)tiles : MaxReachTiles;
     }
 
-    private static uint[] List(params uint[][] slots) => MapOracle.Counted(slots);
+    internal static uint[] List(params uint[][] slots) => MapOracle.Counted(slots);
 
-    private static uint[] Gap() => [0];
+    internal static uint[] Gap() => [0];
 
-    private static uint[] Deck(float height, float? minX = null, float? maxX = null, float? minZ = null, float? maxZ = null)
+    internal static uint[] Deck(float height, float? minX = null, float? maxX = null, float? minZ = null, float? maxZ = null)
     {
         int given = (minX is null ? 0 : HasMinX) | (maxX is null ? 0 : HasMaxX) | (minZ is null ? 0 : HasMinZ) | (maxZ is null ? 0 : HasMaxZ);
         return [1, Bits(height), Word(given), Bits(minX ?? 0f), Bits(maxX ?? 0f), Bits(minZ ?? 0f), Bits(maxZ ?? 0f)];

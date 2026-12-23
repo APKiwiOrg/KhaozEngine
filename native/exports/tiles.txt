@@ -26,6 +26,7 @@ khaoz_tiles_read_manifest
 khaoz_tiles_read_map
 khaoz_tiles_read_original_region
 khaoz_tiles_read_path
+khaoz_tiles_read_physics_rows
 khaoz_tiles_read_placed_boxes
 khaoz_tiles_read_refusal
 khaoz_tiles_read_region

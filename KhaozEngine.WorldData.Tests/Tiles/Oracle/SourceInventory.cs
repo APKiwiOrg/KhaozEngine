@@ -177,6 +177,12 @@ internal static class SourceInventory
             "11a0ed33a9327706a2b347bd26e14b86ecc7f75d08b493ebfda0952262f34b81"),
     ];
 
+    internal static readonly Pin[] PhysicsRowSources =
+    [
+        new("KhaozEngine.TileWorld.Physics/TileColliderKind.cs", "32f1e7641fbf113a3787f368c081d7fff273692e",
+            "61c28f44a55172325f4ec2089e47fa77f4b8de69d1122d7bda05104579a624cb"),
+    ];
+
     internal static readonly Pin[] SolidSources =
     [
         new("KhaozEngine.Primitives/Clearance/ClearanceSolid.cs", "e1c33a6d326dba11bc952c647b9726e9ad914551",
@@ -223,6 +229,7 @@ internal static class SourceInventory
         .. MovementSources,
         .. WalkSources,
         .. BoxSources,
+        .. PhysicsRowSources,
         .. ClearanceSources,
         .. SolidSources,
     ];

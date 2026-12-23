@@ -3,6 +3,7 @@
 #include "common/fp_scope.hpp"
 #include "ground_lattice.hpp"
 #include "placement.hpp"
+#include "walk_extents.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -10,7 +11,6 @@
 #include <limits>
 #include <map>
 #include <optional>
-#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -20,29 +20,6 @@ namespace {
 
 /// A bound on the search window of a query, not on content.
 constexpr std::int32_t highest_reach = 4096;
-
-using surface_slots = std::span<const std::optional<catalog_surface>>;
-
-/// Empty for an archetype without a list, which the managed queries treat like an empty one.
-surface_slots slots_of(const catalog_archetype& archetype) noexcept {
-    return archetype.walk_surfaces ? surface_slots(*archetype.walk_surfaces) : surface_slots{};
-}
-
-/// Mesh metres about the anchor, before the turn.
-struct mesh_extents {
-    float min_x, max_x, min_z, max_z;
-
-    /// A NaN is out of order.
-    [[nodiscard]] bool ordered() const noexcept { return min_x <= max_x && min_z <= max_z; }
-};
-
-/// A missing extent takes half of the footprint as it is before the turn.
-mesh_extents extents_of(const catalog_archetype& archetype, const catalog_surface& surface, float tile_size) noexcept {
-    const float half_x = static_cast<float>(archetype.size_x) * tile_size * 0.5F;
-    const float half_z = static_cast<float>(archetype.size_z) * tile_size * 0.5F;
-    return {surface.min_x.value_or(-half_x), surface.max_x.value_or(half_x), surface.min_z.value_or(-half_z),
-            surface.max_z.value_or(half_z)};
-}
 
 std::uint32_t narrow(std::size_t count) {
     if (count > std::numeric_limits<std::uint32_t>::max())
@@ -83,7 +60,7 @@ class walk_table {
             ++row.source.surface_slot;
             if (!surface)
                 continue;
-            const auto extents = extents_of(*archetype, *surface, view_.geometry.tile_size);
+            const auto extents = extents_of(scope_, *archetype, *surface, view_.geometry.tile_size);
             if (!extents.ordered())
                 continue;
             if (!anchored)
@@ -176,7 +153,7 @@ walk_product build_walk_rows(const fp::FpScope& scope, const version& snapshot, 
     return std::move(table).finish();
 }
 
-std::int32_t walk_reach(const fp::FpScope&, const version& snapshot) {
+std::int32_t walk_reach(const fp::FpScope& scope, const version& snapshot) {
     const auto view = product_view_of(snapshot, product_need::catalog);
     const float tile_size = view.geometry.tile_size;
     bool any = false;
@@ -191,7 +168,7 @@ std::int32_t walk_reach(const fp::FpScope&, const version& snapshot) {
         for (const auto& surface : slots) {
             if (!surface)
                 continue;
-            const auto extents = extents_of(archetype, *surface, tile_size);
+            const auto extents = extents_of(scope, archetype, *surface, tile_size);
             const float x = maximum_f32(std::abs(extents.min_x), std::abs(extents.max_x));
             const float z = maximum_f32(std::abs(extents.min_z), std::abs(extents.max_z));
             const float corner = std::sqrt(x * x + z * z);

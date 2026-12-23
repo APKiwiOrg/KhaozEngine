@@ -313,6 +313,7 @@ public sealed unsafe class TileLayoutTests
         CheckVocabulary<khaoz_tiles_outcome_kind>(5, "b1574bb1c0c57190e26f295c99073b22fbf3dd23c6dd3f5158108e3d7ffb878b");
         CheckVocabulary<khaoz_tiles_outcome_parameter>(9, "6033aa164c1f40b5a9b93b0f6449f8f470511efa74b18d88a332672235824950");
         CheckVocabulary<khaoz_tiles_outcome_field>(11, "b2aef639d1e8c4171846f3d0d280f2396abe31206bfb595e07ca751b284797fa");
+        CheckVocabulary<khaoz_tiles_collider_kind>(2, "91b46a86f33b3d21add2512f8bd0aade5d08ba28116773f6339537ab96be712a");
         CheckVocabulary<khaoz_tiles_outcome_presence>(3, "1b2c0b7d10cd3d57ebbf72313996a95c7a9727e13d3aa1854c8078fb8697d116");
         CheckLayout<khaoz_tiles_tile_coord>(12, 4,
             (nameof(khaoz_tiles_tile_coord.x), 0),
@@ -494,6 +495,27 @@ public sealed unsafe class TileLayoutTests
         CheckLayout<khaoz_tiles_box_counts>(8, 4,
             (nameof(khaoz_tiles_box_counts.boxes_written), 0),
             (nameof(khaoz_tiles_box_counts.boxes_required), 4));
+        CheckLayout<khaoz_tiles_authored_row>(72, 8,
+            (nameof(khaoz_tiles_authored_row.object_id), 0),
+            (nameof(khaoz_tiles_authored_row.region), 8),
+            (nameof(khaoz_tiles_authored_row.plane), 16),
+            (nameof(khaoz_tiles_authored_row.object_slot), 20),
+            (nameof(khaoz_tiles_authored_row.part_slot), 24),
+            (nameof(khaoz_tiles_authored_row.centre), 28),
+            (nameof(khaoz_tiles_authored_row.half_extents), 40),
+            (nameof(khaoz_tiles_authored_row.orientation), 52),
+            (nameof(khaoz_tiles_authored_row.kind), 68),
+            (nameof(khaoz_tiles_authored_row.reserved), 69));
+        CheckLayout<khaoz_tiles_authored_buffers>(24, 8,
+            (nameof(khaoz_tiles_authored_buffers.boxes), 0),
+            (nameof(khaoz_tiles_authored_buffers.decks), 8),
+            (nameof(khaoz_tiles_authored_buffers.box_capacity), 16),
+            (nameof(khaoz_tiles_authored_buffers.deck_capacity), 20));
+        CheckLayout<khaoz_tiles_authored_counts>(16, 4,
+            (nameof(khaoz_tiles_authored_counts.boxes_written), 0),
+            (nameof(khaoz_tiles_authored_counts.boxes_required), 4),
+            (nameof(khaoz_tiles_authored_counts.decks_written), 8),
+            (nameof(khaoz_tiles_authored_counts.decks_required), 12));
         CheckLayout<khaoz_tiles_cell_request>(24, 4,
             (nameof(khaoz_tiles_cell_request.byte_size), 0),
             (nameof(khaoz_tiles_cell_request.abi_version), 4),

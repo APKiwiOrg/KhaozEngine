@@ -73,6 +73,7 @@ TILE_LANDED = (
     (19001, 19009),
     (20001, 20008),
     (20100, 20109),
+    (20200, 20209),
     (22001, 22008),
     (22100, 22108),
 )
@@ -111,6 +112,8 @@ TILE_COMPANIONS = {
         "liveBoxes": "TileBoxParityTests.BoxesFollowTheLivePlacementOfEverySlot",
         "limitBoxes": "TileBoxParityTests.SuppliedBoxesFollowTheLiveOnesToTheFloatLimits",
         "heldBoxes": "TileBoxParityTests.HeldBoxesKeepTheirSlotsThroughEdits",
+        "deckOrder": "TilePhysicsRowsParityTests.DeckProjectionUsesStablePlacementOrder",
+        "heldPhysicsRows": "TilePhysicsRowsParityTests.HeldRowsKeepBothPassesThroughEdits",
         "authoredSplit": "TileCellsParityTests.MissingOverlayKeepsAuthoredDiagonal",
         "liveCells": "TileCellsParityTests.EveryShapeTurnAndSettingByteMatchesTheLiveCell",
         "localMesh": "TileMeshParityTests.MeshKeepsOrderedRegionLocalVertices",
@@ -168,6 +171,7 @@ TILE_COMPANIONS = {
         "lattice": "TilesLattice",
         "lowest": "TilesLowest",
         "boxes": "TilesBoxes",
+        "physicsRows": "TilesPhysicsRows",
         "cells": "TilesCells",
         "mesh": "TilesMesh",
         "drawn": "TilesDrawn",
@@ -547,6 +551,9 @@ REQUIRED = {
         "KhaozEngine.Tests.TileWorld.TileCollisionBoxPlacementTests.A_non_cardinal_box_centre_uses_the_correctly_rounded_sine",
         "KhaozEngine.Tests.TileWorld.TileCollisionBoxPlacementTests.A_non_cardinal_box_orientation_uses_the_correctly_rounded_half_angle",
         "KhaozEngine.Tests.TileWorld.TileObjectPlacementTests.Local_to_world_uses_the_correctly_rounded_yaw_basis",
+    },
+    "managed-tileworld-physics": {
+        "KhaozEngine.Tests.TileWorld.Physics.TileAuthoredProjectionTests.AuthoredRowsMatchPinnedPosesAndShapes",
     },
     "managed-render-steep": {
         "KhaozEngine.Tests.Render3D.TileGroundSteepShadingTests.A_band_collapsed_by_portable_cosine_is_refused",

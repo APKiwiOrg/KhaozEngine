@@ -460,6 +460,30 @@ internal static class TileOracleProvenance
         },
     };
 
+    internal static object PhysicsRows => new
+    {
+        sources = SourceInventory.Sources.Where(pin => SourceInventory.PhysicsRowSources.Contains(pin) ||
+            pin.Path.EndsWith("/TileColliderBuilder.Objects.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileColliderBounds.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileCollisionBoxes.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWalkSurface.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileObjectPlacement.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldCatalogs.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileObject.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldDocument.Heights.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Command payload -> the worlds of the walk row steps, each with the collision kind and box list of every archetype, then regions with a plane and a thickness that every world answers",
+            "PlacedObjects -> the slots of one region and plane, OrderBy, ThenBy and ThenBy -> a stable insertion, the constant plane 0 -> the plane of the query",
+            "AddObjects -> its loop over the archetypes that Describes takes, without the footprint and anchor tile boxes, their reads and Span, AddBoxes and TryPlace -> the frozen copy in boxesOracle",
+            "AddWalkSurfaces -> a copy over the surface lists, AnchorPlanar -> locals, PlanarBasis, YawRadians and YawOrientation -> the checked excerpts in TileOracleWitness, HeightAt -> the frozen copy in latticeOracle",
+            "HoldsBox and float.IsFinite -> the frozen copies in boxesOracle, TileWalkSurface -> Surface with a flag for a null slot",
+            "TileCollider and provenance -> the TileColliderKind value, the raw slots, the object id, the pose and the half extents",
+            "ArgumentOutOfRangeException, IndexOutOfRangeException and NullReferenceException -> fields 900 and 901",
+        },
+    };
+
     internal static object Geometry => new
     {
         sources = SourceInventory.ClearanceSources.Select(pin => new { path = pin.Path, blob = pin.Blob }),

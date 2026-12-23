@@ -1792,7 +1792,7 @@ it. Each registry fixes:
 - The product segments that have landed, each with its first and last step.
 
 The gate alone fixes `companions`, in the Python registry, because it is the only consumer that requires
-their results. It holds the 79 managed and 23 native names and needs one passing result for each, and for
+their results. It holds the 81 managed and 24 native names and needs one passing result for each, and for
 the six W0c witness cases.
 
 No validator compares `engineFormat`, `formatCasesSha256`, `oracleApi`, `originalReadback`,
@@ -2139,6 +2139,34 @@ A query that fails emits its outcome fields instead. In the case names a box run
 height over the ground under the anchor. A reversed box has its min at 1 and its max at -1. Turns count quarter turns of
 the object, an offset belongs to its archetype and a box yaw to the box, and each is 0 unless given. Queries are for region
 0 0 and plane 0 unless the name gives others, and `held` marks the world before the edit.
+
+Steps 20200 to 20209 replay the [authored physics rows](src/worlddata/tiles/physics_rows.hpp), the collision boxes and the
+walk decks of one region. The native side calls the kernel. The managed side calls the C export and compares its boxes with
+`TileCollisionBoxes` on the live document. Their payload is operation 3 `read-physics-rows`, the counted worlds and the
+queries. Every world is published before the first query.
+
+| Block | Values |
+| --- | --- |
+| World | A world of steps 19001 to 19009, then the collision kind and the box list of steps 20100 to 20109 for each of its archetypes |
+| Query | Region x, region z, plane, f32 deck thickness |
+
+| Fields | Value |
+| --- | --- |
+| 1, 2 | How many boxes and how many decks follow, the boxes first |
+| 3 | The `TileColliderKind`, 3 for a box and 4 for a deck |
+| 4 to 6 | Region x, region z, plane |
+| 7, 8 | Object slot, then the slot in the box list or the surface list |
+| 9 | Object id |
+| 10 to 15 | Centre x, y, z, then half extents x, y, z |
+| 16 to 19 | Orientation x, y, z, w |
+
+A query that fails emits its outcome fields instead. The case names list objects in slot order and follow the names of
+steps 19001 to 19009 for decks and of steps 20100 to 20109 for boxes. Queries are for region 0 0 unless the name gives
+others.
+
+`TileAuthoredProjectionTests` reads the same commands and frames in the tile physics tests. It builds every world again
+and compares the colliders of `TileColliderBuilder` with the frozen rows, so the WorldData tests need no reference to
+physics. A collider keeps no slot, so that comparison takes the order, the kind, the id, the pose and the half extents.
 
 Steps 22001 to 22008 replay the [clearance mesh checks and samples](src/worlddata/tiles/clearance_geometry.hpp), which
 have no C export. The native side runs the kernel. The managed side runs the shipping `ClearanceMesh` and
@@ -2771,6 +2799,31 @@ sorts the objects first. One [kernel](src/worlddata/tiles/collision_boxes.hpp) s
 
 The box is in legacy world metres and does not follow an origin.
 
+`khaoz_tiles_read_physics_rows` lists what the physics builder makes for the objects of one region and plane, its authored
+collision boxes in one array and its walk decks in another. Both ascend by the Z, X and id of the object, and by its slot
+when all three are equal. The caller picks the order of regions. The builder adds the boxes of every region before the
+first deck, so a caller joins the arrays of several regions one kind at a time.
+
+| Value | Rule for a deck |
+| --- | --- |
+| Centre | The middle of the bounds in double, rounded to float, then turned by the planar basis of the object and added to its anchor in float |
+| Overflowing centre | The same sum in double from the unrounded middle, for each of x and z on its own |
+| Top | The ground height at the anchor plus the surface height, summed in double and rounded to float |
+| Bottom and centre height | That rounded top less the thickness, and less half of it |
+| Half extents | Half of the bounds and half of the thickness. The two along the ground swap when the turn takes x onto z. |
+| Orientation | The identity when the turn is cardinal, otherwise the rotation about Y |
+
+- A box row is a box of `khaoz_tiles_read_placed_boxes` without its bottom, top and turn. A deck has to pass the same
+  final check as a box.
+- A solid or diagonal archetype that lists no box collides by its footprint. Those solids have no row, so a missing
+  collision height goes unnoticed here. A roof has neither boxes nor decks.
+- The bounds of a deck need a min below the max. Walk rows accept equal ones.
+- A thickness that is not finite and positive gives no deck and is no error. `TileColliderOptions` refuses it.
+- Decks read the ground under every object that lists a surface slot before they look at the slots. An object with only
+  null slots can fail, while walk rows read a height for a valid slot alone.
+- All boxes are placed before the first deck, so an outcome can belong to a box of a later object. A null object is an
+  outcome for every plane. An outcome leaves both arrays empty.
+
 `khaoz_tiles_read_walk_rows` lists the walk surfaces of one region and plane. Each row holds what `TileWalkSurfaces` places
 one surface by. The [rows and frames](#walk-rows-and-frames) are those of the internal Walk channel, with the archetype
 keys in a second array of literal UTF-16LE bytes. Each key is in it once. A short array reports both required counts and
@@ -3283,7 +3336,8 @@ The staged Jolt canary must pass. The Linux Vulkan candidate
 gate runs cases marked `VulkanFixture=Required` with its dedicated loader fixture. The Linux Vulkan
 candidate step and the macOS `Test: native Metal renderer programs` step require a passing real-bundle
 renderer warm-up. The build job requires the WorldData test project
-when the fixture build includes `worlddata`. Each listed project must produce a passing, nonempty result
+when the fixture build includes `worlddata`. The physics job requires the TileWorld physics test project and its suite.
+Each listed project must produce a passing, nonempty result
 with no skips. Suites with required witnesses check their names in the TRX so a passing unrelated
 case cannot hide an omitted witness.
 

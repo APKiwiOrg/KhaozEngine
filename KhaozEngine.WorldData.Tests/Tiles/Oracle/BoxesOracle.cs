@@ -30,7 +30,7 @@ internal static class BoxesOracle
 
     private readonly record struct Source(Key Region, int Plane, int ObjectSlot, int BoxSlot, int Id);
 
-    private readonly record struct PlacedBox(Vector3 Centre, Vector3 HalfExtents, float Bottom, float Top, Quaternion Orientation, float YawDegrees);
+    internal readonly record struct PlacedBox(Vector3 Centre, Vector3 HalfExtents, float Bottom, float Top, Quaternion Orientation, float YawDegrees);
 
     internal static TileCommand[] Cases()
     {
@@ -166,11 +166,16 @@ internal static class BoxesOracle
         for (int i = 0; i < scenes.Length; i++)
         {
             PlacementOracle.Scene placed = ReadScene(input, ref at);
-            var shapes = new Shape[placed.Archetypes.Length];
-            for (int shape = 0; shape < shapes.Length; shape++) shapes[shape] = new(Next(input, ref at), ReadList(input, ref at));
-            scenes[i] = new(placed, shapes);
+            scenes[i] = new(placed, ReadShapes(input, ref at, placed.Archetypes.Length));
         }
         return scenes;
+    }
+
+    internal static Shape[] ReadShapes(in TileCommand input, ref int at, int archetypes)
+    {
+        var shapes = new Shape[archetypes];
+        for (int shape = 0; shape < shapes.Length; shape++) shapes[shape] = new(Next(input, ref at), ReadList(input, ref at));
+        return shapes;
     }
 
     private static Box[]? ReadList(in TileCommand input, ref int at)
@@ -230,7 +235,7 @@ internal static class BoxesOracle
         archetype = default;
         o = default;
         box = default;
-        int region = IndexOf(scene, query.Region);
+        int region = IndexOf(scene.Placed, query.Region);
         if (region < 0) return false;
         o = scene.Placed.Objects[region][query.ObjectSlot];
         int found = Resolve(scene.Placed.Archetypes, o.Key);
@@ -245,7 +250,7 @@ internal static class BoxesOracle
     {
         var rows = new List<TileRow>();
         uint count = 0;
-        int index = IndexOf(scene, region);
+        int index = IndexOf(scene.Placed, region);
         Placed[] objects = index < 0 ? new Placed[0] : scene.Placed.Objects[index];
         for (int slot = 0; slot < objects.Length; slot++)
         {
@@ -268,17 +273,17 @@ internal static class BoxesOracle
         return table;
     }
 
-    private static int IndexOf(Scene scene, Key region)
+    internal static int IndexOf(PlacementOracle.Scene placed, Key region)
     {
-        for (int i = 0; i < scene.Placed.Objects.Length; i++)
-            if (Same(scene.Placed.World.Heights.Regions[i].Coord, region)) return i;
+        for (int i = 0; i < placed.Objects.Length; i++)
+            if (Same(placed.World.Heights.Regions[i].Coord, region)) return i;
         return -1;
     }
 
-    private static bool Describes(Archetype archetype, Shape shape) =>
+    internal static bool Describes(Archetype archetype, Shape shape) =>
         !archetype.Roof && shape.Boxes is { Length: > 0 } && shape.Kind is Solid or Diagonal;
 
-    private static bool TryPlace(World document, Archetype archetype, Placed o, Box box, out PlacedBox placed)
+    internal static bool TryPlace(World document, Archetype archetype, Placed o, Box box, out PlacedBox placed)
     {
         placed = default;
         if (!box.Filled) return false;
@@ -329,7 +334,7 @@ internal static class BoxesOracle
         return true;
     }
 
-    private static bool HoldsBox(Vector3 centre, Vector3 halfExtents, float bottom, float top, Quaternion orientation)
+    internal static bool HoldsBox(Vector3 centre, Vector3 halfExtents, float bottom, float top, Quaternion orientation)
     {
         if (!(Finite(centre) && Positive(halfExtents.X) && Positive(halfExtents.Y) && Positive(halfExtents.Z)
               && IsFinite(bottom) && IsFinite(top) && bottom < top
@@ -354,7 +359,7 @@ internal static class BoxesOracle
 
     private static bool Positive(float value) => value > 0f && IsFinite(value);
 
-    private static bool IsFinite(float value) => (Bits(value) & 0x7FFFFFFFu) < 0x7F800000u;
+    internal static bool IsFinite(float value) => (Bits(value) & 0x7FFFFFFFu) < 0x7F800000u;
 
     private static float Down(float x)
     {
@@ -397,10 +402,10 @@ internal static class BoxesOracle
 
     private static uint[] Gap() => [0];
 
-    private static uint[] Filling(float minX, float maxX, float minY, float maxY, float minZ, float maxZ, float yaw = 0f) =>
+    internal static uint[] Filling(float minX, float maxX, float minY, float maxY, float minZ, float maxZ, float yaw = 0f) =>
         [1, Bits(minX), Bits(maxX), Bits(minY), Bits(maxY), Bits(minZ), Bits(maxZ), Bits(yaw)];
 
-    private static uint[] Shaped(int kind, params uint[][] slots) => Join([Word(kind)], MapOracle.Counted(slots));
+    internal static uint[] Shaped(int kind, params uint[][] slots) => Join([Word(kind)], MapOracle.Counted(slots));
 
     private static uint[] Ask(int rx, int rz, int plane) => [RegionQuery, Word(rx), Word(rz), Word(plane)];
 

@@ -38,6 +38,7 @@ internal static class TileOracleRunner
         TileOpcode.Pathfinder => PathOracle.Evaluate(input),
         TileOpcode.Placement => PlacementOracle.Evaluate(input),
         TileOpcode.Walk => WalkRowsOracle.Evaluate(input),
+        TileOpcode.Boxes when input.Step >= PhysicsRowsOracle.First => PhysicsRowsOracle.Evaluate(input),
         TileOpcode.Boxes when input.Step >= BoxesOracle.First => BoxesOracle.Evaluate(input),
         TileOpcode.Boxes => LowestOracle.Evaluate(input),
         TileOpcode.Clearance when input.Step >= SolidOracle.First => SolidOracle.Evaluate(input),
@@ -97,6 +98,7 @@ internal static class TileOracleRunner
         .. WalkRowsOracle.Cases(),
         .. LowestOracle.Cases(),
         .. BoxesOracle.Cases(),
+        .. PhysicsRowsOracle.Cases(),
         .. GeometryOracle.Cases(),
         .. SolidOracle.Cases(),
     ];

@@ -951,6 +951,8 @@
         "KhaozEngine.Tests.WorldData.TilePathBridgeTests.WarmScratchStopsAllocatingTheSearchArrays",
         "KhaozEngine.Tests.WorldData.TilePathWireParityTests.ReusedWorkspaceRejectsTheOldPath",
         "KhaozEngine.Tests.WorldData.TilePathWireParityTests.ShortSharedOrDamagedStorageLeavesTheEarlierPathReadable",
+        "KhaozEngine.Tests.WorldData.TilePhysicsRowsParityTests.DeckProjectionUsesStablePlacementOrder",
+        "KhaozEngine.Tests.WorldData.TilePhysicsRowsParityTests.HeldRowsKeepBothPassesThroughEdits",
         "KhaozEngine.Tests.WorldData.TilePlacementParityTests.AttachedPlacementsFollowTheirSlotThroughCatalogEdits",
         "KhaozEngine.Tests.WorldData.TilePlacementParityTests.MatrixKeepsUnsnappedPortableYaw",
         "KhaozEngine.Tests.WorldData.TilePlacementParityTests.SuppliedPlacementsFollowTheLiveOnesAtEveryTurnAndOffset",

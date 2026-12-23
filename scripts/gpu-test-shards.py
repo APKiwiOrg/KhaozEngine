@@ -130,6 +130,10 @@ NATIVE_RESOURCE_UPLOAD = [("~", "KhaozEngine.Tests.MapDoc.NativeResourceUploadGp
                           ("~", "KhaozEngine.Tests.MapDoc.NativeMapSnapshotGpuTests."),
                           ("=", "KhaozEngine.Tests.MapDoc.NativeMapAllocationTests.WarmGpuQueueUpdateDraw_AllocateZero")]
 
+LINUX_VULKAN = "vulkan-native"
+WINDOWS_VULKAN = "windows-vulkan-native"
+
+# Both tables are keyed by leg, because the two Vulkan legs share a backend and need different plans.
 RENDER_SLICES = {
     "metal-native": [
         ("render-1", [("=", ORTHO_N), ("=", ORTHO_Q), ("=", PERSPECTIVE_PU), ("=", STOP)]
@@ -164,6 +168,7 @@ RENDER_SLICES = {
         ("render-12", []),
     ],
 }
+RENDER_SLICES["windows-vulkan-native"] = RENDER_SLICES["vulkan-native"]
 
 REST = "rest"
 RENDER_PROJECT = f"{RENDER_ASSEMBLY}/{RENDER_ASSEMBLY}.csproj"
@@ -182,6 +187,7 @@ PROJECT_SLICES = {
             "KhaozEngine.MapEditor.Tests", "KhaozEngine.Game.Tests", "KhaozEngine.Movement.Tests"))),
     ],
 }
+PROJECT_SLICES["windows-vulkan-native"] = PROJECT_SLICES["vulkan-native"]
 NEGATE = {"=": "!=", "~": "!~"}
 
 
@@ -190,10 +196,10 @@ def fail(message):
     sys.exit(1)
 
 
-def render_slices(backend):
-    if backend not in RENDER_SLICES:
-        fail(f"'{backend}' has no shard plan. Known backends: {', '.join(RENDER_SLICES)}")
-    return RENDER_SLICES[backend]
+def render_slices(leg):
+    if leg not in RENDER_SLICES:
+        fail(f"'{leg}' has no shard plan. Known legs: {', '.join(RENDER_SLICES)}")
+    return RENDER_SLICES[leg]
 
 
 def shards(backend):
@@ -245,7 +251,7 @@ def cmd_build_solution(args):
     selected = {RENDER_PROJECT} if shard.startswith("render-") else {
         path for path in tests if path != RENDER_PROJECT and project_shard(backend, path) == shard
     }
-    if shard == REST and backend in ("direct3d11-native", "vulkan-native"):
+    if shard == REST and backend != "metal-native":
         selected.add(RENDER_PROJECT)
     solution = ET.parse(source)
     source_dir, destination_dir = Path(source).resolve().parent, Path(destination).resolve().parent
@@ -289,6 +295,13 @@ def slice_filter(backend, name):
     # This separately approved unit never belongs to a default partition, even without Category filtering.
     parts.append(rule_text("!=", COVERAGE_COST_METHOD))
     return "&".join(parts)
+
+
+def test_shard(leg, assembly, method):
+    """The shard of this leg that runs one test method."""
+    if assembly != RENDER_ASSEMBLY:
+        return project_shard(leg, f"{assembly}/{assembly}.csproj")
+    return next(name for name, _ in render_slices(leg) if parse_filter(slice_filter(leg, name))(method))
 
 
 def rule_matches(op, value, name):
@@ -359,11 +372,16 @@ FULL_FILTER = "Category!=LiveSocket&Category!=Diagnostic"
 GOLDEN_FILTER = "(FullyQualifiedName~Golden|FullyQualifiedName~FoliageGpuTests|FullyQualifiedName=KhaozEngine.Tests.Gpu.BloomGpuTests.Bloom_reads_the_current_frame_before_mip_filtered_downscale)&Category!=Diagnostic"
 
 
+def runs_on(leg, event):
+    """Whether this leg runs at all on this trigger. A `weekly` leg waits for the schedule or a dispatch."""
+    return leg["fullSuite"] != "weekly" or event in SCHEDULED_EVENTS
+
+
 def full_suite_trigger(leg, event):
     """Whether this leg defaults to the full test filter on this trigger."""
     if leg["fullSuite"] == "landing":
         return event in (*SHARD_EVENTS, "push")
-    return leg["fullSuite"] == "scheduled" and event in SCHEDULED_EVENTS
+    return leg["fullSuite"] in ("scheduled", "weekly") and event in SCHEDULED_EVENTS
 
 
 def cmd_expand(_args):
@@ -393,8 +411,16 @@ def cmd_expand(_args):
         metal_selection != "control" or os.environ.get("WANT") == "metal-native")
     entries, summaries, sync = [], [], []
     native_renderers = []
+    rids = []
     for leg in legs:
-        vulkan = leg["backend"] == "vulkan-native"
+        leg = dict(leg, leg=leg.get("leg", leg["backend"]))
+        # Its goldens come from the Linux leg, so a bake leaves the Windows one out.
+        if not runs_on(leg, event) or bake and leg["leg"] == WINDOWS_VULKAN:
+            continue
+        if renderer != "native" and leg.get("rid") and leg["rid"] not in rids:
+            rids.append(leg["rid"])
+        vulkan = leg["leg"] == LINUX_VULKAN
+        windows_vulkan = leg["leg"] == WINDOWS_VULKAN
         metal = leg["backend"] == "metal-native" and leg.get("runner") == "macos-26"
         full = full_suite_trigger(leg, event)
         leg = dict(leg, full=full, testFilter=render_filter or (FULL_FILTER if full else GOLDEN_FILTER))
@@ -404,26 +430,26 @@ def cmd_expand(_args):
                                          primary="", nativeContracts=False))
         if renderer == "native":
             continue
-        mode = selection if vulkan else metal_selection if metal else ""
+        mode = "candidate" if windows_vulkan else selection if vulkan else metal_selection if metal else ""
         providers = ["control", "candidate"] if mode == "both" else [mode]
         window_contracts = metal and full and not bake and not render_filter
         for provider in providers:
-            evidence = vulkan and compare
+            evidence = windows_vulkan or vulkan and compare
             metal_evidence = metal and metal_compare
             metal_candidate = metal_evidence and provider == "candidate"
             row = dict(leg, provider=provider, vulkanEvidence=evidence, metalEvidence=metal_evidence,
-                       providerSuffix=f"-{provider}" if evidence or metal_evidence else "")
+                       providerSuffix=f"-{provider}" if not windows_vulkan and (evidence or metal_evidence) else "")
             if vulkan and event in SCHEDULED_EVENTS and not bake:
                 sync.append(row)
-            sharded = (leg["backend"] in RENDER_SLICES and full
+            sharded = (leg["leg"] in RENDER_SLICES and full
                        and event in SHARD_EVENTS and not bake and not render_filter)
             if not sharded:
                 entries.append(window_contract_filter(dict(row, shard="", primary="1", nativeContracts=False,
                                                            metalWindowContracts=window_contracts)))
                 continue
-            summaries.append({key: row[key] for key in ("os", "backend", "providerSuffix")} |
+            summaries.append({key: row[key] for key in ("leg", "os", "backend", "providerSuffix")} |
                              {"metalCandidate": metal_candidate})
-            for shard in shards(leg["backend"]):
+            for shard in shards(leg["leg"]):
                 if metal_candidate and shard.startswith("projects-"):
                     continue
                 entries.append(window_contract_filter(dict(
@@ -433,17 +459,27 @@ def cmd_expand(_args):
     if renderer != "managed" and not native_renderers:
         fail("Select the Vulkan or Metal leg to run native renderer tests")
     entries.extend(native_renderers)
+    if not entries:
+        fail(f"no selected leg runs on {'a golden bake' if bake else event}")
+    systems = set()
+    for entry in entries:
+        entry["osPrimary"] = "1" if entry["primary"] and entry["os"] not in systems else ""
+        if entry["primary"]:
+            systems.add(entry["os"])
     print(f"matrix={json.dumps({'include': entries}, separators=(',', ':'))}")
     print(f"sharded={json.dumps(summaries, separators=(',', ':'))}")
     print(f"sync={json.dumps(sync, separators=(',', ':'))}")
-    candidate = any(entry["provider"] == "candidate" and entry["vulkanEvidence"] for entry in entries)
+    print(f"physics-rids={json.dumps(rids, separators=(',', ':'))}")
+    candidate = any(entry["provider"] == "candidate" and entry["leg"] == LINUX_VULKAN for entry in entries)
     print(f"candidate={'true' if candidate else 'false'}")
+    windows_candidate = any(entry["leg"] == WINDOWS_VULKAN for entry in entries)
+    print(f"windows_candidate={'true' if windows_candidate else 'false'}")
     metal_candidate = any(entry["provider"] == "candidate" and entry["metalEvidence"] for entry in entries)
     print(f"metal_candidate={'true' if metal_candidate else 'false'}")
     metal_window_contracts = any(entry.get("metalWindowContracts") for entry in entries)
     print(f"metal_window_contracts={'true' if metal_window_contracts else 'false'}")
     for entry in entries:
-        label = entry["backend"] + (f" / {entry['shard']}" if entry["shard"] else "")
+        label = entry["leg"] + (f" / {entry['shard']}" if entry["shard"] else "")
         print(f"  job: {entry['os']} / {label}", file=sys.stderr)
 
 

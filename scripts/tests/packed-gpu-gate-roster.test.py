@@ -148,7 +148,7 @@ class RosterTests(unittest.TestCase):
     def test_a_matrix_script_that_plans_fewer_jobs_is_reported(self):
         window = "desktop-packed / gpu-packed-window (win-x64, windows-2025, win32-lavapipe win32-swiftshader)"
         for script, old, new, expected in (
-            ("gpu-test-shards.py", 'for shard in shards(leg["backend"]):', 'for shard in shards(leg["backend"])[:-1]:',
+            ("gpu-test-shards.py", 'for shard in shards(leg["leg"]):', 'for shard in shards(leg["leg"])[:-1]:',
              {(f"all/{api}/{provider}/{shard}", "job", f"{leg} / {shard}") for api, provider, leg in (
                  ("vulkan", "control", "ubuntu-latest / vulkan-native-control"),
                  ("vulkan", "candidate", "ubuntu-latest / vulkan-native-candidate"),

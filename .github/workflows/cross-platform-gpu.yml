@@ -222,7 +222,7 @@ on:
         description: 'Pick a backend, "all" for the full matrix, or a dedicated GPU qualification route.'
         type: choice
         default: all
-        options: [all, metal-native, direct3d11-native, vulkan-native, vulkan-window-system-probe, metal-window-system-probe, vulkan-headless-linux-arm64, vulkan-headless-windows, metal-packed-macos-15, desktop-packed]
+        options: [all, metal-native, direct3d11-native, vulkan-native, windows-vulkan-native, vulkan-window-system-probe, metal-window-system-probe, vulkan-headless-linux-arm64, vulkan-headless-windows, metal-packed-macos-15, desktop-packed]
       productCiRunId:
         description: 'Successful Product CI dispatch run ID for the dedicated headless Vulkan and desktop packed routes.'
         type: string
@@ -242,7 +242,7 @@ on:
         default: managed
         options: [managed, native, both]
       vulkanImplementation:
-        description: 'Vulkan implementation for the vulkan-native leg. Candidate and both compare against checked-in goldens.'
+        description: 'Vulkan implementation for the Linux vulkan-native leg. Candidate and both compare against checked-in goldens. windows-vulkan-native always runs the candidate.'
         type: choice
         default: control
         options: [control, candidate, both]
@@ -409,9 +409,10 @@ jobs:
       gpu_disk_cache: ${{ env.GPU_DISK_CACHE }}
       physics_rids: ${{ steps.pick.outputs.physics-rids }}
       vulkan_candidate: ${{ steps.pick.outputs.candidate }}
+      windows_vulkan_candidate: ${{ steps.pick.outputs.windows_candidate }}
       metal_candidate: ${{ steps.pick.outputs.metal_candidate }}
       metal_window_contracts: ${{ steps.pick.outputs.metal_window_contracts }}
-      # The legs whose full suite this run shards, as [{os, backend}], read by the per-backend `full suite`
+      # The legs whose full suite this run shards, as [{leg, os, backend}], read by the per-backend `full suite`
       # job. `[]` on every run that shards nothing (push, pull_request, bake, renderTestFilter).
       sharded: ${{ steps.pick.outputs.sharded }}
     steps:
@@ -502,23 +503,23 @@ jobs:
           # first element, so a pin would add a name that has to match a runner image and buy nothing.
           # KE_METAL_DEVICE stays unset.
           all='[
-            {"os":"macos-26",      "backend":"metal-native",      "runner":"macos-26",                      "fullSuite":"landing",   "d3d11Adapter":"",     "vulkanDevice":"",         "vulkanValidation":""},
-            {"os":"windows-latest","backend":"direct3d11-native", "runner":"windows-latest",                "fullSuite":"scheduled", "d3d11Adapter":"warp", "vulkanDevice":"",         "vulkanValidation":""},
-            {"os":"ubuntu-latest", "backend":"vulkan-native",     "runner":"ubuntu-24.04",                 "fullSuite":"scheduled", "d3d11Adapter":"",     "vulkanDevice":"llvmpipe", "vulkanValidation":"strict"}
+            {"leg":"metal-native",         "os":"macos-26",      "backend":"metal-native",      "runner":"macos-26",       "rid":"osx-arm64", "fullSuite":"landing",   "d3d11Adapter":"",     "vulkanDevice":"",         "vulkanValidation":""},
+            {"leg":"direct3d11-native",    "os":"windows-latest","backend":"direct3d11-native", "runner":"windows-latest", "rid":"win-x64",   "fullSuite":"scheduled", "d3d11Adapter":"warp", "vulkanDevice":"",         "vulkanValidation":""},
+            {"leg":"vulkan-native",        "os":"ubuntu-latest", "backend":"vulkan-native",     "runner":"ubuntu-24.04",   "rid":"linux-x64", "fullSuite":"scheduled", "d3d11Adapter":"",     "vulkanDevice":"llvmpipe", "vulkanValidation":"strict"},
+            {"leg":"windows-vulkan-native","os":"windows-latest","backend":"vulkan-native",     "runner":"windows-latest", "rid":"win-x64",   "fullSuite":"weekly",    "d3d11Adapter":"",     "vulkanDevice":"llvmpipe", "vulkanValidation":""}
           ]'
 
           if [ "$WANT" = all ]; then
             picked=$(jq -c '.' <<<"$all")
           else
-            picked=$(jq -c --arg b "$WANT" '[.[] | select(.backend == $b)]' <<<"$all")
+            picked=$(jq -c --arg b "$WANT" '[.[] | select(.leg == $b)]' <<<"$all")
             # An empty selection would silently pass the whole workflow with nothing tested, which reads as
             # green. Fail loudly instead: the only way here is a typo in the choice list above.
             [ "$(jq 'length' <<<"$picked")" -gt 0 ] || { echo "::error::no leg matches '$WANT'"; exit 1; }
           fi
 
-          echo "selected legs: $(jq -r '[.[].backend] | join(", ")' <<<"$picked")"
+          echo "selected legs: $(jq -r '[.[].leg] | join(", ")' <<<"$picked")"
           python3 scripts/gpu-test-shards.py expand <<<"$picked" >> "$GITHUB_OUTPUT"
-          echo "physics-rids=$(jq -c --arg renderer "$RENDERER" 'if $renderer == "native" then [] else [.[].backend | { "metal-native": "osx-arm64", "direct3d11-native": "win-x64", "vulkan-native": "linux-x64" }[.]] end' <<<"$picked")" >> "$GITHUB_OUTPUT"
 
   vulkan-stage:
     name: 'Build: Linux x64 native stage'
@@ -636,12 +637,14 @@ jobs:
         id: stage
         env:
           GH_TOKEN: ${{ github.token }}
+          VULKAN_CANDIDATE: ${{ needs.legs.outputs.windows_vulkan_candidate }}
         shell: bash
         run: |
           if libdir=$(python3 -B scripts/resolve-native-stage.py --host --rid win-x64 --world-data); then
             echo "available=true" >> "$GITHUB_OUTPUT"
           else
             status=$?
+            if [[ "$VULKAN_CANDIDATE" == true ]]; then exit "$status"; fi
             case "$status" in 22|26) exit 0 ;; *) exit "$status" ;; esac
           fi
           echo "stage=${libdir%/lib/win-x64}" >> "$GITHUB_OUTPUT"
@@ -759,9 +762,9 @@ jobs:
     env:
       PHYSICS_STAGE_REQUIRED: ${{ !matrix.nativeRenderer && (matrix.shard != 'projects-1' || matrix.backend == 'vulkan-native') }}
       PHYSICS_STAGE_AVAILABLE: >-
-        ${{ matrix.backend == 'metal-native' && needs.macos-physics-stage.outputs.available == 'true' ||
-            matrix.backend == 'direct3d11-native' && needs.windows-physics-stage.outputs.available == 'true' ||
-            matrix.backend == 'vulkan-native' && needs.vulkan-stage.outputs.available == 'true' }}
+        ${{ matrix.rid == 'osx-arm64' && needs.macos-physics-stage.outputs.available == 'true' ||
+            matrix.rid == 'win-x64' && needs.windows-physics-stage.outputs.available == 'true' ||
+            matrix.rid == 'linux-x64' && needs.vulkan-stage.outputs.available == 'true' }}
       # Appended to every per-run artifact name, so the shards of one leg cannot collide. Empty on an
       # unsharded run, which keeps every artifact name that run had before #1438.
       SHARD_SUFFIX: ${{ matrix.shard != '' && format('-{0}', matrix.shard) || '' }}
@@ -893,7 +896,7 @@ jobs:
       # came from a run in that mode. The watchdog is TestSupport's ThreadPoolStarvationWatchdog. It logs each
       # episode of pool queue latency past two seconds. Heap dumps require the separate KE_POOL_WATCH_DUMP=1
       # opt-in and stay off here: the runtime suspends the host while dumping, which can itself time out tests.
-      POOL_WATCH_ARMED: ${{ (matrix.backend == 'direct3d11-native' && matrix.full && !(github.event_name == 'workflow_dispatch' && inputs.renderTestFilter)) && '1' || '' }}
+      POOL_WATCH_ARMED: ${{ (matrix.os == 'windows-latest' && matrix.full && !(github.event_name == 'workflow_dispatch' && inputs.renderTestFilter)) && '1' || '' }}
     steps:
       # THE TIER-EDIT GUARD (https://github.com/APKiwiOrg/KhaozEngine/issues/614), and the only step in this job
       # that asserts something about THIS FILE rather than about the engine. It runs before the checkout because
@@ -977,10 +980,10 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      # Only the primary shard saves the slangc download because all shards share its cache key.
+      # Only one primary shard per OS saves the slangc download because every job on that OS shares its cache key.
       - uses: ./.github/actions/slangc-cache
         with:
-          save: ${{ matrix.primary == '1' }}
+          save: ${{ matrix.osPrimary == '1' }}
       - uses: ./.github/actions/shader-stage-cache
 
       # local-feed is git-ignored (dev inner-loop); create it so the nuget.config 'local' source resolves.
@@ -1021,7 +1024,7 @@ jobs:
         id: build-inputs
         shell: bash
         env:
-          LEG: ${{ matrix.backend }}
+          LEG: ${{ matrix.leg }}
           SHARD: ${{ matrix.shard }}
           NATIVE_RENDERER: ${{ matrix.nativeRenderer }}
         run: |
@@ -1044,7 +1047,7 @@ jobs:
       # Only main saves. PR runs restore main's entry, because a 1.2 GB copy per PR ref pushed the repository
       # past its Actions cache limit and evicted other jobs' caches.
       - name: Save the NuGet package cache
-        if: runner.os == 'Windows' && matrix.primary == '1' && steps.nuget-cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
+        if: runner.os == 'Windows' && matrix.osPrimary == '1' && steps.nuget-cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -1058,7 +1061,7 @@ jobs:
           !(matrix.metalEvidence && matrix.provider == 'candidate') &&
           (env.PHYSICS_STAGE_AVAILABLE == 'true' || (matrix.backend == 'vulkan-native' && matrix.provider == 'candidate'))
         with:
-          name: ${{ matrix.backend == 'metal-native' && 'macos-physics-stage-osx-arm64' || matrix.backend == 'direct3d11-native' && 'windows-physics-stage-win-x64' || 'vulkan-physics-stage-linux-x64' }}
+          name: ${{ matrix.rid == 'osx-arm64' && 'macos-physics-stage-osx-arm64' || matrix.rid == 'win-x64' && 'windows-physics-stage-win-x64' || 'vulkan-physics-stage-linux-x64' }}
           path: ${{ runner.temp }}/suite-physics-stage
       - name: Fetch the verified Metal candidate library
         if: matrix.metalEvidence && matrix.provider == 'candidate'
@@ -1089,7 +1092,7 @@ jobs:
         if: inputs.pr-stage-source != ''
         with:
           source: ${{ inputs.pr-stage-source }}
-          rid: ${{ matrix.backend == 'metal-native' && 'osx-arm64' || matrix.backend == 'direct3d11-native' && 'win-x64' || 'linux-x64' }}
+          rid: ${{ matrix.rid }}
           attest: 'true'
           world-data: 'true'
 
@@ -1112,8 +1115,12 @@ jobs:
         shell: bash
         run: sh scripts/test-native-physics-stage.sh
 
+      - name: Prepare the Windows Vulkan provider
+        if: matrix.vulkanEvidence && runner.os == 'Windows'
+        shell: pwsh
+        run: scripts/setup-windows-vulkan-leg.ps1 "$env:RUNNER_TEMP/windows-vulkan"
       - name: Prepare Vulkan provider evidence
-        if: matrix.vulkanEvidence
+        if: matrix.vulkanEvidence && runner.os == 'Linux'
         uses: ./.github/actions/vulkan-suite-setup
         with:
           provider: ${{ matrix.provider }}
@@ -1307,7 +1314,7 @@ jobs:
         # nothing failing anywhere: the TreatNoTestsAsError guard below catches a filter that matches nothing,
         # not a matrix-key rename. `primary` keeps it to one run per leg when the full suite is sharded
         # (#1438): the `rest` shard runs it, and an unsharded run is always primary.
-        if: matrix.backend == 'direct3d11-native' && matrix.primary == '1'
+        if: runner.os == 'Windows' && matrix.osPrimary == '1'
         run: |
           filter='FullyQualifiedName~D3D11FxcValidationTests|FullyQualifiedName~D3D11VorticeStructLayoutTests'
           if [[ "$KE_DUMP_FOLIAGE_DXBC" == 1 && "$KE_DUMP_VISIBILITY_DXBC" != 1 ]]; then
@@ -1319,7 +1326,7 @@ jobs:
         shell: bash
 
       - name: Upload bundled foliage DXBC capture
-        if: always() && matrix.backend == 'direct3d11-native' && matrix.primary == '1' && github.event_name == 'workflow_dispatch' && inputs.renderTestFilter == 'FullyQualifiedName~DumpFoliageOpaqueDisassembly'
+        if: always() && runner.os == 'Windows' && matrix.osPrimary == '1' && github.event_name == 'workflow_dispatch' && inputs.renderTestFilter == 'FullyQualifiedName~DumpFoliageOpaqueDisassembly'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: foliage-dxbc-direct3d11-native
@@ -1341,6 +1348,7 @@ jobs:
           # is the solution without Render.Tests or the named projects on the `projects-N` shards. Each of those
           # runs only its named projects, and `render-N` is one Render.Tests slice from scripts/gpu-test-shards.py.
           KE_TEST_SHARD: ${{ matrix.shard }}
+          KE_TEST_LEG: ${{ matrix.leg }}
           KE_GPU_TESTS: '1'
           KE_GRAPHICS_BACKEND: ${{ matrix.backend }}
           # The Windows leg pins the adapter (decision G2, matrix comment above). Empty on macOS and Linux,
@@ -1604,7 +1612,7 @@ jobs:
             # The root keeps exactly one solution. Rebase project paths into the generated solution's directory.
             local shard=$1 destination=$2
             shift 2
-            python3 scripts/gpu-test-shards.py solution "$KE_GRAPHICS_BACKEND" "$shard" \
+            python3 scripts/gpu-test-shards.py solution "$KE_TEST_LEG" "$shard" \
               KhaozEngine.slnx "$destination" "$@"
           }
           status=0
@@ -1618,8 +1626,8 @@ jobs:
             render=KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj
             dotnet test "$render" -c Release --no-build --filter 'NativeRendererGpu!=Required' --list-tests > TestResults/render-tests.list 2>&1 \
               || { tail -n 40 TestResults/render-tests.list; echo "::error::listing Render.Tests failed"; exit 1; }
-            python3 scripts/gpu-test-shards.py check-render "$KE_GRAPHICS_BACKEND" TestResults/render-tests.list
-            slice=$(python3 scripts/gpu-test-shards.py filter "$KE_GRAPHICS_BACKEND" "$KE_TEST_SHARD")
+            python3 scripts/gpu-test-shards.py check-render "$KE_TEST_LEG" TestResults/render-tests.list
+            slice=$(python3 scripts/gpu-test-shards.py filter "$KE_TEST_LEG" "$KE_TEST_SHARD")
             suite_filter="($KE_TEST_FILTER)&($slice)"
             echo "shard $KE_TEST_SHARD filter: $suite_filter"
             run_suite "$render" || status=$?
@@ -1722,19 +1730,22 @@ jobs:
         if: always() && matrix.vulkanEvidence && !matrix.nativeRenderer && steps.suite.conclusion != 'skipped'
         shell: bash
         env:
+          LEG: ${{ matrix.leg }}
           PROVIDER: ${{ matrix.provider }}
           SCOPE: ${{ matrix.shard || 'focused' }}
+          VALIDATION: ${{ matrix.vulkanValidation || 'off' }}
         run: |
           library=()
           if [ "$PROVIDER" = candidate ]; then library=(--library "$VULKAN_SUITE_NATIVE"); fi
+          if [ -n "${VULKAN_SUITE_PROFILE:-}" ]; then library+=(--profile "$VULKAN_SUITE_PROFILE"); fi
           python3 scripts/vulkan-suite-evidence.py check "$PROVIDER" TestResults/vulkan-observations TestResults \
-            TestResults/vulkan-suite.json --validation strict --scope "$SCOPE" \
+            TestResults/vulkan-suite.json --validation "$VALIDATION" --leg "$LEG" --scope "$SCOPE" \
             --discovery TestResults/vulkan-discovery.jsonl "${library[@]}"
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always() && matrix.vulkanEvidence && !matrix.nativeRenderer
         with:
-          name: vulkan-suite-strict${{ matrix.providerSuffix }}${{ env.SHARD_SUFFIX }}
+          name: vulkan-suite-${{ matrix.vulkanValidation || matrix.leg }}${{ matrix.providerSuffix }}${{ env.SHARD_SUFFIX }}
           path: |
             TestResults/vulkan-suite.json
             TestResults/vulkan-discovery.jsonl
@@ -1905,7 +1916,7 @@ jobs:
         if: always() && github.event_name == 'workflow_dispatch' && inputs.renderTestFilter != ''
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: filtered-render-measurements-${{ matrix.backend }}${{ matrix.providerSuffix }}
+          name: filtered-render-measurements-${{ matrix.leg }}${{ matrix.providerSuffix }}
           path: TestResults/suite-output.log
           if-no-files-found: ignore
 
@@ -1923,7 +1934,7 @@ jobs:
         if: always() && env.VULKAN_VALIDATION_ARMED != ''
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: vulkan-validation-strict-${{ matrix.backend }}${{ matrix.providerSuffix }}${{ env.SHARD_SUFFIX }}
+          name: vulkan-validation-strict-${{ matrix.leg }}${{ matrix.providerSuffix }}${{ env.SHARD_SUFFIX }}
           path: TestResults/suite-output.log
           if-no-files-found: ignore
 
@@ -1995,7 +2006,7 @@ jobs:
         if: always() && env.POOL_WATCH_ARMED != ''
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: pool-watch-${{ matrix.backend }}${{ matrix.providerSuffix }}${{ env.SHARD_SUFFIX }}
+          name: pool-watch-${{ matrix.leg }}${{ matrix.providerSuffix }}${{ env.SHARD_SUFFIX }}
           path: |
             TestResults/pool-watch/
             ${{ matrix.shard == '' && 'TestResults/*.trx' || '' }}
@@ -2008,7 +2019,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: crash-sequence-${{ matrix.backend }}${{ matrix.providerSuffix }}${{ env.SHARD_SUFFIX }}
+          name: crash-sequence-${{ matrix.leg }}${{ matrix.providerSuffix }}${{ env.SHARD_SUFFIX }}
           path: TestResults/**/Sequence_*.xml
           if-no-files-found: ignore
 
@@ -2028,7 +2039,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: golden-evidence-${{ matrix.backend }}${{ matrix.providerSuffix }}${{ env.SHARD_SUFFIX }}
+          name: golden-evidence-${{ matrix.leg }}${{ matrix.providerSuffix }}${{ env.SHARD_SUFFIX }}
           path: KhaozEngine.Render.Tests/Gpu/goldens-evidence/
           if-no-files-found: ignore
 
@@ -2041,7 +2052,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: golden-deltas-${{ matrix.backend }}${{ matrix.providerSuffix }}${{ env.SHARD_SUFFIX }}
+          name: golden-deltas-${{ matrix.leg }}${{ matrix.providerSuffix }}${{ env.SHARD_SUFFIX }}
           path: KhaozEngine.Render.Tests/Gpu/goldens-evidence/golden-deltas.*.txt
           if-no-files-found: ignore
 
@@ -2053,7 +2064,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: hlsl-evidence-${{ matrix.backend }}${{ matrix.providerSuffix }}${{ env.SHARD_SUFFIX }}
+          name: hlsl-evidence-${{ matrix.leg }}${{ matrix.providerSuffix }}${{ env.SHARD_SUFFIX }}
           path: KhaozEngine.Render.Tests/Gpu/hlsl-evidence/
           if-no-files-found: ignore
 
@@ -2082,7 +2093,7 @@ jobs:
         if: always() && matrix.shard != ''
         shell: bash
         env:
-          LEG: ${{ matrix.backend }}
+          LEG: ${{ matrix.leg }}
           SHARD: ${{ matrix.shard }}
           OUTCOME: ${{ ((matrix.vulkanEvidence && (steps.suite_receipt.outcome != 'success' || steps.native_contracts.outcome == 'failure')) || (matrix.metalEvidence && steps.metal_receipt.outcome != 'success')) && 'failure' || steps.suite.outcome }}
         run: |
@@ -2093,7 +2104,7 @@ jobs:
         if: always() && matrix.shard != ''
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: shard-report-${{ matrix.backend }}${{ matrix.providerSuffix }}-${{ matrix.shard }}
+          name: shard-report-${{ matrix.leg }}${{ matrix.providerSuffix }}-${{ matrix.shard }}
           path: shard-report/
           if-no-files-found: ignore
 
@@ -2104,7 +2115,7 @@ jobs:
         if: always() && matrix.shard != ''
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: shard-trx-${{ matrix.backend }}${{ matrix.providerSuffix }}-${{ matrix.shard }}
+          name: shard-trx-${{ matrix.leg }}${{ matrix.providerSuffix }}-${{ matrix.shard }}
           path: TestResults/*.trx
           retention-days: 7
           if-no-files-found: ignore
@@ -2134,13 +2145,13 @@ jobs:
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: shard-report-${{ matrix.backend }}${{ matrix.providerSuffix }}-*
+          pattern: shard-report-${{ matrix.leg }}${{ matrix.providerSuffix }}-*
           path: shard-reports
 
       - name: Check every shard ran and every test assembly ran exactly once
         shell: bash
         env:
-          LEG: ${{ matrix.backend }}
+          LEG: ${{ matrix.leg }}
           METAL_CANDIDATE: ${{ matrix.metalCandidate }}
           PORTABILITY: ${{ matrix.backend == 'metal-native' && inputs.pr-stage-source != '' }}
         run: |

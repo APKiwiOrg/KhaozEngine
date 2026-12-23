@@ -155,7 +155,8 @@ public sealed partial class NativeScreenEffectsFaultTests
         var scene = rig.Scene;
         bool fine = change.StartsWith("fine", StringComparison.Ordinal), format = change.EndsWith("scene format", StringComparison.Ordinal);
         bool outline = change == "outline", quality = change == "distortion quality", later = change.EndsWith("later view", StringComparison.Ordinal);
-        NativeRendererResolveTests.Resolving(scene, TemporalUpscale.Native, fine);
+        // Only an upscaled Fine frame stores depth and visibility through a set of its own.
+        NativeRendererResolveTests.Resolving(scene, fine && later ? TemporalUpscale.Performance : TemporalUpscale.Native, fine);
         scene.Post.Quality.Shadows.Mode = ShadowMode.Off;
         scene.Post.Hdr.Enabled = false;
         // With the sharpening this makes two filters, so every frame already uses both display images.

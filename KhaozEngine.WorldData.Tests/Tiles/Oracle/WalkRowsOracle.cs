@@ -254,14 +254,6 @@ internal static class WalkRowsOracle
         return false;
     }
 
-    private static int Resolve(Archetype[] archetypes, int key)
-    {
-        if (key is EmptyKey or NullKey) return -1;
-        for (int i = 0; i < archetypes.Length; i++)
-            if (archetypes[i].Key == key) return i;
-        return -1;
-    }
-
     private static int ReachTiles(Scene scene)
     {
         float tileSize = scene.Placed.World.Heights.TileSize;

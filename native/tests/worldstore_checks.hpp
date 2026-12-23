@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <span>
 #include <vector>
 
@@ -14,6 +15,10 @@ namespace khaoz::test {
 template <class T> bool all_zero(const T& record) {
     return std::ranges::all_of(std::as_bytes(std::span(&record, 1)),
                                [](std::byte value) { return value == std::byte{0}; });
+}
+
+template <class T> bool same_bytes(const T& left, const T& right) {
+    return std::ranges::equal(std::as_bytes(std::span(&left, 1)), std::as_bytes(std::span(&right, 1)));
 }
 
 inline constexpr int canary = 0xa5;
@@ -42,6 +47,13 @@ class arena {
   private:
     std::vector<std::byte> bytes_;
 };
+
+/// The offset of an argument that a call leaves out.
+inline constexpr std::size_t absent = std::numeric_limits<std::size_t>::max();
+
+template <class T> T* place_in(arena& storage, std::size_t offset) {
+    return offset == absent ? nullptr : storage.at<T>(offset);
+}
 
 /// The published generation of the document that a writer token names.
 inline std::uint64_t head_generation(khaoz_worldstore_token writer) {

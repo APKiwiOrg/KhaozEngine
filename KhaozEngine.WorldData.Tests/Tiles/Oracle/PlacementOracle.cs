@@ -191,16 +191,19 @@ internal static class PlacementOracle
 
     private static bool TryArchetype(Archetype[] archetypes, int key, out Archetype found)
     {
-        found = default;
-        if (key is EmptyKey or NullKey) return false;
-        for (int i = 0; i < archetypes.Length; i++)
-        {
-            if (archetypes[i].Key != key) continue;
-            found = archetypes[i];
-            return true;
-        }
-        return false;
+        int at = Resolve(archetypes, key);
+        found = at < 0 ? default : archetypes[at];
+        return at >= 0;
     }
+
+    internal static int Resolve(Archetype[] archetypes, int key)
+    {
+        if (key is EmptyKey or NullKey) return -1;
+        for (int i = 0; i < archetypes.Length; i++)
+            if (archetypes[i].Key == key) return i;
+        return -1;
+    }
+
 
     private static Pose PlaceObject(Scene scene, Archetype archetype, Placed o, Query query)
     {

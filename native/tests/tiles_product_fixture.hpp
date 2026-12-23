@@ -1,6 +1,7 @@
 #pragma once
 
 #include "khaoz/khaoz_tiles.h"
+#include "khaoz/worlddata/tiles_read.hpp"
 #include "worlddata/store/document_registry.hpp"
 #include "worlddata/store/version.hpp"
 #include "worlddata/tiles/catalog_rows.hpp"
@@ -155,6 +156,28 @@ class product_document {
     product_input input;
     input.header.format_version = 1;
     input.header.plane_count = plane_count;
+    return input;
+}
+
+/// An object with the id -9.
+[[nodiscard]] inline tiles::region_object stored_object(tiles::manifest_text key, tiles::tile_coord tile,
+                                                        std::int32_t rotation = 0) {
+    tiles::region_object object;
+    object.id = -9;
+    object.archetype_id = std::move(key);
+    object.x = tile.x;
+    object.z = tile.z;
+    object.plane = tile.plane;
+    object.rotation = rotation;
+    return object;
+}
+
+/// As many planes as the first region has.
+[[nodiscard]] inline product_input catalog_world(std::vector<tiles::region_block> residents,
+                                                 std::vector<tiles::catalog_archetype> archetypes = {}) {
+    auto input = empty_world(static_cast<std::int32_t>(residents.front().planes.size()));
+    input.residents = std::move(residents);
+    input.catalog.emplace().archetypes = std::move(archetypes);
     return input;
 }
 

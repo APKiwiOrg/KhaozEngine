@@ -124,7 +124,11 @@ namespace {
 using namespace khaoz::worlddata::tiles;
 using khaoz::worlddata::block_key;
 namespace test = khaoz::test;
+using test::absent;
 using test::all_zero;
+using test::catalog_world;
+using test::place_in;
+using test::stored_object;
 
 constexpr std::size_t tiles_per_region = 4096;
 constexpr float infinite = std::numeric_limits<float>::infinity(),
@@ -139,17 +143,6 @@ region_block level(region_coord coord, std::int16_t height_cm, std::vector<std::
     body.planes.front().heights.emplace(tiles_per_region, height_cm);
     body.objects = std::move(objects);
     return body;
-}
-
-region_object stored_object(manifest_text key, tile_coord tile, std::int32_t rotation = 0) {
-    region_object object;
-    object.id = -9;
-    object.archetype_id = std::move(key);
-    object.x = tile.x;
-    object.z = tile.z;
-    object.plane = tile.plane;
-    object.rotation = rotation;
-    return object;
 }
 
 catalog_archetype walkable(manifest_text key, tile_dimensions size, std::optional<slots> surfaces) {
@@ -167,13 +160,6 @@ catalog_surface deck(float height) { return {height, {}, {}, {}, {}}; }
 
 /// Its first two extents are out of order.
 catalog_surface reversed() { return {1.0F, 1.0F, -1.0F, {}, {}}; }
-
-test::product_input world_of(std::vector<region_block> residents, std::vector<catalog_archetype> archetypes) {
-    auto input = test::empty_world(static_cast<std::int32_t>(residents.front().planes.size()));
-    input.residents = std::move(residents);
-    input.catalog.emplace().archetypes = std::move(archetypes);
-    return input;
-}
 
 struct walk_answer {
     walk_product product;
@@ -221,15 +207,8 @@ constexpr region_coord home{0, 0};
 
 /// One object with one deck in the home region.
 test::product_input one_deck_world() {
-    return world_of({level(home, 100, {stored_object("post", {5, 6, 0}, 1)})},
-                    {walkable("post", {1, 1}, slots{deck(0.5F)})});
-}
-
-/// Offsets into one arena for the inputs, the arrays and the records of a call.
-constexpr std::size_t absent = std::numeric_limits<std::size_t>::max();
-
-template <class T> T* place_in(test::arena& storage, std::size_t offset) {
-    return offset == absent ? nullptr : storage.at<T>(offset);
+    return catalog_world({level(home, 100, {stored_object("post", {5, 6, 0}, 1)})},
+                         {walkable("post", {1, 1}, slots{deck(0.5F)})});
 }
 
 struct walk_call {
@@ -300,9 +279,9 @@ TEST_SUITE("tiles_walk_rows") {
         const auto post = walkable("post", {1, 1}, slots{deck(0.5F)});
         test::product_document document;
         const auto world = document.publish(
-            world_of({level(home, 100, {stored_object("post", {5, 5, 0}), stored_object("pier", {62, 5, 0})}),
-                      level(east, 300, {stored_object("post", {70, 5, 0})})},
-                     {pier, post}));
+            catalog_world({level(home, 100, {stored_object("post", {5, 5, 0}), stored_object("pier", {62, 5, 0})}),
+                           level(east, 300, {stored_object("post", {70, 5, 0})})},
+                          {pier, post}));
 
         const auto here = walk(world, home), there = walk(world, east);
         REQUIRE_FALSE((here.outcome.failed() || there.outcome.failed()));
@@ -348,7 +327,7 @@ TEST_SUITE("tiles_walk_rows") {
         std::vector<std::optional<region_object>> objects;
         for (const std::int32_t rotation : {0, 1, 2, -1})
             objects.emplace_back(stored_object("span", {20, 20, 0}, rotation));
-        auto input = world_of({level(home, 100, std::move(objects))}, {walkable("span", {3, 1}, surfaces)});
+        auto input = catalog_world({level(home, 100, std::move(objects))}, {walkable("span", {3, 1}, surfaces)});
         input.header.tile_size = 2.0F;
         test::product_document document;
         const auto found = walk(document.publish(input), home);
@@ -374,7 +353,7 @@ TEST_SUITE("tiles_walk_rows") {
         };
         const auto flat = walkable("flat", {1, 1}, slots{std::nullopt, reversed()});
         const auto post = walkable("post", {1, 1}, slots{std::nullopt, deck(0.5F)});
-        auto input = world_of(
+        auto input = catalog_world(
             {lowland(bare, {stored_object("flat", {1, 0, 0})}),
              lowland(broken, {stored_object("post", {128, 0, 0}), stored_object("post", {129, 0, 0}), std::nullopt}),
              lowland(holed, {stored_object("flat", {257, 0, 0}), std::nullopt, stored_object("post", {257, 0, 0})})},
@@ -433,11 +412,11 @@ TEST_SUITE("tiles_walk_rows") {
         const auto inland = stored_object("post", {10, 10, 0}), corner = stored_object("post", {63, 63, 0});
         // Its western corners lie on the seam, where the region itself answers before the one to the west.
         const auto edge = stored_object("post", {0, 10, 0});
-        const auto world =
-            document.publish(world_of({level(home, 100, {inland, edge, inland, stored_object("flat", {63, 63, 0})}),
-                                       level(southwest, 100, {corner, stored_object("post", {-30, -30, 0}), corner}),
-                                       level(apart, 100, {stored_object("flat", {320, 320, 0})})},
-                                      archetypes));
+        const auto world = document.publish(
+            catalog_world({level(home, 100, {inland, edge, inland, stored_object("flat", {63, 63, 0})}),
+                           level(southwest, 100, {corner, stored_object("post", {-30, -30, 0}), corner}),
+                           level(apart, 100, {stored_object("flat", {320, 320, 0})})},
+                          archetypes));
         CHECK((walk(world, home).product.anchor_taps == taps({home})));
         // The three missing neighbours of the corner decide its heights as much as the region that answers.
         CHECK((walk(world, southwest).product.anchor_taps == taps({southwest, home, {0, 1}, {1, 0}, {1, 1}})));
@@ -449,12 +428,12 @@ TEST_SUITE("tiles_walk_rows") {
         auto post = walkable("post", {1, 1}, slots{deck(0.5F), std::nullopt});
         post.id = std::string("renamed");
         test::product_document document;
-        const auto found =
-            walk(document.publish(world_of({level(home, 100,
+        const auto found = walk(
+            document.publish(catalog_world({level(home, 100,
                                                   {stored_object(lone, {5, 5, 0}), stored_object("post", {6, 5, 0}),
                                                    stored_object(lone, {7, 5, 0}), stored_object("post", {8, 5, 0})})},
                                            {post, walkable(lone, {1, 1}, slots{deck(1.0F)})})),
-                 home);
+            home);
         REQUIRE(found.product.surfaces.size() == 6);
         CHECK((found.product.text_utf16le ==
                std::vector<std::uint8_t>{0x00, 0xd8, 0x61, 0x00, 'p', 0, 'o', 0, 's', 0, 't', 0}));
@@ -504,7 +483,7 @@ TEST_SUITE("tiles_walk_rows") {
         const khaoz::fp::FpScope scope;
         for (const auto& [name, tile_size, archetypes, reach] : cases) {
             CAPTURE(name);
-            auto input = world_of({level(home, 100, {})}, archetypes);
+            auto input = catalog_world({level(home, 100, {})}, archetypes);
             input.header.tile_size = tile_size;
             CHECK(walk_reach(scope, *document.publish(input).snapshot) == reach);
         }

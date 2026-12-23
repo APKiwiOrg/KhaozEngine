@@ -28,6 +28,7 @@ namespace {
 using namespace khaoz::worlddata::tiles;
 namespace test = khaoz::test;
 using test::all_zero;
+using test::same_bytes;
 
 using tile_words = std::array<std::int32_t, 3>;
 
@@ -61,10 +62,6 @@ path_request walk_to_any(std::span<const tile_coord> goals, std::int32_t radius 
     request.goals = goals;
     request.radius = radius;
     return request;
-}
-
-template <class T> bool same_bytes(const T& left, const T& right) {
-    return std::ranges::equal(std::as_bytes(std::span(&left, 1)), std::as_bytes(std::span(&right, 1)));
 }
 
 std::vector<tile_words> words_of(const std::vector<khaoz_tiles_tile_coord>& steps) {

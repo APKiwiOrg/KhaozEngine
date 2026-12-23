@@ -2652,13 +2652,13 @@ is not resident. An empty slot, a slot past the end of the list and a height tha
 row.
 
 `khaoz_tiles_place_box` places one collision box, as `TileCollisionBoxes.TryPlace` does. `khaoz_tiles_read_placed_boxes`
-lists the boxes of the objects that one region holds on one plane, in the order of the physics builder before it sorts
-its colliders. One [kernel](src/worlddata/tiles/collision_boxes.hpp) serves both.
+lists the boxes of the objects that one region holds on one plane, by object slot and then box slot. The physics builder
+sorts the objects first. One [kernel](src/worlddata/tiles/collision_boxes.hpp) serves both.
 
 | Value | Rule |
 | --- | --- |
 | Centre | The middle of the bounds, turned by the planar basis of the object and added to its anchor in world metres |
-| Turn | The turns of the object, the offset of its archetype and the yaw of the box, added in this order |
+| Turn | The turns of the object, the offset of its archetype and the yaw of the box, added in this order. A cardinal turn is reported as 0. |
 | Half extents | Half of the bounds. They swap when the whole turn takes x onto z. |
 | Top and bottom | `max_y` and `min_y` over the ground height at the anchor |
 | Lowered bottom | A box with `min_y` at or below zero, a negative zero included, reaches down to the lowest corner under its turned plan when that is lower. The corners stay inside those of the resident regions. |

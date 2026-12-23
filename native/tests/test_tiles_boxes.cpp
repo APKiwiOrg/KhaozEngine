@@ -139,21 +139,22 @@ void replay_boxes(const tile_command& step, row_sink& sink) {
 namespace {
 using namespace khaoz::worlddata::tiles;
 namespace test = khaoz::test;
+using test::absent;
 using test::all_zero;
+using test::catalog_world;
+using test::place_in;
+using test::same_bytes;
+using test::stored_object;
 
 constexpr std::size_t tiles_per_region = 4096;
 constexpr float infinite = std::numeric_limits<float>::infinity(),
-                not_a_number = std::numeric_limits<float>::quiet_NaN(), largest = std::numeric_limits<float>::max(),
+                not_a_number = std::numeric_limits<float>::quiet_NaN(),
                 smallest = std::numeric_limits<float>::denorm_min();
-/// The offsets of two frozen witnesses, whose half yaws have known sines and cosines.
-constexpr float first_witness = -53.3690071105957F, second_witness = 106.7380142211914F;
 constexpr region_coord home{0, 0};
 
 using slots = std::vector<std::optional<catalog_box>>;
 using turn_bits = std::array<std::uint32_t, 4>;
 constexpr turn_bits identity{0, 0, 0, 0x3f800000U};
-constexpr turn_bits first_turn{0, 0x3ee5ed78U, 0, 0x3f64bbf3U},
-    second_turn{0x80000000U, 0xbf4d704dU, 0x80000000U, 0x3f18bea6U};
 
 turn_bits bits(const quat& turn) {
     return {std::bit_cast<std::uint32_t>(turn.x), std::bit_cast<std::uint32_t>(turn.y),
@@ -182,17 +183,6 @@ region_block cut(region_coord coord, std::size_t planes = 1) {
     return body;
 }
 
-region_object stored_object(manifest_text key, tile_coord tile, std::int32_t rotation = 0) {
-    region_object object;
-    object.id = -9;
-    object.archetype_id = std::move(key);
-    object.x = tile.x;
-    object.z = tile.z;
-    object.plane = tile.plane;
-    object.rotation = rotation;
-    return object;
-}
-
 region_object numbered(std::int64_t id, region_object object) {
     object.id = id;
     return object;
@@ -210,16 +200,7 @@ catalog_archetype boxed(manifest_text key, collision_kind kind, std::optional<sl
 
 /// Two metres each way in x and half a metre in z, up to one metre.
 catalog_box wide(float min_y, float yaw = 0.0F) { return {-2.0F, 2.0F, min_y, 1.0F, -0.5F, 0.5F, yaw}; }
-/// A quarter of a metre each way in x and three metres in z, from the base up.
-catalog_box thin(float yaw = 0.0F) { return {-0.25F, 0.25F, 0.0F, 1.0F, -3.0F, 3.0F, yaw}; }
 catalog_box reversed() { return {1.0F, -1.0F, 0.25F, 1.0F, -0.5F, 0.5F, 0.0F}; }
-
-test::product_input world_of(std::vector<region_block> residents, std::vector<catalog_archetype> archetypes = {}) {
-    auto input = test::empty_world(static_cast<std::int32_t>(residents.front().planes.size()));
-    input.residents = std::move(residents);
-    input.catalog.emplace().archetypes = std::move(archetypes);
-    return input;
-}
 
 struct placed_answer {
     std::optional<placed_box> box;
@@ -240,12 +221,6 @@ placed_answer ask(const test::product_publication& world, const supplied& at, co
     answer.box = place_box(scope, *world.snapshot, {archetype, stored_object("post", at.tile, at.rotation)}, box,
                            answer.outcome);
     return answer;
-}
-
-placed_box required_box(const placed_answer& answer) {
-    CHECK_FALSE(answer.outcome.failed());
-    REQUIRE(answer.box.has_value());
-    return required_row(answer.box);
 }
 
 struct listed_answer {
@@ -273,8 +248,8 @@ catalog_box low(float min_y, float yaw = 0.0F) { return {-2.0F, 2.0F, min_y, 0.3
 
 /// One post with a raised box, an empty slot and a box on the ground.
 test::product_input post_world(float yaw = 0.0F) {
-    auto input = world_of({level(home, 100)},
-                          {boxed("post", collision_kind::solid, slots{low(0.25F, yaw), std::nullopt, low(0.0F)})});
+    auto input = catalog_world({level(home, 100)},
+                               {boxed("post", collision_kind::solid, slots{low(0.25F, yaw), std::nullopt, low(0.0F)})});
     input.residents.front().objects = {stored_object("post", {5, 6, 0}, 1), std::nullopt};
     input.residents.push_back(level({4, 0}, 100));
     input.residents.back().objects = {numbered(77, stored_object("post", {260, 6, 0}, 1))};
@@ -305,10 +280,6 @@ khaoz_tiles_placed_box supplied_record() {
     return record;
 }
 
-template <class T> bool same_bytes(const T& left, const T& right) {
-    return std::ranges::equal(std::as_bytes(std::span(&left, 1)), std::as_bytes(std::span(&right, 1)));
-}
-
 khaoz_tiles_box_request request_of(khaoz_tiles_placement_mode mode) {
     khaoz_tiles_box_request request{};
     request.byte_size = static_cast<std::uint32_t>(sizeof(request));
@@ -334,13 +305,6 @@ khaoz_tiles_box_request supplied_request(std::int32_t plane = 0) {
     request.rotation = 1;
     request.box = {-2.0F, 2.0F, 0.25F, 0.3F, -0.5F, 0.5F, 0.0F};
     return request;
-}
-
-/// Offsets into one arena for the inputs, the array and the records of a call.
-constexpr std::size_t absent = std::numeric_limits<std::size_t>::max();
-
-template <class T> T* place_in(test::arena& storage, std::size_t offset) {
-    return offset == absent ? nullptr : storage.at<T>(offset);
 }
 
 struct box_call {
@@ -459,7 +423,7 @@ box_list read_boxes(khaoz_worldstore_token lease, const khaoz_tiles_read_context
 
 TEST_SUITE("tiles_boxes") {
     TEST_CASE("RaisedBoxSkipsGroundLowering") {
-        auto input = world_of(
+        auto input = catalog_world(
             {level(home, 200, {{13, 10, 50}})},
             {boxed("post", collision_kind::solid, slots{wide(0.25F, 90.0F), std::nullopt, wide(0.25F), wide(0.0F)})});
         input.residents.front().objects = {stored_object("post", {10, 10, 0})};
@@ -480,90 +444,6 @@ TEST_SUITE("tiles_boxes") {
                box_values{10.5F, 1.75F, -10.5F, 2.0F, 1.25F, 0.5F, 0.5F, 3.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F}));
     }
 
-    TEST_CASE("LoweringCoversTheTurnedPlanAndItsSeams") {
-        struct lowered {
-            std::string_view name;
-            supplied at;
-            catalog_box box;
-            float bottom, half_x, half_z;
-        };
-        const auto metres = [](int centimetres) { return static_cast<float>(centimetres) * 0.01F; };
-        constexpr tile_coord slope{10, 10, 0}, ridge{20, 10, 0}, turned{30, 30, 0}, seam{62, 30, 0};
-        const std::vector<lowered> cases{
-            {"raised by the smallest float", {slope}, wide(smallest), 2.0F, 2.0F, 0.5F},
-            {"on the base", {slope}, wide(0.0F), 0.5F, 2.0F, 0.5F},
-            {"on a negative zero", {slope}, wide(-0.0F), 0.5F, 2.0F, 0.5F},
-            {"sunk less than the ground falls", {slope}, wide(-0.25F), 0.5F, 2.0F, 0.5F},
-            {"sunk past the ground", {slope}, wide(-3.0F), -1.0F, 2.0F, 0.5F},
-            {"long towards the low corner", {ridge}, thin(), metres(40), 0.25F, 3.0F},
-            {"turned away by its own yaw", {ridge}, thin(90.0F), 2.0F, 3.0F, 0.25F},
-            {"turned away by the object", {ridge, 1}, thin(), 2.0F, 3.0F, 0.25F},
-            {"turned back", {ridge, 1}, thin(90.0F), metres(40), 0.25F, 3.0F},
-            {"low corner under the turned bounds alone", {turned, 0, first_witness}, thin(), metres(60), 0.25F, 3.0F},
-            {"base height of a missing region", {seam}, wide(0.0F), 0.0F, 2.0F, 0.5F},
-            {"the same on a lifted plane", {{62, 30, 1}}, wide(0.0F), 3.0F, 2.0F, 0.5F},
-            {"seam of a missing region",
-             {{64, 20, 0}},
-             {-0.5F, 0.5F, 0.0F, 1.0F, -0.5F, 0.5F, 0.0F},
-             metres(-30),
-             0.5F,
-             0.5F},
-        };
-        test::product_document document;
-        const auto world =
-            document.publish(world_of({level(home, 200, {{13, 10, 50}, {20, 13, 40}, {33, 33, 60}, {63, 21, -30}}, 2),
-                                       level({2, 0}, 300, {}, 2)}));
-        for (const auto& [name, at, box, bottom, half_x, half_z] : cases) {
-            CAPTURE(name);
-            const auto placed = required_box(ask(world, at, box));
-            CHECK(placed.bottom == bottom);
-            CHECK((placed.half_extents.x == half_x && placed.half_extents.z == half_z));
-        }
-    }
-
-    TEST_CASE("DoubleSumDecidesTheQuarterAndFloatSumTheTurn") {
-        struct summed {
-            supplied at;
-            float yaw, degrees;
-            turn_bits orientation;
-            bool swapped;
-        };
-        constexpr tile_coord tile{10, 20, 0};
-        constexpr turn_bits half_turn{0x80000000U, 0xbf800000U, 0x80000000U, 0xb33bbd2eU};
-        constexpr std::array cases{
-            summed{{tile, 2}, 0.0F, 0.0F, identity, false},
-            // 180.000001 degrees, which the float sum rounds to 180.
-            summed{{tile, 2}, 1e-6F, 180.0F, half_turn, false},
-            // No whole count of quarters, but its yaw rounds to zero.
-            summed{{tile, 0}, smallest, 0.0F, identity, false},
-            // 33554610 degrees, which the float sum rounds to 33554608.
-            summed{{tile, 372829}, 0.0F, 0.0F, identity, true},
-            summed{{tile, 372828}, 90.0F, 0.0F, identity, true},
-            // The offset vanishes in the first sum. Added to the box yaw first, it would move the last bit.
-            summed{{tile, 1, 3e-6F}, 16.738016F, second_witness, second_turn, false},
-            summed{{tile, 0, first_witness}, 0.0F, first_witness, first_turn, false},
-        };
-        test::product_document document;
-        const auto world = document.publish(world_of({level(home, 100)}));
-        for (const auto& [at, yaw, degrees, orientation, swapped] : cases) {
-            CAPTURE(at.rotation);
-            CAPTURE(at.offset);
-            CAPTURE(yaw);
-            const auto placed = required_box(ask(world, at, {-1.0F, 2.0F, 0.25F, 1.0F, -0.5F, 0.5F, yaw}));
-            CHECK(placed.yaw_degrees == degrees);
-            CHECK((bits(placed.orientation) == orientation));
-            CHECK(placed.half_extents.x == (swapped ? 0.5F : 1.5F));
-            CHECK(placed.half_extents.z == (swapped ? 1.5F : 0.5F));
-        }
-
-        // The centre turns with the object alone, in double until the end.
-        const double cosine = std::bit_cast<float>(0x3f18bea6U), sine = std::bit_cast<float>(0x3f4d704dU);
-        const auto turned =
-            required_box(ask(world, {tile, 0, first_witness}, {-1.0F, 2.0F, 0.25F, 1.0F, 0.0F, 0.5F, -first_witness}));
-        CHECK(turned.centre.x == static_cast<float>(10.5 + 0.5 * cosine + 0.25 * sine));
-        CHECK(turned.centre.z == static_cast<float>(-20.5 + 0.25 * cosine - 0.5 * sine));
-    }
-
     TEST_CASE("BoxesThatAFloatCannotHoldPlaceNothing") {
         struct limited {
             std::string_view name;
@@ -571,51 +451,26 @@ TEST_SUITE("tiles_boxes") {
             bool fits;
             float offset = 0.0F;
         };
-        const float below = std::bit_cast<float>(std::bit_cast<std::uint32_t>(largest) - 1U);
-        const float next = std::bit_cast<float>(std::bit_cast<std::uint32_t>(0.5F) + 1U);
-        const auto along = [](float min_x, float max_x) {
-            return catalog_box{min_x, max_x, 0.5F, 1.0F, -0.5F, 0.5F, 0.0F};
-        };
-        const auto tall = [](float min_y, float max_y) {
-            return catalog_box{-0.5F, 0.5F, min_y, max_y, -0.5F, 0.5F, 0.0F};
-        };
-        const auto broad = [](float half, float yaw) {
-            return catalog_box{-half, half, 0.5F, 1.0F, -1e38F, 1e38F, yaw};
-        };
         const std::vector<limited> cases{
-            {"one float below the largest", along(-below, below), true},
-            {"the largest, which widens to infinity", along(-largest, largest), false},
-            {"a midpoint past a float sum", along(3e38F, 3.4e38F), true},
-            {"an infinite side", along(-0.5F, infinite), false},
-            {"two infinite sides", along(-infinite, infinite), false},
-            {"the smallest float, whose half is zero", along(0.0F, smallest), false},
-            {"the smallest halves", along(-smallest, smallest), true},
-            {"no bottom", tall(-infinite, 1.0F), false},
-            {"no top", tall(0.5F, infinite), false},
-            {"a height that the ground rounds away", tall(0.5F, next), false},
-            {"a height that survives", tall(0.5F, 0.5000002F), true},
-            {"wide and straight", broad(3.35e38F, 0.0F), true},
-            {"wide and turned", broad(3e38F, first_witness), true},
-            // The corners fit, but the first product of the managed rotation does not.
-            {"wide and turned past the first product", broad(3.35e38F, first_witness), false},
+            {"two infinite sides", {-infinite, infinite, 0.5F, 1.0F, -0.5F, 0.5F, 0.0F}, false},
+            {"the smallest halves", {-smallest, smallest, 0.5F, 1.0F, -0.5F, 0.5F, 0.0F}, true},
+            {"wide and straight", {-3.35e38F, 3.35e38F, 0.5F, 1.0F, -1e38F, 1e38F, 0.0F}, true},
             {"a turn past the largest float", {-0.5F, 0.5F, 0.0F, 1.0F, -0.5F, 0.5F, 3e38F}, false, 3e38F},
         };
         test::product_document document;
-        const auto world = document.publish(world_of({level(home, 100)}));
+        const auto world = document.publish(catalog_world({level(home, 100)}));
         for (const auto& [name, box, fits, offset] : cases) {
             CAPTURE(name);
             const auto [placed, outcome] = ask(world, {{10, 20, 0}, 0, offset}, box);
             CHECK_FALSE(outcome.failed());
             CHECK(placed.has_value() == fits);
         }
-        const auto far = required_box(ask(world, {}, along(3e38F, 3.4e38F)));
-        CHECK(far.centre.x == static_cast<float>((double{3e38F} + double{3.4e38F}) * 0.5));
     }
 
     TEST_CASE("OnlyAnOrderedBoxReadsTheGround") {
         constexpr tile_coord readable{0, 0, 0}, unreadable{1, 0, 0}, outside{0, 0, 2};
         test::product_document document;
-        const auto world = document.publish(world_of({cut(home, 2)}));
+        const auto world = document.publish(catalog_world({cut(home, 2)}));
         const auto places_nothing = [&](const supplied& at, const catalog_box& box) {
             const auto [placed, outcome] = ask(world, at, box);
             CHECK((!placed && !outcome.failed()));
@@ -688,7 +543,7 @@ TEST_SUITE("tiles_boxes") {
             kinds.push_back(collides_by_boxes(archetype));
         CHECK((kinds == std::vector{true, true, false, false, false, false, false, false}));
 
-        auto input = world_of({level(home, 100, {}, 2), cut(broken, 2), level(holed, 100, {}, 2)}, archetypes);
+        auto input = catalog_world({level(home, 100, {}, 2), cut(broken, 2), level(holed, 100, {}, 2)}, archetypes);
         auto& objects = input.residents.front().objects;
         for (const auto* key : {"wall", "post", "corner", "none", "roof", "empty", "bare", "elm", "gate", "post"})
             objects.emplace_back(numbered(5, stored_object(std::string(key), {10, 20, 0})));

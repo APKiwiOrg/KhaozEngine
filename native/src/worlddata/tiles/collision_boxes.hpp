@@ -35,9 +35,8 @@ struct sourced_box {
 /// Whether an archetype collides by its boxes: a solid or diagonal one that is no roof and lists a slot.
 [[nodiscard]] bool collides_by_boxes(const catalog_archetype& archetype) noexcept;
 
-/// Places any box, also one of an archetype that does not collide by it. Bounds out of order and a yaw that is not
-/// finite give nothing before the document is read. A box that a float cannot hold gives nothing after its reads. A
-/// failed read is recorded. A box that starts at or below its base reaches down to the lowest corner under it.
+/// Places any box, whatever its archetype collides by. Bounds out of order and a yaw that is not finite give nothing
+/// without a read, and so does a box that a float cannot hold, after its reads.
 [[nodiscard]] std::optional<placed_box> place_box(const fp::FpScope& scope, const version& snapshot,
                                                   const loaded_corners& loaded, const placement& placed,
                                                   const catalog_box& box, product_outcome& outcome);

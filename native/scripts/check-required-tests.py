@@ -67,6 +67,7 @@ TILE_LANDED = (
     (16100, 16114),
     (16200, 16209),
     (17001, 17012),
+    (17100, 17106),
 )
 TILE_COMPANIONS = {
     "managed": {
@@ -120,6 +121,8 @@ TILE_COMPANIONS = {
         "hiddenGround": "TileBakeParityTests.FullBakeRetainsHiddenGroundAndDropsSpill",
         "liveBake": "TileBakeParityTests.EveryKindAndTurnAlongTheSeamsMatchesTheLiveBake",
         "failedBake": "TileBakeParityTests.FailedBakesNameTheirRegionAndLeaveTheWorldReadable",
+        "reusedPath": "TilePathWireParityTests.ReusedWorkspaceRejectsTheOldPath",
+        "pathStorage": "TilePathWireParityTests.ShortSharedOrDamagedStorageLeavesTheEarlierPathReadable",
     },
     "native": {
         "scope": "TilesPatch",
@@ -137,6 +140,7 @@ TILE_COMPANIONS = {
         "movement": "TilesMovement",
         "bake": "TilesBake",
         "path": "TilesPath",
+        "pathWire": "TilesPathWire",
     },
 }
 TILE_REPLAY_INPUTS = ("nativeInput", "liveCanonical", "liveInput")

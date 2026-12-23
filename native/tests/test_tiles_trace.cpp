@@ -78,6 +78,7 @@ void replay(const tile_command& step, row_sink& sink) {
     case 162:
         return replay_bake(step, sink);
     case 170:
+    case 171:
         return replay_path(step, sink);
     default:
         return replay_format(step, sink);

@@ -7,6 +7,7 @@
 #include "tiles_map_fixture.hpp"
 #include "tiles_map_payload.hpp"
 #include "tiles_outcome_rows.hpp"
+#include "tiles_path_fixture.hpp"
 #include "tiles_product_fixture.hpp"
 #include "worlddata/tiles/movement.hpp"
 
@@ -30,6 +31,7 @@ namespace {
 using namespace khaoz::worlddata::tiles;
 namespace test = khaoz::test;
 using khaoz::fp::FpScope;
+using test::one_region;
 
 constexpr auto lowest_tile = std::numeric_limits<std::int32_t>::min(),
                highest_tile = std::numeric_limits<std::int32_t>::max();
@@ -40,25 +42,17 @@ struct path_answer {
     std::vector<tile_coord> steps;
 };
 
-/// Caller-owned scratch. A search grows it on demand and never shrinks it.
-class path_scratch {
+/// Caller-owned scratch that each search grows to what it needs.
+class path_scratch : public test::path_arrays {
   public:
-    std::vector<std::int32_t> distances, queue, goal_cells;
-    std::vector<std::uint8_t> parents;
     path_workspace workspace;
 
     path_scratch() = default;
     path_scratch(const path_scratch&) = delete;
     path_scratch& operator=(const path_scratch&) = delete;
 
-    void grow(const path_requirements& sizes) {
-        const auto extend = [](auto& values, std::size_t count, std::uint8_t fill) {
-            values.resize(std::max(values.size(), count), fill);
-        };
-        extend(distances, sizes.distances, canary);
-        extend(parents, sizes.parents, canary);
-        extend(queue, sizes.queue, canary);
-        extend(goal_cells, sizes.goals, canary);
+    void lend(const path_requirements& sizes) {
+        grow(sizes);
         workspace.distances = distances;
         workspace.parents = parents;
         workspace.queue = queue;
@@ -71,7 +65,7 @@ class path_scratch {
         path_requirements sizes;
         auto status = find_path(scope, map, request, workspace, sizes, answer.result, answer.outcome);
         if (status == KHAOZ_ERROR_INSUFFICIENT_CAPACITY) {
-            grow(sizes);
+            lend(sizes);
             status = find_path(scope, map, request, workspace, sizes, answer.result, answer.outcome);
         }
         REQUIRE(status == KHAOZ_OK);
@@ -81,9 +75,6 @@ class path_scratch {
         REQUIRE(read_path(workspace, answer.result, answer.steps) == KHAOZ_OK);
         return answer;
     }
-
-  private:
-    static constexpr std::uint8_t canary = 0xa5;
 };
 
 } // namespace
@@ -133,15 +124,77 @@ void add_path(manifest_frame& rows, const path_answer& answer, path_mode mode) {
     }
 }
 
+void add_sizes(manifest_frame& rows, const product_outcome& outcome, const path_requirements& sizes) {
+    if (add_failure(rows, outcome))
+        return;
+    rows.number(1, field_type::u32, std::optional(sizes.distances));
+    rows.number(2, field_type::u32, std::optional(sizes.parents));
+    rows.number(3, field_type::u32, std::optional(sizes.queue));
+    rows.number(4, field_type::u32, std::optional(sizes.goals));
+}
+
+/// What a search without any scratch asks for.
+void size_path(const fp::FpScope& scope, const collision_map_view& map, const path_request& request,
+               manifest_frame& rows) {
+    path_workspace empty;
+    path_requirements sizes;
+    path_result result;
+    product_outcome outcome;
+    const auto status = find_path(scope, map, request, empty, sizes, result, outcome);
+    REQUIRE(status == (sizes == path_requirements{} ? KHAOZ_OK : KHAOZ_ERROR_INSUFFICIENT_CAPACITY));
+    add_sizes(rows, outcome, sizes);
+}
+
+product_outcome failure_of(const khaoz_tiles_product_outcome& record) {
+    product_outcome outcome;
+    outcome.kind = static_cast<khaoz_tiles_outcome_kind>(record.kind);
+    outcome.parameter = static_cast<khaoz_tiles_outcome_parameter>(record.parameter);
+    return outcome;
+}
+
+void export_sizes(const test::product_publication& version, const path_request& request, manifest_frame& rows) {
+    const auto [status, required, result, outcome, refusal] =
+        test::lent_scratch().find(version.lease.token, version.context, test::wire_search(request).request);
+    REQUIRE(status == (test::all_zero(required) ? KHAOZ_OK : KHAOZ_ERROR_INSUFFICIENT_CAPACITY));
+    REQUIRE(test::all_zero(refusal));
+    add_sizes(rows, failure_of(outcome), {required.distances, required.parents, required.queue, required.goal_cells});
+}
+
+/// Searches through the exports and reads the walk back.
+path_answer export_path(const test::product_publication& version, const path_request& request,
+                        test::lent_scratch& scratch) {
+    const test::wire_search search(request);
+    const auto found = scratch.grow_and_find(version.lease.token, version.context, search.request);
+    path_answer answer;
+    answer.outcome = failure_of(found.outcome);
+    if (answer.outcome.failed())
+        return answer;
+    const auto& path = found.result.path;
+    answer.result.path.plane = path.plane;
+    answer.result.path.start = {path.start.x, path.start.z};
+    answer.result.path.endpoint = {path.endpoint.x, path.endpoint.z};
+    answer.result.reached = found.result.reached != 0;
+    answer.result.goal_index = found.result.goal_index;
+    answer.result.expanded_cells = found.result.expanded_cells;
+    answer.result.searches = found.result.searches;
+    const auto read = scratch.read(found.result, path.length);
+    REQUIRE(read.status == KHAOZ_OK);
+    for (const auto& [x, z, plane] : read.steps)
+        answer.steps.push_back({x, z, plane});
+    return answer;
+}
+
 } // namespace
 
 void replay_path(const tile_command& step, row_sink& sink) {
+    constexpr std::array<std::string_view, 4> operations{"find-path", "find-path-to-any", "size-path",
+                                                         "size-path-to-any"};
     row_reader input(step.input.payload);
-    const auto operation = input.word();
-    REQUIRE((operation == 1 || operation == 2));
-    const auto mode = operation == 2 ? path_mode::ordered : path_mode::single;
-    REQUIRE(inventory_member(step.entry, "operation").string() ==
-            (mode == path_mode::ordered ? "find-path-to-any" : "find-path"));
+    const auto operation = input.word() - 1;
+    REQUIRE(operation < operations.size());
+    REQUIRE(inventory_member(step.entry, "operation").string() == operations.at(operation));
+    const auto mode = operation % 2 == 1 ? path_mode::ordered : path_mode::single;
+    const bool sized = operation >= 2;
 
     const auto planes = integer(input);
     std::vector<path_query> queries;
@@ -157,13 +210,23 @@ void replay_path(const tile_command& step, row_sink& sink) {
 
     // One scratch for the whole step, so a small window also runs in storage that a larger one left behind.
     path_scratch scratch;
-    manifest_frame rows;
-    for (const auto& version : published)
+    test::lent_scratch lent;
+    manifest_frame evaluated, exported;
+    for (const auto& version : published) {
+        const auto view = map_view(*version.snapshot);
         for (auto& [request, goals] : queries) {
             request.goals = goals;
-            add_path(rows, scratch.search(step.scope, map_view(*version.snapshot), request), mode);
+            if (sized) {
+                size_path(step.scope, view, request, evaluated);
+                export_sizes(version, request, exported);
+                continue;
+            }
+            add_path(evaluated, scratch.search(step.scope, view, request), mode);
+            add_path(exported, export_path(version, request, lent), mode);
         }
-    sink.append(step, rows.encode(step.input.step));
+    }
+    compare_frame(step.expected, exported.encode(step.input.step));
+    sink.append(step, evaluated.encode(step.input.step));
 }
 
 } // namespace khaoz::worlddata::tiles::trace
@@ -178,10 +241,6 @@ std::vector<tile_words> step_words(const std::vector<tile_coord>& steps) {
     for (const auto& [x, z, plane] : steps)
         values.push_back({x, z, plane});
     return values;
-}
-
-test::map_input one_region(region_coord region, const std::vector<test::raw_flag>& flags = {}) {
-    return {{{region, test::flat(1, flags)}}, {region}, 1};
 }
 
 path_request to_goal(tile_coord start, tile_coord goal, std::int32_t radius) {
@@ -291,7 +350,7 @@ TEST_SUITE("tiles_path") {
             CAPTURE(i);
             shortened[i](scratch.workspace);
             CHECK_FALSE(refuse(request, KHAOZ_ERROR_INSUFFICIENT_CAPACITY, needed).failed());
-            scratch.grow({});
+            scratch.lend({});
         }
         auto widest = request;
         widest.radius = max_search_radius;

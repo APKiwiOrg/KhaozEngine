@@ -13,6 +13,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_mesh_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_movement_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_patch_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/tiles_path_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/worldstore_abi.cpp"
     common/base64.cpp
     common/hacl_sha256.c
@@ -96,6 +97,7 @@ set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_mesh_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_movement_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_patch_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/tiles_path_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/worldstore_abi.cpp"
     json/json_reader.cpp json/json_writer.cpp terrain/chunk_samples.cpp
     tiles/ground_height.cpp
@@ -126,6 +128,7 @@ set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_movement.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_bake.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_path.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_tiles_path_wire.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_patch.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_live.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_catalog.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_regions.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_schema.cpp"
@@ -198,6 +201,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_movement.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_bake.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_path.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_path_wire.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_live.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_catalog.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_schema.cpp"
@@ -250,6 +254,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesMovement 3 --test-suite=tiles_movement)
     khaoz_add_doctest(worlddata.TilesBake 6 --test-suite=tiles_bake)
     khaoz_add_doctest(worlddata.TilesPath 6 --test-suite=tiles_path)
+    khaoz_add_doctest(worlddata.TilesPathWire 5 --test-suite=tiles_path_wire)
     set_tests_properties(worlddata.TilesInventory worlddata.TilesContract worlddata.TilesLineage worlddata.TilesIdentity worlddata.TilesFormat worlddata.TilesPatch worlddata.TilesLive worlddata.TilesCatalog worlddata.TilesManifest worlddata.TilesMetadata worlddata.TilesRegions worlddata.TilesSchema
                          PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     khaoz_add_doctest(worlddata.TilesWire 5 --test-suite=tiles_wire)

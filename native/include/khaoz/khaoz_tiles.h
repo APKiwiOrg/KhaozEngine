@@ -864,6 +864,89 @@ typedef struct khaoz_tiles_collision_counts {
     uint32_t operations_required;
 } khaoz_tiles_collision_counts;
 
+/* A single search walks to its one goal, or to the nearest tile that it reaches. An ordered one walks to the nearest */
+/* goal of a list, and the lowest index wins a tie. */
+enum khaoz_tiles_path_mode { KHAOZ_TILES_PATH_SINGLE = 0, KHAOZ_TILES_PATH_ORDERED = 1 };
+
+/* The planes on the start and the goals are ignored. A single search leaves the list empty and null, and an ordered */
+/* one leaves goal zero. */
+typedef struct khaoz_tiles_path_request {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    const khaoz_tiles_tile_coord* goals;
+    uint32_t goal_count;
+    int32_t plane;
+    khaoz_tiles_tile_coord start;
+    khaoz_tiles_tile_coord goal;
+    int32_t agent_size;
+    int32_t radius;
+    uint8_t mode;
+    uint8_t reserved[7];
+} khaoz_tiles_path_request;
+
+typedef struct khaoz_tiles_plane_tile {
+    int32_t x;
+    int32_t z;
+} khaoz_tiles_plane_tile;
+
+/* The window of one search and the end of its walk. The origin is the tile of the window with the lowest x and z. */
+typedef struct khaoz_tiles_path_record {
+    uint64_t search;
+    int32_t plane;
+    khaoz_tiles_plane_tile start;
+    khaoz_tiles_plane_tile origin;
+    khaoz_tiles_plane_tile endpoint;
+    int32_t side;
+    uint32_t length;
+    uint32_t reserved;
+} khaoz_tiles_path_record;
+
+/* Element counts of the four scratch arrays. */
+typedef struct khaoz_tiles_path_requirements {
+    uint32_t distances;
+    uint32_t parents;
+    uint32_t queue;
+    uint32_t goal_cells;
+} khaoz_tiles_path_requirements;
+
+/* Scratch that the caller owns and lends to one call at a time. Active and used are zero before the first search. */
+/* Each completed search writes them, and khaoz_tiles_read_path needs them and the arrays unchanged. */
+typedef struct khaoz_tiles_path_workspace {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    int32_t* distances;
+    uint8_t* parents;
+    int32_t* queue;
+    int32_t* goal_cells;
+    uint32_t distance_capacity;
+    uint32_t parent_capacity;
+    uint32_t queue_capacity;
+    uint32_t goal_cell_capacity;
+    khaoz_tiles_path_record active;
+    khaoz_tiles_path_requirements used;
+} khaoz_tiles_path_workspace;
+
+/* The goal index is -1 when no goal was reached and 0 for a single goal that was. */
+typedef struct khaoz_tiles_path_result {
+    khaoz_tiles_path_record path;
+    int64_t expanded_cells;
+    int32_t goal_index;
+    uint32_t searches;
+    uint8_t reached;
+    uint8_t reserved[7];
+} khaoz_tiles_path_result;
+
+typedef struct khaoz_tiles_path_buffers {
+    khaoz_tiles_tile_coord* steps;
+    uint32_t step_capacity;
+    uint32_t reserved;
+} khaoz_tiles_path_buffers;
+
+typedef struct khaoz_tiles_path_counts {
+    uint32_t steps_written;
+    uint32_t steps_required;
+} khaoz_tiles_path_counts;
+
 /* Append decoded UTF-8 in ordinal order. A failed append requires another begin, including for an empty set. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_begin_catalog(khaoz_worldstore_token document, uint32_t source_count,
                                                             khaoz_tiles_publication_info* info,
@@ -938,6 +1021,21 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_can_step(khaoz_worldstore_token le
                                                        khaoz_tiles_tile_coord tile, uint8_t direction, int32_t size,
                                                        uint8_t* result, khaoz_tiles_product_outcome* outcome,
                                                        khaoz_tiles_refusal* refusal);
+
+/* Searches a square window around the start on one flag map lease. A bad radius, window or size leaves an outcome. */
+/* Short scratch reports all four required counts. Both leave the workspace and its arrays as they were, as a refusal */
+/* does. A completed search has a new id, which makes every earlier result of the workspace stale. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_find_path(
+    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_path_request* request,
+    khaoz_tiles_path_workspace* workspace, khaoz_tiles_path_requirements* required, khaoz_tiles_path_result* result,
+    khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+/* Copies the steps of the last search in walk order, without the start. Only the path record of the result counts. A */
+/* result of another search is stale. A record that differs from the active one and a damaged chain are invalid. A */
+/* short buffer reports the required count. Every step is checked before the first one is written. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_path(const khaoz_tiles_path_workspace* workspace,
+                                                        const khaoz_tiles_path_result* result,
+                                                        const khaoz_tiles_path_buffers* buffers,
+                                                        khaoz_tiles_path_counts* counts, khaoz_tiles_refusal* refusal);
 
 /* Bind a detached managed write to the unchanged original body on the producing lease. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_set_canonical(khaoz_worldstore_token document,

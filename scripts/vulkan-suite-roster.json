@@ -932,6 +932,8 @@
         "KhaozEngine.Tests.WorldData.TilePatchTests.EqualGenerationsAndEqualCatalogsDoNotSubstituteForRetainedOwner",
         "KhaozEngine.Tests.WorldData.TilePatchTests.PartialHeightRefusalRetainsFieldAcrossShortRetryAndReleasesEvenWhenTranslationFails",
         "KhaozEngine.Tests.WorldData.TilePatchTests.SparseBatchValidatesEveryTransitionBeforeReturningItsExactPairs",
+        "KhaozEngine.Tests.WorldData.TilePathWireParityTests.ReusedWorkspaceRejectsTheOldPath",
+        "KhaozEngine.Tests.WorldData.TilePathWireParityTests.ShortSharedOrDamagedStorageLeavesTheEarlierPathReadable",
         "KhaozEngine.Tests.WorldData.TileProductReadTests.EarlierPairStaysOnItsPublicationAcrossRefreshAndDisposal",
         "KhaozEngine.Tests.WorldData.TileProductReadTests.NarrowBorrowCannotSpendFullCoverage",
         "KhaozEngine.Tests.WorldData.TileProductReadTests.ValuesThatFailOnlyWhenReachedLeaveTheirWorldAdmissible",

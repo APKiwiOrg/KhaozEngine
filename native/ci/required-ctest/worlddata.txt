@@ -38,4 +38,5 @@ worlddata.TilesMapAbi
 worlddata.TilesMovement
 worlddata.TilesBake
 worlddata.TilesPath
+worlddata.TilesPathWire
 worlddata.TilesTrace

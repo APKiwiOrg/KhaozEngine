@@ -253,6 +253,63 @@ public sealed unsafe class TileLayoutTests
             (nameof(khaoz_tiles_collision_counts.operations_written), 20),
             (nameof(khaoz_tiles_collision_counts.operations_required), 24));
         CheckVocabulary<khaoz_tiles_collision_mode>(2, "ffb7cee27fedcf1bce6e9b970bc3d468a32562b796a433be76efe3b6934d3a49");
+        CheckLayout<khaoz_tiles_path_request>(64, 8,
+            (nameof(khaoz_tiles_path_request.byte_size), 0),
+            (nameof(khaoz_tiles_path_request.abi_version), 4),
+            (nameof(khaoz_tiles_path_request.goals), 8),
+            (nameof(khaoz_tiles_path_request.goal_count), 16),
+            (nameof(khaoz_tiles_path_request.plane), 20),
+            (nameof(khaoz_tiles_path_request.start), 24),
+            (nameof(khaoz_tiles_path_request.goal), 36),
+            (nameof(khaoz_tiles_path_request.agent_size), 48),
+            (nameof(khaoz_tiles_path_request.radius), 52),
+            (nameof(khaoz_tiles_path_request.mode), 56),
+            (nameof(khaoz_tiles_path_request.reserved), 57));
+        CheckLayout<khaoz_tiles_plane_tile>(8, 4,
+            (nameof(khaoz_tiles_plane_tile.x), 0),
+            (nameof(khaoz_tiles_plane_tile.z), 4));
+        CheckLayout<khaoz_tiles_path_record>(48, 8,
+            (nameof(khaoz_tiles_path_record.search), 0),
+            (nameof(khaoz_tiles_path_record.plane), 8),
+            (nameof(khaoz_tiles_path_record.start), 12),
+            (nameof(khaoz_tiles_path_record.origin), 20),
+            (nameof(khaoz_tiles_path_record.endpoint), 28),
+            (nameof(khaoz_tiles_path_record.side), 36),
+            (nameof(khaoz_tiles_path_record.length), 40),
+            (nameof(khaoz_tiles_path_record.reserved), 44));
+        CheckLayout<khaoz_tiles_path_requirements>(16, 4,
+            (nameof(khaoz_tiles_path_requirements.distances), 0),
+            (nameof(khaoz_tiles_path_requirements.parents), 4),
+            (nameof(khaoz_tiles_path_requirements.queue), 8),
+            (nameof(khaoz_tiles_path_requirements.goal_cells), 12));
+        CheckLayout<khaoz_tiles_path_workspace>(120, 8,
+            (nameof(khaoz_tiles_path_workspace.byte_size), 0),
+            (nameof(khaoz_tiles_path_workspace.abi_version), 4),
+            (nameof(khaoz_tiles_path_workspace.distances), 8),
+            (nameof(khaoz_tiles_path_workspace.parents), 16),
+            (nameof(khaoz_tiles_path_workspace.queue), 24),
+            (nameof(khaoz_tiles_path_workspace.goal_cells), 32),
+            (nameof(khaoz_tiles_path_workspace.distance_capacity), 40),
+            (nameof(khaoz_tiles_path_workspace.parent_capacity), 44),
+            (nameof(khaoz_tiles_path_workspace.queue_capacity), 48),
+            (nameof(khaoz_tiles_path_workspace.goal_cell_capacity), 52),
+            (nameof(khaoz_tiles_path_workspace.active), 56),
+            (nameof(khaoz_tiles_path_workspace.used), 104));
+        CheckLayout<khaoz_tiles_path_result>(72, 8,
+            (nameof(khaoz_tiles_path_result.path), 0),
+            (nameof(khaoz_tiles_path_result.expanded_cells), 48),
+            (nameof(khaoz_tiles_path_result.goal_index), 56),
+            (nameof(khaoz_tiles_path_result.searches), 60),
+            (nameof(khaoz_tiles_path_result.reached), 64),
+            (nameof(khaoz_tiles_path_result.reserved), 65));
+        CheckLayout<khaoz_tiles_path_buffers>(16, 8,
+            (nameof(khaoz_tiles_path_buffers.steps), 0),
+            (nameof(khaoz_tiles_path_buffers.step_capacity), 8),
+            (nameof(khaoz_tiles_path_buffers.reserved), 12));
+        CheckLayout<khaoz_tiles_path_counts>(8, 4,
+            (nameof(khaoz_tiles_path_counts.steps_written), 0),
+            (nameof(khaoz_tiles_path_counts.steps_required), 4));
+        CheckVocabulary<khaoz_tiles_path_mode>(2, "fccf91fed09bf0a83f5dd96330019b9e724fb87a13bbff72557ba3ae9e30b57f");
         CheckVocabulary<khaoz_tiles_outcome_kind>(5, "b1574bb1c0c57190e26f295c99073b22fbf3dd23c6dd3f5158108e3d7ffb878b");
         CheckVocabulary<khaoz_tiles_outcome_parameter>(9, "6033aa164c1f40b5a9b93b0f6449f8f470511efa74b18d88a332672235824950");
         CheckVocabulary<khaoz_tiles_outcome_field>(10, "6494f4980ed5c1987b56ebd8f42032e46c058176c6f0f96a0644443ae1230479");

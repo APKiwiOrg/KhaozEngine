@@ -534,7 +534,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             *(
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
                 f'ResolveSetsLeaveWithTheImagesTheyName(change: "{change}")'
-                for change in ("outline", "fine scene format", "outlined resolve", "scene format", "distortion", "distortion quality")
+                for change in ("outline", "fine scene format", "outlined resolve", "scene format", "distortion", "distortion quality", "later view", "fine later view")
             ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."

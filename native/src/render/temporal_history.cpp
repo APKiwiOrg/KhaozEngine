@@ -85,6 +85,11 @@ void temporal_history::prepare(gfx::device gpu, const temporal_frame& frame,
     diagnostics.allocated = targets_ ? 1U : 0U;
 }
 
+void temporal_history::release_sets_naming(std::span<const uint64_t> images) {
+    scratch_.release_sets_naming(images);
+    detail_.release_sets_naming(images);
+}
+
 void temporal_history::drop_detail(khaoz_render_temporal_diagnostics& diagnostics) noexcept {
     detail_ = {};
     scratch_.release_sets();

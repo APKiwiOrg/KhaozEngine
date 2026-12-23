@@ -1146,7 +1146,9 @@ because a later view of the same frame can replace the scene targets. They leave
 replaced or released, since the chain's sets name its images. A grade or distortion set also names
 an image from outside the history, so it leaves as soon as a resolving view runs without that
 filter. A distortion set also leaves when a quality change replaces its field, whichever history slot
-it serves.
+it serves. When a view of any kind replaces the scene targets, every history and display set that names
+one of the old images leaves with that record, so no set keeps them alive. The history pair and the
+display images stay.
 
 The first view of a frame with `QUALITY_TEMPORAL_RESOLVE` resolves. Native supports Display and Fine
 detail with a fused or split entry and one sample. The split entry writes five color

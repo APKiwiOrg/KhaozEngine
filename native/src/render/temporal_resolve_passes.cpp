@@ -181,7 +181,6 @@ void temporal_resolve_pass::prepare(pass_context& context) {
     ensure_shared(context);
     visibility_lit_ = current_visibility_lit(context);
     auto& scratch = history.scratch();
-    scratch.release_sets_without(targets.texture(depth_color).id());
     const bool outline = lifts_outline(context);
     if (!outline)
         scratch.release_sets(outline_set);

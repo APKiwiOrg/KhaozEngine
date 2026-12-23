@@ -41,6 +41,8 @@ khaoz_render_record_results frame_recording::record(renderer_state& renderer, co
     auto history = history_;
     auto temporal = frame.temporal.primary.diagnostics;
     history.prepare(renderer.gpu, frame.temporal, temporal);
+    const auto replaced = targets_.replaced_by(targets);
+    history.release_sets_naming(replaced);
     auto context = open(frame);
     context.history = &history;
     context.temporal = &temporal;
@@ -52,6 +54,7 @@ khaoz_render_record_results frame_recording::record(renderer_state& renderer, co
     }
     auto display = display_;
     display.prepare(renderer.gpu, frame.temporal, temporal.generation);
+    display.resources().release_sets_naming(replaced);
     std::optional<motion_images> unreadable;
     const auto* motion = &frame.images.motion;
     if (frame.images.has_motion && motion->reads_history() && temporal.history_valid == 0)

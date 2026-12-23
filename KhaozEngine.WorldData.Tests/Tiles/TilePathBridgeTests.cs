@@ -111,7 +111,7 @@ public sealed class TilePathBridgeTests
     }
 
     [NativeFact]
-    public void EveryPathStepAnswersAsTheOracleInNewAndReusedScratch()
+    public void PathStepsAnswerAsTheOracleExceptTheLargestWindow()
     {
         foreach (var command in (TileCommand[])[.. PathOracle.Cases(), .. PathWireOracle.Cases()])
         {
@@ -262,19 +262,27 @@ public sealed class TilePathBridgeTests
             // One step short of the goal, in a window of nine by nine tiles.
             const int cell = 4 * 9 + 4 + 2;
             var workspace = scratch.Native!;
+            long idle = PinnedObjects(), pinned = 0;
             workspace.BeforeReadForTests = () =>
             {
-                // The collection can move an array that is not pinned any more, and then the read would miss the damage.
-                GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+                pinned = PinnedObjects();
                 scratch.Parent[cell] = (byte)TileDirections.All.Count;
             };
             Assert.Throws<InvalidOperationException>(() => Native(map, Walk, scratch, out _));
             workspace.BeforeReadForTests = null;
+            // The window arrays and the queue are three. One less leaves room for a pin that the test host drops meanwhile.
+            Assert.True(pinned - idle >= 2, $"{pinned} objects were pinned before the read, {idle} without a search");
+        }
+
+        static long PinnedObjects()
+        {
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+            return GC.GetGCMemoryInfo(GCKind.FullBlocking).PinnedObjectsCount;
         }
     }
 
     [NativeFact]
-    public void WarmScratchAllocatesOnlyTheWalk()
+    public void WarmScratchStopsAllocatingTheSearchArrays()
     {
         const int calls = 16;
         var map = Ground((22, 19), (22, 20), (22, 21));

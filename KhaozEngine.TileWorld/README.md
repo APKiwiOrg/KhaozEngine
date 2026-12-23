@@ -157,13 +157,15 @@ never uses it does not pay for them. At radius 64 the queue takes about 67 KB be
 The arrays and the goal list stay pinned from the search until its walk is read. When the native side reports short
 scratch, the adapter ends the pins, grows the arrays to the reported counts and searches again. Only a search that has
 passed its checks and opens a window reports that. So a refused search, a start on its goal and an empty list leave
-`Capacity` as it was.
+`Capacity` as it was. The managed search differs in one case. It sizes its window before it refuses a bad agent size, so
+that refusal can raise `Capacity`.
 
 - Each path owns its steps, so later searches do not change it.
 - `CellsExpanded` and `SearchesRun` grow by what a search reports, once and before its walk is read. A refused search
   adds nothing.
 - The scratch keeps the record of its last completed native search. Each one gets a new id, also one without a window.
-  The next search in the scratch that opens a window, native or managed, ends the walk that the record names.
+  The walk that the record names ends with the next completed native search, or with the next one that opens a window,
+  native or managed.
 - A bad radius, window or size throws the exception of the managed search with the same parameter name. The map has to
   be borrowed for every search, also for one that opens no window.
 

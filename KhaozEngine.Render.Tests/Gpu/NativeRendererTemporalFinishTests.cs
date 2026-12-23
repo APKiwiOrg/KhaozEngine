@@ -21,6 +21,27 @@ public sealed class NativeRendererTemporalFinishTests(ITestOutputHelper output)
     const int Width = 96, Height = 64;
 
     [NativeRendererCandidateTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DefaultSettingsWithTemporalAntiAliasingDrawNatively(bool occlusion)
+    {
+        using var gpu = OpenCandidate();
+        PairedRendererParity.Run(gpu.GpuDevice, $"default_temporal_{(occlusion ? "occluded" : "plain")}", Width, Height, scene =>
+        {
+            scene.Post.Quality.AntiAliasing = AntiAliasing.Temporal;
+            scene.Post.AmbientOcclusion.Enabled = occlusion;
+            return Stage(scene);
+        }, output, compareGolden: false, frames: 8, compareEveryFrame: true, compareUploads: (managed, native, trace) =>
+        {
+            Resolved(managed, native, trace);
+            Assert.Equal(TemporalHistoryDetail.Fine, native.TemporalHistoryDetailInEffect);
+            Assert.Equal(occlusion ? AmbientOcclusionStatus.Active : AmbientOcclusionStatus.Disabled,
+                native.EffectiveAmbientOcclusion);
+        });
+        CheckValidation(gpu.GpuDevice);
+    }
+
+    [NativeRendererCandidateTheory]
     [InlineData(TemporalHistoryDetail.Display, TemporalUpscale.Quality)]
     [InlineData(TemporalHistoryDetail.Fine, TemporalUpscale.Native)]
     [InlineData(TemporalHistoryDetail.Fine, TemporalUpscale.Quality)]

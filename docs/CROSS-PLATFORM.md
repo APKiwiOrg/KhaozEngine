@@ -631,6 +631,7 @@ and fused entries, with the entry changing between frames and with a capped rend
 runs at Native, Quality and Performance over a moving scene, a fence that holds still and then pans
 under an outline, key shadows and a wider later view. The count rows sample both details across a
 dropped view, a later view and a request made after the preparation, and compare the published counts.
+Two rows leave every setting but temporal anti-aliasing and ambient occlusion at its default.
 The view rows draw History, Disocclusion, Reactive and Shimmer with both details, with checked and
 certified visibility, then a later view and a frame without the resolve, which show their ordinary
 image. The Display pairs cover every background, blob shadows, ground decals, the HDR and LDR chains with and without

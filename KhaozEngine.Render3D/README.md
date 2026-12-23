@@ -168,10 +168,15 @@ the scene was created. A mismatch raises `NativeRendererRefusal.HostTargetMismat
 recording and identifies the field and host target token.
 
 Record raises `NativeRendererException` with `Reason == FeatureUnported` and the lowest id in the
-frame's set of unported features, including packet settings and gaps reported by live mesh assets. Prepare can
-succeed for a frame that record refuses. `Scene3D.LastFrameRenderer` starts at null and identifies
-the latest recording attempt, including a native refusal. Native final-image snapshots record at
-least two frames and read the last one. A 3D golden bake requires the managed renderer.
+frame's set of unported features, including packet settings and gaps reported by live mesh assets.
+Prepare can succeed for a frame that record refuses. The default `Post` settings are native with
+temporal anti-aliasing, with and without ambient occlusion, and no temporal setting is refused. What a
+frame contains still can be: skinned meshes, coverage, foliage, splat ground, tile ground and terrain,
+dissolving instances, an interior cut, water, particles, billboards, beams, trails, overlay meshes,
+silhouettes, target outlines, display fills, depth-tested lines, and the asset gaps above.
+`Scene3D.LastFrameRenderer` starts at null and identifies the latest recording attempt, including a
+native refusal. Native final-image snapshots record at least two frames and read the last one. A 3D
+golden bake requires the managed renderer.
 
 ### Cameras and scene features
 

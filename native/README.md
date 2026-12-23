@@ -1152,7 +1152,8 @@ The first view of a frame with `QUALITY_TEMPORAL_RESOLVE` resolves. Native suppo
 detail with a fused or split entry and one sample. The split entry writes five color
 attachments in one pass and Fine writes six, so a device with fewer takes neither. Any other request
 refuses with Temporal (10) before the command list is touched, so it never turns into a Display
-image. Such a view records in this order after the opaque pass:
+image. Render3D sends none: a temporal scene is single sampled, and the facade picks a detail and an entry
+that the device can record. Such a view records in this order after the opaque pass:
 
 1. Blob shadows, the two ambient occlusion draws, then the background. A view that does not resolve draws
    its background after the depth and normal resolve instead.

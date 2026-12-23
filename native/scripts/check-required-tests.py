@@ -190,6 +190,9 @@ P4_FINE_CASES = {
 }
 FINISH_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererTemporalFinishTests."
 P4_FINISH_CASES = {
+    FINISH_CLASS + f"DefaultSettingsWithTemporalAntiAliasingDrawNatively(occlusion: {occlusion})"
+    for occlusion in ("False", "True")
+} | {
     FINISH_CLASS + f"CountsReachTheNextPreparationOfTheFrameTheyWereSampledOn(detail: {detail}, preset: {preset})"
     for detail, preset in (("Display", "Quality"), ("Fine", "Native"), ("Fine", "Quality"))
 } | {

@@ -560,7 +560,8 @@ can move a window, so a new position or monitor leaves a maximized window alone.
 Windowed mode returns to the bounds from before the window was maximized. The host reads none from a window that SDL
 reports as maximized, however long an X11 window manager takes to restore it. Exclusive fullscreen takes a maximized
 window as it is, so a refused entry leaves it maximized. The window does not return to its maximized state after
-fullscreen, except when the system started and ended that itself.
+fullscreen, except when the system started and ended that itself. On macOS a zoomed window that is dragged without a
+resize still counts as maximized, so after fullscreen it is back at the size and place from before the zoom.
 
 When the system itself starts a fullscreen, it also puts the window back. X11 reports the end before the new bounds,
 so the host reads none while the window still has those of the state it left. A window that keeps exactly those looks

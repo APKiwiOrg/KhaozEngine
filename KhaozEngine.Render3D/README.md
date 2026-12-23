@@ -37,10 +37,10 @@ Point shadow requests carry their map from the next `Begin`, after a warm-up fra
 reports the last recorded grid and `ResolvedPointShadows` reports the live atlas layout and any degradation.
 Blob shadows and ground decals draw natively in HDR, LDR, 4x MSAA, atmosphere fog and motion frames.
 `WaterPlane` surfaces with procedural waves draw natively in every output the renderer admits, each with
-its own look and either as a flat quad or through the camera-focused grid. `LastWaterStats` stays zero there,
-as it does with the managed renderer. A frame refuses with `Water` when it uses `WaterGridMode.Clipmap`, the FFT
-ocean, an optical field, `Post.Water.Bathymetry`, `WaterColumnLight`, `UnderwaterSunlight`, caustics or a
-`WaterSurfaceMesh`.
+its own look and as a flat quad, through the camera-focused grid or on the clipmap. `LastWaterStats` reports the
+clipmap grids the last recorded view with water built, as the managed renderer does, so a preparation that is
+never drawn and a refused draw leave it alone. A frame refuses with `Water` when it uses the FFT ocean, an
+optical field, `Post.Water.Bathymetry`, `WaterColumnLight`, `UnderwaterSunlight`, caustics or a `WaterSurfaceMesh`.
 Contact ambient occlusion draws natively in the lit and MotionVectors views and on frames that resolve
 temporally with either history detail. The native renderer creates its GPU resources while it records, so a refusal shows in
 `EffectiveAmbientOcclusion` after the draw and not after `PrepareFrame`. A later view that does not record

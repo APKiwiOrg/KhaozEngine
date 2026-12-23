@@ -641,7 +641,7 @@ frame already prepared and no-ops, which is exactly what its documented idempote
 `Render3DSurface` constructor. The
 [Render3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection) covers the default,
 native provider requirements, supported features and refusal details. Of the water features below,
-the native renderer draws `WaterPlane` surfaces with procedural waves and refuses the rest. See the
+the native renderer draws `WaterPlane` surfaces with procedural waves on either grid and refuses the rest. See the
 [native packet contract](../native/README.md#render-domain) for raw frame inputs.
 
 **Resume after OS sleep/suspend (`OnResume`).** The frame `dt` is clamped to 0.1s (a spiral-of-death guard) and

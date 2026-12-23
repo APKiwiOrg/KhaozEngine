@@ -403,5 +403,6 @@ internal static class TileOracleAllowedCalls
         [typeof(BakeOracle).FullName!] = AllowedMovementCall,
         [typeof(RebakeOracle).FullName!] = AllowedMovementCall,
         [typeof(PathOracle).FullName!] = AllowedPathCall,
+        [typeof(PlacementOracle).FullName!] = Plain(SharedDtoCalls),
     };
 }

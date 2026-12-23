@@ -34,7 +34,8 @@ inline constexpr std::array<std::string_view, 24> family_names{
     "Identity",  "Scope",      "Edit",      "Unload",    "Delete",   "Reload", "Coordinates", "Ground",
     "Collision", "Pathfinder", "Placement", "Walk",      "Boxes",    "Water",  "Clearance",   "Channels"};
 
-inline constexpr std::array required_opcodes{1U, 3U, 4U, 5U, 6U, 7U, 8U, 9U, 11U, 12U, 13U, 14U, 15U, 16U, 17U, 18U};
+inline constexpr std::array required_opcodes{1U,  3U,  4U,  5U,  6U,  7U,  8U,  9U, 11U,
+                                             12U, 13U, 14U, 15U, 16U, 17U, 18U, 19U};
 
 inline constexpr std::array<std::string_view, 3> replay_inputs{"nativeInput", "liveCanonical", "liveInput"};
 
@@ -90,6 +91,7 @@ inline std::vector<segment_run> landed_segments() {
         {16200, 16209},
         {16300, 16308},
         {17001, 17012},
+        {18001, 18011},
     };
 }
 // clang-format on

@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <string_view>
 
 namespace khaoz::worlddata::tiles {
 
@@ -97,6 +98,23 @@ struct lattice_triangle {
 
 [[nodiscard]] bool split_sw_ne(corner_heights_cm corners, cell_cut authored) noexcept;
 [[nodiscard]] uint32_t triangulate(cell_cut cut, bool sw_ne, std::span<lattice_triangle, 4> into) noexcept;
+
+// Clear when the archetype key does not resolve. The local anchor is the centre of the turned footprint in metres from
+// the origin tile, and anchor_y is absolute metres. The yaw is unsnapped, with one quarter turn at minus half pi.
+struct object_placement {
+    bool resolved, roof;
+    int32_t rotated_size_x, rotated_size_z;
+    float anchor_local_x, anchor_local_z, anchor_y;
+    float yaw_radians;
+};
+
+// Places the archetype with this ordinal key on a tile, after a raw count of quarter turns. The caller names the key,
+// so an override moves the anchor with its own footprint. The local anchor is scaled by origin.metres_per_tile, as in
+// lattice_position. The version needs a catalog. Throws std::out_of_range when the key resolves but the height of its
+// anchor cannot be read.
+[[nodiscard]] object_placement place_object(const fp::FpScope& scope, const version& snapshot,
+                                            std::u16string_view archetype_key, tile_coord anchor_tile, int32_t rotation,
+                                            tile_origin origin);
 
 struct corner_sample {
     int16_t height_cm;

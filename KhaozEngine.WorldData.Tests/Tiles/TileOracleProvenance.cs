@@ -358,6 +358,29 @@ internal static class TileOracleProvenance
         },
     };
 
+    internal static object Placement => new
+    {
+        sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileObjectPlacement.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileColliderBuilder.Objects.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldCatalogs.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileObject.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldDocument.Heights.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldSpace.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/PortableMath.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/portable_math.cpp", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Command payload -> the worlds of the cell steps, each with its archetypes and the objects of each region, then attached or supplied queries that every world answers",
+            "TileObject -> six words or null, TileObjectArchetype -> Archetype, ids -> one UTF-16 unit, 0 empty and -1 null",
+            "YawRadians, PlanarBasis, LocalToWorld and YawOrientation -> the checked excerpts in TileOracleWitness, PortableMath -> TileOracleMath",
+            "TileFootprint.Rotated, AnchorPlanar and AnchorPosition -> locals, HeightAt -> the frozen copy in latticeOracle",
+            "AddWalkSurfaces -> its quarter turn test and orientation, null archetype -> an unresolved row with the slot and the object",
+            "Local anchor -> not in O, the exact tile difference from the origin in the order of AnchorPlanar",
+            "ArgumentOutOfRangeException, IndexOutOfRangeException and NullReferenceException -> fields 900 and 901",
+        },
+    };
+
     internal static object PublicationContract => new
     {
         sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||

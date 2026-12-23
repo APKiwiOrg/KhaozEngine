@@ -1719,7 +1719,7 @@ it. Each registry fixes:
 - The product segments that have landed, each with its first and last step.
 
 The gate alone fixes `companions`, in the Python registry, because it is the only consumer that requires
-their results. It holds the 54 managed and 16 native names and needs one passing result for each, and for
+their results. It holds the 57 managed and 17 native names and needs one passing result for each, and for
 the six W0c witness cases.
 
 No validator compares `engineFormat`, `formatCasesSha256`, `oracleApi`, `originalReadback`,
@@ -1935,6 +1935,42 @@ storage that a larger one has used.
 Fields 6 and 7 are what the query adds to the `CellsExpanded` and `SearchesRun` counters of the managed scratch. A
 query with a bad size emits fields 900 and 901 instead. In the case names a tile is absent when no stored region
 holds it, and a goal is outside when the window does not reach it.
+
+Steps 18001 to 18011 replay the [object placement](src/worlddata/tiles/placement.hpp). The native side calls the kernel,
+and asks `place_object` for each attached object whose key resolves. The managed side calls the C exports and compares
+them with `TileObjectPlacement`. Their payload is operation 1 `place-object`, the counted worlds and the queries. Every
+world is published before the first query.
+
+| Block | Values |
+| --- | --- |
+| World | A world of steps 15001 to 15015, then its counted archetypes, then the counted object slots of each region |
+| Archetype | Key, size x, size z, f32 yaw offset in degrees, roof |
+| Object slot | 0 for an empty slot, or 1 and an object |
+| Object | Id, key, x, z, plane, quarter turns |
+| Attached query | 1, region x, region z, slot, x and z of the local origin |
+| Supplied query | 0, an archetype, an object, x and z of the local origin |
+
+A key is one character, 0 for empty text or -1 for null. The key and the roof of a supplied archetype name nothing. They
+show that a supplied query ignores a listed archetype under the same key.
+
+| Fields | Value | Present |
+| --- | --- | --- |
+| 1 | Whether the archetype resolved | Always |
+| 2 to 5 | Region x, region z, slot, object id | Attached |
+| 6 to 9 | Tile x, z, plane, quarter turns | Always |
+| 10, 11 | The turned footprint in tiles | Resolved |
+| 12 | Roof | Attached and resolved |
+| 13 to 15 | Yaw in radians, then the cosine and sine of the planar basis | Resolved |
+| 16 to 18 | The anchor in world metres | Resolved |
+| 19, 20 | The anchor in metres from the local origin | Resolved |
+| 21 to 36 | The matrix, M11 to M44 | Resolved |
+| 37 to 40 | The orientation as x, y, z, w | Resolved |
+
+A query that fails emits its outcome fields instead. In the case names a turn is one quarter turn, `held` marks the world
+before the edit, and a lifted plane has no heights of its own. A tile or an origin is its x, then its z. Corner heights
+run southwest, southeast, northwest, northeast around the tile under the anchor. A name leaves out plane 0, turn 0, a
+missing offset and the origin of tile 0 0. Attached objects are asked for in slot order from slot 0, in region 0 0 unless
+the name gives another.
 
 The [format comparison](../KhaozEngine.WorldData.Tests/Tiles/TileFormatCorpus.cs) checks the original
 format 1 reader and a trusted live publication against frozen control rows and a separately loaded
@@ -2431,6 +2467,38 @@ workspace as it was. `read_path` checks a result against that copy and writes no
 The kernel expects arrays, goals and records that share no storage. Its caller settles that first, along with the
 exclusive use of the workspace.
 
+`khaoz_tiles_place_object` gives the pose of one object, as `TileObjectPlacement` does. `khaoz_tiles_yaw_radians` gives
+only the yaw and reads no document. The [kernel](src/worlddata/tiles/placement.hpp) has two sources of values:
+
+| Mode | Values | Needs |
+| --- | --- | --- |
+| Supplied | Tile, plane, sizes, turns and offset from the request. No archetype is looked up, so a listed one under the same key changes nothing. | The world |
+| Attached | The object in one slot of a resident region, and the archetype that its key resolves to | The world and its catalog |
+
+| Value | Rule |
+| --- | --- |
+| Turned footprint | An odd number of quarter turns, negative ones included, swaps the two sizes. |
+| Yaw | `-(turns * 90 + offset) * (pi / 180)`, float at every step |
+| Planar basis | Exact axes for a whole number of quarter turns below 1e15, otherwise the cosine and sine of the yaw. The turns are counted in double. |
+| Anchor | The middle of the turned footprint, at the bilinear ground height of the object's plane |
+| Local anchor | The same middle from the origin of the request. The tiles are subtracted as 64-bit integers before the conversion to float. |
+| Matrix | The rotation about Y by the unsnapped yaw, then the anchor as translation, for row vectors |
+| Orientation | The identity when the planar basis is a quarter turn, otherwise the rotation about Y by the yaw |
+
+- The yaw and the planar basis disagree on purpose. Past 2^24 turns the yaw has lost bits that the quarter count still
+  has. An offset too small to change the yaw still makes the count uneven, and then the basis is not snapped.
+- The matrix never snaps. One quarter turn has a cosine of `b33bbd2e` where the planar basis has zero.
+- The orientation belongs to a box whose sizes already turned, so its quarter turns are the identity. A half turn is
+  one of them. The test is on the basis and not on the count, so an offset that rounds to an exact axis also passes.
+- The unused components of a turned orientation are zeros with the sign of its sine.
+- The matrix adds its products in the order of the .NET 10 `Matrix4x4` product. A negative zero in the rotation can come
+  out positive, and an infinite or NaN component of the anchor makes the rest of its column NaN.
+
+An attached object without a resolved archetype is a miss. The row has `resolved` 0 and names the region and the slot. It
+has `has_object` 1 and the id, tile and turns of the object if there is one, and it stays blank after that when the region
+is not resident. An empty slot, a slot past the end of the list and a height that cannot be read are outcomes with a clear
+row.
+
 Input failures without a world reason use `khaoz_tiles_input_failure` in the input contract
 family. An inner cause is one length-prefixed row containing a byte for JSON (1), foliage (2),
 clearance (3), null argument (4) or format (5), followed by a little-endian u32 world reason
@@ -2665,7 +2733,8 @@ samples the surface, notifies observers and builds instance matrices.
 declares the internal C++ contract alongside the terrain reader in `khaoz/worlddata/read.hpp`.
 The [worked reader](tests/test_tiles_contract.cpp) consumes example rows. The region and
 generation reads and the cache have declarations only. The lattice position and the two
-triangle rules are in [ground_triangles.cpp](src/worlddata/tiles/ground_triangles.cpp). There is no
+triangle rules are in [ground_triangles.cpp](src/worlddata/tiles/ground_triangles.cpp), and the
+placement by key is in [placement.cpp](src/worlddata/tiles/placement.cpp). There is no
 renderer C export or change to the managed TileWorld routes.
 
 `read_region_products` takes a single version lease and a request for signed region
@@ -2784,6 +2853,21 @@ region-local offset from the anchor:
 Edges are inclusive. Quarter turns use exact axes, and one turn is `cos 0, sin -1`.
 `legacy_world_x` and `legacy_world_z` are float32 world metres kept only for parity with the
 managed query. They lose precision far from the origin, so never place anything with them.
+
+#### Placement by archetype key
+
+`place_object` places one archetype of the version's catalog on a tile. The caller passes the key, not
+an object, so a renderer that draws an override passes the key of the override. The footprint, the
+anchor and its height then follow that archetype. Keys compare by ordinal, and an empty key resolves
+to nothing. An unresolved key gives a clear row.
+
+`anchor_local_x` and `anchor_local_z` are metres from the tile origin of the request, scaled by its
+`metres_per_tile`. `anchor_y` is the absolute ground height in metres under the middle of the turned
+footprint. `yaw_radians` is unsnapped, with one quarter turn at minus half pi. Its cosine and sine
+are the pair of the walk formulas above, but a walk row snaps them for a quarter turn.
+
+The function throws `std::out_of_range` when a resolved archetype stands on a plane that the document
+or a sampled region lacks, or over heights that end early.
 
 #### Text and ownership
 

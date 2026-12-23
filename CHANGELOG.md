@@ -73,8 +73,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   maps, directional key shadows (cascades and their handoff, low sun, contact shadows and fixed capture
   domains), blob shadows, ground decals, clustered point lights with point shadows, directional
   indirect light, contact ambient occlusion on the HDR route, the MotionVectors debug view of keyed rigid
-  motion, temporal antialiasing with Display history detail (its upscaling presets, sharpening and material
-  mip bias included), the starfield, solid
+  motion, temporal antialiasing (Fine and Display history detail, the upscaling presets, sharpening, the
+  material mip bias, pixel counts and the History, Disocclusion, Reactive and Shimmer debug views), the
+  starfield, solid
   or stylized sky background, the physical atmosphere with rigid fog and aerial key shadow taps, the
   distortion field, the HDR or LDR route with 4x MSAA resolves, supersampling and a mipped final
   source, bloom, the HDR tonemap with color grade looks, palette quantization and dither, FXAA (also
@@ -84,9 +85,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   Textures, meshes and color grade looks loaded while it is selected also live natively. A frame that
   needs any other feature raises `NativeRendererException` with
   `NativeRendererRefusal.FeatureUnported` and the `NativeRendererFeature` it needs, before any command
-  reaches the list. For temporal antialiasing that covers Fine history detail, which is the default of
-  `TemporalSettings.HistoryDetail`, `Scene3D.RequestTemporalCounts` and the History, Disocclusion,
-  Reactive and Shimmer debug views. `Scene3D.LastFrameRenderer` identifies the most recent recording attempt.
+  reaches the list. `Scene3D.LastFrameRenderer` identifies the most recent recording attempt.
   `Scene3D.ColorGradeFailure` reports native grade look failures, `NativeRendererAssetKind.GradeLook`
   identifies them, and `Scene3D.PointLightClusters` reports the native cluster grid.
   `Scene3D.ResolvedPointShadows` and the point fields of `Scene3D.LastShadowPassDiagnostics` report
@@ -107,6 +106,11 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   native scenes. The native renderer creates its occlusion resources while it records, so a refusal shows
   after the draw and not after `PrepareFrame`. That frame draws the ordinary output, and the request is
   held until the size, the attachment count or the request changes.
+- When the device refuses something only Fine history detail needs, a native scene records that frame with
+  Display detail and reports `TemporalHistoryDetailFallback.CreationFailed`. It keeps Display until the
+  display size changes, Display is requested or the resolve stops, as the managed renderer does. On a native
+  scene `Scene3D.RequestTemporalCounts` made after `PrepareFrame` samples the next frame. On both renderers
+  the sampling command list must be submitted before the next `PrepareFrame`, or the counts are undefined.
 - A refused point shadow growth on a native scene keeps its diagnostics when the host logger or its clock
   throws. [#2228](https://github.com/APKiwiOrg/KhaozEngine/issues/2228)
 - The native render ABI adds point light, point cluster view, point shadow settings, environment and
@@ -126,14 +130,16 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   every texel. Directional shadow cutout applies only to a material with an albedo map.
 - The native render ABI adds temporal settings, previous rigid submission, shadow blob, ground decal and
   decal settings frame blocks and accepts the debug settings block for MotionVectors. It adds a rigid flag
-  that skips motion writes, quality flags for motion, motion visibility and the temporal resolve (Display
-  detail only), a temporal diagnostic, and packed images for motion and decals.
+  that skips motion writes, quality flags for motion, motion visibility and the temporal resolve, a
+  temporal diagnostic, and packed images for motion and decals.
 - The native render ABI adds ambient occlusion and temporal resolve settings frame blocks (kinds 23 and 24),
   the history detail and temporal entry enums, packed images 32 to 35 for ambient occlusion, the resolve,
-  its depth store and sharpening, and diagnostics for an ambient occlusion failure (17) and a temporal
-  resolve (18). `scene_draw_count` in the record results counts decal, ambient occlusion, outline and
-  resolve draws. A record whose occlusion resources the device refuses draws the ordinary frame and reports
-  the failure.
+  its depth store and sharpening, and diagnostics for an ambient occlusion failure (17), a temporal
+  resolve (18), a refused Fine history (19) and temporal counts (20). The debug settings block accepts the
+  four resolve views, and `khaoz_render_history_fallback` names why a frame keeps Display detail.
+  `scene_draw_count` in the record results counts decal, ambient occlusion, outline and resolve draws. A
+  record whose occlusion or Fine history resources the device refuses draws the frame without them and
+  reports the failure.
 - Fixed the bloom bright pass reading stale or uninitialised mips when
   `PixelPostProcessSettings.MipFilterFixedInternalDownscale` was on, in both renderers. The Render3D
   shader bundle hash changed.
@@ -195,7 +201,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 38 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 39 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)

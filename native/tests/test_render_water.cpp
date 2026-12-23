@@ -43,10 +43,7 @@ struct water_packet {
         return frame;
     }
 
-    bool refused() const {
-        const auto frame = prepare();
-        return !frame.images.water.supported && frame.first_unported_feature() == KHAOZ_RENDER_FEATURE_WATER;
-    }
+    bool refused() const { return prepare().first_unported_feature() == KHAOZ_RENDER_FEATURE_WATER; }
 };
 
 } // namespace
@@ -80,7 +77,7 @@ TEST_SUITE("RenderWater") {
 
     TEST_CASE("OnlyProceduralPlanesAreAdmitted") {
         water_packet packet;
-        CHECK(packet.prepare().images.water.supported);
+        CHECK(packet.prepare().first_unported_feature() == 0);
 
         for (uint32_t part = KHAOZ_RENDER_WATER_CLIPMAP; part <= KHAOZ_RENDER_WATER_BOUNDED * 2U; part <<= 1U) {
             CAPTURE(part);
@@ -100,6 +97,43 @@ TEST_SUITE("RenderWater") {
         packet.header.block_count = 2;
         packet.settings.parts = KHAOZ_RENDER_WATER_BOUNDED;
         CHECK(packet.refused());
+    }
+
+    TEST_CASE("AnUnseenPlaneKeepsItsSlotAndTakesNoGeometry") {
+        water_packet packet;
+        for (std::size_t lane = 0; lane < 16; lane += 5)
+            packet.view.view_projection[lane] = 1.0F;
+        packet.view.render_origin[1] = 2.0F;
+        packet.looks[0].opacity = 0.25F;
+        packet.looks[1].opacity = 0.75F;
+        packet.planes[0].center[2] = 9.0F;
+        packet.planes[1].center[1] = 2.25F;
+        packet.planes[2].center[1] = 2.5F;
+        // Past the far edge by less than the swell can carry a crest.
+        packet.planes[2].center[2] = 1.25F;
+        packet.looks[0].swell_steepness = 0.6F;
+        frame_packet decoded;
+        khaoz_render_refusal refusal{};
+        REQUIRE(read_frame_packet(&packet, sizeof(packet), decoded, refusal));
+        // The raster matrix carries the jitter, so it must not decide which planes are seen.
+        std::array<float, 16> raster{};
+        raster[12] = 100.0F;
+        constexpr std::array light{1.0F, 1.0F, 1.0F, 1.0F};
+        water_images water;
+        water.pack(decoded, {.raster = raster, .light_color = light, .atmosphere = false});
+
+        REQUIRE(water.draws.size() == 2);
+        CHECK(water.draws[0] == water_draw{1, water_route::quad, 0});
+        CHECK(water.draws[1] == water_draw{2, water_route::grid, 0});
+        CHECK(water.quads.size() == water_quad_vertices);
+        CHECK(water.grids.size() == water_grid_vertices);
+        REQUIRE(water.slots.size() == 3);
+        CHECK(water.slots[0].uniform.shore_glint[3] == 0.0F);
+        CHECK(water.slots[1].uniform.view_projection == raster);
+        CHECK(water.slots[1].uniform.shore_glint[3] == 0.75F);
+        CHECK(water.slots[1].uniform.surf_shape[2] == 0.25F);
+        CHECK(water.slots[2].uniform.shore_glint[3] == 0.25F);
+        CHECK(water.slots[2].uniform.surf_shape[2] == 0.5F);
     }
 }
 

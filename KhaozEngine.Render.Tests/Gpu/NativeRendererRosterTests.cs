@@ -28,7 +28,6 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
         [nameof(GoldenSnapshotTests.Golden3D_SkinnedNormalRoughness)] = Feature.Skinning,
         [nameof(GoldenSnapshotTests.Golden3D_SplatShadow)] = Feature.Splat,
         [nameof(GoldenSnapshotTests.Golden3D_TexturedBillboard_DepthInterleaved)] = Feature.TexturedBillboards,
-        [nameof(GoldenSnapshotTests.Golden3D_Water)] = Feature.Water,
     };
 
     public static IEnumerable<object[]> UnportedScenes => SceneFeatures.Keys.Select(name => new object[] { name });
@@ -47,6 +46,7 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
                 .Concat(NativeRendererDecalTests.SnapshotScenes)
                 .Append(NativeRendererScreenEffectsTests.DistortionFixture)
                 .Append(NativeRendererMaterialTests.NormalFixture)
+                .Append(NativeRendererWaterTests.SnapshotFixture)
                 .Append(NativeDirectionalShadowTests.ShadowMapFixture).Order(StringComparer.Ordinal));
     }
 

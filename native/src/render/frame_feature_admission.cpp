@@ -140,8 +140,11 @@ constexpr std::array frame_feature_rules{
                        .implied_by = has_decals<decal_stage::ground_decals>,
                        .producer = "decal.ground",
                        .available_for = draws_decals<decal_stage::ground_decals>},
-    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_WATER,
-                       .implied_by = [](const prepared_frame& frame) noexcept { return frame.images.water.queued; }},
+    frame_feature_rule{
+        .feature = KHAOZ_RENDER_FEATURE_WATER,
+        .implied_by = [](const prepared_frame& frame) noexcept { return frame.images.water.queued; },
+        .producer = "water.surface",
+        .available_for = [](const prepared_frame& frame) noexcept { return frame.images.water.supported; }},
     frame_feature_rule{
         .feature = KHAOZ_RENDER_FEATURE_SKY,
         .implied_by =

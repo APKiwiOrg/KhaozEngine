@@ -1253,6 +1253,22 @@ angles and the palette, because their powers, sines and cosines must match .NET 
 refuses a plane that names a missing row with `WATER_ROW` and more than eight reflected discs with
 `WATER_DISC_COUNT`.
 
+Water (19) needs at least one plane and `WATER_PLANES` as its only part. Every look must use procedural
+waves, and a plane whose swell displaces it needs focus axes. Clipmap grids, the FFT ocean, optical
+fields, bathymetry, column light, volume records, caustics and bounded surfaces each refuse the frame
+as Water. Packing subtracts the render origin, skips each plane whose box, grown by the reach of its
+swell, lies outside the unjittered frustum, and writes one 1280-byte slot per queued plane, zero for a
+skipped one. A flat plane becomes a quad and a displaced one a 97 by 97 grid. Quads and grids take
+compact slices of their own vertex buffers, while the slot keeps the queue index.
+
+The water pass runs after the ground decals and before the scene color resolve, so on a resolving
+frame the opaque copy holds no water. `water.surface` blends over scene color with the depth test on
+and depth writes off, and reads the resolved scene depth. Planes draw in queue order through one set
+whose slot is a dynamic uniform. The set takes the frame, cascade and atmosphere rows of the rigid set
+once every pass has published them, and binds black one-texel textures for the parts that are off.
+`scene_draw_count` rises by one when any plane is queued, as the managed renderer counts the pass, and
+`recorded_draw_count` by one per plane the view reaches.
+
 Ambient occlusion settings (kind 23) carry the radius, the strength and the inverse of the jittered
 projection with a flag that says whether one exists. The producer inverts that matrix for the same
 reason as the decal one. AmbientOcclusion (11) needs a positive finite radius, a strength above zero and

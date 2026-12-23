@@ -44,6 +44,7 @@ add_library(khaoz_render_objects OBJECT
     temporal_resolve_passes.cpp
     temporal_state.cpp
     water_images.cpp
+    water_pass.cpp
     point_caster_index.cpp
     point_cluster_grid.cpp
     point_cluster_ranges.cpp
@@ -123,7 +124,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(render.Cpu.Packers 17 --test-suite=RenderPackers)
     khaoz_add_doctest(render.Cpu.GroundDecals 3 --test-suite=RenderGroundDecals)
     khaoz_add_doctest(render.Cpu.AmbientOcclusion 4 --test-suite=RenderAmbientOcclusion)
-    khaoz_add_doctest(render.Cpu.Water 2 --test-suite=RenderWater)
+    khaoz_add_doctest(render.Cpu.Water 3 --test-suite=RenderWater)
     khaoz_add_doctest(render.Cpu.PointLights 4 --test-suite=RenderPointLights)
     khaoz_add_doctest(render.Cpu.PointShadows 4 --test-suite=RenderPointShadows)
     khaoz_add_doctest(render.Cpu.DirectionalCascades 5 --test-suite=RenderDirectionalCascades)

@@ -489,7 +489,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads")
         scissor_handoff = ("KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests."
                            "ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)")
-        for suite, expected_count in (("metal-native-renderer", 288), ("vulkan-native-renderer", 289)):
+        for suite, expected_count in (("metal-native-renderer", 306), ("vulkan-native-renderer", 307)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertIn(scissor_handoff, cases)
@@ -534,6 +534,15 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FailedFieldReplacementKeepsFullQuality(fault: 106)",
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.RefusedDecalGrowthKeepsTheRecordedStream(fault: 76)",
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.RefusedDecalGrowthKeepsTheRecordedStream(fault: 106)",
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f"ARefusedWaterResourceIsReleasedAndTheRetryDraws(fault: {fault}, resources: {resources})"
+                for fault, resources in ((110, 3), (114, 5), (111, 1), (112, 1))
+            ),
+            *(
+                f"KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.RefusedWaterGrowthKeepsTheRecordedPlanes(creation: {creation})"
+                for creation in (1, 2, 3)
+            ),
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
             "RefusedQueueWithdrawalKeepsTheRecordedBindings(withdrawalFault: 109)",
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FailedFirstCaptureReleasesItsSnapshot(extent: 32)",

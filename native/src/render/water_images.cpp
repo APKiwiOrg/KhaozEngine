@@ -8,6 +8,39 @@ namespace khaoz::render {
 namespace {
 
 constexpr uint32_t accepted_parts = KHAOZ_RENDER_WATER_PLANES;
+constexpr int32_t maximum_swell_components = 8;
+constexpr int32_t maximum_ripple_components = 12;
+
+struct view_frustum {
+    std::array<frame_vec4, 6> planes;
+
+    explicit view_frustum(std::span<const float, 16> matrix) noexcept {
+        const auto column = [&](std::size_t lane) {
+            return frame_vec4{matrix[lane], matrix[lane + 4], matrix[lane + 8], matrix[lane + 12]};
+        };
+        const auto x = column(0);
+        const auto y = column(1);
+        const auto z = column(2);
+        const auto w = column(3);
+        for (std::size_t lane = 0; lane < 4; ++lane) {
+            planes[0][lane] = w[lane] + x[lane];
+            planes[1][lane] = w[lane] - x[lane];
+            planes[2][lane] = w[lane] + y[lane];
+            planes[3][lane] = w[lane] - y[lane];
+            planes[4][lane] = z[lane];
+            planes[5][lane] = w[lane] - z[lane];
+        }
+    }
+
+    [[nodiscard]] bool reaches(const frame_vec3& low, const frame_vec3& high) const noexcept {
+        return std::ranges::none_of(planes, [&](const auto& plane) {
+            const float x = plane[0] >= 0.0F ? high[0] : low[0];
+            const float y = plane[1] >= 0.0F ? high[1] : low[1];
+            const float z = plane[2] >= 0.0F ? high[2] : low[2];
+            return plane[0] * x + plane[1] * y + plane[2] * z + plane[3] < 0.0F;
+        });
+    }
+};
 
 template <typename Row> Row read_row(std::span<const std::byte> rows, std::size_t index) noexcept {
     Row row{};
@@ -24,15 +57,153 @@ bool draws_natively(const khaoz_render_water_plane& plane, const khaoz_render_wa
            (!displaces(look) || plane.focus_axes != KHAOZ_RENDER_WATER_NO_FOCUS);
 }
 
+// The swell moves a point at most this far, so a culled plane has no crest in view.
+bool may_be_visible(const khaoz_render_water_plane& plane, const khaoz_render_water_look& look,
+                    const view_frustum& frustum) noexcept {
+    constexpr float inverse_two_pi = 0.15915494F;
+    const bool moves = displaces(look);
+    const float horizontal = moves ? std::abs(look.swell_steepness) * look.swell_wavelength * inverse_two_pi : 0.0F;
+    const float vertical = moves ? look.swell_amplitude : 0.0F;
+    const float x = std::abs(plane.half_extents[0]) + horizontal;
+    const float z = std::abs(plane.half_extents[1]) + horizontal;
+    const auto& center = plane.center;
+    return frustum.reaches({center[0] - x, center[1] - vertical, center[2] - z},
+                           {center[0] + x, center[1] + vertical, center[2] + z});
+}
+
+frame_vec4 lanes(const float (&values)[4]) noexcept { return {values[0], values[1], values[2], values[3]}; }
+
+water_uniform pack_frame(const frame_packet& packet, const water_view& view) noexcept {
+    const auto& water = packet.water;
+    const auto& origin = packet.view.render_origin;
+    water_uniform uniform{};
+    std::ranges::copy(view.raster, uniform.view_projection.begin());
+    std::ranges::copy(water.inverse_view_projection, uniform.inverse_view_projection.begin());
+    uniform.light_direction = lanes(water.light_direction);
+    std::ranges::copy(view.light_color, uniform.light_color.begin());
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+        uniform.camera_position[axis] = packet.view.camera_position[axis] - origin[axis];
+        uniform.render_origin[axis] = origin[axis];
+    }
+    uniform.sky_horizon = lanes(water.sky_horizon);
+    uniform.sky_zenith = lanes(water.sky_zenith);
+    uniform.sky_params = {static_cast<float>(water.disc_count), view.atmosphere ? 1.0F : 0.0F, 0.0F, 0.0F};
+    uniform.sky_ground = lanes(water.sky_ground);
+    uniform.fft_focus = lanes(water.ocean_focus);
+    uniform.fft_rotation_cosine = lanes(water.ocean_rotation_cosine);
+    uniform.fft_rotation_sine = lanes(water.ocean_rotation_sine);
+    uniform.fft_sector = lanes(water.ocean_sector);
+    for (std::size_t i = 0; i < water.disc_count; ++i) {
+        const auto& disc = water.discs[i];
+        uniform.disc_color[i] = lanes(disc.color);
+        uniform.disc_direction[i] = {disc.direction[0], disc.direction[1], disc.direction[2], disc.radius};
+        uniform.disc_halo[i] = {disc.halo_strength, disc.halo_falloff, 0.0F, 0.0F};
+    }
+    if (view.atmosphere && (packet.environment.flags & KHAOZ_RENDER_ENVIRONMENT_PRIMARY_DISC) != 0)
+        uniform.disc_halo[0][2] = 1.0F;
+    return uniform;
+}
+
+void pack_look(water_uniform& uniform, const khaoz_render_water_look& look, float time) noexcept {
+    const auto unit = [](float value) { return std::clamp(value, 0.0F, 1.0F); };
+    uniform.deep_color = lanes(look.deep_color);
+    uniform.shallow_color = lanes(look.shallow_color);
+    uniform.horizon_color = lanes(look.horizon_color);
+    uniform.absorption = lanes(look.absorption);
+    uniform.foam_color = lanes(look.foam_color);
+    uniform.wave_params = {look.wave_scale, look.wave_speed, look.normal_strength, time};
+    uniform.shore_glint = {look.shore_fade_distance, look.glint_strength, look.glint_exponent, look.opacity};
+    uniform.detail_params = {look.wave_warp_strength, look.detail_fade_distance, look.distant_detail_scale,
+                             look.shallow_depth};
+    uniform.reflect_glint = {look.sky_reflection_strength, look.sky_reflection_sun_strength, look.glint_roughness,
+                             look.glint_distant_roughness};
+    uniform.swell_params = {look.swell_amplitude, look.swell_wavelength, look.swell_direction, look.swell_spread};
+    uniform.swell_shape = {look.swell_steepness, look.swell_speed,
+                           static_cast<float>(std::clamp(look.swell_components, 1, maximum_swell_components)),
+                           look.swell_seed};
+    uniform.foam_params = {look.foam_strength, look.foam_crest_coverage, look.foam_shore_width,
+                           look.foam_pattern_scale};
+    uniform.ripple_spectrum = {static_cast<float>(std::clamp(look.ripple_components, 1, maximum_ripple_components)),
+                               look.ripple_lacunarity, look.ripple_gain, look.ripple_seed};
+    uniform.footprint_params = {look.footprint_samples, look.variance_to_roughness,
+                                managed_max(look.clipmap_band_limit_samples, 1.0F), 0.0F};
+    uniform.bathymetry_params = {0.0F, unit(look.shoaling_strength), managed_max(look.shoaling_depth_scale, 1e-4F),
+                                 0.0F};
+    uniform.surf_params = {unit(look.surf_strength), 0.0F, managed_max(look.surf_band_width, 1e-3F),
+                           look.surf_crest_bias};
+    uniform.surf_shape = {managed_max(look.surf_trail_width, 0.0F), unit(look.surf_amplitude_collapse), 0.0F, 0.0F};
+}
+
+void append_quad(std::vector<frame_vec3>& vertices, const khaoz_render_water_plane& plane) {
+    const auto& center = plane.center;
+    const std::array x{center[0] - plane.half_extents[0], center[0] + plane.half_extents[0]};
+    const std::array z{center[2] - plane.half_extents[1], center[2] + plane.half_extents[1]};
+    for (const float line : z)
+        for (const float edge : x)
+            vertices.push_back({edge, center[1], line});
+}
+
+void append_grid(std::vector<frame_vec3>& vertices, const khaoz_render_water_focus_axes& axes, float height) {
+    vertices.reserve(vertices.size() + water_grid_vertices);
+    for (const float z : axes.z)
+        for (const float x : axes.x)
+            vertices.push_back({x, height, z});
+}
+
 } // namespace
 
-void water_images::pack(const frame_packet& packet) {
+void water_images::pack(const frame_packet& packet, const water_view& view) {
     const auto count = packet.water_planes.size() / sizeof(khaoz_render_water_plane);
+    slots.assign(count, {});
+    quads.clear();
+    grids.clear();
+    draws.clear();
     queued = count != 0 || packet.water.parts != 0;
     supported = count != 0 && packet.water.parts == accepted_parts;
-    for (std::size_t i = 0; supported && i < count; ++i) {
-        const auto plane = read_row<khaoz_render_water_plane>(packet.water_planes, i);
-        supported = draws_natively(plane, read_row<khaoz_render_water_look>(packet.water_looks, plane.look));
+    if (!supported)
+        return;
+
+    const view_frustum frustum{packet.view.view_projection};
+    const auto frame = pack_frame(packet, view);
+    std::array<uint32_t, 2> slices{};
+    for (std::size_t i = 0; i < count; ++i) {
+        auto plane = read_row<khaoz_render_water_plane>(packet.water_planes, i);
+        const auto look = read_row<khaoz_render_water_look>(packet.water_looks, plane.look);
+        supported = supported && draws_natively(plane, look);
+        if (!supported)
+            return;
+        for (std::size_t axis = 0; axis < 3; ++axis)
+            plane.center[axis] -= packet.view.render_origin[axis];
+        if (!may_be_visible(plane, look, frustum))
+            continue;
+
+        const auto route = displaces(look) ? water_route::grid : water_route::quad;
+        draws.push_back({static_cast<uint32_t>(i), route, slices.at(static_cast<std::size_t>(route))++});
+        if (route == water_route::quad)
+            append_quad(quads, plane);
+        else
+            append_grid(grids, read_row<khaoz_render_water_focus_axes>(packet.water_focus_axes, plane.focus_axes),
+                        plane.center[1]);
+        auto& uniform = slots[i].uniform;
+        uniform = frame;
+        pack_look(uniform, look, packet.view.effect_time_seconds);
+        uniform.surf_shape[2] = plane.center[1];
+    }
+}
+
+bool water_images::image(uint32_t kind, std::span<const std::byte>& bytes) const noexcept {
+    switch (kind) {
+    case KHAOZ_RENDER_IMAGE_WATER_SLOTS:
+        bytes = std::as_bytes(std::span{slots});
+        return true;
+    case KHAOZ_RENDER_IMAGE_WATER_QUADS:
+        bytes = std::as_bytes(std::span{quads});
+        return true;
+    case KHAOZ_RENDER_IMAGE_WATER_GRIDS:
+        bytes = std::as_bytes(std::span{grids});
+        return true;
+    default:
+        return false;
     }
 }
 

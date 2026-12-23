@@ -1735,6 +1735,9 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
     case gpu_fixture_command::delay_image_failure:
         ++image_creations.until_failure;
         break;
+    case gpu_fixture_command::delay_buffer_failure:
+        ++buffer_creations.until_failure;
+        break;
     case gpu_fixture_command::delay_descriptor_failure:
         ++descriptor_creations.until_failure;
         break;

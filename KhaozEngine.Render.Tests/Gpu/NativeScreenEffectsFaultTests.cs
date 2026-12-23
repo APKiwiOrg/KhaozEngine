@@ -414,7 +414,7 @@ public sealed partial class NativeScreenEffectsFaultTests
                     "gpu_fixture_count_creations"))(&made);
                 return fault switch
                 {
-                    DelayImageFailure => made.Images, DelayDescriptorFailure => made.DescriptorSets,
+                    DelayImageFailure => made.Images, DelayBufferFailure => made.Buffers, DelayDescriptorFailure => made.DescriptorSets,
                     DelayPipelineFailure => made.Pipelines, _ => throw new ArgumentOutOfRangeException(nameof(fault)),
                 };
             }

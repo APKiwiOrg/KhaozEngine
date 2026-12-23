@@ -43,7 +43,6 @@ UNPORTED_NATIVE_RENDERER_SCENES = (
     "Golden3D_SkinnedNormalRoughness",
     "Golden3D_SplatShadow",
     "Golden3D_TexturedBillboard_DepthInterleaved",
-    "Golden3D_Water",
 )
 P1_NATIVE_RENDERER_ALTERNATES = {
     "Golden_AtmosphereOffMatchesExistingScene",
@@ -286,8 +285,24 @@ P2_DECAL_CASES = {
 } | {
     DECAL_CLASS + "DistantSparklingDecalKeepsItsPhaseWhenTheRenderOriginMoves(shift: 3.125)",
 }
+WATER_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererWaterTests."
 WATER_REFUSAL_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererWaterRefusalTests."
 P5_WATER_CASES = {
+    WATER_CLASS + f'WaterGoldenMatchesManagedAndGolden(label: "{label}")'
+    for label in ("scene3d_water", "scene3d_sky_two_discs", "scene3d_water_grid_focus")
+} | {
+    WATER_CLASS + f'PlanesMatchManagedOnEveryRoute(route: "{route}")'
+    for route in ("palette", "atmosphere", "msaa_atmosphere", "hdr_bloom", "ldr_msaa", "supersampled", "below",
+                  "far_origin")
+} | {
+    WATER_CLASS + f"MovingWaterResolvesLikeManaged(preset: {preset}, detail: {detail})"
+    for preset, detail in (("Native", "Display"), ("Quality", "Fine"), ("Balanced", "Display"), ("Performance", "Fine"))
+} | {
+    WATER_CLASS + f"WaterCoversLitShadowedAndDecalledGround(temporal: {temporal})" for temporal in ("True", "False")
+} | {
+    WATER_CLASS + f'AViewOfWaterThatNeverDrawsLeavesTheNextFrameAlone(unrecorded: "{view}")'
+    for view in ("dropped", "later view")
+} | {
     WATER_REFUSAL_CLASS + f'EachPartThatIsNotDrawnRefusesItsFirstRecord(part: "{part}")'
     for part in ("clipmap", "ocean", "optics", "bathymetry", "volume", "column", "caustics", "bounded")
 } | {
@@ -810,6 +825,15 @@ REQUIRED = {
         *(
             f'KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ResolveSetsLeaveWithTheImagesTheyName(change: "{change}")'
             for change in ("outline", "fine scene format", "outlined resolve", "scene format", "distortion", "distortion quality", "later view", "fine later view")
+        ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f"ARefusedWaterResourceIsReleasedAndTheRetryDraws(fault: {fault}, resources: {resources})"
+            for fault, resources in ((110, 3), (114, 5), (111, 1), (112, 1))
+        ),
+        *(
+            f"KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.RefusedWaterGrowthKeepsTheRecordedPlanes(creation: {creation})"
+            for creation in (1, 2, 3)
         ),
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."

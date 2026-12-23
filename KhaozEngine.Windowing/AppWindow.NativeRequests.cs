@@ -129,7 +129,10 @@ public sealed partial class AppWindow
     {
         ObserveNativeFullscreen();
         // Only the poll applies what waits. A refresh can run inside a fullscreen edge that has not settled yet.
-        if (_owed.Waits && !_nativeClosed && !NativeWindowMinimized) ApplyNativeWaiting(_owed.TakeWaiting());
+        if (!_owed.Waits || _nativeClosed || NativeWindowMinimized) return;
+        ApplyNativeWaiting(_owed.TakeWaiting());
+        _owed.FinishWaiting();
+        SettleNativeExit();
     }
 
     void SettleNativeExit()
@@ -140,7 +143,8 @@ public sealed partial class AppWindow
     void ApplyNativeWaiting(WaitingRequest waiting)
     {
         var mode = waiting.Mode;
-        MonitorInfo? monitor = waiting.Monitor is { } owed ? FindNativeMonitor(owed.Display) : null;
+        MonitorInfo? monitor = null;
+        if (waiting.Monitor is { } owed) TryNative(() => monitor = FindNativeMonitor(owed.Display));
         bool centres = waiting.Monitor is { Centres: true };
         // Fullscreen covers the display the window is on, and an exclusive window cannot move. Windowed mode sets its own bounds.
         if (mode != WindowMode.Windowed) TryNative(() => RequestNativeBounds(waiting.Size, waiting.Position));

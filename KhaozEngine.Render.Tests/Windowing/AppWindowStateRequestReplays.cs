@@ -321,6 +321,18 @@ public sealed partial class AppWindowDisposalTests
                 Assert.True(StaysFullscreen(window));
                 ReturnsTo(windowed, window, id);
                 Assert.Equal(HostWindowState.Normal, window.HostState.State);
+                // A place the return has given the window is not given again at the system's next exit.
+                window.WindowMode = WindowMode.ExclusiveFullscreen;
+                window.MoveTo(200, 150);
+                Minimized(id, true);
+                window.WindowMode = WindowMode.Windowed;
+                ReturnsTo((200, 150, windowed.Width, windowed.Height), window, id);
+                Fullscreen(id, true);
+                window.ServiceWindow();
+                Fullscreen(id, false);
+                RestoreCompositorBounds(id, 57, 73, 117, 83);
+                window.ServiceWindow();
+                AssertBounds((57, 73, 117, 83), window);
                 break;
             case "state-minimized-edge":
                 window.WindowMode = WindowMode.ExclusiveFullscreen;
@@ -445,6 +457,16 @@ public sealed partial class AppWindowDisposalTests
                 window.MoveTo(200, 150);
                 ReturnsTo(Covering(monitors[1]), window, id);
                 window.WindowMode = WindowMode.Windowed;
+                AssertBounds((200, 150, windowed.Width, windowed.Height), window);
+                // The place kept for the exit is the one the window has now, but it leaves it for the monitor first.
+                Minimized(id, true);
+                window.WindowMode = WindowMode.ExclusiveFullscreen;
+                window.MoveToMonitor(1);
+                window.MoveTo(200, 150);
+                ReturnsTo(Covering(monitors[1]), window, id);
+                Fullscreen(id, false);
+                RestoreCompositorBounds(id, monitors[1].X + 60, 40, windowed.Width, windowed.Height);
+                window.ServiceWindow();
                 AssertBounds((200, 150, windowed.Width, windowed.Height), window);
                 break;
             case "state-minimized-monitor-gone":

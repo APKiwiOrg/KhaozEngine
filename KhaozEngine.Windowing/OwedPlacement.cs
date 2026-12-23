@@ -25,6 +25,7 @@ internal readonly record struct WaitingRequest(
 internal sealed class OwedPlacement
 {
     Vector2D<int>? _leftDisplaySize;
+    bool _applies;
 
     public Vector2D<int> Size { get; set; }
     /// <summary>Null until a position is asked for, which leaves the window where the system put it.</summary>
@@ -65,8 +66,11 @@ internal sealed class OwedPlacement
         (Mode, Monitor) = (null, null);
         if (SizeFrom == OwedSource.Return) SizeFrom = OwedSource.None;
         if (PositionFrom == OwedSource.Return) PositionFrom = OwedSource.None;
+        _applies = true;
         return waiting;
     }
+
+    public void FinishWaiting() => _applies = false;
 
     public void FollowWindow()
     {
@@ -98,6 +102,8 @@ internal sealed class OwedPlacement
 
     public void SettleExit(Vector2D<int> size, Vector2D<int> position)
     {
+        // The window can be where a kept bound wants it only until the request that still waits moves it.
+        if (Waits || _applies) return;
         if (!IsLeavingFullscreen(size)) _leftDisplaySize = null;
         if (SizeForExit == size) SizeFrom = OwedSource.None;
         if (PositionForExit == position) PositionFrom = OwedSource.None;

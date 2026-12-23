@@ -7545,7 +7545,7 @@
       "step": 17103,
       "opcode": 18,
       "operation": "find-path",
-      "case": "one-northeast-from-the-lowest-and-from-the-highest-start-that-radius-1-allows-on-both-axes-each-followed-by-a-start-one-tile-past-it-on-x-and-one-on-z-both-on-their-goals-then-the-same-six-starts-for-radius-4096-all-on-their-goals",
+      "case": "one-northeast-from-the-lowest-and-from-the-highest-start-that-radius-1-allows-on-both-axes-each-followed-by-a-start-one-tile-past-it-on-x-and-one-on-z-both-on-their-goals-then-the-lowest-and-the-highest-start-that-radius-4096-allows-on-both-axes-each-followed-by-a-start-one-tile-past-it-on-x-and-one-on-z-all-six-on-their-goals-every-search-at-size-1",
       "pair": "-",
       "phase": "control",
       "executingSides": [
@@ -7559,7 +7559,7 @@
       "step": 17104,
       "opcode": 18,
       "operation": "find-path-to-any",
-      "case": "one-northeast-from-the-lowest-and-from-the-highest-start-that-radius-1-allows-on-both-axes-each-followed-by-a-start-one-tile-past-it-on-x-and-one-on-z-both-with-an-empty-list-then-the-same-six-starts-for-radius-4096-all-with-an-empty-list",
+      "case": "one-northeast-from-the-lowest-and-from-the-highest-start-that-radius-1-allows-on-both-axes-each-followed-by-a-start-one-tile-past-it-on-x-and-one-on-z-both-with-an-empty-list-then-the-lowest-and-the-highest-start-that-radius-4096-allows-on-both-axes-each-followed-by-a-start-one-tile-past-it-on-x-and-one-on-z-all-six-with-an-empty-list-every-search-at-size-1",
       "pair": "-",
       "phase": "control",
       "executingSides": [
@@ -7573,7 +7573,7 @@
       "step": 17105,
       "opcode": 18,
       "operation": "find-path",
-      "case": "three-east-around-a-block-two-east-and-two-east-one-north-past-the-same-block",
+      "case": "three-east-around-a-block-two-east-and-two-east-one-north-past-the-same-block-both-at-radius-4-and-size-1",
       "pair": "opened-route",
       "phase": "before",
       "executingSides": [
@@ -7587,7 +7587,7 @@
       "step": 17106,
       "opcode": 18,
       "operation": "find-path",
-      "case": "three-east-around-a-block-two-east-and-two-east-one-north-past-the-same-block-then-both-with-the-block-gone",
+      "case": "three-east-around-a-block-two-east-and-two-east-one-north-past-the-same-block-then-both-with-the-block-gone-every-search-at-radius-4-and-size-1",
       "pair": "opened-route",
       "phase": "after",
       "executingSides": [

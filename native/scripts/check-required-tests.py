@@ -917,11 +917,6 @@ COCOA_TESTS = {
 }
 
 METAL_RENDER_TESTS = {"render.Metal.Assets", "render.Metal.Gfx"}
-METAL_GPU_TESTS = {
-    "gpu.Metal.MetalFramebufferDescriptionMatchesPipelineCompatibility",
-    "gpu.Metal.MetalFramebufferDescriptionRefusesInvalidInputs",
-}
-
 
 NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER_CASES | P1_PACKED_IMAGE_CASES
                                   | P1_RIGID_ROW_CASES | P1_FRAME_CASES | P2_DIRECTIONAL_SHADOW_CASES | P4_OUTPUT_CASES | P4_POST_CASES
@@ -1106,7 +1101,7 @@ def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_coc
         if suite == "ctest" and rid.startswith("osx-") and "render" in selected:
             required.update(METAL_RENDER_TESTS)
         if suite == "ctest" and rid.startswith("osx-") and "gpu" in selected:
-            required.update(METAL_GPU_TESTS)
+            required.update(domain_ctest_names("gpu-metal", native))
         if suite == "ctest" and "worlddata" in selected:
             required.add(TILE_CTEST)
             trace_side = "native"

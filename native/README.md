@@ -2279,7 +2279,9 @@ The platform window lease rows need `gpu` and `platform` together, because the l
 domains are selected.
 The required GPU roster is independent of CTest registration. Both ABI and driver groups
 must contain cases, and their filters are case-sensitive. Driver-free jobs require the `gpu.Abi.` cases,
-and the staged Vulkan job requires the `gpu.Device.` and `gpu.Wait.` cases.
+and the staged Vulkan job requires the `gpu.Device.` and `gpu.Wait.` cases. The macOS native suite also
+requires every case in `gpu-metal.txt`, and with a window server the Cocoa cases named in
+`check-required-tests.py`. A tooling test fails when CMake registers a GPU case that these lists lack.
 When `render` is selected, driver-free jobs require every `render.Abi.` and `render.Cpu.` case in
 `render.txt`, and the staged and sanitized Vulkan driver jobs require every `render.Device.` case. A
 tooling test fails when CMake registers a render case that the list lacks. The managed GPU candidate job

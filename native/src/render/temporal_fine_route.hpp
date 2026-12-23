@@ -28,7 +28,7 @@ class temporal_fine_route {
                                                   gfx::layout_handle layout);
 
   private:
-    enum : std::size_t { classify, resolve, store, draw_limit };
+    enum : uint8_t { classify, resolve, store, draw_limit };
 
     std::array<temporal_draw, draw_limit> draws_{};
     std::size_t draw_count_{};

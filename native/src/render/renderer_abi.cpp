@@ -256,11 +256,11 @@ khaoz_status copy_recorded_lut(khaoz::render::gfx::device gpu, const khaoz::rend
                                  [&] { return khaoz::render::gfx::read_rgba(gpu, lut.texture, lut.description); });
 }
 
-khaoz_status copy_temporal_counts(khaoz::render::gfx::device gpu, const khaoz::render::temporal_count_probe& probe,
+khaoz_status copy_temporal_counts(khaoz::render::gfx::device gpu, const khaoz::render::temporal_count_grid& grid,
                                   khaoz::render::recorded_diagnostics_copy output, khaoz_render_refusal& details) {
     using payload = std::array<std::byte, sizeof(khaoz_render_temporal_counts)>;
     output.size = static_cast<uint32_t>(sizeof(payload));
-    return copy_recorded_texture(output, details, [&] { return std::bit_cast<payload>(probe.read(gpu)); });
+    return copy_recorded_texture(output, details, [&] { return std::bit_cast<payload>(grid.read(gpu)); });
 }
 
 khaoz_status with_program_owner(khaoz_renderer_token renderer, khaoz_render_program_refusal* refusal,
@@ -474,7 +474,7 @@ khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_renderer_to
             const auto status = [&] {
                 if (const auto lut = recording.atmosphere_lut(kind))
                     return copy_recorded_lut(entry.state->gpu, *lut, output, details);
-                if (const auto* counts = recording.armed_counts(kind))
+                if (const auto counts = recording.armed_counts(kind))
                     return copy_temporal_counts(entry.state->gpu, *counts, output, details);
                 return recording.copy_diagnostics(output, details);
             }();

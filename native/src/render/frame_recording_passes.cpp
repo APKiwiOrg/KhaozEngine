@@ -88,9 +88,10 @@ std::optional<recorded_lut> frame_recording::atmosphere_lut(uint32_t kind) const
     return std::nullopt;
 }
 
-const temporal_count_probe* frame_recording::armed_counts(uint32_t kind) const noexcept {
-    const auto* probe = calls_.temporal_counts;
-    return kind == KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL_COUNTS && probe != nullptr && probe->armed() ? probe : nullptr;
+std::optional<temporal_count_grid> frame_recording::armed_counts(uint32_t kind) const noexcept {
+    if (kind == KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL_COUNTS && calls_.temporal_counts != nullptr)
+        return calls_.temporal_counts->armed();
+    return std::nullopt;
 }
 
 void frame_recording::configure_shadow_layout(renderer_state& renderer, const khaoz_render_shadow_layout& layout) {

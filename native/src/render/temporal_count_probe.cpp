@@ -39,16 +39,22 @@ void temporal_count_probe::record(pass_context& context) {
     recorded_ = context.temporal->frame_index;
 }
 
-khaoz_render_temporal_counts temporal_count_probe::read(gfx::device gpu) const {
+khaoz_render_temporal_counts temporal_count_grid::read(gfx::device gpu) const {
     khaoz_render_temporal_counts counts{};
-    counts.frame_index = armed_.value();
-    const auto texels = gfx::read_staged_rgba8(gpu, staging_.borrow(), staged_grid);
+    counts.frame_index = frame_index;
+    const auto texels = gfx::read_staged_rgba8(gpu, staged, staged_grid);
     for (std::size_t texel = 0; texel < texels.size(); texel += 4) {
         counts.disoccluded_samples += samples(texels[texel]);
         counts.reactive_samples += samples(texels[texel + 1]);
         counts.clipped_samples += samples(texels[texel + 2]);
     }
     return counts;
+}
+
+std::optional<temporal_count_grid> temporal_count_probe::armed() const noexcept {
+    if (!armed_)
+        return std::nullopt;
+    return temporal_count_grid{staging_.borrow(), *armed_};
 }
 
 void temporal_count_probe::abandon() noexcept {

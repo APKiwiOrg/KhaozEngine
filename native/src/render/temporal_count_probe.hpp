@@ -6,6 +6,15 @@
 
 namespace khaoz::render {
 
+// The staged counts of the last record that sampled them.
+struct temporal_count_grid {
+    gfx::texture_handle staged;
+    int64_t frame_index;
+
+    // Waits for the submitted list that recorded the grid.
+    [[nodiscard]] khaoz_render_temporal_counts read(gfx::device gpu) const;
+};
+
 // Samples the resolve on request into a small grid, copied to a staging image that waits for the caller to read it.
 class temporal_count_probe final : public recording_pass {
   public:
@@ -18,9 +27,7 @@ class temporal_count_probe final : public recording_pass {
     void publish() noexcept override { armed_ = recorded_; }
     void abandon() noexcept override;
 
-    [[nodiscard]] bool armed() const noexcept { return armed_.has_value(); }
-    // Waits for the submitted list that recorded the grid.
-    [[nodiscard]] khaoz_render_temporal_counts read(gfx::device gpu) const;
+    [[nodiscard]] std::optional<temporal_count_grid> armed() const noexcept;
 
   private:
     const temporal_resolve_pass& resolve_;

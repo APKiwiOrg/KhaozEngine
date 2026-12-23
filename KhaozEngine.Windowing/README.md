@@ -561,7 +561,7 @@ The public API is the same on both hosts. A game or its player can tell them apa
 | Start | SDL | Silk | In the game |
 |---|---|---|---|
 | `PrimaryScreenSize()` before the first window | `(0, 0)`, so a size worked out with `FitToScreen` is silently the design size | The primary display | Use `AppWindow.Scaled`, which is not affected, or ask when a window exists |
-| A new window that nothing places | In the centre of the primary display on Windows and macOS. On X11 the window manager chooses. A `Scaled` window asks for the centre of the part that taskbar and Dock leave free, with room for its title bar, on X11 too. On Wayland the compositor places every window | 50 by 50 from the desktop's origin | Nothing |
+| A new window that nothing places | In the centre of the part of the primary display that taskbar and Dock leave free, with room for its title bar. On X11 the host asks for that place instead of leaving it to the window manager. On Wayland the compositor places every window | 50 by 50 from the desktop's origin | Nothing |
 | Focus at launch on macOS | macOS decides whether the app becomes active | GLFW activates the app when it shows a focused window | Call `RequestForeground()` to come to the front |
 | A machine without a display | `NativeWindowException` with reason `NoVideoDriver` or `NoDisplay` | `PlatformNotSupportedException` | Catch the new type where the old one was caught |
 
@@ -634,13 +634,15 @@ The host asks the system to keep the display awake while at least one window is 
 or in one the system started, and is neither hidden nor minimized. At all other times the system's own settings apply.
 A desktop without such a service refuses, and the window works as before.
 
-`Scaled` fits the hidden native window before creating presentation, and centres it in the usable bounds of the
-primary display. The top of its client area stays at least 40 points below the top of those bounds, so a window nearly
-as high as they are moves down and keeps its title bar in reach. The 40 points are a fixed reserve, because the real
-height of the title bar is not known before the window is shown. A window too large for the bounds keeps its left edge
-and its title bar inside them and goes past the right and the bottom. The place counts as nobody's request, so a window
-the player has moved since returns from fullscreen to where the player put it. A standalone `PrimaryScreenSize()` query
-returns `(0, 0)` until the owner thread has a live window.
+`Scaled` fits the hidden native window before creating presentation. Every new window, `Scaled` or not, opens in the
+centre of the usable bounds of the primary display. The top of its client area stays at least 40 points below the top of
+those bounds, so a window nearly as high as they are moves down and keeps its title bar in reach. The 40 points are a
+fixed reserve, because the real height of the title bar is not known before the window is shown. A window too large for
+the bounds keeps its left edge and its title bar inside them and goes past the right and the bottom. The place counts as
+nobody's request, so a window the player has moved since returns from fullscreen to where the player put it.
+`InitialMonitor` and `KE_WINDOW_MONITOR` place the window by the same rule on their display, and `MoveToMonitor` centres
+it on the whole display. A standalone `PrimaryScreenSize()` query returns `(0, 0)` until the owner thread has a live
+window.
 
 On Linux the host asks a Wayland compositor before the first window whether it offers to draw window frames, through
 the protocol `zxdg_decoration_manager_v1`. SDL draws none itself on Wayland, so without the offer the host prefers X11

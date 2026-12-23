@@ -64,26 +64,28 @@ public sealed partial class AppWindow
         _accumulator.EnablePointerGestures();
         ReadNativeGestureFailure();
 
+        var display = ReadNativeDisplay(0);
         if (fit is { } sizing)
         {
-            var display = ReadNativeDisplay(0);
             var screen = new ScreenMetrics(display.usable_bounds.width, display.usable_bounds.height,
                 display.coordinates_per_point);
             var (width, height) = FitScaledSize(screen, _owed.Size.X, _owed.Size.Y,
                 sizing.Fraction, sizing.MaxScale);
             if (width != _owed.Size.X || height != _owed.Size.Y) Resize(width, height);
-            CentreNativeWindow(display, width, height);
         }
+
+        // SDL's own centre leaves no room for the title bar. Nobody asked for this place, so _owed does not learn it
+        // and a driver that cannot move a window, such as SDL's offscreen one, still opens it.
+        if (!NativeWindowCanMove) return;
+        var (x, y) = OpeningPlace(display, WindowedSize);
+        TryNative(() => SetWindowPosition(x, y));
     }
 
-    // SDL centres the size it is given, and a window that grows keeps its top left corner. Nobody asked for this place.
-    void CentreNativeWindow(in khaoz_platform_display display, int width, int height)
+    static (int X, int Y) OpeningPlace(in khaoz_platform_display display, Vector2D<int> size)
     {
-        if (!NativeWindowCanMove) return;
         var area = display.usable_bounds;
-        var (x, y) = WindowPlacement.OpenIn(new(0, "", area.x, area.y, area.width, area.height), width, height,
+        return WindowPlacement.OpenIn(new(0, "", area.x, area.y, area.width, area.height), size.X, size.Y,
             display.coordinates_per_point);
-        SetWindowPosition(x, y);
     }
 
     void BeginNativeDisposal()

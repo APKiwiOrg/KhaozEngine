@@ -54,7 +54,9 @@ namespace KhaozEngine.Windowing
             if (request.IsSaved) return;
 
             int index = request.Resolve(Monitors);
-            if (index >= 0) MoveToMonitor(index);
+            if (index < 0) return;
+            if (UsesNativeWindow) MoveNativeToMonitor(index, opens: true);
+            else MoveToMonitor(index);
         }
 
         /// <summary>Resolve the requested launch focus and monitor before creating the platform window.</summary>

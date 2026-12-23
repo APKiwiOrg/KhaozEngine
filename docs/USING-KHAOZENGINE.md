@@ -517,12 +517,13 @@ Mac expect a possible one-time app activation with a window that still does not 
 shows to be quiet. On Windows both parts hold. On X11 and Wayland the window manager decides whether a new window gets
 the focus.
 
-`InitialMonitor` is applied by `Run`, after `OnLoad`, through the same `MoveToMonitor` a settings screen uses. That
-ordering is the point: a game restores its saved position in `OnLoad`, so an explicit `InitialMonitor` wins over
-it, while the default `Saved` takes no engine action at all and leaves the restored placement alone. `Rightmost`
-and `Leftmost` read the greatest and least monitor x origin (`WindowPlacement.RightmostIndex` /
-`LeftmostIndex`, pure and headless-tested), `Primary` is index 0, and `At(i)` names a monitor directly. A request
-naming a monitor that is not connected moves nothing.
+`InitialMonitor` is applied by `Run`, after `OnLoad`, as the `MoveToMonitor` of a settings screen is, except that
+the SDL host leaves room for the title bar and for the taskbar or Dock. That ordering is the point: a game
+restores its saved position in `OnLoad`, so an explicit `InitialMonitor` wins over it, while the default `Saved`
+takes no engine action at all and leaves the restored placement alone. `Rightmost` and `Leftmost` read the
+greatest and least monitor x origin (`WindowPlacement.RightmostIndex` / `LeftmostIndex`, pure and
+headless-tested), `Primary` is index 0, and `At(i)` names a monitor directly. A request naming a monitor that is
+not connected moves nothing.
 
 **The two dev overrides**, read once at window creation beside `KE_MAX_FRAMES`, both outranking the options AND
 the game's saved position:

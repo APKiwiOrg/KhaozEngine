@@ -360,6 +360,13 @@ public sealed partial class AppWindowDisposalTests
         (int X, int Y, int Width, int Height) placedBySdl = (290, 230, 400, 300), centred = (170, 140, 640, 480);
 
         using (var plain = CreateWindow("plain", width: 400, height: 300)) AssertBounds(placedBySdl, plain);
+        using (var tall = CreateWindow("tall", width: 800, height: 600))
+        {
+            AssertBounds((90, 100, 800, 600), tall);
+            tall.InitialMonitor = InitialMonitor.Primary;
+            tall.ApplyLaunchPlacement();
+            AssertBounds((90, 100, 800, 600), tall);
+        }
         using (var wayland = CreateWindow("wayland", kind: GpuWindowKind.Wayland, width: 400, height: 300, fit: fit))
             AssertBounds(placedBySdl with { Width = 640, Height = 480 }, wayland);
 

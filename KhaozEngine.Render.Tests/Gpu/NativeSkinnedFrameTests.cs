@@ -25,6 +25,7 @@ public sealed class NativeSkinnedFrameTests
     [InlineData("two materials", 2)]
     [InlineData("views", 2)]
     [InlineData("shadow only", 1)]
+    [InlineData("grown bounds", 1)]
     [InlineData("culled", 1)]
     [InlineData("dissolving", 2)]
     [InlineData("cpu skinning", 1)]
@@ -179,7 +180,12 @@ public sealed class NativeSkinnedFrameTests
                     foreach (var view in _views) _scene.DrawSkinned(one with { Mesh = view }, bent);
                     break;
                 case "shadow only":
-                    _scene.DrawSkinned(one with { ShadowOnly = true }, bent);
+                    // Out of the lamp's reach, on the way from the sun to the view.
+                    _scene.DrawSkinned(one with { Model = World(-4f, 10f, -3f), ShadowOnly = true }, bent);
+                    break;
+                case "grown bounds":
+                    _scene.GrowSkinnedBounds(_skin, new MeshBounds(new Vector3(-150f), new Vector3(150f)));
+                    _scene.DrawSkinned(one with { Model = World(0f, 0f, 200f), ShadowOnly = true }, bent);
                     break;
                 case "culled":
                     _scene.DrawSkinned(one with { Model = World(500f, 0f, 0f) }, bent);

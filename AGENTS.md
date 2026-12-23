@@ -56,7 +56,7 @@ directly. Keep this root short enough to load with global guidance. Detailed rep
   Baseline growth and exemptions require owner approval. Ratchet down freely with
   `scripts/check-file-size.sh --update`.
 - KETEST is a test-health ratchet. Baseline growth and exemptions require owner approval. Ratchet
-  down with `build-slot --heavy --label testhealth-update -- sh scripts/check-test-health.sh --update`.
+  down with `build-slot --kind test --heavy --label testhealth-update -- sh scripts/check-test-health.sh --update`.
 - Warnings are errors. Fix them at the source. Do not add blanket suppressions or disable the rule.
 - CI tests Release. Validate any Debug-only behavior in Release with a configuration-independent
   observable.

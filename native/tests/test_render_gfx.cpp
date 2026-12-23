@@ -137,8 +137,10 @@ std::vector<uint32_t> read_cells(const gfx::device& gpu, gfx::buffer_handle stag
 }
 
 void check_dispatches_inside_a_pass(dispatch_pipelines& pipelines) {
-    constexpr khaoz::render::test::dispatch_grid grid;
-    constexpr auto layers = khaoz::render::test::dispatch_grid::layers;
+    constexpr khaoz::render::test::dispatch_grid overdrawn;
+    constexpr khaoz::render::test::dispatch_grid grid{.step = 9};
+    constexpr auto layers = grid.layers;
+    constexpr uint32_t slot_bytes = 256;
     constexpr auto cell_bytes = static_cast<uint32_t>(grid.cells() * sizeof(uint32_t));
     constexpr gfx::texture_desc layer{grid.width, grid.height, gfx::pixel_format::rgba8_unorm,
                                       gfx::texture_usage::staging};
@@ -149,9 +151,10 @@ void check_dispatches_inside_a_pass(dispatch_pipelines& pipelines) {
     const auto paint = pipelines.compute("paint");
     const auto& show = pipelines.draw("show");
 
-    const auto parameters = gpu.create_buffer(sizeof(grid), gfx::buffer_usage::uniform);
+    const auto parameters = gpu.create_buffer(slot_bytes * 2, gfx::buffer_usage::uniform);
     const auto cells = gpu.create_buffer(cell_bytes, gfx::buffer_usage::structured_write);
     const auto copied_cells = gpu.create_buffer(cell_bytes, gfx::buffer_usage::staging);
+    gpu.upload_buffer(cells.borrow(), 0, std::vector<std::byte>(cell_bytes));
     const auto map = gpu.create_texture({.width = grid.width,
                                          .height = grid.height,
                                          .format = gfx::pixel_format::rgba8_unorm,
@@ -159,10 +162,12 @@ void check_dispatches_inside_a_pass(dispatch_pipelines& pipelines) {
                                          .array_layers = layers,
                                          .is_array = true});
     const auto sampler = gpu.create_sampler({});
-    const std::array written{gfx::resource_binding{parameters.borrow().id(), 0, sizeof(grid)},
+    const std::array written{gfx::resource_binding{parameters.borrow().id(), slot_bytes, sizeof(grid)},
                              gfx::resource_binding{cells.borrow().id(), 0, cell_bytes},
                              gfx::resource_binding{map.borrow().id()}};
     const auto seed_set = gpu.create_set(seed.layout(0), std::span{written}.first<2>());
+    const auto overdrawn_set = gpu.create_set(
+        seed.layout(0), std::array{gfx::resource_binding{parameters.borrow().id(), 0, sizeof(grid)}, written[1]});
     const auto paint_set = gpu.create_set(paint.layout(0), written);
     const auto show_set =
         gpu.create_set(show.layout(0), std::array{written[2], gfx::resource_binding{sampler.borrow().id()}});
@@ -176,18 +181,21 @@ void check_dispatches_inside_a_pass(dispatch_pipelines& pipelines) {
     const auto commands = gpu.create_commands();
     const gfx::recorder record{gpu.borrow(), commands.borrow()};
     record.begin();
-    record.update_buffer(parameters.borrow(), 0, std::as_bytes(std::span{&grid, 1}));
+    record.update_buffer(parameters.borrow(), 0, std::as_bytes(std::span{&overdrawn, 1}));
+    record.update_buffer(parameters.borrow(), slot_bytes, std::as_bytes(std::span{&grid, 1}));
     record.set_framebuffer(target.borrow());
     record.clear_color(0, {0, 0, 1, 1});
     record.set_scissor(0, {0, 0, grid.width, grid.height * layers});
     show.bind(record, std::array{gfx::graphics_set_binding{0, show_set.borrow()}});
-    record.set_compute_pipeline(seed.pipeline());
-    record.set_compute_set(0, seed_set.borrow());
-    record.dispatch(grid.width, grid.height, layers);
-    record.set_compute_pipeline(paint.pipeline());
-    record.set_compute_set(0, paint_set.borrow());
-    record.dispatch(grid.width, grid.height, layers);
-    record.draw(3);
+    for (const auto cells_set : {overdrawn_set.borrow(), seed_set.borrow()}) {
+        record.set_compute_pipeline(seed.pipeline());
+        record.set_compute_set(0, cells_set);
+        record.dispatch(grid.width, grid.height, layers);
+        record.set_compute_pipeline(paint.pipeline());
+        record.set_compute_set(0, paint_set.borrow());
+        record.dispatch(grid.width, grid.height, layers);
+        record.draw(3);
+    }
     for (uint32_t index = 0; index < layers; ++index) {
         const gfx::texture_copy copy{.width = grid.width, .height = grid.height, .source_layer = index};
         record.copy_texture(map.borrow(), copied_layers[index].borrow(), &copy);
@@ -359,7 +367,7 @@ TEST_SUITE("RenderGfx") {
         host.verify_and_close();
     }
 
-    TEST_CASE("DispatchesInsideAPassWriteWhatTheNextDispatchAndDrawRead") {
+    TEST_CASE("DispatchesAroundADrawWriteWhatTheNextDispatchAndDrawRead") {
         auto request = khaoz::gpu::test::headless_request();
         request.validation = KHAOZ_GPU_VALIDATION_SYNC;
         headless host{request};
@@ -501,7 +509,7 @@ TEST_SUITE("RenderGfxMetal") {
         check_dynamic_offsets_in_a_later_set(pipelines);
     }
 
-    TEST_CASE("DispatchesInsideAPassWriteWhatTheNextDispatchAndDrawRead") {
+    TEST_CASE("DispatchesAroundADrawWriteWhatTheNextDispatchAndDrawRead") {
         const validated_metal_device host;
         REQUIRE(host.validation_armed);
         dispatch_pipelines pipelines{gfx::device{gfx::device_handle{host.id}}, gfx::payload_kind::msl};

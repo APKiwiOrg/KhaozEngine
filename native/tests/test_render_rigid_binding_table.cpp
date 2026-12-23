@@ -4,6 +4,7 @@
 #include "render_assets_fixture.hpp"
 #include "render_dispatch_fixture.hpp"
 
+#include <algorithm>
 #include <array>
 #include <stdexcept>
 
@@ -44,6 +45,61 @@ class reordered_reader final : public recording_pass {
     const frame_pipeline* pipeline_{};
     gfx::set_handle set_;
 };
+
+class rigid_reader final : public recording_pass {
+  public:
+    rigid_reader(gfx::framebuffer_handle target, resource_token mesh)
+        : recording_pass(recording_slot::opaque), target_(target), mesh_(mesh) {}
+
+    pass_access access(const pass_context&) const override { return {}; }
+    void prepare(pass_context& context) override {
+        constexpr std::array colors{gfx::color_attachment{reader_target.format}};
+        auto& renderer = context.renderer;
+        pipeline_ =
+            &context.pipeline({"model.rigid", {}}, {.colors = colors}, renderer.rigid.layout(renderer.programs));
+    }
+    void record(pass_context& context) override {
+        context.commands.set_framebuffer(target_);
+        const auto set = present(context.renderer.assets.mesh(mesh_)).material_set;
+        pipeline_->bind(context.commands, std::array{gfx::graphics_set_binding{0, set}});
+        context.commands.draw(3);
+    }
+    void abandon() noexcept override {}
+
+  private:
+    gfx::framebuffer_handle target_;
+    resource_token mesh_;
+    const frame_pipeline* pipeline_{};
+};
+
+// The show program with its image and sampler moved to the caustic rows of model.rigid.
+auto caustic_shader_words() {
+    auto words = dispatch_shader_words;
+    const auto move = [&](uint32_t variable, uint32_t from, uint32_t to) {
+        const auto decoration = std::ranges::search(words, std::array{0x00040047u, variable, 0x21u, from});
+        REQUIRE(!decoration.empty());
+        decoration.begin()[3] = to;
+    };
+    move(14, 0, caustic_map_slot);
+    move(15, 1, caustic_sampler_slot);
+    return words;
+}
+
+void register_caustic_rigid(program_table& programs) {
+    constexpr std::string_view id = "model.rigid";
+    const auto reflection = rigid_reflection();
+    const auto words = caustic_shader_words();
+    program_fixture program;
+    program.fragment.bytes = words.data();
+    program.fragment.byte_count = sizeof(words);
+    program.fragment.entry_point = "show";
+    program.record.key = {id.data(), nullptr, static_cast<uint32_t>(id.size()), 0};
+    program.record.bindings = reflection.data();
+    program.record.binding_count = static_cast<uint32_t>(reflection.size());
+    const auto rows = table(std::span{&program.record, 1});
+    khaoz_render_program_refusal refusal{};
+    ok(programs.register_programs(&rows, nullptr, 0, refusal));
+}
 
 class late_water_row final : public recording_pass {
   public:
@@ -89,9 +145,8 @@ TEST_SUITE("RenderMaterialGenerations") {
         khaoz::gpu::test::headless device;
         {
             const assets_fixture scene(device.id);
-            const auto reflection = rigid_reflection();
-            register_rigid(scene.renderer, false, reflection);
             auto& renderer = resolve(scene.renderer);
+            register_caustic_rigid(renderer.programs);
             register_dispatch_programs(renderer.programs, gfx::payload_kind::spirv);
             const auto& gpu = renderer.gpu;
             const auto white = material_request();
@@ -114,12 +169,14 @@ TEST_SUITE("RenderMaterialGenerations") {
             constexpr std::array<uint8_t, 4> green{0, 255, 0, 255};
             const auto first = solid(red);
             const auto grown = solid(green);
-            const auto image = gpu.create_texture(reader_target);
-            const auto target = gpu.create_framebuffer(std::array{image.borrow()});
+            const std::array images{gpu.create_texture(reader_target), gpu.create_texture(reader_target)};
+            const auto reordered_target = gpu.create_framebuffer(std::array{images[0].borrow()});
+            const auto rigid_target = gpu.create_framebuffer(std::array{images[1].borrow()});
 
             auto published = first.borrow();
             pass_list passes;
-            passes.push_back(std::make_unique<reordered_reader>(target.borrow()));
+            passes.push_back(std::make_unique<reordered_reader>(reordered_target.borrow()));
+            passes.push_back(std::make_unique<rigid_reader>(rigid_target.borrow(), mesh));
             passes.push_back(std::make_unique<late_water_row>(published));
             const khaoz_render_renderer_desc description{sizeof(description),
                                                          KHAOZ_RENDER_DESCRIPTOR_VERSION,
@@ -132,7 +189,7 @@ TEST_SUITE("RenderMaterialGenerations") {
             frame_recording recording{description, std::move(passes), {}};
             const auto list = gpu.create_commands();
             const gfx::recorder commands{gpu.borrow(), list.borrow()};
-            const auto drawn = [&] {
+            const auto check_drawn = [&](const std::array<uint8_t, 4>& color) {
                 prepared_frame frame;
                 frame.view.internal_width = 4;
                 frame.view.internal_height = 4;
@@ -141,18 +198,21 @@ TEST_SUITE("RenderMaterialGenerations") {
                 commands.end();
                 gpu.submit(list.borrow());
                 REQUIRE(gpu.drain());
-                const auto pixels = gfx::read_rgba(gpu, image.borrow(), reader_target);
-                REQUIRE(pixels.size() == texels * 4);
-                return std::array{pixels[0], pixels[1], pixels[2], pixels[3]};
+                for (size_t reader = 0; reader < images.size(); ++reader) {
+                    CAPTURE(reader);
+                    const auto pixels = gfx::read_rgba(gpu, images.at(reader).borrow(), reader_target);
+                    REQUIRE(pixels.size() == texels * 4);
+                    CHECK(std::ranges::equal(std::span{pixels}.first<4>(), color));
+                }
             };
 
-            CHECK(drawn() == red);
+            check_drawn(red);
             const auto rigid_set = present(renderer.assets.mesh(mesh)).material_set.id();
-            CHECK(drawn() == red);
+            check_drawn(red);
             CHECK(present(renderer.assets.mesh(mesh)).material_set.id() == rigid_set);
 
             published = grown.borrow();
-            CHECK(drawn() == green);
+            check_drawn(green);
             CHECK(present(renderer.assets.mesh(mesh)).material_set.id() != rigid_set);
         }
         device.verify_and_close();

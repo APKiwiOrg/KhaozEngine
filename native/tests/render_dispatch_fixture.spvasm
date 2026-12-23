@@ -40,6 +40,8 @@
        %vec4 = OpTypeVector %float 4
       %uvec3 = OpTypeVector %uint 3
       %uvec4 = OpTypeVector %uint 4
+       %bool = OpTypeBool
+      %bvec3 = OpTypeVector %bool 3
   %grid_type = OpTypeStruct %uvec4
  %color_type = OpTypeStruct %vec4
  %cell_array = OpTypeRuntimeArray %uint
@@ -70,6 +72,7 @@
     %painted = OpVariable %painted_ptr UniformConstant
     %nearest = OpVariable %sampler_ptr UniformConstant
       %uzero = OpConstant %uint 0
+       %uone = OpConstant %uint 1
        %zero = OpConstant %float 0
         %one = OpConstant %float 1
        %full = OpConstant %float 255
@@ -81,9 +84,14 @@
      %s_grid = OpLoad %uvec4 %s_ptr
         %s_w = OpCompositeExtract %uint %s_grid 0
         %s_h = OpCompositeExtract %uint %s_grid 1
-     %s_step = OpCompositeExtract %uint %s_grid 2
-     %s_bias = OpCompositeExtract %uint %s_grid 3
+     %s_step = OpCompositeExtract %uint %s_grid 3
        %s_id = OpLoad %uvec3 %group
+     %s_size = OpVectorShuffle %uvec3 %s_grid %s_grid 0 1 2
+   %s_inside = OpULessThan %bvec3 %s_id %s_size
+     %s_fits = OpAll %bool %s_inside
+               OpSelectionMerge %s_done None
+               OpBranchConditional %s_fits %s_write %s_done
+    %s_write = OpLabel
         %s_x = OpCompositeExtract %uint %s_id 0
         %s_y = OpCompositeExtract %uint %s_id 1
         %s_z = OpCompositeExtract %uint %s_id 2
@@ -91,10 +99,12 @@
       %s_row = OpIAdd %uint %s_layer %s_y
     %s_start = OpIMul %uint %s_row %s_w
     %s_index = OpIAdd %uint %s_start %s_x
-   %s_scaled = OpIMul %uint %s_index %s_step
-    %s_value = OpIAdd %uint %s_scaled %s_bias
+    %s_count = OpIAdd %uint %s_index %uone
+    %s_value = OpIMul %uint %s_count %s_step
      %s_cell = OpAccessChain %cell_ptr %cells %uzero %s_index
                OpStore %s_cell %s_value
+               OpBranch %s_done
+     %s_done = OpLabel
                OpReturn
                OpFunctionEnd
       %paint = OpFunction %void None %fn
@@ -104,6 +114,12 @@
         %p_w = OpCompositeExtract %uint %p_grid 0
         %p_h = OpCompositeExtract %uint %p_grid 1
        %p_id = OpLoad %uvec3 %group
+     %p_size = OpVectorShuffle %uvec3 %p_grid %p_grid 0 1 2
+   %p_inside = OpULessThan %bvec3 %p_id %p_size
+     %p_fits = OpAll %bool %p_inside
+               OpSelectionMerge %p_done None
+               OpBranchConditional %p_fits %p_write %p_done
+    %p_write = OpLabel
         %p_x = OpCompositeExtract %uint %p_id 0
         %p_y = OpCompositeExtract %uint %p_id 1
         %p_z = OpCompositeExtract %uint %p_id 2
@@ -118,6 +134,8 @@
     %p_color = OpCompositeConstruct %vec4 %p_red %zero %zero %one
       %p_map = OpLoad %map_image %map
                OpImageWrite %p_map %p_id %p_color
+               OpBranch %p_done
+     %p_done = OpLabel
                OpReturn
                OpFunctionEnd
        %show = OpFunction %void None %fn

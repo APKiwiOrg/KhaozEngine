@@ -9,29 +9,6 @@
 namespace khaoz::render {
 namespace {
 
-std::vector<std::vector<gfx::layout_element>> reflect_layouts(std::span<const gfx::shader_binding> bindings) {
-    constexpr uint32_t graphics_set_slots = 32;
-    std::array<size_t, graphics_set_slots> counts{};
-    size_t set_count = 0;
-    for (const auto& binding : bindings) {
-        if (binding.set >= graphics_set_slots)
-            throw frame_program_failure{KHAOZ_RENDER_REASON_PROGRAM_MALFORMED};
-        ++counts.at(binding.set);
-        set_count = std::max(set_count, size_t{binding.set} + 1);
-    }
-
-    std::vector<std::vector<gfx::layout_element>> sets(set_count);
-    for (size_t slot = 0; slot < sets.size(); ++slot)
-        sets[slot].resize(counts.at(slot));
-    for (const auto& binding : bindings) {
-        auto& set = sets.at(binding.set);
-        if (binding.binding >= set.size())
-            throw frame_program_failure{KHAOZ_RENDER_REASON_PROGRAM_MALFORMED};
-        set[binding.binding] = {binding.kind, binding.stages};
-    }
-    return sets;
-}
-
 auto pipeline_settings(const gfx::pipeline_desc& desc) {
     return std::tuple{
         desc.depth, desc.sample_count, desc.primitives, desc.cull,
@@ -71,37 +48,19 @@ void frame_outputs::apply(gfx::pipeline_desc& pipeline) const {
 frame_pipeline::frame_pipeline(gfx::device gpu, program_table& programs, const resource_registry& resources,
                                frame_pipeline_request request, gfx::pipeline_desc description,
                                gfx::layout_handle set_zero) {
-    const khaoz_render_program_key key{request.id.data(), request.variant.data(),
-                                       static_cast<uint32_t>(request.id.size()),
-                                       static_cast<uint32_t>(request.variant.size())};
-    khaoz_render_program_refusal refusal{};
-    resource_token token{};
-    if (const auto status = programs.resolve(&key, token, refusal); status != KHAOZ_OK)
-        throw frame_program_failure{status, refusal};
+    const auto token = program_token(programs, request.id, request.variant);
     const auto bindings = programs.graphics_bindings(request.id, request.variant);
     if (!bindings)
         throw frame_program_failure{KHAOZ_RENDER_REASON_PROGRAM_UNKNOWN};
-
-    const auto sets = reflect_layouts(*bindings);
-    layouts_.reserve(sets.size());
-    for (uint32_t slot = 0; slot < sets.size(); ++slot) {
-        const auto& elements = sets[slot];
-        if (elements.empty())
-            empty_slots_.push_back(slot);
-        if (slot == 0 && set_zero.id() != 0) {
-            layouts_.push_back(set_zero);
-        } else {
-            layouts_.push_back(owned_layouts_.emplace_back(gpu.create_layout(elements)).borrow());
-        }
-    }
+    layouts_ = program_layouts{gpu, *bindings, set_zero};
     description.program = resources.borrow<gfx::object_kind::program>(token);
-    description.layouts = layouts_;
+    description.layouts = layouts_.handles();
     pipeline_ = gpu.create_pipeline(description);
 }
 
 void frame_pipeline::bind(const gfx::recorder& commands, std::span<const gfx::graphics_set_binding> sets) const {
     commands.set_pipeline(pipeline());
-    for (const auto slot : empty_slots_)
+    for (const auto slot : layouts_.empty_slots())
         commands.set_resource_set(slot, {});
     for (const auto& binding : sets)
         commands.set_resource_set(binding.slot, binding.set, binding.dynamic_offset);
@@ -109,8 +68,7 @@ void frame_pipeline::bind(const gfx::recorder& commands, std::span<const gfx::gr
 
 void frame_pipeline::abandon() noexcept {
     pipeline_.abandon();
-    for (auto& layout : owned_layouts_)
-        layout.abandon();
+    layouts_.abandon();
 }
 
 frame_pipeline_cache::entry::entry(gfx::device gpu, program_table& programs, const resource_registry& resources,

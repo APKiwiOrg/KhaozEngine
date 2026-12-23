@@ -1360,6 +1360,11 @@ transferring ownership and preserves both wrappers' tokens if release refuses. T
 destructor makes a best-effort release.
 Validation sinks must return before calling the render ABI. Nested GPU refusals retain their
 operation, status and structured fields independently of the thread-local diagnostic.
+Compute pipelines have their own handle type and their own pipeline, set and dispatch calls, so a
+dispatch leaves the bound draw state alone. A pass can dispatch between its draws and keeps its
+framebuffer, clears and scissor. The GPU library orders each dispatch against the draws, dispatches
+and copies that read its buffers and images. A compute pipeline takes its set layouts from the
+registered program's reflected bindings, as a graphics pipeline does, and refuses like one.
 
 The renderer creation descriptor declares the GPU backend and the ordered color formats, optional
 depth format and sample count of the host framebuffer. The blit and line pipelines use that output

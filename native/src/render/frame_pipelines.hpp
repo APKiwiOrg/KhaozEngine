@@ -2,9 +2,8 @@
 
 #include "frame_output_signature.hpp"
 #include "gfx/recorder.hpp"
-#include "program_table.hpp"
+#include "program_layouts.hpp"
 
-#include <exception>
 #include <list>
 
 namespace khaoz::render {
@@ -20,22 +19,6 @@ struct frame_outputs {
     void apply(gfx::pipeline_desc& pipeline) const;
 };
 
-class frame_program_failure final : public std::exception {
-  public:
-    frame_program_failure(khaoz_status status, const khaoz_render_program_refusal& refusal) noexcept
-        : status(status), refusal(refusal) {}
-    explicit frame_program_failure(khaoz_render_reason reason) noexcept : status(KHAOZ_ERROR_UNSUPPORTED) {
-        refusal.render.reason = reason;
-    }
-
-    [[nodiscard]] const char* what() const noexcept override {
-        return "The renderer could not resolve a frame program";
-    }
-
-    const khaoz_status status;
-    khaoz_render_program_refusal refusal{};
-};
-
 struct frame_pipeline_request {
     std::string_view id;
     std::string_view variant;
@@ -49,17 +32,11 @@ class frame_pipeline {
     void bind(const gfx::recorder& commands, std::span<const gfx::graphics_set_binding> sets) const;
     void abandon() noexcept;
 
-    [[nodiscard]] gfx::layout_handle layout(uint32_t slot) const {
-        if (slot >= layouts_.size())
-            throw frame_program_failure{KHAOZ_RENDER_REASON_PROGRAM_MALFORMED};
-        return layouts_[slot];
-    }
+    [[nodiscard]] gfx::layout_handle layout(uint32_t slot) const { return layouts_.at(slot); }
     [[nodiscard]] gfx::pipeline_handle pipeline() const noexcept { return pipeline_.borrow(); }
 
   private:
-    std::vector<gfx::owned_handle<gfx::object_kind::resource_layout>> owned_layouts_;
-    std::vector<gfx::layout_handle> layouts_;
-    std::vector<uint32_t> empty_slots_;
+    program_layouts layouts_;
     gfx::owned_handle<gfx::object_kind::pipeline> pipeline_;
 };
 

@@ -76,6 +76,21 @@ void recorder::draw_indexed(uint32_t index_count, uint32_t instance_count, uint3
     checked(operation::draw_indexed, khaoz_gpu_commands_draw_indexed, device_.id(), commands_.id(), &wire);
 }
 
+void recorder::set_compute_pipeline(compute_pipeline_handle pipeline) const {
+    checked(operation::set_compute_pipeline, khaoz_gpu_commands_set_compute_pipeline, device_.id(), commands_.id(),
+            pipeline.id());
+}
+
+void recorder::set_compute_set(uint32_t slot, set_handle set) const {
+    checked(operation::set_compute_set, khaoz_gpu_commands_set_compute_resource_set, device_.id(), commands_.id(),
+            set.id(), slot, 0U);
+}
+
+void recorder::dispatch(uint32_t groups_x, uint32_t groups_y, uint32_t groups_z) const {
+    const khaoz_gpu_dispatch_desc wire{sizeof(wire), KHAOZ_GPU_DESCRIPTOR_VERSION, groups_x, groups_y, groups_z};
+    checked(operation::dispatch, khaoz_gpu_commands_dispatch, device_.id(), commands_.id(), &wire);
+}
+
 void recorder::update_buffer(buffer_handle buffer, uint32_t offset, std::span<const std::byte> data) const {
     checked(operation::update_buffer, khaoz_gpu_commands_update_buffer, device_.id(), commands_.id(), buffer.id(),
             offset, data.data(), count(data.size()));

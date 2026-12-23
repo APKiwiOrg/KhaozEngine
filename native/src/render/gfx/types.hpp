@@ -26,6 +26,7 @@ enum class object_kind : uint8_t {
     resource_layout = KHAOZ_GPU_KIND_RESOURCE_LAYOUT,
     resource_set = KHAOZ_GPU_KIND_RESOURCE_SET,
     pipeline = KHAOZ_GPU_KIND_GRAPHICS_PIPELINE,
+    compute_pipeline = KHAOZ_GPU_KIND_COMPUTE_PIPELINE,
     framebuffer = KHAOZ_GPU_KIND_FRAMEBUFFER
 };
 
@@ -47,9 +48,11 @@ using fence_handle = borrowed_handle<object_kind::fence>;
 using texture_handle = borrowed_handle<object_kind::texture>;
 using sampler_handle = borrowed_handle<object_kind::sampler>;
 using program_handle = borrowed_handle<object_kind::program>;
+using compute_program_handle = borrowed_handle<object_kind::compute_program>;
 using layout_handle = borrowed_handle<object_kind::resource_layout>;
 using set_handle = borrowed_handle<object_kind::resource_set>;
 using pipeline_handle = borrowed_handle<object_kind::pipeline>;
+using compute_pipeline_handle = borrowed_handle<object_kind::compute_pipeline>;
 using framebuffer_handle = borrowed_handle<object_kind::framebuffer>;
 
 enum class buffer_usage : uint8_t {

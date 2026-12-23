@@ -1,5 +1,6 @@
 #include "frame_packet.hpp"
 #include "frame_packet_blocks.hpp"
+#include "water_clipmap.hpp"
 
 #include <algorithm>
 #include <array>
@@ -326,6 +327,9 @@ bool validate_water(const frame_packet& frame, const block_ranges& ranges, khaoz
     };
     const auto looks = frame.water_looks.size() / sizeof(khaoz_render_water_look);
     const auto axes = frame.water_focus_axes.size() / sizeof(khaoz_render_water_focus_axes);
+    const water_clipmap_shape shape{frame.water};
+    water_clipmap_extent rings{.planes =
+                                   static_cast<uint32_t>(frame.water_planes.size() / sizeof(khaoz_render_water_plane))};
     for (auto rows = frame.water_planes; !rows.empty(); rows = rows.subspan(sizeof(khaoz_render_water_plane))) {
         khaoz_render_water_plane plane{};
         std::memcpy(&plane, rows.data(), sizeof(plane));
@@ -336,8 +340,12 @@ bool validate_water(const frame_packet& frame, const block_ranges& ranges, khaoz
             return bad_planes({.reason = KHAOZ_RENDER_REASON_WATER_LEVEL_COUNT,
                                .expected = KHAOZ_RENDER_WATER_CLIPMAP_MAX_LEVELS,
                                .actual = plane.clipmap_levels});
+        if (plane.clipmap_levels != 0)
+            rings.hold(shape.slice(plane.clipmap_levels));
     }
-    return true;
+    return rings.planes <= rings.most_planes() ||
+           bad_planes(
+               {.reason = KHAOZ_RENDER_REASON_BLOCK_COUNT, .expected = rings.most_planes(), .actual = rings.planes});
 }
 
 uint64_t hash_bytes(uint64_t hash, std::span<const std::byte> bytes) noexcept {

@@ -43,6 +43,7 @@ add_library(khaoz_render_objects OBJECT
     temporal_resolve_images.cpp
     temporal_resolve_passes.cpp
     temporal_state.cpp
+    water_clipmap.cpp
     water_images.cpp
     water_pass.cpp
     point_caster_index.cpp
@@ -74,7 +75,7 @@ if(MSVC)
 else()
     set(render_packer_fp -fno-fast-math -ffp-contract=off)
 endif()
-set_source_files_properties(temporal_state.cpp temporal_resolve_images.cpp ambient_occlusion_images.cpp frame_packers.cpp ground_decal_images.cpp water_images.cpp screen_effect_images.cpp rigid_packer.cpp environment_images.cpp directional_cascade_images.cpp directional_cascade_math.cpp
+set_source_files_properties(temporal_state.cpp temporal_resolve_images.cpp ambient_occlusion_images.cpp frame_packers.cpp ground_decal_images.cpp water_images.cpp water_clipmap.cpp screen_effect_images.cpp rigid_packer.cpp environment_images.cpp directional_cascade_images.cpp directional_cascade_math.cpp
     directional_shadow_casters.cpp point_cluster_grid.cpp point_cluster_ranges.cpp point_light_clusters.cpp
     point_light_images.cpp point_caster_index.cpp point_shadow_geometry.cpp point_shadow_casters.cpp point_shadow_pass.cpp
     PROPERTIES COMPILE_OPTIONS "${render_packer_fp}")
@@ -108,7 +109,8 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_render_screen_effects.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_temporal.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_temporal_resolve.cpp"
-        "${PROJECT_SOURCE_DIR}/tests/test_render_water.cpp")
+        "${PROJECT_SOURCE_DIR}/tests/test_render_water.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_water_clipmap.cpp")
 
     add_executable(khaoz_render_frame_storage_tests
         "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp"
@@ -124,7 +126,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(render.Cpu.Packers 17 --test-suite=RenderPackers)
     khaoz_add_doctest(render.Cpu.GroundDecals 3 --test-suite=RenderGroundDecals)
     khaoz_add_doctest(render.Cpu.AmbientOcclusion 4 --test-suite=RenderAmbientOcclusion)
-    khaoz_add_doctest(render.Cpu.Water 3 --test-suite=RenderWater)
+    khaoz_add_doctest(render.Cpu.Water 6 --test-suite=RenderWater)
     khaoz_add_doctest(render.Cpu.PointLights 4 --test-suite=RenderPointLights)
     khaoz_add_doctest(render.Cpu.PointShadows 4 --test-suite=RenderPointShadows)
     khaoz_add_doctest(render.Cpu.DirectionalCascades 5 --test-suite=RenderDirectionalCascades)

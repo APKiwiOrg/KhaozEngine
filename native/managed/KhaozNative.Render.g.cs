@@ -2636,4 +2636,7 @@ internal static unsafe partial class KhaozNative
 
     [NativeTypeName("#define KHAOZ_RENDER_WATER_CLIPMAP_MAX_LEVELS 10u")]
     public const uint KHAOZ_RENDER_WATER_CLIPMAP_MAX_LEVELS = 10U;
+
+    [NativeTypeName("#define KHAOZ_RENDER_WATER_CLIPMAP_VERTEX_BYTES 28u")]
+    public const uint KHAOZ_RENDER_WATER_CLIPMAP_VERTEX_BYTES = 28U;
 }

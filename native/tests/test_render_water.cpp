@@ -9,24 +9,25 @@
 namespace khaoz::render {
 namespace {
 
-struct water_packet {
-    khaoz_render_packet_header header{KHAOZ_RENDER_PACKET_VERSION, sizeof(header), sizeof(water_packet), 5};
+template <uint32_t Planes> struct sized_water_packet {
+    khaoz_render_packet_header header{KHAOZ_RENDER_PACKET_VERSION, sizeof(header), sizeof(sized_water_packet), 5};
     std::array<khaoz_render_packet_block, 5> blocks{{
-        {KHAOZ_RENDER_BLOCK_FRAME_VIEW, offsetof(water_packet, view), sizeof(view), 1, sizeof(view), 0},
-        {KHAOZ_RENDER_BLOCK_WATER_SETTINGS, offsetof(water_packet, settings), sizeof(settings), 1, sizeof(settings), 0},
-        {KHAOZ_RENDER_BLOCK_WATER_LOOKS, offsetof(water_packet, looks), sizeof(looks), 2,
+        {KHAOZ_RENDER_BLOCK_FRAME_VIEW, offsetof(sized_water_packet, view), sizeof(view), 1, sizeof(view), 0},
+        {KHAOZ_RENDER_BLOCK_WATER_SETTINGS, offsetof(sized_water_packet, settings), sizeof(settings), 1,
+         sizeof(settings), 0},
+        {KHAOZ_RENDER_BLOCK_WATER_LOOKS, offsetof(sized_water_packet, looks), sizeof(looks), 2,
          sizeof(khaoz_render_water_look), 0},
-        {KHAOZ_RENDER_BLOCK_WATER_PLANES, offsetof(water_packet, planes), sizeof(planes), 3,
+        {KHAOZ_RENDER_BLOCK_WATER_PLANES, offsetof(sized_water_packet, planes), sizeof(planes), Planes,
          sizeof(khaoz_render_water_plane), 0},
-        {KHAOZ_RENDER_BLOCK_WATER_FOCUS_AXES, offsetof(water_packet, axes), sizeof(axes), 1, sizeof(axes), 0},
+        {KHAOZ_RENDER_BLOCK_WATER_FOCUS_AXES, offsetof(sized_water_packet, axes), sizeof(axes), 1, sizeof(axes), 0},
     }};
     khaoz_render_frame_view view{};
     khaoz_render_water_settings settings{};
     std::array<khaoz_render_water_look, 2> looks{};
-    std::array<khaoz_render_water_plane, 3> planes{};
+    std::array<khaoz_render_water_plane, Planes> planes{};
     khaoz_render_water_focus_axes axes{};
 
-    water_packet() {
+    sized_water_packet() {
         settings.parts = KHAOZ_RENDER_WATER_PLANES;
         looks[0].swell_amplitude = 0.5F;
         looks[0].swell_wavelength = 6.0F;
@@ -37,7 +38,7 @@ struct water_packet {
     prepared_frame prepare() const {
         frame_packet packet;
         khaoz_render_refusal error{};
-        REQUIRE(read_frame_packet(this, sizeof(water_packet), packet, error));
+        REQUIRE(read_frame_packet(this, sizeof(sized_water_packet), packet, error));
         prepared_frame frame;
         packet.pack(frame, KHAOZ_GPU_BACKEND_VULKAN);
         return frame;
@@ -45,6 +46,8 @@ struct water_packet {
 
     bool refused() const { return prepare().first_unported_feature() == KHAOZ_RENDER_FEATURE_WATER; }
 };
+
+using water_packet = sized_water_packet<3>;
 
 } // namespace
 
@@ -77,6 +80,26 @@ TEST_SUITE("RenderWater") {
         packet.settings.disc_count = KHAOZ_RENDER_MAX_SKY_DISCS + 1;
         CHECK(refuses(KHAOZ_RENDER_REASON_WATER_DISC_COUNT, 1) ==
               bounds{KHAOZ_RENDER_MAX_SKY_DISCS, KHAOZ_RENDER_MAX_SKY_DISCS + 1});
+    }
+
+    TEST_CASE("TheLargestGridOfEveryPlaneFitsOneBuffer") {
+        // The largest grid takes 18,493,720 bytes, and a 32-bit size names 232 of them.
+        constexpr uint32_t most = 232;
+        const auto reads = [](auto& packet, khaoz_render_refusal& refusal) {
+            packet.settings.clipmap_ring_cells = 1000;
+            packet.planes[0].clipmap_levels = KHAOZ_RENDER_WATER_CLIPMAP_MAX_LEVELS;
+            frame_packet decoded;
+            return read_frame_packet(&packet, sizeof(packet), decoded, refusal);
+        };
+        khaoz_render_refusal refusal{};
+        sized_water_packet<most> full;
+        CHECK(reads(full, refusal));
+        sized_water_packet<most + 1> crowded;
+        CHECK_FALSE(reads(crowded, refusal));
+        CHECK(refusal.reason == KHAOZ_RENDER_REASON_BLOCK_COUNT);
+        CHECK(refusal.block_kind == KHAOZ_RENDER_BLOCK_WATER_PLANES);
+        CHECK(refusal.expected == most);
+        CHECK(refusal.actual == most + 1);
     }
 
     TEST_CASE("OnlyProceduralPlanesAreAdmitted") {

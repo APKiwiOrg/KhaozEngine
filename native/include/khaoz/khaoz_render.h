@@ -778,6 +778,7 @@ typedef struct khaoz_render_water_look {
 #define KHAOZ_RENDER_WATER_PLANE_SLOT_BYTES 1280u
 #define KHAOZ_RENDER_WATER_GRID_SLICE_BYTES 112908u
 #define KHAOZ_RENDER_WATER_CLIPMAP_MAX_LEVELS 10u
+#define KHAOZ_RENDER_WATER_CLIPMAP_VERTEX_BYTES 28u
 
 /* The centre is absolute. A plane drawn through the focused grid names its row of focus axes, and one drawn */
 /* through the clipmap grid carries its level count. A plane that uses neither carries zero levels. */
@@ -1186,8 +1187,9 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
 /* shadow blobs (20), ground decals (21) and their settings (22), ambient occlusion (23), temporal resolve */
 /* settings (24), water settings (25), looks (26), planes (27) and focus axes (28). */
 /* Each water plane names a row of looks and, for the focused grid, of focus axes. Prepare refuses a missing */
-/* row with WATER_ROW, more than MAX_SKY_DISCS reflected discs with WATER_DISC_COUNT and more than */
-/* WATER_CLIPMAP_MAX_LEVELS levels with WATER_LEVEL_COUNT. */
+/* row with WATER_ROW, more than MAX_SKY_DISCS reflected discs with WATER_DISC_COUNT, more than */
+/* WATER_CLIPMAP_MAX_LEVELS levels with WATER_LEVEL_COUNT and more planes than a clipmap buffer holds at their */
+/* largest grid with BLOCK_COUNT. */
 /* Kind 19 replays the entire eligible generation from the preceding Begin when a packet was dropped, */
 /* refused or followed by further submissions. Eligibility is fixed at draw submission. */
 /* BACKGROUND_SKY requires ENVIRONMENT_SKY. BACKGROUND_ATMOSPHERE requires both ENVIRONMENT_SKY and */

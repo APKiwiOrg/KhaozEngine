@@ -1252,8 +1252,9 @@ with 97 line positions per axis relative to the render origin. A plane on the cl
 level count instead, and the settings carry the cell size, ring size and geomorph band all planes share.
 The producer computes the axes, the level counts, the angles and the palette, because their powers,
 logarithms, sines and cosines must match .NET bit for bit. Prepare refuses a plane that names a missing
-row with `WATER_ROW`, more than eight reflected discs with `WATER_DISC_COUNT` and more than ten levels with
-`WATER_LEVEL_COUNT`.
+row with `WATER_ROW`, more than eight reflected discs with `WATER_DISC_COUNT`, more than ten levels with
+`WATER_LEVEL_COUNT`, and more planes than a 32-bit buffer size can name at their largest grid with
+`BLOCK_COUNT`.
 
 Water (19) needs at least one plane and `WATER_PLANES` as its only part. Every look must use procedural
 waves, and a plane whose swell displaces it needs focus axes. Clipmap grids, the FFT ocean, optical

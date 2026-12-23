@@ -181,13 +181,13 @@ namespace KhaozEngine.Windowing
         public void Resize(int width, int height)
         {
             if (width <= 0 || height <= 0) return;
-            if (UsesNativeWindow) RefreshNativeFullscreen();
+            if (UsesNativeWindow)
+            {
+                RequestNativeBounds(new(width, height), null);
+                return;
+            }
             _windowedSize = new Vector2D<int>(width, height);
-            _nativeFollowsSize = false;
-            if (UsesNativeWindow && _windowMode == WindowMode.ExclusiveFullscreen)
-                _nativeRestoreSizeOnExit = true;
-            if (_windowMode == WindowMode.Windowed)
-                SetWindowSize(_windowedSize.X, _windowedSize.Y, rememberIfInterrupted: true);
+            if (_windowMode == WindowMode.Windowed) SetWindowSize(width, height);
         }
 
         /// <summary>Current window top-left X in virtual-desktop (screen) coordinates.</summary>
@@ -200,12 +200,13 @@ namespace KhaozEngine.Windowing
         /// position to restore when returning to windowed (symmetric with <see cref="Resize"/>).</summary>
         public void MoveTo(int x, int y)
         {
-            if (UsesNativeWindow) RefreshNativeFullscreen();
+            if (UsesNativeWindow)
+            {
+                RequestNativeBounds(null, new(x, y));
+                return;
+            }
             _windowedPos = new Vector2D<int>(x, y);
-            _nativeFollowsPosition = false;
-            if (UsesNativeWindow && _windowMode == WindowMode.ExclusiveFullscreen)
-                _nativeRestorePositionOnExit = true;
-            if (_windowMode == WindowMode.Windowed) SetWindowPosition(x, y, rememberIfInterrupted: true);
+            if (_windowMode == WindowMode.Windowed) SetWindowPosition(x, y);
         }
 
         /// <summary>The connected monitors (index, name, bounds in window coordinates); empty on headless / no display.</summary>
@@ -289,12 +290,16 @@ namespace KhaozEngine.Windowing
         public void ApplyDisplay(in DisplaySettings settings)
         {
             if (settings.WindowMode != _windowMode || _nativeOutstandingFullscreen.HasValue) ApplyWindowMode(settings.WindowMode);
-            if (settings.Width > 0 && settings.Height > 0) Resize(settings.Width, settings.Height);
-            if (settings.HasPosition)
+            if (UsesNativeWindow) ApplyNativeDisplayBounds(settings);
+            else
             {
-                // Clamp against the final size so a stale saved position on a now-gone monitor self-corrects.
-                var (x, y) = WindowPlacement.ClampVisible(settings.X, settings.Y, WindowWidth, WindowHeight, Monitors);
-                MoveTo(x, y);
+                if (settings.Width > 0 && settings.Height > 0) Resize(settings.Width, settings.Height);
+                if (settings.HasPosition)
+                {
+                    // Clamp against the final size so a stale saved position on a now-gone monitor self-corrects.
+                    var (x, y) = WindowPlacement.ClampVisible(settings.X, settings.Y, WindowWidth, WindowHeight, Monitors);
+                    MoveTo(x, y);
+                }
             }
             FrameCapHz = settings.FrameCapHz;
             PresentMode = settings.PresentMode;

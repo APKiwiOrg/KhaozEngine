@@ -1,4 +1,5 @@
 using KhaozEngine.Gpu;
+using Silk.NET.Maths;
 using static KhaozEngine.Native.Interop.khaoz_platform_window_flag;
 
 namespace KhaozEngine.Windowing;
@@ -12,13 +13,58 @@ public sealed partial class AppWindow
     bool NativeWindowMinimized => HasNativeFlag(_nativeMetrics, KHAOZ_PLATFORM_WINDOW_MINIMIZED);
     bool NativeWindowCanMove => _nativeWindowKind != GpuWindowKind.Wayland;
 
+    void RequestNativeBounds(Vector2D<int>? size, Vector2D<int>? position)
+    {
+        RefreshNativeFullscreen();
+        if (size is { } newSize) (_windowedSize, _nativeFollowsSize) = (newSize, false);
+        if (position is { } newPosition) (_windowedPos, _nativeFollowsPosition) = (newPosition, false);
+        if (_windowMode == WindowMode.ExclusiveFullscreen) KeepNativeBoundsForExit(size, position);
+        if (_windowMode != WindowMode.Windowed) return;
+
+        // Bounds the window already has ask for nothing, so they leave a maximized window as it is.
+        var bounds = _nativeMetrics.bounds;
+        if ((size is { } s && s != new Vector2D<int>(bounds.width, bounds.height)) ||
+            (NativeWindowCanMove && position is { } p && p != new Vector2D<int>(bounds.x, bounds.y)))
+            RestoreMaximizedNativeWindow();
+        if (_windowMode == WindowMode.Windowed && size is { } wantedSize)
+        {
+            SetWindowSize(wantedSize.X, wantedSize.Y, rememberIfInterrupted: true);
+            size = null;
+        }
+        if (_windowMode == WindowMode.Windowed && position is { } wantedPosition)
+        {
+            SetWindowPosition(wantedPosition.X, wantedPosition.Y, rememberIfInterrupted: true);
+            position = null;
+        }
+        if (_windowMode == WindowMode.ExclusiveFullscreen) KeepNativeBoundsForExit(size, position);
+    }
+
+    void KeepNativeBoundsForExit(Vector2D<int>? size, Vector2D<int>? position)
+    {
+        _nativeRestoreSizeOnExit |= size.HasValue;
+        _nativeRestorePositionOnExit |= position.HasValue;
+    }
+
+    void ApplyNativeDisplayBounds(in DisplaySettings settings)
+    {
+        Vector2D<int>? size = settings.Width > 0 && settings.Height > 0 ? new(settings.Width, settings.Height) : null;
+        Vector2D<int>? position = null;
+        if (settings.HasPosition)
+        {
+            var (x, y) = WindowPlacement.ClampVisible(settings.X, settings.Y,
+                size?.X ?? WindowWidth, size?.Y ?? WindowHeight, Monitors);
+            position = new(x, y);
+        }
+        RequestNativeBounds(size, position);
+    }
+
     void MoveNativeToMonitor(MonitorInfo monitor)
     {
         if (_windowMode == WindowMode.Windowed && NativeWindowCanMove) RestoreMaximizedNativeWindow();
         var (x, y) = WindowPlacement.CenterOn(monitor, WindowWidth, WindowHeight);
         if (_windowMode != WindowMode.BorderlessFullscreen)
         {
-            MoveTo(x, y);
+            RequestNativeBounds(null, new(x, y));
             return;
         }
         RealizeNativeMode(WindowMode.BorderlessFullscreen, (monitor.X, monitor.Y, monitor.Width, monitor.Height));

@@ -155,6 +155,18 @@ public sealed partial class AppWindowDisposalTests
         Assert.Equal(framed, window.HostState);
         Assert.Equal(size, (window.WindowWidth, window.WindowHeight));
         Assert.Equal(WindowPlacement.CenterOn(window.Monitors[monitor], size.Width, size.Height), (window.WindowX, window.WindowY));
+
+        MaximizeWin32(window);
+        window.Resize(500, 340);
+        Assert.Equal(framed, window.HostState);
+        Assert.Equal((500, 340), (window.WindowWidth, window.WindowHeight));
+        MaximizeWin32(window);
+        window.MoveTo(120, 90);
+        Assert.Equal(framed, window.HostState);
+        Assert.Equal((120, 90, 500, 340), (window.WindowX, window.WindowY, window.WindowWidth, window.WindowHeight));
+        MaximizeWin32(window);
+        window.ApplyDisplay(window.CurrentDisplay);
+        Assert.Equal(HostWindowState.Maximized, window.HostState.State);
     }
 
     static void MaximizeWin32(AppWindow window)

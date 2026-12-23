@@ -28,6 +28,12 @@ internal static unsafe class TilePathRows
         }
     }
 
+    /// <summary>A search in managed scratch: the shipping one, or one that has to answer the same.</summary>
+    internal delegate TilePath Search(TileCollisionMap map, Query query, TilePathfinderScratch scratch, out int goalIndex);
+
+    private static readonly Search Shipping =
+        (TileCollisionMap map, Query query, TilePathfinderScratch scratch, out int goalIndex) => query.Live(map, scratch, out goalIndex);
+
     internal readonly record struct Answer(int Status, khaoz_tiles_path_requirements Required, khaoz_tiles_path_result Result,
         khaoz_tiles_product_outcome Outcome, khaoz_tiles_refusal Refusal);
 
@@ -121,36 +127,42 @@ internal static unsafe class TilePathRows
     internal static TileRowFrame Replay(TileCommand command)
     {
         using var payload = new BinaryReader(new MemoryStream(command.Payload));
-        uint operation = payload.ReadUInt32();
-        if (operation is < PathOracle.FindPathOperation or > PathWireOracle.SizePathToAnyOperation)
-            throw new InvalidDataException($"Unknown Pathfinder operation {operation}.");
-        bool ordered = operation is PathOracle.FindPathToAnyOperation or PathWireOracle.SizePathToAnyOperation;
-        bool sized = operation is PathWireOracle.SizePathOperation or PathWireOracle.SizePathToAnyOperation;
-        var map = new TileCollisionMap(payload.ReadInt32());
-        Query[] queries = TileMapParityTests.Many(payload, () => new Query(ordered, Tile(),
-            payload.ReadInt32(), payload.ReadInt32(), payload.ReadInt32(),
-            ordered ? TileMapParityTests.Many(payload, Tile) : [Tile()]));
+        Query[] queries = Open(payload, out var map, out bool sized);
 
         // One scratch for the whole step on each side, so a small window also runs in storage that a larger one left behind.
         var scratch = new TilePathfinderScratch();
         var lent = new LentScratch();
         List<TileRow> live = [], asked = [];
         TileMapParityTests.PublishPatches(payload, map,
-            () => live.AddRange(queries.SelectMany(query => sized ? LiveSizes(map, query) : LiveRows(map, scratch, query))),
+            () => live.AddRange(queries.SelectMany(query => sized ? LiveSizes(map, query) : LiveRows(Shipping, map, scratch, query))),
             (lease, context) => asked.AddRange(queries.SelectMany(query =>
                 sized ? NativeSizes(lease, context, query) : NativeRows(lease, context, lent, query))));
         TileOracleTests.AssertRows(command, [.. live]);
         return TileOracleTests.AssertRows(command, [.. asked]);
+    }
+
+    /// <summary>Reads a step up to its first patch. A sized step asks what each search needs.</summary>
+    internal static Query[] Open(BinaryReader payload, out TileCollisionMap map, out bool sized)
+    {
+        uint operation = payload.ReadUInt32();
+        if (operation is < PathOracle.FindPathOperation or > PathWireOracle.SizePathToAnyOperation)
+            throw new InvalidDataException($"Unknown Pathfinder operation {operation}.");
+        bool ordered = operation is PathOracle.FindPathToAnyOperation or PathWireOracle.SizePathToAnyOperation;
+        sized = operation is PathWireOracle.SizePathOperation or PathWireOracle.SizePathToAnyOperation;
+        map = new TileCollisionMap(payload.ReadInt32());
+        return TileMapParityTests.Many(payload, () => new Query(ordered, Tile(),
+            payload.ReadInt32(), payload.ReadInt32(), payload.ReadInt32(),
+            ordered ? TileMapParityTests.Many(payload, Tile) : [Tile()]));
 
         TileCoord Tile() => new(payload.ReadInt32(), payload.ReadInt32(), payload.ReadInt32());
     }
 
-    private static TileRow[] LiveRows(TileCollisionMap map, TilePathfinderScratch scratch, Query query)
+    internal static TileRow[] LiveRows(Search search, TileCollisionMap map, TilePathfinderScratch scratch, Query query)
     {
         scratch.ClearCounters();
         try
         {
-            TilePath path = query.Live(map, scratch, out int goalIndex);
+            TilePath path = search(map, query, scratch, out int goalIndex);
             return Rows(query, path.Reached, goalIndex, path.End, scratch.CellsExpanded, scratch.SearchesRun, path.Tiles);
         }
         catch (ArgumentOutOfRangeException error)
@@ -221,7 +233,7 @@ internal static unsafe class TilePathRows
         return Sizes(required.distances, required.goal_cells);
     }
 
-    private static TileRow[] Sizes(uint cells, uint goals) =>
+    internal static TileRow[] Sizes(uint cells, uint goals) =>
     [
         new(1, TileFieldType.U32, cells), new(2, TileFieldType.U32, cells),
         new(3, TileFieldType.U32, cells), new(4, TileFieldType.U32, goals),

@@ -143,6 +143,32 @@ that no copy shows. A region that keeps its flags is not marked.
 - A bake that fails throws the exception of the managed one. The managed rebake keeps what it changed before that. This
   one changes nothing.
 
+### Path search comparison
+
+`TilePathAdapter.Search` runs one native [path search](../native/README.md#world-data-domain) on a borrowed copy of a
+collision map, in the arrays of a `TilePathfinderScratch`. Only comparison tests call it. The public `TilePathfinder`
+stays managed, and the two can take turns in one scratch. One goal gets the answer of `FindPath`, and its index is 0
+when it was reached. A list gets the answer of `FindPathToAny`. Without a scratch the search gets new arrays.
+
+Both searches use the distances and parents of the scratch. The native one also needs a queue with one `int` for each
+window cell and one `int` for each goal of a list. The adapter adds those two arrays to the scratch, so a caller that
+never uses it does not pay for them. At radius 64 the queue takes about 67 KB beside the 83 KB of the window.
+
+The arrays and the goal list stay pinned from the search until its walk is read. When the native side reports short
+scratch, the adapter ends the pins, grows the arrays to the reported counts and searches again. Only a search that has
+passed its checks and opens a window reports that. So a refused search, a start on its goal and an empty list leave
+`Capacity` as it was. The managed search differs in one case. It sizes its window before it refuses a bad agent size, so
+that refusal can raise `Capacity`.
+
+- Each path owns its steps, so later searches do not change it.
+- `CellsExpanded` and `SearchesRun` grow by what a search reports, once and before its walk is read. A refused search
+  adds nothing.
+- The scratch keeps the record of its last completed native search. Each one gets a new id, also one without a window.
+  The walk that the record names ends with the next completed native search, or with the next one that opens a window,
+  native or managed.
+- A bad radius, window or size throws the exception of the managed search with the same parameter name. The map has to
+  be borrowed for every search, also for one that opens no window.
+
 ## Coordinates and rotation
 
 **World tile coordinates everywhere.** `TileCoord(X, Z, Plane)` is a world address, x east and z north, and so

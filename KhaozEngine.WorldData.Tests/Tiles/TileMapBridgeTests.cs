@@ -54,7 +54,7 @@ public sealed class TileMapBridgeTests
         using var unexpected = Read(map);
     });
 
-    private static void Refused<T>(in TileMapRead read, Action<TileMapRead> attempt) where T : Exception
+    internal static void Refused<T>(in TileMapRead read, Action<TileMapRead> attempt) where T : Exception
     {
         try
         {

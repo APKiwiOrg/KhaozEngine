@@ -32,13 +32,11 @@ public sealed unsafe class TilePlanParityTests
     /// <summary>Few samples along a diagonal whose bounds need more cells than a solid may have.</summary>
     private static readonly ClearanceMesh Sprawling = new([default, new(3000f, 0f, 3000f), new(3000f, 0f, 3000f)], [0, 1, 2]);
 
-    internal readonly record struct Demand(string Mesh, int Products);
+    private readonly record struct Demand(string Mesh, int Products);
 
     /// <summary>One native plan, which needs neither the read nor the document it came from.</summary>
-    internal sealed class Plan(ulong token) : IDisposable
+    private sealed class Plan(ulong token) : IDisposable
     {
-        internal ulong Token => token;
-
         internal Demand[] Copy()
         {
             int sized = Fill(token, [], [], out var sizes, out _);
@@ -276,7 +274,7 @@ public sealed unsafe class TilePlanParityTests
         [.. TileWorldClearance.Check(document, catalogs, new Meshes(choose)).Where(issue => issue.Code == TileWorldClearance.MeshCode)];
 
     /// <summary>The plan of one read, or null with its outcome.</summary>
-    internal static Plan? Prepare(in TileNativeRead read, out khaoz_tiles_product_outcome outcome)
+    private static Plan? Prepare(in TileNativeRead read, out khaoz_tiles_product_outcome outcome)
     {
         ulong lease = read.ProductLease(out var context), token;
         khaoz_tiles_product_outcome failure;

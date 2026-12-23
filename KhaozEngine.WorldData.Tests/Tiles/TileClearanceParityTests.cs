@@ -30,99 +30,68 @@ public sealed unsafe class TileClearanceParityTests
         internal static Arithmetic OfRuntime => new(TileRuntimeMath.FusedSteps, TileRuntimeMath.SseInverse);
     }
 
-    private readonly record struct Room(int Rows, int Tags, int Text);
-
-    /// <summary>One native result, which needs neither its plan nor its meshes.</summary>
-    internal sealed class Result(ulong token) : IDisposable
+    /// <summary>The rows of a check step, or those of a report step, which add the identifiers behind each issue.</summary>
+    internal static IEnumerable<TileRow> Rows(TileClearanceReport copied, bool report)
     {
-        internal Report Copy()
-        {
-            Fill(token, default, out var sizes, out _);
-            Room room = new((int)sizes.rows_required, (int)sizes.tags_required, (int)sizes.text_required);
-            Assert.Equal((int)KHAOZ_OK, Fill(token, room, out var counts, out var report));
-            Assert.Equal(room, new((int)counts.rows_written, (int)counts.tags_written, (int)counts.text_written));
-            return report;
-        }
-
-        internal int Copy(int rows, int tags, int text, out khaoz_tiles_clearance_issue_counts counts, out Report report) =>
-            Fill(token, new(rows, tags, text), out counts, out report);
-
-        public void Dispose() => Assert.Equal((int)KHAOZ_OK, khaoz_tiles_release_clearance_result(token));
+        var (issues, failure) = (copied.Issues, copied.Failure);
+        if (failure.kind == (byte)KHAOZ_TILES_CLEARANCE_FATAL_NONE)
+            return [new(1, TileFieldType.U32, (uint)issues.Length), .. issues.SelectMany(issue => Fields(copied, issue, report))];
+        Assert.Equal((byte)KHAOZ_TILES_CLEARANCE_FATAL_PLACEMENT, failure.kind);
+        return
+        [
+            .. TileOutcomeRows.Failure(TileProductOutcome.Read(failure.outcome).ToException()!),
+            Whole(19, failure.region.rx), Whole(20, failure.region.rz), new(21, TileFieldType.U32, failure.slot),
+            new(22, TileFieldType.I64, (ulong)failure.object_id), Whole(23, failure.plane),
+        ];
     }
 
-    /// <summary>The copied records of one result.</summary>
-    internal sealed record Report(khaoz_tiles_clearance_issue[] Issues, khaoz_tiles_text_range[] Tags, byte[] Text, khaoz_tiles_clearance_failure Failure)
+    private static TileRow[] Fields(TileClearanceReport copied, khaoz_tiles_clearance_issue issue, bool report)
     {
-        internal string? TextOf(khaoz_tiles_text_range range) => TileWalkRowsParityTests.Text(Text, range);
-
-        internal string?[] TagsOf(khaoz_tiles_clearance_issue issue) =>
-            Array.ConvertAll(Tags.AsSpan((int)issue.tag_offset, (int)issue.tag_count).ToArray(), TextOf);
-
-        internal byte[] AllBytes() =>
-            [.. MemoryMarshal.AsBytes<khaoz_tiles_clearance_issue>(Issues), .. MemoryMarshal.AsBytes<khaoz_tiles_text_range>(Tags), .. Text];
-
-        /// <summary>The rows of a check step, or those of a report step, which add the identifiers behind each issue.</summary>
-        internal IEnumerable<TileRow> Rows(bool report)
+        TileRow kind = new(2, TileFieldType.U8, issue.code);
+        switch ((khaoz_tiles_clearance_issue_code)issue.code)
         {
-            if (Failure.kind == (byte)KHAOZ_TILES_CLEARANCE_FATAL_NONE)
-                return [new(1, TileFieldType.U32, (uint)Issues.Length), .. Issues.SelectMany(issue => Fields(issue, report))];
-            Assert.Equal((byte)KHAOZ_TILES_CLEARANCE_FATAL_PLACEMENT, Failure.kind);
-            return
-            [
-                .. TileOutcomeRows.Failure(TileProductOutcome.Read(Failure.outcome).ToException()!),
-                Whole(19, Failure.region.rx), Whole(20, Failure.region.rz), new(21, TileFieldType.U32, Failure.slot),
-                new(22, TileFieldType.I64, (ulong)Failure.object_id), Whole(23, Failure.plane),
-            ];
+            case KHAOZ_TILES_CLEARANCE_RULE_ISSUE:
+                TileRow[] tags = [new(24, TileFieldType.U32, issue.tag_count), .. copied.TagsOf(issue).Select(tag => Units(25, tag))];
+                return [kind, Text(3, issue.rule), new(4, TileFieldType.Bool, issue.side), .. report ? tags : []];
+            case KHAOZ_TILES_CLEARANCE_MESH_ISSUE:
+                var failure = (khaoz_tiles_clearance_mesh_failure)issue.mesh_failure;
+                bool refused = failure is >= KHAOZ_TILES_CLEARANCE_MESH_PARTIAL_TRIANGLE and <= KHAOZ_TILES_CLEARANCE_MESH_INDEX_OUT_OF_RANGE;
+                string? parameter = !refused ? null : failure == KHAOZ_TILES_CLEARANCE_MESH_POSITION_NOT_FINITE ? "positions" : "indices";
+                int reason = refused ? ClearanceRulesOracle.RefusedGeometry
+                    : failure == KHAOZ_TILES_CLEARANCE_MESH_TOO_MANY_CELLS ? ClearanceRulesOracle.TooManyCells : (int)failure;
+                return
+                [
+                    kind, Text(5, issue.piece), Text(6, report || reason != ClearanceRulesOracle.Blank ? issue.mesh_ref : default),
+                    new(7, TileFieldType.U8, (uint)reason),
+                    new(8, TileFieldType.I64, (ulong)issue.requested_cells, Present: Has(KHAOZ_TILES_CLEARANCE_HAS_CELLS)),
+                    TileRow.String(9, TileFieldType.Utf8, parameter),
+                    new(10, TileFieldType.U32, issue.element, Present: Has(KHAOZ_TILES_CLEARANCE_HAS_ELEMENT)),
+                    .. report ? [new(26, TileFieldType.U32, issue.resource, Present: Has(KHAOZ_TILES_CLEARANCE_HAS_RESOURCE))] : Array.Empty<TileRow>(),
+                ];
+            case KHAOZ_TILES_CLEARANCE_OVERLAP_ISSUE:
+                Assert.True(Has(KHAOZ_TILES_CLEARANCE_HAS_PLACE));
+                var (subject, obstacle) = (issue.subject, issue.obstacle);
+                TileRow[] objects = [Text(27, subject.archetype), Text(28, obstacle.archetype), .. Tile(29, obstacle.tile)];
+                return
+                [
+                    kind, Text(3, issue.rule), Whole(11, issue.region.rx), Whole(12, issue.region.rz), .. Tile(13, subject.tile),
+                    new(16, TileFieldType.I64, (ulong)subject.id), new(17, TileFieldType.I64, (ulong)obstacle.id), TileRow.Float(18, issue.depth),
+                    .. report ? objects : [],
+                ];
+            default:
+                throw new InvalidOperationException($"Unknown issue code {issue.code}.");
         }
 
-        private TileRow[] Fields(khaoz_tiles_clearance_issue issue, bool report)
-        {
-            TileRow kind = new(2, TileFieldType.U8, issue.code);
-            switch ((khaoz_tiles_clearance_issue_code)issue.code)
-            {
-                case KHAOZ_TILES_CLEARANCE_RULE_ISSUE:
-                    TileRow[] tags = [new(24, TileFieldType.U32, issue.tag_count), .. TagsOf(issue).Select(tag => Units(25, tag))];
-                    return [kind, Units(3, issue.rule), new(4, TileFieldType.Bool, issue.side), .. report ? tags : []];
-                case KHAOZ_TILES_CLEARANCE_MESH_ISSUE:
-                    var failure = (khaoz_tiles_clearance_mesh_failure)issue.mesh_failure;
-                    bool refused = failure is >= KHAOZ_TILES_CLEARANCE_MESH_PARTIAL_TRIANGLE and <= KHAOZ_TILES_CLEARANCE_MESH_INDEX_OUT_OF_RANGE;
-                    string? parameter = !refused ? null : failure == KHAOZ_TILES_CLEARANCE_MESH_POSITION_NOT_FINITE ? "positions" : "indices";
-                    int reason = refused ? ClearanceRulesOracle.RefusedGeometry
-                        : failure == KHAOZ_TILES_CLEARANCE_MESH_TOO_MANY_CELLS ? ClearanceRulesOracle.TooManyCells : (int)failure;
-                    return
-                    [
-                        kind, Units(5, issue.piece), Units(6, report || reason != ClearanceRulesOracle.Blank ? issue.mesh_ref : default),
-                        new(7, TileFieldType.U8, (uint)reason),
-                        new(8, TileFieldType.I64, (ulong)issue.requested_cells, Present: Has(KHAOZ_TILES_CLEARANCE_HAS_CELLS)),
-                        TileRow.String(9, TileFieldType.Utf8, parameter),
-                        new(10, TileFieldType.U32, issue.element, Present: Has(KHAOZ_TILES_CLEARANCE_HAS_ELEMENT)),
-                        .. report ? [new(26, TileFieldType.U32, issue.resource, Present: Has(KHAOZ_TILES_CLEARANCE_HAS_RESOURCE))] : Array.Empty<TileRow>(),
-                    ];
-                case KHAOZ_TILES_CLEARANCE_OVERLAP_ISSUE:
-                    Assert.True(Has(KHAOZ_TILES_CLEARANCE_HAS_PLACE));
-                    var (subject, obstacle) = (issue.subject, issue.obstacle);
-                    TileRow[] objects = [Units(27, subject.archetype), Units(28, obstacle.archetype), .. Tile(29, obstacle.tile)];
-                    return
-                    [
-                        kind, Units(3, issue.rule), Whole(11, issue.region.rx), Whole(12, issue.region.rz), .. Tile(13, subject.tile),
-                        new(16, TileFieldType.I64, (ulong)subject.id), new(17, TileFieldType.I64, (ulong)obstacle.id), TileRow.Float(18, issue.depth),
-                        .. report ? objects : [],
-                    ];
-                default:
-                    throw new InvalidOperationException($"Unknown issue code {issue.code}.");
-            }
+        TileRow Text(uint id, khaoz_tiles_text_range range) => Units(id, copied.TextOf(range));
 
-            bool Has(khaoz_tiles_clearance_issue_presence part) => (issue.presence & (byte)part) != 0;
-        }
-
-        private static TileRow[] Tile(uint first, khaoz_tiles_tile_coord tile) => [Whole(first, tile.x), Whole(first + 1, tile.z), Whole(first + 2, tile.plane)];
-
-        private TileRow Units(uint id, khaoz_tiles_text_range range) => Units(id, TextOf(range));
-
-        private static TileRow Units(uint id, string? text) => TileRow.String(id, TileFieldType.RawUtf16LE, text);
-
-        private static TileRow Whole(uint id, int value) => new(id, TileFieldType.I32, (uint)value);
+        bool Has(khaoz_tiles_clearance_issue_presence part) => (issue.presence & (byte)part) != 0;
     }
+
+    private static TileRow[] Tile(uint first, khaoz_tiles_tile_coord tile) => [Whole(first, tile.x), Whole(first + 1, tile.z), Whole(first + 2, tile.plane)];
+
+    private static TileRow Units(uint id, string? text) => TileRow.String(id, TileFieldType.RawUtf16LE, text);
+
+    private static TileRow Whole(uint id, int value) => new(id, TileFieldType.I32, (uint)value);
 
     [NativeFact]
     public void ResultOutlivesItsPlanAndOwnsEveryIdentifier()
@@ -140,7 +109,7 @@ public sealed unsafe class TileClearanceParityTests
             Loaded("slab", [new(-2f, 2f, -2f), new(2f, 2f, -2f), new(-2f, 2f, 2f), new(2f, 2f, 2f), default], 0, 1, 2, 1, 3, 2),
             Loaded("dot", [new(0f, 0.5f, 0f)], 0, 0, 0), new("\u3042", ClearanceRulesOracle.Missing, [], []),
         ];
-        Result held;
+        TileStoreHandle held;
         using (document.NativeMirror) held = Check(document, catalogs, sources, Arithmetic.OfRuntime);
         using var result = held;
 
@@ -148,12 +117,13 @@ public sealed unsafe class TileClearanceParityTests
         const int rows = 3, tags = 2, text = 2 * (4 + 1 + 2 + 2 + 1 + 4 + 1 + 1);
         foreach (var (rowRoom, tagRoom, textRoom) in ((int, int, int)[])[(rows - 1, tags, text), (rows, tags - 1, text), (rows, tags, text - 1), (0, 0, 0)])
         {
-            Assert.Equal((int)KHAOZ_ERROR_INSUFFICIENT_CAPACITY, result.Copy(rowRoom, tagRoom, textRoom, out var counts, out var untouched));
+            var (issues, ranges, units) = (new khaoz_tiles_clearance_issue[rowRoom], new khaoz_tiles_text_range[tagRoom], new byte[textRoom]);
+            Assert.Equal((int)KHAOZ_ERROR_INSUFFICIENT_CAPACITY, Fill(result, issues, ranges, units, out var counts));
             Assert.Equal(Bytes(new khaoz_tiles_clearance_issue_counts { rows_required = rows, tags_required = tags, text_required = text }), Bytes(counts));
-            Assert.All(untouched.AllBytes(), value => Assert.Equal(Canary, value));
+            Assert.All(Bytes(issues, ranges, units), value => Assert.Equal(Canary, value));
         }
 
-        var report = result.Copy();
+        var report = TileClearanceAdapter.Copy(result);
         Assert.Equal((rows, tags, text), (report.Issues.Length, report.Tags.Length, report.Text.Length));
         Assert.Equal(Bytes(default(khaoz_tiles_clearance_failure)), Bytes(report.Failure));
         var (lost, missing, overlap) = (report.Issues[0], report.Issues[1], report.Issues[2]);
@@ -163,7 +133,8 @@ public sealed unsafe class TileClearanceParityTests
             (report.TextOf(missing.piece), report.TextOf(missing.mesh_ref), missing.mesh_failure, missing.resource));
         Assert.Equal((rule, "s", "o", 0.5f), (report.TextOf(overlap.rule), report.TextOf(overlap.subject.archetype), report.TextOf(overlap.obstacle.archetype), overlap.depth));
         Assert.Equal((-3L, 2, 1, 7L, 1, 2), (overlap.subject.id, overlap.subject.tile.x, overlap.subject.tile.z, overlap.obstacle.id, overlap.obstacle.tile.x, overlap.obstacle.tile.z));
-        Assert.Equal(report.AllBytes(), result.Copy().AllBytes());
+        var again = TileClearanceAdapter.Copy(result);
+        Assert.Equal(Bytes(report.Issues, report.Tags, report.Text), Bytes(again.Issues, again.Tags, again.Text));
     }
 
     [NativeFact]
@@ -200,10 +171,9 @@ public sealed unsafe class TileClearanceParityTests
             for (int form = 0; form < forms.Length; form++)
             {
                 using var result = Check(document, catalogs, [.. sources], forms[form]);
-                TileRow[] rows = [.. result.Copy().Rows(report: false)];
+                TileRow[] rows = [.. Rows(TileClearanceAdapter.Copy(result), report: false)];
                 answers[form].AddRange(rows);
-                if (forms[form] == Arithmetic.OfRuntime)
-                    TileClearanceRuleRows.AssertLive(rows, () => TileWorldClearance.Check(document, catalogs, new TileClearanceRuleRows.Meshes([.. sources])));
+                if (forms[form] == Arithmetic.OfRuntime) TileClearanceRuleRows.AssertBothChecks(rows, document, catalogs, [.. sources]);
             }
         }
 
@@ -215,78 +185,59 @@ public sealed unsafe class TileClearanceParityTests
     private static ClearanceRulesOracle.Source Loaded(string reference, Vector3[] points, params int[] indices) =>
         new(reference, ClearanceRulesOracle.Loaded, points, indices);
 
-    /// <summary>Checks a live world natively. The plan and the copied geometry are gone when this returns.</summary>
-    internal static Result Check(TileWorldDocument document, TileWorldCatalogs catalogs, ClearanceRulesOracle.Source[] sources, Arithmetic math)
+    /// <summary>Checks a live world natively, also on geometry that no ClearanceMesh holds. The plan and the copied geometry are gone when this returns.</summary>
+    internal static TileStoreHandle Check(TileWorldDocument document, TileWorldCatalogs catalogs, ClearanceRulesOracle.Source[] sources, Arithmetic math)
     {
         using var read = Read(document, catalogs);
-        using var plan = TilePlanParityTests.Prepare(read, out _)!;
-        ClearanceRulesOracle.Source[] acquired = [.. plan.Copy().Select(demand => sources.Single(source => source.Reference == demand.Mesh))];
-        Vector3[] positions = [.. acquired.SelectMany(source => source.Points)];
-        int[] indices = [.. acquired.SelectMany(source => source.Indices)];
-        var meshes = new khaoz_tiles_clearance_mesh_desc[acquired.Length];
-        ulong token;
-        fixed (Vector3* points = positions)
-        fixed (int* corners = indices)
-        fixed (khaoz_tiles_clearance_mesh_desc* rows = meshes)
+        using var plan = TileClearanceAdapter.Prepare(read);
+        TileAcquiredMesh[] acquired = [.. TileClearanceAdapter.Schedule(plan).Select(mesh => Acquired(sources.Single(source => source.Reference == mesh)))];
+        var result = TileClearanceAdapter.Run(plan, acquired, math.FusedSteps, math.SseInverse);
+        foreach (var mesh in acquired)
         {
-            var point = (khaoz_tiles_vec3*)points;
-            int* corner = corners;
-            for (int i = 0; i < acquired.Length; i++)
-            {
-                var source = acquired[i];
-                rows[i] = new()
-                {
-                    byte_size = (uint)sizeof(khaoz_tiles_clearance_mesh_desc), abi_version = KHAOZ_NATIVE_ABI_VERSION, ordinal = (uint)i,
-                    outcome = (byte)(source.Outcome switch
-                    {
-                        ClearanceRulesOracle.Loaded => khaoz_tiles_acquisition.KHAOZ_TILES_ACQUISITION_LOADED,
-                        ClearanceRulesOracle.Missing => khaoz_tiles_acquisition.KHAOZ_TILES_ACQUISITION_MISSING,
-                        ClearanceRulesOracle.NullSuccess => khaoz_tiles_acquisition.KHAOZ_TILES_ACQUISITION_NULL_SUCCESS,
-                        ClearanceRulesOracle.ArgumentFailure => khaoz_tiles_acquisition.KHAOZ_TILES_ACQUISITION_ARGUMENT_FAILURE,
-                        _ => throw new InvalidOperationException($"Unknown source outcome {source.Outcome}."),
-                    }),
-                    positions = point, position_count = (uint)source.Points.Length, indices = corner, index_count = (uint)source.Indices.Length,
-                };
-                point += source.Points.Length;
-                corner += source.Indices.Length;
-            }
-            var facts = new khaoz_tiles_clearance_math
-            {
-                byte_size = (uint)sizeof(khaoz_tiles_clearance_math), abi_version = KHAOZ_NATIVE_ABI_VERSION,
-                fused_steps = (byte)(math.FusedSteps ? 1 : 0), sse_inverse = (byte)(math.SseInverse ? 1 : 0),
-            };
-            khaoz_tiles_refusal refusal;
-            TileNativeRefusal.ThrowIfFailed(khaoz_tiles_check_clearance(plan.Token, &facts, rows, (uint)meshes.Length, &token, &refusal), refusal);
+            MemoryMarshal.AsBytes(mesh.Positions.AsSpan()).Fill(Canary);
+            MemoryMarshal.AsBytes(mesh.Indices.AsSpan()).Fill(Canary);
         }
-        MemoryMarshal.AsBytes(positions.AsSpan()).Fill(Canary);
-        MemoryMarshal.AsBytes(indices.AsSpan()).Fill(Canary);
-        return new(token);
+        return result;
     }
+
+    private static TileAcquiredMesh Acquired(ClearanceRulesOracle.Source source) => new(source.Outcome switch
+    {
+        ClearanceRulesOracle.Loaded => khaoz_tiles_acquisition.KHAOZ_TILES_ACQUISITION_LOADED,
+        ClearanceRulesOracle.Missing => khaoz_tiles_acquisition.KHAOZ_TILES_ACQUISITION_MISSING,
+        ClearanceRulesOracle.NullSuccess => khaoz_tiles_acquisition.KHAOZ_TILES_ACQUISITION_NULL_SUCCESS,
+        ClearanceRulesOracle.ArgumentFailure => khaoz_tiles_acquisition.KHAOZ_TILES_ACQUISITION_ARGUMENT_FAILURE,
+        _ => throw new InvalidOperationException($"Unknown source outcome {source.Outcome}."),
+    }, [.. source.Points], [.. source.Indices]);
 
     private static byte[] Bytes<T>(T record) where T : unmanaged => MemoryMarshal.AsBytes(new ReadOnlySpan<T>(in record)).ToArray();
 
-    /// <summary>Copies into fresh arrays of this size that hold canaries before the call.</summary>
-    private static int Fill(ulong result, Room room, out khaoz_tiles_clearance_issue_counts counts, out Report report)
+    private static byte[] Bytes(khaoz_tiles_clearance_issue[] issues, khaoz_tiles_text_range[] tags, byte[] text) =>
+        [.. MemoryMarshal.AsBytes<khaoz_tiles_clearance_issue>(issues), .. MemoryMarshal.AsBytes<khaoz_tiles_text_range>(tags), .. text];
+
+    /// <summary>Reads a result into these arrays, which hold canaries before the call.</summary>
+    private static int Fill(TileStoreHandle result, khaoz_tiles_clearance_issue[] issues, khaoz_tiles_text_range[] tags, byte[] text,
+        out khaoz_tiles_clearance_issue_counts counts)
     {
-        var (issues, tags, text) = (new khaoz_tiles_clearance_issue[room.Rows], new khaoz_tiles_text_range[room.Tags], new byte[room.Text]);
         MemoryMarshal.AsBytes(issues.AsSpan()).Fill(Canary);
         MemoryMarshal.AsBytes(tags.AsSpan()).Fill(Canary);
         text.AsSpan().Fill(Canary);
-        khaoz_tiles_refusal refusal;
-        int status;
-        fixed (khaoz_tiles_clearance_issue* rows = issues)
-        fixed (khaoz_tiles_text_range* ranges = tags)
-        fixed (byte* units = text)
-        fixed (khaoz_tiles_clearance_issue_counts* sizes = &counts)
+        (int status, counts) = result.Borrow(token =>
         {
-            var buffers = new khaoz_tiles_clearance_issue_buffers
+            fixed (khaoz_tiles_clearance_issue* rows = issues)
+            fixed (khaoz_tiles_text_range* ranges = tags)
+            fixed (byte* units = text)
             {
-                rows = rows, row_capacity = (uint)issues.Length, tags = ranges, tag_capacity = (uint)tags.Length, text = units, text_capacity = (uint)text.Length,
-            };
-            status = khaoz_tiles_read_clearance_issues(result, &buffers, sizes, &refusal);
-        }
-        Assert.Equal(default, refusal);
-        report = new(issues, tags, text, counts.failure);
+                khaoz_tiles_clearance_issue_counts sizes;
+                khaoz_tiles_refusal refusal;
+                var buffers = new khaoz_tiles_clearance_issue_buffers
+                {
+                    rows = rows, row_capacity = (uint)issues.Length, tags = ranges, tag_capacity = (uint)tags.Length, text = units, text_capacity = (uint)text.Length,
+                };
+                int read = khaoz_tiles_read_clearance_issues(token, &buffers, &sizes, &refusal);
+                Assert.Equal(default, refusal);
+                return (read, sizes);
+            }
+        });
         return status;
     }
 }

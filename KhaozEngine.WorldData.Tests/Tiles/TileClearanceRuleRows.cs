@@ -10,17 +10,20 @@ using static KhaozEngine.Tests.WorldData.TileKeyedCatalogs;
 
 namespace KhaozEngine.Tests.WorldData;
 
-/// <summary>Replays the clearance rule and report steps through the native check. The shipping one has to agree with the frozen rows on all that its issues expose.</summary>
+/// <summary>Replays the clearance rule and report steps through the native calls. The shipping check and the adapter have to agree with the frozen rows on all that an issue exposes.</summary>
 internal static class TileClearanceRuleRows
 {
     /// <summary>One issue without its message.</summary>
-    private readonly record struct Finding(string Code, RegionCoord? Region = null, TileCoord? Tile = null, TileClearanceOverlap? Overlap = null);
+    internal readonly record struct Finding(string Code, RegionCoord? Region = null, TileCoord? Tile = null, TileClearanceOverlap? Overlap = null);
 
-    /// <summary>Gives each reference what the payload says about it.</summary>
-    internal sealed class Meshes(ClearanceRulesOracle.Source[] sources) : ITileMeshGeometry
+    /// <summary>Gives each reference what the payload says about it, and lists the references in the order of the calls.</summary>
+    private sealed class Meshes(ClearanceRulesOracle.Source[] sources) : ITileMeshGeometry
     {
+        internal List<string> Asked { get; } = [];
+
         public bool TryLoad(string meshRef, [NotNullWhen(true)] out ClearanceMesh? mesh, [NotNullWhen(false)] out string? error)
         {
+            Asked.Add(meshRef);
             var source = sources.Single(source => source.Reference == meshRef);
             (mesh, error) = (null, "none");
             switch (source.Outcome)
@@ -48,19 +51,19 @@ internal static class TileClearanceRuleRows
 
         var document = new TileWorldDocument();
         var catalogs = new TileWorldCatalogs();
-        var results = new List<(TileClearanceParityTests.Result Held, bool Report)>();
+        var results = new List<(TileStoreHandle Held, bool Report)>();
         try
         {
             using (document.NativeMirror)
                 foreach (var scene in ClearanceRulesOracle.Scenes(command))
                 {
                     catalogs = Apply(document, scene, catalogs);
-                    AssertLive(ClearanceRulesOracle.Check(scene), () => TileWorldClearance.Check(document, catalogs, new Meshes(scene.Sources)));
+                    AssertBothChecks(ClearanceRulesOracle.Check(scene), document, catalogs, scene.Sources);
                     results.Add((TileClearanceParityTests.Check(document, catalogs, scene.Sources, TileClearanceParityTests.Arithmetic.OfRuntime), scene.Report));
                 }
 
             // Every result is read after the later publications and without its plan or document.
-            return TileOracleTests.AssertRows(command, [.. results.SelectMany(result => result.Held.Copy().Rows(result.Report))]);
+            return TileOracleTests.AssertRows(command, [.. results.SelectMany(result => TileClearanceParityTests.Rows(TileClearanceAdapter.Copy(result.Held), result.Report))]);
         }
         finally
         {
@@ -92,8 +95,20 @@ internal static class TileClearanceRuleRows
         return catalogs;
     }
 
-    /// <summary>Compares what the issues or the exception of the shipping check expose with the rows of one world.</summary>
-    internal static void AssertLive(TileRow[] frozen, Func<IReadOnlyList<TileWorldIssue>> check)
+    /// <summary>Runs the shipping check and the adapter on fresh meshes, and compares what each exposes with the rows of one world.</summary>
+    internal static void AssertBothChecks(TileRow[] frozen, TileWorldDocument document, TileWorldCatalogs catalogs, ClearanceRulesOracle.Source[] sources)
+    {
+        Meshes live = new(sources), native = new(sources);
+        AssertExposed(frozen, () => TileWorldClearance.Check(document, catalogs, live));
+        AssertExposed(frozen, () =>
+        {
+            using var read = TileProductFixture.Read(document, catalogs);
+            return TileClearanceAdapter.Check(read, native);
+        });
+        Assert.Equal(live.Asked, native.Asked);
+    }
+
+    private static void AssertExposed(TileRow[] frozen, Func<IReadOnlyList<TileWorldIssue>> check)
     {
         IReadOnlyList<TileWorldIssue> issues;
         try
@@ -105,8 +120,11 @@ internal static class TileClearanceRuleRows
             Assert.Equal(TileOutcomeRows.Failure(error), frozen.Take(2));
             return;
         }
-        Assert.Equal(issues.Select(issue => new Finding(issue.Code, issue.Region, issue.Tile, issue.Overlap)), Findings(frozen));
+        Assert.Equal(Exposed(issues), Findings(frozen));
     }
+
+    internal static Finding[] Exposed(IReadOnlyList<TileWorldIssue> issues) =>
+        [.. issues.Select(issue => new Finding(issue.Code, issue.Region, issue.Tile, issue.Overlap))];
 
     private static Finding[] Findings(TileRow[] frozen)
     {

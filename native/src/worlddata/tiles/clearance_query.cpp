@@ -274,11 +274,15 @@ overlap_search find_overlaps(const fp::FpScope& scope, const placed_sides& sides
     return search;
 }
 
+bool has_solid_cells(const clearance_plan& plan) noexcept {
+    return !plan.settings || (plan.settings->cell_size >= min_solid_cell && plan.settings->cell_size <= max_solid_cell);
+}
+
 clearance_result check_clearance(const fp::FpScope& scope, const clearance_plan& plan,
                                  std::span<const clearance_mesh_input> meshes, runtime_math math) {
     if (meshes.size() != plan.resources.size())
         throw std::logic_error("A clearance check needs one input for each resource");
-    if (plan.settings && !(plan.settings->cell_size >= min_solid_cell && plan.settings->cell_size <= max_solid_cell))
+    if (!has_solid_cells(plan))
         throw std::logic_error("A clearance check needs settings with a valid cell size");
     return clearance_check(scope, plan, meshes, math).run();
 }

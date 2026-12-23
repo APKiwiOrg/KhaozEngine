@@ -625,6 +625,19 @@ internal static class TileOracleProvenance
         },
     };
 
+    internal static object ClearanceReports => new
+    {
+        sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldClearance.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Command payload -> u32 operation, then counted worlds as in clearanceRulesOracle, which evaluates them",
+            "The tags in the message of RuleIssue, and both archetype keys and the tile of the obstacle in the message of OverlapIssue -> typed fields",
+            "The MeshRef in the message of a mesh issue -> a field that keeps a blank reference as it is authored",
+            "The order of ITileMeshGeometry.TryLoad -> the ordinal of the first load of the mesh of each failed piece",
+        },
+    };
+
     internal static object PublicationContract => new
     {
         sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||

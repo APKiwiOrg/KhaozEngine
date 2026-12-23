@@ -900,6 +900,8 @@
         "KhaozEngine.Tests.WorldData.TileBridgeTests.WarmFullAndScopedBorrowsAllocateNothing",
         "KhaozEngine.Tests.WorldData.TileCellsParityTests.EveryShapeTurnAndSettingByteMatchesTheLiveCell",
         "KhaozEngine.Tests.WorldData.TileCellsParityTests.MissingOverlayKeepsAuthoredDiagonal",
+        "KhaozEngine.Tests.WorldData.TileClearanceParityTests.GenericTurnsFarFromTheOriginMatchTheLiveCheck",
+        "KhaozEngine.Tests.WorldData.TileClearanceParityTests.ResultOutlivesItsPlanAndOwnsEveryIdentifier",
         "KhaozEngine.Tests.WorldData.TileDrawnParityTests.DrawnHeightDoesNotInterpolateAcrossTheSplit",
         "KhaozEngine.Tests.WorldData.TileDrawnParityTests.SamplesFollowTheLiveSurfaceAcrossCutsAndSeams",
         "KhaozEngine.Tests.WorldData.TileFormatParityTests.CanonicalTreeSurvivesIndependentReconstruction",

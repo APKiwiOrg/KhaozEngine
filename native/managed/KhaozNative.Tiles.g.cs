@@ -2297,6 +2297,250 @@ internal partial struct khaoz_tiles_clearance_input_counts
     public uint text_required;
 }
 
+internal enum khaoz_tiles_acquisition
+{
+    KHAOZ_TILES_ACQUISITION_LOADED = 0,
+    KHAOZ_TILES_ACQUISITION_MISSING = 1,
+    KHAOZ_TILES_ACQUISITION_NULL_SUCCESS = 2,
+    KHAOZ_TILES_ACQUISITION_ARGUMENT_FAILURE = 3,
+}
+
+internal unsafe partial struct khaoz_tiles_clearance_mesh_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint byte_size;
+
+    [NativeTypeName("uint32_t")]
+    public uint abi_version;
+
+    [NativeTypeName("const khaoz_tiles_vec3 *")]
+    public khaoz_tiles_vec3* positions;
+
+    [NativeTypeName("const int32_t *")]
+    public int* indices;
+
+    [NativeTypeName("uint32_t")]
+    public uint position_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint index_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint ordinal;
+
+    [NativeTypeName("uint8_t")]
+    public byte outcome;
+
+    [NativeTypeName("uint8_t[3]")]
+    public _reserved_e__FixedBuffer reserved;
+
+    [InlineArray(3)]
+    public partial struct _reserved_e__FixedBuffer
+    {
+        public byte e0;
+    }
+}
+
+internal partial struct khaoz_tiles_clearance_math
+{
+    [NativeTypeName("uint32_t")]
+    public uint byte_size;
+
+    [NativeTypeName("uint32_t")]
+    public uint abi_version;
+
+    [NativeTypeName("uint8_t")]
+    public byte fused_steps;
+
+    [NativeTypeName("uint8_t")]
+    public byte sse_inverse;
+
+    [NativeTypeName("uint8_t[2]")]
+    public _reserved_e__FixedBuffer reserved;
+
+    [InlineArray(2)]
+    public partial struct _reserved_e__FixedBuffer
+    {
+        public byte e0;
+    }
+}
+
+internal enum khaoz_tiles_clearance_issue_code
+{
+    KHAOZ_TILES_CLEARANCE_RULE_ISSUE = 1,
+    KHAOZ_TILES_CLEARANCE_MESH_ISSUE = 2,
+    KHAOZ_TILES_CLEARANCE_OVERLAP_ISSUE = 3,
+}
+
+internal enum khaoz_tiles_clearance_side
+{
+    KHAOZ_TILES_CLEARANCE_SUBJECT = 0,
+    KHAOZ_TILES_CLEARANCE_OBSTACLE = 1,
+}
+
+internal enum khaoz_tiles_clearance_mesh_failure
+{
+    KHAOZ_TILES_CLEARANCE_MESH_NONE = 0,
+    KHAOZ_TILES_CLEARANCE_MESH_BLANK_REFERENCE = 1,
+    KHAOZ_TILES_CLEARANCE_MESH_MISSING = 2,
+    KHAOZ_TILES_CLEARANCE_MESH_NULL_SUCCESS = 3,
+    KHAOZ_TILES_CLEARANCE_MESH_ARGUMENT_FAILURE = 4,
+    KHAOZ_TILES_CLEARANCE_MESH_PARTIAL_TRIANGLE = 5,
+    KHAOZ_TILES_CLEARANCE_MESH_NO_TRIANGLES = 6,
+    KHAOZ_TILES_CLEARANCE_MESH_POSITION_NOT_FINITE = 7,
+    KHAOZ_TILES_CLEARANCE_MESH_INDEX_OUT_OF_RANGE = 8,
+    KHAOZ_TILES_CLEARANCE_MESH_TOO_MANY_CELLS = 9,
+}
+
+internal enum khaoz_tiles_clearance_issue_presence
+{
+    KHAOZ_TILES_CLEARANCE_HAS_PLACE = 1,
+    KHAOZ_TILES_CLEARANCE_HAS_RESOURCE = 2,
+    KHAOZ_TILES_CLEARANCE_HAS_ELEMENT = 4,
+    KHAOZ_TILES_CLEARANCE_HAS_CELLS = 8,
+}
+
+internal partial struct khaoz_tiles_clearance_object
+{
+    [NativeTypeName("int64_t")]
+    public long id;
+
+    public khaoz_tiles_tile_coord tile;
+
+    public khaoz_tiles_text_range archetype;
+}
+
+internal partial struct khaoz_tiles_clearance_issue
+{
+    [NativeTypeName("uint8_t")]
+    public byte code;
+
+    [NativeTypeName("uint8_t")]
+    public byte side;
+
+    [NativeTypeName("uint8_t")]
+    public byte mesh_failure;
+
+    [NativeTypeName("uint8_t")]
+    public byte presence;
+
+    [NativeTypeName("uint32_t")]
+    public uint tag_offset;
+
+    [NativeTypeName("uint32_t")]
+    public uint tag_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint resource;
+
+    [NativeTypeName("uint32_t")]
+    public uint element;
+
+    public float depth;
+
+    [NativeTypeName("int64_t")]
+    public long requested_cells;
+
+    public khaoz_tiles_text_range rule;
+
+    public khaoz_tiles_text_range piece;
+
+    public khaoz_tiles_text_range mesh_ref;
+
+    public khaoz_tiles_region_coord region;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+
+    public khaoz_tiles_clearance_object subject;
+
+    public khaoz_tiles_clearance_object obstacle;
+}
+
+internal enum khaoz_tiles_clearance_fatal
+{
+    KHAOZ_TILES_CLEARANCE_FATAL_NONE = 0,
+    KHAOZ_TILES_CLEARANCE_FATAL_PLACEMENT = 1,
+    KHAOZ_TILES_CLEARANCE_FATAL_SINGULAR_OBSTACLE = 2,
+    KHAOZ_TILES_CLEARANCE_FATAL_TOO_MANY_SAMPLES = 3,
+}
+
+internal partial struct khaoz_tiles_clearance_failure
+{
+    [NativeTypeName("int64_t")]
+    public long object_id;
+
+    public khaoz_tiles_region_coord region;
+
+    [NativeTypeName("uint32_t")]
+    public uint slot;
+
+    [NativeTypeName("int32_t")]
+    public int plane;
+
+    [NativeTypeName("uint32_t")]
+    public uint resource;
+
+    [NativeTypeName("uint8_t")]
+    public byte kind;
+
+    [NativeTypeName("uint8_t[3]")]
+    public _reserved_e__FixedBuffer reserved;
+
+    public khaoz_tiles_product_outcome outcome;
+
+    [InlineArray(3)]
+    public partial struct _reserved_e__FixedBuffer
+    {
+        public byte e0;
+    }
+}
+
+internal unsafe partial struct khaoz_tiles_clearance_issue_buffers
+{
+    public khaoz_tiles_clearance_issue* rows;
+
+    public khaoz_tiles_text_range* tags;
+
+    [NativeTypeName("uint8_t *")]
+    public byte* text;
+
+    [NativeTypeName("uint32_t")]
+    public uint row_capacity;
+
+    [NativeTypeName("uint32_t")]
+    public uint tag_capacity;
+
+    [NativeTypeName("uint32_t")]
+    public uint text_capacity;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+}
+
+internal partial struct khaoz_tiles_clearance_issue_counts
+{
+    [NativeTypeName("uint32_t")]
+    public uint rows_written;
+
+    [NativeTypeName("uint32_t")]
+    public uint rows_required;
+
+    [NativeTypeName("uint32_t")]
+    public uint tags_written;
+
+    [NativeTypeName("uint32_t")]
+    public uint tags_required;
+
+    [NativeTypeName("uint32_t")]
+    public uint text_written;
+
+    [NativeTypeName("uint32_t")]
+    public uint text_required;
+
+    public khaoz_tiles_clearance_failure failure;
+}
+
 internal static unsafe partial class KhaozNative
 {
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -2474,6 +2718,18 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_tiles_release_clearance_plan([NativeTypeName("khaoz_worldstore_token")] ulong plan);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_check_clearance([NativeTypeName("khaoz_worldstore_token")] ulong plan, [NativeTypeName("const khaoz_tiles_clearance_math *")] khaoz_tiles_clearance_math* math, [NativeTypeName("const khaoz_tiles_clearance_mesh_desc *")] khaoz_tiles_clearance_mesh_desc* meshes, [NativeTypeName("uint32_t")] uint mesh_count, [NativeTypeName("khaoz_worldstore_token *")] ulong* result, khaoz_tiles_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_read_clearance_issues([NativeTypeName("khaoz_worldstore_token")] ulong result, [NativeTypeName("const khaoz_tiles_clearance_issue_buffers *")] khaoz_tiles_clearance_issue_buffers* buffers, khaoz_tiles_clearance_issue_counts* counts, khaoz_tiles_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_release_clearance_result([NativeTypeName("khaoz_worldstore_token")] ulong result);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

@@ -562,6 +562,50 @@ public sealed unsafe class TileLayoutTests
             (nameof(khaoz_tiles_clearance_input_counts.rows_required), 4),
             (nameof(khaoz_tiles_clearance_input_counts.text_written), 8),
             (nameof(khaoz_tiles_clearance_input_counts.text_required), 12));
+        CheckVocabulary<khaoz_tiles_acquisition>(4, "4957ddf0dcccb02e69c5fc9360271ba2b557026b2acd64809c7cd2a5b89d0b5a");
+        CheckVocabulary<khaoz_tiles_clearance_issue_code>(3, "269548c39b9179427d9f8137806c46d4bb55b631f4a3d7242ba725c9a8793007");
+        CheckVocabulary<khaoz_tiles_clearance_side>(2, "7e0f4f8ce5982fc2236910b6ea02420168452c4fffe9d8bf4dc041eb9d39f47d");
+        CheckVocabulary<khaoz_tiles_clearance_mesh_failure>(10, "9764aa51a2b536085c67206ff0bd38fa2f81f0ad62e236cd834855e82fd1d715");
+        CheckVocabulary<khaoz_tiles_clearance_issue_presence>(4, "c45df4ee7862c425628858c99651cb6034e104a1b9317ba876d7cbb5c8500b81");
+        CheckVocabulary<khaoz_tiles_clearance_fatal>(4, "70d41d6d2d3cae30742ed47e5ca7c13335fecb593aad6a23b8c3568f906e9767");
+        CheckLayout<khaoz_tiles_clearance_mesh_desc>(40, 8,
+            (nameof(khaoz_tiles_clearance_mesh_desc.byte_size), 0), (nameof(khaoz_tiles_clearance_mesh_desc.abi_version), 4),
+            (nameof(khaoz_tiles_clearance_mesh_desc.positions), 8), (nameof(khaoz_tiles_clearance_mesh_desc.indices), 16),
+            (nameof(khaoz_tiles_clearance_mesh_desc.position_count), 24), (nameof(khaoz_tiles_clearance_mesh_desc.index_count), 28),
+            (nameof(khaoz_tiles_clearance_mesh_desc.ordinal), 32), (nameof(khaoz_tiles_clearance_mesh_desc.outcome), 36),
+            (nameof(khaoz_tiles_clearance_mesh_desc.reserved), 37));
+        CheckLayout<khaoz_tiles_clearance_math>(12, 4,
+            (nameof(khaoz_tiles_clearance_math.byte_size), 0), (nameof(khaoz_tiles_clearance_math.abi_version), 4),
+            (nameof(khaoz_tiles_clearance_math.fused_steps), 8), (nameof(khaoz_tiles_clearance_math.sse_inverse), 9),
+            (nameof(khaoz_tiles_clearance_math.reserved), 10));
+        CheckLayout<khaoz_tiles_clearance_object>(32, 8,
+            (nameof(khaoz_tiles_clearance_object.id), 0), (nameof(khaoz_tiles_clearance_object.tile), 8),
+            (nameof(khaoz_tiles_clearance_object.archetype), 20));
+        CheckLayout<khaoz_tiles_clearance_issue>(144, 8,
+            (nameof(khaoz_tiles_clearance_issue.code), 0), (nameof(khaoz_tiles_clearance_issue.side), 1),
+            (nameof(khaoz_tiles_clearance_issue.mesh_failure), 2), (nameof(khaoz_tiles_clearance_issue.presence), 3),
+            (nameof(khaoz_tiles_clearance_issue.tag_offset), 4), (nameof(khaoz_tiles_clearance_issue.tag_count), 8),
+            (nameof(khaoz_tiles_clearance_issue.resource), 12), (nameof(khaoz_tiles_clearance_issue.element), 16),
+            (nameof(khaoz_tiles_clearance_issue.depth), 20), (nameof(khaoz_tiles_clearance_issue.requested_cells), 24),
+            (nameof(khaoz_tiles_clearance_issue.rule), 32), (nameof(khaoz_tiles_clearance_issue.piece), 44),
+            (nameof(khaoz_tiles_clearance_issue.mesh_ref), 56), (nameof(khaoz_tiles_clearance_issue.region), 68),
+            (nameof(khaoz_tiles_clearance_issue.reserved), 76), (nameof(khaoz_tiles_clearance_issue.subject), 80),
+            (nameof(khaoz_tiles_clearance_issue.obstacle), 112));
+        CheckLayout<khaoz_tiles_clearance_failure>(56, 8,
+            (nameof(khaoz_tiles_clearance_failure.object_id), 0), (nameof(khaoz_tiles_clearance_failure.region), 8),
+            (nameof(khaoz_tiles_clearance_failure.slot), 16), (nameof(khaoz_tiles_clearance_failure.plane), 20),
+            (nameof(khaoz_tiles_clearance_failure.resource), 24), (nameof(khaoz_tiles_clearance_failure.kind), 28),
+            (nameof(khaoz_tiles_clearance_failure.reserved), 29), (nameof(khaoz_tiles_clearance_failure.outcome), 32));
+        CheckLayout<khaoz_tiles_clearance_issue_buffers>(40, 8,
+            (nameof(khaoz_tiles_clearance_issue_buffers.rows), 0), (nameof(khaoz_tiles_clearance_issue_buffers.tags), 8),
+            (nameof(khaoz_tiles_clearance_issue_buffers.text), 16), (nameof(khaoz_tiles_clearance_issue_buffers.row_capacity), 24),
+            (nameof(khaoz_tiles_clearance_issue_buffers.tag_capacity), 28), (nameof(khaoz_tiles_clearance_issue_buffers.text_capacity), 32),
+            (nameof(khaoz_tiles_clearance_issue_buffers.reserved), 36));
+        CheckLayout<khaoz_tiles_clearance_issue_counts>(80, 8,
+            (nameof(khaoz_tiles_clearance_issue_counts.rows_written), 0), (nameof(khaoz_tiles_clearance_issue_counts.rows_required), 4),
+            (nameof(khaoz_tiles_clearance_issue_counts.tags_written), 8), (nameof(khaoz_tiles_clearance_issue_counts.tags_required), 12),
+            (nameof(khaoz_tiles_clearance_issue_counts.text_written), 16), (nameof(khaoz_tiles_clearance_issue_counts.text_required), 20),
+            (nameof(khaoz_tiles_clearance_issue_counts.failure), 24));
         CheckLayout<khaoz_tiles_cell_request>(24, 4,
             (nameof(khaoz_tiles_cell_request.byte_size), 0),
             (nameof(khaoz_tiles_cell_request.abi_version), 4),

@@ -1242,6 +1242,143 @@ typedef struct khaoz_tiles_clearance_input_counts {
     uint32_t text_required;
 } khaoz_tiles_clearance_input_counts;
 
+/* What the source gave for one mesh: its geometry, nothing, nothing although it reported success, or a refused */
+/* argument. */
+enum khaoz_tiles_acquisition {
+    KHAOZ_TILES_ACQUISITION_LOADED = 0,
+    KHAOZ_TILES_ACQUISITION_MISSING = 1,
+    KHAOZ_TILES_ACQUISITION_NULL_SUCCESS = 2,
+    KHAOZ_TILES_ACQUISITION_ARGUMENT_FAILURE = 3
+};
+
+/* One acquired mesh in its own frame, with three indices for each triangle. Both counts are zero unless the mesh is */
+/* loaded. */
+typedef struct khaoz_tiles_clearance_mesh_desc {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    const khaoz_tiles_vec3* positions;
+    const int32_t* indices;
+    uint32_t position_count;
+    uint32_t index_count;
+    uint32_t ordinal;
+    uint8_t outcome;
+    uint8_t reserved[3];
+} khaoz_tiles_clearance_mesh_desc;
+
+/* Which forms of its arithmetic the .NET runtime takes in the managed check: whether a product and its sum round */
+/* once, and whether a matrix is inverted in the SSE form. Each is 0 or 1. The caller finds both by what the runtime */
+/* answers. The record goes when the managed check does. */
+typedef struct khaoz_tiles_clearance_math {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    uint8_t fused_steps;
+    uint8_t sse_inverse;
+    uint8_t reserved[2];
+} khaoz_tiles_clearance_math;
+
+enum khaoz_tiles_clearance_issue_code {
+    KHAOZ_TILES_CLEARANCE_RULE_ISSUE = 1,
+    KHAOZ_TILES_CLEARANCE_MESH_ISSUE = 2,
+    KHAOZ_TILES_CLEARANCE_OVERLAP_ISSUE = 3
+};
+enum khaoz_tiles_clearance_side { KHAOZ_TILES_CLEARANCE_SUBJECT = 0, KHAOZ_TILES_CLEARANCE_OBSTACLE = 1 };
+enum khaoz_tiles_clearance_mesh_failure {
+    KHAOZ_TILES_CLEARANCE_MESH_NONE = 0,
+    KHAOZ_TILES_CLEARANCE_MESH_BLANK_REFERENCE = 1,
+    KHAOZ_TILES_CLEARANCE_MESH_MISSING = 2,
+    KHAOZ_TILES_CLEARANCE_MESH_NULL_SUCCESS = 3,
+    KHAOZ_TILES_CLEARANCE_MESH_ARGUMENT_FAILURE = 4,
+    KHAOZ_TILES_CLEARANCE_MESH_PARTIAL_TRIANGLE = 5,
+    KHAOZ_TILES_CLEARANCE_MESH_NO_TRIANGLES = 6,
+    KHAOZ_TILES_CLEARANCE_MESH_POSITION_NOT_FINITE = 7,
+    KHAOZ_TILES_CLEARANCE_MESH_INDEX_OUT_OF_RANGE = 8,
+    KHAOZ_TILES_CLEARANCE_MESH_TOO_MANY_CELLS = 9
+};
+/* Place covers the region and both objects. */
+enum khaoz_tiles_clearance_issue_presence {
+    KHAOZ_TILES_CLEARANCE_HAS_PLACE = 1,
+    KHAOZ_TILES_CLEARANCE_HAS_RESOURCE = 2,
+    KHAOZ_TILES_CLEARANCE_HAS_ELEMENT = 4,
+    KHAOZ_TILES_CLEARANCE_HAS_CELLS = 8
+};
+
+/* The archetype is the key that the object stores, which an edit of the archetype's id does not change. */
+typedef struct khaoz_tiles_clearance_object {
+    int64_t id;
+    khaoz_tiles_tile_coord tile;
+    khaoz_tiles_text_range archetype;
+} khaoz_tiles_clearance_object;
+
+/* A rule issue has the rule, the side that no archetype matches and the tags of that side, as a range of the tag */
+/* array. A mesh issue has the id of the archetype, its authored mesh reference, the failure and, unless the */
+/* reference is blank, the ordinal of the mesh. The element is the first position or index at fault, and the cells */
+/* are the ones that the solid would need. An overlap has the rule, both objects, the depth in metres and the region */
+/* of the subject's tile, which can differ from the region that lists the subject. All other fields are zero. */
+typedef struct khaoz_tiles_clearance_issue {
+    uint8_t code;
+    uint8_t side;
+    uint8_t mesh_failure;
+    uint8_t presence;
+    uint32_t tag_offset;
+    uint32_t tag_count;
+    uint32_t resource;
+    uint32_t element;
+    float depth;
+    int64_t requested_cells;
+    khaoz_tiles_text_range rule;
+    khaoz_tiles_text_range piece;
+    khaoz_tiles_text_range mesh_ref;
+    khaoz_tiles_region_coord region;
+    uint32_t reserved;
+    khaoz_tiles_clearance_object subject;
+    khaoz_tiles_clearance_object obstacle;
+} khaoz_tiles_clearance_issue;
+
+/* What ended a check early. A singular obstacle is where the managed probe throws an ArgumentException for */
+/* obstacleToWorld. A mesh with too many samples is a limit of this library alone, so the caller has to run the */
+/* managed check for that world. */
+enum khaoz_tiles_clearance_fatal {
+    KHAOZ_TILES_CLEARANCE_FATAL_NONE = 0,
+    KHAOZ_TILES_CLEARANCE_FATAL_PLACEMENT = 1,
+    KHAOZ_TILES_CLEARANCE_FATAL_SINGULAR_OBSTACLE = 2,
+    KHAOZ_TILES_CLEARANCE_FATAL_TOO_MANY_SAMPLES = 3
+};
+
+/* A placement and a singular obstacle name their object by the region that lists it, its slot there, its id and its */
+/* plane. The outcome is what the placement met. Too many samples name the ordinal of the mesh alone. */
+typedef struct khaoz_tiles_clearance_failure {
+    int64_t object_id;
+    khaoz_tiles_region_coord region;
+    uint32_t slot;
+    int32_t plane;
+    uint32_t resource;
+    uint8_t kind;
+    uint8_t reserved[3];
+    khaoz_tiles_product_outcome outcome;
+} khaoz_tiles_clearance_failure;
+
+/* The text capacity counts bytes. */
+typedef struct khaoz_tiles_clearance_issue_buffers {
+    khaoz_tiles_clearance_issue* rows;
+    khaoz_tiles_text_range* tags;
+    uint8_t* text;
+    uint32_t row_capacity;
+    uint32_t tag_capacity;
+    uint32_t text_capacity;
+    uint32_t reserved;
+} khaoz_tiles_clearance_issue_buffers;
+
+/* A result with a failure has no issue, so all six counts are zero. */
+typedef struct khaoz_tiles_clearance_issue_counts {
+    uint32_t rows_written;
+    uint32_t rows_required;
+    uint32_t tags_written;
+    uint32_t tags_required;
+    uint32_t text_written;
+    uint32_t text_required;
+    khaoz_tiles_clearance_failure failure;
+} khaoz_tiles_clearance_issue_counts;
+
 /* Append decoded UTF-8 in ordinal order. A failed append requires another begin, including for an empty set. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_begin_catalog(khaoz_worldstore_token document, uint32_t source_count,
                                                             khaoz_tiles_publication_info* info,
@@ -1517,6 +1654,28 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_clearance_inputs(khaoz_worlds
                                                                     khaoz_tiles_refusal* refusal);
 /* Release each plan once. A call that has already found the plan still finishes. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_release_clearance_plan(khaoz_worldstore_token plan);
+/* Runs the rules of a plan on one descriptor for each of its meshes, in the order in which */
+/* khaoz_tiles_read_clearance_inputs lists them. Another number of descriptors, an ordinal that is not the place of */
+/* its descriptor, counts that do not fit the outcome, a fact other than 0 or 1 and a reserved byte that is not zero */
+/* are KHAOZ_ERROR_INVALID_ARGUMENT. KHAOZ_ERROR_UNSUPPORTED stands for a descriptor of another version, for settings */
+/* with a cell size outside 0.02 to 1, which the managed settings cannot hold, and for a used-up range of handles. */
+/* The geometry is read during the call only. The result is a handle that needs neither the plan nor the geometry, */
+/* and it is zero after an error. An object without readable ground, a singular obstacle and a mesh with too many */
+/* samples do not fail the call. The result carries them in its counts. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_check_clearance(khaoz_worldstore_token plan,
+                                                              const khaoz_tiles_clearance_math* math,
+                                                              const khaoz_tiles_clearance_mesh_desc* meshes,
+                                                              uint32_t mesh_count, khaoz_worldstore_token* result,
+                                                              khaoz_tiles_refusal* refusal);
+/* Copies the issues in the order of the managed check: the missing sides by rule with the subject first, the meshes */
+/* by archetype id, then the overlaps by rule, subject id and obstacle id. A short array reports every required count */
+/* and leaves all three arrays as they are. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_clearance_issues(khaoz_worldstore_token result,
+                                                                    const khaoz_tiles_clearance_issue_buffers* buffers,
+                                                                    khaoz_tiles_clearance_issue_counts* counts,
+                                                                    khaoz_tiles_refusal* refusal);
+/* Release each result once. A read that has already found the result still finishes. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_release_clearance_result(khaoz_worldstore_token result);
 
 /* Hashes exactly count bytes of borrowed input. A disjoint digest is cleared on a transport error. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_hash_bytes(const khaoz_tiles_byte_view* input,

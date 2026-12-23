@@ -19,6 +19,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_physics_rows_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_placement_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_plan_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/tiles_clearance_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_walk_rows_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_walk_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_water_mask_abi.cpp"
@@ -71,6 +72,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     tiles/clearance_probe.cpp
     tiles/clearance_plan.cpp
     tiles/clearance_query.cpp
+    tiles/clearance_result.cpp
     tiles/tile_identity.cpp
     tiles/catalog_copy.cpp
     tiles/format_copy.cpp
@@ -126,6 +128,7 @@ set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_physics_rows_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_placement_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_plan_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/tiles_clearance_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_walk_rows_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_walk_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_water_mask_abi.cpp"
@@ -186,6 +189,7 @@ set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_probe.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_plan.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_clearance_rules.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_tiles_clearance.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_patch.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_live.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_catalog.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_regions.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_schema.cpp"
@@ -273,6 +277,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_probe.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_plan.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_clearance_rules.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_clearance.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_live.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_catalog.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_schema.cpp"
@@ -340,6 +345,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesProbe 2 --test-suite=tiles_probe)
     khaoz_add_doctest(worlddata.TilesPlan 7 --test-suite=tiles_plan)
     khaoz_add_doctest(worlddata.TilesClearanceRules 5 --test-suite=tiles_clearance_rules)
+    khaoz_add_doctest(worlddata.TilesClearance 7 --test-suite=tiles_clearance)
     set_tests_properties(worlddata.TilesInventory worlddata.TilesContract worlddata.TilesLineage worlddata.TilesIdentity worlddata.TilesFormat worlddata.TilesPatch worlddata.TilesLive worlddata.TilesCatalog worlddata.TilesManifest worlddata.TilesMetadata worlddata.TilesRegions worlddata.TilesSchema worlddata.TilesProbe
                          PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     khaoz_add_doctest(worlddata.TilesWire 5 --test-suite=tiles_wire)

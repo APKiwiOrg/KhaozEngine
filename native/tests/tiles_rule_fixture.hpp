@@ -32,6 +32,14 @@ inline tiles::clearance_rule rule_between(std::string_view name, tag_list subjec
 
 inline tiles::region_object object_named(std::string_view key) { return stored_object(utf8(key), {1, 1, 0}); }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): Keeps the id before the plane, as in a listed object.
+inline tiles::region_object object_on(std::string_view key, std::int64_t id, std::int32_t plane = 0) {
+    auto object = object_named(key);
+    object.id = id;
+    object.plane = plane;
+    return object;
+}
+
 inline tiles::region_block listing(tiles::region_coord coord,
                                    std::vector<std::optional<tiles::region_object>> objects) {
     auto body = empty_region(coord);

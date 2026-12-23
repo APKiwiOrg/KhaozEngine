@@ -9,8 +9,10 @@
 #include "tiles_manifest_frame.hpp"
 #include "tiles_map_fixture.hpp"
 #include "tiles_outcome_rows.hpp"
+#include "tiles_plan_calls.hpp"
 #include "tiles_product_fixture.hpp"
 #include "tiles_rule_fixture.hpp"
+#include "tiles_storage_checks.hpp"
 #include "tiles_trace_rows.hpp"
 #include "tiles_world_replay.hpp"
 #include "worlddata/tiles/clearance_solid.hpp"
@@ -145,11 +147,20 @@ namespace test = khaoz::test;
 using test::absent;
 using test::all_zero;
 using test::archetype_with;
+using test::call_places;
+using test::cleared;
+using test::demand;
 using test::listing;
 using test::object_named;
+using test::owned_plan;
 using test::place_in;
+using test::prepare;
+using test::prepared;
+using test::read_schedule;
 using test::rule_between;
 using test::ruled;
+using test::schedule_of;
+using test::schedule_room;
 using test::tag_list;
 using test::utf8;
 
@@ -177,9 +188,6 @@ planned plan_of(const test::product_publication& world) {
     return answer;
 }
 
-/// A mesh reference and its products.
-using demand = std::pair<std::u16string, std::uint8_t>;
-
 std::vector<demand> demands_of(const clearance_plan& plan) {
     std::vector<demand> demands;
     demands.reserve(plan.resources.size());
@@ -188,118 +196,8 @@ std::vector<demand> demands_of(const clearance_plan& plan) {
     return demands;
 }
 
-struct prepared {
-    khaoz_status status;
-    khaoz_worldstore_token token;
-    khaoz_tiles_product_outcome outcome;
-    khaoz_tiles_refusal refusal;
-};
-
-prepared prepare(khaoz_worldstore_token lease, const khaoz_tiles_read_context& context) {
-    prepared answer;
-    test::dirty(answer.token, answer.outcome, answer.refusal);
-    answer.status = test::with_hostile_fp([&] {
-        return khaoz_tiles_prepare_clearance(lease, &context, &answer.token, &answer.outcome, &answer.refusal);
-    });
-    return answer;
-}
-
 khaoz_status release_plan(khaoz_worldstore_token token) {
     return test::with_hostile_fp([&] { return khaoz_tiles_release_clearance_plan(token); });
-}
-
-/// Releases its plan on scope exit unless the test did.
-class owned_plan {
-  public:
-    explicit owned_plan(const test::product_publication& world) {
-        const auto answer = prepare(world.lease.token, world.context);
-        REQUIRE(answer.status == KHAOZ_OK);
-        CHECK((all_zero(answer.outcome) && all_zero(answer.refusal)));
-        REQUIRE(answer.token != 0);
-        token = answer.token;
-    }
-    ~owned_plan() {
-        if (token != 0)
-            khaoz_tiles_release_clearance_plan(token);
-    }
-    owned_plan(const owned_plan&) = delete;
-    owned_plan& operator=(const owned_plan&) = delete;
-
-    khaoz_status release() noexcept { return khaoz_tiles_release_clearance_plan(std::exchange(token, 0)); }
-
-    khaoz_worldstore_token token{};
-};
-
-struct schedule_room {
-    std::uint32_t rows, text;
-};
-
-struct schedule_copy {
-    khaoz_status status;
-    std::vector<khaoz_tiles_clearance_input> rows;
-    std::vector<std::uint8_t> text;
-    khaoz_tiles_clearance_input_counts counts;
-    khaoz_tiles_refusal refusal;
-
-    [[nodiscard]] bool untouched() const {
-        const auto canary = [](std::byte value) { return value == std::byte{test::canary}; };
-        return std::ranges::all_of(std::as_bytes(std::span(rows)), canary) &&
-               std::ranges::all_of(std::as_bytes(std::span(text)), canary);
-    }
-};
-
-schedule_copy read_schedule(khaoz_worldstore_token plan, schedule_room room) {
-    schedule_copy copy;
-    copy.rows.resize(room.rows);
-    copy.text.resize(room.text, static_cast<std::uint8_t>(test::canary));
-    for (auto& row : copy.rows)
-        test::dirty(row);
-    test::dirty(copy.counts, copy.refusal);
-    const khaoz_tiles_clearance_input_buffers buffers{copy.rows.data(), copy.text.data(), room.rows, room.text};
-    copy.status = test::with_hostile_fp(
-        [&] { return khaoz_tiles_read_clearance_inputs(plan, &buffers, &copy.counts, &copy.refusal); });
-    return copy;
-}
-
-/// Reads one plan with exactly the room that it asks for.
-std::vector<demand> schedule_of(khaoz_worldstore_token plan) {
-    const auto sized = read_schedule(plan, {0, 0});
-    const schedule_room room{sized.counts.rows_required, sized.counts.text_required};
-    const auto copy = read_schedule(plan, room);
-    REQUIRE(copy.status == KHAOZ_OK);
-    CHECK((copy.counts.rows_written == room.rows && copy.counts.text_written == room.text));
-    CHECK(all_zero(copy.refusal));
-    std::vector<demand> demands;
-    std::uint32_t end = 0;
-    for (const auto& row : copy.rows) {
-        CHECK((row.ordinal == demands.size() && all_zero(row.reserved) && all_zero(row.mesh_ref.reserved)));
-        CHECK((row.mesh_ref.present == 1 && row.mesh_ref.offset_bytes == end && row.mesh_ref.length_bytes % 2 == 0));
-        std::u16string units;
-        for (end += row.mesh_ref.length_bytes; units.size() * 2 < row.mesh_ref.length_bytes;) {
-            const auto at = row.mesh_ref.offset_bytes + units.size() * 2;
-            units.push_back(static_cast<char16_t>(unsigned{copy.text.at(at)} | (unsigned{copy.text.at(at + 1)} << 8U)));
-        }
-        demands.emplace_back(std::move(units), row.demand);
-    }
-    CHECK(end == room.text);
-    return demands;
-}
-
-/// Where the records of one call lie in an arena, and which of them it still has to clear when it refuses.
-template <std::size_t Records> struct call_places {
-    std::string_view name;
-    std::array<std::size_t, Records> records;
-    std::array<bool, Records> clears;
-};
-
-template <std::size_t Records>
-test::arena cleared(const test::arena& storage, const call_places<Records>& tried,
-                    const std::array<std::size_t, Records>& sizes) {
-    auto wanted = storage;
-    for (std::size_t i = 0; i < Records; ++i)
-        if (tried.clears.at(i))
-            wanted.clear(tried.records.at(i), sizes.at(i));
-    return wanted;
 }
 
 } // namespace

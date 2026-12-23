@@ -105,7 +105,7 @@ if [ "$mode" = --init ]; then
 # With owner approval, exempt a rule and path with a reason comment:
 # exempt KETEST001 path/to/File.cs
 # Ratchet down locally:
-# build-slot --heavy --label testhealth-update -- sh scripts/check-test-health.sh --update
+# build-slot --kind test --heavy --label testhealth-update -- sh scripts/check-test-health.sh --update
 
 HEADER
   # Preserve adoption-time comments and exemptions below the new header.

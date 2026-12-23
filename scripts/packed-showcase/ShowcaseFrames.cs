@@ -40,7 +40,7 @@ internal sealed class ShowcaseFrames(AppWindow window, bool hosted) : IFrameCapt
 
     internal void PlanBorderless()
     {
-        // AppWindow targets the attached monitor. Silk attaches none while windowed, which leaves the primary.
+        // AppWindow covers the monitor that holds the window, or the primary one when the host names none.
         if (window.AttachedMonitorBounds is { } attached)
             _monitor = new(attached.X, attached.Y, attached.Width, attached.Height);
         else

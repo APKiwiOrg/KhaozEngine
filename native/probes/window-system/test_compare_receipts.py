@@ -1,9 +1,17 @@
 import copy
 import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
-from compare_receipts import compare, qualify
+from compare_receipts import compare, profile_rid, qualify
+
+WINDOW_SYSTEMS = {"Win32": (1, "VK_KHR_win32_surface"), "X11": (2, "VK_KHR_xlib_surface"),
+                  "Wayland": (3, "VK_KHR_wayland_surface")}
 
 
 def frame(generation, phase, width, height, vsync, rgba):
@@ -69,6 +77,22 @@ def receipt(provider, host="silk"):
     return row
 
 
+def on_profile(row, profile, kind):
+    """Move a receipt to another profile, with the step its window system adds."""
+    tag, extension = WINDOW_SYSTEMS[kind]
+    row.update(profile=profile, driverId=10 if profile.endswith("swiftshader") else 13)
+    row["loadedNative"]["rid"] = profile_rid(profile, kind)
+    row["instanceFeatures"]["surfaceExtension"] = extension
+    for window in filter(None, (row, row.get("successor"))):
+        window.update(windowKind=kind, windowHandleTag=tag)
+    if kind == "Win32":
+        row.update(minimize="observed", minimizeObservation={"width": 0, "height": 0, "renderSuppressed": True})
+        row["frames"].append(frame(5, "unminimized", 320, 240, False, "ff0000ff"))
+        if "generationCosts" in row:
+            row["generationCosts"].append({"step": "unminimized", "generations": 1, "frames": 30})
+    return row
+
+
 def run_record(row):
     expected = copy.deepcopy({key: row[key] for key in
                               ("commit", "nativeInputs", "abi", "profile", "session", "os", "compositor", "artifacts")})
@@ -91,7 +115,7 @@ class ComparisonTests(unittest.TestCase):
         self.expected = run_record(self.control)
 
     def check(self, candidate):
-        return compare(self.control, candidate, "linux-arm64-x11", "X11", False, self.expected)
+        return compare(self.control, candidate, "linux-arm64-x11", "X11", False, self.expected, "silk")
 
     def test_matched_comparison_accepts_different_native_row_padding(self):
         self.candidate["frames"][0]["rowPitch"] += 32
@@ -166,23 +190,20 @@ class ComparisonTests(unittest.TestCase):
         self.assertIn("managed:validation", failures)
 
     def test_win32_requires_a_minimize_and_a_present_after_restore(self):
-        for receipt in (self.control, self.candidate):
-            receipt.update(profile="win32-lavapipe", windowKind="Win32", windowHandleTag=1, minimize="observed",
-                           minimizeObservation={"width": 0, "height": 0, "renderSuppressed": True})
-            receipt["frames"].append(dict(receipt["frames"][0], phase="unminimized", vsync=False, generation=5))
-
-        self.expected.update(profile="win32-lavapipe", stage=stage(self.expected, "win-x64"))
         for row in (self.control, self.candidate):
-            row["loadedNative"]["rid"] = "win-x64"
-            row["instanceFeatures"]["surfaceExtension"] = "VK_KHR_win32_surface"
-        self.assertEqual(compare(self.control, self.candidate, "win32-lavapipe", "Win32", True, self.expected), [])
+            on_profile(row, "win32-lavapipe", "Win32")
+        self.expected.update(profile="win32-lavapipe", stage=stage(self.expected, "win-x64"))
+
+        def check(candidate):
+            return compare(self.control, candidate, "win32-lavapipe", "Win32", True, self.expected, "silk")
+
+        self.assertEqual(check(self.candidate), [])
         sized = dict(self.candidate, minimizeObservation={"width": 320, "height": 240, "renderSuppressed": True})
-        self.assertEqual(compare(self.control, sized, "win32-lavapipe", "Win32", True, self.expected), [])
+        self.assertEqual(check(sized), [])
         missing_minimize = dict(self.candidate, minimizeObservation=None)
-        self.assertEqual(compare(self.control, missing_minimize, "win32-lavapipe", "Win32", True, self.expected), ["cpp:minimize"])
+        self.assertEqual(check(missing_minimize), ["cpp:minimize"])
         missing_restore = dict(self.candidate, frames=self.candidate["frames"][:-1])
-        self.assertEqual(compare(self.control, missing_restore, "win32-lavapipe", "Win32", True, self.expected),
-                         ["cpp:transition:unminimized"])
+        self.assertEqual(check(missing_restore), ["cpp:transition:unminimized"])
 
     def test_same_wrong_identity_fails_even_when_both_providers_agree(self):
         for key, value in (("commit", "e" * 40), ("nativeInputs", "3" * 40), ("abi", 20),
@@ -190,8 +211,8 @@ class ComparisonTests(unittest.TestCase):
                            ("loadedNative", dict(self.control["loadedNative"], sha256="c" * 64))):
             with self.subTest(field=key):
                 managed, cpp = (dict(row, **{key: value}) for row in (self.control, self.candidate))
-                self.assertIn("managed:inputs", compare(managed, cpp, "linux-arm64-x11", "X11", False, self.expected))
-                self.assertIn("cpp:inputs", compare(managed, cpp, "linux-arm64-x11", "X11", False, self.expected))
+                self.assertIn("managed:inputs", compare(managed, cpp, "linux-arm64-x11", "X11", False, self.expected, "silk"))
+                self.assertIn("cpp:inputs", compare(managed, cpp, "linux-arm64-x11", "X11", False, self.expected, "silk"))
 
     def test_missing_or_mismatched_stage_cannot_qualify(self):
         verified_stage = self.expected["stage"]
@@ -256,7 +277,7 @@ class ComparisonTests(unittest.TestCase):
                 throwing.update(error={"operation": "resized"}, processExit=1)
                 dirty.update(validation=dict(dirty["validation"], errors=1), processExit=1)
                 managed, cpp = (throwing, dirty) if provider == "managed" else (dirty, throwing)
-                failures = compare(managed, cpp, "linux-arm64-x11", "X11", False, self.expected)
+                failures = compare(managed, cpp, "linux-arm64-x11", "X11", False, self.expected, "silk")
                 self.assertIn(f"{provider}:resized", failures)
                 self.assertIn(f"{other}:validation", failures)
 
@@ -281,10 +302,20 @@ class SdlHostTests(unittest.TestCase):
         self.assertEqual(self.check(), [])
         self.assertEqual(self.check("silk"), ["managed:window-host", "cpp:window-host", "cpp:window-route"])
         silk = [receipt(provider) for provider in ("managed", "cpp")]
-        self.assertEqual(compare(*silk, "linux-arm64-x11", "X11", False, self.expected), [])
+        self.assertEqual(compare(*silk, "linux-arm64-x11", "X11", False, self.expected, "silk"), [])
         failures = compare(*silk, "linux-arm64-x11", "X11", False, self.expected, "sdl")
         for refusal in ("managed:window-host", "cpp:window-host", "cpp:window-route", "cpp:successor"):
             self.assertIn(refusal, failures)
+
+    def test_a_replay_names_the_host_it_checks(self):
+        with tempfile.TemporaryDirectory() as folder:
+            files = [Path(folder) / name for name in ("managed.json", "cpp.json", "expected.json")]
+            for path, row in zip(files, (*self.pair.values(), self.expected), strict=True):
+                path.write_text(json.dumps(row), encoding="utf-8")
+            command = [sys.executable, "-B", Path(__file__).with_name("compare_receipts.py"), "linux-arm64-x11", "X11", *files]
+            exits = {host: subprocess.run([*command, *host], capture_output=True).returncode
+                     for host in (("--host", "sdl"), ("--host", "silk"), ())}
+        self.assertEqual({("--host", "sdl"): 0, ("--host", "silk"): 1, (): 2}, exits)
 
     def test_host_and_route_come_from_the_receipt(self):
         for provider, wrong_route in (("managed", "platform-window"), ("cpp", "borrowed-handles")):
@@ -334,20 +365,17 @@ class SdlHostTests(unittest.TestCase):
         self.assertEqual(self.check(), [])
 
     def test_win32_restore_from_minimized_has_its_own_cost(self):
-        for provider, row in self.pair.items():
-            row.update(profile="win32-lavapipe", windowKind="Win32", windowHandleTag=1, minimize="observed",
-                       minimizeObservation={"width": 0, "height": 0, "renderSuppressed": True})
-            row["successor"].update(windowKind="Win32", windowHandleTag=1)
-            row["loadedNative"]["rid"] = "win-x64"
-            row["instanceFeatures"]["surfaceExtension"] = "VK_KHR_win32_surface"
-            row["frames"].append(frame(5, "unminimized", 320, 240, False, "ff0000ff"))
+        for row in self.pair.values():
+            on_profile(row, "win32-lavapipe", "Win32")
+        costs = self.pair["cpp"]["generationCosts"]
+        unminimized = costs.pop()
         self.expected.update(profile="win32-lavapipe", stage=stage(self.expected, "win-x64"))
 
         def check():
             return compare(self.pair["managed"], self.pair["cpp"], "win32-lavapipe", "Win32", True, self.expected, "sdl")
 
         self.assertEqual(check(), ["cpp:generation-costs"])
-        self.pair["cpp"]["generationCosts"].append({"step": "unminimized", "generations": 1, "frames": 30})
+        costs.append(unminimized)
         self.assertEqual(check(), [])
         for provider, row in self.pair.items():
             observed = row["minimizeObservation"]

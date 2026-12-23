@@ -107,8 +107,9 @@ internal static class PlatformReplayProcess
             case "startup-provider-missing-export": AppWindowDisposalTests.ReplayProviderMissingExport(); break;
             case "qualification-handles": QualificationStartupTests.VerifyOffscreenHandleRefusal(); break;
             default:
-                if (!scenario.StartsWith("state-", StringComparison.Ordinal)) throw new ArgumentOutOfRangeException(nameof(scenario));
-                AppWindowDisposalTests.ReplayStateRequest(scenario);
+                if (scenario.StartsWith("state-", StringComparison.Ordinal)) AppWindowDisposalTests.ReplayStateRequest(scenario);
+                else if (scenario.StartsWith("place-", StringComparison.Ordinal)) AppWindowDisposalTests.ReplayPlacement(scenario);
+                else throw new ArgumentOutOfRangeException(nameof(scenario));
                 break;
         }
         return 0;
@@ -305,6 +306,9 @@ internal static class PlatformReplayProcess
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_leave_system_fullscreen", CallingConvention = CallingConvention.Cdecl)]
     internal static extern void LeaveSystemFullscreen(uint window);
+
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_hold_bounds", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void HoldBounds(uint window);
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_fullscreen", CallingConvention = CallingConvention.Cdecl)]
     static extern int SetFullscreen(uint window, int fullscreen);

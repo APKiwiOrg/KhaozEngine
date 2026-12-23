@@ -11,8 +11,8 @@ Run the explicit Release suite from the repository root in its own test process.
 
 ```sh
 mkdir -p local-feed
-build-slot --heavy --label nav-capture-build -- sh scripts/build-release-tests.sh tools/NavCapture.Research.Tests/NavCapture.Research.Tests.csproj
-build-slot --heavy --label nav-capture-tests -- dotnet test tools/NavCapture.Research.Tests/NavCapture.Research.Tests.csproj -c Release --no-build
+build-slot --kind build --heavy --label nav-capture-build -- sh scripts/build-release-tests.sh tools/NavCapture.Research.Tests/NavCapture.Research.Tests.csproj
+build-slot --kind test --heavy --label nav-capture-tests -- dotnet test tools/NavCapture.Research.Tests/NavCapture.Research.Tests.csproj -c Release --no-build
 ```
 
 Every local build and test uses the shared `build-slot` wrapper. No renderer verifier prerequisite or

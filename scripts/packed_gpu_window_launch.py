@@ -57,7 +57,7 @@ def manifest_image(path, section):
         raise CellRefusal("VULKAN_PROFILE", manifest=str(path), library=library) from error
 
 
-def window_launch_env(profile, env, upstream, host="silk"):
+def window_launch_env(profile, env, upstream, host):
     launch = uuid4().hex
     env.update(KE_WINDOW_PROVIDER=WINDOW_HOSTS[host], KE_PACKED_WINDOW_LAUNCH=launch)
     expected = dict(launch=launch, sessionId=session_id(), sessionType=None, display=None,

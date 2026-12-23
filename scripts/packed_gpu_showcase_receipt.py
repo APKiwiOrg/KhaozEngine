@@ -1,13 +1,17 @@
 """Acceptance rules for the packaged Showcase and the later owner-run Windows check."""
 
+from contextlib import contextmanager
 import ctypes
 import hashlib
 from pathlib import Path, PureWindowsPath
 import re
 import struct
+from tempfile import TemporaryDirectory
+from zipfile import ZipFile
 import zlib
 
-from packed_gpu_assets import check_hash, contained_file, read_json, require
+from packed_gpu_assets import LIBRARIES, check_hash, contained_file, read_json, require
+from native_host_stage import host_rid
 from packed_gpu_receipt import check_stage, check_startup
 from packed_gpu_window import PROFILES, check_window_driver, check_window_host, check_window_validation
 
@@ -96,7 +100,7 @@ class ImageLimits(ctypes.Structure):
 
 
 def decode_jpeg(path, data, width, height, native):
-    """Use the player's verified khaoz_image_visual_decode export with caller-bounded image limits."""
+    """Use a verified library's khaoz_image_visual_decode export with caller-bounded image limits."""
     require(data.startswith(b"\xff\xd8") and data.endswith(b"\xff\xd9"), "CAPTURE_FORMAT", file=path.name)
     require(native is not None, "CAPTURE_DECODER", file=path.name)
     try:
@@ -233,7 +237,24 @@ def check_bundle(receipt, player, player_hash, *, host, hosted, images, launch):
     return report
 
 
+@contextmanager
+def image_decoder(player, bundle):
+    """The player's own library on Windows, elsewhere this machine's library from the player's Native package."""
+    rid = host_rid()
+    if rid == RID:
+        yield contained_file(player, bundle["native"])
+        return
+    require(rid in LIBRARIES, "CAPTURE_DECODER", rid=rid)
+    with TemporaryDirectory(prefix="showcase-decoder-") as directory, ZipFile(player / bundle["nativePackage"]) as package:
+        member = f"runtimes/{rid}/native/{LIBRARIES[rid]}"
+        require(member in package.namelist(), "CAPTURE_DECODER", rid=rid, member=member)
+        library = Path(directory).resolve() / LIBRARIES[rid]
+        library.write_bytes(package.read(member))
+        yield library
+
+
 def check_receipt(receipt, player, player_hash, *, host, hosted=False, images=None, launch=None):
     report = check_bundle(receipt, player, player_hash, host=host, hosted=hosted, images=images, launch=launch)
-    check_activity(report, receipt.parent, hosted, contained_file(player, report["bundle"]["native"]))
+    with image_decoder(player, report["bundle"]) as native:
+        check_activity(report, receipt.parent, hosted, native)
     return report

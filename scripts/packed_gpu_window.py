@@ -28,6 +28,8 @@ PROFILES = {
 }
 # Each window host and the KE_WINDOW_PROVIDER value that selects it.
 WINDOW_HOSTS = {"silk": "silk", "sdl": "native"}
+# The host AppWindow opens when the variable is unset, which is the one Gate 3 qualifies.
+STOCK_HOST = "silk"
 VULKAN_SURFACE = 0x01
 VULKAN_PLATFORM_SURFACES = {"Win32": 0x02, "X11": 0x04, "Wayland": 0x08}
 VULKAN_SYNC_VALIDATION = 0x10
@@ -41,13 +43,18 @@ def read_window_receipt(path, exit_code, log):
     return result
 
 
+def host_suffix(host):
+    """Gate 3 reads the plain names, so only the other host carries its name in its files."""
+    return "" if host == STOCK_HOST else f"-{host}"
+
+
 def check_window_host(report, host, provider):
     route = "platform-window" if (host, provider) == ("sdl", "cpp") else "borrowed-handles"
     require(report.get("windowHost") == host, "WINDOW_HOST", expected=host, actual=report.get("windowHost"))
     require(report.get("windowRoute") == route, "WINDOW_ROUTE", expected=route, actual=report.get("windowRoute"))
 
 
-def check_window_receipt(report, exit_code, profile, session, images, version, abi, native, digest, log):
+def check_window_receipt(report, exit_code, profile, session, images, version, abi, native, digest, log, host):
     started = check_startup(report, exit_code, profile.rid, window=True)
     runtime = check_runtime(report, profile.rid, "jit", version)
     check_stage(started, profile.rid, version, abi, native, digest, window=True)
@@ -55,6 +62,7 @@ def check_window_receipt(report, exit_code, profile, session, images, version, a
     require(started.get("windowKind") == profile.kind and window.get("session") == session and report.get("refusal") is None,
             "WINDOW_SESSION", expected_kind=profile.kind, actual_kind=started.get("windowKind"),
             expected=session, actual=window.get("session"))
+    check_window_host(window, host, "cpp")
     displayed = "pending-physical-witness" if profile.kind == "Cocoa" else "queue-accepted"
     require(window.get("mode") == "framework-dependent-jit" and window.get("displayedPresentation") == displayed,
             "WINDOW_MODE", expected=displayed, actual=window.get("displayedPresentation"), mode=window.get("mode"))

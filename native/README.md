@@ -533,8 +533,10 @@ Profile qualification requires both native probes and the application comparison
 part. The Windows profiles also require the loader witness under the same registration, and the log of each AppWindow
 process must name the pinned manifest. Every pinned profile must qualify.
 The artifacts include both provider receipts of each host and the expected run record. Replay with `compare_receipts.py`
-and pass the profile, window kind, managed receipt, candidate receipt and expected run record in that order. The SDL
-receipts have `-sdl` before the provider in their names and need `--host sdl`.
+and pass the profile, window kind, managed receipt, candidate receipt and expected run record in that order, then
+`--host silk` or `--host sdl` for the host they ran on. The receipts of the
+[stock window host](../docs/CROSS-PLATFORM.md#gate-3-receipt) have the plain names. The other host has its name
+before the provider, which today is `-sdl`.
 
 On macOS, `khaoz_gpu_device_create_v2` can open a headless Metal device and command queue on the
 system default GPU. Its frame depth freezes at creation. Requests for native diagnostic capture or
@@ -3921,13 +3923,18 @@ validates the stage before packing. A host-only stage supports development build
 Product CI selects the native jobs through the native compile scope rows. Each of the four RID
 jobs builds once, runs CTest and runs registered managed tests against the staged shipping library.
 CTest JUnit results must include each required case, with no skipped or failed results.
+On Windows the native tests run with the standard page heap, which checks each heap block when it is freed.
+A crashed test leaves its dump and a `cdb` report in the `native-crash-dumps-win-x64` artifact and the job log.
+[The page heap script](../scripts/windows-page-heap.ps1) arms and reads both.
 Register filtered wrappers through `khaoz_add_doctest` with `nonempty` or an exact case count.
 Each selected optional domain declares its required CTest results in `ci/required-ctest/<domain>.txt`.
 The platform window lease rows need `gpu` and `platform` together, because the lease builds only when both
 domains are selected.
 The required GPU roster is independent of CTest registration. Both ABI and driver groups
 must contain cases, and their filters are case-sensitive. Driver-free jobs require the `gpu.Abi.` cases,
-and the staged Vulkan job requires the `gpu.Device.` and `gpu.Wait.` cases.
+and the staged Vulkan job requires the `gpu.Device.` and `gpu.Wait.` cases. The macOS native suite also
+requires every case in `gpu-metal.txt`, and with a window server the Cocoa cases named in
+`check-required-tests.py`. A tooling test fails when CMake registers a GPU case that these lists lack.
 When `render` is selected, driver-free jobs require every `render.Abi.` and `render.Cpu.` case in
 `render.txt`, and the staged and sanitized Vulkan driver jobs require every `render.Device.` case. A
 tooling test fails when CMake registers a render case that the list lacks. The managed GPU candidate job

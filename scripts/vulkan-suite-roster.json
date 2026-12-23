@@ -1031,6 +1031,7 @@
         "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_requests_on_a_maximized_or_minimized_window_take_effect",
         "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_restore_settles_before_the_window_takes_its_place",
         "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_startup_refusal_names_only_library_failures",
+        "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_window_returns_from_fullscreen_to_its_place",
         "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Shipping_native_provider_refuses_presentation_on_the_offscreen_driver",
         "KhaozEngine.Tests.Windowing.GamepadStateTests.Native_player_slot_reuse_is_isolated_from_the_disconnected_pad",
         "KhaozEngine.Tests.Windowing.InputAccumulatorPointsTests.Native_capture_anchors_hit_testing_and_resets_motion_at_transitions",

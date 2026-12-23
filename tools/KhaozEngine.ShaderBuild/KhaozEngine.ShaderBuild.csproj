@@ -4,9 +4,10 @@
     <IsPackable>false</IsPackable>
     <AssemblyName>KhaozEngine.ShaderBuild</AssemblyName>
     <RootNamespace>KhaozEngine.ShaderBuild</RootNamespace>
-    <!-- SlangStageCache keys on the MVID. Keep unrelated checkout revisions from changing it. -->
+    <!-- SlangStageCache keys on the MVID. Keep the checkout's revision and folder from changing it. -->
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <EnableSourceLink>false</EnableSourceLink>
+    <PathMap>$(MSBuildProjectDirectory.Replace(',', ',,').Replace('=', '=='))=/_/tools/KhaozEngine.ShaderBuild</PathMap>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="KhaozEngine.ShaderBuild.Tests" />

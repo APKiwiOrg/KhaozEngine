@@ -13,6 +13,7 @@ from packed_gpu_gate_suites import one
 from packed_gpu_receipt import check_success, missing_witness, wrong_provider
 from packed_gpu_showcase_receipt import check_bundle, check_presentation
 from packed_gpu_sizes import collect as collect_sizes
+import packed_gpu_window
 from packed_gpu_window import PROFILES, check_window_receipt
 from gpu_suite_stage import check_qualification
 from native_stage import abi_version, domain_set
@@ -138,7 +139,7 @@ def cell(row, directory, manifest, identity):
         profile = read_json(root / "window-profile.json")
         require(profile["profile"] == cell["profile"] == name, "WINDOW_PROFILE")
         check_window_receipt(report, cell["exit"], PROFILES[name], profile["session"], profile["vulkan"],
-                             *args, root / "window.log")
+                             *args, root / "window.log", packed_gpu_window.STOCK_HOST)
         if rid == "win-x64":
             loader(directory, name)
     else:
@@ -181,7 +182,8 @@ def showcase(archives, identity):
             and handoff["manifestSha256"] == identity["manifest_sha256"]
             and handoff["packageSha256"] == identity["package"]["sha256"]
             and handoff["files"][handoff["native"]] == identity["libraries"]["win-x64"]["sha256"], "PLAYER_PACKAGE")
-    report = check_bundle(path, player, digest, host="silk", hosted=True, images=hosted["images"], launch=hosted["launch"])
+    report = check_bundle(path, player, digest, host=packed_gpu_window.STOCK_HOST, hosted=True, images=hosted["images"],
+                          launch=hosted["launch"])
     check_presentation(report, True)
     require(sha256(path) == hosted.get("receiptSha256"), "SHOWCASE_RECEIPT_HASH")
     require(report["captures"][0]["image"]["sha256"] == hosted["capture"], "SHOWCASE_CAPTURE")

@@ -26,6 +26,7 @@ public sealed class SlangCompiler
     private readonly TextWriter _diagnostics;
     private readonly SlangStageCache? _cache;
     private int _next;
+    private int _compiled;
 
     /// <summary>Stages every .slang file under the manifest folder into the work folder with CRLF turned into LF.</summary>
     public SlangCompiler(string slangc, string manifestFolder, string workFolder, TextWriter diagnostics)
@@ -87,7 +88,7 @@ public sealed class SlangCompiler
         var key = _cache?.Key(arguments, validator is not null);
         if (key is not null && _cache!.Read(key) is { } cached)
         {
-            WriteDiagnostics(diagnostics, cached.Diagnostics);
+            WriteDiagnostics(diagnostics, _sources.ToOriginalDiagnostics(cached.Diagnostics));
             File.WriteAllBytes(output, cached.Code);
             if (validator is not null)
                 SpirvValidator.Validate(validator, output);
@@ -100,14 +101,23 @@ public sealed class SlangCompiler
             arguments.AddRange(["-depfile", depfile]);
 
         var text = RunCompiler(arguments, entryPoint, stage, target);
-        WriteDiagnostics(diagnostics, text);
+        WriteDiagnostics(diagnostics, _sources.ToOriginalDiagnostics(text));
         var compiled = new SlangOutput(output, File.ReadAllBytes(output), File.ReadAllText(reflection));
         if (validator is not null)
             SpirvValidator.Validate(validator, output);
-        if (key is not null && !text.Contains(_workFolderName, StringComparison.Ordinal))
+        Interlocked.Increment(ref _compiled);
+        if (key is not null && !NamesWorkFolder(compiled, text))
             _cache!.Write(key, source, depfile, compiled, text);
         return compiled;
     }
+
+    internal StageCounts Counts => new(_compiled, _cache?.ProjectHits ?? 0, _cache?.SharedHits ?? 0);
+
+    // The work folder is the only build-specific path slangc sees, and an entry must read the same for every checkout.
+    private bool NamesWorkFolder(SlangOutput output, string diagnostics) =>
+        diagnostics.Contains(_workFolderName, StringComparison.Ordinal)
+        || output.Reflection.Contains(_workFolderName, StringComparison.Ordinal)
+        || output.Code.AsSpan().IndexOf(Encoding.UTF8.GetBytes(_workFolderName)) >= 0;
 
     private string RunCompiler(List<string> arguments, string entryPoint, string stage, SlangTarget target)
     {
@@ -117,7 +127,7 @@ public sealed class SlangCompiler
         {
             var result = ToolProcess.Run(_slangc, arguments, _sources.Root);
             exitCode = result.ExitCode;
-            text = _sources.MapDiagnostics(result.Error + result.Output);
+            text = _sources.ToRelativeDiagnostics(result.Error + result.Output);
         }
         catch (Win32Exception problem)
         {
@@ -128,7 +138,7 @@ public sealed class SlangCompiler
         if (exitCode != 0)
             throw new ShaderBuildException(
                 ShaderBuildFailure.CompileFailed,
-                $"slangc failed compiling {entryPoint} ({stage}) for {target}:\n{text.TrimEnd()}")
+                $"slangc failed compiling {entryPoint} ({stage}) for {target}:\n{_sources.ToOriginalDiagnostics(text).TrimEnd()}")
             { EntryPoint = entryPoint };
         return text;
     }
@@ -139,6 +149,9 @@ public sealed class SlangCompiler
             diagnostics.WriteLine(text.TrimEnd());
     }
 }
+
+/// <summary>Where one build's stage requests were answered.</summary>
+internal readonly record struct StageCounts(int Compiled, int Project, int Shared);
 
 /// <summary>One slangc compile: the output file, its bytes and the reflection JSON.</summary>
 public sealed record SlangOutput(string OutputPath, byte[] Code, string Reflection)

@@ -680,7 +680,7 @@ strict diagnostics option. The explicit include and program lists determine bund
 
 A tool rebuild rebuilds every bundle, and a tool change runs full Product CI. The tool writes the bundle
 through a rename, so MSBuild never sees a half-written output. Design-time builds skip the target, and
-`dotnet clean` removes the bundle, the input list and the stage cache.
+`dotnet clean` removes the bundle, the input list and the project's stage cache. The shared stage cache stays.
 
 Render tests stage their temporal probe manifest and entries with the other test shaders. The staging
 target copies the canonical fullscreen and temporal modules into the test build directory through
@@ -689,26 +689,57 @@ destination, a path outside the staging root or a link in the staging tree fails
 involved paths. The target escapes literal paths for MSBuild so copying, rewriting and deleting
 files use the same paths the target validated. The production manifest is outside that input set.
 
-When the target reruns, `$(IntermediateOutputPath)khaoz.shader-stages` holds the code, reflection and
-diagnostics from individual entry point and target compiles. The key includes the cache format, the shader tool
-assembly identity, the pinned slangc version and verified archive SHA-256, the compiler path, the host, the
-manifest root, the staged source paths, the compiler arguments and whether the SPIR-V output was validated.
-The archive digest covers the executable and its bundled libraries. Temporary output paths are excluded
-and the temporary include root is represented by its fixed role as the staging directory. Tracking source paths
-also invalidates entries when a newly added file can change how Slang resolves an import.
+When the target reruns, two caches hold the code, reflection and diagnostics from individual entry point and
+target compiles:
+
+- The project cache, `$(IntermediateOutputPath)khaoz.shader-stages`, belongs to one project in one checkout.
+- The shared cache, `khaozengine/shader-stages` under the user's local application data folder, serves every
+  checkout on the machine, so a new worktree reuses the stages another one compiled.
+
+The tool reads the project cache first, then the shared one, and runs slangc when both miss. A shared hit is
+copied into the project cache, and a fresh compile goes into both. The tool reports how many stages it compiled
+and how many each cache answered, which a build shows at detailed verbosity.
+
+The key includes the cache format, the shader tool assembly identity, the pinned slangc version and verified
+archive SHA-256, the host, the staged source paths relative to the manifest folder, the compiler arguments and
+whether the SPIR-V output was validated. The archive digest covers the executable and its bundled libraries.
+Temporary output paths are excluded and the temporary include root is represented by its fixed role as the
+staging directory. Tracking source paths also invalidates entries when a newly added file can change how Slang
+resolves an import.
+
+No part of the key depends on where the checkout is. slangc only sees the temporary staged copy, so its code and
+reflection never name the checkout. Diagnostics are stored with paths relative to the manifest folder, and a hit
+reports them at the source files of the checkout being built. The tool assembly identity is its module version
+ID, which covers the paths in its debug information, so the tool project maps its folder to a fixed path with
+`PathMap`. Debug and Release builds of the tool, and builds by different SDK versions, still key apart.
 
 slangc emits each compile's dependencies through `-depfile`.
 A hit requires the same SHA-256 for each recorded, LF-normalized dependency and a matching hash for the entry
 itself. The tool recompiles missing or damaged entries and replaces them through a rename. It reruns SPIR-V
 validation when enabled, and runs the entry point, reflection agreement and Direct3D 11 linkage checks on cached
-outputs too. The tool holds cache ownership through the atomic bundle replacement and prunes unused entries
-after the replacement succeeds.
+outputs too.
 [Slang dependency file writer](https://github.com/shader-slang/slang/blob/v2026.23/source/slang/slang-emit-dependency-file.cpp)
 
-The tool compiles a stage afresh if slangc reports a dependency outside the staged tree or diagnostics that
-refer to the temporary work folder. If another build owns the cache directory, the current build compiles
-directly. A direct invocation without `--cache-dir` also compiles all stages. A version-checked `SLANGC`
-override compiles without stage caching because its version string cannot identify the executable and libraries.
+One build at a time owns a project cache. It holds ownership through the atomic bundle replacement and prunes
+the entries it did not use after the replacement succeeds. A build that finds the project cache owned reads and
+writes the shared cache only.
+
+The shared cache has no owner, so parallel builds in several worktrees read and write it together. An entry's
+file name holds its key and a hash of its dependency contents. Checkouts with different shader edits therefore
+keep separate entries, and two builds that compile the same stage write the same file. A build
+that cannot read or write the shared cache compiles instead of failing. A shared hit marks the entry as used, to
+the nearest day. A project cache hit does not. Once a day a build removes entries unused for 14 days, then the
+least recently used ones above 1 GiB.
+
+`KHAOZ_SHADER_STAGE_CACHE` names another folder for the shared cache by absolute path, and `off` disables it. Any
+other value produces the `InvalidSharedCache` refusal. To time or check a full compile, run `dotnet clean` on the
+project and build with `off`. The shared cache is also off when `CI` is `true` and the variable is unset, because
+CI restores the project caches instead.
+
+The tool compiles a stage afresh if slangc reports a dependency outside the staged tree or outputs that
+refer to the temporary work folder. A direct invocation without `--cache-dir` uses neither cache. A
+version-checked `SLANGC` override compiles without stage caching because its version string cannot identify the
+executable and libraries.
 
 ### Compiling
 
@@ -856,8 +887,8 @@ The [`shader-stage-cache`](../.github/actions/shader-stage-cache/action.yml) act
 newest `khaoz.shader-stages` directories for the same runner OS, architecture and shader tool
 inputs. Each stage still checks its cache context and dependency contents. The shader tool omits
 the checkout revision and Source Link so an unrelated commit preserves the tool's module version
-ID, locally and in CI. Stages compiled with a different workspace path, compiler path or validation
-mode miss.
+ID, locally and in CI. Stages compiled with a different validation mode miss. The workspace path does
+not matter.
 
 ## Loading a program
 

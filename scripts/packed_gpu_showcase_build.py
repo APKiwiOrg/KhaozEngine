@@ -21,6 +21,7 @@ ANALYZER = "KhaozEngine.Localization.Analyzers"
 ICON = "art-assets/icon/generated/windowicon/icon_256.png"
 SCHEMA = "KhaozEngine.MapDoc/mapdoc.schema.json"
 PRIVATE = ROOT / "scripts/packed-showcase"
+PROBE = ROOT / "native/probes/window-system/managed-shared"
 TARGETS = REFERENCE_TARGETS.replace("</Target>", """
     <GetFileHash Files="@(Analyzer)" Algorithm="SHA256">
       <Output TaskParameter="Items" ItemName="_CompilerAnalyzers" />
@@ -46,7 +47,8 @@ def prepare(work, feed, sdk, version):
 
     app = directory / APP / f"{APP}.csproj"
     helper = directory / PROJECTS[QUALIFICATION]
-    for path in (*PRIVATE.glob("*.cs"), ROOT / "native/gpu-smoke/startup/PackedWindowsVulkan.cs"):
+    for path in (*PRIVATE.glob("*.cs"), ROOT / "native/gpu-smoke/startup/PackedWindowsVulkan.cs",
+                 PROBE / "PlatformWindow.cs", PROBE / "WindowRoute.cs"):
         shutil.copyfile(path, helper.parent / path.name)
     helper_xml = ET.parse(helper)
     properties = helper_xml.find("PropertyGroup")

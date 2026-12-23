@@ -193,6 +193,9 @@ void Window::route(const SDL_Event& event, uint32_t event_modifiers) {
         pixel_width_ = event.window.data1;
         pixel_height_ = event.window.data2;
         break;
+    case SDL_EVENT_WINDOW_MINIMIZED:
+        minimize_pending = false;
+        break;
     case SDL_EVENT_WINDOW_RESTORED:
     case SDL_EVENT_WINDOW_EXPOSED:
         lease.renew();

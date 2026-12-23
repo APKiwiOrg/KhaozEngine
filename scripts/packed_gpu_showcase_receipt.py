@@ -9,7 +9,7 @@ import zlib
 
 from packed_gpu_assets import check_hash, contained_file, read_json, require
 from packed_gpu_receipt import check_stage, check_startup
-from packed_gpu_window import PROFILES, check_window_driver, check_window_validation
+from packed_gpu_window import PROFILES, check_window_driver, check_window_host, check_window_validation
 
 RID = "win-x64"
 PROFILE = PROFILES["win32-lavapipe"]
@@ -205,7 +205,7 @@ def check_activity(report, directory, hosted, native=None):
         check_capture(path, image, native)
 
 
-def check_bundle(receipt, player, player_hash, *, hosted, images, launch):
+def check_bundle(receipt, player, player_hash, *, host, hosted, images, launch):
     check_hash(player / "player.json", player_hash, "PLAYER_MANIFEST")
     expected = read_json(player / "player.json")
     report = read_json(receipt)
@@ -213,6 +213,7 @@ def check_bundle(receipt, player, player_hash, *, hosted, images, launch):
             and (not hosted or report.get("launch") == launch) and report.get("rid") == RID
             and report.get("runtime", "").startswith(".NET 10.") and report.get("windowsBuild")
             and report.get("playerSha256") == player_hash and report.get("bundle") == expected, "PLAYER_IDENTITY")
+    check_window_host(report, host, "cpp")
     require(report.get("loaded") == expected["managed"], "MANAGED_LOAD_IDENTITY")
     require(report.get("runtimeModules") == {name: expected["files"][name] for name in ("coreclr.dll", "clrjit.dll")},
             "RUNTIME_LOAD_IDENTITY")
@@ -232,7 +233,7 @@ def check_bundle(receipt, player, player_hash, *, hosted, images, launch):
     return report
 
 
-def check_receipt(receipt, player, player_hash, *, hosted=False, images=None, launch=None):
-    report = check_bundle(receipt, player, player_hash, hosted=hosted, images=images, launch=launch)
+def check_receipt(receipt, player, player_hash, *, host, hosted=False, images=None, launch=None):
+    report = check_bundle(receipt, player, player_hash, host=host, hosted=hosted, images=images, launch=launch)
     check_activity(report, receipt.parent, hosted, contained_file(player, report["bundle"]["native"]))
     return report

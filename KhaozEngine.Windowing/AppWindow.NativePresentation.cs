@@ -1,3 +1,5 @@
+using System;
+using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
 
 namespace KhaozEngine.Windowing;
@@ -9,10 +11,19 @@ public sealed partial class AppWindow
 
     internal nint NativeWindowForTests => _nativeWindow;
 
-    internal void ServiceNativeWindowForTests()
+    /// <summary>The system window a presentation backend borrows, on either host.</summary>
+    internal GpuWindowHandle PresentationHandle => UsesNativeWindow ? GetNativeGpuHandle() : BuildHandle(SilkWindow);
+
+    /// <summary>Services window events and presentation size as one turn of <see cref="Run(Action{Frame})"/> does.</summary>
+    internal void ServiceWindow()
     {
+        if (!UsesNativeWindow)
+        {
+            SilkWindow.DoEvents();
+            return;
+        }
         PumpNativeWindows();
-        ServiceNativePresentation();
+        if (Exists) ServiceNativePresentation();
     }
 
     void ServiceNativePresentation()

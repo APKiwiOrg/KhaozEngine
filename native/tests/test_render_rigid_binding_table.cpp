@@ -74,14 +74,18 @@ class rigid_reader final : public recording_pass {
 
 // The show program with its image and sampler moved to the caustic rows of model.rigid.
 auto caustic_shader_words() {
-    auto words = dispatch_shader_words;
-    const auto move = [&](uint32_t variable, uint32_t from, uint32_t to) {
-        const auto decoration = std::ranges::search(words, std::array{0x00040047u, variable, 0x21u, from});
-        REQUIRE(!decoration.empty());
-        decoration.begin()[3] = to;
+    struct row {
+        uint32_t variable;
+        uint32_t from;
+        uint32_t to;
     };
-    move(14, 0, caustic_map_slot);
-    move(15, 1, caustic_sampler_slot);
+    auto words = dispatch_shader_words;
+    for (const auto& moved : {row{14, 0, caustic_map_slot}, row{15, 1, caustic_sampler_slot}}) {
+        const std::array binding{0x00040047u, moved.variable, 0x21u, moved.from};
+        const auto decoration = std::ranges::search(words, binding);
+        REQUIRE(!decoration.empty());
+        decoration.begin()[3] = moved.to;
+    }
     return words;
 }
 

@@ -6771,8 +6771,9 @@ per-frame vertex deform), and only the per-draw palette + matrices upload each f
 `ModelRenderer` uses for instanced meshes. The two are **pixel-parity** (the shader mirrors
 `SkinningMath.SkinVertex` exactly), respect the same frustum culling and shadow pass, and the flag is flippable
 per frame. The CPU path stays supported, but the GPU one is the faster choice from a handful of characters up,
-because the CPU skin loop costs O(vertices x characters) per frame. The native renderer draws both paths, and
-refuses skins that cast into shadow maps or move in a temporal frame. The
+because the CPU skin loop costs O(vertices x characters) per frame. The native renderer draws both paths. It
+refuses skins in frames with temporal anti-aliasing or the MotionVectors view, and in frames where a skin casts
+while the scene has shadow maps or shadowed point lights. The
 [Render3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection) lists the cases.
 
 **How big the win is, measured.** `FrameUploadAttributionGpuTests` runs both paths over the same streamed-world

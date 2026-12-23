@@ -650,14 +650,16 @@ the recorded one in use. A refused water image, buffer, set or pipeline fails it
 draws on the retry, and refused growth of the water buffers leaves the earlier planes drawable and every
 clipmap grid built. A refused record whose command list still runs costs the clipmap grids it had written.
 A replaced shadow atlas leaves with the next successful record once no water is drawn, and a refused record keeps it.
+A replaced slot buffer leaves with the set of a water program that draws nothing in that frame.
 It refuses each pipeline and set of the dissolving shadow casters once. A refused cascade route refuses the
 record and leaves the atlas for the retry. A refused point caster leaves the lights unshadowed until the request
 changes. Both renderers report the same work.
 It refuses each buffer and descriptor set of a skinned load, a view and a displaced view once, checks that the
 live objects match those before the load, and loads again. It also refuses each buffer, set and pipeline of the first
 skinned frame, of the first one under ambient occlusion and of one that outgrows the skin buffers, in both skinning
-arms, and of one whose light list grows alone. After each refusal the frame before it draws again without an
-allocation, and the retry matches managed. After a growth no set keeps a replaced buffer alive.
+arms, and the light list of a frame where that grows alone. It refuses neither the sets of that frame nor the upload
+buffer of a large deformed stream. After each refusal the frame before it draws again without an allocation, and the
+retry matches managed. After a growth no set keeps a replaced buffer alive, also when the other skinning arm draws.
 It also checks that a refused queue withdrawal leaves the earlier frame recordable without
 another descriptor allocation,
 that a refused ambient occlusion image, buffer, binding or pipeline draws the ordinary frame on both

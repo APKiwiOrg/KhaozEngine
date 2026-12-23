@@ -210,7 +210,8 @@ Record raises `NativeRendererException` with `Reason == FeatureUnported` and the
 frame's set of unported features, including packet settings and gaps reported by live mesh assets.
 Prepare can succeed for a frame that record refuses. The default `Post` settings are native with
 temporal anti-aliasing, with and without ambient occlusion, and no temporal setting is refused. What a
-frame contains still can be: skinned meshes that cast or move in a temporal frame, coverage, foliage, splat ground, tile ground and terrain,
+frame contains still can be: skinned meshes in a temporal frame or with a caster under shadow maps or shadowed
+point lights, coverage, foliage, splat ground, tile ground and terrain,
 an interior cut, the water parts named above, particles, billboards, beams, trails, overlay meshes,
 silhouettes, target outlines, display fills, depth-tested lines, and the asset gaps above.
 `Scene3D.LastFrameRenderer` starts at null and identifies the latest recording attempt, including a

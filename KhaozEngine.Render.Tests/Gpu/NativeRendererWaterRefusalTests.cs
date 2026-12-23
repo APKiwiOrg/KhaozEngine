@@ -87,11 +87,17 @@ public sealed class NativeRendererWaterRefusalTests
         var water = scene.Post.Water;
         (water.GridMode, water.SwellAmplitude, water.SwellWavelength) = (WaterGridMode.Clipmap, .05f, 3f);
         scene.Begin();
+        scene.DrawWater(new WaterPlane(0f, 0f, 0f, 4f));
+        scene.DrawWater(new WaterPlane(0f, 0f, 0f, 4f, look: look));
         scene.DrawWater(new WaterPlane(0f, 0f, 0f, -4f));
         Assert.Throws<ArgumentException>(() => Record(device, scene, target));
-        scene.Begin();
-        scene.DrawWater(new WaterPlane(0f, 0f, 0f, 4f));
-        Record(device, scene, target);
+        // The refused frame had numbered both looks.
+        foreach (var kept in (WaterLook?[])[null, look])
+        {
+            scene.Begin();
+            scene.DrawWater(new WaterPlane(0f, 0f, 0f, 4f, look: kept));
+            Record(device, scene, target);
+        }
         CheckValidation(device);
     }
 

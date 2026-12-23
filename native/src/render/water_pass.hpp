@@ -1,6 +1,7 @@
 #pragma once
 
 #include "p1_recording_passes.hpp"
+#include "staged_buffer.hpp"
 #include "water_clipmap_buffers.hpp"
 
 namespace khaoz::render {
@@ -25,8 +26,8 @@ class water_pass final : public recording_pass {
     void prepare(pass_context& context) override;
     void bind_shared_rows(pass_context& context) override;
     void record(pass_context& context) override;
-    void publish() noexcept override { clipmap_.publish(); }
-    void discard() noexcept override { clipmap_.discard(); }
+    void publish() noexcept override;
+    void discard() noexcept override;
     void abandon() noexcept override;
 
   private:
@@ -43,8 +44,7 @@ class water_pass final : public recording_pass {
     void bind_geometry(const gfx::recorder& commands, water_route route) const;
     void draw_geometry(const gfx::recorder& commands, const water_images& water, const water_draw& draw) const;
 
-    gfx::owned_handle<gfx::object_kind::buffer> slots_;
-    uint32_t slot_capacity_{};
+    staged_buffer slots_{{sizeof(water_slot), 1, gfx::buffer_usage::uniform}};
     p1_vertex_buffer quads_{water_quad_vertices * sizeof(frame_vec3), 4};
     p1_vertex_buffer grids_{KHAOZ_RENDER_WATER_GRID_SLICE_BYTES, 1};
     gfx::owned_handle<gfx::object_kind::buffer> quad_indices_;

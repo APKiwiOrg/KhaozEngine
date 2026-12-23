@@ -75,9 +75,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   indirect light, contact ambient occlusion on the HDR route, the MotionVectors debug view of keyed rigid
   motion, temporal antialiasing (Fine and Display history detail, the upscaling presets, sharpening, the
   material mip bias, pixel counts and the History, Disocclusion, Reactive and Shimmer debug views),
-  dissolving rigid instances and their shadows, skinned meshes with GPU or CPU skinning in frames where
-  none of them casts into a shadow map or writes motion, water planes with procedural waves on the flat,
-  focused and clipmap grids, the starfield, solid
+  dissolving rigid instances and their shadows, skinned meshes with GPU or CPU skinning (in frames without
+  temporal antialiasing or the MotionVectors view, and without a skin that casts while the scene has shadow
+  maps or shadowed point lights), water planes with procedural waves on the flat, focused and clipmap grids,
+  the starfield, solid
   or stylized sky background, the physical atmosphere with rigid fog and aerial key shadow taps, the
   distortion field, the HDR or LDR route with 4x MSAA resolves, supersampling and a mipped final
   source, bloom, the HDR tonemap with color grade looks, palette quantization and dither, FXAA (also

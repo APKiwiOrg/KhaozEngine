@@ -1344,10 +1344,11 @@ for the parts that are off.
 `scene_draw_count` rises by one when any plane is queued, as the managed renderer counts the pass, and
 `recorded_draw_count` by one per plane the view reaches.
 
-New clipmap buffers and the grids in them replace the kept ones only after a successful record. A refused
-record forgets each kept slice it had already written, because the host can still submit its command list.
-Recorded diagnostics 21 to 23 hold the number of grids a view with water built and their vertex and index
-bytes. A view without water has none of the three.
+A larger slot buffer, new clipmap buffers and the grids in them replace the kept ones only after a successful
+record, and the sets of both programs that name the old slot buffer leave with it. A refused record forgets
+each kept slice it had already written, because the host can still submit its command list. Recorded
+diagnostics 21 to 23 hold the number of grids a view with water built and their vertex and index bytes. A
+view without water has none of the three.
 
 Ambient occlusion settings (kind 23) carry the radius, the strength and the inverse of the jittered
 projection with a flag that says whether one exists. The producer inverts that matrix for the same

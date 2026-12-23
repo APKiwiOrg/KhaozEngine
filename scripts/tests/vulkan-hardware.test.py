@@ -1,5 +1,6 @@
 """Check who may spend paid T4 minutes on the C++ Vulkan run, and that a rehearsal never passes for one."""
 
+from dataclasses import replace
 import json
 from pathlib import Path
 import re
@@ -11,9 +12,9 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 from vulkan_hardware_host import Bundle, environment
-from vulkan_hardware_plan import (GRID_URL, HARDWARE, OTHER_MODES, REHEARSAL, STAGES, SYSTEMS, AdmissionRefusal, admit,
-                                  matrix_row, stage_minutes)
-from vulkan_hardware_run import Session, adapter_problems, run_tests, stage
+from vulkan_hardware_plan import (GRID_URL, HARDWARE, KNOWN_RED, OTHER_MODES, REHEARSAL, STAGES, SYSTEMS,
+                                  AdmissionRefusal, admit, matrix_row, stage_minutes)
+from vulkan_hardware_run import Session, adapter_problems, run_tests, stage, with_references
 from vulkan_hardware_verdict import ARTIFACTS, CPP, SHARED, verdict
 
 WORKFLOWS = ROOT / ".github/workflows"
@@ -191,6 +192,14 @@ class MachineTests(unittest.TestCase):
         record = run_tests(self.session, self.bundle.runs[0])
         self.assertEqual((record["ended"], record["not_run"]), ("dropped", [self.case[2]]))
 
+    def test_a_picture_without_a_reference_is_not_compared(self):
+        reference = self.root / "evidence/goldens/reference/run.json"
+        reference.parent.mkdir(parents=True)
+        reference.write_text(json.dumps({"unfinished": ["Tests.Golden.Late"]}))
+        compare = replace(self.bundle.runs[0], stage="goldens", golden="compare", selection="Category=Golden")
+        self.assertEqual(with_references(self.bundle, compare).selection,
+                         "(Category=Golden)&FullyQualifiedName!=Tests.Golden.Late")
+
     def test_the_workflow_cannot_make_a_run_write_the_committed_goldens(self):
         with patch.dict("os.environ", {"KE_UPDATE_GOLDENS": "1", "KE_VULKAN_GOLDEN_RECORD": "1"}):
             env = environment(self.bundle, self.bundle.runs[0], HARDWARE)
@@ -203,7 +212,8 @@ class VerdictTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.folder = Path(directory.name)
 
-    def evidence(self, kind, *, system="linux", failed=(), not_run=(), repeat=None):
+    def evidence(self, kind, *, system="linux", failed=(), not_run=(), repeat=None,
+                 provider="candidate"):
         folder = self.folder / f"{ARTIFACTS[kind]}{system}"
         run = {"stage": "rings", "name": "render", "kind": "tests"}
         self.write(folder / "bundle.json", {
@@ -212,7 +222,7 @@ class VerdictTests(unittest.TestCase):
         self.write(folder / "session.json", {"kind": kind, "stopped": None, "validation": True, "adapter": T4})
         rows = [{"test": test, "method": test, "reason": "differs"} for test in failed]
         self.write(folder / "rings/render/run.json", {
-            "stage": "rings", "run": "render", "ended": "finished", "selected": 2, "outcomes": {"Passed": 1},
+            "stage": "rings", "run": "render", "provider": provider, "ended": "finished", "selected": 2, "outcomes": {"Passed": 1},
             "failed": rows, "not_run": list(not_run)})
         if repeat:
             self.write(folder / "recheck/rings-render/run.json", repeat)
@@ -242,6 +252,17 @@ class VerdictTests(unittest.TestCase):
     def test_a_dropped_test_is_no_pass(self):
         self.evidence(HARDWARE, not_run=["Tests.Ring"])
         self.assertFalse(self.judge(HARDWARE)["good"])
+
+    def test_a_red_test_that_software_shows_too_is_no_finding_about_the_driver(self):
+        system, test = next(iter(KNOWN_RED))
+        self.evidence(HARDWARE, system=system, failed=[test])
+        self.assertTrue(self.judge(HARDWARE, (system,))["good"])
+        self.evidence(HARDWARE, system=system, failed=[test, "Tests.Ring"])
+        self.assertFalse(self.judge(HARDWARE, (system,))["good"])
+
+    def test_a_red_managed_reference_is_no_cpp_fault(self):
+        self.evidence(HARDWARE, failed=["Tests.Ring"], provider="control")
+        self.assertEqual(self.judge(HARDWARE)["systems"][0]["runs"][0]["failed"][0]["cause"], SHARED)
 
     def test_the_managed_backend_tells_a_cpp_fault_from_a_shared_one(self):
         for repeat, cause in (({"failed": [], "passed": ["Tests.Ring"]}, CPP),

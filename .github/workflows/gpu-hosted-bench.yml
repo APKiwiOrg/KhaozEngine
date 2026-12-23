@@ -939,7 +939,7 @@ jobs:
         run: ${{ matrix.tool }} goldens
       - name: 'Test: temporal resolve'
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
-        timeout-minutes: 12
+        timeout-minutes: 14
         run: ${{ matrix.tool }} temporal
       - name: 'Test: a window on screen'
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}

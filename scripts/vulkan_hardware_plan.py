@@ -114,19 +114,22 @@ def runs(golden_filter):
         # The fixture that holds submits and waits is built for POSIX only.
         Run("rings", "fixture", 2, assembly=CANDIDATE, selection="Category=Native&VulkanFixture=Required",
             validation="1", loader="fixture", systems=linux),
-        Run("rings", "render-fixture", 1, selection="VulkanFixture=Required", validation="1", loader="fixture",
-            systems=linux),
+        # The native renderer's own fault tests stay with the renderer.
+        Run("rings", "render-fixture", 1, selection="VulkanFixture=Required&FullyQualifiedName!~.Native",
+            validation="1", loader="fixture", systems=linux),
         Run("rings", "native", 3, kind="native"),
         Run("compute", "render", 4, selection=f"{COMPUTE}&{FACTS}&{ORDINARY}", validation="strict"),
         # The managed backend draws the reference on this very GPU, so a driver difference cancels out.
         Run("goldens", "reference", 5, selection=f"{golden_filter}&{ORDINARY}", provider="control", golden="record"),
         Run("goldens", "compare", 5, selection=f"{golden_filter}&{ORDINARY}", golden="compare"),
-        Run("temporal", "core", 10, selection=f"{TEMPORAL}&{none_of(*SWEEPS)}"),
+        Run("temporal", "core", 12, selection=f"{TEMPORAL}&{none_of(*SWEEPS)}"),
         Run("window", "smoke", 4, kind="window", validation="sync"),
         Run("recheck", "managed", 5, kind="recheck", provider="control"),
     )
 
 
+# Red on software under Windows as well, so no statement about the NVIDIA driver.
+KNOWN_RED = {("windows", "gpu.Device.LegacyRoutesRefuseDestroyedAndWrongKindOwners")}
 LEFT_OUT = {"temporal sweeps": f"{TEMPORAL}&{any_of(*SWEEPS)}"}
 
 

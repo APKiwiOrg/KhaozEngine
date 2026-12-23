@@ -3,13 +3,13 @@
 import json
 from pathlib import Path
 
-from vulkan_hardware_plan import HARDWARE, REHEARSAL, RENDER
+from vulkan_hardware_plan import HARDWARE, KNOWN_RED, REHEARSAL, RENDER
 
 SCHEMAS = {HARDWARE: "khaozengine.cpp-vulkan-hardware/1", REHEARSAL: "khaozengine.cpp-vulkan-rehearsal/1"}
 ARTIFACTS = {HARDWARE: "cpp-vulkan-hardware-evidence-", REHEARSAL: "REHEARSAL-cpp-vulkan-evidence-"}
 # GoldenCompare.Tolerance: the largest channel difference a golden cell may show.
 TOLERANCE = 0.01
-CPP, SHARED, OPEN = "only the C++ backend", "the managed backend too", "not compared"
+CPP, SHARED, KNOWN, OPEN = "only the C++ backend", "the managed backend", "software drivers too", "not compared"
 
 
 def read(path):
@@ -33,13 +33,15 @@ def golden_drift(reference, committed):
     return drift
 
 
-def causes(evidence, record):
+def causes(evidence, system, record):
     """Match each red render test with its repeat on the managed backend."""
     repeat = read(evidence / "recheck" / f"{record['stage']}-{record['run']}" / "run.json") or {}
     managed_red = {row["test"] for row in repeat.get("failed", [])}
     managed_green = set(repeat.get("passed", []))
     for row in record.get("failed", []):
-        cause = SHARED if row["test"] in managed_red else CPP if row["test"] in managed_green else OPEN
+        cause = (KNOWN if (system, row["test"]) in KNOWN_RED else
+                 SHARED if record["provider"] == "control" or row["test"] in managed_red else
+                 CPP if row["test"] in managed_green else OPEN)
         yield {"test": row["test"], "cause": cause, "reason": row["reason"][:300]}
 
 
@@ -60,7 +62,7 @@ def judge_system(folder, kind, system, committed):
             continue
         rows.append({"run": key, "ended": record["ended"], "selected": record["selected"],
                      "passed": record["outcomes"].get("Passed", 0), "skipped": record["outcomes"].get("NotExecuted", 0),
-                     "failed": list(causes(evidence, record)), "not_run": len(record["not_run"]),
+                     "failed": list(causes(evidence, system, record)), "not_run": len(record["not_run"]),
                      "seconds": record.get("seconds", 0),
                      "validation_errors": sum(row["count"] for row in record.get("validation_errors", []))})
     drift = golden_drift(evidence / "goldens/grids", committed)
@@ -75,14 +77,14 @@ def judge_system(folder, kind, system, committed):
 def conclude(result):
     if result["stopped"]:
         return "stopped"
-    red = [failure for row in result["runs"] for failure in row["failed"]]
+    red = [failure for row in result["runs"] for failure in row["failed"] if failure["cause"] != KNOWN]
     if any(failure["cause"] == CPP for failure in red):
         return "C++ backend fault"
     if any(failure["cause"] == OPEN for failure in red):
         return "red tests to read"
     if any(row["not_run"] for row in result["runs"]):
         return "incomplete"
-    return "red on both backends" if red else "clean"
+    return "red on the managed backend" if red else "clean"
 
 
 def rehearsal_problems(result):

@@ -1,5 +1,6 @@
 using System.IO;
 using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
 
 namespace KhaozEngine.Tests.Gpu.RendererPerf;
 
@@ -7,7 +8,9 @@ internal sealed class RendererPerfWorkflowText(string text)
 {
     readonly string _text = text.ReplaceLineEndings("\n");
 
-    internal string Job(string name) => _text.Split("  " + name + ":\n", 2)[1];
+    internal string Job(string name) =>
+        Regex.Match(_text.Split("\njobs:\n", 2)[1], $@"(?<=^  {Regex.Escape(name)}:\n).*?(?=^  [\w-]+:\n|\z)",
+            RegexOptions.Multiline | RegexOptions.Singleline).Value;
 
     internal static string Selector([CallerFilePath] string source = "")
     {

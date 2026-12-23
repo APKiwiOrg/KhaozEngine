@@ -140,13 +140,23 @@ def outcomes(bundle, run, folder):
               for row in rows if row["outcome"] == "Failed"]
     return {"selected": sum(inventory.values()) or len(rows), "outcomes": dict(Counter(row["outcome"] for row in rows)),
             "passed": sorted(row["test"] for row in rows if row["outcome"] == "Passed") if not inventory else [],
-            "not_run": [case[2] for case in census["missing"]], "failed": failed}
+            "not_run": [case[2] for case in census["missing"]], "failed": failed,
+            "unfinished": sorted({case[1] for case in census["missing"]})}
+
+
+def with_references(bundle, run):
+    """Compare only what the managed backend had the time to record. The rest counts as not run."""
+    recorded = json.loads((bundle.evidence / run.stage / "reference/run.json").read_text(encoding="utf-8"))
+    without = "".join(f"&FullyQualifiedName!={method}" for method in recorded["unfinished"])
+    return replace(run, selection=f"({run.selection}){without}")
 
 
 def run_tests(session, run, seconds=None):
     bundle = session.bundle
     folder = bundle.evidence / run.stage / run.name
     folder.mkdir(parents=True)
+    if run.golden == "compare" and run.stage == "goldens":
+        run = with_references(bundle, run)
     seconds = min(run.minutes * 60 if seconds is None else seconds, session.seconds_left())
     record = {"stage": run.stage, "run": run.name, "provider": run.provider, "selection": run.selection,
               "validation": run.validation if session.state["validation"] or run.stage == "adapter" else ""}
@@ -196,7 +206,8 @@ def run_native(session, run):
     bundle = session.bundle
     home = bundle.tools / "native"
     folder = bundle.evidence / run.stage / run.name
-    deadline = time.monotonic() + min(run.minutes * 60, session.seconds_left())
+    started = time.monotonic()
+    deadline = started + min(run.minutes * 60, session.seconds_left())
     results = []
     for case in bundle.facts["native_cases"]:
         env = {**environment(bundle, replace(run, loader="fixture"), session.kind), "LD_LIBRARY_PATH": str(home)}
@@ -213,6 +224,7 @@ def run_native(session, run):
         print(f"  {outcome} {case['name']}", flush=True)
     counts = Counter(row["outcome"] for row in results)
     record = {"stage": run.stage, "run": run.name, "provider": "candidate", "selected": len(results),
+              "seconds": round(time.monotonic() - started, 1),
               "ended": "finished" if not counts["NotRun"] else "limit", "validation": "1",
               "outcomes": {key: value for key, value in counts.items() if key != "NotRun"},
               "not_run": [row["name"] for row in results if row["outcome"] == "NotRun"],
@@ -273,7 +285,7 @@ def run_window(session, run):
     """The managed backend tells a machine that cannot present from a fault in the C++ backend."""
     folder = session.bundle.evidence / run.stage / run.name
     folder.mkdir(parents=True)
-    results = []
+    started, results = time.monotonic(), []
     if session.seconds_left() >= 60:
         results = [open_window(session, run, provider, host, folder)
                    for provider, host in (("managed", "silk"), ("cpp", "silk"), ("cpp", "sdl"))]
@@ -286,6 +298,7 @@ def run_window(session, run):
     if verdict in ("unavailable", "dropped"):
         print(f"::error::NOT TESTED, window {verdict}: this is no pass. See the logs of this stage", flush=True)
     record = {"stage": run.stage, "run": run.name, "provider": "candidate", "ended": verdict, "selected": 2,
+              "seconds": round(time.monotonic() - started, 1),
               "validation": run.validation if session.state["validation"] else "", "windows": results,
               "outcomes": {"Passed": len(cpp) - len(failed), "Failed": len(failed)} if presentable else {},
               "not_run": [] if presentable else ["cpp-silk", "cpp-sdl"],

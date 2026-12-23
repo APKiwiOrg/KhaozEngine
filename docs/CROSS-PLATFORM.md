@@ -1396,7 +1396,9 @@ between checks.
 4. Toggle F7 off and on, capturing both.
 5. Cycle F9 through borderless fullscreen, exclusive fullscreen and windowed, capturing each.
    In both fullscreen modes, look at the screen itself. If any part of the taskbar shows, the run
-   is a `fail`. The images and the receipt cannot show it.
+   is a `fail`, except in borderless on Silk, which covers the work area only
+   ([taskbar issue](https://github.com/APKiwiOrg/KhaozEngine/issues/2253)). The images and the
+   receipt cannot show it.
 6. Close normally. Inspect all twelve images and record `pass` or `fail` in the
    receipt's `ownerVerdict` field. The hosted run always leaves it `pending`.
 

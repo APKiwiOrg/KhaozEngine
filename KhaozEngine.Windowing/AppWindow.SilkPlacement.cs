@@ -17,9 +17,7 @@ public sealed partial class AppWindow
     {
         bool restored = false;
         if (_windowMode == WindowMode.Windowed) restored = LeaveSilkWindowed(mode);
-        // Minimized on Windows it has no size and covers nothing. Silk's state getter is not asked, because it changes what the setter does.
-        else if (mode == WindowMode.Windowed && SilkWindow.Size is { X: > 0, Y: > 0 } covered)
-            _owed.LeaveFullscreen(covered, SilkWindow.Position);
+        else if (mode == WindowMode.Windowed) _owed.LeaveFullscreen(SilkWindow.Size, SilkWindow.Position);
         if (mode == WindowMode.BorderlessFullscreen) _owed.CoverDisplay();
 
         var plan = ComputeWindowModePlan(mode, CurrentMonitorBounds());

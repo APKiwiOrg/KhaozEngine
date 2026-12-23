@@ -234,7 +234,7 @@ def outcome(receipt):
     return (error.get("operation"), error.get("call"), error.get("result"), (type(status), status), error.get("type"))
 
 
-def compare(control, candidate, profile, kind, minimize, expected, host="silk"):
+def compare(control, candidate, profile, kind, minimize, expected, host):
     control, candidate, expected = map(record, (control, candidate, expected))
     stage_verified = checked_stage(expected, profile, kind)
     failures = [] if stage_verified else ["harness:unverified-stage"]
@@ -296,7 +296,7 @@ def main():
     parser.add_argument("control", type=Path)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("expected", type=Path)
-    parser.add_argument("--host", choices=HOSTS, default="silk")
+    parser.add_argument("--host", choices=HOSTS, required=True, help="The window host both receipts must name")
     args = parser.parse_args()
 
     def read(path, provider):

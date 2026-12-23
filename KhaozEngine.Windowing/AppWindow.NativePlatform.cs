@@ -15,11 +15,14 @@ public sealed partial class AppWindow
 {
     const string WindowProviderVariable = "KE_WINDOW_PROVIDER";
     static readonly Lazy<bool> NativeProvider = new(
-        () => Environment.GetEnvironmentVariable(WindowProviderVariable) == "native");
+        () => SelectsNativeProvider(Environment.GetEnvironmentVariable(WindowProviderVariable)));
 
     static bool UseNativeProvider => NativeProvider.Value;
     static bool NativeProviderRequested => NativeProvider.IsValueCreated ? UseNativeProvider
-        : Environment.GetEnvironmentVariable(WindowProviderVariable) == "native";
+        : SelectsNativeProvider(Environment.GetEnvironmentVariable(WindowProviderVariable));
+
+    /// <summary>Whether this KE_WINDOW_PROVIDER value, or null when it is unset, selects the native window host.</summary>
+    internal static bool SelectsNativeProvider(string? variable) => variable == "native";
 
     [ThreadStatic] static List<AppWindow>? s_nativeWindows;
     [ThreadStatic] static bool s_nativeRunActive;

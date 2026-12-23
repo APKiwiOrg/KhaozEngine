@@ -16,6 +16,7 @@ from packed_gpu_assets import (CellRefusal, LIBRARIES, NATIVE, NOTICE_FILE, chec
 from packed_gpu_receipt import (APP, check_managed_publish, check_native_publish, check_success, check_windows_loader,
                                 missing_witness, provider_for, substituted_image, validation_requested, wrong_provider)
 from packed_gpu_refusals import CASES, launch_probes
+import packed_gpu_window
 from packed_gpu_window import PROFILES, check_window_receipt, read_window_receipt
 from packed_gpu_window_launch import window_launch_env
 from packed_gpu_workspace import SYSTEM_ENV, find_sdk, process_env, sdk_run, workspace
@@ -42,7 +43,8 @@ def prepare_project(work, feed, sdk_version, window):
         shared = sources / "window-system"
         shared.mkdir()
         probes = ROOT / "native/probes/window-system"
-        for folder, name in (("managed-shared", "WindowCapture.cs"), ("managed-metal", "CocoaOwnerClose.cs")):
+        for folder, name in (("managed-shared", "WindowCapture.cs"), ("managed-shared", "PlatformWindow.cs"),
+                             ("managed-shared", "WindowRoute.cs"), ("managed-metal", "CocoaOwnerClose.cs")):
             shutil.copyfile(probes / folder / name, shared / name)
     (sources / "global.json").write_text(json.dumps({"sdk": {"version": sdk_version, "rollForward": "disable"}}),
                                          encoding="utf-8")
@@ -154,11 +156,12 @@ def run_cell(args):
                        "result": "published", "command": list(map(str, command)), "native": str(image),
                        "nativeSha256": digest, "noticesSha256": notices_digest})
             return
-        session, images = window_launch_env(profile, env, os.environ)
+        host = packed_gpu_window.STOCK_HOST
+        session, images = window_launch_env(profile, env, os.environ, host)
         write_json(work / "evidence/window-profile.json", {"profile": args.window, "session": session, "vulkan": images})
         report, exit_code = launch(command, "window", version, work, env)
         check_window_receipt(report, exit_code, profile, session, images, version, manifest["abi"], image, digest,
-                             work / "evidence/window.log")
+                             work / "evidence/window.log", host)
         write_json(work / "evidence/cell.json", {"rid": args.rid, "mode": args.mode, "profile": args.window, "exit": exit_code})
         return
 

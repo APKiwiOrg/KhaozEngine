@@ -18,6 +18,7 @@ from packed_gpu_sizes import collect as sizes
 from packed_gpu_gate_cells import cells, player, probes, write
 from packed_gpu_gate_cocoa import observation
 import packed_gpu_gate_samples as samples
+import packed_gpu_window
 from native_source import source_identity
 from native_stage import read_inventory
 from gpu_suite_stage import qualification
@@ -200,25 +201,17 @@ class Campaign:
     def windows(self, rid, runner, profiles):
         directory = self.root / WSI / ("vulkan-wsi-"+rid)
         sys.path.insert(0, str(ROOT / "native/probes/window-system"))
-        from test_compare_receipts import receipt
-        import compare_receipts as wsi
+        from test_compare_receipts import on_profile, receipt
         stage = self.stage(rid)
         stage["producer"] = dict(self.producer, rid_artifacts={"khaoz-native-stage-"+rid:self.producer["rid_artifacts"][rid]})
         write(directory / "profile-stage.json", stage)
         for profile in profiles.split():
             kind = "Win32" if rid == "win-x64" else "X11" if profile.endswith("-x11") else "Wayland"
             for provider in ("managed", "cpp"):
-                data = receipt(provider)
-                data.update(profile=profile, commit=self.source["commit"], nativeInputs=self.source["native_inputs"],
-                            windowKind=kind, windowHandleTag={"Win32":1,"X11":2,"Wayland":3}[kind],
-                            driverId=10 if profile.endswith("swiftshader") else 13, abi=stage["abi"],
+                data = on_profile(receipt(provider, packed_gpu_window.STOCK_HOST), profile, kind)
+                data.update(commit=self.source["commit"], nativeInputs=self.source["native_inputs"], abi=stage["abi"],
                             loadedNative=self.identity["libraries"][rid])
                 data["artifacts"]["native"] = stage["sha256"]
-                data["instanceFeatures"]["surfaceExtension"] = wsi.SURFACE_EXTENSIONS[kind]
-                if kind == "Win32":
-                    data.update(minimize="observed", minimizeObservation=dict(width=0, height=0, renderSuppressed=True))
-                    data["frames"].append(dict(data["frames"][-1], phase="unminimized", rgba="ff0000ff",
-                                               digest=data["frames"][0]["digest"]))
                 write(directory / f"profile-{profile}-{provider}.json", data)
             write(directory / f"profile-{profile}-expected.json", dict(data, stage=stage))
         self.job(WSI, f"{WSI} / Probe Vulkan / {rid}", uploads=["vulkan-wsi-"+rid], runner=runner)

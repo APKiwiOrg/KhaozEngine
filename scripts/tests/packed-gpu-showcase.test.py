@@ -16,8 +16,10 @@ import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from packed_gpu_assets import CellRefusal, LIBRARIES, sha256
+from packed_gpu_gate_cells import opened
 import packed_gpu_showcase_receipt as checker
 from packed_gpu_showcase_receipt import check_activity, check_device, check_receipt
+import packed_gpu_window
 from packed_gpu_window import WINDOW_HOSTS
 
 RUNNER = importlib.import_module("run-packed-gpu-showcase")
@@ -150,8 +152,7 @@ class ShowcaseEvidenceTests(unittest.TestCase):
         (player / "player.json").write_text(json.dumps(contract))
         player_hash = sha256(player / "player.json")
         self.startup["started"]["nativeModule"].update(path=r"C:\player\khaoz_native.dll", sha256=files[contract["native"]])
-        report = self.activity(True) | dict(schema=1, profile="hosted-lavapipe", launch="abc", rid="win-x64",
-            windowHost="silk", windowRoute="borrowed-handles",
+        report = self.activity(True) | opened("silk") | dict(schema=1, profile="hosted-lavapipe", launch="abc", rid="win-x64",
             runtime=".NET 10.0.16", windowsBuild="10.0.26100", playerSha256=player_hash, bundle=contract,
             loaded=contract["managed"], runtimeModules={name: files[name] for name in ("coreclr.dll", "clrjit.dll")},
             startup=self.startup, windowsVulkan=self.images, playerPath=r"C:\player\KhaozEngine.Showcase.exe")
@@ -205,16 +206,15 @@ class ShowcaseEvidenceTests(unittest.TestCase):
 
     def test_receipt_names_the_expected_window_host_on_that_hosts_route(self):
         report, check = self.distributed()
-        routes = {"silk": "borrowed-handles", "sdl": "platform-window"}
         for host, other in (("silk", "sdl"), ("sdl", "silk")):
-            control = report | dict(windowHost=host, windowRoute=routes[host])
+            control = report | opened(host)
             check(control, host)
             for reason, changed in (
                 ("WINDOW_HOST", {key: value for key, value in control.items() if key != "windowHost"}),
                 ("WINDOW_HOST", control | dict(windowHost=None)),
-                ("WINDOW_HOST", report | dict(windowHost=other, windowRoute=routes[other])),
+                ("WINDOW_HOST", report | opened(other)),
                 ("WINDOW_ROUTE", {key: value for key, value in control.items() if key != "windowRoute"}),
-                ("WINDOW_ROUTE", control | dict(windowRoute=routes[other])),
+                ("WINDOW_ROUTE", control | dict(windowRoute=opened(other)["windowRoute"])),
             ):
                 with self.subTest(host=host, reason=reason, window=changed.get("windowHost")):
                     with self.assertRaises(CellRefusal) as error:
@@ -222,9 +222,15 @@ class ShowcaseEvidenceTests(unittest.TestCase):
                     self.assertEqual(reason, error.exception.reason)
 
     def test_hosted_run_needs_a_checked_receipt_from_every_window_host(self):
+        self.assertEqual(["silk", "sdl"], list(WINDOW_HOSTS))
+        plain = ("showcase.json", "hosted.json", "window.log")
+        for stock, files in (("silk", {"silk": plain, "sdl": ("showcase-sdl.json", "hosted-sdl.json", "window-sdl.log")}),
+                             ("sdl", {"silk": ("showcase-silk.json", "hosted-silk.json", "window-silk.log"), "sdl": plain})):
+            with patch.object(packed_gpu_window, "STOCK_HOST", stock):
+                self.check_hosted_run(files)
+
+    def check_hosted_run(self, files):
         evidence = self.root / "evidence"
-        files = {"silk": ("showcase.json", "hosted.json", "window.log"),
-                 "sdl": ("showcase-sdl.json", "hosted-sdl.json", "window-sdl.log")}
 
         def run(changes):
             shutil.rmtree(evidence, ignore_errors=True)
@@ -247,7 +253,6 @@ class ShowcaseEvidenceTests(unittest.TestCase):
             receipt.write_text(json.dumps(dict(windowHost="other")))
             witness.write_text(json.dumps(dict(receiptSha256=sha256(receipt))))
 
-        self.assertEqual(["silk", "sdl"], list(WINDOW_HOSTS))
         run({})
         for host in files:
             for name, change in (("refused", refuse), ("other host", answer_as_another_host),
@@ -255,7 +260,7 @@ class ShowcaseEvidenceTests(unittest.TestCase):
                                  ("no receipt", lambda receipt, _: receipt.unlink()),
                                  ("unchecked receipt", lambda _, witness: witness.unlink()),
                                  ("changed receipt", lambda receipt, _: receipt.write_text(json.dumps(dict(windowHost=host, x=1))))):
-                with self.subTest(host=host, name=name):
+                with self.subTest(files=files[host], name=name):
                     with self.assertRaises(CellRefusal) as error:
                         run({host: change})
                     self.assertEqual(("HOSTED_RECEIPTS", dict(hosts=[host])),

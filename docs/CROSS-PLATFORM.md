@@ -758,7 +758,7 @@ route from the opened window. The run stops when they differ from this table.
 | `native` | `sdl` | `platform-window` | `borrowed-handles` |
 
 File names are the same on both hosts, so give each host its own receipt directory.
-[Gate 3](#gate-3-receipt) takes the Silk set only. Check a set with the commit the smoke was built
+[Gate 3](#gate-3-receipt) takes the stock host's set only. Check a set with the commit the smoke was built
 from. A receipt from the other host is refused with `WINDOW_HOST` and one on the wrong route with
 `WINDOW_ROUTE`.
 
@@ -1262,7 +1262,7 @@ dependency. [Window NativeAOT issue](https://github.com/APKiwiOrg/KhaozEngine/is
 | `linux-x64-x11` and `linux-x64-wayland` | `ubuntu-26.04` | Xlib on Xvfb and Wayland on nested Weston, Mesa lavapipe 26.2.4 |
 | `linux-arm64-x11` and `linux-arm64-wayland` | `ubuntu-26.04-arm` | Xlib on Xvfb and Wayland on nested Weston, Mesa lavapipe 26.2.4 |
 | `win32-lavapipe` and `win32-swiftshader` | `windows-2025` | HWND with Mesa lavapipe 26.2.4 or SwiftShader 5.0.0.1, one ICD per 64-bit registry profile |
-| `cocoa` | `macos-26` arm64 | Silk Cocoa and C++ Metal with API validation |
+| `cocoa` | `macos-26` arm64 | Cocoa and C++ Metal with API validation |
 
 Each cell opens a real stock `AppWindow` with the exact pinned C++ provider. It clears
 the window to red, resizes it from 320 by 240 to 480 by 360 through
@@ -1278,6 +1278,12 @@ errors through close. For each Windows ICD, the loader witness must prove device
 creation and the validation layer's manifest and module inside the same registry
 scope as the player. The player's separate loader log must identify only the
 selected ICD manifest.
+
+Every cell runs on the [stock window host](#gate-3-receipt). The `window` object of the receipt
+records it as `windowHost` and the GPU's route to the window as `windowRoute`, both read from the
+opened window as in the [Showcase](#packed-windows-showcase). The cell fails when the window is not on
+the requested host and that host's C++ route. The checker refuses a missing or different host with
+`WINDOW_HOST` and a missing or different route with `WINDOW_ROUTE`.
 
 The packed launcher accepts explicit driver and layer paths only. POSIX paths are
 absolute or contain a slash relative to the manifest directory. Windows accepts
@@ -1334,9 +1340,10 @@ F12 and closes after an accepted present and completed save. A room miss, timeou
 decoded dimensions, insufficient color variation in the central half of the image, mismatched
 file hash, validation error or incomplete disposal fails the job. The launchable artifact is
 `showcase-packed-win-x64`. The separate `showcase-packed-win-x64-evidence` artifact includes
-`handoff.json`, both hosted receipts, loader logs and build checks. The Silk files are
-`showcase.json`, `hosted.json` and `window.log`. The SDL files are `showcase-sdl.json`,
-`hosted-sdl.json` and `window-sdl.log`. Gate 3 reads the Silk receipt. Screenshots stay local.
+`handoff.json`, both hosted receipts, loader logs and build checks. The
+[stock window host](#gate-3-receipt) writes `showcase.json`, `hosted.json` and `window.log`, and Gate 3
+reads those. The other host adds its name, which today gives `showcase-sdl.json`, `hosted-sdl.json` and
+`window-sdl.log`. Screenshots stay local.
 
 For the physical check, extract the player into a writable directory on a Windows x64 machine
 with a hardware Vulkan 1.3 driver. Use the same checkout and qualified feed as the Windows
@@ -1420,6 +1427,12 @@ are separate. The packed hosts register the C++ provider explicitly. Stock regis
 managed Vulkan and Objective-C Metal backends, and D3D11 is the Windows default. Windows
 hardware acceptance uses the [packaged Showcase](#packed-windows-showcase) separately.
 
+Gate 3 qualifies one window host, the stock one that `AppWindow` opens when `KE_WINDOW_PROVIDER` is
+unset. Today that is Silk. `STOCK_HOST` in [`packed_gpu_window.py`](../scripts/packed_gpu_window.py)
+names it, and the launchers, evidence file names and checks of the gate all follow that constant. Change
+it together with the default in `AppWindow`. A test in `KhaozEngine.Windowing.Tests` fails when the
+two differ.
+
 Freeze a clean branch commit and run a full Product CI workflow dispatch. Keep the
 managed startup refusals, wait fixtures, textured controls and sanitizer results with
 the native stages and smoke results. Once it passes,
@@ -1486,7 +1499,7 @@ The index has this shape, with one observation shown.
 ```
 
 Include `cpp-retina-resize`, `cpp-in-flight-close`, `managed-retina-resize` and
-`managed-in-flight-close` from the Silk window host. A receipt from the SDL host gives `WINDOW_HOST`,
+`managed-in-flight-close` from the stock window host. A receipt from the other host gives `WINDOW_HOST`,
 because those captures form a [separate set](#metal-physical-cocoa-checks). The index does not
 vouch for the code that ran. The collector compares each receipt's `assemblies` with the gate's commit and keeps them in the row. It refuses an absent
 or malformed record with `MANAGED_RECORD`, so a receipt from an older smoke or from a build marked
@@ -1513,7 +1526,7 @@ through retirement. ID zero is valid and a reopened window starts a new sequence
 
 Optional Vulkan physical smoke keys combine the provider,
 RID and window kind, for example `cpp-win-x64-Win32` or `managed-linux-arm64-Wayland`.
-They come from the Silk window host as well. The other host gives `WINDOW_HOST`.
+They come from the stock window host as well. The other host gives `WINDOW_HOST`.
 Keep physical monitor and DPI observations separate from the hosted profiles. If the source,
 package or loaded native image changes, repeat the named observation against the final bytes.
 Never upload this index or the physical receipts.

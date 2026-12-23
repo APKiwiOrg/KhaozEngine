@@ -64,7 +64,11 @@ enum khaoz_render_reason {
     KHAOZ_RENDER_REASON_FRAME_NOT_RECORDED = 42,
     KHAOZ_RENDER_REASON_SHADOW_LAYOUT = 43,
     KHAOZ_RENDER_REASON_ENVIRONMENT_DISC_COUNT = 44,
-    KHAOZ_RENDER_REASON_ENVIRONMENT_FOG_TAP_COUNT = 45
+    KHAOZ_RENDER_REASON_ENVIRONMENT_FOG_TAP_COUNT = 45,
+    /* descriptor_value is the skinned row. expected is MAX_SKIN_BONES, or the live mesh's bone count. */
+    KHAOZ_RENDER_REASON_SKIN_BONE_COUNT = 46,
+    /* descriptor_value is the skinned row. expected is the palette's matrix count, actual the row's range end. */
+    KHAOZ_RENDER_REASON_SKIN_BONE_RANGE = 47
 };
 
 enum khaoz_render_feature {
@@ -141,7 +145,10 @@ enum khaoz_render_block_kind {
     KHAOZ_RENDER_BLOCK_GROUND_DECALS = 21,
     KHAOZ_RENDER_BLOCK_DECAL_SETTINGS = 22,
     KHAOZ_RENDER_BLOCK_AMBIENT_OCCLUSION = 23,
-    KHAOZ_RENDER_BLOCK_TEMPORAL_RESOLVE_SETTINGS = 24
+    KHAOZ_RENDER_BLOCK_TEMPORAL_RESOLVE_SETTINGS = 24,
+    KHAOZ_RENDER_BLOCK_SKINNED_INSTANCES = 25,
+    KHAOZ_RENDER_BLOCK_BONE_PALETTE = 26,
+    KHAOZ_RENDER_BLOCK_SKINNING_SETTINGS = 27
 };
 
 enum khaoz_render_rigid_flags {
@@ -419,6 +426,39 @@ typedef struct khaoz_render_rigid_instance {
     float dissolve_complement;
     uint32_t flags;
 } khaoz_render_rigid_instance;
+
+#define KHAOZ_RENDER_MAX_SKIN_BONES 128u
+
+/* One skinned draw, with the rigid row's key, matrix, color and dissolve conventions. Transform is always absolute. */
+/* The mesh brings its material and alpha cutoff. A stale key skips the draw without refusing the frame. */
+/* Flags take the CASTS_SHADOWS, SHADOW_ONLY, INVERT_SHADOW_DISSOLVE, MAIN_PASS_CULLED and SKIP_MOTION_WRITE rigid */
+/* bits. The row owns bone_count palette matrices from first_bone, as many as its mesh has bones. */
+typedef struct khaoz_render_skinned_instance {
+    uint64_t mesh_key;
+    uint64_t motion_key;
+    float transform[16];
+    float tint[4];
+    float emissive[4];
+    float dissolve_edge_color[4];
+    float specular;
+    float shininess;
+    float dissolve;
+    float dissolve_edge_width;
+    float dissolve_complement;
+    uint32_t flags;
+    uint32_t first_bone;
+    uint32_t bone_count;
+} khaoz_render_skinned_instance;
+
+/* A bone's inverse bind matrix times its posed joint, in System.Numerics row order. */
+typedef struct khaoz_render_bone_matrix {
+    float matrix[16];
+} khaoz_render_bone_matrix;
+
+typedef struct khaoz_render_skinning_settings {
+    uint32_t cpu_skinning; /* 0 deforms in the vertex shader. 1 deforms before upload. */
+    uint32_t fused_transforms;
+} khaoz_render_skinning_settings;
 
 /* World positions are absolute. Shape and orientation use the Render3D sprite enum values. */
 typedef struct khaoz_render_distortion_sprite {
@@ -1063,7 +1103,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
 /* palette rows (kind 14), point shadow settings (kind 15), distortion rows and settings (16 and 17), */
 /* temporal settings (18), prior rigid submissions missing a successful record (19), motion debug (7), */
 /* shadow blobs (20), ground decals (21) and their settings (22), ambient occlusion (23), temporal resolve */
-/* settings (24). */
+/* settings (24), skinned rows (25), the bone palette they index (26) and skinning settings (27). */
 /* Kind 19 replays the entire eligible generation from the preceding Begin when a packet was dropped, */
 /* refused or followed by further submissions. Eligibility is fixed at draw submission. */
 /* BACKGROUND_SKY requires ENVIRONMENT_SKY. BACKGROUND_ATMOSPHERE requires both ENVIRONMENT_SKY and */

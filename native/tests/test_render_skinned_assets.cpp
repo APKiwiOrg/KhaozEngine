@@ -1,4 +1,5 @@
 #include "render_assets_fixture.hpp"
+#include "render_skin_packet_fixture.hpp"
 
 namespace {
 
@@ -220,6 +221,40 @@ TEST_SUITE("RenderSkinnedAssets") {
             CHECK(state.assets.skinned_mesh_for_packet(key));
             for (const auto token : {retried, view, source, material})
                 ok(khaoz_assets_release(scene.renderer, token, nullptr));
+        }
+        device.verify_and_close();
+    }
+
+    TEST_CASE("PrepareHoldsASkinnedRowToTheBonesOfItsLiveMesh") {
+        khaoz::gpu::test::headless device;
+        {
+            const assets_fixture scene(device.id);
+            register_rigid(scene.renderer, false, rigid_reflection());
+            register_model(scene.renderer, "model.skinned", false, skinned_reflection());
+            const auto material = create_material(scene, 0);
+            const auto mesh = create_skin(scene, skin_request(material));
+            skin_packet packet;
+            for (auto& row : packet.rows) {
+                row.mesh_key = first_skin_key;
+                row.bone_count = skin_bones;
+            }
+            khaoz_render_prepare_results results{};
+            khaoz_render_refusal refusal{};
+            ok(khaoz_render_prepare(scene.renderer, &packet, sizeof(packet), &results, nullptr));
+            const auto digest = results.packet_digest;
+
+            --packet.rows[1].bone_count;
+            CHECK(khaoz_render_prepare(scene.renderer, &packet, sizeof(packet), &results, &refusal) ==
+                  KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(refusal.reason == KHAOZ_RENDER_REASON_SKIN_BONE_COUNT);
+            CHECK(refusal.expected == skin_bones);
+            CHECK(refusal.descriptor_value == 1);
+
+            // A stale key skips its draw, so nothing holds its row to a mesh.
+            ok(khaoz_assets_release(scene.renderer, mesh, nullptr));
+            ok(khaoz_render_prepare(scene.renderer, &packet, sizeof(packet), &results, nullptr));
+            CHECK(results.packet_digest != digest);
+            ok(khaoz_assets_release(scene.renderer, material, nullptr));
         }
         device.verify_and_close();
     }

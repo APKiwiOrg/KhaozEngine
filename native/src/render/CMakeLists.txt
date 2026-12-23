@@ -69,7 +69,8 @@ add_library(khaoz_render_objects OBJECT
     rigid_packer.cpp
     rigid_resources.cpp
     skinned_assets.cpp
-    skinned_material_sets.cpp)
+    skinned_material_sets.cpp
+    skinned_rows.cpp)
 if(MSVC)
     set(render_packer_fp /fp:precise)
 else()
@@ -145,10 +146,10 @@ if(BUILD_TESTING)
             render.Device.PointCasterIndex render.Device.PointFaceRing PROPERTIES LABELS gpu-driver)
 
         khaoz_add_doctest(render.Device.Assets 12 ${portable} --test-suite=RenderAssets)
-        khaoz_add_doctest(render.Device.SkinnedAssets 3 ${portable} --test-suite=RenderSkinnedAssets)
+        khaoz_add_doctest(render.Device.SkinnedAssets 4 ${portable} --test-suite=RenderSkinnedAssets)
         set_tests_properties(render.Device.Assets render.Device.SkinnedAssets PROPERTIES LABELS gpu-driver)
         khaoz_add_doctest(render.Device.Lifetime 8 ${portable} --test-suite=RenderDevice)
-        khaoz_add_doctest(render.Device.FramePacket 18 ${portable} --test-suite=RenderPacket)
+        khaoz_add_doctest(render.Device.FramePacket 19 ${portable} --test-suite=RenderPacket)
         khaoz_add_doctest(render.Device.FrameStorage 4 ${portable} TARGET khaoz_render_frame_storage_tests
             --test-suite=RenderFrameStorage)
         khaoz_add_doctest(render.Device.Gfx 9 ${portable} --test-suite=RenderGfx)

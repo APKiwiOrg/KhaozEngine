@@ -2,6 +2,7 @@
 
 #include "ambient_occlusion_fallback.hpp"
 #include "frame_packers.hpp"
+#include "skinned_rows.hpp"
 
 #include <optional>
 
@@ -58,6 +59,9 @@ struct frame_packet {
     khaoz_render_decal_settings decal_settings{};
     khaoz_render_ambient_occlusion ambient_occlusion{};
     khaoz_render_point_cluster_view point_cluster_view{};
+    std::span<const std::byte> skins;
+    std::span<const std::byte> bone_palette;
+    khaoz_render_skinning_settings skinning{};
 
     void pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_material_lookup lookup = {},
               const transition_history& previous = {}, const temporal_latch* last = nullptr) const;
@@ -82,6 +86,7 @@ class prepared_frame_storage {
     motion_submissions submissions_;
 };
 
-bool read_frame_packet(const void* packet, uint32_t size, frame_packet& frame, khaoz_render_refusal& refusal) noexcept;
+bool read_frame_packet(const void* packet, uint32_t size, frame_packet& frame, khaoz_render_refusal& refusal,
+                       skinned_mesh_lookup skinned_meshes = {}) noexcept;
 
 } // namespace khaoz::render

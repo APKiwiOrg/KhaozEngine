@@ -381,7 +381,13 @@ khaoz_status KHAOZ_CALL khaoz_render_prepare(khaoz_renderer_token renderer, cons
             khaoz::render::frame_packet frame{};
             khaoz_render_refusal failure{};
             failure.renderer = renderer;
-            if (!khaoz::render::read_frame_packet(packet, packet_size, frame, failure))
+            const khaoz::render::skinned_mesh_lookup skins{
+                &entry.state->assets, [](const void* context, uint64_t key) noexcept -> std::optional<uint32_t> {
+                    const auto mesh =
+                        static_cast<const khaoz::render::asset_store*>(context)->skinned_mesh_for_packet(key);
+                    return mesh ? std::optional{mesh->bone_count} : std::nullopt;
+                }};
+            if (!khaoz::render::read_frame_packet(packet, packet_size, frame, failure, skins))
                 return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, failure, "The renderer frame packet is invalid");
 
             try {

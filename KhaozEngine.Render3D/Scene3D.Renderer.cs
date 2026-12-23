@@ -61,7 +61,8 @@ public sealed partial class Scene3D
             TemporalResolve = CaptureTemporalResolvePacket(width, height),
             DebugView = PacketDebugView(),
             PreviousRigid = _unpreparedRigid,
-            InactiveMotion = TemporalActive || _firstActiveMotionRow >= 0 ? InactiveMotionRows() : default,
+            InactiveMotion = TemporalActive || _rigidMotionRows.HasActive ? _rigidMotionRows.Inactive : default,
+            Skins = CapturePacketSkins(),
         };
 
     void CaptureManagedFrameDigest(int width, int height)

@@ -1,5 +1,6 @@
 using System;
 using System.Buffers.Binary;
+using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using KhaozEngine.Native.Interop;
@@ -333,8 +334,12 @@ public sealed class NativeFramePacketTests
         features.Add(NativeRendererFeature.Dissolve);
         LineRenderer.LineVertex[] lines =
             [new(Vector3.Zero, Vector4.One), new(Vector3.UnitX, Vector4.One)];
+        var composed = new List<Matrix4x4> { Matrix4x4.Identity, Matrix4x4.Identity };
+        var skins = new NativeSkinStream();
+        var skinned = output with { Skins = skins };
+        FillSkins();
 
-        writer.Write(in view, in output, draws, out ulong populatedDigest, in settings, features, lines);
+        writer.Write(in view, in skinned, draws, out ulong populatedDigest, in settings, features, lines);
         writer.Write(in view, in output, [], out ulong emptyDigest, in settings);
         long before = GC.GetAllocatedBytesForCurrentThread();
         ulong digest = 0;
@@ -343,13 +348,23 @@ public sealed class NativeFramePacketTests
             if ((i & 1) == 0)
                 writer.Write(in view, in output, [], out digest, in settings);
             else
-                writer.Write(in view, in output, draws, out digest, in settings, features, lines);
+            {
+                FillSkins();
+                writer.Write(in view, in skinned, draws, out digest, in settings, features, lines);
+            }
         }
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         Assert.Equal(0, allocated);
         Assert.NotEqual(emptyDigest, populatedDigest);
         Assert.Equal(populatedDigest, digest);
+
+        void FillSkins()
+        {
+            skins.Begin(composed, cpuSkinning: false);
+            for (int i = 0; i < 8; i++)
+                skins.Add(new SkinnedSceneInstances.Instance(default, Matrix4x4.Identity, Color.White, Material.None), 0, 2, false, false);
+        }
     }
 
     private static FrameView MakeView()

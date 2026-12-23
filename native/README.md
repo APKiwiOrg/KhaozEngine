@@ -1023,6 +1023,14 @@ receiver settings. The per-light request fields stay in kind 12. A request with 
 implies feature 17. Supply the managed 90 degree perspective scale in kind 15 for byte-identical face
 matrices across runtimes.
 
+A frame with skinned draws carries three more blocks. The 160-byte skinned rows (kind 25) hold a skinned
+mesh key, an absolute transform, colors, dissolve values, a motion key, the rigid row's flags and a bone range.
+The mesh brings its material and alpha cutoff, as a rigid mesh does. The bone palette (kind 26) holds the
+composed matrices the ranges point into. Render3D writes the bones of each live row in submission order and only as
+many as its mesh has. The skinning settings (kind 27) say whether the scene deforms in the vertex shader or
+before upload. Prepare refuses a range outside the palette, more than 128 bones and a count that differs from
+the live mesh, and names the row. A stale key skips the draw.
+
 Environment settings (kind 6) carry the sky anchors, colors and up to eight directional discs.
 For `BACKGROUND_SKY`, set `ENVIRONMENT_SKY`. For `BACKGROUND_ATMOSPHERE`, set both
 `ENVIRONMENT_SKY` and `ENVIRONMENT_ATMOSPHERE`. Recording reports `FEATURE_UNPORTED` with

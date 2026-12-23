@@ -69,6 +69,25 @@ PIN_FIELD(rigid_instance, dissolve_edge_width, 164);
 PIN_FIELD(rigid_instance, dissolve_complement, 168);
 PIN_FIELD(rigid_instance, flags, 172);
 
+PIN_SIZE(skinned_instance, 160);
+PIN_FIELD(skinned_instance, mesh_key, 0);
+PIN_FIELD(skinned_instance, motion_key, 8);
+PIN_FIELD(skinned_instance, transform, 16);
+PIN_FIELD(skinned_instance, tint, 80);
+PIN_FIELD(skinned_instance, emissive, 96);
+PIN_FIELD(skinned_instance, dissolve_edge_color, 112);
+PIN_FIELD(skinned_instance, specular, 128);
+PIN_FIELD(skinned_instance, shininess, 132);
+PIN_FIELD(skinned_instance, dissolve, 136);
+PIN_FIELD(skinned_instance, dissolve_edge_width, 140);
+PIN_FIELD(skinned_instance, dissolve_complement, 144);
+PIN_FIELD(skinned_instance, flags, 148);
+PIN_FIELD(skinned_instance, first_bone, 152);
+PIN_FIELD(skinned_instance, bone_count, 156);
+PIN_SIZE(bone_matrix, 64);
+PIN_SIZE(skinning_settings, 8);
+PIN_FIELD(skinning_settings, fused_transforms, 4);
+
 PIN_SIZE(post_settings, 216);
 PIN_FIELD(post_settings, grade_strength, 148);
 PIN_FIELD(post_settings, grade_look_key, 152);
@@ -284,6 +303,19 @@ bool validate_environment(const khaoz_render_environment_settings& environment, 
     return true;
 }
 
+bool validate_skins(const frame_packet& frame, uint32_t index, skinned_mesh_lookup meshes,
+                    khaoz_render_refusal& refusal) noexcept {
+    const auto failure = check_skinned_rows(frame.skins, frame.bone_palette, meshes);
+    if (!failure)
+        return true;
+    refusal.descriptor_value = failure->row;
+    return invalid(refusal, {.reason = failure->reason,
+                             .expected = failure->expected,
+                             .actual = failure->actual,
+                             .index = index,
+                             .kind = KHAOZ_RENDER_BLOCK_SKINNED_INSTANCES});
+}
+
 uint64_t hash_bytes(uint64_t hash, std::span<const std::byte> bytes) noexcept {
     for (auto value : bytes)
         hash = (hash ^ std::to_integer<uint8_t>(value)) * UINT64_C(1099511628211);
@@ -298,7 +330,8 @@ uint64_t hash_block(uint64_t hash, khaoz_render_block_kind kind, std::span<const
 
 } // namespace
 
-bool read_frame_packet(const void* packet, uint32_t size, frame_packet& frame, khaoz_render_refusal& refusal) noexcept {
+bool read_frame_packet(const void* packet, uint32_t size, frame_packet& frame, khaoz_render_refusal& refusal,
+                       skinned_mesh_lookup skinned_meshes) noexcept {
     if (packet == nullptr || size < header_bytes)
         return invalid(refusal, {.reason = KHAOZ_RENDER_REASON_PACKET_BUFFER,
                                  .expected = header_bytes,
@@ -366,6 +399,11 @@ bool read_frame_packet(const void* packet, uint32_t size, frame_packet& frame, k
             return false;
         digest = hash_block(digest, shape.kind, payload);
     }
+    constexpr auto skins =
+        std::ranges::find(frame_packet_blocks, KHAOZ_RENDER_BLOCK_SKINNED_INSTANCES, &frame_packet_block::kind) -
+        frame_packet_blocks.begin();
+    if (!validate_skins(frame, ranges[static_cast<std::size_t>(skins)].index, skinned_meshes, refusal))
+        return false;
     frame.results.rigid_instance_count =
         static_cast<uint32_t>(frame.rigid.size() / sizeof(khaoz_render_rigid_instance));
     frame.results.packet_digest = digest;

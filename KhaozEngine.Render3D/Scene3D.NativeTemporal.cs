@@ -11,8 +11,7 @@ public sealed partial class Scene3D
 {
     bool _motionAtBegin, _viewRecordedThisFrame, _pendingNativeCut;
     int _packetDrawCount, _deliveredDrawCount;
-    int _firstActiveMotionRow = -1;
-    HashSet<int>? _lateInactiveMotionRows;
+    readonly NativeMotionRowTracker _rigidMotionRows = new();
     List<NativeRigidDraw>? _unpreparedRigid;
     Vector3 _preparedForward;
     long? _publishedTemporalFrame;
@@ -21,23 +20,17 @@ public sealed partial class Scene3D
     bool SubmissionTemporalActive =>
         _nativeRenderer is null || _viewRecordedThisFrame ? TemporalActive : TemporalRequested;
 
-    NativeInactiveMotionRows InactiveMotionRows() =>
-        new(_firstActiveMotionRow < 0 ? int.MaxValue : _firstActiveMotionRow, _lateInactiveMotionRows);
+    bool WritesPacket => _nativeRenderer is not null || _managedFramePacket is not null;
 
     void NotePacketMotion(in RigidInstanceDraw draw)
     {
-        if (draw.Motion.IsNone || draw.ShadowOnly || (_nativeRenderer is null && _managedFramePacket is null)) return;
-        int row = _instances.Items.Count - 1;
-        if (!SubmissionTemporalActive)
-        {
-            if (_firstActiveMotionRow >= 0) (_lateInactiveMotionRows ??= new()).Add(row);
-        }
-        else if (_firstActiveMotionRow < 0) _firstActiveMotionRow = row;
+        if (!draw.Motion.IsNone && !draw.ShadowOnly && WritesPacket)
+            _rigidMotionRows.Note(_instances.Items.Count - 1, SubmissionTemporalActive);
     }
 
     void BeginPacketMotion()
     {
-        if (_nativeRenderer is null && _managedFramePacket is null) return;
+        if (!WritesPacket) return;
         _cameraCutRequested |= _pendingNativeCut;
         _pendingNativeCut = false;
         _preparedOriginCamera = null;
@@ -46,10 +39,10 @@ public sealed partial class Scene3D
         _unpreparedRigid?.Clear();
         var items = _instances.Items;
         // Begin swaps all eligible submissions, even when the host skipped a prepared view or its record failed.
-        if (_motionAtBegin && _firstActiveMotionRow >= 0 && items.Count != _deliveredDrawCount)
+        if (_motionAtBegin && _rigidMotionRows.HasActive && items.Count != _deliveredDrawCount)
         {
-            var inactive = InactiveMotionRows();
-            for (int i = _firstActiveMotionRow; i < items.Count; i++)
+            var inactive = _rigidMotionRows.Inactive;
+            for (int i = _rigidMotionRows.FirstActive; i < items.Count; i++)
             {
                 var item = items[i];
                 if (item.Motion.IsNone || item.ShadowOnly || inactive.Contains(i)) continue;
@@ -57,8 +50,8 @@ public sealed partial class Scene3D
                 (_unpreparedRigid ??= new()).Add(new(0, draw, item.Anchored?.Anchor));
             }
         }
-        _lateInactiveMotionRows?.Clear();
-        _firstActiveMotionRow = -1;
+        _rigidMotionRows.Clear();
+        _skinnedMotionRows.Clear();
         _packetDrawCount = _deliveredDrawCount = 0;
     }
 

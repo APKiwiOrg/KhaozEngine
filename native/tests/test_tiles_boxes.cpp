@@ -9,6 +9,7 @@
 #include "tiles_outcome_rows.hpp"
 #include "tiles_placement_replay.hpp"
 #include "tiles_product_fixture.hpp"
+#include "tiles_storage_checks.hpp"
 #include "tiles_world_replay.hpp"
 #include "worldstore_checks.hpp"
 
@@ -46,24 +47,10 @@ box_values values_of(const placed_box& box) noexcept {
 namespace khaoz::worlddata::tiles::trace {
 namespace {
 
-catalog_box read_box(row_reader& input) {
-    catalog_box box;
-    for (auto* value : {&box.min_x, &box.max_x, &box.min_y, &box.max_y, &box.min_z, &box.max_z, &box.yaw_degrees})
-        *value = single(input);
-    return box;
-}
-
-/// A placement world, then the collision kind and the box list of each archetype. A length of -1 is no list.
+/// A placement world, then the collision kind and the box list of each archetype.
 test::product_input read_box_world(row_reader& input) {
     auto world = read_placement_world(input);
-    if (!world.catalog)
-        return world;
-    for (auto& archetype : world.catalog->archetypes) {
-        archetype.collision = static_cast<collision_kind>(integer(input));
-        if (auto left = integer(input); left >= 0)
-            for (auto& boxes = archetype.collision_boxes.emplace(); left > 0; --left)
-                boxes.push_back(input.word() != 0 ? std::optional(read_box(input)) : std::nullopt);
-    }
+    read_box_lists(input, world);
     return world;
 }
 
@@ -142,7 +129,9 @@ namespace test = khaoz::test;
 using test::absent;
 using test::all_zero;
 using test::catalog_world;
+using test::check_storage;
 using test::place_in;
+using test::refused_calls;
 using test::same_bytes;
 using test::stored_object;
 
@@ -346,49 +335,6 @@ struct list_call {
                                              place_in<khaoz_tiles_refusal>(storage, records[2]));
     }
 };
-
-/// Every call with one missing or misaligned argument, one record on a shared place, or two records on one place.
-template <class Call> std::vector<Call> refused_calls(std::initializer_list<std::size_t> shared) {
-    std::vector<Call> calls(2);
-    calls.front().context_place = absent;
-    calls.back().input_place = absent;
-    for (std::size_t i = 0; i < Call{}.records.size(); ++i) {
-        const auto moved = [&](std::size_t place) {
-            auto& call = calls.emplace_back();
-            call.records.at(i) = place;
-            call.clears.at(i) = false;
-        };
-        for (const auto place : shared)
-            moved(place);
-        moved(absent);
-        moved(Call{}.records.at(i) + 2);
-        for (std::size_t other = 0; other < i; ++other) {
-            moved(Call{}.records.at(other));
-            calls.back().clears.at(other) = false;
-        }
-    }
-    return calls;
-}
-
-/// Runs a call over one arena. A refused one clears the records that share no bytes and changes nothing else.
-template <class Call, class Fill>
-void check_storage(const test::product_publication& world, const Call& tried, khaoz_status status, Fill fill) {
-    CAPTURE(tried.name);
-    CAPTURE(tried.records[0]);
-    CAPTURE(tried.records[1]);
-    CAPTURE(tried.records[2]);
-    test::arena storage(Call::bytes);
-    storage.put(Call::context, world.context);
-    fill(storage, false);
-    auto wanted = storage;
-    for (std::size_t i = 0; i < tried.records.size(); ++i)
-        if (tried.clears.at(i))
-            wanted.clear(tried.records.at(i), Call::sizes.at(i));
-    CHECK(tried.call(world.lease.token, storage) == status);
-    if (status == KHAOZ_OK)
-        fill(wanted, true);
-    CHECK((storage.bytes() == wanted.bytes()));
-}
 
 struct box_list {
     khaoz_status status;

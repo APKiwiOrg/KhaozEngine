@@ -210,11 +210,7 @@ public sealed unsafe class TileBoxParityTests
         void Apply(TileWorldDocument document, BoxesOracle.Scene scene)
         {
             catalogs = TilePlacementParityTests.Apply(document, scene.Placed, catalogs);
-            foreach (var (archetype, shape) in scene.Placed.Archetypes.Zip(scene.Shapes))
-            {
-                var live = catalogs.Archetypes[Id(archetype.Key)!];
-                (live.CollisionKind, live.CollisionBoxes) = ((TileCollisionKind)shape.Kind, shape.Boxes?.Select(Live).ToList());
-            }
+            SetShapes(catalogs, scene.Placed.Archetypes, scene.Shapes);
         }
 
         List<TileRow> Answer(in TileNativeRead read, TileWorldDocument? live)
@@ -249,12 +245,22 @@ public sealed unsafe class TileBoxParityTests
             return TileBoxParityTests.Supplied(new() { SizeX = archetype.SizeX, SizeZ = archetype.SizeZ, YawOffsetDegrees = archetype.YawOffset },
                 new() { X = placed.X, Z = placed.Z, Plane = placed.Plane, Rotation = placed.Rotation }, Live(query.Box));
         }
-
-        static TileCollisionBox Live(BoxesOracle.Box box) => !box.Filled ? null! : new()
-        {
-            MinX = box.MinX, MaxX = box.MaxX, MinY = box.MinY, MaxY = box.MaxY, MinZ = box.MinZ, MaxZ = box.MaxZ, YawDegrees = box.Yaw,
-        };
     }
+
+    /// <summary>Writes the collision kind and the box list of each archetype into live catalogs that list it.</summary>
+    internal static void SetShapes(TileWorldCatalogs catalogs, PlacementOracle.Archetype[] archetypes, BoxesOracle.Shape[] shapes)
+    {
+        foreach (var (archetype, shape) in archetypes.Zip(shapes))
+        {
+            var live = catalogs.Archetypes[Id(archetype.Key)!];
+            (live.CollisionKind, live.CollisionBoxes) = ((TileCollisionKind)shape.Kind, shape.Boxes?.Select(Live).ToList());
+        }
+    }
+
+    private static TileCollisionBox Live(BoxesOracle.Box box) => !box.Filled ? null! : new()
+    {
+        MinX = box.MinX, MaxX = box.MaxX, MinY = box.MinY, MaxY = box.MaxY, MinZ = box.MinZ, MaxZ = box.MaxZ, YawDegrees = box.Yaw,
+    };
 
     private static List<TileRow> Fields(khaoz_tiles_placed_box box, bool attached)
     {

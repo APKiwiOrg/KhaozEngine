@@ -992,6 +992,44 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 names = cases
                 runner["run_managed_tests"]([project], root, root)
 
+    @patch("sys.stdout", new_callable=StringIO)
+    def test_physics_job_requires_the_tile_projection_behind_other_passing_cases(self, _output):
+        runner = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))
+        suites = runner["REQUIRED_SUITES"]
+        project = "KhaozEngine.TileWorld.Physics.Tests/KhaozEngine.TileWorld.Physics.Tests.csproj"
+        suite = "managed-tileworld-physics"
+        case = "KhaozEngine.Tests.TileWorld.Physics.TileAuthoredProjectionTests.AuthoredRowsMatchPinnedPosesAndShapes"
+        registered = runner["managed_projects"](SCRIPTS.parents[1], "physics")
+        self.assertEqual(registered.count(project), 1)
+        self.assertEqual(suites[project], suite)
+        others = [name for name in registered if name != project]
+        self.assertTrue(others)
+
+        def write_report(args, **kwargs):
+            directory = Path(args[args.index("--results-directory") + 1])
+            directory.mkdir()
+            ET.ElementTree(report).write(directory / "native.trx")
+
+        with tempfile.TemporaryDirectory() as temp, patch("subprocess.run", side_effect=write_report):
+            def run(projects):
+                runner["run_managed_tests"](projects, Path(temp), job="physics")
+
+            report = results("managed", [case, "unrelated passing case"])
+            run(registered)
+            for projects in ([], others, [*registered, project]):
+                with self.subTest(projects=projects), self.assertRaises(ValueError):
+                    run(projects)
+            for mapped in (None, "managed"):
+                with self.subTest(mapped=mapped), patch.dict(suites), self.assertRaises(ValueError):
+                    suites.pop(project)
+                    if mapped:
+                        suites[project] = mapped
+                    run(registered)
+            for report in (results("managed", ["unrelated passing case"]),
+                           results("managed", [case, "unrelated passing case"], skipped=case)):
+                with self.subTest(report=ET.tostring(report)), self.assertRaises(ValueError):
+                    run(registered)
+
     def test_every_registered_managed_project_runs_in_one_product_job(self):
         managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["managed_projects"]
         with tempfile.TemporaryDirectory() as temp:

@@ -4,6 +4,7 @@
 #include "tiles_trace_rows.hpp"
 #include "tiles_world_replay.hpp"
 
+#include <optional>
 #include <string>
 
 namespace khaoz::worlddata::tiles::trace {
@@ -44,6 +45,25 @@ inline test::product_input read_placement_world(row_reader& input) {
                 slot = read_object(input);
         }
     return world;
+}
+
+inline catalog_box read_box(row_reader& input) {
+    catalog_box box;
+    for (auto* value : {&box.min_x, &box.max_x, &box.min_y, &box.max_y, &box.min_z, &box.max_z, &box.yaw_degrees})
+        *value = single(input);
+    return box;
+}
+
+/// The collision kind and the box list of each archetype in a world. A length of -1 is no list.
+inline void read_box_lists(row_reader& input, test::product_input& world) {
+    if (!world.catalog)
+        return;
+    for (auto& archetype : world.catalog->archetypes) {
+        archetype.collision = static_cast<collision_kind>(integer(input));
+        if (auto left = integer(input); left >= 0)
+            for (auto& boxes = archetype.collision_boxes.emplace(); left > 0; --left)
+                boxes.push_back(input.word() != 0 ? std::optional(read_box(input)) : std::nullopt);
+    }
 }
 
 } // namespace khaoz::worlddata::tiles::trace

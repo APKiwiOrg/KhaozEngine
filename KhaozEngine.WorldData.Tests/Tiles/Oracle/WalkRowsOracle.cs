@@ -114,14 +114,16 @@ internal static class WalkRowsOracle
     internal static Scene[] Scenes(in TileCommand input, ref int at)
     {
         var scenes = new Scene[Next(input, ref at)];
-        for (int i = 0; i < scenes.Length; i++)
-        {
-            PlacementOracle.Scene placed = ReadScene(input, ref at);
-            var surfaces = new Surface[]?[placed.Archetypes.Length];
-            for (int list = 0; list < surfaces.Length; list++) surfaces[list] = ReadList(input, ref at);
-            scenes[i] = new(placed, surfaces);
-        }
+        for (int i = 0; i < scenes.Length; i++) scenes[i] = ReadWalkScene(input, ref at);
         return scenes;
+    }
+
+    internal static Scene ReadWalkScene(in TileCommand input, ref int at)
+    {
+        PlacementOracle.Scene placed = ReadScene(input, ref at);
+        var surfaces = new Surface[]?[placed.Archetypes.Length];
+        for (int list = 0; list < surfaces.Length; list++) surfaces[list] = ReadList(input, ref at);
+        return new(placed, surfaces);
     }
 
     private static Surface[]? ReadList(in TileCommand input, ref int at)

@@ -32,6 +32,13 @@ struct sourced_box {
     placed_box placed;
 };
 
+/// The middle and half the length between two bounds, whose sum or difference may be too large for a float.
+[[nodiscard]] double midpoint(const fp::FpScope& scope, float low, float high) noexcept;
+[[nodiscard]] double half_length(const fp::FpScope& scope, float low, float high) noexcept;
+
+/// Whether physics can hold a box and the bounds it declares. The yaw has no part in it.
+[[nodiscard]] bool holds(const fp::FpScope& scope, const placed_box& box) noexcept;
+
 /// Whether an archetype collides by its boxes: a solid or diagonal one that is no roof and lists a slot.
 [[nodiscard]] bool collides_by_boxes(const catalog_archetype& archetype) noexcept;
 
@@ -44,6 +51,12 @@ struct sourced_box {
 [[nodiscard]] std::optional<placed_box> place_box(const fp::FpScope& scope, const version& snapshot,
                                                   const placement& placed, const catalog_box& box,
                                                   product_outcome& outcome);
+
+/// Adds the boxes that one object places, ascending by box slot. The source names the object, and its box slot is where
+/// the count starts. It stops at the first failure.
+void add_placed_boxes(const fp::FpScope& scope, const version& snapshot, const loaded_corners& loaded,
+                      const placement& placed, box_source source, std::vector<sourced_box>& boxes,
+                      product_outcome& outcome);
 
 /// The boxes of the objects that one region lists on one plane, ascending by object slot, then box slot. A slot that
 /// places nothing has no row, and the ordinals of the others do not close up. A failed read leaves nothing.

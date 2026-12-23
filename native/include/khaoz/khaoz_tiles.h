@@ -849,6 +849,40 @@ typedef struct khaoz_tiles_box_counts {
     uint32_t boxes_required;
 } khaoz_tiles_box_counts;
 
+/* What a static collider is made from, by the values of TileColliderKind. Only the kinds of authored rows are here. */
+enum khaoz_tiles_collider_kind { KHAOZ_TILES_COLLIDER_OBJECT = 3, KHAOZ_TILES_COLLIDER_WALK_SURFACE = 4 };
+
+/* One static box for physics. The kind is a khaoz_tiles_collider_kind. The object slot indexes the whole object list */
+/* of the region, and the part slot the whole box list of the archetype for an object or its surface list for a walk */
+/* surface. Metres are absolute. The orientation is X, Y, Z and W. A box that turns onto the axes has the identity, */
+/* with its half extents along the world axes. */
+typedef struct khaoz_tiles_authored_row {
+    int64_t object_id;
+    khaoz_tiles_region_coord region;
+    int32_t plane;
+    uint32_t object_slot;
+    uint32_t part_slot;
+    khaoz_tiles_vec3 centre;
+    khaoz_tiles_vec3 half_extents;
+    float orientation[4];
+    uint8_t kind;
+    uint8_t reserved[3];
+} khaoz_tiles_authored_row;
+
+typedef struct khaoz_tiles_authored_buffers {
+    khaoz_tiles_authored_row* boxes;
+    khaoz_tiles_authored_row* decks;
+    uint32_t box_capacity;
+    uint32_t deck_capacity;
+} khaoz_tiles_authored_buffers;
+
+typedef struct khaoz_tiles_authored_counts {
+    uint32_t boxes_written;
+    uint32_t boxes_required;
+    uint32_t decks_written;
+    uint32_t decks_required;
+} khaoz_tiles_authored_counts;
+
 enum khaoz_tiles_identity_kind {
     KHAOZ_TILES_IDENTITY_WORLD = 1,
     KHAOZ_TILES_IDENTITY_CATALOGS = 2,
@@ -1331,6 +1365,17 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_place_box(
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_placed_boxes(
     khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, khaoz_tiles_region_coord region,
     int32_t plane, const khaoz_tiles_box_buffers* buffers, khaoz_tiles_box_counts* counts,
+    khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+
+/* The authored collision boxes and the walk decks that physics installs for the objects of one region and plane, in */
+/* two arrays. Both ascend by the Z, X and id of the object, then by its slot and the part slot. A slot that places */
+/* nothing has no row, and neither has the fallback collider of a solid without boxes. All boxes are placed before */
+/* the first deck, so the outcome of a null object or of a height that cannot be read can belong to a later object. */
+/* A region that is not resident has no row. A short array reports both required counts and leaves both arrays as */
+/* they are. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_physics_rows(
+    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, khaoz_tiles_region_coord region,
+    int32_t plane, float thickness, const khaoz_tiles_authored_buffers* buffers, khaoz_tiles_authored_counts* counts,
     khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
 
 /* Bakes the ground of every resident region, then every object, with the exact catalog of the context. The result is */

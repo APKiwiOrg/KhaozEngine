@@ -217,6 +217,12 @@ internal static class TileOracleAllowedCalls
         "System.Numerics.Vectors:System.Numerics.Quaternion::LengthSquared()->System.Single",
     };
 
+    private static readonly HashSet<string> PhysicsRowsCalls = new(StringComparer.Ordinal)
+    {
+        "System.Runtime:System.Nullable`1::.ctor(System.Single)->System.Void",
+        "System.Runtime:System.Nullable`1::GetValueOrDefault(System.Single)->System.Single",
+    };
+
     private static readonly HashSet<string> CellsCalls = new(StringComparer.Ordinal)
     {
         "System.Runtime:System.Math::Abs(System.Int32)->System.Int32",
@@ -520,6 +526,7 @@ internal static class TileOracleAllowedCalls
         [typeof(WalkOracle).FullName!] = Plain(WalkQueryCalls, SharedDtoCalls),
         [typeof(LowestOracle).FullName!] = Plain(LowestCalls, SharedDtoCalls),
         [typeof(BoxesOracle).FullName!] = Plain(BoxesCalls, SharedDtoCalls),
+        [typeof(PhysicsRowsOracle).FullName!] = Plain(PhysicsRowsCalls, SharedDtoCalls),
         [typeof(GeometryOracle).FullName!] = Plain(GeometryCalls, SharedDtoCalls),
         [typeof(SolidOracle).FullName!] = Plain(SolidCalls, SharedDtoCalls),
         [typeof(ProbeOracle).FullName!] = Plain(ProbeCalls, SharedDtoCalls),

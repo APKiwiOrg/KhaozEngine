@@ -366,6 +366,27 @@ CHECK_OFFSET(khaoz_tiles_box_buffers, reserved, 12);
 CHECK_LAYOUT(khaoz_tiles_box_counts, 8, 4);
 CHECK_OFFSET(khaoz_tiles_box_counts, boxes_written, 0);
 CHECK_OFFSET(khaoz_tiles_box_counts, boxes_required, 4);
+CHECK_LAYOUT(khaoz_tiles_authored_row, 72, 8);
+CHECK_OFFSET(khaoz_tiles_authored_row, object_id, 0);
+CHECK_OFFSET(khaoz_tiles_authored_row, region, 8);
+CHECK_OFFSET(khaoz_tiles_authored_row, plane, 16);
+CHECK_OFFSET(khaoz_tiles_authored_row, object_slot, 20);
+CHECK_OFFSET(khaoz_tiles_authored_row, part_slot, 24);
+CHECK_OFFSET(khaoz_tiles_authored_row, centre, 28);
+CHECK_OFFSET(khaoz_tiles_authored_row, half_extents, 40);
+CHECK_OFFSET(khaoz_tiles_authored_row, orientation, 52);
+CHECK_OFFSET(khaoz_tiles_authored_row, kind, 68);
+CHECK_OFFSET(khaoz_tiles_authored_row, reserved, 69);
+CHECK_LAYOUT(khaoz_tiles_authored_buffers, 24, 8);
+CHECK_OFFSET(khaoz_tiles_authored_buffers, boxes, 0);
+CHECK_OFFSET(khaoz_tiles_authored_buffers, decks, 8);
+CHECK_OFFSET(khaoz_tiles_authored_buffers, box_capacity, 16);
+CHECK_OFFSET(khaoz_tiles_authored_buffers, deck_capacity, 20);
+CHECK_LAYOUT(khaoz_tiles_authored_counts, 16, 4);
+CHECK_OFFSET(khaoz_tiles_authored_counts, boxes_written, 0);
+CHECK_OFFSET(khaoz_tiles_authored_counts, boxes_required, 4);
+CHECK_OFFSET(khaoz_tiles_authored_counts, decks_written, 8);
+CHECK_OFFSET(khaoz_tiles_authored_counts, decks_required, 12);
 CHECK_LAYOUT(khaoz_tiles_cell_request, 24, 4);
 CHECK_OFFSET(khaoz_tiles_cell_request, byte_size, 0);
 CHECK_OFFSET(khaoz_tiles_cell_request, abi_version, 4);
@@ -588,6 +609,7 @@ _Static_assert(KHAOZ_TILES_OUTCOME_FIELD_NONE == 0 && KHAOZ_TILES_OUTCOME_FIELD_
 _Static_assert(KHAOZ_TILES_OUTCOME_HAS_KEY == 1 && KHAOZ_TILES_OUTCOME_HAS_PLANE == 2 &&
                    KHAOZ_TILES_OUTCOME_HAS_INDEX == 4,
                "outcome presence bits");
+_Static_assert(KHAOZ_TILES_COLLIDER_OBJECT == 3 && KHAOZ_TILES_COLLIDER_WALK_SURFACE == 4, "collider kinds");
 _Static_assert(KHAOZ_TILES_FAMILY_WORLD == 1 && KHAOZ_TILES_FAMILY_FOLIAGE == 2 && KHAOZ_TILES_FAMILY_CLEARANCE == 3 &&
                    KHAOZ_TILES_FAMILY_ADMISSION == 4 && KHAOZ_TILES_FAMILY_INPUT_CONTRACT == 5,
                "refusal family tags");

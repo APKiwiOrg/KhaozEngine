@@ -42,9 +42,6 @@ box_turn turn_of(const fp::FpScope& scope, const placement& placed, const catalo
     return {degrees, yaw, axes, is_cardinal(axes)};
 }
 
-double midpoint(float low, float high) noexcept { return (double{low} + double{high}) * 0.5; }
-double half_length(float low, float high) noexcept { return (double{high} - double{low}) * 0.5; }
-
 /// The managed product adds its terms in this order, which decides where a large point overflows. Its fused steps scale
 /// by one or minus one, so they round as these plain sums do:
 /// https://github.com/dotnet/runtime/blob/v10.0.16/src/libraries/System.Private.CoreLib/src/System/Numerics/Quaternion.cs
@@ -62,9 +59,14 @@ vec3 rotate(const vec3& point, const quat& turn) noexcept {
     return {turned.x, turned.y, turned.z};
 }
 
+} // namespace
+
+double midpoint(const fp::FpScope&, float low, float high) noexcept { return (double{low} + double{high}) * 0.5; }
+double half_length(const fp::FpScope&, float low, float high) noexcept { return (double{high} - double{low}) * 0.5; }
+
 /// TileColliderBounds.HoldsBox. The declared bounds widen by one float, so a corner at the largest one becomes
 /// infinite. An orientation of NaN fails at every corner.
-bool holds(const placed_box& box) noexcept {
+bool holds(const fp::FpScope&, const placed_box& box) noexcept {
     const auto positive = [](float length) { return length > 0.0F && std::isfinite(length); };
     const auto representable = [](float metres) { return std::abs(metres) < std::numeric_limits<float>::max(); };
     const auto& half = box.half_extents;
@@ -82,8 +84,6 @@ bool holds(const placed_box& box) noexcept {
     return true;
 }
 
-} // namespace
-
 bool collides_by_boxes(const catalog_archetype& archetype) noexcept {
     return !archetype.is_roof && !slots_of(archetype).empty() &&
            (archetype.collision == collision_kind::solid || archetype.collision == collision_kind::diagonal);
@@ -98,8 +98,8 @@ std::optional<placed_box> place_box(const fp::FpScope& scope, const version& sna
         return std::nullopt;
 
     const auto [cosine, sine] = planar_basis(scope, placed);
-    const double local_x = midpoint(box.min_x, box.max_x), local_z = midpoint(box.min_z, box.max_z);
-    double half_x = half_length(box.min_x, box.max_x), half_z = half_length(box.min_z, box.max_z);
+    const double local_x = midpoint(scope, box.min_x, box.max_x), local_z = midpoint(scope, box.min_z, box.max_z);
+    double half_x = half_length(scope, box.min_x, box.max_x), half_z = half_length(scope, box.min_z, box.max_z);
     const double centre_x = double{at.x} + local_x * double{cosine} + local_z * double{sine};
     const double centre_z = double{at.z} + local_z * double{cosine} - local_x * double{sine};
     const auto turn = turn_of(scope, placed, box);
@@ -126,13 +126,26 @@ std::optional<placed_box> place_box(const fp::FpScope& scope, const version& sna
         static_cast<float>(top),
         turn.cardinal ? 0.0F : turn.degrees,
         orientation(scope, turn.yaw, turn.cardinal)};
-    return holds(result) ? std::optional(result) : std::nullopt;
+    return holds(scope, result) ? std::optional(result) : std::nullopt;
 }
 
 std::optional<placed_box> place_box(const fp::FpScope& scope, const version& snapshot, const placement& placed,
                                     const catalog_box& box, product_outcome& outcome) {
     const loaded_corners loaded(product_view_of(snapshot, product_need::world));
     return place_box(scope, snapshot, loaded, placed, box, outcome);
+}
+
+void add_placed_boxes(const fp::FpScope& scope, const version& snapshot, const loaded_corners& loaded,
+                      const placement& placed, box_source source, std::vector<sourced_box>& boxes,
+                      product_outcome& outcome) {
+    for (const auto& box : slots_of(placed.archetype)) {
+        const auto found = box ? place_box(scope, snapshot, loaded, placed, *box, outcome) : std::nullopt;
+        if (outcome.failed())
+            return;
+        if (found)
+            boxes.push_back({source, *found});
+        ++source.box_slot;
+    }
 }
 
 std::vector<sourced_box> read_placed_boxes(const fp::FpScope& scope, const version& snapshot, region_coord region,
@@ -150,19 +163,10 @@ std::vector<sourced_box> read_placed_boxes(const fp::FpScope& scope, const versi
         const auto* archetype = object->plane == plane ? find_archetype(*view.catalog, object->archetype_id) : nullptr;
         if (!archetype || !collides_by_boxes(*archetype))
             continue;
-        const auto slots = slots_of(*archetype);
-        for (std::size_t ordinal = 0; ordinal < slots.size(); ++ordinal) {
-            const auto& box = slots[ordinal];
-            if (!box)
-                continue;
-            const auto placed = place_box(scope, snapshot, loaded, {*archetype, *object}, *box, outcome);
-            if (outcome.failed())
-                return {};
-            if (placed)
-                boxes.push_back(
-                    {{region, plane, static_cast<std::uint32_t>(slot), static_cast<std::uint32_t>(ordinal), object->id},
-                     *placed});
-        }
+        add_placed_boxes(scope, snapshot, loaded, {*archetype, *object},
+                         {region, plane, static_cast<std::uint32_t>(slot), 0, object->id}, boxes, outcome);
+        if (outcome.failed())
+            return {};
     }
     return boxes;
 }

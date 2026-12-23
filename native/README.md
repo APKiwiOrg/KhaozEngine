@@ -1421,7 +1421,8 @@ Binding a framebuffer uses its full viewport. Scissor rectangles constrain draws
 The fence probe is nonblocking. An unsignaled result can mean a pending fence or a busy device gate.
 A device drain waits on submitted work and returns the GPU ABI's completion result. A fence-specific
 blocking wait requires GPU ABI support.
-The explicit frame-boundary operation follows GPU ABI support, which currently covers Vulkan.
+The explicit frame-boundary operation follows GPU ABI support, which covers Vulkan and, on Metal, a device
+with a window surface.
 RGBA readback takes the source description from the caller. Submit writes to the single-level,
 single-sample RGBA8 or RGBA16F source before calling it between recordings. The helper copies to a staging
 texture and returns packed top-left-origin rows.

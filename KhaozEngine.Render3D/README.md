@@ -81,7 +81,9 @@ neither starts nor ends that hold. The `History`, `Disocclusion`, `Reactive` and
 the image of the view that resolved. A native view captures its settings when it is prepared, so a
 `RequestTemporalCounts()` made between `PrepareFrame` and the draw waits for the next frame. The managed
 renderer still samples that draw. A request ends when its frame records, and the counts arrive at the
-next `PrepareFrame`, whether or not that frame is drawn. A dropped, refused or throwing view leaves the
+next `PrepareFrame`, whether or not that frame is drawn. The host must have submitted the list that
+sampled them by then, because reading waits for submitted work alone. Counts read from a list that was
+dropped or is still open are undefined. A dropped, refused or throwing view leaves the
 resolved history, its jitter and `LastTemporalDiagnostics` as the last recorded frame left them. A later
 view of a resolving frame draws unresolved and changes none of them.
 

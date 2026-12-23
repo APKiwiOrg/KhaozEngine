@@ -17,6 +17,12 @@ public class StockWindowHostTests
         Assert.Equal(AppWindow.SelectsNativeProvider(null) ? "sdl" : "silk", stock);
     }
 
+    [Theory]
+    [InlineData("native", true)]
+    [InlineData("silk", false)]
+    public void AnExplicitValueSelectsItsOwnHost(string variable, bool native) =>
+        Assert.Equal(native, AppWindow.SelectsNativeProvider(variable));
+
     static string RepositoryRoot([CallerFilePath] string source = "") =>
         Path.GetDirectoryName(Path.GetDirectoryName(source))!;
 }

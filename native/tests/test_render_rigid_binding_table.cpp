@@ -179,6 +179,29 @@ TEST_SUITE("RenderRigidBindingTable") {
         CHECK(table.for_material({}, {}).at(frame_slot) == original);
         CHECK(table.shared(frame_slot) == original);
     }
+
+    TEST_CASE("AReplacedRowRetiresItsResourceUnlessARowOrTheRendererStillHoldsIt") {
+        using enum rigid_binding_owner;
+        rigid_binding_table table;
+        CHECK(table.retired_since({}).empty());
+        table.publish(point_shadows, 9, {1});
+        table.publish(point_shadows, 10, {2});
+        table.keep_rows();
+        const auto initial = table;
+
+        table.publish(cascade, 7, {3});
+        table.publish(point_shadows, 9, {4});
+        CHECK(table.retired_since(initial).empty());
+        const auto recorded = table;
+        CHECK(table.retired_since(recorded).empty());
+
+        table.publish(point_shadows, 10, {4});
+        table.publish(point_shadows, 9, {1});
+        CHECK(table.retired_since(recorded).empty());
+        table.publish(cascade, 7, {5});
+        table.publish(cascade, 7, {6});
+        CHECK(table.retired_since(recorded) == std::vector<uint64_t>{3});
+    }
 }
 
 TEST_SUITE("RenderMaterialGenerations") {

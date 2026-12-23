@@ -1,6 +1,7 @@
 #pragma once
 
 #include "recording_pass.hpp"
+#include "rigid_binding_table.hpp"
 #include "temporal_history.hpp"
 
 namespace khaoz::render {
@@ -54,6 +55,7 @@ class frame_recording {
     frame_target_cache targets_;
     temporal_history history_;
     display_post_targets display_;
+    rigid_binding_table rows_;
     khaoz_render_temporal_diagnostics temporal_{};
     recording_calls calls_;
     pass_list passes_;

@@ -581,11 +581,15 @@ only an unseen plane, more planes than before and then only flat water. Four tem
 eight frames across the presets and both history details, and two combined pairs put the water over lit, shadowed
 and decalled ground. Every frame compares the plane slots, quads and grids with the managed uploads. Two rows
 prepare water that is never drawn, in a dropped frame and in a second view, which is refused at capture. Eight
-more refuse each water part the native renderer does not draw before any pass is recorded, and two refuse water
-queued after the frame is prepared.
-The paired scene keeps its swell low, its footprint fade off and the physical sun's reflection on flat water. An
-Apple GPU gives a pixel at a mesh edge other derivatives in some frames, most often in the first dense frame on a
-device, and either renderer then moves a steep crest or the sun's rim by up to 57/255 between two equal draws.
+more refuse each water part the native renderer does not draw before any pass is recorded, two refuse water
+queued after the frame is prepared, and two refuse an invalid look at the preparation on each renderer.
+The paired scene keeps its swell low, its footprint fade off and the physical sun's reflection on flat water,
+because equal draws with steep crests did not always give equal pixels on an Apple M2 Max. With a steep swell the
+managed renderer differed from its own first frame by up to 53/255 on Metal and 8/255 on MoltenVK, at one crest
+pixel with at most one other above 1/255, and most often between the first dense frame on a device and the next.
+Native against managed reached 19/255 at a crest and 57/255 at the rim of the reflected sun. With the settings
+above all 528 repeated frames were equal. The likely cause is that the GPU changes the derivatives at mesh edges
+between frames, which is a guess and not a measurement.
 The ambient occlusion cases compare a contact scene in perspective and orthographic views, a scene with
 directional shadows, atmosphere fog and directional irradiance, blobs with ground decals, a projection
 without an inverse, and odd internal sizes through resizes. Each frame compares the uniform bytes,
@@ -631,7 +635,8 @@ refused target change keeps the previous target generation recordable while its 
 still ends the capture source, and that refused field replacements preserve the prior distortion
 quality. It checks that a refused decal buffer or binding drops the larger instance buffer and leaves
 the recorded one in use. A refused water image, buffer, set or pipeline fails its view, is released and
-draws on the retry, and refused growth of the water buffers leaves the earlier planes drawable.
+draws on the retry, and refused growth of the water buffers leaves the earlier planes drawable. A replaced
+shadow atlas leaves with the next successful record once no water is drawn, and a refused record keeps it.
 It refuses each pipeline and set of the dissolving shadow casters once. A refused cascade route refuses the
 record and leaves the atlas for the retry. A refused point caster leaves the lights unshadowed until the request
 changes. Both renderers report the same work.

@@ -70,6 +70,42 @@ public sealed partial class NativeScreenEffectsFaultTests
         rig.Close();
     }
 
+    [NativeRendererFaultTheory]
+    [InlineData("gone")]
+    [InlineData("culled")]
+    [InlineData("gone after a refused record")]
+    public void AReplacedShadowAtlasLeavesWithTheWaterSetThatNamedIt(string water)
+    {
+        using var gpu = NativeRendererParityTests.OpenCandidate();
+        using var rig = new Rig(gpu, 48, shadows: new()
+            { Mode = ShadowMode.ShadowMap, ShadowMapResolution = 256, ShadowCascadeCount = 1 });
+        var scene = rig.Scene;
+        var ponds = Ponds(scene);
+        rig.Record(_ => ponds(1));
+        uint images = rig.Live().Images;
+
+        scene.RequestShadowMapLayout(512, 1);
+        if (water == "gone after a refused record")
+        {
+            // A target of another device refuses at the final blit, after every pass is prepared.
+            using var other = NativeRendererParityTests.OpenCandidate();
+            using var foreignTexture = other.GpuDevice.Factory.CreateTexture(Rig.HostTexture(48));
+            using var foreignTarget = other.GpuDevice.Factory.CreateFramebuffer(null, foreignTexture);
+            uint foreign = rig.Live().Images - images;
+            rig.RecordRefused(draw: _ => ponds(0), host: foreignTarget);
+            Assert.Equal(images + foreign + 1, rig.Live().Images);
+        }
+        rig.Record(_ =>
+        {
+            ponds(0);
+            if (water == "culled") scene.DrawWater(new WaterPlane(scene.Camera.Target.X + 500f, 0f, 0f, 1f));
+        });
+        Assert.Equal(images, rig.Live().Images);
+        rig.Record(_ => ponds(1));
+        Assert.Equal(images, rig.Live().Images);
+        rig.Close();
+    }
+
     static Action<int> Ponds(Scene3D scene)
     {
         var floor = scene.LoadMesh(MeshPrimitives.Tile(8f));

@@ -331,6 +331,9 @@ P5_WATER_CASES = {
 } | {
     WATER_REFUSAL_CLASS + f'WaterQueuedAfterThePreparationIsRefusedAndTheFrameStillRecords(surface: "{surface}")'
     for surface in ("plane", "bounded")
+} | {
+    WATER_REFUSAL_CLASS + f"AnInvalidLookIsRefusedAtThePreparationAndTheNextFrameRecords(renderer: {renderer})"
+    for renderer in ("Managed", "Native")
 }
 OCCLUSION_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererAmbientOcclusionTests."
 P2_OCCLUSION_CASES = {
@@ -871,6 +874,10 @@ REQUIRED = {
         *(
             f"KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.RefusedWaterGrowthKeepsTheRecordedPlanes(creation: {creation})"
             for creation in (1, 2, 3)
+        ),
+        *(
+            f'KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AReplacedShadowAtlasLeavesWithTheWaterSetThatNamedIt(water: "{water}")'
+            for water in ("gone", "culled", "gone after a refused record")
         ),
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."

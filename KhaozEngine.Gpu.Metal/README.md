@@ -10,7 +10,8 @@ and that reasoning is what makes the code readable. Nothing selects it any more.
 
 The public `KhaozEngineMetal.Register()` entry point selects the Objective-C implementation described below.
 The package also contains an internal C++ adapter for headless engine tests on Apple silicon. It opens the
-default adapter and its queue through the shared native ABI. It records and submits Shared-buffer blits,
+default adapter and its queue through the shared native ABI. A `KE_METAL_DEVICE` request that lands on
+another device warns and still opens the default. It records and submits Shared-buffer blits,
 supports completion fences and reads staging bytes through ordinary maps and nonblocking fenced copies.
 Recorded uniform uploads snapshot the input and apply byte ranges in list order. Deferred device writes
 replay once the segment's completion prefix and any overlapping CPU map have cleared.

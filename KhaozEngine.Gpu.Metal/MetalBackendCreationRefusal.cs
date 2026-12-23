@@ -23,8 +23,6 @@ public enum MetalBackendCreationRefusal
     CommandQueueUnavailable,
     /// <summary>The Metal candidate cannot create a swapchain for the requested window.</summary>
     CandidateHeadlessOnly,
-    /// <summary>The Metal candidate can open only the system default adapter.</summary>
-    CandidateDefaultAdapterOnly,
     /// <summary>The loaded native library does not contain the Metal backend.</summary>
     CandidateUnavailable,
     /// <summary>Cocoa admission must run on the AppKit main thread.</summary>

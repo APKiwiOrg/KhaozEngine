@@ -44,6 +44,8 @@ internal static unsafe class CppMetalWindowedDevice
     static GpuProviderDevice Open(in GpuWindowHostRequest host, NativeCreate create, bool observeIdentity = false)
     {
         NativeGpuApi.Require();
+        if (OperatingSystem.IsMacOS())
+            CppMetalDeviceRequest.WarnUnlessSystemDefault(MetalDeviceSelection.FromEnvironment(), CppMetalProvider.DeviceLog);
         var request = BuildRequest(in host);
         using var observation = CppMetalIdentity.Observe(ref request.startup.legacy, observeIdentity);
         ulong token;

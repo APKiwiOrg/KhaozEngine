@@ -22259,7 +22259,8 @@ ordinary run never enumerates at all. Metal has exactly one classification flag 
 flag, so `discrete` means "not low-power" and `integrated` and `low-power` are the same predicate under two
 names. A request nothing matches WARNS with the full enumeration and falls back rather than failing, and the
 session log says SELECTION or SUBSTITUTED so a measurement taken under a pin is not mistaken for one taken on
-the default.
+the default. The opt-in C++ candidate opens only the system default device. It accepts a request that lands on
+that device, and warns and uses the default for any other.
 
 `KE_METAL_VALIDATION` takes `0`, `1` or `shaders`, and it REPORTS rather than arms. Metal reads
 `MTL_DEBUG_LAYER` and `MTL_SHADER_VALIDATION` from the environment before the first device exists and offers no

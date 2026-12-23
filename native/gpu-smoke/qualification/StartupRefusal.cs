@@ -36,7 +36,7 @@ public abstract record StartupRefusal(string Family)
         MetalBackendCreationUnsupportedException e => new MetalStartupRefusal(nameof(MetalBackendCreationUnsupportedException), e.Reason)
         {
             WindowKind = e.WindowKind, Backend = e.Backend, MissingRequirement = e.MissingRequirement,
-            AdapterSelection = e.AdapterSelection, Operation = e.Operation,
+            Operation = e.Operation,
         },
         MetalBackendCreationStateException e => new MetalStartupRefusal(nameof(MetalBackendCreationStateException), e.Reason)
         {
@@ -95,7 +95,6 @@ public sealed record MetalStartupRefusal(string Family, MetalBackendCreationRefu
     public GpuWindowKind? RequiredWindowKind { get; init; }
     public GpuBackendKind? Backend { get; init; }
     public string? MissingRequirement { get; init; }
-    public string? AdapterSelection { get; init; }
     public string? Operation { get; init; }
     public string? NativeOperation { get; init; }
     public string? NativeClass { get; init; }

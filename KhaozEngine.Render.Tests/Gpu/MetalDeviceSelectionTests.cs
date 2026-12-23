@@ -1,5 +1,6 @@
 using System;
 using KhaozEngine.Gpu.Metal.Internal;
+using KhaozEngine.Gpu.Metal.Internal.Cpp;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
@@ -225,6 +226,22 @@ namespace KhaozEngine.Tests.Gpu
 
             Assert.Contains(MetalDeviceSelection.EnvVarName, line, StringComparison.Ordinal);
             Assert.Contains("Apple M2 Max", line, StringComparison.Ordinal);
+        }
+
+        /// <summary>The C++ backend opens only the system default, so a request that lands on another GPU warns too.</summary>
+        [Theory]
+        [InlineData("1", false)]
+        [InlineData("Apple", false)]
+        [InlineData("0", true)]
+        [InlineData("Radeon", true)]
+        [InlineData("99", true)]
+        public void TheCppBackendWarnsUnlessTheRequestLandsOnTheSystemDefault(string value, bool warns)
+        {
+            MetalDeviceCandidate[] devices =
+                [Eligible("Radeon Pro", registryId: 5), Eligible("Apple M2 Max", registryId: 7)];
+
+            Assert.Equal(warns, CppMetalDeviceRequest.SubstitutionWarning(
+                MetalDeviceSelection.Parse(value), devices, systemDefault: 7) is not null);
         }
 
         /// <summary>

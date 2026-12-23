@@ -13,13 +13,13 @@ namespace KhaozEngine.Gpu.Metal.Internal.Cpp;
 internal sealed unsafe class CppMetalProvider(bool observeIdentity = false)
     : IGpuBackendProvider, IGpuHeadlessDiagnosticProvider, IGpuWindowHostPreparation
 {
-    static readonly ILogger DeviceLog = Log.Get("MetalCandidateDevice");
+    internal static readonly ILogger DeviceLog = Log.Get("MetalCandidateDevice");
 
     public bool IsSupported()
     {
         try
         {
-            using var device = OpenHeadless(observe: false).Device;
+            using var device = OpenHeadless(probing: true).Device;
             return true;
         }
         catch (Exception)
@@ -53,24 +53,18 @@ internal sealed unsafe class CppMetalProvider(bool observeIdentity = false)
         return Open(frozen.Device, frozen.FramesInFlight, MetalDeviceObservation.IsActive, frozen);
     }
 
-    public GpuProviderDevice CreateHeadless() => OpenHeadless(observe: true, captureIdentity: observeIdentity);
+    public GpuProviderDevice CreateHeadless() => OpenHeadless(probing: false, captureIdentity: observeIdentity);
 
-    static GpuProviderDevice OpenHeadless(bool observe, bool captureIdentity = false)
+    static GpuProviderDevice OpenHeadless(bool probing, bool captureIdentity = false)
         => Open(MetalDeviceSelection.FromEnvironment(), MetalFramesInFlight.FromEnvironment(out _),
-            observe && MetalDeviceObservation.IsActive, captureIdentity: captureIdentity);
+            !probing && MetalDeviceObservation.IsActive, captureIdentity: captureIdentity, probing: probing);
 
     static GpuProviderDevice Open(MetalDeviceRequest selection, int framesInFlight, bool observe,
-        MetalHeadlessDiagnosticSettings? frozen = null, bool captureIdentity = false)
+        MetalHeadlessDiagnosticSettings? frozen = null, bool captureIdentity = false, bool probing = false)
     {
         if (!OperatingSystem.IsMacOS()) throw MetalBackendProvider.PlatformRefusalForTests("headless");
-        if (selection.Kind != MetalDeviceRequestKind.Default)
-            throw new MetalBackendCreationUnsupportedException(MetalBackendCreationRefusal.CandidateDefaultAdapterOnly,
-                "The Metal candidate selects the system default device.")
-            {
-                Backend = GpuBackendKind.MetalNative,
-                AdapterSelection = selection.RawValue,
-            };
         NativeGpuApi.Require();
+        if (!probing) CppMetalDeviceRequest.WarnUnlessSystemDefault(in selection, DeviceLog);
 
         var request = new khaoz_gpu_device_diagnostic_desc
         {

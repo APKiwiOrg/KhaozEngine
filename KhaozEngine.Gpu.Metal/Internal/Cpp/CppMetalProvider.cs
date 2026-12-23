@@ -1,12 +1,9 @@
 using System;
-using System.Runtime.InteropServices;
-using System.Runtime.Versioning;
 using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Native.Interop.KhaozNative;
 using static KhaozEngine.Native.Interop.khaoz_gpu_diagnostic_feature;
-using static KhaozEngine.Native.Interop.khaoz_gpu_reason;
 
 namespace KhaozEngine.Gpu.Metal.Internal.Cpp;
 
@@ -63,7 +60,7 @@ internal sealed unsafe class CppMetalProvider(bool observeIdentity = false)
         MetalHeadlessDiagnosticSettings? frozen = null, bool captureIdentity = false, bool probing = false)
     {
         if (!OperatingSystem.IsMacOS()) throw MetalBackendProvider.PlatformRefusalForTests("headless");
-        NativeGpuApi.Require();
+        CppMetalCreationRefusal.RequireNativeLibrary(nameof(CreateHeadless));
         if (!probing) CppMetalDeviceRequest.WarnUnlessSystemDefault(in selection, DeviceLog);
 
         var request = new khaoz_gpu_device_diagnostic_desc
@@ -83,7 +80,8 @@ internal sealed unsafe class CppMetalProvider(bool observeIdentity = false)
         khaoz_gpu_refusal refusal;
         int status = CppMetalIdentity.Open(in request, &handle, &refusal, observe || captureIdentity || frozen is not null,
             out var identity);
-        if (status != 0) throw CreationRefusal(in refusal);
+        if (status != 0)
+            throw CppMetalCreationRefusal.Project(status, in refusal, NativeGpuApi.Message(nameof(CreateHeadless)), nameof(CreateHeadless));
 
         try
         {
@@ -108,25 +106,5 @@ internal sealed unsafe class CppMetalProvider(bool observeIdentity = false)
         if (settings.Diagnostics.CompilerMetadata) features |= KHAOZ_GPU_DIAGNOSTIC_COMPILER_METADATA;
         if (settings.Diagnostics.RuntimeInvocations) features |= KHAOZ_GPU_DIAGNOSTIC_RUNTIME_INVOCATIONS;
         return (uint)features;
-    }
-
-    [SupportedOSPlatform("macos")]
-    static Exception CreationRefusal(in khaoz_gpu_refusal refusal)
-    {
-        string message = NativeGpuApi.Message(nameof(CreateHeadless));
-        return (khaoz_gpu_reason)refusal.reason switch
-        {
-            KHAOZ_GPU_REASON_BACKEND_UNAVAILABLE => new MetalBackendCreationUnsupportedException(
-                MetalBackendCreationRefusal.CandidateUnavailable, message) { Backend = GpuBackendKind.MetalNative },
-            KHAOZ_GPU_REASON_NO_DEVICES => new MetalBackendCreationStateException(
-                MetalBackendCreationRefusal.EligibleDeviceMissing, message) { Detail = message },
-            KHAOZ_GPU_REASON_DRIVER => new MetalBackendCreationStateException(
-                MetalBackendCreationRefusal.CommandQueueUnavailable, message)
-                {
-                    DeviceName = MetalSupportProbe.ReadFacts().DeviceName,
-                    Detail = Marshal.PtrToStringUTF8((nint)refusal.driver_call),
-                },
-            _ => new InvalidOperationException(message),
-        };
     }
 }

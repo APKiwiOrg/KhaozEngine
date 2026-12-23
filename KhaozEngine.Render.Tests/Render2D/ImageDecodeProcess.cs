@@ -28,6 +28,7 @@ internal static class ImageDecodeProcess
         {
             case "window-platform": return KhaozEngine.Tests.Windowing.PlatformReplayProcess.MainScenario(args[1]);
             case "metal-window-frame": return KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.MainScenario(args[1]);
+            case "metal-missing-library": return KhaozEngine.Tests.Gpu.MetalCreationRefusalTests.VerifyMissingLibrary();
             case "gpu-qualification": return KhaozEngine.Tests.Gpu.QualificationStartupTests.RunScenario(args[1]);
 
             case "stale-abi": VerifyStaleAbi(provider); break;

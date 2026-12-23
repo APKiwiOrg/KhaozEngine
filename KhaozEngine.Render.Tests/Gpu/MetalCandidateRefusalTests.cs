@@ -348,6 +348,10 @@ public sealed class MetalCandidateRefusalTests
         Assert.Equal(configuration.AdapterKey, replayConfiguration.AdapterKey);
         Assert.Equal(configuration.ValidationEnabled, replayConfiguration.ValidationEnabled);
         Assert.False(replayConfiguration.CompilerMetadataEnabled);
+        var pinned = Assert.Throws<MetalBackendCreationStateException>(() =>
+            provider.CreateHeadless(settings.WithAdapter("registry:absent")));
+        Assert.Equal(MetalBackendCreationRefusal.PinnedAdapterUnavailable, pinned.Reason);
+        Assert.Equal("registry:absent", pinned.AdapterKey);
 
         var program = ComputePreciseMathGpuTests.Program(precise: true);
         using var layout = device.Factory.CreateResourceLayout(ComputePreciseMathGpuTests.Layout);

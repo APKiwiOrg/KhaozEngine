@@ -1,4 +1,6 @@
 using System;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.D3D11.Internal;
 using KhaozEngine.Gpu.Internal;
@@ -176,6 +178,100 @@ public sealed class MetalCreationRefusalTests
             Assert.Equal(unavailable ? "CAMetalLayer" : null, layer.NativeClass);
             Assert.Equal(unavailable ? "setLayer:" : null, layer.NativeOperation);
         }
+    }
+
+    [Theory]
+    [InlineData((uint)KHAOZ_GPU_REASON_DRIVER, MetalBackendCreationRefusal.CommandQueueUnavailable)]
+    [InlineData((uint)KHAOZ_GPU_REASON_NO_DEVICES, MetalBackendCreationRefusal.EligibleDeviceMissing)]
+    public unsafe void CandidateWindowedMachineFailuresAreTyped(uint nativeReason, MetalBackendCreationRefusal expected)
+    {
+        var native = new khaoz_gpu_refusal { reason = nativeReason };
+        fixed (byte* operation = "newCommandQueue\0"u8)
+        {
+            bool queue = expected == MetalBackendCreationRefusal.CommandQueueUnavailable;
+            if (queue) native.driver_call = (sbyte*)operation;
+            var failure = Assert.IsType<MetalBackendCreationStateException>(
+                CppMetalWindowedDevice.ProjectRefusal(in native, "Metal creation failed."));
+            Assert.Equal(expected, failure.Reason);
+            Assert.Equal(GpuWindowKind.Cocoa, failure.WindowKind);
+            Assert.Equal(nameof(IGpuBackendProvider.CreateForWindow), failure.Operation);
+            Assert.Equal(queue ? "newCommandQueue" : "Metal creation failed.", failure.Detail);
+            Assert.Equal(queue && OperatingSystem.IsMacOS(), failure.DeviceName is not null);
+        }
+    }
+
+    [Fact]
+    public void CandidateNamesAPlatformWindowThatIsNotCocoa()
+    {
+        var native = new khaoz_gpu_refusal
+        {
+            reason = (uint)KHAOZ_GPU_REASON_WINDOW_KIND,
+            actual_kind = (uint)khaoz_gpu_window_kind.KHAOZ_GPU_WINDOW_WIN32,
+        };
+        var failure = Assert.IsType<MetalBackendCreationArgumentException>(
+            CppMetalWindowedDevice.ProjectRefusal(in native, "The host is not a Cocoa window."));
+        Assert.Equal(MetalBackendCreationRefusal.WindowKindUnsupported, failure.Reason);
+        Assert.Equal(GpuWindowKind.Win32, failure.ActualWindowKind);
+        Assert.Equal(GpuWindowKind.Cocoa, failure.RequiredWindowKind);
+    }
+
+    [Fact]
+    public void ACandidateDeviceLostDuringCreationKeepsItsQueueReason()
+    {
+        var native = new khaoz_gpu_refusal { reason = (uint)KHAOZ_GPU_REASON_DEVICE_LOST, driver_result = 4 };
+        var failure = Assert.IsType<MetalQueueException>(
+            CppMetalWindowedDevice.ProjectRefusal(in native, "A Metal command buffer failed."));
+        Assert.Equal(MetalQueueRefusal.DeviceLost, failure.Reason);
+        Assert.Equal(4, failure.DriverErrorCode);
+    }
+
+    [Theory]
+    [InlineData("UnsupportedRid", null)]
+    [InlineData("AbiMismatch", NativeTestAbi.Stale)]
+    [InlineData("MissingExport", NativeTestAbi.Current)]
+    public void CandidateLibraryRefusalCarriesTheRidAndBothAbis(string status, uint? actual)
+    {
+        var cause = new NativeLibraryUnavailableException(
+            new(Enum.Parse<NativeProbeStatus>(status), "osx-x64", NativeTestAbi.Current, actual));
+        VerifyLibraryRefusal(CppMetalCreationRefusal.NativeLibrary(cause, "CreateForWindow", GpuWindowKind.Cocoa),
+            "osx-x64", actual, GpuWindowKind.Cocoa);
+    }
+
+    [Fact]
+    public async Task EveryCandidateCreationPathTypesAMissingLibrary()
+    {
+        if (OperatingSystem.IsMacOS())
+        {
+            await NativeTestProcess.RunWithoutLibrary(typeof(MetalCreationRefusalTests).Assembly, "metal-missing-library");
+            return;
+        }
+
+        var platform = Assert.Throws<MetalBackendCreationPlatformException>(() => new CppMetalProvider().CreateHeadless());
+        Assert.Equal(MetalBackendCreationRefusal.OperatingSystemUnsupported, platform.Reason);
+    }
+
+    internal static int VerifyMissingLibrary()
+    {
+        var provider = new CppMetalProvider();
+        var settings = provider.ResolveHeadlessSettings(new(false, false));
+        var window = new GpuWindowedDeviceRequest(new(GpuWindowKind.Cocoa, 7), 320, 240, false);
+        string rid = RuntimeInformation.RuntimeIdentifier;
+        VerifyLibraryRefusal(Record.Exception(() => provider.CreateHeadless()), rid, null, null);
+        VerifyLibraryRefusal(Record.Exception(() => provider.CreateHeadless(settings)), rid, null, null);
+        VerifyLibraryRefusal(Record.Exception(() => provider.CreateForWindow(window)), rid, null, GpuWindowKind.Cocoa);
+        return 0;
+    }
+
+    static void VerifyLibraryRefusal(Exception? error, string rid, uint? actualAbi, GpuWindowKind? window)
+    {
+        var refusal = Assert.IsType<MetalBackendCreationUnsupportedException>(error);
+        Assert.Equal(MetalBackendCreationRefusal.NativeLibraryUnavailable, refusal.Reason);
+        Assert.Equal(GpuBackendKind.MetalNative, refusal.Backend);
+        Assert.Equal(rid, refusal.RuntimeIdentifier);
+        Assert.Equal(NativeTestAbi.Current, refusal.ExpectedAbi);
+        Assert.Equal(actualAbi, refusal.ActualAbi);
+        Assert.Equal(window, refusal.WindowKind);
+        Assert.IsType<NativeLibraryUnavailableException>(refusal.InnerException);
     }
 
     [Theory]

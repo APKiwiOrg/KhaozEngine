@@ -35,4 +35,8 @@ public enum MetalBackendCreationRefusal
     PlatformWindowLeaseUnavailable,
     /// <summary>The Cocoa presentation target already belongs to a live GPU device.</summary>
     PresentationTargetInUse,
+    /// <summary>Refuses creation when the shared native runtime cannot load with the required ABI.</summary>
+    NativeLibraryUnavailable,
+    /// <summary>Refuses frozen diagnostic settings that name another Metal device.</summary>
+    PinnedAdapterUnavailable,
 }

@@ -36,12 +36,13 @@ public abstract record StartupRefusal(string Family)
         MetalBackendCreationUnsupportedException e => new MetalStartupRefusal(nameof(MetalBackendCreationUnsupportedException), e.Reason)
         {
             WindowKind = e.WindowKind, Backend = e.Backend, MissingRequirement = e.MissingRequirement,
-            Operation = e.Operation,
+            Operation = e.Operation, RuntimeIdentifier = e.RuntimeIdentifier, ExpectedAbi = e.ExpectedAbi,
+            ActualAbi = e.ActualAbi, Cause = NativeCause(e),
         },
         MetalBackendCreationStateException e => new MetalStartupRefusal(nameof(MetalBackendCreationStateException), e.Reason)
         {
             WindowKind = e.WindowKind, Operation = e.Operation, NativeOperation = e.NativeOperation,
-            NativeClass = e.NativeClass, DeviceName = e.DeviceName,
+            NativeClass = e.NativeClass, DeviceName = e.DeviceName, AdapterKey = e.AdapterKey,
             DriverCall = e.Reason == MetalBackendCreationRefusal.CommandQueueUnavailable ? e.Detail : null,
         },
         MetalBackendCreationArgumentException e => new MetalStartupRefusal(nameof(MetalBackendCreationArgumentException), e.Reason)
@@ -104,6 +105,11 @@ public sealed record MetalStartupRefusal(string Family, MetalBackendCreationRefu
     public string? RequiredOperatingSystem { get; init; }
     public string? ResourceKind { get; init; }
     public string? CreationPath { get; init; }
+    public string? AdapterKey { get; init; }
+    public string? RuntimeIdentifier { get; init; }
+    public uint? ExpectedAbi { get; init; }
+    public uint? ActualAbi { get; init; }
+    public NativeStartupRefusal? Cause { get; init; }
 }
 
 public enum NativeStartupReason { UnsupportedRid, LoadFailed, MissingExport, AbiMismatch }

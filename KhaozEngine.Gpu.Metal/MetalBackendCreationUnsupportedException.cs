@@ -11,6 +11,10 @@ public sealed class MetalBackendCreationUnsupportedException : NotSupportedExcep
         Reason = reason;
     }
 
+    /// <summary>Creates a refusal while retaining the native loader failure.</summary>
+    public MetalBackendCreationUnsupportedException(MetalBackendCreationRefusal reason, string message, Exception inner)
+        : base(message, inner) => Reason = reason;
+
     /// <summary>The rule that refused the operation.</summary>
     public MetalBackendCreationRefusal Reason { get; }
 
@@ -25,4 +29,13 @@ public sealed class MetalBackendCreationUnsupportedException : NotSupportedExcep
 
     /// <summary>The refused creation operation.</summary>
     public string? Operation { get; init; }
+
+    /// <summary>The process RID for a shared native runtime refusal.</summary>
+    public string? RuntimeIdentifier { get; init; }
+
+    /// <summary>The ABI required by the native bindings.</summary>
+    public uint? ExpectedAbi { get; init; }
+
+    /// <summary>The ABI reported by the loaded library, when available.</summary>
+    public uint? ActualAbi { get; init; }
 }

@@ -31585,7 +31585,9 @@ See the [D3D11 refusal table](../KhaozEngine.Gpu.D3D11/README.md#refusals) for t
 ### Native Metal creation and binding refusals
 
 `MetalBackendCreationRefusal` identifies platform, machine, Cocoa handle, native-layer and presentation
-custody failures.
+custody failures. When the C++ candidate cannot load a matching native library, headless and windowed creation
+throw `MetalBackendCreationUnsupportedException` with `NativeLibraryUnavailable`, `RuntimeIdentifier`,
+`ExpectedAbi`, and `ActualAbi` when the asset reports an ABI.
 The explicitly selected C++ candidate opens borrowed Cocoa windows through
 `GpuDeviceContext.CreateForWindow`. A busy or inconclusive close keeps the device and borrowed
 Cocoa host alive for another AppKit main-thread disposal. `AppWindow` hides the window and retains

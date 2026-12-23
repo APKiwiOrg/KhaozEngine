@@ -118,6 +118,16 @@ KHAOZ_API int KHAOZ_CALL ke_platform_fixture_add_scaled_display(float scale) {
     return 1;
 }
 
+KHAOZ_API int KHAOZ_CALL ke_platform_fixture_remove_display(int index) {
+    int count = 0;
+    SDL_DisplayID* displays = SDL_GetDisplays(&count);
+    const bool found = displays != NULL && index >= 0 && index < count;
+    if (found)
+        SDL_DelVideoDisplay(displays[index], true);
+    SDL_free(displays);
+    return found ? 1 : 0;
+}
+
 static const char pending_entry[] = "khaoz.fixture.pending_entry";
 static const char pending_exit[] = "khaoz.fixture.pending_exit";
 static const char enter_at_resize[] = "khaoz.fixture.enter_at_resize";

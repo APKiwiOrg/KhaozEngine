@@ -1,5 +1,4 @@
 using KhaozEngine.Native.Interop;
-using Silk.NET.Maths;
 using static KhaozEngine.Native.Interop.KhaozNative;
 using static KhaozEngine.Native.Interop.khaoz_platform_reason;
 using static KhaozEngine.Native.Interop.khaoz_platform_window_flag;
@@ -12,18 +11,15 @@ public sealed partial class AppWindow
     WindowMode _nativeDesiredMode;
     bool? _nativeOutstandingFullscreen;
     ulong _nativeFullscreenInterval;
-    bool _nativeRestoreSizeOnExit;
-    bool _nativeRestorePositionOnExit;
 
     unsafe void ApplyNativeMode(WindowMode mode)
     {
         RequireNativeOwner();
-        if (_nativeWaiting is { } waiting) _nativeWaiting = waiting with { Mode = null };
         _nativeMetrics = ReadNativeMetrics();
         _nativeDesiredMode = mode;
-        if (NativeWindowMinimized)
+        if (NativeRequestWaits)
         {
-            _nativeWaiting = _nativeWaiting.GetValueOrDefault() with { Mode = mode };
+            _owed.Mode = mode;
             return;
         }
         ObserveNativeFullscreen();
@@ -127,13 +123,9 @@ public sealed partial class AppWindow
         if (HasNativeFlag(_nativeMetrics, KHAOZ_PLATFORM_WINDOW_VISIBLE) &&
             fullscreen != (_windowMode == WindowMode.ExclusiveFullscreen))
             AcceptNativeFullscreenEdge(fullscreen);
-        ApplyNativeWaiting();
         if (_windowMode != WindowMode.Windowed) return;
         var bounds = _nativeMetrics.bounds;
-        if (bounds.width == _windowedSize.X && bounds.height == _windowedSize.Y)
-            _nativeRestoreSizeOnExit = false;
-        if (_windowedPos is { } position && bounds.x == position.X && bounds.y == position.Y)
-            _nativeRestorePositionOnExit = false;
+        _owed.SettleExit(new(bounds.width, bounds.height), new(bounds.x, bounds.y));
     }
 
     void AcceptNativeFullscreenEdge(bool fullscreen)
@@ -170,10 +162,8 @@ public sealed partial class AppWindow
         ulong interval = _nativeFullscreenInterval;
         SetNativeWindowBorder(true);
         if (interval != _nativeFullscreenInterval) return;
-        Vector2D<int>? size = _nativeRestoreSizeOnExit ? _windowedSize : null;
-        var position = _nativeRestorePositionOnExit ? _windowedPos : null;
-        _nativeFollowsSize = size is null;
-        _nativeFollowsPosition = position is null;
+        var (size, position) = (_owed.SizeForExit, _owed.PositionForExit);
+        _owed.FollowWindow();
         if (size.HasValue || (position.HasValue && NativeWindowCanMove)) RestoreMaximizedNativeWindow();
         if (size is { } kept && interval == _nativeFullscreenInterval) SetWindowSize(kept.X, kept.Y);
         if (position is { } place && interval == _nativeFullscreenInterval) SetWindowPosition(place.X, place.Y);

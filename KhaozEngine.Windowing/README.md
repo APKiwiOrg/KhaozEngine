@@ -533,9 +533,11 @@ maximized.
 
 A mode, monitor, size or position asked of a minimized window waits until the window returns. The Silk host brings
 the window back at once when its mode changes. SDL's restore would take the focus on Windows and X11, even for a
-settings load, and Wayland has no such restore. `WindowMode` reports the requested mode meanwhile, and a later
-request replaces the one it changes. If exclusive fullscreen is then refused, `WindowMode` returns to the mode the
-window kept and nothing is thrown.
+settings load, and Wayland has no such restore. `WindowMode` reports the requested mode meanwhile. A later request
+replaces the one it changes, so a `MoveTo` after `MoveToMonitor` sets the windowed position and a waiting fullscreen
+mode still covers that monitor. A monitor that is gone when the window returns is dropped, and the rest of the request
+holds. If exclusive fullscreen is then refused, `WindowMode` returns to the mode the window kept and nothing is
+thrown.
 
 SDL synchronizes visible fullscreen requests and settles a hidden request in `Show()`. When the compositor
 or window manager stops responding, the engine waits as SDL does. If SDL declines entry, the previous

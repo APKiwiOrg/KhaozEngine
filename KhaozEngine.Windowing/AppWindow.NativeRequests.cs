@@ -4,39 +4,24 @@ using static KhaozEngine.Native.Interop.khaoz_platform_window_flag;
 
 namespace KhaozEngine.Windowing;
 
-/// <summary>What a minimized window was asked for and takes when it returns.</summary>
-internal readonly record struct NativeWaitingRequest(WindowMode? Mode, MonitorInfo? Monitor, bool Size, bool Position);
-
 public sealed partial class AppWindow
 {
-    NativeWaitingRequest? _nativeWaiting;
-
-    // Set when a window left fullscreen by itself. It can be maximized then, and only a restore shows its own bounds.
-    bool _nativeFollowsSize;
-    bool _nativeFollowsPosition;
+    readonly OwedPlacement _owed = new();
 
     bool NativeWindowMinimized => HasNativeFlag(_nativeMetrics, KHAOZ_PLATFORM_WINDOW_MINIMIZED);
     bool NativeWindowCanMove => _nativeWindowKind != GpuWindowKind.Wayland;
+    // A request made between the return and the next poll joins what waits, so the later one still wins.
+    bool NativeRequestWaits => NativeWindowMinimized || _owed.Waits;
 
     void RequestNativeBounds(Vector2D<int>? size, Vector2D<int>? position)
     {
         RefreshNativeFullscreen();
-        if (size is { } newSize) (_windowedSize, _nativeFollowsSize) = (newSize, false);
-        if (position is { } newPosition) (_windowedPos, _nativeFollowsPosition) = (newPosition, false);
-        if (_windowMode == WindowMode.ExclusiveFullscreen || WindowMode == WindowMode.ExclusiveFullscreen)
-            KeepNativeBoundsForExit(size, position);
-        if (WindowMode != WindowMode.Windowed) return;
-        if (NativeWindowMinimized)
-        {
-            var waiting = _nativeWaiting.GetValueOrDefault();
-            _nativeWaiting = waiting with
-            {
-                Monitor = position.HasValue ? null : waiting.Monitor,
-                Size = waiting.Size || size.HasValue,
-                Position = waiting.Position || position.HasValue,
-            };
-            return;
-        }
+        bool windowed = WindowMode == WindowMode.Windowed;
+        bool waits = windowed && NativeRequestWaits;
+        bool leavesFullscreen = _windowMode == WindowMode.ExclusiveFullscreen || WindowMode == WindowMode.ExclusiveFullscreen;
+        _owed.Ask(size, position, leavesFullscreen ? OwedSource.FullscreenExit : waits ? OwedSource.Return : OwedSource.None,
+            keepsMonitor: !windowed);
+        if (!windowed || waits) return;
 
         // Bounds the window already has ask for nothing, so they leave a maximized window as it is.
         var bounds = _nativeMetrics.bounds;
@@ -53,13 +38,8 @@ public sealed partial class AppWindow
             SetWindowPosition(wantedPosition.X, wantedPosition.Y, rememberIfInterrupted: true);
             position = null;
         }
-        if (_windowMode == WindowMode.ExclusiveFullscreen) KeepNativeBoundsForExit(size, position);
-    }
-
-    void KeepNativeBoundsForExit(Vector2D<int>? size, Vector2D<int>? position)
-    {
-        _nativeRestoreSizeOnExit |= size.HasValue;
-        _nativeRestorePositionOnExit |= position.HasValue;
+        if (_windowMode == WindowMode.ExclusiveFullscreen)
+            _owed.Ask(size, position, OwedSource.FullscreenExit, keepsMonitor: false);
     }
 
     void ApplyNativeDisplayBounds(in DisplaySettings settings)
@@ -75,23 +55,26 @@ public sealed partial class AppWindow
         RequestNativeBounds(size, position);
     }
 
-    void MoveNativeToMonitor(MonitorInfo monitor)
+    void MoveNativeToMonitor(int index)
     {
+        var monitors = ReadNativeMonitors();
+        if (index < 0 || index >= monitors.Count) return;
         RefreshNativeFullscreen();
-        if (NativeWindowMinimized)
-        {
-            _nativeWaiting = _nativeWaiting.GetValueOrDefault() with { Monitor = monitor, Position = false };
-            return;
-        }
+        if (NativeRequestWaits) _owed.AskMonitor(monitors[index].Display);
+        else PlaceNativeOnMonitor(monitors[index].Monitor, centres: true);
+    }
+
+    void PlaceNativeOnMonitor(MonitorInfo monitor, bool centres)
+    {
         if (_windowMode == WindowMode.Windowed && NativeWindowCanMove) RestoreMaximizedNativeWindow();
         var (x, y) = WindowPlacement.CenterOn(monitor, WindowWidth, WindowHeight);
-        if (_windowMode != WindowMode.BorderlessFullscreen)
+        if (_windowMode == WindowMode.BorderlessFullscreen)
         {
-            RequestNativeBounds(null, new(x, y));
-            return;
+            RealizeNativeMode(WindowMode.BorderlessFullscreen, (monitor.X, monitor.Y, monitor.Width, monitor.Height));
+            if (centres) _owed.Ask(null, new(x, y), OwedSource.None, keepsMonitor: false);
         }
-        RealizeNativeMode(WindowMode.BorderlessFullscreen, (monitor.X, monitor.Y, monitor.Width, monitor.Height));
-        (_windowedPos, _nativeFollowsPosition) = (new(x, y), false);
+        else if (centres) RequestNativeBounds(null, new(x, y));
+        else if (_windowMode == WindowMode.Windowed) SetWindowPosition(x, y);
     }
 
     void RealizeNativeMode(WindowMode mode, (int X, int Y, int W, int H) monitor)
@@ -100,26 +83,30 @@ public sealed partial class AppWindow
         RestoreMaximizedNativeWindow();
         if (interval != _nativeFullscreenInterval) return;
         var bounds = _nativeMetrics.bounds;
-        if (_nativeFollowsSize && bounds.width > 0 && bounds.height > 0) _windowedSize = new(bounds.width, bounds.height);
-        if (_nativeFollowsPosition) _windowedPos = new(bounds.x, bounds.y);
-        _nativeFollowsSize = _nativeFollowsPosition = false;
+        _owed.ReadWindow(new(bounds.width, bounds.height), new(bounds.x, bounds.y));
         RealizeNativePlan(ComputeWindowModePlan(mode, monitor));
     }
 
-    void ApplyNativeWaiting()
+    void SettleNativeWindow()
     {
-        if (_nativeWaiting is not { } waiting) return;
-        _nativeWaiting = null;
+        ObserveNativeFullscreen();
+        // Only the poll applies what waits. A refresh can run inside a fullscreen edge that has not settled yet.
+        if (_owed.Waits && !_nativeClosed && !NativeWindowMinimized) ApplyNativeWaiting(_owed.TakeWaiting());
+    }
+
+    void ApplyNativeWaiting(WaitingRequest waiting)
+    {
+        var mode = waiting.Mode;
+        MonitorInfo? monitor = waiting.Monitor is { } owed ? FindNativeMonitor(owed.Display) : null;
+        bool centres = waiting.Monitor is { Centres: true };
         // The bounds and the monitor pick the display that exclusive fullscreen takes. The other modes set them again.
-        if (waiting.Mode is null or WindowMode.ExclusiveFullscreen)
-        {
-            RequestNativeBounds(waiting.Size ? _windowedSize : null, waiting.Position ? _windowedPos : null);
-            if (waiting.Monitor is { } display) MoveNativeToMonitor(display);
-        }
-        if (waiting.Mode is not { } mode) return;
+        if (mode is null or WindowMode.ExclusiveFullscreen) RequestNativeBounds(waiting.Size, waiting.Position);
+        if (mode == WindowMode.ExclusiveFullscreen && monitor is { } first) PlaceNativeOnMonitor(first, centres);
         // Whoever asked has gone on, and WindowMode reports the mode the window kept.
-        try { ApplyNativeMode(mode); }
+        try { if (mode is { } wanted) ApplyNativeMode(wanted); }
         catch (NativeWindowException) when (mode == WindowMode.ExclusiveFullscreen) { return; }
-        if (mode != WindowMode.ExclusiveFullscreen && waiting.Monitor is { } monitor) MoveNativeToMonitor(monitor);
+        if (mode != WindowMode.ExclusiveFullscreen && monitor is { } last &&
+            (centres || _windowMode == WindowMode.BorderlessFullscreen))
+            PlaceNativeOnMonitor(last, centres);
     }
 }

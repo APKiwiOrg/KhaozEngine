@@ -77,9 +77,9 @@ public sealed partial class AppWindow
             var display = ReadNativeDisplay(0);
             var screen = new ScreenMetrics(display.usable_bounds.width, display.usable_bounds.height,
                 display.coordinates_per_point);
-            var (width, height) = FitScaledSize(screen, _windowedSize.X, _windowedSize.Y,
+            var (width, height) = FitScaledSize(screen, _owed.Size.X, _owed.Size.Y,
                 sizing.Fraction, sizing.MaxScale);
-            if (width != _windowedSize.X || height != _windowedSize.Y) Resize(width, height);
+            if (width != _owed.Size.X || height != _owed.Size.Y) Resize(width, height);
         }
     }
 
@@ -158,7 +158,7 @@ public sealed partial class AppWindow
         finally
         {
             RefreshNativeFullscreen();
-            if (rememberIfInterrupted) _nativeRestoreSizeOnExit = _windowMode == WindowMode.ExclusiveFullscreen;
+            if (rememberIfInterrupted) _owed.SizeFrom = SourceAfterRequest();
         }
     }
 
@@ -179,9 +179,12 @@ public sealed partial class AppWindow
         finally
         {
             RefreshNativeFullscreen();
-            if (rememberIfInterrupted) _nativeRestorePositionOnExit = _windowMode == WindowMode.ExclusiveFullscreen;
+            if (rememberIfInterrupted) _owed.PositionFrom = SourceAfterRequest();
         }
     }
+
+    OwedSource SourceAfterRequest() =>
+        _windowMode == WindowMode.ExclusiveFullscreen ? OwedSource.FullscreenExit : OwedSource.None;
 
     void RealizeNativePlan(WindowModePlan plan)
     {
@@ -237,7 +240,16 @@ public sealed partial class AppWindow
         return display;
     }
 
-    unsafe IReadOnlyList<MonitorInfo> EnumerateNativeMonitors()
+    IReadOnlyList<MonitorInfo> EnumerateNativeMonitors() => ReadNativeMonitors().ConvertAll(entry => entry.Monitor);
+
+    MonitorInfo? FindNativeMonitor(uint display)
+    {
+        foreach (var (id, monitor) in ReadNativeMonitors())
+            if (id == display) return monitor;
+        return null;
+    }
+
+    unsafe List<(uint Display, MonitorInfo Monitor)> ReadNativeMonitors()
     {
         khaoz_platform_result result;
         uint count;
@@ -249,7 +261,7 @@ public sealed partial class AppWindow
                 status = khaoz_platform_window_displays(NativeWindow, data, (uint)ids.Length, &count, &result);
             if (status != (int)KHAOZ_OK) continue;
 
-            var monitors = new List<MonitorInfo>(checked((int)count));
+            var monitors = new List<(uint, MonitorInfo)>(checked((int)count));
             for (int i = 0; i < count; i++)
             {
                 var id = ids[i];
@@ -257,13 +269,13 @@ public sealed partial class AppWindow
                 if (display.display_id == 0) continue;
                 var name = ReadNativeDisplayName(id, display.name_bytes);
                 var bounds = display.bounds;
-                monitors.Add(new MonitorInfo(monitors.Count, name, bounds.x, bounds.y, bounds.width, bounds.height));
+                monitors.Add((id, new(monitors.Count, name, bounds.x, bounds.y, bounds.width, bounds.height)));
             }
             return monitors;
         }
 
         CheckNative(status, result, "enumerate displays");
-        return Array.Empty<MonitorInfo>();
+        return [];
     }
 
     unsafe string ReadNativeDisplayName(uint id, uint nameBytes)

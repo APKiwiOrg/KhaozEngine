@@ -89,13 +89,8 @@ namespace KhaozEngine.Windowing
         FrameLimiter _paceLimiter = new(0);
         int _paceHz = -1;   // Hz the pace limiter was last built for (-1 forces a rebuild on the first paced frame).
         BackgroundThrottlePolicy _backgroundThrottle = BackgroundThrottlePolicy.Default;
-        // Runtime display state. PresentMode/WindowMode start from the ctor; _windowedSize is the size to restore
-        // when leaving a fullscreen mode; _windowedPos is the windowed position to restore (null = leave it where
-        // the OS put it, until the first MoveTo).
         PresentMode _presentMode;
         WindowMode _windowMode = WindowMode.Windowed;
-        Vector2D<int> _windowedSize;
-        Vector2D<int>? _windowedPos;
 
         /// <summary>
         /// Software frame-rate cap in Hz for <see cref="Run(Action{Frame})"/>, paced by a monotonic-clock <see cref="FrameLimiter"/>
@@ -161,7 +156,7 @@ namespace KhaozEngine.Windowing
         /// <summary>Gets or sets the active display mode, including OS fullscreen transitions under the SDL provider.</summary>
         public WindowMode WindowMode
         {
-            get => _nativeWaiting?.Mode ?? _windowMode;
+            get => _owed.Mode ?? _windowMode;
             set => ApplyWindowMode(value);
         }
 
@@ -186,7 +181,7 @@ namespace KhaozEngine.Windowing
                 RequestNativeBounds(new(width, height), null);
                 return;
             }
-            _windowedSize = new Vector2D<int>(width, height);
+            _owed.Size = new Vector2D<int>(width, height);
             if (_windowMode == WindowMode.Windowed) SetWindowSize(width, height);
         }
 
@@ -205,7 +200,7 @@ namespace KhaozEngine.Windowing
                 RequestNativeBounds(null, new(x, y));
                 return;
             }
-            _windowedPos = new Vector2D<int>(x, y);
+            _owed.Position = new Vector2D<int>(x, y);
             if (_windowMode == WindowMode.Windowed) SetWindowPosition(x, y);
         }
 
@@ -221,21 +216,21 @@ namespace KhaozEngine.Windowing
         /// host first restores a maximized window, except a windowed one on Wayland.</summary>
         public void MoveToMonitor(int index)
         {
+            if (UsesNativeWindow)
+            {
+                MoveNativeToMonitor(index);
+                return;
+            }
             IReadOnlyList<MonitorInfo> monitors = Monitors;
             if (index < 0 || index >= monitors.Count) return;
             MonitorInfo m = monitors[index];
-            if (UsesNativeWindow)
-            {
-                MoveNativeToMonitor(m);
-                return;
-            }
             var (x, y) = WindowPlacement.CenterOn(m, WindowWidth, WindowHeight);
             if (_windowMode == WindowMode.BorderlessFullscreen)
             {
                 // Cover the chosen monitor directly from its bounds (no SilkWindow.Monitor pinning needed).
                 RealizePlan(WindowModePlanner.Compute(WindowMode.BorderlessFullscreen,
-                    m.X, m.Y, m.Width, m.Height, _windowedSize.X, _windowedSize.Y));
-                _windowedPos = new Vector2D<int>(x, y); // remembered for a later return to windowed
+                    m.X, m.Y, m.Width, m.Height, _owed.Size.X, _owed.Size.Y));
+                _owed.Position = new Vector2D<int>(x, y); // remembered for a later return to windowed
             }
             else MoveTo(x, y);
         }
@@ -325,8 +320,8 @@ namespace KhaozEngine.Windowing
 
         WindowModePlan ComputeWindowModePlan(WindowMode mode, (int X, int Y, int W, int H) monitor) =>
             WindowModePlanner.Compute(mode, monitor.X, monitor.Y, monitor.W, monitor.H,
-                _windowedSize.X, _windowedSize.Y,
-                _windowedPos.HasValue, _windowedPos?.X ?? 0, _windowedPos?.Y ?? 0);
+                _owed.Size.X, _owed.Size.Y,
+                _owed.Position.HasValue, _owed.Position?.X ?? 0, _owed.Position?.Y ?? 0);
 
         /// <summary>Write a <see cref="WindowModePlan"/> onto the Silk window: border, then state (enter/leave
         /// fullscreen), then the size / position the plan gates. Shared by <see cref="ApplyWindowMode"/> and

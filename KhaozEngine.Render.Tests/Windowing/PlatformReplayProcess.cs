@@ -165,6 +165,7 @@ internal static class PlatformReplayProcess
     internal static void RestoreCompositorBounds(uint window, int x, int y, int width, int height) =>
         Assert.Equal(1, SetCompositorBounds(new BoundsSample(window, x, y, width, height)));
     internal static void AddScaledDisplay(float scale) => Assert.Equal(1, SetupScaledDisplay(scale));
+    internal static void RemoveDisplay(int index) => Assert.Equal(1, DetachDisplay(index));
     internal static void EnableFullscreenControls() => Assert.Equal(1, SetupFullscreenControls());
     internal static void Fullscreen(uint window, bool fullscreen) =>
         Assert.Equal(1, SetFullscreen(window, fullscreen ? 1 : 0));
@@ -286,6 +287,9 @@ internal static class PlatformReplayProcess
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_add_scaled_display", CallingConvention = CallingConvention.Cdecl)]
     static extern int SetupScaledDisplay(float scale);
+
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_remove_display", CallingConvention = CallingConvention.Cdecl)]
+    static extern int DetachDisplay(int index);
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_fullscreen", CallingConvention = CallingConvention.Cdecl)]
     static extern int SetFullscreen(uint window, int fullscreen);

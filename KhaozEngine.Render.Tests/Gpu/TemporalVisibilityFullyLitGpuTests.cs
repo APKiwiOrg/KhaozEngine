@@ -256,6 +256,8 @@ public sealed class TemporalVisibilityFullyLitGpuTests(ITestOutputHelper output)
         int childOffset = childTexelBytes * (y / 2 * (int)copySource.Width + x / 2);
         output.WriteLine($"fine-producer frame={frame} target=atlas ({x},{y}) byte={first}, copy-source=child{childIndex}");
         Pair("atlas", fine[0], fine[divergent]);
+        AtlasAgain(0, leftFine.Color(leftHistory.WriteIndex), divergent);
+        AtlasAgain(divergent, rightFine.Color(rightHistory.WriteIndex), 0);
         Pair("display colour", samples[0].Colour, samples[divergent].Colour);
         Pair("display state", samples[0].State, samples[divergent].State);
         Pair("depth store", samples[0].Depth, samples[divergent].Depth);
@@ -289,6 +291,10 @@ public sealed class TemporalVisibilityFullyLitGpuTests(ITestOutputHelper output)
             output.WriteLine($"fine-producer frame={frame} plane={plane} fixture0/fixture{divergent}"
                 + $" differs={count}/{a.Length} first={firstByte}");
         }
+
+        void AtlasAgain(int fixture, IGpuTexture texture, int other) => output.WriteLine(
+            $"fine-producer frame={frame} fixture{fixture} atlas against fixture{other}, " + TextureSecondRead.Describe(
+                fine[fixture], Bytes(fixtures[fixture].Device, texture), fine[other], atlasTexelBytes, ..));
 
         void Sample(int fixture, byte[] child)
         {

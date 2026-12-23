@@ -15,9 +15,10 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from ci_product_pr_routes import desktop_packed_window_matrix
 import packed_gpu_refusals as refusals
+import packed_gpu_window
 from packed_gpu_assets import CellRefusal, read_json, sha256
-from packed_gpu_gate_cells import probes, write
-from packed_gpu_window import PROFILES, check_window_receipt, read_window_receipt
+from packed_gpu_gate_cells import opened, probes, write
+from packed_gpu_window import PROFILES, WINDOW_HOSTS, check_window_receipt, read_window_receipt
 from packed_gpu_window_launch import library_form, manifest_image, window_launch_env
 
 VERSION = "25.0.0"
@@ -32,7 +33,7 @@ class WindowReceiptTests(unittest.TestCase):
         self.log = self.root / "window.log"
         self.log.write_text("", encoding="utf-8")
 
-    def fixture(self, profile_name):
+    def fixture(self, profile_name, host=None):
         profile = PROFILES[profile_name]
         metal = profile.kind == "Cocoa"
         windows = profile.kind == "Win32"
@@ -99,7 +100,7 @@ class WindowReceiptTests(unittest.TestCase):
                                           "uniform": True, "vsync": vsync, "rgba": rgba,
                                           "digest": hashlib.sha256(bytes.fromhex(rgba) * pixels).hexdigest()}})
 
-        window = {"mode": "framework-dependent-jit", "session": deepcopy(session), "frames": frames,
+        window = {**opened(host), "mode": "framework-dependent-jit", "session": deepcopy(session), "frames": frames,
                   "windowClosed": True, "deviceClosed": True, "linuxVulkan": deepcopy(images) if session_type else None,
                   "metalRegistryId": 5 if metal else None, "metalAppleFamily": 7 if metal else None,
                   "displayedPresentation": "pending-physical-witness" if metal else "queue-accepted"}
@@ -107,10 +108,10 @@ class WindowReceiptTests(unittest.TestCase):
                    "os": "Fixture OS", "dynamicCodeSupported": True, "disposed": True, "window": window,
                    "windowsVulkan": deepcopy(images) if windows else None}
         return {"schema": 1, "pin": selector, "backend": backend, "runtimeMode": "JIT", "started": started,
-                "packed": runtime}, (profile, session, images, VERSION, 29, image, DIGEST, self.log)
+                "packed": runtime}, (profile, session, images, VERSION, 29, image, DIGEST, self.log, window["windowHost"])
 
-    def assert_refuses_changes(self, reason, changes, profile="linux-x64-x11"):
-        receipt, expected = self.fixture(profile)
+    def assert_refuses_changes(self, reason, changes, profile="linux-x64-x11", host=None):
+        receipt, expected = self.fixture(profile, host)
         check_window_receipt(receipt, 0, *expected)
         for path, value in changes:
             with self.subTest(path=path):
@@ -142,6 +143,19 @@ class WindowReceiptTests(unittest.TestCase):
             (session + ("icdManifest",), "other-icd.json"),
             (session + ("launch",), "previous-launch"),
         ))
+
+    def test_every_profile_names_the_requested_host_and_the_cpp_route(self):
+        path = ("packed", "window")
+        for profile in PROFILES:
+            for host, other in (("silk", "sdl"), ("sdl", "silk")):
+                window = self.fixture(profile, host)[0]["packed"]["window"]
+                without = {key: {name: value for name, value in window.items() if name != key} for key in opened()}
+                with self.subTest(profile=profile, host=host):
+                    self.assert_refuses_changes("WINDOW_HOST", [(path, changed) for changed in (
+                        without["windowHost"], window | {"windowHost": None}, window | opened(other))], profile, host)
+                    self.assert_refuses_changes("WINDOW_ROUTE", [(path, changed) for changed in (
+                        without["windowRoute"], window | {"windowRoute": None},
+                        window | {"windowRoute": opened(other)["windowRoute"]})], profile, host)
 
     def test_provider_and_device_fallback(self):
         self.assert_refuses_changes("WRONG_PROVIDER", (
@@ -354,12 +368,13 @@ class ManifestImageTests(unittest.TestCase):
                     child = dict(VK_DRIVER_FILES=str(manifest), VK_LAYER_PATH=str(validation.parent))
 
                     def launch():
-                        return window_launch_env(PROFILES["linux-x64-x11"], child, parent)
+                        return window_launch_env(PROFILES["linux-x64-x11"], child, parent, "sdl")
 
                     expected, images = launch()
                     self.assertEqual(str(manifest), expected["icdManifest"])
                     self.assertEqual({"path": str(driver), "sha256": sha256(driver)}, images["driver"])
                     self.assertEqual({"path": str(layer), "sha256": sha256(layer)}, images["validation"])
+                    self.assertEqual("native", child["KE_WINDOW_PROVIDER"])
                     self.assertEqual(str(manifest), child["VK_DRIVER_FILES"])
                     self.assertEqual(str(validation.parent), child["VK_LAYER_PATH"])
                     original = path.read_bytes()
@@ -408,7 +423,7 @@ class ManifestImageTests(unittest.TestCase):
                     if scenario.startswith("presentation-"):
                         selected = Path(env["KE_PACKED_WINDOW_DRIVER"])
                         self.assertEqual(driver, selected)
-                        raw["presentation"].update(loaderSha256=sha256(Path(raw["loader"])),
+                        raw["presentation"].update(provider=env["KE_WINDOW_PROVIDER"], loaderSha256=sha256(Path(raw["loader"])),
                                                    icdSha256=sha256(Path(raw["icd"])), driverSha256=sha256(selected))
                 write(path, raw)
                 return SimpleNamespace(returncode=session["processes"][scenario]["exit"])
@@ -431,6 +446,10 @@ class ManifestImageTests(unittest.TestCase):
             self.assertEqual(str(private), record["icd"])
             self.assertEqual(sha256(private), record["presentation"]["icdSha256"])
             self.assertEqual(sha256(driver), record["presentation"]["driverSha256"])
+        for stock, provider in WINDOW_HOSTS.items():
+            with self.subTest(stock=stock), patch.object(packed_gpu_window, "STOCK_HOST", stock):
+                evidence = launch(self.root / stock)
+                self.assertEqual(provider, read_json(evidence / "presentation-refused.json")["presentation"]["provider"])
         for variant, entries in (("missing-driver", [manifest]), ("missing-manifest", [driver]),
                                  ("ambiguous", [manifest, driver, self.search / name])):
             with self.subTest(variant=variant):

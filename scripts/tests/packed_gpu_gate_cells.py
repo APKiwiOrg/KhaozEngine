@@ -7,7 +7,8 @@ import shutil
 
 from packed_gpu_assets import sha256
 from packed_gpu_receipt import provider_for
-from packed_gpu_window import PROFILES
+import packed_gpu_window
+from packed_gpu_window import PROFILES, WINDOW_HOSTS
 
 PROFILE = {"driver": "c" * 64, "loader": "b" * 64, "validation": "d" * 64}
 
@@ -16,6 +17,12 @@ def write(path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(value), encoding="utf-8")
     return path
+
+
+def opened(host=None, provider="cpp"):
+    """The host and route a window reports, on the stock host unless a test names one."""
+    host = host or packed_gpu_window.STOCK_HOST
+    return dict(windowHost=host, windowRoute="platform-window" if (host, provider) == ("sdl", "cpp") else "borrowed-handles")
 
 
 def loader(folder, name):
@@ -108,8 +115,8 @@ def player(test, folder, feed, native, package, version, abi, source):
                     package=dict(version=version, sha256=contract["packageSha256"]))
     pin(fixture.startup, identity, "win-x64")
     fixture.startup["started"]["nativeModule"]["path"] = r"C:\player\khaoz_native.dll"
-    report = fixture.activity(True) | dict(schema=1, profile="hosted-lavapipe", launch="abc", rid="win-x64",
-        windowHost="silk", windowRoute="borrowed-handles", runtime=".NET 10.0.16", windowsBuild="10.0.26100", playerSha256=player_hash, bundle=contract,
+    report = fixture.activity(True) | opened() | dict(schema=1, profile="hosted-lavapipe", launch="abc", rid="win-x64",
+        runtime=".NET 10.0.16", windowsBuild="10.0.26100", playerSha256=player_hash, bundle=contract,
         loaded=contract["managed"], runtimeModules={name: files[name] for name in ("coreclr.dll", "clrjit.dll")},
         startup=fixture.startup, windowsVulkan=fixture.images, playerPath=r"C:\player\KhaozEngine.Showcase.exe")
     loader(evidence, "win32-lavapipe")
@@ -121,7 +128,7 @@ def player(test, folder, feed, native, package, version, abi, source):
 
 
 def presentation_probe(raw, scenario):
-    profile = dict(display=":99", sessionType="x11", provider="silk", denyPresent="1",
+    profile = dict(display=":99", sessionType="x11", provider=WINDOW_HOSTS[packed_gpu_window.STOCK_HOST], denyPresent="1",
                    loaderSha256="2" * 64, icdSha256="3" * 64, driverSha256="4" * 64)
     raw["image"]["path"] = "/publish/libkhaoz_native.so"
     raw.update(loader="/test/libkhaoz_gpu_wait_fixture.so", icd="/test/lvp_icd.json", presentation=profile)

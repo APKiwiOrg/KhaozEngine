@@ -12,7 +12,7 @@ import sys
 from packed_gpu_assets import CellRefusal, check_hash, read_json, require, sha256
 from packed_gpu_showcase_build import APP, build
 from packed_gpu_showcase_receipt import check_receipt
-from packed_gpu_window import PROFILES, WINDOW_HOSTS
+from packed_gpu_window import PROFILES, WINDOW_HOSTS, host_suffix
 from packed_gpu_window_launch import window_launch_env
 from packed_gpu_workspace import SYSTEM_ENV, process_env
 
@@ -25,8 +25,7 @@ def record(error):
 
 
 def evidence_file(evidence, stem, host, extension="json"):
-    # Gate 3 reads the Silk files by their plain names.
-    return evidence / (stem + ("" if host == "silk" else f"-{host}") + f".{extension}")
+    return evidence / f"{stem}{host_suffix(host)}.{extension}"
 
 
 def run_host(work, feed, manifest_hash, host):

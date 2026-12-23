@@ -11,7 +11,8 @@ from packed_gpu_assets import CellRefusal, read_json, require, sha256
 from packed_gpu_receipt import APP, check_provider, check_stage
 from packed_gpu_startup import (MACHINE_FAMILY, STATE_FAMILY, missing_present_queue, valid_rejected_candidates,
                                 vulkan_report)
-from packed_gpu_window import PROFILES
+import packed_gpu_window
+from packed_gpu_window import PROFILES, WINDOW_HOSTS
 from packed_gpu_window_launch import configure_linux_session, manifest_image
 
 HEADLESS = "presentation-headless"
@@ -61,7 +62,8 @@ def linux_processes(directory, scenario, session, identity, raw):
 def check_presentation(headless, window, session, identity):
     profile = session.get("presentation")
     require(isinstance(profile, dict) and headless.get("presentation") == window.get("presentation") == profile
-            and profile.get("denyPresent") == "1" and profile.get("provider") == "silk"
+            and profile.get("denyPresent") == "1"
+            and profile.get("provider") == WINDOW_HOSTS[packed_gpu_window.STOCK_HOST]
             and profile.get("sessionType") == "x11" and re.fullmatch(r":\d+(?:\.\d+)?", profile.get("display") or "")
             and all(re.fullmatch("[a-f0-9]{64}", profile.get(k) or "")
                     for k in ("loaderSha256", "driverSha256", "icdSha256"))
@@ -176,8 +178,9 @@ def presentation_environment(env, upstream):
     display = {}
     configure_linux_session(PROFILES["linux-x64-x11"], env, upstream, display)
     driver = manifest_image(Path(env["VK_DRIVER_FILES"]), "ICD")
-    env.update(KE_WINDOW_PROVIDER="silk", KE_GPU_FIXTURE_NO_PRESENT_QUEUE="1", KE_PACKED_WINDOW_DRIVER=driver["path"])
-    return dict(display=display["display"], sessionType="x11", provider="silk", denyPresent="1",
+    provider = WINDOW_HOSTS[packed_gpu_window.STOCK_HOST]
+    env.update(KE_WINDOW_PROVIDER=provider, KE_GPU_FIXTURE_NO_PRESENT_QUEUE="1", KE_PACKED_WINDOW_DRIVER=driver["path"])
+    return dict(display=display["display"], sessionType="x11", provider=provider, denyPresent="1",
                 loaderSha256=sha256(Path(env["KHAOZ_NATIVE_VULKAN_LOADER"])),
                 icdSha256=sha256(Path(env["VK_DRIVER_FILES"])), driverSha256=driver["sha256"])
 

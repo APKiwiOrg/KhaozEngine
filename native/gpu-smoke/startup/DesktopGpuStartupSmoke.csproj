@@ -33,10 +33,9 @@
     <DefineConstants>$(DefineConstants);PACKED_GPU_WINDOW</DefineConstants>
   </PropertyGroup>
   <ItemGroup Condition="'$(KhaozPackedGpuSmoke)' == 'true' and '$(KhaozPackedGpuWindow)' == 'true'">
-    <Compile Include="../window-system/WindowCapture.cs;../window-system/CocoaOwnerClose.cs"
-             Condition="Exists('../window-system/WindowCapture.cs')" />
-    <Compile Include="../../probes/window-system/managed-shared/WindowCapture.cs;../../probes/window-system/managed-metal/CocoaOwnerClose.cs"
-             Condition="!Exists('../window-system/WindowCapture.cs')" />
+    <Compile Include="../window-system/*.cs" />
+    <Compile Include="../../probes/window-system/managed-shared/WindowCapture.cs;../../probes/window-system/managed-shared/PlatformWindow.cs;../../probes/window-system/managed-shared/WindowRoute.cs;../../probes/window-system/managed-metal/CocoaOwnerClose.cs"
+             Condition="!Exists('../window-system')" />
   </ItemGroup>
   <Import Project="../../../build/StageNativeAssets.targets" Condition="'$(KhaozPackedGpuSmoke)' != 'true' and '$(KhaozQualificationVersion)' == ''" />
 </Project>

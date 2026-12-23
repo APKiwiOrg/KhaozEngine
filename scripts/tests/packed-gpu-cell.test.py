@@ -1,6 +1,7 @@
 """Exercise packed cell isolation and decisions with owned restore and receipt fixtures."""
 
 from copy import deepcopy
+import importlib
 import json
 from pathlib import Path
 import shutil
@@ -19,6 +20,7 @@ from packed_gpu_receipt import (check_features, check_native_publish, check_wind
                                 substituted_image, validation_requested, wrong_provider)
 from packed_gpu_workspace import find_sdk, sdk_environment, sdk_run, workspace
 
+CELL = importlib.import_module("run-packed-gpu-cell")
 RID = "osx-arm64"
 VERSION = "25.0.0"
 
@@ -28,6 +30,14 @@ class PackedCellTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name).resolve()
+
+    def test_a_window_cell_compiles_the_same_shared_sources_as_the_repository(self):
+        project, _ = CELL.prepare_project(self.root, self.root / "feed", "10.0.100", True)
+        copied, repository = (element.attrib["Include"].split(";") for element in ET.parse(project).iter("Compile")
+                              if "window-system" in element.attrib["Include"])
+        copies = [path for pattern in copied for path in project.parent.glob(pattern)]
+        originals = [(CELL.SMOKE / "startup" / source).resolve(strict=True) for source in repository]
+        self.assertEqual({path.name: path.read_bytes() for path in originals}, {path.name: path.read_bytes() for path in copies})
 
     def test_engine_source_mapping_has_one_qualified_source(self):
         feed = self.root / "qualified"

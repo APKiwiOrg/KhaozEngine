@@ -531,8 +531,10 @@ Profile qualification requires both native probes and the application comparison
 part. The Windows profiles also require the loader witness under the same registration, and the log of each AppWindow
 process must name the pinned manifest. Every pinned profile must qualify.
 The artifacts include both provider receipts of each host and the expected run record. Replay with `compare_receipts.py`
-and pass the profile, window kind, managed receipt, candidate receipt and expected run record in that order. The SDL
-receipts have `-sdl` before the provider in their names and need `--host sdl`.
+and pass the profile, window kind, managed receipt, candidate receipt and expected run record in that order, then
+`--host silk` or `--host sdl` for the host they ran on. The receipts of the
+[stock window host](../docs/CROSS-PLATFORM.md#gate-3-receipt) have the plain names. The other host has its name
+before the provider, which today is `-sdl`.
 
 On macOS, `khaoz_gpu_device_create_v2` can open a headless Metal device and command queue on the
 system default GPU. Its frame depth freezes at creation. Requests for native diagnostic capture or
@@ -2418,7 +2420,9 @@ The platform window lease rows need `gpu` and `platform` together, because the l
 domains are selected.
 The required GPU roster is independent of CTest registration. Both ABI and driver groups
 must contain cases, and their filters are case-sensitive. Driver-free jobs require the `gpu.Abi.` cases,
-and the staged Vulkan job requires the `gpu.Device.` and `gpu.Wait.` cases.
+and the staged Vulkan job requires the `gpu.Device.` and `gpu.Wait.` cases. The macOS native suite also
+requires every case in `gpu-metal.txt`, and with a window server the Cocoa cases named in
+`check-required-tests.py`. A tooling test fails when CMake registers a GPU case that these lists lack.
 When `render` is selected, driver-free jobs require every `render.Abi.` and `render.Cpu.` case in
 `render.txt`, and the staged and sanitized Vulkan driver jobs require every `render.Device.` case. A
 tooling test fails when CMake registers a render case that the list lacks. The managed GPU candidate job

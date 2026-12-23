@@ -106,7 +106,8 @@ public sealed class ShaderBundleCacheTests : IDisposable
         var pins = SlangcPins.Load(PinsPath);
         var compiler = SlangcResolver.ResolveToolchain(pins, slangcOverride: null, SlangcResolver.DefaultCacheRoot());
         var refusal = Assert.Throws<ShaderBuildException>(() => ShaderBundleBuilder.BuildToFile(manifest, compiler,
-            pins.Version, Environment.GetEnvironmentVariable, TextWriter.Null, output, Cache, strictDiagnostics: true));
+            pins.Version, Environment.GetEnvironmentVariable, TextWriter.Null, output, Cache,
+            sharedCacheRoot: null, strictDiagnostics: true));
         Assert.Equal(ShaderBuildFailure.StrictDiagnostics, refusal.Failure);
         Assert.Equal(BundleBuildTests.FragmentTargetProgram, refusal.ProgramId);
         Assert.Equal("warning", refusal.Variant);
@@ -207,6 +208,7 @@ public sealed class ShaderBundleCacheTests : IDisposable
         {
             "KHAOZ_SHADER_BUILD_JOBS" => "4",
             SlangcResolver.OverrideVariable => compiler,
+            SharedStageStore.Variable => "off",
             _ => Environment.GetEnvironmentVariable(name),
         };
         string[] arguments = ["--manifest", manifest, "--out", output, "--pins", PinsPath, "--cache-dir", Cache];

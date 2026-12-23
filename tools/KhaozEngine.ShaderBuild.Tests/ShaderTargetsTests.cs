@@ -22,6 +22,7 @@ public sealed class ShaderTargetsTests : IClassFixture<ShaderTargetsTests.Shader
     public void A_project_with_a_manifest_embeds_the_bundle_and_packs_no_tool_dependency()
     {
         Assert.True(_project.FirstBuild.Exit == 0, _project.FirstBuild.Output);
+        Assert.NotEmpty(Directory.GetFiles(ShaderOwnerProject.SharedStages(_project.Folder), "*.stage", SearchOption.AllDirectories));
 
         var context = new AssemblyLoadContext("shader-owner-fixture", isCollectible: true);
         try
@@ -211,6 +212,8 @@ public sealed class ShaderTargetsTests : IClassFixture<ShaderTargetsTests.Shader
 
         public (int Exit, string Output) FirstBuild { get; }
 
+        public static string SharedStages(string folder) => Path.Combine(folder, "obj", "shared-stages");
+
         public (int Exit, string Output) Build() => Dotnet(Folder, "build", Csproj, "-c", "Release");
 
         public static (int Exit, string Output) Dotnet(string workingDirectory, params string[] args)
@@ -229,6 +232,7 @@ public sealed class ShaderTargetsTests : IClassFixture<ShaderTargetsTests.Shader
                 start.ArgumentList.Add("--disable-build-servers");
             // A drive-enumerating glob fails fast instead of walking the whole filesystem.
             start.Environment["MSBUILDFAILONDRIVEENUMERATINGWILDCARD"] = "1";
+            start.Environment[SharedStageStore.Variable] = SharedStages(workingDirectory);
             // The test host inherits these from the outer dotnet test, and they would pin the nested build to its MSBuild.
             foreach (var variable in new[] { "MSBuildExtensionsPath", "MSBuildSDKsPath", "MSBUILD_EXE_PATH", "MSBuildLoadMicrosoftTargetsReadOnly" })
                 start.Environment.Remove(variable);

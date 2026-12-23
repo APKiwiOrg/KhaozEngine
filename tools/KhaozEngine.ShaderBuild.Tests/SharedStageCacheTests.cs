@@ -1,0 +1,236 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
+using System.Threading.Tasks;
+using KhaozEngine.ShaderBuild;
+using Xunit;
+
+namespace KhaozEngine.Tests.ShaderBuild;
+
+[Trait("Issue", "2247")]
+public sealed class SharedStageCacheTests : IDisposable
+{
+    private readonly string _folder = Path.Combine(Path.GetTempPath(), $"khaozengine-shared-stage-tests-{Guid.NewGuid():N}");
+    private string Shared => Path.Combine(_folder, "shared");
+
+    [Fact]
+    public void A_second_checkout_compiles_no_stage_and_fills_its_project_cache()
+    {
+        var first = Build(Checkout("first"));
+        var second = Checkout("second");
+
+        var reused = Build(second);
+        var warm = Build(second, sharedRoot: null);
+
+        Assert.True(first.Stages.Compiled > 0);
+        Assert.Equal(new StageCounts(0, 0, first.Stages.Compiled), reused.Stages);
+        Assert.Equal(new StageCounts(0, first.Stages.Compiled, 0), warm.Stages);
+        Assert.Equal(BuildUncached(second), reused.Bundle);
+        Assert.Equal(first.Bundle, reused.Bundle);
+    }
+
+    [Fact]
+    public void Checkouts_with_different_sources_each_keep_their_own_entries()
+    {
+        var original = Build(Checkout("original"));
+        var edited = Checkout("edited", EditModule);
+
+        var changed = Build(edited);
+
+        Assert.InRange(changed.Stages.Compiled, 1, original.Stages.Compiled - 1);
+        Assert.Equal(BuildUncached(edited), changed.Bundle);
+        Assert.NotEqual(original.Bundle, changed.Bundle);
+        var originalAgain = Build(Checkout("original-again"));
+        var editedAgain = Build(Checkout("edited-again", EditModule));
+        Assert.Equal((0, 0), (originalAgain.Stages.Compiled, editedAgain.Stages.Compiled));
+        Assert.Equal(original.Bundle, originalAgain.Bundle);
+        Assert.Equal(changed.Bundle, editedAgain.Bundle);
+
+        static void EditModule(string checkout) => File.WriteAllText(Path.Combine(checkout, "khaoz", "shared.slang"), """
+            module "khaoz.shared";
+            public float4 sharedColor() { return float4(0.0, 0.5, 0.0, 1.0); }
+            """);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_damaged_shared_entry_is_compiled_again_and_replaced(bool truncate)
+    {
+        var clean = Build(Checkout("first"));
+        var entry = SharedEntries().First();
+        var bytes = File.ReadAllBytes(entry);
+        if (truncate)
+            bytes = bytes[..(bytes.Length / 2)];
+        else
+            bytes[^1] ^= 0xff;
+        File.WriteAllBytes(entry, bytes);
+
+        var repaired = Build(Checkout("second"));
+        var reused = Build(Checkout("third"));
+
+        Assert.Equal((1, 0), (repaired.Stages.Compiled, reused.Stages.Compiled));
+        Assert.Equal(clean.Bundle, repaired.Bundle);
+        Assert.Equal(clean.Bundle, reused.Bundle);
+    }
+
+    [Fact]
+    public async Task Checkouts_building_at_once_share_one_cache()
+    {
+        string[] checkouts = [Checkout("first"), Checkout("second")];
+        var clean = BuildUncached(checkouts[0]);
+
+        var builds = await Task.WhenAll(checkouts.Select(checkout => Task.Run(() => Build(checkout))));
+
+        Assert.All(builds, build => Assert.Equal(clean, build.Bundle));
+        var reused = Build(Checkout("third"));
+        Assert.Equal(0, reused.Stages.Compiled);
+        Assert.Equal(clean, reused.Bundle);
+    }
+
+    [Fact]
+    public void A_build_whose_project_cache_is_owned_still_reuses_shared_stages()
+    {
+        var first = Build(Checkout("first"));
+        var second = Checkout("second");
+        Directory.CreateDirectory(ProjectCache(second));
+        using var owner = new FileStream(Path.Combine(ProjectCache(second), ".stage-cache.lock"),
+            FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+
+        var reused = Build(second);
+
+        Assert.Equal(new StageCounts(0, 0, first.Stages.Compiled), reused.Stages);
+        Assert.Equal(first.Bundle, reused.Bundle);
+    }
+
+    [Fact]
+    public void Cached_diagnostics_name_the_checkout_being_built()
+    {
+        var first = Checkout("first", AddWarning);
+        var second = Checkout("second", AddWarning);
+        Assert.Contains(first + Path.DirectorySeparatorChar, Build(first).Diagnostics);
+
+        var reused = Build(second);
+
+        Assert.Equal(0, reused.Stages.Compiled);
+        Assert.Contains(second + Path.DirectorySeparatorChar, reused.Diagnostics);
+        Assert.DoesNotContain(first + Path.DirectorySeparatorChar, reused.Diagnostics);
+
+        static void AddWarning(string checkout) =>
+            File.AppendAllText(Path.Combine(checkout, "a", "one.slang"), "\n#if UNDEFINED_DIAGNOSTIC_PROBE\n#endif\n");
+    }
+
+    [Fact]
+    public void An_unusable_shared_cache_does_not_fail_the_build()
+    {
+        var checkout = Checkout("first");
+        File.WriteAllText(Shared, "not a folder");
+
+        var build = Build(checkout);
+
+        Assert.Equal(0, build.Stages.Shared);
+        Assert.Equal(BuildUncached(checkout), build.Bundle);
+    }
+
+    [Fact]
+    public void Pruning_removes_unused_entries_then_the_least_recently_used_over_the_size_limit()
+    {
+        var store = new SharedStageStore(Shared);
+        string Key(char digit) => new(digit, SlangStageCache.KeyLength);
+        foreach (var digit in "ABC")
+            store.Write(Key(digit), new string('0', SlangStageCache.ContentsLength), [1, 2, 3, 4]);
+        string Entry(char digit) => SharedEntries().Single(path => Path.GetFileName(path).StartsWith(digit));
+        var (reused, unused, recent) = (Entry('A'), Entry('B'), Entry('C'));
+        var foreign = Path.Combine(Path.GetDirectoryName(unused)!, "notes.stage");
+        File.WriteAllText(foreign, "not an entry");
+        foreach (var path in new[] { reused, unused, foreign })
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-30));
+        File.SetLastWriteTimeUtc(recent, DateTime.UtcNow.AddHours(-2));
+        Assert.NotNull(store.Read(Key('A'), _ => new CachedStage("", new System.Collections.Generic.Dictionary<string, string>(), [], "", ""), out _));
+
+        store.Prune(TimeSpan.FromDays(14), maxBytes: 1024);
+
+        Assert.Equal([reused, recent, foreign], new[] { reused, unused, recent, foreign }.Where(File.Exists));
+
+        store.Prune(TimeSpan.FromDays(14), maxBytes: 4);
+
+        Assert.Equal([reused, foreign], new[] { reused, recent, foreign }.Where(File.Exists));
+    }
+
+    [Theory]
+    [InlineData("off", null, false)]
+    [InlineData(null, "true", false)]
+    [InlineData("stages", null, true)]
+    [InlineData("stages", "true", true)]
+    public void The_variable_names_the_shared_folder_and_CI_has_none_without_it(string? configured, string? ci, bool named)
+    {
+        var root = SharedStageStore.DefaultRoot(name => name switch
+        {
+            SharedStageStore.Variable => configured,
+            "CI" => ci,
+            _ => null,
+        });
+
+        Assert.Equal(named ? Path.GetFullPath(configured!) : null, root);
+    }
+
+    [Fact]
+    public void The_tool_identity_holds_no_checkout_path()
+    {
+        using var assembly = new PEReader(File.OpenRead(typeof(SlangStageCache).Assembly.Location));
+        Assert.True(assembly.TryOpenAssociatedPortablePdb(typeof(SlangStageCache).Assembly.Location, File.OpenRead, out var symbols, out _));
+        using var provider = symbols;
+        var reader = provider!.GetMetadataReader();
+        var codeView = assembly.ReadDebugDirectory().Single(entry => entry.Type == DebugDirectoryEntryType.CodeView);
+        var paths = reader.Documents.Select(document => reader.GetString(reader.GetDocument(document).Name))
+            .Append(assembly.ReadCodeViewDebugDirectoryData(codeView).Path).ToArray();
+
+        Assert.True(paths.Length > 1);
+        Assert.All(paths, path => Assert.StartsWith("/_/", path));
+    }
+
+    private string Checkout(string name, Action<string>? edit = null)
+    {
+        var checkout = BundleBuildTests.CopyFamilyFixture(Path.Combine(_folder, name));
+        edit?.Invoke(checkout);
+        return checkout;
+    }
+
+    private static string ProjectCache(string checkout) => checkout + "-obj";
+
+    private string[] SharedEntries() =>
+        Directory.GetFiles(Shared, "*.stage", SearchOption.AllDirectories).Order(StringComparer.Ordinal).ToArray();
+
+    private (byte[] Bundle, StageCounts Stages, string Diagnostics) Build(string checkout) => Build(checkout, Shared);
+
+    private static (byte[] Bundle, StageCounts Stages, string Diagnostics) Build(string checkout, string? sharedRoot)
+    {
+        var (pins, slangc) = Compiler();
+        var output = Path.Combine(ProjectCache(checkout), "bundle.json");
+        using var diagnostics = new StringWriter();
+        var stages = ShaderBundleBuilder.BuildToFile(Path.Combine(checkout, "programs.json"), slangc, pins.Version,
+            Environment.GetEnvironmentVariable, diagnostics, output, ProjectCache(checkout), sharedRoot);
+        return (File.ReadAllBytes(output), stages, diagnostics.ToString());
+    }
+
+    private static byte[] BuildUncached(string checkout)
+    {
+        var (pins, slangc) = Compiler();
+        return ShaderBundleBuilder.Build(Path.Combine(checkout, "programs.json"), slangc.Executable, pins.Version,
+            Environment.GetEnvironmentVariable, TextWriter.Null);
+    }
+
+    private static (SlangcPins Pins, ResolvedSlangc Slangc) Compiler()
+    {
+        var pins = SlangcPins.Load(Path.Combine(AppContext.BaseDirectory, "slangc.pins.json"));
+        return (pins, SlangcResolver.ResolveToolchain(pins, slangcOverride: null, SlangcResolver.DefaultCacheRoot()));
+    }
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_folder))
+            Directory.Delete(_folder, recursive: true);
+    }
+}

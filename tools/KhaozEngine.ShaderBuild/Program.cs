@@ -35,8 +35,14 @@ internal static class Program
             if (options.TryGetValue("--module-dependencies", out var modules))
                 SlangModuleDependencies.Write(manifest, modules, slangc.Executable, bundle);
             else
-                ShaderBundleBuilder.BuildToFile(manifest, slangc, pins.Version, environment, error,
-                    bundle, options.GetValueOrDefault("--cache-dir"), options.ContainsKey("--strict-diagnostics"));
+            {
+                var cacheDirectory = options.GetValueOrDefault("--cache-dir");
+                var stages = ShaderBundleBuilder.BuildToFile(manifest, slangc, pins.Version, environment, error, bundle,
+                    cacheDirectory, cacheDirectory is null ? null : SharedStageStore.DefaultRoot(environment),
+                    options.ContainsKey("--strict-diagnostics"));
+                output.WriteLine(
+                    $"Shader stages: {stages.Compiled} compiled, {stages.Project} from the project cache, {stages.Shared} from the shared cache");
+            }
             output.WriteLine($"Wrote {bundle}");
             return 0;
         }

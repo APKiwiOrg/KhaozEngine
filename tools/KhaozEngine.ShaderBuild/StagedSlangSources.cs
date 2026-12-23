@@ -62,20 +62,28 @@ internal sealed class StagedSlangSources
         return Directory.ResolveLinkTarget(path, returnFinalTarget: true)?.FullName ?? path;
     }
 
-    public string MapDiagnostics(string diagnostics)
+    /// <summary>Names staged files by their path under the root, so the text reads the same for every checkout.</summary>
+    public string ToRelativeDiagnostics(string diagnostics) =>
+        MapLeadingPaths(diagnostics.Replace("\r\n", "\n"), (relative, _) => (Path.Combine(Root, relative), relative));
+
+    /// <summary>Names this checkout's source files in relative diagnostics.</summary>
+    public string ToOriginalDiagnostics(string relativeDiagnostics) =>
+        MapLeadingPaths(relativeDiagnostics, (relative, original) => (relative, original));
+
+    private string MapLeadingPaths(string diagnostics, Func<string, string, (string From, string To)> map)
     {
-        var lines = diagnostics.Replace("\r\n", "\n").Split('\n');
+        if (string.IsNullOrWhiteSpace(diagnostics))
+            return diagnostics;
+        var paths = _originals.Select(source => map(source.Key, source.Value)).ToArray();
+        var lines = diagnostics.Split('\n');
         for (var i = 0; i < lines.Length; i++)
-            foreach (var (relative, original) in _originals)
-            {
-                var staged = Path.Combine(Root, relative);
-                if (lines[i].StartsWith(staged + "(", StringComparison.Ordinal)
-                    || lines[i].StartsWith(staged.Replace('\\', '/') + "(", StringComparison.Ordinal))
-                    lines[i] = original + lines[i][staged.Length..];
-                else if (lines[i].StartsWith(relative + "(", StringComparison.Ordinal)
-                    || lines[i].StartsWith(relative.Replace('\\', '/') + "(", StringComparison.Ordinal))
-                    lines[i] = original + lines[i][relative.Length..];
-            }
+            foreach (var (from, to) in paths)
+                if (lines[i].StartsWith(from + "(", StringComparison.Ordinal)
+                    || lines[i].StartsWith(from.Replace('\\', '/') + "(", StringComparison.Ordinal))
+                {
+                    lines[i] = to + lines[i][from.Length..];
+                    break;
+                }
         return string.Join('\n', lines);
     }
 

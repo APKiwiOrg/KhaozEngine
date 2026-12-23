@@ -162,13 +162,15 @@ public sealed class TileClearanceBridgeTests
         var world = new World();
         using var mirror = world.Document.NativeMirror;
 
-        // No ClearanceMesh holds an index past its positions unless its source wrote it there.
-        Assert.Equal([new Finding(TileWorldClearance.MeshCode)], Exposed(world.Check(new Source(reference =>
+        // No ClearanceMesh holds an index past its positions unless its source wrote it there. The managed check never looks again.
+        Source broken = new(reference =>
         {
             var mesh = Mesh(reference);
             if (reference == Dot) ((int[])mesh.Indices)[1] = 1;
             return (true, mesh, null);
-        }))));
+        });
+        Assert.Equal([new Finding(TileWorldClearance.MeshCode)], Exposed(world.Check(broken)));
+        Assert.Throws<IndexOutOfRangeException>(() => world.CheckLive(broken));
 
         // A blank reference and a shared one keep the places of the findings and those of the calls apart.
         (string Key, string? Mesh, string Tag, string Reason)[] pieces =

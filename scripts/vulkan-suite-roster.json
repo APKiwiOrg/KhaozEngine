@@ -945,6 +945,7 @@
         "KhaozEngine.Tests.Render3D.TileGroundSteepShadingTests.Triplanar_and_steep_band_pack_portable_cosines",
         "KhaozEngine.Tests.TileWorld.TileGroundSteepCompanionsTests.An_adjacent_degree_companion_packs_distinct_portable_cosines",
         "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Choosing_a_host_and_refusing_an_unknown_one_loads_no_window_library",
+        "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Direct3D11_follows_an_SDL_window_through_its_life",
         "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.GameApp_keeps_resources_until_the_window_drain_finishes",
         "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.GameApp_reports_the_terminal_drain_failure_after_the_window_closes",
         "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_clipboard_registration_belongs_to_the_latest_live_owner",

@@ -104,6 +104,7 @@ internal static class PlatformReplayProcess
             case "startup-missing-core-export":
             case "startup-missing-window-export": AppWindowDisposalTests.ReplayStartupRefusal(NativeWindowBackendStatus.MissingExport, NativeTestAbi.Current); break;
             case "startup-missing-metrics-export": AppWindowDisposalTests.ReplayMissingMetricsExport(); break;
+            case "d3d11-life" when OperatingSystem.IsWindows(): AppWindowDisposalTests.ReplayDirect3D11Life(); break;
             case "host-choice": AppWindowDisposalTests.ReplayHostChoice(); break;
             case "startup-provider-missing-export": AppWindowDisposalTests.ReplayProviderMissingExport(); break;
             case "qualification-handles": QualificationStartupTests.VerifyOffscreenHandleRefusal(); break;

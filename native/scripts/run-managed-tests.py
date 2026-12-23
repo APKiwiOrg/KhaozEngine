@@ -18,13 +18,16 @@ ROOT = Path(__file__).resolve().parents[2]
 LOADER_PROJECT = "KhaozEngine.Native.Tests/KhaozEngine.Native.Tests.csproj"
 SHOWCASE_PROJECT = "KhaozEngine.Showcase.Tests/KhaozEngine.Showcase.Tests.csproj"
 WORLD_PROJECT = "KhaozEngine.WorldData.Tests/KhaozEngine.WorldData.Tests.csproj"
+RENDER_PROJECT = "KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj"
 REQUIRED_SUITES = {
     LOADER_PROJECT: "loader",
-    "KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj": "managed-render-steep",
+    RENDER_PROJECT: "managed-render-steep",
     "KhaozEngine.TileWorld.Tests/KhaozEngine.TileWorld.Tests.csproj": "managed-tileworld",
     SHOWCASE_PROJECT: "showcase-physics",
     WORLD_PROJECT: "managed-worlddata",
 }
+# Only a Windows host collects these cases, so only there can their absence be a failure.
+WINDOWS_SUITES = {RENDER_PROJECT: "managed-render-windows"}
 JOBS = ("build", "physics")
 
 
@@ -47,7 +50,7 @@ def managed_projects(root, job=None):
     return [project for project, label in projects.items() if job in (None, label)]
 
 
-def run_managed_tests(projects, library, fixtures=None, *, job="build"):
+def run_managed_tests(projects, library, fixtures=None, *, job="build", windows=sys.platform == "win32"):
     cache = (fixtures or library) / "CMakeCache.txt"
     if job == "build" and (fixtures or cache.exists()):
         entries = [line.partition("=")[2] for line in cache.read_text(encoding="utf-8").splitlines()
@@ -61,6 +64,7 @@ def run_managed_tests(projects, library, fixtures=None, *, job="build"):
         return
 
     check_results = runpy.run_path(str(ROOT / "native/scripts/check-required-tests.py"))["check_results"]
+    suites = REQUIRED_SUITES | (WINDOWS_SUITES if windows else {})
     environment = {**os.environ, "KE_NATIVE_TESTS": "1"}
     properties = [f"-p:KhaozNativeLibPath={library.resolve()}"]
     if fixtures:
@@ -73,7 +77,7 @@ def run_managed_tests(projects, library, fixtures=None, *, job="build"):
                  *properties, "--logger", "trx;LogFileName=native.trx", "--results-directory", str(results)],
                 check=True, cwd=ROOT, env=environment,
             )
-            suite = REQUIRED_SUITES.get(project, "managed")
+            suite = suites.get(project, "managed")
             count = check_results(ET.parse(results / "native.trx").getroot(), suite)
             print(f"{project}: verified {count} passing native cases", flush=True)
 

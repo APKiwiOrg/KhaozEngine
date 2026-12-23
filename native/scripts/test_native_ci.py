@@ -57,6 +57,8 @@ RENDER_STEEP_NAMES = (
     "KhaozEngine.Tests.TileWorld.TileGroundSteepCompanionsTests.An_adjacent_degree_companion_packs_distinct_portable_cosines",
 )
 
+WINDOWS_WINDOW_CASE = "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Direct3D11_follows_an_SDL_window_through_its_life"
+
 
 def results(suite, names, skipped=None):
     root = ET.Element("testsuite" if suite == "ctest" else "TestRun")
@@ -807,6 +809,32 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                         runner["run_managed_tests"]([project], root, root)
                 names = cases
                 runner["run_managed_tests"]([project], root, root)
+
+    def test_a_windows_host_must_run_the_direct3d11_window_case(self):
+        run_managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["run_managed_tests"]
+        project = "KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj"
+        reports = {
+            "passed": results("managed", [*RENDER_STEEP_NAMES, WINDOWS_WINDOW_CASE]),
+            "absent": results("managed", ["unrelated passing case", *RENDER_STEEP_NAMES]),
+            "skipped": results("managed", [*RENDER_STEEP_NAMES, WINDOWS_WINDOW_CASE], skipped=WINDOWS_WINDOW_CASE),
+        }
+
+        def write_report(args, **_):
+            directory = Path(args[args.index("--results-directory") + 1])
+            directory.mkdir()
+            ET.ElementTree(reports[outcome]).write(directory / "native.trx")
+
+        with tempfile.TemporaryDirectory() as temp, patch("subprocess.run", side_effect=write_report):
+            root = Path(temp)
+            (root / "CMakeCache.txt").write_text("KHAOZ_NATIVE_DOMAINS:STRING=render\n")
+            for outcome, windows, accepted in (("passed", True, True), ("absent", True, False),
+                                               ("skipped", True, False), ("absent", False, True)):
+                with self.subTest(outcome=outcome, windows=windows):
+                    if accepted:
+                        run_managed([project], root, root, windows=windows)
+                    else:
+                        with self.assertRaises(ValueError):
+                            run_managed([project], root, root, windows=windows)
 
     def test_every_registered_managed_project_runs_in_one_product_job(self):
         managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["managed_projects"]

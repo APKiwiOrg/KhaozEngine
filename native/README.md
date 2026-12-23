@@ -2191,7 +2191,8 @@ separate reference to the checked module so the runtime can release a losing con
 ## Native-backed managed tests
 
 Reference `KhaozEngine.TestSupport.Native` from the test project and use `[NativeFact]` or
-`[NativeTheory]` from `KhaozEngine.Tests.Native`. Both supply `Category=Native`. An unset
+`[NativeTheory]` from `KhaozEngine.Tests.Native`. Both supply `Category=Native`. `[WindowsNativeFact]` is a
+`[NativeFact]` that only a Windows host collects, because a skipped case fails the native suites. An unset
 `KE_NATIVE_TESTS` skips them. Source test runs with no staged library use the explicit managed
 image comparator. Set `KE_NATIVE_TESTS=1` to require the real library before invoking
 the test. The loader's typed refusal fails the case if the library is unavailable. Other variable
@@ -2214,7 +2215,10 @@ refusal also runs against the staged shipping library. The startup refusals run 
 `khaoz_native_stale_abi_fixture`, `khaoz_native_missing_export_fixture`, `khaoz_native_diagnostics_fixture`,
 which has only the core exports, and `khaoz_native_platform_partial_fixture`, which is the platform fixture
 without its metrics export. Their provider failure control runs against `khaoz_native_platform_fixture`. The
-capture replay uses SDL's headless dummy driver, which supports relative mouse mode.
+capture replay uses SDL's headless dummy driver, which supports relative mouse mode. On Windows the host state
+replay and `Direct3D11_follows_an_SDL_window_through_its_life` use SDL's real driver. The second opens the
+Direct3D 11 backend on the staged shipping library. The hosted runner has no graphics card and the job pins no
+adapter, so the engine takes the software adapter DXGI ranks first.
 
 List a test project in [managed-tests.txt](ci/managed-tests.txt) using one repository-relative
 project path per line. Each RID's native build runs the listed projects against its staged shipping
@@ -2230,7 +2234,7 @@ candidate step and the macOS `Test: native Metal renderer programs` step require
 renderer warm-up. The build job requires the WorldData test project
 when the fixture build includes `worlddata`. Each listed project must produce a passing, nonempty result
 with no skips. Suites with required witnesses check their names in the TRX so a passing unrelated
-case cannot hide an omitted witness.
+case cannot hide an omitted witness. On a Windows host the Render tests must include the Direct3D 11 window case.
 
 Product CI stages verified host parts before building selected physics or world-data tests.
 Release CI uses verified Product CI artifacts for packaging. Standalone GPU, foliage, terrain and

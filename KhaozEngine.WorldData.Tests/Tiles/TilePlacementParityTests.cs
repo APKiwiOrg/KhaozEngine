@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
-using System.Text.Json;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Tests.Native;
 using KhaozEngine.Tests.WorldData.Tiles.Oracle;
@@ -15,6 +14,7 @@ using static KhaozEngine.Native.Interop.khaoz_tiles_outcome_field;
 using static KhaozEngine.Native.Interop.khaoz_tiles_outcome_kind;
 using static KhaozEngine.Native.Interop.khaoz_tiles_outcome_parameter;
 using static KhaozEngine.Native.Interop.khaoz_tiles_placement_mode;
+using static KhaozEngine.Tests.WorldData.TileKeyedCatalogs;
 using static KhaozEngine.Tests.WorldData.TileProductFixture;
 
 namespace KhaozEngine.Tests.WorldData;
@@ -178,9 +178,7 @@ public sealed unsafe class TilePlacementParityTests
                     Id = item.Id, ArchetypeId = Id(item.Key)!, X = item.X, Z = item.Z, Plane = item.Plane, Rotation = item.Rotation,
                 }));
             }
-            // An archetype that keeps its id is edited on the live catalogs instead of being loaded again.
-            string[] keys = [.. scene.Archetypes.Select(archetype => Id(archetype.Key)!)];
-            if (!catalogs.Archetypes.Keys.SequenceEqual(keys)) catalogs = Load(keys);
+            catalogs = KeepOrLoad(catalogs, [.. scene.Archetypes.Select(archetype => archetype.Key)]);
             foreach (var archetype in scene.Archetypes)
             {
                 var live = catalogs.Archetypes[Id(archetype.Key)!];
@@ -329,17 +327,4 @@ public sealed unsafe class TilePlacementParityTests
     private static uint Bits(float value) => BitConverter.SingleToUInt32Bits(value);
 
     private static uint[] AllBits(ReadOnlySpan<float> values) => MemoryMarshal.Cast<float, uint>(values).ToArray();
-
-    private static TileWorldCatalogs Load(string[] keys) => TileWorldCatalogs.LoadJson(JsonSerializer.Serialize(new
-    {
-        materials = Array.Empty<object>(),
-        archetypes = keys.Select(key => new { id = key, name = "placement", meshRef = "placement.glb" }),
-    }), "placement");
-
-    private static string? Id(int key) => key switch
-    {
-        PlacementOracle.NullKey => null,
-        PlacementOracle.EmptyKey => "",
-        _ => ((char)key).ToString(),
-    };
 }

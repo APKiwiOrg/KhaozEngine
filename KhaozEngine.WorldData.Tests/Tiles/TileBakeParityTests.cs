@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.Json;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Tests.Native;
 using KhaozEngine.Tests.WorldData.Tiles.Oracle;
@@ -12,6 +11,7 @@ using static KhaozEngine.Native.Interop.khaoz_status_code;
 using static KhaozEngine.Native.Interop.khaoz_tiles_outcome_field;
 using static KhaozEngine.Native.Interop.khaoz_tiles_outcome_kind;
 using static KhaozEngine.Native.Interop.khaoz_tiles_outcome_parameter;
+using static KhaozEngine.Tests.WorldData.TileKeyedCatalogs;
 using static KhaozEngine.Tests.WorldData.TileMapParityTests;
 using static KhaozEngine.Tests.WorldData.TileProductFixture;
 
@@ -212,8 +212,7 @@ public sealed unsafe class TileBakeParityTests
                 ArchetypeId = Id(item.Key)!, X = item.X, Z = item.Z, Plane = item.Plane, Rotation = item.Rotation,
             }));
         }
-        int[] keys = [.. scene.Archetypes.Select(archetype => archetype.Key)];
-        if (!catalogs.Archetypes.Keys.SequenceEqual(keys.Select(key => Id(key)!))) catalogs = Load(keys);
+        catalogs = KeepOrLoad(catalogs, [.. scene.Archetypes.Select(archetype => archetype.Key)]);
         foreach (var archetype in scene.Archetypes)
         {
             var live = catalogs.Archetypes[Id(archetype.Key)!];
@@ -365,17 +364,4 @@ public sealed unsafe class TileBakeParityTests
         TileProductOutcome.ThrowIfFailed(status, outcome, refusal);
         return corner.legacy.height_cm;
     }
-
-    private static TileWorldCatalogs Load(int[] keys) => TileWorldCatalogs.LoadJson(JsonSerializer.Serialize(new
-    {
-        materials = Array.Empty<object>(),
-        archetypes = keys.Select(key => new { id = Id(key), name = "bake", meshRef = "bake.glb" }),
-    }), "bake");
-
-    private static string? Id(int key) => key switch
-    {
-        BakeOracle.NullKey => null,
-        BakeOracle.EmptyKey => "",
-        _ => ((char)key).ToString(),
-    };
 }

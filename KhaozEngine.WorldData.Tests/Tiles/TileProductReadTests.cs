@@ -270,7 +270,7 @@ public sealed class TileProductReadTests
             new() { kind = (byte)KHAOZ_TILES_OUTCOME_ARGUMENT_OUT_OF_RANGE },
             new() { kind = (byte)KHAOZ_TILES_OUTCOME_ARGUMENT_OUT_OF_RANGE, parameter = 9 },
             new() { kind = (byte)KHAOZ_TILES_OUTCOME_NULL_REFERENCE, parameter = (byte)KHAOZ_TILES_PARAMETER_PLANE },
-            new() { kind = (byte)KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE, field = 10 },
+            new() { kind = (byte)KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE, field = 11 },
             new() { kind = (byte)KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE, presence = 8 },
             new() { kind = (byte)KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE, reserved = 1 },
             new() { presence = (uint)KHAOZ_TILES_OUTCOME_HAS_INDEX },

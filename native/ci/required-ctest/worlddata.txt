@@ -30,6 +30,7 @@ worlddata.TilesCoordinates
 worlddata.TilesProductRead
 worlddata.TilesLattice
 worlddata.TilesLowest
+worlddata.TilesBoxes
 worlddata.TilesCells
 worlddata.TilesMesh
 worlddata.TilesDrawn

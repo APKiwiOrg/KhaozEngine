@@ -131,6 +131,7 @@ public sealed class TileOracleGeneration
             placementOracle = TileOracleProvenance.Placement,
             walkRowsOracle = TileOracleProvenance.WalkRows,
             lowestOracle = TileOracleProvenance.Lowest,
+            boxesOracle = TileOracleProvenance.Boxes,
             geometryOracle = TileOracleProvenance.Geometry,
             publicationContract = TileOracleProvenance.PublicationContract,
             originalReadback = new
@@ -178,6 +179,10 @@ public sealed class TileOracleGeneration
                     farHeight = "TileLatticeParityTests.HeightsFollowTheLiveReadPastTheLattice",
                     unsuppliedBase = "TileLowestParityTests.FullDomainIncludesTheUnsuppliedBase",
                     liveLowest = "TileLowestParityTests.RangesFollowTheLiveScanAcrossSeamsAndLimits",
+                    raisedBox = "TileBoxParityTests.RaisedBoxSkipsGroundLowering",
+                    liveBoxes = "TileBoxParityTests.BoxesFollowTheLivePlacementOfEverySlot",
+                    limitBoxes = "TileBoxParityTests.SuppliedBoxesFollowTheLiveOnesToTheFloatLimits",
+                    heldBoxes = "TileBoxParityTests.HeldBoxesKeepTheirSlotsThroughEdits",
                     authoredSplit = "TileCellsParityTests.MissingOverlayKeepsAuthoredDiagonal",
                     liveCells = "TileCellsParityTests.EveryShapeTurnAndSettingByteMatchesTheLiveCell",
                     localMesh = "TileMeshParityTests.MeshKeepsOrderedRegionLocalVertices",
@@ -229,7 +234,7 @@ public sealed class TileOracleGeneration
                 {
                     scope = "TilesPatch", format = "TilesFormat", restart = "TilesCatalogFailure",
                     layout = "TilesLayout", refusal = "TilesWire", product = "TilesProductRead",
-                    lattice = "TilesLattice", lowest = "TilesLowest", cells = "TilesCells", mesh = "TilesMesh",
+                    lattice = "TilesLattice", lowest = "TilesLowest", boxes = "TilesBoxes", cells = "TilesCells", mesh = "TilesMesh",
                     drawn = "TilesDrawn",
                     groundRay = "TilesGroundRay",
                     map = "TilesMapAbi",

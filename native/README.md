@@ -1719,7 +1719,7 @@ it. Each registry fixes:
 - The product segments that have landed, each with its first and last step.
 
 The gate alone fixes `companions`, in the Python registry, because it is the only consumer that requires
-their results. It holds the 75 managed and 21 native names and needs one passing result for each, and for
+their results. It holds the 79 managed and 22 native names and needs one passing result for each, and for
 the six W0c witness cases.
 
 No validator compares `engineFormat`, `formatCasesSha256`, `oracleApi`, `originalReadback`,
@@ -2037,6 +2037,35 @@ number stands for both ends. The highest and the lowest x or z are the ends of t
 is the range between them. A region is its x, then its z, and its own corners are given by their local x and z. A level
 region has one height on plane 0, and a lifted plane has no heights of its own. A name leaves out plane 0, and `held` marks
 the world before the edit.
+
+Steps 20100 to 20109 replay the [collision boxes](src/worlddata/tiles/collision_boxes.hpp). The native side calls the
+kernel. The managed side calls the two C exports and compares them with `TileCollisionBoxes` on the live document. Their
+payload is operation 2 `place-boxes`, the counted worlds and the queries. Every world is published before the first query.
+
+| Block | Values |
+| --- | --- |
+| World | A world of steps 18001 to 18011, then the collision kind and the box list of each of its archetypes |
+| Box list | -1 for no list, or the counted slots |
+| Box slot | 0 for a null slot, or 1 and a box |
+| Box | f32 min x, max x, min y, max y, min z, max z and yaw in degrees |
+| Supplied query | 0, an archetype and an object of steps 18001 to 18011, then a box |
+| Slot query | 1, region x, region z, object slot, box slot |
+| Region query | 2, region x, region z, plane |
+
+| Fields | Value | Present |
+| --- | --- | --- |
+| 1 | How many boxes follow, for a region query | Always |
+| 2 | Whether the box was placed, for the other two | Always |
+| 3 to 7 | Region x, region z, plane, object slot, box slot | Placed and not supplied |
+| 8 | Object id | Placed and not supplied |
+| 9 to 14 | Centre x, y, z, then half extents x, y, z | Placed |
+| 15 to 17 | Bottom, top, and the turn in degrees | Placed |
+| 18 to 21 | Orientation x, y, z, w | Placed |
+
+A query that fails emits its outcome fields instead. In the case names a box runs from its min y, which stands for the
+height over the ground under the anchor. A reversed box has its min at 1 and its max at -1. Turns count quarter turns of
+the object, an offset belongs to its archetype and a box yaw to the box, and each is 0 unless given. Queries are for region
+0 0 and plane 0 unless the name gives others, and `held` marks the world before the edit.
 
 Steps 22001 to 22008 replay the [clearance mesh checks and samples](src/worlddata/tiles/clearance_geometry.hpp), which
 have no C export. The native side runs the kernel. The managed side runs the shipping `ClearanceMesh` and
@@ -2621,6 +2650,41 @@ An attached object without a resolved archetype is a miss. The row has `resolved
 has `has_object` 1 and the id, tile and turns of the object if there is one, and it stays blank after that when the region
 is not resident. An empty slot, a slot past the end of the list and a height that cannot be read are outcomes with a clear
 row.
+
+`khaoz_tiles_place_box` places one collision box, as `TileCollisionBoxes.TryPlace` does. `khaoz_tiles_read_placed_boxes`
+lists the boxes of the objects that one region holds on one plane, in the order of the physics builder before it sorts
+its colliders. One [kernel](src/worlddata/tiles/collision_boxes.hpp) serves both.
+
+| Value | Rule |
+| --- | --- |
+| Centre | The middle of the bounds, turned by the planar basis of the object and added to its anchor in world metres |
+| Turn | The turns of the object, the offset of its archetype and the yaw of the box, added in this order |
+| Half extents | Half of the bounds. They swap when the whole turn takes x onto z. |
+| Top and bottom | `max_y` and `min_y` over the ground height at the anchor |
+| Lowered bottom | A box with `min_y` at or below zero, a negative zero included, reaches down to the lowest corner under its turned plan when that is lower. The corners stay inside those of the resident regions. |
+| Orientation | The identity for a whole turn that is cardinal, otherwise the rotation about Y |
+
+- The turn is added twice. The double sum decides whether it is a whole number of quarters. The float sum is the one that is
+  reported and that the sine and cosine take. A box yaw of 0.000001 degrees on a half turn is no quarter turn in double and
+  180 degrees in float, so it is reported as 180 with the orientation of a half turn.
+- Bounds that are not in order, a NaN and a yaw that is not finite place nothing before the document is read, even on a
+  plane that it lacks. An infinite bound is in order. It places nothing in the end, but only after the reads, so a height
+  that cannot be read is an outcome for it.
+- Everything up to the final values is in double, so bounds whose float sum overflows still give their middle. A box places
+  nothing when a half extent or the height rounds to zero, or when a turned corner reaches the largest float, because the
+  declared physics bounds widen by one float.
+- The corners turn through the two products of the .NET 10 `Vector3.Transform`. The first of them can overflow for a corner
+  that would fit, and then the box places nothing.
+- The list holds solid and diagonal archetypes that are no roof. A single box is placed whatever the kind and the roof are,
+  as the live call does. The caller supplies all of its values, or names a region, an object slot and a box slot.
+- Slots count every entry of both lists. A null box and one that places nothing have no row, and the slots after them do
+  not close up. `khaoz_tiles_place_box` gives a clear record with `found` 0 for them, and for a region that is not resident
+  or an archetype that does not resolve.
+- A null object, a height that cannot be read, and an object or box slot past the end of its list are outcomes. A list with
+  an outcome has no rows. It fails on a null object for every plane, and on a plane outside the document only at a box that
+  reads a height there.
+
+The box is in legacy world metres and does not follow an origin.
 
 `khaoz_tiles_read_walk_rows` lists the walk surfaces of one region and plane. Each row holds what `TileWalkSurfaces` places
 one surface by. The [rows and frames](#walk-rows-and-frames) are those of the internal Walk channel, with the archetype

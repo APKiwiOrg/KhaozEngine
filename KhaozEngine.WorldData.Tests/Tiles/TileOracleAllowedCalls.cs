@@ -205,6 +205,18 @@ internal static class TileOracleAllowedCalls
         "System.Collections:System.Collections.Generic.HashSet`1::get_Count()->System.Int32",
     };
 
+    private static readonly HashSet<string> BoxesCalls = new(StringComparer.Ordinal)
+    {
+        "System.Runtime:System.Math::Min(System.Double,System.Double)->System.Double",
+        "System.Numerics.Vectors:System.Numerics.Vector3::.ctor(System.Single)->System.Void",
+        "System.Numerics.Vectors:System.Numerics.Vector3::op_Multiply(System.Numerics.Vector3,System.Numerics.Vector3)->System.Numerics.Vector3",
+        "System.Numerics.Vectors:System.Numerics.Vector3::op_Addition(System.Numerics.Vector3,System.Numerics.Vector3)->System.Numerics.Vector3",
+        "System.Numerics.Vectors:System.Numerics.Vector3::Transform(System.Numerics.Vector3,System.Numerics.Quaternion)->System.Numerics.Vector3",
+        "System.Numerics.Vectors:System.Numerics.Vector3::Min(System.Numerics.Vector3,System.Numerics.Vector3)->System.Numerics.Vector3",
+        "System.Numerics.Vectors:System.Numerics.Vector3::Max(System.Numerics.Vector3,System.Numerics.Vector3)->System.Numerics.Vector3",
+        "System.Numerics.Vectors:System.Numerics.Quaternion::LengthSquared()->System.Single",
+    };
+
     private static readonly HashSet<string> CellsCalls = new(StringComparer.Ordinal)
     {
         "System.Runtime:System.Math::Abs(System.Int32)->System.Int32",
@@ -464,6 +476,7 @@ internal static class TileOracleAllowedCalls
         [typeof(PlacementOracle).FullName!] = Plain(SharedDtoCalls),
         [typeof(WalkRowsOracle).FullName!] = Plain(WalkCalls, SharedDtoCalls),
         [typeof(LowestOracle).FullName!] = Plain(LowestCalls, SharedDtoCalls),
+        [typeof(BoxesOracle).FullName!] = Plain(BoxesCalls, SharedDtoCalls),
         [typeof(GeometryOracle).FullName!] = Plain(GeometryCalls, SharedDtoCalls),
     };
 }

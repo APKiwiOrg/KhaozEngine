@@ -456,7 +456,8 @@ enum khaoz_tiles_outcome_field {
     KHAOZ_TILES_OUTCOME_FIELD_SETTINGS = 6,
     KHAOZ_TILES_OUTCOME_FIELD_OBJECTS = 7,
     KHAOZ_TILES_OUTCOME_FIELD_X_FAR_EDGE = 8,
-    KHAOZ_TILES_OUTCOME_FIELD_Z_FAR_EDGE = 9
+    KHAOZ_TILES_OUTCOME_FIELD_Z_FAR_EDGE = 9,
+    KHAOZ_TILES_OUTCOME_FIELD_COLLISION_BOXES = 10
 };
 enum khaoz_tiles_outcome_presence {
     KHAOZ_TILES_OUTCOME_HAS_KEY = 1,
@@ -464,7 +465,7 @@ enum khaoz_tiles_outcome_presence {
     KHAOZ_TILES_OUTCOME_HAS_INDEX = 4
 };
 
-/* An identifier counts only with its presence bit, zero included. Index is a layer element or an object slot. */
+/* An identifier counts only with its presence bit, zero included. Index is a layer element or a slot. */
 typedef struct khaoz_tiles_product_outcome {
     uint8_t kind;
     uint8_t parameter;
@@ -786,6 +787,67 @@ typedef struct khaoz_tiles_walk_counts {
     uint32_t text_written;
     uint32_t text_required;
 } khaoz_tiles_walk_counts;
+
+/* One authored collision box: metres about the anchor and the ground under it, and degrees clockwise from above. */
+typedef struct khaoz_tiles_box {
+    float min_x;
+    float max_x;
+    float min_y;
+    float max_y;
+    float min_z;
+    float max_z;
+    float yaw_degrees;
+} khaoz_tiles_box;
+
+/* A supplied box takes every value from the request and reads no catalog. An attached one names a slot in the object */
+/* list of a resident region and a slot in the box list of the archetype that the object resolves to. The mode is a */
+/* khaoz_tiles_placement_mode, and the fields of the other mode are zero. */
+typedef struct khaoz_tiles_box_request {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    khaoz_tiles_region_coord region;
+    uint32_t object_slot;
+    uint32_t box_slot;
+    khaoz_tiles_tile_coord anchor_tile;
+    int32_t size_x;
+    int32_t size_z;
+    int32_t rotation;
+    float yaw_offset_degrees;
+    khaoz_tiles_box box;
+    uint8_t mode;
+    uint8_t reserved[3];
+} khaoz_tiles_box_request;
+
+/* Every field is zero unless found is 1. The object id, the region, the plane and both slots are zero for a supplied */
+/* box too. The slots index the whole object list of the region and the whole box list of the archetype. Metres are */
+/* absolute. The orientation is X, Y, Z and W. A box whose whole turn takes each axis onto an axis has the identity */
+/* and yaw_degrees 0, with its half extents along the world axes. */
+typedef struct khaoz_tiles_placed_box {
+    int64_t object_id;
+    khaoz_tiles_region_coord region;
+    int32_t plane;
+    uint32_t object_slot;
+    uint32_t box_slot;
+    khaoz_tiles_vec3 centre;
+    khaoz_tiles_vec3 half_extents;
+    float bottom;
+    float top;
+    float yaw_degrees;
+    float orientation[4];
+    uint8_t found;
+    uint8_t reserved[7];
+} khaoz_tiles_placed_box;
+
+typedef struct khaoz_tiles_box_buffers {
+    khaoz_tiles_placed_box* boxes;
+    uint32_t box_capacity;
+    uint32_t reserved;
+} khaoz_tiles_box_buffers;
+
+typedef struct khaoz_tiles_box_counts {
+    uint32_t boxes_written;
+    uint32_t boxes_required;
+} khaoz_tiles_box_counts;
 
 enum khaoz_tiles_identity_kind {
     KHAOZ_TILES_IDENTITY_WORLD = 1,
@@ -1240,6 +1302,22 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_place_object(
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_walk_rows(
     khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, khaoz_tiles_region_coord region,
     int32_t plane, const khaoz_tiles_walk_buffers* buffers, khaoz_tiles_walk_counts* counts,
+    khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+
+/* Places one collision box on the ground under its object. A null slot, bounds out of order, a yaw that is not */
+/* finite and a box that a float cannot hold are misses without an outcome, and so are a region that is not resident */
+/* and an archetype that does not resolve. The archetype may be a roof or of any collision kind. An empty object */
+/* slot, a slot past the end of either list and a height that cannot be read leave an outcome. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_place_box(
+    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_box_request* request,
+    khaoz_tiles_placed_box* box, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+/* The boxes of the objects that a region lists on one plane, for solid and diagonal archetypes that are no roof. */
+/* They ascend by object slot and then box slot. A box that would be a miss has no row, and the others keep their */
+/* slots. A region that is not resident has no box. A null object, and a height that cannot be read, leave an */
+/* outcome. A short array reports the required count and stays as it is. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_placed_boxes(
+    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, khaoz_tiles_region_coord region,
+    int32_t plane, const khaoz_tiles_box_buffers* buffers, khaoz_tiles_box_counts* counts,
     khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
 
 /* Bakes the ground of every resident region, then every object, with the exact catalog of the context. The result is */

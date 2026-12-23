@@ -72,6 +72,7 @@ TILE_LANDED = (
     (18001, 18011),
     (19001, 19009),
     (20001, 20008),
+    (20100, 20109),
     (22001, 22008),
 )
 TILE_COMPANIONS = {
@@ -105,6 +106,10 @@ TILE_COMPANIONS = {
         "farHeight": "TileLatticeParityTests.HeightsFollowTheLiveReadPastTheLattice",
         "unsuppliedBase": "TileLowestParityTests.FullDomainIncludesTheUnsuppliedBase",
         "liveLowest": "TileLowestParityTests.RangesFollowTheLiveScanAcrossSeamsAndLimits",
+        "raisedBox": "TileBoxParityTests.RaisedBoxSkipsGroundLowering",
+        "liveBoxes": "TileBoxParityTests.BoxesFollowTheLivePlacementOfEverySlot",
+        "limitBoxes": "TileBoxParityTests.SuppliedBoxesFollowTheLiveOnesToTheFloatLimits",
+        "heldBoxes": "TileBoxParityTests.HeldBoxesKeepTheirSlotsThroughEdits",
         "authoredSplit": "TileCellsParityTests.MissingOverlayKeepsAuthoredDiagonal",
         "liveCells": "TileCellsParityTests.EveryShapeTurnAndSettingByteMatchesTheLiveCell",
         "localMesh": "TileMeshParityTests.MeshKeepsOrderedRegionLocalVertices",
@@ -161,6 +166,7 @@ TILE_COMPANIONS = {
         "product": "TilesProductRead",
         "lattice": "TilesLattice",
         "lowest": "TilesLowest",
+        "boxes": "TilesBoxes",
         "cells": "TilesCells",
         "mesh": "TilesMesh",
         "drawn": "TilesDrawn",

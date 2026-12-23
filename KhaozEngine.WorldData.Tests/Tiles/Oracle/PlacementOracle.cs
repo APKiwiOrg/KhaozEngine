@@ -161,10 +161,10 @@ internal static class PlacementOracle
         return new(false, default, 0, archetype, ReadPlaced(input, ref at), Next(input, ref at), Next(input, ref at));
     }
 
-    private static Archetype ReadArchetype(in TileCommand input, ref int at) =>
+    internal static Archetype ReadArchetype(in TileCommand input, ref int at) =>
         new(Next(input, ref at), Next(input, ref at), Next(input, ref at), Real(input, ref at), Next(input, ref at) != 0);
 
-    private static Placed ReadPlaced(in TileCommand input, ref int at) => new([Next(input, ref at), Next(input, ref at),
+    internal static Placed ReadPlaced(in TileCommand input, ref int at) => new([Next(input, ref at), Next(input, ref at),
         Next(input, ref at), Next(input, ref at), Next(input, ref at), Next(input, ref at)]);
 
     private static TileRow[] Answer(Scene scene, Query query)
@@ -246,7 +246,7 @@ internal static class PlacementOracle
 
     internal static Archetype Row(int key, int sizeX, int sizeZ, float offset, bool roof = false) => new(key, sizeX, sizeZ, offset, roof);
 
-    private static uint[] Words(Archetype row) =>
+    internal static uint[] Words(Archetype row) =>
         [Word(row.Key), Word(row.SizeX), Word(row.SizeZ), Bits(row.YawOffset), row.Roof ? 1u : 0u];
 
     internal static uint[] Rows(params Archetype[] rows)

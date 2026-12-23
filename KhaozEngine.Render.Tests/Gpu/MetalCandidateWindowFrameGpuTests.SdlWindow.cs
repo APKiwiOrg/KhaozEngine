@@ -3,10 +3,12 @@ using System.Runtime.Versioning;
 using System.Threading.Tasks;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Metal;
+using KhaozEngine.Gpu.Metal.Internal;
 using KhaozEngine.Gpu.Metal.Internal.Cpp;
 using KhaozEngine.Gpu.Metal.Internal.ObjC;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Primitives;
+using KhaozEngine.Probes.WindowSystem;
 using KhaozEngine.Windowing;
 using Xunit;
 using static KhaozEngine.Native.Interop.khaoz_platform_reason;
@@ -31,6 +33,7 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
         var app = new AppWindow(title, 64, 48, PresentMode.Vsync, FrameCap.Auto, GpuBackendKind.MetalNative,
             focusOnLaunch: false);
         Assert.IsType<CppMetalWindowDevice>(app.GpuDevice);
+        Assert.Equal(("sdl", "platform-window"), (PlatformWindow.Host(app), PlatformWindow.Route(app)));
         Assert.Equal(KHAOZ_PLATFORM_REASON_WINDOW_LEASED, DestroyPlatformWindow(app.NativeWindowForTests));
         return app;
     }
@@ -56,20 +59,21 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
         using var app = OpenSdlWindow("Hidden SDL Metal resize");
         var device = (CppMetalWindowDevice)app.GpuDevice;
         var framebuffer = Assert.IsAssignableFrom<IGpuFramebuffer>(device.SwapchainFramebuffer);
-        var layer = new CAMetalLayer(new NSWindow(CocoaWindow(app)).ContentView().Layer());
+        Assert.Equal(new GpuWindowHandle(GpuWindowKind.Cocoa, CocoaWindow(app)), app.PresentationHandle);
+        var layer = new CAMetalLayer(new NSWindow(app.PresentationHandle.Handle).ContentView().Layer());
         var startup = (app.FramebufferWidth, app.FramebufferHeight);
         Assert.Equal(((uint)startup.FramebufferWidth, (uint)startup.FramebufferHeight), (framebuffer.Width, framebuffer.Height));
         var opened = device.ReadPresentation();
 
         app.Resize(80, 60);
-        app.ServiceNativeWindowForTests();
+        app.ServiceWindow();
         var before = device.ReadPresentation();
         Assert.NotEqual(startup, (app.FramebufferWidth, app.FramebufferHeight));
         Assert.Equal(((uint)app.FramebufferWidth, (uint)app.FramebufferHeight), (framebuffer.Width, framebuffer.Height));
         Assert.Equal((opened.generation + 1, opened.presents), (before.generation, before.presents));
 
         app.Resize(96, 72);
-        app.ServiceNativeWindowForTests();
+        app.ServiceWindow();
         device.Present();
 
         var pixels = (Width: app.FramebufferWidth, Height: app.FramebufferHeight);
@@ -86,6 +90,24 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
         app.Dispose();
         Assert.Equal(khaoz_status_code.KHAOZ_ERROR_STALE_HANDLE, NativePresentationStatus(device.Identity));
         Assert.Equal(KHAOZ_PLATFORM_REASON_STALE_HANDLE, DestroyPlatformWindow(window));
+        VerifySdlControlResize();
+    }
+
+    [SupportedOSPlatform("macos")]
+    static void VerifySdlControlResize()
+    {
+        KhaozEngineMetal.Register();
+        using var app = new AppWindow("Hidden SDL Metal control", 64, 48, PresentMode.Vsync, FrameCap.Auto,
+            GpuBackendKind.MetalNative, focusOnLaunch: false);
+        var framebuffer = Assert.IsAssignableFrom<IGpuFramebuffer>(Assert.IsType<MetalGpuDevice>(app.GpuDevice).SwapchainFramebuffer);
+        Assert.Equal(("sdl", "borrowed-handles"), (PlatformWindow.Host(app), PlatformWindow.Route(app)));
+
+        app.Resize(96, 72);
+        app.ServiceWindow();
+        app.GpuDevice.Present();
+
+        Assert.Equal((96, 72), (app.WindowWidth, app.WindowHeight));
+        Assert.Equal(((uint)app.FramebufferWidth, (uint)app.FramebufferHeight), (framebuffer.Width, framebuffer.Height));
     }
 
     [SupportedOSPlatform("macos")]

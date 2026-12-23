@@ -120,6 +120,10 @@ khaoz_status Runtime::create(const khaoz_platform_window_settings& settings, kha
             !SDL_SetHintWithPriority(SDL_HINT_MAC_SCROLL_MOMENTUM, "1", SDL_HINT_OVERRIDE))
             return sdl_failure(result);
 #endif
+        // SDL's default borderless Win32 style has a caption and a sizing frame, which leaves the taskbar above it.
+        if (!SDL_SetHintWithPriority("SDL_BORDERLESS_WINDOWED_STYLE", "0", SDL_HINT_OVERRIDE) ||
+            !SDL_SetHintWithPriority("SDL_BORDERLESS_RESIZABLE_STYLE", "0", SDL_HINT_OVERRIDE))
+            return sdl_failure(result);
         if (!SDL_Init(SDL_INIT_VIDEO))
             return refuse(result, KHAOZ_ERROR_UNSUPPORTED, KHAOZ_PLATFORM_REASON_NO_VIDEO_DRIVER, SDL_GetError());
 #ifdef __APPLE__

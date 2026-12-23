@@ -7,6 +7,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
+using KhaozEngine.Probes.WindowSystem;
 using KhaozEngine.Smoke.GpuStartup;
 using KhaozEngine.Windowing;
 using static KhaozEngine.Gpu.Qualification.ShowcaseBundle;
@@ -21,12 +22,14 @@ public static class ShowcaseQualification
     static StartupReport? _startup;
     static ShowcaseFrames? _frames;
     static object? _vulkan;
+    static WindowRoute? _opened;
     static bool _hosted;
     static bool _loopClosed;
     static string _launch = Guid.NewGuid().ToString("N");
     public static string DirectoryPath => Path.Combine(Root, "checks", _launch);
 
     static string? Env(string key) => Environment.GetEnvironmentVariable(key);
+    static string? RequestedHost => WindowRoute.RequestedHost(Env("KE_WINDOW_PROVIDER"));
 
     public static int Run(string[] args, Action play)
     {
@@ -98,6 +101,7 @@ public static class ShowcaseQualification
                 schema = 1, profile = _hosted ? "hosted-lavapipe" : "hardware", launch = _launch,
                 windowsBuild = Environment.OSVersion.Version.ToString(), runtime = RuntimeInformation.FrameworkDescription,
                 rid = RuntimeInformation.RuntimeIdentifier, playerPath = Environment.ProcessPath,
+                windowHost = _opened?.Host, windowRoute = _opened?.Route,
                 playerSha256, bundle = _bundle, loaded, runtimeModules, windowsVulkan = _vulkan,
                 startup = _startup is null ? (JsonElement?)null : JsonSerializer.SerializeToElement(_startup, StartupJson.Default.StartupReport),
                 menuSeen = _frames?.MenuSeen, roomEntered = _frames?.RoomEntered, worldFrames = _frames?.WorldFrames,
@@ -130,7 +134,7 @@ public static class ShowcaseQualification
 
     static void CheckEnvironment()
     {
-        Require(Env("KE_GRAPHICS_BACKEND") == "vulkan-native" && Env("KE_WINDOW_PROVIDER") == "silk",
+        Require(Env("KE_GRAPHICS_BACKEND") == "vulkan-native" && RequestedHost is not null,
             PlayerRefusal.WrongProvider, "backend");
         Require(Env("KHAOZ_NATIVE_VULKAN_LOADER") is null && !File.Exists(Path.Combine(Root, "vulkan-1.dll")),
             PlayerRefusal.TestLoader, "vulkan-1.dll");
@@ -164,6 +168,9 @@ public static class ShowcaseQualification
         _startup = result.Report;
         if (_window is null || _startup.Started is not { } started)
             throw new PlayerException(PlayerRefusal.Startup, _startup.Refusal?.Family ?? "window");
+        var opened = new WindowRoute(PlatformWindow.Host(_window), PlatformWindow.Route(_window));
+        _opened = opened;
+        Require(opened.Serves(RequestedHost, candidate: true), PlayerRefusal.WindowHost, $"{opened.Host}/{opened.Route}");
         Require(started.SelectionSource == GpuBackendSource.EnvironmentOverride && started.WindowKind == GpuWindowKind.Win32,
             PlayerRefusal.Fallback, _startup.Pin);
         var adapter = started.Adapter;

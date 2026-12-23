@@ -40,12 +40,9 @@ internal sealed class ShowcaseFrames(AppWindow window, bool hosted) : IFrameCapt
 
     internal void PlanBorderless()
     {
-        // AppWindow targets the attached monitor, falling back to the primary when windowed.
-        if (window.SilkWindow.Monitor is { } attached)
-        {
-            var bounds = attached.Bounds;
-            _monitor = new(bounds.Origin.X, bounds.Origin.Y, bounds.Size.X, bounds.Size.Y);
-        }
+        // AppWindow targets the attached monitor. Silk attaches none while windowed, which leaves the primary.
+        if (window.AttachedMonitorBounds is { } attached)
+            _monitor = new(attached.X, attached.Y, attached.Width, attached.Height);
         else
         {
             var monitors = window.Monitors;
@@ -139,12 +136,10 @@ internal sealed class ShowcaseFrames(AppWindow window, bool hosted) : IFrameCapt
         _worldFrame = WorldFrames;
         var facts = _device.ReadPresentationObservation();
         ReadOnlySpan<uint> modes = facts.supported_modes;
-        var surface = window.SilkWindow;
-        var state = surface.WindowState;
-        var border = surface.WindowBorder;
-        bool maximized = state == Silk.NET.Windowing.WindowState.Maximized;
-        string mode = state == Silk.NET.Windowing.WindowState.Fullscreen ? nameof(WindowMode.ExclusiveFullscreen)
-            : border == Silk.NET.Windowing.WindowBorder.Hidden ? nameof(WindowMode.BorderlessFullscreen)
+        var (state, border) = window.HostState;
+        bool maximized = state == HostWindowState.Maximized;
+        string mode = state == HostWindowState.Fullscreen ? nameof(WindowMode.ExclusiveFullscreen)
+            : border == WindowBorderTarget.Hidden ? nameof(WindowMode.BorderlessFullscreen)
             : nameof(WindowMode.Windowed);
         var request = _request ?? throw new PlayerException(PlayerRefusal.MissingCapture, "F12");
         bool applied = (facts.legacy.flags & (uint)KHAOZ_GPU_PRESENTATION_VSYNC) != 0;
@@ -160,7 +155,7 @@ internal sealed class ShowcaseFrames(AppWindow window, bool hosted) : IFrameCapt
             && swapchain.Width == context.Frame.Width && swapchain.Height == context.Frame.Height,
             PlayerRefusal.DisplayTransition, request.Action);
         if (mode == nameof(WindowMode.BorderlessFullscreen))
-            Require(state == Silk.NET.Windowing.WindowState.Normal
+            Require(state == HostWindowState.Normal
                 && request.Monitor == new MonitorBounds(_observed.X, _observed.Y, _observed.Width, _observed.Height),
                 PlayerRefusal.DisplayTransition, mode);
     }

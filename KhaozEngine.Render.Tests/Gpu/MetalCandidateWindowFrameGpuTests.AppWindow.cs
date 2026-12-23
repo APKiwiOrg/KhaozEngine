@@ -6,6 +6,7 @@ using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Metal.Internal.Cpp;
 using KhaozEngine.Gpu.Metal.Internal.ObjC;
 using KhaozEngine.Primitives;
+using KhaozEngine.Probes.WindowSystem;
 using KhaozEngine.Windowing;
 using Silk.NET.Windowing;
 using Silk.NET.Windowing.Glfw;
@@ -55,6 +56,8 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
             GpuBackendKind.MetalNative);
         var silk = app.SilkWindow;
         nint cocoa = silk.Native?.Cocoa ?? throw new InvalidOperationException("No Cocoa window.");
+        Assert.Equal(("silk", "borrowed-handles"), (PlatformWindow.Host(app), PlatformWindow.Route(app)));
+        Assert.Equal(new GpuWindowHandle(GpuWindowKind.Cocoa, cocoa), app.PresentationHandle);
         var device = Assert.IsType<CppMetalWindowDevice>(app.GpuDevice);
         var framebuffer = Assert.IsAssignableFrom<IGpuFramebuffer>(device.SwapchainFramebuffer);
         var layer = new CAMetalLayer(new NSWindow(cocoa).ContentView().Layer());
@@ -64,7 +67,7 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
         Assert.Equal((uint)startup.Y, framebuffer.Height);
 
         app.Resize(96, 72);
-        silk.DoEvents();
+        app.ServiceWindow();
         device.Present();
 
         var pixels = silk.FramebufferSize;

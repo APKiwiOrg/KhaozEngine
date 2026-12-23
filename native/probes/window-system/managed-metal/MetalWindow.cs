@@ -41,11 +41,14 @@ sealed class MetalWindow : IDisposable
             };
             Require(App.BackendSelection.WasPinnedByEnvironment && App.Backend == GpuBackendKind.MetalNative &&
                 receipt.ActualProvider == receipt.Provider && App.WindowHandleKind == GpuWindowKind.Cocoa,
-                "The stock window did not open with the explicitly selected Cocoa Metal provider.");
+                "The window did not open with the explicitly selected Cocoa Metal provider.");
+            var opened = new WindowRoute(PlatformWindow.Host(App), PlatformWindow.Route(App));
+            (receipt.WindowHost, receipt.WindowRoute) = opened;
+            Require(opened.Serves(Program.RequestedHost, Candidate),
+                $"The {receipt.Provider} provider opened on the {opened.Host} host by {opened.Route}.");
             _source = (IGpuSwapchainCapture)App.GpuDevice;
             _framebuffer = App.GpuDevice.SwapchainFramebuffer ?? throw new InvalidOperationException("Missing framebuffer.");
-            var handle = App.SilkWindow.Native?.Cocoa ?? throw new InvalidOperationException("Missing Cocoa window.");
-            Witness = new(handle);
+            Witness = new(App.PresentationHandle.Handle);
         }
         catch
         {
@@ -76,14 +79,16 @@ sealed class MetalWindow : IDisposable
     {
         CocoaPresentationState gate = default;
         CocoaDrawableState submitted = default;
-        Until(() =>
+        bool settled = TryUntil(() =>
         {
             gate = Witness.Presentation;
-            if (!gate.CanObservePresentation) return false;
+            if (!gate.QualifiesSettle) return false;
             if (TrySubmit(phase, Color.Black, Submission.Settle) is not { } frame) return false;
             submitted = frame.Drawable;
             return true;
-        }, $"present the settle drawable before {phase}");
+        }, StepTimeout);
+        if (!settled) throw new TimeoutException($"No settle drawable was presented before {phase} on a visible key window " +
+            $"of the active app. The last sample was {gate}.");
 
         var drawable = ObserveHandler(out bool expired);
         Require(drawable.Serial == submitted.Serial && drawable.Drawable == submitted.Drawable && drawable.AtPresent.Sampled != 0,
@@ -203,9 +208,11 @@ sealed class MetalWindow : IDisposable
         return (WindowCapture.ReadAfterSubmit(Device, staging, fence, phase, Device.SyncToVerticalBlank), drawable, sequence);
     }
 
+    static readonly TimeSpan StepTimeout = TimeSpan.FromSeconds(10);
+
     internal void Until(Func<bool> condition, string operation)
     {
-        if (!TryUntil(condition, TimeSpan.FromSeconds(10)))
+        if (!TryUntil(condition, StepTimeout))
             throw new TimeoutException($"Timed out waiting to {operation}.");
     }
 
@@ -214,7 +221,7 @@ sealed class MetalWindow : IDisposable
         var clock = Stopwatch.StartNew();
         do
         {
-            App.SilkWindow.DoEvents();
+            App.ServiceWindow();
             CocoaWindowWitness.Pump();
             if (condition()) return true;
         } while (clock.Elapsed < timeout);
@@ -247,7 +254,7 @@ sealed class MetalWindow : IDisposable
 
     internal int FinishClose() => CocoaOwnerClose.Finish(App, () =>
     {
-        App.SilkWindow.DoEvents();
+        App.ServiceWindow();
         CocoaWindowWitness.Pump();
     });
 

@@ -21,6 +21,8 @@ sealed class SmokeReceipt(string provider, string scenario)
     public string Provider { get; } = provider;
     public string Scenario { get; } = scenario;
     public string? ActualProvider { get; set; }
+    public string? WindowHost { get; set; }
+    public string? WindowRoute { get; set; }
     public string? Gpu { get; set; }
     public ulong RegistryId { get; set; }
     public NativeImage? LoadedNative { get; set; }
@@ -48,6 +50,8 @@ sealed class SmokeReceipt(string provider, string scenario)
 
 static class Program
 {
+    internal static string? RequestedHost => WindowRoute.RequestedHost(Environment.GetEnvironmentVariable("KE_WINDOW_PROVIDER"));
+
     static int Main(string[] args)
     {
         if (!SmokeArguments.TryParse(args, out var options))
@@ -85,8 +89,7 @@ static class Program
         {
             using var pool = ObjCAutoreleasePool.Enter();
             MetalWindow.Require(options.MatchesValidationSetting(receipt.DebugSetting), "MTL_DEBUG_LAYER=1 must be armed before launch.");
-            MetalWindow.Require(Environment.GetEnvironmentVariable("KE_WINDOW_PROVIDER") == "silk",
-                "Select the stock Silk window with KE_WINDOW_PROVIDER=silk.");
+            MetalWindow.Require(RequestedHost is not null, "Select the window host with KE_WINDOW_PROVIDER=silk or native.");
             receipt.LoadedNative = NativeImage.Read();
             if (options.Provider == "cpp")
                 GpuBackendProviders.Register(GpuBackendKind.MetalNative, new CppMetalProvider());

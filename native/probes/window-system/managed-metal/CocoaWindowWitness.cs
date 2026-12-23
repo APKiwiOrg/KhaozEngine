@@ -5,13 +5,6 @@ using System.Text.Json.Serialization;
 namespace KhaozEngine.Probes.MetalWindow;
 
 [StructLayout(LayoutKind.Sequential)]
-readonly record struct CocoaPresentationState(ulong OcclusionState, double SampledAt, uint Sampled, uint OcclusionVisible,
-    uint HasScreen, uint DisplayId, uint AppActive, uint KeyWindow, uint WindowVisible)
-{
-    internal bool CanObservePresentation => Sampled != 0 && OcclusionVisible != 0 && HasScreen != 0;
-}
-
-[StructLayout(LayoutKind.Sequential)]
 readonly record struct CocoaLayerConfiguration(ulong MaximumDrawableCount, ulong PixelFormat, double RefreshRateHz,
     uint DisplayId, uint DisplaySyncEnabled, uint FramebufferOnly, uint PresentsWithTransaction, uint Opaque);
 

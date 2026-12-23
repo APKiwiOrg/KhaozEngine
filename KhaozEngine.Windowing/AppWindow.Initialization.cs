@@ -102,9 +102,13 @@ public sealed partial class AppWindow
     internal void RegisterClipboardProvider(Func<string?> read, Func<string, bool> write)
         => _clipboardRegistration = Clipboard.RegisterScopedTextProvider(read, write);
 
-    internal static AppWindow CreateNativeReplayWindow(string title, Func<GpuDeviceContext> headlessDevice)
+    internal static AppWindow CreateNativeReplayWindow(string title, Func<GpuDeviceContext> headlessDevice,
+        GpuWindowKind kind = default)
     {
         if (!UseNativeProvider) throw new InvalidOperationException("The replay requires the native window provider.");
-        return new AppWindow(title, 64, 48, PresentMode.Immediate, FrameCap.Uncapped, null, false, null, headlessDevice);
+        return new AppWindow(title, 64, 48, PresentMode.Immediate, FrameCap.Uncapped, null, false, null, headlessDevice)
+        {
+            _nativeWindowKind = kind,
+        };
     }
 }

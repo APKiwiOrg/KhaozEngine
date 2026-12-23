@@ -2,17 +2,19 @@
 
 from argparse import Namespace
 from collections import Counter
+from glob import glob
 from pathlib import Path
 import runpy
 import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+import xml.etree.ElementTree as ET
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
 from packed_gpu_assets import CellRefusal, read_feed, sha256
-from packed_gpu_golden_build import FIXTURES, check_compile_references, write_json
+from packed_gpu_golden_build import FIXTURES, PROJECTS, check_compile_references, copy_inputs, write_json
 from packed_gpu_golden_evidence import EVIDENCE, compare, identity, require_feed_stage, stage_inputs, verified_inputs
 
 CELL_FIXTURES = runpy.run_path(str(Path(__file__).with_name("packed-gpu-cell.test.py")))
@@ -24,6 +26,14 @@ class PackedGoldenTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name).resolve()
+
+    def test_the_staged_tree_holds_every_file_its_projects_compile(self):
+        copy_inputs(self.root)
+        missing = [(name, include) for name, path in PROJECTS.items()
+                   for entry in ET.parse(self.root / path).getroot().iter("Compile")
+                   for include in (entry.get("Include") or "").split(";")
+                   if include and "$(" not in include and not glob(str((self.root / path).parent / include))]
+        self.assertEqual([], missing)
 
     def test_windows_golden_job_refuses_substituted_package_archive(self):
         fixture = CELL_FIXTURES["PackedCellTests"]()

@@ -2,17 +2,23 @@
 
 from copy import deepcopy
 import hashlib
+import importlib
 import json
 from pathlib import Path
 import runpy
+import shutil
 import struct
 import sys
 import unittest
+from unittest.mock import patch
 import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from packed_gpu_assets import CellRefusal, sha256
 from packed_gpu_showcase_receipt import check_activity, check_device, check_receipt
+from packed_gpu_window import WINDOW_HOSTS
+
+RUNNER = importlib.import_module("run-packed-gpu-showcase")
 
 
 def scene(path, width, height):
@@ -124,7 +130,7 @@ class ShowcaseEvidenceTests(unittest.TestCase):
             check_activity(report, self.root, True)
         self.assertEqual("CAPTURE_HASH", error.exception.reason)
 
-    def test_receipt_binds_the_launch_and_runtime_to_the_distributed_player(self):
+    def distributed(self):
         player = self.root / "player"
         player.mkdir()
         for name in ("khaoz_native.dll", "clrjit.dll", "coreclr.dll", "inventory.json", "native.nupkg"):
@@ -139,20 +145,82 @@ class ShowcaseEvidenceTests(unittest.TestCase):
         player_hash = sha256(player / "player.json")
         self.startup["started"]["nativeModule"].update(path=r"C:\player\khaoz_native.dll", sha256=files[contract["native"]])
         report = self.activity(True) | dict(schema=1, profile="hosted-lavapipe", launch="abc", rid="win-x64",
+            windowHost="silk", windowRoute="borrowed-handles",
             runtime=".NET 10.0.16", windowsBuild="10.0.26100", playerSha256=player_hash, bundle=contract,
             loaded=contract["managed"], runtimeModules={name: files[name] for name in ("coreclr.dll", "clrjit.dll")},
             startup=self.startup, windowsVulkan=self.images, playerPath=r"C:\player\KhaozEngine.Showcase.exe")
         path = self.root / "showcase.json"
-        path.write_text(json.dumps(report))
 
-        def check():
-            check_receipt(path, player, player_hash, hosted=True, images=self.images, launch="abc")
+        def check(changed, host="silk"):
+            path.write_text(json.dumps(changed))
+            check_receipt(path, player, player_hash, host=host, hosted=True, images=self.images, launch="abc")
 
-        check()
+        return report, check
+
+    def test_receipt_binds_the_launch_and_runtime_to_the_distributed_player(self):
+        report, check = self.distributed()
+        check(report)
         for key, value in (("launch", "previous"), ("loaded", {}), ("runtimeModules", {}), ("playerSha256", "a" * 64)):
-            path.write_text(json.dumps(report | {key: value}))
             with self.subTest(key=key), self.assertRaises(CellRefusal):
-                check()
+                check(report | {key: value})
+
+    def test_receipt_names_the_expected_window_host_on_that_hosts_route(self):
+        report, check = self.distributed()
+        routes = {"silk": "borrowed-handles", "sdl": "platform-window"}
+        for host, other in (("silk", "sdl"), ("sdl", "silk")):
+            control = report | dict(windowHost=host, windowRoute=routes[host])
+            check(control, host)
+            for reason, changed in (
+                ("WINDOW_HOST", {key: value for key, value in control.items() if key != "windowHost"}),
+                ("WINDOW_HOST", control | dict(windowHost=None)),
+                ("WINDOW_HOST", report | dict(windowHost=other, windowRoute=routes[other])),
+                ("WINDOW_ROUTE", {key: value for key, value in control.items() if key != "windowRoute"}),
+                ("WINDOW_ROUTE", control | dict(windowRoute=routes[other])),
+            ):
+                with self.subTest(host=host, reason=reason, window=changed.get("windowHost")):
+                    with self.assertRaises(CellRefusal) as error:
+                        check(changed, host)
+                    self.assertEqual(reason, error.exception.reason)
+
+    def test_hosted_run_needs_a_checked_receipt_from_every_window_host(self):
+        evidence = self.root / "evidence"
+        files = {"silk": ("showcase.json", "hosted.json", "window.log"),
+                 "sdl": ("showcase-sdl.json", "hosted-sdl.json", "window-sdl.log")}
+
+        def run(changes):
+            shutil.rmtree(evidence, ignore_errors=True)
+            evidence.mkdir()
+
+            def player(work, feed, manifest_hash, host):
+                receipt, witness, log = (evidence / name for name in files[host])
+                log.touch()
+                receipt.write_text(json.dumps(dict(windowHost=host)))
+                witness.write_text(json.dumps(dict(receiptSha256=sha256(receipt))))
+                changes.get(host, lambda *_: None)(receipt, witness)
+
+            with patch.object(RUNNER, "run_host", player):
+                RUNNER.hosted(self.root, None, None)
+
+        def refuse(receipt, witness):
+            raise CellRefusal("PLAYER_EXIT", code=1)
+
+        def answer_as_another_host(receipt, witness):
+            receipt.write_text(json.dumps(dict(windowHost="other")))
+            witness.write_text(json.dumps(dict(receiptSha256=sha256(receipt))))
+
+        self.assertEqual(["silk", "sdl"], list(WINDOW_HOSTS))
+        run({})
+        for host in files:
+            for name, change in (("refused", refuse), ("other host", answer_as_another_host),
+                                 ("no loader log", lambda *_: (evidence / files[host][2]).unlink()),
+                                 ("no receipt", lambda receipt, _: receipt.unlink()),
+                                 ("unchecked receipt", lambda _, witness: witness.unlink()),
+                                 ("changed receipt", lambda receipt, _: receipt.write_text(json.dumps(dict(windowHost=host, x=1))))):
+                with self.subTest(host=host, name=name):
+                    with self.assertRaises(CellRefusal) as error:
+                        run({host: change})
+                    self.assertEqual(("HOSTED_RECEIPTS", dict(hosts=[host])),
+                                     (error.exception.reason, error.exception.identifiers))
 
     def test_hardware_captures_need_distinct_files_even_when_the_pixels_match(self):
         report = self.activity()

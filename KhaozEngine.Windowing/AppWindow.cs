@@ -214,12 +214,15 @@ namespace KhaozEngine.Windowing
             => WindowPlacement.MonitorIndexFor(WindowX, WindowY, WindowWidth, WindowHeight, Monitors);
 
         /// <summary>Place the window on the monitor at <paramref name="index"/> into <see cref="Monitors"/>: centred
-        /// when windowed, re-covering the monitor when borderless fullscreen. Out-of-range indices are ignored.</summary>
+        /// when windowed, re-covering the monitor when borderless fullscreen. Out-of-range indices are ignored. The SDL
+        /// host first restores a maximized window, except a windowed one on Wayland.</summary>
         public void MoveToMonitor(int index)
         {
             IReadOnlyList<MonitorInfo> monitors = Monitors;
             if (index < 0 || index >= monitors.Count) return;
             MonitorInfo m = monitors[index];
+            // Wayland cannot place a window, so a windowed one stays maximized there.
+            if (UsesNativeWindow && _nativeWindowKind != GpuWindowKind.Wayland) RestoreMaximizedNativeWindow();
             var (x, y) = WindowPlacement.CenterOn(m, WindowWidth, WindowHeight);
             if (_windowMode == WindowMode.BorderlessFullscreen)
             {

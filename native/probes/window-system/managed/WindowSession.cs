@@ -5,6 +5,7 @@ using System.Linq;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
+using KhaozEngine.Probes.WindowSystem;
 using KhaozEngine.Windowing;
 
 namespace KhaozEngine.Probes.VulkanWindow;

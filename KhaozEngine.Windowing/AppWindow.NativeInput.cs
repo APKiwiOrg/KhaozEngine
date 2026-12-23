@@ -42,10 +42,8 @@ public sealed partial class AppWindow
             Action<Frame> record = FrameRecorder(onFrame);
             while (Exists)
             {
-                PumpNativeWindows();
+                ServiceWindow();
                 if (!Exists) break;
-
-                ServiceNativePresentation();
 
                 var m = _nativeMetrics;
                 double now = clock.Elapsed.TotalSeconds;

@@ -181,7 +181,7 @@ def showcase(archives, identity):
             and handoff["manifestSha256"] == identity["manifest_sha256"]
             and handoff["packageSha256"] == identity["package"]["sha256"]
             and handoff["files"][handoff["native"]] == identity["libraries"]["win-x64"]["sha256"], "PLAYER_PACKAGE")
-    report = check_bundle(path, player, digest, hosted=True, images=hosted["images"], launch=hosted["launch"])
+    report = check_bundle(path, player, digest, host="silk", hosted=True, images=hosted["images"], launch=hosted["launch"])
     check_presentation(report, True)
     require(sha256(path) == hosted.get("receiptSha256"), "SHOWCASE_RECEIPT_HASH")
     require(report["captures"][0]["image"]["sha256"] == hosted["capture"], "SHOWCASE_CAPTURE")

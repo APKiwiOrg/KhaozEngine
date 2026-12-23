@@ -26,6 +26,8 @@ PROFILES = {
     "win32-swiftshader": WindowProfile("win-x64", "Win32", 10, "swiftshader"),
     "cocoa": WindowProfile("osx-arm64", "Cocoa"),
 }
+# Each window host and the KE_WINDOW_PROVIDER value that selects it.
+WINDOW_HOSTS = {"silk": "silk", "sdl": "native"}
 VULKAN_SURFACE = 0x01
 VULKAN_PLATFORM_SURFACES = {"Win32": 0x02, "X11": 0x04, "Wayland": 0x08}
 VULKAN_SYNC_VALIDATION = 0x10
@@ -37,6 +39,12 @@ def read_window_receipt(path, exit_code, log):
     result = read_json(path)
     require(isinstance(result, dict), "RECEIPT_SCHEMA", actual=type(result).__name__)
     return result
+
+
+def check_window_host(report, host, provider):
+    route = "platform-window" if (host, provider) == ("sdl", "cpp") else "borrowed-handles"
+    require(report.get("windowHost") == host, "WINDOW_HOST", expected=host, actual=report.get("windowHost"))
+    require(report.get("windowRoute") == route, "WINDOW_ROUTE", expected=route, actual=report.get("windowRoute"))
 
 
 def check_window_receipt(report, exit_code, profile, session, images, version, abi, native, digest, log):

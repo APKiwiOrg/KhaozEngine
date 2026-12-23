@@ -26,7 +26,7 @@ public sealed unsafe class TileWalkRowsParityTests
     public void OverhangBelongsToItsOriginalSlot()
     {
         var document = new TileWorldDocument { PlaneCount = 1 };
-        using var mirror = document.NativeMirror;
+        using var mirror = document.StartNativeMirror();
         RegionCoord east = new(1, 0);
         foreach (var key in (RegionCoord[])[default, east]) Array.Fill(document.GetOrCreateRegion(key).Planes[0].HeightsOrAlloc(), (short)100);
         document.GetRegion(default)!.Objects.AddRange([
@@ -57,7 +57,7 @@ public sealed unsafe class TileWalkRowsParityTests
     public void RowsFollowTheLivePlacementOfEverySurfaceSlot()
     {
         var document = new TileWorldDocument { PlaneCount = 2, TileSize = 1.3f };
-        using var mirror = document.NativeMirror;
+        using var mirror = document.StartNativeMirror();
         RegionCoord[] regions = [new(-1, -1), new(0, -1), new(-1, 0), default];
         foreach (var key in regions)
         {
@@ -104,7 +104,7 @@ public sealed unsafe class TileWalkRowsParityTests
     {
         var document = Complete();
         var catalogs = Catalogs();
-        using var mirror = document.NativeMirror;
+        using var mirror = document.StartNativeMirror();
         var objects = document.GetRegion(default)!.Objects;
         objects.Add(new() { Id = objects[0].Id, ArchetypeId = "oak", X = 9, Z = 9 });
 

@@ -29,7 +29,7 @@ public sealed unsafe class TilePlacementParityTests
     {
         const uint one = 0x3f800000;
         var document = new TileWorldDocument { PlaneCount = 1 };
-        using var mirror = document.NativeMirror;
+        using var mirror = document.StartNativeMirror();
         document.GetOrCreateRegion(default);
         document.SetCornerHeightCm(5, 8, 0, 200);
         document.SetCornerHeightCm(5, 9, 0, 200);
@@ -54,7 +54,7 @@ public sealed unsafe class TilePlacementParityTests
     {
         const float limit = 90f * 1e15f;
         var document = new TileWorldDocument { PlaneCount = 2, TileSize = 1.3f };
-        using var mirror = document.NativeMirror;
+        using var mirror = document.StartNativeMirror();
         foreach (var key in (RegionCoord[])[new(-1, -1), new(0, -1), new(-1, 0), default])
         {
             var plane = document.GetOrCreateRegion(key).Planes[0];
@@ -107,7 +107,7 @@ public sealed unsafe class TilePlacementParityTests
         const int rawTurn = -7;
         var document = Complete();
         var catalogs = Catalogs();
-        using var mirror = document.NativeMirror;
+        using var mirror = document.StartNativeMirror();
         var objects = document.GetRegion(default)!.Objects;
         objects[0].Rotation = rawTurn;
         objects.AddRange([null!, new() { Id = long.MinValue, ArchetypeId = "Oak", X = 3, Z = 4 }, new() { ArchetypeId = "oak", Plane = 2 }]);

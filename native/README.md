@@ -2604,6 +2604,33 @@ Settings that the publication omits are refused. Settings that it covers and cle
 `product_view::clearance` null. Canonical bytes are not required. The scan reads the captured planes, so a later
 `PlaneCount` edit does not make a resident incomplete.
 
+A version never changes, so what a read has proved about it stays true. The version keeps each
+[proved fact](src/worlddata/tiles/version_facts.hpp) as one bit that is only ever set. A failed proof sets none and runs
+again, so every refusal keeps its reason and its place in the order. Two threads that prove a fact at the same time only
+do the work twice. A new publication starts without any bit, even when it shares every block. The first fact is steps 2
+and 3 of the check, which therefore run once per version. The other steps run on every call. The remaining facts are for
+the [region reads](#tile-region-read-interface-v1), which have declarations only.
+
+| Fact | Holds when | Otherwise |
+| --- | --- | --- |
+| Complete | Steps 2 and 3 find no gap. | `check_complete` returns the first gap. |
+| Readable | Every region body holds every plane of the world, each layer is absent or has at least 4,096 values, and no object slot is null. | The caller checks the regions that it needs one by one. |
+| Compact | The tile size is 0.001 to 1,000 metres, no footprint side is longer than 120 tiles, and half the longest side plus the largest deck radius is at most 62 tiles. | The version is wide, which is a fact of its own. Without a selected catalog neither is known. |
+| Consistent | Every region body belongs to a resident, the unloaded regions are exactly the ones with a source block and no resident, and the strays block exists exactly when a body holds a stray object. | `first_mismatch` returns the first block key that disagrees. A complete version has one only when it was drafted by hand. |
+
+Inside the compact bound the ground under an object comes from its own region and the ones around it. A deck radius runs
+from the anchor to the farthest corner in tiles and is rounded up to a whole tile. A deck with its extents out of order
+does not count, and an infinite one makes the version wide.
+
+The strays block exists while some region body holds a stray object, one whose tile lies in another region. A live edit
+can leave one behind. So can the file of a region whose origin wraps, such as (67108864, 0). The live patch and the
+format 1 reader add or remove the block only when that answer changes, and count the bodies that a patch does not name.
+The change is an edit when an edited region gained or lost its strays, and residency otherwise.
+
+A `product_view` keeps the regions and memberships that its call has already looked up, in a few slots on the stack. It
+belongs to one call on one thread. An archetype key in UTF-8 is hashed and compared as its UTF-16 units without building
+that text, and malformed UTF-8 resolves to nothing.
+
 An admitted read can still reach a value that the managed read throws on. That result is a
 `khaoz_tiles_product_outcome` and never a refusal. It gives the exception kind, the managed parameter name, the
 layer, list or far edge, and the key, plane and index with a presence bit for each. The index is unsigned, so any slot

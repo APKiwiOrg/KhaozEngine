@@ -5,7 +5,11 @@
 #include "manifest_text.hpp"
 #include "read_types.hpp"
 
+#include <cstddef>
+#include <functional>
 #include <map>
+#include <string>
+#include <string_view>
 #include <unordered_map>
 
 namespace khaoz::fp {
@@ -70,11 +74,24 @@ struct catalog_archetype {
     std::optional<std::vector<std::optional<catalog_box>>> collision_boxes;
 };
 
+/// Well-formed UTF-8 that compares and hashes as the UTF-16 units of its ordinal key, without building them.
+struct utf8_key {
+    std::string_view bytes;
+
+    [[nodiscard]] bool operator==(std::u16string_view units) const noexcept;
+};
+
+struct ordinal_hash {
+    using is_transparent = void;
+    [[nodiscard]] std::size_t operator()(std::u16string_view units) const noexcept;
+    [[nodiscard]] std::size_t operator()(utf8_key key) const noexcept;
+};
+
 struct catalog_data {
     std::vector<catalog_material> materials;
     std::vector<catalog_archetype> archetypes;
     std::map<std::uint16_t, std::size_t> material_index;
-    std::unordered_map<std::u16string, std::size_t> archetype_index;
+    std::unordered_map<std::u16string, std::size_t, ordinal_hash, std::equal_to<>> archetype_index;
 };
 
 struct catalog_block final : block {

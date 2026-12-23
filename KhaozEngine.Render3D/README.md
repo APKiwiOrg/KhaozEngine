@@ -44,6 +44,7 @@ optical field, `Post.Water.Bathymetry`, `UnderwaterSunlight`, caustics or a `Wat
 `WaterColumnLight` draws natively for a plane whose `FloorY` equals its `SurfaceY`, and
 `WaterColumnLightDiagnostics` reports it as the managed renderer does. Any deeper or unbounded body also dims
 the lit receivers under it, which the native renderer cannot do yet, so such a plane refuses with `Water`.
+`WaterVolumeClusters` stays empty on the native renderer.
 Contact ambient occlusion draws natively in the lit and MotionVectors views and on frames that resolve
 temporally with either history detail. The native renderer creates its GPU resources while it records, so a refusal shows in
 `EffectiveAmbientOcclusion` after the draw and not after `PrepareFrame`. A later view that does not record

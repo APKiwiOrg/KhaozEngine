@@ -77,6 +77,7 @@ TILE_LANDED = (
     (22001, 22008),
     (22100, 22108),
     (22200, 22207),
+    (22300, 22310),
 )
 TILE_COMPANIONS = {
     "managed": {
@@ -162,6 +163,8 @@ TILE_COMPANIONS = {
         "walkLanding": "TileWalkParityTests.WalkRayKeepsTheNearestCoveredPoint",
         "liveWalkQueries": "TileWalkParityTests.QueriesFollowTheLiveSurfacesAcrossTurnsAndSeams",
         "probeForms": "TileProbeParityTests.GenericTurnsAnswerInTheFormsThatThisRuntimeShows",
+        "planFirstUse": "TilePlanParityTests.PlanRetainsFirstUseAcrossCatalogReplacement",
+        "liveSchedules": "TilePlanParityTests.SchedulesFollowTheLoadsOfTheLiveCheck",
     },
     "native": {
         "scope": "TilesPatch",
@@ -189,6 +192,7 @@ TILE_COMPANIONS = {
         "geometry": "TilesGeometry",
         "solid": "TilesSolid",
         "probe": "TilesProbe",
+        "plan": "TilesPlan",
     },
 }
 TILE_REPLAY_INPUTS = ("nativeInput", "liveCanonical", "liveInput")

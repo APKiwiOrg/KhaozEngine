@@ -524,6 +524,23 @@ internal static class TileOracleProvenance
         },
     };
 
+    internal static object Plan => new
+    {
+        sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldClearance.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldCatalogs.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Command payload -> u32 operation, then counted worlds of settings, archetypes and regions with their object slots",
+            "TileWorldDocument.AllObjects -> the slots of each region in payload order, object ids -> the count of slots from 1",
+            "TileWorldCatalogs.Archetype -> a search by key that finds nothing for a null or empty one",
+            "The Piece and Geometry dictionaries -> searches by ordinal equality in order of first use, OrderBy -> insertion by string.CompareOrdinal",
+            "Rule issues -> one flag for each side, the issue of a blank reference -> a piece without an ordinal",
+            "Mesh loading, solids, samples, placement and overlaps left out",
+        },
+    };
+
     internal static object PublicationContract => new
     {
         sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||

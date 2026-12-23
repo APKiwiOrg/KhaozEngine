@@ -954,6 +954,8 @@
         "KhaozEngine.Tests.WorldData.TilePlacementParityTests.AttachedPlacementsFollowTheirSlotThroughCatalogEdits",
         "KhaozEngine.Tests.WorldData.TilePlacementParityTests.MatrixKeepsUnsnappedPortableYaw",
         "KhaozEngine.Tests.WorldData.TilePlacementParityTests.SuppliedPlacementsFollowTheLiveOnesAtEveryTurnAndOffset",
+        "KhaozEngine.Tests.WorldData.TilePlanParityTests.PlanRetainsFirstUseAcrossCatalogReplacement",
+        "KhaozEngine.Tests.WorldData.TilePlanParityTests.SchedulesFollowTheLoadsOfTheLiveCheck",
         "KhaozEngine.Tests.WorldData.TileProbeParityTests.GenericTurnsAnswerInTheFormsThatThisRuntimeShows",
         "KhaozEngine.Tests.WorldData.TileProductReadTests.EarlierPairStaysOnItsPublicationAcrossRefreshAndDisposal",
         "KhaozEngine.Tests.WorldData.TileProductReadTests.NarrowBorrowCannotSpendFullCoverage",

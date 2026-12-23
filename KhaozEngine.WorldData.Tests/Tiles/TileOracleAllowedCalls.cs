@@ -383,6 +383,14 @@ internal static class TileOracleAllowedCalls
         "System.Runtime:System.Nullable`1::GetValueOrDefault()->KhaozEngine.Tests.WorldData.Tiles.Oracle.ProbeOracle+Penetration",
     };
 
+    private static readonly HashSet<string> PlanCalls = new(StringComparer.Ordinal)
+    {
+        "System.Runtime:System.String::.ctor(System.Char[])->System.Void",
+        "System.Runtime:System.String::op_Equality(System.String,System.String)->System.Boolean",
+        "System.Runtime:System.String::op_Inequality(System.String,System.String)->System.Boolean",
+        "System.Runtime:System.String::CompareOrdinal(System.String,System.String)->System.Int32",
+    };
+
     private static readonly HashSet<string> RegionCalls = new(StringComparer.Ordinal)
     {
         "System.Runtime:System.ReadOnlySpan`1::.ctor(System.Byte[],System.Int32,System.Int32)->System.Void",
@@ -523,5 +531,6 @@ internal static class TileOracleAllowedCalls
         [typeof(GeometryOracle).FullName!] = Plain(GeometryCalls, SharedDtoCalls),
         [typeof(SolidOracle).FullName!] = Plain(SolidCalls, SharedDtoCalls),
         [typeof(ProbeOracle).FullName!] = Plain(ProbeCalls, SharedDtoCalls),
+        [typeof(PlanOracle).FullName!] = Plain(PlanCalls, SharedDtoCalls),
     };
 }

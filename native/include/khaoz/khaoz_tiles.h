@@ -1135,6 +1135,33 @@ typedef struct khaoz_tiles_path_counts {
     uint32_t steps_required;
 } khaoz_tiles_path_counts;
 
+/* What a clearance check builds from a mesh. The bits are the products that its rules ask for. */
+enum khaoz_tiles_clearance_demand { KHAOZ_TILES_CLEARANCE_SAMPLES = 1, KHAOZ_TILES_CLEARANCE_SOLID = 2 };
+
+/* One mesh to acquire. The ordinal is the place of the row, counted from zero. The reference is the authored text, */
+/* always present and never blank. */
+typedef struct khaoz_tiles_clearance_input {
+    uint32_t ordinal;
+    uint8_t demand;
+    uint8_t reserved[3];
+    khaoz_tiles_text_range mesh_ref;
+} khaoz_tiles_clearance_input;
+
+/* The text capacity counts bytes. */
+typedef struct khaoz_tiles_clearance_input_buffers {
+    khaoz_tiles_clearance_input* rows;
+    uint8_t* text;
+    uint32_t row_capacity;
+    uint32_t text_capacity;
+} khaoz_tiles_clearance_input_buffers;
+
+typedef struct khaoz_tiles_clearance_input_counts {
+    uint32_t rows_written;
+    uint32_t rows_required;
+    uint32_t text_written;
+    uint32_t text_required;
+} khaoz_tiles_clearance_input_counts;
+
 /* Append decoded UTF-8 in ordinal order. A failed append requires another begin, including for an empty set. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_begin_catalog(khaoz_worldstore_token document, uint32_t source_count,
                                                             khaoz_tiles_publication_info* info,
@@ -1351,6 +1378,26 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_collision(khaoz_worldstore_to
                                                              khaoz_tiles_refusal* refusal);
 /* Release each result once. A read that has already found the result still finishes. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_release_collision(khaoz_worldstore_token result);
+
+/* Fixes what a clearance check reads before its first mesh: the settings, the rules, the objects that take part and */
+/* the meshes to acquire. The plan is a handle that needs neither the lease nor the document, so no later edit */
+/* reaches it. It is zero after a refusal, an outcome or an error. Settings without a rule give an empty plan and */
+/* read no object. Otherwise a null object leaves an outcome. An archetype with a null id is */
+/* KHAOZ_ERROR_UNSUPPORTED when an object without the waiver tag names it, because no outcome stands for what the */
+/* managed check throws there. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_prepare_clearance(khaoz_worldstore_token lease,
+                                                                const khaoz_tiles_read_context* context,
+                                                                khaoz_worldstore_token* plan,
+                                                                khaoz_tiles_product_outcome* outcome,
+                                                                khaoz_tiles_refusal* refusal);
+/* Copies the meshes in the order in which the managed check loads them, each reference once. A short array reports */
+/* both required counts and leaves both arrays as they are. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_clearance_inputs(khaoz_worldstore_token plan,
+                                                                    const khaoz_tiles_clearance_input_buffers* buffers,
+                                                                    khaoz_tiles_clearance_input_counts* counts,
+                                                                    khaoz_tiles_refusal* refusal);
+/* Release each plan once. A call that has already found the plan still finishes. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_release_clearance_plan(khaoz_worldstore_token plan);
 
 /* Hashes exactly count bytes of borrowed input. A disjoint digest is cleared on a transport error. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_hash_bytes(const khaoz_tiles_byte_view* input,

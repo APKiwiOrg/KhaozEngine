@@ -1792,7 +1792,7 @@ it. Each registry fixes:
 - The product segments that have landed, each with its first and last step.
 
 The gate alone fixes `companions`, in the Python registry, because it is the only consumer that requires
-their results. It holds the 82 managed and 25 native names and needs one passing result for each, and for
+their results. It holds the 84 managed and 26 native names and needs one passing result for each, and for
 the six W0c witness cases.
 
 No validator compares `engineFormat`, `formatCasesSha256`, `oracleApi`, `originalReadback`,
@@ -2205,6 +2205,34 @@ it fails when a .NET update changes one. `TilesProbe` compares the kernel with a
 not write this file, because one runtime shows one form. To capture it again, run `TileProbeRows.Answer` on each input
 under each of the four runtimes, encode the rows with `TileRowCodec.EncodeFrame` and the operation as the step, and then
 run `TilesProbe`.
+
+Steps 22300 to 22310 replay the [clearance schedule](src/worlddata/tiles/clearance_plan.hpp), which
+`khaoz_tiles_prepare_clearance` hands out. The payload is u32 operation 7 `plan-clearance` and the counted worlds of one
+document. The native side makes all plans first and reads them once the document is gone. The managed side takes fields 1
+to 4 from the export. The export has no more than those, so fields 5 to 13 come from the shipping
+`TileWorldClearance.Check`, which shows them through its issues and overlaps on chosen meshes.
+
+| Part of a world | Words |
+| --- | --- |
+| Settings | 0 for none. Otherwise 1, the waiver text and the counted rules, each with its subject and its obstacle tags |
+| Counted archetypes | The key as one unit, the id text, the mesh text and the tags |
+| Counted regions | Region x, region z and the counted slots. A slot is 0 for a null object, or 1, the key and the tags |
+
+A text is its unit count and its UTF-16 units, one per word, and a tag list is its count and its texts. A count of -1 is
+null. In a slot, key 0 is an empty text and -1 is null. Object ids count every slot of a world from 1, null ones included.
+
+| Fields | Value |
+| --- | --- |
+| 1 | The mesh count |
+| 2 to 4 | For each mesh, its ordinal, its reference as raw UTF-16 and its products as U8, 1 samples and 2 solid |
+| 5 and 6 | The count of pieces that a rule needs, then the ordinal of the mesh of each. A blank reference has none, so its field is absent |
+| 7 | The rule count |
+| 8 and 9 | For each rule, whether the catalog lacks its subject tags, then its obstacle tags |
+| 10 to 13 | For each rule, the subject count with each i64 object id, then the same for the obstacles |
+
+A world whose check fails emits its outcome fields instead. In the case names an archetype is its key, and its id and its
+mesh are the same letter unless the name gives them. A subject is tagged s and an obstacle o, and the rule is s over o.
+The objects are in region 0 0 without a tag list of their own. All of that holds unless the name gives others.
 
 The [format comparison](../KhaozEngine.WorldData.Tests/Tiles/TileFormatCorpus.cs) checks the original
 format 1 reader and a trusted live publication against frozen control rows and a separately loaded
@@ -2935,6 +2963,33 @@ matrix can fail on one of them alone. `runtime_math` holds both choices as an ar
 the managed check on every machine without asking the processor. The caller finds them by what the runtime answers, as
 [TileRuntimeMath](../KhaozEngine.TileWorld/TileRuntimeMath.cs) does. Both the argument and the SSE form go when the
 managed check does. The cofactor form then stays for every machine.
+
+`plan_clearance` in [clearance_plan.hpp](src/worlddata/tiles/clearance_plan.hpp) repeats what `TileWorldClearance.Check`
+settles before it loads its first mesh. It needs the exact catalog and settings of the context. Without a rule the plan is
+empty, and no object is read. Otherwise the order is:
+
+1. All objects, in resident order and then by slot. A null object ends the check with a null reference. An object with an
+   unknown key or with the waiver tag is left out. The others form one piece for each `Id` of their archetypes, which can
+   differ from the keys, and the first object of a piece supplies its archetype.
+2. The rules, in authored order. A side is missing when no archetype of the catalog has any of its tags. An archetype
+   that nothing places counts as well. A missing side drops the whole rule. Every other rule lists its subjects and its
+   obstacles, and an object can be both.
+3. The pieces that a rule needs, by `Id` in ordinal UTF-16 order. A piece without a mesh reference, or with one of white
+   space alone, is an issue in its own place. Every other mesh gets its ordinal where a piece first names it, and it needs
+   the samples of all its subjects and the solid of all its obstacles.
+
+Ids, tags and references are compared by their units, so a different case or a trailing space makes another one.
+
+The plan keeps its version alive, and `khaoz_tiles_prepare_clearance` returns it as a handle. The plan needs neither the
+lease nor the document any more, and a later edit or catalog selection leaves it as it is.
+`khaoz_tiles_read_clearance_inputs` copies the meshes in load order. A caller has to load them one at a time in that order,
+because a load that throws ends the check there. `khaoz_tiles_release_clearance_plan` retires the handle once, and
+`acquire_clearance_plan` in [tiles_plan.hpp](src/abi/tiles_plan.hpp) shares the plan with a later native step, so the
+plan can outlive its handle.
+
+An archetype whose `Id` is null has no outcome, because the managed check throws an `ArgumentNullException` for a
+parameter of the dictionary behind it. When the scan reaches such an object, the prepare call returns
+`KHAOZ_ERROR_UNSUPPORTED` and no handle. A caller has to run the managed check for that world.
 
 Input failures without a world reason use `khaoz_tiles_input_failure` in the input contract
 family. An inner cause is one length-prefixed row containing a byte for JSON (1), foliage (2),

@@ -139,6 +139,8 @@ public sealed class NativeRendererDissolveTests(ITestOutputHelper output)
                 {
                     1 => draw with { Dissolve = i == 1 && frame >= 2 ? .6f : .45f },
                     2 => draw with { Dissolve = .55f, InvertShadowDissolve = i != 2 || frame < 4 },
+                    // A NaN threshold equals itself in managed's signature, so it must not cost a static frame its reuse.
+                    3 when i == 19 => draw with { Dissolve = float.NaN, DissolveComplement = 1f },
                     3 => draw with { Dissolve = .45f, DissolveComplement = i == 3 && frame >= 3 ? 0f : 1f },
                     4 => draw with { Dissolve = .45f, CastsShadows = false },
                     6 => draw with { Dissolve = .4f },

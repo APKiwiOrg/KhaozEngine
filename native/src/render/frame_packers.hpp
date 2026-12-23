@@ -10,6 +10,7 @@
 #include "screen_effect_images.hpp"
 #include "temporal_resolve_images.hpp"
 #include "temporal_state.hpp"
+#include "water_images.hpp"
 
 #include <array>
 #include <cstddef>
@@ -91,6 +92,7 @@ struct packed_frame_images {
     transition_image transition;
     ground_decal_images decals;
     ambient_occlusion_image ambient_occlusion;
+    water_images water;
     std::array<float, 4> tone{};
     std::array<float, 16> edge{};
     std::array<float, 4> final{};

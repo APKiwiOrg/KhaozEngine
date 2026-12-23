@@ -27,10 +27,25 @@ struct water_packet {
     khaoz_render_water_focus_axes axes{};
 
     water_packet() {
-        for (auto& plane : planes)
-            plane.focus_axes = KHAOZ_RENDER_WATER_NO_FOCUS;
+        settings.parts = KHAOZ_RENDER_WATER_PLANES;
+        looks[0].swell_amplitude = 0.5F;
+        looks[0].swell_wavelength = 6.0F;
         planes[1].look = 1;
-        planes[2].focus_axes = 0;
+        planes[1].focus_axes = KHAOZ_RENDER_WATER_NO_FOCUS;
+    }
+
+    prepared_frame prepare() const {
+        frame_packet packet;
+        khaoz_render_refusal error{};
+        REQUIRE(read_frame_packet(this, sizeof(water_packet), packet, error));
+        prepared_frame frame;
+        packet.pack(frame, KHAOZ_GPU_BACKEND_VULKAN);
+        return frame;
+    }
+
+    bool refused() const {
+        const auto frame = prepare();
+        return !frame.images.water.supported && frame.first_unported_feature() == KHAOZ_RENDER_FEATURE_WATER;
     }
 };
 
@@ -61,6 +76,30 @@ TEST_SUITE("RenderWater") {
         refuses(KHAOZ_RENDER_REASON_WATER_ROW, 3, 0, 0);
         packet.settings.disc_count = KHAOZ_RENDER_MAX_SKY_DISCS + 1;
         refuses(KHAOZ_RENDER_REASON_WATER_DISC_COUNT, 1, KHAOZ_RENDER_MAX_SKY_DISCS, KHAOZ_RENDER_MAX_SKY_DISCS + 1);
+    }
+
+    TEST_CASE("OnlyProceduralPlanesAreAdmitted") {
+        water_packet packet;
+        CHECK(packet.prepare().images.water.supported);
+
+        for (uint32_t part = KHAOZ_RENDER_WATER_CLIPMAP; part <= KHAOZ_RENDER_WATER_BOUNDED * 2U; part <<= 1U) {
+            CAPTURE(part);
+            packet.settings.parts = KHAOZ_RENDER_WATER_PLANES | part;
+            CHECK(packet.refused());
+        }
+        packet.settings.parts = 0;
+        CHECK(packet.refused());
+
+        packet = {};
+        packet.looks[1].wave_source = KHAOZ_RENDER_WATER_FFT_OCEAN;
+        CHECK(packet.refused());
+        packet = {};
+        packet.planes[2].focus_axes = KHAOZ_RENDER_WATER_NO_FOCUS;
+        CHECK(packet.refused());
+        packet = {};
+        packet.header.block_count = 2;
+        packet.settings.parts = KHAOZ_RENDER_WATER_BOUNDED;
+        CHECK(packet.refused());
     }
 }
 

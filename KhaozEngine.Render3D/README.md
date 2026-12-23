@@ -55,7 +55,11 @@ a closed command list. Drawing that view captures the scene as it stands at the 
 and records in one step, so a camera or queue change made after `PrepareFrame` is drawn. A repeat
 draw at the noted size needs no further `PrepareFrame`, and a draw at any other size raises
 `FrameNotPrepared`. Several views of one `Begin` can record into the same open command list. A
-later view keeps the primary temporal state and diagnostics.
+later view keeps the primary temporal state and diagnostics. Only the first view of a `Begin` can
+hold water. Drawing a later one raises `NativeRendererRefusal.LaterWaterView` before it captures
+anything, and the managed renderer throws there too, because its water state advances once per frame.
+Queue both forms of `DrawWater` before `PrepareFrame`. A native scene refuses a `WaterSurfaceMesh`
+queued after it with the `InvalidOperationException` a late `WaterPlane` raises on either renderer.
 
 A draw that throws or that the renderer refuses restores `Camera.AspectRatio`, the camera's
 `RenderOrigin`, the frame view and the latches, and delivers nothing. It cannot undo what a

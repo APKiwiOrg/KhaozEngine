@@ -128,6 +128,7 @@ public sealed partial class Scene3D
 
     void CaptureNativeView(NativeSceneRenderer native, int width, int height, in NativeViewState saved, bool first)
     {
+        if (!first) RefuseLaterWater(native);
         IIsoCamera3D camera = ActiveCamera;
         LatchResolveForRender();
         var (internalWidth, internalHeight) = ComputeTargetSize(Post, width, height);

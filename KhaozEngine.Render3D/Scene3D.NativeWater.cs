@@ -10,4 +10,10 @@ public sealed partial class Scene3D
     NativeWater CaptureNativeWater(in NativeFrameSettings settings) =>
         _nativeWater.Capture(CollectionsMarshal.AsSpan(_waterPlanes), _boundedWater.Count, in _currentFrameView,
             ToRender(ActiveCamera.Eye), Post, in settings.Environment);
+
+    // The managed ocean advances once per Begin, so a second view with water has no state to draw from.
+    void RefuseLaterWater(NativeSceneRenderer native)
+    {
+        if (_waterPlanes.Count > 0 || _boundedWater.Count > 0) throw native.CreateLaterWaterRefusal();
+    }
 }

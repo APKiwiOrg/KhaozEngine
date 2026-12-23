@@ -75,6 +75,9 @@ internal sealed class NativeSceneRenderer : IDisposable
                 "Call PrepareFrame with the recording viewport size before drawing this native view.");
     }
 
+    internal NativeRendererException CreateLaterWaterRefusal() => _renderer.CreateRefusal(
+        NativeRendererRefusal.LaterWaterView, "Draw one view with water in each Begin.", NativeRendererFeature.Water);
+
     internal NativeRenderFailure Record(IGpuCommandList commands, IGpuFramebuffer target, GpuRetireQueue retire)
     {
         var result = _renderer.Record(commands, target);

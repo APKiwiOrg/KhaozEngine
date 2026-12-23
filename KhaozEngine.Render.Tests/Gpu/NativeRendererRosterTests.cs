@@ -121,8 +121,8 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
             shadows: null, Feature.InteriorCut);
     }
 
-    static void VerifyRefusal(int width, int height, Action<Scene3D, IGpuDevice> setup, Action<Scene3D, int> draw,
-        ShadowSettings? shadows, NativeRendererFeature feature)
+    internal static void VerifyRefusal(int width, int height, Action<Scene3D, IGpuDevice> setup, Action<Scene3D, int> draw,
+        ShadowSettings? shadows, NativeRendererFeature feature, Action<Scene3D>? verifyPrepared = null)
     {
         using var gpu = NativeRendererParityTests.OpenCandidate();
         var device = gpu.GpuDevice;
@@ -136,6 +136,7 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
         scene.Begin();
         draw(scene, 0);
         scene.PrepareFrame(width, height);
+        verifyPrepared?.Invoke(scene);
 
         using (GpuRecording.Open(device, commands, nameof(VerifyRefusal)))
         {

@@ -344,6 +344,20 @@ internal static class TileOracleAllowedCalls
         "System.Runtime:System.Nullable`1::GetValueOrDefault()->System.Int64",
     };
 
+    private static readonly HashSet<string> ProbeCalls = new(StringComparer.Ordinal)
+    {
+        "System.Numerics.Vectors:System.Numerics.Matrix4x4::Invert(System.Numerics.Matrix4x4,System.Numerics.Matrix4x4&)->System.Boolean",
+        "System.Numerics.Vectors:System.Numerics.Matrix4x4::get_Item(System.Int32,System.Int32)->System.Single",
+        "System.Numerics.Vectors:System.Numerics.Vector3::Transform(System.Numerics.Vector3,System.Numerics.Matrix4x4)->System.Numerics.Vector3",
+        "System.Numerics.Vectors:System.Numerics.Vector2::.ctor(System.Single)->System.Void",
+        "System.Numerics.Vectors:System.Numerics.Vector2::.ctor(System.Single,System.Single)->System.Void",
+        "System.Numerics.Vectors:System.Numerics.Vector2::get_Item(System.Int32)->System.Single",
+        "System.Numerics.Vectors:System.Numerics.Vector2::Min(System.Numerics.Vector2,System.Numerics.Vector2)->System.Numerics.Vector2",
+        "System.Numerics.Vectors:System.Numerics.Vector2::Max(System.Numerics.Vector2,System.Numerics.Vector2)->System.Numerics.Vector2",
+        "System.Runtime:System.Nullable`1::.ctor(KhaozEngine.Tests.WorldData.Tiles.Oracle.ProbeOracle+Penetration)->System.Void",
+        "System.Runtime:System.Nullable`1::GetValueOrDefault()->KhaozEngine.Tests.WorldData.Tiles.Oracle.ProbeOracle+Penetration",
+    };
+
     private static readonly HashSet<string> RegionCalls = new(StringComparer.Ordinal)
     {
         "System.Runtime:System.ReadOnlySpan`1::.ctor(System.Byte[],System.Int32,System.Int32)->System.Void",
@@ -481,5 +495,6 @@ internal static class TileOracleAllowedCalls
         [typeof(LowestOracle).FullName!] = Plain(LowestCalls, SharedDtoCalls),
         [typeof(GeometryOracle).FullName!] = Plain(GeometryCalls, SharedDtoCalls),
         [typeof(SolidOracle).FullName!] = Plain(SolidCalls, SharedDtoCalls),
+        [typeof(ProbeOracle).FullName!] = Plain(ProbeCalls, SharedDtoCalls),
     };
 }

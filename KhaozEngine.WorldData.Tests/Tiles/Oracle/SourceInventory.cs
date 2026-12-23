@@ -175,6 +175,12 @@ internal static class SourceInventory
             "ca09892147e35e434d26087949de8d21a85afd6852936c5d57a7c46114f0f810"),
     ];
 
+    internal static readonly Pin[] ProbeSources =
+    [
+        new("KhaozEngine.Primitives/Clearance/ClearanceProbe.cs", "611dd01131eb99a141a8bbafeea8afc397ee8292",
+            "c4d546eba9d71b47b7369d3bc27fb7c3d18a83f1a4f0516010e2267601e63256"),
+    ];
+
     internal static readonly Pin[] Sources =
     [
         new("KhaozEngine.TileWorld/TileObjectPlacement.cs", "fb00c06019e4bc1f1be246c1ce94db6e53234e59",
@@ -216,6 +222,7 @@ internal static class SourceInventory
         .. WalkSources,
         .. ClearanceSources,
         .. SolidSources,
+        .. ProbeSources,
     ];
 
     internal static void VerifyExcerpts(IReadOnlyList<string[]> source, string witness)

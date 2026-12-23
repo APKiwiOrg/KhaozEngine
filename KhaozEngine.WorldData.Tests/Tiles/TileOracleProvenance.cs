@@ -462,6 +462,19 @@ internal static class TileOracleProvenance
         },
     };
 
+    internal static object Probe => new
+    {
+        sources = SourceInventory.ProbeSources.Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Command payload -> u32 operation, then counted meshes with counted matrices, counted matrices alone, or counted placed pairs with their tolerances",
+            "Matrix4x4.Invert, Vector3.Transform and Vector2 -> the same System.Numerics members, for inputs on which every form of them agrees",
+            "ClearanceSamples and ClearanceSolid -> the copies in geometryOracle and solidOracle, ClearancePenetration -> Penetration",
+            "The tuple of PlanarBounds -> out parameters, the ArgumentException of Deepest -> the parameter name",
+            "ArgumentNullException for the samples and the solid left out",
+        },
+    };
+
     internal static object PublicationContract => new
     {
         sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||

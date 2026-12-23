@@ -14,7 +14,7 @@ internal static class SolidOracle
     private const float MinCellSize = 0.02f, MaxCellSize = 1f;
     private const double EdgeSlackCells = 1e-4;
 
-    private readonly record struct Grid(Vector3 Min, float CellSize, int CellsX, int CellsZ, float[] Top, float[] PlanarDepth);
+    internal readonly record struct Grid(Vector3 Min, float CellSize, int CellsX, int CellsZ, float[] Top, float[] PlanarDepth);
 
     internal static TileCommand[] Cases() =>
     [
@@ -84,7 +84,7 @@ internal static class SolidOracle
         }
 
         AddOutcome(rows, null, null);
-        Grid grid = Build(mesh, cellSize, (int)countX, (int)countZ);
+        Grid grid = Build(mesh, cellSize);
         for (int i = 0; i < points.Length; i++) rows.Add(TileRow.Float(10, DepthAt(grid, points[i])));
     }
 
@@ -95,8 +95,10 @@ internal static class SolidOracle
         rows.Add(new(9, TileFieldType.I64, (ulong)cells.GetValueOrDefault(), Present: cells.HasValue));
     }
 
-    private static Grid Build(Mesh mesh, float cellSize, int cellsX, int cellsZ)
+    /// <summary>The caller answers for the cell size and the budget.</summary>
+    internal static Grid Build(Mesh mesh, float cellSize)
     {
+        int cellsX = (int)AxisCells(mesh.Max.X - mesh.Min.X, cellSize), cellsZ = (int)AxisCells(mesh.Max.Z - mesh.Min.Z, cellSize);
         var grid = new Grid(mesh.Min, cellSize, cellsX, cellsZ, new float[cellsX * cellsZ], new float[cellsX * cellsZ]);
         for (int i = 0; i < grid.Top.Length; i++) grid.Top[i] = float.NegativeInfinity;
         Vector3[] samples = Samples(mesh, cellSize / 2f);
@@ -105,7 +107,7 @@ internal static class SolidOracle
         return grid;
     }
 
-    private static float DepthAt(Grid grid, Vector3 local)
+    internal static float DepthAt(Grid grid, Vector3 local)
     {
         if (!TryCell(grid, local.X - grid.Min.X, grid.CellsX, out int x) || !TryCell(grid, local.Z - grid.Min.Z, grid.CellsZ, out int z))
             return 0f;
@@ -254,7 +256,7 @@ internal static class SolidOracle
         At(0.5f, 0.5f, 0.5f), At(3.5f, 0.75f, 0.5f));
 
     /// <summary>Positions without a triangle, which only widen the bounds, then one triangle for each dot.</summary>
-    private static uint[] Dots(uint[][] unused, params uint[][] dots)
+    internal static uint[] Dots(uint[][] unused, params uint[][] dots)
     {
         var positions = new uint[unused.Length + dots.Length][];
         var faces = new uint[dots.Length][];

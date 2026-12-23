@@ -74,6 +74,7 @@ TILE_LANDED = (
     (20001, 20008),
     (22001, 22008),
     (22100, 22108),
+    (22200, 22207),
 )
 TILE_COMPANIONS = {
     "managed": {
@@ -152,6 +153,7 @@ TILE_COMPANIONS = {
         "walkOverhang": "TileWalkRowsParityTests.OverhangBelongsToItsOriginalSlot",
         "liveWalkRows": "TileWalkRowsParityTests.RowsFollowTheLivePlacementOfEverySurfaceSlot",
         "heldWalkRows": "TileWalkRowsParityTests.HeldRowsKeepTheirCatalogThroughEdits",
+        "probeForms": "TileProbeParityTests.GenericTurnsAnswerInTheFormsThatThisRuntimeShows",
     },
     "native": {
         "scope": "TilesPatch",
@@ -176,6 +178,7 @@ TILE_COMPANIONS = {
         "walkRows": "TilesWalkRows",
         "geometry": "TilesGeometry",
         "solid": "TilesSolid",
+        "probe": "TilesProbe",
     },
 }
 TILE_REPLAY_INPUTS = ("nativeInput", "liveCanonical", "liveInput")

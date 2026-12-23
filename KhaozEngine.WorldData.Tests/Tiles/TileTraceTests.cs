@@ -93,6 +93,7 @@ public sealed class TileTraceTests(ITestOutputHelper output)
         TileOpcode.Placement => TilePlacementParityTests.Replay(command),
         TileOpcode.Walk => TileWalkRowsParityTests.Replay(command),
         TileOpcode.Boxes => TileLowestParityTests.Replay(command),
+        TileOpcode.Clearance when command.Step >= ProbeOracle.First => TileProbeRows.Replay(command),
         TileOpcode.Clearance when command.Step >= SolidOracle.First => TileSolidRows.Replay(command),
         TileOpcode.Clearance => TileGeometryRows.Replay(command),
         _ => throw new InvalidDataException($"Unregistered TileWorld step {command.Step}."),

@@ -2158,7 +2158,10 @@ inputs on which all ways agree, and the native replay runs every step in all fou
 operation and one result frame for each form, with the operation in place of the step. The frames come from the shipping
 probe on .NET 10.0.16: `fusedCofactor` on osx-arm64, `fusedSse` on osx-x64, `sse` there without FMA and `cofactor` there
 with `DOTNET_EnableHWIntrinsic=0`. `TileProbeParityTests` finds the form of its own runtime and compares that frame, so
-it fails when a .NET update changes one. `TilesProbe` compares the kernel with all four frames.
+it fails when a .NET update changes one. `TilesProbe` compares the kernel with all four frames. The oracle generator does
+not write this file, because one runtime shows one form. To capture it again, run `TileProbeRows.Answer` on each input
+under each of the four runtimes, encode the rows with `TileRowCodec.EncodeFrame` and the operation as the step, and then
+run `TilesProbe`.
 
 The [format comparison](../KhaozEngine.WorldData.Tests/Tiles/TileFormatCorpus.cs) checks the original
 format 1 reader and a trusted live publication against frozen control rows and a separately loaded

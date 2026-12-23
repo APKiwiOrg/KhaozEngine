@@ -179,22 +179,25 @@ TEST_SUITE("tiles_probe") {
         const std::string forms{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
         const bool parsed = json::reader::read(forms, [&](const FpScope& scope, json::node root) {
             REQUIRE(root.size() == 3);
-            root.for_each_element([&](std::size_t index, json::node asked) {
+            root.for_each_element([&](std::size_t, json::node asked) {
                 CAPTURE(trace::inventory_member(asked, "name").string());
                 const auto payload = trace::unhex(trace::inventory_member(asked, "input").string());
                 std::set<std::string> distinct;
+                std::uint32_t operation = 0;
                 for (const auto& [name, math] : trace::every_math) {
                     CAPTURE(name);
                     const auto captured = trace::unhex(trace::inventory_member(asked, name).string());
                     trace::row_reader reader(std::as_bytes(std::span(captured)));
                     const auto expected = trace::read_frame(reader);
-                    const auto actual = trace::answer(scope, expected.step, std::as_bytes(std::span(payload)), math);
+                    operation = expected.step;
+                    const auto actual = trace::answer(scope, operation, std::as_bytes(std::span(payload)), math);
                     trace::compare_frame(expected, actual);
                     distinct.insert(captured);
                 }
-                // Bounds depend on the fused steps alone, and a cofactor inverse never has any. A depth shows all four
-                // forms.
-                CHECK(distinct.size() == index + 2);
+                // Bounds depend on the fused steps alone, and a cofactor inverse never has any. The two depth answers
+                // without fused steps differ only in which of two almost singular obstacles fails.
+                const std::size_t answers = operation == 4 ? 2 : operation == 5 ? 3 : 4;
+                CHECK(distinct.size() == answers);
             });
         });
         REQUIRE(parsed);

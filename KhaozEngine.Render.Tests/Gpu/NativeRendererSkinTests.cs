@@ -119,7 +119,7 @@ public sealed class NativeRendererSkinTests(ITestOutputHelper output)
         CheckValidation(device);
     }
 
-    // The skinned fixtures that draw on the GPU arm without a shadow map or motion, each on a device of its own.
+    // The skinned fixtures that draw on the GPU arm without a casting skin or motion, each on a device of its own.
     [NativeRendererCandidateTheory]
     [InlineData(nameof(Render3DSkinnedManyDrawsGpuTests.LastOfManySkinnedDraws_StillRenders))]
     [InlineData(nameof(Render3DSkinnedManyDrawsGpuTests.SecondMesh_AfterAFirstMeshDraw_StillRenders))]
@@ -128,6 +128,9 @@ public sealed class NativeRendererSkinTests(ITestOutputHelper output)
     [InlineData(nameof(Render3DSkinnedMultiInstanceGpuTests.TwoInstancesOfSameMesh_EachReadsItsOwnBonePalette))]
     [InlineData(nameof(Render3DSkinnedSlotIsolationGpuTests.EachDrawReadsItsOwnBoneSlot_NotTheFirst))]
     [InlineData(nameof(SkinnedLimbGpuTests.Limb_BuildsUpdatesDrawsAndUnloadsOnDispose))]
+    [InlineData(nameof(Render3DGpuSkinningGpuTests.MultiInstance_SameMesh_FlagOn))]
+    [InlineData("opted out under a shadow map")]
+    [InlineData("complementary garment")]
     public void SkinnedFixturesHoldOnNative(string fixture)
     {
         Action run = fixture switch
@@ -146,12 +149,23 @@ public sealed class NativeRendererSkinTests(ITestOutputHelper output)
                 new Render3DSkinnedSlotIsolationGpuTests().EachDrawReadsItsOwnBoneSlot_NotTheFirst,
             nameof(SkinnedLimbGpuTests.Limb_BuildsUpdatesDrawsAndUnloadsOnDispose) =>
                 new SkinnedLimbGpuTests().Limb_BuildsUpdatesDrawsAndUnloadsOnDispose,
+            nameof(Render3DGpuSkinningGpuTests.MultiInstance_SameMesh_FlagOn) =>
+                new Render3DGpuSkinningGpuTests().MultiInstance_SameMesh_FlagOn,
+            "opted out under a shadow map" =>
+                () => new SkinnedFrustumCullingGpuTests()
+                    .OffCameraOptedOutSkinnedDraw_InsideTheShadowVolume_IsFullyCulledAndWritesNoShadow(gpuSkinning: true),
+            "complementary garment" => () =>
+            {
+                // MoltenVK leaves stale memory where a discarded fragment is a pixel's only one, with either renderer.
+                using var scene = new SkinnedAttachmentGpuScene { Backdrop = true };
+                new SkinnedAttachmentSetGoldenTests(scene, output).Complementary_coverage_partitions_the_solid_garment(gpuSkinning: true);
+            },
             _ => throw new ArgumentOutOfRangeException(nameof(fixture)),
         };
         var managed = SkinnedFixturePreview.Trace(RendererKind.Managed, run);
         var native = SkinnedFixturePreview.Trace(RendererKind.Native, run);
         Assert.NotEmpty(native);
-        Assert.Equal(managed.Select(shot => shot.Stats), native.Select(shot => shot.Stats));
+        Assert.Equal(managed.Select(shot => (shot.Stats, shot.Skins)), native.Select(shot => (shot.Stats, shot.Skins)));
         for (int i = 0; i < native.Count; i++)
         {
             // Every limb brings a motion key of its own, so the packets of two limbs differ until it is unloaded.

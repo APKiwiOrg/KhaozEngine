@@ -10,7 +10,8 @@ namespace KhaozEngine.Tests.Gpu;
 /// <summary>The preview a skinned fixture draws through, whose captures a native row traces once per renderer.</summary>
 internal sealed class SkinnedFixturePreview(IGpuDevice device, int width, int height) : IDisposable
 {
-    internal readonly record struct Shot(ulong Digest, byte[] Pixels, int Width, int Height, RenderFrameStats Stats, string Backend);
+    internal readonly record struct Shot(ulong Digest, byte[] Pixels, int Width, int Height, RenderFrameStats Stats,
+        (int Drawn, int Culled) Skins, string Backend);
 
     [ThreadStatic]
     static List<Shot>? s_trace;
@@ -19,6 +20,8 @@ internal sealed class SkinnedFixturePreview(IGpuDevice device, int width, int he
     static RendererKind s_renderer;
 
     readonly Render3DPreview _preview = new(device, width, height);
+
+    internal Render3DPreview Preview => _preview;
 
     internal Scene3D Scene => _preview.Scene;
 
@@ -40,16 +43,23 @@ internal sealed class SkinnedFixturePreview(IGpuDevice device, int width, int he
         }
     }
 
-    internal byte[] Capture(Action<Scene3D> draw)
+    internal byte[] Capture(Action<Scene3D> draw) => Observe(device, Scene, _preview.Width, _preview.Height, () =>
     {
-        if (s_trace is not null && s_renderer == RendererKind.Managed) Scene.EnableManagedFrameDigestCapture();
         _preview.Capture(draw);
-        byte[] pixels = _preview.ReadbackRgba();
+        return _preview.ReadbackRgba();
+    });
+
+    /// <summary>Runs one capture of a scene and adds it to the trace, when there is one.</summary>
+    internal static byte[] Observe(IGpuDevice device, Scene3D scene, int width, int height, Func<byte[]> capture)
+    {
+        if (s_trace is not null && s_renderer == RendererKind.Managed) scene.EnableManagedFrameDigestCapture();
+        byte[] pixels = capture();
         if (s_trace is null) return pixels;
-        Assert.Equal(s_renderer, Scene.LastFrameRenderer);
+        Assert.Equal(s_renderer, scene.LastFrameRenderer);
         NativeRendererAtmosphereTests.CheckValidation(device);
-        s_trace.Add(new(NativeRendererMotionTests.PacketDigest(Scene), pixels, _preview.Width, _preview.Height,
-            Scene.LastFrameStats, GoldenCompare.GoldenBackendToken(device.Backend)));
+        s_trace.Add(new(NativeRendererMotionTests.PacketDigest(scene), pixels, width, height,
+            scene.LastFrameStats, (scene.DrawnSkinnedInstances, scene.CulledSkinnedInstances),
+            GoldenCompare.GoldenBackendToken(device.Backend)));
         return pixels;
     }
 

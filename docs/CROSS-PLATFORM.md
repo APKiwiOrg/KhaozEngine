@@ -605,7 +605,7 @@ material with a cutoff and a half dissolved skin next to its complement, with bl
 decals over them. From the third frame there are twelve, which outgrows the palette buffer. The rows cover HDR
 with bloom, LDR, 4x MSAA, supersampling, ambient occlusion, clustered and shadowed point lights, received
 cascades, a far render origin, a second view in one frame and most of these together over six frames. Five more pairs put a frame between two drawn ones that is dropped or refused for a caster in a
-cascade or under a point light, CPU skinning or temporal anti-aliasing. The fixture pairs run seven managed
+cascade or under a point light, CPU skinning or temporal anti-aliasing. The fixture pairs run ten managed
 skinning tests on each renderer and compare every capture.
 The skinned frame rows check what native prepares for skins it does not draw yet. Every skin in them casts into a
 shadow map or writes motion. They compare the packet digest, the drawn and culled counts and the header slots with

@@ -47,6 +47,7 @@ add_library(khaoz_render_objects OBJECT
     temporal_state.cpp
     water_clipmap.cpp
     water_clipmap_buffers.cpp
+    water_column_copy.cpp
     water_images.cpp
     water_pass.cpp
     point_caster_index.cpp

@@ -1345,6 +1345,15 @@ for the parts that are off.
 `scene_draw_count` rises by one when any plane is queued, as the managed renderer counts the pass, and
 `recorded_draw_count` by one per plane the view reaches.
 
+A look that lights the column composites the bed itself, so it reads scene color while it draws into it.
+Directly before the water pass, a frame with such a plane copies the scene color, whether or not the
+view reaches the plane. With MSAA that is a resolve into the single-sample scene color that preserves
+the multisampled source, which the water still draws into and the final resolve overwrites. Otherwise it
+is a copy of the base level into `water.column-color`, a one-level image of the scene format and
+internal size. The copy belongs to the frame targets, is replaced with them, and leaves with the first
+recorded frame that has no such plane. It holds the ground decals, which the opaque copy of a resolving
+frame does not.
+
 New clipmap buffers and the grids in them replace the kept ones only after a successful record. A refused
 record forgets each kept slice it had already written, because the host can still submit its command list.
 Recorded diagnostics 21 to 23 hold the number of grids a view with water built and their vertex and index

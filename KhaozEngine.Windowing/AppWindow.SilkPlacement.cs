@@ -73,8 +73,10 @@ public sealed partial class AppWindow
         bool restored = _windowMode == WindowMode.Windowed && mode != WindowMode.ExclusiveFullscreen && RestoreSilkWindow();
         var plan = ComputeWindowModePlan(mode, CurrentMonitorBounds());
         if (mode == WindowMode.ExclusiveFullscreen) SilkWindow.Monitor ??= Monitor.GetMainMonitor(_window);
+        var (shownSize, shownPosition) = (SilkWindow.Size, SilkPosition);
         RealizePlan(plan, restored);
         _windowMode = mode;
+        if (mode == WindowMode.Windowed) _bounds.Told(shownSize, shownPosition);
         FollowSilkWindow();
     }
 

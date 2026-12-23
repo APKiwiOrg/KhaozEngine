@@ -80,6 +80,23 @@ public sealed class SilkWindowPlacementTests
         AssertBounds((200, 150, 800, 600), window);
     }
 
+    [Theory]
+    [InlineData(WindowMode.BorderlessFullscreen)]
+    [InlineData(WindowMode.ExclusiveFullscreen)]
+    public void Bounds_asked_for_in_fullscreen_are_the_players_to_change_after_it(WindowMode mode)
+    {
+        var host = new SilkPlacementHost();
+        using var window = host.Open();
+        window.WindowMode = mode;
+        window.MoveTo(200, 150);
+        window.Resize(800, 600);
+        window.WindowMode = WindowMode.Windowed;
+        AssertBounds((200, 150, 800, 600), window);
+        host.Drag(320, 90);
+        host.Stretch(500, 400);
+        ReturnsThroughBorderless((320, 90, 500, 400), window);
+    }
+
     // Exclusive fullscreen leaves a maximized window as it is, so its normal bounds never show again.
     [Fact]
     public void The_loop_follows_the_player_from_turn_to_turn()

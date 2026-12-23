@@ -123,7 +123,7 @@ if(BUILD_TESTING)
 
     khaoz_add_doctest(render.Cpu.RecordingSlots 2 --test-suite=RenderRecordingSlots)
     khaoz_add_doctest(render.Cpu.OutputLayout 2 --test-suite=RenderOutputLayout)
-    khaoz_add_doctest(render.Cpu.RigidBindingTable 2 --test-suite=RenderRigidBindingTable)
+    khaoz_add_doctest(render.Cpu.RigidBindingTable 3 --test-suite=RenderRigidBindingTable)
     khaoz_add_doctest(render.Cpu.Packers 17 --test-suite=RenderPackers)
     khaoz_add_doctest(render.Cpu.GroundDecals 3 --test-suite=RenderGroundDecals)
     khaoz_add_doctest(render.Cpu.AmbientOcclusion 4 --test-suite=RenderAmbientOcclusion)

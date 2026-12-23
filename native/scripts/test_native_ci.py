@@ -489,7 +489,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads")
         scissor_handoff = ("KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests."
                            "ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)")
-        for suite, expected_count in (("metal-native-renderer", 314), ("vulkan-native-renderer", 315)):
+        for suite, expected_count in (("metal-native-renderer", 316), ("vulkan-native-renderer", 317)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertIn(scissor_handoff, cases)
@@ -547,6 +547,13 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 for grid, creations in (("CameraFocused", 3), ("Clipmap", 4))
                 for creation in range(1, creations + 1)
             ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f'AReplacedShadowAtlasLeavesWithTheWaterSetThatNamedIt(grid: {grid}, water: "{water}")'
+                for grid, water in (("CameraFocused", "gone"), ("CameraFocused", "culled"),
+                                    ("CameraFocused", "gone after a refused record"), ("Clipmap", "gone"))
+            ),
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ASubmittedRefusalCostsTheClipmapGridsItWrote(extent: 48)",
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
             "RefusedQueueWithdrawalKeepsTheRecordedBindings(withdrawalFault: 109)",
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FailedFirstCaptureReleasesItsSnapshot(extent: 32)",

@@ -581,11 +581,15 @@ only an unseen plane, more planes than before and then only flat water. Four tem
 eight frames across the presets and both history details, and two combined pairs put the water over lit, shadowed
 and decalled ground. Every frame compares the plane slots, quads and grids with the managed uploads. Two rows
 prepare water that is never drawn, in a dropped frame and in a second view, which is refused at capture. Seven
-more refuse each water part the native renderer does not draw before any pass is recorded, and two refuse water
-queued after the frame is prepared.
-The paired scene keeps its swell low, its footprint fade off and the physical sun's reflection on flat water. An
-Apple GPU gives a pixel at a mesh edge other derivatives in some frames, most often in the first dense frame on a
-device, and either renderer then moves a steep crest or the sun's rim by up to 57/255 between two equal draws.
+more refuse each water part the native renderer does not draw before any pass is recorded, two refuse water
+queued after the frame is prepared, and two refuse an invalid look at the preparation on each renderer.
+The paired scene keeps its swell low, its footprint fade off and the physical sun's reflection on flat water,
+because equal draws with steep crests did not always give equal pixels on an Apple M2 Max. With a steep swell
+managed differed from managed by up to 53/255 on Metal and 8/255 on MoltenVK, at one crest
+pixel with at most one other above 1/255, and most often between the first dense frame on a device and the next.
+Native against managed reached 19/255 at a crest and 57/255 at the rim of the reflected sun. With the settings
+above all 528 repeated frames were equal. The likely cause is that the GPU changes the derivatives at mesh edges
+between frames, which is a guess and not a measurement.
 The clipmap cases move a camera over the snap lines of two clipmap planes with different looks and level counts,
 beside a flat plane, in HDR with bloom, LDR 4x MSAA and temporal frames, 300 km out under a moving render origin,
 and over lit, shadowed and decalled ground. The frames also change the queue order, the ring size and the number
@@ -622,6 +626,7 @@ quality. It checks that a refused decal buffer or binding drops the larger insta
 the recorded one in use. A refused water image, buffer, set or pipeline fails its view, is released and
 draws on the retry, and refused growth of the water buffers leaves the earlier planes drawable and every
 clipmap grid built. A refused record whose command list still runs costs the clipmap grids it had written.
+A replaced shadow atlas leaves with the next successful record once no water is drawn, and a refused record keeps it.
 It also checks that a refused queue withdrawal leaves the earlier frame recordable without
 another descriptor allocation,
 that a refused ambient occlusion image, buffer, binding or pipeline draws the ordinary frame on both

@@ -231,20 +231,25 @@ public sealed class NativeRendererWaterTests(ITestOutputHelper output)
         });
 
         var water = post.Water;
-        // An Apple GPU does not repeat derivatives at mesh edges, so no crest hides water and no fade reads the footprint.
+        // An Apple GPU did not repeat its pixels at steep crests, probably through the derivatives at mesh edges.
+        // So no crest hides water here and no fade reads the footprint.
         water.SwellAmplitude = .03f;
         water.SwellWavelength = 3.4f;
         water.WaveScale = .8f;
         water.ShoreFadeDistance = .3f;
         water.FootprintSamples = 0f;
+        water.ShoalingDepthScale = 1.3f;
+        water.SurfBandWidth = 1.6f;
         var pond = new WaterLook
         {
             SwellAmplitude = 0f, DeepColor = new Color(.05f, .3f, .12f, 1f), ShallowColor = new Color(.4f, .7f, .3f, 1f),
-            WaveScale = .4f, Opacity = .85f, GlintRoughness = .4f,
+            WaveScale = .4f, Opacity = .85f, GlintRoughness = .4f, ShoalingStrength = 1.5f, SurfStrength = -.5f,
         };
         var rapids = new WaterLook
         {
-            SwellAmplitude = .04f, SwellWavelength = 1.7f, SwellDirectionDegrees = 110f, SwellComponents = 7,
+            SwellAmplitude = .04f, SwellWavelength = 1.7f, SwellDirectionDegrees = 110f, SwellComponents = 11,
+            SwellSteepness = .45f, SwellSpeed = .8f, SwellSeed = 1.7f, RippleComponents = 0, RippleSeed = 2.9f,
+            ShoalingStrength = .7f, SurfStrength = .4f,
             FoamStrength = 1.4f, FoamCrestCoverage = .9f, DeepColor = new Color(.3f, .1f, .35f, 1f),
         };
 
@@ -273,7 +278,7 @@ public sealed class NativeRendererWaterTests(ITestOutputHelper output)
                 Water(0f, 0f, -40f, 2f, null);
                 return;
             }
-            // The physical sun is bright enough to show those derivatives at its rim, so only flat water reflects it.
+            // The rim of the reflected physical sun did the same, so only flat water reflects it.
             if (post.Atmosphere.Enabled) water.SkyReflectionSunStrength = frame == Flat ? 1f : 0f;
             if (frame == Flat)
             {

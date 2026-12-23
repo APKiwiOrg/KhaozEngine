@@ -143,6 +143,7 @@ public sealed partial class Scene3D
         var clusters = CaptureNativePointClusterView();
         var effects = CaptureScreenEffects();
         var decals = CaptureGroundDecals();
+        ValidateWaterColumnInputs();
         var water = CaptureNativeWater(in settings);
         // Managed pushes the origin onto the camera only while drawing, so a first view hands it back before native claims the frame.
         if (first) saved.ReturnOrigin(this);

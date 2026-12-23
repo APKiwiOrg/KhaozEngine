@@ -317,6 +317,9 @@ P5_WATER_CASES = {
 } | {
     WATER_CLIPMAP_CLASS + f'TheSwellOnACoarseRingMatchesManaged(subject: "{subject}")'
     for subject in ("shading", "whitecaps")
+} | {
+    WATER_REFUSAL_CLASS + f"AnInvalidLookIsRefusedAtThePreparationAndTheNextFrameRecords(renderer: {renderer})"
+    for renderer in ("Managed", "Native")
 }
 OCCLUSION_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererAmbientOcclusionTests."
 P2_OCCLUSION_CASES = {
@@ -848,6 +851,13 @@ REQUIRED = {
             for grid, creations in (("CameraFocused", 3), ("Clipmap", 4))
             for creation in range(1, creations + 1)
         ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f'AReplacedShadowAtlasLeavesWithTheWaterSetThatNamedIt(grid: {grid}, water: "{water}")'
+            for grid, water in (("CameraFocused", "gone"), ("CameraFocused", "culled"),
+                                ("CameraFocused", "gone after a refused record"), ("Clipmap", "gone"))
+        ),
+        "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ASubmittedRefusalCostsTheClipmapGridsItWrote(extent: 48)",
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
             f"RefusedResizeFallsBackOnBothRenderers(resized: 40, retried: {retried}, fault: {fault})"

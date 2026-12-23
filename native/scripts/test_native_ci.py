@@ -342,17 +342,24 @@ class NativeCiTests(unittest.TestCase):
         abi, driver = REQUIRED_TEST_GATE["ctest_groups"]("render", native)
         self.assertEqual(registered, abi | driver | REQUIRED_TEST_GATE["METAL_RENDER_TESTS"])
 
+    @staticmethod
+    def registered_gpu_cases(text):
+        def expanded(loop):
+            variable, cases, body = loop.groups()
+            return "\n".join(body.replace(f"${{{variable}}}", case) for case in cases.split())
+
+        text = re.sub(r"function\(add_gpu_suite .*?endfunction\(\)", "", text, flags=re.DOTALL)
+        text = re.sub(r"foreach\((\w+)\s+(?:IN ITEMS\s+)?([^)]*)\)(.*?)endforeach\(\)", expanded, text, flags=re.DOTALL)
+        # A form this does not expand keeps its ${} and so matches no list.
+        names = set(re.findall(r'(?:khaoz_add_doctest\(|add_gpu_case\(|add_test\(\s*NAME\s)\s*"?(gpu\.[^\s")]+)', text))
+        for group, cases in re.findall(r"add_gpu_suite\((\w+)\s+([^)]*)\)", text):
+            names.update(f"gpu.{group}.{case}" for case in cases.split())
+        return names
+
     def test_every_registered_gpu_case_is_required(self):
         native = SCRIPTS.parent
-        registered = set()
-        for registration in ("src/gpu/CMakeLists.txt", "src/platform/tests/CMakeLists.txt"):
-            text = (native / registration).read_text(encoding="utf-8")
-            registered.update(re.findall(r"(?:khaoz_add_doctest|add_gpu_case)\((gpu\.[\w.]+)\s", text))
-            for cases, body in re.findall(r"foreach\(case\s+(?:IN ITEMS\s+)?([^)]*)\)(.*?)endforeach\(\)", text, re.DOTALL):
-                registered.update(group + case for group in re.findall(r'khaoz_add_doctest\("?(gpu\.\w+\.)\$\{case\}', body)
-                                  for case in cases.split())
-            for group, cases in re.findall(r"^\s*add_gpu_suite\((\w+)\s+([^)]*)\)", text, re.MULTILINE):
-                registered.update(f"gpu.{group}.{case}" for case in cases.split())
+        registered = set().union(*(self.registered_gpu_cases((native / path).read_text(encoding="utf-8"))
+                                   for path in ("src/gpu/CMakeLists.txt", "src/platform/tests/CMakeLists.txt")))
         abi, driver = REQUIRED_TEST_GATE["ctest_groups"]("gpu", native)
         metal = REQUIRED_TEST_GATE["domain_ctest_names"]("gpu-metal", native)
         cocoa = {name for name in REQUIRED_TEST_GATE["COCOA_TESTS"] if name.startswith("gpu.")}

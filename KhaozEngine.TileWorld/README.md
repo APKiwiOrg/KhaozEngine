@@ -120,7 +120,7 @@ The answers differ in these cases, which that later change has to settle:
 | Case | Native answer | Managed answer |
 | --- | --- | --- |
 | A clearance mesh so tall that it needs more samples than an array holds | `TileClearanceUnsupportedException` | Checks the world |
-| A clearance check with a rule that reaches an object without the waiver tag whose archetype has a null `Id` | `TileClearanceUnsupportedException` | `ArgumentNullException` for `key` |
+| A clearance check with at least one rule, in a world with an object without the waiver tag whose archetype has a null `Id` | `TileClearanceUnsupportedException` | `ArgumentNullException` for `key` |
 | A clearance check whose findings need more than 2^32 - 1 rows, tags or bytes of text | `InvalidOperationException` | Checks the world |
 | A mesh source that edits the document during a clearance check | The world as it was borrowed | Can place an object where the edit moved it |
 | A path search that is refused for its agent size | Leaves the `Capacity` of the scratch alone | Can raise it first |

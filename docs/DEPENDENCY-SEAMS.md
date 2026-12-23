@@ -1209,8 +1209,8 @@ uses the same alphabet, padding and whitespace rules as `Convert.FromBase64Strin
 See the [native vendor inventory](../native/third_party/README.md) for their pins and licences.
 `KhaozEngine.TileWorld` references `KhaozEngine.Native` for correctly rounded `worldmath` trigonometry.
 Its internal comparison mirrors of documents and collision maps also call the `worldstore` and `tiles` exports, and so
-does its internal collision bake adapter. Only comparison tests reach them, and no TileWorld read or bake routes through
-them yet.
+do its internal adapters for the collision bake and the path search. Only comparison tests reach them, and no TileWorld
+read, bake or search routes through them yet.
 TileWorld.Physics uses TileWorld's shared yaw conversion through its existing friend access.
 [`KhaozEngine.WorldData.Tests`](../KhaozEngine.WorldData.Tests/KhaozEngine.WorldData.Tests.csproj)
 references MapDoc and TileWorld for their production JSON options and Terrain for public sampling parity.

@@ -137,7 +137,7 @@ public sealed class TilePathWireParityTests
         }
     }
 
-    private static void AssertRead(LentScratch scratch, (khaoz_tiles_path_result Result, TileCoord[] Steps) held)
+    internal static void AssertRead(LentScratch scratch, (khaoz_tiles_path_result Result, TileCoord[] Steps) held)
     {
         var steps = new khaoz_tiles_tile_coord[held.Steps.Length];
         Assert.Equal((int)KHAOZ_OK, scratch.Read(held.Result, steps, out var counts));
@@ -145,7 +145,7 @@ public sealed class TilePathWireParityTests
         Assert.Equal(held.Steps, steps.Select(step => new TileCoord(step.x, step.z, step.plane)));
     }
 
-    private static void AssertUnread(khaoz_status_code status, LentScratch scratch, khaoz_tiles_path_result result)
+    internal static void AssertUnread(khaoz_status_code status, LentScratch scratch, khaoz_tiles_path_result result)
     {
         var steps = new khaoz_tiles_tile_coord[8];
         Array.Fill(steps, Canary);

@@ -326,6 +326,8 @@ public sealed class TilePathfinderScratch
     internal int[] Dist = Array.Empty<int>();
     internal byte[] Parent = Array.Empty<byte>();
     internal readonly Queue<int> Queue = new();
+    /// <summary>Null until <see cref="TilePathAdapter"/> searches here.</summary>
+    internal TilePathWorkspace? Native;
 
     // Test seam (InternalsVisibleTo), and the reason it is not a public diagnostic is that a game has no use for
     // it. Cells dequeued and searches run through this instance, ACCUMULATED and never cleared by Reset, because
@@ -348,7 +350,7 @@ public sealed class TilePathfinderScratch
         if (maxRadius < 1 || maxRadius > TilePathfinder.MaxSearchRadius)
             throw new ArgumentOutOfRangeException(nameof(maxRadius), maxRadius, $"maxRadius must be 1..{TilePathfinder.MaxSearchRadius}");
         int side = 2 * maxRadius + 1;
-        Grow(side * side);
+        Reserve(side * side);
     }
 
     /// <summary>Window cells this scratch can hold without growing, <c>(2r + 1)^2</c> for the radius it was sized
@@ -361,7 +363,7 @@ public sealed class TilePathfinderScratch
     // makes "identical to fresh arrays" true of the whole buffer rather than of an argument about read order.
     internal void Reset(int cells)
     {
-        if (Dist.Length < cells) Grow(cells);
+        Reserve(cells);
         Array.Fill(Dist, -1, 0, cells);
         Array.Clear(Parent, 0, cells);
         Queue.Clear();
@@ -373,9 +375,10 @@ public sealed class TilePathfinderScratch
         SearchesRun = 0;
     }
 
-    void Grow(int cells)
+    /// <summary>Makes room for a new window of this many cells, which gives up the walk of an earlier native search.</summary>
+    internal void Reserve(int cells)
     {
-        Dist = new int[cells];
-        Parent = new byte[cells];
+        if (Dist.Length < cells) (Dist, Parent) = (new int[cells], new byte[cells]);
+        Native?.Active = default;
     }
 }

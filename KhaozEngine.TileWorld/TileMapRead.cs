@@ -103,7 +103,7 @@ internal readonly unsafe ref struct TileMapRead
         return copy;
     }
 
-    private static khaoz_tiles_tile_coord Coord(TileCoord tile) => new() { x = tile.X, z = tile.Z, plane = tile.Plane };
+    internal static khaoz_tiles_tile_coord Coord(TileCoord tile) => new() { x = tile.X, z = tile.Z, plane = tile.Plane };
 
     private static bool Answer(int status, byte result, in khaoz_tiles_product_outcome outcome, in khaoz_tiles_refusal refusal)
     {

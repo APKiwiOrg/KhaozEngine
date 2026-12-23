@@ -1719,7 +1719,7 @@ it. Each registry fixes:
 - The product segments that have landed, each with its first and last step.
 
 The gate alone fixes `companions`, in the Python registry, because it is the only consumer that requires
-their results. It holds the 65 managed and 18 native names and needs one passing result for each, and for
+their results. It holds the 70 managed and 18 native names and needs one passing result for each, and for
 the six W0c witness cases.
 
 No validator compares `engineFormat`, `formatCasesSha256`, `oracleApi`, `originalReadback`,
@@ -2493,7 +2493,8 @@ the walk needs them and the arrays as that search left them. It needs no lease.
 - `khaoz_tiles_read_path` checks the chain before it looks at the capacity of the output, so a required count always
   belongs to a walk that can be read. A short output stays as it is.
 
-Only comparison tests call the two exports.
+Only comparison tests call the two exports, directly and through the internal
+[path adapter](../KhaozEngine.TileWorld/README.md#path-search-comparison).
 
 `khaoz_tiles_place_object` gives the pose of one object, as `TileObjectPlacement` does. `khaoz_tiles_yaw_radians` gives
 only the yaw and reads no document. The [kernel](src/worlddata/tiles/placement.hpp) has two sources of values:

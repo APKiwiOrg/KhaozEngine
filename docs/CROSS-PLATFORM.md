@@ -574,12 +574,24 @@ render origins, and queues of blobs and decals that grow, shrink and empty in HD
 atmosphere fog and MotionVectors frames. Each frame compares the frame blocks and instance bytes
 with the managed uploads. Two more pairs draw other blobs and decals in a second view of another
 size in the same open command list.
+The ambient occlusion cases compare a contact scene in perspective and orthographic views, a scene with
+directional shadows, atmosphere fog and directional irradiance, blobs with ground decals, a projection
+without an inverse, and odd internal sizes through resizes. Each frame compares the uniform bytes,
+effective status and texture bytes with the managed renderer. Motion cases switch the request on, change
+it and carry it into LDR, and compare the reset reasons. LDR, MSAA, zero strength and full attachment
+cases check that a request nobody can serve leaves the ordinary frame. Other pairs toggle it around two
+crossfades, drop, refuse, throw and record a later view of another size, and draw two occluded views
+into one open command list.
 Two combined pairs draw one scene through the whole image pipeline: a floor with real tangents, normal,
 roughness and emissive maps, atmosphere irradiance, directional and then blob shadows, ground decals,
 distortion, a frozen crossfade, bloom, a grade look, edges and FXAA. One runs at 4x MSAA. The other
 shows keyed models in the MotionVectors view and returns to the lit 4x MSAA image for its last frame.
 Both draw a wider second view, and both first check that a flat normal map, zeroed directional
 irradiance lanes and either shadow mode switched off change the image.
+Four more combined pairs resolve a moving contact under a sky with a blob and ground decals: they switch
+ambient occlusion on, change its strength, cut the camera and switch it off again, with a wider later view
+between two frames. They cover both resolve entries, three presets and outlines, and compare the reset
+reasons and the resolve uniforms of every frame.
 The Vulkan grade fault rows fail an atlas build on a dropped first view and refuse a record after the
 grade set failed, then check that the next look is graded with no reported failure. Two more rows
 make the log clock throw while each failure is reported. They check that the view still draws, that
@@ -591,6 +603,10 @@ quality. It checks that a refused decal buffer or binding drops the larger insta
 the recorded one in use.
 It also checks that a refused queue withdrawal leaves the earlier frame recordable without
 another descriptor allocation,
+that a refused ambient occlusion image, buffer, binding or pipeline draws the ordinary frame on both
+renderers without a history reset and is held until a resize, another attachment count or a new request,
+also when a later view or a second size meets the refusal. On a resolving frame the refusal decides whether
+history survives, and both renderers resolve the frame without the request. It also checks
 that a failed first capture releases its snapshot and that both renderers fall back to black after
 a resize refused at its first image or at its post binding, on a retry at the new size and on a
 return to the old one.
@@ -609,11 +625,24 @@ camera whose origin setter throws while the first view is prepared or recorded c
 and the next frame. One case checks the typed refusal of a later draw at a size that was not
 noted. Two more pairs record two views of one `Begin` into the same open command list, one with
 shadows, point lights, bloom, a second grade look, distortion and a wider second target, one with
-keyed motion and a frozen crossfade.
+keyed motion and a frozen crossfade. A third pair resolves the first view and draws a wider second one.
+The resolve pairs compare every frame of Display detail at Native, Quality and Performance on the split
+and fused entries, with the entry changing between frames and with a capped render size. They cover
+every background, blob shadows, ground decals, the HDR and LDR chains with and without outlines, and key
+shadow certificates while shadows turn off and on. State cases record, resize, drop, refuse or throw a
+later view, drop or refuse a first view, reset by size, cut, origin and HDR, and stop the resolve while
+motion continues. Each frame also compares the recorded entry, validity, certificate, sharpen, previous
+jitter and resolve uniforms with the managed renderer. Two temporal goldens run as native rows. The
+Vulkan fault suite refuses the resolve's descriptor set and checks that the next frame resolves from
+the history before it. It also counts the images alive before and after an outline, a distortion, a
+distortion quality change, an HDR switch and the resolve itself, and resolves on a device limited to
+four color attachments, where both renderers take the fused entry without the visibility attachment.
 The pairs check packet digests, temporal diagnostics, the raster matrix, motion uploads and display
 pixels. Native target tests check history across dropped views, refused replacements, scene HDR
-changes and detail changes, plus motion buffer retirement and reactivation. The allocation fixture
-checks that warm keyed frames reuse entry storage.
+changes and detail changes, plus motion buffer retirement and reactivation. They record one prepared
+packet twice, also after a refused ambient occlusion request, read the lit mask a resolve stores without
+the visibility attachment, and refuse a split entry on a device limited to four color attachments. The
+allocation fixture checks that warm keyed frames reuse their storage, with and without ambient occlusion.
 The managed suite includes the CPU comparison tests and excludes the candidate renderer GPU rows.
 
 Paired parity uses one candidate device and two instances of the same scene in one process. The
@@ -767,14 +796,17 @@ python3 -B scripts/check-metal-window-receipts.py --host sdl --receipts RECEIPT_
 ```
 
 Both providers wait until the window is shown before presenting. Each qualification scenario
-waits for an occlusion-visible window on a screen and presents one settle drawable immediately
-before its first measured capture on that window. This happens after the initial Retina move and on each
-new window in the close scenario. The control applies a pending resize and capture request
-after that present, so the settle texture can be framebuffer-only. The receipt's `settles` list
-records the phase, window state, drawable identity, callback and whether the one-second handler
-wait expired. A zero time or a missing callback on this drawable is diagnostic. Every measured
-capture still requires a matching callback with a positive time, matching geometry and the
-expected pixels. Resize and backing-scale changes on the same window get no extra settle frame.
+waits until its app is active and its key window is occlusion-visible on a screen, the state Gate 3
+requires. It then presents one settle drawable immediately before its first measured capture on that
+window. This happens after the initial Retina move and on each new window in the close scenario.
+macOS activates the app some time after the request, and working in another app can withhold it. The
+run stops when the state is not reached within 10 seconds, and its error names the last sample. The
+control applies a pending resize and capture request after that present, so the settle texture can be
+framebuffer-only. The receipt's `settles` list records the phase, window state, drawable identity,
+callback and whether the one-second handler wait expired. A zero time or a missing callback on this
+drawable is diagnostic. Every measured capture still requires a matching callback with a positive
+time, matching geometry and the expected pixels. Resize and backing-scale changes on the same window
+get no extra settle frame.
 
 - The Retina receipt requires matching point, backing-pixel, framebuffer, layer and drawable
   geometry, a uniform known-colour capture, and a callback for the exact drawable with positive

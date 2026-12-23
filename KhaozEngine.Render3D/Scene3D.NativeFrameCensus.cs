@@ -33,7 +33,7 @@ public sealed partial class Scene3D
         features.AddWhen(Post.Quantize && Post.Dither, Dither);
         features.AddWhen(aa.UsesFxaa, Fxaa);
         features.AddWhen(TemporalActive, Temporal);
-        features.AddWhen(Post.AmbientOcclusion.Enabled && Post.AmbientOcclusion.Strength != 0f, AmbientOcclusion);
+        features.AddWhen(PacketAmbientOcclusion() == AmbientOcclusionStatus.Active, AmbientOcclusion);
         features.AddWhen(aa.Mode == AntiAliasingMode.Msaa && aa.MsaaSamples > 1, Msaa);
         features.AddWhen(Post.EffectiveRenderScale == RenderScale.MatchViewport && Post.EffectiveSupersample > 1f,
             Supersampling);

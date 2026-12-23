@@ -324,6 +324,7 @@ class NativeCiTests(unittest.TestCase):
             headless = CTEST_NAMES + [abi, render_abi, render_cpu]
             macos_cases = [
                 "render.Metal.Assets",
+                "render.Metal.Gfx",
                 "gpu.Metal.MetalFramebufferDescriptionMatchesPipelineCompatibility",
                 "gpu.Metal.MetalFramebufferDescriptionRefusesInvalidInputs",
             ]
@@ -336,6 +337,13 @@ class NativeCiTests(unittest.TestCase):
                     CHECK_RESULTS(incomplete, "ctest", "gpu;render", native, rid="osx-arm64")
             self.assertEqual(CHECK_RESULTS(results("ctest", headless), "ctest", "gpu;render", native,
                                            rid="linux-x64"), len(headless))
+
+    def test_every_registered_render_case_is_required(self):
+        native = SCRIPTS.parent
+        registration = (native / "src/render/CMakeLists.txt").read_text(encoding="utf-8")
+        registered = set(re.findall(r"khaoz_add_doctest\((render\.[\w.]+)", registration))
+        abi, driver = REQUIRED_TEST_GATE["ctest_groups"]("render", native)
+        self.assertEqual(registered, abi | driver | REQUIRED_TEST_GATE["METAL_RENDER_TESTS"])
 
     def test_sanitized_driver_step_keeps_leaks_on_and_requires_every_driver_case(self):
         gpu_cases = [line for line in (SCRIPTS.parent / "ci/required-ctest/gpu.txt").read_text().splitlines()
@@ -471,7 +479,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads")
         scissor_handoff = ("KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests."
                            "ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)")
-        for suite, expected_count in (("metal-native-renderer", 196), ("vulkan-native-renderer", 197)):
+        for suite, expected_count in (("metal-native-renderer", 262), ("vulkan-native-renderer", 263)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertIn(scissor_handoff, cases)
@@ -519,18 +527,51 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
             "RefusedQueueWithdrawalKeepsTheRecordedBindings(withdrawalFault: 109)",
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FailedFirstCaptureReleasesItsSnapshot(extent: 32)",
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedResolveKeepsTheRecordedHistory(preset: Native)",
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedResolveKeepsTheRecordedHistory(preset: Performance)",
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AFourAttachmentDeviceResolvesLikeManaged(preset: Native)",
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AFourAttachmentDeviceResolvesLikeManaged(preset: Performance)",
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f'ResolveSetsLeaveWithTheImagesTheyName(change: "{change}")'
+                for change in ("outline", "outlined resolve", "scene format", "distortion", "distortion quality")
+            ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
                 f"RefusedResizeFallsBackOnBothRenderers(resized: 40, retried: {retried}, fault: {fault})"
                 for retried in (40, 32)
                 for fault in (75, 106)
             ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f'RefusedOcclusionDrawsTheOrdinaryFrameUntilAResize(fault: {fault}, creation: {creation}, refused: "first view")'
+                for fault, creations in ((76, 1), (110, 2), (111, 2), (112, 4))
+                for creation in range(1, creations + 1)
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f'RefusedOcclusionDrawsTheOrdinaryFrameUntilAResize(fault: 76, creation: 1, refused: "{refused}")'
+                for refused in ("later view", "two sizes")
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f'RefusedOcclusionOutlivesALaterViewThatDoesNotRecord(release: "{release}")'
+                for release in ("request", "attachments")
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f"RefusedOcclusionResolvesTheHistoryOfAFrameWithoutIt(survives: {survives})"
+                for survives in ("True", "False")
+            ),
             "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
             "FailedAtlasReplacementKeepsTheLiveProfileAndReceiverImage(resolution: 512, cascades: 2)",
             "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
             "FailedPointAtlasReplacementKeepsTheLiveRowsAndPixels(resolution: 96)",
-            "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
-            "FaceGrowthRefusalLogsOnceAfterAnotherPassRefuses(resolution: 64)",
+            *(
+                "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
+                f"FaceGrowthRefusalLogsOnceAfterAnotherPassRefuses(resolution: 64, clockFails: {fails})"
+                for fails in ("False", "True")
+            ),
             "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
             "PointAtlasReadbackReportsDeviceLossAndPreservesMetadata(resolution: 64)",
             *(
@@ -841,6 +882,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         self.assertIn('"/TestCaseFilter:$grade|$shadow|$atmosphere|$effects"', step)
         self.assertIn("'/Logger:trx;LogFileName=render-faults.trx'", step)
         self.assertIn('"$results/render-faults.trx" --suite managed-gpu-render-faults', step)
+        self.assertIn("${{ runner.temp }}/gpu-results/render-*.trx", linux.split("name: vulkan-textured-results", 1)[1])
         self.assertLess(linux.index("- name: 'Test: native GPU scene preflight'"), linux.index(name))
 
     def test_metal_renderer_programs_run_in_the_metal_gpu_job_on_native_runs(self):

@@ -57,7 +57,19 @@ public sealed partial class Scene3D
         _resolvedPointShadows = new(enabled && layout.base_rows != 0, (int)layout.face_resolution,
             (int)layout.base_rows, layout.failure != 0, reason,
             bytesPerRow * layout.base_rows, (int)layout.transient_rows, bytesPerRow * layout.transient_rows);
-        if (layout.log_refusal != 0 && reason is not null) _shadowReconfigureLogger.Error(reason);
+        if (layout.log_refusal != 0 && reason is not null) ReportNativePointShadowRefusal(reason);
+    }
+
+    void ReportNativePointShadowRefusal(string reason)
+    {
+        try
+        {
+            _shadowReconfigureLogger.Error(reason);
+        }
+        catch
+        {
+            // A caller-supplied clock can throw while reporting.
+        }
     }
 
     static (uint Failure, uint Face, uint Rows, uint LiveFace, uint LiveRows, uint Statics)

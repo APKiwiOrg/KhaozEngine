@@ -248,7 +248,7 @@ public sealed class NativeGradeFaultTests
         }
     }
 
-    private sealed class FailingClock : IClock
+    internal sealed class FailingClock : IClock
     {
         internal bool Fails;
 

@@ -17,6 +17,7 @@ struct recorded_frame_diagnostics;
 static_assert(sizeof(khaoz_render_shadow_diagnostics) == 64);
 static_assert(sizeof(khaoz_render_point_cluster_diagnostics) == 28);
 static_assert(sizeof(khaoz_render_grade_failure) == 12);
+static_assert(sizeof(khaoz_render_ambient_occlusion_failure) == 12);
 
 struct recorded_diagnostic_reader {
     uint32_t kind;
@@ -40,6 +41,7 @@ struct recorded_frame_diagnostics {
     uint32_t scene_raster_samples{};
     khaoz_render_atmosphere_counts atmosphere_counts{};
     std::optional<khaoz_render_grade_failure> grade_failure;
+    std::optional<khaoz_render_ambient_occlusion_failure> ambient_occlusion_failure;
 
     void publish(uint32_t kind, std::span<const std::byte> bytes);
     [[nodiscard]] std::span<const std::byte> payload(uint32_t kind) const noexcept;
@@ -60,6 +62,7 @@ inline constexpr std::initializer_list<recorded_diagnostic_reader> recorded_diag
          return std::span<const std::byte>{std::as_bytes(std::span{&diagnostics.atmosphere_counts, 1})};
      }},
     read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL>,
+    read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL_RESOLVE>,
     read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_DIRECTIONAL_SHADOW>,
     read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_CASCADE_DEPTH_IMAGE>,
     read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_CASCADE_RECEIVER_TAIL>,
@@ -74,6 +77,12 @@ inline constexpr std::initializer_list<recorded_diagnostic_reader> recorded_diag
          if (!diagnostics.grade_failure)
              return {};
          return std::as_bytes(std::span{&*diagnostics.grade_failure, 1});
+     }},
+    {KHAOZ_RENDER_DIAGNOSTIC_AMBIENT_OCCLUSION_FAILURE,
+     [](const recorded_frame_diagnostics& diagnostics) noexcept -> std::span<const std::byte> {
+         if (!diagnostics.ambient_occlusion_failure)
+             return {};
+         return std::as_bytes(std::span{&*diagnostics.ambient_occlusion_failure, 1});
      }},
     {KHAOZ_RENDER_DIAGNOSTIC_SCENE_RASTER_SAMPLES,
      [](const recorded_frame_diagnostics& diagnostics) noexcept {

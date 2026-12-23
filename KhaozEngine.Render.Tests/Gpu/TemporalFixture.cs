@@ -43,13 +43,18 @@ public sealed class TemporalFixture : IDisposable
         DisplayWidth = displayWidth;
         DisplayHeight = displayHeight;
         Scene = new Scene3D(Device, Target.Outputs);
-        Scene.Post.UseSmoothPreset();
-        Scene.Post.RenderScale = RenderScale.MatchViewport;
-        Scene.RenderOrigin = Vector3.Zero;
-        Scene.Camera.Target = Vector3.Zero;
-        // Keep the fixture on Display unless the caller selects a mode.
-        Scene.Post.Temporal.HistoryDetail = TemporalHistoryDetail.Display;
+        ApplyDefaults(Scene);
         setup?.Invoke(Scene);
+    }
+
+    internal static void ApplyDefaults(Scene3D scene)
+    {
+        scene.Post.UseSmoothPreset();
+        scene.Post.RenderScale = RenderScale.MatchViewport;
+        scene.RenderOrigin = Vector3.Zero;
+        scene.Camera.Target = Vector3.Zero;
+        // Keep the fixture on Display unless the caller selects a mode.
+        scene.Post.Temporal.HistoryDetail = TemporalHistoryDetail.Display;
     }
 
     public IGpuDevice Device { get; }

@@ -26,6 +26,10 @@ internal sealed class OpaqueAmbientOcclusion : IDisposable
     internal IGpuFramebuffer BlobFramebuffer { get; }
     internal IGpuTexture DiffuseTexture { get; }
     internal long TextureBytes { get; }
+    internal IGpuBuffer UniformBuffer => _uniforms;
+
+    internal static long PayloadBytes(int width, int height) =>
+        (long)width * height * 8 + ((long)width + 1) / 2 * (((long)height + 1) / 2);
 
     internal readonly struct Uniforms(Matrix4x4 inverseProjection, Matrix4x4 view, Vector4 projectionScale, Vector4 parameters)
     {
@@ -40,7 +44,7 @@ internal sealed class OpaqueAmbientOcclusion : IDisposable
         var factory = device.Factory;
         uint w = (uint)targets.Width, h = (uint)targets.Height;
         uint halfW = (w + 1) / 2, halfH = (h + 1) / 2;
-        TextureBytes = (long)w * h * 8 + (long)halfW * halfH;
+        TextureBytes = PayloadBytes(targets.Width, targets.Height);
         try
         {
             var diffuse = DiffuseTexture = Own(MakeTarget(w, h, AmbientDiffuseTarget.Format));

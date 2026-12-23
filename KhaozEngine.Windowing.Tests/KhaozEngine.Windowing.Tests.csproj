@@ -10,6 +10,7 @@
     <PackageReference Include="xunit.runner.visualstudio" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../native/probes/window-system/managed-metal/CocoaPresentationState.cs" Link="CocoaSmoke/CocoaPresentationState.cs" />
     <Compile Include="../native/probes/window-system/managed-metal/AssemblyIdentity.cs" Link="CocoaSmoke/AssemblyIdentity.cs" />
     <Compile Include="../native/probes/window-system/managed-shared/ReceiptFile.cs" Link="CocoaSmoke/ReceiptFile.cs" />
     <Compile Include="../native/probes/window-system/managed-shared/WindowRoute.cs" Link="Shared/WindowRoute.cs" />

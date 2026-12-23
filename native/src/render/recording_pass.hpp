@@ -4,6 +4,7 @@
 #include "frame_pipelines.hpp"
 #include "frame_targets.hpp"
 #include "grade_request.hpp"
+#include "post_chain_targets.hpp"
 #include "recorded_frame_diagnostics.hpp"
 #include "recording_slots.hpp"
 
@@ -28,7 +29,11 @@ struct pass_context {
     bool grade_applied{};
     std::map<uint64_t, gfx::owned_handle<gfx::object_kind::resource_set>> directional_cutouts{};
 
-    const temporal_history* history{};
+    temporal_history* history{};
+    display_post_targets* display{};
+    // The state this record uses and publishes. Its validity can be lower than the packet proposed.
+    const khaoz_render_temporal_diagnostics* temporal{};
+    const motion_images* motion{};
 
     [[nodiscard]] const frame_pipeline& pipeline(frame_pipeline_request request, const gfx::pipeline_desc& description,
                                                  gfx::layout_handle set_zero = {}) const;

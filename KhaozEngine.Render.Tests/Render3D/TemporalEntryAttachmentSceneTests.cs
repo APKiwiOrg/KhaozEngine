@@ -48,5 +48,17 @@ public sealed class TemporalEntryAttachmentSceneTests
         Assert.True(scene.ResolvedLastRenderForTests);
         Assert.Equal(TemporalResolveEntry.Fused, scene.TemporalResolveRendererForTests?.LastEntry);
         Assert.False(scene.TemporalResolveRendererForTests!.SplitTargetsAllocated);
+        Assert.Equal(Packet(4, TemporalResolveEntry.Fused), Packet(4, TemporalResolveEntry.Split));
+        Assert.NotEqual(Packet(5, TemporalResolveEntry.Fused), Packet(5, TemporalResolveEntry.Split));
+    }
+
+    static ulong Packet(int attachments, TemporalResolveEntry forced)
+    {
+        using var rig = new HeadlessSceneRig(GpuBackendKind.VulkanNative, maxColorAttachments: attachments);
+        rig.Scene.EnableManagedFrameDigestCapture();
+        rig.Scene.Post.Quality.AntiAliasing = AntiAliasing.Temporal;
+        rig.Scene.TemporalResolveEntryForTests = forced;
+        rig.Frame(W, H);
+        return Assert.IsType<ulong>(rig.Scene.LastManagedPacketDigest);
     }
 }

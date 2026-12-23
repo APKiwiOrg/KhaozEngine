@@ -50,6 +50,6 @@ class p4_downsample final : public recording_pass {
 };
 
 [[nodiscard]] frame_target final_post_source(const prepared_frame& frame) noexcept;
-[[nodiscard]] std::span<const recording_target> post_source_access(frame_target source) noexcept;
+[[nodiscard]] std::span<const recording_target> post_source_access(const prepared_frame& frame) noexcept;
 
 } // namespace khaoz::render

@@ -34,6 +34,7 @@ internal static class TileOracleRunner
         TileOpcode.Collision when input.Step >= BakeOracle.First => BakeOracle.Evaluate(input),
         TileOpcode.Collision when input.Step >= MovementOracle.First => MovementOracle.Evaluate(input),
         TileOpcode.Collision => MapOracle.Evaluate(input),
+        TileOpcode.Pathfinder when input.Step >= PathWireOracle.First => PathWireOracle.Evaluate(input),
         TileOpcode.Pathfinder => PathOracle.Evaluate(input),
         TileOpcode.Placement => PlacementOracle.Evaluate(input),
         TileOpcode.Region => RegionOracle.Evaluate(input),
@@ -86,6 +87,7 @@ internal static class TileOracleRunner
         .. BakeOracle.Cases(),
         .. RebakeOracle.Cases(),
         .. PathOracle.Cases(),
+        .. PathWireOracle.Cases(),
         .. PlacementOracle.Cases(),
     ];
 

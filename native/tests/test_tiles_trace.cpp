@@ -82,6 +82,7 @@ void replay(const tile_command& step, row_sink& sink) {
     case 163:
         return replay_rebake(step, sink);
     case 170:
+    case 171:
         return replay_path(step, sink);
     case 180:
         return replay_placement(step, sink);

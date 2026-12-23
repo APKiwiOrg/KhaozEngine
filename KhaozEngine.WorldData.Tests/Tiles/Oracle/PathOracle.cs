@@ -7,10 +7,13 @@ namespace KhaozEngine.Tests.WorldData.Tiles.Oracle;
 internal static class PathOracle
 {
     internal const uint FindPathOperation = 1, FindPathToAnyOperation = 2;
+    internal const uint Blocked = 1;
     private const int MaxSearchRadius = 4096, Least = int.MinValue, Most = int.MaxValue, LimitRegion = Most / 64;
-    private const uint Blocked = 1, WallN = 2, WallE = 4, WallS = 8, WallW = 16;
+    private const uint WallN = 2, WallE = 4, WallS = 8, WallW = 16;
 
-    private readonly record struct Tile(int X, int Z, int Plane);
+    internal readonly record struct Tile(int X, int Z, int Plane);
+
+    internal readonly record struct Query(Tile Start, int Plane, int AgentSize, int MaxRadius, Tile[] Goals);
 
     private readonly record struct Goals(Tile[]? List, Tile Single);
 
@@ -80,8 +83,7 @@ internal static class PathOracle
                 Find(new(Most - 2, Most - 2, 0), 0, 1, 1, new(Least, Most - 150002, 0)),
                 Find(new(Least + 1, Least + 1, 0), 0, 1, 1, new(Most, Most, 0)),
             ],
-            MapOracle.Patch([], [MapOracle.Region(-LimitRegion - 1, -LimitRegion - 1), MapOracle.Region(LimitRegion, LimitRegion)],
-                [MapOracle.Key(-LimitRegion - 1, -LimitRegion - 1), MapOracle.Key(LimitRegion, LimitRegion)])),
+            Limits()),
         Case(17007, FindPathToAnyOperation, 1, EqualGoals(false), Origin()),
         Case(17008, FindPathToAnyOperation, 1, EqualGoals(true), Origin()),
         Case(17009, FindPathOperation, 1, DirectSteps(), Origin()),
@@ -123,18 +125,15 @@ internal static class PathOracle
 
     private static TileRow[] Answer(MovementOracle.Map map, uint operation, in TileCommand input, ref int at)
     {
-        Tile start = NextTile(input, ref at);
-        int plane = (int)MapOracle.Next(input, ref at), agentSize = (int)MapOracle.Next(input, ref at), maxRadius = (int)MapOracle.Next(input, ref at);
         bool single = operation == FindPathOperation;
-        var goals = new Tile[single ? 1 : (int)MapOracle.Next(input, ref at)];
-        for (int i = 0; i < goals.Length; i++) goals[i] = NextTile(input, ref at);
+        Query query = NextQuery(input, single, ref at);
         try
         {
             int goalIndex = -1;
             Counters counters;
             Found found = single
-                ? FindPath(map, plane, start, goals[0], agentSize, maxRadius, out counters)
-                : FindPathToAny(map, plane, start, goals, agentSize, maxRadius, out counters, out goalIndex);
+                ? FindPath(map, query.Plane, query.Start, query.Goals[0], query.AgentSize, query.MaxRadius, out counters)
+                : FindPathToAny(map, query.Plane, query.Start, query.Goals, query.AgentSize, query.MaxRadius, out counters, out goalIndex);
             return Rows(found, counters, single, goalIndex);
         }
         catch (Exception error)
@@ -194,12 +193,12 @@ internal static class PathOracle
         return Rebuild(window, endIndex, true, start, plane);
     }
 
-    private static void RequireRadius(int maxRadius)
+    internal static void RequireRadius(int maxRadius)
     {
         if (maxRadius < 1 || maxRadius > MaxSearchRadius) throw new ArgumentOutOfRangeException(nameof(maxRadius));
     }
 
-    private static void RequireRepresentableWindow(Tile start, int maxRadius)
+    internal static void RequireRepresentableWindow(Tile start, int maxRadius)
     {
         long x0 = (long)start.X - maxRadius, z0 = (long)start.Z - maxRadius;
         long x1 = (long)start.X + maxRadius + 1, z1 = (long)start.Z + maxRadius + 1;
@@ -325,6 +324,15 @@ internal static class PathOracle
         return best;
     }
 
+    internal static Query NextQuery(in TileCommand input, bool single, ref int at)
+    {
+        Tile start = NextTile(input, ref at);
+        int plane = (int)MapOracle.Next(input, ref at), agentSize = (int)MapOracle.Next(input, ref at), maxRadius = (int)MapOracle.Next(input, ref at);
+        var goals = new Tile[single ? 1 : (int)MapOracle.Next(input, ref at)];
+        for (int i = 0; i < goals.Length; i++) goals[i] = NextTile(input, ref at);
+        return new(start, plane, agentSize, maxRadius, goals);
+    }
+
     private static Tile NextTile(in TileCommand input, ref int at)
     {
         int x = (int)MapOracle.Next(input, ref at), z = (int)MapOracle.Next(input, ref at);
@@ -375,15 +383,20 @@ internal static class PathOracle
         Flag(0, 42, 25, Blocked), Flag(0, 42, 26, Blocked), Flag(0, 42, 27, Blocked), Flag(0, 42, 28, Blocked),
     ];
 
-    private static uint[] Origin(params uint[][] flags) =>
+    internal static uint[] Origin(params uint[][] flags) =>
         MapOracle.Patch([], [MapOracle.Region(0, 0, flags)], [MapOracle.Key(0, 0)]);
 
-    private static uint[] Flag(int plane, int x, int z, uint bits) => MapOracle.Flags(plane, z, x, bits);
+    /// <summary>Open ground in the two regions at the signed limits of both axes.</summary>
+    internal static uint[] Limits() =>
+        MapOracle.Patch([], [MapOracle.Region(-LimitRegion - 1, -LimitRegion - 1), MapOracle.Region(LimitRegion, LimitRegion)],
+            [MapOracle.Key(-LimitRegion - 1, -LimitRegion - 1), MapOracle.Key(LimitRegion, LimitRegion)]);
 
-    private static uint[] Find(Tile start, int plane, int size, int radius, Tile goal) =>
+    internal static uint[] Flag(int plane, int x, int z, uint bits) => MapOracle.Flags(plane, z, x, bits);
+
+    internal static uint[] Find(Tile start, int plane, int size, int radius, Tile goal) =>
         MapOracle.Join([Head(start, plane, size, radius), Words(goal)]);
 
-    private static uint[] FindAny(Tile start, int plane, int size, int radius, params Tile[] goals)
+    internal static uint[] FindAny(Tile start, int plane, int size, int radius, params Tile[] goals)
     {
         var words = new uint[goals.Length][];
         for (int i = 0; i < goals.Length; i++) words[i] = Words(goals[i]);
@@ -395,6 +408,6 @@ internal static class PathOracle
 
     private static uint[] Words(Tile tile) => [(uint)tile.X, (uint)tile.Z, (uint)tile.Plane];
 
-    private static TileCommand Case(uint step, uint operation, int planeCount, uint[][] queries, params uint[][] patches) =>
+    internal static TileCommand Case(uint step, uint operation, int planeCount, uint[][] queries, params uint[][] patches) =>
         TileOracleInput.Pathfinder(step, MapOracle.Case(step, operation, planeCount, queries, patches).Payload);
 }

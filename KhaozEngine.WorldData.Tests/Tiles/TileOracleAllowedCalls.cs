@@ -254,8 +254,22 @@ internal static class TileOracleAllowedCalls
 
     private static bool AllowedPathCall(string target, ImmutableArray<TypeName> arguments) => arguments.Length == 0
         ? MovementCalls.Contains(target) || PathCalls.Contains(target)
-        : AllowedMapCall(target, arguments) || (target == "System.Runtime:System.Array::Empty()->!!0[]<1>" &&
-            arguments is [{ Name: "KhaozEngine.Tests.WorldData.Tiles.Oracle.PathOracle+Tile" }]);
+        : AllowedMapCall(target, arguments) || EmptyTiles(target, arguments);
+
+    private static bool EmptyTiles(string target, ImmutableArray<TypeName> arguments) =>
+        target == "System.Runtime:System.Array::Empty()->!!0[]<1>" &&
+        arguments is [{ Name: "KhaozEngine.Tests.WorldData.Tiles.Oracle.PathOracle+Tile" }];
+
+    private static bool AllowedPathWireCall(string target, ImmutableArray<TypeName> arguments) => arguments.Length == 0
+        ? PathWireCalls.Contains(target) : AllowedMapCall(target, arguments) || EmptyTiles(target, arguments);
+
+    private static readonly HashSet<string> PathWireCalls = new(StringComparer.Ordinal)
+    {
+        "System.Collections:System.Collections.Generic.Dictionary`2::.ctor()->System.Void",
+        "System.Collections:System.Collections.Generic.List`1::.ctor()->System.Void",
+        "System.Collections:System.Collections.Generic.List`1::Add(KhaozEngine.Tests.WorldData.TileRow)->System.Void",
+        "System.Collections:System.Collections.Generic.List`1::ToArray()->KhaozEngine.Tests.WorldData.TileRow[]",
+    };
 
     private static readonly HashSet<string> PathCalls = new(StringComparer.Ordinal)
     {
@@ -403,6 +417,7 @@ internal static class TileOracleAllowedCalls
         [typeof(BakeOracle).FullName!] = AllowedMovementCall,
         [typeof(RebakeOracle).FullName!] = AllowedMovementCall,
         [typeof(PathOracle).FullName!] = AllowedPathCall,
+        [typeof(PathWireOracle).FullName!] = AllowedPathWireCall,
         [typeof(PlacementOracle).FullName!] = Plain(SharedDtoCalls),
     };
 }

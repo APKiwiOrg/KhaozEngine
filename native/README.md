@@ -1719,7 +1719,7 @@ it. Each registry fixes:
 - The product segments that have landed, each with its first and last step.
 
 The gate alone fixes `companions`, in the Python registry, because it is the only consumer that requires
-their results. It holds the 63 managed and 17 native names and needs one passing result for each, and for
+their results. It holds the 65 managed and 18 native names and needs one passing result for each, and for
 the six W0c witness cases.
 
 No validator compares `engineFormat`, `formatCasesSha256`, `oracleApi`, `originalReadback`,
@@ -1920,21 +1920,28 @@ asks the export. It runs the shipping `TileCollisionBaker.Rebake` on copies of t
 copy holds after an exception is not a row.
 [TileRebakeParityTests](../KhaozEngine.WorldData.Tests/Tiles/TileRebakeParityTests.cs) compares it with the oracle.
 
-Steps 17001 to 17012 replay the [path search](src/worlddata/tiles/pathfinder.hpp), which has no C export. Their
-payload has the shape of steps 16100 to 16114, and every published version answers all queries in order. A query is
-the start x, z and plane, the plane to search, the body size and the radius, then the goal of operation 1 or the
-counted goals of operation 2 as x, z and plane. The native side runs the kernel. The managed side runs the shipping
-`TilePathfinder` after each patch. Each side keeps one scratch for a whole step, so a small window also runs in
-storage that a larger one has used.
+Steps 17001 to 17012 and 17100 to 17106 replay the [path search](src/worlddata/tiles/pathfinder.hpp) and its two
+[C exports](src/abi/tiles_path_abi.cpp). Their payload has the shape of steps 16100 to 16114, and every published
+version answers all queries in order. A query is the start x, z and plane, the plane to search, the body size and the
+radius, then the goal of operations 1 and 3 or the counted goals of operations 2 and 4 as x, z and plane. The native
+side asks the kernel and the exports. The managed side asks the shipping `TilePathfinder` after each patch and the
+exports after the last one. Each search keeps one scratch for a whole step, so a small window also runs in storage that
+a larger one has used.
 
 | Operation | Result fields |
 | --- | --- |
 | 1 `find-path` | 1 reached, 3 to 5 the x, z and plane of the end, 6 expanded cells, 7 searches, 8 step count, then 9 to 11 the x, z and plane of each step. Field 2 is absent. |
 | 2 `find-path-to-any` | The same, with the index of the winning goal or -1 in field 2 |
+| 3 `size-path`, 4 `size-path-to-any` | What operations 1 and 2 ask for without any scratch: 1 distances, 2 parents, 3 queue entries and 4 goal cells |
 
 Fields 6 and 7 are what the query adds to the `CellsExpanded` and `SearchesRun` counters of the managed scratch. A
-query with a bad size emits fields 900 and 901 instead. In the case names a tile is absent when no stored region
-holds it, and a goal is outside when the window does not reach it.
+query with a bad radius, window or size emits fields 900 and 901 instead. In the case names a tile is absent when no
+stored region holds it, and a goal is outside when the window does not reach it.
+
+The managed side reads the distances and the parents off the arrays of a new `TilePathfinderScratch`. It has no such
+array for the queue and the goal cells, so there it repeats the cell count and the length of the list. The arrays of the
+largest radius take 335 MB, so that side searches with the default radius there and only counts the cells of the largest
+one.
 
 Steps 18001 to 18011 replay the [object placement](src/worlddata/tiles/placement.hpp). The native side calls the kernel,
 and asks `place_object` for each attached object whose key resolves. The managed side calls the C exports and compares
@@ -2465,8 +2472,28 @@ workspace as it was. `read_path` checks a result against that copy and writes no
 | The output is shorter than the walk | `KHAOZ_ERROR_INSUFFICIENT_CAPACITY` |
 | A parent is no direction or lies outside the window, a distance does not fall by one, or the walk misses the start | `KHAOZ_ERROR_INVALID_ARGUMENT` |
 
-The kernel expects arrays, goals and records that share no storage. Its caller settles that first, along with the
-exclusive use of the workspace.
+The kernel expects arrays, goals and records that share no storage, and one caller at a time for the workspace.
+
+`khaoz_tiles_find_path` runs the search on one flag map lease, and `khaoz_tiles_read_path` copies its walk. Both take a
+`khaoz_tiles_path_workspace`, which names the four arrays and their capacities and holds the active record and the
+counts in use. The caller owns all of it, so there is no handle and nothing to release. The search id alone ties a
+result to a workspace. Active and used are zero before the first search, each completed search writes them, and reading
+the walk needs them and the arrays as that search left them. It needs no lease.
+
+- Before the first write, each call compares every span with every other one, the goal list and the four arrays
+  included. Only its input records and the goal list can share storage with each other. An overlap returns
+  `KHAOZ_ERROR_INVALID_ARGUMENT`, leaves the shared bytes alone and clears the other output records. A request or a
+  workspace of another size names no arrays, so what it may point at is not compared.
+- A search then checks the context and its lease, the two descriptors and last the rules above. A search that opens no
+  window still needs an admitted context.
+- A single search has a goal and no list, and an ordered one has a list and a zero goal. Anything else, an unknown mode
+  or a nonzero reserved byte returns `KHAOZ_ERROR_INVALID_ARGUMENT`.
+- An outcome, a refusal and short scratch leave the workspace and its arrays as they were, so the last walk can still be
+  read.
+- `khaoz_tiles_read_path` checks the chain before it looks at the capacity of the output, so a required count always
+  belongs to a walk that can be read. A short output stays as it is.
+
+Only comparison tests call the two exports.
 
 `khaoz_tiles_place_object` gives the pose of one object, as `TileObjectPlacement` does. `khaoz_tiles_yaw_radians` gives
 only the yaw and reads no document. The [kernel](src/worlddata/tiles/placement.hpp) has two sources of values:

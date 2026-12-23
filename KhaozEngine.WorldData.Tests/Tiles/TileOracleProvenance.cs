@@ -358,6 +358,22 @@ internal static class TileOracleProvenance
         },
     };
 
+    internal static object PathWindows => new
+    {
+        sources = SourceInventory.Sources.Where(pin => SourceInventory.MovementSources.Contains(pin) ||
+            SourceInventory.CollisionSources.Contains(pin) ||
+            pin.Path.EndsWith("/TilePathfinder.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileCoords.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Command payload -> the one of pathOracle, with operations 3 and 4 for the sizes of its operations 1 and 2",
+            "Searches -> pathOracle",
+            "SearchWindow arrays and goalCells -> their lengths, Queue growth -> its limit of one entry per cell",
+            "Flood -> its first CanStep from movementOracle, west from the start, or none when a goal is the start",
+        },
+    };
+
     internal static object Placement => new
     {
         sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileObjectPlacement.cs", StringComparison.Ordinal) ||

@@ -68,6 +68,7 @@ TILE_LANDED = (
     (16200, 16209),
     (16300, 16308),
     (17001, 17012),
+    (17100, 17106),
     (18001, 18011),
 )
 TILE_COMPANIONS = {
@@ -132,6 +133,8 @@ TILE_COMPANIONS = {
         "refusedRebake": "TileBakeBridgeTests.RebakesThatNeverRanStayApartAndChangeNothing",
         "resultRelease": "TileBakeBridgeTests.EveryExitReleasesItsResultAndItsMapLease",
         "installMemory": "TileBakeBridgeTests.InstallAllocatesNothingOnceTheMapHasRoom",
+        "reusedPath": "TilePathWireParityTests.ReusedWorkspaceRejectsTheOldPath",
+        "pathStorage": "TilePathWireParityTests.ShortSharedOrDamagedStorageLeavesTheEarlierPathReadable",
         "placementMatrix": "TilePlacementParityTests.MatrixKeepsUnsnappedPortableYaw",
         "livePlacements": "TilePlacementParityTests.SuppliedPlacementsFollowTheLiveOnesAtEveryTurnAndOffset",
         "attachedPlacements": "TilePlacementParityTests.AttachedPlacementsFollowTheirSlotThroughCatalogEdits",
@@ -153,6 +156,7 @@ TILE_COMPANIONS = {
         "bake": "TilesBake",
         "rebake": "TilesRebake",
         "path": "TilesPath",
+        "pathWire": "TilesPathWire",
         "placement": "TilesPlacement",
     },
 }

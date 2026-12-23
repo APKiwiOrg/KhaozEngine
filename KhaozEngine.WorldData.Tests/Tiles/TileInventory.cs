@@ -58,6 +58,7 @@ internal static class TileInventory
         new(20100, 20109),
         new(20200, 20209),
         new(21001, 21007),
+        new(21100, 21109),
         new(22001, 22008),
         new(22100, 22108),
         new(22200, 22207),

@@ -6,6 +6,7 @@
 #include "tiles_inventory.hpp"
 #include "tiles_manifest_frame.hpp"
 #include "tiles_trace_rows.hpp"
+#include "tiles_water_fixture.hpp"
 #include "worldstore_checks.hpp"
 
 #include <algorithm>
@@ -14,7 +15,6 @@
 #include <cstring>
 #include <initializer_list>
 #include <limits>
-#include <optional>
 #include <ostream>
 #include <span>
 #include <string_view>
@@ -23,29 +23,6 @@
 #include <doctest/doctest.h>
 
 namespace khaoz::worlddata::tiles::trace {
-namespace {
-
-void add_count(manifest_frame& rows, std::uint32_t id, std::size_t count) {
-    rows.number(id, field_type::u32, std::optional(static_cast<std::uint32_t>(count)));
-}
-
-void add_product(manifest_frame& rows, const water_product& product) {
-    add_count(rows, 1, product.rectangles.size());
-    for (const auto& rectangle : product.rectangles) {
-        rows.signed_word(2, rectangle.x);
-        rows.signed_word(3, rectangle.z);
-        rows.signed_word(4, rectangle.width);
-        rows.signed_word(5, rectangle.height);
-    }
-    add_count(rows, 6, product.bodies.size());
-    for (const auto& body : product.bodies) {
-        CHECK(body.surface_y_metres == 0.0F);
-        add_count(rows, 7, body.rectangle_offset);
-        add_count(rows, 8, body.rectangle_count);
-    }
-}
-
-} // namespace
 
 void replay_water_mask(const tile_command& step, row_sink& sink) {
     row_reader input(step.input.payload);
@@ -59,7 +36,8 @@ void replay_water_mask(const tile_command& step, row_sink& sink) {
         for (auto& cell : cells)
             cell = static_cast<std::uint8_t>(input.word());
         for (const auto mode : {mask_mode::rectangles, mask_mode::components})
-            add_product(rows, cover_water_mask({cells, width, height}, mode));
+            add_water(rows, cover_water_mask({cells, width, height}, mode),
+                      [](const water_body& body) { CHECK(body.surface_y_metres == 0.0F); });
     }
     input.end();
     sink.append(step, rows.encode(step.input.step));
@@ -96,49 +74,24 @@ struct drawn_mask {
     }
 };
 
-struct mask_room {
-    std::uint32_t bodies, rectangles;
-};
+using mask_room = test::water_room;
 
-struct mask_read {
+struct mask_read : test::water_arrays {
     khaoz_status status = KHAOZ_OK;
-    std::vector<body_record> bodies;
-    std::vector<rectangle_record> rectangles;
     khaoz_tiles_water_counts counts{};
     khaoz_tiles_refusal refusal{};
 
-    [[nodiscard]] bool untouched(std::size_t body = 0, std::size_t rectangle = 0) const {
-        const auto canary = [](std::byte value) { return value == std::byte{test::canary}; };
-        return std::ranges::all_of(std::as_bytes(std::span(bodies).subspan(body)), canary) &&
-               std::ranges::all_of(std::as_bytes(std::span(rectangles).subspan(rectangle)), canary);
-    }
     [[nodiscard]] bool counted(const khaoz_tiles_water_counts& wanted) const {
         return test::same_bytes(counts, wanted) && all_zero(refusal);
-    }
-    [[nodiscard]] bool starts_with(const std::vector<body_record>& wanted_bodies,
-                                   const std::vector<rectangle_record>& wanted_rectangles) const {
-        const auto same = [](const auto& found, const auto& wanted) {
-            return found.size() >= wanted.size() && std::ranges::equal(std::span(found).first(wanted.size()), wanted,
-                                                                       [](const auto& left, const auto& right) {
-                                                                           return test::same_bytes(left, right);
-                                                                       });
-        };
-        return same(bodies, wanted_bodies) && same(rectangles, wanted_rectangles);
     }
 };
 
 mask_read cover(const drawn_mask& mask, std::uint8_t mode, mask_room room) {
     mask_read read;
-    read.bodies.resize(room.bodies);
-    read.rectangles.resize(room.rectangles);
-    for (auto& body : read.bodies)
-        test::dirty(body);
-    for (auto& rectangle : read.rectangles)
-        test::dirty(rectangle);
+    const auto buffers = read.prepare(room);
     test::dirty(read.counts, read.refusal);
     auto desc = mask.desc;
     desc.cells = mask.cells.data();
-    const khaoz_tiles_water_buffers buffers{read.bodies.data(), read.rectangles.data(), room.bodies, room.rectangles};
     read.status = test::with_hostile_fp(
         [&] { return khaoz_tiles_water_mask_rectangles(&desc, mode, &buffers, &read.counts, &read.refusal); });
     return read;

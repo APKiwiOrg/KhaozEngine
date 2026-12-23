@@ -522,6 +522,30 @@ internal static class TileOracleProvenance
         },
     };
 
+    internal static object Water => new
+    {
+        sources = SourceInventory.Sources.Where(pin => SourceInventory.WaterSources.Contains(pin) ||
+            pin.Path.EndsWith("/TileGroundTriangles.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldCatalogs.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldDocument.Heights.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldDocument.Tiles.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileCoords.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileLayers.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileRegion.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Command payload -> u32 operation, then the worlds of the cell steps, each with its materials and its unloaded regions, then queries that every world answers",
+            "IsDrawable and GetUnderlay -> the frozen copies in cellsOracle, CornerHeightCm -> the one in latticeOracle, Components -> the one in waterMaskOracle",
+            "TileWorldCatalogs.Material -> a search for the key, GroundMaterialKind -> its raw value",
+            "Unloaded regions -> read past, because no legacy corner read looks at them",
+            "TileWaterBody -> the rectangles of all bodies end to end, with the offset, the length and the height of each, the empty list without water -> no rows of either",
+            "ArgumentNullException for the document and the catalogs left out",
+            "ArgumentOutOfRangeException and IndexOutOfRangeException -> fields 900 and 901",
+        },
+    };
+
     internal static object Geometry => new
     {
         sources = SourceInventory.ClearanceSources.Select(pin => new { path = pin.Path, blob = pin.Blob }),

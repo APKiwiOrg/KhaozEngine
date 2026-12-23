@@ -71,7 +71,7 @@ internal static class WaterMaskOracle
         return mask;
     }
 
-    private static void AddRectangles(List<TileRow> rows, Rect[][] bodies)
+    internal static void AddRectangles(List<TileRow> rows, Rect[][] bodies)
     {
         int count = 0;
         for (int body = 0; body < bodies.Length; body++) count += bodies[body].Length;
@@ -87,7 +87,7 @@ internal static class WaterMaskOracle
             }
     }
 
-    private static Rect[][] Components(bool[,] mask)
+    internal static Rect[][] Components(bool[,] mask)
     {
         int w = mask.GetLength(0), h = mask.GetLength(1);
         var seen = new bool[w, h];

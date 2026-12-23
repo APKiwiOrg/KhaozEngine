@@ -334,7 +334,7 @@ internal static class CellsOracle
 
     internal static int GetSettings(Cells world, int x, int z, int plane) => ValueAt(PlaneAt(world, x, z, plane).Settings, x, z);
 
-    private static bool IsDrawable(Cells world, int x, int z, int plane) =>
+    internal static bool IsDrawable(Cells world, int x, int z, int plane) =>
         GetUnderlay(world, x, z, plane) != 0 && (GetSettings(world, x, z, plane) & NoDraw) == 0;
 
     internal static bool TryDescribe(Cells world, int x, int z, int plane, out Cell cell, Triangle[] triangles, bool includeNoDraw)

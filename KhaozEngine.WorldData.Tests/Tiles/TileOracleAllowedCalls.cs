@@ -371,6 +371,13 @@ internal static class TileOracleAllowedCalls
         "System.Collections:System.Collections.Generic.Stack`1::Pop()->KhaozEngine.Tests.WorldData.Tiles.Oracle.WaterMaskOracle+Cell",
     };
 
+    private static readonly HashSet<string> WaterCalls = new(StringComparer.Ordinal)
+    {
+        ":System.Boolean[,*]::.ctor(System.Int32,System.Int32)->System.Void",
+        ":System.Boolean[,*]::Set(System.Int32,System.Int32,System.Boolean)->System.Void",
+        "System.Runtime:System.Math::Max(System.Int32,System.Int32)->System.Int32",
+    };
+
     private static readonly HashSet<string> GeometryCalls = new(StringComparer.Ordinal)
     {
         "System.Runtime:System.Math::Ceiling(System.Double)->System.Double",
@@ -562,6 +569,7 @@ internal static class TileOracleAllowedCalls
         [typeof(BoxesOracle).FullName!] = Plain(BoxesCalls, SharedDtoCalls),
         [typeof(PhysicsRowsOracle).FullName!] = Plain(PhysicsRowsCalls, SharedDtoCalls),
         [typeof(WaterMaskOracle).FullName!] = Plain(WaterMaskCalls, SharedDtoCalls),
+        [typeof(WaterOracle).FullName!] = Plain(WaterCalls, SharedDtoCalls),
         [typeof(GeometryOracle).FullName!] = Plain(GeometryCalls, SharedDtoCalls),
         [typeof(SolidOracle).FullName!] = Plain(SolidCalls, SharedDtoCalls),
         [typeof(ProbeOracle).FullName!] = Plain(ProbeCalls, SharedDtoCalls),

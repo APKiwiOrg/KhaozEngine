@@ -30,9 +30,10 @@ public sealed partial class NativeScreenEffectsFaultTests
     [InlineData(DelayPipelineFailure, 2, "first view")]
     [InlineData(DelayPipelineFailure, 3, "first view")]
     [InlineData(DelayPipelineFailure, 4, "first view")]
-    // Without motion the occlusion asks for both skinned programs, whether a skin is queued or not.
+    // Without motion the occlusion asks for the programs of both skinning arms, whether a skin is queued or not.
     [InlineData(DelayPipelineFailure, 4, "still view")]
     [InlineData(DelayPipelineFailure, 5, "still view")]
+    [InlineData(DelayPipelineFailure, 6, "still view")]
     public void RefusedOcclusionDrawsTheOrdinaryFrameUntilAResize(byte fault, int creation, string refused)
     {
         const int extent = 32, resized = 41;

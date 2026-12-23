@@ -583,7 +583,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             *(
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
                 f'RefusedOcclusionDrawsTheOrdinaryFrameUntilAResize(fault: 112, creation: {creation}, refused: "still view")'
-                for creation in (4, 5)
+                for creation in (4, 5, 6)
             ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedSkinnedFrameLeavesTheRecordedOneAndDrawsOnARetry"

@@ -191,7 +191,7 @@ gfx::framebuffer_handle opaque_framebuffer(pass_context& context) {
                                        context.targets.attachment(depth));
 }
 
-opaque_target prepare_opaque_target(pass_context& context) {
+const frame_pipeline& rigid_pipeline(pass_context& context, std::string_view program) {
     const auto layout = opaque_layout(context);
     const frame_outputs outputs{layout, layout.opaque_colors(), true};
     const auto& output = layout.key().output;
@@ -200,9 +200,12 @@ opaque_target prepare_opaque_target(pass_context& context) {
     outputs.apply(desc);
     enable_depth(desc, gfx::compare::less_equal, true);
     auto& renderer = context.renderer;
-    const frame_pipeline_request request{output.motion ? "model.rigid-motion" : "model.rigid", output.model_variant()};
-    const auto& pipeline = context.pipeline(request, desc, renderer.rigid.layout(renderer.programs));
-    return {&pipeline, opaque_framebuffer(context)};
+    return context.pipeline({program, output.model_variant()}, desc, renderer.rigid.layout(renderer.programs));
+}
+
+opaque_target prepare_opaque_target(pass_context& context) {
+    const bool motion = context.targets.layout().key().output.motion;
+    return {&rigid_pipeline(context, motion ? "model.rigid-motion" : "model.rigid"), opaque_framebuffer(context)};
 }
 
 void p1_opaque::prepare(pass_context& context) {

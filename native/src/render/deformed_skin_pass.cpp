@@ -37,4 +37,17 @@ void deformed_skin_upload::abandon() noexcept {
     instances_.abandon();
 }
 
+const frame_pipeline& deformed_skin_pass::create_pipeline(pass_context& context, bool dissolving) const {
+    return rigid_pipeline(context, dissolving ? "model.rigid-dissolve" : "model.rigid");
+}
+
+void deformed_skin_pass::draw(const gfx::recorder& commands, uint32_t index, const packed_skin& skin,
+                              const skinned_mesh_view& mesh) const {
+    commands.set_resource_set(0, mesh.rigid_set);
+    commands.set_vertex_buffer(0, uploads_.vertices());
+    commands.set_vertex_buffer(1, uploads_.instances());
+    commands.set_index_buffer(mesh.indices, mesh.index_format);
+    commands.draw_indexed(mesh.index_count, 1, 0, static_cast<int32_t>(skin.first_vertex), index);
+}
+
 } // namespace khaoz::render

@@ -1291,12 +1291,12 @@ attachment stays. Both images are pass images of the current targets and stay ou
 so switching ambient occlusion on or off keeps scene color and the source of a crossfade.
 
 Record creates the images, uniform, framebuffers, sets and pipelines before any pass prepares. Without motion
-these include both skinned pipelines, queued skins or not, so a skin that walks in cannot end the occlusion. If
-the GPU refuses one, the frame records the ordinary opaque output. Its reset reason, motion upload, resolve
-uniform and recorded settings are the ones a frame without ambient occlusion has, because history compares
-what was drawn. `KHAOZ_RENDER_DIAGNOSTIC_AMBIENT_OCCLUSION_FAILURE` returns that refusal. Native tries
-again whenever a packet asks, so the caller decides how long to hold a refused request. A driver that runs
-out of memory is such a refusal, host memory included. Only device loss and a failed allocation of the
+these include the pipelines of both skinning arms, queued skins or not, so a skin that walks in cannot end the
+occlusion. If the GPU refuses one, the frame records the ordinary opaque output. Its reset reason, motion
+upload, resolve uniform and recorded settings are the ones a frame without ambient occlusion has, because
+history compares what was drawn. `KHAOZ_RENDER_DIAGNOSTIC_AMBIENT_OCCLUSION_FAILURE` returns that refusal.
+Native tries again whenever a packet asks, so the caller decides how long to hold a refused request. A driver
+that runs out of memory is such a refusal, host memory included. Only device loss and a failed allocation of the
 library itself refuse the record.
 
 Transition settings (kind 8) carry active state, style, cover, reset generation and RGBA.

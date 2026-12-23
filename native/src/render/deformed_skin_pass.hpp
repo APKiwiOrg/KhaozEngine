@@ -1,6 +1,6 @@
 #pragma once
 
-#include "p1_recording_passes.hpp"
+#include "skin_pass.hpp"
 #include "staged_buffer.hpp"
 
 namespace khaoz::render {
@@ -23,6 +23,19 @@ class deformed_skin_upload final : public recording_pass {
   private:
     staged_buffer vertices_{{sizeof(deformed_vertex), 4096, gfx::buffer_usage::vertex}};
     staged_buffer instances_{{sizeof(rigid_image), 64, gfx::buffer_usage::vertex}};
+};
+
+// Draws deformed skins with the rigid programs and the rigid set of each mesh's material.
+class deformed_skin_pass final : public skin_pass {
+  public:
+    explicit deformed_skin_pass(const deformed_skin_upload& uploads) : skin_pass(true), uploads_(uploads) {}
+
+  private:
+    const frame_pipeline& create_pipeline(pass_context& context, bool dissolving) const override;
+    void draw(const gfx::recorder& commands, uint32_t index, const packed_skin& skin,
+              const skinned_mesh_view& mesh) const override;
+
+    const deformed_skin_upload& uploads_;
 };
 
 } // namespace khaoz::render

@@ -574,6 +574,18 @@ render origins, and queues of blobs and decals that grow, shrink and empty in HD
 atmosphere fog and MotionVectors frames. Each frame compares the frame blocks and instance bytes
 with the managed uploads. Two more pairs draw other blobs and decals in a second view of another
 size in the same open command list.
+The water cases compare the three water plane goldens and one scene of two looks, overlapping planes and
+a plane outside the view. It runs with a palette sky, an atmosphere sky with and without 4x MSAA, HDR bloom, LDR
+4x MSAA and supersampling, from below the surface and 300 km from the origin. Its later frames draw no water,
+only an unseen plane, more planes than before and then only flat water. Four temporal pairs move the camera over
+eight frames across the presets and both history details, and two combined pairs put the water over lit, shadowed
+and decalled ground. Every frame compares the plane slots, quads and grids with the managed uploads. Two rows
+prepare water that is never drawn, in a dropped frame and in a second view, which is refused at capture. Eight
+more refuse each water part the native renderer does not draw before any pass is recorded, and two refuse water
+queued after the frame is prepared.
+The paired scene keeps its swell low, its footprint fade off and the physical sun's reflection on flat water. An
+Apple GPU gives a pixel at a mesh edge other derivatives in some frames, most often in the first dense frame on a
+device, and either renderer then moves a steep crest or the sun's rim by up to 57/255 between two equal draws.
 The ambient occlusion cases compare a contact scene in perspective and orthographic views, a scene with
 directional shadows, atmosphere fog and directional irradiance, blobs with ground decals, a projection
 without an inverse, and odd internal sizes through resizes. Each frame compares the uniform bytes,
@@ -618,7 +630,8 @@ The Vulkan fault suite checks that a
 refused target change keeps the previous target generation recordable while its prepared packet
 still ends the capture source, and that refused field replacements preserve the prior distortion
 quality. It checks that a refused decal buffer or binding drops the larger instance buffer and leaves
-the recorded one in use.
+the recorded one in use. A refused water image, buffer, set or pipeline fails its view, is released and
+draws on the retry, and refused growth of the water buffers leaves the earlier planes drawable.
 It refuses each pipeline and set of the dissolving shadow casters once. A refused cascade route refuses the
 record and leaves the atlas for the retry. A refused point caster leaves the lights unshadowed until the request
 changes. Both renderers report the same work.

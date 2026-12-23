@@ -1,0 +1,112 @@
+using System;
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using KhaozEngine.Gpu;
+using KhaozEngine.Native.Interop;
+using KhaozEngine.Render3D;
+using Xunit;
+using static KhaozEngine.Native.Interop.khaoz_render_water_parts;
+using static KhaozEngine.Tests.Gpu.NativeRendererAtmosphereTests;
+
+namespace KhaozEngine.Tests.Gpu;
+
+[Collection("GraphicsBackendGlobalState")]
+[Trait("NativeRendererGpu", "Required")]
+[Trait("GpuCandidate", "Required")]
+public sealed class NativeRendererWaterRefusalTests
+{
+    const int Width = 64, Height = 48;
+
+    [NativeRendererCandidateTheory]
+    [InlineData("clipmap")]
+    [InlineData("ocean")]
+    [InlineData("optics")]
+    [InlineData("bathymetry")]
+    [InlineData("volume")]
+    [InlineData("column")]
+    [InlineData("caustics")]
+    [InlineData("bounded")]
+    public void EachPartThatIsNotDrawnRefusesItsFirstRecord(string part)
+    {
+        Action<Scene3D> draw = _ => { };
+        NativeRendererRosterTests.VerifyRefusal(Width, Height, (scene, _) => draw = Queue(scene, part),
+            (scene, _) => draw(scene), shadows: null, NativeRendererFeature.Water,
+            scene => Assert.Equal(CarriedParts(part), WaterParts(scene.LastNativeFramePacket)));
+    }
+
+    [NativeRendererCandidateTheory]
+    [InlineData("plane")]
+    [InlineData("bounded")]
+    public void WaterQueuedAfterThePreparationIsRefusedAndTheFrameStillRecords(string surface)
+    {
+        using var gpu = OpenCandidate();
+        var device = gpu.GpuDevice;
+        using var texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(Width, Height,
+            GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
+        using var target = device.Factory.CreateFramebuffer(null, texture);
+        using var scene = new Scene3D(device, target.Outputs, renderer: RendererKind.Native);
+        using var commands = device.Factory.CreateCommandList();
+        var draw = Queue(scene, surface);
+        scene.Begin();
+        scene.PrepareFrame(Width, Height);
+
+        Assert.Throws<InvalidOperationException>(() => draw(scene));
+
+        using (GpuRecording.Open(device, commands, nameof(NativeRendererWaterRefusalTests)))
+            Assert.True(scene.TryRecordNativeFrame(commands, Width, Height, target, out _));
+        device.Submit(commands);
+        device.WaitForIdle();
+        CheckValidation(device);
+    }
+
+    static Action<Scene3D> Queue(Scene3D scene, string part)
+    {
+        var water = scene.Post.Water;
+        switch (part)
+        {
+            case "clipmap": water.GridMode = WaterGridMode.Clipmap; break;
+            case "ocean": water.WaveSource = WaterWaveSource.FftOcean; break;
+            case "bathymetry": water.Bathymetry = new WaterBathymetry(8, 0f, 0f, 4f); break;
+            case "volume": water.UnderwaterSunlight = true; break;
+            case "column": water.WaterColumnLight = true; break;
+            case "caustics": water.UnderwaterCaustics = true; break;
+            case "optics":
+                water.SwellAmplitude = 0f;
+                var field = scene.LoadWaterOpticsField(new WaterOpticsField(2, 2, [2f, 2f, 2f, 2f]));
+                var optics = new WaterOpticsBinding(field, new Vector3(-4f, 0f, -4f), new Vector2(8f));
+                return target => target.DrawWater(new WaterPlane(0f, 0f, 0f, 4f, optics: optics));
+            case "bounded":
+                byte[] domain = WaterSurfaceDomain.Encode([Vector2.Zero, Vector2.UnitX, Vector2.UnitY]);
+                var mesh = scene.LoadWaterMesh(MeshPrimitives.Plane(2, 2), domain);
+                return target => target.DrawWater(new WaterSurfaceMesh(mesh, default, Matrix4x4.Identity, new WaterLook()));
+        }
+        return target => target.DrawWater(new WaterPlane(0f, 0f, 0f, 4f));
+    }
+
+    static khaoz_render_water_parts CarriedParts(string part) => part switch
+    {
+        "clipmap" => KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_CLIPMAP,
+        "ocean" => KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_OCEAN,
+        "optics" => KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_OPTICS,
+        "bathymetry" => KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_BATHYMETRY,
+        "volume" => KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_VOLUMES,
+        "column" => KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_COLUMN_LIGHT | KHAOZ_RENDER_WATER_VOLUMES,
+        "caustics" => KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_CAUSTICS | KHAOZ_RENDER_WATER_VOLUMES,
+        "bounded" => KHAOZ_RENDER_WATER_BOUNDED,
+        _ => throw new ArgumentOutOfRangeException(nameof(part), part, null),
+    };
+
+    static khaoz_render_water_parts WaterParts(ReadOnlySpan<byte> packet)
+    {
+        var header = MemoryMarshal.Read<khaoz_render_packet_header>(packet);
+        int stride = Unsafe.SizeOf<khaoz_render_packet_block>();
+        for (int i = 0; i < header.block_count; i++)
+        {
+            var block = MemoryMarshal.Read<khaoz_render_packet_block>(packet[((int)header.header_size + i * stride)..]);
+            if (block.kind == (uint)khaoz_render_block_kind.KHAOZ_RENDER_BLOCK_WATER_SETTINGS)
+                return (khaoz_render_water_parts)MemoryMarshal.Read<khaoz_render_water_settings>(packet[(int)block.offset..]).parts;
+        }
+        return 0;
+    }
+}

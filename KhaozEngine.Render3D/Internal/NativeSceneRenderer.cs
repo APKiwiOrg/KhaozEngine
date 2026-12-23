@@ -59,10 +59,10 @@ internal sealed class NativeSceneRenderer : IDisposable
         IReadOnlyList<SceneInstances.Instance> instances, NativeRigidVisibility visibility,
         in NativeFrameSettings settings, NativeFrameFeatures features, ReadOnlySpan<LineRenderer.LineVertex> lines,
         ReadOnlySpan<ModelRenderer.PointLightData> lights, in khaoz_render_point_cluster_view pointClusterView,
-        NativeScreenEffects effects, NativeGroundDecals decals)
+        NativeScreenEffects effects, NativeGroundDecals decals, NativeWater water)
     {
         var packet = _writer.Write(in view, in inputs, instances, visibility, in settings, features, lines,
-            lights, in pointClusterView, effects, decals);
+            lights, in pointClusterView, effects, decals, water);
         var prepared = _renderer.Prepare(packet);
         LastPacketDigest = prepared.packet_digest;
         PreparedSkins = ((int)prepared.drawn_skinned_count, (int)prepared.culled_skinned_count);
@@ -77,6 +77,9 @@ internal sealed class NativeSceneRenderer : IDisposable
             throw _renderer.CreateRefusal(NativeRendererRefusal.FrameNotPrepared,
                 "Call PrepareFrame with the recording viewport size before drawing this native view.");
     }
+
+    internal NativeRendererException CreateLaterWaterRefusal() => _renderer.CreateRefusal(
+        NativeRendererRefusal.LaterWaterView, "Draw one view with water in each Begin.", NativeRendererFeature.Water);
 
     internal NativeRenderFailure Record(IGpuCommandList commands, IGpuFramebuffer target, GpuRetireQueue retire)
     {

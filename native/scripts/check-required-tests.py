@@ -43,7 +43,6 @@ UNPORTED_NATIVE_RENDERER_SCENES = (
     "Golden3D_SkinnedNormalRoughness",
     "Golden3D_SplatShadow",
     "Golden3D_TexturedBillboard_DepthInterleaved",
-    "Golden3D_Water",
 )
 P1_NATIVE_RENDERER_ALTERNATES = {
     "Golden_AtmosphereOffMatchesExistingScene",
@@ -308,6 +307,30 @@ P2_DECAL_CASES = {
     for route in ("msaa_fog", "ldr")
 } | {
     DECAL_CLASS + "DistantSparklingDecalKeepsItsPhaseWhenTheRenderOriginMoves(shift: 3.125)",
+}
+WATER_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererWaterTests."
+WATER_REFUSAL_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererWaterRefusalTests."
+P5_WATER_CASES = {
+    WATER_CLASS + f'WaterGoldenMatchesManagedAndGolden(label: "{label}")'
+    for label in ("scene3d_water", "scene3d_sky_two_discs", "scene3d_water_grid_focus")
+} | {
+    WATER_CLASS + f'PlanesMatchManagedOnEveryRoute(route: "{route}")'
+    for route in ("palette", "atmosphere", "msaa_atmosphere", "hdr_bloom", "ldr_msaa", "supersampled", "below",
+                  "far_origin")
+} | {
+    WATER_CLASS + f"MovingWaterResolvesLikeManaged(preset: {preset}, detail: {detail})"
+    for preset, detail in (("Native", "Display"), ("Quality", "Fine"), ("Balanced", "Display"), ("Performance", "Fine"))
+} | {
+    WATER_CLASS + f"WaterCoversLitShadowedAndDecalledGround(temporal: {temporal})" for temporal in ("True", "False")
+} | {
+    WATER_CLASS + f'AViewOfWaterThatNeverDrawsLeavesTheNextFrameAlone(unrecorded: "{view}")'
+    for view in ("dropped", "later view")
+} | {
+    WATER_REFUSAL_CLASS + f'EachPartThatIsNotDrawnRefusesItsFirstRecord(part: "{part}")'
+    for part in ("clipmap", "ocean", "optics", "bathymetry", "volume", "column", "caustics", "bounded")
+} | {
+    WATER_REFUSAL_CLASS + f'WaterQueuedAfterThePreparationIsRefusedAndTheFrameStillRecords(surface: "{surface}")'
+    for surface in ("plane", "bounded")
 }
 OCCLUSION_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererAmbientOcclusionTests."
 P2_OCCLUSION_CASES = {
@@ -842,6 +865,15 @@ REQUIRED = {
         ),
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f"ARefusedWaterResourceIsReleasedAndTheRetryDraws(fault: {fault}, resources: {resources})"
+            for fault, resources in ((110, 3), (114, 5), (111, 1), (112, 1))
+        ),
+        *(
+            f"KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.RefusedWaterGrowthKeepsTheRecordedPlanes(creation: {creation})"
+            for creation in (1, 2, 3)
+        ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
             f"RefusedResizeFallsBackOnBothRenderers(resized: 40, retried: {retried}, fault: {fault})"
             for retried in (40, 32)
             for fault in (75, 106)
@@ -1044,7 +1076,7 @@ METAL_GPU_TESTS = {
 NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER_CASES | P1_PACKED_IMAGE_CASES
                                   | P1_RIGID_ROW_CASES | P1_FRAME_CASES | P2_DIRECTIONAL_SHADOW_CASES | P4_OUTPUT_CASES | P4_POST_CASES
                                   | P2_POINT_LIGHT_CASES | P2_POINT_SHADOW_CASES | P3_DISSOLVE_CASES | COMBINED_RENDERER_CASES
-                                  | P4_ENVIRONMENT_CASES | P2_MATERIAL_CASES | P2_DECAL_CASES | P2_OCCLUSION_CASES
+                                  | P4_ENVIRONMENT_CASES | P2_MATERIAL_CASES | P2_DECAL_CASES | P2_OCCLUSION_CASES | P5_WATER_CASES
                                   | P4_EFFECTS_CASES | P4_MOTION_CASES | SKINNED_FRAME_CASES | OPAQUE_SKIN_CASES | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES
                                   | REQUIRED["managed-gpu-render-programs"])
 REQUIRED["metal-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-metal-render-packet"]

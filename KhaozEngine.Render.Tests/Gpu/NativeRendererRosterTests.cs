@@ -28,7 +28,6 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
         [nameof(GoldenSnapshotTests.Golden3D_SkinnedNormalRoughness)] = Feature.Skinning,
         [nameof(GoldenSnapshotTests.Golden3D_SplatShadow)] = Feature.Splat,
         [nameof(GoldenSnapshotTests.Golden3D_TexturedBillboard_DepthInterleaved)] = Feature.TexturedBillboards,
-        [nameof(GoldenSnapshotTests.Golden3D_Water)] = Feature.Water,
     };
 
     public static IEnumerable<object[]> UnportedScenes => SceneFeatures.Keys.Select(name => new object[] { name });
@@ -47,6 +46,7 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
                 .Concat(NativeRendererDecalTests.SnapshotScenes)
                 .Append(NativeRendererScreenEffectsTests.DistortionFixture)
                 .Append(NativeRendererMaterialTests.NormalFixture)
+                .Append(NativeRendererWaterTests.SnapshotFixture)
                 .Append(NativeDirectionalShadowTests.ShadowMapFixture).Order(StringComparer.Ordinal));
     }
 
@@ -135,8 +135,8 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
         Outline = [new(0, 0), new(2, 0), new(2, 2), new(0, 2)], FloorY = -1, CeilingY = 4,
     }], new InteriorWindow(Vector2.Zero, .25f, 16), InteriorEncoding.For(-1, 4));
 
-    static void VerifyRefusal(int width, int height, Action<Scene3D, IGpuDevice> setup, Action<Scene3D, int> draw,
-        ShadowSettings? shadows, NativeRendererFeature feature)
+    internal static void VerifyRefusal(int width, int height, Action<Scene3D, IGpuDevice> setup, Action<Scene3D, int> draw,
+        ShadowSettings? shadows, NativeRendererFeature feature, Action<Scene3D>? verifyPrepared = null)
     {
         using var gpu = NativeRendererParityTests.OpenCandidate();
         var device = gpu.GpuDevice;
@@ -150,6 +150,7 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
         scene.Begin();
         draw(scene, 0);
         scene.PrepareFrame(width, height);
+        verifyPrepared?.Invoke(scene);
 
         using (GpuRecording.Open(device, commands, nameof(VerifyRefusal)))
         {

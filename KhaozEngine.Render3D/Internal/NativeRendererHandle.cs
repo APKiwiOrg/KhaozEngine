@@ -184,8 +184,9 @@ internal sealed unsafe partial class NativeRendererHandle : SafeHandle
         { Backend = Backend, RendererToken = Token, DeviceToken = _deviceToken, HostParameter = parameter };
     }
 
-    internal NativeRendererException CreateRefusal(NativeRendererRefusal reason, string message) =>
-        new(reason, message) { Backend = Backend, DeviceToken = _deviceToken, RendererToken = Token };
+    internal NativeRendererException CreateRefusal(NativeRendererRefusal reason, string message,
+        NativeRendererFeature? feature = null) =>
+        new(reason, message) { Backend = Backend, DeviceToken = _deviceToken, RendererToken = Token, Feature = feature };
 
     protected override void Dispose(bool disposing)
     {

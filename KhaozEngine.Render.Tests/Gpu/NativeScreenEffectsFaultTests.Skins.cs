@@ -10,8 +10,6 @@ namespace KhaozEngine.Tests.Gpu;
 
 public sealed partial class NativeScreenEffectsFaultTests
 {
-    private const byte DelayBufferFailure = 114;
-
     // The counts are every creation of the frame, and each is refused once before the frame is let through.
     [NativeRendererFaultTheory]
     [InlineData("first", 2, 2, 2)]

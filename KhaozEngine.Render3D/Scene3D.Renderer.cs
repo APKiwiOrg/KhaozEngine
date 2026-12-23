@@ -73,7 +73,8 @@ public sealed partial class Scene3D
         var (settings, features) = CaptureNativeFrameSettings(width, height);
         packet.Write(in _currentFrameView, in inputs, _instances.Items, CapturePacketVisibility(), in settings,
             features, CollectionsMarshal.AsSpan(_lineVerts), CollectionsMarshal.AsSpan(_lights),
-            CaptureNativePointClusterView(), CaptureScreenEffects(), CaptureGroundDecals());
+            CaptureNativePointClusterView(), CaptureScreenEffects(), CaptureGroundDecals(),
+            CaptureNativeWater(in settings));
         _packetDrawCount = _instances.Items.Count;
         LastManagedPacketDigest = packet.ComputeDigest();
     }
@@ -128,6 +129,7 @@ public sealed partial class Scene3D
 
     void CaptureNativeView(NativeSceneRenderer native, int width, int height, in NativeViewState saved, bool first)
     {
+        if (!first) RefuseLaterWater(native);
         IIsoCamera3D camera = ActiveCamera;
         LatchResolveForRender();
         var (internalWidth, internalHeight) = ComputeTargetSize(Post, width, height);
@@ -142,13 +144,14 @@ public sealed partial class Scene3D
         var clusters = CaptureNativePointClusterView();
         var effects = CaptureScreenEffects();
         var decals = CaptureGroundDecals();
+        var water = CaptureNativeWater(in settings);
         // Managed pushes the origin onto the camera only while drawing, so a first view hands it back before native claims the frame.
         if (first) saved.ReturnOrigin(this);
         var look = PacketGradeLook;
         native.Assets.PrepareGradeLook(look?.PacketKey ?? 0, look, _retired);
         native.Prepare(in _currentFrameView, in inputs, _instances.Items, visibility, in settings,
             features, CollectionsMarshal.AsSpan(_lineVerts), CollectionsMarshal.AsSpan(_lights),
-            clusters, effects, decals);
+            clusters, effects, decals, water);
         _preparedNativeEnvironment = settings.Environment;
         _packetDrawCount = _instances.Items.Count;
         if (!first) return;

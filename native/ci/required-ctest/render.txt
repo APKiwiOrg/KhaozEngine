@@ -25,3 +25,4 @@ render.Cpu.RigidBindingTable
 render.Device.RecordingPass
 render.Device.PointCasterIndex
 render.Device.PointFaceRing
+render.Cpu.Water

@@ -13,7 +13,9 @@ supported native features, post filter order, grade fallback and frame lifecycle
 [native packet contract](../native/README.md#render-domain) covers the wire layouts, recording
 order and diagnostics.
 
-The flow below describes the managed renderer.
+The flow below describes the managed renderer. The native renderer draws water planes with procedural
+waves at the same point of the frame, after the ground decals and before the scene color resolve, and
+refuses a frame that uses any other water input described here.
 
 ## The flow
 

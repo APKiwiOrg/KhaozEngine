@@ -17,6 +17,7 @@ public sealed partial class NativeScreenEffectsFaultTests
     private const byte DelayImageFailure = 110;
     private const byte DelayDescriptorFailure = 111;
     private const byte DelayPipelineFailure = 112;
+    private const byte DelayBufferFailure = 114;
 
     [NativeRendererFaultTheory]
     [InlineData(DelayImageFailure, 1, "first view")]

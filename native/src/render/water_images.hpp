@@ -1,0 +1,66 @@
+#pragma once
+
+#include "frame_math.hpp"
+#include "khaoz/khaoz_render.h"
+
+#include <vector>
+
+namespace khaoz::render {
+
+struct frame_packet;
+
+// The water shader's parameter block, in its declared order.
+struct water_uniform {
+    std::array<float, 16> view_projection;
+    std::array<float, 16> inverse_view_projection;
+    frame_vec4 light_direction, light_color, camera_position, deep_color, shallow_color, horizon_color, wave_params,
+        shore_glint, detail_params, sky_horizon, sky_zenith, sky_params, reflect_glint, swell_params, swell_shape,
+        absorption, foam_color, foam_params, ripple_spectrum, footprint_params, fft_params, fft_tiles, fft_variance,
+        fft_focus, fft_rotation_cosine, fft_rotation_sine, fft_sector, fft_wave, bathymetry_rect, bathymetry_params,
+        surf_params, surf_shape, render_origin, sky_ground;
+    std::array<frame_vec4, KHAOZ_RENDER_MAX_SKY_DISCS> disc_color, disc_direction, disc_halo;
+    frame_vec4 optics_rect, optics_params, column_extinction, column_scattering, column_albedo;
+};
+
+struct water_slot {
+    water_uniform uniform;
+    std::array<float, 36> reserved;
+};
+
+static_assert(sizeof(water_uniform) == 1136);
+static_assert(sizeof(water_slot) == KHAOZ_RENDER_WATER_PLANE_SLOT_BYTES);
+
+inline constexpr uint32_t water_quad_vertices = 4;
+inline constexpr uint32_t water_grid_vertices = KHAOZ_RENDER_WATER_GRID_RESOLUTION * KHAOZ_RENDER_WATER_GRID_RESOLUTION;
+
+static_assert(water_grid_vertices * sizeof(frame_vec3) == KHAOZ_RENDER_WATER_GRID_SLICE_BYTES);
+
+enum class water_route : uint8_t { quad, grid };
+
+struct water_draw {
+    uint32_t plane;
+    water_route route;
+    uint32_t slice;
+
+    bool operator==(const water_draw&) const = default;
+};
+
+struct water_view {
+    std::span<const float, 16> raster;
+    std::span<const float, 4> light_color;
+    bool atmosphere;
+};
+
+struct water_images {
+    std::vector<water_slot> slots;
+    std::vector<frame_vec3> quads;
+    std::vector<frame_vec3> grids;
+    std::vector<water_draw> draws;
+    bool queued{};
+    bool supported{};
+
+    void pack(const frame_packet& packet, const water_view& view);
+    bool image(uint32_t kind, std::span<const std::byte>& bytes) const noexcept;
+};
+
+} // namespace khaoz::render

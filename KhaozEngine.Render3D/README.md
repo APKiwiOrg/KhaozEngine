@@ -36,6 +36,11 @@ Native rigid draws support clustered point lights and point shadows through both
 Point shadow requests carry their map from the next `Begin`, after a warm-up frame. `PointLightClusters`
 reports the last recorded grid and `ResolvedPointShadows` reports the live atlas layout and any degradation.
 Blob shadows and ground decals draw natively in HDR, LDR, 4x MSAA, atmosphere fog and motion frames.
+`WaterPlane` surfaces with procedural waves draw natively in every output the renderer admits, each with
+its own look and either as a flat quad or through the camera-focused grid. `LastWaterStats` stays zero there,
+as it does with the managed renderer. A frame refuses with `Water` when it uses `WaterGridMode.Clipmap`, the FFT
+ocean, an optical field, `Post.Water.Bathymetry`, `WaterColumnLight`, `UnderwaterSunlight`, caustics or a
+`WaterSurfaceMesh`.
 Contact ambient occlusion draws natively in the lit and MotionVectors views and on frames that resolve
 temporally with either history detail. The native renderer creates its GPU resources while it records, so a refusal shows in
 `EffectiveAmbientOcclusion` after the draw and not after `PrepareFrame`. A later view that does not record
@@ -58,7 +63,11 @@ a closed command list. Drawing that view captures the scene as it stands at the 
 and records in one step, so a camera or queue change made after `PrepareFrame` is drawn. A repeat
 draw at the noted size needs no further `PrepareFrame`, and a draw at any other size raises
 `FrameNotPrepared`. Several views of one `Begin` can record into the same open command list. A
-later view keeps the primary temporal state and diagnostics.
+later view keeps the primary temporal state and diagnostics. Only the first view of a `Begin` can
+hold water. Drawing a later one raises `NativeRendererRefusal.LaterWaterView` before it captures
+anything, and the managed renderer throws there too, because its water state advances once per frame.
+Queue both forms of `DrawWater` before `PrepareFrame`. A native scene refuses a `WaterSurfaceMesh`
+queued after it with the `InvalidOperationException` a late `WaterPlane` raises on either renderer.
 
 A draw that throws or that the renderer refuses restores `Camera.AspectRatio`, the camera's
 `RenderOrigin`, the frame view and the latches, and delivers nothing. It cannot undo what a
@@ -190,7 +199,7 @@ frame's set of unported features, including packet settings and gaps reported by
 Prepare can succeed for a frame that record refuses. The default `Post` settings are native with
 temporal anti-aliasing, with and without ambient occlusion, and no temporal setting is refused. What a
 frame contains still can be: skinned meshes that cast, deform on the CPU or move in a temporal frame, coverage, foliage, splat ground, tile ground and terrain,
-an interior cut, water, particles, billboards, beams, trails, overlay meshes,
+an interior cut, the water parts named above, particles, billboards, beams, trails, overlay meshes,
 silhouettes, target outlines, display fills, depth-tested lines, and the asset gaps above.
 `Scene3D.LastFrameRenderer` starts at null and identifies the latest recording attempt, including a
 native refusal. Native final-image snapshots record at least two frames and read the last one. A 3D

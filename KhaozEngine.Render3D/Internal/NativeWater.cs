@@ -1,0 +1,208 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using System.Runtime.InteropServices;
+using KhaozEngine.Native.Interop;
+using KhaozEngine.Render3D.Rendering;
+using static KhaozEngine.Native.Interop.khaoz_render_environment_flags;
+using static KhaozEngine.Native.Interop.khaoz_render_water_parts;
+
+namespace KhaozEngine.Render3D.Internal;
+
+/// <summary>One view's water rows, borrowed from <see cref="NativeWaterCapture"/> until its next capture.</summary>
+internal readonly ref struct NativeWater(in khaoz_render_water_settings settings,
+    ReadOnlySpan<khaoz_render_water_look> looks, ReadOnlySpan<khaoz_render_water_plane> planes,
+    ReadOnlySpan<khaoz_render_water_focus_axes> focusAxes)
+{
+    internal readonly ref readonly khaoz_render_water_settings Settings = ref settings;
+    internal readonly ReadOnlySpan<khaoz_render_water_look> Looks = looks;
+    internal readonly ReadOnlySpan<khaoz_render_water_plane> Planes = planes;
+    internal readonly ReadOnlySpan<khaoz_render_water_focus_axes> FocusAxes = focusAxes;
+    readonly bool _queued = settings.parts != 0;
+
+    internal bool IsEmpty => !_queued;
+}
+
+internal sealed class NativeWaterCapture
+{
+    readonly Dictionary<WaterLook, uint> _numbers = new(ReferenceEqualityComparer.Instance);
+    readonly WaterSettings _effective = new();
+    readonly List<khaoz_render_water_look> _looks = [];
+    readonly List<khaoz_render_water_plane> _planes = [];
+    readonly List<khaoz_render_water_focus_axes> _focusAxes = [];
+    khaoz_render_water_settings _settings;
+    uint? _sceneLook;
+
+    internal NativeWater Capture(ReadOnlySpan<WaterPlane> planes, int boundedCount, in FrameView view, Vector3 eye,
+        PixelPostProcessSettings post, in khaoz_render_environment_settings environment)
+    {
+        _looks.Clear();
+        _planes.Clear();
+        _focusAxes.Clear();
+        _settings = default;
+        if (!planes.IsEmpty || boundedCount > 0)
+        {
+            _settings = PackSettings(in view, post);
+            if (!planes.IsEmpty) Require(KHAOZ_RENDER_WATER_PLANES);
+            if (boundedCount > 0) Require(KHAOZ_RENDER_WATER_BOUNDED);
+            if (post.Water.Bathymetry is not null) Require(KHAOZ_RENDER_WATER_BATHYMETRY);
+            foreach (ref readonly var plane in planes) Add(in plane, view.RenderOrigin, eye, post.Water, in environment);
+            _numbers.Clear();
+            _sceneLook = null;
+        }
+        return new(in _settings, CollectionsMarshal.AsSpan(_looks), CollectionsMarshal.AsSpan(_planes),
+            CollectionsMarshal.AsSpan(_focusAxes));
+    }
+
+    void Require(khaoz_render_water_parts part) => _settings.parts |= (uint)part;
+
+    void Add(in WaterPlane plane, Vector3 origin, Vector3 eye, WaterSettings scene,
+        in khaoz_render_environment_settings environment)
+    {
+        if (plane.Optics.IsBound) Require(KHAOZ_RENDER_WATER_OPTICS);
+        uint focus = KhaozNative.KHAOZ_RENDER_WATER_NO_FOCUS;
+        if (!WaterRenderer.UsesFlatQuad(in plane, scene))
+        {
+            if (scene.GridMode == WaterGridMode.Clipmap) Require(KHAOZ_RENDER_WATER_CLIPMAP);
+            else
+            {
+                focus = (uint)_focusAxes.Count;
+                _focusAxes.Add(PackFocusAxes(in plane, origin, eye, scene.GridFocusBias));
+            }
+        }
+        var row = new khaoz_render_water_plane { look = LookNumber(in plane, scene, in environment), focus_axes = focus };
+        Write(row.center, new Vector3(plane.CenterX, plane.SurfaceY, plane.CenterZ));
+        Write(row.half_extents, new Vector2(plane.HalfExtentX, plane.HalfExtentZ));
+        _planes.Add(row);
+    }
+
+    uint LookNumber(in WaterPlane plane, WaterSettings scene, in khaoz_render_environment_settings environment)
+    {
+        uint next = (uint)_looks.Count;
+        if (plane.Look is not { } look)
+        {
+            if (_sceneLook is { } number) return number;
+            _sceneLook = next;
+        }
+        else if (!_numbers.TryAdd(look, next)) return _numbers[look];
+
+        var effective = plane.Look?.ResolveInto(_effective, scene) ?? scene;
+        RequireLookParts(in plane, effective);
+        var row = PackLook(effective);
+        if ((environment.flags & (uint)KHAOZ_RENDER_ENVIRONMENT_ATMOSPHERE) != 0)
+            environment.sample.horizon_color[..].CopyTo(row.horizon_color);
+        _looks.Add(row);
+        return next;
+    }
+
+    void RequireLookParts(in WaterPlane plane, WaterSettings effective)
+    {
+        bool caustics = WaterCausticPlan.Participates(in plane, effective);
+        if (effective.WaveSource == WaterWaveSource.FftOcean) Require(KHAOZ_RENDER_WATER_OCEAN);
+        if (effective.WaterColumnLight) Require(KHAOZ_RENDER_WATER_COLUMN_LIGHT);
+        if (caustics) Require(KHAOZ_RENDER_WATER_CAUSTICS);
+        if (caustics || effective.UnderwaterSunlight || effective.WaterColumnLight) Require(KHAOZ_RENDER_WATER_VOLUMES);
+    }
+
+    static khaoz_render_water_settings PackSettings(in FrameView view, PixelPostProcessSettings post)
+    {
+        // The managed packing owns the palette, horizon and angle math, so its slot supplies the frame values.
+        var frame = WaterRenderer.PackUbo(default, view.JitteredViewProjection, post.LightDirection, post.LightColor,
+            default, post.Water, post.Sky, timeSeconds: 0f);
+        var packed = new khaoz_render_water_settings { disc_count = (uint)frame.SkyParams.X };
+        Write(packed.inverse_view_projection, frame.InvViewProj);
+        Write(packed.light_direction, frame.LightDir);
+        Write(packed.sky_horizon, frame.SkyHorizon);
+        Write(packed.sky_zenith, frame.SkyZenith);
+        Write(packed.sky_ground, frame.SkyGround);
+        for (int i = 0; i < packed.disc_count; i++)
+        {
+            ref var disc = ref packed.discs[i];
+            var direction = frame.SkyDiscDir[i];
+            Write(disc.direction, new Vector3(direction.X, direction.Y, direction.Z));
+            disc.radius = direction.W;
+            Write(disc.color, frame.SkyDiscColor[i]);
+            disc.halo_strength = frame.SkyDiscHalo[i].X;
+            disc.halo_falloff = frame.SkyDiscHalo[i].Y;
+        }
+        Write(packed.ocean_focus, frame.FftFocus);
+        Write(packed.ocean_rotation_cosine, frame.FftRotCos);
+        Write(packed.ocean_rotation_sine, frame.FftRotSin);
+        Write(packed.ocean_sector, frame.FftSector);
+        return packed;
+    }
+
+    static khaoz_render_water_look PackLook(WaterSettings water)
+    {
+        var row = new khaoz_render_water_look
+        {
+            wave_scale = water.WaveScale,
+            wave_speed = water.WaveSpeed,
+            normal_strength = water.NormalStrength,
+            wave_warp_strength = water.WaveWarpStrength,
+            detail_fade_distance = water.DetailFadeDistance,
+            distant_detail_scale = water.DistantDetailScale,
+            shallow_depth = water.ShallowDepth,
+            shore_fade_distance = water.ShoreFadeDistance,
+            glint_strength = water.GlintStrength,
+            glint_exponent = water.GlintExponent,
+            opacity = water.Opacity,
+            sky_reflection_strength = water.SkyReflectionStrength,
+            sky_reflection_sun_strength = water.SkyReflectionSunStrength,
+            glint_roughness = water.GlintRoughness,
+            glint_distant_roughness = water.GlintDistantRoughness,
+            swell_amplitude = water.SwellAmplitude,
+            swell_wavelength = water.SwellWavelength,
+            swell_direction = GerstnerWaves.DegreesToRadians(water.SwellDirectionDegrees),
+            swell_spread = GerstnerWaves.DegreesToRadians(water.SwellSpreadDegrees),
+            swell_steepness = water.SwellSteepness,
+            swell_speed = water.SwellSpeed,
+            swell_components = water.SwellComponents,
+            swell_seed = water.SwellSeed,
+            foam_strength = water.FoamStrength,
+            foam_crest_coverage = water.FoamCrestCoverage,
+            foam_shore_width = water.FoamShoreWidth,
+            foam_pattern_scale = water.FoamPatternScale,
+            ripple_components = water.RippleComponents,
+            ripple_lacunarity = water.RippleLacunarity,
+            ripple_gain = water.RippleGain,
+            ripple_seed = water.RippleSeed,
+            footprint_samples = water.FootprintSamples,
+            variance_to_roughness = water.VarianceToRoughness,
+            clipmap_band_limit_samples = water.ClipmapBandLimitSamples,
+            shoaling_strength = water.ShoalingStrength,
+            shoaling_depth_scale = water.ShoalingDepthScale,
+            surf_strength = water.SurfStrength,
+            surf_band_width = water.SurfBandWidth,
+            surf_crest_bias = water.SurfCrestBias,
+            surf_trail_width = water.SurfTrailWidth,
+            surf_amplitude_collapse = water.SurfAmplitudeCollapse,
+            wave_source = (uint)water.WaveSource,
+        };
+        Write(row.deep_color, water.DeepColor.ToVector4());
+        Write(row.shallow_color, water.ShallowColor.ToVector4());
+        Write(row.horizon_color, water.HorizonColor.ToVector4());
+        Write(row.absorption, water.AbsorptionPerMetre.ToVector4());
+        Write(row.foam_color, water.FoamColor.ToVector4());
+        return row;
+    }
+
+    static khaoz_render_water_focus_axes PackFocusAxes(in WaterPlane plane, Vector3 origin, Vector3 eye, float bias)
+    {
+        var axes = new khaoz_render_water_focus_axes();
+        WarpAxis(axes.x, plane.CenterX - origin.X, plane.HalfExtentX, eye.X, bias);
+        WarpAxis(axes.z, plane.CenterZ - origin.Z, plane.HalfExtentZ, eye.Z, bias);
+        return axes;
+    }
+
+    static void WarpAxis(Span<float> lines, float centre, float halfExtent, float eye, float bias)
+    {
+        float min = centre - halfExtent, span = 2f * halfExtent;
+        float focus = span > 1e-6f ? Math.Clamp((eye - min) / span, 0f, 1f) : .5f;
+        for (int i = 0; i < lines.Length; i++)
+            lines[i] = min + WaterMath.FocusWarp((float)i / (lines.Length - 1), focus, bias) * span;
+    }
+
+    static void Write<T>(Span<float> target, in T value) where T : unmanaged =>
+        MemoryMarshal.Write(MemoryMarshal.AsBytes(target), in value);
+}

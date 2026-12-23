@@ -495,7 +495,7 @@ TEST_SUITE("RenderPacket") {
                .kind = UINT32_MAX,
                .expected = 0,
                .actual = UINT32_MAX});
-        constexpr uint32_t unregistered = KHAOZ_RENDER_BLOCK_SKINNING_SETTINGS + 1U;
+        constexpr uint32_t unregistered = KHAOZ_RENDER_BLOCK_WATER_FOCUS_AXES + 1U;
         packet.blocks[0].kind = unregistered;
         check({.reason = KHAOZ_RENDER_REASON_BLOCK_KIND,
                .index = 0,
@@ -608,9 +608,12 @@ TEST_SUITE("RenderPacket") {
         for (const auto& subject : frame_packet_blocks) {
             CAPTURE(subject.kind);
             std::vector<const frame_packet_block*> rows{&subject};
-            for (const auto& row : frame_packet_blocks)
-                if (row.required && &row != &subject)
+            for (const auto& row : frame_packet_blocks) {
+                const bool named =
+                    subject.kind == KHAOZ_RENDER_BLOCK_WATER_PLANES && row.kind == KHAOZ_RENDER_BLOCK_WATER_LOOKS;
+                if ((row.required || named) && &row != &subject)
                     rows.push_back(&row);
+            }
 
             const auto make_packet = [&](uint32_t gap, uint32_t revision) {
                 const auto table_size = static_cast<uint32_t>(sizeof(khaoz_render_packet_header) +
@@ -635,6 +638,18 @@ TEST_SUITE("RenderPacket") {
                     if (row->kind == KHAOZ_RENDER_BLOCK_SKINNED_INSTANCES)
                         std::memset(bytes.data() + offset + offsetof(khaoz_render_skinned_instance, first_bone), 0,
                                     2 * sizeof(uint32_t));
+                    if (row->kind == KHAOZ_RENDER_BLOCK_WATER_SETTINGS) {
+                        khaoz_render_water_settings water{};
+                        water.parts = UINT32_MAX;
+                        water.disc_count = KHAOZ_RENDER_MAX_SKY_DISCS;
+                        std::memcpy(bytes.data() + offset, &water, sizeof(water));
+                    }
+                    if (row->kind == KHAOZ_RENDER_BLOCK_WATER_PLANES) {
+                        khaoz_render_water_plane plane{};
+                        plane.center[0] = 3.0F;
+                        plane.focus_axes = KHAOZ_RENDER_WATER_NO_FOCUS;
+                        std::memcpy(bytes.data() + offset, &plane, sizeof(plane));
+                    }
                     std::memcpy(bytes.data() + descriptor_offset, &block, sizeof(block));
                     descriptor_offset += sizeof(block);
                     digest = fold_semantic_block(digest, block, std::span{bytes}.subspan(offset, block.size));

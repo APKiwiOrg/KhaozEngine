@@ -68,7 +68,9 @@ enum khaoz_render_reason {
     /* descriptor_value is the skinned row. expected is MAX_SKIN_BONES, or the live mesh's bone count. */
     KHAOZ_RENDER_REASON_SKIN_BONE_COUNT = 46,
     /* descriptor_value is the skinned row. expected is the palette's matrix count, actual the row's range end. */
-    KHAOZ_RENDER_REASON_SKIN_BONE_RANGE = 47
+    KHAOZ_RENDER_REASON_SKIN_BONE_RANGE = 47,
+    KHAOZ_RENDER_REASON_WATER_DISC_COUNT = 48,
+    KHAOZ_RENDER_REASON_WATER_ROW = 49
 };
 
 enum khaoz_render_feature {
@@ -148,7 +150,11 @@ enum khaoz_render_block_kind {
     KHAOZ_RENDER_BLOCK_TEMPORAL_RESOLVE_SETTINGS = 24,
     KHAOZ_RENDER_BLOCK_SKINNED_INSTANCES = 25,
     KHAOZ_RENDER_BLOCK_BONE_PALETTE = 26,
-    KHAOZ_RENDER_BLOCK_SKINNING_SETTINGS = 27
+    KHAOZ_RENDER_BLOCK_SKINNING_SETTINGS = 27,
+    KHAOZ_RENDER_BLOCK_WATER_SETTINGS = 28,
+    KHAOZ_RENDER_BLOCK_WATER_LOOKS = 29,
+    KHAOZ_RENDER_BLOCK_WATER_PLANES = 30,
+    KHAOZ_RENDER_BLOCK_WATER_FOCUS_AXES = 31
 };
 
 enum khaoz_render_rigid_flags {
@@ -719,6 +725,109 @@ typedef struct khaoz_render_environment_settings {
     khaoz_render_atmosphere_sample sample;
 } khaoz_render_environment_settings;
 
+/* The parts of the water system the frame uses. */
+enum khaoz_render_water_parts {
+    KHAOZ_RENDER_WATER_PLANES = 1u << 0u,
+    KHAOZ_RENDER_WATER_CLIPMAP = 1u << 1u,
+    KHAOZ_RENDER_WATER_OCEAN = 1u << 2u,
+    KHAOZ_RENDER_WATER_OPTICS = 1u << 3u,
+    KHAOZ_RENDER_WATER_BATHYMETRY = 1u << 4u,
+    KHAOZ_RENDER_WATER_COLUMN_LIGHT = 1u << 5u,
+    KHAOZ_RENDER_WATER_VOLUMES = 1u << 6u,
+    KHAOZ_RENDER_WATER_CAUSTICS = 1u << 7u,
+    KHAOZ_RENDER_WATER_BOUNDED = 1u << 8u
+};
+
+/* The reflected palette is present whatever the background draws. Disc directions are unit vectors to the body. */
+/* Invert the jittered raster view-projection before GPU clip correction. */
+typedef struct khaoz_render_water_settings {
+    uint32_t parts;
+    uint32_t disc_count;
+    float inverse_view_projection[16];
+    float light_direction[4]; /* Unnormalized direction of travel. The last lane is zero. */
+    float sky_horizon[4];
+    float sky_zenith[4];
+    float sky_ground[4]; /* RGB and horizon softness. A negative softness means no ground band. */
+    khaoz_render_sky_disc discs[KHAOZ_RENDER_MAX_SKY_DISCS];
+    float ocean_focus[4];           /* Onshore point, strength and wind radians. */
+    float ocean_rotation_cosine[4]; /* Per cascade, then the domain warp in metres. */
+    float ocean_rotation_sine[4];   /* Per cascade, then the domain warp wavelength. */
+    float ocean_sector[4];          /* Sector count, then the cosine and sine of one sector. */
+} khaoz_render_water_settings;
+
+enum khaoz_render_water_wave_source { KHAOZ_RENDER_WATER_PROCEDURAL = 0, KHAOZ_RENDER_WATER_FFT_OCEAN = 1 };
+
+/* One distinct look after its overrides. Its row index is the look number. Angles are radians. */
+typedef struct khaoz_render_water_look {
+    float deep_color[4];
+    float shallow_color[4];
+    float horizon_color[4]; /* The evaluated atmosphere horizon when atmosphere is enabled. */
+    float absorption[4];
+    float foam_color[4];
+    float wave_scale;
+    float wave_speed;
+    float normal_strength;
+    float wave_warp_strength;
+    float detail_fade_distance;
+    float distant_detail_scale;
+    float shallow_depth;
+    float shore_fade_distance;
+    float glint_strength;
+    float glint_exponent;
+    float opacity;
+    float sky_reflection_strength;
+    float sky_reflection_sun_strength;
+    float glint_roughness;
+    float glint_distant_roughness;
+    float swell_amplitude;
+    float swell_wavelength;
+    float swell_direction;
+    float swell_spread;
+    float swell_steepness;
+    float swell_speed;
+    int32_t swell_components;
+    float swell_seed;
+    float foam_strength;
+    float foam_crest_coverage;
+    float foam_shore_width;
+    float foam_pattern_scale;
+    int32_t ripple_components;
+    float ripple_lacunarity;
+    float ripple_gain;
+    float ripple_seed;
+    float footprint_samples;
+    float variance_to_roughness;
+    float clipmap_band_limit_samples;
+    float shoaling_strength;
+    float shoaling_depth_scale;
+    float surf_strength;
+    float surf_band_width;
+    float surf_crest_bias;
+    float surf_trail_width;
+    float surf_amplitude_collapse;
+    uint32_t wave_source;
+} khaoz_render_water_look;
+
+#define KHAOZ_RENDER_WATER_NO_FOCUS 0xffffffffu
+#define KHAOZ_RENDER_WATER_GRID_RESOLUTION 97u
+#define KHAOZ_RENDER_WATER_PLANE_SLOT_BYTES 1280u
+#define KHAOZ_RENDER_WATER_GRID_SLICE_BYTES 112908u
+
+/* The centre is absolute. A plane drawn through the focused grid names its row of focus axes. */
+typedef struct khaoz_render_water_plane {
+    float center[3];
+    float half_extents[2];
+    uint32_t look;
+    uint32_t focus_axes;
+    uint32_t reserved;
+} khaoz_render_water_plane;
+
+/* Grid line positions relative to the render origin, concentrated around the eye. */
+typedef struct khaoz_render_water_focus_axes {
+    float x[KHAOZ_RENDER_WATER_GRID_RESOLUTION];
+    float z[KHAOZ_RENDER_WATER_GRID_RESOLUTION];
+} khaoz_render_water_focus_axes;
+
 enum khaoz_render_quality_flags {
     KHAOZ_RENDER_QUALITY_FXAA = 1u << 0u,
     KHAOZ_RENDER_QUALITY_MIP_DOWNSAMPLE = 1u << 1u,
@@ -904,7 +1013,10 @@ enum khaoz_render_image_kind {
     KHAOZ_RENDER_IMAGE_TEMPORAL_RESOLVE = 33, /* As prepared. A record without readable history uploads another form. */
     KHAOZ_RENDER_IMAGE_TEMPORAL_DEPTH_STORE = 34,
     KHAOZ_RENDER_IMAGE_SHARPEN = 35,
-    KHAOZ_RENDER_IMAGE_SKINNED_HEADERS = 36 /* A 256-byte slot per skin the camera or a light sees. */
+    KHAOZ_RENDER_IMAGE_SKINNED_HEADERS = 36, /* A 256-byte slot per skin the camera or a light sees. */
+    KHAOZ_RENDER_IMAGE_WATER_SLOTS = 37, /* A 1280-byte slot per queued plane. A culled plane's slot is zero. */
+    KHAOZ_RENDER_IMAGE_WATER_QUADS = 38,
+    KHAOZ_RENDER_IMAGE_WATER_GRIDS = 39
 };
 
 enum khaoz_render_diagnostic_kind {
@@ -1045,7 +1157,8 @@ typedef struct khaoz_render_program_table {
 /* STRIDE: record size and declared stride. */
 /* SIZE: count times stride and declared block size. */
 /* COUNT and MISSING: required count and actual count. */
-/* ENVIRONMENT_DISC_COUNT and ENVIRONMENT_FOG_TAP_COUNT: maximum and supplied nested count. */
+/* ENVIRONMENT_DISC_COUNT, ENVIRONMENT_FOG_TAP_COUNT and WATER_DISC_COUNT: maximum and supplied nested count. */
+/* WATER_ROW: rows in the block a water plane names a row of, and the row it names. */
 /* DUPLICATE and OVERLAP: the earlier and offending block indices. */
 typedef struct khaoz_render_refusal {
     uint32_t reason;
@@ -1109,7 +1222,10 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
 /* palette rows (kind 14), point shadow settings (kind 15), distortion rows and settings (16 and 17), */
 /* temporal settings (18), prior rigid submissions missing a successful record (19), motion debug (7), */
 /* shadow blobs (20), ground decals (21) and their settings (22), ambient occlusion (23), temporal resolve */
-/* settings (24), skinned rows (25), the bone palette they index (26) and skinning settings (27). */
+/* settings (24), skinned rows (25), the bone palette they index (26), skinning settings (27), water settings (28), */
+/* looks (29), planes (30) and focus axes (31). */
+/* Each water plane names a row of looks and, for the focused grid, of focus axes. Prepare refuses a missing */
+/* row with WATER_ROW and more than MAX_SKY_DISCS reflected discs with WATER_DISC_COUNT. */
 /* Kind 19 replays the entire eligible generation from the preceding Begin when a packet was dropped, */
 /* refused or followed by further submissions. Eligibility is fixed at draw submission. */
 /* BACKGROUND_SKY requires ENVIRONMENT_SKY. BACKGROUND_ATMOSPHERE requires both ENVIRONMENT_SKY and */
@@ -1186,6 +1302,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_r
 /* admit it. Call khaoz_render_begin_point_shadows at the frame boundary to adopt prior demand. */
 /* A shadow blob that keeps a visible radius and alpha implies BlobShadows (15) and a nonempty ground decal */
 /* block implies GroundDecals (18). Both need decal settings with a defined quality. */
+/* Water planes or any water part imply Water (19). It is native with WATER_PLANES as the only part, procedural */
+/* waves in every look a plane names, and focus axes for each plane whose swell displaces it. */
 /* Temporal render_scale only sets size. QUALITY_MOTION selects single-sample rigid motion and implies */
 /* Temporal (10). The first view of a frame with QUALITY_TEMPORAL_RESOLVE resolves, and is native with */
 /* a fused or split entry and one sample. A split entry also needs a device with five color attachments, */

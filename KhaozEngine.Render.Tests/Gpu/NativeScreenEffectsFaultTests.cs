@@ -403,8 +403,8 @@ public sealed partial class NativeScreenEffectsFaultTests
             var made = Created(draw);
             return checked((int)(fault switch
             {
-                DelayImageFailure => made.Images, DelayDescriptorFailure => made.DescriptorSets,
-                DelayPipelineFailure => made.Pipelines, _ => throw new ArgumentOutOfRangeException(nameof(fault)),
+                DelayImageFailure => made.Images, DelayBufferFailure => made.Buffers,
+                DelayDescriptorFailure => made.DescriptorSets, DelayPipelineFailure => made.Pipelines, _ => throw new ArgumentOutOfRangeException(nameof(fault)),
             }));
         }
 

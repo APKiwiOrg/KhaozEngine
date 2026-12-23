@@ -61,6 +61,10 @@ struct frame_packet {
     std::span<const std::byte> skins;
     std::span<const std::byte> bone_palette;
     khaoz_render_skinning_settings skinning{};
+    khaoz_render_water_settings water{};
+    std::span<const std::byte> water_looks;
+    std::span<const std::byte> water_planes;
+    std::span<const std::byte> water_focus_axes;
 
     void pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_material_lookup lookup = {},
               const transition_history& previous = {}, const temporal_latch* last = nullptr,

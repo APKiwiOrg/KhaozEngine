@@ -787,7 +787,7 @@ REQUIRED = {
         "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AFourAttachmentDeviceResolvesLikeManaged(preset: Performance)",
         *(
             f'KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ResolveSetsLeaveWithTheImagesTheyName(change: "{change}")'
-            for change in ("outline", "outlined resolve", "scene format", "distortion")
+            for change in ("outline", "outlined resolve", "scene format", "distortion", "distortion quality")
         ),
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
@@ -922,6 +922,7 @@ COCOA_TESTS = {
     "platform.CocoaPlatformWindowServesDevicesOpenedAfterAPump",
 }
 
+METAL_RENDER_TESTS = {"render.Metal.Assets", "render.Metal.Gfx"}
 METAL_GPU_TESTS = {
     "gpu.Metal.MetalFramebufferDescriptionMatchesPipelineCompatibility",
     "gpu.Metal.MetalFramebufferDescriptionRefusesInvalidInputs",
@@ -1109,7 +1110,7 @@ def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_coc
         if suite != "ctest" and "gpu" not in selected:
             selected.append("gpu")
         if suite == "ctest" and rid.startswith("osx-") and "render" in selected:
-            required.add("render.Metal.Assets")
+            required.update(METAL_RENDER_TESTS)
         if suite == "ctest" and rid.startswith("osx-") and "gpu" in selected:
             required.update(METAL_GPU_TESTS)
         if suite == "ctest" and "worlddata" in selected:

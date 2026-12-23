@@ -22,6 +22,7 @@ class pass_resources {
     void release_sets(std::string_view name);
     // Drops the sets that still hold the images a replaced scene target left behind.
     void release_sets_without(uint64_t resource);
+    void release_sets_without(std::string_view name, uint64_t resource);
     [[nodiscard]] gfx::framebuffer_handle framebuffer(std::span<const gfx::texture_handle> colors,
                                                       gfx::texture_handle depth = {});
     // A set whose bindings alternate between frames takes one slot per alternative.

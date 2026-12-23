@@ -2,8 +2,6 @@
 
 #include "temporal_resolve_images.hpp"
 
-#include <optional>
-
 namespace khaoz::render {
 
 // The temporal outcome of a frame whose ambient occlusion resources the device refuses.
@@ -20,8 +18,9 @@ class ambient_occlusion_fallback {
     };
 
     temporal_frame temporal_;
-    // Present only when history is valid on one side of the refusal and not on the other.
-    std::optional<history_images> images_;
+    // Current only when history is valid on one side of the refusal and not on the other.
+    history_images images_;
+    bool splits_{};
 };
 
 } // namespace khaoz::render

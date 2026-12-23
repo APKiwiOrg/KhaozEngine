@@ -153,10 +153,14 @@ void p4_post_chain::prepare_hop(pass_context& context, post_chain_targets& chain
     const auto linear = binding{context.renderer.rigid.linear_sampler().id()};
     const auto point = binding{context.renderer.rigid.point_sampler().id()};
     switch (hop.filter) {
-    case post_filter::distortion:
+    case post_filter::distortion: {
+        const auto field = targets.texture(distortion_field).id();
+        // The other history slot still binds the field that a quality change replaced.
+        chain.resources().release_sets_without(distortion_set, field);
         add_draw(context, chain, {distortion_set, {}}, distortion_set, output,
-                 std::array{input, binding{targets.texture(distortion_field).id()}, linear, uniforms_.apply.binding()});
+                 std::array{input, binding{field}, linear, uniforms_.apply.binding()});
         break;
+    }
     case post_filter::bloom:
         prepare_bloom(context, chain, hop);
         break;

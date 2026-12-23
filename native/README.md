@@ -1352,7 +1352,9 @@ the multisampled source, which the water still draws into and the final resolve 
 is a copy of the base level into `water.column-color`, a one-level image of the scene format and
 internal size. The copy belongs to the frame targets, is replaced with them, and leaves with the first
 recorded frame that has no such plane. It holds the ground decals, which the opaque copy of a resolving
-frame does not.
+frame does not. The column also reads the cascade atlas and the frame block, whose shadow strength is
+zero without a shadow map. Its noise phase is the frame index modulo 64 on a resolving frame and zero on
+any other.
 
 New clipmap buffers and the grids in them replace the kept ones only after a successful record. A refused
 record forgets each kept slice it had already written, because the host can still submit its command list.

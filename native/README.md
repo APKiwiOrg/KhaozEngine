@@ -1241,6 +1241,18 @@ reads it again. Ground decals draw after that resolve and the background, and re
 The scene color resolve follows them. Both passes bind the atmosphere uniform, sky view and sampler,
 and the frame block turns fog on when atmosphere is active.
 
+Water settings (kind 25) name the parts of the water system a frame uses and carry what its planes
+share: the inverse of the jittered raster view-projection before clip correction, the unnormalized key
+light direction, the reflected sky palette with up to eight discs and the ocean sampling frame. The
+palette travels here because environment settings carry it only for a Sky background, and water
+reflects it over any background. Look rows (kind 26) hold one distinct look each, with its overrides
+applied, and the row index is the look number. Plane rows (kind 27) keep queue order and absolute
+centres. Each names its look and, when it draws through the focused grid, a row of focus axes (kind 28)
+with 97 line positions per axis relative to the render origin. The producer computes the axes, the
+angles and the palette, because their powers, sines and cosines must match .NET bit for bit. Prepare
+refuses a plane that names a missing row with `WATER_ROW` and more than eight reflected discs with
+`WATER_DISC_COUNT`.
+
 Ambient occlusion settings (kind 23) carry the radius, the strength and the inverse of the jittered
 projection with a flag that says whether one exists. The producer inverts that matrix for the same
 reason as the decal one. AmbientOcclusion (11) needs a positive finite radius, a strength above zero and

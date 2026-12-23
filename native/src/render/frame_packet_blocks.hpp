@@ -129,6 +129,21 @@ inline constexpr std::array frame_packet_blocks{
     frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_AMBIENT_OCCLUSION,
                        .stride = sizeof(khaoz_render_ambient_occlusion),
                        .payload = packet_member<&frame_packet::ambient_occlusion>()},
+    frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_WATER_SETTINGS,
+                       .stride = sizeof(khaoz_render_water_settings),
+                       .payload = packet_member<&frame_packet::water>()},
+    frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_WATER_LOOKS,
+                       .stride = sizeof(khaoz_render_water_look),
+                       .payload = packet_member<&frame_packet::water_looks>(),
+                       .max_count = std::numeric_limits<uint32_t>::max()},
+    frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_WATER_PLANES,
+                       .stride = sizeof(khaoz_render_water_plane),
+                       .payload = packet_member<&frame_packet::water_planes>(),
+                       .max_count = std::numeric_limits<uint32_t>::max() / KHAOZ_RENDER_WATER_PLANE_SLOT_BYTES},
+    frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_WATER_FOCUS_AXES,
+                       .stride = sizeof(khaoz_render_water_focus_axes),
+                       .payload = packet_member<&frame_packet::water_focus_axes>(),
+                       .max_count = std::numeric_limits<uint32_t>::max() / KHAOZ_RENDER_WATER_GRID_SLICE_BYTES},
 };
 
 } // namespace khaoz::render

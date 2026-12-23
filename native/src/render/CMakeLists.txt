@@ -105,7 +105,8 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_render_rigid_binding_table.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_screen_effects.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_temporal.cpp"
-        "${PROJECT_SOURCE_DIR}/tests/test_render_temporal_resolve.cpp")
+        "${PROJECT_SOURCE_DIR}/tests/test_render_temporal_resolve.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_water.cpp")
 
     add_executable(khaoz_render_frame_storage_tests
         "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp"
@@ -121,6 +122,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(render.Cpu.Packers 17 --test-suite=RenderPackers)
     khaoz_add_doctest(render.Cpu.GroundDecals 3 --test-suite=RenderGroundDecals)
     khaoz_add_doctest(render.Cpu.AmbientOcclusion 4 --test-suite=RenderAmbientOcclusion)
+    khaoz_add_doctest(render.Cpu.Water 1 --test-suite=RenderWater)
     khaoz_add_doctest(render.Cpu.PointLights 4 --test-suite=RenderPointLights)
     khaoz_add_doctest(render.Cpu.PointShadows 4 --test-suite=RenderPointShadows)
     khaoz_add_doctest(render.Cpu.DirectionalCascades 5 --test-suite=RenderDirectionalCascades)

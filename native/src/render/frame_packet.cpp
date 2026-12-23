@@ -152,6 +152,25 @@ PIN_FIELD(environment_settings, discs, 48);
 PIN_FIELD(environment_settings, atmosphere, 368);
 PIN_FIELD(environment_settings, sample, 492);
 PIN_FIELD(atmosphere_settings, aerial_shadow_samples, 120);
+PIN_SIZE(water_settings, 520);
+PIN_FIELD(water_settings, inverse_view_projection, 8);
+PIN_FIELD(water_settings, light_direction, 72);
+PIN_FIELD(water_settings, sky_horizon, 88);
+PIN_FIELD(water_settings, discs, 136);
+PIN_FIELD(water_settings, ocean_focus, 456);
+PIN_FIELD(water_settings, ocean_sector, 504);
+PIN_SIZE(water_look, 248);
+PIN_FIELD(water_look, wave_scale, 80);
+PIN_FIELD(water_look, glint_strength, 112);
+PIN_FIELD(water_look, swell_components, 164);
+PIN_FIELD(water_look, ripple_components, 188);
+PIN_FIELD(water_look, wave_source, 244);
+PIN_SIZE(water_plane, 32);
+PIN_FIELD(water_plane, half_extents, 12);
+PIN_FIELD(water_plane, look, 20);
+PIN_FIELD(water_plane, focus_axes, 24);
+PIN_SIZE(water_focus_axes, 776);
+PIN_FIELD(water_focus_axes, z, 388);
 
 PIN_SIZE(prepare_results, 16);
 PIN_FIELD(prepare_results, packet_digest, 0);
@@ -284,6 +303,36 @@ bool validate_environment(const khaoz_render_environment_settings& environment, 
     return true;
 }
 
+bool validate_water(const frame_packet& frame, const block_ranges& ranges, khaoz_render_refusal& refusal) noexcept {
+    const auto table_index = [&](khaoz_render_block_kind kind) {
+        const auto row = std::ranges::find(frame_packet_blocks, kind, &frame_packet_block::kind);
+        return ranges[static_cast<std::size_t>(row - frame_packet_blocks.begin())].index;
+    };
+    if (frame.water.disc_count > KHAOZ_RENDER_MAX_SKY_DISCS)
+        return invalid(refusal, {.reason = KHAOZ_RENDER_REASON_WATER_DISC_COUNT,
+                                 .expected = KHAOZ_RENDER_MAX_SKY_DISCS,
+                                 .actual = frame.water.disc_count,
+                                 .index = table_index(KHAOZ_RENDER_BLOCK_WATER_SETTINGS),
+                                 .kind = KHAOZ_RENDER_BLOCK_WATER_SETTINGS});
+    const auto names_a_row = [&](uint32_t row, uint64_t count) {
+        return row < count || invalid(refusal, {.reason = KHAOZ_RENDER_REASON_WATER_ROW,
+                                                .expected = count,
+                                                .actual = row,
+                                                .index = table_index(KHAOZ_RENDER_BLOCK_WATER_PLANES),
+                                                .kind = KHAOZ_RENDER_BLOCK_WATER_PLANES});
+    };
+    const auto looks = frame.water_looks.size() / sizeof(khaoz_render_water_look);
+    const auto axes = frame.water_focus_axes.size() / sizeof(khaoz_render_water_focus_axes);
+    for (auto rows = frame.water_planes; !rows.empty(); rows = rows.subspan(sizeof(khaoz_render_water_plane))) {
+        khaoz_render_water_plane plane{};
+        std::memcpy(&plane, rows.data(), sizeof(plane));
+        if (!names_a_row(plane.look, looks) ||
+            (plane.focus_axes != KHAOZ_RENDER_WATER_NO_FOCUS && !names_a_row(plane.focus_axes, axes)))
+            return false;
+    }
+    return true;
+}
+
 uint64_t hash_bytes(uint64_t hash, std::span<const std::byte> bytes) noexcept {
     for (auto value : bytes)
         hash = (hash ^ std::to_integer<uint8_t>(value)) * UINT64_C(1099511628211);
@@ -366,6 +415,8 @@ bool read_frame_packet(const void* packet, uint32_t size, frame_packet& frame, k
             return false;
         digest = hash_block(digest, shape.kind, payload);
     }
+    if (!validate_water(frame, ranges, refusal))
+        return false;
     frame.results.rigid_instance_count =
         static_cast<uint32_t>(frame.rigid.size() / sizeof(khaoz_render_rigid_instance));
     frame.results.packet_digest = digest;

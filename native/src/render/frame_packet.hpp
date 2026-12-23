@@ -58,6 +58,10 @@ struct frame_packet {
     khaoz_render_decal_settings decal_settings{};
     khaoz_render_ambient_occlusion ambient_occlusion{};
     khaoz_render_point_cluster_view point_cluster_view{};
+    khaoz_render_water_settings water{};
+    std::span<const std::byte> water_looks;
+    std::span<const std::byte> water_planes;
+    std::span<const std::byte> water_focus_axes;
 
     void pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_material_lookup lookup = {},
               const transition_history& previous = {}, const temporal_latch* last = nullptr) const;

@@ -14,7 +14,8 @@ internal sealed unsafe class NativeFramePacketBlocks
     internal readonly ref struct Inputs(in FrameView view, in NativeFrameViewInputs viewport,
         ReadOnlySpan<NativeRigidDraw> draws, in NativeFrameSettings settings, NativeFrameFeatures features,
         ReadOnlySpan<LineRenderer.LineVertex> lines, ReadOnlySpan<ModelRenderer.PointLightData> lights,
-        in khaoz_render_point_cluster_view pointClusterView, NativeScreenEffects effects, NativeGroundDecals decals)
+        in khaoz_render_point_cluster_view pointClusterView, NativeScreenEffects effects, NativeGroundDecals decals,
+        NativeWater water)
     {
         internal readonly ref readonly FrameView View = ref view;
         internal readonly ref readonly NativeFrameViewInputs Viewport = ref viewport;
@@ -25,6 +26,7 @@ internal sealed unsafe class NativeFramePacketBlocks
         internal readonly ref readonly khaoz_render_point_cluster_view PointClusterView = ref pointClusterView;
         internal readonly NativeScreenEffects Effects = effects;
         internal readonly NativeGroundDecals Decals = decals;
+        internal readonly NativeWater Water = water;
         internal readonly NativeFrameFeatures Features = features;
     }
 
@@ -124,6 +126,21 @@ internal sealed unsafe class NativeFramePacketBlocks
         Block.Of<khaoz_render_ambient_occlusion>(KHAOZ_RENDER_BLOCK_AMBIENT_OCCLUSION,
             static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, in input.Settings.AmbientOcclusion),
             present: static (in Inputs input) => input.Settings.AmbientOcclusion.strength != 0),
+        Block.Of<khaoz_render_water_settings>(KHAOZ_RENDER_BLOCK_WATER_SETTINGS,
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, in input.Water.Settings),
+            present: static (in Inputs input) => !input.Water.IsEmpty),
+        Block.Of<khaoz_render_water_look>(KHAOZ_RENDER_BLOCK_WATER_LOOKS,
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.AsBytes(input.Water.Looks).CopyTo(bytes),
+            count: static (in Inputs input) => input.Water.Looks.Length,
+            present: static (in Inputs input) => !input.Water.Looks.IsEmpty),
+        Block.Of<khaoz_render_water_plane>(KHAOZ_RENDER_BLOCK_WATER_PLANES,
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.AsBytes(input.Water.Planes).CopyTo(bytes),
+            count: static (in Inputs input) => input.Water.Planes.Length,
+            present: static (in Inputs input) => !input.Water.Planes.IsEmpty),
+        Block.Of<khaoz_render_water_focus_axes>(KHAOZ_RENDER_BLOCK_WATER_FOCUS_AXES,
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.AsBytes(input.Water.FocusAxes).CopyTo(bytes),
+            count: static (in Inputs input) => input.Water.FocusAxes.Length,
+            present: static (in Inputs input) => !input.Water.FocusAxes.IsEmpty),
     ];
 
     private BlockRevision<khaoz_render_post_settings> _postRevision;

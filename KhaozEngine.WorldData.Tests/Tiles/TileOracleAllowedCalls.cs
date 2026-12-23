@@ -327,6 +327,21 @@ internal static class TileOracleAllowedCalls
         "System.Numerics.Vectors:System.Numerics.Vector3::Length()->System.Single",
         "System.Numerics.Vectors:System.Numerics.Vector3::op_Addition(System.Numerics.Vector3,System.Numerics.Vector3)->System.Numerics.Vector3",
         "System.Numerics.Vectors:System.Numerics.Vector3::op_Subtraction(System.Numerics.Vector3,System.Numerics.Vector3)->System.Numerics.Vector3",
+        "System.Collections:System.Collections.Generic.List`1::Add(System.Numerics.Vector3)->System.Void",
+        "System.Collections:System.Collections.Generic.List`1::ToArray()->System.Numerics.Vector3[]",
+    };
+
+    private static readonly HashSet<string> SolidCalls = new(StringComparer.Ordinal)
+    {
+        "System.Runtime:System.Math::Ceiling(System.Double)->System.Double",
+        "System.Runtime:System.Math::Max(System.Double,System.Double)->System.Double",
+        "System.Runtime:System.Math::Clamp(System.Double,System.Double,System.Double)->System.Double",
+        "System.Runtime:System.MathF::Min(System.Single,System.Single)->System.Single",
+        "System.Runtime:System.MathF::Max(System.Single,System.Single)->System.Single",
+        "System.Runtime:System.MathF::Sqrt(System.Single)->System.Single",
+        "System.Runtime:System.Single::IsNegativeInfinity(System.Single)->System.Boolean",
+        "System.Runtime:System.Nullable`1::.ctor(System.Int64)->System.Void",
+        "System.Runtime:System.Nullable`1::GetValueOrDefault()->System.Int64",
     };
 
     private static readonly HashSet<string> RegionCalls = new(StringComparer.Ordinal)
@@ -465,5 +480,6 @@ internal static class TileOracleAllowedCalls
         [typeof(WalkRowsOracle).FullName!] = Plain(WalkCalls, SharedDtoCalls),
         [typeof(LowestOracle).FullName!] = Plain(LowestCalls, SharedDtoCalls),
         [typeof(GeometryOracle).FullName!] = Plain(GeometryCalls, SharedDtoCalls),
+        [typeof(SolidOracle).FullName!] = Plain(SolidCalls, SharedDtoCalls),
     };
 }

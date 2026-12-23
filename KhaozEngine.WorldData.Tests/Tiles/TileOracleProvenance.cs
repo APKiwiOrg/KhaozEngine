@@ -449,6 +449,19 @@ internal static class TileOracleProvenance
         },
     };
 
+    internal static object Solid => new
+    {
+        sources = SourceInventory.SolidSources.Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Command payload -> u32 operation, then counted meshes, each with its cell size, u32 product mask and counted points",
+            "ClearanceMesh and ClearanceSamples -> the copies in geometryOracle, mask -> samples at the cell size, then the solid",
+            "ClearanceSolid -> Grid, its ArgumentOutOfRangeException -> the parameter name, ClearanceTooLargeException -> its Cells",
+            "ForEachSample callback -> the sample list at half the cell size, Array.Fill -> a loop, SampleCell -> inlined in Mark",
+            "ArgumentNullException for the mesh left out",
+        },
+    };
+
     internal static object PublicationContract => new
     {
         sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||

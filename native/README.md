@@ -1719,7 +1719,7 @@ it. Each registry fixes:
 - The product segments that have landed, each with its first and last step.
 
 The gate alone fixes `companions`, in the Python registry, because it is the only consumer that requires
-their results. It holds the 75 managed and 21 native names and needs one passing result for each, and for
+their results. It holds the 75 managed and 22 native names and needs one passing result for each, and for
 the six W0c witness cases.
 
 No validator compares `engineFormat`, `formatCasesSha256`, `oracleApi`, `originalReadback`,
@@ -2052,6 +2052,18 @@ Field 2 is absent without a fault. Field 3 is absent as well when the number of 
 exception names its element only in the message, so the managed side finds it by offering each element alone. In the case
 names a position or an index is its place in its list, counted from zero, and the letters of an edge are the authored
 corners of its triangle.
+
+Steps 22100 to 22108 replay the [clearance solid](src/worlddata/tiles/clearance_solid.hpp) beside the samples of the same
+mesh, again without a C export. The managed side runs the shipping `ClearanceSolid` and `ClearanceSamples`. A mesh in
+their payload is followed by its f32 cell size, its u32 product mask (1 samples, 2 solid) and its counted f32 points.
+
+| Operation | Result fields |
+| --- | --- |
+| 3 `prepare-geometry` | For each mesh, the products of its mask. Samples give fields 1 to 6 as in operation 2, at a pitch of the cell size. The solid gives 7 accepted, 8 the parameter at fault and 9 the i64 cell count that the budget refused. An accepted solid adds 10 the depth at each point. |
+
+Fields 8 and 9 are absent without their fault. A product outside the mask has no field at all, and points without an
+accepted solid give none. A cell in the case names is its place along x and z, counted from zero. A one-point triangle
+uses one position three times, so it fills one cell.
 
 The [format comparison](../KhaozEngine.WorldData.Tests/Tiles/TileFormatCorpus.cs) checks the original
 format 1 reader and a trusted live publication against frozen control rows and a separately loaded
@@ -2674,6 +2686,34 @@ share it. `count_samples` counts them first by walking the rows alone. `sample_m
 the length of the longest .NET array, before it stores any. The managed sampler has no such check. It would walk about two
 billion points for an edge whose length overflows, and then run out of memory. The managed solid visits the
 points without storing them, so past this number it only takes longer.
+
+`build_solid` in [clearance_solid.hpp](src/worlddata/tiles/clearance_solid.hpp) repeats `ClearanceSolid`. It divides the
+planar bounds of a mesh into square cells and fills each cell that holds a sample, from the lowest corner of the mesh up
+to its highest sample. These samples are at most half a cell apart, while the ones of `sample_mesh` for the same check are
+at most a whole cell apart. `lay_out_solid` makes every check first and allocates nothing:
+
+| Checked, in this order | Fault | Requested cells |
+| --- | --- | --- |
+| The cell size is outside 0.02 to 1, or NaN | `cell_size` | Zero |
+| The grid has more than 4194304 cells | `too_many_cells` | The count, at most the largest i64 |
+| Half the cell size gives more than 2147483591 samples | `too_many_samples` | The count |
+
+The last check is a deliberate difference from the managed solid, which has no such limit. The cell budget is planar, so
+a tall mesh can pass it and still have billions of samples, and the managed solid visits them all before it answers. A
+comparison with the managed solid has to leave such a mesh out.
+
+An axis has as many cells as its extent divided by the cell size in double, less 0.0001 and rounded up, and at least one.
+A coordinate up to 0.0001 cells below an edge belongs to the cell above it. A sample outside the grid moves into the
+nearest cell of the edge, but `depth_at` finds nothing more than 0.0001 cells outside.
+
+`depth_at` returns the least of the distance down to the base, up to the top of the cell and sideways to the nearest empty
+cell. The last one counts cells, one for a straight step and the square root of two for a diagonal one, less half a cell.
+Everything outside the grid is empty. The base is inside with a depth of zero, and the top is outside. A height of NaN
+over a filled cell gives NaN.
+
+`prepare_clearance_geometry` validates one mesh and prepares the samples, the solid or both. Each product has its own
+outcome, so a refused solid leaves the samples usable, and a cell size can suit one product alone. A caller that needs no
+samples after a refused solid asks `build_solid` first and `sample_mesh` afterwards, on the same mesh.
 
 Input failures without a world reason use `khaoz_tiles_input_failure` in the input contract
 family. An inner cause is one length-prefixed row containing a byte for JSON (1), foliage (2),

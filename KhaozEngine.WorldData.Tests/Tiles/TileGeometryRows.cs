@@ -20,8 +20,7 @@ internal static class TileGeometryRows
 
         TileRow[][] meshes = TileMapParityTests.Many(payload, () =>
         {
-            Vector3[] positions = TileMapParityTests.Many(payload,
-                () => new Vector3(payload.ReadSingle(), payload.ReadSingle(), payload.ReadSingle()));
+            Vector3[] positions = ReadPoints(payload);
             int[] indices = TileMapParityTests.Many(payload, payload.ReadInt32);
             if (operation == GeometryOracle.ValidateOperation) return MeshRows(positions, indices);
             var mesh = new ClearanceMesh(positions, indices);
@@ -31,6 +30,9 @@ internal static class TileGeometryRows
             throw new InvalidDataException("Trailing Clearance payload.");
         return TileOracleTests.AssertRows(command, [.. meshes.SelectMany(rows => rows)]);
     }
+
+    internal static Vector3[] ReadPoints(BinaryReader payload) =>
+        TileMapParityTests.Many(payload, () => new Vector3(payload.ReadSingle(), payload.ReadSingle(), payload.ReadSingle()));
 
     private static TileRow[] MeshRows(Vector3[] positions, int[] indices)
     {
@@ -58,7 +60,7 @@ internal static class TileGeometryRows
         ];
     }
 
-    private static TileRow[] SampleRows(ClearanceMesh mesh, float pitch)
+    internal static TileRow[] SampleRows(ClearanceMesh mesh, float pitch)
     {
         IReadOnlyList<Vector3> points;
         try

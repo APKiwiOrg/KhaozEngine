@@ -26,6 +26,7 @@ void replay_placement(const tile_command& step, row_sink& sink);
 void replay_walk_rows(const tile_command& step, row_sink& sink);
 void replay_lowest(const tile_command& step, row_sink& sink);
 void replay_geometry(const tile_command& step, row_sink& sink);
+void replay_solid(const tile_command& step, row_sink& sink);
 
 namespace {
 std::string fixture(const char* name) {
@@ -95,6 +96,8 @@ void replay(const tile_command& step, row_sink& sink) {
         return replay_lowest(step, sink);
     case 220:
         return replay_geometry(step, sink);
+    case 221:
+        return replay_solid(step, sink);
     default:
         return replay_format(step, sink);
     }

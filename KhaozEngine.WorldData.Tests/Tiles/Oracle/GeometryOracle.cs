@@ -11,7 +11,7 @@ internal static class GeometryOracle
     private const float MinSamplePitch = 0.01f;
 
     /// <summary>A checked mesh, or the parameter of the refusal and the element at fault, -1 for the whole list.</summary>
-    private readonly record struct Mesh(string? Parameter, int Element, Vector3[] Positions, int[] Indices, Vector3 Min, Vector3 Max);
+    internal readonly record struct Mesh(string? Parameter, int Element, Vector3[] Positions, int[] Indices, Vector3 Min, Vector3 Max);
 
     internal static TileCommand[] Cases() =>
     [
@@ -62,13 +62,7 @@ internal static class GeometryOracle
         var rows = new List<TileRow>();
         for (int meshes = LatticeOracle.Next(input, ref at); meshes > 0; meshes--)
         {
-            var positions = new Vector3[LatticeOracle.Next(input, ref at)];
-            for (int i = 0; i < positions.Length; i++)
-                positions[i] = new(LatticeOracle.Real(input, ref at), LatticeOracle.Real(input, ref at), LatticeOracle.Real(input, ref at));
-            var indices = new int[LatticeOracle.Next(input, ref at)];
-            for (int i = 0; i < indices.Length; i++) indices[i] = LatticeOracle.Next(input, ref at);
-
-            Mesh mesh = Validate(positions, indices);
+            Mesh mesh = ReadMesh(input, ref at);
             if (operation == ValidateOperation)
             {
                 AddMesh(rows, mesh);
@@ -79,6 +73,22 @@ internal static class GeometryOracle
                 AddSamples(rows, mesh, LatticeOracle.Real(input, ref at));
         }
         return rows.ToArray();
+    }
+
+    internal static Mesh ReadMesh(in TileCommand input, ref int at)
+    {
+        Vector3[] positions = ReadPoints(input, ref at);
+        var indices = new int[LatticeOracle.Next(input, ref at)];
+        for (int i = 0; i < indices.Length; i++) indices[i] = LatticeOracle.Next(input, ref at);
+        return Validate(positions, indices);
+    }
+
+    internal static Vector3[] ReadPoints(in TileCommand input, ref int at)
+    {
+        var points = new Vector3[LatticeOracle.Next(input, ref at)];
+        for (int i = 0; i < points.Length; i++)
+            points[i] = new(LatticeOracle.Real(input, ref at), LatticeOracle.Real(input, ref at), LatticeOracle.Real(input, ref at));
+        return points;
     }
 
     private static Mesh Validate(Vector3[] positions, int[] indices)
@@ -124,22 +134,28 @@ internal static class GeometryOracle
         for (int i = 0; i < mesh.Indices.Length; i++) rows.Add(new(15, TileFieldType.I32, (uint)mesh.Indices[i]));
     }
 
-    private static void AddSamples(List<TileRow> rows, Mesh mesh, float pitch)
+    internal static void AddSamples(List<TileRow> rows, Mesh mesh, float pitch)
     {
         bool accepted = pitch >= MinSamplePitch && float.IsFinite(pitch);
         rows.Add(new(1, TileFieldType.Bool, accepted ? 1u : 0u));
         rows.Add(TileRow.String(2, TileFieldType.Utf8, accepted ? null : "pitch"));
         if (!accepted) return;
 
-        var visited = new List<TileRow>();
-        for (int t = 0; t < mesh.Indices.Length; t += 3)
-            SampleTriangle(mesh.Positions[mesh.Indices[t]], mesh.Positions[mesh.Indices[t + 1]], mesh.Positions[mesh.Indices[t + 2]], pitch, visited);
-        TileRow[] points = visited.ToArray();
-        rows.Add(new(3, TileFieldType.U32, (uint)points.Length / 3));
-        for (int i = 0; i < points.Length; i++) rows.Add(points[i]);
+        Vector3[] points = Samples(mesh, pitch);
+        rows.Add(new(3, TileFieldType.U32, (uint)points.Length));
+        for (int i = 0; i < points.Length; i++) AddVector(rows, 4, points[i]);
     }
 
-    private static void SampleTriangle(Vector3 a, Vector3 b, Vector3 c, float pitch, List<TileRow> visited)
+    /// <summary>The points that ForEachSample visits, in order.</summary>
+    internal static Vector3[] Samples(Mesh mesh, float pitch)
+    {
+        var visited = new List<Vector3>();
+        for (int t = 0; t < mesh.Indices.Length; t += 3)
+            SampleTriangle(mesh.Positions[mesh.Indices[t]], mesh.Positions[mesh.Indices[t + 1]], mesh.Positions[mesh.Indices[t + 2]], pitch, visited);
+        return visited.ToArray();
+    }
+
+    private static void SampleTriangle(Vector3 a, Vector3 b, Vector3 c, float pitch, List<Vector3> visited)
     {
         float ab = Vector3.Distance(a, b);
         float bc = Vector3.Distance(b, c);
@@ -156,7 +172,7 @@ internal static class GeometryOracle
 
         if (longest == 0f)
         {
-            AddVector(visited, 4, start);
+            visited.Add(start);
             return;
         }
 
@@ -170,23 +186,23 @@ internal static class GeometryOracle
             SampleSegment(from, to, Steps(longest * (1f - s), pitch), includeEnds: true, visited);
         }
 
-        AddVector(visited, 4, apex);
+        visited.Add(apex);
         SampleSegment(start, apex, Steps(Vector3.Distance(start, apex), pitch), includeEnds: false, visited);
         SampleSegment(end, apex, Steps(Vector3.Distance(end, apex), pitch), includeEnds: false, visited);
     }
 
-    private static void SampleSegment(Vector3 from, Vector3 to, int steps, bool includeEnds, List<TileRow> visited)
+    private static void SampleSegment(Vector3 from, Vector3 to, int steps, bool includeEnds, List<Vector3> visited)
     {
         if (includeEnds)
-            AddVector(visited, 4, from);
+            visited.Add(from);
         for (int k = 1; k < steps; k++)
         {
             float w = k / (float)steps;
-            AddVector(visited, 4, from * (1f - w) + to * w);
+            visited.Add(from * (1f - w) + to * w);
         }
 
         if (includeEnds)
-            AddVector(visited, 4, to);
+            visited.Add(to);
     }
 
     private static int Steps(float length, float pitch) => Math.Max(1, (int)Math.Ceiling(length / (double)pitch));
@@ -204,18 +220,18 @@ internal static class GeometryOracle
 
     private static uint[][] Corner() => [At(0f, 0f, 0f), At(1f, 0f, 0f), At(0f, 0f, 1f)];
 
-    private static uint[] At(float x, float y, float z) =>
+    internal static uint[] At(float x, float y, float z) =>
         [BitConverter.SingleToUInt32Bits(x), BitConverter.SingleToUInt32Bits(y), BitConverter.SingleToUInt32Bits(z)];
 
-    private static uint[] Index(int index) => [(uint)index];
+    internal static uint[] Index(int index) => [(uint)index];
 
     private static uint[] Pitch(float pitch) => [BitConverter.SingleToUInt32Bits(pitch)];
 
-    private static uint[] Face(int a, int b, int c) => [(uint)a, (uint)b, (uint)c];
+    internal static uint[] Face(int a, int b, int c) => [(uint)a, (uint)b, (uint)c];
 
-    private static uint[] Faces(params uint[][] indices) => MapOracle.Join(indices);
+    internal static uint[] Faces(params uint[][] indices) => MapOracle.Join(indices);
 
-    private static uint[] Shape(uint[][] positions, uint[] indices) =>
+    internal static uint[] Shape(uint[][] positions, uint[] indices) =>
         MapOracle.Join([MapOracle.Counted(positions), [(uint)indices.Length], indices]);
 
     private static uint[] Sampled(uint[] shape, params uint[][] pitches) => MapOracle.Join([shape, MapOracle.Counted(pitches)]);

@@ -39,6 +39,7 @@ internal static class TileOracleRunner
         TileOpcode.Placement => PlacementOracle.Evaluate(input),
         TileOpcode.Walk => WalkRowsOracle.Evaluate(input),
         TileOpcode.Boxes => LowestOracle.Evaluate(input),
+        TileOpcode.Clearance when input.Step >= SolidOracle.First => SolidOracle.Evaluate(input),
         TileOpcode.Clearance => GeometryOracle.Evaluate(input),
         TileOpcode.Region => RegionOracle.Evaluate(input),
         TileOpcode.Protocol => Protocol(input.Payload[0]),
@@ -95,6 +96,7 @@ internal static class TileOracleRunner
         .. WalkRowsOracle.Cases(),
         .. LowestOracle.Cases(),
         .. GeometryOracle.Cases(),
+        .. SolidOracle.Cases(),
     ];
 
     internal static TileRow[] Portable(TileCommand command)

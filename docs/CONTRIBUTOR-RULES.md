@@ -187,7 +187,7 @@ can absorb another contributor's staged files. Never use the shared stash for wo
   fails the build. Growth requires owner approval. A legitimate
   wording or structural-reflection contract uses an owner-approved `exempt <rule> <path>` entry with a
   `#` reason above it, never a suppression. Ratchet down with
-  `build-slot --heavy --label testhealth-update -- sh scripts/check-test-health.sh --update`.
+  `build-slot --kind test --heavy --label testhealth-update -- sh scripts/check-test-health.sh --update`.
   KETEST003 is a report-only review aid, outside the baseline. A review of all 474 findings found about
   a third real, because loops over local tables and test-owned case helpers look possibly
   empty to a syntactic check. It needs a precision of at least 18 of 20 before it can be enforced. See the [analyzer README](../KhaozEngine.CodeHealth.Analyzers/README.md#test-health-ratchet)

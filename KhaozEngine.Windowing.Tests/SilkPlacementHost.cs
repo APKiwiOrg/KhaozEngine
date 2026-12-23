@@ -33,7 +33,7 @@ sealed class SilkPlacementHost
         (new(1920, 0, 1600, 900), new(1980, 0, 1540, 900)),
     ];
 
-    readonly IMonitor[] _monitors = [Monitor(0), Monitor(1)];
+    IMonitor[] _monitors = [Monitor(0), Monitor(1)];
 
     /// <summary>As on X11, where the window manager answers a request after the call that made it.</summary>
     internal bool AnswersLate { get; set; }
@@ -61,6 +61,8 @@ sealed class SilkPlacementHost
         window.Resize(_bounds.Size.X, _bounds.Size.Y);
         return window;
     }
+
+    internal void RemoveSecondMonitor() => _monitors = [_monitors[0]];
 
     internal void Drag(int x, int y)
     {

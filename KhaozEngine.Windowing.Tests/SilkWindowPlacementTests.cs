@@ -97,6 +97,36 @@ public sealed class SilkWindowPlacementTests
         ReturnsThroughBorderless((320, 90, 500, 400), window);
     }
 
+    [Theory]
+    [InlineData(WindowMode.BorderlessFullscreen, false)]
+    [InlineData(WindowMode.BorderlessFullscreen, true)]
+    [InlineData(WindowMode.ExclusiveFullscreen, false)]
+    [InlineData(WindowMode.ExclusiveFullscreen, true)]
+    public void A_window_whose_monitor_went_during_fullscreen_returns_to_one_that_is_there(WindowMode mode, bool asked)
+    {
+        var host = new SilkPlacementHost();
+        using var window = host.Open();
+        // Twenty points of it are on the monitor, and that is where the player left it.
+        host.Drag(-620, 150);
+        window.WindowMode = mode;
+        window.WindowMode = WindowMode.Windowed;
+        AssertBounds(At(-620, 150), window);
+
+        if (!asked) host.Drag(2000, 100);
+        window.WindowMode = mode;
+        if (asked) window.MoveTo(2000, 100);
+        host.RemoveSecondMonitor();
+        AssertReports(mode, At(2000, 100), window);
+        window.WindowMode = WindowMode.Windowed;
+        AssertBounds(At(1280, 100), window);
+        AssertReports(WindowMode.Windowed, At(1280, 100), window);
+        host.Drag(320, 90);
+        ReturnsThroughBorderless(At(320, 90), window);
+        // In windowed mode a game can put its window anywhere.
+        window.MoveTo(5000, 5000);
+        AssertBounds(At(5000, 5000), window);
+    }
+
     // Exclusive fullscreen leaves a maximized window as it is, so its normal bounds never show again.
     [Fact]
     public void The_loop_follows_the_player_from_turn_to_turn()

@@ -252,7 +252,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   SDL host. The last change counts, whether the game or the player made it. Before, the position a game had set at boot
   won over every later drag, and a size the player had given the window was lost. A window without a set position left
   borderless at the top left corner of the screen, with its title bar out of reach on Windows. The bounds of a maximized
-  window are never taken for the windowed ones. A monitor chosen in fullscreen with `MoveToMonitor` centres the windowed
+  window are never taken for the windowed ones. If the display it was on is gone by then, the window goes to one that is
+  still connected. A monitor chosen in fullscreen with `MoveToMonitor` centres the windowed
   size there. Before, the window returned to that monitor's corner. [Windowing](KhaozEngine.Windowing/README.md)
 - `CurrentDisplay` in fullscreen has the windowed size and position the window returns to. Before, it had those of the
   fullscreen window. A game can now save it in every mode, and a settings screen can show and change the windowed size

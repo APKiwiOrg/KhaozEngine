@@ -135,6 +135,8 @@ Windowing and input foundation for KhaozEngine.
   - A window returns from fullscreen to the size and position it last had in windowed mode. `Resize`, `MoveTo`,
     `MoveToMonitor`, `ApplyDisplay` and the player all give it bounds, and the last one counts. The bounds of a
     maximized or minimized window never do. It returns to its normal ones.
+  - When no connected display shows that place any more, the window returns onto one that is connected. That is decided at
+    the return. In fullscreen `CurrentDisplay` keeps the place, because its display can come back.
   - A request counts until the window has taken it, because X11 answers later. If the window manager gives the window
     other bounds, those count from then on. If it does nothing, the request holds until the window next changes.
   - On Wayland only the compositor places a window, so only the size is kept.

@@ -71,6 +71,7 @@ public sealed partial class AppWindow
     /// <summary>Asks the window for the bounds it is owed.</summary>
     void SendNativeBounds()
     {
+        if (_bounds.OwesReturn && NativeWindowCanMove) _bounds.KeepVisible(EnumerateNativeMonitors());
         var (size, position) = (_bounds.OwedSize, _bounds.OwedPosition);
         var (shownSize, shownPosition) = (NativeSize, NativePosition);
         try

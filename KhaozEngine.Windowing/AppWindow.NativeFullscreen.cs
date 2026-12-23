@@ -120,15 +120,14 @@ public sealed partial class AppWindow
         try
         {
             // The player can have maximized the window on another display, so its normal bounds are read on the way.
-            if (NativeWindowMaximized && (windowed || _systemPutsBack)) _windowMode = WindowMode.Windowed;
-            else
-            {
-                _windowMode = mode;
-                if (mode == WindowMode.Windowed && !windowed) _bounds.Return();
-            }
+            bool putBack = NativeWindowMaximized && (windowed || _systemPutsBack);
+            bool returns = mode == WindowMode.Windowed && !windowed;
+            _windowMode = putBack ? WindowMode.Windowed : mode;
+            if (returns && !putBack) _bounds.Return();
             RestoreMaximizedNativeWindow();
             if (interval != _nativeFullscreenInterval) return;
             _windowMode = mode;
+            if (returns && putBack) TakePutBackBounds();
             RealizeNativeMode(mode, CurrentMonitorBounds());
         }
         catch (NativeWindowException) when (_windowMode != WindowMode.ExclusiveFullscreen)
@@ -186,12 +185,22 @@ public sealed partial class AppWindow
             return;
         }
         ulong interval = _nativeFullscreenInterval;
+        bool returns = _windowMode == WindowMode.ExclusiveFullscreen;
         _windowMode = WindowMode.Windowed;
         SetNativeWindowBorder(true);
+        if (interval != _nativeFullscreenInterval) return;
+        if (returns) TakePutBackBounds();
         // The system puts the window back, so only what was asked for meanwhile is sent.
-        if (interval != _nativeFullscreenInterval || !_bounds.Owes) return;
+        if (!_bounds.Owes) return;
         RestoreMaximizedNativeWindow();
         _systemPutsBack = false;
         ApplyNativePlan(SendNativeBounds, () => HasWindowedBounds);
+    }
+
+    // The system can put a window back where its display was. A maximized one is on a display that is there.
+    void TakePutBackBounds()
+    {
+        _bounds.Return(putBack: true);
+        if (NativeWindowCanMove && !NativeWindowMaximized) _bounds.KeepVisible(EnumerateNativeMonitors());
     }
 }

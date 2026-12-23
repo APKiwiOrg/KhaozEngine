@@ -445,8 +445,8 @@ app.Display.ApplyDisplay(saved);
 ```
 
 A window returns from a fullscreen mode to the size and position it last had in windowed mode, whether the game set them
-or the player dragged or resized the window. The [Windowing README](../KhaozEngine.Windowing/README.md) has the details
-for maximized and minimized windows.
+or the player dragged or resized the window. If the display it was on is gone, it returns onto one that is connected.
+The [Windowing README](../KhaozEngine.Windowing/README.md) has the details for maximized and minimized windows.
 
 A hand-built `DisplaySettings` without a position (`X`/`Y` default to `DisplaySettings.PositionUnspecified`) leaves
 the window where it is. All placement math is pure and headless-tested in `WindowPlacement` (`MonitorIndexFor` /

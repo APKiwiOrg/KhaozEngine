@@ -71,6 +71,7 @@ public sealed partial class AppWindow
         FollowSilkWindow();
         // Exclusive fullscreen puts a maximized window back itself.
         bool restored = _windowMode == WindowMode.Windowed && mode != WindowMode.ExclusiveFullscreen && RestoreSilkWindow();
+        if (mode == WindowMode.Windowed && _windowMode != WindowMode.Windowed) _bounds.KeepVisible(Monitors);
         var plan = ComputeWindowModePlan(mode, CurrentMonitorBounds());
         if (mode == WindowMode.ExclusiveFullscreen) SilkWindow.Monitor ??= Monitor.GetMainMonitor(_window);
         var (shownSize, shownPosition) = (SilkWindow.Size, SilkPosition);

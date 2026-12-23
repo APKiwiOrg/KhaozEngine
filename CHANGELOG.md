@@ -111,6 +111,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   display size changes, Display is requested or the resolve stops, as the managed renderer does. On a native
   scene `Scene3D.RequestTemporalCounts` made after `PrepareFrame` samples the next frame. On both renderers
   the sampling command list must be submitted before the next `PrepareFrame`, or the counts are undefined.
+- On a native scene `Scene3D.PassTimingsMs` stays zero, also with `EnableTiming` on, and a `Scene3D.PassObserver`
+  sees only the scene begin.
 - A refused point shadow growth on a native scene keeps its diagnostics when the host logger or its clock
   throws. [#2228](https://github.com/APKiwiOrg/KhaozEngine/issues/2228)
 - The native render ABI adds point light, point cluster view, point shadow settings, environment and

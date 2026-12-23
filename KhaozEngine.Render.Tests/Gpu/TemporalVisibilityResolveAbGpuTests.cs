@@ -362,17 +362,21 @@ namespace KhaozEngine.Tests.Gpu
                     {
                         int locked = BitConverter.SingleToInt32Bits(productionState[p * 4 + 1]);
                         if (locked != BitConverter.SingleToInt32Bits(exportedState[p * 4 + 1]))
-                            Assert.Fail($"frame {frame} pixel {p}: the path export stored lock {exportedState[p * 4 + 1]:R}, "
-                                + $"production {productionState[p * 4 + 1]:R}, {SecondRead(exported, exportedState)}");
+                            LockDiffers(p, "path export", exported, exportedState);
                         if (locked != BitConverter.SingleToInt32Bits(keptState[p * 4 + 1]))
-                            Assert.Fail($"frame {frame} pixel {p}: the export keeping the decision stored lock "
-                                + $"{keptState[p * 4 + 1]:R}, production {productionState[p * 4 + 1]:R}, "
-                                + SecondRead(kept, keptState));
+                            LockDiffers(p, "export keeping the decision", kept, keptState);
                     }
 
-                    string SecondRead(TemporalResolveRig rig, float[] first) => TextureSecondRead.Describe(
-                        MemoryMarshal.AsBytes(first.AsSpan()), MemoryMarshal.AsBytes(rig.ReadState().AsSpan()),
-                        MemoryMarshal.AsBytes(productionState.AsSpan()), 4 * sizeof(float), sizeof(float)..(2 * sizeof(float)));
+                    void LockDiffers(int p, string export, TemporalResolveRig rig, float[] first)
+                    {
+                        string found = $"frame {frame} pixel {p}: the {export} stored lock {first[p * 4 + 1]:R}, "
+                            + $"production {productionState[p * 4 + 1]:R}";
+                        output.WriteLine(found);
+                        Assert.Fail($"{found}, " + TextureSecondRead.Describe(MemoryMarshal.AsBytes(first.AsSpan()),
+                            MemoryMarshal.AsBytes(rig.ReadState().AsSpan()), MemoryMarshal.AsBytes(productionState.AsSpan()),
+                            4 * sizeof(float), sizeof(float)..(2 * sizeof(float))));
+                    }
+
                     float[] exportedColour = exported.ReadColor(), keptColour = kept.ReadColor();
                     for (int p = 0; p < exportedColour.Length / 4; p++)
                     {

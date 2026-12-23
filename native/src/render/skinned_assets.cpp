@@ -44,8 +44,10 @@ resource_token asset_store::create_skinned_mesh(const khaoz_assets_skinned_mesh_
                                                                                sampler_or_linear(material_sampler_)));
         auto vertices =
             shares_vertices ? buffer_owner{} : upload(gfx::buffer_usage::vertex, desc.vertices, desc.vertex_bytes);
+        auto rest = shares_vertices ? rest_pose{} : rest_pose{byte_span(desc.vertices, desc.vertex_bytes)};
         const auto& sphere = desc.bounds;
         skins_.emplace(token, skinned_mesh_entry{std::move(vertices),
+                                                 std::move(rest),
                                                  upload(gfx::buffer_usage::index, desc.indices, desc.index_bytes),
                                                  desc.material,
                                                  desc.source,
@@ -99,8 +101,8 @@ std::optional<skinned_mesh_view> asset_store::skinned_mesh(resource_token token)
         return std::nullopt;
     const auto& mesh = found->second;
     const auto& material = materials_.at(mesh.material);
-    const auto own_vertices = mesh.vertices.borrow();
-    return skinned_mesh_view{own_vertices.id() != 0 ? own_vertices : skins_.at(mesh.source).vertices.borrow(),
+    const auto& geometry = mesh.vertices.borrow().id() != 0 ? mesh : skins_.at(mesh.source);
+    return skinned_mesh_view{geometry.vertices.borrow(),
                              mesh.indices.borrow(),
                              mesh.index_count,
                              mesh.index_format,
@@ -108,7 +110,8 @@ std::optional<skinned_mesh_view> asset_store::skinned_mesh(resource_token token)
                              material.sets.skinned.borrow(),
                              material.alpha_cutoff,
                              mesh.bone_count,
-                             mesh.bounds};
+                             mesh.bounds,
+                             &geometry.rest};
 }
 
 std::optional<skinned_mesh_view> asset_store::skinned_mesh_for_packet(uint64_t caller_key) const {

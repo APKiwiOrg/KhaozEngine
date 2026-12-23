@@ -208,6 +208,7 @@ public sealed partial class Scene3D
         };
         _frameStats.AddInstanceUpload(result.rigid_instance_upload_bytes);
         _frameStats.AddSkinnedUniformUpload(result.skinned_upload_bytes);
+        _frameStats.AddSkinnedUpload((long)result.skinned_stream_upload_bytes);
         PublishNativeTemporalDiagnostics(native);
         _drawnInstances = (int)result.visible_rigid_instance_count;
         _culledInstances = (int)result.culled_rigid_instance_count;

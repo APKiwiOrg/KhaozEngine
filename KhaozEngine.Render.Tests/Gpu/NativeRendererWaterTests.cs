@@ -250,6 +250,7 @@ public sealed class NativeRendererWaterTests(ITestOutputHelper output)
         {
             SwellAmplitude = 0f, DeepColor = new Color(.05f, .3f, .12f, 1f), ShallowColor = new Color(.4f, .7f, .3f, 1f),
             WaveScale = .4f, Opacity = .85f, GlintRoughness = .4f, ShoalingStrength = 1.5f, SurfStrength = -.5f,
+            SwellComponents = 0, RippleComponents = 20,
         };
         var rapids = new WaterLook
         {

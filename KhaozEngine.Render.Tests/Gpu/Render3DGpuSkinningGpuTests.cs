@@ -95,20 +95,20 @@ namespace KhaozEngine.Tests.Gpu
         {
             using GpuDeviceContext ctx = GpuDeviceContext.CreateHeadless();
             IGpuDevice gd = ctx.GpuDevice;
-            using var preview = new Render3DPreview(gd, W, H);
+            using var preview = new SkinnedFixturePreview(gd, W, H);
             var tube = Tube();
             SkinnedMeshHandle h = preview.Scene.LoadSkinnedMesh(tube);
-            FrameTube(preview);
+            FrameTube(preview.Preview);
 
             Matrix4x4[] rest = tube.RestPose;
             Matrix4x4[] bent = BentPose(tube, 0.35f);
 
             preview.Scene.UseGpuSkinning = false;
-            byte[] cpuBent = GpuReadback.ToRgba(gd, preview.Capture(s => s.DrawSkinned(h, bent, Matrix4x4.Identity, Tint)).Handle, W, H);
+            byte[] cpuBent = preview.Capture(s => s.DrawSkinned(h, bent, Matrix4x4.Identity, Tint));
 
             preview.Scene.UseGpuSkinning = true;
-            byte[] gpuBent = GpuReadback.ToRgba(gd, preview.Capture(s => s.DrawSkinned(h, bent, Matrix4x4.Identity, Tint)).Handle, W, H);
-            byte[] gpuRest = GpuReadback.ToRgba(gd, preview.Capture(s => s.DrawSkinned(h, rest, Matrix4x4.Identity, Tint)).Handle, W, H);
+            byte[] gpuBent = preview.Capture(s => s.DrawSkinned(h, bent, Matrix4x4.Identity, Tint));
+            byte[] gpuRest = preview.Capture(s => s.DrawSkinned(h, rest, Matrix4x4.Identity, Tint));
 
             Dump(cpuBent, "gpu-skinning-cpu-bent.png");
             Dump(gpuBent, "gpu-skinning-gpu-bent.png");
@@ -132,15 +132,15 @@ namespace KhaozEngine.Tests.Gpu
         {
             using GpuDeviceContext ctx = GpuDeviceContext.CreateHeadless();
             IGpuDevice gd = ctx.GpuDevice;
-            using var preview = new Render3DPreview(gd, W, H);
+            using var preview = new SkinnedFixturePreview(gd, W, H);
             var tube = Tube();
             SkinnedMeshHandle h = preview.Scene.LoadSkinnedMesh(tube);
-            FrameTube(preview);
+            FrameTube(preview.Preview);
 
             preview.Scene.UseGpuSkinning = false;
-            byte[] cpuRest = GpuReadback.ToRgba(gd, preview.Capture(s => s.DrawSkinned(h, tube.RestPose, Matrix4x4.Identity, Tint)).Handle, W, H);
+            byte[] cpuRest = preview.Capture(s => s.DrawSkinned(h, tube.RestPose, Matrix4x4.Identity, Tint));
             preview.Scene.UseGpuSkinning = true;
-            byte[] gpuRest = GpuReadback.ToRgba(gd, preview.Capture(s => s.DrawSkinned(h, tube.RestPose, Matrix4x4.Identity, Tint)).Handle, W, H);
+            byte[] gpuRest = preview.Capture(s => s.DrawSkinned(h, tube.RestPose, Matrix4x4.Identity, Tint));
 
             Dump(cpuRest, "gpu-skinning-cpu-rest-identity.png");
             Dump(gpuRest, "gpu-skinning-gpu-rest-identity.png");
@@ -158,17 +158,17 @@ namespace KhaozEngine.Tests.Gpu
         {
             using GpuDeviceContext ctx = GpuDeviceContext.CreateHeadless();
             IGpuDevice gd = ctx.GpuDevice;
-            using var preview = new Render3DPreview(gd, W, H);
+            using var preview = new SkinnedFixturePreview(gd, W, H);
             var tube = Tube();
             Scene3D.TextureHandle tex = preview.Scene.LoadTexture(Checker(), 4, 4);
             SkinnedMeshHandle h = preview.Scene.LoadSkinnedMesh(tube, tex);
-            FrameTube(preview);
+            FrameTube(preview.Preview);
             Matrix4x4[] bent = BentPose(tube, 0.35f);
 
             preview.Scene.UseGpuSkinning = false;
-            byte[] cpu = GpuReadback.ToRgba(gd, preview.Capture(s => s.DrawSkinned(h, bent, Matrix4x4.Identity, Color.White)).Handle, W, H);
+            byte[] cpu = preview.Capture(s => s.DrawSkinned(h, bent, Matrix4x4.Identity, Color.White));
             preview.Scene.UseGpuSkinning = true;
-            byte[] gpu = GpuReadback.ToRgba(gd, preview.Capture(s => s.DrawSkinned(h, bent, Matrix4x4.Identity, Color.White)).Handle, W, H);
+            byte[] gpu = preview.Capture(s => s.DrawSkinned(h, bent, Matrix4x4.Identity, Color.White));
 
             Dump(cpu, "gpu-skinning-cpu-textured.png");
             Dump(gpu, "gpu-skinning-gpu-textured.png");
@@ -187,14 +187,14 @@ namespace KhaozEngine.Tests.Gpu
         {
             using GpuDeviceContext ctx = GpuDeviceContext.CreateHeadless();
             IGpuDevice gd = ctx.GpuDevice;
-            using var preview = new Render3DPreview(gd, W, H);
+            using var preview = new SkinnedFixturePreview(gd, W, H);
             var tube = Tube();
             var (normalPx, roughPx) = NormalAndRoughnessMaps(64);
             Scene3D.TextureHandle nrm = preview.Scene.LoadTexture(normalPx, 64, 64);
             Scene3D.TextureHandle rgh = preview.Scene.LoadTexture(roughPx, 64, 64);
             SkinnedMeshHandle mapped = preview.Scene.LoadSkinnedMesh(tube, new Scene3D.SurfaceMaps(default, nrm, rgh));
             SkinnedMeshHandle plain = preview.Scene.LoadSkinnedMesh(tube);
-            FrameTube(preview);
+            FrameTube(preview.Preview);
             Matrix4x4[] bent = BentPose(tube, 0.35f);
             var tint = new Color(0.75f, 0.76f, 0.8f, 1f);
             Material shiny = Material.Shiny(0.9f, 48f);
@@ -202,7 +202,7 @@ namespace KhaozEngine.Tests.Gpu
             byte[] Render(SkinnedMeshHandle h, bool gpuSkinning)
             {
                 preview.Scene.UseGpuSkinning = gpuSkinning;
-                return GpuReadback.ToRgba(gd, preview.Capture(s => s.DrawSkinned(h, bent, Matrix4x4.Identity, tint, shiny)).Handle, W, H);
+                return preview.Capture(s => s.DrawSkinned(h, bent, Matrix4x4.Identity, tint, shiny));
             }
 
             byte[] cpu = Render(mapped, gpuSkinning: false);

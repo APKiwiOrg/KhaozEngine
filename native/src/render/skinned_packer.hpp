@@ -2,11 +2,14 @@
 
 #include "directional_cascade_math.hpp"
 #include "point_shadow_geometry.hpp"
+#include "rigid_image.hpp"
 #include "shadow_cast_kind.hpp"
+#include "skin_deform.hpp"
 #include "skinned_rows.hpp"
 
 #include <array>
 #include <cstddef>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -46,6 +49,7 @@ struct packed_skin {
     mesh_shadow_bounds sphere{}; // Absolute, grown for poses that leave the rest bounds.
     uint32_t first_bone{};
     uint32_t bone_count{};
+    uint32_t first_vertex{}; // In the deformed vertices.
     uint32_t first_light{};
     uint32_t light_count{};
     shadow_cast_kind kind{};
@@ -58,6 +62,12 @@ struct packed_skin {
     }
 };
 
+// A kept skin the CPU cannot deform, because the vertex needs a bone past the palette.
+struct unposable_skin {
+    uint64_t mesh_key;
+    uint32_t vertex;
+};
+
 class packed_skins {
   public:
     void pack(const frame_packet& packet, std::span<const point_shadow_source> requests, const skin_scene& scene);
@@ -66,9 +76,12 @@ class packed_skins {
         return std::span{lights}.subspan(skin.first_light, skin.light_count);
     }
 
-    std::vector<packed_skin> skins; // One per header slot.
-    std::vector<skin_header_slot> headers;
+    std::vector<packed_skin> skins;
     std::vector<khaoz_render_bone_matrix> bones;
+    std::vector<skin_header_slot> headers; // One for each skin the vertex shader deforms.
+    std::vector<rigid_image> instances;    // One for each skin the CPU deforms.
+    std::vector<deformed_vertex> vertices; // Of those skins, in their order.
+    std::optional<unposable_skin> unposable;
     std::vector<uint32_t> lights; // Packet indices of the point lights that see each caster.
     uint32_t live_count{};        // Rows whose mesh is live, kept or not.
     uint32_t caster_count{};      // Live rows that cast, kept or not.
@@ -79,6 +92,7 @@ class packed_skins {
   private:
     void collect_requests(const frame_packet& packet, std::span<const point_shadow_source> sources, bool atlas);
     void find_lights(packed_skin& skin);
+    void deform(const packed_skin& skin, const rest_pose& rest, bool fused);
 
     std::vector<point_shadow_request> requests_;
 };

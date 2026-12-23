@@ -69,8 +69,11 @@ enum khaoz_render_reason {
     KHAOZ_RENDER_REASON_SKIN_BONE_COUNT = 46,
     /* descriptor_value is the skinned row. expected is the palette's matrix count, actual the row's range end. */
     KHAOZ_RENDER_REASON_SKIN_BONE_RANGE = 47,
-    KHAOZ_RENDER_REASON_WATER_DISC_COUNT = 48,
-    KHAOZ_RENDER_REASON_WATER_ROW = 49
+    /* Record refuses a skin the CPU would deform when a weighted vertex needs a bone past MAX_SKIN_BONES. */
+    /* descriptor_value is that vertex of its mesh. expected is MAX_SKIN_BONES, actual the mesh's caller key. */
+    KHAOZ_RENDER_REASON_SKIN_BONE_INDEX = 48,
+    KHAOZ_RENDER_REASON_WATER_DISC_COUNT = 49,
+    KHAOZ_RENDER_REASON_WATER_ROW = 50
 };
 
 enum khaoz_render_feature {
@@ -1013,10 +1016,14 @@ enum khaoz_render_image_kind {
     KHAOZ_RENDER_IMAGE_TEMPORAL_RESOLVE = 33, /* As prepared. A record without readable history uploads another form. */
     KHAOZ_RENDER_IMAGE_TEMPORAL_DEPTH_STORE = 34,
     KHAOZ_RENDER_IMAGE_SHARPEN = 35,
-    KHAOZ_RENDER_IMAGE_SKINNED_HEADERS = 36, /* A 256-byte slot per skin the camera or a light sees. */
-    KHAOZ_RENDER_IMAGE_WATER_SLOTS = 37, /* A 1280-byte slot per queued plane. A culled plane's slot is zero. */
-    KHAOZ_RENDER_IMAGE_WATER_QUADS = 38,
-    KHAOZ_RENDER_IMAGE_WATER_GRIDS = 39
+    /* A 256-byte slot per skin the camera or a light sees, when the vertex shader deforms them. */
+    KHAOZ_RENDER_IMAGE_SKINNED_HEADERS = 36,
+    /* The 64-byte vertices of those skins in row order, and a 128-byte rigid instance per skin, when the CPU does. */
+    KHAOZ_RENDER_IMAGE_DEFORMED_VERTICES = 37,
+    KHAOZ_RENDER_IMAGE_DEFORMED_INSTANCES = 38,
+    KHAOZ_RENDER_IMAGE_WATER_SLOTS = 39, /* A 1280-byte slot per queued plane. A culled plane's slot is zero. */
+    KHAOZ_RENDER_IMAGE_WATER_QUADS = 40,
+    KHAOZ_RENDER_IMAGE_WATER_GRIDS = 41
 };
 
 enum khaoz_render_diagnostic_kind {
@@ -1103,7 +1110,10 @@ typedef struct khaoz_render_record_results {
     uint64_t rigid_triangle_count;
     uint64_t skinned_triangle_count;
     uint32_t drawn_skinned_instance_count; /* Skins submitted to indexed draws. */
-    uint32_t skinned_upload_bytes;         /* Bones of every kept skin and a 128-byte header of each drawn one. */
+    /* Bones of every kept skin and a 128-byte header of each drawn one. Zero when the CPU deforms. */
+    uint32_t skinned_upload_bytes;
+    /* Deformed vertices and an instance of every kept skin. Zero when the vertex shader deforms. */
+    uint64_t skinned_stream_upload_bytes;
 } khaoz_render_record_results;
 
 enum khaoz_render_program_options { KHAOZ_RENDER_PROGRAM_EAGER = 1u };

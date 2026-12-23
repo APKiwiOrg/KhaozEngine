@@ -388,7 +388,8 @@ khaoz_status KHAOZ_CALL khaoz_render_prepare(khaoz_renderer_token renderer, cons
                         static_cast<const khaoz::render::asset_store*>(context)->skinned_mesh_for_packet(key);
                     if (!mesh)
                         return std::nullopt;
-                    return khaoz::render::skinned_mesh_facts{mesh->bone_count, mesh->alpha_cutoff, mesh->bounds};
+                    return khaoz::render::skinned_mesh_facts{mesh->bone_count, mesh->alpha_cutoff, mesh->bounds,
+                                                             mesh->rest};
                 }};
             if (!khaoz::render::read_frame_packet(packet, packet_size, frame, failure, skins))
                 return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, failure, "The renderer frame packet is invalid");
@@ -528,6 +529,14 @@ khaoz_status KHAOZ_CALL khaoz_render_record(khaoz_renderer_token renderer, khaoz
                 details.reason = KHAOZ_RENDER_REASON_FEATURE_UNPORTED;
                 return refuse(refusal, KHAOZ_ERROR_UNSUPPORTED, details,
                               "The frame requires an unported renderer feature");
+            }
+            if (const auto& unposable = frame.images.skins.unposable) {
+                details.reason = KHAOZ_RENDER_REASON_SKIN_BONE_INDEX;
+                details.descriptor_value = unposable->vertex;
+                details.expected = KHAOZ_RENDER_MAX_SKIN_BONES;
+                details.actual = unposable->mesh_key;
+                return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, details,
+                              "A skin the CPU deforms needs a bone past its palette");
             }
             try {
                 *results =

@@ -40,7 +40,6 @@ UNPORTED_NATIVE_RENDERER_SCENES = (
     "Golden3D_HdrEmissiveBloom",
     "Golden3D_ParticlesFlipbook",
     "Golden3D_ParticlesModern",
-    "Golden3D_SkinnedNormalRoughness",
     "Golden3D_SplatShadow",
     "Golden3D_TexturedBillboard_DepthInterleaved",
 )
@@ -148,18 +147,32 @@ SKINNED_FRAME_CASES = {
 }
 SKIN_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererSkinTests."
 OPAQUE_SKIN_CASES = {
-    SKIN_CLASS + f'SkinsMatchManagedOnEveryOutput(row: "{row}")'
+    SKIN_CLASS + f'SkinsMatchManagedOnEveryOutput(row: "{row}", cpuSkinning: {cpu})'
     for row in ("hdr", "ldr", "msaa", "supersampled", "occluded", "lights", "cascade", "far_origin", "later_view", "combined")
+    for cpu in ("False", "True")
 } | {
-    SKIN_CLASS + f'AFrameNativeDoesNotDrawLeavesTheNextOneToMatchManaged(part: "{part}")'
-    for part in ("cascade", "point light", "cpu skinning", "temporal", "dropped")
+    SKIN_CLASS + f'SkinsMatchManagedOnEveryOutput(row: "{row}", cpuSkinning: False)'
+    for row in ("arm_per_frame", "arm_per_view")
+} | {
+    SKIN_CLASS + 'ADeformedSnapshotMatchesManagedAndGolden(fixture: "Golden3D_SkinnedNormalRoughness")',
+    SKIN_CLASS + 'AFrameNativeDoesNotDrawLeavesTheNextOneToMatchManaged(part: "bone index", cpuSkinning: True)',
+} | {
+    SKIN_CLASS + f'AFrameNativeDoesNotDrawLeavesTheNextOneToMatchManaged(part: "{part}", cpuSkinning: {cpu})'
+    for part in ("cascade", "point light", "temporal", "dropped")
+    for cpu in ("False", "True")
 } | {
     SKIN_CLASS + f'SkinnedFixturesHoldOnNative(fixture: "{fixture}")'
     for fixture in ("LastOfManySkinnedDraws_StillRenders", "SecondMesh_AfterAFirstMeshDraw_StillRenders",
                     "SkinnedWithReflectedBones_StillRasterizes", "SkinnedRendersUnderMatchViewport_LikeRigid",
                     "TwoInstancesOfSameMesh_EachReadsItsOwnBonePalette", "EachDrawReadsItsOwnBoneSlot_NotTheFirst",
                     "Limb_BuildsUpdatesDrawsAndUnloadsOnDispose", "MultiInstance_SameMesh_FlagOn",
-                    "opted out under a shadow map", "complementary garment")
+                    "CpuVsGpu_BentPose_Parity_AndBonesMatter", "RestPoseIdentity_GpuMatchesCpu",
+                    "TexturedSkinned_CpuVsGpu_Parity", "NormalRoughnessSkinned_CpuVsGpu_Parity",
+                    "SkinnedTube_Renders_AndBendingDeformsIt",
+                    "tube under a ground decal", "tube under a ground decal on the CPU",
+                    "opted out under a shadow map", "opted out under a shadow map on the CPU",
+                    "complementary garment", "complementary garment on the CPU",
+                    "posed garment", "posed garment on the CPU")
 }
 LATER_VIEW_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererLaterViewTests."
 P4_MOTION_CASES |= {
@@ -899,12 +912,15 @@ REQUIRED = {
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
             f'RefusedOcclusionDrawsTheOrdinaryFrameUntilAResize(fault: 112, creation: {creation}, refused: "still view")'
-            for creation in (4, 5)
+            for creation in (4, 5, 6)
         ),
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedSkinnedFrameLeavesTheRecordedOneAndDrawsOnARetry"
-            f'(frame: "{frame}", buffers: 2, sets: 2, pipelines: {pipelines})'
-            for frame, pipelines in (("first", 2), ("occluded", 0), ("grown", 0))
+            f'(frame: "{frame}", cpuSkinning: {cpu}, buffers: {buffers}, sets: {sets}, pipelines: {pipelines})'
+            for frame, cpu, buffers, sets, pipelines in (
+                ("first", "False", 2, 2, 2), ("occluded", "False", 2, 2, 0), ("grown", "False", 2, 2, 0),
+                ("grown lights", "False", 1, 3, 0),
+                ("first", "True", 2, 0, 1), ("occluded", "True", 2, 0, 0), ("grown", "True", 1, 0, 0))
         ),
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."

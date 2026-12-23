@@ -10,6 +10,7 @@ add_library(khaoz_render_objects OBJECT
     assets_abi.cpp
     cascade_depth_routes.cpp
     compute_pipeline.cpp
+    deformed_skin_pass.cpp
     directional_cascade_images.cpp
     directional_cascade_math.cpp
     directional_shadow_casters.cpp
@@ -70,12 +71,15 @@ add_library(khaoz_render_objects OBJECT
     rigid_binding_table.cpp
     rigid_packer.cpp
     rigid_resources.cpp
+    skin_deform.cpp
+    skin_pass.cpp
     skinned_assets.cpp
     skinned_geometry_pass.cpp
     skinned_material_sets.cpp
     skinned_packer.cpp
     skinned_rows.cpp
-    skinned_upload.cpp)
+    skinned_upload.cpp
+    staged_buffer.cpp)
 if(MSVC)
     set(render_packer_fp /fp:precise)
 else()
@@ -84,7 +88,7 @@ endif()
 set_source_files_properties(temporal_state.cpp temporal_resolve_images.cpp ambient_occlusion_images.cpp frame_packers.cpp ground_decal_images.cpp water_images.cpp screen_effect_images.cpp rigid_packer.cpp environment_images.cpp directional_cascade_images.cpp directional_cascade_math.cpp
     directional_shadow_casters.cpp point_cluster_grid.cpp point_cluster_ranges.cpp point_light_clusters.cpp
     point_light_images.cpp point_caster_index.cpp point_shadow_geometry.cpp point_shadow_casters.cpp point_shadow_pass.cpp
-    skinned_packer.cpp
+    skin_deform.cpp skinned_packer.cpp
     PROPERTIES COMPILE_OPTIONS "${render_packer_fp}")
 set_target_properties(khaoz_render_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(khaoz_render_objects PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
@@ -114,6 +118,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_render_renderer.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_rigid_binding_table.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_screen_effects.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_skin_deform.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_skinned_assets.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_skinned_packer.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_temporal.cpp"
@@ -132,7 +137,8 @@ if(BUILD_TESTING)
     khaoz_add_doctest(render.Cpu.OutputLayout 2 --test-suite=RenderOutputLayout)
     khaoz_add_doctest(render.Cpu.RigidBindingTable 3 --test-suite=RenderRigidBindingTable)
     khaoz_add_doctest(render.Cpu.Packers 18 --test-suite=RenderPackers)
-    khaoz_add_doctest(render.Cpu.SkinnedPacker 5 --test-suite=RenderSkinnedPacker)
+    khaoz_add_doctest(render.Cpu.SkinnedPacker 6 --test-suite=RenderSkinnedPacker)
+    khaoz_add_doctest(render.Cpu.SkinDeform 2 --test-suite=RenderSkinDeform)
     khaoz_add_doctest(render.Cpu.GroundDecals 3 --test-suite=RenderGroundDecals)
     khaoz_add_doctest(render.Cpu.AmbientOcclusion 4 --test-suite=RenderAmbientOcclusion)
     khaoz_add_doctest(render.Cpu.Water 3 --test-suite=RenderWater)

@@ -2,6 +2,7 @@
 
 #include "khaoz/khaoz_render.h"
 #include "mesh_bounds.hpp"
+#include "skin_deform.hpp"
 
 #include <cstddef>
 #include <optional>
@@ -13,6 +14,7 @@ struct skinned_mesh_facts {
     uint32_t bone_count;
     float alpha_cutoff;
     mesh_shadow_bounds bounds;
+    const rest_pose* rest{};
 };
 
 // Resolves a packet key to its mesh, or to nothing when the key is stale.

@@ -333,6 +333,7 @@ KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_render_abi_layout(uint32_t member) {
         OFFSET(record_results, skinned_triangle_count),
         OFFSET(record_results, drawn_skinned_instance_count),
         OFFSET(record_results, skinned_upload_bytes),
+        OFFSET(record_results, skinned_stream_upload_bytes),
         SIZE(program_key),
         OFFSET(program_key, id),
         OFFSET(program_key, variant),

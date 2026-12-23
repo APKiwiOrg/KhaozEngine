@@ -510,7 +510,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads")
         scissor_handoff = ("KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests."
                            "ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)")
-        for suite, expected_count in (("metal-native-renderer", 369), ("vulkan-native-renderer", 370)):
+        for suite, expected_count in (("metal-native-renderer", 396), ("vulkan-native-renderer", 397)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertIn(scissor_handoff, cases)
@@ -616,12 +616,15 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             *(
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
                 f'RefusedOcclusionDrawsTheOrdinaryFrameUntilAResize(fault: 112, creation: {creation}, refused: "still view")'
-                for creation in (4, 5)
+                for creation in (4, 5, 6)
             ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedSkinnedFrameLeavesTheRecordedOneAndDrawsOnARetry"
-                f'(frame: "{frame}", buffers: 2, sets: 2, pipelines: {pipelines})'
-                for frame, pipelines in (("first", 2), ("occluded", 0), ("grown", 0))
+                f'(frame: "{frame}", cpuSkinning: {cpu}, buffers: {buffers}, sets: {sets}, pipelines: {pipelines})'
+                for frame, cpu, buffers, sets, pipelines in (
+                    ("first", "False", 2, 2, 2), ("occluded", "False", 2, 2, 0), ("grown", "False", 2, 2, 0),
+                    ("grown lights", "False", 1, 3, 0),
+                    ("first", "True", 2, 0, 1), ("occluded", "True", 2, 0, 0), ("grown", "True", 1, 0, 0))
             ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."

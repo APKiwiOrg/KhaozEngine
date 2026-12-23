@@ -156,6 +156,12 @@ bool packed_frame_images::image(uint32_t kind, std::span<const std::byte>& bytes
     case KHAOZ_RENDER_IMAGE_SKINNED_HEADERS:
         bytes = std::as_bytes(std::span{skins.headers});
         return true;
+    case KHAOZ_RENDER_IMAGE_DEFORMED_VERTICES:
+        bytes = std::as_bytes(std::span{skins.vertices});
+        return true;
+    case KHAOZ_RENDER_IMAGE_DEFORMED_INSTANCES:
+        bytes = std::as_bytes(std::span{skins.instances});
+        return true;
     case KHAOZ_RENDER_IMAGE_POINT_LIGHTS:
         bytes = std::as_bytes(std::span{point_lights.records});
         return true;

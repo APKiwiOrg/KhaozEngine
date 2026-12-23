@@ -1042,28 +1042,46 @@ Prepare also decides which skins later passes draw. A skin stays when the camera
 a cascade or an eligible point light sees its rest sphere, grown by half for poses that leave the rest bounds.
 The near plane of a cascade hides nothing, because casters in front of it are clamped onto it. A static point
 light is eligible while its atlas exists, and dynamic ones, nearest first, while the frame's budget lasts. The
-kept skins take consecutive 256-byte header slots (image kind 36) and a compact copy of their bones. The
 prepare results count the live skins the camera sees and those it culls. Shadow-only skins are in neither count.
+What follows for a skin depends on the arm the skinning settings choose. Each view brings its own settings, so
+the arm can change between two frames and between two views of one frame.
 
-Record uploads the headers and one 8192-byte palette slot for each kept skin before the first draw, into two
-uniform buffers that hold at least eight slots and at least double when they grow. A slot past a skin's own
-bones keeps what an earlier frame left there, or zero in a slot never used, and the shader never reads it. A
-refused growth refuses the record and keeps the recorded buffers. After the blob shadows, the skins the camera
-sees draw one by one in submission order with `model.skinned` or `model.skinned-dissolve`, in the variant of the
-output. Both programs share a frame set built from the shared `model.rigid` rows with the header at a dynamic
-offset, a palette set at a dynamic offset and set 1 of the material. The record results count the drawn skins,
-their triangles and the skin bytes of the frame, 64 for each bone of a kept skin and 128 for each drawn one.
+When the vertex shader deforms, the kept skins take consecutive 256-byte header slots (image kind 36) and a
+compact copy of their bones. Record uploads the headers and one 8192-byte palette slot for each kept skin before
+the first draw, into two uniform buffers that hold at least eight slots. A slot past a skin's own bones keeps
+what an earlier frame left there, or zero in a slot never used. No load checks the bone indices of a mesh, so
+callers keep them below its bone count. After the blob shadows, the skins the camera sees draw one by one in
+submission order with `model.skinned` or `model.skinned-dissolve`, in the variant of the output. Both programs
+share a frame set built from the shared `model.rigid` rows with the header at a dynamic offset, a palette set at
+a dynamic offset and set 1 of the material. A changed row replaces that set and drops those of other outputs, so
+none keeps a replaced buffer alive.
 
-Native does not yet draw a skin into a shadow map, deform one before upload or write its motion. A frame with a
-live skin therefore refuses as Skinning (34) before anything is recorded when one of them applies:
+When the CPU deforms, prepare writes the 64-byte vertices of every kept skin into one stream (image kind 37) and
+a 128-byte rigid instance for each (kind 38), both in submission order. The arithmetic is that of the managed
+`SkinningMath.SkinVertex`, with the fused or plain multiply and add the settings name, so the bytes are those the
+managed renderer uploads. It runs on the calling thread and a warm frame allocates nothing. The last two prepared
+frames keep their streams. Record uploads both into vertex buffers for at least 4096 vertices and 64 instances.
+The skins draw at the same place and in the same order with `model.rigid` or `model.rigid-dissolve` and the rigid
+set of their material, each from its own base vertex and first instance. A bone index from the mesh's bone count
+to 127 poses like an identity bone. A weighted vertex whose index is outside 0 to 127 cannot pose, so record
+refuses a frame that keeps such a skin with `SKIN_BONE_INDEX` before anything is recorded, and names the vertex
+and the mesh. An index is truncated first, and NaN counts as zero.
+
+The buffers of both arms at least double when they grow. A refused growth refuses the record and keeps the
+recorded buffers. The record results count the drawn skins, their triangles and the skin bytes of the frame. Those
+are 64 for each bone of a kept skin and 128 for each drawn one when the vertex shader deforms, and the whole
+stream and its instances when the CPU does. The skin counts, the upload bytes and the refusals are those of the
+prepared frame. A skin whose mesh is unloaded between prepare and record draws nothing and still counts.
+
+Native does not yet draw a skin into a shadow map or write its motion. A frame with a live skin therefore refuses
+as Skinning (34) before anything is recorded, in both arms, when one of them applies:
 
 - a live skin casts and the frame has directional shadow maps or a point shadow request, wherever that skin
   stands. Outside every map it would still make the managed renderer redraw them
-- the settings ask for deformation before upload
 - the frame writes motion, which temporal frames and the MotionVectors view do
 
-Without a shadow map the cast flag changes nothing, so such a frame draws. A stale skin never refuses a frame,
-but an explicit Skinning requirement needs a live one.
+Without a shadow map the cast flag changes nothing, so such a frame draws. A skin that is stale at prepare never
+refuses a frame, but an explicit Skinning requirement needs a live one.
 
 Environment settings (kind 6) carry the sky anchors, colors and up to eight directional discs.
 For `BACKGROUND_SKY`, set `ENVIRONMENT_SKY`. For `BACKGROUND_ATMOSPHERE`, set both
@@ -1326,12 +1344,12 @@ attachment stays. Both images are pass images of the current targets and stay ou
 so switching ambient occlusion on or off keeps scene color and the source of a crossfade.
 
 Record creates the images, uniform, framebuffers, sets and pipelines before any pass prepares. Without motion
-these include both skinned pipelines, queued skins or not, so a skin that walks in cannot end the occlusion. If
-the GPU refuses one, the frame records the ordinary opaque output. Its reset reason, motion upload, resolve
-uniform and recorded settings are the ones a frame without ambient occlusion has, because history compares
-what was drawn. `KHAOZ_RENDER_DIAGNOSTIC_AMBIENT_OCCLUSION_FAILURE` returns that refusal. Native tries
-again whenever a packet asks, so the caller decides how long to hold a refused request. A driver that runs
-out of memory is such a refusal, host memory included. Only device loss and a failed allocation of the
+these include the pipelines of both skinning arms, queued skins or not, so a skin that walks in cannot end the
+occlusion. If the GPU refuses one, the frame records the ordinary opaque output. Its reset reason, motion
+upload, resolve uniform and recorded settings are the ones a frame without ambient occlusion has, because
+history compares what was drawn. `KHAOZ_RENDER_DIAGNOSTIC_AMBIENT_OCCLUSION_FAILURE` returns that refusal.
+Native tries again whenever a packet asks, so the caller decides how long to hold a refused request. A driver
+that runs out of memory is such a refusal, host memory included. Only device loss and a failed allocation of the
 library itself refuse the record.
 
 Transition settings (kind 8) carry active state, style, cover, reset generation and RGBA.
@@ -1546,7 +1564,9 @@ stream, the 12-byte outline-normal stream, the original GPU index width and thei
 Skinned meshes hold the 96-byte rest vertex stream, the original GPU index width, a bone count, a
 rest-pose sphere and their material token. A view names a loaded skinned mesh as its source. It draws
 that mesh's vertices, or displaced ones of its own, with its own indices, sphere and material. The host
-grows a sphere in place when an attachment reaches past it.
+grows a sphere in place when an attachment reaches past it. A vertex stream also stays in host memory at 96 bytes
+a vertex until its mesh is released, because a scene can deform on the CPU in any frame. A view that draws its
+source's vertices shares that copy.
 
 The default `model.rigid` registration supplies the set 0 layout through its reflected bindings.
 An incompatible binding kind refuses material creation with `KHAOZ_ASSETS_REASON_PROGRAM_LAYOUT`.

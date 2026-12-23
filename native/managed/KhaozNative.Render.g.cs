@@ -52,8 +52,9 @@ internal enum khaoz_render_reason
     KHAOZ_RENDER_REASON_ENVIRONMENT_FOG_TAP_COUNT = 45,
     KHAOZ_RENDER_REASON_SKIN_BONE_COUNT = 46,
     KHAOZ_RENDER_REASON_SKIN_BONE_RANGE = 47,
-    KHAOZ_RENDER_REASON_WATER_DISC_COUNT = 48,
-    KHAOZ_RENDER_REASON_WATER_ROW = 49,
+    KHAOZ_RENDER_REASON_SKIN_BONE_INDEX = 48,
+    KHAOZ_RENDER_REASON_WATER_DISC_COUNT = 49,
+    KHAOZ_RENDER_REASON_WATER_ROW = 50,
 }
 
 internal enum khaoz_render_feature
@@ -2354,9 +2355,11 @@ internal enum khaoz_render_image_kind
     KHAOZ_RENDER_IMAGE_TEMPORAL_DEPTH_STORE = 34,
     KHAOZ_RENDER_IMAGE_SHARPEN = 35,
     KHAOZ_RENDER_IMAGE_SKINNED_HEADERS = 36,
-    KHAOZ_RENDER_IMAGE_WATER_SLOTS = 37,
-    KHAOZ_RENDER_IMAGE_WATER_QUADS = 38,
-    KHAOZ_RENDER_IMAGE_WATER_GRIDS = 39,
+    KHAOZ_RENDER_IMAGE_DEFORMED_VERTICES = 37,
+    KHAOZ_RENDER_IMAGE_DEFORMED_INSTANCES = 38,
+    KHAOZ_RENDER_IMAGE_WATER_SLOTS = 39,
+    KHAOZ_RENDER_IMAGE_WATER_QUADS = 40,
+    KHAOZ_RENDER_IMAGE_WATER_GRIDS = 41,
 }
 
 internal enum khaoz_render_diagnostic_kind
@@ -2501,6 +2504,9 @@ internal partial struct khaoz_render_record_results
 
     [NativeTypeName("uint32_t")]
     public uint skinned_upload_bytes;
+
+    [NativeTypeName("uint64_t")]
+    public ulong skinned_stream_upload_bytes;
 }
 
 internal enum khaoz_render_program_options

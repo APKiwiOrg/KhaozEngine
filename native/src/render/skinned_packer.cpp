@@ -66,6 +66,18 @@ skin_header pack_header(const khaoz_render_skinned_instance& row, float alpha_cu
     return header;
 }
 
+// The rigid programs read the lanes of the header with the complement last.
+rigid_image as_instance(const skin_header& header) noexcept {
+    return {header.model,
+            header.tint,
+            header.emissive,
+            header.spec_params,
+            header.dynamic,
+            header.dissolve,
+            header.dissolve_edge_width,
+            header.dissolve_complement};
+}
+
 } // namespace
 
 void packed_skins::collect_requests(const frame_packet& packet, std::span<const point_shadow_source> sources,
@@ -94,11 +106,25 @@ void packed_skins::find_lights(packed_skin& skin) {
     skin.light_count = static_cast<uint32_t>(lights.size()) - skin.first_light;
 }
 
+void packed_skins::deform(const packed_skin& skin, const rest_pose& rest, bool fused) {
+    if (const auto vertex = rest.first_unposable(); vertex && !unposable)
+        unposable = unposable_skin{skin.mesh_key, *vertex};
+    if (unposable)
+        return;
+    const auto count = rest.vertices().size();
+    if (vertices.size() < skin.first_vertex + count)
+        vertices.resize(skin.first_vertex + count);
+    deform_skin(rest, std::span{bones}.subspan(skin.first_bone, skin.bone_count), fused,
+                std::span{vertices}.subspan(skin.first_vertex, count));
+}
+
 void packed_skins::pack(const frame_packet& packet, std::span<const point_shadow_source> requests,
                         const skin_scene& scene) {
     skins.clear();
-    headers.clear();
     bones.clear();
+    headers.clear();
+    instances.clear();
+    unposable.reset();
     lights.clear();
     live_count = 0;
     caster_count = 0;
@@ -106,8 +132,10 @@ void packed_skins::pack(const frame_packet& packet, std::span<const point_shadow
     culled_count = 0;
     deforms_on_cpu = packet.skinning.cpu_skinning != 0;
     const auto count = skinned_row_count(packet.skins);
-    if (count == 0)
+    if (count == 0) {
+        vertices.clear();
         return;
+    }
 
     collect_requests(packet, requests, scene.point_atlas);
     std::array<cascade_planes, KHAOZ_RENDER_MAX_CASCADES> planes{};
@@ -115,6 +143,8 @@ void packed_skins::pack(const frame_packet& packet, std::span<const point_shadow
     for (std::size_t cascade = 0; cascade < cascades.size(); ++cascade)
         cascades[cascade] = cascade_planes{scene.cascades.matrices[cascade]};
     const auto origin = xyz(packet.view.render_origin);
+    const bool fused = packet.skinning.fused_transforms != 0;
+    uint32_t vertex_count = 0;
 
     for (std::size_t index = 0; index < count; ++index) {
         const auto row = skinned_row(packet.skins, index);
@@ -128,7 +158,7 @@ void packed_skins::pack(const frame_packet& packet, std::span<const point_shadow
         skin.main_pass = !shadow_only && (row.flags & KHAOZ_RENDER_RIGID_MAIN_PASS_CULLED) == 0;
         drawn_count += static_cast<uint32_t>(skin.main_pass);
         culled_count += static_cast<uint32_t>(!shadow_only && !skin.main_pass);
-        skin.sphere = world_sphere(mesh->bounds, row.transform, packet.skinning.fused_transforms != 0);
+        skin.sphere = world_sphere(mesh->bounds, row.transform, fused);
         skin.sphere.radius *= pose_margin;
         if (skin.kind != shadow_cast_kind::none) {
             const auto center = skin.sphere.center - origin;
@@ -146,9 +176,19 @@ void packed_skins::pack(const frame_packet& packet, std::span<const point_shadow
         const auto source = packet.bone_palette.subspan(row.first_bone * sizeof(khaoz_render_bone_matrix),
                                                         row.bone_count * sizeof(khaoz_render_bone_matrix));
         std::ranges::copy(source, std::as_writable_bytes(std::span{bones}.subspan(skin.first_bone)).begin());
-        headers.push_back({pack_header(row, mesh->alpha_cutoff, origin)});
+        const auto header = pack_header(row, mesh->alpha_cutoff, origin);
+        if (deforms_on_cpu) {
+            instances.push_back(as_instance(header));
+            skin.first_vertex = vertex_count;
+            vertex_count += static_cast<uint32_t>(mesh->rest->vertices().size());
+            deform(skin, *mesh->rest, fused);
+        } else {
+            headers.push_back({header});
+        }
         skins.push_back(skin);
     }
+    // Shrinks only here, so a warm stream is written once and never cleared.
+    vertices.resize(unposable ? 0 : vertex_count);
 }
 
 } // namespace khaoz::render

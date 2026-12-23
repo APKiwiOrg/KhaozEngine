@@ -22,16 +22,28 @@ constexpr uint32_t casts = KHAOZ_RENDER_RIGID_CASTS_SHADOWS;
 constexpr uint32_t off_camera = casts | KHAOZ_RENDER_RIGID_MAIN_PASS_CULLED;
 constexpr frame_vec3 origin{64.0F, 0.0F, -32.0F};
 
+rest_pose two_vertices(float index) {
+    std::array<std::array<float, 24>, 2> vertices{};
+    for (std::size_t vertex = 0; vertex < vertices.size(); ++vertex) {
+        vertices[vertex][0] = static_cast<float>(vertex + 1);
+        vertices[vertex][16] = 1.0F;
+    }
+    vertices[1][12] = index;
+    return rest_pose{std::as_bytes(std::span{vertices})};
+}
+
 struct skin_stage {
+    rest_pose rest = two_vertices(0.0F);
     std::vector<khaoz_render_skinned_instance> rows;
     std::vector<khaoz_render_bone_matrix> bones;
     std::vector<point_shadow_source> lights;
     frame_packet packet;
-    skin_scene scene{{nullptr,
-                      [](const void*, uint64_t key) noexcept -> std::optional<skinned_mesh_facts> {
+    skin_scene scene{{&rest,
+                      [](const void* context, uint64_t key) noexcept -> std::optional<skinned_mesh_facts> {
                           if (key != live_mesh)
                               return std::nullopt;
-                          return skinned_mesh_facts{mesh_bones, 0.25F, {{0.5F, 1.0F, -0.25F}, 1.25F}};
+                          return skinned_mesh_facts{
+                              mesh_bones, 0.25F, {{0.5F, 1.0F, -0.25F}, 1.25F}, static_cast<const rest_pose*>(context)};
                       }},
                      {},
                      true};
@@ -168,7 +180,7 @@ TEST_SUITE("RenderSkinnedPacker") {
         CHECK(stage.packed.skins.empty());
     }
 
-    TEST_CASE("KeptSkinsTakeCompactHeadersAndBonesAndTheCountsLeaveShadowOnlyOnesOut") {
+    TEST_CASE("KeptSkinsTakeCompactSlotsOfTheirArmAndTheCountsLeaveShadowOnlyOnesOut") {
         skin_stage stage;
         stage.scene.cascades = {.matrices = {cascade_from_above(0.0F)}, .count = 1};
         const auto add_colored = [&](uint32_t flags) -> khaoz_render_skinned_instance& {
@@ -219,10 +231,57 @@ TEST_SUITE("RenderSkinnedPacker") {
             CHECK(skin.bone_count == mesh_bones);
             CHECK(packed.bones[skin.first_bone].matrix[0] == static_cast<float>((2 * kept + 1) * mesh_bones));
         }
+        CHECK(packed.instances.empty());
+        CHECK(packed.vertices.empty());
+
+        stage.packet.skinning.cpu_skinning = 1;
+        stage.pack();
+        CHECK(packed.headers.empty());
+        REQUIRE(packed.instances.size() == 3);
+        std::ranges::copy(std::array{1.0F, 0.375F, 0.125F, 1.0F}, expected.begin() + 28);
+        CHECK(std::ranges::equal(std::bit_cast<std::array<float, 32>>(packed.instances[1]),
+                                 std::span{expected}.first<32>()));
+        const auto count = stage.rest.vertices().size();
+        REQUIRE(packed.vertices.size() == 3 * count);
+        for (uint32_t kept = 0; kept < 3; ++kept) {
+            CAPTURE(kept);
+            const auto& skin = packed.skins[kept];
+            REQUIRE(skin.first_vertex == kept * count);
+            std::array<deformed_vertex, 2> posed{};
+            deform_skin(stage.rest, std::span{packed.bones}.subspan(skin.first_bone, mesh_bones), true, posed);
+            CHECK(std::ranges::equal(std::as_bytes(std::span{packed.vertices}.subspan(skin.first_vertex, count)),
+                                     std::as_bytes(std::span{posed})));
+        }
+
+        stage.packet.skins = {};
+        stage.packed.pack(stage.packet, {}, stage.scene);
+        CHECK(packed.instances.empty());
+        CHECK(packed.vertices.empty());
     }
 
-    TEST_CASE("OnlyALiveSkinThatWouldCastDeformOnTheCpuOrMoveIsRefused") {
-        enum class part : uint8_t { none, cascades, point_light, cpu, motion, maps, declared };
+    TEST_CASE("OnlyAKeptSkinOfTheCpuArmIsHeldToItsPalette") {
+        skin_stage stage;
+        stage.rest = two_vertices(static_cast<float>(KHAOZ_RENDER_MAX_SKIN_BONES));
+        stage.add({}, KHAOZ_RENDER_RIGID_MAIN_PASS_CULLED);
+        stage.packet.skinning.cpu_skinning = 1;
+        stage.pack();
+        CHECK_FALSE(stage.packed.unposable);
+
+        stage.add({}, 0);
+        stage.pack();
+        const auto refused = stage.packed.unposable.value_or(unposable_skin{});
+        CHECK(refused.mesh_key == live_mesh);
+        CHECK(refused.vertex == 1);
+        CHECK(stage.packed.vertices.empty());
+
+        stage.packet.skinning.cpu_skinning = 0;
+        stage.pack();
+        CHECK_FALSE(stage.packed.unposable);
+        CHECK(stage.packed.headers.size() == 1);
+    }
+
+    TEST_CASE("OnlyALiveSkinThatWouldCastOrMoveIsRefusedInEitherArm") {
+        enum class part : uint8_t { none, cascades, point_light, motion, maps, declared };
         struct refusal_case {
             part extra;
             uint32_t flags;
@@ -241,8 +300,6 @@ TEST_SUITE("RenderSkinnedPacker") {
             refusal_case{part::cascades, casts, false, live_mesh + 1},
             refusal_case{part::point_light, casts, true},
             refusal_case{part::point_light, 0, false},
-            refusal_case{part::cpu, 0, true},
-            refusal_case{part::cpu, 0, false, live_mesh + 1},
             refusal_case{part::motion, 0, true},
             refusal_case{part::motion, 0, false, live_mesh + 1},
             refusal_case{part::declared, 0, true, live_mesh + 1},
@@ -273,9 +330,6 @@ TEST_SUITE("RenderSkinnedPacker") {
                 packet.point_shadow.projection_scale = 1.0F;
                 packet.point_lights = std::as_bytes(std::span{&light, 1});
                 break;
-            case part::cpu:
-                packet.skinning.cpu_skinning = 1;
-                break;
             case part::motion:
                 packet.quality.flags = KHAOZ_RENDER_QUALITY_MOTION;
                 packet.temporal.display_over_internal = 1.0F;
@@ -289,10 +343,14 @@ TEST_SUITE("RenderSkinnedPacker") {
             case part::none:
                 break;
             }
-            prepared_frame prepared;
-            packet.pack(prepared, KHAOZ_GPU_BACKEND_VULKAN, {}, {}, nullptr, stage.scene);
             const uint32_t expected = row.refused ? uint32_t{KHAOZ_RENDER_FEATURE_SKINNING} : 0U;
-            CHECK(prepared.first_unported_feature() == expected);
+            for (const uint32_t arm : {0U, 1U}) {
+                CAPTURE(arm);
+                packet.skinning.cpu_skinning = arm;
+                prepared_frame prepared;
+                packet.pack(prepared, KHAOZ_GPU_BACKEND_VULKAN, {}, {}, nullptr, stage.scene);
+                CHECK(prepared.first_unported_feature() == expected);
+            }
         }
     }
 }

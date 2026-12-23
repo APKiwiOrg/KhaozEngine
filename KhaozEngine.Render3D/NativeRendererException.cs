@@ -52,6 +52,7 @@ public enum NativeRendererRefusal
     RecordedDiagnosticsCapacity,
     FrameNotRecorded,
     LaterWaterView,
+    SkinBoneIndex,
 }
 
 /// <summary>The host framebuffer field that differs from the native renderer's declaration.</summary>

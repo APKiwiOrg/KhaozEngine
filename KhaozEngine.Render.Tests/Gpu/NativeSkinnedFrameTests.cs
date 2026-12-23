@@ -15,7 +15,7 @@ namespace KhaozEngine.Tests.Gpu;
 [Trait("GpuCandidate", "Required")]
 public sealed class NativeSkinnedFrameTests
 {
-    const int Extent = 64, HeaderSlotBytes = 256;
+    const int Extent = 64;
     static readonly Vector3 FarOrigin = new(65536f, 0f, -32768f);
 
     // Two frames without skins, then one with them, then the first scene again.
@@ -41,14 +41,14 @@ public sealed class NativeSkinnedFrameTests
         var native = Run(RendererKind.Native, scenario);
         Assert.Equal(managed.Digest, native.Digest);
         Assert.Equal(managed.Counts, native.Counts);
-        Assert.Equal(kept * HeaderSlotBytes, native.Headers.Length);
-        // Managed fills only the slots its camera pass draws from, and none when it deforms on the CPU.
-        if (managed.Counts.Drawn != 0 && scenario != "cpu skinning")
-            Assert.Contains(managed.Uploads, upload => upload.Data.AsSpan().StartsWith(native.Headers));
+        Assert.Equal(kept * (scenario == "cpu skinning" ? 128 : 256), native.Slots.Length);
+        // Managed fills only the headers its camera pass draws from.
+        if (managed.Counts.Drawn != 0)
+            Assert.Contains(managed.Uploads, upload => upload.Data.AsSpan().StartsWith(native.Slots));
         Assert.Equal(managed.NextFrame, native.NextFrame);
     }
 
-    sealed record SkinnedFrame(ulong Digest, (int Drawn, int Culled) Counts, byte[] Headers,
+    sealed record SkinnedFrame(ulong Digest, (int Drawn, int Culled) Counts, byte[] Slots,
         RecordingGpuCommandList.Upload[] Uploads, byte[] NextFrame);
 
     static SkinnedFrame Run(RendererKind renderer, string scenario)
@@ -74,12 +74,12 @@ public sealed class NativeSkinnedFrameTests
         }
         ulong digest = Assert.IsType<ulong>(renderer == RendererKind.Native ? scene.LastNativePacketDigest : scene.LastManagedPacketDigest);
         var counts = scene.PreparedNativeSkins ?? (scene.DrawnSkinnedInstances, scene.CulledSkinnedInstances);
-        byte[] headers = renderer == RendererKind.Native ? Headers() : [];
+        byte[] slots = renderer == RendererKind.Native ? Slots() : [];
         RecordingGpuCommandList.Upload[] uploads = [.. commands.Uploads];
         Draw(skins: false);
         byte[] pixels = GpuReadback.ToRgba(device, texture, Extent, Extent);
         NativeRendererAtmosphereTests.CheckValidation(device);
-        return new(digest, counts, headers, uploads, pixels);
+        return new(digest, counts, slots, uploads, pixels);
 
         void Draw(bool skins)
         {
@@ -107,9 +107,10 @@ public sealed class NativeSkinnedFrameTests
             device.Submit(commands.Inner);
         }
 
-        byte[] Headers()
+        byte[] Slots()
         {
-            const khaoz_render_image_kind kind = khaoz_render_image_kind.KHAOZ_RENDER_IMAGE_SKINNED_HEADERS;
+            var kind = scene.UseGpuSkinning ? khaoz_render_image_kind.KHAOZ_RENDER_IMAGE_SKINNED_HEADERS
+                : khaoz_render_image_kind.KHAOZ_RENDER_IMAGE_DEFORMED_INSTANCES;
             var bytes = new byte[scene.CopyNativePackedImage(kind, [])];
             Assert.Equal(bytes.Length, scene.CopyNativePackedImage(kind, bytes));
             return bytes;

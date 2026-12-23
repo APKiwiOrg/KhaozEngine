@@ -6,6 +6,7 @@
 #include "khaoz/khaoz_render.h"
 #include "point_light_images.hpp"
 #include "post_filter_images.hpp"
+#include "rigid_image.hpp"
 #include "rigid_material_image.hpp"
 #include "screen_effect_images.hpp"
 #include "shadow_cast_kind.hpp"
@@ -35,19 +36,6 @@ struct rigid_run {
     uint32_t count{};
     uint32_t cut_count{};
 };
-
-struct rigid_image {
-    std::array<float, 16> model{};
-    std::array<float, 4> tint{};
-    std::array<float, 4> emissive{};
-    std::array<float, 4> spec_params{};
-    float dynamic{};
-    float dissolve{};
-    float dissolve_edge_width{};
-    float dissolve_complement{};
-};
-
-static_assert(sizeof(rigid_image) == 128);
 
 struct rigid_shadow_source {
     std::array<float, 16> transform;

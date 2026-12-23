@@ -25,6 +25,16 @@ struct rest_vertex {
 
 static_assert(sizeof(rest_vertex) == 96);
 
+struct deformed_vertex {
+    frame_vec3 position;
+    frame_vec3 normal;
+    frame_vec4 color;
+    std::array<float, 2> uv;
+    frame_vec4 tangent;
+};
+
+static_assert(sizeof(deformed_vertex) == 64);
+
 // The CPU copy of a skinned mesh's vertices.
 class rest_pose {
   public:
@@ -39,5 +49,9 @@ class rest_pose {
     std::vector<rest_vertex> vertices_;
     std::optional<uint32_t> first_unposable_;
 };
+
+// Writes one vertex for each vertex at rest. A slot past the given bones is an identity bone.
+void deform_skin(const rest_pose& rest, std::span<const khaoz_render_bone_matrix> bones, bool fused,
+                 std::span<deformed_vertex> deformed) noexcept;
 
 } // namespace khaoz::render

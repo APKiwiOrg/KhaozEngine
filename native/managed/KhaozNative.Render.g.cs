@@ -52,6 +52,7 @@ internal enum khaoz_render_reason
     KHAOZ_RENDER_REASON_ENVIRONMENT_FOG_TAP_COUNT = 45,
     KHAOZ_RENDER_REASON_SKIN_BONE_COUNT = 46,
     KHAOZ_RENDER_REASON_SKIN_BONE_RANGE = 47,
+    KHAOZ_RENDER_REASON_SKIN_BONE_INDEX = 48,
 }
 
 internal enum khaoz_render_feature
@@ -2044,6 +2045,8 @@ internal enum khaoz_render_image_kind
     KHAOZ_RENDER_IMAGE_TEMPORAL_DEPTH_STORE = 34,
     KHAOZ_RENDER_IMAGE_SHARPEN = 35,
     KHAOZ_RENDER_IMAGE_SKINNED_HEADERS = 36,
+    KHAOZ_RENDER_IMAGE_DEFORMED_VERTICES = 37,
+    KHAOZ_RENDER_IMAGE_DEFORMED_INSTANCES = 38,
 }
 
 internal enum khaoz_render_diagnostic_kind

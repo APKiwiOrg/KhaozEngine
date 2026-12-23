@@ -48,6 +48,7 @@ internal readonly record struct NativeRenderFailure(int Status, khaoz_render_ref
             KHAOZ_RENDER_REASON_ENVIRONMENT_DISC_COUNT or KHAOZ_RENDER_REASON_ENVIRONMENT_FOG_TAP_COUNT
                 or KHAOZ_RENDER_REASON_SKIN_BONE_COUNT or KHAOZ_RENDER_REASON_SKIN_BONE_RANGE
                 => NativeRendererRefusal.PacketMalformed,
+            KHAOZ_RENDER_REASON_SKIN_BONE_INDEX => NativeRendererRefusal.SkinBoneIndex,
             KHAOZ_RENDER_REASON_DESCRIPTOR_SIZE => NativeRendererRefusal.DescriptorSize,
             KHAOZ_RENDER_REASON_DESCRIPTOR_VERSION => NativeRendererRefusal.DescriptorVersion,
             KHAOZ_RENDER_REASON_DESCRIPTOR_BACKEND => NativeRendererRefusal.DescriptorBackend,
@@ -72,6 +73,7 @@ internal readonly record struct NativeRenderFailure(int Status, khaoz_render_ref
         bool packet = reason == NativeRendererRefusal.PacketMalformed;
         bool carriesExpectedAndActual = packet || reason is NativeRendererRefusal.ProgramBackendMismatch
             or NativeRendererRefusal.PackedImageCapacity or NativeRendererRefusal.RecordedDiagnosticsCapacity
+            or NativeRendererRefusal.SkinBoneIndex
             || reason is >= NativeRendererRefusal.AssetDescriptorSize and <= NativeRendererRefusal.AssetInUse;
         return new NativeRendererException(reason, $"The native renderer refused the operation ({reason}).")
         {
@@ -83,7 +85,7 @@ internal readonly record struct NativeRenderFailure(int Status, khaoz_render_ref
             HostCommandListToken = reason == NativeRendererRefusal.RecordGpuFailure ? Details.actual : 0,
             RecordGpuReason = reason == NativeRendererRefusal.RecordGpuFailure ? Details.descriptor_value : null,
             DescriptorValue = reason is NativeRendererRefusal.DescriptorSize or NativeRendererRefusal.DescriptorVersion
-                or NativeRendererRefusal.DescriptorBackend
+                or NativeRendererRefusal.DescriptorBackend or NativeRendererRefusal.SkinBoneIndex
                 ? Details.descriptor_value : null,
             NativeStatus = Status,
             NativeReasonCode = Details.reason,

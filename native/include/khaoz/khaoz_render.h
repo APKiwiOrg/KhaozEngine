@@ -68,7 +68,10 @@ enum khaoz_render_reason {
     /* descriptor_value is the skinned row. expected is MAX_SKIN_BONES, or the live mesh's bone count. */
     KHAOZ_RENDER_REASON_SKIN_BONE_COUNT = 46,
     /* descriptor_value is the skinned row. expected is the palette's matrix count, actual the row's range end. */
-    KHAOZ_RENDER_REASON_SKIN_BONE_RANGE = 47
+    KHAOZ_RENDER_REASON_SKIN_BONE_RANGE = 47,
+    /* Record refuses a skin the CPU would deform when a weighted vertex needs a bone past MAX_SKIN_BONES. */
+    /* descriptor_value is that vertex of its mesh. expected is MAX_SKIN_BONES, actual the mesh's caller key. */
+    KHAOZ_RENDER_REASON_SKIN_BONE_INDEX = 48
 };
 
 enum khaoz_render_feature {
@@ -904,7 +907,11 @@ enum khaoz_render_image_kind {
     KHAOZ_RENDER_IMAGE_TEMPORAL_RESOLVE = 33, /* As prepared. A record without readable history uploads another form. */
     KHAOZ_RENDER_IMAGE_TEMPORAL_DEPTH_STORE = 34,
     KHAOZ_RENDER_IMAGE_SHARPEN = 35,
-    KHAOZ_RENDER_IMAGE_SKINNED_HEADERS = 36 /* A 256-byte slot per skin the camera or a light sees. */
+    /* A 256-byte slot per skin the camera or a light sees, when the vertex shader deforms them. */
+    KHAOZ_RENDER_IMAGE_SKINNED_HEADERS = 36,
+    /* The 64-byte vertices of those skins in row order, and a 128-byte rigid instance per skin, when the CPU does. */
+    KHAOZ_RENDER_IMAGE_DEFORMED_VERTICES = 37,
+    KHAOZ_RENDER_IMAGE_DEFORMED_INSTANCES = 38
 };
 
 enum khaoz_render_diagnostic_kind {

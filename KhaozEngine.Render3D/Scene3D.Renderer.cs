@@ -91,6 +91,7 @@ public sealed partial class Scene3D
 
         if (!TryRecordNativeFrame(commands, width, height, target, out var failure))
             throw failure.ToException();
+        _profiling?.ThrowIfFailed();
     }
 
     void PrepareNativeFrame(NativeSceneRenderer native, int width, int height)

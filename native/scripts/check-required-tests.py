@@ -83,6 +83,9 @@ P1_FRAME_CASES = {
     P1_FRAME_CLASS + 'TheCloseUpAtRangeKeepsItsPrecision(label: "far_close_up")',
     "KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests.ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)",
 } | {
+    P1_FRAME_CLASS + f"AnObserverFailureIsReportedOnceTheFrameIsRecorded(renderer: {renderer})"
+    for renderer in ("Managed", "Native")
+} | {
     P1_FRAME_CLASS + f"OffscreenCasterStaysInUpload(frustumCulling: {enabled})"
     for enabled in ("True", "False")
 } | {

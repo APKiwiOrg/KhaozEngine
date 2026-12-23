@@ -5,6 +5,7 @@ using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
+using KhaozEngine.Render3D.Diagnostics;
 using KhaozEngine.Render3D.Rendering;
 using Xunit;
 using Xunit.Abstractions;
@@ -128,6 +129,43 @@ public sealed class NativeRendererFirstFrameTests(ITestOutputHelper output)
         }.Golden3D_FarFromOrigin_CloseUpIsPreciseAndTheAbsolutePathIsNot();
         if (device is CppGpuDevice checkedVulkan)
             Assert.Equal(0u, checkedVulkan.ValidationState.Errors);
+    }
+
+    [NativeRendererCandidateTheory]
+    [InlineData(RendererKind.Managed)]
+    [InlineData(RendererKind.Native)]
+    public void AnObserverFailureIsReportedOnceTheFrameIsRecorded(RendererKind renderer)
+    {
+        using var gpu = NativeRendererParityTests.OpenCandidate();
+        var device = gpu.GpuDevice;
+        using var texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
+            32, 24, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
+        using var target = device.Factory.CreateFramebuffer(null, texture);
+        using var scene = new Scene3D(device, target.Outputs, renderer: renderer);
+        using var commands = device.Factory.CreateCommandList();
+        var failure = new NotSupportedException();
+        scene.PassObserver = new FailingObserver(failure);
+        scene.Begin();
+        scene.PrepareFrame(32, 24);
+
+        using (GpuRecording.Open(device, commands, nameof(AnObserverFailureIsReportedOnceTheFrameIsRecorded)))
+        {
+            var reported = Assert.Throws<InvalidOperationException>(() => scene.RenderInternal(commands, 32, 24, target));
+            Assert.Same(failure, reported.InnerException);
+        }
+        device.Submit(commands);
+        device.WaitForIdle();
+        Assert.Same(failure, scene.PassObserverFailure);
+        Assert.Equal(renderer, scene.LastFrameRenderer);
+    }
+
+    sealed class FailingObserver(Exception failure) : IRenderPassObserver
+    {
+        public void BeginPass(IGpuCommandList commands, RenderPassKey key) { }
+        public void EndPass(IGpuCommandList commands, RenderPassKey key) { }
+        public void SkipPass(IGpuCommandList commands, RenderPassKey key) { }
+        public void BeginCpuPhase(string id) => throw failure;
+        public void EndCpuPhase(string id) { }
     }
 
     [NativeRendererCandidateTheory]

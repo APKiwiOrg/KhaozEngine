@@ -1117,7 +1117,9 @@ generation and pair intact. The motion-only route allocates no resolve history.
 Each visibility image carries a certificate that says whether it was fully lit, and the owner keeps
 the jitter it was rendered with. The next recorded frame reads both, and replacing the targets drops
 both. The owner also holds the opaque copy, the split route's images, the outline set and one
-resolve set per history slot, so none of them outlives the images it binds. When a record replaces
+resolve set per history slot, so none of them outlives the images it binds. Fine detail adds a color
+pair at twice the display on each axis, an R8 classification and four RGBA16F child images at display
+size, with the framebuffers and sets both slots need. They follow the same pair index. When a record replaces
 the history of a frame whose reset rules allowed reuse, it reports a Resize reset, and motion, the
 resolve and the published view all use that final validity. The motion upload then holds the invalid
 form, although the prepared image keeps the form the packet asked for.
@@ -1138,9 +1140,9 @@ replaced or released, since the chain's sets name its images. A grade or distort
 an image from outside the history, so it leaves as soon as a resolving view runs without that
 filter.
 
-The first view of a frame with `QUALITY_TEMPORAL_RESOLVE` resolves. Native supports Display detail with
-a fused or split entry, one sample and no counts request. The split entry writes five color
-attachments in one pass, so a device with fewer takes only the fused entry. Any other request
+The first view of a frame with `QUALITY_TEMPORAL_RESOLVE` resolves. Native supports Display and Fine
+detail with a fused or split entry, one sample and no counts request. The split entry writes five color
+attachments in one pass and Fine writes six, so a device with fewer takes neither. Any other request
 refuses with Temporal (10) before the command list is touched, so it never turns into a Display
 image. Such a view records in this order after the opaque pass:
 
@@ -1152,10 +1154,15 @@ image. Such a view records in this order after the opaque pass:
 5. The resolve. The split entry prepares at the internal size into four images and the next previous
    depth, then accumulates at display size. The fused entry resolves in one pass and then stores depth.
    Separate programs serve an upscaling accumulate and a record whose visibility certificates allow the
-   visibility reads to be skipped.
-6. The visibility store. Its certificate holds when the view has no visibility attachment or no
-   directional shadow with a positive strength.
-7. The post chain at display size, starting from the resolved history color.
+   visibility reads to be skipped. Fine detail overrides either entry and reports fused. It classifies
+   each display pixel, then resolves the history pair and the four children in one pass. At equal
+   internal and display sizes the classification also stores depth and visibility, and otherwise a third
+   pass stores both. One program serves every certificate, because a certified one could round the
+   stored detail differently.
+6. The visibility store, unless Fine drew it. Its certificate holds when the view has no visibility
+   attachment or no directional shadow with a positive strength.
+7. With Fine detail, the update that writes the children into the Fine pair.
+8. The post chain at display size, starting from the resolved history color.
 
 Lanes 30 and 31 of the model uniform carry the material mip bias and its scale on the resolving view and
 zero on every other view. Diagnostic kind 18 reports the entry, validity, certificate, upscale and

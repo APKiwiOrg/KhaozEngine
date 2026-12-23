@@ -37,6 +37,7 @@ temporal_history::targets::targets(gfx::device gpu, history_extent size) : exten
 void temporal_history::release() noexcept {
     targets_.reset();
     scratch_ = {};
+    detail_ = {};
     fully_lit_ = {};
     seeded_.reset();
     stored_jitter_ = {};
@@ -52,17 +53,17 @@ void temporal_history::prepare(gfx::device gpu, const temporal_frame& frame,
         ++generation_;
     } else if (frame.resolve()) {
         const auto extent = [](int32_t n) { return static_cast<uint32_t>(std::max(1, n)); };
-        const history_extent size{extent(diagnostics.display_width),
-                                  extent(diagnostics.display_height),
-                                  extent(diagnostics.internal_width),
-                                  extent(diagnostics.internal_height),
-                                  gpu.borrow().id(),
-                                  primary.settings.history_detail};
-        if (!targets_ || targets_->extent != size) {
+        const history_extent size{extent(diagnostics.display_width), extent(diagnostics.display_height),
+                                  extent(diagnostics.internal_width), extent(diagnostics.internal_height),
+                                  gpu.borrow().id()};
+        const auto grid = primary.settings.history_detail;
+        if (!targets_ || targets_->extent != size || grid_ != grid) {
             auto created = std::make_shared<targets>(gpu, size);
             release();
             targets_ = std::move(created);
             scratch_ = pass_resources{gpu};
+            detail_ = pass_resources{gpu};
+            grid_ = grid;
             ++generation_;
             if (diagnostics.history_valid != 0) {
                 diagnostics.history_valid = 0;
@@ -104,6 +105,7 @@ gfx::texture_handle temporal_history::lit_visibility(gfx::device gpu) {
 
 void temporal_history::abandon() noexcept {
     scratch_.abandon();
+    detail_.abandon();
     if (targets_)
         for (auto& slot : targets_->slots)
             slot.abandon();

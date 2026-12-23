@@ -59,7 +59,10 @@ pass_list production_passes(directional_shadow_pass*& shadows, point_shadow_pass
     passes.push_back(std::make_unique<p4_scene_resolve>(scene_resolve_stage::color));
     passes.push_back(std::make_unique<distortion_pass>());
     passes.push_back(std::make_unique<temporal_outline_inputs>(uniforms));
-    passes.push_back(std::make_unique<temporal_resolve_pass>(temporal, shadows));
+    auto resolve = std::make_unique<temporal_resolve_pass>(temporal, shadows);
+    const auto& resolved = *resolve;
+    passes.push_back(std::move(resolve));
+    passes.push_back(std::make_unique<temporal_fine_update>(resolved));
     passes.push_back(std::make_unique<p4_post_chain>(uniforms));
     passes.push_back(std::make_unique<p4_downsample>());
     passes.push_back(std::make_unique<p1_blit>(buffers));

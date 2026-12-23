@@ -15,7 +15,6 @@ struct history_extent {
     uint32_t internal_width;
     uint32_t internal_height;
     gfx::token device;
-    uint32_t detail;
     bool operator==(const history_extent&) const = default;
 };
 
@@ -35,7 +34,9 @@ class temporal_history {
     void prepare(gfx::device gpu, const temporal_frame& frame, khaoz_render_temporal_diagnostics& diagnostics);
     [[nodiscard]] const history_slot& read() const { return targets_->slots[read_]; }
     [[nodiscard]] const history_slot& write() const { return targets_->slots[1 - read_]; }
+    [[nodiscard]] const history_slot& slot(uint32_t index) const { return targets_->slots.at(index); }
     [[nodiscard]] uint32_t write_index() const noexcept { return 1 - read_; }
+    [[nodiscard]] const history_extent& extent() const { return targets_->extent; }
 
     // Fixed when the pair flips to an index, so a repeated record reads what the first one did.
     [[nodiscard]] const visibility_read& visibility() const noexcept { return visibility_; }
@@ -46,6 +47,8 @@ class temporal_history {
 
     // The opaque copy, the split images and the resolve sets, released with the targets they name.
     [[nodiscard]] pass_resources& scratch() noexcept { return scratch_; }
+    // Everything the Fine grid adds. Empty while the history keeps Display alone.
+    [[nodiscard]] pass_resources& detail() noexcept { return detail_; }
     void abandon() noexcept;
 
   private:
@@ -59,6 +62,8 @@ class temporal_history {
 
     std::shared_ptr<targets> targets_;
     pass_resources scratch_;
+    pass_resources detail_;
+    uint32_t grid_{};
     std::array<bool, 2> fully_lit_{};
     std::optional<uint32_t> seeded_;
     std::array<float, 2> stored_jitter_{};

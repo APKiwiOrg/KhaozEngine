@@ -108,7 +108,6 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
     [Trait("NativeRendererGpu", "Required")]
     [Trait("GpuCandidate", "Required")]
     [NativeRendererCandidateTheory]
-    [InlineData("fine", SceneDebugView.None, Feature.Temporal)]
     [InlineData("counts", SceneDebugView.None, Feature.Temporal)]
     [InlineData("view", SceneDebugView.History, Feature.DebugView)]
     [InlineData("view", SceneDebugView.Disocclusion, Feature.DebugView)]
@@ -122,7 +121,6 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
             scene.Post.RenderScale = RenderScale.Temporal;
             scene.Post.Temporal.Upscale = TemporalUpscale.Performance;
             scene.Post.Quality.AntiAliasing = AntiAliasing.Temporal;
-            if (option != "fine") scene.Post.Temporal.HistoryDetail = TemporalHistoryDetail.Display;
             if (option == "counts") scene.RequestTemporalCounts();
             scene.DebugView = view;
         }, (_, _) => { }, shadows: null, feature);

@@ -74,12 +74,10 @@ even if motion turned off after submission. A view fixes the frame's temporal re
 draws only once it records, as the managed renderer fixes it at its first render. A successful
 motion-off record releases the GPU motion buffers. The motion view needs no resolve history textures.
 
-`AntiAliasing.Temporal` resolves natively with `Post.Temporal.HistoryDetail = TemporalHistoryDetail.Display`,
-at every `Post.Temporal.Upscale` preset and with sharpening and the material mip bias. The default detail
-is `Fine`, which is not native yet, so default temporal settings still raise `FeatureUnported` with
-`Temporal` at record wherever Fine is in effect. The native renderer never swaps in Display on its own.
-`RequestTemporalCounts()` before a resolving frame raises the same refusal, and the `History`,
-`Disocclusion`, `Reactive` and `Shimmer` views raise `DebugView`. A dropped, refused or throwing view
+`AntiAliasing.Temporal` resolves natively with either `Post.Temporal.HistoryDetail`, at every
+`Post.Temporal.Upscale` preset and with sharpening and the material mip bias.
+`RequestTemporalCounts()` before a resolving frame raises `FeatureUnported` with `Temporal`, and the
+`History`, `Disocclusion`, `Reactive` and `Shimmer` views raise it with `DebugView`. A dropped, refused or throwing view
 leaves the resolved history, its jitter and `LastTemporalDiagnostics` as the last recorded frame left
 them. A later view of a resolving frame draws unresolved and changes none of them.
 Create, prepare, record and dispose the native scene on the same thread. The host owns the device,

@@ -1100,9 +1100,10 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_r
 /* block implies GroundDecals (18). Both need decal settings with a defined quality. */
 /* Temporal render_scale only sets size. QUALITY_MOTION selects single-sample rigid motion and implies */
 /* Temporal (10). The first view of a frame with QUALITY_TEMPORAL_RESOLVE resolves, and is native with */
-/* HISTORY_DISPLAY, a fused or split entry, one sample and no counts request. A split entry also needs a */
-/* device with five color attachments. Anything else refuses with Temporal. DebugView (33) accepts only */
-/* DEBUG_MOTION_VECTORS with motion enabled. Use one frame_index per Begin across repeated views. */
+/* a fused or split entry, one sample and no counts request. A split entry also needs a device with five */
+/* color attachments, and HISTORY_FINE one with six. Fine overrides the entry and reports fused. Anything */
+/* else refuses with Temporal. DebugView (33) accepts only DEBUG_MOTION_VECTORS with motion enabled. */
+/* Use one frame_index per Begin across repeated views. */
 /* Recording a prepared packet that resolves again repeats its first record. It writes the same history */
 /* pair and uses the validity, visibility certificate and previous jitter that record used. A repeat keeps */
 /* the ordinary output of a refused ambient occlusion request, which only the first record reports. */

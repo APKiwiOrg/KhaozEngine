@@ -29,13 +29,15 @@ public sealed class NativeRendererResolveTests(ITestOutputHelper output)
     [InlineData(TemporalUpscale.Performance, "fused", .5f)]
     [InlineData(TemporalUpscale.Performance, "alternating", .5f)]
     [InlineData(TemporalUpscale.Performance, "capped", 50f / 144f)]
+    [InlineData(TemporalUpscale.Native, "fine", 1f)]
+    [InlineData(TemporalUpscale.Performance, "fine", .5f)]
     public void EverySizeAndRouteResolvesLikeManaged(TemporalUpscale preset, string route, float ratio)
     {
         using var gpu = OpenCandidate();
         int frame = 0;
         PairedRendererParity.Run(gpu.GpuDevice, $"resolve_{preset}_{route}", Width, Height, scene =>
         {
-            Resolving(scene, preset);
+            Resolving(scene, preset, route == "fine");
             scene.Post.Temporal.MipBiasOffset = -.75f;
             if (route == "capped") (scene.Post.MaxRenderWidth, scene.Post.MaxRenderHeight) = (50, 33);
             var draw = Stage(scene);
@@ -48,9 +50,11 @@ public sealed class NativeRendererResolveTests(ITestOutputHelper output)
         }, output, compareGolden: false, frames: 5, compareEveryFrame: true, compareUploads: (managed, native, trace) =>
         {
             var state = Resolved(managed, native, trace);
-            Assert.Equal((uint)(Route(route, frame) == TemporalResolveEntry.Fused ? 1 : 2), state.entry);
+            // Fine asks for the split entry here and records its own fused one.
+            Assert.Equal((uint)(Route(route, frame) == TemporalResolveEntry.Fused || route == "fine" ? 1 : 2), state.entry);
+            Assert.Equal(route == "fine", state.history_detail != 0);
             Assert.Equal(frame > 0, state.history_valid != 0);
-            Assert.Equal(frame > 0, state.certified != 0);
+            Assert.Equal(frame > 0 && route != "fine", state.certified != 0);
             Assert.Equal(ratio, native.LastTemporalDiagnostics.UpscaleRatio);
             Assert.Equal((Width, Height), (native.LastTemporalDiagnostics.DisplayWidth, native.LastTemporalDiagnostics.DisplayHeight));
         });
@@ -147,15 +151,17 @@ public sealed class NativeRendererResolveTests(ITestOutputHelper output)
     }
 
     [NativeRendererCandidateTheory]
-    [InlineData("split")]
-    [InlineData("fused")]
-    public void KeyShadowCertificatesFollowTheStoredVisibility(string route)
+    [InlineData("split", TemporalUpscale.Quality)]
+    [InlineData("fused", TemporalUpscale.Quality)]
+    [InlineData("fine", TemporalUpscale.Quality)]
+    [InlineData("fine", TemporalUpscale.Native)]
+    public void KeyShadowCertificatesFollowTheStoredVisibility(string route, TemporalUpscale preset)
     {
         using var gpu = OpenCandidate();
         var seen = new List<(bool Lit, bool Certified)>();
-        PairedRendererParity.Run(gpu.GpuDevice, "resolve_shadow_" + route, Width, Height, scene =>
+        PairedRendererParity.Run(gpu.GpuDevice, $"resolve_shadow_{route}_{preset}", Width, Height, scene =>
         {
-            Resolving(scene, TemporalUpscale.Quality);
+            Resolving(scene, preset, route == "fine");
             scene.TemporalResolveEntryForTests = Route(route, 0);
             var draw = Stage(scene);
             return frame =>
@@ -171,7 +177,7 @@ public sealed class NativeRendererResolveTests(ITestOutputHelper output)
             var state = Resolved(managed, native, trace);
             seen.Add((state.visibility_fully_lit != 0, state.certified != 0));
         });
-        (bool, bool) shadowed = (false, false), stored = (true, false), certified = (true, true);
+        (bool, bool) shadowed = (false, false), stored = (true, false), certified = (true, route != "fine");
         Assert.Equal([shadowed, shadowed, shadowed, stored, certified, certified, shadowed, shadowed], seen);
         CheckValidation(gpu.GpuDevice);
     }
@@ -179,6 +185,7 @@ public sealed class NativeRendererResolveTests(ITestOutputHelper output)
     [NativeRendererCandidateTheory]
     [InlineData("recorded")]
     [InlineData("resized")]
+    [InlineData("resized fine")]
     [InlineData("camera")]
     [InlineData("dropped")]
     [InlineData("refused")]
@@ -188,13 +195,14 @@ public sealed class NativeRendererResolveTests(ITestOutputHelper output)
         using var gpu = OpenCandidate();
         var device = gpu.GpuDevice;
         const int later = 2;
-        bool drawn = outcome is "recorded" or "resized" or "camera", compared = false;
-        (int width, int height) = outcome == "resized" ? (200, 120) : (Width, Height);
+        bool fine = outcome == "resized fine", resized = fine || outcome == "resized";
+        bool drawn = resized || outcome is "recorded" or "camera", compared = false;
+        (int width, int height) = resized ? (200, 120) : (Width, Height);
         var look = NativeRendererPostTests.MakeLook();
         var repeats = new Dictionary<Scene3D, RepeatView>();
         PairedRendererParity.Run(device, "resolve_later_" + outcome, Width, Height, scene =>
         {
-            Resolving(scene, TemporalUpscale.Quality);
+            Resolving(scene, TemporalUpscale.Quality, fine);
             scene.Post.Bloom.Enabled = true;
             scene.Post.Bloom.Threshold = .5f;
             if (outcome == "camera") (scene.Post.ColorGrade.Look, scene.Post.ColorGrade.Strength) = (look, .6f);
@@ -404,18 +412,18 @@ public sealed class NativeRendererResolveTests(ITestOutputHelper output)
         CheckValidation(gpu.GpuDevice);
     }
 
-    static khaoz_render_temporal_resolve_diagnostics Resolved(Scene3D managed, Scene3D native, RecordingGpuCommandList trace)
+    internal static khaoz_render_temporal_resolve_diagnostics Resolved(Scene3D managed, Scene3D native, RecordingGpuCommandList trace)
     {
         var state = PairedResolveState.Compare(managed, native, trace);
         Assert.NotNull(state);
         return state.Value;
     }
 
-    internal static void Resolving(Scene3D scene, TemporalUpscale preset)
+    internal static void Resolving(Scene3D scene, TemporalUpscale preset, bool fine = false)
     {
         scene.Post.UseSmoothPreset();
         scene.Post.Quality.AntiAliasing = AntiAliasing.Temporal;
-        scene.Post.Temporal.HistoryDetail = TemporalHistoryDetail.Display;
+        scene.Post.Temporal.HistoryDetail = fine ? TemporalHistoryDetail.Fine : TemporalHistoryDetail.Display;
         scene.Post.Temporal.Upscale = preset;
         // Stopping the resolve at the Native preset then keeps the internal size.
         scene.Post.RenderScale = RenderScale.MatchViewport;

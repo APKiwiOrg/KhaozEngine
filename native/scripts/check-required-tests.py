@@ -153,7 +153,8 @@ P4_RESOLVE_CASES = {
     RESOLVE_CLASS + f'EverySizeAndRouteResolvesLikeManaged(preset: {preset}, route: "{route}", ratio: {ratio})'
     for preset, ratio, routes in (("Native", "1", ("split", "fused")), ("Quality", "0.666666687", ("split", "fused")),
                                   ("Performance", "0.5", ("split", "fused", "alternating")),
-                                  ("Performance", "0.347222209", ("capped",)))
+                                  ("Performance", "0.347222209", ("capped",)),
+                                  ("Native", "1", ("fine",)), ("Performance", "0.5", ("fine",)))
     for route in routes
 } | {
     RESOLVE_CLASS + f'TheOpaqueCopyHoldsTheBackgroundAndNoGroundDecal(background: "{background}")'
@@ -162,10 +163,11 @@ P4_RESOLVE_CASES = {
     RESOLVE_CLASS + f'TheDisplayChainFollowsTheResolve(chain: "{chain}")'
     for chain in ("hdr", "ldr", "hdr-outline", "ldr-outline")
 } | {
-    RESOLVE_CLASS + f'KeyShadowCertificatesFollowTheStoredVisibility(route: "{route}")' for route in ("split", "fused")
+    RESOLVE_CLASS + f'KeyShadowCertificatesFollowTheStoredVisibility(route: "{route}", preset: {preset})'
+    for route, preset in (("split", "Quality"), ("fused", "Quality"), ("fine", "Quality"), ("fine", "Native"))
 } | {
     RESOLVE_CLASS + f'ALaterViewLeavesTheResolveAsRecorded(outcome: "{outcome}")'
-    for outcome in ("recorded", "resized", "camera", "dropped", "refused", "throwing")
+    for outcome in ("recorded", "resized", "resized fine", "camera", "dropped", "refused", "throwing")
 } | {
     RESOLVE_CLASS + f'AFirstViewThatNeverRecordsLeavesTheHistory(outcome: "{outcome}")'
     for outcome in ("dropped", "refused", "throwing")
@@ -184,9 +186,13 @@ P4_RESOLVE_CASES = {
 } | {
     "KhaozEngine.Tests.Gpu.NativeRendererRosterTests.AnUnportedResolveOptionRefusesItsFirstRecord"
     f'(option: "{option}", view: {view}, feature: {feature})'
-    for option, view, feature in (("fine", "None", "Temporal"), ("counts", "None", "Temporal"),
+    for option, view, feature in (("counts", "None", "Temporal"),
                                   ("view", "History", "DebugView"), ("view", "Disocclusion", "DebugView"),
                                   ("view", "Reactive", "DebugView"), ("view", "Shimmer", "DebugView"))
+}
+FINE_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererFineTests."
+P4_FINE_CASES = {
+    FINE_CLASS + f'FineHistoryFollowsAStillFenceAndAPan(preset: {preset})' for preset in ("Native", "Quality")
 }
 EFFECTS_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererScreenEffectsTests."
 P4_EFFECTS_CASES = {
@@ -926,7 +932,7 @@ NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER
                                   | P1_RIGID_ROW_CASES | P1_FRAME_CASES | P2_DIRECTIONAL_SHADOW_CASES | P4_OUTPUT_CASES | P4_POST_CASES
                                   | P2_POINT_LIGHT_CASES | P2_POINT_SHADOW_CASES | COMBINED_RENDERER_CASES
                                   | P4_ENVIRONMENT_CASES | P2_MATERIAL_CASES | P2_DECAL_CASES | P2_OCCLUSION_CASES
-                                  | P4_EFFECTS_CASES | P4_MOTION_CASES | P4_RESOLVE_CASES
+                                  | P4_EFFECTS_CASES | P4_MOTION_CASES | P4_RESOLVE_CASES | P4_FINE_CASES
                                   | REQUIRED["managed-gpu-render-programs"])
 REQUIRED["metal-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-metal-render-packet"]
 REQUIRED["vulkan-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-gpu-render-packet"]

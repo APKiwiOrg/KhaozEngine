@@ -1,6 +1,6 @@
 #pragma once
 
-#include "p1_recording_passes.hpp"
+#include "temporal_fine_route.hpp"
 #include "temporal_resolve_images.hpp"
 
 namespace khaoz::render {
@@ -57,6 +57,21 @@ class temporal_outline_inputs final : public recording_pass {
     gfx::set_handle set_;
 };
 
+// Whether the resolve of this record keeps Fine history, which a refused creation can take back.
+[[nodiscard]] bool resolves_fine(const pass_context& context) noexcept;
+
+// What this frame's resolve read. A later pass evaluates the same pixels again over it.
+struct resolve_evaluation {
+    std::array<gfx::resource_binding, 12> inputs{};
+    bool certified{};
+
+    // The certified programs declare no visibility input.
+    [[nodiscard]] std::span<const gfx::resource_binding> bindings() const noexcept {
+        return std::span{inputs}.first(certified ? 9 : inputs.size());
+    }
+    [[nodiscard]] std::string_view variant() const noexcept { return certified ? "certified" : "checked"; }
+};
+
 class temporal_resolve_pass final : public recording_pass {
   public:
     temporal_resolve_pass(const temporal_uniform_upload& uniforms, const directional_shadow_pass* shadows)
@@ -67,6 +82,8 @@ class temporal_resolve_pass final : public recording_pass {
     void record(pass_context& context) override;
     void abandon() noexcept override { clamp_.abandon(); }
 
+    [[nodiscard]] const temporal_fine_route& fine() const noexcept { return fine_; }
+
   private:
     struct scene_inputs {
         gfx::texture_handle color;
@@ -76,24 +93,19 @@ class temporal_resolve_pass final : public recording_pass {
         gfx::texture_handle visibility;
     };
 
-    struct draw {
-        const frame_pipeline* pipeline{};
-        gfx::framebuffer_handle target;
-        gfx::set_handle set;
-    };
-
     [[nodiscard]] bool current_visibility_lit(const pass_context& context) const noexcept;
+    [[nodiscard]] resolve_evaluation evaluate(pass_context& context, const scene_inputs& inputs, bool certified) const;
     void prepare_split(pass_context& context, const scene_inputs& inputs);
     void prepare_fused(pass_context& context, const scene_inputs& inputs);
-    [[nodiscard]] std::string_view certificate_variant() const noexcept { return certified_ ? "certified" : "checked"; }
 
     const temporal_uniform_upload& uniforms_;
     const directional_shadow_pass* shadows_;
     gfx::owned_handle<gfx::object_kind::sampler> clamp_;
-    std::array<draw, 2> draws_{};
+    temporal_fine_route fine_;
+    std::array<temporal_draw, 2> draws_{};
+    resolve_evaluation evaluation_;
     gfx::texture_handle visibility_;
     bool visibility_lit_{};
-    bool certified_{};
 };
 
 } // namespace khaoz::render

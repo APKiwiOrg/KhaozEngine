@@ -109,7 +109,7 @@ TEST_SUITE("RenderPackers") {
         CHECK(packet.refusal() == KHAOZ_RENDER_FEATURE_TEMPORAL);
     }
 
-    TEST_CASE("OnlyADisplayResolveWithAnEntryAndNoCountsIsNative") {
+    TEST_CASE("AResolveNeedsAnEntryOneSampleAndItsAttachments") {
         const auto refusal = [](auto&& change, uint32_t max_color_attachments = 5) {
             motion_packet packet;
             packet.quality.flags |= KHAOZ_RENDER_QUALITY_TEMPORAL_RESOLVE;
@@ -118,13 +118,16 @@ TEST_SUITE("RenderPackers") {
             change(packet);
             return packet.refusal(max_color_attachments);
         };
+        const auto fine = [](motion_packet& packet) { packet.settings.history_detail = KHAOZ_RENDER_HISTORY_FINE; };
         CHECK(refusal([](motion_packet&) {}) == 0);
         CHECK(refusal([](motion_packet&) {}, 4) == KHAOZ_RENDER_FEATURE_TEMPORAL);
         CHECK(refusal([](motion_packet& packet) { packet.resolve.entry = KHAOZ_RENDER_TEMPORAL_ENTRY_FUSED; }, 4) == 0);
         CHECK(refusal([](motion_packet& packet) { packet.quality.flags ^= KHAOZ_RENDER_QUALITY_TEMPORAL_RESOLVE; },
                       4) == 0);
+        CHECK(refusal(fine, 6) == 0);
+        CHECK(refusal(fine, 5) == KHAOZ_RENDER_FEATURE_TEMPORAL);
         const std::array<void (*)(motion_packet&), 5> unported{
-            [](motion_packet& packet) { packet.settings.history_detail = KHAOZ_RENDER_HISTORY_FINE; },
+            [](motion_packet& packet) { packet.settings.history_detail = KHAOZ_RENDER_HISTORY_FINE + 1; },
             [](motion_packet& packet) { packet.resolve.counts_requested = 1; },
             [](motion_packet& packet) { packet.resolve.entry = KHAOZ_RENDER_TEMPORAL_ENTRY_NONE; },
             [](motion_packet& packet) { packet.resolve.entry = KHAOZ_RENDER_TEMPORAL_ENTRY_SPLIT + 1; },

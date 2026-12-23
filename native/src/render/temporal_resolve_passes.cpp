@@ -4,9 +4,6 @@
 #include "p4_post_chain.hpp"
 #include "renderer_state.hpp"
 
-#include <algorithm>
-#include <vector>
-
 namespace khaoz::render {
 namespace {
 
@@ -35,23 +32,16 @@ bool lifts_outline(const pass_context& context) noexcept {
     return context.frame.temporal.resolve() && (context.frame.post.flags & KHAOZ_RENDER_POST_OUTLINE) != 0;
 }
 
-gfx::pipeline_desc fullscreen_pipeline(std::span<const gfx::color_attachment> colors) {
-    return {.colors = colors, .depth_clip = false};
-}
-
-template <std::size_t Count>
-std::array<gfx::color_attachment, Count> attachments(const std::array<gfx::pixel_format, Count>& formats) {
-    std::array<gfx::color_attachment, Count> colors{};
-    std::ranges::transform(formats, colors.begin(), [](auto format) { return gfx::color_attachment{format}; });
-    return colors;
-}
-
 gfx::texture_desc internal_image(const pass_context& context, gfx::pixel_format format) {
     const auto& key = context.targets.layout().key();
     return {key.width, key.height, format, render_target | sampled};
 }
 
 } // namespace
+
+bool resolves_fine(const pass_context& context) noexcept {
+    return context.frame.temporal.resolve() && context.temporal->history_detail == KHAOZ_RENDER_HISTORY_FINE;
+}
 
 pass_access temporal_uniform_upload::access(const pass_context& context) const {
     return {.active = context.frame.temporal.resolve()};
@@ -138,14 +128,22 @@ bool temporal_resolve_pass::current_visibility_lit(const pass_context& context) 
            shadows_->receivers()[strength_lane] <= 0.0F;
 }
 
+resolve_evaluation temporal_resolve_pass::evaluate(pass_context& context, const scene_inputs& inputs,
+                                                   bool certified) const {
+    const auto& read = context.history->read();
+    return {{binding{inputs.color.id()}, binding{inputs.opaque.id()}, binding{inputs.depth.id()},
+             binding{inputs.motion.id()}, binding{read.depth.borrow().id()}, binding{read.color.borrow().id()},
+             binding{read.confidence.borrow().id()}, binding{clamp_.borrow().id()}, uniforms_.resolve.binding(),
+             binding{inputs.visibility.id()}, binding{read.visibility.borrow().id()}, uniforms_.visibility.binding()},
+            certified};
+}
+
 void temporal_resolve_pass::prepare(pass_context& context) {
     auto& history = *context.history;
     auto& targets = context.targets;
     if (clamp_.borrow().id() == 0)
         clamp_ = context.renderer.gpu.create_sampler({gfx::sampler_filter::linear});
     visibility_lit_ = current_visibility_lit(context);
-    const auto read = history.visibility();
-    certified_ = visibility_lit_ && read.fully_lit;
     visibility_ = targets.layout().key().output.lit_visibility ? targets.texture(lit_visibility)
                                                                : history.lit_visibility(context.renderer.gpu);
     auto& scratch = history.scratch();
@@ -156,6 +154,15 @@ void temporal_resolve_pass::prepare(pass_context& context) {
     const scene_inputs inputs{outline ? targets.attachment(ping_a) : targets.texture(color),
                               outline ? targets.attachment(ping_b) : scratch.image(opaque_image),
                               targets.texture(depth_color), targets.texture(motion), visibility_};
+    const bool fine = resolves_fine(context);
+    // One Fine program serves every certificate, because a certified one could round the stored detail differently.
+    evaluation_ = evaluate(context, inputs, !fine && visibility_lit_ && history.visibility().fully_lit);
+    if (fine) {
+        fine_.create(context, {inputs.depth, inputs.motion, inputs.visibility, binding{clamp_.borrow().id()},
+                               uniforms_.depth_store.binding()});
+        fine_.bind(context, evaluation_.bindings());
+        return;
+    }
     if (context.frame.temporal_resolve.entry == KHAOZ_RENDER_TEMPORAL_ENTRY_SPLIT) {
         scratch.release_sets(resolve_set);
         scratch.release_sets(depth_store_set);
@@ -177,18 +184,20 @@ void temporal_resolve_pass::prepare_split(pass_context& context, const scene_inp
 
     const binding clamp{clamp_.borrow().id()};
     const auto resolve = uniforms_.resolve.binding();
-    const auto first_colors = attachments(std::array{rgba16_float, rgba16_float, r32_float, r32_float, r32_float});
+    const auto first_colors =
+        color_attachments(std::array{rgba16_float, rgba16_float, r32_float, r32_float, r32_float});
     const auto& first = context.pipeline({"temporal.prepare", {}}, fullscreen_pipeline(first_colors));
     draws_[0] = {
-        &first, scratch.framebuffer(prepared),
-        scratch.resource_set("temporal.prepare", first.layout(0),
-                             std::array{binding{inputs.color.id()}, binding{inputs.opaque.id()},
-                                        binding{inputs.depth.id()}, binding{inputs.motion.id()}, clamp, resolve})};
+        &first,
+        scratch.framebuffer(prepared),
+        {scratch.resource_set("temporal.prepare", first.layout(0),
+                              std::array{binding{inputs.color.id()}, binding{inputs.opaque.id()},
+                                         binding{inputs.depth.id()}, binding{inputs.motion.id()}, clamp, resolve})}};
 
-    const auto history_colors = attachments(std::array{rgba16_float, rgba16_float});
+    const auto history_colors = color_attachments(std::array{rgba16_float, rgba16_float});
     const std::string_view program =
         context.frame.images.temporal_resolve.upscales() ? "temporal.accumulate" : "temporal.accumulate-display";
-    const auto& second = context.pipeline({program, certificate_variant()}, fullscreen_pipeline(history_colors));
+    const auto& second = context.pipeline({program, evaluation_.variant()}, fullscreen_pipeline(history_colors));
     const std::array bindings{binding{inputs.color.id()},
                               binding{inputs.depth.id()},
                               binding{inputs.motion.id()},
@@ -204,50 +213,35 @@ void temporal_resolve_pass::prepare_split(pass_context& context, const scene_inp
                               binding{inputs.visibility.id()},
                               binding{history.read().visibility.borrow().id()},
                               uniforms_.visibility.binding()};
-    draws_[1] = {&second, history.write().resolve.borrow(),
-                 scratch.resource_set("temporal.accumulate", second.layout(0),
-                                      std::span{bindings}.first(certified_ ? 12 : bindings.size()),
-                                      history.write_index())};
+    draws_[1] = {&second,
+                 history.write().resolve.borrow(),
+                 {scratch.resource_set("temporal.accumulate", second.layout(0),
+                                       std::span{bindings}.first(evaluation_.certified ? 12 : bindings.size()),
+                                       history.write_index())}};
 }
 
 void temporal_resolve_pass::prepare_fused(pass_context& context, const scene_inputs& inputs) {
     auto& history = *context.history;
     auto& scratch = history.scratch();
-    const binding clamp{clamp_.borrow().id()};
-    const auto history_colors = attachments(std::array{rgba16_float, rgba16_float});
-    const auto& resolve = context.pipeline({resolve_set, certificate_variant()}, fullscreen_pipeline(history_colors));
-    const std::array bindings{binding{inputs.color.id()},
-                              binding{inputs.opaque.id()},
-                              binding{inputs.depth.id()},
-                              binding{inputs.motion.id()},
-                              binding{history.read().depth.borrow().id()},
-                              binding{history.read().color.borrow().id()},
-                              binding{history.read().confidence.borrow().id()},
-                              clamp,
-                              uniforms_.resolve.binding(),
-                              binding{inputs.visibility.id()},
-                              binding{history.read().visibility.borrow().id()},
-                              uniforms_.visibility.binding()};
-    draws_[0] = {&resolve, history.write().resolve.borrow(),
-                 scratch.resource_set(resolve_set, resolve.layout(0),
-                                      std::span{bindings}.first(certified_ ? 9 : bindings.size()),
-                                      history.write_index())};
+    const auto history_colors = color_attachments(std::array{rgba16_float, rgba16_float});
+    const auto& resolve = context.pipeline({resolve_set, evaluation_.variant()}, fullscreen_pipeline(history_colors));
+    draws_[0] = {&resolve,
+                 history.write().resolve.borrow(),
+                 {scratch.resource_set(resolve_set, resolve.layout(0), evaluation_.bindings(), history.write_index())}};
 
-    const auto depth_colors = attachments(std::array{r32_float});
+    const auto depth_colors = color_attachments(std::array{r32_float});
     const auto& store = context.pipeline({depth_store_set, {}}, fullscreen_pipeline(depth_colors));
-    draws_[1] = {&store, history.write().depth_store.borrow(),
-                 scratch.resource_set(depth_store_set, store.layout(0),
-                                      std::array{binding{inputs.depth.id()}, binding{inputs.motion.id()}, clamp,
-                                                 uniforms_.depth_store.binding()})};
+    draws_[1] = {&store,
+                 history.write().depth_store.borrow(),
+                 {scratch.resource_set(depth_store_set, store.layout(0),
+                                       std::array{binding{inputs.depth.id()}, binding{inputs.motion.id()},
+                                                  binding{clamp_.borrow().id()}, uniforms_.depth_store.binding()})}};
 }
 
 void temporal_resolve_pass::record(pass_context& context) {
-    const auto& commands = context.commands;
-    for (const auto& item : draws_) {
-        commands.set_framebuffer(item.target);
-        fullscreen(commands, *item.pipeline, item.set);
-        ++context.result.recorded_pass_count;
-        ++context.result.recorded_draw_count;
+    const bool fine = resolves_fine(context);
+    for (const auto& item : fine ? fine_.draws() : std::span<const temporal_draw>{draws_}) {
+        item.record(context);
         ++context.result.scene_draw_count;
     }
 
@@ -257,10 +251,10 @@ void temporal_resolve_pass::record(pass_context& context) {
     const auto uniforms = recorded_uniforms(packed, context.temporal->history_valid != 0, history.visibility());
     const khaoz_render_temporal_resolve_diagnostics recorded{
         .frame_index = context.temporal->frame_index,
-        .entry = frame.temporal_resolve.entry,
+        .entry = fine ? static_cast<uint32_t>(KHAOZ_RENDER_TEMPORAL_ENTRY_FUSED) : frame.temporal_resolve.entry,
         .history_valid = context.temporal->history_valid,
         .history_readable = uniforms.readable ? 1U : 0U,
-        .certified = certified_ ? 1U : 0U,
+        .certified = evaluation_.certified ? 1U : 0U,
         .upscaled = packed.upscales() ? 1U : 0U,
         .sharpened = frame.images.filters.route.runs(post_filter::sharpen) ? 1U : 0U,
         .history_detail = context.temporal->history_detail,
@@ -271,8 +265,11 @@ void temporal_resolve_pass::record(pass_context& context) {
     };
     context.diagnostics.publish(KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL_RESOLVE, std::as_bytes(std::span{&recorded, 1}));
 
-    commands.copy_texture(visibility_, history.write().visibility.borrow());
-    ++context.result.recorded_pass_count;
+    // A Fine frame drew the visibility store together with its depth.
+    if (!fine) {
+        context.commands.copy_texture(visibility_, history.write().visibility.borrow());
+        ++context.result.recorded_pass_count;
+    }
     history.store_visibility(visibility_lit_, {frame.view.jitter_pixels[0], frame.view.jitter_pixels[1]});
 }
 

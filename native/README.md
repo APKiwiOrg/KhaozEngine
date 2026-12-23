@@ -2280,8 +2280,8 @@ When `render` is selected, driver-free jobs require every `render.Abi.` and `ren
 tooling test fails when CMake registers a render case that the list lacks. The managed GPU candidate job
 also requires the Render3D packet digest round trip against the staged native library with the regular
 Vulkan loader. The macOS native suite also requires `render.Metal.Assets` and `render.Metal.Gfx`, which
-run the assets and graphics fixtures on Metal.
-Each isolated process requires an API validation device and treats validation errors as fatal through teardown.
+run the assets and graphics fixtures on Metal. Both treat API validation errors as fatal through
+teardown, and `render.Metal.Gfx` also fails when its device has no validation layer.
 The jobs build every optional domain in `areas.txt` in sorted order and validate the package
 against that same domain set.
 `Package: native` assembles and validates the four parts, checks the nupkg against its inventory

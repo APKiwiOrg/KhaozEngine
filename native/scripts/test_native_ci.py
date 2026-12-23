@@ -489,7 +489,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads")
         scissor_handoff = ("KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests."
                            "ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)")
-        for suite, expected_count in (("metal-native-renderer", 278), ("vulkan-native-renderer", 279)):
+        for suite, expected_count in (("metal-native-renderer", 299), ("vulkan-native-renderer", 300)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertIn(scissor_handoff, cases)
@@ -520,6 +520,17 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "DisablingShadowsReleasesMaskedAlbedoAfterCompletion(discardRecord: False)",
             "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
             "DisablingShadowsReleasesMaskedAlbedoAfterCompletion(discardRecord: True)",
+            *(
+                "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
+                f"ARefusedDissolvingRouteLeavesTheCascadesForTheRetry(fault: {fault}, creation: {creation})"
+                for fault, creation in ((112, 1), (112, 2), (112, 3), (111, 1), (111, 2), (111, 3), (111, 4), (111, 5))
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
+                f"ARefusedDissolvingPointCasterLeavesNoAtlasUntilTheRequestChanges({arguments})"
+                for arguments in ("fault: 112, creation: 3, managedCreation: 2", "fault: 112, creation: 4, managedCreation: 3",
+                                  "fault: 111, creation: 1, managedCreation: 1")
+            ),
             "KhaozEngine.Tests.Gpu.NativeGradeFaultTests.GradeSetRefusalKeepsPlainToneUntilTheLookChanges(extent: 64)",
             *(
                 "KhaozEngine.Tests.Gpu.NativeGradeFaultTests."

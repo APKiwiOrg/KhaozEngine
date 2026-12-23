@@ -181,6 +181,8 @@ constexpr std::array frame_feature_rules{
         .feature = KHAOZ_RENDER_FEATURE_MATERIAL_MAPS,
         .producer = "model.rigid material bindings",
         .available_for = [](const prepared_frame& frame) noexcept { return !frame.images.rigid.materials.empty(); }},
+    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_DISSOLVE,
+                       .producer = "model.rigid and the dissolving programs of both shadow maps"},
     frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_DIRECTIONAL_INDIRECT,
                        .implied_by = directional_indirect,
                        .producer = "model.rigid indirect irradiance",

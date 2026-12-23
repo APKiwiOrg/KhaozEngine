@@ -40,7 +40,9 @@ Contact ambient occlusion draws natively in the lit and MotionVectors views and 
 temporally with either history detail. The native renderer creates its GPU resources while it records, so a refusal shows in
 `EffectiveAmbientOcclusion` after the draw and not after `PrepareFrame`. A later view that does not record
 leaves the status, failure and texture bytes alone.
-Interior cut, skinned casters and foliage retain their respective feature refusals.
+Rigid draws dissolve natively on every one of these outputs, with their edge colour and complement, and their
+key and point shadows dissolve with them, inverted or not.
+Interior cut, skinned casters and foliage retain their respective feature refusals, dissolving or not.
 Call `PrepareFrame(width, height)` before opening the host command list, then record against that viewport.
 The first sized native preparation of a `Begin` captures the view, settings and queued inputs and
 sets `Camera.AspectRatio`, matching managed sizing. It hands `IRenderOriginAware.RenderOrigin` on
@@ -174,7 +176,7 @@ frame's set of unported features, including packet settings and gaps reported by
 Prepare can succeed for a frame that record refuses. The default `Post` settings are native with
 temporal anti-aliasing, with and without ambient occlusion, and no temporal setting is refused. What a
 frame contains still can be: skinned meshes, coverage, foliage, splat ground, tile ground and terrain,
-dissolving instances, an interior cut, water, particles, billboards, beams, trails, overlay meshes,
+an interior cut, water, particles, billboards, beams, trails, overlay meshes,
 silhouettes, target outlines, display fills, depth-tested lines, and the asset gaps above.
 `Scene3D.LastFrameRenderer` starts at null and identifies the latest recording attempt, including a
 native refusal. Native final-image snapshots record at least two frames and read the last one. A 3D

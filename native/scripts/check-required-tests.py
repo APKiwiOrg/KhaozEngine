@@ -346,7 +346,22 @@ P2_POINT_SHADOW_CASES = {
     for scenario in (
         "static_hdr", "static_ldr", "slot_budget", "soft_face_boundary", "clearances",
         "anchored_origin", "banded_zero_ndl", "combined", "moving_rigid", "ring_resize",
+        "dissolve_static", "dissolve_dynamic", "dissolve_moving", "dissolve_steps",
     )
+}
+DISSOLVE_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererDissolveTests."
+P3_DISSOLVE_CASES = {
+    DISSOLVE_CLASS + f'DissolveFixturesHoldOnNative(fixture: "{fixture}", cascade: {cascade})'
+    for fixture, cascade in (("holes", 0), ("zero", 0), ("partial shadow", 0), ("partial shadow", 2),
+                             ("partial shadow", 3), ("inverted cutout", 0))
+} | {
+    DISSOLVE_CLASS + "EveryCastKindKeepsItsProgramInEveryCascade(resolution: 512)",
+} | {
+    DISSOLVE_CLASS + f'AMovingDissolveMatchesManagedOnEveryOutput(row: "{row}")'
+    for row in ("hdr", "ldr", "msaa", "motion", "occluded", "occluded_motion", "resolved", "combined")
+} | {
+    f"KhaozEngine.Tests.Gpu.NativeRendererRosterTests.ADissolveStillRefusesWithACutOrOnASkin(feature: {feature})"
+    for feature in ("InteriorCut", "Skinning")
 }
 
 REQUIRED = {
@@ -872,6 +887,17 @@ REQUIRED = {
             for discard in ("False", "True")
         ),
         *(
+            "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
+            f"ARefusedDissolvingRouteLeavesTheCascadesForTheRetry(fault: {fault}, creation: {creation})"
+            for fault, creations in ((112, 3), (111, 5))
+            for creation in range(1, creations + 1)
+        ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests.ARefusedDissolvingPointCasterLeavesNoAtlasUntilTheRequestChanges"
+            f"(fault: {fault}, creation: {creation}, managedCreation: {managed})"
+            for fault, creation, managed in ((112, 3, 2), (112, 4, 3), (111, 1, 1))
+        ),
+        *(
             "KhaozEngine.Tests.Gpu.NativeAtmosphereFaultTests."
             f"LutCopiesKeepDeviceRefusalsAndLeaveMetadataAvailable(loseDevice: {lose_device})"
             for lose_device in ("False", "True")
@@ -979,7 +1005,7 @@ METAL_GPU_TESTS = {
 
 NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER_CASES | P1_PACKED_IMAGE_CASES
                                   | P1_RIGID_ROW_CASES | P1_FRAME_CASES | P2_DIRECTIONAL_SHADOW_CASES | P4_OUTPUT_CASES | P4_POST_CASES
-                                  | P2_POINT_LIGHT_CASES | P2_POINT_SHADOW_CASES | COMBINED_RENDERER_CASES
+                                  | P2_POINT_LIGHT_CASES | P2_POINT_SHADOW_CASES | P3_DISSOLVE_CASES | COMBINED_RENDERER_CASES
                                   | P4_ENVIRONMENT_CASES | P2_MATERIAL_CASES | P2_DECAL_CASES | P2_OCCLUSION_CASES
                                   | P4_EFFECTS_CASES | P4_MOTION_CASES | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES
                                   | REQUIRED["managed-gpu-render-programs"])

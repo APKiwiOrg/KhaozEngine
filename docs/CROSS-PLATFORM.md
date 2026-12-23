@@ -592,6 +592,14 @@ Six more combined pairs resolve a moving contact under a sky with a blob and gro
 ambient occlusion on, change its strength, cut the camera and switch it off again, with a wider later view
 between two frames. They cover both resolve entries, both history details, three presets and outlines, and
 compare the reset reasons and the resolve uniforms of every frame.
+The dissolve cases run the dissolve fixtures of the managed suite on native: the holes and edge colour, a zero
+dissolve against the plain draw, a partial shadow in the first, third and fourth cascade and an inverted cutout
+caster. One scene mixes every cast kind over four cascades and moves one threshold, one complement and one
+shadow inversion on frames of their own, comparing spans and atlas reuse. Eight rows draw a crossfade with
+decals on it whose threshold moves each frame, in HDR, LDR, 4x MSAA, MotionVectors, ambient occlusion and
+temporal frames, the last with default settings and occlusion. Four point shadow rows compare the raw atlases of
+dissolving casters under static and dynamic lights and moving casters, and the rebuilds of a threshold that
+crosses a signature step.
 The Vulkan grade fault rows fail an atlas build on a dropped first view and refuse a record after the
 grade set failed, then check that the next look is graded with no reported failure. Two more rows
 make the log clock throw while each failure is reported. They check that the view still draws, that
@@ -601,6 +609,9 @@ refused target change keeps the previous target generation recordable while its 
 still ends the capture source, and that refused field replacements preserve the prior distortion
 quality. It checks that a refused decal buffer or binding drops the larger instance buffer and leaves
 the recorded one in use.
+It refuses each pipeline and set of the dissolving shadow casters once. A refused cascade route refuses the
+record and leaves the atlas for the retry. A refused point caster leaves the lights unshadowed until the request
+changes. Both renderers report the same work.
 It also checks that a refused queue withdrawal leaves the earlier frame recordable without
 another descriptor allocation,
 that a refused ambient occlusion image, buffer, binding or pipeline draws the ordinary frame on both
@@ -2301,6 +2312,9 @@ D3D11 or Vulkan. The golden matrix above has caught the failures below.
   rejection to the entry. `MslDiscardTerminationTests` checks every Render3D fragment variant against an
   independent roster, including routes with zero discards. It also checks that the pulled point shadow shader
   exits its entry at every discard.
+  MoltenVK translates the SPIR-V of the same programs itself and still leaves that stale memory where a discarded
+  fragment is a pixel's only one, with either renderer. Two managed frames of a dissolving box over a bare
+  background differ there, so a paired row on MoltenVK needs a surface behind its holes.
 - **Texture sampling order follows the shader.** Metal uses the argument indices stored in the bundle.
   The higher-binding-first conditional pixel-readback case in
   `MetalConditionalTextureOrderGpuTests` verifies both runtime branches. Samples can be conditional

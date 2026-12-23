@@ -287,6 +287,7 @@ P2_DECAL_CASES = {
 }
 WATER_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererWaterTests."
 WATER_REFUSAL_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererWaterRefusalTests."
+WATER_CLIPMAP_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererWaterClipmapTests."
 P5_WATER_CASES = {
     WATER_CLASS + f'WaterGoldenMatchesManagedAndGolden(label: "{label}")'
     for label in ("scene3d_water", "scene3d_sky_two_discs", "scene3d_water_grid_focus")
@@ -304,10 +305,18 @@ P5_WATER_CASES = {
     for view in ("dropped", "later view")
 } | {
     WATER_REFUSAL_CLASS + f'EachPartThatIsNotDrawnRefusesItsFirstRecord(part: "{part}")'
-    for part in ("clipmap", "ocean", "optics", "bathymetry", "volume", "column", "caustics", "bounded")
+    for part in ("ocean", "optics", "bathymetry", "volume", "column", "caustics", "bounded")
 } | {
     WATER_REFUSAL_CLASS + f'WaterQueuedAfterThePreparationIsRefusedAndTheFrameStillRecords(surface: "{surface}")'
     for surface in ("plane", "bounded")
+} | {
+    WATER_CLIPMAP_CLASS + f'AMovingClipmapMatchesManagedOnEveryRoute(route: "{route}")'
+    for route in ("hdr_bloom", "ldr_msaa", "far_origin", "temporal", "combined")
+} | {
+    WATER_CLIPMAP_CLASS + f'AViewThatNeverDrawsBuildsNoGrid(unrecorded: "{view}")' for view in ("dropped", "refused")
+} | {
+    WATER_CLIPMAP_CLASS + f'TheSwellOnACoarseRingMatchesManaged(subject: "{subject}")'
+    for subject in ("shading", "whitecaps")
 }
 OCCLUSION_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererAmbientOcclusionTests."
 P2_OCCLUSION_CASES = {
@@ -828,12 +837,16 @@ REQUIRED = {
         ),
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
-            f"ARefusedWaterResourceIsReleasedAndTheRetryDraws(fault: {fault}, resources: {resources})"
-            for fault, resources in ((110, 3), (114, 5), (111, 1), (112, 1))
+            f"ARefusedWaterResourceIsReleasedAndTheRetryDraws(grid: {grid}, fault: {fault}, resources: {resources})"
+            for grid, fault, resources in (("CameraFocused", 110, 3), ("CameraFocused", 114, 5),
+                                           ("CameraFocused", 111, 1), ("CameraFocused", 112, 1),
+                                           ("Clipmap", 114, 5), ("Clipmap", 111, 2), ("Clipmap", 112, 2))
         ),
         *(
-            f"KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.RefusedWaterGrowthKeepsTheRecordedPlanes(creation: {creation})"
-            for creation in (1, 2, 3)
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f"RefusedWaterGrowthKeepsTheRecordedPlanes(grid: {grid}, creation: {creation})"
+            for grid, creations in (("CameraFocused", 3), ("Clipmap", 4))
+            for creation in range(1, creations + 1)
         ),
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."

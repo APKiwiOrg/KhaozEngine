@@ -288,7 +288,7 @@ namespace KhaozEngine.Render3D
         /// plain fields/a Stopwatch read that already run unconditionally inside the water renderer, the same
         /// always-on shape as <see cref="LastFrameStats"/>). See <see cref="WaterFrameStats"/> for exactly what each
         /// field means and when it goes stale.</summary>
-        public WaterFrameStats LastWaterStats => new(_water.LastOceanCost.Stalls, _water.LastOceanCost.StallMs, _water.LastClipmapRebuilds);
+        public WaterFrameStats LastWaterStats => _nativeRenderer is null ? new(_water.LastOceanCost.Stalls, _water.LastOceanCost.StallMs, _water.LastClipmapRebuilds) : _nativeWaterStats;
 
         /// <summary>
         /// True when the last rendered frame SKIPPED the key-light shadow depth pass and reused the previous frame's

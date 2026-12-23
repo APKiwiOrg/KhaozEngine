@@ -12,6 +12,9 @@ public sealed partial class Scene3D
 
     internal IGpuBuffer ManagedCascadeDepthUploadBuffer => _model.ShadowMap.CascadeUniformBuffer;
 
+    internal (IGpuBuffer? Vertices, IGpuBuffer? Indices) ManagedClipmapUploadBuffers =>
+        (_water.ClipmapVertexBuffer, _water.ClipmapIndexBuffer);
+
     internal IGpuBuffer? ManagedFrameUploadBuffer(khaoz_render_image_kind kind) => kind switch
     {
         KHAOZ_RENDER_IMAGE_MODEL_FRAME => _model.SharedFrameUniforms,

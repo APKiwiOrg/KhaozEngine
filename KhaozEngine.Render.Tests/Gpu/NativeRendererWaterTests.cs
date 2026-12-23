@@ -8,6 +8,7 @@ using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using Xunit;
 using Xunit.Abstractions;
+using static KhaozEngine.Native.Interop.khaoz_render_diagnostic_kind;
 using static KhaozEngine.Native.Interop.khaoz_render_image_kind;
 using static KhaozEngine.Tests.Gpu.NativeRendererAtmosphereTests;
 using static KhaozEngine.Tests.Gpu.NativeRendererMotionTests;
@@ -306,12 +307,21 @@ public sealed class NativeRendererWaterTests(ITestOutputHelper output)
         }
         Assert.Equal(Uploaded(KHAOZ_RENDER_IMAGE_WATER_QUADS), Image(KHAOZ_RENDER_IMAGE_WATER_QUADS));
         Assert.Equal(Uploaded(KHAOZ_RENDER_IMAGE_WATER_GRIDS), Image(KHAOZ_RENDER_IMAGE_WATER_GRIDS));
+        var clipmap = managed.ManagedClipmapUploadBuffers;
+        Assert.Equal(UploadedTo(clipmap.Vertices), Recorded(KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_VERTICES));
+        Assert.Equal(UploadedTo(clipmap.Indices), Recorded(KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_INDICES));
 
-        byte[] Uploaded(khaoz_render_image_kind kind)
-        {
-            var buffer = managed.ManagedFrameUploadBuffer(kind);
-            return [.. trace.Uploads.Where(upload => buffer is not null && ReferenceEquals(upload.Buffer, buffer))
+        byte[] Uploaded(khaoz_render_image_kind kind) => UploadedTo(managed.ManagedFrameUploadBuffer(kind));
+
+        byte[] UploadedTo(IGpuBuffer? buffer) =>
+            [.. trace.Uploads.Where(upload => buffer is not null && ReferenceEquals(upload.Buffer, buffer))
                 .SelectMany(upload => upload.Data!)];
+
+        byte[] Recorded(khaoz_render_diagnostic_kind kind)
+        {
+            var bytes = new byte[native.CopyNativeRecordedDiagnostics((uint)kind, [])];
+            if (bytes.Length != 0) Assert.Equal(bytes.Length, native.CopyNativeRecordedDiagnostics((uint)kind, bytes));
+            return bytes;
         }
 
         byte[] Image(khaoz_render_image_kind kind)

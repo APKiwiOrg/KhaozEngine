@@ -19,7 +19,6 @@ public sealed class NativeRendererWaterRefusalTests
     const int Width = 64, Height = 48;
 
     [NativeRendererCandidateTheory]
-    [InlineData("clipmap")]
     [InlineData("ocean")]
     [InlineData("optics")]
     [InlineData("bathymetry")]
@@ -65,7 +64,6 @@ public sealed class NativeRendererWaterRefusalTests
         var water = scene.Post.Water;
         switch (part)
         {
-            case "clipmap": water.GridMode = WaterGridMode.Clipmap; break;
             case "ocean": water.WaveSource = WaterWaveSource.FftOcean; break;
             case "bathymetry": water.Bathymetry = new WaterBathymetry(8, 0f, 0f, 4f); break;
             case "volume": water.UnderwaterSunlight = true; break;
@@ -86,7 +84,6 @@ public sealed class NativeRendererWaterRefusalTests
 
     static khaoz_render_water_parts CarriedParts(string part) => part switch
     {
-        "clipmap" => KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_CLIPMAP,
         "ocean" => KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_OCEAN,
         "optics" => KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_OPTICS,
         "bathymetry" => KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_BATHYMETRY,

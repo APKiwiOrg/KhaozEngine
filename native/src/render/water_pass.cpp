@@ -12,12 +12,17 @@ namespace {
 using binding = gfx::resource_binding;
 using enum frame_target;
 
-constexpr std::string_view water_program = "water.surface";
 constexpr std::array water_targets{recording_target{color}, recording_target{depth}, recording_target{depth_color},
                                    atmosphere_sky_view_target[0]};
 constexpr std::array ms_water_targets{ms_scene_color, water_targets[1], water_targets[2], water_targets[3]};
-constexpr std::array water_stream{gfx::vertex_stream{sizeof(frame_vec3)}};
-constexpr std::array water_attribute{gfx::vertex_attribute{0, 0, gfx::vertex_format::float3}};
+constexpr std::array point_stream{gfx::vertex_stream{sizeof(frame_vec3)}};
+constexpr std::array point_attributes{gfx::vertex_attribute{0, 0, gfx::vertex_format::float3}};
+constexpr std::array ring_stream{gfx::vertex_stream{sizeof(water_clipmap_vertex)}};
+constexpr std::array ring_attributes{
+    gfx::vertex_attribute{0, offsetof(water_clipmap_vertex, position), gfx::vertex_format::float3},
+    gfx::vertex_attribute{0, offsetof(water_clipmap_vertex, coarse), gfx::vertex_format::float2},
+    gfx::vertex_attribute{0, offsetof(water_clipmap_vertex, cell), gfx::vertex_format::float1},
+    gfx::vertex_attribute{0, offsetof(water_clipmap_vertex, morph), gfx::vertex_format::float1}};
 constexpr std::array water_slot_uniform{dynamic_uniform{0, 6}};
 
 constexpr uint32_t quad_side = 2;
@@ -54,18 +59,17 @@ void ensure_texel(gfx::device gpu, gfx::owned_handle<gfx::object_kind::texture>&
     target = std::move(texture);
 }
 
-const frame_pipeline& surface_pipeline(pass_context& context) {
+const frame_pipeline& water_pipeline(pass_context& context, std::string_view program, gfx::pipeline_desc desc) {
     const auto& layout = context.targets.layout();
     frame_outputs outputs{layout, std::array{color}, true};
     auto& target = outputs.colors.front();
     target.blend = true;
     target.source_color = target.source_alpha = gfx::blend_factor::source_alpha;
     target.destination_color = target.destination_alpha = gfx::blend_factor::inverse_source_alpha;
-    gfx::pipeline_desc desc{.streams = water_stream, .attributes = water_attribute};
     outputs.apply(desc);
     desc.depth =
         gfx::depth_attachment{.format = layout.describe(depth).format, .test = true, .comparison = gfx::compare::less};
-    return context.pipeline({water_program, {}, water_slot_uniform}, desc);
+    return context.pipeline({program, {}, water_slot_uniform}, desc);
 }
 
 } // namespace
@@ -115,41 +119,80 @@ void water_pass::ensure_buffers(gfx::device gpu, const water_images& water) {
 }
 
 void water_pass::prepare(pass_context& context) {
-    pipeline_ = nullptr;
+    surface_.pipeline = rings_.pipeline = nullptr;
     const auto& water = context.frame.images.water;
     if (water.draws.empty())
         return;
     const auto gpu = context.renderer.gpu;
     neutral_.ensure(gpu);
     ensure_buffers(gpu, water);
+    clipmap_.prepare(gpu, water);
     auto& targets = context.targets;
     framebuffer_ = targets.framebuffer(std::array{targets.attachment(color)}, targets.attachment(depth));
-    pipeline_ = &surface_pipeline(context);
+    if (water.draws.size() > water.clipmaps.size())
+        surface_.pipeline =
+            &water_pipeline(context, surface_.id, {.streams = point_stream, .attributes = point_attributes});
+    if (!water.clipmaps.empty())
+        rings_.pipeline = &water_pipeline(context, rings_.id, {.streams = ring_stream, .attributes = ring_attributes});
 }
 
 void water_pass::bind_shared_rows(pass_context& context) {
-    if (pipeline_ == nullptr)
+    if (context.frame.images.water.draws.empty())
         return;
     auto& rigid = context.renderer.rigid;
     const auto& rows = rigid.bindings();
     const binding field{neutral_.field.borrow().id()};
     const binding point{rigid.point_sampler().id()};
-    set_ = context.targets.resource_set(
-        water_program, pipeline_->layout(0),
-        std::array{field, binding{neutral_.linear_clamp.borrow().id()}, binding{neutral_.ocean.borrow().id()},
-                   binding{rigid.linear_sampler().id()}, binding{context.targets.texture(depth_color).id()}, point,
-                   binding{slots_.borrow().id(), 0, sizeof(water_slot)}, rows.shared(11), rows.shared(12),
-                   rows.shared(13), field, point, rows.shared(7), rows.shared(8), rows.shared(0),
-                   binding{neutral_.color.borrow().id()}, binding{neutral_.point_clamp.borrow().id()}});
+    const std::array bindings{field,
+                              binding{neutral_.linear_clamp.borrow().id()},
+                              binding{neutral_.ocean.borrow().id()},
+                              binding{rigid.linear_sampler().id()},
+                              binding{context.targets.texture(depth_color).id()},
+                              point,
+                              binding{slots_.borrow().id(), 0, sizeof(water_slot)},
+                              rows.shared(11),
+                              rows.shared(12),
+                              rows.shared(13),
+                              field,
+                              point,
+                              rows.shared(7),
+                              rows.shared(8),
+                              rows.shared(0),
+                              binding{neutral_.color.borrow().id()},
+                              binding{neutral_.point_clamp.borrow().id()}};
+    for (auto* program : {&surface_, &rings_})
+        if (program->pipeline != nullptr)
+            program->set = context.targets.resource_set(program->id, program->pipeline->layout(0), bindings);
+}
+
+void water_pass::bind_geometry(const gfx::recorder& commands, water_route route) const {
+    if (route == water_route::clipmap) {
+        clipmap_.bind(commands);
+        return;
+    }
+    const bool quad = route == water_route::quad;
+    commands.set_index_buffer((quad ? quad_indices_ : grid_indices_).borrow(), gfx::index_format::uint32);
+    commands.set_vertex_buffer(0, (quad ? quads_ : grids_).storage.borrow());
+}
+
+void water_pass::draw_geometry(const gfx::recorder& commands, const water_images& water, const water_draw& draw) const {
+    if (draw.route == water_route::clipmap) {
+        clipmap_.draw(commands, draw.plane, water.clipmaps[draw.slice]);
+        return;
+    }
+    const bool quad = draw.route == water_route::quad;
+    commands.draw_indexed(index_count(quad ? quad_side : grid_side), 1, 0,
+                          static_cast<int32_t>(draw.slice * (quad ? water_quad_vertices : water_grid_vertices)));
 }
 
 void water_pass::record(pass_context& context) {
     // Managed counts queued planes as one scene draw whether or not the view reaches one.
     ++context.result.scene_draw_count;
-    if (pipeline_ == nullptr)
-        return;
+    clipmap_.record_uploads(context);
     const auto& commands = context.commands;
     const auto& water = context.frame.images.water;
+    if (water.draws.empty())
+        return;
     upload(commands, slots_.borrow(), water.slots);
     if (!water.quads.empty())
         upload(commands, quads_.storage.borrow(), water.quads);
@@ -159,16 +202,14 @@ void water_pass::record(pass_context& context) {
     commands.set_framebuffer(framebuffer_);
     std::optional<water_route> bound;
     for (const auto& draw : water.draws) {
-        const bool quad = draw.route == water_route::quad;
+        const auto& drawn = program(draw.route);
         const auto offset = draw.plane * static_cast<uint32_t>(sizeof(water_slot));
-        pipeline_->bind(commands, std::array{gfx::graphics_set_binding{0, set_, offset}});
+        drawn.pipeline->bind(commands, std::array{gfx::graphics_set_binding{0, drawn.set, offset}});
         if (bound != draw.route) {
-            commands.set_index_buffer((quad ? quad_indices_ : grid_indices_).borrow(), gfx::index_format::uint32);
-            commands.set_vertex_buffer(0, (quad ? quads_ : grids_).storage.borrow());
+            bind_geometry(commands, draw.route);
             bound = draw.route;
         }
-        commands.draw_indexed(index_count(quad ? quad_side : grid_side), 1, 0,
-                              static_cast<int32_t>(draw.slice * (quad ? water_quad_vertices : water_grid_vertices)));
+        draw_geometry(commands, water, draw);
         ++context.result.recorded_draw_count;
     }
     ++context.result.recorded_pass_count;
@@ -180,6 +221,7 @@ void water_pass::abandon() noexcept {
     grids_.storage.abandon();
     quad_indices_.abandon();
     grid_indices_.abandon();
+    clipmap_.abandon();
     neutral_.abandon();
 }
 

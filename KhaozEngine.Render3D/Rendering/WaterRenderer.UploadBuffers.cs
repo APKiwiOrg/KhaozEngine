@@ -9,6 +9,8 @@ internal sealed partial class WaterRenderer
     internal IGpuBuffer? SlotBuffer => _ubo;
     internal IGpuBuffer? QuadVertexBuffer => _flatVb;
     internal IGpuBuffer? GridVertexBuffer => _vb;
+    internal IGpuBuffer? ClipmapVertexBuffer => _clipVb;
+    internal IGpuBuffer? ClipmapIndexBuffer => _clipIb;
 
     /// <summary>The rings a plane draws under the clipmap, for the native packet.</summary>
     internal static int ClipmapLevels(in WaterPlane plane, WaterSettings settings) => LevelsFor(in plane, settings,

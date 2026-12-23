@@ -215,6 +215,7 @@ public sealed partial class Scene3D
         PublishNativeShadowDiagnostics();
         PublishNativePointShadowDiagnostics();
         PublishNativePointLightDiagnostics();
+        PublishNativeWaterStats(native);
         WaterVolumeClusters = default;
     }
 }

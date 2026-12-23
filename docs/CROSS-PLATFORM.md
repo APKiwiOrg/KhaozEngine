@@ -580,12 +580,19 @@ a plane outside the view. It runs with a palette sky, an atmosphere sky with and
 only an unseen plane, more planes than before and then only flat water. Four temporal pairs move the camera over
 eight frames across the presets and both history details, and two combined pairs put the water over lit, shadowed
 and decalled ground. Every frame compares the plane slots, quads and grids with the managed uploads. Two rows
-prepare water that is never drawn, in a dropped frame and in a second view, which is refused at capture. Eight
+prepare water that is never drawn, in a dropped frame and in a second view, which is refused at capture. Seven
 more refuse each water part the native renderer does not draw before any pass is recorded, and two refuse water
 queued after the frame is prepared.
 The paired scene keeps its swell low, its footprint fade off and the physical sun's reflection on flat water. An
 Apple GPU gives a pixel at a mesh edge other derivatives in some frames, most often in the first dense frame on a
 device, and either renderer then moves a steep crest or the sun's rim by up to 57/255 between two equal draws.
+The clipmap cases move a camera over the snap lines of two clipmap planes with different looks and level counts,
+beside a flat plane, in HDR with bloom, LDR 4x MSAA and temporal frames, 300 km out under a moving render origin,
+and over lit, shadowed and decalled ground. The frames also change the queue order, the ring size and the number
+of planes, draw no water, switch to the focused grid and back, and turn one plane out of view. Each frame compares
+the clipmap vertices and indices with the managed uploads and the number of grids built with the managed count.
+Two rows prepare or refuse another view before every frame and check that it builds nothing, and two run the
+swell facet and whitecap checks of the managed renderer on native pixels.
 The ambient occlusion cases compare a contact scene in perspective and orthographic views, a scene with
 directional shadows, atmosphere fog and directional irradiance, blobs with ground decals, a projection
 without an inverse, and odd internal sizes through resizes. Each frame compares the uniform bytes,
@@ -613,7 +620,8 @@ refused target change keeps the previous target generation recordable while its 
 still ends the capture source, and that refused field replacements preserve the prior distortion
 quality. It checks that a refused decal buffer or binding drops the larger instance buffer and leaves
 the recorded one in use. A refused water image, buffer, set or pipeline fails its view, is released and
-draws on the retry, and refused growth of the water buffers leaves the earlier planes drawable.
+draws on the retry, and refused growth of the water buffers leaves the earlier planes drawable and every
+clipmap grid built. A refused record whose command list still runs costs the clipmap grids it had written.
 It also checks that a refused queue withdrawal leaves the earlier frame recordable without
 another descriptor allocation,
 that a refused ambient occlusion image, buffer, binding or pipeline draws the ordinary frame on both

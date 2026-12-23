@@ -7,7 +7,7 @@
 namespace khaoz::render {
 namespace {
 
-constexpr uint32_t accepted_parts = KHAOZ_RENDER_WATER_PLANES;
+constexpr uint32_t accepted_parts = KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_CLIPMAP;
 constexpr int32_t maximum_swell_components = 8;
 constexpr int32_t maximum_ripple_components = 12;
 
@@ -169,7 +169,8 @@ void water_images::pack(const frame_packet& packet, const water_view& view) {
     clipmap_extent = {};
     draws.clear();
     queued = count != 0 || packet.water.parts != 0;
-    supported = count != 0 && packet.water.parts == accepted_parts;
+    supported = count != 0 && (packet.water.parts & KHAOZ_RENDER_WATER_PLANES) != 0 &&
+                (packet.water.parts & ~accepted_parts) == 0;
     if (!supported)
         return;
 

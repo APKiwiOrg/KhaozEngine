@@ -105,8 +105,18 @@ TEST_SUITE("RenderWater") {
     TEST_CASE("OnlyProceduralPlanesAreAdmitted") {
         water_packet packet;
         CHECK(packet.prepare().first_unported_feature() == 0);
+        packet.settings.parts = KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_CLIPMAP;
+        packet.planes[2].focus_axes = KHAOZ_RENDER_WATER_NO_FOCUS;
+        packet.planes[2].clipmap_levels = 2;
+        CHECK(packet.prepare().first_unported_feature() == 0);
+        // A plane that names both grids says nothing about which one draws it.
+        packet.planes[2].focus_axes = 0;
+        CHECK(packet.refused());
+        packet.settings.parts = KHAOZ_RENDER_WATER_CLIPMAP;
+        packet.planes[2].clipmap_levels = 0;
+        CHECK(packet.refused());
 
-        for (uint32_t part = KHAOZ_RENDER_WATER_CLIPMAP; part <= KHAOZ_RENDER_WATER_BOUNDED * 2U; part <<= 1U) {
+        for (uint32_t part = KHAOZ_RENDER_WATER_OCEAN; part <= KHAOZ_RENDER_WATER_BOUNDED * 2U; part <<= 1U) {
             CAPTURE(part);
             packet.settings.parts = KHAOZ_RENDER_WATER_PLANES | part;
             CHECK(packet.refused());
@@ -139,15 +149,18 @@ TEST_SUITE("RenderWater") {
         // Past the far edge by less than the swell can carry a crest.
         packet.planes[2].center[2] = 1.25F;
         packet.looks[0].swell_steepness = 0.6F;
-        frame_packet decoded;
         khaoz_render_refusal refusal{};
-        REQUIRE(read_frame_packet(&packet, sizeof(packet), decoded, refusal));
         // The raster matrix carries the jitter, so it must not decide which planes are seen.
         std::array<float, 16> raster{};
         raster[12] = 100.0F;
         constexpr std::array light{1.0F, 1.0F, 1.0F, 1.0F};
         water_images water;
-        water.pack(decoded, {.raster = raster, .light_color = light, .atmosphere = false});
+        const auto pack = [&] {
+            frame_packet decoded;
+            REQUIRE(read_frame_packet(&packet, sizeof(packet), decoded, refusal));
+            water.pack(decoded, {.raster = raster, .light_color = light, .atmosphere = false});
+        };
+        pack();
 
         REQUIRE(water.draws.size() == 2);
         CHECK(water.draws[0] == water_draw{1, water_route::quad, 0});
@@ -161,6 +174,24 @@ TEST_SUITE("RenderWater") {
         CHECK(water.slots[1].uniform.surf_shape[2] == 0.25F);
         CHECK(water.slots[2].uniform.shore_glint[3] == 0.25F);
         CHECK(water.slots[2].uniform.surf_shape[2] == 0.5F);
+        CHECK(water.clipmap_extent == water_clipmap_extent{});
+
+        packet.settings.parts |= KHAOZ_RENDER_WATER_CLIPMAP;
+        for (auto& plane : packet.planes)
+            plane.focus_axes = KHAOZ_RENDER_WATER_NO_FOCUS;
+        packet.planes[0].clipmap_levels = 3;
+        packet.planes[2].clipmap_levels = 1;
+        pack();
+        CHECK(water.draws[1] == water_draw{2, water_route::clipmap, 0});
+        CHECK(water.grids.empty());
+        REQUIRE(water.clipmaps.size() == 1);
+        CHECK(water.clipmaps[0].center == frame_vec3{0.0F, 2.5F, 1.25F});
+        // The unseen plane keeps room for its three rings of 81 vertices, so its return needs no new buffer.
+        CHECK(water.clipmap_extent.planes == 3);
+        CHECK(water.clipmap_extent.vertices == 243);
+        packet.planes[2].center[2] = 9.0F;
+        pack();
+        CHECK(water.clipmap_extent == water_clipmap_extent{});
     }
 }
 

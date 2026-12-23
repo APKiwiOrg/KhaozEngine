@@ -131,6 +131,7 @@ public sealed class TileOracleGeneration
             placementOracle = TileOracleProvenance.Placement,
             walkRowsOracle = TileOracleProvenance.WalkRows,
             geometryOracle = TileOracleProvenance.Geometry,
+            solidOracle = TileOracleProvenance.Solid,
             publicationContract = TileOracleProvenance.PublicationContract,
             originalReadback = new
             {
@@ -233,6 +234,7 @@ public sealed class TileOracleGeneration
                     placement = "TilesPlacement",
                     walkRows = "TilesWalkRows",
                     geometry = "TilesGeometry",
+                    solid = "TilesSolid",
                 },
             },
             residencyCanonical = new[] { ResidencyOracle.Canonical(1), ResidencyOracle.Canonical(9) },

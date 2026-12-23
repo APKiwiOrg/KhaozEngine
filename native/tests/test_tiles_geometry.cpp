@@ -1,6 +1,7 @@
 #include "worlddata/tiles/clearance_geometry.hpp"
 
 #include "common/fp_scope.hpp"
+#include "tiles_clearance_fixture.hpp"
 #include "tiles_format_replay.hpp"
 #include "tiles_inventory.hpp"
 #include "tiles_manifest_frame.hpp"
@@ -12,57 +13,14 @@
 #include <limits>
 #include <optional>
 #include <ostream>
-#include <span>
-#include <stdexcept>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 #include <doctest/doctest.h>
 
-namespace {
-using namespace khaoz::worlddata::tiles;
-using khaoz::fp::FpScope;
-
-/// Storage for one input, which the kernel only borrows.
-struct mesh_input {
-    std::vector<vec3> positions;
-    std::vector<std::int32_t> indices;
-    [[nodiscard]] mesh_view view() const { return {positions, indices}; }
-};
-
-/// Ends the test when the kernel refused what it should accept.
-template <typename Value> Value taken(std::optional<Value> held) {
-    if (!held)
-        throw std::runtime_error("The kernel refused this input");
-    return std::move(*held);
-}
-
-} // namespace
-
 namespace khaoz::worlddata::tiles::trace {
 namespace {
-
-mesh_input read_mesh(row_reader& input) {
-    mesh_input mesh;
-    for (auto count = input.word(); count != 0; --count) {
-        const auto x = single(input), y = single(input);
-        mesh.positions.push_back({x, y, single(input)});
-    }
-    for (auto count = input.word(); count != 0; --count)
-        mesh.indices.push_back(integer(input));
-    return mesh;
-}
-
-void add_vector(manifest_frame& rows, std::uint32_t first, const vec3& value) {
-    rows.number(first, field_type::f32, std::optional(value.x));
-    rows.number(first + 1, field_type::f32, std::optional(value.y));
-    rows.number(first + 2, field_type::f32, std::optional(value.z));
-}
-
-void add_count(manifest_frame& rows, std::uint32_t id, std::size_t count) {
-    rows.number(id, field_type::u32, std::optional(static_cast<std::uint32_t>(count)));
-}
 
 std::optional<std::string_view> parameter_of(mesh_fault fault) {
     switch (fault) {
@@ -97,19 +55,6 @@ void add_mesh(manifest_frame& rows, const mesh_result& result) {
         rows.signed_word(15, index);
 }
 
-void add_samples(manifest_frame& rows, const samples_result& result) {
-    const auto& [samples, fault] = result;
-    REQUIRE(fault != sample_fault::too_many_points);
-    REQUIRE(samples.has_value() == (fault == sample_fault::none));
-    rows.present_row(1, samples.has_value());
-    rows.text(2, samples ? std::nullopt : std::optional<std::string_view>("pitch"));
-    if (!samples)
-        return;
-    add_count(rows, 3, samples->points.size());
-    for (const auto& point : samples->points)
-        add_vector(rows, 4, point);
-}
-
 } // namespace
 
 void replay_geometry(const tile_command& step, row_sink& sink) {
@@ -125,7 +70,7 @@ void replay_geometry(const tile_command& step, row_sink& sink) {
             add_mesh(rows, result);
             continue;
         }
-        const auto mesh = taken(std::move(result.mesh));
+        const auto mesh = test::taken(std::move(result.mesh));
         for (auto pitches = input.word(); pitches != 0; --pitches)
             add_samples(rows, sample_mesh(step.scope, mesh, single(input)));
     }
@@ -137,29 +82,12 @@ void replay_geometry(const tile_command& step, row_sink& sink) {
 
 namespace {
 
-using point_bits = std::array<std::uint32_t, 3>;
+using namespace khaoz::worlddata::tiles;
+using namespace khaoz::test;
+using khaoz::fp::FpScope;
 
 constexpr float infinite = std::numeric_limits<float>::infinity(),
                 not_a_number = std::numeric_limits<float>::quiet_NaN(), largest = std::numeric_limits<float>::max();
-
-point_bits bits(const vec3& point) {
-    return {std::bit_cast<std::uint32_t>(point.x), std::bit_cast<std::uint32_t>(point.y),
-            std::bit_cast<std::uint32_t>(point.z)};
-}
-
-std::vector<point_bits> bits(std::span<const vec3> points) {
-    std::vector<point_bits> values;
-    values.reserve(points.size());
-    for (const auto& point : points)
-        values.push_back(bits(point));
-    return values;
-}
-
-clearance_mesh accept(const FpScope& scope, const mesh_input& input) {
-    auto result = validate_mesh(scope, input.view());
-    REQUIRE(result.fault == mesh_fault::none);
-    return taken(std::move(result.mesh));
-}
 
 std::vector<point_bits> sampled(const FpScope& scope, const mesh_input& input, float pitch) {
     const auto mesh = accept(scope, input);

@@ -43,4 +43,5 @@ worlddata.TilesPathWire
 worlddata.TilesPlacement
 worlddata.TilesWalkRows
 worlddata.TilesGeometry
+worlddata.TilesSolid
 worlddata.TilesTrace

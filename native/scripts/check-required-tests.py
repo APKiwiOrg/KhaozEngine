@@ -72,6 +72,7 @@ TILE_LANDED = (
     (18001, 18011),
     (19001, 19009),
     (22001, 22008),
+    (22100, 22108),
 )
 TILE_COMPANIONS = {
     "managed": {
@@ -165,6 +166,7 @@ TILE_COMPANIONS = {
         "placement": "TilesPlacement",
         "walkRows": "TilesWalkRows",
         "geometry": "TilesGeometry",
+        "solid": "TilesSolid",
     },
 }
 TILE_REPLAY_INPUTS = ("nativeInput", "liveCanonical", "liveInput")

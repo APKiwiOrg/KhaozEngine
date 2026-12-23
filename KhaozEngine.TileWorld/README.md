@@ -32,8 +32,7 @@ Starting, reading, editing and disposing happen on the owner's thread. Disposing
 native writer, drops a commit that is still pending and ends the journal. The published copy stays for the
 borrows that still hold it, and their leases can be read from any thread. It is freed as the last of them
 ends, without waiting for a finalizer. A read that has not finished ends before the mirror, or it lives on
-as such a borrow. The next start makes a new copy with a new journal and a new lineage. A renderer cache
-bound to the old lineage answers `KHAOZ_ERROR_WRONG_OWNER`, so its owner makes a new cache.
+as such a borrow. The next start makes a new copy with a new journal and a new lineage.
 
 A comparison borrows one immutable version for admission, copy-out and identity reads. Computing the
 comparison digest leaves the document's layer arrays, tag order and dirty flags alone. A direct array or

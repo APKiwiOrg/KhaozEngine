@@ -61,6 +61,7 @@ public sealed class TileNativeOwnerTests
         var catalogs = Catalogs();
         using var earlier = document.StartNativeMirror();
         using var held = Read(document, catalogs);
+        ulong lease = held.ProductLease(out var context);
         var journal = document.TileTracking;
         document.SetCornerHeightCm(0, 0, 0, 40);
         earlier.FailNextCaptureForTests();
@@ -73,6 +74,8 @@ public sealed class TileNativeOwnerTests
         using var owner = document.StartNativeMirror();
         using var read = Read(document, catalogs);
         Assert.False(read.SharesLineageForTests(held));
+        held.Dispose();
+        Assert.Equal((int)KHAOZ_ERROR_STALE_HANDLE, Ask(lease, context));
         Assert.NotSame(journal, document.TileTracking);
         Assert.Equal(TileWorldHash.OfWorldAndCatalogs(fresh, catalogs), read.ReadIdentity(KHAOZ_TILES_IDENTITY_COMBINED));
         CompareProducts(fresh, document, catalogs, catalogs);

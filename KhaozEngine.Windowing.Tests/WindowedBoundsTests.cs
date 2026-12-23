@@ -344,6 +344,35 @@ public sealed class WindowedBoundsTests
         Assert.Equal(Moved.Position, _bounds.OwedPosition);
     }
 
+    [Theory]
+    [InlineData(0, 160, true)]
+    [InlineData(0, 161, false)]
+    [InlineData(160, 0, true)]
+    [InlineData(161, 0, false)]
+    [InlineData(-4, -30, false)]
+    public void Only_a_step_as_long_as_a_frame_can_be_is_taken_for_one(int x, int y, bool frame)
+    {
+        Follow(Asked);
+        _bounds.Elsewhere(Display.Size, Display.Position);
+        _bounds.Return();
+        _bounds.Told(Display.Size, Display.Position);
+        var shown = Asked.Position + new Vector2D<int>(x, y);
+        _bounds.Follow(Asked.Size, shown);
+        _bounds.Return();
+        Assert.Equal(frame ? Asked.Position : shown, _bounds.OwedPosition);
+    }
+
+    // A window manager that never answers cannot make the list of late answers grow.
+    [Theory]
+    [InlineData(2, true)]
+    [InlineData(1, false)]
+    public void Of_five_requests_the_first_is_no_late_answer_any_more(int answered, bool late)
+    {
+        for (int request = 1; request <= 5; request++) Request(At(100 * request, 200), shown: Boot);
+        Follow(At(100 * answered, 200));
+        AssertAt(At(late ? 500 : 100 * answered, 200));
+    }
+
     // The game asked for a place in windowed mode, and the window manager chose another one for good.
     [Fact]
     public void A_place_granted_in_windowed_mode_is_the_one_to_return_to()

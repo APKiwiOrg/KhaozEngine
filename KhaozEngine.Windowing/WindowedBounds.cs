@@ -77,7 +77,8 @@ internal sealed class WindowedBounds
 
     sealed class Bound(bool shrinks)
     {
-        const int MostPassing = 4, LargestFrame = 96;
+        // X11 counts pixels, so a frame of 40 points at 400 percent is 160.
+        const int MostPassing = 4, LargestFrame = 160;
 
         // What the window can still show on its way to the value, oldest first.
         readonly List<Vector2D<int>> _passing = [];

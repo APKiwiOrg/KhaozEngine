@@ -185,7 +185,7 @@ khaoz_status KHAOZ_CALL khaoz_tiles_read_path(const khaoz_tiles_path_workspace* 
         const auto scratch = lend(*workspace);
         path_result found;
         found.path = from_wire(result->path);
-        // The first call settles the record, so a damaged length never sizes an allocation.
+        // The first call bounds the length by the window before it sizes an allocation.
         auto status = read_path(scratch, found, {});
         std::vector<tile_coord> steps;
         if (status == KHAOZ_ERROR_INSUFFICIENT_CAPACITY) {

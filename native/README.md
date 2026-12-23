@@ -1926,8 +1926,10 @@ Fields 6 and 7 are what the query adds to the `CellsExpanded` and `SearchesRun` 
 query with a bad radius, window or size emits fields 900 and 901 instead. In the case names a tile is absent when no
 stored region holds it, and a goal is outside when the window does not reach it.
 
-The managed side reads the sizes off the arrays of a new `TilePathfinderScratch`. Those of the largest radius take
-335 MB, so that side searches with the default radius there and only counts the cells of the largest one.
+The managed side reads the distances and the parents off the arrays of a new `TilePathfinderScratch`. It has no such
+array for the queue and the goal cells, so there it repeats the cell count and the length of the list. The arrays of the
+largest radius take 335 MB, so that side searches with the default radius there and only counts the cells of the largest
+one.
 
 The [format comparison](../KhaozEngine.WorldData.Tests/Tiles/TileFormatCorpus.cs) checks the original
 format 1 reader and a trusted live publication against frozen control rows and a separately loaded
@@ -2400,7 +2402,8 @@ the walk needs them and the arrays as that search left them. It needs no lease.
 
 - Before the first write, each call compares every span with every other one, the goal list and the four arrays
   included. Only its input records and the goal list can share storage with each other. An overlap returns
-  `KHAOZ_ERROR_INVALID_ARGUMENT`, leaves the shared bytes alone and clears the other output records.
+  `KHAOZ_ERROR_INVALID_ARGUMENT`, leaves the shared bytes alone and clears the other output records. A request or a
+  workspace of another size names no arrays, so what it may point at is not compared.
 - A search then checks the context and its lease, the two descriptors and last the rules above. A search that opens no
   window still needs an admitted context.
 - A single search has a goal and no list, and an ordered one has a list and a zero goal. Anything else, an unknown mode

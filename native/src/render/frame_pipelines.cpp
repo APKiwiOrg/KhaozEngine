@@ -52,7 +52,7 @@ frame_pipeline::frame_pipeline(gfx::device gpu, program_table& programs, const r
     const auto bindings = programs.graphics_bindings(request.id, request.variant);
     if (!bindings)
         throw frame_program_failure{KHAOZ_RENDER_REASON_PROGRAM_UNKNOWN};
-    layouts_ = program_layouts{gpu, *bindings, set_zero};
+    layouts_ = program_layouts{gpu, *bindings, request.dynamic, set_zero};
     description.program = resources.borrow<gfx::object_kind::program>(token);
     description.layouts = layouts_.handles();
     pipeline_ = gpu.create_pipeline(description);
@@ -74,9 +74,10 @@ void frame_pipeline::abandon() noexcept {
 frame_pipeline_cache::entry::entry(gfx::device gpu, program_table& programs, const resource_registry& resources,
                                    frame_pipeline_request request, const gfx::pipeline_desc& desc,
                                    gfx::layout_handle shared_layout)
-    : variant(request.variant), streams(desc.streams.begin(), desc.streams.end()),
-      attributes(desc.attributes.begin(), desc.attributes.end()), colors(desc.colors.begin(), desc.colors.end()),
-      description(desc), set_zero(shared_layout), pipeline(gpu, programs, resources, request, desc, shared_layout) {
+    : variant(request.variant), dynamic(request.dynamic.begin(), request.dynamic.end()),
+      streams(desc.streams.begin(), desc.streams.end()), attributes(desc.attributes.begin(), desc.attributes.end()),
+      colors(desc.colors.begin(), desc.colors.end()), description(desc), set_zero(shared_layout),
+      pipeline(gpu, programs, resources, request, desc, shared_layout) {
     description.program = {};
     description.layouts = {};
     description.streams = {};
@@ -84,11 +85,12 @@ frame_pipeline_cache::entry::entry(gfx::device gpu, program_table& programs, con
     description.colors = {};
 }
 
-bool frame_pipeline_cache::entry::matches(std::string_view requested_variant, const gfx::pipeline_desc& desc,
+bool frame_pipeline_cache::entry::matches(const frame_pipeline_request& request, const gfx::pipeline_desc& desc,
                                           gfx::layout_handle shared_layout) const {
-    return variant == requested_variant && set_zero.id() == shared_layout.id() &&
-           pipeline_settings(description) == pipeline_settings(desc) && std::ranges::equal(colors, desc.colors) &&
-           std::ranges::equal(streams, desc.streams) && std::ranges::equal(attributes, desc.attributes);
+    return variant == request.variant && std::ranges::equal(dynamic, request.dynamic) &&
+           set_zero.id() == shared_layout.id() && pipeline_settings(description) == pipeline_settings(desc) &&
+           std::ranges::equal(colors, desc.colors) && std::ranges::equal(streams, desc.streams) &&
+           std::ranges::equal(attributes, desc.attributes);
 }
 
 const frame_pipeline& frame_pipeline_cache::ensure(gfx::device gpu, program_table& programs,
@@ -99,7 +101,7 @@ const frame_pipeline& frame_pipeline_cache::ensure(gfx::device gpu, program_tabl
         group = entries_.try_emplace(group, std::string{request.id});
     auto& variants = group->second;
     const auto entry = std::ranges::find_if(
-        variants, [&](const auto& candidate) { return candidate.matches(request.variant, description, set_zero); });
+        variants, [&](const auto& candidate) { return candidate.matches(request, description, set_zero); });
     if (entry != variants.end())
         return entry->pipeline;
     return variants.emplace_back(gpu, programs, resources, request, description, set_zero).pipeline;

@@ -22,6 +22,7 @@ struct frame_outputs {
 struct frame_pipeline_request {
     std::string_view id;
     std::string_view variant;
+    std::span<const dynamic_uniform> dynamic{};
 };
 
 class frame_pipeline {
@@ -51,10 +52,11 @@ class frame_pipeline_cache {
     struct entry {
         entry(gfx::device gpu, program_table& programs, const resource_registry& resources,
               frame_pipeline_request request, const gfx::pipeline_desc& description, gfx::layout_handle set_zero);
-        [[nodiscard]] bool matches(std::string_view variant, const gfx::pipeline_desc& description,
+        [[nodiscard]] bool matches(const frame_pipeline_request& request, const gfx::pipeline_desc& description,
                                    gfx::layout_handle set_zero) const;
 
         std::string variant;
+        std::vector<dynamic_uniform> dynamic;
         std::vector<gfx::vertex_stream> streams;
         std::vector<gfx::vertex_attribute> attributes;
         std::vector<gfx::color_attachment> colors;

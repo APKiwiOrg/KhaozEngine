@@ -119,8 +119,9 @@ struct dispatch_pipelines {
     }
 
     khaoz::render::compute_pipeline compute(std::string_view id) { return {gpu, programs, resources, id, {}}; }
-    const khaoz::render::frame_pipeline& draw(std::string_view id) {
-        return graphics.ensure(gpu, programs, resources, {id, {}}, {.colors = attachments});
+    const khaoz::render::frame_pipeline& draw(std::string_view id,
+                                              std::span<const khaoz::render::dynamic_uniform> dynamic = {}) {
+        return graphics.ensure(gpu, programs, resources, {id, {}, dynamic}, {.colors = attachments});
     }
 };
 
@@ -225,6 +226,15 @@ template <typename Create> gfx::error graphics_refusal(const Create& create) {
     throw std::runtime_error("The GPU accepted a creation it should refuse");
 }
 
+template <typename Create> uint32_t program_refusal(const Create& create) {
+    try {
+        static_cast<void>(create());
+    } catch (const khaoz::render::frame_program_failure& failure) {
+        return failure.refusal.render.reason;
+    }
+    return KHAOZ_RENDER_REASON_NONE;
+}
+
 void check_refused_compute_pipeline(dispatch_pipelines& pipelines) {
     const auto& gpu = pipelines.gpu;
     const auto token = [&](std::string_view id) { return khaoz::render::program_token(pipelines.programs, id, {}); };
@@ -237,16 +247,47 @@ void check_refused_compute_pipeline(dispatch_pipelines& pipelines) {
     CHECK(compute.refusal.reason == draw.refusal.reason);
     CHECK(compute.refusal.reason == KHAOZ_GPU_REASON_PIPELINE_BINDINGS);
 
-    const auto unknown = [](const auto& create) {
-        try {
-            static_cast<void>(create());
-        } catch (const khaoz::render::frame_program_failure& failure) {
-            return failure.refusal.render.reason;
-        }
-        return uint32_t{KHAOZ_RENDER_REASON_NONE};
-    };
-    CHECK(unknown([&] { return pipelines.compute("show"); }) == KHAOZ_RENDER_REASON_PROGRAM_UNKNOWN);
-    CHECK(unknown([&] { return &pipelines.draw("paint"); }) == KHAOZ_RENDER_REASON_PROGRAM_UNKNOWN);
+    CHECK(program_refusal([&] { return pipelines.compute("show"); }) == KHAOZ_RENDER_REASON_PROGRAM_UNKNOWN);
+    CHECK(program_refusal([&] { return &pipelines.draw("paint"); }) == KHAOZ_RENDER_REASON_PROGRAM_UNKNOWN);
+}
+
+void check_dynamic_offsets_in_a_later_set(dispatch_pipelines& pipelines) {
+    using khaoz::render::dynamic_uniform;
+    constexpr uint32_t slot_bytes = 256;
+    constexpr gfx::texture_desc pair{2, 1, gfx::pixel_format::rgba8_unorm, gfx::texture_usage::render_target};
+    constexpr std::array<std::array<float, 4>, 2> colors{{{1, 0, 0, 1}, {0, 1, 0, 1}}};
+    const auto& gpu = pipelines.gpu;
+    const auto& tint = pipelines.draw("tint", std::array{dynamic_uniform{1, 0}});
+    const auto uniforms = gpu.create_buffer(slot_bytes * 2, gfx::buffer_usage::uniform);
+    const auto set =
+        gpu.create_set(tint.layout(1), std::array{gfx::resource_binding{uniforms.borrow().id(), 0, sizeof(colors[0])}});
+    const auto image = gpu.create_texture(pair);
+    const auto target = gpu.create_framebuffer(std::array{image.borrow()});
+
+    const auto commands = gpu.create_commands();
+    const gfx::recorder record{gpu.borrow(), commands.borrow()};
+    record.begin();
+    for (uint32_t side = 0; side < colors.size(); ++side)
+        record.update_buffer(uniforms.borrow(), side * slot_bytes, std::as_bytes(std::span{colors[side]}));
+    record.set_framebuffer(target.borrow());
+    for (uint32_t side = 0; side < colors.size(); ++side) {
+        record.set_scissor(0, {side, 0, 1, 1});
+        tint.bind(record, std::array{gfx::graphics_set_binding{1, set.borrow(), side * slot_bytes}});
+        record.draw(3);
+    }
+    record.end();
+    gpu.submit(commands.borrow());
+    REQUIRE(gpu.drain());
+
+    constexpr std::array<uint8_t, 8> red_then_green{255, 0, 0, 255, 0, 255, 0, 255};
+    CHECK(std::ranges::equal(gfx::read_rgba(gpu, image.borrow(), pair), red_then_green));
+
+    for (const auto misnamed : {dynamic_uniform{0, 0}, dynamic_uniform{0, 2}, dynamic_uniform{1, 0}}) {
+        CAPTURE(misnamed.set);
+        CAPTURE(misnamed.binding);
+        CHECK(program_refusal([&] { return &pipelines.draw("show", std::array{misnamed}); }) ==
+              KHAOZ_RENDER_REASON_PROGRAM_MALFORMED);
+    }
 }
 
 #if defined(__APPLE__)
@@ -335,6 +376,15 @@ TEST_SUITE("RenderGfx") {
             dispatch_pipelines pipelines{gfx::device{gfx::device_handle{host.id}}, gfx::payload_kind::spirv};
             check_refused_compute_pipeline(pipelines);
             check_dispatches_inside_a_pass(pipelines);
+        }
+        host.verify_and_close();
+    }
+
+    TEST_CASE("DrawsReadTheirOwnUniformSlotFromASetAfterTheFirst") {
+        headless host;
+        {
+            dispatch_pipelines pipelines{gfx::device{gfx::device_handle{host.id}}, gfx::payload_kind::spirv};
+            check_dynamic_offsets_in_a_later_set(pipelines);
         }
         host.verify_and_close();
     }
@@ -444,6 +494,13 @@ TEST_SUITE("RenderGfx") {
 
 #if defined(__APPLE__)
 TEST_SUITE("RenderGfxMetal") {
+    TEST_CASE("DrawsReadTheirOwnUniformSlotFromASetAfterTheFirst") {
+        const validated_metal_device host;
+        REQUIRE(host.validation_armed);
+        dispatch_pipelines pipelines{gfx::device{gfx::device_handle{host.id}}, gfx::payload_kind::msl};
+        check_dynamic_offsets_in_a_later_set(pipelines);
+    }
+
     TEST_CASE("DispatchesInsideAPassWriteWhatTheNextDispatchAndDrawRead") {
         const validated_metal_device host;
         REQUIRE(host.validation_armed);

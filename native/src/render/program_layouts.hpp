@@ -24,11 +24,20 @@ class frame_program_failure final : public std::exception {
 
 [[nodiscard]] resource_token program_token(program_table& programs, std::string_view id, std::string_view variant);
 
+// A uniform whose offset each draw supplies when it binds the set.
+struct dynamic_uniform {
+    uint32_t set;
+    uint32_t binding;
+
+    bool operator==(const dynamic_uniform&) const = default;
+};
+
 // The set layouts of a registered program in slot order, built from its reflected bindings.
 class program_layouts {
   public:
     program_layouts() = default;
-    program_layouts(gfx::device gpu, std::span<const gfx::shader_binding> bindings, gfx::layout_handle set_zero = {});
+    program_layouts(gfx::device gpu, std::span<const gfx::shader_binding> bindings,
+                    std::span<const dynamic_uniform> dynamic = {}, gfx::layout_handle set_zero = {});
     void abandon() noexcept;
 
     [[nodiscard]] gfx::layout_handle at(uint32_t slot) const;

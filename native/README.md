@@ -1382,7 +1382,9 @@ Shader entry points name the compiled payload's entry. Render3D passes `main` fo
 adds the binary32 float-controls declaration to precise stages. It keeps the compiled MSL entry
 names and passes the stage precision options to Metal. The graphics pipeline cache holds one entry
 per distinct request for the renderer's lifetime. A request identifies the program, variant, output
-attachments, sample count, pipeline state and any shared set 0 layout. Blit and display lines use the
+attachments, sample count, pipeline state, the uniforms with a dynamic offset and any shared set 0
+layout. The reflection does not say which uniforms take an offset, so the pass names them by set and
+binding, and a name that is not a uniform of the program is refused. Blit and display lines use the
 host output description from the renderer descriptor. Each pipeline assembles the reflected sets in slot order, with an empty layout for any
 intervening slot. Draws can bind several sets with their individual slot and dynamic offset.
 

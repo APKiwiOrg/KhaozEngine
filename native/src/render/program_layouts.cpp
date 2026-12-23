@@ -5,7 +5,8 @@
 namespace khaoz::render {
 namespace {
 
-std::vector<std::vector<gfx::layout_element>> reflect_layouts(std::span<const gfx::shader_binding> bindings) {
+std::vector<std::vector<gfx::layout_element>> reflect_layouts(std::span<const gfx::shader_binding> bindings,
+                                                              std::span<const dynamic_uniform> dynamic) {
     constexpr uint32_t set_slots = 32;
     std::array<size_t, set_slots> counts{};
     size_t set_count = 0;
@@ -25,6 +26,12 @@ std::vector<std::vector<gfx::layout_element>> reflect_layouts(std::span<const gf
             throw frame_program_failure{KHAOZ_RENDER_REASON_PROGRAM_MALFORMED};
         set[binding.binding] = {binding.kind, binding.stages};
     }
+    for (const auto& uniform : dynamic) {
+        if (uniform.set >= sets.size() || uniform.binding >= sets[uniform.set].size() ||
+            sets[uniform.set][uniform.binding].kind != gfx::resource_kind::uniform_buffer)
+            throw frame_program_failure{KHAOZ_RENDER_REASON_PROGRAM_MALFORMED};
+        sets[uniform.set][uniform.binding].dynamic_offset = true;
+    }
     return sets;
 }
 
@@ -41,8 +48,8 @@ resource_token program_token(program_table& programs, std::string_view id, std::
 }
 
 program_layouts::program_layouts(gfx::device gpu, std::span<const gfx::shader_binding> bindings,
-                                 gfx::layout_handle set_zero) {
-    const auto sets = reflect_layouts(bindings);
+                                 std::span<const dynamic_uniform> dynamic, gfx::layout_handle set_zero) {
+    const auto sets = reflect_layouts(bindings, dynamic);
     handles_.reserve(sets.size());
     for (uint32_t slot = 0; slot < sets.size(); ++slot) {
         const auto& elements = sets[slot];

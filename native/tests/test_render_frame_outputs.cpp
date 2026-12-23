@@ -259,6 +259,11 @@ TEST_SUITE("RenderTargetPipelines") {
             CHECK(context.pipeline(request, rgba8).pipeline().id() != first);
             request.variant = program.variant;
             CHECK(context.pipeline(request, rgba16).pipeline().id() != first);
+            constexpr std::array dynamic{dynamic_uniform{0, 0}};
+            request.dynamic = dynamic;
+            const auto offset = context.pipeline(request, rgba8).pipeline().id();
+            CHECK(offset != first);
+            CHECK(context.pipeline(request, rgba8).pipeline().id() == offset);
         }
         host.verify_and_close();
     }

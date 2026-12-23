@@ -3,9 +3,11 @@
                OpEntryPoint GLCompute %seed "seed" %group
                OpEntryPoint GLCompute %paint "paint" %group
                OpEntryPoint Fragment %show "show" %at %color
+               OpEntryPoint Fragment %tint "tint" %color
                OpExecutionMode %seed LocalSize 1 1 1
                OpExecutionMode %paint LocalSize 1 1 1
                OpExecutionMode %show OriginUpperLeft
+               OpExecutionMode %tint OriginUpperLeft
                OpDecorate %group BuiltIn GlobalInvocationId
                OpDecorate %at BuiltIn FragCoord
                OpDecorate %color Location 0
@@ -25,6 +27,10 @@
                OpDecorate %painted Binding 0
                OpDecorate %nearest DescriptorSet 0
                OpDecorate %nearest Binding 1
+               OpDecorate %color_type Block
+               OpMemberDecorate %color_type 0 Offset 0
+               OpDecorate %chosen DescriptorSet 1
+               OpDecorate %chosen Binding 0
        %void = OpTypeVoid
          %fn = OpTypeFunction %void
        %uint = OpTypeInt 32 0
@@ -35,6 +41,7 @@
       %uvec3 = OpTypeVector %uint 3
       %uvec4 = OpTypeVector %uint 4
   %grid_type = OpTypeStruct %uvec4
+ %color_type = OpTypeStruct %vec4
  %cell_array = OpTypeRuntimeArray %uint
   %cell_type = OpTypeStruct %cell_array
   %map_image = OpTypeImage %float 2D 0 1 0 2 Rgba8
@@ -46,6 +53,8 @@
   %color_ptr = OpTypePointer Output %vec4
    %grid_ptr = OpTypePointer Uniform %grid_type
   %uvec4_ptr = OpTypePointer Uniform %uvec4
+ %chosen_ptr = OpTypePointer Uniform %color_type
+   %vec4_ptr = OpTypePointer Uniform %vec4
   %cells_ptr = OpTypePointer StorageBuffer %cell_type
    %cell_ptr = OpTypePointer StorageBuffer %uint
     %map_ptr = OpTypePointer UniformConstant %map_image
@@ -55,6 +64,7 @@
          %at = OpVariable %at_ptr Input
       %color = OpVariable %color_ptr Output
        %grid = OpVariable %grid_ptr Uniform
+     %chosen = OpVariable %chosen_ptr Uniform
       %cells = OpVariable %cells_ptr StorageBuffer
         %map = OpVariable %map_ptr UniformConstant
     %painted = OpVariable %painted_ptr UniformConstant
@@ -126,5 +136,12 @@
   %f_sampled = OpSampledImage %sampled %f_image %f_nearest
     %f_pixel = OpImageSampleExplicitLod %vec4 %f_sampled %f_place Lod %zero
                OpStore %color %f_pixel
+               OpReturn
+               OpFunctionEnd
+       %tint = OpFunction %void None %fn
+          %t = OpLabel
+      %t_ptr = OpAccessChain %vec4_ptr %chosen %uzero
+    %t_color = OpLoad %vec4 %t_ptr
+               OpStore %color %t_color
                OpReturn
                OpFunctionEnd

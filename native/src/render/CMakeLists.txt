@@ -146,7 +146,7 @@ if(BUILD_TESTING)
         khaoz_add_doctest(render.Device.FramePacket 18 ${portable} --test-suite=RenderPacket)
         khaoz_add_doctest(render.Device.FrameStorage 4 ${portable} TARGET khaoz_render_frame_storage_tests
             --test-suite=RenderFrameStorage)
-        khaoz_add_doctest(render.Device.Gfx 8 ${portable} --test-suite=RenderGfx)
+        khaoz_add_doctest(render.Device.Gfx 9 ${portable} --test-suite=RenderGfx)
         khaoz_add_doctest(render.Device.Programs 7 ${portable} --test-suite=RenderPrograms)
         khaoz_add_doctest(render.Device.Resources 2 ${portable} --test-suite=RenderResources)
         set_tests_properties(render.Device.Lifetime render.Device.FramePacket render.Device.FrameStorage render.Device.Gfx
@@ -166,7 +166,7 @@ if(BUILD_TESTING)
             khaoz_add_doctest(render.Metal.Assets 3 --test-suite=RenderAssetsMetal)
             set_tests_properties(render.Metal.Assets PROPERTIES ENVIRONMENT
                 "MTL_DEBUG_LAYER=1;MTL_DEBUG_LAYER_ERROR_MODE=assert;MTL_CAPTURE_ENABLED=0;MTL_SHADER_VALIDATION=0")
-            khaoz_add_doctest(render.Metal.Gfx 4 --test-suite=RenderGfxMetal)
+            khaoz_add_doctest(render.Metal.Gfx 5 --test-suite=RenderGfxMetal)
             set_tests_properties(render.Metal.Gfx PROPERTIES ENVIRONMENT
                 "MTL_DEBUG_LAYER=1;MTL_DEBUG_LAYER_ERROR_MODE=assert;MTL_CAPTURE_ENABLED=0;MTL_SHADER_VALIDATION=0")
         endif()

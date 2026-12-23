@@ -2659,8 +2659,8 @@ a tall mesh can pass it and still have billions of samples, and the managed soli
 comparison with the managed solid has to leave such a mesh out.
 
 An axis has as many cells as its extent divided by the cell size in double, less 0.0001 and rounded up, and at least one.
-A coordinate up to 0.0001 cells below an edge belongs to the cell above it. A sample past the grid moves into the last
-cell, but `depth_at` finds nothing more than 0.0001 cells outside.
+A coordinate up to 0.0001 cells below an edge belongs to the cell above it. A sample outside the grid moves into the
+nearest cell of the edge, but `depth_at` finds nothing more than 0.0001 cells outside.
 
 `depth_at` returns the least of the distance down to the base, up to the top of the cell and sideways to the nearest empty
 cell. The last one counts cells, one for a straight step and the square root of two for a diagonal one, less half a cell.

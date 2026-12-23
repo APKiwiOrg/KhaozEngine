@@ -6,7 +6,6 @@
 #include "tiles_inventory.hpp"
 #include "tiles_manifest_frame.hpp"
 
-#include <array>
 #include <cmath>
 #include <cstdint>
 #include <limits>

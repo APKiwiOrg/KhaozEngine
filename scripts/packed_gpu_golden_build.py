@@ -23,7 +23,8 @@ REQUIRED_PACKAGES = (*DIRECT_PACKAGES, "KhaozEngine.Render3D", "KhaozEngine.Gpu"
 SOURCE_INPUTS = (
     "test-shared", "KhaozEngine.MapDoc.Tests/Foliage/FarFoliageGenerationFixtures.cs",
     "KhaozEngine.MapDoc.Tests/Scene", "KhaozEngine.MapDoc.Tests/Interiors/MapMembershipCompactInventory.cs",
-    "native/probes/window-system/managed", "docs/examples/EquipmentCoverageConsumer.cs",
+    "native/probes/window-system/managed", "native/probes/window-system/managed-shared",
+    "docs/examples/EquipmentCoverageConsumer.cs",
     "KhaozEngine.Showcase/assets/dungeon", "Directory.Packages.props",
 )
 BUILD_PROPS = """<Project>

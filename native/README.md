@@ -2830,6 +2830,8 @@ is reported when a world holds more than one.
   underlay stay unread, and `NoDraw` alone leaves the tile open.
 - A solid blocks its turned footprint and a diagonal blocks its anchor. A wall and a wall corner set the bits on their
   own tile and the mirrored bits on the tiles behind them. That one step wraps in 32 bits.
+- A solid writes only the stored tiles of its footprint, and it never goes over the empty space between them. So a size
+  far beyond the world costs no more than the world does.
 - An object is skipped before its plane is looked at when its archetype is missing, and after that when the document does
   not have its plane. Other collision kinds block nothing.
 - A flag outside the resident regions is dropped. No footprint and no mirrored bit adds a region.

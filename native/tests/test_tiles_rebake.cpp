@@ -129,6 +129,7 @@ using test::bake;
 using test::bake_answer;
 using test::flat;
 using test::oak;
+using test::oak_catalog;
 using test::owned_result;
 using test::prior_map;
 using test::soil;
@@ -145,14 +146,6 @@ test::map_input clear_map(std::size_t planes, const std::vector<region_coord>& o
     for (const auto region : order)
         map.rows.push_back({region, flat(planes)});
     return map;
-}
-
-/// The fixture catalog with another size for its only archetype.
-catalog_data oak_catalog(tile_dimensions size) {
-    auto catalog = test::world_catalog();
-    catalog.archetypes.front().size_x = size.x;
-    catalog.archetypes.front().size_z = size.z;
-    return catalog;
 }
 
 khaoz_tiles_collision_request rebake_request(const prior_map& prior, const tile_rect& dirty, std::int32_t plane = 0) {
@@ -353,6 +346,33 @@ TEST_SUITE("tiles_rebake") {
             test::check_outcome(answer.outcome, expected);
             prior.check_unchanged();
         }
+    }
+
+    TEST_CASE("AVastSolidBlocksEveryStoredTileItCoversInBothBakes") {
+        constexpr std::int32_t vast = 1'000'000'000, last_covered = vast / 64 - 1;
+        const std::vector<region_coord> stored{
+            home, {last_covered, last_covered}, {last_covered + 1, 0}, {0, last_covered + 1}, west};
+        std::vector<region_block> residents;
+        residents.reserve(stored.size());
+        for (const auto region : stored)
+            residents.push_back(soil(region));
+        residents.front().objects.emplace_back(oak({0, 0, 0}));
+        auto input = world_of(std::move(residents));
+        input.catalog = oak_catalog({vast, vast});
+        auto flags = flat(stored.size());
+        std::ranges::fill_n(flags.begin(), static_cast<std::ptrdiff_t>(2 * plane_tiles), blocked_flags);
+
+        test::product_document document;
+        const auto world = document.publish(input);
+        const prior_map prior(clear_map(1, stored));
+        const khaoz::fp::FpScope scope;
+        product_outcome full_outcome, outcome;
+        const auto full = bake_collision(scope, *world.snapshot, full_outcome);
+        const auto rebaked =
+            rebake_collision(scope, *world.snapshot, map_view(*prior.publication().snapshot), {0, 0, 1, 1}, 0, outcome);
+        CHECK_FALSE((full_outcome.failed() || outcome.failed()));
+        CHECK((full.flags == flags));
+        CHECK((rebaked.flags == flags));
     }
 
     TEST_CASE("RebakeExportAdmitsTheWorldBeforeThePriorMap") {

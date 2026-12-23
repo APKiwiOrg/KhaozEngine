@@ -48,6 +48,8 @@ class flag_canvas {
     /// The flags of one valid plane, or nothing when the region has no storage.
     [[nodiscard]] std::span<std::uint16_t> layer(region_coord region, std::int32_t plane);
     void mark(tile_coord tile, std::uint16_t bits);
+    /// Blocks a nonempty rectangle whose far edges fit. It visits no more regions than are stored.
+    void block(const tile_rect& area, std::int32_t plane);
 
     [[nodiscard]] collision_result finish(std::vector<collision_operation> operations) &&;
 
@@ -55,6 +57,14 @@ class flag_canvas {
     collision_result result_;
     std::map<block_key, std::size_t> offsets_;
 };
+
+/// A part of one region in local tiles, with exclusive far edges.
+struct local_area {
+    std::int32_t x0, z0, x1, z1;
+};
+
+/// The tiles of a rectangle that belong to a region. An edge is empty where the two don't meet.
+[[nodiscard]] local_area part_of(region_coord region, const tile_rect& area) noexcept;
 
 struct tile_dimensions {
     std::int32_t x, z;

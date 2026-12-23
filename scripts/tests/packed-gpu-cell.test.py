@@ -3,12 +3,15 @@
 from copy import deepcopy
 import importlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
@@ -18,6 +21,7 @@ from packed_gpu_assets import (CellRefusal, DIRECT_PACKAGES, LIBRARIES, NATIVE, 
                                resolve_assets, sha256, write_restore_config)
 from packed_gpu_receipt import (check_features, check_native_publish, check_windows_loader, missing_witness,
                                 substituted_image, validation_requested, wrong_provider)
+from packed_gpu_gate_cells import cells
 from packed_gpu_workspace import find_sdk, sdk_environment, sdk_run, workspace
 
 CELL = importlib.import_module("run-packed-gpu-cell")
@@ -329,6 +333,100 @@ class PackedCellTests(unittest.TestCase):
                             wrong_provider({**wrong, field: value}, 2, rid)
                         self.assertEqual("NEGATIVE_RESULT", failure.exception.reason)
                         self.assertEqual(2, failure.exception.identifiers["exit"])
+
+
+class StockCellTests(unittest.TestCase):
+    """Every headless cell also starts the program the way a game starts."""
+
+    PARENT = dict(KE_GRAPHICS_BACKEND="d3d11-native", KE_WINDOW_PROVIDER="native", KE_VULKAN_TEST_PROVIDER="control",
+                  KE_METAL_TEST_PROVIDER="control", KE_VULKAN_VALIDATION="1", KE_METAL_VALIDATION="on", SYSTEMROOT="/windows")
+
+    def receipts(self, rid, mode):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name).resolve()
+        digest = "e" * 64
+        manifest = dict(abi=29, version=VERSION)
+        cells(self, root, manifest, dict(manifest, package=dict(version=VERSION), libraries={rid: dict(sha256=digest)}), rid)
+        saved = {name: json.loads((root / f"gpu-packed-{rid}/{mode}/evidence/{name}.json").read_text())
+                 for name in ("headless", "stock", "wrong-provider", "cell")}
+        return root, manifest, digest, saved
+
+    def run_cell(self, rid, mode, change=lambda stock: None):
+        root, manifest, digest, saved = self.receipts(rid, mode)
+        change(saved["stock"])
+        image = Path(saved["headless"]["started"]["nativeModule"]["path"])
+        launches, loaders = {}, []
+
+        def launch(command, scenario, version, work, env):
+            launches[scenario] = env
+            return saved[scenario], 2 if scenario == "wrong-provider" else 0
+
+        args = SimpleNamespace(rid=rid, mode=mode, window=None, refusals=None, work=root / "work", feed=root / "feed",
+                               manifest=root / "feed/manifest.json")
+        replaced = dict(launch=launch, read_feed=lambda *_: (manifest, {}, digest), runtime_only=lambda *_: Path("dotnet"),
+                        build_cell=lambda *_: (root / "publish", image, "f" * 64),
+                        substituted_image=lambda *_: saved["cell"]["negative"]["substitutedImage"],
+                        check_windows_loader=lambda witness, *_: loaders.append(witness))
+        with patch.multiple(CELL, **replaced), patch.dict(os.environ, self.PARENT):
+            CELL.run_cell(args)
+        return launches, loaders, json.loads((root / "work/evidence/cell.json").read_text()), saved
+
+    def test_every_headless_cell_starts_once_without_a_backend_or_test_provider_variable(self):
+        for rid in LIBRARIES:
+            for mode in ("jit", "aot"):
+                with self.subTest(rid=rid, mode=mode):
+                    launches, loaders, cell, saved = self.run_cell(rid, mode)
+                    self.assertEqual(["headless", "stock", "wrong-provider"], list(launches))
+                    stock, pinned = launches["stock"], launches["headless"]
+                    self.assertFalse([key for key in stock if key.endswith("_PROVIDER") or key == "KE_GRAPHICS_BACKEND"])
+                    self.assertEqual(pinned, stock | {"KE_GRAPHICS_BACKEND": pinned["KE_GRAPHICS_BACKEND"]})
+                    self.assertEqual(saved["cell"], cell)
+                    self.assertEqual([saved[name]["packed"]["windowsVulkan"] for name in ("headless", "stock")]
+                                     if rid == "win-x64" else [], loaders)
+
+    def test_a_cell_fails_on_its_stock_receipt(self):
+        for reason, change in (
+                ("STOCK_DEFAULT", lambda stock: stock["started"].update(selectionSource="EnvironmentOverride")),
+                ("FEATURE_WITNESS", lambda stock: stock["packed"]["gpu"].pop("draw")),
+                ("NATIVE_HASH", lambda stock: stock["started"]["nativeModule"].update(sha256="0" * 64))):
+            with self.subTest(reason=reason), self.assertRaises(CellRefusal) as failure:
+                self.run_cell(RID, "aot", change)
+            self.assertEqual(reason, failure.exception.reason)
+
+    def test_a_stock_receipt_shows_the_engines_own_default(self):
+        for rid, library in ((RID, "KhaozEngine.Gpu.Metal"), ("linux-x64", "KhaozEngine.Gpu.Vulkan"),
+                             ("linux-arm64", "KhaozEngine.Gpu.Vulkan"), ("win-x64", "KhaozEngine.Gpu.Vulkan")):
+            _, manifest, digest, saved = self.receipts(rid, "jit")
+            api = library.rsplit(".", 1)[1]
+
+            def check(report, stock=True):
+                image = Path(report["started"]["nativeModule"]["path"])
+                CELL.check_success(report, 0, rid, "jit", VERSION, manifest["abi"], image, digest, True, stock=stock)
+
+            check(saved["stock"])
+            check(saved["headless"], stock=False)
+            for field, path, value in (
+                    ("provider", ("started", "provider", "type"), f"{library}.Internal.{api}BackendProvider"),
+                    ("device", ("started", "device", "type"), f"{library}.Internal.{api}GpuDevice"),
+                    ("backend", ("backend",), "Direct3D11Native"),
+                    ("selectionSource", ("started", "selectionSource"), "EnvironmentOverride"),
+                    ("selectionSource", ("started", "selectionSource"), "FallbackAfterFailure"),
+                    ("pin", ("pin",), saved["headless"]["pin"])):
+                changed = deepcopy(saved["stock"])
+                target = changed
+                for key in path[:-1]:
+                    target = target[key]
+                target[path[-1]] = value
+                with self.subTest(rid=rid, field=field, value=value), self.assertRaises(CellRefusal) as failure:
+                    check(changed)
+                self.assertEqual("STOCK_DEFAULT", failure.exception.reason)
+                expected, actual = (failure.exception.identifiers[key] for key in ("expected", "actual"))
+                self.assertEqual({field}, {key for key in expected if expected[key] != actual[key]})
+            for report, stock, reason in ((saved["headless"], True, "STOCK_DEFAULT"), (saved["stock"], False, "WRONG_PROVIDER")):
+                with self.subTest(rid=rid, crossed=reason), self.assertRaises(CellRefusal) as failure:
+                    check(report, stock)
+                self.assertEqual(reason, failure.exception.reason)
 
 
 if __name__ == "__main__":

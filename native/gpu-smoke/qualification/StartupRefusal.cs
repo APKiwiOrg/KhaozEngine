@@ -14,6 +14,7 @@ namespace KhaozEngine.Gpu.Qualification;
 [JsonDerivedType(typeof(NativeStartupRefusal), "nativeLibrary")]
 [JsonDerivedType(typeof(WindowStartupRefusal), "nativeWindow")]
 [JsonDerivedType(typeof(WindowHandleStartupRefusal), "nativeWindowHandle")]
+[JsonDerivedType(typeof(StockDefaultRefusal), "stockDefault")]
 public abstract record StartupRefusal(string Family)
 {
     internal static StartupRefusal? From(Exception error) => error switch
@@ -127,3 +128,7 @@ public sealed record WindowStartupRefusal(WindowPlatformFailureReason Reason, Na
 
 public sealed record WindowHandleStartupRefusal(NativeWindowHandleFailureReason Reason)
     : StartupRefusal(nameof(NativeWindowHandleException));
+
+/// <summary>The stock start opened a device that is not one of the engine's C++ devices.</summary>
+public sealed record StockDefaultRefusal(GpuBackendSource SelectionSource, string Provider, string Device)
+    : StartupRefusal("StockDefault");

@@ -22,15 +22,18 @@ internal static class PackedGpuProgram
         if (args is ["window", var version, var path])
             return PackedWindowProgram.Run(version, path);
 #endif
-        if (args is not ["headless" or "wrong-provider", _, _])
+        if (args is not ["headless" or "stock" or "wrong-provider", _, _])
         {
-            Console.Error.WriteLine("Usage: KhaozEngine.Gpu.Qualification headless|wrong-provider"
+            Console.Error.WriteLine("Usage: KhaozEngine.Gpu.Qualification headless|stock|wrong-provider"
 #if PACKED_GPU_WINDOW
                 + "|window"
 #endif
                 + " VERSION REPORT.json");
             return 1;
         }
+
+        if (args[0] == "stock")
+            return Exercise(StockStartup.OpenHeadless(), args[1], args[2]);
 
         if (args[0] == "wrong-provider")
             GpuBackendProviders.Register(GpuBackendSelector.Resolve().Backend, new PackedMismatchProvider());
@@ -48,14 +51,18 @@ internal static class PackedGpuProgram
             return 2;
         }
 
-        StartupReport report;
+        return Exercise(startup.OpenHeadless(), args[1], args[2]);
+    }
+
+    static int Exercise(StartupResult<GpuDeviceContext> startup, string version, string path)
+    {
+        var report = startup.Report;
         IGpuDevice? exercisedDevice = null;
         PackedGpuWork? gpu = null;
         PackedWindowsVulkan? windowsVulkan = null;
-        using (var result = startup.OpenHeadless())
+        using (startup)
         {
-            report = result.Report;
-            if (result.Host is { } context && report.Started is { } started)
+            if (startup.Host is { } context && report.Started is { } started)
             {
                 exercisedDevice = context.GpuDevice;
                 gpu = PackedGpuOperations.Run(exercisedDevice);
@@ -68,7 +75,7 @@ internal static class PackedGpuProgram
         if (exercisedDevice is not null && report.Started is { } finished)
             report = report with { Started = finished with { Validation = finished.Validation.AfterClose(exercisedDevice) } };
 
-        Write(args[2], report, PackedRuntimeEvidence.Read(args[1], gpu, windowsVulkan, exercisedDevice is not null));
+        Write(path, report, PackedRuntimeEvidence.Read(version, gpu, windowsVulkan, exercisedDevice is not null));
         return report.Started is null ? 2 : report.Started.Validation.MeetsRequest ? 0 : 1;
     }
 
@@ -80,7 +87,7 @@ internal static class PackedGpuProgram
     }
 }
 
-internal sealed record PackedGpuReceipt(int Schema, string Pin, GpuBackendKind Backend, StartupRuntimeMode RuntimeMode,
+internal sealed record PackedGpuReceipt(int Schema, string? Pin, GpuBackendKind Backend, StartupRuntimeMode RuntimeMode,
     StartupSuccess? Started, StartupRefusal? Refusal, PackedRuntimeEvidence Packed);
 
 internal sealed partial record PackedRuntimeEvidence(string PackageVersion, string Architecture, bool DynamicCodeSupported,

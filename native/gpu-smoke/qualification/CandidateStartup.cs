@@ -1,5 +1,4 @@
 using System;
-using System.Runtime.CompilerServices;
 using KhaozEngine.Gpu.Metal.Internal.Cpp;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Windowing;
@@ -51,7 +50,7 @@ public sealed class CandidateStartup
         catch (Exception error) when (ReferenceEquals(provider, _candidate) && StartupRefusal.From(error) is { } refusal)
         {
             VerifyProvider(provider);
-            return new(null, new(1, _pin, _backend, RuntimeMode, Refusal: refusal));
+            return new(null, new(1, _pin, _backend, StartupReport.CurrentRuntimeMode, Refusal: refusal));
         }
 
         try
@@ -62,7 +61,8 @@ public sealed class CandidateStartup
             if (device.Backend != _backend || device.GetType() != ExpectedDevice(window is not null))
                 throw new InvalidOperationException("The created device did not match the qualification candidate.");
 
-            return new(host, new(1, _pin, _backend, RuntimeMode, Started: StartupSuccess.Read(provider, device, selection, window)));
+            return new(host, new(1, _pin, _backend, StartupReport.CurrentRuntimeMode,
+                Started: StartupSuccess.Read(provider, device, selection, window)));
         }
         catch
         {
@@ -95,7 +95,4 @@ public sealed class CandidateStartup
         (GpuBackendKind.MetalNative, true) => typeof(CppMetalWindowDevice),
         _ => throw new InvalidOperationException("Unknown qualification backend."),
     };
-
-    static StartupRuntimeMode RuntimeMode => RuntimeFeature.IsDynamicCodeSupported
-        ? StartupRuntimeMode.Jit : StartupRuntimeMode.NativeAot;
 }

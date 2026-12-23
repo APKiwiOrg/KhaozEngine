@@ -14,7 +14,8 @@ from zipfile import BadZipFile
 from packed_gpu_assets import (CellRefusal, LIBRARIES, NATIVE, NOTICE_FILE, check_hash, check_restore_origin, read_feed, read_json,
                                require, resolve_assets, write_restore_config)
 from packed_gpu_receipt import (APP, check_managed_publish, check_native_publish, check_success, check_windows_loader,
-                                missing_witness, provider_for, substituted_image, validation_requested, wrong_provider)
+                                missing_witness, provider_for, substituted_image, validation_requested, wrong_provider,
+                                wrong_stock_defaults)
 from packed_gpu_refusals import CASES, launch_probes
 import packed_gpu_window
 from packed_gpu_window import PROFILES, check_window_receipt, read_window_receipt
@@ -101,14 +102,14 @@ def runtime_only(dotnet, work):
     return root / dotnet.name
 
 
-def player_launch_env(work, rid):
+def player_launch_env(work, rid, *, stock=False):
     pin, _, _, _, _ = provider_for(rid)
     temporary = str(work / "temp")
     runtime_path = Path(os.environ["SYSTEMROOT"]) / "System32" if os.name == "nt" else work / "empty-path"
     home = str(work / "player-home")
     return {**process_env((*SYSTEM_ENV, *GPU_ENV)), "PATH": str(runtime_path),
             "HOME": home, "USERPROFILE": home, "APPDATA": home, "LOCALAPPDATA": home,
-            "TMP": temporary, "TEMP": temporary, "TMPDIR": temporary, "KE_GRAPHICS_BACKEND": pin}
+            "TMP": temporary, "TEMP": temporary, "TMPDIR": temporary, **({} if stock else {"KE_GRAPHICS_BACKEND": pin})}
 
 
 def launch(command, scenario, version, work, env):
@@ -121,6 +122,24 @@ def launch(command, scenario, version, work, env):
         return read_window_receipt(output, result.returncode, log), result.returncode
     require(output.is_file(), "PLAYER_RECEIPT", scenario=scenario, exit=result.returncode, log=str(log))
     return read_json(output), result.returncode
+
+
+def headless_run(args, command, scenario, work, manifest, image, digest):
+    """Run one headless scenario and return its checked receipt, its exit code and that check."""
+    stock = scenario == "stock"
+    env = player_launch_env(work, args.rid, stock=stock)
+    requested = validation_requested(args.rid, env)
+    report, exit_code = launch(command, scenario, manifest["version"], work, env)
+
+    def verify(receipt):
+        check_success(receipt, exit_code, args.rid, args.mode, manifest["version"], manifest["abi"], image, digest,
+                      requested, stock=stock)
+
+    verify(report)
+    if args.rid == "win-x64":
+        check_windows_loader(report["packed"]["windowsVulkan"], Path(os.environ["SYSTEMROOT"]) / "System32",
+                             os.environ.get("KE_PACKED_WINDOWS_PROFILE"), requested)
+    return report, exit_code, verify
 
 
 def write_json(path, data):
@@ -165,22 +184,15 @@ def run_cell(args):
         write_json(work / "evidence/cell.json", {"rid": args.rid, "mode": args.mode, "profile": args.window, "exit": exit_code})
         return
 
-    requested = validation_requested(args.rid, env)
-    report, exit_code = launch(command, "headless", version, work, env)
-
-    def verify(receipt):
-        check_success(receipt, exit_code, args.rid, args.mode, version, manifest["abi"], image, digest, requested)
-
-    verify(report)
-    if args.rid == "win-x64":
-        check_windows_loader(report["packed"]["windowsVulkan"], Path(os.environ["SYSTEMROOT"]) / "System32",
-                             os.environ.get("KE_PACKED_WINDOWS_PROFILE"), requested)
+    report, exit_code, verify = headless_run(args, command, "headless", work, manifest, image, digest)
+    stock, stock_exit, verify_stock = headless_run(args, command, "stock", work, manifest, image, digest)
     substituted = substituted_image(publish, work / "substituted-publish", args.rid, digest, notices_digest)
     missing = missing_witness(report, verify)
     wrong, wrong_exit = launch(command, "wrong-provider", version, work, env)
-    write_json(work / "evidence/cell.json", {"rid": args.rid, "mode": args.mode, "exit": exit_code,
+    write_json(work / "evidence/cell.json", {"rid": args.rid, "mode": args.mode, "exit": exit_code, "stockExit": stock_exit,
                "negative": {"substitutedImage": substituted, "missingWitness": missing,
-                            "wrongProvider": wrong_provider(wrong, wrong_exit, args.rid)}})
+                            "wrongProvider": wrong_provider(wrong, wrong_exit, args.rid),
+                            **wrong_stock_defaults(stock, verify_stock, args.rid)}})
 
 
 def main():

@@ -902,6 +902,11 @@ a seat. The bundled GLFW crashes during startup on compositors without one. Wayl
 only the Wayland socket. With an X display beside it the SDL host would take X11, because Weston offers no window frames.
 [GLFW issue #2517](https://github.com/glfw/glfw/issues/2517)
 
+Direct3D 11 on an SDL window has hosted evidence only. The `Direct3D11_follows_an_SDL_window_through_its_life` replay
+shows and resizes such a window, takes it through both fullscreen modes, minimizes and restores it, and waits for a
+shown frame after each step but the minimize. It runs in the Windows native build of Product CI, on the software adapter
+that the job log names. No packed window cell and no hardware run covers this pair.
+
 Stage the branch in Product CI before dispatching the probe. Each hosted application job resolves its verified
 RID part for the committed native inputs. Both receipts must match the expected checkout, ABI, loaded library digest
 and pinned driver. A local diagnostic build can exercise the same path. Qualification requires the verified stage.

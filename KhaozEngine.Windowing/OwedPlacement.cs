@@ -24,6 +24,8 @@ internal readonly record struct WaitingRequest(
 /// <summary>The bounds a window has in windowed mode, and everything it was asked for and has not taken yet.</summary>
 internal sealed class OwedPlacement
 {
+    Vector2D<int>? _leftDisplaySize;
+
     public Vector2D<int> Size { get; set; }
     /// <summary>Null until a position is asked for, which leaves the window where the system put it.</summary>
     public Vector2D<int>? Position { get; set; }
@@ -34,6 +36,8 @@ internal sealed class OwedPlacement
 
     public bool Waits => Mode.HasValue || Monitor.HasValue ||
         SizeFrom == OwedSource.Return || PositionFrom == OwedSource.Return;
+
+    public bool ComesFromWindow => SizeFrom == OwedSource.Window || PositionFrom == OwedSource.Window;
 
     public Vector2D<int>? SizeForExit => SizeFrom == OwedSource.FullscreenExit ? Size : null;
     public Vector2D<int>? PositionForExit => PositionFrom == OwedSource.FullscreenExit ? Position : null;
@@ -70,8 +74,14 @@ internal sealed class OwedPlacement
         if (PositionFrom == OwedSource.None) PositionFrom = OwedSource.Window;
     }
 
+    public void LeaveFullscreen(Vector2D<int> displaySize) => _leftDisplaySize = displaySize;
+
+    // X11 reports the end of fullscreen before the new bounds, so a window as large as the display is not back yet.
+    public bool IsLeavingFullscreen(Vector2D<int> size) => size == _leftDisplaySize;
+
     public void ReadWindow(Vector2D<int> size, Vector2D<int> position)
     {
+        if (IsLeavingFullscreen(size)) return;
         if (SizeFrom == OwedSource.Window)
         {
             if (size.X > 0 && size.Y > 0) Size = size;
@@ -80,8 +90,15 @@ internal sealed class OwedPlacement
         if (PositionFrom == OwedSource.Window) (Position, PositionFrom) = (position, OwedSource.None);
     }
 
+    public void ForgetWindow()
+    {
+        if (SizeFrom == OwedSource.Window) SizeFrom = OwedSource.None;
+        if (PositionFrom == OwedSource.Window) PositionFrom = OwedSource.None;
+    }
+
     public void SettleExit(Vector2D<int> size, Vector2D<int> position)
     {
+        if (!IsLeavingFullscreen(size)) _leftDisplaySize = null;
         if (SizeForExit == size) SizeFrom = OwedSource.None;
         if (PositionForExit == position) PositionFrom = OwedSource.None;
     }

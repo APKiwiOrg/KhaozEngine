@@ -16,6 +16,13 @@ public sealed partial class AppWindowDisposalTests
     [InlineData("state-outside-exit")]
     [InlineData("state-outside-exit-with-request")]
     [InlineData("state-refused-entry")]
+    [InlineData("state-exit-first-resized")]
+    [InlineData("state-exit-first-resized-maximized")]
+    [InlineData("state-exit-first-unplaced")]
+    [InlineData("state-exit-first-unplaced-maximized")]
+    [InlineData("state-exit-first-system")]
+    [InlineData("state-exit-first-system-apply")]
+    [InlineData("state-exit-first-system-borderless")]
     [InlineData("state-maximized-resize")]
     [InlineData("state-maximized-move")]
     [InlineData("state-maximized-apply")]
@@ -63,7 +70,8 @@ public sealed partial class AppWindowDisposalTests
         var monitors = window.Monitors;
         var windowed = (X: 60, Y: 40, Width: 400, Height: 300);
         window.Resize(windowed.Width, windowed.Height);
-        window.MoveTo(windowed.X, windowed.Y);
+        if (!scenario.StartsWith("state-exit-first-unplaced", StringComparison.Ordinal)) window.MoveTo(windowed.X, windowed.Y);
+        if (scenario.StartsWith("state-exit-first", StringComparison.Ordinal)) ReportExitFirst();
 
         switch (scenario)
         {
@@ -90,9 +98,67 @@ public sealed partial class AppWindowDisposalTests
                 break;
             case "state-refused-entry":
                 Maximize(id);
+                var untouched = window.CurrentDisplay;
+                Assert.Throws<NativeWindowException>(() => window.WindowMode = WindowMode.ExclusiveFullscreen);
+                Assert.Equal(untouched, window.CurrentDisplay);
+                ReturnsThroughBorderless(window, windowed);
+                // The restore that shows the window's own bounds comes before the entry, so a refusal leaves it normal.
+                Maximize(id);
+                window.ApplyDisplay(window.CurrentDisplay with { FrameCapHz = 30 });
                 Assert.Throws<NativeWindowException>(() => window.WindowMode = WindowMode.ExclusiveFullscreen);
                 Assert.Equal(WindowMode.Windowed, window.WindowMode);
-                ReturnsThroughBorderless(window, windowed);
+                AssertBounds(windowed, window);
+                break;
+            case "state-exit-first-resized":
+            case "state-exit-first-resized-maximized":
+            case "state-exit-first-unplaced":
+            case "state-exit-first-unplaced-maximized":
+                RestoreCompositorBounds(id, 70, 50, 320, 240);
+                if (scenario.EndsWith("maximized", StringComparison.Ordinal)) Maximize(id);
+                bool resized = scenario.StartsWith("state-exit-first-resized", StringComparison.Ordinal);
+                if (resized) window.ApplyDisplay(window.CurrentDisplay with { FrameCapHz = 30 });
+                else window.EnsureVisible();
+                window.WindowMode = WindowMode.ExclusiveFullscreen;
+                AssertCovers(monitors[0], window);
+                window.WindowMode = WindowMode.Windowed;
+                AnswerRequests(id);
+                AssertBounds(resized ? (70, 50, 320, 240) : (70, 50, windowed.Width, windowed.Height), window);
+                break;
+            case "state-exit-first-system":
+            case "state-exit-first-system-apply":
+            case "state-exit-first-system-borderless":
+                RestoreCompositorBounds(id, 70, 50, 320, 240);
+                window.ApplyDisplay(window.CurrentDisplay with { FrameCapHz = 30 });
+                SystemFullscreen(id, 1);
+                window.ServiceWindow();
+                Assert.Equal(WindowMode.ExclusiveFullscreen, window.WindowMode);
+                if (scenario == "state-exit-first-system") window.WindowMode = WindowMode.Windowed;
+                else
+                {
+                    SystemFullscreen(id, 0);
+                    window.ServiceWindow();
+                }
+                Assert.Equal(WindowMode.Windowed, window.WindowMode);
+                if (scenario == "state-exit-first-system-apply")
+                    window.ApplyDisplay(window.CurrentDisplay with { FrameCapHz = 60 });
+                if (scenario == "state-exit-first-system-borderless")
+                {
+                    window.WindowMode = WindowMode.BorderlessFullscreen;
+                    AnswerRequests(id);
+                    AssertCovers(monitors[0], window);
+                    window.WindowMode = WindowMode.Windowed;
+                    // The window never showed its own bounds, so the last ones asked for are the best the host knows.
+                    AssertBounds(windowed, window);
+                    break;
+                }
+                AnswerRequests(id);
+                AssertBounds((70, 50, 320, 240), window);
+                window.ServiceWindow();
+                ReturnsThroughBorderless(window, (70, 50, 320, 240));
+                // Once it is back, a window can be as large as its display.
+                RestoreCompositorBounds(id, 10, 40, monitors[0].Width, monitors[0].Height);
+                window.ApplyDisplay(window.CurrentDisplay with { FrameCapHz = 90 });
+                ReturnsThroughBorderless(window, (10, 40, monitors[0].Width, monitors[0].Height));
                 break;
             case "state-maximized-resize":
                 Maximize(id);
@@ -346,6 +412,20 @@ public sealed partial class AppWindowDisposalTests
                 Minimized(id, true);
                 window.WindowMode = WindowMode.Windowed;
                 ReturnsTo((70, 50, 320, 240), window, id);
+                // The player's own size is known before the engine enters fullscreen, and before the return in the system's.
+                RestoreCompositorBounds(id, 80, 60, 700, 500);
+                window.ApplyDisplay(window.CurrentDisplay with { FrameCapHz = 30 });
+                window.WindowMode = WindowMode.ExclusiveFullscreen;
+                Minimized(id, true);
+                window.WindowMode = WindowMode.Windowed;
+                ReturnsTo((80, 60, 700, 500), window, id);
+                RestoreCompositorBounds(id, 90, 70, 640, 400);
+                window.ApplyDisplay(window.CurrentDisplay with { FrameCapHz = 60 });
+                Fullscreen(id, true);
+                window.ServiceWindow();
+                Minimized(id, true);
+                window.WindowMode = WindowMode.Windowed;
+                ReturnsTo((90, 70, 640, 400), window, id);
                 break;
             case "state-minimized-monitor":
                 Minimized(id, true);

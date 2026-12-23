@@ -534,6 +534,14 @@ bounds it already had, and after a maximized window left fullscreen by itself or
 is an X11 window manager that restores the window later than SDL waits for it, about 100 ms. The host has read the
 maximized size by then, and windowed mode returns to that one.
 
+In those cases the host also restores a maximized window before it enters exclusive fullscreen, because only then does
+it see the size to return to. On Windows and X11 that activates the window. If the entry is refused, the window stays
+normal.
+
+When the system itself starts a fullscreen, it also puts the window back. X11 reports the end before the new bounds,
+so the host leaves the bounds it does not know to the system. If borderless mode is assigned in that moment, the
+window never shows them, and windowed mode returns to the last size and position the host knew.
+
 A mode, monitor, size or position asked of a minimized window waits until the window returns. The Silk host brings
 the window back at once when its mode changes. SDL's restore would take the focus on Windows and X11, even for a
 settings load, and Wayland has no such restore. A later request replaces the one it changes, so a `MoveTo` after
@@ -542,12 +550,13 @@ is gone when the window returns is dropped, and the rest of the request holds. I
 nothing is thrown, the other steps still run and `WindowMode` reports the mode the window has.
 
 While a request waits, `WindowMode` and `CurrentDisplay` report what the window will have: the requested mode, with
-the windowed size and position or with the bounds of the display that fullscreen covers. A game can save that
-snapshot at any time. `WindowWidth`, `WindowHeight`, `WindowX` and `WindowY` still report the window. `CurrentDisplay`
-also gives the window's own value where only the return can tell, such as the position of a maximized window that was
-asked for a new size. Exclusive fullscreen takes the closest mode the display offers, which can be smaller than the
-display. A size or position handed to `ApplyDisplay` as `CurrentDisplay` gave it is not a new request during the
-wait, so changing one setting keeps the remembered windowed size.
+the windowed size and position or with the bounds of the display that fullscreen covers. A game can save that snapshot
+at any time. `WindowWidth`, `WindowHeight`, `WindowX` and `WindowY` still report the window. `CurrentDisplay` also
+gives the window's own value where only the return can tell, such as the position of a maximized window that was asked
+for a new size, or the size of a window in a fullscreen that the system started. Exclusive fullscreen takes the
+closest mode the display offers, which can be smaller than the display. A size or position handed to `ApplyDisplay` as
+`CurrentDisplay` gave it is not a new request during the wait, so changing one setting keeps the remembered windowed
+size.
 
 SDL synchronizes visible fullscreen requests and settles a hidden request in `Show()`. When the compositor
 or window manager stops responding, the engine waits as SDL does. If SDL declines entry, the previous

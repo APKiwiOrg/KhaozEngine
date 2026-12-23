@@ -26,6 +26,8 @@ public sealed partial class AppWindow
         else _owed.Ask(size, position,
             leavesFullscreen ? OwedSource.FullscreenExit : waits ? OwedSource.Return : OwedSource.None, keepsMonitor: !windowed);
         if (!windowed || waits) return;
+        // Sent now, these bounds would keep a window at the display's size that the system is about to put back.
+        if (own && _owed.IsLeavingFullscreen(NativeSize)) return;
 
         if (!own) RestoreMaximizedNativeWindow();
         if (_windowMode == WindowMode.Windowed && size is { } wantedSize)
@@ -42,12 +44,11 @@ public sealed partial class AppWindow
             _owed.Ask(size, position, OwedSource.FullscreenExit, keepsMonitor: false);
     }
 
-    bool HasNativeBounds(Vector2D<int>? size, Vector2D<int>? position)
-    {
-        var bounds = _nativeMetrics.bounds;
-        return (size is not { } s || s == new Vector2D<int>(bounds.width, bounds.height)) &&
-            (position is not { } p || !NativeWindowCanMove || p == new Vector2D<int>(bounds.x, bounds.y));
-    }
+    Vector2D<int> NativeSize => new(_nativeMetrics.bounds.width, _nativeMetrics.bounds.height);
+    Vector2D<int> NativePosition => new(_nativeMetrics.bounds.x, _nativeMetrics.bounds.y);
+
+    bool HasNativeBounds(Vector2D<int>? size, Vector2D<int>? position) =>
+        (size is not { } s || s == NativeSize) && (position is not { } p || !NativeWindowCanMove || p == NativePosition);
 
     void ApplyNativeDisplay(DisplaySettings settings)
     {
@@ -106,9 +107,22 @@ public sealed partial class AppWindow
         ulong interval = _nativeFullscreenInterval;
         RestoreMaximizedNativeWindow();
         if (interval != _nativeFullscreenInterval) return;
-        var bounds = _nativeMetrics.bounds;
-        _owed.ReadWindow(new(bounds.width, bounds.height), new(bounds.x, bounds.y));
-        RealizeNativePlan(ComputeWindowModePlan(mode, monitor));
+        _owed.ReadWindow(NativeSize, NativePosition);
+        // Borderless replaces bounds that are still unknown. Windowed mode leaves them to the system, which puts the window back.
+        if (mode != WindowMode.Windowed) _owed.ForgetWindow();
+        var plan = ComputeWindowModePlan(mode, monitor);
+        RealizeNativePlan(plan with
+        {
+            SetSize = plan.SetSize && _owed.SizeFrom != OwedSource.Window,
+            SetPosition = plan.SetPosition && _owed.PositionFrom != OwedSource.Window,
+        });
+    }
+
+    // SDL's X11 exit can end while the window still has the display's bounds, so its own are read before the entry.
+    void ReadNativeBoundsBeforeEntry()
+    {
+        RestoreMaximizedNativeWindow();
+        if (_windowMode == WindowMode.Windowed) _owed.ReadWindow(NativeSize, NativePosition);
     }
 
     void SettleNativeWindow()
@@ -116,6 +130,11 @@ public sealed partial class AppWindow
         ObserveNativeFullscreen();
         // Only the poll applies what waits. A refresh can run inside a fullscreen edge that has not settled yet.
         if (_owed.Waits && !_nativeClosed && !NativeWindowMinimized) ApplyNativeWaiting(_owed.TakeWaiting());
+    }
+
+    void SettleNativeExit()
+    {
+        if (_windowMode == WindowMode.Windowed) _owed.SettleExit(NativeSize, NativePosition);
     }
 
     void ApplyNativeWaiting(WaitingRequest waiting)
@@ -168,8 +187,8 @@ public sealed partial class AppWindow
         return NativeWindowCanMove ? covered : own with { Width = covered.Width, Height = covered.Height };
 
         // Windowed mode sets every bound it knows, and leaves the ones that come from the window.
-        bool Takes(OwedSource from) => from == OwedSource.Return || (mode == WindowMode.Windowed && _owed.Mode.HasValue &&
-            (from != OwedSource.Window || _windowMode != WindowMode.Windowed));
+        bool Takes(OwedSource from) => from == OwedSource.Return ||
+            (mode == WindowMode.Windowed && _owed.Mode.HasValue && from != OwedSource.Window);
     }
 
     (int X, int Y, int Width, int Height) DisplayHolding((int X, int Y, int Width, int Height) placed)

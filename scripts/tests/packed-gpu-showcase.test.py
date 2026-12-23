@@ -11,10 +11,12 @@ import struct
 import sys
 import unittest
 from unittest.mock import patch
+from zipfile import ZipFile
 import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from packed_gpu_assets import CellRefusal, sha256
+from packed_gpu_assets import CellRefusal, LIBRARIES, sha256
+import packed_gpu_showcase_receipt as checker
 from packed_gpu_showcase_receipt import check_activity, check_device, check_receipt
 from packed_gpu_window import WINDOW_HOSTS
 
@@ -133,8 +135,12 @@ class ShowcaseEvidenceTests(unittest.TestCase):
     def distributed(self):
         player = self.root / "player"
         player.mkdir()
-        for name in ("khaoz_native.dll", "clrjit.dll", "coreclr.dll", "inventory.json", "native.nupkg"):
+        for name in ("khaoz_native.dll", "clrjit.dll", "coreclr.dll", "inventory.json"):
             (player / name).write_bytes(name.encode())
+        with ZipFile(player / "native.nupkg", "w") as package:
+            for rid, name in LIBRARIES.items():
+                if rid != "linux-arm64":
+                    package.writestr(f"runtimes/{rid}/native/{name}", f"{rid} library")
         manifest = player / "manifest.json"
         manifest.write_text(json.dumps(dict(inventory_sha256=sha256(player / "inventory.json"))))
         files = {path.name: sha256(path) for path in player.glob("*.dll")}
@@ -163,6 +169,32 @@ class ShowcaseEvidenceTests(unittest.TestCase):
         for key, value in (("launch", "previous"), ("loaded", {}), ("runtimeModules", {}), ("playerSha256", "a" * 64)):
             with self.subTest(key=key), self.assertRaises(CellRefusal):
                 check(report | {key: value})
+
+    def test_a_jpeg_is_decoded_by_the_library_built_for_the_checking_machine(self):
+        report, check = self.distributed()
+        image = report["captures"][0]["image"]
+        source = self.root / image["file"]
+        rgba = checker.decode_png(source, source.read_bytes(), image["width"], image["height"])
+        jpeg = self.root / "1.jpg"
+        jpeg.write_bytes(b"\xff\xd8\xff\xd9")
+        image.update(file=jpeg.name, sha256=sha256(jpeg))
+        used = []
+
+        def decode(path, data, width, height, native):
+            used.append(native.read_bytes().decode())
+            return rgba
+
+        def check_on(rid):
+            with patch.object(checker, "host_rid", return_value=rid), patch.object(checker, "decode_jpeg", decode):
+                check(report)
+
+        for rid in ("win-x64", "osx-arm64", "linux-x64"):
+            check_on(rid)
+        self.assertEqual(["khaoz_native.dll", "osx-arm64 library", "linux-x64 library"], used)
+        for case, rid in (("no build for this machine", "osx-x64"), ("not in the package", "linux-arm64")):
+            with self.subTest(case=case), self.assertRaises(CellRefusal) as error:
+                check_on(rid)
+            self.assertEqual("CAPTURE_DECODER", error.exception.reason)
 
     def test_receipt_names_the_expected_window_host_on_that_hosts_route(self):
         report, check = self.distributed()

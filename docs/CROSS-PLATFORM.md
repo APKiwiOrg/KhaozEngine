@@ -1389,10 +1389,14 @@ window. Silk names a monitor only in fullscreen. A windowed run there uses the p
 where `AppWindow` opens the borderless window.
 
 Each image must have its own file and a plain filename in the receipt. Two distinct files may
-show identical pixels. The checker decodes the recorder's PNGs directly and uses the verified
-player's native image decoder for JPEGs. It checks the actual dimensions, color variation and
-encoded and decoded hashes. Run the checker with x64 Python on Windows from the matching checkout
-using the original player directory, receipt path and independent handoff digest. Pass `--host silk`
+show identical pixels. The checker decodes the recorder's PNGs directly and uses the engine's native
+image decoder for JPEGs, which the recorder writes when a PNG would reach 4 MiB. It checks the actual
+dimensions, color variation and encoded and decoded hashes. Run it with x64 Python on Windows, or on
+macOS ARM64 or Linux, with the player directory from the verified job and the run's whole
+`checks/<launch>/` folder. On Windows it decodes with the player's own library. Elsewhere it takes the
+library for that machine from the Native package in the player directory, after checking the package's
+hash. Both give the same pixels, which `image.VisualDecode` pins on every runtime. Use the independent
+handoff digest. Pass `--host silk`
 or `--host sdl` for the run being checked. The checker refuses a receipt with no host with
 `WINDOW_HOST`, as it does one from the other host. The wrong route gives `WINDOW_ROUTE`.
 

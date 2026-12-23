@@ -64,6 +64,9 @@ TEST_SUITE("GpuMetal") {
             return khaoz_gpu_buffer_update(owner, uniform, 0, updated.data(), sizeof(updated), nullptr);
         });
         const bool returned = writing.wait_for(schedule_guard) == std::future_status::ready;
+        completion_checkpoint_test_gate for_publication(candidate->test_checkpoints().waiting_for_publication);
+        auto mapping = std::async(std::launch::async, [&] { return read_bytes<contents>(owner, uniform); });
+        const bool map_slept = for_publication.entered();
         during_submit.release();
         const auto submitted = submitting.get();
         gate.release();
@@ -72,7 +75,8 @@ TEST_SUITE("GpuMetal") {
         ok(submitted);
         ok(written);
         CHECK(returned);
-        CHECK(read_bytes<contents>(owner, uniform) == updated);
+        CHECK(map_slept);
+        CHECK(mapping.get() == updated);
 
         std::array<bool, frames_in_flight> visited{};
         for (uint32_t frame = 0; frame < frames_in_flight; ++frame) {

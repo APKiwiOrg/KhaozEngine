@@ -101,6 +101,7 @@ class device final : public gpu::backend_device, public std::enable_shared_from_
     std::shared_ptr<submission> conflicting_write(const buffer_use& use) const noexcept;
     std::shared_ptr<submission> protected_prefix(const buffer_use& use) const noexcept;
     void wait_for(const std::shared_ptr<submission>& item) const;
+    void await_completion(std::unique_lock<std::mutex>& state, uint64_t value);
     bool drain(const wait_budget& budget);
     struct close_drain_request {
         khaoz_gpu_handle owner;

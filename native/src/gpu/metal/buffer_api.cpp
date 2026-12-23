@@ -270,18 +270,15 @@ void device::write_all(khaoz_gpu_handle owner, const buffer_use& use, const void
     std::list<uniform_patch> deferred;
     std::array<bool, max_segments> writes{};
     std::unique_lock lock(state_);
+    const auto blocking_value = [&]() -> uint64_t {
+        route().require_live();
+        completed_value();
+        const auto work = conflicting_work(use);
+        return work ? work->value : 0;
+    };
     if (frames_in_flight_ == 1) {
-        while (true) {
-            route().require_live();
-            completed_value();
-            auto work = conflicting_work(use);
-            if (!work)
-                break;
-            lock.unlock();
-            wait_for(work);
-            work.reset();
-            lock.lock();
-        }
+        while (const auto value = blocking_value())
+            await_completion(lock, value);
     }
     registry().inspect(owner, use.id, KHAOZ_GPU_KIND_BUFFER);
     route().require_live();
@@ -335,24 +332,20 @@ void device::apply_patches(uint32_t segment, std::list<uniform_patch>& applied) 
 void device::settle_current_segment(const buffer& target, bool wait) {
     std::list<uniform_patch> applied;
     std::unique_lock lock(state_);
-    const auto replay_blocker = [&]() -> std::shared_ptr<submission> {
+    const auto blocking_value = [&]() -> uint64_t {
         completed_value();
         for (const auto& patch : patches_) {
             const auto& use = patch.use;
             if (use.target.get() != &target || use.window.offset / target.stride != current_segment_)
                 continue;
-            if (auto work = conflicting_work(use))
-                return work;
+            if (const auto work = conflicting_work(use))
+                return work->value;
         }
-        return {};
+        return 0;
     };
     if (wait) {
-        while (auto work = replay_blocker()) {
-            lock.unlock();
-            wait_for(work);
-            work.reset();
-            lock.lock();
-        }
+        while (const auto value = blocking_value())
+            await_completion(lock, value);
     }
     apply_patches(current_segment_, applied);
 }

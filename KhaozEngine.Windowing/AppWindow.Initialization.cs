@@ -21,7 +21,7 @@ public sealed partial class AppWindow
 
     AppWindow(string title, int width, int height, PresentMode presentMode, FrameCap frameCap,
         GpuBackendKind? backendPreference, bool focusOnLaunch, (float Fraction, float MaxScale)? fit,
-        Func<GpuDeviceContext>? headlessDevice, WindowHost host)
+        Func<GpuDeviceContext>? headlessDevice, WindowHost host, GpuWindowKind replayKind = default)
     {
         _requestedCap = frameCap;
         _presentMode = presentMode;
@@ -34,10 +34,12 @@ public sealed partial class AppWindow
             if (host == WindowHost.Sdl)
             {
                 _nativeWindow = CreateNativeWindow(title, width, height);
+                _nativeWindowKind = replayKind;
+                var handle = headlessDevice is null ? GetNativeGpuHandle() : default;
                 RegisterNativeWindow(fit);
                 var metrics = ReadNativeMetrics();
                 _nativeSwapchainSize = (metrics.drawable_width, metrics.drawable_height);
-                _gpu = headlessDevice?.Invoke() ?? CreateWindowDevice(GetNativeGpuHandle(),
+                _gpu = headlessDevice?.Invoke() ?? CreateWindowDevice(handle,
                     metrics.drawable_width, metrics.drawable_height, backendPreference);
             }
             else
@@ -103,13 +105,11 @@ public sealed partial class AppWindow
         => _clipboardRegistration = Clipboard.RegisterScopedTextProvider(read, write);
 
     internal static AppWindow CreateNativeReplayWindow(string title, Func<GpuDeviceContext> headlessDevice,
-        GpuWindowKind kind = default)
+        GpuWindowKind kind = default, int width = 64, int height = 48, (float Fraction, float MaxScale)? fit = null)
     {
         var host = WindowHostChoice.ForWindow.Require();
         if (host != WindowHost.Sdl) throw new InvalidOperationException("The replay requires the native window provider.");
-        return new AppWindow(title, 64, 48, PresentMode.Immediate, FrameCap.Uncapped, null, false, null, headlessDevice, host)
-        {
-            _nativeWindowKind = kind,
-        };
+        return new AppWindow(title, width, height, PresentMode.Immediate, FrameCap.Uncapped, null, false, fit,
+            headlessDevice, host, kind);
     }
 }

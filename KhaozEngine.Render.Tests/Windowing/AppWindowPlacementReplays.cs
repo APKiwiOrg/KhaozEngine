@@ -1,5 +1,6 @@
 using System;
 using System.Threading.Tasks;
+using KhaozEngine.Gpu;
 using KhaozEngine.Tests.Native;
 using KhaozEngine.Windowing;
 using Xunit;
@@ -346,5 +347,35 @@ public sealed partial class AppWindowDisposalTests
             var (x, y) = WindowPlacement.CenterOn(monitor, 400, 300);
             return (x, y, 400, 300);
         }
+    }
+
+    [NativeFact]
+    public Task Native_scaled_window_opens_inside_the_usable_bounds() => Run("scaled-place", usableBounds: "40,60,900,640");
+
+    internal static void ReplayScaledPlace()
+    {
+        using var first = CreateWindow("first");
+        EnableFullscreenControls();
+        var fit = (Fraction: 0.9f, MaxScale: 2f);
+        (int X, int Y, int Width, int Height) placedBySdl = (290, 230, 400, 300), centred = (106, 92, 768, 576);
+
+        using (var plain = CreateWindow("plain", width: 400, height: 300)) AssertBounds(placedBySdl, plain);
+        using (var wayland = CreateWindow("wayland", kind: GpuWindowKind.Wayland, width: 400, height: 300, fit: fit))
+            AssertBounds(placedBySdl with { Width = 768, Height = 576 }, wayland);
+
+        using var window = CreateWindow("scaled", width: 400, height: 300, fit: fit);
+        AssertBounds(centred, window);
+        window.Show();
+        ReturnsThroughBorderless(window, centred);
+        // Nobody asked for the centre, so it does not hold once the player has moved the window.
+        RestoreCompositorBounds(Window("scaled"), 200, 150, 768, 576);
+        window.ServiceWindow();
+        ReturnsThroughBorderless(window, (200, 150, 768, 576));
+        window.MoveTo(90, 70);
+        ReturnsThroughBorderless(window, (90, 70, 768, 576));
+
+        // Larger than the usable bounds, a window keeps its top left corner inside them.
+        using var large = CreateWindow("large", width: 950, height: 600, fit: fit);
+        AssertBounds((40, 80, 950, 600), large);
     }
 }

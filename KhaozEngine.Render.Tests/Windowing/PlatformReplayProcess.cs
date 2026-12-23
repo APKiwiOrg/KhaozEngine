@@ -20,9 +20,11 @@ internal enum WindowManagerReply { Answers, AnswersLate, IgnoresMinimize, Return
 
 internal static class PlatformReplayProcess
 {
-    internal static Task<string> Run(string scenario, string driver = "offscreen", bool fixture = true, string? backendPin = null)
+    internal static Task<string> Run(string scenario, string driver = "offscreen", bool fixture = true, string? backendPin = null,
+        string? usableBounds = null)
     {
         var environment = ReplayEnvironment(driver);
+        environment["SDL_DISPLAY_USABLE_BOUNDS"] = usableBounds;
         if (backendPin is not null) environment[GpuBackendSelector.EnvVarName] = backendPin;
         return NativeTestProcess.Run(typeof(PlatformReplayProcess).Assembly, environment,
             fixture ? FixturePath("khaoz_native_platform_fixture") : null, "window-platform", scenario);
@@ -97,6 +99,7 @@ internal static class PlatformReplayProcess
             case "disposal-from-filter": AppWindowDisposalTests.ReplayNativeFrameDisposal("filter"); break;
             case "clipboard": AppWindowDisposalTests.ReplayNativeClipboard(); break;
             case "drawable": AppWindowDisposalTests.ReplayNativeDrawable(); break;
+            case "scaled-place": AppWindowDisposalTests.ReplayScaledPlace(); break;
             case "shipping": AppWindowDisposalTests.ReplayNativeHandleRefusal(); break;
             case "startup-unsupported-rid": AppWindowDisposalTests.ReplayUnsupportedRid(); break;
             case "startup-load-failed": AppWindowDisposalTests.ReplayStartupRefusal(NativeWindowBackendStatus.LoadFailed, null); break;
@@ -118,7 +121,8 @@ internal static class PlatformReplayProcess
         return 0;
     }
 
-    internal static AppWindow CreateWindow(string title, FakeGpuDevice? gpu = null, GpuWindowKind kind = default)
+    internal static AppWindow CreateWindow(string title, FakeGpuDevice? gpu = null, GpuWindowKind kind = default,
+        int width = 64, int height = 48, (float Fraction, float MaxScale)? fit = null)
     {
         BindFixture();
         var window = AppWindow.CreateNativeReplayWindow(title, () =>
@@ -126,7 +130,7 @@ internal static class PlatformReplayProcess
             var device = gpu ?? new FakeGpuDevice();
             return new GpuDeviceContext(device, null, null,
                 new GpuBackendSelection(device.Backend, GpuBackendSource.OsProbe, null), ownsDevice: true);
-        }, kind);
+        }, kind, width, height, fit);
         window.RendererInitializesSwapchain = true;
         window.BackgroundThrottle = BackgroundThrottlePolicy.Disabled;
         return window;

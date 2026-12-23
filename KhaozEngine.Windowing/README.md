@@ -560,8 +560,7 @@ The public API is the same on both hosts. A game or its player can tell them apa
 | Start | SDL | Silk | In the game |
 |---|---|---|---|
 | `PrimaryScreenSize()` before the first window | `(0, 0)`, so a size worked out with `FitToScreen` is silently the design size | The primary display | Use `AppWindow.Scaled`, which is not affected, or ask when a window exists |
-| A new `Scaled` window | Windows and macOS centre the design size, and the window then grows to the right and down. It can reach past those edges of the display | 50 by 50 from the desktop's origin | Restore a saved position, or call `MoveToMonitor(0)` once the window exists |
-| A new window that nothing places | In the centre of the primary display on Windows and macOS. On X11 the window manager chooses | 50 by 50 from the desktop's origin | Nothing |
+| A new window that nothing places | In the centre of the primary display on Windows and macOS. On X11 the window manager chooses. A `Scaled` window asks for the centre of the part that taskbar and Dock leave free, on X11 too. On Wayland the compositor places every window | 50 by 50 from the desktop's origin | Nothing |
 | Focus at launch on macOS | macOS decides whether the app becomes active | GLFW activates the app when it shows a focused window | Call `RequestForeground()` to come to the front |
 | A machine without a display | `NativeWindowException` with reason `NoVideoDriver` or `NoDisplay` | `PlatformNotSupportedException` | Catch the new type where the old one was caught |
 
@@ -623,9 +622,11 @@ wheel record supplies the gesture sample when there is no hook, including on X11
 Gamepad edges follow the connected controller instance. A refused input batch exposes no gamepad
 sample. Rumble is a no-op.
 
-`Scaled` fits the hidden native window before creating presentation. A standalone
+`Scaled` fits the hidden native window before creating presentation, and centres it in the usable bounds of the
+primary display. A window larger than those bounds keeps its top left corner inside them. The centre counts as nobody's
+request, so a window the player has moved since returns from fullscreen to where the player put it. A standalone
 `PrimaryScreenSize()` query returns `(0, 0)` until the owner thread has a live window.
-Wayland leaves placement to the compositor. An OS fullscreen entry, including the macOS green button,
+Wayland leaves placement to the compositor, `Scaled` included. An OS fullscreen entry, including the macOS green button,
 reports `ExclusiveFullscreen` in `WindowMode` and `CurrentDisplay`. Leaving restores the previous
 mode. Windowed exits use the compositor's restored bounds, with any explicit `Resize` or `MoveTo`
 request made during fullscreen applied to that geometry. Borderless exits cover the current monitor.

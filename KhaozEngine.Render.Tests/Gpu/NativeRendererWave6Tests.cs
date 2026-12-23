@@ -26,6 +26,8 @@ public sealed class NativeRendererWave6Tests(ITestOutputHelper output)
     [InlineData(TemporalUpscale.Native, "fused", true)]
     [InlineData(TemporalUpscale.Quality, "split", true)]
     [InlineData(TemporalUpscale.Performance, "fused", false)]
+    [InlineData(TemporalUpscale.Native, "fine", true)]
+    [InlineData(TemporalUpscale.Quality, "fine", false)]
     public void OccludedFramesResolveLikeManaged(TemporalUpscale preset, string entry, bool outline)
     {
         using var gpu = OpenCandidate();
@@ -62,7 +64,8 @@ public sealed class NativeRendererWave6Tests(ITestOutputHelper output)
                 bool occluded = frame is >= Occluded and < Unoccluded;
                 Assert.Equal(occluded ? AmbientOcclusionStatus.Active : AmbientOcclusionStatus.Disabled,
                     native.EffectiveAmbientOcclusion);
-                Assert.Equal(entry == "fused" ? 1u : 2u, state!.Value.entry);
+                Assert.Equal(entry == "split" ? 2u : 1u, state!.Value.entry);
+                Assert.Equal(entry == "fine", state.Value.history_detail != 0);
                 var temporal = native.LastTemporalDiagnostics;
                 seen.Add((temporal.HistoryValid, temporal.LastReset));
                 output.WriteLine($"{label} frame {frame} is {native.EffectiveAmbientOcclusion} with " +
@@ -81,7 +84,7 @@ public sealed class NativeRendererWave6Tests(ITestOutputHelper output)
 
     static Action<int> Setup(Scene3D scene, TemporalUpscale preset, string entry, bool outline)
     {
-        NativeRendererResolveTests.Resolving(scene, preset);
+        NativeRendererResolveTests.Resolving(scene, preset, entry == "fine");
         WorldLookGoldenTests.Configure(scene);
         var post = scene.Post;
         post.Hdr.Enabled = true;

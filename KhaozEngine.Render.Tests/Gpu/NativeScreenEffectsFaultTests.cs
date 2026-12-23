@@ -141,49 +141,66 @@ public sealed partial class NativeScreenEffectsFaultTests
 
     [NativeRendererFaultTheory]
     [InlineData("outline")]
+    [InlineData("fine scene format")]
     [InlineData("outlined resolve")]
     [InlineData("scene format")]
     [InlineData("distortion")]
     [InlineData("distortion quality")]
+    [InlineData("later view")]
+    [InlineData("fine later view")]
     public void ResolveSetsLeaveWithTheImagesTheyName(string change)
     {
         using var gpu = NativeRendererParityTests.OpenCandidate();
         using var rig = new Rig(gpu, 48);
         var scene = rig.Scene;
-        NativeRendererResolveTests.Resolving(scene, TemporalUpscale.Native);
+        bool fine = change.StartsWith("fine", StringComparison.Ordinal), format = change.EndsWith("scene format", StringComparison.Ordinal);
+        bool outline = change == "outline", quality = change == "distortion quality", later = change.EndsWith("later view", StringComparison.Ordinal);
+        // Only an upscaled Fine frame stores depth and visibility through a set of its own.
+        NativeRendererResolveTests.Resolving(scene, fine && later ? TemporalUpscale.Performance : TemporalUpscale.Native, fine);
         scene.Post.Quality.Shadows.Mode = ShadowMode.Off;
         scene.Post.Hdr.Enabled = false;
         // With the sharpening this makes two filters, so every frame already uses both display images.
         scene.Post.Quantize = true;
         // The motion view keeps the scene targets of a frame that stops resolving.
         scene.DebugView = SceneDebugView.MotionVectors;
-        scene.Post.Outline = change != "outline";
-        bool quality = change == "distortion quality";
+        scene.Post.Outline = !outline;
         var stage = NativeRendererResolveTests.Stage(scene);
         int frame = 0;
 
-        var before = Settle(changed: false);
-        var during = Settle(changed: true);
-        var after = Settle(changed: false);
+        // The odd stretch restarts the next one on the other history slot, where an old set could survive.
+        // One frame leaves the second slot on the set of the replaced field or scene targets.
+        var before = Settle(changed: false, frames: 4);
+        if (later)
+        {
+            rig.View = 40;
+            Assert.False(rig.TryRecordView(FailNextImageCreation));
+            rig.View = 48;
+            Assert.Equal(before, Settle(changed: false, frames: 2));
+            rig.View = 40;
+            rig.RecordView();
+            Assert.Equal(before.Images, rig.Live().Images);
+            rig.Close();
+            return;
+        }
+        var during = Settle(changed: true, frames: quality ? 1 : 5);
+        var after = Settle(changed: false, frames: fine ? 1 : 4);
         Assert.Equal(before.Images, after.Images);
         if (quality) Assert.Equal(before.Images, during.Images);
         if (change == "outline") Assert.Equal(before.DescriptorSets, after.DescriptorSets);
         rig.Close();
 
-        Rig.LiveObjects Settle(bool changed)
+        Rig.LiveObjects Settle(bool changed, int frames)
         {
-            if (change == "outline") scene.Post.Outline = changed;
-            if (change == "scene format") scene.Post.Hdr.Enabled = changed;
+            if (outline) scene.Post.Outline = changed;
+            if (format) scene.Post.Hdr.Enabled = changed;
             if (change == "outlined resolve")
                 scene.Post.Quality.AntiAliasing = changed ? AntiAliasing.Temporal : AntiAliasing.Off;
-            // The odd stretch restarts the next one on the other history slot, where an old set could survive.
-            // One frame of the other quality leaves the second slot on the set of the replaced field.
-            for (int end = frame + (!changed ? 4 : quality ? 1 : 5); frame < end; frame++)
+            for (int end = frame + frames; frame < end; frame++)
                 rig.Record(_ =>
                 {
                     stage(frame);
                     if (quality) Lens(changed ? DistortionQuality.Reduced : DistortionQuality.Full)(scene);
-                    if (change == "distortion" && changed) Lens(DistortionQuality.Full)(scene);
+                    if (later || (change == "distortion" && changed)) Lens(DistortionQuality.Full)(scene);
                 });
             return rig.Live();
         }
@@ -315,20 +332,25 @@ public sealed partial class NativeScreenEffectsFaultTests
         [StructLayout(LayoutKind.Sequential)]
         internal readonly record struct LiveObjects(uint Images, uint DescriptorSets);
 
+        [StructLayout(LayoutKind.Sequential)]
+        struct Creations
+        {
+            public uint Images, Buffers, DescriptorSets, Pipelines;
+        }
+
         readonly CppGpuDevice _device;
         readonly IGpuTexture _texture;
         readonly IGpuFramebuffer _target;
         readonly nint _fixture;
         readonly int _extent;
-        readonly RendererKind _renderer;
 
         internal Rig(GpuDeviceContext gpu, int extent, RendererKind renderer = RendererKind.Native,
             ShadowSettings? shadows = null)
         {
             _device = Assert.IsType<CppGpuDevice>(gpu.GpuDevice);
             Assert.True(_device.ValidationState.Armed);
-            _extent = extent;
-            _renderer = renderer;
+            _extent = View = extent;
+            Renderer = renderer;
             _texture = _device.Factory.CreateTexture(HostTexture(extent));
             _target = _device.Factory.CreateFramebuffer(null, _texture);
             Scene = new Scene3D(_device, _target.Outputs, shadows, renderer: renderer);
@@ -342,6 +364,11 @@ public sealed partial class NativeScreenEffectsFaultTests
         }
 
         internal Scene3D Scene { get; }
+
+        internal RendererKind Renderer { get; }
+
+        /// <summary>The size views are drawn at, inside a target that keeps the size the rig was made with.</summary>
+        internal int View { get; set; }
 
         internal static GpuTextureDescription HostTexture(int extent) => GpuTextureDescription.Texture2D(
             (uint)extent, (uint)extent, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled);
@@ -373,6 +400,26 @@ public sealed partial class NativeScreenEffectsFaultTests
             return live;
         }
 
+        /// <summary>How many creations a delayed failure would have counted while <paramref name="draw"/> ran.</summary>
+        internal int Created(byte fault, Action draw)
+        {
+            uint before = Requests();
+            draw();
+            return checked((int)(Requests() - before));
+
+            uint Requests()
+            {
+                Creations made = default;
+                ((delegate* unmanaged[Cdecl]<Creations*, void>)NativeLibrary.GetExport(_fixture,
+                    "gpu_fixture_count_creations"))(&made);
+                return fault switch
+                {
+                    DelayImageFailure => made.Images, DelayDescriptorFailure => made.DescriptorSets,
+                    DelayPipelineFailure => made.Pipelines, _ => throw new ArgumentOutOfRangeException(nameof(fault)),
+                };
+            }
+        }
+
         internal bool ObservedSetupTextureIsLive()
         {
             _device.WaitForIdle();
@@ -393,14 +440,15 @@ public sealed partial class NativeScreenEffectsFaultTests
         }
 
         // A second call without a new Begin records a later view of the frame.
-        internal void RecordView(byte? fault = null)
+        internal void RecordView(byte? fault = null, int creation = 1)
         {
-            Scene.PrepareFrame(_extent, _extent);
+            Scene.PrepareFrame(View, View);
             using var commands = _device.Factory.CreateCommandList();
             using (GpuRecording.Open(_device, commands, nameof(NativeScreenEffectsFaultTests)))
             {
-                if (fault is { } armed) Control(armed);
-                Scene.RenderInternal(commands, _extent, _extent, _target);
+                if (fault is { } armed)
+                    for (int i = 0; i < creation; i++) Control(armed);
+                Scene.RenderInternal(commands, View, View, _target);
             }
             _device.Submit(commands);
         }
@@ -409,21 +457,31 @@ public sealed partial class NativeScreenEffectsFaultTests
         {
             Scene.Begin();
             draw?.Invoke(Scene);
-            if (_renderer == RendererKind.Managed)
+            if (Renderer == RendererKind.Managed)
             {
                 Control(fault!.Value);
                 var refused = Assert.Throws<VulkanResultException>(() => Scene.PrepareFrame(_extent, _extent));
                 Assert.Equal(VulkanResultRefusal.NativeCallFailed, refused.Reason);
                 return;
             }
-            Scene.PrepareFrame(_extent, _extent);
+            Assert.False(TryRecordView(fault, host: host));
+        }
+
+        /// <summary>Records a native view, or proves that the device refused it.</summary>
+        internal bool TryRecordView(byte? fault, int creation = 1, IGpuFramebuffer? host = null)
+        {
+            Scene.PrepareFrame(View, View);
             using var commands = _device.Factory.CreateCommandList();
+            bool recorded;
             using (GpuRecording.Open(_device, commands, nameof(NativeScreenEffectsFaultTests)))
             {
-                if (fault is { } armed) Control(armed);
-                Assert.False(Scene.TryRecordNativeFrame(commands, _extent, _extent, host ?? _target, out var failure));
-                Assert.Equal(NativeRendererRefusal.RecordGpuFailure, failure.ToException().Reason);
+                if (fault is { } armed)
+                    for (int i = 0; i < creation; i++) Control(armed);
+                recorded = Scene.TryRecordNativeFrame(commands, View, View, host ?? _target, out var failure);
+                if (!recorded) Assert.Equal(NativeRendererRefusal.RecordGpuFailure, failure.ToException().Reason);
             }
+            if (recorded) _device.Submit(commands);
+            return recorded;
         }
 
         internal void RefuseLaterView(NativeRendererFeature feature) =>

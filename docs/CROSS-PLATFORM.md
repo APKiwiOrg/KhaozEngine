@@ -588,10 +588,10 @@ distortion, a frozen crossfade, bloom, a grade look, edges and FXAA. One runs at
 shows keyed models in the MotionVectors view and returns to the lit 4x MSAA image for its last frame.
 Both draw a wider second view, and both first check that a flat normal map, zeroed directional
 irradiance lanes and either shadow mode switched off change the image.
-Four more combined pairs resolve a moving contact under a sky with a blob and ground decals: they switch
+Six more combined pairs resolve a moving contact under a sky with a blob and ground decals: they switch
 ambient occlusion on, change its strength, cut the camera and switch it off again, with a wider later view
-between two frames. They cover both resolve entries, three presets and outlines, and compare the reset
-reasons and the resolve uniforms of every frame.
+between two frames. They cover both resolve entries, both history details, three presets and outlines, and
+compare the reset reasons and the resolve uniforms of every frame.
 The Vulkan grade fault rows fail an atlas build on a dropped first view and refuse a record after the
 grade set failed, then check that the next look is graded with no reported failure. Two more rows
 make the log clock throw while each failure is reported. They check that the view still draws, that
@@ -627,22 +627,34 @@ noted. Two more pairs record two views of one `Begin` into the same open command
 shadows, point lights, bloom, a second grade look, distortion and a wider second target, one with
 keyed motion and a frozen crossfade. A third pair resolves the first view and draws a wider second one.
 The resolve pairs compare every frame of Display detail at Native, Quality and Performance on the split
-and fused entries, with the entry changing between frames and with a capped render size. They cover
-every background, blob shadows, ground decals, the HDR and LDR chains with and without outlines, and key
-shadow certificates while shadows turn off and on. State cases record, resize, drop, refuse or throw a
-later view, drop or refuse a first view, reset by size, cut, origin and HDR, and stop the resolve while
-motion continues. Each frame also compares the recorded entry, validity, certificate, sharpen, previous
-jitter and resolve uniforms with the managed renderer. Two temporal goldens run as native rows. The
-Vulkan fault suite refuses the resolve's descriptor set and checks that the next frame resolves from
-the history before it. It also counts the images alive before and after an outline, a distortion, a
-distortion quality change, an HDR switch and the resolve itself, and resolves on a device limited to
-four color attachments, where both renderers take the fused entry without the visibility attachment.
+and fused entries, with the entry changing between frames and with a capped render size. Fine detail
+runs at Native, Quality and Performance over a moving scene, a fence that holds still and then pans
+under an outline, key shadows and a wider later view. The count rows sample both details across a
+dropped view, a later view and a request made after the preparation, and compare the published counts.
+Two rows leave every setting but temporal anti-aliasing and ambient occlusion at its default.
+The view rows draw History, Disocclusion, Reactive and Shimmer with both details, with checked and
+certified visibility, then a later view and a frame without the resolve, which show their ordinary
+image. The Display pairs cover every background, blob shadows, ground decals, the HDR and LDR chains with and without
+outlines, and key shadow certificates while shadows turn off and on. State cases record, resize, drop,
+refuse or throw a later view, drop or refuse a first view, reset by size, cut, origin and HDR, and stop
+the resolve while motion continues. Each frame also compares the recorded entry, validity, certificate,
+sharpen, previous jitter and resolve uniforms with the managed renderer. Three temporal goldens run as
+native rows, one of them the Shimmer view. The Vulkan fault suite refuses the resolve's descriptor set
+and checks that the next frame resolves from the history before it. It also counts the images alive
+before and after an outline, a distortion, a distortion quality change, an HDR switch and the resolve
+itself, and resolves on a device limited to four color attachments, where both renderers take the fused
+entry without the visibility attachment. It refuses each Fine image, pipeline and set. Both renderers
+then draw Display history until a resize, a Display request or a stopped resolve releases the hold, and
+a frame that is refused releases nothing. One case refuses the set that a later view's targets replaced,
+which takes a history the frame was prepared with. Another refuses an ambient occlusion image and a Fine
+set in one record, with and without such a history.
 The pairs check packet digests, temporal diagnostics, the raster matrix, motion uploads and display
-pixels. Native target tests check history across dropped views, refused replacements, scene HDR
-changes and detail changes, plus motion buffer retirement and reactivation. They record one prepared
-packet twice, also after a refused ambient occlusion request, read the lit mask a resolve stores without
-the visibility attachment, and refuse a split entry on a device limited to four color attachments. The
-allocation fixture checks that warm keyed frames reuse their storage, with and without ambient occlusion.
+pixels. Native target tests check history across dropped views, refused replacements, scene HDR changes
+and detail changes, plus motion buffer retirement and reactivation. They record one prepared packet
+twice, also after a refused ambient occlusion request with and without a refused Fine grid, read the lit
+mask a resolve stores without the visibility attachment, and refuse a split entry on a device limited to
+four color attachments. The allocation fixture checks that warm keyed frames reuse their storage, with
+and without ambient occlusion.
 The managed suite includes the CPU comparison tests and excludes the candidate renderer GPU rows.
 
 Paired parity uses one candidate device and two instances of the same scene in one process. The

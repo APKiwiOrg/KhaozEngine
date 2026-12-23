@@ -49,9 +49,17 @@ bool requests_fxaa(const prepared_frame& frame) noexcept {
 bool resolves_natively(const prepared_frame& frame) noexcept {
     const auto& request = frame.temporal_resolve;
     return !frame.temporal.resolve() ||
-           (frame.temporal.primary.settings.history_detail == KHAOZ_RENDER_HISTORY_DISPLAY &&
-            request.counts_requested == 0 &&
+           (frame.temporal.primary.settings.history_detail <= KHAOZ_RENDER_HISTORY_FINE &&
             (request.entry == KHAOZ_RENDER_TEMPORAL_ENTRY_FUSED || request.entry == KHAOZ_RENDER_TEMPORAL_ENTRY_SPLIT));
+}
+
+// The Fine resolve writes the history pair and four children, the split entry four images and the previous depth.
+uint32_t resolve_attachments(const prepared_frame& frame) noexcept {
+    if (!frame.temporal.resolve())
+        return 0;
+    if (frame.temporal.primary.settings.history_detail == KHAOZ_RENDER_HISTORY_FINE)
+        return 6;
+    return frame.temporal_resolve.entry == KHAOZ_RENDER_TEMPORAL_ENTRY_SPLIT ? 5 : 0;
 }
 
 constexpr std::array frame_feature_rules{
@@ -71,11 +79,14 @@ constexpr std::array frame_feature_rules{
         .feature = KHAOZ_RENDER_FEATURE_DEBUG_VIEW,
         .implied_by =
             [](const prepared_frame& frame) noexcept { return frame.temporal.primary.diagnostics.debug_mode != 0; },
-        .producer = "post.motionVectorsView",
+        .producer = "post.motionVectorsView, temporal.debug and temporal.detail-debug",
         .available_for =
             [](const prepared_frame& frame) noexcept {
-                return frame.temporal.active() &&
-                       frame.temporal.primary.diagnostics.debug_mode == KHAOZ_RENDER_DEBUG_MOTION_VECTORS;
+                const auto mode = frame.temporal.primary.diagnostics.debug_mode;
+                return mode == KHAOZ_RENDER_DEBUG_MOTION_VECTORS
+                           ? frame.temporal.active()
+                           : frame.temporal.primary.resolves && mode > KHAOZ_RENDER_DEBUG_MOTION_VECTORS &&
+                                 mode <= KHAOZ_RENDER_DEBUG_SHIMMER;
             }},
     frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_AMBIENT_OCCLUSION,
                        .implied_by = requests_ambient_occlusion,
@@ -215,12 +226,9 @@ uint32_t first_unported_feature(const prepared_frame& frame, std::span<const fra
 }
 
 uint32_t prepared_frame::first_unported_feature(uint32_t max_color_attachments) const noexcept {
-    // The split entry writes four prepared images and the previous depth in one pass.
-    constexpr uint32_t split_attachments = 5;
     constexpr uint32_t resolve_feature = KHAOZ_RENDER_FEATURE_TEMPORAL;
     const auto feature = render::first_unported_feature(*this, frame_feature_rules);
-    if (!temporal.resolve() || temporal_resolve.entry != KHAOZ_RENDER_TEMPORAL_ENTRY_SPLIT ||
-        max_color_attachments >= split_attachments)
+    if (max_color_attachments >= resolve_attachments(*this))
         return feature;
     return feature == 0 ? resolve_feature : std::min(feature, resolve_feature);
 }

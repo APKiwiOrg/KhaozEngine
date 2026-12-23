@@ -25,6 +25,8 @@ public sealed partial class Scene3D
     internal ReadOnlySpan<byte> LastManagedFramePacket =>
         _managedFramePacket is { } packet ? packet.Packet : default;
 
+    internal ReadOnlySpan<byte> LastNativeFramePacket => _nativeRenderer is { } native ? native.LastPacket : default;
+
     internal bool ReadNativeGradeAtlas(Span<byte> destination) =>
         _nativeRenderer?.Assets.ReadGradeAtlas(destination) ?? false;
 
@@ -52,12 +54,12 @@ public sealed partial class Scene3D
             ParticleSoftFade, DistortionQuality, ScreenTransition, _transitionResetGeneration);
     }
 
-    NativeFrameViewInputs FramePacketInputs(int width, int height) =>
+    NativeFrameViewInputs FramePacketInputs(int width, int height, in NativeDetailRequest detail) =>
         new(0, 0, width, height, width, height, ActiveCamera.Eye, _cameraCutRequested, EffectTimeSeconds)
         {
-            Temporal = CaptureTemporalPacket(),
+            Temporal = CaptureTemporalPacket(in detail),
             TemporalResolve = CaptureTemporalResolvePacket(width, height),
-            DebugView = _frameViewLatchedThisFrame ? _frameDebugView : _debugView,
+            DebugView = PacketDebugView(),
             PreviousRigid = _unpreparedRigid,
             InactiveMotion = TemporalActive || _firstActiveMotionRow >= 0 ? InactiveMotionRows() : default,
         };
@@ -66,7 +68,7 @@ public sealed partial class Scene3D
     {
         if (_managedFramePacket is not { } packet) return;
 
-        var inputs = FramePacketInputs(width, height);
+        var inputs = FramePacketInputs(width, height, CaptureDetailRequest());
         var (settings, features) = CaptureNativeFrameSettings(width, height);
         packet.Write(in _currentFrameView, in inputs, _instances.Items, CapturePacketVisibility(), in settings,
             features, CollectionsMarshal.AsSpan(_lineVerts), out ulong digest, CollectionsMarshal.AsSpan(_lights),
@@ -110,6 +112,7 @@ public sealed partial class Scene3D
         try
         {
             CaptureNativeView(native, width, height, in saved, first: true);
+            HarvestNativeTemporalCounts(native);
         }
         catch
         {
@@ -129,7 +132,9 @@ public sealed partial class Scene3D
         Camera.AspectRatio = (float)width / height;
         LatchFrameViewAtSize(width, height, internalWidth, internalHeight);
         ConfigureNativeAmbientOcclusion();
-        var inputs = FramePacketInputs(width, height);
+        // Read once, because the camera is caller code and can change the settings before the record publishes.
+        var detail = CaptureDetailRequest();
+        var inputs = FramePacketInputs(width, height, in detail);
         var (settings, features) = CaptureNativeFrameSettings(width, height);
         var visibility = CapturePacketVisibility();
         var clusters = CaptureNativePointClusterView();
@@ -144,7 +149,10 @@ public sealed partial class Scene3D
             clusters, effects, decals);
         _preparedNativeEnvironment = settings.Environment;
         _packetDrawCount = _instances.Items.Count;
-        if (first) _preparedOriginCamera = camera is IRenderOriginAware ? camera : null;
+        if (!first) return;
+        _preparedOriginCamera = camera is IRenderOriginAware ? camera : null;
+        _preparedDetail = detail;
+        _preparedCounts = inputs.TemporalResolve is { counts_requested: not 0 };
     }
 
     internal bool TryRecordNativeFrame(IGpuCommandList commands, int width, int height, IGpuFramebuffer target,
@@ -180,11 +188,11 @@ public sealed partial class Scene3D
         _deliveredDrawCount = _packetDrawCount;
         NativeEnvironmentPacket.PublishLighting(Post, in _preparedNativeEnvironment);
         PublishNativeAmbientOcclusionRefusal(native);
-        PublishNativeFrameStats(failure.RecordResults);
+        PublishNativeFrameStats(native, failure.RecordResults);
         return true;
     }
 
-    void PublishNativeFrameStats(in khaoz_render_record_results result)
+    void PublishNativeFrameStats(NativeSceneRenderer native, in khaoz_render_record_results result)
     {
         _frameStats = new RenderFrameStats
         {
@@ -193,7 +201,7 @@ public sealed partial class Scene3D
             Triangles = (long)result.rigid_triangle_count,
         };
         _frameStats.AddInstanceUpload(result.rigid_instance_upload_bytes);
-        PublishNativeTemporalDiagnostics();
+        PublishNativeTemporalDiagnostics(native);
         _drawnInstances = (int)result.visible_rigid_instance_count;
         _culledInstances = (int)result.culled_rigid_instance_count;
         _shadowOnlyInstances = (int)result.shadow_only_rigid_instance_count;

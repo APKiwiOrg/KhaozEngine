@@ -38,8 +38,7 @@ public sealed partial class Scene3D
         features.AddWhen(Post.EffectiveRenderScale == RenderScale.MatchViewport && Post.EffectiveSupersample > 1f,
             Supersampling);
         features.AddWhen(mipDownsample, MipDownsample);
-        features.AddWhen((_frameViewLatchedThisFrame ? _frameDebugView : _debugView) != SceneDebugView.None,
-            NativeRendererFeature.DebugView);
+        features.AddWhen(PacketDebugView() != SceneDebugView.None, NativeRendererFeature.DebugView);
         features.AddWhen(_requestLitVisibility, LitVisibility);
     }
 

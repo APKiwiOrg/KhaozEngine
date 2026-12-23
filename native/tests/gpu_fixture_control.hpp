@@ -64,6 +64,14 @@ struct gpu_fixture_live_objects {
     uint32_t descriptor_sets;
 };
 
+// Every request a renderer made of the device, a refused one included. A delayed failure counts the same requests.
+struct gpu_fixture_creations {
+    uint32_t images;
+    uint32_t buffers;
+    uint32_t descriptor_sets;
+    uint32_t pipelines;
+};
+
 struct gpu_fixture_upload_state {
     bool pool_live;
     bool staging_live;

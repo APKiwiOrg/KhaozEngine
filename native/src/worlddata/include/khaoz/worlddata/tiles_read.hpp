@@ -21,6 +21,8 @@ inline constexpr uint32_t Walk = 4;
 inline constexpr uint32_t Reach = 8;
 inline constexpr uint32_t Water = 16;
 inline constexpr uint32_t Materials = 32;
+inline constexpr uint32_t Objects = 64;
+inline constexpr uint32_t Archetypes = 128;
 } // namespace tile_channel
 
 namespace tile_setting {
@@ -255,6 +257,49 @@ struct water_channel {
     std::span<const water_rectangle> rectangles;
 };
 
+struct object_row {
+    // Indexes the region's objects over all planes, as in surface_source.
+    uint32_t object_slot;
+    int64_t object_id;
+    text_range archetype_key;
+    tile_coord anchor_tile;
+    int32_t raw_rotation;
+    object_placement placement;
+};
+
+struct objects_channel {
+    uint64_t generation;
+    tile_origin origin;
+    std::span<const object_row> objects;
+    std::span<const uint8_t> text_utf16le;
+};
+
+struct archetype_row {
+    text_range key, mesh, lod_mesh, source_name;
+    bool is_file, roof;
+    // The footprint in tiles, before any turn.
+    int32_t size_x, size_z;
+    float yaw_offset_degrees;
+    collision_kind collision;
+    // Elements of the channel's tags, not bytes.
+    uint32_t tag_offset, tag_count;
+};
+
+struct archetypes_channel {
+    uint64_t generation;
+    std::span<const archetype_row> archetypes;
+    std::span<const text_range> tags;
+    std::span<const uint8_t> text_utf16le;
+};
+
+// Both region lists are sorted by z, then x.
+struct world_description {
+    uint64_t generation;
+    int32_t plane_count;
+    float metres_per_tile;
+    std::span<const region_coord> resident, known_unloaded;
+};
+
 // Each handle retains its channel's backing rows independently of the lease and other channels.
 struct tile_region_products {
     std::shared_ptr<const height_channel> height;
@@ -263,10 +308,12 @@ struct tile_region_products {
     std::shared_ptr<const reach_channel> reach;
     std::shared_ptr<const water_channel> water;
     std::shared_ptr<const materials_channel> materials;
+    std::shared_ptr<const objects_channel> objects;
+    std::shared_ptr<const archetypes_channel> archetypes;
 };
 
 struct region_generations {
-    uint64_t height, ground, walk, reach, water, materials;
+    uint64_t height, ground, walk, reach, water, materials, objects, archetypes;
 };
 
 class tile_product_cache {
@@ -281,6 +328,9 @@ class tile_product_cache {
   private:
     friend khaoz_status read_region_products(tile_product_cache&, const version_lease&, region_read_request,
                                              tile_region_products&, region_read_refusal&) noexcept;
+    friend khaoz_status read_world_description(tile_product_cache&, const version_lease&, uint64_t,
+                                               std::shared_ptr<const world_description>&,
+                                               region_read_refusal&) noexcept;
     struct impl;
     std::unique_ptr<impl> impl_;
 };
@@ -290,5 +340,9 @@ class tile_product_cache {
                                                 region_read_refusal& refusal) noexcept;
 [[nodiscard]] khaoz_status read_region_generations(const version_lease& snapshot, region_read_request request,
                                                    region_generations& result, region_read_refusal& refusal) noexcept;
+[[nodiscard]] khaoz_status read_world_description(tile_product_cache& cache, const version_lease& snapshot,
+                                                  uint64_t expected_lineage,
+                                                  std::shared_ptr<const world_description>& result,
+                                                  region_read_refusal& refusal) noexcept;
 
 } // namespace khaoz::worlddata::tiles

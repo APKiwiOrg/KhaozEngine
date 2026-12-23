@@ -3547,7 +3547,7 @@ samples the surface, notifies observers and builds instance matrices.
 [`khaoz/worlddata/tiles_read.hpp`](src/worlddata/include/khaoz/worlddata/tiles_read.hpp)
 declares the internal C++ contract alongside the terrain reader in `khaoz/worlddata/read.hpp`.
 The [worked reader](tests/test_tiles_contract.cpp) consumes example rows. The region and
-generation reads and the cache have declarations only. The lattice position and the two
+generation reads, the world description and the cache have declarations only. The lattice position and the two
 triangle rules are in [ground_triangles.cpp](src/worlddata/tiles/ground_triangles.cpp), and the
 placement by key is in [placement.cpp](src/worlddata/tiles/placement.cpp). The rows of the Walk
 channel come from [walk_rows.cpp](src/worlddata/tiles/walk_rows.cpp), which no channel uses yet. There
@@ -3559,7 +3559,21 @@ Before any lookup, including a cache hit, the contract requires a complete resid
 publication of the right family, lineage and binding. A zero mask or unknown bit is
 invalid. A refusal identifies the request, reason and offending block key when present.
 An absent plane, missing target, wrong family, wrong lineage, incomplete coverage,
-wrong catalog, managed-only input and reentry have distinct reasons.
+wrong catalog, unreadable region and reentry have distinct reasons.
+
+An unreadable region has the reason `ManagedOnlyInputs`, because only the managed read may still answer there.
+A resident region is readable for a channel when all of these hold:
+
+- It holds plane zero and the requested plane.
+- Each layer that the channel reads is absent or has at least 4,096 values.
+- No object slot is null, if the channel reads objects.
+
+The region and generation reads check this before any build, for every region that a requested channel depends on.
+If one is not readable, the whole read is refused with the key of the first such region by signed `rx`, then `rz`.
+So one bad region never hides behind a partial result, and nothing of that read is cached. The managed read is less
+strict and throws only when it reaches the bad value. A load refuses every such region. Only code that changes the
+managed document directly can make one, with a layer array that is too short, a null object or a higher `PlaneCount`
+after the regions exist.
 
 `KHAOZ_OK` means every requested slot in the caller's fixed `tile_region_products` aggregate
 is filled and the refusal reason is `None`. A semantic refusal returns
@@ -3567,7 +3581,8 @@ is filled and the refusal reason is `None`. A semantic refusal returns
 with a default `region_read_refusal`, so its reason is `None`: `KHAOZ_ERROR_STALE_HANDLE`
 for an empty lease, `KHAOZ_ERROR_WRONG_OWNER` for a cache already bound to another document
 and `KHAOZ_ERROR_OUT_OF_MEMORY` for a failed allocation. Every status other than `KHAOZ_OK`
-leaves all slots empty. The tiles C exports instead report a semantic refusal as `KHAOZ_OK`
+leaves all slots empty, even when only one channel failed to build. The channels that were already built stay in
+the cache, because their rows are right. The tiles C exports instead report a semantic refusal as `KHAOZ_OK`
 with a presence flag. This reader is internal C++ and follows the terrain reader
 `read_chunk_samples`, so a caller that checks only the status never reads an empty slot.
 
@@ -3590,9 +3605,10 @@ modification and residency from edits.
 `tile_product_cache::retire` is `noexcept` and may run on any thread, beside reads and other
 retires. It drops only the cache's own reference to the masked channels of that region and
 plane, and never touches a held handle. A later read on the same lease rebuilds the same rows
-with the same generation. A build in flight finishes for its callers and is not kept. The
-cache holds one shared Materials product per catalog binding. The call names no binding, so
-retiring the Materials bit drops every Materials product the cache holds.
+with the same generation. A build in flight finishes for its callers and is not kept.
+
+Materials and Archetypes are whole-catalog channels. For one catalog binding every request returns the same shared
+product, whichever region and plane it names. Retiring either bit drops that product for every region.
 
 A region covers 64 by 64 tiles. Its signed integer tile origin and float32 metres per
 tile define the local frame. East is +X, up is +Y and north is negative world Z.
@@ -3613,7 +3629,9 @@ wide for Ground. Both index with `(z+halo)*stride+x+halo`, using the channel's o
 | Walk 4 | One row per source region, plane, anchor object and surface slot, with a signed 64-bit object id, archetype lookup key, anchor world tile, rotated dimensions in tiles, mesh bounds, region-local and legacy world anchors, anchor Y, local height and absolute top in metres, yaw cosine and sine, roof and validity. |
 | Reach 8 | Unique references to `(rx, rz, plane, object_slot, surface_slot)`, sorted ascending by that tuple with signed coordinates. Invalid Walk rows never appear. Resolve Walk on the same lease and deduplicate that tuple across windows. An overhanging deck belongs to its source. Stamp catalog reach, missing selectors and every candidate dependency. Test exact intersection inside a conservative neighbourhood. Without a proven bound, stamp complete membership and scan sparse residents. |
 | Water 16 | Each region-clipped body carries absolute float32 surface Y in metres and a rectangle offset and count in elements. Signed world-tile rectangles use x, z, width and height with exclusive far edges. Bodies and rectangles keep the managed discovery and row scan order. Stamp drawable ground, underlay material and every rim tap across seams. |
-| Materials 32 | Every request returns the whole effective catalog, whichever region it names. Rows sorted by lookup key for binary search. The editable record id is separate. Rows carry kind, name, color, texture paths, source name and file provenance, scale, relief, feather, anti-tiling, steep companion and threshold presence. `steep_material_key` is a lookup key in the same channel, never a record id. `texture_repeats_per_metre` counts texture repeats per world metre and is unrelated to `tile_origin.metres_per_tile`. Catalog value edits leave id-only Ground reusable. |
+| Materials 32 | The whole effective catalog. Rows sorted by lookup key for binary search. The editable record id is separate. Rows carry kind, name, color, texture paths, source name and file provenance, scale, relief, feather, anti-tiling, steep companion and threshold presence. `steep_material_key` is a lookup key in the same channel, never a record id. `texture_repeats_per_metre` counts texture repeats per world metre and is unrelated to `tile_origin.metres_per_tile`. Catalog value edits leave id-only Ground reusable. |
+| Objects 64 | One row per object of the requested plane in slot order, objects whose key does not resolve included. `object_slot` counts as in Walk. A row without an archetype has `placement.resolved` false and keeps its slot, id, key, tile and raw rotation. Other placements are those of [`place_object`](#placement-by-archetype-key) for the object's own key, and `origin` is the one their anchors were scaled with. Tags, the solid flag and door clearance are not in the row. They belong to ground cover placement, which reads the managed document. |
+| Archetypes 128 | One row per key that an object can resolve, sorted by the UTF-16 units of the key. An empty key can never resolve, so its row is left out. A catalog with a null lookup key is [refused before it is copied](../KhaozEngine.TileWorld/TileCatalogRows.cs). `size_x` and `size_z` are the footprint in tiles before any turn. Slice `tags` by element offset and count. A missing tag list and an empty one both give `tag_count` zero. |
 
 #### Ground cells and triangles
 
@@ -3685,9 +3703,26 @@ are the pair of the walk formulas above, but a walk row snaps them for a quarter
 The function throws `std::out_of_range` when a resolved archetype stands on a plane that the document
 or a sampled region lacks, or over heights that end early.
 
+#### World description
+
+`read_world_description` returns the plane count, the tile size and the loaded and unloaded regions of one version. It
+takes no catalog binding, because nothing in it depends on the catalog. It reports statuses and refusals as
+`read_region_products` does, and every status other than `KHAOZ_OK` leaves the result empty.
+
+`resident` and `known_unloaded` are each sorted by z, then x. They say nothing about the document's own order. The
+generation changes when a region is created, loads, unloads or is deleted, and when the plane count or the tile size
+changes. An edit inside a region leaves it alone.
+
+#### When to open a read
+
+Opening a read of a live document compares the whole world with the last native copy. After any change it copies the
+whole world again, which costs more than a frame can spare in a large world. So a renderer opens a read when its view
+already marks something dirty, on load, unload and `MarkDirty`, and never once per frame. The copy is needed as long
+as TileWorld stores its data in managed arrays.
+
 #### Text and ownership
 
-Materials and Walk each own literal UTF-16LE bytes. A text range has a presence flag
+Materials, Archetypes, Walk and Objects each own literal UTF-16LE bytes. A text range has a presence flag
 and zero-based byte offset and length, with no terminator. Absence requires two zeros.
 Present empty text has zero length and a valid offset. Check both values for evenness
 and their widened sum against the span size before dividing by two for code units.

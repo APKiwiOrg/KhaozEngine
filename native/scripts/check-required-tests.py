@@ -836,6 +836,10 @@ REQUIRED = {
             for creation in (1, 2, 3)
         ),
         *(
+            f'KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AReplacedShadowAtlasLeavesWithTheWaterSetThatNamedIt(water: "{water}")'
+            for water in ("gone", "culled", "gone after a refused record")
+        ),
+        *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
             f"RefusedResizeFallsBackOnBothRenderers(resized: 40, retried: {retried}, fault: {fault})"
             for retried in (40, 32)

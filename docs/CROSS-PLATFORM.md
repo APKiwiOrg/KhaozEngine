@@ -613,7 +613,8 @@ refused target change keeps the previous target generation recordable while its 
 still ends the capture source, and that refused field replacements preserve the prior distortion
 quality. It checks that a refused decal buffer or binding drops the larger instance buffer and leaves
 the recorded one in use. A refused water image, buffer, set or pipeline fails its view, is released and
-draws on the retry, and refused growth of the water buffers leaves the earlier planes drawable.
+draws on the retry, and refused growth of the water buffers leaves the earlier planes drawable. A replaced
+shadow atlas leaves with the next successful record once no water is drawn, and a refused record keeps it.
 It also checks that a refused queue withdrawal leaves the earlier frame recordable without
 another descriptor allocation,
 that a refused ambient occlusion image, buffer, binding or pipeline draws the ordinary frame on both

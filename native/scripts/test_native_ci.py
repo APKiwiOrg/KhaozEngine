@@ -543,6 +543,10 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 f"KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.RefusedWaterGrowthKeepsTheRecordedPlanes(creation: {creation})"
                 for creation in (1, 2, 3)
             ),
+            *(
+                f'KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AReplacedShadowAtlasLeavesWithTheWaterSetThatNamedIt(water: "{water}")'
+                for water in ("gone", "culled", "gone after a refused record")
+            ),
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
             "RefusedQueueWithdrawalKeepsTheRecordedBindings(withdrawalFault: 109)",
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FailedFirstCaptureReleasesItsSnapshot(extent: 32)",

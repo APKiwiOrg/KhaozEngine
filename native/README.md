@@ -1507,7 +1507,11 @@ Producers publish changed set 0 bindings during preparation. The recorder refres
 after all active passes prepare and before any pass records. A set that orders these bindings
 differently reads each shared one by its `model.rigid` slot. Its pass builds the set at that same
 point, so a binding published anywhere in preparation reaches it in the same frame. The set is
-replaced only when one of its bindings changed.
+replaced only when one of its bindings changed. The recorder also keeps the shared rows of its last
+successful record. Once a resource of those rows is in no row any more, the next record drops every set
+in its targets that names it, even when the pass that built the set draws nothing. So a replaced shadow
+atlas or light buffer leaves with that record, and a refused record keeps it. The resources the rows
+start with live as long as the renderer, and sets may go on naming them.
 Viewport resizing preserves material sets. All real maps use the clamped anisotropic wrap sampler
 where supported. Missing maps use the shared linear wrap sampler. An anisotropy change replaces the textured sets
 and returns a token for their previous sets and sampler. The host releases that token after the

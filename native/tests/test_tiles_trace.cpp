@@ -1,6 +1,7 @@
 #include "tiles_format_replay.hpp"
 
 #include "common/fp_scope.hpp"
+#include "tiles_inventory.hpp"
 #include "tiles_manifest_frame.hpp"
 #include "worlddata/tiles/byte_codec.hpp"
 
@@ -9,6 +10,33 @@
 #include <stdexcept>
 
 namespace khaoz::worlddata::tiles::trace {
+
+void replay_coordinates(const tile_command& step, row_sink& sink);
+void replay_lattice(const tile_command& step, row_sink& sink);
+void replay_cells(const tile_command& step, row_sink& sink);
+void replay_mesh(const tile_command& step, row_sink& sink);
+void replay_drawn(const tile_command& step, row_sink& sink);
+void replay_ground_ray(const tile_command& step, row_sink& sink);
+void replay_map(const tile_command& step, row_sink& sink);
+void replay_movement(const tile_command& step, row_sink& sink);
+void replay_bake(const tile_command& step, row_sink& sink);
+void replay_rebake(const tile_command& step, row_sink& sink);
+void replay_path(const tile_command& step, row_sink& sink);
+void replay_placement(const tile_command& step, row_sink& sink);
+void replay_walk_rows(const tile_command& step, row_sink& sink);
+void replay_walk(const tile_command& step, row_sink& sink);
+void replay_lowest(const tile_command& step, row_sink& sink);
+void replay_boxes(const tile_command& step, row_sink& sink);
+void replay_physics_rows(const tile_command& step, row_sink& sink);
+void replay_water_mask(const tile_command& step, row_sink& sink);
+void replay_water(const tile_command& step, row_sink& sink);
+void replay_geometry(const tile_command& step, row_sink& sink);
+void replay_solid(const tile_command& step, row_sink& sink);
+void replay_probe(const tile_command& step, row_sink& sink);
+void replay_plan(const tile_command& step, row_sink& sink);
+void replay_clearance_rules(const tile_command& step, row_sink& sink);
+void replay_clearance(const tile_command& step, row_sink& sink);
+
 namespace {
 std::string fixture(const char* name) {
     std::ifstream file(std::string("fixtures/tiles/") + name, std::ios::binary);
@@ -42,6 +70,64 @@ std::pair<std::size_t, std::string> scope_frames(json::node inventory) {
     });
     REQUIRE(count == frames.size());
     return {count, digest(bytes)};
+}
+
+void replay(const tile_command& step, row_sink& sink) {
+    switch (step.input.step / 100) {
+    case 140:
+        return replay_coordinates(step, sink);
+    case 141:
+        return replay_lattice(step, sink);
+    case 150:
+        return replay_cells(step, sink);
+    case 151:
+        return replay_mesh(step, sink);
+    case 152:
+        return replay_drawn(step, sink);
+    case 153:
+        return replay_ground_ray(step, sink);
+    case 160:
+        return replay_map(step, sink);
+    case 161:
+        return replay_movement(step, sink);
+    case 162:
+        return replay_bake(step, sink);
+    case 163:
+        return replay_rebake(step, sink);
+    case 170:
+    case 171:
+        return replay_path(step, sink);
+    case 180:
+        return replay_placement(step, sink);
+    case 190:
+        return replay_walk_rows(step, sink);
+    case 191:
+        return replay_walk(step, sink);
+    case 200:
+        return replay_lowest(step, sink);
+    case 201:
+        return replay_boxes(step, sink);
+    case 202:
+        return replay_physics_rows(step, sink);
+    case 210:
+        return replay_water_mask(step, sink);
+    case 211:
+        return replay_water(step, sink);
+    case 220:
+        return replay_geometry(step, sink);
+    case 221:
+        return replay_solid(step, sink);
+    case 222:
+        return replay_probe(step, sink);
+    case 223:
+        return replay_plan(step, sink);
+    case 224:
+        return replay_clearance_rules(step, sink);
+    case 225:
+        return replay_clearance(step, sink);
+    default:
+        return replay_format(step, sink);
+    }
 }
 
 } // namespace
@@ -82,6 +168,7 @@ TEST_CASE("TileWorld commands match the frozen portable trace" * doctest::test_s
     const auto legacy = fixture("format1/legacy.json");
     std::pair<std::size_t, std::string> kernel;
     const bool parsed = json::reader::read(inventory, [&](const fp::FpScope& scope, json::node root) {
+        REQUIRE(valid_inventory(root, commands, frames));
         const auto entries = member(root, "common");
         REQUIRE(entries.size() == commands.size());
         const auto canonical = read_residency_inputs(member(root, "residencyCanonical"));
@@ -97,24 +184,23 @@ TEST_CASE("TileWorld commands match the frozen portable trace" * doctest::test_s
                 REQUIRE(std::to_integer<unsigned>(input.payload.front()) == input.step - 3000);
                 REQUIRE(copy_bytes(input.payload.subspan(1)) == legacy);
             }
-            replay_format({scope, input, frames.at(i), entry, canonical}, sink);
+            replay({scope, input, frames.at(i), entry, canonical}, sink);
         });
         kernel = scope_frames(root);
     });
     REQUIRE(parsed);
 
-    const std::array required{1U, 3U, 4U, 5U, 6U, 7U, 8U, 9U, 11U, 12U, 13U, 14U};
-    REQUIRE(sink.families.size() == required.size());
+    REQUIRE(sink.families.size() == required_opcodes.size());
     REQUIRE(sink.families.at(4).first == 3);
     std::ostringstream receipt;
     receipt << R"(KETT {"schema":)" << schema << R"(,"inventory":")" << digest(inventory)
             << R"(","side":"native","case":"worlddata.TilesTrace","families":{)";
-    for (const auto opcode : required) {
+    for (const auto opcode : required_opcodes) {
         const auto& [count, data] = sink.families.at(opcode);
         REQUIRE(count > 0);
         const auto hash = digest(data);
         sink.digests += "family " + std::to_string(opcode) + " " + hash + "\n";
-        if (opcode != required.front())
+        if (opcode != required_opcodes.front())
             receipt << ',';
         receipt << '"' << opcode << R"(":{"count":)" << count << R"(,"digest":")" << hash << R"("})";
     }

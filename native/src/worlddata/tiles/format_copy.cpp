@@ -11,11 +11,6 @@ namespace khaoz::worlddata::tiles {
 namespace {
 using order = std::vector<region_coord>;
 
-template <class T> const T* part(const version& snapshot, tile_kind kind, region_coord key = {}) {
-    const auto* block = dynamic_cast<const tile_block<T>*>(snapshot.find(tile_key(kind, key)));
-    return block ? &block->value : nullptr;
-}
-
 template <class Write>
 void publish(document& owner, const admission& state, khaoz_tiles_publication_info& info, change_cause cause,
              Write write) {
@@ -81,7 +76,7 @@ khaoz_status send(output rows, output extra) {
 }
 } // namespace
 
-khaoz_status stage_manifest(document& owner, const fp::FpScope& scope, uint64_t token, manifest_input input,
+khaoz_status stage_manifest(document& owner, const fp::FpScope& scope, uint64_t lineage, manifest_input input,
                             khaoz_tiles_publication_info& info, refusal_detail& error) {
     const auto current = owner.lease_current();
     if (current->generation() != 0)
@@ -90,7 +85,7 @@ khaoz_status stage_manifest(document& owner, const fp::FpScope& scope, uint64_t 
     if (auto status = parse_manifest(scope, input, header, error); status != KHAOZ_OK)
         return status;
     admission state;
-    state.lineage = token;
+    state.lineage = lineage;
     state.header = state.clearance = state.foliage = state.all_residents = true;
     for (const auto& row : required_row(header.regions)) {
         const auto& item = required_row(row);
@@ -123,16 +118,16 @@ khaoz_status stage_manifest(document& owner, const fp::FpScope& scope, uint64_t 
     return KHAOZ_OK;
 }
 
-khaoz_status stage_region(document& owner, const fp::FpScope& scope, uint64_t token, region_input input,
+khaoz_status stage_region(document& owner, const fp::FpScope& scope, uint64_t lineage, region_input input,
                           khaoz_tiles_publication_info& info, refusal_detail& error) {
     const auto current = owner.lease_current();
     const auto* old = inspect(*current, KHAOZ_TILES_MANIFEST, {}, error);
     if (!old)
         return KHAOZ_ERROR_INVALID_ARGUMENT;
-    if (old->lineage != token)
+    if (old->lineage != lineage)
         return denied(error, KHAOZ_TILES_WRONG_LINEAGE);
-    const auto* header = part<manifest>(*current, manifest_kind);
-    const auto* geometry = part<manifest>(*current, geometry_kind);
+    const auto* header = tile_part<manifest>(*current, manifest_kind);
+    const auto* geometry = tile_part<manifest>(*current, geometry_kind);
     if (!old->all_residents || !header || !geometry || header->source_name == manifest_text(std::string{}))
         return denied(error, KHAOZ_TILES_INCOMPLETE_SCOPE);
     const auto coord = input.requested;
@@ -150,7 +145,7 @@ khaoz_status stage_region(document& owner, const fp::FpScope& scope, uint64_t to
     auto next = *old;
     auto& fields = next.regions.at(tile_key(region_kind, coord));
     if (fields.verified_original) {
-        info = {token, current->generation(), next.binding, next.selection, 0};
+        info = {lineage, current->generation(), next.binding, next.selection, 0};
         return KHAOZ_OK;
     }
     if (fields.membership != KHAOZ_TILES_UNLOADED)
@@ -174,19 +169,19 @@ khaoz_status copy_manifest(const version& snapshot, const khaoz_tiles_manifest_b
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     if (!state->all_residents)
         return denied(error, KHAOZ_TILES_INCOMPLETE_SCOPE);
-    const auto* header = part<manifest>(snapshot, manifest_kind);
-    const auto* geometry = part<manifest>(snapshot, geometry_kind);
+    const auto* header = tile_part<manifest>(snapshot, manifest_kind);
+    const auto* geometry = tile_part<manifest>(snapshot, geometry_kind);
     if (!header || !geometry)
         return KHAOZ_ERROR_INTERNAL;
     auto m = *header;
     m.tile_size = geometry->tile_size;
     m.plane_count = geometry->plane_count;
     m.plane_height = geometry->plane_height;
-    if (const auto* foliage = part<manifest>(snapshot, foliage_kind)) {
+    if (const auto* foliage = tile_part<manifest>(snapshot, foliage_kind)) {
         m.foliage_action = foliage->foliage_action;
         m.foliage_layers = foliage->foliage_layers;
     }
-    if (const auto* clearance = part<manifest>(snapshot, clearance_kind)) {
+    if (const auto* clearance = tile_part<manifest>(snapshot, clearance_kind)) {
         m.clearance_action = clearance->clearance_action;
         m.clearance = clearance->clearance;
     }
@@ -215,7 +210,7 @@ khaoz_status copy_region(const version& snapshot, region_coord key, const khaoz_
     const auto& fields = state->regions.at(tile_key(region_kind, key));
     std::string hash;
     if (fields.verified_original) {
-        const auto* source = part<source_hash>(snapshot, source_kind, key);
+        const auto* source = tile_part<source_hash>(snapshot, source_kind, key);
         if (!source || !source->verified_original || !source->text)
             return KHAOZ_ERROR_INTERNAL;
         hash = folded_member_name(file_text(required_row(source->text)));

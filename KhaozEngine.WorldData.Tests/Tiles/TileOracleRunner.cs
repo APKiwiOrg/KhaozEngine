@@ -24,6 +24,32 @@ internal static class TileOracleRunner
         TileOpcode.Edit or TileOpcode.Unload or TileOpcode.Delete or TileOpcode.Reload => ResidencyOracle.Evaluate(input),
         TileOpcode.Scope => PublicationOracle.Evaluate(input),
         TileOpcode.Live => LiveOracle.Evaluate(input),
+        TileOpcode.Coordinates when input.Step >= LatticeOracle.First => LatticeOracle.Evaluate(input),
+        TileOpcode.Coordinates => CoordinatesOracle.Evaluate(input),
+        TileOpcode.Ground when input.Step >= GroundRayOracle.First => GroundRayOracle.Evaluate(input),
+        TileOpcode.Ground when input.Step >= DrawnOracle.First => DrawnOracle.Evaluate(input),
+        TileOpcode.Ground when input.Step >= MeshOracle.First => MeshOracle.Evaluate(input),
+        TileOpcode.Ground => CellsOracle.Evaluate(input),
+        TileOpcode.Collision when input.Step >= RebakeOracle.First => RebakeOracle.Evaluate(input),
+        TileOpcode.Collision when input.Step >= BakeOracle.First => BakeOracle.Evaluate(input),
+        TileOpcode.Collision when input.Step >= MovementOracle.First => MovementOracle.Evaluate(input),
+        TileOpcode.Collision => MapOracle.Evaluate(input),
+        TileOpcode.Pathfinder when input.Step >= PathWireOracle.First => PathWireOracle.Evaluate(input),
+        TileOpcode.Pathfinder => PathOracle.Evaluate(input),
+        TileOpcode.Placement => PlacementOracle.Evaluate(input),
+        TileOpcode.Walk when input.Step >= WalkOracle.First => WalkOracle.Evaluate(input),
+        TileOpcode.Walk => WalkRowsOracle.Evaluate(input),
+        TileOpcode.Boxes when input.Step >= PhysicsRowsOracle.First => PhysicsRowsOracle.Evaluate(input),
+        TileOpcode.Boxes when input.Step >= BoxesOracle.First => BoxesOracle.Evaluate(input),
+        TileOpcode.Boxes => LowestOracle.Evaluate(input),
+        TileOpcode.Water when input.Step >= WaterOracle.First => WaterOracle.Evaluate(input),
+        TileOpcode.Water => WaterMaskOracle.Evaluate(input),
+        TileOpcode.Clearance when input.Step >= ClearanceOracle.First => ClearanceOracle.Evaluate(input),
+        TileOpcode.Clearance when input.Step >= ClearanceRulesOracle.First => ClearanceRulesOracle.Evaluate(input),
+        TileOpcode.Clearance when input.Step >= PlanOracle.First => PlanOracle.Evaluate(input),
+        TileOpcode.Clearance when input.Step >= ProbeOracle.First => ProbeOracle.Evaluate(input),
+        TileOpcode.Clearance when input.Step >= SolidOracle.First => SolidOracle.Evaluate(input),
+        TileOpcode.Clearance => GeometryOracle.Evaluate(input),
         TileOpcode.Region => RegionOracle.Evaluate(input),
         TileOpcode.Protocol => Protocol(input.Payload[0]),
         TileOpcode.W0c => TileOracleWitness.Evaluate(input),
@@ -63,6 +89,32 @@ internal static class TileOracleRunner
         .. FormatCases(root ?? FixtureRoot).Concat(LiveOracle.Cases())
             .Where(c => c.Opcode != TileOpcode.Migration || HasNativeHeaderInput(c)).OrderBy(c => c.Step),
         .. ResidencyOracle.Cases(),
+        .. CoordinatesOracle.Cases(),
+        .. LatticeOracle.Cases(),
+        .. CellsOracle.Cases(),
+        .. MeshOracle.Cases(),
+        .. DrawnOracle.Cases(),
+        .. GroundRayOracle.Cases(),
+        .. MapOracle.Cases(),
+        .. MovementOracle.Cases(),
+        .. BakeOracle.Cases(),
+        .. RebakeOracle.Cases(),
+        .. PathOracle.Cases(),
+        .. PathWireOracle.Cases(),
+        .. PlacementOracle.Cases(),
+        .. WalkRowsOracle.Cases(),
+        .. WalkOracle.Cases(),
+        .. LowestOracle.Cases(),
+        .. BoxesOracle.Cases(),
+        .. PhysicsRowsOracle.Cases(),
+        .. WaterMaskOracle.Cases(),
+        .. WaterOracle.Cases(),
+        .. GeometryOracle.Cases(),
+        .. SolidOracle.Cases(),
+        .. ProbeOracle.Cases(),
+        .. PlanOracle.Cases(),
+        .. ClearanceRulesOracle.Cases(),
+        .. ClearanceOracle.Cases(),
     ];
 
     internal static TileRow[] Portable(TileCommand command)
@@ -77,7 +129,9 @@ internal static class TileOracleRunner
     [
         TileOpcode.Protocol, TileOpcode.Manifest, TileOpcode.Migration, TileOpcode.Metadata, TileOpcode.Region,
         TileOpcode.Catalog, TileOpcode.Live, TileOpcode.Identity, TileOpcode.Edit, TileOpcode.Unload,
-        TileOpcode.Delete, TileOpcode.Reload,
+        TileOpcode.Delete, TileOpcode.Reload, TileOpcode.Coordinates, TileOpcode.Ground,
+        TileOpcode.Collision, TileOpcode.Pathfinder, TileOpcode.Placement, TileOpcode.Walk,
+        TileOpcode.Boxes, TileOpcode.Water, TileOpcode.Clearance,
     ];
 
     internal static int SourceVersion(TileCommand command)
@@ -212,8 +266,11 @@ internal static class TileOracleRunner
         command.Opcode is TileOpcode.Metadata or TileOpcode.Region || command.Step == 2002 ||
         command.Opcode == TileOpcode.Migration && HasNativeHeaderInput(command);
 
+    internal static bool IsProduct(TileCommand command) => command.Opcode >= TileOpcode.Coordinates;
+
     internal static string[] ExecutingSides(TileCommand command) =>
         command.Opcode == TileOpcode.Protocol ? ["managed", "native"] :
+        IsProduct(command) ? ["managed", "native-" + command.Opcode.ToString().ToLowerInvariant()] :
         IsBridge(command) ? ["managed-contract", "managed-bridge"] :
         command.Opcode is TileOpcode.Edit or TileOpcode.Unload or TileOpcode.Delete or TileOpcode.Reload
             ? ["managed", "native-patch"] :

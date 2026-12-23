@@ -31,9 +31,9 @@ struct product_check {
 [[nodiscard]] product_check admit_product(const version& snapshot, const khaoz_tiles_read_context& context,
                                           product_need need);
 
-/// The part of the check that depends on the version alone, from its scope to the coverage of each resident. The state
-/// is the version's own.
-[[nodiscard]] product_check check_complete(const version& snapshot, const admission& state);
+/// The part of the check that depends on the version alone: its family, and from its scope to the coverage of each
+/// resident.
+[[nodiscard]] product_check check_complete(const version& snapshot);
 
 struct tile_geometry {
     float tile_size;

@@ -107,7 +107,7 @@ class walk_pass {
 
     walk_anchor locate(const placement& placed, product_outcome& outcome) {
         const auto tile_size = view_.geometry.tile_size;
-        const auto world = anchor(scope_, *view_.snapshot, placed.archetype, placed.object, outcome);
+        const auto world = anchor(scope_, view_, placed, outcome);
         if (outcome.failed())
             return {};
         if (arrays_.taps) {

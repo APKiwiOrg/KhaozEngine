@@ -141,7 +141,11 @@ corner_result read_corner(const fp::FpScope& scope, const version& snapshot, til
 
 height_result sample_bilinear(const fp::FpScope& scope, const version& snapshot, height_request request,
                               product_outcome& outcome) {
-    const auto view = product_view_of(snapshot, product_need::world);
+    return bilinear_height(scope, product_view_of(snapshot, product_need::world), request, outcome);
+}
+
+height_result bilinear_height(const fp::FpScope& scope, const product_view& view, height_request request,
+                              product_outcome& outcome) {
     const auto cell = cell_under(scope, view.geometry, request);
     const auto corners = corners_of(cell, request.plane);
     std::array<float, 4> metres{};

@@ -77,8 +77,8 @@ inline constexpr float degrees_per_rotation = 90.0F;
 [[nodiscard]] planar_point local_anchor(const fp::FpScope& scope, const placement& placed, tile_origin origin) noexcept;
 
 /// The world anchor at the bilinear ground height under it.
-[[nodiscard]] vec3 anchor(const fp::FpScope& scope, const version& snapshot, const catalog_archetype& archetype,
-                          const region_object& object, product_outcome& outcome);
+[[nodiscard]] vec3 anchor(const fp::FpScope& scope, const product_view& view, const placement& placed,
+                          product_outcome& outcome);
 
 [[nodiscard]] mat4 local_to_world(const fp::FpScope& scope, const version& snapshot, const placement& placed,
                                   product_outcome& outcome);

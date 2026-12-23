@@ -136,7 +136,7 @@ bool is_readable(const version& snapshot) {
     return readable;
 }
 
-std::optional<bool> is_compact(const version& snapshot) {
+std::optional<bool> is_compact(const fp::FpScope& scope, const version& snapshot) {
     if (snapshot.remembers(version_fact::compact))
         return true;
     if (snapshot.remembers(version_fact::wide))
@@ -145,16 +145,18 @@ std::optional<bool> is_compact(const version& snapshot) {
     const auto* selected = catalog(snapshot);
     if (!geometry || !selected)
         return std::nullopt;
-    const fp::FpScope scope;
     const bool compact = is_within_bound(scope, selected->rows(), geometry->tile_size);
     snapshot.remember(compact ? version_fact::compact : version_fact::wide);
     return compact;
 }
 
-std::optional<block_key> first_mismatch(const version& snapshot, const admission& state) {
+std::optional<block_key> first_mismatch(const version& snapshot) {
     if (snapshot.remembers(version_fact::consistent))
         return std::nullopt;
-    const auto mismatch = find_mismatch(snapshot, state);
+    const auto* state = admission_of(snapshot);
+    if (!state)
+        return tile_key(admission_kind);
+    const auto mismatch = find_mismatch(snapshot, *state);
     if (!mismatch)
         snapshot.remember(version_fact::consistent);
     return mismatch;

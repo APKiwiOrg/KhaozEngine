@@ -1,7 +1,6 @@
 #include "worlddata/tiles/version_facts.hpp"
 
 #include "common/fp_scope.hpp"
-#include "fp_test_environment.hpp"
 #include "khaoz/khaoz_tiles.h"
 #include "tiles_map_fixture.hpp"
 #include "tiles_product_fixture.hpp"
@@ -18,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <map>
 #include <memory>
 #include <optional>
 #include <ostream>
@@ -39,8 +39,8 @@ using test::walk::slots;
 using test::walk::walkable;
 
 constexpr region_coord home{0, 0}, east{4, 0}, unloaded{0, 1};
-/// Its origin wraps onto the one of the home region.
-constexpr region_coord wrapped{67108864, 0};
+/// Their origins wrap onto the one of the home region.
+constexpr region_coord wrapped{67108864, 0}, wrapped_north{0, 67108864};
 constexpr auto strays = tile_key(strays_kind);
 
 std::shared_ptr<document> writer_of(const test::product_document& world) {
@@ -207,10 +207,6 @@ test::product_input scoped(test::product_input input, std::size_t resident) {
     return input;
 }
 
-std::optional<block_key> mismatch_of(const version& snapshot) {
-    return first_mismatch(snapshot, *admission_of(snapshot));
-}
-
 /// The world of one publication and its only document.
 struct lone_world {
     test::product_document document;
@@ -227,6 +223,23 @@ bool is_proved(const test::product_input& input) {
     CHECK(is_readable(world.snapshot()) == readable);
     CHECK(world.snapshot().remembers(version_fact::readable) == readable);
     return readable;
+}
+
+/// Written apart from the decoder, which has to agree with it.
+std::string utf8_of(char32_t scalar) {
+    const auto lead = [&](std::uint32_t mark, std::uint32_t shift) {
+        return static_cast<char>(mark | (static_cast<std::uint32_t>(scalar) >> shift));
+    };
+    const auto next = [&](std::uint32_t shift) {
+        return static_cast<char>(0x80U | ((static_cast<std::uint32_t>(scalar) >> shift) & 0x3fU));
+    };
+    if (scalar < 0x80)
+        return {lead(0, 0)};
+    if (scalar < 0x800)
+        return {lead(0xc0U, 6), next(0)};
+    if (scalar < 0x10000)
+        return {lead(0xe0U, 12), next(6), next(0)};
+    return {lead(0xf0U, 18), next(12), next(6), next(0)};
 }
 
 } // namespace
@@ -331,6 +344,12 @@ TEST_SUITE("tiles_facts") {
             REQUIRE(acquire_document(map.token(), writer) == KHAOZ_OK);
             check_needs(*writer, map.current().context, every_need({KHAOZ_TILES_WRONG_FAMILY, {}, {}, {}}));
         }
+        SUBCASE("a version without a state") {
+            const document empty;
+            const auto snapshot = empty.lease_current();
+            CHECK(check_complete(*snapshot).reason == KHAOZ_TILES_WRONG_FAMILY);
+            CHECK((first_mismatch(*snapshot) == tile_key(admission_kind)));
+        }
     }
 
     TEST_CASE("StraysFollowThePublishedState") {
@@ -347,7 +366,7 @@ TEST_SUITE("tiles_facts") {
             const auto* mark = outside->find(strays);
             REQUIRE(mark);
             CHECK(mark->generation() == outside->generation());
-            CHECK_FALSE(mismatch_of(*outside));
+            CHECK_FALSE(first_mismatch(*outside));
 
             // The answer stays, so the block does too.
             CHECK((publish_post(255) == outside));
@@ -358,7 +377,7 @@ TEST_SUITE("tiles_facts") {
             const auto back = publish_post(319);
             CHECK_FALSE(back->find(strays));
             CHECK(product_generation(std::span(&strays, 1), *back) == back->generation());
-            CHECK_FALSE(mismatch_of(*back));
+            CHECK_FALSE(first_mismatch(*back));
 
             CHECK(publish_post(320)->find(strays));
             auto deleted = post_world(320);
@@ -378,12 +397,24 @@ TEST_SUITE("tiles_facts") {
             const auto other = patch_regions(*writer, {{home, KHAOZ_TILES_UPSERT, raised}});
             CHECK(other->generation() != outside->generation());
             CHECK(other->find(strays) == mark);
+
+            // One named region takes over the only stray, and then both hold one.
+            const region_change home_astray{home, KHAOZ_TILES_UPSERT, body_with_post(home, 100)};
+            const region_change east_astray{east, KHAOZ_TILES_UPSERT, body_with_post(east, 10)};
+            const region_change east_clean{east, KHAOZ_TILES_UPSERT, body_with_post(east, 256)};
+            CHECK(patch_regions(*writer, {home_astray, east_clean})->find(strays) == mark);
+            patch_regions(*writer, {east_astray});
+
+            // A named region loses its stray while a body that is untouched, or named and kept, holds another.
+            const auto untouched = patch_regions(*writer, {{home, KHAOZ_TILES_UPSERT, raised}});
+            CHECK(untouched->find(strays) == mark);
+            patch_regions(*writer, {home_astray});
             const auto kept = patch_regions(*writer, {{home, KHAOZ_TILES_REMOVE, {}}, {east, KHAOZ_TILES_KEEP, {}}});
-            CHECK(kept->generation() != other->generation());
+            CHECK(kept->generation() != untouched->generation());
             CHECK(kept->find(strays) == mark);
 
-            CHECK_FALSE(patch_regions(*writer, {{east, KHAOZ_TILES_UPSERT, body_with_post(east, 256)}})->find(strays));
-            CHECK(patch_regions(*writer, {{east, KHAOZ_TILES_UPSERT, body_with_post(east, 10)}})->find(strays));
+            CHECK_FALSE(patch_regions(*writer, {east_clean})->find(strays));
+            patch_regions(*writer, {east_astray});
             CHECK_FALSE(patch_regions(*writer, {{east, KHAOZ_TILES_REMOVE, {}}})->find(strays));
         }
         SUBCASE("a load and an edit give the change their cause") {
@@ -405,7 +436,7 @@ TEST_SUITE("tiles_facts") {
             CHECK(cause_of({{home, KHAOZ_TILES_REMOVE, {}, KHAOZ_WORLDSTORE_EDIT}}) == change_cause::edit);
         }
         SUBCASE("regions from files") {
-            filed_world world({home, wrapped});
+            filed_world world({home, wrapped_north, wrapped});
             world.install(home);
             CHECK_FALSE(world.owner.lease_current()->find(strays));
             world.install(wrapped);
@@ -413,9 +444,12 @@ TEST_SUITE("tiles_facts") {
             const auto* mark = filed->find(strays);
             REQUIRE(mark);
             CHECK(mark->generation() == filed->generation());
-            CHECK_FALSE(mismatch_of(*filed));
+            CHECK_FALSE(first_mismatch(*filed));
+            world.install(wrapped_north);
+            CHECK(world.owner.lease_current()->find(strays) == mark);
 
-            const auto removed = patch_regions(world.owner, {{wrapped, KHAOZ_TILES_REMOVE, {}}});
+            const auto removed = patch_regions(
+                world.owner, {{wrapped_north, KHAOZ_TILES_REMOVE, {}}, {wrapped, KHAOZ_TILES_REMOVE, {}}});
             CHECK_FALSE(removed->find(strays));
             CHECK(product_generation(std::span(&strays, 1), *removed) == removed->generation());
         }
@@ -423,7 +457,7 @@ TEST_SUITE("tiles_facts") {
 
     TEST_CASE("AHandDraftedMismatchIsRefused") {
         const lone_world world(post_world(258));
-        CHECK_FALSE(mismatch_of(world.snapshot()));
+        CHECK_FALSE(first_mismatch(world.snapshot()));
         const auto writer = writer_of(world.document);
         const auto post_x = [&]() -> std::int32_t& {
             auto& body = writer->draft<region_block>(tile_key(region_kind, east), change_cause::edit);
@@ -436,8 +470,8 @@ TEST_SUITE("tiles_facts") {
         };
         const auto check_mismatch = [&](std::optional<block_key> expected) {
             auto snapshot = writer->publish();
-            CHECK((mismatch_of(*snapshot) == expected));
-            CHECK((mismatch_of(*snapshot) == expected));
+            CHECK((first_mismatch(*snapshot) == expected));
+            CHECK((first_mismatch(*snapshot) == expected));
             CHECK(snapshot->remembers(version_fact::consistent) == !expected);
             return snapshot;
         };
@@ -486,7 +520,7 @@ TEST_SUITE("tiles_facts") {
             const auto snapshot = written.publish(edited).snapshot;
             CHECK_FALSE(
                 (snapshot->find(source) || admission_of(*snapshot)->regions.contains(tile_key(region_kind, unloaded))));
-            CHECK_FALSE(mismatch_of(*snapshot));
+            CHECK_FALSE(first_mismatch(*snapshot));
         }
     }
 
@@ -525,8 +559,9 @@ TEST_SUITE("tiles_facts") {
         const auto answer = [](const test::product_input& input) {
             const lone_world world(input);
             const auto& snapshot = world.snapshot();
-            const auto compact = test::with_hostile_fp([&] { return is_compact(snapshot); });
-            CHECK((is_compact(snapshot) == compact));
+            const khaoz::fp::FpScope scope;
+            const auto compact = is_compact(scope, snapshot);
+            CHECK((is_compact(scope, snapshot) == compact));
             CHECK(snapshot.remembers(version_fact::compact) == (compact == true));
             CHECK(snapshot.remembers(version_fact::wide) == (compact == false));
             return compact;
@@ -579,27 +614,34 @@ TEST_SUITE("tiles_facts") {
         const auto add = [&](std::u16string key) {
             const auto next = rows.archetype_index.size() % rows.archetypes.size();
             rows.archetype_index.emplace(std::move(key), next);
+            return &rows.archetypes.at(next);
         };
+        std::map<std::string, const catalog_archetype*> spelled{{"ab", add(u"ab")}};
         for (char16_t unit = 0; unit < 0x900; ++unit)
-            add({unit});
+            spelled.emplace(utf8_of(unit), add({unit}));
+        const std::vector<std::pair<char32_t, std::u16string>> scalars{
+            {0xfff, u"\u0fff"},       {0x1000, u"\u1000"},      {0xcfff, u"\ucfff"},      {0xd7ff, u"\ud7ff"},
+            {0xe000, u"\ue000"},      {0xf03f, u"\uf03f"},      {0xfffd, u"\ufffd"},      {0xffff, u"\uffff"},
+            {0x10000, u"\U00010000"}, {0x1f3c0, u"\U0001f3c0"}, {0x3ffff, u"\U0003ffff"}, {0xfffff, u"\U000fffff"},
+            {0x10ffff, u"\U0010ffff"}};
+        for (const auto& [scalar, units] : scalars)
+            spelled.emplace(utf8_of(scalar), add(units));
+        // No UTF-8 stands for a lone surrogate, and an empty key finds nothing.
         for (char16_t unit = 0xd800; unit < 0xe000; ++unit)
             add({unit});
-        for (const auto* key : {u"\u0fff", u"\u1000", u"\ucfff", u"\ud7ff", u"\ue000", u"\uf03f", u"\ufffd", u"\uffff",
-                                u"\U00010000", u"\U0001f3c0", u"\U0003ffff", u"\U000fffff", u"\U0010ffff", u"ab"})
-            add(key);
+        add({});
 
-        std::size_t found = 0;
-        std::string first_difference;
+        std::optional<std::string> first_difference;
         const auto compare = [&](const std::string& bytes) {
+            const auto place = spelled.find(bytes);
+            const auto* expected = place == spelled.end() ? nullptr : place->second;
             const auto units = ordinal_key(bytes);
-            const auto place =
-                units && !units->empty() ? rows.archetype_index.find(*units) : rows.archetype_index.end();
-            const auto* expected = place == rows.archetype_index.end() ? nullptr : &rows.archetypes.at(place->second);
-            if (expected)
-                ++found;
-            if (find_archetype(rows, bytes) != expected && first_difference.empty())
+            const auto* by_units = units ? find_archetype(rows, *units) : nullptr;
+            if ((by_units != expected || find_archetype(rows, bytes) != expected) && !first_difference)
                 first_difference = bytes;
         };
+        for (const auto& [bytes, archetype] : spelled)
+            compare(bytes);
         compare("");
         for (int lead = 0; lead < 256; ++lead) {
             compare({static_cast<char>(lead)});
@@ -616,9 +658,7 @@ TEST_SUITE("tiles_facts") {
                     for (const auto last : edges)
                         compare(three + static_cast<char>(last));
                 }
-        CHECK(first_difference.empty());
-        // The keys of one or two bytes that stand for a single unit are only the first of them.
-        CHECK(found > 0x800);
+        CHECK_FALSE(first_difference);
 
         CHECK((utf8_key{"ab"} == std::u16string_view(u"ab")));
         for (const auto* other : {u"", u"a", u"ac", u"abc"})

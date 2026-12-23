@@ -83,6 +83,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     tiles/catalog_validation.cpp
     tiles/live_input.cpp
     tiles/manifest.cpp
+    tiles/manifest_text.cpp
     tiles/manifest_input.cpp
     tiles/manifest_foliage.cpp
     tiles/manifest_clearance.cpp

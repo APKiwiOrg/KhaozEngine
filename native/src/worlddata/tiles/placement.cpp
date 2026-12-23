@@ -101,24 +101,22 @@ planar_point local_anchor(const fp::FpScope& scope, const placement& placed, til
             tile_to_world_z(scope, centre(std::int64_t{placed.object.z} - origin.z, size.z), origin.metres_per_tile)};
 }
 
-vec3 anchor(const fp::FpScope& scope, const version& snapshot, const catalog_archetype& archetype,
-            const region_object& object, product_outcome& outcome) {
-    const auto tile_size = product_view_of(snapshot, product_need::world).geometry.tile_size;
-    const auto [x, z] = world_anchor(scope, {archetype, object}, tile_size);
-    const auto height = sample_bilinear(scope, snapshot, {x, z, object.plane}, outcome);
+vec3 anchor(const fp::FpScope& scope, const product_view& view, const placement& placed, product_outcome& outcome) {
+    const auto [x, z] = world_anchor(scope, placed, view.geometry.tile_size);
+    const auto height = bilinear_height(scope, view, {x, z, placed.object.plane}, outcome);
     return outcome.failed() ? vec3{} : vec3{x, height.metres, z};
 }
 
 mat4 local_to_world(const fp::FpScope& scope, const version& snapshot, const placement& placed,
                     product_outcome& outcome) {
-    const auto at = anchor(scope, snapshot, placed.archetype, placed.object, outcome);
+    const auto at = anchor(scope, product_view_of(snapshot, product_need::world), placed, outcome);
     return outcome.failed() ? mat4{} : rotate_then_translate(scope, yaw_of(scope, placed), at);
 }
 
 placement_pose place(const fp::FpScope& scope, const version& snapshot, const placement& placed, tile_origin origin,
                      product_outcome& outcome) {
     const auto& [archetype, object] = placed;
-    const auto at = anchor(scope, snapshot, archetype, object, outcome);
+    const auto at = anchor(scope, product_view_of(snapshot, product_need::world), placed, outcome);
     if (outcome.failed())
         return {};
     const auto yaw = yaw_of(scope, placed);
@@ -152,7 +150,7 @@ object_placement place_object(const fp::FpScope& scope, const version& snapshot,
     object.rotation = rotation;
     const placement placed{*archetype, object};
     product_outcome outcome;
-    const auto at = anchor(scope, snapshot, *archetype, object, outcome);
+    const auto at = anchor(scope, view, placed, outcome);
     if (outcome.failed())
         throw std::out_of_range("A corner under the anchor cannot be read");
     const auto size = rotated_dimensions(*archetype, rotation);

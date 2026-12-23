@@ -155,15 +155,15 @@ khaoz_status stage_region(document& owner, const fp::FpScope& scope, uint64_t li
     fields.planes.assign(body.planes.size(), region_plane::full);
     fields.objects = fields.markers = fields.verified_original = true;
     constexpr auto cause = change_cause::residency;
-    const bool strays = holds_stray(body) || stores_stray(*current);
+    constexpr auto strays = tile_key(strays_kind);
+    // The region had no body before, so no stray can go away.
+    const bool first_stray = holds_stray(body) && !current->find(strays);
     publish(owner, next, info, cause, [&] {
         owner.draft<region_block>(tile_key(region_kind, coord), cause) = std::move(body);
         owner.draft<tile_block<order>>(tile_key(order_kind), cause).value.push_back(coord);
         owner.draft<tile_block<source_hash>>(tile_key(source_kind, coord), cause).value.verified_original = true;
-        if (constexpr auto key = tile_key(strays_kind); !strays)
-            owner.remove(key, cause);
-        else if (!current->find(key))
-            owner.draft<tile_block<stray_objects>>(key, cause);
+        if (first_stray)
+            owner.draft<tile_block<stray_objects>>(strays, cause);
     });
     return KHAOZ_OK;
 }

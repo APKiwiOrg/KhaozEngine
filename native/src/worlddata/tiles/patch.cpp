@@ -177,7 +177,7 @@ void stage_body(transaction& tx, const version& previous, region_block& body, st
 void stage_strays(transaction& tx, const version& previous, const khaoz_tiles_patch_desc& d,
                   const std::vector<live_region>& regions) {
     std::set<block_key> replaced;
-    bool held = false;
+    bool held = false, lost = false;
     auto cause = change_cause::residency;
     for (size_t i = 0; i < regions.size(); ++i) {
         const auto& delta = d.regions[i];
@@ -191,12 +191,14 @@ void stage_strays(transaction& tx, const version& previous, const khaoz_tiles_pa
         if (before != after && delta.cause == KHAOZ_WORLDSTORE_EDIT)
             cause = change_cause::edit;
         held = held || after;
+        lost = lost || (before && !after);
         replaced.insert(tile_key(region_kind, row.coord));
     }
     const auto key = tile_key(strays_kind);
-    if (held || stores_stray(previous, replaced))
+    // The base already has the right answer unless one of its strays went away.
+    if (held)
         tx.set(key, stray_objects{}, cause);
-    else
+    else if (lost && !stores_stray(previous, replaced))
         tx.remove(key, cause);
 }
 

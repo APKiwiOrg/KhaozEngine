@@ -20,7 +20,9 @@ public sealed partial class AppWindow
     bool _nativeClosed;
     GpuWindowKind _nativeWindowKind;
 
-    bool UsesNativeWindow => _nativeWindow != 0;
+    // A publish without the Silk host folds both to true, so every Silk branch behind them is dropped.
+    bool UsesNativeWindow => !SilkWindowHost.IsSupported || _nativeWindow != 0;
+    static bool IsNative(WindowHost? host) => !SilkWindowHost.IsSupported || host == WindowHost.Sdl;
     unsafe khaoz_platform_window* NativeWindow => (khaoz_platform_window*)_nativeWindow;
 
     static unsafe nint CreateNativeWindow(string title, int width, int height)

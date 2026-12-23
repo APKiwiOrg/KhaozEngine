@@ -31,7 +31,7 @@ public sealed partial class AppWindow
         ResolveLaunchPlacement(focusOnLaunch);
         try
         {
-            if (host == WindowHost.Sdl)
+            if (IsNative(host))
             {
                 _nativeWindow = CreateNativeWindow(title, width, height);
                 _nativeWindowKind = replayKind;
@@ -72,7 +72,7 @@ public sealed partial class AppWindow
         }
         catch
         {
-            if (UsesNativeWindow || _window is not null) DisposeAfterFailedInitialization();
+            if (_nativeWindow != 0 || _window is not null) DisposeAfterFailedInitialization();
             throw;
         }
     }

@@ -22,7 +22,7 @@ public sealed partial class AppWindow
         GpuBackendKind? backendPreference = null)
     {
         var host = WindowHostChoice.RequireForWindow();
-        if (host == WindowHost.Sdl)
+        if (IsNative(host))
         {
             return new AppWindow(title, designWidth, designHeight, presentMode,
                 frameCapHz > 0 ? FrameCap.Hz(frameCapHz) : FrameCap.Uncapped,

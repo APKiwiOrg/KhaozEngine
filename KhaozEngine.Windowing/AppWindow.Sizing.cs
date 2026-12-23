@@ -62,7 +62,7 @@ namespace KhaozEngine.Windowing
         {
             var host = WindowHostChoice.Current.Host;
             if (host is null) return (0, 0);
-            if (host == WindowHost.Sdl) return NativePrimaryScreenSize();
+            if (IsNative(host)) return NativePrimaryScreenSize();
             try
             {
                 IMonitor? monitor = Monitor.GetMainMonitor(null);

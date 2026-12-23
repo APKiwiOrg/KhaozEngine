@@ -78,15 +78,15 @@ public sealed partial class Scene3D
         return view == SceneDebugView.MotionVectors || _resolveThisRender ? view : SceneDebugView.None;
     }
 
-    khaoz_render_temporal_settings? CaptureTemporalPacket()
+    khaoz_render_temporal_settings? CaptureTemporalPacket(in NativeDetailRequest request)
     {
         var aa = ResolvedAa();
         var temporal = Post.Temporal;
         _preparedForward = TemporalActive ? ActiveCamera.Forward : default;
         if (!TemporalActive && aa.Mode == AntiAliasingMode.None && temporal.Upscale == TemporalUpscale.Native &&
-            temporal.HistoryDetail == TemporalHistoryDetail.Fine)
+            request.Requested == TemporalHistoryDetail.Fine)
             return null;
-        var (detail, fallback) = PacketTemporalDetail();
+        var (detail, fallback) = PacketTemporalDetail(in request);
         var ao = Post.AmbientOcclusion;
         bool hasAo = PacketAmbientOcclusion() == AmbientOcclusionStatus.Active;
         return new khaoz_render_temporal_settings()

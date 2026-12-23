@@ -52,10 +52,10 @@ public sealed partial class Scene3D
             ParticleSoftFade, DistortionQuality, ScreenTransition, _transitionResetGeneration);
     }
 
-    NativeFrameViewInputs FramePacketInputs(int width, int height) =>
+    NativeFrameViewInputs FramePacketInputs(int width, int height, in NativeDetailRequest detail) =>
         new(0, 0, width, height, width, height, ActiveCamera.Eye, _cameraCutRequested, EffectTimeSeconds)
         {
-            Temporal = CaptureTemporalPacket(),
+            Temporal = CaptureTemporalPacket(in detail),
             TemporalResolve = CaptureTemporalResolvePacket(width, height),
             DebugView = PacketDebugView(),
             PreviousRigid = _unpreparedRigid,
@@ -66,7 +66,7 @@ public sealed partial class Scene3D
     {
         if (_managedFramePacket is not { } packet) return;
 
-        var inputs = FramePacketInputs(width, height);
+        var inputs = FramePacketInputs(width, height, CaptureDetailRequest());
         var (settings, features) = CaptureNativeFrameSettings(width, height);
         packet.Write(in _currentFrameView, in inputs, _instances.Items, CapturePacketVisibility(), in settings,
             features, CollectionsMarshal.AsSpan(_lineVerts), out ulong digest, CollectionsMarshal.AsSpan(_lights),
@@ -130,7 +130,9 @@ public sealed partial class Scene3D
         Camera.AspectRatio = (float)width / height;
         LatchFrameViewAtSize(width, height, internalWidth, internalHeight);
         ConfigureNativeAmbientOcclusion();
-        var inputs = FramePacketInputs(width, height);
+        // Read once, because the camera is caller code and can change the settings before the record publishes.
+        var detail = CaptureDetailRequest();
+        var inputs = FramePacketInputs(width, height, in detail);
         var (settings, features) = CaptureNativeFrameSettings(width, height);
         var visibility = CapturePacketVisibility();
         var clusters = CaptureNativePointClusterView();
@@ -147,7 +149,7 @@ public sealed partial class Scene3D
         _packetDrawCount = _instances.Items.Count;
         if (!first) return;
         _preparedOriginCamera = camera is IRenderOriginAware ? camera : null;
-        _preparedDetail = CaptureDetailRequest();
+        _preparedDetail = detail;
         _preparedCounts = inputs.TemporalResolve is { counts_requested: not 0 };
     }
 

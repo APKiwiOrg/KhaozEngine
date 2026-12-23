@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
@@ -151,6 +152,51 @@ public sealed partial class NativeScreenEffectsFaultTests
     }
 
     [NativeRendererFaultTheory]
+    [InlineData("recorded")]
+    [InlineData("refused")]
+    [InlineData("unresolved")]
+    public void AViewPublishesTheDetailItWasPreparedWith(string outcome)
+    {
+        var expected = outcome switch
+        {
+            "recorded" => Fine, "refused" => Refused, _ => (TemporalHistoryDetail.Display, NoResolve),
+        };
+        Assert.Equal([expected, expected], CompareFine(Views).TakeLast(2).Select(view => view.State.Detail));
+
+        List<FineView> Views(RendererKind renderer)
+        {
+            using var gpu = OpenForOneRenderer();
+            using var rig = new Rig(gpu, FineScene.Extent, renderer);
+            var fine = new FineScene(rig, TemporalUpscale.Native);
+            var scene = rig.Scene;
+            var temporal = scene.Post.Temporal;
+            scene.RenderOrigin = new Vector3(128, 0, 0);
+            if (outcome == "unresolved") scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
+            temporal.HistoryDetail = TemporalHistoryDetail.Display;
+            fine.Draw();
+            fine.Draw();
+
+            temporal.HistoryDetail = TemporalHistoryDetail.Fine;
+            var camera = new HandedBackCamera(scene.Camera);
+            fine.Submit();
+            scene.CameraOverride = camera;
+            // Only native returns the origin between the packet and the record. Managed reads the request once.
+            camera.HandedBack = () => temporal.HistoryDetail = TemporalHistoryDetail.Display;
+            bool native = renderer == RendererKind.Native;
+            byte? fault = outcome != "refused" ? null : native ? DelayPipelineFailure : DelayImageFailure;
+            fine.DrawSubmitted(fault, native ? 1 : ManagedFineImage);
+            Assert.Equal(native ? TemporalHistoryDetail.Display : TemporalHistoryDetail.Fine, temporal.HistoryDetail);
+            camera.HandedBack = null;
+            scene.CameraOverride = null;
+
+            temporal.HistoryDetail = TemporalHistoryDetail.Fine;
+            fine.Draw();
+            rig.Close();
+            return fine.Views;
+        }
+    }
+
+    [NativeRendererFaultTheory]
     [InlineData(SceneDebugView.None)]
     [InlineData(SceneDebugView.MotionVectors)]
     public void ARefusedStoreTakesTheHistoryItsFrameWasPreparedWith(SceneDebugView refused)
@@ -242,6 +288,34 @@ public sealed partial class NativeScreenEffectsFaultTests
 
     readonly record struct FineView(FineState State, byte[] Pixels);
 
+    /// <summary>Tells when the renderer returns the origin the camera had before a view was prepared.</summary>
+    sealed class HandedBackCamera(IsoCamera3D inner) : IIsoCamera3D, IRenderOriginAware
+    {
+        Vector3 _origin;
+
+        internal Action? HandedBack { get; set; }
+
+        public Vector3 RenderOrigin
+        {
+            get => _origin;
+            set
+            {
+                bool returned = value == Vector3.Zero && _origin != value;
+                _origin = inner.RenderOrigin = value;
+                if (returned) HandedBack?.Invoke();
+            }
+        }
+
+        public Matrix4x4 View => inner.View;
+        public Matrix4x4 Projection => inner.Projection;
+        public Matrix4x4 ViewProjection => inner.ViewProjection;
+        public Matrix4x4 AbsoluteViewProjection => inner.AbsoluteViewProjection;
+        public Vector3 Eye => inner.Eye;
+        public Vector3 Forward => inner.Forward;
+        public bool WorldToScreen(Vector3 world, int width, int height, out Vector2 pixel) =>
+            inner.WorldToScreen(world, width, height, out pixel);
+    }
+
     sealed class FineScene
     {
         internal const int Extent = 48, Resized = 40;
@@ -265,6 +339,11 @@ public sealed partial class NativeScreenEffectsFaultTests
         internal void Draw(byte? fault = null, int creation = 1)
         {
             Submit();
+            DrawSubmitted(fault, creation);
+        }
+
+        internal void DrawSubmitted(byte? fault = null, int creation = 1)
+        {
             _rig.RecordView(fault, creation);
             Keep();
         }
@@ -319,7 +398,7 @@ public sealed partial class NativeScreenEffectsFaultTests
             _rig.View = Extent;
         }
 
-        void Submit()
+        internal void Submit()
         {
             _rig.Scene.Begin();
             _stage(_frame++);

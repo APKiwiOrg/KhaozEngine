@@ -584,6 +584,10 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 for fault in (110, 111, 112)
             ),
             *(
+                f'KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AViewPublishesTheDetailItWasPreparedWith(outcome: "{outcome}")'
+                for outcome in ("recorded", "refused", "unresolved")
+            ),
+            *(
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
                 f"ARefusedStoreTakesTheHistoryItsFrameWasPreparedWith(refused: {view})"
                 for view in ("None", "MotionVectors")

@@ -24,9 +24,8 @@ public sealed partial class Scene3D
 
     // A latch at the recorded size keeps a held refusal. Any other latch would end the hold before its view records,
     // so it goes to an admission that never holds one.
-    (TemporalHistoryDetail Mode, TemporalHistoryDetailFallback Reason) PacketTemporalDetail()
+    (TemporalHistoryDetail Mode, TemporalHistoryDetailFallback Reason) PacketTemporalDetail(in NativeDetailRequest request)
     {
-        var request = CaptureDetailRequest();
         var recorded = LastTemporalDiagnostics;
         bool keepsHold = request.Requested == TemporalHistoryDetail.Fine && request.Resolves
             && (request.Width, request.Height) == (recorded.DisplayWidth, recorded.DisplayHeight);

@@ -92,6 +92,8 @@ khaoz_status khaoz::metal::legacy::buffer_map(khaoz_gpu_handle owner, khaoz_gpu_
 
         buffer_use use{id, target, {0, target->logical_size}};
         uint64_t reservation{};
+        if (target->stride != 0)
+            device.settle_current_segment(*target, mode == read_mode);
         {
             const std::lock_guard lock(device.state());
             registry().inspect(owner, id, KHAOZ_GPU_KIND_BUFFER);
@@ -287,15 +289,16 @@ void device::write_all(khaoz_gpu_handle owner, const buffer_use& use, const void
     for (uint32_t segment = 0; segment < frames_in_flight_; ++segment) {
         auto physical = use;
         physical.window.offset += uint64_t{use.target->stride} * segment;
-        const auto work = conflicting_write(physical);
-        if (work && segment == current_segment_)
-            refuse_busy(physical, *work);
+        const auto prefix = protected_prefix(physical);
+        if (prefix && segment == current_segment_)
+            refuse_busy(physical, *prefix);
+        const bool busy = prefix || conflicting_work(physical);
 
         const bool has_patch = std::ranges::any_of(patches_, [&](const auto& patch) {
             return patch.use.target == physical.target && overlaps(patch.use.window, physical.window);
         });
         const auto recording_elsewhere = segment != current_segment_ && !segment_reservations_[segment].expired();
-        writes[segment] = !has_patch && !work && !recording_elsewhere;
+        writes[segment] = !has_patch && !busy && !recording_elsewhere;
         if (writes[segment]) {
             require_gpu_access(physical);
         } else {
@@ -327,6 +330,31 @@ void device::apply_patches(uint32_t segment, std::list<uniform_patch>& applied) 
         std::memcpy(use.target->contents + use.window.offset, it->bytes.data(), it->bytes.size());
         applied.splice(applied.end(), patches_, it++);
     }
+}
+
+void device::settle_current_segment(const buffer& target, bool wait) {
+    std::list<uniform_patch> applied;
+    std::unique_lock lock(state_);
+    const auto replay_blocker = [&]() -> std::shared_ptr<submission> {
+        completed_value();
+        for (const auto& patch : patches_) {
+            const auto& use = patch.use;
+            if (use.target.get() != &target || use.window.offset / target.stride != current_segment_)
+                continue;
+            if (auto work = conflicting_work(use))
+                return work;
+        }
+        return {};
+    };
+    if (wait) {
+        while (auto work = replay_blocker()) {
+            lock.unlock();
+            wait_for(work);
+            work.reset();
+            lock.lock();
+        }
+    }
+    apply_patches(current_segment_, applied);
 }
 
 void device::unmap_buffer(khaoz_gpu_handle owner, khaoz_gpu_handle id) {

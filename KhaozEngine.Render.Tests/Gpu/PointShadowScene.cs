@@ -211,7 +211,7 @@ public sealed class PointShadowScene : IDisposable
         {
             scene.Begin();
             describe(frame, index);
-            scene.PrepareFrame();
+            scene.PrepareFrame(Width, Height);
             using (GpuRecording.Open(gd, _commands!, "PointShadowScene.Capture"))
                 scene.RenderInternal(_commands!, Width, Height, _framebuffer!);
             gd.Submit(_commands!);
@@ -225,7 +225,7 @@ public sealed class PointShadowScene : IDisposable
         void RenderFrame()
         {
             scene.Begin();
-            scene.PrepareFrame();
+            scene.PrepareFrame(Width, Height);
             using (GpuRecording.Open(gd, _commands!, "PointShadowScene.Release"))
                 scene.RenderInternal(_commands!, Width, Height, _framebuffer!);
             gd.Submit(_commands!);

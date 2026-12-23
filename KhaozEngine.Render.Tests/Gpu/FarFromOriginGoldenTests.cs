@@ -28,6 +28,7 @@ namespace KhaozEngine.Tests.Gpu
         // 100 km on both planar axes, the offset the design is sized against. Y is never framed, so the scene keeps
         // its own heights.
         internal static readonly Vector3 Far = new(100_000f, 0f, 100_000f);
+        internal ShadowFixtureCapture Capture { get; init; } = ShadowFixtureSnapshots.Capture;
 
         /// <summary>
         /// The scene, built around <paramref name="at"/> so the identical geometry can be placed at the origin or
@@ -179,16 +180,11 @@ namespace KhaozEngine.Tests.Gpu
                 $"(tolerance {phaseTolerance})");
         }
 
-        /// <summary>
-        /// A tight close-up: a 12 cm box filling the frame, so ONE float32 quantum at 100 km (7.8 mm, the ULP of the
-        /// binade the coordinate sits in) is several pixels wide instead of a tenth of one. The broad scene above is
-        /// a completeness check on the reduction sites. This is the precision check, and it is the one that can tell
-        /// the two paths apart at all.
-        /// </summary>
-        static byte[] RenderCloseUp(Vector3 at, Action<Scene3D>? configure = null)
+        /// <summary>A 12 cm box filling the frame, so one 7.8 mm float32 quantum at 100 km spans about 11 pixels.</summary>
+        byte[] RenderCloseUp(string view, Vector3 at, Action<Scene3D>? configure = null)
         {
             MeshHandle box = default;
-            return Render3DSnapshot.Capture(W, H,
+            return Capture(view, W, H,
                 setup: scene =>
                 {
                     box = scene.LoadMesh(MeshPrimitives.Box(0.12f));
@@ -218,9 +214,10 @@ namespace KhaozEngine.Tests.Gpu
             // a pixel and BOTH paths pass). Half one: camera-relative rendering at 100 km reproduces the origin
             // image within GoldenCompare.InSessionTolerance. Half two, the known-failing baseline: the SAME
             // scene at 100 km with the origin opted out of does not, which is what makes half one mean something.
-            float[] origin = GoldenCompare.Downsample(RenderCloseUp(Vector3.Zero), W, H);
-            float[] relative = GoldenCompare.Downsample(RenderCloseUp(Far), W, H);
-            float[] absolute = GoldenCompare.Downsample(RenderCloseUp(Far, s => s.RenderOrigin = Vector3.Zero), W, H);
+            float[] origin = GoldenCompare.Downsample(RenderCloseUp("origin", Vector3.Zero), W, H);
+            float[] relative = GoldenCompare.Downsample(RenderCloseUp("relative", Far), W, H);
+            float[] absolute = GoldenCompare.Downsample(
+                RenderCloseUp("absolute", Far, s => s.RenderOrigin = Vector3.Zero), W, H);
 
             // The box has to actually be in frame, or "both blank" would satisfy half one for free.
             Assert.True(WorstCellDelta(origin, new float[origin.Length]) > 0.3f,

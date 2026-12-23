@@ -981,7 +981,9 @@ prior four-RID stage when the native inputs match the scope baseline, any Render
 in `Gpu/`, and Render.Tests is the only selected native test or project. The gate always runs
 the current managed scene and trace tests. A run that builds
 native code also repeats the candidate test against the dedicated ASan and UBSan library and retains
-all three TRX results.
+all three TRX results. With strict validation the same library then draws real `Scene3D` packets through both
+renderers: the paired parity controls, the six combined rows that resolve with ambient occlusion, and the
+combined point shadow scenario.
 
 The sanitized `gpu-driver` CTest roster runs on the pinned lavapipe driver with ASan, UBSan and
 LeakSanitizer. It checks native host-memory leaks across the same resource lifetimes using only
@@ -1382,8 +1384,9 @@ host output description from the renderer descriptor. Each pipeline assembles th
 intervening slot. Draws can bind several sets with their individual slot and dynamic offset.
 
 Viewport targets, framebuffer aliases and resource sets share a generation keyed by size, color and
-depth formats, sample count, mip allocation, bloom allocation and optional motion, lit visibility and
-ambient outputs. Each record works on a copy of the target cache that shares every image, framebuffer
+depth formats, sample count, mip allocation and optional motion and lit visibility outputs. The bloom and
+ambient occlusion images are released on their own, so switching either replaces no scene target. Each
+record works on a copy of the target cache that shares every image, framebuffer
 and set with the published cache. Creating, replacing or releasing an entry changes the copy alone,
 and the recorder publishes it after every pass records. A refusal discards the copy, so the published
 cache still records the earlier frame without another allocation and its resolved color still holds
@@ -1393,8 +1396,9 @@ description replaces the target with the framebuffers and sets built over it.
 A generation change replaces these resources, and GPU commands retain the previous resources through
 submission completion. A pass can keep persistent textures, such as shadow atlases, in its own state.
 Each pass declares which owned handles to abandon during registry shutdown, when the GPU registry
-may already have shut down. The P1 signature uses RGBA16Float color and post pings, RGBA8 normals, R32Float raster depth and
-D32FloatS8UInt depth, all at one sample.
+may already have shut down. Color and post pings are RGBA16Float in HDR and RGBA8 in LDR, normals RGBA8, raster
+depth R32Float and depth D32FloatS8UInt. The opaque attachments use the frame's sample count, and the pings
+and resolved images one sample.
 
 The recorder visits frame begin, before opaque, opaque, after opaque, post chain, final blit,
 after blit, display lines and after lines in that order. A pass defines its slot, activation condition,
@@ -1422,7 +1426,8 @@ Binding a framebuffer uses its full viewport. Scissor rectangles constrain draws
 The fence probe is nonblocking. An unsignaled result can mean a pending fence or a busy device gate.
 A device drain waits on submitted work and returns the GPU ABI's completion result. A fence-specific
 blocking wait requires GPU ABI support.
-The explicit frame-boundary operation follows GPU ABI support, which currently covers Vulkan.
+The explicit frame-boundary operation follows GPU ABI support, which covers Vulkan and, on Metal, a device
+with a window surface.
 RGBA readback takes the source description from the caller. Submit writes to the single-level,
 single-sample RGBA8 or RGBA16F source before calling it between recordings. The helper copies to a staging
 texture and returns packed top-left-origin rows.

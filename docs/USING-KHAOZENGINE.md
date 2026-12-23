@@ -21364,7 +21364,8 @@ Attributes a rendered frame's CPU cost to `Scene3D`'s passes (shadow depth, mode
 post chain), so perf work on a graphics feature is measurable instead of only showing up as a whole-frame FPS
 dip. Off by default (`Scene3D.EnableTiming = false`): the brackets around each pass are then a single `bool`
 check with no `Stopwatch` call and no allocation, so an untimed scene costs nothing extra and every existing
-golden stays byte-stable.
+golden stays byte-stable. Only the managed renderer fills these numbers. On a native scene `PassTimingsMs` stays
+zero with `EnableTiming` on, so `PassTimingsSection` lists no rows.
 
 **What this measures, and what it does NOT measure (read this before trusting the numbers).** Each bracket times
 CPU wall-clock spent *recording* (encoding) that pass's graphics-API calls into the command list - it is NOT
@@ -27681,9 +27682,9 @@ renderer retains its original commands, uploads and ordering without allocation 
 
 A scene shares one observer and failure latch with its atmosphere, water, temporal, post, outline and
 transition owners. Attach it before `Begin` to observe scene-boundary work and before `PrepareFrame` to
-observe cold FFT work. The failure latch resets at `Begin`. A callback failure during scene begin or
-preparation remains latched through render entry and is reported after rendering, with the original render
-exception winning if both fail. The first callback exception stops
+observe cold FFT work. A native scene reports only the `device.scene.begin` phase. The failure latch resets at
+`Begin`. A callback failure during scene begin or preparation remains latched through render entry and is
+reported after rendering, with the original render exception winning if both fail. The first callback exception stops
 further callbacks and invalidates profiling, while rendering continues. `Scene3D.PassObserverFailure` retains
 the callback exception. If rendering succeeds, the render call then throws `InvalidOperationException` with
 that exception as its cause. If rendering also throws, its original exception propagates unchanged. This

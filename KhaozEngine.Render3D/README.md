@@ -978,14 +978,15 @@ golden bake requires the managed renderer.
   rendering failure propagates unchanged. Attach observers before recording and keep them stable for the frame.
   Attach before `Begin` for scene-boundary work. The failure latch resets there and preserves preparation
   failures through rendering. CPU-only device leaves own scene begin, water geometry setup and bathymetry
-  updates without GPU markers. The complete geometry, shadow, water, effect, temporal, post and display
-  registry and occurrence rules are in `docs/USING-KHAOZENGINE.md`.
+  updates without GPU markers. A native scene reports only its scene begin. The complete geometry, shadow,
+  water, effect, temporal, post and display registry and occurrence rules are in `docs/USING-KHAOZENGINE.md`.
 - Per-pass timing: `Scene3D.EnableTiming` (default `false`, no cost when off - a single `bool` check, no
   `Stopwatch` call, no allocation) brackets each render pass with a CPU `Stopwatch` and exposes the result as
   `Scene3D.PassTimingsMs` (a `Scene3DPassTimingsMs`: `ShadowDepthMs`/`ModelMs`/`TransparentsMs`/`PostMs`). This is
   CPU time spent RECORDING each pass's commands. The optional `KhaozEngine.Gpu` timestamp-pool seam
   separately measures GPU execution on supported devices, with completed-frame tails and retained completion
-  fences. `Scene3D.EnableTiming` still reports CPU time. See `docs/USING-KHAOZENGINE.md` for the separate
+  fences. `Scene3D.EnableTiming` still reports CPU time. Only the managed renderer fills it: on a native scene
+  `PassTimingsMs` stays zero, whatever `EnableTiming` says. See `docs/USING-KHAOZENGINE.md` for the separate
   nonblocking GPU measurement contract. `Scene3D` has no
   dependency on `KhaozEngine.Diagnostics`, so feed these numbers into a `KhaozEngine.Diagnostics.PassTimings`
   meter yourself (one `Sample(name, ms)` call per pass per frame) to get rolling avg/min/max and a

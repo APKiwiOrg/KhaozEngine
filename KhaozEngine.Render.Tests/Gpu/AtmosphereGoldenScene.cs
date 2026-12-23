@@ -161,7 +161,7 @@ public sealed class AtmosphereGoldenScene : IDisposable
         scene.Begin();
         scene.Draw(_floor, Matrix4x4.CreateScale(10, 1, 10) * Matrix4x4.CreateTranslation(0, -.1f, 0), Color.White);
         scene.Draw(_box, Matrix4x4.CreateTranslation(-3, .5f, 7), Color.White);
-        scene.PrepareFrame();
+        scene.PrepareFrame(_width, _height);
     }
 
     double CompletedMeasurementFrame()
@@ -307,7 +307,7 @@ public sealed class AtmosphereGoldenScene : IDisposable
                 scene.DrawWater(new WaterPlane(0, 0, -20, 30));
             }
             else DrawSkyReceivers(scene, _floor, _box);
-            scene.PrepareFrame();
+            scene.PrepareFrame(_width, _height);
             using (GpuRecording.Open(gd, _commands!, "AtmosphereGoldenScene.Capture"))
                 scene.RenderInternal(_commands!, _width, _height, _framebuffer!);
             gd.Submit(_commands!);

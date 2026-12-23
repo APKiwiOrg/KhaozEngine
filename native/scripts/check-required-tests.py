@@ -288,7 +288,11 @@ P1_FRAME_CASES = {
     P1_FRAME_CLASS + "HostTargetMismatchRefusesBeforeRecording(format: B8G8R8A8UNorm)",
     P1_FRAME_CLASS + "NativeSnapshotReturnsTheSecondFrameByDefault(width: 32)",
     P1_FRAME_CLASS + "TemporalSizingUpscalesWithAaOff(preset: Performance)",
+    P1_FRAME_CLASS + 'TheCloseUpAtRangeKeepsItsPrecision(label: "far_close_up")',
     "KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests.ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)",
+} | {
+    P1_FRAME_CLASS + f"AnObserverFailureIsReportedOnceTheFrameIsRecorded(renderer: {renderer})"
+    for renderer in ("Managed", "Native")
 } | {
     P1_FRAME_CLASS + f"OffscreenCasterStaysInUpload(frustumCulling: {enabled})"
     for enabled in ("True", "False")
@@ -507,7 +511,14 @@ P2_OCCLUSION_CASES = {
     OCCLUSION_CLASS + "ToggledOcclusionKeepsTheCrossfadeSource(extent: 32)",
     OCCLUSION_CLASS + "TwoViewsOccludeIntoOneOpenCommandList(width: 160, wide: 224)",
 }
-COMBINED_RENDERER_CASES = {
+WAVE6_RENDERER_CASES = {
+    'KhaozEngine.Tests.Gpu.NativeRendererWave6Tests.OccludedFramesResolveLikeManaged'
+    f'(preset: {preset}, entry: "{entry}", outline: {outline})'
+    for preset, entry, outline in (("Native", "split", "False"), ("Native", "fused", "True"),
+                                   ("Quality", "split", "True"), ("Performance", "fused", "False"),
+                                   ("Native", "fine", "True"), ("Quality", "fine", "False"))
+}
+COMBINED_RENDERER_CASES = WAVE6_RENDERER_CASES | {
     'KhaozEngine.Tests.Gpu.NativeDirectionalShadowTests.MsaaPreservesDirectionalShadows(samples: 4)',
 } | {
     'KhaozEngine.Tests.Gpu.NativeRendererPostTests.ClusteredLightsAndShadowedMsaaMatchWithPostFilters'
@@ -521,12 +532,6 @@ COMBINED_RENDERER_CASES = {
     'KhaozEngine.Tests.Gpu.NativeRendererWave5Tests.DecalsAndMotionMatchManagedThroughTheImagePipeline'
     f'(row: "{row}")'
     for row in ("lit", "motion")
-} | {
-    'KhaozEngine.Tests.Gpu.NativeRendererWave6Tests.OccludedFramesResolveLikeManaged'
-    f'(preset: {preset}, entry: "{entry}", outline: {outline})'
-    for preset, entry, outline in (("Native", "split", "False"), ("Native", "fused", "True"),
-                                   ("Quality", "split", "True"), ("Performance", "fused", "False"),
-                                   ("Native", "fine", "True"), ("Quality", "fine", "False"))
 }
 P2_POINT_LIGHT_CASES = {
     f"KhaozEngine.Tests.Gpu.NativePointLightTests.{case}(hdr: {hdr})"
@@ -562,7 +567,9 @@ REQUIRED = {
     },
     "vulkan-textured-candidate": TEXTURED_GOLDEN_CASES,
     "vulkan-textured-control": TEXTURED_GOLDEN_CASES,
-    "vulkan-paired-renderer": PAIRED_RENDERER_CASES,
+    "vulkan-paired-renderer": PAIRED_RENDERER_CASES | WAVE6_RENDERER_CASES | {
+        case for case in P2_POINT_SHADOW_CASES if case.endswith('(scenario: "combined")')
+    },
     "loader": {
         LOADER_CLASS + case for case in (
             "LoaderRefusesUninstalledLibrary",

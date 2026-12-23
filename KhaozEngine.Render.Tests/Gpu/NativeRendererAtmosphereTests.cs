@@ -283,6 +283,10 @@ public sealed class NativeRendererAtmosphereTests(ITestOutputHelper output)
         var upload = Assert.Single(trace.Uploads, entry => ReferenceEquals(entry.Buffer, frame));
         Assert.Equal(upload.Data!.AsSpan(1376, 160).ToArray(), actual.AsSpan(1376, 160).ToArray());
         Assert.Equal(managed.Post.AmbientIrradiance, native.Post.AmbientIrradiance);
+        Assert.Equal(managed.Post.LightColor, native.Post.LightColor);
+        Assert.Equal(managed.Post.AmbientColor, native.Post.AmbientColor);
+        Assert.Equal(managed.Post.FillLightColor, native.Post.FillLightColor);
+        Assert.Equal(managed.Post.Water.HorizonColor, native.Post.Water.HorizonColor);
 
         void Compare(khaoz_render_image_kind kind, bool active, int size)
         {

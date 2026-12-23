@@ -580,8 +580,9 @@ a plane outside the view. It runs with a palette sky, an atmosphere sky with and
 only an unseen plane, more planes than before and then only flat water. Four temporal pairs move the camera over
 eight frames across the presets and both history details, and two combined pairs put the water over lit, shadowed
 and decalled ground. Every frame compares the plane slots, quads and grids with the managed uploads. Two rows
-prepare water that is never drawn. Ten refusal rows name each water part the native renderer does not draw, and
-a second view of water, before any pass is recorded.
+prepare water that is never drawn, in a dropped frame and in a second view, which is refused at capture. Eight
+more refuse each water part the native renderer does not draw before any pass is recorded, and two refuse water
+queued after the frame is prepared.
 The paired scene keeps its swell low, its footprint fade off and the physical sun's reflection on flat water. An
 Apple GPU gives a pixel at a mesh edge other derivatives in some frames, most often in the first dense frame on a
 device, and either renderer then moves a steep crest or the sun's rim by up to 57/255 between two equal draws.

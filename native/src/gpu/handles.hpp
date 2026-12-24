@@ -4,12 +4,19 @@
 #include "observed_mutex.hpp"
 
 #include <mutex>
+#include <tuple>
 
 namespace khaoz::gpu {
 
 class backend_device;
 
 enum class legacy_backend : uint8_t { vulkan, metal_unsupported, metal_native };
+
+template <class T> struct handle_request {
+    khaoz_gpu_handle owner;
+    khaoz_gpu_handle id;
+    khaoz_gpu_kind kind;
+};
 
 class handles {
   public:
@@ -48,6 +55,19 @@ class handles {
         std::lock_guard lock(mutex_);
         inspect(owner, id, kind);
         return std::static_pointer_cast<T>(slots_.get(id));
+    }
+
+    // Takes the handles of one call under one lock. A handle that get() would refuse comes back empty.
+    template <class... T> std::tuple<std::shared_ptr<T>...> get_live(const handle_request<T>&... requests) {
+        const std::lock_guard lock(mutex_);
+        return {std::static_pointer_cast<T>(live(requests.owner, requests.id, requests.kind))...};
+    }
+
+    // Refuses an empty result of get_live() where the call would have used get().
+    template <class T> std::shared_ptr<T> held_or_refused(const handle_request<T>& request, std::shared_ptr<T> held) {
+        if (held == nullptr)
+            return get<T>(request.owner, request.id, request.kind);
+        return held;
     }
 
     template <class T>
@@ -173,6 +193,11 @@ class handles {
 
   private:
     friend class registry_test_access;
+
+    std::shared_ptr<void> live(khaoz_gpu_handle owner, khaoz_gpu_handle id, khaoz_gpu_kind kind) const {
+        const auto item = slots_.inspect(id);
+        return item && item->owner == owner && item->kind() == abi_u32(kind) ? slots_.get(id) : nullptr;
+    }
 
     template <class T>
     std::shared_ptr<T> try_get(khaoz_gpu_handle owner, khaoz_gpu_handle id, khaoz_gpu_kind kind, pin_wait wait,

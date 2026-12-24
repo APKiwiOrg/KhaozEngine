@@ -125,8 +125,8 @@ khaoz_status khaoz::vulkan::legacy::commands_end(khaoz_gpu_handle owner, khaoz_g
 khaoz_status khaoz::vulkan::legacy::commands_update_buffer(khaoz_gpu_handle owner, khaoz_gpu_handle list,
                                                            khaoz_gpu_handle id, uint32_t offset, const void* data,
                                                            uint32_t length, khaoz_gpu_refusal* refusal) {
-    return with_commands({owner, list}, refusal, [&](auto& device, auto&) {
-        const auto work = require_live_recording(device, {owner, list});
+    return with_commands({owner, list}, refusal, [&](auto&, auto&) {
+        const auto work = require_live_recording({owner, list});
         auto target = buffer_for(owner, id);
         require_data(data, length);
         require_range(target->size, {offset, length}, id);
@@ -142,8 +142,8 @@ khaoz_status khaoz::vulkan::legacy::commands_copy_buffer(khaoz_gpu_handle owner,
                                                          khaoz_gpu_handle source_id, uint32_t source_offset,
                                                          khaoz_gpu_handle target_id, uint32_t target_offset,
                                                          uint32_t length, khaoz_gpu_refusal* refusal) {
-    return with_commands({owner, list}, refusal, [&](auto& device, auto&) {
-        const auto work = require_live_recording(device, {owner, list});
+    return with_commands({owner, list}, refusal, [&](auto&, auto&) {
+        const auto work = require_live_recording({owner, list});
         auto source = buffer_for(owner, source_id);
         auto target = buffer_for(owner, target_id);
         require_range(source->size, {source_offset, length}, source_id);

@@ -800,6 +800,8 @@ REQUIRED = {
             "FullscreenDrawUsesFramebufferViewportAndScissor",
             "GraphicsDrawRefusesMissingRecordingPipelineAndFramebufferInOrder",
             "ScissorIndexRefusalCarriesTheIndex",
+            "ADrawWithUnchangedBindingsStillFollowsItsTexture",
+            "AManagedBindReplacesTheSetThatNativeCodeBound",
             "DrawChecksFramebufferOutputsAndAcceptsEitherBindOrder",
             "FullscreenDrawRestoresDynamicStateAcrossSwitches",
             'DrawRefusesInvalidBoundResources(mode: "on", scenario: "missing", indexed: False)',

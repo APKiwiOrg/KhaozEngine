@@ -96,6 +96,9 @@ class device final : public gpu::backend_device, public std::enable_shared_from_
     std::mutex& state() noexcept { return state_; }
     gpu::observed_mutex& readback_gate() noexcept { return readback_gate_; }
     uniform_upload& partial_uniform_upload() noexcept { return uniform_upload_; }
+    // Rises when a map or a readback opens, so a recorder repeats its CPU access checks only then.
+    uint64_t cpu_accesses() const noexcept { return cpu_accesses_.load(); }
+    void note_cpu_access() noexcept { ++cpu_accesses_; }
     completion_test_checkpoints& test_checkpoints() noexcept { return test_checkpoints_; }
     timestamp_test_checkpoints& timestamp_checkpoints() noexcept { return timestamp_checkpoints_; }
 
@@ -210,6 +213,7 @@ class device final : public gpu::backend_device, public std::enable_shared_from_
     std::shared_ptr<segment_counts> unsubmitted_ = std::make_shared<segment_counts>();
     std::list<uniform_patch> patches_;
     gpu::device_counter_values* counters_{};
+    std::atomic_uint64_t cpu_accesses_{};
 };
 
 std::shared_ptr<device> device_for(khaoz_gpu_handle owner);

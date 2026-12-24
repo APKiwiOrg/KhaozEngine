@@ -118,6 +118,7 @@ khaoz_status khaoz::metal::legacy::buffer_map(khaoz_gpu_handle owner, khaoz_gpu_
                 refuse_busy(use, *busy);
             reservation = ++target->map_generation;
             target->map = mapping{mode, use.window};
+            device.note_cpu_access();
             registry().set_map(id, mode);
         }
 
@@ -205,6 +206,7 @@ bool device::copy_completed_buffer(const buffer_use& use, const fence& completio
             (writing && overlaps(use.window, *writing)))
             return false;
         ++use.target->readbacks;
+        note_cpu_access();
     }
     const readback_lease reading{*use.target};
     if (use.window.length != 0)

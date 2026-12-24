@@ -6,6 +6,7 @@
 #include "gpu/validation_delivery.hpp"
 
 #include <exception>
+#include <tuple>
 #include <utility>
 
 namespace khaoz::vulkan {
@@ -168,15 +169,75 @@ inline void require_recording(const command_list& list, khaoz_gpu_handle id) {
         gpu::refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_RECORDING, "The command list is busy", id);
 }
 
+// The list of a call and the object it binds, under one registry lock. A wait for the list pins neither.
+template <class... T> class list_call {
+  public:
+    list_call(device& owner, device_state_lock& lock, command_identity commands, gpu::handle_request<T>... bound) {
+        take(commands, bound...);
+        serial_ = std::unique_lock(*list_->gate, std::try_to_lock);
+        if (serial_)
+            return;
+        waited_ = list_->gate;
+        list_.reset();
+        bound_ = {};
+        owner.while_unlocked(lock, [&] { serial_ = std::unique_lock(*waited_); });
+        owner.require_operational();
+        take(commands, bound...);
+    }
+
+    command_list& list() const noexcept { return *list_; }
+    std::tuple<std::shared_ptr<T>...>& bound() noexcept { return bound_; }
+
+  private:
+    void take(command_identity commands, const gpu::handle_request<T>&... bound) {
+        const gpu::handle_request<command_list> request{commands.owner, commands.list, KHAOZ_GPU_KIND_COMMANDS};
+        std::apply(
+            [&](auto list, auto... rest) {
+                list_ = gpu::registry().held_or_refused(request, std::move(list));
+                bound_ = {std::move(rest)...};
+            },
+            gpu::registry().get_live(request, bound...));
+    }
+
+    std::shared_ptr<command_list> list_;
+    std::tuple<std::shared_ptr<T>...> bound_;
+    std::shared_ptr<std::mutex> waited_;
+    std::unique_lock<std::mutex> serial_;
+};
+
+template <class F> khaoz_status with_list(command_identity commands, khaoz_gpu_refusal* refusal, F body) noexcept {
+    return with_work(commands.owner, refusal, [&](device& owner, auto& lock) {
+        const list_call<> call(owner, lock, commands);
+        body(call.list());
+    });
+}
+
+// The body asks for the bound object where its refusal belongs.
+template <class T, class F>
+khaoz_status with_list(command_identity commands, const gpu::handle_request<T>& bound, khaoz_gpu_refusal* refusal,
+                       F body) noexcept {
+    return with_work(commands.owner, refusal, [&](device& owner, auto& lock) {
+        list_call<T> call(owner, lock, commands, bound);
+        body(call.list(), [&] { return gpu::registry().held_or_refused(bound, std::move(std::get<0>(call.bound()))); });
+    });
+}
+
 inline auto require_recording(khaoz_gpu_handle owner, khaoz_gpu_handle id) {
     const auto list = commands_for(owner, id);
     require_recording(*list, id);
     return list->active;
 }
 
-inline auto require_live_recording(const device& owner, command_identity commands) {
+inline recording& require_live_recording(const command_list& list, command_identity commands) {
+    require_recording(list, commands.list);
+    gpu::require_not_lost(commands.owner);
+    return *list.active;
+}
+
+// The caller checked under the same device lock that the device is operational.
+inline auto require_live_recording(command_identity commands) {
     auto work = require_recording(commands.owner, commands.list);
-    owner.require_live();
+    gpu::require_not_lost(commands.owner);
     return work;
 }
 

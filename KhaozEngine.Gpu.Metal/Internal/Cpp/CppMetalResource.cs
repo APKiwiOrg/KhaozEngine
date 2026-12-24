@@ -24,6 +24,9 @@ internal abstract class CppMetalResource(CppMetalDevice owner, ulong handle, str
         return value != 0 ? value : throw Released(command, kind, "The Metal resource has been released.");
     }
 
+    /// <summary>The live handle of a resource that belongs to the device, otherwise zero.</summary>
+    internal ulong HandleOn(CppMetalDevice device) => ReferenceEquals(Owner, device) ? HandleOrZero : 0;
+
     internal ulong RequireOwner(CppMetalDevice expected, string command, string parameter, string? context = null)
     {
         ulong value = RequireHandle(command);

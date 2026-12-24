@@ -44,6 +44,8 @@ class buffer {
     VkDeviceSize frame_base(uint32_t frame) const noexcept { return VkDeviceSize{uniform_stride} * frame; }
     uint64_t last_use{};
     bool submission_pending{};
+    // The recording that last put this buffer in its submission list.
+    std::atomic_uint64_t listed_by{};
 
   private:
     VmaAllocator allocator_;

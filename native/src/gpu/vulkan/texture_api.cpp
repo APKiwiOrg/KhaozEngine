@@ -150,7 +150,7 @@ khaoz_status khaoz::vulkan::legacy::commands_copy_texture(khaoz_gpu_handle owner
                                                           khaoz_gpu_refusal* refusal) {
     // NOLINTEND(bugprone-easily-swappable-parameters)
     return with_commands({owner, commands}, refusal, [&](auto& device, auto& lock) {
-        auto work = require_live_recording(device, {owner, commands});
+        auto work = require_live_recording({owner, commands});
         auto source = texture_for(owner, source_id);
         auto target = texture_for(owner, target_id);
         const auto* request = region == nullptr ? nullptr : &descriptor(region);

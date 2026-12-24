@@ -26,14 +26,20 @@ public sealed partial class CandidateTests
         using var frame = device.Factory.CreateFramebuffer(null, output);
         using var commands = device.Factory.CreateCommandList();
 
-        commands.Begin();
-        commands.SetFramebuffer(frame);
-        commands.SetPipeline(pipeline);
-        mesh.BindVertices(commands);
-        mesh.BindIndex(commands);
-        mesh.Draw(commands);
-        commands.End();
-        device.Submit(commands);
+        // Neither the last recording nor a bind outside one leaves anything bound.
+        for (int recording = 0; recording < 2; recording++)
+        {
+            mesh.BindVertices(commands);
+            commands.Begin();
+            commands.SetFramebuffer(frame);
+            commands.ClearColorTarget(0, default);
+            commands.SetPipeline(pipeline);
+            mesh.BindVertices(commands);
+            mesh.BindIndex(commands);
+            mesh.Draw(commands);
+            commands.End();
+            device.Submit(commands);
+        }
 
         AssertGeometryPixels(device, output);
         AssertValidated(device);
@@ -86,28 +92,37 @@ public sealed partial class CandidateTests
         using var pipeline = CreateGeometryPipeline(device.Factory);
         using var output = device.Factory.CreateTexture(new(4, 2, DrawFormat, GpuTextureUsage.RenderTarget));
         using var frame = device.Factory.CreateFramebuffer(null, output);
-        using var commands = device.Factory.CreateCommandList();
+        using var first = device.Factory.CreateCommandList();
+        using var second = device.Factory.CreateCommandList();
+        IGpuCommandList[] lists = [first, second];
         var geometry = role == GpuBufferUsage.VertexBuffer ? mesh.Vertices : mesh.Indices;
 
-        commands.Begin();
-        commands.SetFramebuffer(frame);
-        commands.SetPipeline(pipeline);
-        mesh.BindVertices(commands);
-        mesh.BindIndex(commands);
-        mesh.Draw(commands);
-        commands.End();
+        foreach (var commands in lists)
+        {
+            commands.Begin();
+            commands.SetFramebuffer(frame);
+            commands.SetPipeline(pipeline);
+            mesh.BindVertices(commands);
+            mesh.BindIndex(commands);
+        }
+        foreach (var commands in lists)
+        {
+            mesh.Draw(commands);
+            commands.End();
+        }
 
         device.Map(geometry, GpuMapMode.Write);
         try
         {
-            AssertUsedWhileMapped(device, GpuMapMode.Write, nameof(IGpuDevice.Submit), () => device.Submit(commands));
+            foreach (var commands in lists)
+                AssertUsedWhileMapped(device, GpuMapMode.Write, nameof(IGpuDevice.Submit), () => device.Submit(commands));
         }
         finally
         {
             device.Unmap(geometry);
         }
 
-        device.Submit(commands);
+        foreach (var commands in lists) device.Submit(commands);
         AssertGeometryPixels(device, output);
         AssertValidated(device);
     }

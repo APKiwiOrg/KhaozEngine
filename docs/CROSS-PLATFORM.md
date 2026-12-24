@@ -619,6 +619,11 @@ machine.dev ends a machine. Two passes on both systems stay under 15 USD. Nothin
   second. The receipt has the size and the time of the test in both starts. NVIDIA keeps a shader cache of
   its own. Its variable against that is set on Linux and documented for OpenGL only, so the times alone prove nothing. The contract tests
   `PipelineCacheStartsTheNextDeviceWarm` and `PipelineCacheReplacesAFileFromElsewhere` are listed by name.
+- **Cache of the sample.** The sample runs with a pipeline cache, as a game does from its second start. Each backend has
+  a folder of its own, empty when the pass begins and kept between the processes. On a T4 building a scene takes longer
+  than opening its device, and the likely reason is the compiling of its pipelines. The receipt has the bytes that the
+  first and the last device of each run started with, so the times show whether the folder helps. What a pass has to
+  finish runs without it, also when its red tests are repeated.
 - **Memory figures.** `TemporalEntryFlipMemoryGpuTests` runs in a process of its own on each backend. Its lines with the
   bytes held, released and settled are in `passes/memory/run.log` and `passes/memory-managed/run.log`.
 - **Simulated losses.** Six fixture cases close a managed device without a window after a simulated loss. It destroys

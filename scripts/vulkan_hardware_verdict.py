@@ -150,7 +150,7 @@ def judge_system(folder, kind, system, committed):
                      "seconds": record.get("seconds", 0), "peak_mb": record.get("peak_mb", 0),
                      "unproven": record.get("unproven", 0), "adapters": record.get("adapters", []),
                      "most_instances": record.get("most_instances", 0), "starts": record.get("starts", []),
-                     "cases": record.get("cases", []), "stacks": record.get("stacks"),
+                     "cache_bytes": record.get("cache_bytes"), "cases": record.get("cases", []), "stacks": record.get("stacks"),
                      "running": record.get("running", []), "windows": record.get("windows", []),
                      "surface_maintenance": record.get("surface_maintenance"),
                      "validation": validation_findings(evidence, record)})
@@ -270,6 +270,10 @@ def stack_table(rows):
     return lines
 
 
+def cache_text(seen):
+    return f"{seen['first']}, {seen['last']} bytes" if seen else "not recorded"
+
+
 def cell(text):
     return (text.splitlines() or [""])[0][:160].replace("|", "/")
 
@@ -293,12 +297,14 @@ def table(result, kind):
     lines += [f"Adapter {adapter.get('name')}, {adapter.get('driver_name')} {adapter.get('driver_info')}. Commit "
               f"{result['commit']}, library {result['native_sha256']} from Product CI run {result['product_run']}. "
               f"Validation layer {'on where asked' if result['validation'] else 'unavailable'}.", "", *required_lines(result), *group_table(result),
-              "| Run | Ended | Selected | Passed | Skipped | Red | Not run | Validation errors | Seconds | Peak MB |",
-              "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+              "| Run | Ended | Selected | Passed | Skipped | Red | Not run | Validation errors | Seconds | Peak MB | "
+              "Cache of the first and last device |",
+              "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |"]
     for row in result["runs"]:
         errors = sum(finding["count"] for finding in row["validation"])
         lines.append(f"| {row['run']} | {row['ended']} | {row['selected']} | {row['passed']} | {len(row['skipped'])} | "
-                     f"{len(row['failed'])} | {row['not_run']} | {errors} | {row['seconds']:.0f} | {row.get('peak_mb', 0)} |")
+                     f"{len(row['failed'])} | {row['not_run']} | {errors} | {row['seconds']:.0f} | {row.get('peak_mb', 0)} | "
+                     f"{cache_text(row.get('cache_bytes'))} |")
     lines += [f"- {row['run']} ended ({row['ended']}) during {', '.join(row['running'])}"
               for row in result["runs"] if row.get("running")]
     busiest = max(result["runs"], key=lambda row: row.get("most_instances", 0))

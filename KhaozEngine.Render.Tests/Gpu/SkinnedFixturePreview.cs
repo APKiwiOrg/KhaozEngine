@@ -62,6 +62,27 @@ internal sealed class SkinnedFixturePreview(IGpuDevice device, int width, int he
                 native[i].Backend, GoldenCompare.EvidenceDir(), output);
     }
 
+    /// <summary>A snapshot of a fixture, added to the trace when there is one.</summary>
+    internal static byte[] Snapshot(int width, int height, Action<Scene3D> setup, Action<Scene3D> drawFrame, int frames)
+    {
+        if (s_trace is not { } trace) return Render3DSnapshot.Capture(width, height, setup, drawFrame, frames);
+        Scene3D? drawn = null;
+        byte[] pixels = [];
+        Render3DSnapshot.CaptureSequence(width, height, scene =>
+        {
+            drawn = scene;
+            if (s_renderer == RendererKind.Managed) scene.EnableManagedFrameDigestCapture();
+            setup(scene);
+        }, (scene, _) => drawFrame(scene), frames, (_, capture) =>
+        {
+            pixels = capture.Rgba;
+            Assert.Equal(s_renderer, drawn!.LastFrameRenderer);
+            trace.Add(new(NativeRendererMotionTests.PacketDigest(drawn), pixels, width, height, drawn.LastFrameStats,
+                (drawn.DrawnSkinnedInstances, drawn.CulledSkinnedInstances), GoldenCompare.GoldenBackendToken(capture.Backend)));
+        }, warmupFrames: frames - 1);
+        return pixels;
+    }
+
     /// <summary>The cascade atlas of the renderer that drew the last frame.</summary>
     internal static float[] ReadShadowMap(Scene3D scene) => scene.LastFrameRenderer == RendererKind.Native
         ? scene.ReadNativeShadowMap() : scene.DebugReadShadowMap(out _, out _);

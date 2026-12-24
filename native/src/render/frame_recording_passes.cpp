@@ -10,6 +10,7 @@
 #include "p4_screen_effects.hpp"
 #include "point_light_pass.hpp"
 #include "point_shadow_pass.hpp"
+#include "silhouette_pass.hpp"
 #include "skin_motion_upload.hpp"
 #include "skinned_geometry_pass.hpp"
 #include "temporal_count_probe.hpp"
@@ -67,6 +68,7 @@ pass_list production_passes(recording_calls& calls) {
     passes.push_back(std::make_unique<sky_background_pass>(background_stage::before_opaque_copy));
     passes.push_back(std::make_unique<p1_starfield>(background_stage::before_opaque_copy));
     passes.push_back(std::make_unique<temporal_opaque_copy>());
+    passes.push_back(std::make_unique<silhouette_pass>());
     passes.push_back(std::make_unique<p4_scene_resolve>(scene_resolve_stage::depth_normal));
     passes.push_back(std::make_unique<sky_background_pass>(background_stage::ordinary));
     passes.push_back(std::make_unique<p1_starfield>(background_stage::ordinary));

@@ -64,6 +64,7 @@ public sealed partial class Scene3D
             InactiveMotion = TemporalActive || _rigidMotionRows.HasActive ? _rigidMotionRows.Inactive : default,
             Skins = CapturePacketSkins(),
             MissedSkins = _missedSkins,
+            Highlights = CapturePacketHighlights(),
         };
 
     void CaptureManagedFrameDigest(int width, int height)

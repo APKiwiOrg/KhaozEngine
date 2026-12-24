@@ -69,6 +69,7 @@ struct frame_packet {
     std::span<const std::byte> water_focus_axes;
     khaoz_render_water_bathymetry water_bathymetry{};
     std::span<const std::byte> water_optics;
+    std::span<const std::byte> silhouettes;
     // The reader of the packet sets it before it packs a frame.
     water_field_lookup water_fields{};
 

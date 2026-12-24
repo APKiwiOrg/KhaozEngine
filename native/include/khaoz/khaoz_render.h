@@ -162,7 +162,8 @@ enum khaoz_render_block_kind {
     KHAOZ_RENDER_BLOCK_PREVIOUS_SKINS = 32,
     KHAOZ_RENDER_BLOCK_PREVIOUS_BONES = 33,
     KHAOZ_RENDER_BLOCK_WATER_BATHYMETRY = 34,
-    KHAOZ_RENDER_BLOCK_WATER_OPTICS = 35
+    KHAOZ_RENDER_BLOCK_WATER_OPTICS = 35,
+    KHAOZ_RENDER_BLOCK_SILHOUETTES = 37
 };
 
 enum khaoz_render_rigid_flags {
@@ -880,6 +881,15 @@ typedef struct khaoz_render_water_optics {
     uint32_t reserved;
 } khaoz_render_water_optics;
 
+/* An inverted hull. The transform is absolute, and the width pushes the vertices out along the outline normals. */
+typedef struct khaoz_render_silhouette {
+    uint64_t mesh_key;
+    float transform[16];
+    float color[4];
+    float width; /* World units. */
+    uint32_t reserved;
+} khaoz_render_silhouette;
+
 enum khaoz_render_quality_flags {
     KHAOZ_RENDER_QUALITY_FXAA = 1u << 0u,
     KHAOZ_RENDER_QUALITY_MIP_DOWNSAMPLE = 1u << 1u,
@@ -1076,7 +1086,8 @@ enum khaoz_render_image_kind {
     KHAOZ_RENDER_IMAGE_WATER_QUADS = 40,
     KHAOZ_RENDER_IMAGE_WATER_GRIDS = 41,
     /* A record count per cluster, 32 record numbers per cluster and the 48-byte records. */
-    KHAOZ_RENDER_IMAGE_WATER_VOLUMES = 42
+    KHAOZ_RENDER_IMAGE_WATER_VOLUMES = 42,
+    KHAOZ_RENDER_IMAGE_SILHOUETTES = 43 /* A 256-byte slot per queued hull. */
 };
 
 enum khaoz_render_diagnostic_kind {
@@ -1193,8 +1204,8 @@ typedef struct khaoz_render_history_detail_failure {
 typedef struct khaoz_render_record_results {
     uint32_t recorded_pass_count;
     uint32_t recorded_draw_count;
-    /* Rigid and skinned geometry, decals, ambient occlusion, background, distortion sprites, display lines, and */
-    /* the outline and resolve draws of a temporal resolve. */
+    /* Rigid and skinned geometry, silhouettes, decals, ambient occlusion, background, distortion sprites, display */
+    /* lines, and the outline and resolve draws of a temporal resolve. */
     uint32_t scene_draw_count;
     uint32_t drawn_rigid_instance_count;   /* Instances submitted to indexed draws. */
     uint32_t visible_rigid_instance_count; /* Main-pass visibility includes retained stale keys. */

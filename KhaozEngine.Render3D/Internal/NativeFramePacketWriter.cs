@@ -19,6 +19,7 @@ internal readonly record struct NativeFrameViewInputs(int ViewportX, int Viewpor
     internal List<NativeRigidDraw>? PreviousRigid { get; init; }
     internal NativeSkinStream? Skins { get; init; }
     internal NativeSkinStream? MissedSkins { get; init; }
+    internal NativeHighlights? Highlights { get; init; }
 }
 
 /// <summary>The keyed rows submitted while motion was off: every row before the first active one, then the listed late rows.</summary>
@@ -86,7 +87,7 @@ internal sealed unsafe class NativeFramePacketWriter
                 Motion = instance.Motion,
                 CutInsideInteriors = instance.CutInsideInteriors,
             };
-            ulong meshKey = ((ulong)(uint)mesh.Generation << 32) | (uint)mesh.Index;
+            ulong meshKey = NativeSceneAssets.MeshKey(mesh);
             bool earlyCulled = !visibility.Retained.IsEmpty && !visibility.Retained[i];
             bool mainPassCulled = !earlyCulled && !draw.ShadowOnly
                 && !visibility.MainPass.IsEmpty && !visibility.MainPass[i];

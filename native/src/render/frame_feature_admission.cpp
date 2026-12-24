@@ -30,6 +30,8 @@ template <decal_stage Stage> bool draws_decals(const prepared_frame& frame) noex
     return has_decals<Stage>(frame) && frame.images.decals.supported;
 }
 
+bool has_silhouettes(const prepared_frame& frame) noexcept { return !frame.images.silhouettes.meshes.empty(); }
+
 bool requests_ambient_occlusion(const prepared_frame& frame) noexcept {
     return frame.images.ambient_occlusion.requested;
 }
@@ -145,6 +147,10 @@ constexpr std::array frame_feature_rules{
         .implied_by = [](const prepared_frame& frame) noexcept { return frame.images.water.queued; },
         .producer = "water.surface",
         .available_for = [](const prepared_frame& frame) noexcept { return frame.images.water.supported; }},
+    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_SILHOUETTES,
+                       .implied_by = has_silhouettes,
+                       .producer = "outline.silhouette and outline.silhouette-motion",
+                       .available_for = has_silhouettes},
     frame_feature_rule{
         .feature = KHAOZ_RENDER_FEATURE_SKY,
         .implied_by =

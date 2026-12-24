@@ -401,6 +401,17 @@ SKIN_MOTION_CASES = {
                  "cut", "mesh unloaded")
     for cpu in ("False", "True")
 }
+HIGHLIGHT_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererHighlightTests."
+HIGHLIGHT_CASES = {
+    HIGHLIGHT_CLASS + f'HullsMatchManagedOnEveryOutput(row: "{row}")'
+    for row in ("ldr", "bloom", "msaa", "motion", "resolved", "upscaled", "origin", "later view")
+} | {
+    HIGHLIGHT_CLASS + f'AFrameDrawsTheHighlightsManagedDraws(path: "{path}")'
+    for path in ("none for a frame", "mesh unloaded", "every mesh unloaded", "dropped", "refused", "resized")
+} | {
+    HIGHLIGHT_CLASS + f'HighlightFixturesHoldOnNative(fixture: "{fixture}")'
+    for fixture in ("hull", "hull queue")
+}
 SKIN_SHADOW_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererSkinnedShadowTests."
 SKIN_SHADOW_CASES = {
     SKIN_SHADOW_CLASS + f'CastingSkinsMatchManagedMapsAndPixels(row: "{row}", cpuSkinning: {cpu})'
@@ -1270,6 +1281,11 @@ REQUIRED = {
                 ("first", "False", 1, 3, 2), ("first", "True", 1, 1, 2), ("grown", "False", 1, 1, 0), ("grown", "True", 2, 0, 0))
         ),
         *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedHighlightLeavesNothingBehindAndTheRetryDraws"
+            f'(frame: "{frame}", buffers: {buffers}, images: {images}, sets: {sets}, pipelines: {pipelines})'
+            for frame, buffers, images, sets, pipelines in (("first", 1, 0, 2, 1), ("grown", 1, 0, 1, 0))
+        ),
+        *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
             f"AFourAttachmentDeviceWritesSkinMotionLikeManaged(cpuSkinning: {cpu})"
             for cpu in ("False", "True")
@@ -1456,7 +1472,8 @@ NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER
                                   | P1_RIGID_ROW_CASES | P1_FRAME_CASES | P2_DIRECTIONAL_SHADOW_CASES | P4_OUTPUT_CASES | P4_POST_CASES
                                   | P2_POINT_LIGHT_CASES | P2_POINT_SHADOW_CASES | P3_DISSOLVE_CASES | COMBINED_RENDERER_CASES
                                   | P4_ENVIRONMENT_CASES | P2_MATERIAL_CASES | P2_DECAL_CASES | P2_OCCLUSION_CASES | P5_WATER_CASES
-                                  | P4_EFFECTS_CASES | P4_MOTION_CASES | SKINNED_FRAME_CASES | OPAQUE_SKIN_CASES | SKIN_MOTION_CASES | SKIN_SHADOW_CASES | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES
+                                  | P4_EFFECTS_CASES | P4_MOTION_CASES | SKINNED_FRAME_CASES | OPAQUE_SKIN_CASES | SKIN_MOTION_CASES | SKIN_SHADOW_CASES
+                                  | HIGHLIGHT_CASES | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES
                                   | REQUIRED["managed-gpu-render-programs"])
 REQUIRED["metal-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-metal-render-packet"]
 REQUIRED["vulkan-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-gpu-render-packet"]

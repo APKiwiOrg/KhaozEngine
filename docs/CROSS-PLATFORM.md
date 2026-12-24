@@ -675,6 +675,13 @@ origin that steps, a wider second view, all presets with both history details an
 compares the packet, the last palettes or positions, the motion target bit for bit and the pixels. More pairs put between
 two drawn frames one that is skipped, dropped, refused, resized, cut, without motion or switched halfway, skins that are
 queued after a record, and a mesh that is unloaded before its frame is prepared.
+The highlight pairs draw silhouettes of two widths, each second one over the one before, around boxes and cones of which
+some dissolve, with a post in front of the first two. The rows cover LDR, HDR with bloom, 4x MSAA, a frame that writes
+motion, two temporal presets, a render origin 73 km out and a wider second view. Every frame compares the hull slots with
+the managed upload, the motion target bit for bit and the pixels. More pairs put between two drawn frames one without a
+silhouette, dropped, refused or resized, and queue a mesh that is unloaded before its frame is prepared, alone and beside
+live ones. The silhouette fixtures of the managed suite run on each renderer, the box golden among them, apart from the
+continuity fixture, whose prop meshes the native renderer does not load.
 The skinned shadow pairs draw every kind of casting skin: solid, dissolving, complementary, inverted, masked,
 shadow-only, off camera and beside one that casts nothing. The rows cover the cascades, a static light shared with a
 moving box, a dynamic light, more lights than transient rows, a skin in the shadow of a box and then of another skin,
@@ -695,6 +702,7 @@ the recorded one in use. A refused water image, buffer, set or pipeline fails it
 draws on the retry, and refused growth of the water buffers leaves the earlier planes drawable and every
 clipmap grid built. A refused record whose command list still runs costs the clipmap grids it had written.
 A replaced shadow atlas leaves with the next successful record once no water is drawn, and a refused record keeps it.
+It refuses the buffer, each set and the pipeline of the first silhouette and of a queue that outgrows its slots.
 It refuses each image, buffer, set and pipeline of the first water that lights the column, of an opt-in and of
 replaced targets, and checks that the frame before it draws again without a creation. One row walks through opt-ins,
 sizes and sample counts on both renderers and finds the column copy alive in the same frames.

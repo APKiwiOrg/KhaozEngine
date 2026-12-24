@@ -1335,6 +1335,18 @@ reads it again. Ground decals draw after that resolve and the background, and re
 The scene color resolve follows them. Both passes bind the atmosphere uniform, sky view and sampler,
 and the frame block turns fog on when atmosphere is active.
 
+Silhouette rows (kind 37) are 96 bytes in queue order: a mesh key, an absolute transform, the color and the width
+in metres. Silhouettes (27) needs at least one row. Each row owns a 256-byte slot (image kind 43) with the jittered
+raster view-projection and the transform relative to the render origin. A row whose mesh is gone keeps its slot and
+draws nothing. Record uploads the slots once, into a buffer that at least doubles when it grows.
+
+The hulls draw in queue order after the opaque copy of a resolving frame, so the resolve sees them as transparent
+content, and before depth and normals resolve. `outline.silhouette` pushes each vertex along the welded normal of its
+mesh and culls front faces, which leaves a rim around the model that wrote the depth. A frame that writes motion uses
+`outline.silhouette-motion`. The draws blend over scene color, test depth without writing it and leave every other
+attachment as the opaque pass wrote it, so the pixels of a rim keep the motion of what is behind it. Any transparent
+draw on the model targets builds its pipeline through the same helper.
+
 Water settings (kind 28) name the parts of the water system a frame uses and carry what its planes
 share: the inverse of the jittered raster view-projection before clip correction, the unnormalized key
 light direction, the reflected sky palette with up to eight discs and the ocean sampling frame. The

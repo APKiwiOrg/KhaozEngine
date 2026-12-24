@@ -170,6 +170,10 @@ inline constexpr std::array frame_packet_blocks{
                        .stride = sizeof(khaoz_render_water_optics),
                        .payload = packet_member<&frame_packet::water_optics>(),
                        .max_count = std::numeric_limits<uint32_t>::max()},
+    frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_SILHOUETTES,
+                       .stride = sizeof(khaoz_render_silhouette),
+                       .payload = packet_member<&frame_packet::silhouettes>(),
+                       .max_count = std::numeric_limits<uint32_t>::max()},
 };
 
 } // namespace khaoz::render

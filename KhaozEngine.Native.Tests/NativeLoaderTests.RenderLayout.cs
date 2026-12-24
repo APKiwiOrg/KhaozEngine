@@ -251,6 +251,12 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_render_water_optics.origin),
                  nameof(khaoz_render_water_optics.size),
                  nameof(khaoz_render_water_optics.reserved)]);
+            CheckNativeLayout<khaoz_render_silhouette>(native, ref member,
+                [nameof(khaoz_render_silhouette.mesh_key),
+                 nameof(khaoz_render_silhouette.transform),
+                 nameof(khaoz_render_silhouette.color),
+                 nameof(khaoz_render_silhouette.width),
+                 nameof(khaoz_render_silhouette.reserved)]);
             CheckNativeLayout<khaoz_render_ambient_occlusion_failure>(native, ref member,
                 [nameof(khaoz_render_ambient_occlusion_failure.status),
                  nameof(khaoz_render_ambient_occlusion_failure.reason),

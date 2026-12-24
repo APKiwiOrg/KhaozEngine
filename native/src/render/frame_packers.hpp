@@ -11,6 +11,7 @@
 #include "rigid_material_image.hpp"
 #include "screen_effect_images.hpp"
 #include "shadow_cast_kind.hpp"
+#include "silhouette_images.hpp"
 #include "skinned_packer.hpp"
 #include "temporal_resolve_images.hpp"
 #include "temporal_state.hpp"
@@ -89,6 +90,7 @@ struct packed_frame_images {
     ground_decal_images decals;
     ambient_occlusion_image ambient_occlusion;
     water_images water;
+    silhouette_images silhouettes;
     std::array<float, 4> tone{};
     std::array<float, 16> edge{};
     std::array<float, 4> final{};

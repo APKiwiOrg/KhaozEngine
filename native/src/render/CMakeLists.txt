@@ -81,6 +81,8 @@ add_library(khaoz_render_objects OBJECT
     rigid_binding_table.cpp
     rigid_packer.cpp
     rigid_resources.cpp
+    silhouette_images.cpp
+    silhouette_pass.cpp
     skin_deform.cpp
     skin_motion_upload.cpp
     skin_pass.cpp
@@ -101,6 +103,7 @@ set_source_files_properties(temporal_state.cpp temporal_resolve_images.cpp ambie
     directional_shadow_casters.cpp point_cluster_grid.cpp point_cluster_ranges.cpp point_light_clusters.cpp
     point_light_images.cpp point_caster_index.cpp point_shadow_geometry.cpp point_shadow_casters.cpp point_shadow_pass.cpp
     skin_deform.cpp skinned_packer.cpp cascade_skins.cpp lighting_clusters.cpp water_volume_bounds.cpp
+    silhouette_images.cpp
     PROPERTIES COMPILE_OPTIONS "${render_packer_fp}")
 set_target_properties(khaoz_render_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(khaoz_render_objects PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
@@ -116,6 +119,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_render_frame_outputs.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_gfx.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_ground_decals.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_highlights.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_material_generations.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_material_packet.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_packers.cpp"
@@ -155,6 +159,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(render.Cpu.SkinDeform 2 --test-suite=RenderSkinDeform)
     khaoz_add_doctest(render.Cpu.SkinMotion 5 --test-suite=RenderSkinMotion)
     khaoz_add_doctest(render.Cpu.GroundDecals 3 --test-suite=RenderGroundDecals)
+    khaoz_add_doctest(render.Cpu.Highlights 2 --test-suite=RenderHighlights)
     khaoz_add_doctest(render.Cpu.AmbientOcclusion 4 --test-suite=RenderAmbientOcclusion)
     khaoz_add_doctest(render.Cpu.Water 10 --test-suite=RenderWater)
     khaoz_add_doctest(render.Cpu.PointLights 4 --test-suite=RenderPointLights)

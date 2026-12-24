@@ -167,6 +167,10 @@ internal sealed unsafe class NativeFramePacketBlocks
             static (Span<byte> bytes, in Inputs input) => MemoryMarshal.AsBytes(input.Water.Optics).CopyTo(bytes),
             count: static (in Inputs input) => input.Water.Optics.Length,
             present: static (in Inputs input) => !input.Water.Optics.IsEmpty),
+        Block.Of<khaoz_render_silhouette>(KHAOZ_RENDER_BLOCK_SILHOUETTES,
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.AsBytes(input.Viewport.Highlights!.Silhouettes).CopyTo(bytes),
+            count: static (in Inputs input) => input.Viewport.Highlights!.Silhouettes.Length,
+            present: static (in Inputs input) => input.Viewport.Highlights is { Silhouettes.IsEmpty: false }),
     ];
 
     private BlockRevision<khaoz_render_post_settings> _postRevision;

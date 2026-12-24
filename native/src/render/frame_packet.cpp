@@ -207,6 +207,11 @@ PIN_SIZE(water_optics, 32);
 PIN_FIELD(water_optics, origin, 8);
 PIN_FIELD(water_optics, size, 20);
 
+PIN_SIZE(silhouette, 96);
+PIN_FIELD(silhouette, transform, 8);
+PIN_FIELD(silhouette, color, 72);
+PIN_FIELD(silhouette, width, 88);
+
 PIN_SIZE(prepare_results, 24);
 PIN_FIELD(prepare_results, packet_digest, 0);
 PIN_FIELD(prepare_results, block_count, 8);
@@ -556,6 +561,7 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_m
                                     .light_color = frame.post.key_color,
                                     .atmosphere = frame.images.environment.has_atmosphere,
                                     .column_noise = static_cast<float>(noise_phase)});
+    frame.images.silhouettes.pack(silhouettes, std::span{frame.images.model}.first<16>(), view.render_origin);
     frame.images.point_lights.pack(point_lights, point_cluster_view, view, frame.images.model,
                                    point_shadow.enabled != 0);
     frame.images.lighting.pack(*this, frame.images.point_lights, frame.images.model);

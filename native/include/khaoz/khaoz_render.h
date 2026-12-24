@@ -1193,8 +1193,8 @@ typedef struct khaoz_render_history_detail_failure {
 typedef struct khaoz_render_record_results {
     uint32_t recorded_pass_count;
     uint32_t recorded_draw_count;
-    /* Rigid and skinned geometry, decals, ambient occlusion, background, distortion sprites, display lines, and */
-    /* the outline and resolve draws of a temporal resolve. */
+    /* Rigid and skinned geometry, decals, ambient occlusion, background, distortion sprites, display lines, one */
+    /* for a queue of water planes, and the outline and resolve draws of a temporal resolve. */
     uint32_t scene_draw_count;
     uint32_t drawn_rigid_instance_count;   /* Instances submitted to indexed draws. */
     uint32_t visible_rigid_instance_count; /* Main-pass visibility includes retained stale keys. */

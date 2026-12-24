@@ -694,7 +694,8 @@ still ends the capture source, and that refused field replacements preserve the 
 quality. It checks that a refused decal buffer or binding drops the larger instance buffer and leaves
 the recorded one in use. A refused water image, buffer, set or pipeline fails its view, is released and
 draws on the retry, and refused growth of the water buffers leaves the earlier planes drawable and every
-clipmap grid built. A refused record whose command list still runs costs the clipmap grids it had written.
+clipmap grid built. A refused record whose command list still runs costs the clipmap grids it had written, and
+also the cascade atlas, the static point row and the atmosphere tables it drew over. The next frame draws them again.
 A replaced shadow atlas leaves with the next successful record once no water is drawn, and a refused record keeps it.
 It refuses each image, buffer, set and pipeline of the first water that lights the column, of an opt-in and of
 replaced targets, and checks that the frame before it draws again without a creation. One row walks through opt-ins,

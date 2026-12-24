@@ -196,6 +196,8 @@ void directional_shadow_pass::record(pass_context& context) {
         return;
     if ((diagnostics_.flags & KHAOZ_RENDER_SHADOW_RENDERED) != 0) {
         const auto& commands = context.commands;
+        // The host can submit a refused list, so the atlas is unknown until this record publishes.
+        atlas_rendered_ = false;
         upload(commands, uniforms_.borrow(), pending_depth_image_);
         skins_.upload_slots(context);
         commands.set_framebuffer(atlas_->framebuffer.borrow(), {.discard_depth = true, .discard_stencil = true});

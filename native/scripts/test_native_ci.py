@@ -704,6 +704,11 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ASubmittedRefusalCostsTheClipmapGridsItWrote(extent: 48)",
             *(
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f'ASubmittedRefusalCostsTheImageItDrewOver(change: "{change}")'
+                for change in ("box under the sun", "skin under the sun", "box beside a lamp", "atmosphere")
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
                 f'ARefusedColumnResourceLeavesTheRecordedFrameAndTheRetryDraws(change: "{change}", fault: {fault})'
                 for change, faults in (("first water", (110, 114, 111, 112)), ("opted in", (110, 111)),
                                        ("replaced targets", (110, 111, 112)))

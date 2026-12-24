@@ -144,6 +144,12 @@ void point_shadow_pass::record_atlas_rows(pass_context& context) {
                 cleared = true;
             }
         }
+        if (!row.transient) {
+            // The host can submit a refused list, so the row is unknown until this record publishes.
+            auto& kept = history_.slots.at(static_cast<int>(row.row));
+            kept.dirty = true;
+            kept.rendered = false;
+        }
         const auto size = atlas->shape.resolution;
         const auto y = row.row * size;
         commands.set_pipeline(pipelines.clear());

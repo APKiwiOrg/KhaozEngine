@@ -1410,8 +1410,9 @@ any other. Recorded diagnostic 24 holds the number of planes that light the colu
 which of the two copies ran. A view without such a plane has none.
 
 A larger slot buffer, new clipmap buffers and the grids in them replace the kept ones only after a successful
-record, and the sets of both programs that name the old slot buffer leave with it. A refused record forgets
-each kept slice it had already written, because the host can still submit its command list. Recorded
+record, and the sets of every water program that name the old slot buffer leave with it. A refused record forgets
+each kept slice it had already written, because the host can still submit its command list. The cascade atlas,
+the static rows of the point shadow atlas and the static atmosphere tables follow the same rule. Recorded
 diagnostics 21 to 23 hold the number of grids a view with water built and their vertex and index bytes. A
 view without water has none of the three.
 

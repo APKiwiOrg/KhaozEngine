@@ -69,7 +69,7 @@ public sealed class NativeRendererSkinMotionTests(ITestOutputHelper output)
             {
                 if (later && frame == 4)
                 {
-                    scene.UseGpuSkinning = (row == "combined") == cpuSkinning;
+                    scene.UseGpuSkinning = (row == "combined") != cpuSkinning;
                     // Twice the skins of the first view, so the second one grows what holds their last poses.
                     stage.DrawSkins(frame + 5);
                     scene.PrepareFrame(WideWidth, Height);

@@ -370,11 +370,12 @@ bool holds_tile(const interior_fill& fill, tile_column tile) {
 
 bool hides_roof(const interior_fill& fill, const tile_rectangle& footprint) {
     const auto& bounds = fill.bounds;
-    const auto far_x = std::min(footprint.x + footprint.width, bounds.x + bounds.width);
-    const auto far_z = std::min(footprint.z + footprint.height, bounds.z + bounds.height);
-    for (auto z = std::max(footprint.z, bounds.z); z < far_z; ++z)
-        for (auto x = std::max(footprint.x, bounds.x); x < far_x; ++x)
-            if (holds_tile(fill, {x, z}))
+    const auto end = [](int32_t first, int32_t size) { return int64_t{first} + size; };
+    const auto far_x = std::min(end(footprint.x, footprint.width), end(bounds.x, bounds.width));
+    const auto far_z = std::min(end(footprint.z, footprint.height), end(bounds.z, bounds.height));
+    for (int64_t z = std::max(footprint.z, bounds.z); z < far_z; ++z)
+        for (int64_t x = std::max(footprint.x, bounds.x); x < far_x; ++x)
+            if (holds_tile(fill, {static_cast<int32_t>(x), static_cast<int32_t>(z)}))
                 return true;
     return false;
 }
@@ -389,6 +390,11 @@ void check_interior_fill() {
     CHECK(hides_roof(*fill, {-2, 6, 1, 1}));
     CHECK(hides_roof(*fill, {0, 4, 4, 1}));
     CHECK_FALSE(hides_roof(*fill, {-1, 5, 2, 2}));
+    constexpr auto last = std::numeric_limits<int32_t>::max();
+    fill->tile_count = 1;
+    fill->tiles.front() = {last, 4};
+    fill->bounds = {last, 4, 1, 1};
+    CHECK(hides_roof(*fill, {last, 4, 1, 1}));
 }
 
 TEST_CASE("RegionRowsKeepTileUnitsAndSourceSlots" * doctest::test_suite("tiles_contract")) {

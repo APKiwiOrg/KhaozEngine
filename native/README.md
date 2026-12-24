@@ -3924,8 +3924,8 @@ A resident region is readable for a channel when all of these hold:
 - No object slot is null, if the channel reads the objects of that region. Walk and Objects read those of the requested
   region, and Reach those of every region it looks in.
 
-For a Cover bit, the planes of the foliage layers take the place of the requested one, every layer of them counts, and
-the objects are those of every region of the world.
+For a Cover bit, the planes of all foliage layers take the place of the requested one, all six tile layers of those
+planes count, and the objects are those of every region of the world.
 
 The region and generation reads check this before any build, for every region that a requested channel depends on.
 If one is not readable, the whole read is refused with the key of the first such region by signed `rx`, then `rz`.
@@ -4220,6 +4220,9 @@ the same.
 - **Equal generations.** Both channels rest on the same blocks, so in one version their generations are equal. Tell
   them apart by the bit and never by the generation.
 - **Foliage is one block.** An edit of any layer, its density included, changes the cover generation of every region.
+- **All objects count.** The rows are those of the direct managed build, which sees every object. The captured build of
+  a background view cuts footprints one tile outside the region. The two can differ for a plant whose position rounds
+  onto the tile past the edge.
 
 | Table | How a reader finds its rows | Empty |
 | --- | --- | --- |
@@ -4243,8 +4246,8 @@ first one.
 | `model_offset`, `model_count` | Which layer a model belongs to. Equal keys have equal ranges, so a model that two layers share is bound once. |
 
 A layer's id, plane, density, spacing, scale range, root offset, allowed underlays, exclusions, door clearance and
-edge fade are not in the table. Their effect is in the rows. Today's view reads the plane and the clearance again only
-to mark regions dirty, which the generation replaces.
+edge fade are not in the table. Their effect is in the rows. Today's view reads the plane, the clearance and two of the
+exclusions again only to mark regions dirty, which the generation replaces.
 
 **Positions are float32 world metres,** unlike the rows of the other channels, because the managed distribution
 computes its lattice, its jitter and the thinning distance there. Do not add the origin of the region. Far from zero
@@ -4260,8 +4263,9 @@ in every bit.
 Portable arithmetic cannot do that, because the managed matrix differs between platforms. `Matrix4x4.CreateRotationY`
 takes sine and cosine from the C library of the platform, and .NET fuses the sums of a matrix product where the
 processor can. The native function takes the portable sine and cosine, so that all platforms draw the same matrix, and
-fuses the same sums. Few matrices then differ, in their last bits. This bound replaces the equal bits once the
-renderer accepts it:
+fuses the same sums. The cross products and the normalisation of the two side axes stay plain, as in .NET. Where .NET
+fuses too, few matrices then differ. On a processor without fused sums about a third do. Both differ only in the last
+bits, within this bound:
 
 - M11, M12, M13, M31, M32 and M33 differ by at most four times the distance from `scale` to the next larger float.
 - Every other element has equal bits.
@@ -4274,15 +4278,21 @@ a value whose own last place is far smaller.
 The managed build throws at the first bad layer and then has no cover for the region. So one bad layer refuses the
 whole batch, before a generation or a finished product is returned. The checks run in this order:
 
-1. The tile size is outside 0.001 to 1,000 metres. Far outside, a ground normal loses its upward part in float and the
-   managed build throws. The key is the geometry block.
+1. The tile size is outside 0.001 to 1,000 metres. This is stricter than the managed build, which throws only far
+   outside, where a ground normal loses its upward part in float. The key is the geometry block.
 2. A layer has a setting that the constructor of [`TileFoliageLayer`](../KhaozEngine.TileWorld/TileFoliageLayer.cs)
    refuses, it stands on a plane that the world lacks, or its lattice over the region leaves the signed 32-bit
    addresses or has more than 4,000,000 of them. The key is the foliage block. A live patch takes the settings as they
-   come, a density of the wrong length included, so this check cannot rely on the publisher.
-3. A region is unreadable. That is any region of the world with a null object slot, because the managed build visits
-   every object, or one under the batch with a short layer. A null slot far away leaves the generation as it was, so
-   after its repair a held batch is current again.
+   come, a density of the wrong length included, so this check cannot rely on the publisher. The edges of the region are
+   taken in float32 metres, as the managed build does. When two opposite ones round to the same value, the batch is
+   empty and the addresses are not checked. The last region on an axis, whose far edge leaves the signed 32-bit range,
+   is refused here too.
+3. A region is unreadable. Two things make it so:
+   - A null object slot in any region of the world, because the managed build visits every object. While the ring of
+     neighbours is enough, a null slot outside it leaves the generation as it was, so after its repair a held batch is
+     current again.
+   - A tile layer with fewer than 4,096 values on plane zero (heights only) or on the plane of a foliage layer (all
+     six), in any region the generation follows. That is the ring, or every region when the ring is not enough.
 
 A document without foliage layers has an empty batch, and none of these three can refuse it. An object footprint is
 measured in 64 bits, so one that ends past the last tile is cut there, while the managed rectangle throws.
@@ -4307,7 +4317,8 @@ order, and the first that applies wins:
 | `ManagedOnlyInputs` | A region lacks a plane of the world, has a null object slot, a height layer with fewer than 4,096 values or a settings layer with any other number than 4,096, or stores a roof on a plane that the world lacks. | The first such region |
 
 Settings are stricter than for a region, because the managed collector walks the whole layer. It puts surplus values
-on the tiles north of the region.
+on the tiles north of the region. The limits of the tile size are those of ground cover, and the managed collector has
+none.
 
 | Table | Order and how a reader finds its rows | Empty |
 | --- | --- | --- |
@@ -4334,8 +4345,11 @@ newest interiors of its document, so `retire` has no bit for them.
 
 ##### From the rows to an interior cut
 
-These steps give a renderer the result of `Collect`. Line numbers are those of
-[TileWorldInteriors.cs](../KhaozEngine.TileWorld/TileWorldInteriors.cs) unless another file is named.
+These steps give a renderer the result of `Collect` on the live catalog, except for the broken rooms of step 3. Line
+numbers are those of [TileWorldInteriors.cs](../KhaozEngine.TileWorld/TileWorldInteriors.cs) unless another file is
+named. Today's view first [rebuilds the catalog from JSON](../KhaozEngine.TileWorld.Render3D/TileWorldBuildSnapshot.cs),
+which finds an archetype by the id in its record and refuses an invalid footprint. The two differ only after a live edit
+of such a record.
 
 1. **Check the window** (line 51). It needs a finite corner, a finite and positive cell size, 1 to 4,096 cells and a
    far corner that is finite and beyond the first. Its cell size is for sampling the meshes (step 2). A row touches the
@@ -4344,19 +4358,21 @@ These steps give a renderer the result of `Collect`. Line numbers are those of
 2. **Load each mesh key once per collection** (lines 166 to 189), for all roofs in order. Ask the mesh source again in
    every collection, because a file can be exported again without an edit of the document, and no generation shows
    that. Sample a mesh at half the cell size of the window. A roof is unreadable when its key is absent or blank, when
-   the source has no mesh, or when that half is below 0.01 m. It stays out of all assignments.
-   [`sample_mesh`](src/worlddata/tiles/clearance_geometry.hpp) gives the managed samples. The highest point of a
-   readable roof is its highest sample plus `local_to_world.rows[3][1]`. Take the samples and not the vertices,
-   because a sample between two vertices can round above both.
-3. **Take the encoding from all volumes of the world** (lines 57, 66 to 74 and 85 to 96). The base is the lowest
-   floor. The top is the highest of each ceiling and of its own readable roofs. A tall roof that no volume names does
-   not count, and a distant room without a roof does. No volume gives 0 and 0. The step is 0.01 m up to a range of
-   655.35 m, and the range divided by 65,534 above it. A top below the base, or one that is not finite, has no
-   encoding. The managed collector throws there.
+   the source has no mesh, when `validate_mesh` refuses the mesh (no triangle, a partial one, a position that is not
+   finite, an index out of range), when that half is below 0.01 m, or when the samples are too many for a managed array.
+   It stays out of all assignments. [`sample_mesh`](src/worlddata/tiles/clearance_geometry.hpp) gives the managed
+   samples. The highest point of a readable roof is its highest sample plus `local_to_world.rows[3][1]`. Take the
+   samples and not the vertices, because a sample between two vertices can round above both.
+3. **Take the encoding from all volumes of the world** (lines 57, 66 to 74 and 85 to 96). Leave broken rooms out first
+   and log one line for each: a ceiling below its floor, or two opposite `sides` that round to the same value far from
+   zero. `Collect` keeps them, and the [field
+   builder](../KhaozEngine.Primitives/InteriorCut/InteriorHeightFieldBuilder.cs) then throws in the frame (lines 26 to
+   28). The base is the lowest floor. The top is the highest of each ceiling and of its own readable roofs. A tall roof
+   that no volume names does not count, and a distant room without a roof does. No volume gives 0 and 0. The step is
+   0.01 m up to a range of 655.35 m, and the range divided by 65,534 above it. A top below the base, or one that is not
+   finite, has no encoding. The managed collector throws there.
 4. **Only then cut by the window** (lines 75 to 82 and 251 to 257). Keep the volumes whose `sides` touch it, in order,
-   each with its readable roofs in order. The outline is southwest, southeast, northeast, northwest. A volume whose
-   ceiling is below its floor stays in the result, and [the field
-   builder](../KhaozEngine.Primitives/InteriorCut/InteriorHeightFieldBuilder.cs) throws on it (lines 27 and 28).
+   each with its readable roofs in order. The outline is southwest, southeast, northeast, northwest.
 5. **Report in this order** (lines 97 to 102, 157 to 159 and 181 to 182): each touching unsafe wall, then the first
    touching unreadable roof per `archetype_id`, then an encoding step above 0.01 m. Test the touch before the id, or a
    distant roof hides a near one.

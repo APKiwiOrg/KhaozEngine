@@ -25,6 +25,9 @@ internal sealed class SkinnedFixturePreview(IGpuDevice device, int width, int he
     [ThreadStatic]
     static RendererKind s_renderer;
 
+    [ThreadStatic]
+    static List<Shot>? s_managed;
+
     readonly Render3DPreview _preview = new(device, width, height);
 
     internal Render3DPreview Preview => _preview;
@@ -49,18 +52,24 @@ internal sealed class SkinnedFixturePreview(IGpuDevice device, int width, int he
         }
     }
 
-    /// <summary>Runs a fixture and its own checks with either renderer, and holds every native capture to the managed one.</summary>
-    internal static void HoldOnNative(string name, Action fixture, ITestOutputHelper output, int ownDigestShot = -1)
+    /// <summary>Runs a fixture with either renderer and holds native captures to the managed ones, with a digest of its own where one takes a new motion key.</summary>
+    internal static void HoldOnNative(string name, Action fixture, ITestOutputHelper output, params int[] ownDigestShots)
     {
-        var managed = Trace(RendererKind.Managed, fixture);
-        var native = Trace(RendererKind.Native, fixture);
+        var managed = s_managed = Trace(RendererKind.Managed, fixture);
+        List<Shot> native;
+        try { native = Trace(RendererKind.Native, fixture); }
+        finally { s_managed = null; }
         Assert.NotEmpty(native);
         Assert.Equal(managed.Select(shot => (shot.Stats, shot.Skins)), native.Select(shot => (shot.Stats, shot.Skins)));
         for (int i = 0; i < native.Count; i++)
-            PairedPixelComparison.AssertWithinBar(managed[i].Digest, i == ownDigestShot ? managed[i].Digest : native[i].Digest,
+            PairedPixelComparison.AssertWithinBar(managed[i].Digest, ownDigestShots.Contains(i) ? managed[i].Digest : native[i].Digest,
                 managed[i].Pixels, native[i].Pixels, native[i].Width, native[i].Height, $"{name}_{i}",
                 native[i].Backend, GoldenCompare.EvidenceDir(), output);
     }
+
+    /// <summary>Whether a native trace has these pixels from the managed trace before it.</summary>
+    internal static bool ManagedDrew(byte[] pixels) =>
+        s_managed is { } managed && managed.Exists(shot => shot.Pixels.AsSpan().SequenceEqual(pixels));
 
     /// <summary>A snapshot of a fixture, added to the trace when there is one.</summary>
     internal static byte[] Snapshot(int width, int height, Action<Scene3D> setup, Action<Scene3D> drawFrame, int frames)

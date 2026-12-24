@@ -250,7 +250,7 @@ public sealed class NativeRendererSkinTests(ITestOutputHelper output)
         };
         // Every limb brings a motion key of its own, so the packets of two limbs differ until it is unloaded.
         SkinnedFixturePreview.HoldOnNative(fixture, run, output,
-            ownDigestShot: fixture == nameof(SkinnedLimbGpuTests.Limb_BuildsUpdatesDrawsAndUnloadsOnDispose) ? 0 : -1);
+            ownDigestShots: fixture == nameof(SkinnedLimbGpuTests.Limb_BuildsUpdatesDrawsAndUnloadsOnDispose) ? [0] : []);
 
         void Garment(Action<SkinnedAttachmentSetGoldenTests> draw)
         {

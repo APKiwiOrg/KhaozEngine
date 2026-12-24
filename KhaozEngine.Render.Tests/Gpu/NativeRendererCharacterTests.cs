@@ -8,7 +8,7 @@ namespace KhaozEngine.Tests.Gpu;
 [Collection("GraphicsBackendGlobalState")]
 [Trait("NativeRendererGpu", "Required")]
 [Trait("GpuCandidate", "Required")]
-public sealed partial class NativeRendererCharacterTests(ITestOutputHelper output)
+public sealed class NativeRendererCharacterTests(ITestOutputHelper output)
 {
     // The rows with outlines stand with the highlights, and those of one skinned path with the skins and their shadows.
     [NativeRendererCandidateTheory]
@@ -32,6 +32,79 @@ public sealed partial class NativeRendererCharacterTests(ITestOutputHelper outpu
             "reused garment" => ReusedGarment,
             _ => throw new ArgumentOutOfRangeException(nameof(fixture)),
         }, output);
+
+    // Scenes of the lit world and of the temporal resolve that could not run before skins and dissolves drew.
+    [NativeRendererCandidateTheory]
+    [InlineData("blob under its caster")]
+    [InlineData("blob after its caster left")]
+    [InlineData("emissive skin")]
+    [InlineData("crowded lamps on a GPU skin")]
+    [InlineData("crowded lamps on a CPU skin")]
+    [InlineData("caster that vanishes")]
+    [InlineData("caster that stays")]
+    [InlineData("moving casters, hard")]
+    [InlineData("moving casters, soft")]
+    [InlineData("caster gone before its row")]
+    [InlineData("casters in an aged scene")]
+    [InlineData("half dissolved prop")]
+    [InlineData("half dissolved prop, fine history")]
+    public void ScenesThatWaitedForCharactersHoldOnNative(string fixture)
+    {
+        int[] ownKeys = [];
+        Action run;
+        switch (fixture)
+        {
+            case "blob under its caster":
+                run = new BlobShadowReceiverGoldenTests().Blob_shadow_is_not_painted_on_its_casters_body;
+                break;
+            case "blob after its caster left":
+                run = new BlobDecalGhostHoleGoldenTests().A_departed_character_leaves_no_hole_in_the_next_frames_blob;
+                break;
+            case "emissive skin":
+                run = new MaterialEmissiveGoldenTests(output)
+                    .Emissive_IsLightThatLightsAndShadowsDoNotScale_OnRigidAndSkinned_Golden;
+                break;
+            case "crowded lamps on a GPU skin" or "crowded lamps on a CPU skin":
+                run = () =>
+                {
+                    using var scene = new ManyPointLightsScene();
+                    new ManyPointLightsGpuTests(scene).Every_other_receiver_keeps_its_only_contributing_light_when_it_is_queued_last(
+                        fixture.Contains("GPU", StringComparison.Ordinal)
+                            ? ManyPointLightsScene.Surface.GpuSkinned : ManyPointLightsScene.Surface.CpuSkinned);
+                };
+                break;
+            case "caster that vanishes":
+                (run, ownKeys) = (new ShadowDepthDirtySkipGpuTests().Vanished_skinned_caster_takes_its_shadow_off_the_reused_atlas, [1]);
+                break;
+            case "caster that stays":
+                (run, ownKeys) = (new ShadowDepthDirtySkipGpuTests().Skinned_caster_never_skips, [0, 1]);
+                break;
+            case "moving casters, hard" or "moving casters, soft":
+                run = Lamps(tests => tests.MovingMixedCastersMatchFullRedrawThroughFallbackGrowthAndMobilityChanges(
+                    fixture.EndsWith("soft", StringComparison.Ordinal) ? PointShadowFilter.Soft : PointShadowFilter.Hard));
+                break;
+            case "caster gone before its row":
+                run = Lamps(tests => tests.DisappearanceClearsCombinedFallbackDepthBeforeTransientSampling());
+                break;
+            case "casters in an aged scene":
+                run = Lamps(tests => tests.AgedSharedSceneMatchesFreshAfterLayerAndFilterChanges());
+                break;
+            case "half dissolved prop" or "half dissolved prop, fine history":
+                run = () => new TemporalStabilityGpuTests(new TemporalStabilityRuns(), output)
+                    .APropHeldAtHalfDissolveConvergesToASteadyPartialCoverage(
+                        fixture.EndsWith("history", StringComparison.Ordinal) ? TemporalHistoryDetail.Fine : TemporalHistoryDetail.Display);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(fixture));
+        }
+        SkinnedFixturePreview.HoldOnNative(fixture.Replace(" ", "_").Replace(",", ""), run, output, ownKeys);
+
+        Action Lamps(Action<RigidPointShadowGpuTests> draw) => () =>
+        {
+            using var scene = new RigidPointShadowScene();
+            draw(new RigidPointShadowGpuTests(scene, output));
+        };
+    }
 
     Action Parts(Action<RigidAttachmentSetGoldenTests> run) => () =>
     {

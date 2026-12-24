@@ -219,17 +219,20 @@ public sealed class RigidPointShadowScene : IDisposable
         IGpuDevice gpu = Device();
         Scene3D scene = head.Scene;
         head.Sequence++;
-        scene.Begin();
-        if (pose is Pose current) Draw(head, current, full);
-        scene.PrepareFrame(Width, Height);
-        using (GpuRecording.Open(gpu, _commands!, "RigidPointShadowScene.Capture"))
-            scene.RenderInternal(_commands!, Width, Height, _framebuffer!);
-        gpu.Submit(_commands!);
-        gpu.WaitForIdle();
-        return new Shot(GpuReadback.ToRgba(gpu, _target!, Width, Height), scene.LastShadowPassDiagnostics,
-            scene.ResolvedPointShadows,
-            [scene.PointShadowBaseSlotForLight(0), scene.PointShadowBaseSlotForLight(1), scene.PointShadowBaseSlotForLight(2)],
-            [scene.PointShadowTransientSlotForLight(0), scene.PointShadowTransientSlotForLight(1), scene.PointShadowTransientSlotForLight(2)],
+        byte[] rgba = SkinnedFixturePreview.Observe(gpu, scene, Width, Height, () =>
+        {
+            scene.Begin();
+            if (pose is Pose current) Draw(head, current, full);
+            scene.PrepareFrame(Width, Height);
+            using (GpuRecording.Open(gpu, _commands!, "RigidPointShadowScene.Capture"))
+                scene.RenderInternal(_commands!, Width, Height, _framebuffer!);
+            gpu.Submit(_commands!);
+            gpu.WaitForIdle();
+            return GpuReadback.ToRgba(gpu, _target!, Width, Height);
+        });
+        var rows = Enumerable.Range(0, Lights.Length).Select(light => SkinnedFixturePreview.ReadPointShadowRows(scene, light)).ToArray();
+        return new Shot(rgba, scene.LastShadowPassDiagnostics, scene.ResolvedPointShadows,
+            [.. rows.Select(row => row.Base)], [.. rows.Select(row => row.Transient)],
             pose, scene.Post.Quality.Shadows.PointShadows.Filter, head.Sequence);
     }
 
@@ -279,7 +282,7 @@ public sealed class RigidPointShadowScene : IDisposable
 
         Head CreateHead()
         {
-            var head = new Head(new Scene3D(gpu, _framebuffer.Outputs));
+            var head = new Head(new Scene3D(gpu, _framebuffer.Outputs, keepNativeUploads: true));
             head.Skin = head.Scene.LoadSkinnedMesh(head.Tube);
             head.Bent = SkinnedPointShadowScene.BentPose(head.Tube);
             Scene3D scene = head.Scene;

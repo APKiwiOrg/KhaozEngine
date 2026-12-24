@@ -439,6 +439,12 @@ CHARACTER_CASES = {
     CHARACTER_CLASS + f'AttachmentSetsHoldOnNative(fixture: "{fixture}")'
     for fixture in ("parts at rest", "posed parts", "moving parts", "parts without a shadow", "replaced mesh",
                     "replaced caller", "reused garment")
+} | {
+    CHARACTER_CLASS + f'ScenesThatWaitedForCharactersHoldOnNative(fixture: "{fixture}")'
+    for fixture in ("blob under its caster", "blob after its caster left", "emissive skin", "crowded lamps on a GPU skin",
+                    "crowded lamps on a CPU skin", "caster that vanishes", "caster that stays", "moving casters, hard",
+                    "moving casters, soft", "caster gone before its row", "casters in an aged scene", "half dissolved prop",
+                    "half dissolved prop, fine history")
 }
 SKIN_SHADOW_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererSkinnedShadowTests."
 SKIN_SHADOW_CASES = {

@@ -334,8 +334,11 @@ namespace KhaozEngine.Tests.Gpu
         {
             using TemporalFixture fx = ReferenceFixture(w, h, factor, setup);
             fx.SkipFrames(frame);
-            return Rgba8Stats.BoxDownsample(fx.Frame(draw), w * factor, h * factor, factor);
+            return Rgba8Stats.BoxDownsample(Capture(fx, draw), w * factor, h * factor, factor);
         }
+
+        internal static byte[] Capture(TemporalFixture fx, Action<Scene3D, int> draw) => SkinnedFixturePreview.Observe(
+            fx.Device, fx.Scene, fx.DisplayWidth, fx.DisplayHeight, () => fx.Frame(draw));
 
         // The fixture every supersampled reference renders through: factor times the size, the caller's setup, then
         // anti-aliasing off at a 1:1 internal size with the cap raised for this fixture alone.

@@ -9,7 +9,8 @@ param(
     [string]$Ninja,
     [string]$ArchiveCache,
     [string]$MsvcComponent,
-    [string]$MsvcArch
+    [string]$MsvcArch,
+    [string]$MsvcToolset
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -18,7 +19,9 @@ $vs = & $vswhere -latest -products * -requires $MsvcComponent -property installa
 if (!$vs) {
     throw "The host native build requires $MsvcComponent."
 }
-& (Join-Path $vs 'Common7/Tools/Launch-VsDevShell.ps1') -Arch $MsvcArch -HostArch $MsvcArch -SkipAutomaticLocation
+Import-Module (Join-Path $vs 'Common7/Tools/Microsoft.VisualStudio.DevShell.dll')
+Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation `
+    -DevCmdArguments "-arch=$MsvcArch -host_arch=$MsvcArch -vcvars_ver=$MsvcToolset"
 $env:CC = 'cl'
 $env:CXX = 'cl'
 & $Python -B $Builder $Rid $Preset $Build "--domains=$Domains" --cmake $CMake --ninja $Ninja --archive-cache $ArchiveCache

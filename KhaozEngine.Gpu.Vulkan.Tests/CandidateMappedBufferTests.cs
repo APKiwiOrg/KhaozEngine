@@ -1,6 +1,5 @@
 using System;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Tests.Native;
 using Xunit;
 
@@ -8,12 +7,10 @@ namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
 
 public sealed partial class CandidateTests
 {
-    [NativeTheory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void MappedBufferReadbackRefusesWithBothModes(bool candidate)
+    [NativeFact]
+    public void MappedBufferReadbackRefusesWithBothModes()
     {
-        using var device = candidate ? Open() : new VulkanBackendProvider().CreateHeadless().Device;
+        using var device = Open();
         using var buffer = Staging(device);
         using var commands = device.Factory.CreateCommandList();
         using var fence = device.Factory.CreateFence();
@@ -38,7 +35,7 @@ public sealed partial class CandidateTests
             device.Unmap(buffer);
         }
         Assert.Equal(Data, Read(device, buffer, fence));
-        AssertProviderValidated(device, candidate);
+        AssertValidated(device);
     }
 
     [NativeFact]

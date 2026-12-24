@@ -20,16 +20,11 @@ public sealed partial class CandidateTests
 
     [NativeFact]
     [Trait("VulkanFixture", "Required")]
-    public void ASubmitLossIsQuietAndEveryLaterReadReportsItLikeTheControl()
+    public void ASubmitLossIsQuietAndEveryLaterReadReportsIt()
     {
         using var fixture = new CandidateFixture();
-        var profile = new VulkanDiagnosticDeviceProfile(new(true, true, false, null, "fixture"));
-        var settings = VulkanHeadlessDiagnosticSettings.Resolve(new(true, false), _ => null);
-        using var control = VulkanGpuDevice.CreateHeadless(settings, profile).Device;
-        using var candidate = OpenWithExecutableFixture(fixture, CandidateFixture.Command.OmitPipelineExecutableFeature);
-
-        var expected = LoseAtSubmit(control, () => Assert.True(profile.Loss.Check(Result.ErrorDeviceLost, LossCall)));
-        var actual = LoseAtSubmit(candidate, () => fixture.Invoke(CandidateFixture.Command.LoseNextSubmit));
+        using var device = OpenWithExecutableFixture(fixture, CandidateFixture.Command.OmitPipelineExecutableFeature);
+        var actual = LoseAtSubmit(device, () => fixture.Invoke(CandidateFixture.Command.LoseNextSubmit));
 
         // Every read names the call that lost the device. A compiler report carries no reason text of its own.
         const string reason = "VK_ERROR_DEVICE_LOST at " + LossCall;
@@ -41,7 +36,6 @@ public sealed partial class CandidateTests
             new(nameof(IGpuDevice.TryReadBuffer), LossCall, -4, reason),
             new(nameof(IGpuPipelineDiagnostics.ReadCompilerReport), LossCall, -4, null),
         ];
-        Assert.Equal(reported, expected);
         Assert.Equal(reported, actual);
     }
 

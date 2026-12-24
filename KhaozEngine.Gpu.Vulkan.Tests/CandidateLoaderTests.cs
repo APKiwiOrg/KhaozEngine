@@ -10,7 +10,6 @@ using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Tests.Native;
-using Silk.NET.Core.Loader;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
@@ -193,8 +192,6 @@ public sealed partial class CandidateTests
         Assert.Equal(error.ActualAbi, windowed.ActualAbi);
         return 0;
     }
-    static void PointSilkAt(string loader)
-        => Assert.IsAssignableFrom<DefaultPathResolver>(PathResolver.Default).Resolvers = [_ => [loader]];
 
     static void AssertMissingLoader(IGpuBackendProvider provider)
     {

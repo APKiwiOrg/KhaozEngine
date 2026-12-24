@@ -14,18 +14,15 @@ namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
 
 public sealed partial class CandidateTests
 {
-    [NativeTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void PinnedAdapterResolvesCompletedFrameTimestamps(bool candidate)
+    [NativeFact]
+    public void PinnedAdapterResolvesCompletedFrameTimestamps()
     {
-        var control = new VulkanBackendProvider();
-        var settings = control.ResolveHeadlessSettings(new(false, false));
-        using var selected = control.CreateHeadless(settings).Device;
-        var configuration = Assert.IsAssignableFrom<IGpuDeviceDiagnosticConfiguration>(selected).DiagnosticConfiguration;
-        IGpuHeadlessDiagnosticProvider provider = candidate ? new CppVulkanProvider() : control;
-
-        using var device = provider.CreateHeadless(settings.WithAdapter(configuration.AdapterKey)).Device;
+        IGpuHeadlessDiagnosticProvider provider = new CppVulkanProvider();
+        var settings = provider.ResolveHeadlessSettings(new(false, false));
+        using var selected = Assert.IsType<CppGpuDevice>(provider.CreateHeadless(settings).Device);
+        string adapter = selected.DiagnosticConfiguration.AdapterKey;
+        using var device = Assert.IsType<CppGpuDevice>(provider.CreateHeadless(settings.WithAdapter(adapter)).Device);
+        Assert.Equal(adapter, device.DiagnosticConfiguration.AdapterKey);
         using var pool = device.Factory.CreateTimestampPool(3);
         using var fence = device.Factory.CreateFence();
         using var texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
@@ -47,10 +44,7 @@ public sealed partial class CandidateTests
         Assert.Equal(0d, period);
         Assert.Equal(new ulong[] { 37, 41, 43, 47 }, ticks);
         device.Submit(commands, fence);
-        if (device is VulkanGpuDevice vulkan)
-            vulkan.WaitForHostTimestampAvailability();
-        else
-            device.WaitForIdle();
+        device.WaitForIdle();
         Assert.Equal(GpuTimestampStatus.Ready, pool.TryResolve(fence, ticks, out period));
         Assert.Equal(0ul, ticks[0]);
         Assert.True(ticks[2] >= ticks[1]);
@@ -60,8 +54,7 @@ public sealed partial class CandidateTests
         Assert.Equal(GpuTimestampStatus.Ready, pool.TryResolve(fence, repeated, out double repeatedPeriod));
         Assert.Equal(ticks, repeated);
         Assert.Equal(period, repeatedPeriod);
-        if (candidate)
-            AssertValidated(device);
+        AssertValidated(device);
     }
 
     [NativeTheory]
@@ -216,44 +209,26 @@ public sealed partial class CandidateTests
     }
 
     [NativeFact]
-    public void FrozenCompilerCaptureMatchesTheControlOnThePinnedAdapter()
+    public void FrozenCompilerCaptureFollowsThePinnedAdapter()
     {
         var request = new GpuPipelineDiagnosticRequest(true, false);
-        var controlProvider = new VulkanBackendProvider();
-        using var control = controlProvider.CreateHeadless(controlProvider.ResolveHeadlessSettings(request)).Device;
-        var expected = Assert.IsAssignableFrom<IGpuDeviceDiagnosticConfiguration>(control).DiagnosticConfiguration;
         IGpuHeadlessDiagnosticProvider provider = new CppVulkanProvider();
-        var frozen = provider.ResolveHeadlessSettings(request).WithAdapter(expected.AdapterKey);
-        using var device = provider.CreateHeadless(frozen).Device;
-        var actual = Assert.IsAssignableFrom<IGpuDeviceDiagnosticConfiguration>(device).DiagnosticConfiguration;
-        Assert.Equal(request, actual.Requested);
-        Assert.Equal(expected.AdapterKey, actual.AdapterKey);
-        Assert.Equal(expected.Driver, actual.Driver);
-        Assert.Equal(expected.ValidationEnabled, actual.ValidationEnabled);
-        Assert.Equal(expected.PipelineStatisticsSupported, actual.PipelineStatisticsSupported);
-        Assert.Equal(expected.PipelineExecutableFeatureEnabled, actual.PipelineExecutableFeatureEnabled);
-        Assert.Equal(expected.CompilerMetadataEnabled, actual.CompilerMetadataEnabled);
-        Assert.Equal(expected.PipelineCaptureFlags, actual.PipelineCaptureFlags);
-        Assert.False(actual.RuntimeInvocationsEnabled);
+        using var device = Assert.IsType<CppGpuDevice>(provider.CreateHeadless(provider.ResolveHeadlessSettings(request)).Device);
+        var configuration = device.DiagnosticConfiguration;
+        var adapter = PinnedVulkanAdapter.Read(configuration.AdapterKey);
+        Assert.Equal(request, configuration.Requested);
+        Assert.Equal("VkPhysicalDeviceProperties.driverVersion=" + adapter.DriverVersion, configuration.Driver);
+        Assert.True(configuration.ValidationEnabled);
+        Assert.False(configuration.RuntimeInvocationsEnabled);
+        Assert.Equal((adapter.ReportsExecutables, adapter.ReportsExecutables, adapter.ReportsExecutables),
+            (configuration.PipelineStatisticsSupported, configuration.PipelineExecutableFeatureEnabled, configuration.CompilerMetadataEnabled));
+        // VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR
+        Assert.Equal(adapter.ReportsExecutables ? 0x80u : 0u, configuration.PipelineCaptureFlags);
 
-        var adapter = PinnedVulkanAdapter.Read(expected.AdapterKey);
-        foreach (var configuration in new[] { expected, actual })
-        {
-            Assert.Equal("VkPhysicalDeviceProperties.driverVersion=" + adapter.DriverVersion, configuration.Driver);
-            Assert.True(configuration.ValidationEnabled);
-            Assert.Equal((adapter.ReportsExecutables, adapter.ReportsExecutables, adapter.ReportsExecutables),
-                (configuration.PipelineStatisticsSupported, configuration.PipelineExecutableFeatureEnabled, configuration.CompilerMetadataEnabled));
-            // VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR
-            Assert.Equal(adapter.ReportsExecutables ? 0x80u : 0u, configuration.PipelineCaptureFlags);
-        }
-
-        var program = LoadCompiledProgram();
-        var reference = ReadGraphicsReport(control, program);
-        var report = ReadGraphicsReport(device, program);
-        Assert.Equal(reference.Status, report.Status);
-        Assert.All([reference, report], read => Assert.Equal(read.Executables.Any(row => row.Statistics.Length > 0)
-            ? GpuDiagnosticStatus.Available : GpuDiagnosticStatus.Unsupported, read.Status));
-        if (!actual.PipelineStatisticsSupported)
+        var report = ReadGraphicsReport(device, LoadCompiledProgram());
+        Assert.Equal(report.Executables.Any(row => row.Statistics.Length > 0)
+            ? GpuDiagnosticStatus.Available : GpuDiagnosticStatus.Unsupported, report.Status);
+        if (!adapter.ReportsExecutables)
         {
             Assert.Equal(nameof(GpuDiagnosticAvailabilityReason.DeviceUnsupported), report.Reason);
             Assert.Empty(report.Executables);

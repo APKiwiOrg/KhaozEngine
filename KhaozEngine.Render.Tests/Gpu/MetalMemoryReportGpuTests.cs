@@ -1,7 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.Metal.Internal;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -10,21 +9,14 @@ namespace KhaozEngine.Tests.Gpu;
 public sealed class MetalMemoryReportGpuTests
 {
     [MetalCandidateFact]
-    public void MemoryTotalsFollowEachResourceLikeTheControl()
+    public void MemoryTotalsFollowEachResource()
     {
-        using IGpuDevice candidate = MetalTestProvider.CreateHeadless();
-        using var withoutObservation = MetalDeviceObservation.Use(null);
-        using IGpuDevice control = new MetalBackendProvider().CreateHeadless().Device;
+        using IGpuDevice device = MetalTestProvider.CreateHeadless();
         // The packed upload layout of D32FloatS8UInt keeps the stencil byte beside the depth.
-        var totals = GpuMemoryTotals.Expected(depthTexelBytes: 5);
-        Assert.Equal(totals, GpuMemoryTotals.Follow(control));
-        Assert.Equal(totals, GpuMemoryTotals.Follow(candidate));
-        var native = Assert.IsAssignableFrom<IGpuResourceMemoryDiagnostics>(candidate).ReadMemorySnapshot();
-        var expected = Assert.IsAssignableFrom<IGpuResourceMemoryDiagnostics>(control).ReadMemorySnapshot();
-        Assert.Equal(expected.UnifiedMemory, native.UnifiedMemory);
-        Assert.Equal(expected.CommittedBytes.Source, native.CommittedBytes.Source);
-        Assert.StartsWith("MTLDevice.currentAllocatedSize,", native.CommittedBytes.Source, StringComparison.Ordinal);
+        Assert.Equal(GpuMemoryTotals.Expected(depthTexelBytes: 5), GpuMemoryTotals.Follow(device));
+        var snapshot = Assert.IsAssignableFrom<IGpuResourceMemoryDiagnostics>(device).ReadMemorySnapshot();
+        Assert.StartsWith("MTLDevice.currentAllocatedSize,", snapshot.CommittedBytes.Source, StringComparison.Ordinal);
         // Every Apple silicon GPU shares its memory with the CPU. An Intel Mac can have either kind.
-        if (RuntimeInformation.ProcessArchitecture == Architecture.Arm64) Assert.True(native.UnifiedMemory);
+        if (RuntimeInformation.ProcessArchitecture == Architecture.Arm64) Assert.True(snapshot.UnifiedMemory);
     }
 }

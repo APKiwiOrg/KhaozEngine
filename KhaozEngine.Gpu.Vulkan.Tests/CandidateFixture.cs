@@ -50,8 +50,6 @@ internal sealed partial class CandidateFixture : IDisposable
         OmitInstanceLayers = 47,
         LoseNextCounterRead = 48,
         LimitComputeDynamicUniforms = 52,
-        EnableLegacyDispatch = 57,
-        DisableLegacyDispatch = 58,
         PortabilityBiasOn = 59,
         PortabilityBiasOff = 60,
         DenySampledStorageCombination = 61,

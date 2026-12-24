@@ -20,16 +20,28 @@ public sealed class StartupFailureMessageTests
         [StartupFailureStrings.General] = new InvalidOperationException("engine words"),
     };
 
-    [Fact]
-    public void Each_kind_of_failure_has_its_own_English_text()
+    static readonly Dictionary<StringId, StringId> OnLinux = new()
+    {
+        [StartupFailureStrings.DriverMissing] = StartupFailureStrings.DriverMissingOnLinux,
+        [StartupFailureStrings.DriverTooOld] = StartupFailureStrings.DriverTooOldOnLinux,
+        [StartupFailureStrings.DriverLacksFeature] = StartupFailureStrings.DriverLacksFeatureOnLinux,
+    };
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Each_kind_of_failure_has_its_own_English_text(bool linux)
     {
         using var _ = LocalizationContext.Use(null);
+        var texts = new HashSet<string>();
         foreach (var (id, failure) in Failures)
         {
-            Assert.True(StartupFailureStrings.EnglishDefaults.TryGet(id.Key, out string english));
-            Assert.Equal(english, StartupFailureMessage.Compose(failure, null));
+            StringId expected = linux ? OnLinux.GetValueOrDefault(id, id) : id;
+            Assert.True(StartupFailureStrings.EnglishDefaults.TryGet(expected.Key, out string english));
+            string text = StartupFailureMessage.Compose(failure, null, linux);
+            Assert.Equal(english, text);
+            Assert.True(texts.Add(text));
         }
-        Assert.Equal(Failures.Count, Failures.Values.Select(failure => StartupFailureMessage.Compose(failure, null)).Distinct().Count());
     }
 
     [Fact]
@@ -37,7 +49,7 @@ public sealed class StartupFailureMessageTests
     {
         using var _ = LocalizationContext.Use(null);
         Assert.True(StartupFailureStrings.EnglishDefaults.TryGet(StartupFailureStrings.CrashFile.Key, out string label));
-        string text = StartupFailureMessage.Compose(Failures[StartupFailureStrings.General], "/logs/My Game-crash.log");
+        string text = StartupFailureMessage.Compose(Failures[StartupFailureStrings.General], "/logs/My Game-crash.log", false);
         Assert.EndsWith(label + "\n/logs/My Game-crash.log", text, StringComparison.Ordinal);
     }
 
@@ -45,9 +57,9 @@ public sealed class StartupFailureMessageTests
     public void A_wired_catalog_translates_the_keys_it_has()
     {
         using var _ = LocalizationContext.Use(new PartialCatalog(StartupFailureStrings.DriverLacksFeature.Key, "Der Treiber ist zu alt."));
-        Assert.Equal("Der Treiber ist zu alt.", StartupFailureMessage.Compose(Failures[StartupFailureStrings.DriverLacksFeature], null));
+        Assert.Equal("Der Treiber ist zu alt.", StartupFailureMessage.Compose(Failures[StartupFailureStrings.DriverLacksFeature], null, false));
         Assert.Equal(StartupFailureStrings.EnglishDefaults.Get(StartupFailureStrings.General.Key),
-            StartupFailureMessage.Compose(Failures[StartupFailureStrings.General], null));
+            StartupFailureMessage.Compose(Failures[StartupFailureStrings.General], null, false));
     }
 
     [Theory]

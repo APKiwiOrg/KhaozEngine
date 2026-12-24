@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Runtime.CompilerServices;
+using KhaozEngine.App;
 using KhaozEngine.Diagnostics;
 using KhaozEngine.Game;
 using KhaozEngine.Gpu.Vulkan;
@@ -71,6 +72,11 @@ internal static class StartupFailureProcess
                 Log.Configure(log);
                 Start();
                 break;
+            case "catalog":
+                LocalizationContext.Catalog = new KeyCatalog();
+                StartupFailureMessage.Show = static (_, text) => Report(text[..text.IndexOf('\n')]);
+                Start();
+                break;
             case "suppressed":
                 Start(static (ref GameAppOptions options) => options.SuppressStartupFailureMessage = true);
                 break;
@@ -124,6 +130,18 @@ internal static class StartupFailureProcess
     static void Report(string line) => File.AppendAllText(Path.Combine(s_folder, "report.txt"), line + "\n");
 
     sealed class BrokenGame(GameAppOptions options) : GameApp(options);
+
+    /// <summary>Has every key and no text but the key itself.</summary>
+    sealed class KeyCatalog : IStringCatalog
+    {
+        public string Get(string key) => key;
+        public string Format(string key, params object?[] args) => key;
+        public bool TryGet(string key, out string value)
+        {
+            value = key;
+            return true;
+        }
+    }
 
     sealed class ProblemSink : ILogSink
     {

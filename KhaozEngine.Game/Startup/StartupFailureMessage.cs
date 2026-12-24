@@ -43,7 +43,8 @@ internal static class StartupFailureMessage
         try
         {
             string? crashFile = CrashReport.OnUnhandled(e.ExceptionObject, e.IsTerminating);
-            if (ReadSurroundings().HasPlayer(startup.Suppressed)) Show(startup.Title, Compose(failure, crashFile));
+            if (ReadSurroundings().HasPlayer(startup.Suppressed))
+                Show(startup.Title, Compose(failure, crashFile, OperatingSystem.IsLinux()));
         }
         catch (Exception problem)
         {
@@ -56,18 +57,19 @@ internal static class StartupFailureMessage
         }
     }
 
-    internal static string Compose(Exception failure, string? crashFile)
+    internal static string Compose(Exception failure, string? crashFile, bool linux)
     {
-        string text = StartupFailureStrings.Resolve(TextFor(StartupFailureCauses.Of(failure)));
+        string text = StartupFailureStrings.Resolve(TextFor(StartupFailureCauses.Of(failure), linux));
         return crashFile is null ? text
             : text + "\n\n" + StartupFailureStrings.Resolve(StartupFailureStrings.CrashFile) + "\n" + crashFile;
     }
 
-    static StringId TextFor(StartupFailureCause cause) => cause switch
+    static StringId TextFor(StartupFailureCause cause, bool linux) => cause switch
     {
-        StartupFailureCause.DriverMissing => StartupFailureStrings.DriverMissing,
-        StartupFailureCause.DriverTooOld => StartupFailureStrings.DriverTooOld,
-        StartupFailureCause.DriverLacksFeature => StartupFailureStrings.DriverLacksFeature,
+        StartupFailureCause.DriverMissing => linux ? StartupFailureStrings.DriverMissingOnLinux : StartupFailureStrings.DriverMissing,
+        StartupFailureCause.DriverTooOld => linux ? StartupFailureStrings.DriverTooOldOnLinux : StartupFailureStrings.DriverTooOld,
+        StartupFailureCause.DriverLacksFeature => linux
+            ? StartupFailureStrings.DriverLacksFeatureOnLinux : StartupFailureStrings.DriverLacksFeature,
         StartupFailureCause.GameFilesIncomplete => StartupFailureStrings.GameFilesIncomplete,
         _ => StartupFailureStrings.General,
     };

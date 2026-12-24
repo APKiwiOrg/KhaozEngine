@@ -17,6 +17,15 @@ public static class StartupFailureStrings
     /// <summary>The graphics driver lacks something the game needs. No arguments.</summary>
     public static readonly StringId DriverLacksFeature = new("startup.failure.driverLacksFeature");
 
+    /// <summary>What a player on Linux reads instead of <see cref="DriverMissing"/>. No arguments.</summary>
+    public static readonly StringId DriverMissingOnLinux = new("startup.failure.driverMissingOnLinux");
+
+    /// <summary>What a player on Linux reads instead of <see cref="DriverTooOld"/>. No arguments.</summary>
+    public static readonly StringId DriverTooOldOnLinux = new("startup.failure.driverTooOldOnLinux");
+
+    /// <summary>What a player on Linux reads instead of <see cref="DriverLacksFeature"/>. No arguments.</summary>
+    public static readonly StringId DriverLacksFeatureOnLinux = new("startup.failure.driverLacksFeatureOnLinux");
+
     /// <summary>A file that belongs to the game is missing or does not fit. No arguments.</summary>
     public static readonly StringId GameFilesIncomplete = new("startup.failure.gameFilesIncomplete");
 
@@ -44,6 +53,12 @@ public static class StartupFailureStrings
                 + "If this message comes back, the card is too old for this version of the game.",
             [DriverLacksFeature.Key] = "The graphics driver lacks something this game needs. "
                 + "Install the newest driver from the maker of the graphics card.",
+            [DriverMissingOnLinux.Key] = "This game needs a graphics driver with Vulkan 1.3. "
+                + "Install the Vulkan driver package of your Linux distribution.",
+            [DriverTooOldOnLinux.Key] = "This game needs Vulkan 1.3. Update the Vulkan packages of your Linux distribution. "
+                + "If this message comes back, the graphics card is too old for this version of the game.",
+            [DriverLacksFeatureOnLinux.Key] = "The graphics driver lacks something this game needs. "
+                + "Update the Vulkan packages of your Linux distribution.",
             [GameFilesIncomplete.Key] = "Some of the game's files are missing or damaged. Install the game again. "
                 + "If you downloaded it as an archive, unpack all of it into an empty folder.",
             [General.Key] = "The game could not open its window or start its graphics. "

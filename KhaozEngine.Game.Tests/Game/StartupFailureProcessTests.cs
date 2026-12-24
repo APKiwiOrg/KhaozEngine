@@ -49,6 +49,11 @@ public sealed class StartupFailureProcessTests
     }
 
     [Fact]
+    public async Task A_game_uses_its_own_catalog_with_the_keys_of_its_system()
+        => Assert.Equal([GameHandler, OperatingSystem.IsLinux() ? "startup.failure.driverLacksFeatureOnLinux" : "startup.failure.driverLacksFeature"],
+            (await Play("catalog")).Report);
+
+    [Fact]
     public async Task A_game_that_handles_the_failure_shows_and_writes_nothing()
     {
         Ending ending = await Play("handled");

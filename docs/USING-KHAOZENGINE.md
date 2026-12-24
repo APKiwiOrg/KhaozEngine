@@ -249,6 +249,7 @@ Its title is `GameAppOptions.Title`. Its text says what is wrong, what helps and
 | `startup.failure.driverMissing` | The computer has no graphics driver with Vulkan. |
 | `startup.failure.driverTooOld` | The graphics driver offers only a Vulkan before 1.3. |
 | `startup.failure.driverLacksFeature` | The graphics driver has Vulkan 1.3 and lacks something else the engine needs. |
+| `startup.failure.driverMissingOnLinux`, `startup.failure.driverTooOldOnLinux`, `startup.failure.driverLacksFeatureOnLinux` | The same three on Linux, where the help comes from the packages of the distribution and not from the maker of the card. |
 | `startup.failure.gameFilesIncomplete` | `khaoz_native` is missing or belongs to another build. |
 | `startup.failure.general` | Anything else, a window that can't be created included. |
 | `startup.failure.crashFile` | A crash file was written. The line stands above its path. |
@@ -256,8 +257,8 @@ Its title is `GameAppOptions.Title`. Its text says what is wrong, what helps and
 **Translate it** like the boot screen, with the keys in your catalog. Set `LocalizationContext.Catalog` and the UI culture
 before you construct the `GameApp`. Its constructor opens the window, so a catalog wired in the body of your own
 constructor or in `OnLoad` comes too late. A key the catalog lacks shows in English, from
-`StartupFailureStrings.EnglishDefaults`. The text follows from the refusal's public reason and never contains the
-exception text.
+`StartupFailureStrings.EnglishDefaults`. That includes the three Linux keys, which never fall back to the translation of
+their Windows counterparts. The text follows from the refusal's public reason and never contains the exception text.
 
 **It opens last.** The crash file and the `AppDomain.UnhandledException` handlers your game registered before the
 failure come first, so your log is complete while the box waits for the player. The exception and the exit code are the

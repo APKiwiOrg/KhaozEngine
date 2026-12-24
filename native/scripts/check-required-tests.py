@@ -1330,6 +1330,7 @@ COCOA_TESTS = {
     "gpu.Metal.MetalRejectsAnActualDrawableTextureOfTheWrongSize",
     "gpu.Metal.MetalPresentationBindingDefersAcquisitionUntilAWrite",
     "gpu.Metal.MetalSplitRetryProtectsEachSubmittedPrefix",
+    "gpu.Metal.MetalRepeatedDrawAfterASplitIsListedForItsOwnSubmit",
     "gpu.Metal.MetalUniformWriteReachesAnOlderOpenList",
     "gpu.Metal.MetalUniformWriteRefusesBytesAnOlderPrefixHasRead",
     "gpu.Metal.MetalCocoaCloseRefusesWhileAWorkerIsInTheLayer",

@@ -147,6 +147,9 @@ TEST_SUITE("GpuMetal") {
         dispatch_release(waiting_or_written);
         ok(written);
         CHECK(waited == !dropped);
+        auto counters = record<khaoz_gpu_device_counters>();
+        ok(khaoz_gpu_device_read_counters(owner, &counters, nullptr));
+        CHECK(counters.backpressure_stall_count == (dropped ? 0 : 1));
 
         ok(khaoz_gpu_submit(owner, lists[1], nullptr, 0, nullptr));
         if (!dropped)

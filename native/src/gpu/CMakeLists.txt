@@ -170,6 +170,7 @@ if(BUILD_TESTING)
         target_include_directories(khaoz_gpu_window_fixture SYSTEM PRIVATE "${vendor}/metal-cpp")
         foreach(case MetalPresentationBindingDefersAcquisitionUntilAWrite MetalCocoaFrameConfiguresAndReturnsTheOwnedView
             MetalNilDrawableRendersAnOrphanAndRecoversTheNextFrame MetalSplitRetryProtectsEachSubmittedPrefix
+            MetalRepeatedDrawAfterASplitIsListedForItsOwnSubmit
             MetalUniformWriteReachesAnOlderOpenList MetalUniformWriteRefusesBytesAnOlderPrefixHasRead
             MetalCocoaNonzeroHiddenExtentRendersAndSameSizeRestoreAcquires
             MetalCocoaBackingScaleChangeRenewsTheDrawableAndKeepsTheExtent
@@ -392,6 +393,7 @@ if(BUILD_TESTING)
             MetalUniformWriteReachesAnUnsubmittedListOnABusySegment MetalDrawsUseTheStateBoundSinceThePreviousDraw
             MetalRepeatedComputeBindsRecordNoExtraCommands MetalRepeatedDispatchKeepsItsBuffersProtected
             MetalRepeatedDrawRefusesABufferMappedSinceTheLastOne MetalEveryWindowARepeatedDrawReadsStaysProtected
+            MetalRepeatedDrawRefusesABufferInAFencedRead
             MetalUndeclaredFragmentTextureReportsItsArgumentIdentity
             MetalReflectedArgumentsSampleMipsWithTheRecordedUniformSegment MetalWholeTextureCopyRequiresMatchingMipCounts
             MetalAttachmentClearStateRequiresAnOpenOrSealedRecording
@@ -502,6 +504,7 @@ if(BUILD_TESTING)
             GraphicsPipelineRefusesAggregateDescriptorLimit GraphicsPipelineRequiresBlendSupportForEnabledColorAttachment
             FiniteDrainFlushesQueuedTextureSetup InconclusiveWait LaterSubmissionCannotOverwriteAnEarlierDrawUniform
             RepeatedBindsAndInstancesRecordNoExtraCommands RepeatedDrawsThatWriteStorageStayOrdered
+            RepeatedDrawFollowsTheUniformFrameInsideOneRendering ReadsBeforeAnOrderedChangeStayOrderedBeforeAWrite
             MalformedNativeCompilerStatisticLeavesOutputUntouched
             LaterGeometryWritesPreserveAnEarlierIndexedDraw ReplacedGeometryBuffersRetireWithTheirDraw
             PipelineAdmissionChecksPortableVertexSlotsAndStrideRules

@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Text.Json;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan;
@@ -235,10 +236,23 @@ public sealed partial class CandidateTests
         Assert.Equal(expected.PipelineCaptureFlags, actual.PipelineCaptureFlags);
         Assert.False(actual.RuntimeInvocationsEnabled);
 
+        var adapter = PinnedVulkanAdapter.Read(expected.AdapterKey);
+        foreach (var configuration in new[] { expected, actual })
+        {
+            Assert.Equal("VkPhysicalDeviceProperties.driverVersion=" + adapter.DriverVersion, configuration.Driver);
+            Assert.True(configuration.ValidationEnabled);
+            Assert.Equal((adapter.ReportsExecutables, adapter.ReportsExecutables, adapter.ReportsExecutables),
+                (configuration.PipelineStatisticsSupported, configuration.PipelineExecutableFeatureEnabled, configuration.CompilerMetadataEnabled));
+            // VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR
+            Assert.Equal(adapter.ReportsExecutables ? 0x80u : 0u, configuration.PipelineCaptureFlags);
+        }
+
         var program = LoadCompiledProgram();
         var reference = ReadGraphicsReport(control, program);
         var report = ReadGraphicsReport(device, program);
         Assert.Equal(reference.Status, report.Status);
+        Assert.All([reference, report], read => Assert.Equal(read.Executables.Any(row => row.Statistics.Length > 0)
+            ? GpuDiagnosticStatus.Available : GpuDiagnosticStatus.Unsupported, read.Status));
         if (!actual.PipelineStatisticsSupported)
         {
             Assert.Equal(nameof(GpuDiagnosticAvailabilityReason.DeviceUnsupported), report.Reason);

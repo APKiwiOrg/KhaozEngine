@@ -9,12 +9,12 @@ using Xunit;
 namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
 
 /// <summary>What an adapter reports to an instance of the test's own, as the capabilities it has to give.</summary>
-internal static unsafe class PinnedVulkanAdapter
+internal sealed unsafe record PinnedVulkanAdapter(GpuCapabilities Capabilities, uint DriverVersion, bool ReportsExecutables)
 {
     const ImageUsageFlags SampledColor = ImageUsageFlags.SampledBit | ImageUsageFlags.ColorAttachmentBit;
     const ImageUsageFlags SampledDepth = ImageUsageFlags.SampledBit | ImageUsageFlags.DepthStencilAttachmentBit;
 
-    internal static GpuCapabilities Read(string adapterKey)
+    internal static PinnedVulkanAdapter Read(string adapterKey)
     {
         using var audit = VulkanTestAudit.Enter(VulkanTestPurpose.SupportProbe);
         using var vk = Vk.GetApi();
@@ -31,13 +31,19 @@ internal static unsafe class PinnedVulkanAdapter
         }
     }
 
-    static GpuCapabilities Read(Vk vk, PhysicalDevice device)
+    static PinnedVulkanAdapter Read(Vk vk, PhysicalDevice device)
     {
         var controls = new PhysicalDeviceFloatControlsProperties { SType = StructureType.PhysicalDeviceFloatControlsProperties };
         var properties = new PhysicalDeviceProperties2 { SType = StructureType.PhysicalDeviceProperties2, PNext = &controls };
         vk.GetPhysicalDeviceProperties2(device, &properties);
         vk.GetPhysicalDeviceFeatures(device, out var features);
         var limits = properties.Properties.Limits;
+
+        uint extensionCount = 0;
+        Assert.Equal(Result.Success, vk.EnumerateDeviceExtensionProperties(device, (byte*)null, &extensionCount, null));
+        var extensions = new ExtensionProperties[extensionCount];
+        fixed (ExtensionProperties* entries = extensions)
+            Assert.Equal(Result.Success, vk.EnumerateDeviceExtensionProperties(device, (byte*)null, &extensionCount, entries));
 
         uint familyCount = 0;
         vk.GetPhysicalDeviceQueueFamilyProperties(device, &familyCount, null);
@@ -53,11 +59,11 @@ internal static unsafe class PinnedVulkanAdapter
             & limits.FramebufferStencilSampleCounts;
 
         // Clip space points Y down in Vulkan, and the backend's negative viewport height already turns it over.
-        return GpuCapabilities.FromSupportedMsaaSampleCounts(clipSpaceYInverted: false, depthRangeZeroToOne: true,
+        var capabilities = GpuCapabilities.FromSupportedMsaaSampleCounts(clipSpaceYInverted: false, depthRangeZeroToOne: true,
             (GpuSampleCounts)(uint)(color & shadow & depth),
             Marshal.PtrToStringUTF8((nint)properties.Properties.DeviceName)!,
             samplerAnisotropy: features.SamplerAnisotropy,
-            samplerLodBias: SupportsLodBias(vk, device),
+            samplerLodBias: !Extends("VK_KHR_portability_subset") || SupportsLodBias(vk, device),
             supportsShadowMaps: (shadow & depth & SampleCountFlags.Count1Bit) != 0,
             supportsCompute: true, supportsCompletionFences: true) with
         {
@@ -69,23 +75,30 @@ internal static unsafe class PinnedVulkanAdapter
             SupportsTimestamps = queue.TimestampValidBits > 0 && limits.TimestampPeriod > 0,
             SupportsShaderFloatControls = controls.ShaderSignedZeroInfNanPreserveFloat32,
         };
+        return new(capabilities, properties.Properties.DriverVersion,
+            Extends("VK_KHR_pipeline_executable_properties") && SupportsExecutables(vk, device));
+
+        bool Extends(string name) => Array.Exists(extensions, entry => Marshal.PtrToStringUTF8((nint)entry.ExtensionName) == name);
 
         SampleCountFlags Samples(Format format, ImageUsageFlags usage)
             => vk.GetPhysicalDeviceImageFormatProperties(device, format, ImageType.Type2D, ImageTiling.Optimal, usage,
                 ImageCreateFlags.None, out var image) == Result.Success ? image.SampleCounts : SampleCountFlags.None;
     }
 
+    static bool SupportsExecutables(Vk vk, PhysicalDevice device)
+    {
+        var executables = new PhysicalDevicePipelineExecutablePropertiesFeaturesKHR
+        {
+            SType = StructureType.PhysicalDevicePipelineExecutablePropertiesFeaturesKhr,
+        };
+        var features = new PhysicalDeviceFeatures2 { SType = StructureType.PhysicalDeviceFeatures2, PNext = &executables };
+        vk.GetPhysicalDeviceFeatures2(device, &features);
+        return executables.PipelineExecutableInfo;
+    }
+
     /// <summary>Vulkan has the bias everywhere except where a portability driver takes it away.</summary>
     static bool SupportsLodBias(Vk vk, PhysicalDevice device)
     {
-        uint count = 0;
-        Assert.Equal(Result.Success, vk.EnumerateDeviceExtensionProperties(device, (byte*)null, &count, null));
-        var extensions = new ExtensionProperties[count];
-        fixed (ExtensionProperties* entries = extensions)
-            Assert.Equal(Result.Success, vk.EnumerateDeviceExtensionProperties(device, (byte*)null, &count, entries));
-        if (!Array.Exists(extensions, entry => Marshal.PtrToStringUTF8((nint)entry.ExtensionName) == "VK_KHR_portability_subset"))
-            return true;
-
         var portability = new PhysicalDevicePortabilitySubsetFeaturesKHR
         {
             SType = StructureType.PhysicalDevicePortabilitySubsetFeaturesKhr,

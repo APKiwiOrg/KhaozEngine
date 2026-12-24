@@ -48,7 +48,7 @@ public sealed partial class CandidateTests
     {
         IGpuHeadlessDiagnosticProvider provider = new CppVulkanProvider();
         using var device = Assert.IsType<CppGpuDevice>(provider.CreateHeadless(provider.ResolveHeadlessSettings(new(false, false))).Device);
-        var expected = PinnedVulkanAdapter.Read(device.DiagnosticConfiguration.AdapterKey);
+        var expected = PinnedVulkanAdapter.Read(device.DiagnosticConfiguration.AdapterKey).Capabilities;
         var actual = device.Capabilities;
         Assert.Multiple(
             () => Assert.Equal(expected.DeviceName, actual.DeviceName),

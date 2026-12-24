@@ -46,7 +46,7 @@ namespace KhaozEngine.Tests.Gpu
             if (GpuBackendSelector.IsBackendSupported(GpuBackendKind.VulkanNative)) return true;
             if (!IsRequired) return false;
 
-            throw new InvalidOperationException(RefusalMessage(VulkanSupportProbe.MissingRequirement()));
+            throw new InvalidOperationException(RefusalMessage(VulkanSupportProbe.MissingRequirement()?.Text));
         }
 
         /// <summary>

@@ -138,7 +138,7 @@ public sealed partial class CandidateTests
                 VulkanBackendCreationRefusal.DriverTooOld),
         };
         Environment.SetEnvironmentVariable(VulkanValidation.EnvVarName, "off");
-        foreach (var create in new Func<IGpuBackendProvider>[] { () => new VulkanBackendProvider(), () => new CppVulkanProvider() })
+        foreach (var create in new Func<IGpuBackendProvider>[] { () => new VulkanBackendProvider(), KhaozEngineVulkan.CreateCandidate })
         {
             Assert.Equal(ordinary, CreationReason(VersionRefusal(create(), command, diagnostic: false, fixture)));
             Assert.Equal(frozen, CreationReason(VersionRefusal(create(), command, diagnostic: true, fixture)));

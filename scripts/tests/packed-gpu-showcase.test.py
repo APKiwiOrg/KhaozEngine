@@ -15,12 +15,14 @@ import sys
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from packed_gpu_assets import CellRefusal, LIBRARIES, sha256
 from packed_gpu_gate_cells import opened, stock, write
+import packed_gpu_showcase_build as builder
 import packed_gpu_showcase_receipt as checker
 from packed_gpu_showcase_receipt import check_activity, check_device, check_receipt
 import packed_gpu_window
@@ -205,8 +207,8 @@ class ShowcaseEvidenceTests(unittest.TestCase):
     @staticmethod
     def ran(requested):
         """What a run records that asked for this window host, or for none."""
-        variable = {None: None, "silk": "silk", "sdl": "native"}[requested]
-        return opened(requested) | dict(environment=dict(KE_GRAPHICS_BACKEND=None, KE_WINDOW_PROVIDER=variable))
+        return opened(requested) | dict(environment={None: {}, "silk": dict(KE_WINDOW_PROVIDER="silk"),
+                                                     "sdl": dict(KE_WINDOW_PROVIDER="native")}[requested])
 
     def test_receipt_binds_the_launch_and_runtime_to_the_distributed_player(self):
         report, check = self.distributed()
@@ -255,17 +257,32 @@ class ShowcaseEvidenceTests(unittest.TestCase):
                 for requested, control in runs.items():
                     check(control, requested)
                 unset = runs[None]
-                environment = unset["environment"]
                 for case, requested, changed in (
                     ("stock run with its own host's variable", None, runs[host]),
                     ("named host without a variable", host, unset),
-                    ("backend pin", None, unset | dict(environment=environment | dict(KE_GRAPHICS_BACKEND="vulkan-native"))),
+                    ("backend pin", None, unset | dict(environment=dict(KE_GRAPHICS_BACKEND="vulkan-native"))),
+                    ("blank backend pin", None, unset | dict(environment=dict(KE_GRAPHICS_BACKEND=""))),
                     ("no record", None, {key: value for key, value in unset.items() if key != "environment"}),
-                    ("window variable left out", None, unset | dict(environment=dict(KE_GRAPHICS_BACKEND=None))),
                 ):
                     with self.subTest(stock=host, case=case), self.assertRaises(CellRefusal) as error:
                         check(changed, requested)
                     self.assertEqual("PLAYER_ENVIRONMENT", error.exception.reason)
+
+    def test_a_hardware_run_holds_no_engine_variable_but_its_window_hosts(self):
+        def refusal(requested, hosted=False, **variables):
+            try:
+                checker.check_environment(dict(environment=variables), requested, hosted)
+            except CellRefusal as error:
+                return error.reason
+            return None
+
+        self.assertIsNone(refusal(None, VK_SDK_PATH=r"C:\VulkanSDK"))
+        self.assertIsNone(refusal("sdl", KE_WINDOW_PROVIDER="native", VK_SDK_PATH=r"C:\VulkanSDK"))
+        self.assertIsNone(refusal(None, hosted=True, KE_SHOWCASE_ROOM="3D"))
+        for requested, variables in ((None, dict(KE_RENDERER="native")), (None, dict(ke_renderer="native")),
+                                     ("sdl", dict(KE_WINDOW_PROVIDER="native", KE_VULKAN_VALIDATION=""))):
+            with self.subTest(requested=requested, variables=variables):
+                self.assertEqual("PLAYER_ENVIRONMENT", refusal(requested, **variables))
 
     def test_receipt_names_the_expected_window_host_on_that_hosts_route(self):
         report, check = self.distributed()
@@ -331,7 +348,29 @@ class ShowcaseEvidenceTests(unittest.TestCase):
                              for run, (_, env) in launches.items()}
                 self.assertEqual({f"run-{stock_host}": (None, None), f"run-{other}": (None, variable)}, variables)
                 self.assertEqual({None, other}, set(checks))
-                self.assertFalse([command for command, _ in launches.values() if "--provider" in command])
+                self.assertEqual({f"run-{stock_host}": "stock", f"run-{other}": other},
+                                 {run: command[command.index("--window-host") + 1] for run, (command, _) in launches.items()})
+
+    def test_the_build_prints_the_stock_session_with_the_players_own_hashes(self):
+        write(self.root / "player/player.json", {})
+        player = dict(commit="abc", nativePackage="native.nupkg", packageSha256="d" * 64, manifestSha256="e" * 64,
+                      managed={}, files={})
+        with (patch.object(RUNNER, "build", return_value=player), redirect_stdout(StringIO()) as output,
+              patch.object(sys, "argv", ["showcase", "build", "--feed", "f", "--manifest-sha256", "e" * 64,
+                                         "--work", str(self.root)])):
+            RUNNER.main()
+        command = output.getvalue().splitlines()[-1].split()
+        named = dict(zip(command[-14::2], command[-13::2]))
+        self.assertEqual({"--profile": "hardware", "--window-host": "stock", "--engine-commit": "abc",
+                          "--native-package": "native.nupkg", "--package-sha256": "d" * 64, "--manifest-sha256": "e" * 64,
+                          "--player-sha256": sha256(self.root / "player/player.json")}, named)
+
+    def test_the_player_is_a_console_program_so_a_refused_start_is_readable(self):
+        projects = (Path(builder.APP) / f"{builder.APP}.csproj", builder.PROJECTS[builder.QUALIFICATION], Path("Directory.Packages.props"))
+        with patch.object(builder.subprocess, "check_output", return_value="\0".join(map(str, projects)).encode()):
+            graph, _ = builder.prepare(self.root, self.root / "feed", "10.0.100", "25.0.0")
+        head = ET.parse(graph[builder.APP][0])
+        self.assertEqual("Exe", head.findtext("PropertyGroup/OutputType"))
 
     def test_the_owner_checks_a_run_without_variables_by_naming_no_host(self):
         _, adapter, _ = self.hardware()

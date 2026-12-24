@@ -7,12 +7,11 @@ namespace KhaozEngine.Gpu.Qualification;
 /// <summary>Starts a host with the engine's own registration and selection, as a game does, and reports what that gave it.</summary>
 public static class StockStartup
 {
-    /// <summary>Refuses a process that already named a backend or registered a provider, since its start would not show the default.</summary>
+    /// <summary>Refuses a process with a backend variable or a registered provider, since its start would not show the default.</summary>
     public static void RequireUntouched()
     {
-        var selection = GpuBackendSelector.Resolve();
-        if (selection.Source != GpuBackendSource.OsProbe)
-            throw new StockStartupException(StockStartupRefusal.BackendPinned) { Pin = selection.RequestedOverride };
+        if (Environment.GetEnvironmentVariable(GpuBackendSelector.EnvVarName) is { } pin)
+            throw new StockStartupException(StockStartupRefusal.BackendPinned) { Pin = pin };
 
         foreach (var backend in Enum.GetValues<GpuBackendKind>())
             if (GpuBackendProviders.TryGet(backend, out var provider))
@@ -77,7 +76,7 @@ public static class StockStartup
 /// <summary>The reason a process cannot show the engine's stock start.</summary>
 public enum StockStartupRefusal
 {
-    /// <summary>KE_GRAPHICS_BACKEND names a backend.</summary>
+    /// <summary>KE_GRAPHICS_BACKEND is set, a blank value included.</summary>
     BackendPinned = 0,
 
     /// <summary>The process registered a provider before the engine did.</summary>

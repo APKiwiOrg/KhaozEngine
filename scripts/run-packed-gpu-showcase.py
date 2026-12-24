@@ -29,6 +29,12 @@ def evidence_file(evidence, stem, host, extension="json"):
     return evidence / f"{stem}{host_suffix(host)}.{extension}"
 
 
+def player_arguments(handoff, profile, window_host):
+    return ["--profile", profile, "--window-host", window_host, "--engine-commit", handoff["commit"],
+            "--native-package", handoff["nativePackage"], "--package-sha256", handoff["packageSha256"],
+            "--manifest-sha256", handoff["manifestSha256"], "--player-sha256", handoff["playerSha256"]]
+
+
 def run_host(work, feed, manifest_hash, host):
     evidence, publish, run = work / "evidence", work / "player", work / f"run-{host}"
     check_hash(feed / "manifest.json", manifest_hash, "FEED_MANIFEST_HASH")
@@ -43,10 +49,7 @@ def run_host(work, feed, manifest_hash, host):
            "TMP": temporary, "KE_SHOWCASE_ROOM": "3D"}
     requested = None if host == packed_gpu_window.STOCK_HOST else host
     session, images = window_launch_env(PROFILES["win32-lavapipe"], env, os.environ, requested)
-    command = [run / f"{APP}.exe", "--profile", "hosted-lavapipe",
-               "--engine-commit", handoff["commit"], "--native-package", handoff["nativePackage"],
-               "--package-sha256", handoff["packageSha256"], "--manifest-sha256", manifest_hash,
-               "--player-sha256", handoff["playerSha256"]]
+    command = [run / f"{APP}.exe", *player_arguments(handoff, "hosted-lavapipe", requested or "stock")]
     with evidence_file(evidence, "window", host, "log").open("w", encoding="utf-8") as log:
         result = subprocess.run(command, cwd=work / "player-cwd", env=env,
                                 stdout=log, stderr=subprocess.STDOUT, timeout=300)
@@ -91,7 +94,7 @@ def main():
         command.add_argument("--work", type=Path, required=True)
     check = verbs.add_parser("check")
     check.add_argument("--host", choices=WINDOW_HOSTS,
-                       help="The window host the run asked for with KE_WINDOW_PROVIDER. Leave it out for a run without variables")
+                       help="The value the player got for --window-host. Leave it out for a stock run")
     check.add_argument("--receipt", type=Path, required=True)
     check.add_argument("--player", type=Path, required=True)
     check.add_argument("--player-sha256", required=True)
@@ -105,8 +108,10 @@ def main():
     elif args.phase == "build":
         work = args.work.resolve()
         player = build(work, args.feed.resolve(), args.manifest_sha256, shutil.which("dotnet"))
-        print(json.dumps({"playerSha256": sha256(work / "player/player.json"), "commit": player["commit"],
+        handoff = dict(player, playerSha256=sha256(work / "player/player.json"))
+        print(json.dumps({"playerSha256": handoff["playerSha256"], "commit": player["commit"],
                           "assemblies": len(player["managed"]), "files": len(player["files"])}))
+        print("Hardware session:", " ".join([f".\\{APP}.exe", *player_arguments(handoff, "hardware", "stock")]))
     else:
         hosted(args.work.resolve(), args.feed.resolve(), args.manifest_sha256)
 

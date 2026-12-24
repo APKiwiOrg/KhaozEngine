@@ -41,6 +41,7 @@ public sealed class QualificationStartupTests
 
     [Theory]
     [InlineData("vulkan-native", "stock-pinned")]
+    [InlineData("", "stock-blank")]
     [InlineData(null, "stock-registered")]
     [InlineData(null, "stock-other-device")]
     public Task AStockStartShowsOnlyTheEnginesOwnDefault(string? pin, string scenario) => Run(pin, scenario);
@@ -102,10 +103,10 @@ public sealed class QualificationStartupTests
     static void VerifyStock(string scenario)
     {
         foreach (var kind in Enum.GetValues<GpuBackendKind>()) GpuBackendProviders.Unregister(kind);
-        if (scenario == "stock-pinned")
+        if (scenario is "stock-pinned" or "stock-blank")
         {
             var pinned = Assert.Throws<StockStartupException>(StockStartup.RequireUntouched);
-            Assert.Equal((StockStartupRefusal.BackendPinned, "vulkan-native"), (pinned.Reason, pinned.Pin));
+            Assert.Equal((StockStartupRefusal.BackendPinned, scenario == "stock-blank" ? "" : "vulkan-native"), (pinned.Reason, pinned.Pin));
             return;
         }
 

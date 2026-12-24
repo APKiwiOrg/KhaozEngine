@@ -216,6 +216,16 @@ def check_activity(report, directory, hosted, native=None):
         check_capture(path, image, native)
 
 
+def check_environment(report, requested, hosted):
+    """A hardware run holds no engine variable but the one that names its window host."""
+    variables = report.get("environment")
+    require(isinstance(variables, dict), "PLAYER_ENVIRONMENT", actual=variables)
+    expected = {} if requested is None else {"KE_WINDOW_PROVIDER": WINDOW_HOSTS[requested]}
+    actual = {name.upper(): value for name, value in variables.items()
+              if name.upper() in ("KE_GRAPHICS_BACKEND", "KE_WINDOW_PROVIDER") or not hosted and name.upper().startswith("KE_")}
+    require(actual == expected, "PLAYER_ENVIRONMENT", expected=expected, actual=actual)
+
+
 def check_bundle(receipt, player, player_hash, *, requested, hosted, images, launch):
     """`requested` is the window host the run asked for, None for a run that set no variable."""
     check_hash(player / "player.json", player_hash, "PLAYER_MANIFEST")
@@ -226,9 +236,7 @@ def check_bundle(receipt, player, player_hash, *, requested, hosted, images, lau
             and report.get("runtime", "").startswith(".NET 10.") and report.get("windowsBuild")
             and report.get("playerSha256") == player_hash and report.get("bundle") == expected, "PLAYER_IDENTITY")
     check_window_host(report, requested or packed_gpu_window.STOCK_HOST, "cpp")
-    environment = {"KE_GRAPHICS_BACKEND": None, "KE_WINDOW_PROVIDER": WINDOW_HOSTS.get(requested)}
-    require(report.get("environment") == environment, "PLAYER_ENVIRONMENT", expected=environment,
-            actual=report.get("environment"))
+    check_environment(report, requested, hosted)
     require(report.get("loaded") == expected["managed"], "MANAGED_LOAD_IDENTITY")
     require(report.get("runtimeModules") == {name: expected["files"][name] for name in ("coreclr.dll", "clrjit.dll")},
             "RUNTIME_LOAD_IDENTITY")

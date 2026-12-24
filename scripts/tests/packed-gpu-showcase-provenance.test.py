@@ -103,6 +103,7 @@ class ShowcaseProvenanceTests(unittest.TestCase):
             ET.SubElement(ref, "HintPath").text = str(cls.player / f"{name}.dll")
         ET.ElementTree(tree).write(project)
         shutil.copyfile(ROOT / "scripts/packed-showcase/ShowcaseBundle.cs", app / "ShowcaseBundle.cs")
+        shutil.copyfile(ROOT / "native/gpu-smoke/qualification/PlayerRefusal.cs", app / "PlayerRefusal.cs")
         identity = ROOT / "native/gpu-smoke/qualification/NativeModuleIdentity.cs"
         if os.name == "nt":
             shutil.copyfile(identity, app / identity.name)

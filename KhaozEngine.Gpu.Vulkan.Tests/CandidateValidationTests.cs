@@ -129,7 +129,6 @@ public sealed partial class CandidateTests
             *refusal = new() { reason = (uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_WINDOW_THREAD };
             return (int)khaoz_status_code.KHAOZ_ERROR_WRONG_OWNER;
         });
-        using var audit = VulkanTestAudit.Enter(VulkanTestPurpose.ExpectedCreationRefusal);
         int headless;
         using (var log = new LogCapture())
         {
@@ -137,6 +136,7 @@ public sealed partial class CandidateTests
             headless = log.Count(LogLevel.Warn, nameof(CppVulkanProvider));
         }
 
+        using var audit = VulkanTestAudit.Enter(VulkanTestPurpose.ExpectedCreationRefusal);
         using var windowed = new LogCapture();
         Assert.Throws<VulkanBackendCreationUnsupportedException>(() =>
             provider.CreateForWindow(new(new(GpuWindowKind.Wayland, 7, 9), 320, 240, true)));
@@ -152,6 +152,7 @@ public sealed partial class CandidateTests
         Environment.SetEnvironmentVariable(VulkanValidation.EnvVarName, mode);
         try
         {
+            using var audit = VulkanTestAudit.Enter(VulkanTestPurpose.ValidationFixture);
             using var log = new LogCapture();
             using var device = new CppVulkanProvider().CreateHeadless().Device;
             Assert.Equal(lines, log.Count(LogLevel.Info, nameof(CppVulkanProvider)));

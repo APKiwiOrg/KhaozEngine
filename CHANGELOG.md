@@ -80,10 +80,11 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   indirect light, contact ambient occlusion on the HDR route, the MotionVectors debug view of keyed rigid
   and skinned motion, temporal antialiasing (Fine and Display history detail, the upscaling presets, sharpening, the
   material mip bias, pixel counts and the History, Disocclusion, Reactive and Shimmer debug views),
-  dissolving rigid instances and their shadows, skinned meshes with GPU or CPU skinning, their key and point
-  shadows and their motion, water planes with procedural waves on the flat, focused and clipmap grids, with
-  bound optics fields, bathymetry, column light and the refracted light on rigid and skinned receivers below
-  the surface, the starfield, solid
+  dissolving rigid instances and their shadows, props, skinned meshes with GPU or CPU skinning, their key and
+  point shadows and their motion, silhouettes and target outlines of rigid and skinned meshes, water planes with
+  procedural waves or the FFT ocean on the flat, focused and clipmap grids and bounded water surfaces, with
+  bound optics fields, bathymetry, column light, the refracted light on rigid and skinned receivers below
+  the surface and its caustics, the starfield, solid
   or stylized sky background, the physical atmosphere with rigid fog and aerial key shadow taps, the
   distortion field, the HDR or LDR route with 4x MSAA resolves, supersampling and a mipped final
   source, bloom, the HDR tonemap with color grade looks, palette quantization and dither, FXAA (also
@@ -120,8 +121,17 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   scene `Scene3D.RequestTemporalCounts` made after `PrepareFrame` samples the next frame. On both renderers
   the sampling command list must be submitted before the next `PrepareFrame`, or the counts are undefined.
 - A native scene refuses a second view with water in one `Begin` with `NativeRendererRefusal.LaterWaterView`.
-  The ocean FFT, caustics and bounded surfaces refuse as `NativeRendererFeature.Water`. A clipmap plane whose
-  edges are swapped raises `ArgumentException` when the frame is prepared, also when the camera does not see it.
+  A clipmap plane whose edges are swapped raises `ArgumentException` when the frame is prepared, also when the
+  camera does not see it.
+- The native FFT ocean evolves for the time of the frame that draws it and never waits for the GPU, so
+  `Scene3D.LastWaterStats` reports no stall. The managed renderer evolves the waves one frame ahead and assumes that
+  the last step repeats, so after an uneven step the two can draw waves up to 0.1 s apart. The foam of a native sea
+  grows only with recorded views. `NativeRendererAssetKind.WaterSpectrum`, with `NativeRendererAssetField.CascadeCount`,
+  names a refused sea. A queued `WaterSurfaceMesh` whose mesh was unloaded raises
+  `InvalidOperationException` when a native frame is prepared, and at the draw on the managed renderer.
+- `Scene3D.LoadProp` and `LoadPropMeshes` throw when the native renderer refuses a part, and unload the parts before
+  it. `NativeRendererFeature.Prop` keeps its number and no frame is refused for it. A silhouette or an outline of a
+  mesh the native renderer does not hold refuses the frame, as a draw of that mesh does.
 - Water optics fields and `Post.Water.Bathymetry` load natively on a native scene. `NativeRendererAssetKind.WaterOptics`
   and `WaterBathymetry`, with `NativeRendererAssetField.Mode`, name a refused one. `WaterOpticsStats`,
   `WaterColumnLightDiagnostics`, `WaterVolumeClusters` and the skinned fields of `LastShadowPassDiagnostics` answer
@@ -174,6 +184,15 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   adds `khaoz_assets_water_optics_create`, `khaoz_assets_water_bathymetry_create`, `khaoz_assets_water_field_unpublish`
   and `khaoz_assets_water_field_read`. The water look and plane rows and the shadow, point shadow and temporal
   diagnostics grow, a breaking size change for raw callers.
+- The native render ABI adds blocks for the view of the caustics (36), silhouettes (37), outline groups, parts and
+  bones (38, 39 and 60) and bounded water surfaces (61), packed images for silhouettes and outlines (43 to 46 and 49),
+  caustics (47 and 48) and the transforms of bounded surfaces (50), diagnostics for the outline masks (31, 38 and 39),
+  the caustics (33 to 35) and the ocean (36 and 37), and two refusal reasons (52 and 53). The assets ABI adds
+  `khaoz_assets_water_spectrum_create` and `khaoz_assets_mesh_attach_water_domain`. The diagnostics that return what a
+  record uploaded (2, 3, 8 to 10, 22, 23, 25, 26, 28 and 29) answer only on a renderer created with
+  `KHAOZ_RENDER_RENDERER_KEEPS_UPLOADS`, and a record without it allocates nothing for them.
+  `khaoz_render_renderer_desc`, `khaoz_render_water_settings` and `khaoz_render_water_look` grow, a breaking size
+  change for raw callers.
 - Fixed the bloom bright pass reading stale or uninitialised mips when
   `PixelPostProcessSettings.MipFilterFixedInternalDownscale` was on, in both renderers. The Render3D
   shader bundle hash changed.

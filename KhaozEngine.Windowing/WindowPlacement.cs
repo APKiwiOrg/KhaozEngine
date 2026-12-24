@@ -106,6 +106,14 @@ namespace KhaozEngine.Windowing
             return (ClampAxis(wx, ww, m.X, m.Width), ClampAxis(wy, wh, m.Y, m.Height));
         }
 
+        /// <summary>Whether a monitor shows any part of a window rect.</summary>
+        internal static bool IsShown(int wx, int wy, int ww, int wh, IReadOnlyList<MonitorInfo> monitors)
+        {
+            foreach (var m in monitors)
+                if (OverlapArea(wx, wy, ww, wh, m) > 0) return true;
+            return false;
+        }
+
         static long OverlapArea(int wx, int wy, int ww, int wh, MonitorInfo m)
             => (long)OverlapLength(wx, ww, m.X, m.Width) * OverlapLength(wy, wh, m.Y, m.Height);
 

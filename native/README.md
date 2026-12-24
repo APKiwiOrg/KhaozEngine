@@ -123,10 +123,12 @@ has no border, which is how borderless fullscreen looks to SDL. The state is rea
 after a border change, which gives no event, and after a window is destroyed. A refusal by the desktop is not an
 error of the window.
 
-The fullscreen flag follows SDL enter and leave events. Show, fullscreen and geometry controls validate
-the owner and handle under the runtime mutex, then release the mutex for SDL. All platform ABI calls
-refuse owner-thread re-entry with `KHAOZ_PLATFORM_REASON_OPERATION_IN_PROGRESS` until the active call
-returns. This keeps the window and SDL runtime alive while a host callback runs.
+The fullscreen flag follows SDL enter and leave events. `KHAOZ_PLATFORM_WINDOW_MAXIMIZED` is SDL's own flag,
+which a minimized window does not have and a fullscreen one can. On X11 it can come a turn after the window's
+return from a minimized state. Show, fullscreen and geometry controls validate the owner and handle under the
+runtime mutex, then release the mutex for SDL. All platform ABI calls refuse owner-thread re-entry with
+`KHAOZ_PLATFORM_REASON_OPERATION_IN_PROGRESS` until the active call returns. This keeps the window and SDL
+runtime alive while a host callback runs.
 Visible fullscreen requests and deferred requests at show use SDL's synchronization result.
 `KHAOZ_PLATFORM_REASON_FULLSCREEN_UNRESOLVED` means synchronization failed and the request may still
 complete. The window then reports `KHAOZ_PLATFORM_WINDOW_FULLSCREEN_UNSETTLED` until a later

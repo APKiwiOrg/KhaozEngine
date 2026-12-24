@@ -31,7 +31,8 @@ public sealed partial class AppWindowDisposalTests
 
     internal static void ReplayPlacement(string scenario)
     {
-        using var window = CreateWindow("placement replay");
+        using var window = CreateWindow("placement replay",
+            kind: scenario is "place-late" or "place-unknown" ? GpuWindowKind.X11 : default);
         EnableFullscreenControls();
         AddScaledDisplay(1);
         if (scenario == "place-refused-entry") DeferFullscreenEntry(false);
@@ -87,12 +88,14 @@ public sealed partial class AppWindowDisposalTests
                 break;
             case "place-set":
                 window.MoveTo(90, 70);
-                Drag(200, 150);
                 ReturnsThroughBorderless(window, At(90, 70));
+                Drag(200, 150);
+                ReturnsThroughBorderless(window, At(200, 150));
                 window.ApplyDisplay(window.CurrentDisplay with { X = 130, Y = 110 });
                 window.ApplyDisplay(window.CurrentDisplay with { FrameCapHz = 30 });
-                Drag(200, 150);
                 ReturnsThroughBorderless(window, At(130, 110));
+                Drag(200, 150);
+                ReturnsThroughBorderless(window, At(200, 150));
                 window.WindowMode = WindowMode.BorderlessFullscreen;
                 window.MoveTo(170, 120);
                 window.WindowMode = WindowMode.Windowed;
@@ -161,25 +164,25 @@ public sealed partial class AppWindowDisposalTests
                 Drag(monitors[1].X + 60, 40);
                 LosePlace();
                 window.WindowMode = WindowMode.Windowed;
-                AssertBounds(Centred(monitors[1]), window);
+                AssertBounds(At(monitors[1].X + 60, 40), window);
                 window.ServiceWindow();
                 LosePlace();
-                // The system moves it to the other display. Assigned again there, the mode shows no place of its own.
+                // The system moves it to the other display, which is not where the player left it.
                 RestoreCompositorBounds(id, monitors[0].X, monitors[0].Y, monitors[0].Width, monitors[0].Height);
                 window.ServiceWindow();
                 window.WindowMode = WindowMode.BorderlessFullscreen;
                 window.WindowMode = WindowMode.Windowed;
-                AssertBounds(Centred(monitors[0]), window);
-                Drag(monitors[1].X + 60, 40);
+                AssertBounds(At(monitors[1].X + 60, 40), window);
+                Drag(monitors[1].X + 90, 70);
                 LosePlace();
                 Minimized(id, true);
                 window.WindowMode = WindowMode.Windowed;
-                ReturnsTo(Centred(monitors[1]), window, id);
+                ReturnsTo(At(monitors[1].X + 90, 70), window, id);
                 LosePlace();
                 window.WindowMode = WindowMode.ExclusiveFullscreen;
                 window.WindowMode = WindowMode.Windowed;
                 AnswerRequests(id);
-                AssertBounds(Centred(monitors[1]), window);
+                AssertBounds(At(monitors[1].X + 90, 70), window);
                 break;
             case "place-late":
                 window.WindowMode = WindowMode.BorderlessFullscreen;
@@ -324,11 +327,12 @@ public sealed partial class AppWindowDisposalTests
         // The player moves the window between two turns.
         void Drag(int x, int y)
         {
+            Settle(window);
             RestoreCompositorBounds(id, x, y, 400, 300);
             window.ServiceWindow();
         }
 
-        // Borderless mode comes before the system has put the window back, so nobody has seen its own place.
+        // Borderless mode comes before the system has put the window back, so the window never shows its place there.
         void LosePlace()
         {
             EnterSystemFullscreen(id);

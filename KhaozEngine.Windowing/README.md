@@ -112,40 +112,47 @@ Windowing and input foundation for KhaozEngine.
     window position `X`/`Y`); `CurrentDisplay` reads it, `ApplyDisplay(in DisplaySettings)` applies a whole snapshot
     at once (window mode, then resolution, then placement, then frame cap, then present mode). Every member is safe
     to call any time after the window exists.
-  - In fullscreen `CurrentDisplay` has the size and position of the fullscreen window, and `ApplyDisplay` takes neither
-    as a windowed bound. So `ApplyDisplay(CurrentDisplay with { PresentMode = ... })` keeps the windowed size and
-    position, and the same snapshot with `WindowMode.Windowed` returns to them. A size changed in the snapshot is a
-    request, and the unchanged origin beside it is not. A snapshot saved in fullscreen and applied at the next launch
-    leaves the window the bounds it was created with, also when it was saved on another connected display.
-  - The size counts as the fullscreen one only beside that origin. A windowed size as large as the display is a
-    request when the snapshot has the windowed position or `PositionUnspecified`. The price is that a snapshot read in
-    fullscreen whose position alone was changed or cleared asks for the fullscreen size, so leave the position in or
-    set the size too. Only `CurrentDisplay with { Width = ..., Height = ... }` set to exactly the display's own size
-    in fullscreen cannot be told from an unchanged snapshot. `Resize` and `MoveTo` are requests whatever their values.
+  - In fullscreen `CurrentDisplay` has the windowed size and position the window returns to, in borderless, exclusive
+    and the system's own fullscreen. `WindowWidth`, `WindowHeight`, `WindowX` and `WindowY` give the fullscreen window
+    itself. So a game can save `CurrentDisplay` at any time and apply it at the next launch, and
+    `ApplyDisplay(CurrentDisplay with { PresentMode = ... })` keeps the windowed bounds. On Wayland the position is the
+    one of the fullscreen window, because no window there knows its place.
+  - A maximized window in windowed mode has its real bounds in `CurrentDisplay`. Applied as it was read, that snapshot
+    leaves the window maximized.
+  - `ApplyDisplay` does not take the bounds of a fullscreen window as windowed ones. Games saved such snapshots before
+    25.0.0, when `CurrentDisplay` had them in fullscreen. Applied at the next launch, one leaves the window the bounds
+    it was created with, also when it was saved on another connected display.
+  - The size counts as a fullscreen one only beside the origin of that display. A windowed size as large as the display
+    is a request when the snapshot has the windowed position or `PositionUnspecified`. `Resize` and `MoveTo` are
+    requests whatever their values.
   - Fullscreen bounds are recognised only while their display is connected and unchanged. On the GLFW host that
     includes the work area, which borderless covers there, so a moved taskbar or Dock is enough. Otherwise they become
     the windowed bounds, and the position is clamped onto a connected display.
   - A snapshot without a size asks for no position when that is on no connected display. The GLFW host reads one like
-    that from a minimized window on Windows.
+    that from a minimized window in windowed mode on Windows.
 - **Runtime window placement** (since 9.26.0). Window position + monitor are gettable / settable live, so a consumer
   can persist and restore the full placement (which monitor + position + size) across launches. On `IDisplaySettings`
   (implemented by `AppWindow`, surfaced on `GameApp.Display`):
   - `WindowX` / `WindowY` (get) + `MoveTo(x, y)` set the window top-left in virtual-desktop coordinates - symmetric
     with `WindowWidth` / `WindowHeight` + `Resize`. `MoveTo` applies immediately when windowed and is remembered as
     the windowed position to restore from a fullscreen mode.
-  - A window returns from fullscreen to the position the game set. If the game set none, it returns to where it was.
-    That place is read every time the window leaves windowed mode, so a window the player has dragged returns to its
-    new place. `MoveTo`, `MoveToMonitor` and a changed position in `ApplyDisplay` set a position. Handing back the
-    one the window has, through `ApplyDisplay(CurrentDisplay)` or `EnsureVisible`, sets none, and a different one set
-    before no longer holds. On the SDL host `MoveTo` to where the window already is counts as handing back.
-  - When nobody could read the place, leaving borderless centres the window on the display it covered. That happens
-    on X11 when the window manager answers late, and after a maximized window went through exclusive fullscreen to
-    borderless on the Silk host. On Wayland only the compositor places a window.
+  - A window returns from fullscreen to the size and position it last had in windowed mode. `Resize`, `MoveTo`,
+    `MoveToMonitor`, `ApplyDisplay` and the player all give it bounds, and the last one counts. The bounds of a
+    maximized or minimized window never do. It returns to its normal ones.
+  - When no connected display shows that place any more, the window returns onto one that is connected. That is decided at
+    the return. In fullscreen `CurrentDisplay` keeps the place, because its display can come back.
+  - On Windows and macOS the window has answered a request when the call returns, and what the system made of it counts at
+    once. X11 and Wayland answer later, and nothing tells their answer from a change by the player. So for a quarter of a
+    second after a request `CurrentDisplay` has the bounds that were asked for, and for as long after a return from
+    fullscreen or from a maximized or minimized state it has the ones the window returns to. Then the window's own bounds
+    count, whoever gave it those. A game that stalls reads no answer, so one turn of the loop is at most 25 ms of that
+    time.
+  - On Wayland only the compositor places a window, so only the size is kept.
   - `Monitors` (an `IReadOnlyList<MonitorInfo>` of index / name / bounds, empty on headless), `CurrentMonitorIndex`
     (the monitor holding the window, or -1), and `MoveToMonitor(index)` (centre on that monitor when windowed, cover
     it when borderless, and centre the windowed size there on the return from fullscreen) drive a monitor picker.
   - `EnsureVisible()` clamps the window back on-screen when a restored position's monitor is gone. In fullscreen it
-    clamps the position the window returns to. The `DisplaySettings` `X`/`Y` default to `PositionUnspecified` (leave
+    clamps the position the window returns to, and a window on its way to a position is checked there. The `DisplaySettings` `X`/`Y` default to `PositionUnspecified` (leave
     the window where it is); when a snapshot carries a position, `ApplyDisplay` clamps it on-screen before moving, so
     a stale saved position self-corrects.
   - All placement math is pure and headless-tested in `WindowPlacement` (`MonitorIndexFor` / `CenterOn` /
@@ -660,23 +667,25 @@ happens when windowed or borderless mode is assigned, and when `Resize`, `MoveTo
 `ApplyDisplay(CurrentDisplay)` does, leaves it maximized and does not activate it. On Wayland only the compositor
 can move a window, so a new position or monitor leaves a maximized window alone.
 
-Windowed mode returns to the size from before the window was maximized, and to its place from then unless the game set
-another one. That also holds after a request for the bounds it already had, and after a maximized window left
-fullscreen by itself or was refused fullscreen. The exception is an X11 window manager that restores the window later
-than SDL waits for it, about 100 ms. The host has read the maximized bounds by then, and windowed mode returns to
-those.
+Windowed mode returns to the bounds from before the window was maximized. The host reads none from a window that SDL
+reports as maximized, however long an X11 window manager takes to restore it. Exclusive fullscreen takes a maximized
+window as it is, so a refused entry leaves it maximized. The window does not return to its maximized state after
+fullscreen, except when the system started and ended that itself. On macOS a zoomed window that is dragged without a
+resize still counts as maximized, so after fullscreen it is back at the size and place from before the zoom.
 
-In those cases the host also restores a maximized window before it enters exclusive fullscreen, because only then does
-it see the size to return to. On Windows and X11 that activates the window. If the entry is refused, the window stays
-normal. Otherwise the host reads no place before exclusive fullscreen, because it cannot tell a maximized window from
-a normal one, and SDL puts its own window back. Borderless assigned from there reads the place after that. On X11 the
-window is not back by then, so leaving borderless centres it.
+When the system itself starts a fullscreen, it also puts the window back, and only what the game asked for meanwhile is
+sent. X11 reports the end before the new bounds, so `CurrentDisplay` has the earlier ones until the window system has had
+its quarter of a second.
 
-When the system itself starts a fullscreen, it also puts the window back. X11 reports the end before the new bounds,
-so the host leaves the bounds it does not know to the system. If borderless mode is assigned in that moment, the
-window never shows them, and windowed mode returns to the last size and position the host knew, or to the centre of
-the display when it knew no position. A window that covers its display exactly after a fullscreen looks the same to
-the host, except on Wayland.
+SDL places an X11 window by the frame it knows. It knows none when the window is first shown or has just come back from
+fullscreen, and the window then lands one frame lower than asked. So when the quarter of a second is over, the host asks
+once more for a size or position that the window does not have. After another quarter of a second the window's own bounds
+count. A window manager that never tells its frame leaves the window one frame lower. `CurrentDisplay` then has the real
+position, and the next return asks for the intended one again, so the window is not lower after every trip. The next move
+or requested position ends that. The GLFW host never asks twice, because GLFW places a window by its content.
+
+This has two limits on X11. A drag that starts and ends in the quarter of a second after a return is undone once. A
+window manager that takes longer than that to answer can still leave the window one frame lower.
 
 A mode, monitor, size or position asked of a minimized window waits until the window returns. The Silk host brings
 the window back at once when its mode changes. SDL's restore would take the focus on Windows and X11, even for a
@@ -685,14 +694,19 @@ settings load, and Wayland has no such restore. A later request replaces the one
 is gone when the window returns is dropped, and the rest of the request holds. If the system then refuses a step,
 nothing is thrown, the other steps still run and `WindowMode` reports the mode the window has.
 
-While a request waits, `WindowMode` and `CurrentDisplay` report what the window will have: the requested mode, with
-the windowed size and position or with the bounds of the display that fullscreen covers. A game can save that
-snapshot, except in a fullscreen that the system started, where it can hold the display's size as the windowed size.
-`WindowWidth`, `WindowHeight`, `WindowX` and `WindowY` still report the window. `CurrentDisplay` also gives the
-window's own value where only the return can tell, such as the position of a maximized window that was asked for a new
-size. Exclusive fullscreen takes the closest mode the display offers, which can be larger than the desktop. A size or
-position handed to `ApplyDisplay` as `CurrentDisplay` gave it is not a new request during the wait, so changing one
-setting keeps the remembered windowed size.
+A window that comes back maximized is restored first, and takes the request once SDL no longer reports it as maximized.
+An X11 window manager can report that only after the host has sent the request to a window that looked normal, and it
+drops the request then. So the host restores a window that is reported as maximized within a quarter of a second, and
+sends the request once more. A window the player maximizes in that time is restored once as well. While the window
+manager leaves the window maximized, the request waits until somebody asks for something else. Then both go to the window
+at once, and a refusal is thrown only for what was asked for last. The windowed size and position go with the windowed
+mode, so when that waits or is asked for, their refusal counts as the mode's. Exclusive fullscreen needs no restore, so
+it never waits for one.
+
+While a request waits, `WindowMode` and `CurrentDisplay` report what the window will have, so a game can save that
+snapshot. `WindowWidth`, `WindowHeight`, `WindowX` and `WindowY` still report the window. Exclusive fullscreen takes
+the closest mode the display offers, which can be larger than the desktop. A size or position handed to `ApplyDisplay`
+as `CurrentDisplay` gave it is not a new request, so changing one setting keeps what waits.
 
 SDL synchronizes visible fullscreen requests and settles a hidden request in `Show()`. When the compositor
 or window manager stops responding, the engine waits as SDL does. If SDL declines entry, the previous
@@ -706,7 +720,7 @@ fullscreen change belongs to the OS, so a green-button entry stays `ExclusiveFul
 synchronization drops a request once it times out and never confirms, so on X11 the first
 window-manager change in a cancelled request's direction is reverted once.
 Geometry restoration checks the fullscreen flag after each border, size or position operation because
-SDL can deliver a fullscreen event inside any of them. An interrupted restore keeps each unapplied axis
+SDL can deliver a fullscreen event inside any of them. An interrupted restore keeps the size and position
 for the next windowed interval. A host callback that tries to dispose a window during a native platform
 call receives `WindowPlatformFailureReason.OperationInProgress` and can retry after the call returns. While minimized
 or at zero drawable extent, the loop services events and update callbacks but does not resize, render or present.

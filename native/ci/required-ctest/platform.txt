@@ -10,6 +10,7 @@ platform.WindowAbiOverflowResynchronizes
 platform.WindowAbiControllerReconnect
 platform.WindowAbiClipboardCapacity
 platform.WindowAbiClipboardReadFailure
+platform.WindowAbiMaximizedFlag
 platform.FullscreenSettlementEvidence
 platform.VideoDriverOrder
 platform.WindowAbiLeaseRefusesDestroy

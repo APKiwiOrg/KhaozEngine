@@ -398,6 +398,7 @@ public sealed partial class AppWindowDisposalTests
         window.MoveTo(31, 47);
         window.WindowMode = previous;
         var original = window.CurrentDisplay;
+        var covering = (window.WindowX, window.WindowY, window.WindowWidth, window.WindowHeight);
         uint id = Window("fullscreen replay");
         int step = 0;
         window.Run(_ =>
@@ -419,7 +420,9 @@ public sealed partial class AppWindowDisposalTests
                     Assert.Equal(WindowMode.ExclusiveFullscreen, window.CurrentDisplay.WindowMode);
                     if (!resizeBeforeEntry && overrideSize) window.Resize(103, 79);
                     if (!resizeBeforeEntry && overridePosition) window.MoveTo(43, 59);
-                    Assert.Equal((original.Width, original.Height), (window.WindowWidth, window.WindowHeight));
+                    if (previous == WindowMode.Windowed)
+                        Assert.Equal((original.Width, original.Height), (window.WindowWidth, window.WindowHeight));
+                    else AssertBounds(covering, window);
                     Fullscreen(id, false);
                     if (overridePosition != overrideSize)
                         RestoreCompositorBounds(id, 57, 73, 117, 83);
@@ -429,9 +432,8 @@ public sealed partial class AppWindowDisposalTests
                     var restored = window.CurrentDisplay;
                     var windowedBounds = (overridePosition ? 43 : 57, overridePosition ? 59 : 73,
                         overrideSize ? 103 : 117, overrideSize ? 79 : 83);
-                    Assert.Equal(previous == WindowMode.Windowed ? windowedBounds
-                        : (original.X, original.Y, original.Width, original.Height),
-                        (restored.X, restored.Y, restored.Width, restored.Height));
+                    Assert.Equal(windowedBounds, (restored.X, restored.Y, restored.Width, restored.Height));
+                    if (previous != WindowMode.Windowed) AssertBounds(covering, window);
                     window.WindowMode = WindowMode.Windowed;
                     Assert.Equal(windowedBounds, (window.WindowX, window.WindowY, window.WindowWidth, window.WindowHeight));
                     window.Close();

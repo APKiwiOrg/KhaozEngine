@@ -368,6 +368,31 @@ TEST_CASE("WindowAbiLifecycle") {
     CHECK(SDL_WasInit(0) == 0);
 }
 
+TEST_CASE("WindowAbiMaximizedFlag") {
+    select_driver();
+    Window window;
+    window.create("maximized");
+    SDL_Window* native = SDL_GetWindowFromID(window.route("maximized"));
+    const auto shows = [&](uint32_t flag) {
+        khaoz_platform_metrics metrics{};
+        khaoz_platform_result result{};
+        REQUIRE(khaoz_platform_window_metrics(window.handle, &metrics, &result) == KHAOZ_OK);
+        return (metrics.flags & flag) != 0;
+    };
+    CHECK_FALSE(shows(KHAOZ_PLATFORM_WINDOW_MAXIMIZED));
+
+    REQUIRE(SDL_SendWindowEvent(native, SDL_EVENT_WINDOW_MAXIMIZED, 0, 0));
+    CHECK(shows(KHAOZ_PLATFORM_WINDOW_MAXIMIZED));
+    CHECK_FALSE(shows(KHAOZ_PLATFORM_WINDOW_MINIMIZED));
+    REQUIRE(SDL_SendWindowEvent(native, SDL_EVENT_WINDOW_MINIMIZED, 0, 0));
+    CHECK_FALSE(shows(KHAOZ_PLATFORM_WINDOW_MAXIMIZED));
+    CHECK(shows(KHAOZ_PLATFORM_WINDOW_MINIMIZED));
+
+    REQUIRE(SDL_SendWindowEvent(native, SDL_EVENT_WINDOW_MAXIMIZED, 0, 0));
+    REQUIRE(SDL_SendWindowEvent(native, SDL_EVENT_WINDOW_RESTORED, 0, 0));
+    CHECK_FALSE(shows(KHAOZ_PLATFORM_WINDOW_MAXIMIZED));
+}
+
 TEST_CASE("WindowAbiOrderedRetainedBatch") {
     select_driver();
     Window first;

@@ -115,11 +115,28 @@ internal static class PlatformReplayProcess
             default:
                 if (scenario.StartsWith("state-", StringComparison.Ordinal)) AppWindowDisposalTests.ReplayStateRequest(scenario);
                 else if (scenario.StartsWith("place-", StringComparison.Ordinal)) AppWindowDisposalTests.ReplayPlacement(scenario);
+                else if (scenario.StartsWith("bounds-", StringComparison.Ordinal)) AppWindowDisposalTests.ReplayWindowedBounds(scenario);
+                else if (scenario.StartsWith("answer-", StringComparison.Ordinal)) AppWindowDisposalTests.ReplayAnswer(scenario);
                 else throw new ArgumentOutOfRangeException(nameof(scenario));
                 break;
         }
         return 0;
     }
+
+    static long s_now;
+
+    /// <summary>Runs turns of the window's loop. The replay's clock stands still between them.</summary>
+    internal static void Turns(AppWindow window, int count, int milliseconds = 25)
+    {
+        for (int turn = 0; turn < count; turn++)
+        {
+            s_now += milliseconds;
+            window.ServiceWindow();
+        }
+    }
+
+    /// <summary>Runs the turns in which a window system has time to answer a request and the one that repeats it.</summary>
+    internal static void Settle(AppWindow window) => Turns(window, 21);
 
     internal static AppWindow CreateWindow(string title, FakeGpuDevice? gpu = null, GpuWindowKind kind = default,
         int width = 64, int height = 48, (float Fraction, float MaxScale)? fit = null)
@@ -130,7 +147,7 @@ internal static class PlatformReplayProcess
             var device = gpu ?? new FakeGpuDevice();
             return new GpuDeviceContext(device, null, null,
                 new GpuBackendSelection(device.Backend, GpuBackendSource.OsProbe, null), ownsDevice: true);
-        }, kind, width, height, fit);
+        }, kind, width, height, static () => s_now, fit);
         window.RendererInitializesSwapchain = true;
         window.BackgroundThrottle = BackgroundThrottlePolicy.Disabled;
         return window;
@@ -168,6 +185,13 @@ internal static class PlatformReplayProcess
     internal static void Maximize(uint window) => Assert.Equal(1, SetMaximized(window));
     internal static void FollowWindowManager(WindowManagerReply reply) => Assert.Equal(1, SetupWindowManager(reply));
     internal static void AnswerRequests(uint window) => Assert.Equal(1, AnswerWindowRequests(window));
+    internal static void AnswerInTurns(bool takesSize = true, bool tellsFrame = true)
+    {
+        SetupFrame(tellsFrame ? 1 : 0);
+        SetupTurns(takesSize ? 1 : 0);
+    }
+
+    internal static bool AnswerNext(uint window) => AnswerNextRequest(window) != 0;
     internal static void Lease(nint window, bool held) => Assert.Equal(1, SetLease(window, held ? 1 : 0));
     internal static void DeferFullscreenEntry(bool accepted) => Assert.Equal(1, SetDeferredFullscreenEntry(accepted ? FullscreenReply.Accept : FullscreenReply.Decline));
     internal static void RestoreCompositorBounds(uint window, int x, int y, int width, int height) =>
@@ -308,14 +332,32 @@ internal static class PlatformReplayProcess
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_report_exit_first", CallingConvention = CallingConvention.Cdecl)]
     internal static extern void ReportExitFirst();
 
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_put_back_at_once", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void PutBackAtOnce();
+
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_enter_system_fullscreen", CallingConvention = CallingConvention.Cdecl)]
     internal static extern void EnterSystemFullscreen(uint window);
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_leave_system_fullscreen", CallingConvention = CallingConvention.Cdecl)]
     internal static extern void LeaveSystemFullscreen(uint window);
 
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_answer_in_turns", CallingConvention = CallingConvention.Cdecl)]
+    static extern void SetupTurns(int takesSize);
+
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_tells_frame", CallingConvention = CallingConvention.Cdecl)]
+    static extern void SetupFrame(int tells);
+
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_cut_height", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void CutHeight(int height);
+
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_answer_next", CallingConvention = CallingConvention.Cdecl)]
+    static extern int AnswerNextRequest(uint window);
+
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_hold_bounds", CallingConvention = CallingConvention.Cdecl)]
     internal static extern void HoldBounds(uint window);
+
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_hold_maximized", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void HoldMaximized(uint window);
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_fullscreen", CallingConvention = CallingConvention.Cdecl)]
     static extern int SetFullscreen(uint window, int fullscreen);

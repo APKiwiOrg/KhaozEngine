@@ -78,6 +78,7 @@ add_library(khaoz_render_objects OBJECT
     rigid_packer.cpp
     rigid_resources.cpp
     skin_deform.cpp
+    skin_motion_upload.cpp
     skin_pass.cpp
     skinned_assets.cpp
     skinned_geometry_pass.cpp

@@ -102,6 +102,7 @@ inline constexpr std::initializer_list<recorded_diagnostic_reader> recorded_diag
     read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_WATER_COLUMN>,
     read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_CASCADE_SKIN_SLOTS>,
     read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_POINT_SKIN_SLOTS>,
+    read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_PREVIOUS_SKIN_PALETTES>,
     {KHAOZ_RENDER_DIAGNOSTIC_SCENE_RASTER_SAMPLES,
      [](const recorded_frame_diagnostics& diagnostics) noexcept {
          return std::span<const std::byte>{std::as_bytes(std::span{&diagnostics.scene_raster_samples, 1})};

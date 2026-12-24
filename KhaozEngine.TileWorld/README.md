@@ -98,6 +98,40 @@ and serial pairs then only assign prepared values. The reader then checks curren
 Existing borrows keep their snapshots through replacement and the end of the mirror. Disposing
 any copy of a borrow ends that acquisition once. Other borrows remain valid.
 
+### Renderer lease
+
+A native renderer needs a complete world that stays valid while its workers read it.
+`TileNativeMirror.TryAcquireRendererLease` leases it one, as a `TileRendererLease`. Both types are internal. They are
+there for the tile world view of `KhaozEngine.TileWorld.Render3D`. Only tests take a lease so far, and no game sees one.
+
+A lease always covers the whole world, with the catalog that the caller names. A partial copy that a comparison left
+behind is published again in full. The lease holds its own share of that copy. Its token, lineage, generation and catalog
+binding are those of exactly this version. A changed catalog gets a new binding, and the version that holds it refuses
+the old one.
+
+- Acquiring runs on the document's thread, like every use of the mirror. The lease itself may go to any thread.
+- A lease stays valid through edits, later publications and the end of the mirror. Only its `Dispose` ends it, on any
+  thread, and a second one does nothing. After that `Token` throws `ObjectDisposedException`.
+- `Token` is a plain number and holds nothing. Keep the lease until the native call that takes the version has returned,
+  and end it on no other thread before that. All holders of a version share one native token, and the mirror holds the
+  newest version. So a kept number can still work after the lease has ended, and it fails once the last holder lets go,
+  for example at the next lease after an edit. Do not rely on either.
+- The call returns false only for a world that cannot be copied, with the `TileLiveIssue`: a null plane, an invalid
+  resident or an invalid catalog entry. A lease from before stays valid. A disposed mirror throws
+  `ObjectDisposedException`, and a failed native call throws what a comparison read throws.
+
+Holding a lease that is still the newest version costs no extra copy of the world. The mirror keeps that version anyway,
+and every read and lease of the unchanged document with the same catalog object shares it. An equal catalog in another
+object publishes a new version. Two versions share each block that did not change. So an older lease keeps in memory what
+has changed since: the whole body of each region that was edited, unloaded or removed, the catalog and the world
+settings if they changed, and its own list of blocks. A comparison that publishes a partial copy in between replaces the
+bodies that it covers, edited or not, and the older lease then keeps those too.
+
+Acquire once for each batch of dirty regions and hold the lease until the next region is marked dirty, never once per
+frame. Each acquisition compares the whole document with the last copy, and after a change it copies the whole document
+again. The native side takes a share of its own before the lease ends, as
+[its rule for leases](../native/README.md#taking-a-lease-into-native-code) says.
+
 ### Compared products
 
 The [tiles ABI](../native/README.md#world-data-domain) also computes what this package derives from a document or a collision

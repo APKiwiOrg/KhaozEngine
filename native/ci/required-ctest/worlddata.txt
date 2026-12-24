@@ -33,6 +33,7 @@ worlddata.TilesChannels
 worlddata.TilesCache
 worlddata.TilesAllocations
 worlddata.TilesFlights
+worlddata.TilesRead
 worlddata.TilesLattice
 worlddata.TilesLowest
 worlddata.TilesBoxes

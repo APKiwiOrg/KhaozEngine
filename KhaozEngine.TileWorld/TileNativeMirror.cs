@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using KhaozEngine.Native.Interop;
 
 namespace KhaozEngine.TileWorld;
@@ -16,17 +17,33 @@ internal sealed class TileNativeMirror(TileWorldDocument document) : IDisposable
     {
         if (!scope.IsValid) throw new ArgumentException("Inconsistent tile read scope.", nameof(scope));
         var mirror = doc.NativeMirror ?? throw new InvalidOperationException("Nothing owns a native copy of this document.");
-        var bridge = mirror._bridge;
-        while (bridge?.Published is { } candidate && candidate.Matches(doc, catalogs, scope))
+        return mirror.Borrow(catalogs, scope);
+    }
+
+    /// <summary>Leases the whole world with this catalog, on the document's thread. False, with the reason, only when the live world cannot be copied.</summary>
+    internal bool TryAcquireRendererLease(TileWorldCatalogs catalogs, [NotNullWhen(true)] out TileRendererLease? lease,
+        out TileLiveIssue issue)
+    {
+        ArgumentNullException.ThrowIfNull(catalogs);
+        var read = Borrow(catalogs, TileReadScope.Full);
+        issue = read.Reason;
+        lease = issue == TileLiveIssue.None ? read.MoveToRenderer() : null;
+        return lease is not null;
+    }
+
+    private TileNativeRead Borrow(TileWorldCatalogs? catalogs, scoped in TileReadScope scope)
+    {
+        var bridge = _bridge;
+        while (bridge?.Published is { } candidate && candidate.Matches(document, catalogs, scope))
         {
-            mirror.Gates.BeforeBorrow();
+            Gates.BeforeBorrow();
             bool retained = candidate.TryBorrow(scope, out var read);
             // Another borrow can keep a retired SafeHandle open across the swap.
             if (candidate == bridge.Published)
                 return retained ? read : throw new ObjectDisposedException(nameof(TilePublication));
             read.Dispose();
         }
-        return mirror.Refresh(catalogs, scope);
+        return Refresh(catalogs, scope);
     }
 
     private TileNativeRead Refresh(TileWorldCatalogs? catalogs, scoped in TileReadScope scope)

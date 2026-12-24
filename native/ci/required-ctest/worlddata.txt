@@ -30,6 +30,7 @@ worlddata.TilesCoordinates
 worlddata.TilesProductRead
 worlddata.TilesFacts
 worlddata.TilesChannels
+worlddata.TilesCache
 worlddata.TilesAllocations
 worlddata.TilesLattice
 worlddata.TilesLowest

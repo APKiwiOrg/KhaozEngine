@@ -2,6 +2,7 @@
 
 #include "common/fp_scope.hpp"
 #include "khaoz/worlddata/tiles_read.hpp"
+#include "tiles_product_reads.hpp"
 #include "worlddata/tiles/archetypes_channel.hpp"
 #include "worlddata/tiles/ground_channel.hpp"
 #include "worlddata/tiles/height_channel.hpp"
@@ -32,11 +33,6 @@ namespace khaoz::test::channels {
 
 namespace tiles = khaoz::worlddata::tiles;
 
-inline constexpr std::array<std::uint32_t, 8> region_channels{
-    tiles::tile_channel::Height,  tiles::tile_channel::Ground,    tiles::tile_channel::Walk,
-    tiles::tile_channel::Reach,   tiles::tile_channel::Water,     tiles::tile_channel::Materials,
-    tiles::tile_channel::Objects, tiles::tile_channel::Archetypes};
-inline constexpr std::uint32_t every_channel = 255;
 /// Not a mask bit. The world description has no region, so it goes under region (0, 0) and plane zero.
 inline constexpr std::uint32_t description = 256;
 
@@ -92,12 +88,9 @@ inline void add_sample(row_digest& rows, const tiles::corner_sample& sample) {
              sample.source_plane, sample.source_cm, sample.authored);
 }
 
-inline void height_rows(row_digest& rows, const row_source& from, const channel_at& at) {
-    tiles::product_outcome outcome;
-    const auto channel = tiles::build_height_channel(from.scope, from.view, 0, at.region, at.plane, outcome);
-    REQUIRE_FALSE(outcome.failed());
-    add_origin(rows, channel->origin);
-    for (const auto& corner : channel->corners) {
+inline void add_rows(row_digest& rows, const tiles::height_channel& channel) {
+    add_origin(rows, channel.origin);
+    for (const auto& corner : channel.corners) {
         add_sample(rows, corner.legacy);
         add_sample(rows, corner.strict);
         rows.add(corner.availability, corner.inspected_count, corner.blocking_owner.rx, corner.blocking_owner.rz);
@@ -106,35 +99,28 @@ inline void height_rows(row_digest& rows, const row_source& from, const channel_
     }
 }
 
-inline void ground_rows(row_digest& rows, const row_source& from, const channel_at& at) {
-    tiles::product_outcome outcome;
-    const auto channel = tiles::build_ground_channel(from.scope, from.view, 0, at.region, at.plane, outcome);
-    REQUIRE_FALSE(outcome.failed());
-    add_origin(rows, channel->origin);
-    for (const auto& cell : channel->cells)
+inline void add_rows(row_digest& rows, const tiles::ground_channel& channel) {
+    add_origin(rows, channel.origin);
+    for (const auto& cell : channel.cells)
         rows.add(cell.underlay, cell.overlay, cell.settings, cell.authored_shape, cell.raw_rotation, cell.effective_cut,
                  cell.split_sw_ne, cell.drawable, cell.triangle_offset, cell.triangle_count);
-    for (const auto& triangle : channel->triangles) {
+    for (const auto& triangle : channel.triangles) {
         rows.add(triangle.overlay, triangle.source.x, triangle.source.z, triangle.source.plane, triangle.ordinal);
         for (const auto& vertex : {triangle.a, triangle.b, triangle.c})
             rows.add(vertex.label, vertex.local_metres.x, vertex.local_metres.y, vertex.local_metres.z);
     }
 }
 
-inline void water_rows(row_digest& rows, const row_source& from, const channel_at& at) {
-    tiles::product_outcome outcome;
-    const auto channel = tiles::build_water_channel(from.scope, from.view, 0, at.region, at.plane, outcome);
-    REQUIRE_FALSE(outcome.failed());
-    add_origin(rows, channel->origin);
-    for (const auto& body : channel->bodies)
+inline void add_rows(row_digest& rows, const tiles::water_channel& channel) {
+    add_origin(rows, channel.origin);
+    for (const auto& body : channel.bodies)
         rows.add(body.surface_y_metres, body.rectangle_offset, body.rectangle_count);
-    for (const auto& cover : channel->rectangles)
+    for (const auto& cover : channel.rectangles)
         rows.add(cover.x, cover.z, cover.width, cover.height);
 }
 
-inline void material_rows(row_digest& rows, const row_source& from) {
-    const auto channel = tiles::build_materials_channel(from.view, 0);
-    for (const auto& row : channel->materials) {
+inline void add_rows(row_digest& rows, const tiles::materials_channel& channel) {
+    for (const auto& row : channel.materials) {
         rows.add(row.key, row.id, row.kind, row.is_file, row.has_feather, row.tiling, row.has_steep,
                  row.steep_material_key);
         for (const auto& text : {row.name, row.color, row.texture, row.normal_texture, row.roughness_texture,
@@ -144,7 +130,7 @@ inline void material_rows(row_digest& rows, const row_source& from) {
                                    row.feather_breakup, row.steep_from_degrees, row.steep_to_degrees})
             rows.add(scalar.value, scalar.present);
     }
-    for (const auto byte : channel->text_utf16le)
+    for (const auto byte : channel.text_utf16le)
         rows.add(byte);
 }
 
@@ -155,51 +141,44 @@ inline tiles::walk_product walk_of(const row_source& from, tiles::region_coord r
     return product;
 }
 
-inline void walk_rows(row_digest& rows, const row_source& from, const channel_at& at) {
-    tiles::product_outcome outcome;
-    const auto channel = tiles::build_walk_channel(from.scope, from.view, 0, at.region, at.plane, outcome);
-    REQUIRE_FALSE(outcome.failed());
-    add_origin(rows, channel->origin);
-    for (const auto& row : channel->surfaces)
+inline void add_rows(row_digest& rows, const tiles::walk_channel& channel) {
+    add_origin(rows, channel.origin);
+    for (const auto& row : channel.surfaces)
         rows.add(row.source.object_slot, row.source.surface_slot, row.object_id, row.archetype_key.offset_bytes,
                  row.archetype_key.length_bytes, row.anchor_tile.x, row.anchor_tile.z, row.rotated_size_x,
                  row.rotated_size_z, row.mesh_min_x, row.mesh_max_x, row.mesh_min_z, row.mesh_max_z, row.anchor_local_x,
                  row.anchor_local_z, row.legacy_world_x, row.legacy_world_z, row.anchor_y, row.local_height, row.top_y,
                  row.cos_yaw, row.sin_yaw, row.roof, row.valid);
-    for (const auto byte : channel->text_utf16le)
+    for (const auto byte : channel.text_utf16le)
         rows.add(byte);
 }
 
-inline void object_rows(row_digest& rows, const row_source& from, const channel_at& at) {
-    tiles::product_outcome outcome;
-    const auto channel = tiles::build_objects_channel(from.scope, from.view, 0, at.region, at.plane, outcome);
-    REQUIRE_FALSE(outcome.failed());
-    add_origin(rows, channel->origin);
-    for (const auto& row : channel->objects) {
+inline void add_rows(row_digest& rows, const tiles::objects_channel& channel) {
+    add_origin(rows, channel.origin);
+    for (const auto& row : channel.objects) {
         const auto& placed = row.placement;
         rows.add(row.object_slot, row.object_id, row.archetype_key.offset_bytes, row.archetype_key.length_bytes,
                  row.archetype_key.present, row.anchor_tile.x, row.anchor_tile.z, row.raw_rotation, placed.resolved,
                  placed.roof, placed.rotated_size_x, placed.rotated_size_z, placed.anchor_local_x,
                  placed.anchor_local_z, placed.anchor_y, placed.yaw_radians);
     }
-    for (const auto byte : channel->text_utf16le)
+    for (const auto byte : channel.text_utf16le)
         rows.add(byte);
 }
 
-inline void archetype_rows(row_digest& rows, const row_source& from) {
-    const auto channel = tiles::build_archetypes_channel(from.view, 0);
+inline void add_rows(row_digest& rows, const tiles::archetypes_channel& channel) {
     const auto add_range = [&](const tiles::text_range& text) {
         rows.add(text.offset_bytes, text.length_bytes, text.present);
     };
-    for (const auto& row : channel->archetypes) {
+    for (const auto& row : channel.archetypes) {
         for (const auto& text : {row.key, row.mesh, row.lod_mesh, row.source_name})
             add_range(text);
         rows.add(row.is_file, row.roof, row.size_x, row.size_z, row.yaw_offset_degrees, row.collision, row.tag_offset,
                  row.tag_count);
     }
-    for (const auto& tag : channel->tags)
+    for (const auto& tag : channel.tags)
         add_range(tag);
-    for (const auto byte : channel->text_utf16le)
+    for (const auto byte : channel.text_utf16le)
         rows.add(byte);
 }
 
@@ -236,57 +215,60 @@ inline std::vector<tiles::surface_source> decks_over(const row_source& from, con
     return found;
 }
 
-inline void reach_rows(row_digest& rows, const row_source& from, const channel_at& at) {
-    tiles::product_outcome outcome;
-    const auto channel = tiles::build_reach_channel(from.scope, from.view, 0, at.region, at.plane, outcome);
-    REQUIRE_FALSE(outcome.failed());
-    CHECK(std::ranges::equal(channel->sources, decks_over(from, at)));
-    for (const auto& source : channel->sources)
+inline void add_rows(row_digest& rows, const tiles::reach_channel& channel) {
+    for (const auto& source : channel.sources)
         rows.add(source.region.rx, source.region.rz, source.plane, source.object_slot, source.surface_slot);
 }
 
-inline void description_rows(row_digest& rows, const row_source& from) {
-    const auto described = tiles::build_world_description(from.view, 0);
-    rows.add(described->plane_count, described->metres_per_tile, described->resident.size());
-    for (const auto& regions : {described->resident, described->known_unloaded})
+inline void add_rows(row_digest& rows, const tiles::world_description& described) {
+    rows.add(described.plane_count, described.metres_per_tile, described.resident.size());
+    for (const auto& regions : {described.resident, described.known_unloaded})
         for (const auto region : regions)
             rows.add(region.rx, region.rz);
 }
 
-[[nodiscard]] inline std::uint64_t rows_of(const row_source& from, const channel_at& at) {
+/// The rows of a finished channel or description, without its generation.
+template <class Product> [[nodiscard]] std::uint64_t digest_of(const Product& product) {
     row_digest rows;
+    add_rows(rows, product);
+    return rows.value();
+}
+
+/// The channel that a builder makes of one region. The read of it has to succeed.
+template <class Build> auto built_channel(const row_source& from, const channel_at& at, Build build) {
+    tiles::product_outcome outcome;
+    auto channel = build(from.scope, from.view, 0, at.region, at.plane, outcome);
+    REQUIRE_FALSE(outcome.failed());
+    return channel;
+}
+
+[[nodiscard]] inline std::uint64_t rows_of(const row_source& from, const channel_at& at) {
     switch (at.channel) {
     case tiles::tile_channel::Height:
-        height_rows(rows, from, at);
-        break;
+        return digest_of(*built_channel(from, at, tiles::build_height_channel));
     case tiles::tile_channel::Ground:
-        ground_rows(rows, from, at);
-        break;
+        return digest_of(*built_channel(from, at, tiles::build_ground_channel));
     case tiles::tile_channel::Walk:
-        walk_rows(rows, from, at);
-        break;
-    case tiles::tile_channel::Reach:
-        reach_rows(rows, from, at);
-        break;
+        return digest_of(*built_channel(from, at, tiles::build_walk_channel));
+    case tiles::tile_channel::Reach: {
+        const auto channel = built_channel(from, at, tiles::build_reach_channel);
+        CHECK(std::ranges::equal(channel->sources, decks_over(from, at)));
+        return digest_of(*channel);
+    }
     case tiles::tile_channel::Water:
-        water_rows(rows, from, at);
-        break;
+        return digest_of(*built_channel(from, at, tiles::build_water_channel));
     case tiles::tile_channel::Materials:
-        material_rows(rows, from);
-        break;
+        return digest_of(*tiles::build_materials_channel(from.view, 0));
     case tiles::tile_channel::Objects:
-        object_rows(rows, from, at);
-        break;
+        return digest_of(*built_channel(from, at, tiles::build_objects_channel));
     case tiles::tile_channel::Archetypes:
-        archetype_rows(rows, from);
-        break;
+        return digest_of(*tiles::build_archetypes_channel(from.view, 0));
     case description:
-        description_rows(rows, from);
-        break;
+        return digest_of(*tiles::build_world_description(from.view, 0));
     default:
         FAIL("No such channel");
+        return 0;
     }
-    return rows.value();
 }
 
 } // namespace khaoz::test::channels

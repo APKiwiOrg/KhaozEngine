@@ -3,9 +3,9 @@
 Windowing and input foundation for KhaozEngine.
 
 - `AppWindow` - owns the desktop window, the GPU device + swapchain (via `KhaozEngine.Gpu`), and the
-  frame loop. The window is an SDL3 window on win-x64, linux-x64, linux-arm64 and osx-arm64, and a GLFW window
-  through Silk.NET elsewhere. The [native desktop provider](#native-desktop-provider) section says what SDL needs
-  and [what differs](#differences-between-the-window-hosts). By default `Run(onFrame)` clears and presents around
+  frame loop. The window is an SDL3 window on win-x64, linux-x64, linux-arm64 and osx-arm64. The
+  [native desktop provider](#native-desktop-provider) section says what SDL needs, how to get a GLFW window through
+  Silk.NET and [what differs](#differences-between-the-window-hosts). By default `Run(onFrame)` clears and presents around
   your callback. Each `Frame` gives `Dt`, an engine-native
   `InputState`, framebuffer size, and the GPU command list to draw into. `AppWindow.Scaled(...)` fits a
   design-sized window to the display.
@@ -651,8 +651,9 @@ A desktop without such a service refuses, and the window works as before.
 centre of the usable bounds of the primary display. The top of its client area stays at least 40 points below the top of
 those bounds, so a window nearly as high as they are moves down and keeps its title bar in reach. The 40 points are a
 fixed reserve, because the real height of the title bar is not known before the window is shown. A window too large for
-the bounds keeps its left edge and its title bar inside them and goes past the right and the bottom. The place counts as
-nobody's request, so a window the player has moved since returns from fullscreen to where the player put it.
+the bounds keeps its left edge and its title bar inside them and goes past the right and the bottom. The place holds
+only until the window system has answered, so a window the player has moved since returns from fullscreen to where the
+player put it.
 `InitialMonitor` and `KE_WINDOW_MONITOR` place the window by the same rule on their display, and `MoveToMonitor` centres
 it on the whole display. A standalone `PrimaryScreenSize()` query returns `(0, 0)` until the owner thread has a live
 window.

@@ -248,8 +248,9 @@ native-lib CVE is patched by re-publishing, not by waiting on an engine package 
 
 When repinning to a release with the shared native runtime, put the matching `KhaozEngine.Native` nupkg in
 the game's vendored feed alongside the engine packages that depend on it. The nupkg carries all four RID
-payloads (`osx-arm64`, `win-x64`, `linux-x64`, `linux-arm64`). Without it neither a
-[window](#window-host) nor a graphics device opens, and `KE_WINDOW_PROVIDER=silk` does not change that. See the
+payloads (`osx-arm64`, `win-x64`, `linux-x64`, `linux-arm64`). Without it neither the
+[stock window](#window-host) nor the default graphics device opens, and `KE_WINDOW_PROVIDER=silk` alone does not change
+that. See the
 [managed image codec rollback](../KhaozEngine.Render2D/README.md#visual-image-decoding),
 [OpenAL rollback](../KhaozEngine.Audio/README.md#native-desktop-provider) and
 [Showcase source staging](../KhaozEngine.Showcase/README.md).

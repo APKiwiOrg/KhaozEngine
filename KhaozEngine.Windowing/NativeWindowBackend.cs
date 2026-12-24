@@ -12,5 +12,7 @@ internal static class NativeWindowBackend
             NativeProbeStatus.AbiMismatch => NativeWindowBackendStatus.AbiMismatch,
             _ => NativeWindowBackendStatus.LoadFailed,
         }, error.RuntimeIdentifier, error.ExpectedAbi, error.ActualAbi),
-            $"{error.Message} The window needs khaoz_native from the same engine version.", error);
+            $"{error.Message} {(error.Reason == NativeProbeStatus.UnsupportedRid
+                ? "No khaoz_native ships for this platform."
+                : "The window needs khaoz_native from the same engine version.")}", error);
 }

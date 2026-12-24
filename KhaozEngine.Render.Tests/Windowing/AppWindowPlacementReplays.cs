@@ -373,6 +373,13 @@ public sealed partial class AppWindowDisposalTests
         }
         using (var wayland = CreateWindow("wayland", kind: GpuWindowKind.Wayland, width: 400, height: 300, fit: fit))
             AssertBounds(placedBySdl with { Width = 640, Height = 480 }, wayland);
+        // GameApp asks for its mode before the first turn, while X11 still has time to answer the opening place.
+        using (var x11 = CreateWindow("x11", kind: GpuWindowKind.X11, width: 400, height: 300, fit: fit))
+        {
+            AssertBounds(centred, x11);
+            x11.Show();
+            ReturnsThroughBorderless(x11, centred);
+        }
 
         using var window = CreateWindow("scaled", width: 400, height: 300, fit: fit);
         AssertBounds(centred, window);

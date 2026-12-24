@@ -78,7 +78,8 @@ public sealed partial class AppWindow
         if (NativeWindowCanMove)
         {
             var (x, y) = OpeningPlace(display, _bounds.Size);
-            TryNative(() => SetNativeWindowPosition(x, y));
+            _bounds.Ask(null, new(x, y));
+            TryNative(SendNativeBounds);
         }
         RefreshNativeFullscreen();
     }

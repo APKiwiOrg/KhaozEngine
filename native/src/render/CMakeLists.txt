@@ -53,6 +53,8 @@ add_library(khaoz_render_objects OBJECT
     water_fields.cpp
     water_images.cpp
     water_pass.cpp
+    water_volume_bounds.cpp
+    water_volume_clusters.cpp
     point_caster_index.cpp
     point_cluster_grid.cpp
     point_cluster_ranges.cpp
@@ -95,7 +97,7 @@ endif()
 set_source_files_properties(temporal_state.cpp temporal_resolve_images.cpp ambient_occlusion_images.cpp frame_packers.cpp ground_decal_images.cpp water_images.cpp water_clipmap.cpp screen_effect_images.cpp rigid_packer.cpp environment_images.cpp directional_cascade_images.cpp directional_cascade_math.cpp
     directional_shadow_casters.cpp point_cluster_grid.cpp point_cluster_ranges.cpp point_light_clusters.cpp
     point_light_images.cpp point_caster_index.cpp point_shadow_geometry.cpp point_shadow_casters.cpp point_shadow_pass.cpp
-    skin_deform.cpp skinned_packer.cpp cascade_skins.cpp lighting_clusters.cpp
+    skin_deform.cpp skinned_packer.cpp cascade_skins.cpp lighting_clusters.cpp water_volume_bounds.cpp
     PROPERTIES COMPILE_OPTIONS "${render_packer_fp}")
 set_target_properties(khaoz_render_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(khaoz_render_objects PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
@@ -149,7 +151,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(render.Cpu.SkinDeform 2 --test-suite=RenderSkinDeform)
     khaoz_add_doctest(render.Cpu.GroundDecals 3 --test-suite=RenderGroundDecals)
     khaoz_add_doctest(render.Cpu.AmbientOcclusion 4 --test-suite=RenderAmbientOcclusion)
-    khaoz_add_doctest(render.Cpu.Water 9 --test-suite=RenderWater)
+    khaoz_add_doctest(render.Cpu.Water 10 --test-suite=RenderWater)
     khaoz_add_doctest(render.Cpu.PointLights 4 --test-suite=RenderPointLights)
     khaoz_add_doctest(render.Cpu.PointShadows 4 --test-suite=RenderPointShadows)
     khaoz_add_doctest(render.Cpu.DirectionalCascades 5 --test-suite=RenderDirectionalCascades)
@@ -174,7 +176,7 @@ if(BUILD_TESTING)
         set_tests_properties(render.Device.Assets render.Device.SkinnedAssets PROPERTIES LABELS gpu-driver)
         khaoz_add_doctest(render.Device.Lifetime 8 ${portable} --test-suite=RenderDevice)
         khaoz_add_doctest(render.Device.FramePacket 19 ${portable} --test-suite=RenderPacket)
-        khaoz_add_doctest(render.Device.FrameStorage 4 ${portable} TARGET khaoz_render_frame_storage_tests
+        khaoz_add_doctest(render.Device.FrameStorage 5 ${portable} TARGET khaoz_render_frame_storage_tests
             --test-suite=RenderFrameStorage)
         khaoz_add_doctest(render.Device.Gfx 9 ${portable} --test-suite=RenderGfx)
         khaoz_add_doctest(render.Device.Programs 7 ${portable} --test-suite=RenderPrograms)

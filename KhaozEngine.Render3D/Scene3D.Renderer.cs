@@ -71,10 +71,10 @@ public sealed partial class Scene3D
 
         var inputs = FramePacketInputs(width, height, CaptureDetailRequest());
         var (settings, features) = CaptureNativeFrameSettings(width, height);
+        var water = CaptureNativeWater(in settings);
         packet.Write(in _currentFrameView, in inputs, _instances.Items, CapturePacketVisibility(), in settings,
             features, CollectionsMarshal.AsSpan(_lineVerts), CollectionsMarshal.AsSpan(_lights),
-            CaptureNativePointClusterView(), CaptureScreenEffects(), CaptureGroundDecals(),
-            CaptureNativeWater(in settings));
+            CaptureNativePointClusterView(water.DimsReceivers), CaptureScreenEffects(), CaptureGroundDecals(), water);
         _packetDrawCount = _instances.Items.Count;
         LastManagedPacketDigest = packet.ComputeDigest();
     }
@@ -141,12 +141,12 @@ public sealed partial class Scene3D
         var inputs = FramePacketInputs(width, height, in detail);
         var (settings, features) = CaptureNativeFrameSettings(width, height);
         var visibility = CapturePacketVisibility();
-        var clusters = CaptureNativePointClusterView();
         var effects = CaptureScreenEffects();
         var decals = CaptureGroundDecals();
         ValidateWaterColumnInputs();
         ValidateNativeWaterOptics();
         var water = CaptureNativeWater(in settings);
+        var clusters = CaptureNativePointClusterView(water.DimsReceivers);
         // Managed pushes the origin onto the camera only while drawing, so a first view hands it back before native claims the frame.
         if (first) saved.ReturnOrigin(this);
         var look = PacketGradeLook;

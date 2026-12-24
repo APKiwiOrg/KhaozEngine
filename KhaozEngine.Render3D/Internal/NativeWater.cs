@@ -13,7 +13,7 @@ namespace KhaozEngine.Render3D.Internal;
 internal readonly ref struct NativeWater(in khaoz_render_water_settings settings,
     ReadOnlySpan<khaoz_render_water_look> looks, ReadOnlySpan<khaoz_render_water_plane> planes,
     ReadOnlySpan<khaoz_render_water_focus_axes> focusAxes, in khaoz_render_water_bathymetry bathymetry,
-    ReadOnlySpan<khaoz_render_water_optics> optics)
+    ReadOnlySpan<khaoz_render_water_optics> optics, bool dimsReceivers)
 {
     internal readonly ref readonly khaoz_render_water_settings Settings = ref settings;
     internal readonly ReadOnlySpan<khaoz_render_water_look> Looks = looks;
@@ -21,6 +21,8 @@ internal readonly ref struct NativeWater(in khaoz_render_water_settings settings
     internal readonly ReadOnlySpan<khaoz_render_water_focus_axes> FocusAxes = focusAxes;
     internal readonly ref readonly khaoz_render_water_bathymetry Bathymetry = ref bathymetry;
     internal readonly ReadOnlySpan<khaoz_render_water_optics> Optics = optics;
+    /// <summary>Whether a queued body dims the key light on lit receivers inside it.</summary>
+    internal readonly bool DimsReceivers = dimsReceivers;
     readonly bool _queued = settings.parts != 0;
 
     internal bool IsEmpty => !_queued;
@@ -38,6 +40,7 @@ internal sealed class NativeWaterCapture
     khaoz_render_water_settings _settings;
     khaoz_render_water_bathymetry _bathymetry;
     uint? _sceneLook;
+    bool _dimsReceivers;
 
     internal NativeWater Capture(ReadOnlySpan<WaterPlane> planes, int boundedCount, in FrameView view, Vector3 eye,
         PixelPostProcessSettings post, in khaoz_render_environment_settings environment)
@@ -48,6 +51,7 @@ internal sealed class NativeWaterCapture
         _optics.Clear();
         _settings = default;
         _bathymetry = default;
+        _dimsReceivers = false;
         if (!planes.IsEmpty || boundedCount > 0)
         {
             _settings = PackSettings(in view, post);
@@ -69,7 +73,7 @@ internal sealed class NativeWaterCapture
             }
         }
         return new(in _settings, CollectionsMarshal.AsSpan(_looks), CollectionsMarshal.AsSpan(_planes),
-            CollectionsMarshal.AsSpan(_focusAxes), in _bathymetry, CollectionsMarshal.AsSpan(_optics));
+            CollectionsMarshal.AsSpan(_focusAxes), in _bathymetry, CollectionsMarshal.AsSpan(_optics), _dimsReceivers);
     }
 
     void Require(khaoz_render_water_parts part) => _settings.parts |= (uint)part;
@@ -103,7 +107,11 @@ internal sealed class NativeWaterCapture
         uint look = LookNumber(in plane, scene, in environment);
         // Managed lights the bed under a column plane through its volume record. An empty body lights nothing.
         if (LightsColumn(_looks[(int)look]) && !(plane.FloorY >= plane.SurfaceY)) Require(KHAOZ_RENDER_WATER_VOLUMES);
-        var row = new khaoz_render_water_plane { look = look, focus_axes = focus, clipmap_levels = levels, optics = optics };
+        var row = new khaoz_render_water_plane
+        {
+            look = look, focus_axes = focus, clipmap_levels = levels, optics = optics,
+            has_floor = plane.FloorY.HasValue ? 1u : 0u, floor_y = plane.FloorY.GetValueOrDefault(),
+        };
         Write(row.center, new Vector3(plane.CenterX, plane.SurfaceY, plane.CenterZ));
         Write(row.half_extents, new Vector2(plane.HalfExtentX, plane.HalfExtentZ));
         _planes.Add(row);
@@ -125,6 +133,7 @@ internal sealed class NativeWaterCapture
         if ((environment.flags & (uint)KHAOZ_RENDER_ENVIRONMENT_ATMOSPHERE) != 0)
             environment.sample.horizon_color[..].CopyTo(row.horizon_color);
         _looks.Add(row);
+        _dimsReceivers |= effective.UnderwaterSunlight || effective.WaterColumnLight;
         return next;
     }
 
@@ -219,6 +228,8 @@ internal sealed class NativeWaterCapture
             surf_trail_width = water.SurfTrailWidth,
             surf_amplitude_collapse = water.SurfAmplitudeCollapse,
             wave_source = (uint)water.WaveSource,
+            underwater_sunlight = water.UnderwaterSunlight ? 1u : 0u,
+            underwater_penumbra_per_metre = water.UnderwaterPenumbraPerMetre,
         };
         Write(row.deep_color, water.DeepColor.ToVector4());
         Write(row.shallow_color, water.ShallowColor.ToVector4());

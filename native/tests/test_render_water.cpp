@@ -2,9 +2,11 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <vector>
 
@@ -152,6 +154,37 @@ TEST_SUITE("RenderWater") {
         packet.header.block_count = 2;
         packet.settings.parts = KHAOZ_RENDER_WATER_BOUNDED;
         CHECK(packet.refused());
+    }
+
+    TEST_CASE("BodiesThatDimReceiversBecomeRecordsInQueueOrder") {
+        water_packet packet;
+        packet.view.render_origin[0] = 100.0F;
+        packet.view.render_origin[1] = 2.0F;
+        std::ranges::copy(std::array{0.5F, 0.25F, 0.125F, 1.0F}, packet.looks[0].absorption);
+        std::ranges::copy(std::array{3.0F, 2.0F, 1.0F, 1.0F}, packet.looks[0].column_extinction);
+        packet.looks[0].underwater_penumbra_per_metre = 0.5F;
+        packet.looks[1].absorption[2] = 0.75F;
+        for (auto& plane : packet.planes) {
+            std::ranges::copy(std::array{104.0F, 6.0F, -8.0F}, plane.center);
+            std::ranges::copy(std::array{2.0F, 1.0F}, plane.half_extents);
+        }
+        packet.planes[0].floor_y = -1.0F;
+        packet.planes[2].has_floor = 1;
+        packet.planes[2].floor_y = 7.0F;
+        const auto records = [&] { return packet.prepare().images.lighting.water; };
+        constexpr float none = std::numeric_limits<float>::lowest();
+
+        auto water = records();
+        REQUIRE(water.size() == 2);
+        // The flag alone gives a body its bottom, and one that stands above its surface still counts.
+        CHECK(water[0] == water_volume_record{2, -9, 6, -7, 4, none, {3, 2, 1}, 0.5F});
+        CHECK(water[1] == water_volume_record{2, -9, 6, -7, 4, 5, {3, 2, 1}, 0.5F});
+
+        packet.looks[0].column_extinction[3] = 0.0F;
+        packet.looks[1].underwater_sunlight = 1;
+        water = records();
+        REQUIRE(water.size() == 1);
+        CHECK(water[0] == water_volume_record{2, -9, 6, -7, 4, none, {0, 0, 0.75F}, 0.0F});
     }
 
     TEST_CASE("TheColumnNoiseMovesOnlyWhileAFrameResolves") {

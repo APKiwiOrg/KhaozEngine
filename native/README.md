@@ -1030,7 +1030,8 @@ to preserve byte identity across math runtimes. An absent inverse or invalid gri
 submitted light list. Point shadow settings (kind 15) carry the enable flag, budgets, layout and
 receiver settings. The per-light request fields stay in kind 12. A request with point shadows enabled
 implies feature 17. Supply the managed 90 degree perspective scale in kind 15 for byte-identical face
-matrices across runtimes.
+matrices across runtimes. A frame whose water dims lit receivers supplies the cluster view too, with or
+without lights.
 
 A frame with skinned draws carries three more blocks. The 160-byte skinned rows (kind 25) hold a skinned
 mesh key, an absolute transform, colors, dissolve values, a motion key, the rigid row's flags and a bone range.
@@ -1325,7 +1326,9 @@ palette travels here because environment settings carry it only for a Sky backgr
 it over any background. Look rows (kind 29) hold one distinct look each, with its overrides applied, and
 the row index is the look number. A look that lights the water column also carries the extinction,
 scattering and albedo derived from its color and clarity, so that fit has one implementation, in
-Render3D. Plane rows (kind 30) keep queue order and absolute centres. Each names its look and, when it
+Render3D. It also says whether its bodies dim the key light on the lit receivers inside them, and how far
+the shadow of a caster widens per metre under water. Plane rows (kind 30) keep queue order, absolute centres
+and the absolute floor of the body. A plane without a floor says so in a flag of its own. Each names its look and, when it
 draws through the focused grid, a row of focus axes (kind 31) with 97 line positions per axis relative
 to the render origin. A plane on the clipmap grid carries its level count instead, and the settings
 carry the cell size, ring size and geomorph band all planes share. A plane with an optics field names a row
@@ -1343,11 +1346,11 @@ whose swell displaces it needs either focus axes or clipmap levels. The FFT ocea
 and bounded surfaces each refuse the frame as Water. A plane that lights the column also dims every lit
 receiver in its body, through a volume record. The producer therefore adds `WATER_VOLUMES` for such a
 plane, which refuses the frame, unless the floor of the body is its surface and the body holds no
-receiver. Packing subtracts the render origin, skips each plane whose box, grown by the reach of its
-swell, lies outside the unjittered frustum, and writes one 1280-byte slot per queued plane, zero for a
-skipped one. A flat plane becomes a quad and a displaced one a 97 by 97 grid or the rings of a clipmap.
-Quads and focused grids take compact slices of their own vertex buffers, while the slot keeps the queue
-index.
+receiver. Packing subtracts the render origin, skips each plane whose box,
+grown by the reach of its swell, lies outside the unjittered frustum, and writes one 1280-byte slot per queued
+plane, zero for a skipped one. A flat plane becomes a quad and a displaced one a 97 by 97 grid or the rings of
+a clipmap. Quads and focused grids take compact slices of their own vertex buffers, while the slot keeps the
+queue index.
 
 Every slot also carries the bathymetry's corner, reciprocal size and texel spacing, with the resolution of the
 live asset. The corner stays absolute, because the shader adds the render origin back before it looks up a depth.

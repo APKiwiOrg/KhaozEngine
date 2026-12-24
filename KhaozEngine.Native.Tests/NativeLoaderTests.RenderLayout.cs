@@ -226,7 +226,9 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_render_water_look.wave_source),
                  nameof(khaoz_render_water_look.column_extinction),
                  nameof(khaoz_render_water_look.column_scattering),
-                 nameof(khaoz_render_water_look.column_albedo)]);
+                 nameof(khaoz_render_water_look.column_albedo),
+                 nameof(khaoz_render_water_look.underwater_sunlight),
+                 nameof(khaoz_render_water_look.underwater_penumbra_per_metre)]);
             CheckNativeLayout<khaoz_render_water_plane>(native, ref member,
                 [nameof(khaoz_render_water_plane.center),
                  nameof(khaoz_render_water_plane.half_extents),
@@ -234,6 +236,8 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_render_water_plane.focus_axes),
                  nameof(khaoz_render_water_plane.clipmap_levels),
                  nameof(khaoz_render_water_plane.optics),
+                 nameof(khaoz_render_water_plane.floor_y),
+                 nameof(khaoz_render_water_plane.has_floor),
                  nameof(khaoz_render_water_plane.reserved)]);
             CheckNativeLayout<khaoz_render_water_focus_axes>(native, ref member,
                 [nameof(khaoz_render_water_focus_axes.x),
@@ -336,6 +340,11 @@ public sealed partial class NativeLoaderTests
             CheckNativeLayout<khaoz_render_water_column>(native, ref member,
                 [nameof(khaoz_render_water_column.planes),
                  nameof(khaoz_render_water_column.path)]);
+            CheckNativeLayout<khaoz_render_water_volumes>(native, ref member,
+                [nameof(khaoz_render_water_volumes.record_count),
+                 nameof(khaoz_render_water_volumes.dropped_record_count),
+                 nameof(khaoz_render_water_volumes.reference_count),
+                 nameof(khaoz_render_water_volumes.overflowed_cluster_count)]);
             CheckNativeLayout<khaoz_render_prepare_results>(native, ref member,
                 [nameof(khaoz_render_prepare_results.packet_digest),
                  nameof(khaoz_render_prepare_results.block_count),

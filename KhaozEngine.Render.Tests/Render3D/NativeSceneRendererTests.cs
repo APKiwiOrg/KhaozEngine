@@ -89,6 +89,7 @@ public sealed partial class NativeSceneRendererTests
         {
             using var device = KhaozEngineVulkan.CreateCandidate().CreateHeadless().Device;
             AssertWarmFrameAllocation(device, gpuSkinning);
+            AssertWarmMotionAllocation(device, gpuSkinning);
         }
     }
 
@@ -99,6 +100,7 @@ public sealed partial class NativeSceneRendererTests
         {
             using var device = new CppMetalProvider().CreateHeadless().Device;
             AssertWarmFrameAllocation(device, gpuSkinning);
+            AssertWarmMotionAllocation(device, gpuSkinning);
         }
     }
 
@@ -208,6 +210,48 @@ public sealed partial class NativeSceneRendererTests
         Assert.Equal(0L, drawBytes);
         Assert.Equal(0L, prepareBytes);
         Assert.Equal(0L, recordBytes);
+    }
+
+    // Every other view is dropped after its preparation, so the measured frame also hands over the skins of one.
+    static void AssertWarmMotionAllocation(IGpuDevice device, bool gpuSkinning)
+    {
+        using var texture = MakeTarget(device);
+        using var target = device.Factory.CreateFramebuffer(null, texture);
+        using var commands = device.Factory.CreateCommandList();
+        using var scene = new Scene3D(device, target.Outputs, new ShadowSettings { Mode = ShadowMode.Off }, renderer: RendererKind.Native)
+        {
+            UseGpuSkinning = gpuSkinning, ForceTemporalForTests = true,
+        };
+        var tube = SkinnedMeshBuilder.BuildTube(.22f, 1.5f, 6, 4, 3, Axis.Y);
+        var skin = new SkinnedInstanceDraw(scene.LoadSkinnedMesh(tube), Matrix4x4.Identity) { Motion = MotionKey.From(6) };
+        Matrix4x4[][] poses = [MotionTestScene.Bent(tube, .1f), MotionTestScene.Bent(tube, .2f)];
+        for (int frame = 0; frame < 6; frame++) Frame(frame);
+
+        long allocated;
+        using (AllocationRegion.Start("a warm native frame that writes skin motion after a dropped view"))
+            allocated = Frame(6);
+        Assert.Equal(1, scene.LastTemporalDiagnostics.KeyedSkinned);
+        Assert.True(scene.LastTemporalDiagnostics.HistoryValid);
+        Assert.Equal(0L, allocated);
+
+        long Frame(int frame)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            scene.Begin();
+            scene.DrawSkinned(skin, poses[frame % 2]);
+            scene.PrepareFrame(Width, Height);
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            if (frame % 2 != 0) return bytes;
+            bool recorded;
+            using (GpuRecording.Open(device, commands, nameof(AssertWarmMotionAllocation)))
+            {
+                before = GC.GetAllocatedBytesForCurrentThread();
+                recorded = scene.TryRecordNativeFrame(commands, Width, Height, target, out _);
+                bytes += GC.GetAllocatedBytesForCurrentThread() - before;
+            }
+            Assert.True(recorded);
+            return bytes;
+        }
     }
 
     static IGpuTexture MakeTarget(IGpuDevice device) =>

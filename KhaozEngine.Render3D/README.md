@@ -60,7 +60,7 @@ temporally with either history detail. The native renderer creates its GPU resou
 leaves the status, failure and texture bytes alone.
 Rigid draws dissolve natively on every one of these outputs, with their edge colour and complement, and their
 key and point shadows dissolve with them, inverted or not.
-Skinned draws and their shadows dissolve natively too, outside motion frames.
+Skinned draws and their shadows dissolve natively on these outputs too.
 Interior cut and foliage retain their respective feature refusals, dissolving or not.
 Call `PrepareFrame(width, height)` before opening the host command list, then record against that viewport.
 The first sized native preparation of a `Begin` captures the view, settings and queued inputs and
@@ -143,12 +143,15 @@ A texture unloaded ahead of its dependent meshes stays resident until those mesh
 views share its vertices and material as they do in the managed renderer. A load that native refuses
 leaves nothing behind, so it can be tried again.
 Native draws skinned meshes through GPU skinning and, with `UseGpuSkinning` false, through CPU skinning, in HDR,
-LDR, 4x MSAA, supersampling and ambient occlusion. They receive key and point shadows and cast into both, a fading
+LDR, 4x MSAA, supersampling, temporal anti-aliasing at every preset and ambient occlusion. They receive key and point shadows and cast into both, a fading
 one with holes and a shadow-only one unseen. The flag can change between two frames and between two views of one.
 `DrawnSkinnedInstances`, `CulledSkinnedInstances`, `LastFrameStats` and the skinned counts of
 `LastShadowPassDiagnostics` are those of the managed renderer. As there, any skin that casts makes the cascades
-redraw every frame. A frame with a skin that writes motion, for temporal anti-aliasing or the MotionVectors view, still
-raises `FeatureUnported` for `Skinning` before anything is recorded, and the next frame without the cause draws.
+redraw every frame.
+
+A skin with a `MotionKey` moves from the pose and place of its last submission in the frame before, also when that frame
+was never drawn. Without a key, or when the key was on a mesh with another bone count, only the camera moves it.
+`LastTemporalDiagnostics` counts keyed skins and the keys used twice as the managed renderer does.
 
 The counts and refusals are those of the prepared frame. A skin unloaded before that never refuses it, and one
 unloaded between prepare and record draws nothing and still counts.
@@ -160,7 +163,8 @@ bone limit in `Expected`. GPU skinning checks no index in either renderer, so ke
 
 Native keeps a copy of every skinned vertex stream in host memory for this, 96 bytes a vertex, whichever way the
 scene skins. CPU skinning also keeps the deformed vertices of the last two prepared frames, 64 bytes a vertex for
-each skin drawn.
+each skin drawn. In frames that write motion it also keeps the submitted bones of every keyed skin until
+the next frame has read them.
 
 Textures with other mip policies, props, splat and tile ground, and progressive
 uploads still load through their existing paths.
@@ -221,7 +225,7 @@ Record raises `NativeRendererException` with `Reason == FeatureUnported` and the
 frame's set of unported features, including packet settings and gaps reported by live mesh assets.
 Prepare can succeed for a frame that record refuses. The default `Post` settings are native with
 temporal anti-aliasing, with and without ambient occlusion, and no temporal setting is refused. What a
-frame contains still can be: skinned meshes in a frame that writes motion, coverage, foliage, splat ground, tile ground
+frame contains still can be: coverage, foliage, splat ground, tile ground
 and terrain,
 an interior cut, the water parts named above, particles, billboards, beams, trails, overlay meshes,
 silhouettes, target outlines, display fills, depth-tested lines, and the asset gaps above.

@@ -113,7 +113,8 @@ PIN_FIELD(ambient_occlusion, has_inverse_projection, 72);
 PIN_SIZE(palette_entry, 16);
 static_assert(sizeof(khaoz_render_debug_settings) == 4);
 PIN_SIZE(temporal_settings, 56);
-PIN_SIZE(temporal_diagnostics, 112);
+PIN_SIZE(temporal_diagnostics, 120);
+PIN_FIELD(temporal_diagnostics, keyed_skinned, 112);
 PIN_SIZE(temporal_resolve_settings, 32);
 PIN_FIELD(temporal_resolve_settings, sharpness, 4);
 PIN_FIELD(temporal_resolve_settings, mip_bias, 8);
@@ -350,16 +351,21 @@ uint32_t table_index(const block_ranges& ranges, khaoz_render_block_kind kind) n
 
 bool validate_skins(const frame_packet& frame, const block_ranges& ranges, skinned_mesh_lookup meshes,
                     khaoz_render_refusal& refusal) noexcept {
-    const auto failure =
-        check_skinned_rows(frame.skins, frame.bone_palette.size() / sizeof(khaoz_render_bone_matrix), meshes);
-    if (!failure)
-        return true;
-    refusal.descriptor_value = failure->row;
-    return invalid(refusal, {.reason = failure->reason,
-                             .expected = failure->expected,
-                             .actual = failure->actual,
-                             .index = table_index(ranges, KHAOZ_RENDER_BLOCK_SKINNED_INSTANCES),
-                             .kind = KHAOZ_RENDER_BLOCK_SKINNED_INSTANCES});
+    const auto valid = [&](khaoz_render_block_kind kind, const skin_rows& skins, skinned_mesh_lookup lookup) {
+        const auto failure =
+            check_skinned_rows(skins.rows, skins.bones.size() / sizeof(khaoz_render_bone_matrix), lookup);
+        if (!failure)
+            return true;
+        refusal.descriptor_value = failure->row;
+        return invalid(refusal, {.reason = failure->reason,
+                                 .expected = failure->expected,
+                                 .actual = failure->actual,
+                                 .index = table_index(ranges, kind),
+                                 .kind = static_cast<uint32_t>(kind)});
+    };
+    // The meshes of a replay can be gone, and nothing draws them.
+    return valid(KHAOZ_RENDER_BLOCK_SKINNED_INSTANCES, {frame.skins, frame.bone_palette}, meshes) &&
+           valid(KHAOZ_RENDER_BLOCK_PREVIOUS_SKINS, {frame.previous_skins, frame.previous_bones}, {});
 }
 
 bool validate_water(const frame_packet& frame, const block_ranges& ranges, khaoz_render_refusal& refusal) noexcept {

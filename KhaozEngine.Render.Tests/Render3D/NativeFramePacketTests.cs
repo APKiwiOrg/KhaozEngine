@@ -339,7 +339,7 @@ public sealed class NativeFramePacketTests
             [new(Vector3.Zero, Vector4.One), new(Vector3.UnitX, Vector4.One)];
         var composed = new List<Matrix4x4> { Matrix4x4.Identity, Matrix4x4.Identity };
         var skins = new NativeSkinStream();
-        var skinned = output with { Skins = skins };
+        var skinned = output with { Skins = skins, MissedSkins = skins };
         FillSkins();
 
         writer.Write(in view, in skinned, draws, in settings, features, lines);

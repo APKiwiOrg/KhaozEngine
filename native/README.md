@@ -1097,9 +1097,23 @@ then the skins go into the base row when a moving rigid caster has that row draw
 holds what moved in an earlier frame. Otherwise they cast from the next frame on. The three pipelines and the first
 slot belong to the atlas, so a refusal of one refuses the layout. A refused growth of the slots refuses the record.
 
-Native does not yet write the motion of a skin. A frame with a live skin that writes motion, which temporal frames and
-the MotionVectors view do, therefore refuses as Skinning (34) before anything is recorded, in both arms. A skin that is
-stale at prepare never refuses a frame, but an explicit Skinning requirement needs a live one.
+In a view that writes motion, every skin also reads where it was in the last frame. The pose belongs to its motion key:
+the world and the composed bones that the last frame submitted, with the world moved to this frame's render origin. A
+skin without a key or without a last pose, one whose last pose has another bone count and every skin of a view without
+history use their own pose of this frame, which leaves the motion of the camera. The record decides about the history,
+not the preparation.
+
+When the vertex shader deforms, record uploads one 8448-byte slot for each kept skin: the last world and then the bones.
+The skins draw with `model.skinned-motion` or `model.skinned-dissolve-motion` and a fourth set of the motion frame and
+that slot at a dynamic offset. The buffer holds at least eight slots, and the record results count all it holds, as the
+managed renderer uploads. When the CPU deforms, record uploads the last position of each deformed vertex, 12 bytes each,
+into a buffer for at least 4096. It is the third vertex stream of `model.cpu-skinned-motion` and
+`model.cpu-skinned-dissolve-motion`, whose second set is the motion frame. The positions are deformed while recording,
+with the arithmetic of this frame's vertices. Both uploads count as skin bytes. A recorded frame without motion lets go
+of both buffers. Diagnostic kinds 28 and 29 return what was uploaded, and kind 30 reads back the motion target of the
+last recorded view.
+
+A skin that is stale at prepare never refuses a frame, but an explicit Skinning (34) requirement needs a live one.
 
 Environment settings (kind 6) carry the sky anchors, colors and up to eight directional discs.
 For `BACKGROUND_SKY`, set `ENVIRONMENT_SKY`. For `BACKGROUND_ATMOSPHERE`, set both
@@ -1178,8 +1192,10 @@ write keys. The last eligible submission wins, including culled draws and exact 
 Only a successful record delivers the packet's submissions. If a frame ended with eligible draws
 that were never recorded, supply its complete eligible stream in kind 19 on the next active Begin.
 This covers a dropped preparation, a refused record and draws submitted after the last recorded
-packet. The primary view and its camera history still come from the last recorded frame. The key
-tables retain their entry and bucket storage across frames. A successful record with motion off
+packet. The skinned rows of such a frame go in kind 32 and the bones they point into in kind 33, by the same
+rules. Rigid and skinned keys are apart, so one key on a rigid draw and on a skin is no collision, and a stale
+mesh key keeps its pose. The primary view and its camera history still come from the last recorded frame. The
+key tables and the bones of each frame retain their storage across frames. A successful record with motion off
 retires the motion uniform, slots and previous matrix buffer together. A refused change retains
 the live buffers and their capacities.
 
@@ -1413,9 +1429,8 @@ scene color and keeps its alpha. Without an inverse projection neither draw runs
 attachment stays. Both images are pass images of the current targets and stay out of the target key,
 so switching ambient occlusion on or off keeps scene color and the source of a crossfade.
 
-Record creates the images, uniform, framebuffers, sets and pipelines before any pass prepares. Without motion
-these include the pipelines of both skinning arms, queued skins or not, so a skin that walks in cannot end the
-occlusion. If the GPU refuses one, the frame records the ordinary opaque output. Its reset reason, motion
+Record creates the images, uniform, framebuffers, sets and pipelines before any pass prepares. These include the
+pipelines of both skinning arms, queued skins or not, so a skin that walks in cannot end the occlusion. If the GPU refuses one, the frame records the ordinary opaque output. Its reset reason, motion
 upload, resolve uniform and recorded settings are the ones a frame without ambient occlusion has, because
 history compares what was drawn. `KHAOZ_RENDER_DIAGNOSTIC_AMBIENT_OCCLUSION_FAILURE` returns that refusal.
 Native tries again whenever a packet asks, so the caller decides how long to hold a refused request. A driver

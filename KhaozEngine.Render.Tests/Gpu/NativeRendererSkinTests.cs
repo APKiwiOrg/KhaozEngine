@@ -118,8 +118,8 @@ public sealed class NativeRendererSkinTests(ITestOutputHelper output)
     }
 
     [NativeRendererCandidateTheory]
-    [InlineData("temporal", false)]
-    [InlineData("temporal", true)]
+    [InlineData("refused", false)]
+    [InlineData("refused", true)]
     [InlineData("dropped", false)]
     [InlineData("dropped", true)]
     [InlineData("bone index", true)]
@@ -139,11 +139,12 @@ public sealed class NativeRendererSkinTests(ITestOutputHelper output)
                     Set(on: true);
                     scene.Begin();
                     stage.Draw(frame, ..ManySkins);
+                    if (part == "refused") scene.DrawBillboard(Vector3.Zero, 1f, Color.White);
                     scene.PrepareFrame(Width, Height);
                     if (part != "dropped" && scene.LastFrameRenderer == RendererKind.Native)
                     {
                         if (part == "bone index") stage.AssertRefused(Refusal(device, scene, Width, Height));
-                        else Refuse(device, scene, Width, Height, NativeRendererFeature.Skinning);
+                        else Refuse(device, scene, Width, Height, NativeRendererFeature.DisplayBillboards);
                         refused = true;
                     }
                     Set(on: false);
@@ -157,7 +158,6 @@ public sealed class NativeRendererSkinTests(ITestOutputHelper output)
                 // The skins cast only in the view that native does not draw.
                 if (shadowed) stage.Casts = on;
                 stage.LeavesPalette = on && part == "bone index";
-                scene.Post.Quality.AntiAliasing = on && part == "temporal" ? AntiAliasing.Temporal : AntiAliasing.Off;
             }
         }, output, compareGolden: false, frames: 3, compareEveryFrame: true,
             shadows: new ShadowSettings { Mode = shadowed ? ShadowMode.ShadowMap : ShadowMode.Blob });
@@ -165,7 +165,7 @@ public sealed class NativeRendererSkinTests(ITestOutputHelper output)
         CheckValidation(device);
     }
 
-    // The skinned fixtures that draw without a casting skin or motion, each on a device of its own.
+    // The skinned fixtures that draw without a casting skin, each on a device of its own.
     [NativeRendererCandidateTheory]
     [InlineData(nameof(Render3DSkinnedManyDrawsGpuTests.LastOfManySkinnedDraws_StillRenders))]
     [InlineData(nameof(Render3DSkinnedManyDrawsGpuTests.SecondMesh_AfterAFirstMeshDraw_StillRenders))]
@@ -188,6 +188,14 @@ public sealed class NativeRendererSkinTests(ITestOutputHelper output)
     [InlineData("complementary garment on the CPU")]
     [InlineData("posed garment")]
     [InlineData("posed garment on the CPU")]
+    [InlineData("moving body")]
+    [InlineData("moving body on the CPU")]
+    [InlineData("moving body and origin")]
+    [InlineData("moving body and origin on the CPU")]
+    [InlineData("key on another mesh")]
+    [InlineData("key on another mesh on the CPU")]
+    [InlineData("moving garment")]
+    [InlineData("moving garment on the CPU")]
     public void SkinnedFixturesHoldOnNative(string fixture)
     {
         bool gpuSkinning = !fixture.EndsWith("on the CPU", StringComparison.Ordinal);
@@ -230,6 +238,14 @@ public sealed class NativeRendererSkinTests(ITestOutputHelper output)
                 () => Garment(tests => tests.Complementary_coverage_partitions_the_solid_garment(gpuSkinning)),
             "posed garment" or "posed garment on the CPU" =>
                 () => Garment(tests => tests.Posed_garment_on_host_matches_independent_skinned_controls(gpuSkinning)),
+            "moving body" or "moving body on the CPU" => () => new SkinnedMotionGpuTests()
+                .AKeyedBodyReportsItsPoseAndPlacementMotionAndAnUnkeyedOneOnlyTheCameras(gpuSkinning),
+            "moving body and origin" or "moving body and origin on the CPU" => () => new SkinnedMotionGpuEdgeTests()
+                .SkinnedMotionHoldsAcrossARenderOriginThatStepsBetweenTheFrames(gpuSkinning),
+            "key on another mesh" or "key on another mesh on the CPU" => () => new SkinnedMotionGpuEdgeTests()
+                .AKeyThatMovesToAMeshWithAnotherBoneCountReadsCameraOnlyMotionFromItsOwnSkin(gpuSkinning),
+            "moving garment" or "moving garment on the CPU" =>
+                () => Garment(tests => tests.Dissolve_motion_varyings_preserve_pose_and_model_motion(gpuSkinning)),
             _ => throw new ArgumentOutOfRangeException(nameof(fixture)),
         };
         // Every limb brings a motion key of its own, so the packets of two limbs differ until it is unloaded.
@@ -261,7 +277,7 @@ public sealed class NativeRendererSkinTests(ITestOutputHelper output)
         {
             _scene = scene;
             _origin = row == "far_origin" ? FarOrigin : Vector3.Zero;
-            _lit = row is "lights" or "combined" or "temporal" or "dropped";
+            _lit = row is "lights" or "combined" or "refused" or "dropped";
             _blobs = scene.Post.Quality.Shadows.Mode == ShadowMode.Blob;
             Casts = _blobs && !_lit;
             scene.RenderOrigin = _origin;

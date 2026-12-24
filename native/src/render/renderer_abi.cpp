@@ -251,11 +251,15 @@ khaoz_status copy_recorded_lut(khaoz::render::gfx::device gpu, const khaoz::rend
                                khaoz::render::recorded_diagnostics_copy output, khaoz_render_refusal& details) {
     if (lut.texture.id() == 0)
         return KHAOZ_OK;
-    const bool single = lut.description.format == khaoz::render::gfx::pixel_format::r32_float;
-    output.size = lut.description.width * lut.description.height * (single ? 4U : 8U);
+    using enum khaoz::render::gfx::pixel_format;
+    const auto format = lut.description.format;
+    output.size = lut.description.width * lut.description.height * (format == rgba16_float ? 8U : 4U);
     return copy_recorded_texture(output, details, [&] {
-        return single ? khaoz::render::gfx::read_r32(gpu, lut.texture, lut.description)
-                      : khaoz::render::gfx::read_rgba(gpu, lut.texture, lut.description);
+        if (format == r32_float)
+            return khaoz::render::gfx::read_r32(gpu, lut.texture, lut.description);
+        if (format == rg16_float)
+            return khaoz::render::gfx::read_rg16(gpu, lut.texture, lut.description);
+        return khaoz::render::gfx::read_rgba(gpu, lut.texture, lut.description);
     });
 }
 
@@ -491,6 +495,8 @@ khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_renderer_to
                     return copy_recorded_lut(entry.state->gpu, *lut, output, details);
                 if (const auto atlas = recording.cascade_atlas(kind))
                     return copy_recorded_lut(entry.state->gpu, *atlas, output, details);
+                if (const auto motion = recording.motion_target(kind))
+                    return copy_recorded_lut(entry.state->gpu, *motion, output, details);
                 if (const auto counts = recording.armed_counts(kind))
                     return copy_temporal_counts(entry.state->gpu, *counts, output, details);
                 return recording.copy_diagnostics(output, details);

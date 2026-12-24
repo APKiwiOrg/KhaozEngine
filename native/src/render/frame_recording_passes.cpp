@@ -10,6 +10,7 @@
 #include "p4_screen_effects.hpp"
 #include "point_light_pass.hpp"
 #include "point_shadow_pass.hpp"
+#include "skin_motion_upload.hpp"
 #include "skinned_geometry_pass.hpp"
 #include "temporal_count_probe.hpp"
 #include "temporal_debug_view.hpp"
@@ -36,6 +37,9 @@ pass_list production_passes(recording_calls& calls) {
     const skin_uploads skins{*posed_upload, *deformed_upload};
     passes.push_back(std::move(posed_upload));
     passes.push_back(std::move(deformed_upload));
+    auto motion_upload = std::make_unique<skin_motion_upload>(buffers);
+    const auto& skin_motion = *motion_upload;
+    passes.push_back(std::move(motion_upload));
     auto post_upload = std::make_unique<post_uniform_upload>();
     const auto& uniforms = *post_upload;
     passes.push_back(std::move(post_upload));
@@ -55,8 +59,8 @@ pass_list production_passes(recording_calls& calls) {
     passes.push_back(std::make_unique<p1_opaque>(buffers, shadows, point_shadows));
     passes.push_back(std::make_unique<p4_scene_resolve>(scene_resolve_stage::blob_depth));
     passes.push_back(std::make_unique<ground_decal_pass>(decal_stage::blob_shadows, decals));
-    passes.push_back(std::make_unique<skinned_geometry_pass>(skins.posed));
-    passes.push_back(std::make_unique<deformed_skin_pass>(skins.deformed));
+    passes.push_back(std::make_unique<skinned_geometry_pass>(skins.posed, skin_motion));
+    passes.push_back(std::make_unique<deformed_skin_pass>(skins.deformed, skin_motion));
     auto occlusion = std::make_unique<ambient_occlusion_pass>(decals);
     calls.ambient_occlusion = occlusion.get();
     passes.push_back(std::move(occlusion));
@@ -104,6 +108,16 @@ std::optional<recorded_lut> frame_recording::cascade_atlas(uint32_t kind) const 
     if (kind == KHAOZ_RENDER_DIAGNOSTIC_CASCADE_ATLAS && calls_.shadows != nullptr)
         return calls_.shadows->rendered_atlas();
     return std::nullopt;
+}
+
+std::optional<recorded_lut> frame_recording::motion_target(uint32_t kind) const {
+    if (kind != KHAOZ_RENDER_DIAGNOSTIC_MOTION_TARGET)
+        return std::nullopt;
+    const auto* targets = diagnostics_.recorded ? targets_.active() : nullptr;
+    if (targets == nullptr || !targets->layout().key().output.motion)
+        return recorded_lut{};
+    return recorded_lut{targets->texture(frame_target::motion),
+                        targets->layout().describe_resolved(frame_target::motion)};
 }
 
 std::optional<temporal_count_grid> frame_recording::armed_counts(uint32_t kind) const noexcept {

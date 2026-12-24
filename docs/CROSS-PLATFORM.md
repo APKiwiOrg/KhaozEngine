@@ -661,12 +661,20 @@ Each row runs with GPU and with CPU skinning.
 The second frame of the LDR row draws only the dissolving pair, so one skinned program records without the other.
 Two more rows change the arm on every frame and between two views of one frame. The CPU rows also compare the
 deformed vertices and the instances with the managed uploads, byte for byte. Five more pairs put a frame between
-two drawn ones that is dropped or refused. Its skins cast into a shadow map and under lamps, and a refused one asks for
-temporal anti-aliasing or has a bone index that cannot pose. The fixture pairs run the managed skinning tests on each
+two drawn ones that is dropped or refused. Its skins cast into a shadow map and under lamps, and a refused one queues
+a billboard or has a bone index that cannot pose. The fixture pairs run the managed skinning tests on each
 renderer and compare every capture, and the skinned map golden also holds on native with CPU skinning.
 The skinned frame rows compare one frame of casting skins with managed: the packet digest, the drawn and culled
-counts, the header slots, the shadow work and the pixels, then the pixels of the frame after it. A frame that writes
-motion expects the `Skinning` refusal with nothing recorded instead.
+counts, the header slots, the shadow work and the pixels, then the pixels of the frame after it. One of them turns
+motion on between its two keyed skins.
+The skin motion pairs draw one cast for seven frames in both skinning arms: an unkeyed skin, a pose that moves on a still
+world and the reverse, a dissolving skin and a complement, one key on two skins, one shared with a moving box, one that
+changes to a mesh with other bones, a skin that leaves the view, one that is missing for a frame and one that only casts
+for two. The rows cover LDR, HDR with ambient occlusion, the MotionVectors view, cascades with shadowed lamps, a render
+origin that steps, a wider second view, all presets with both history details and most of these together. Every frame
+compares the packet, the last palettes or positions, the motion target bit for bit and the pixels. More pairs put between
+two drawn frames one that is skipped, dropped, refused, resized, cut, without motion or switched halfway, skins that are
+queued after a record, and a mesh that is unloaded before its frame is prepared.
 The skinned shadow pairs draw every kind of casting skin: solid, dissolving, complementary, inverted, masked,
 shadow-only, off camera and beside one that casts nothing. The rows cover the cascades, a static light shared with a
 moving box, a dynamic light, more lights than transient rows, a skin in the shadow of a box and then of another skin,
@@ -705,7 +713,9 @@ live objects match those before the load, and loads again. It also refuses each 
 skinned frame, of the first one under ambient occlusion and of one that outgrows the skin buffers, in both skinning
 arms, and the light list of a frame where that grows alone. It refuses neither the sets of that frame nor the upload
 buffer of a large deformed stream. After each refusal the frame before it draws again without an allocation, and the
-retry matches managed. After a growth no set keeps a replaced buffer alive, also when the other skinning arm draws.
+retry matches managed. The first frame that writes the motion of skins and the first one that outgrows the buffers of
+their last poses go through the same steps. There the frame after a refusal reads the skins of the refused one, and a
+refused packet is recorded once more as it is. After a growth no set keeps a replaced buffer alive, also when the other skinning arm draws.
 The first frame whose skins cast into the cascades or under a lamp, and the first with more casters than slots, go
 through the same steps. A transient atlas refused for a skin is not asked for again until the skins want another number
 of rows.
@@ -720,8 +730,8 @@ a resize refused at its first image or at its post binding, on a retry at the ne
 return to the old one.
 The MotionVectors pairs check each frame of keyed rigid movement, camera travel, cuts, origin
 rebasing, resize, a repeated render and temporal off and on. The skipped-view cases compare
-unprepared, dropped and refused submissions, including motion changes between draw and prepare,
-a keyed draw made after a dropped view and a refused keyed skinned draw. A further pair makes the
+unprepared, dropped and refused submissions, including motion changes between draw and prepare
+and a keyed draw made after a dropped view. A further pair makes the
 first preparation throw and checks that its retry applies one camera cut. The dropped-grade cases
 drop a second view with HDR off or another look and check that the next view keeps the recorded key
 and atlas.

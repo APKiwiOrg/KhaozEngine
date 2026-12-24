@@ -46,10 +46,12 @@ static_assert(sizeof(skin_header_slot) == 256);
 
 struct packed_skin {
     uint64_t mesh_key{};
+    uint64_t motion_key{};
     mesh_shadow_bounds sphere{}; // Absolute, grown for poses that leave the rest bounds.
     uint32_t first_bone{};
     uint32_t bone_count{};
     uint32_t first_vertex{}; // In the deformed vertices.
+    uint32_t vertex_count{};
     uint32_t first_light{};
     uint32_t light_count{};
     shadow_cast_kind kind{};
@@ -86,11 +88,12 @@ class packed_skins {
     uint32_t drawn_count{};
     uint32_t culled_count{};
     bool deforms_on_cpu{};
+    bool fused_transforms{};
 
   private:
     void collect_requests(const frame_packet& packet, std::span<const point_shadow_source> sources, bool atlas);
     void find_lights(packed_skin& skin);
-    void deform(const packed_skin& skin, const rest_pose& rest, bool fused);
+    void deform(const packed_skin& skin, const rest_pose& rest);
 
     std::vector<point_shadow_request> requests_;
 };

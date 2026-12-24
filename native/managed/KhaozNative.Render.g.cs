@@ -142,6 +142,8 @@ internal enum khaoz_render_block_kind
     KHAOZ_RENDER_BLOCK_WATER_LOOKS = 29,
     KHAOZ_RENDER_BLOCK_WATER_PLANES = 30,
     KHAOZ_RENDER_BLOCK_WATER_FOCUS_AXES = 31,
+    KHAOZ_RENDER_BLOCK_PREVIOUS_SKINS = 32,
+    KHAOZ_RENDER_BLOCK_PREVIOUS_BONES = 33,
     KHAOZ_RENDER_BLOCK_WATER_BATHYMETRY = 34,
     KHAOZ_RENDER_BLOCK_WATER_OPTICS = 35,
 }
@@ -2340,6 +2342,12 @@ internal partial struct khaoz_render_temporal_diagnostics
 
     [NativeTypeName("uint32_t")]
     public uint lit_visibility;
+
+    [NativeTypeName("uint32_t")]
+    public uint keyed_skinned;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
 }
 
 internal enum khaoz_render_temporal_entry
@@ -2519,6 +2527,9 @@ internal enum khaoz_render_diagnostic_kind
     KHAOZ_RENDER_DIAGNOSTIC_CASCADE_SKIN_SLOTS = 25,
     KHAOZ_RENDER_DIAGNOSTIC_POINT_SKIN_SLOTS = 26,
     KHAOZ_RENDER_DIAGNOSTIC_CASCADE_ATLAS = 27,
+    KHAOZ_RENDER_DIAGNOSTIC_PREVIOUS_SKIN_PALETTES = 28,
+    KHAOZ_RENDER_DIAGNOSTIC_PREVIOUS_SKIN_POSITIONS = 29,
+    KHAOZ_RENDER_DIAGNOSTIC_MOTION_TARGET = 30,
     KHAOZ_RENDER_DIAGNOSTIC_WATER_VOLUMES = 32,
 }
 

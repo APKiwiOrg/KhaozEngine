@@ -75,10 +75,11 @@ internal sealed class PropStage
         for (int i = 0; _decals && i < 4; i++) _scene.DrawGroundDecal(NativeRendererDecalTests.Decal(i, frame));
     }
 
-    // The visitor leaves after its draws are queued. Its slots go to a prop with the same parts in another order.
+    // The visitor leaves after its draws are queued. Freed slots come back last first, so the parts of the next prop
+    // land in each other's slots.
     void DrawVisitor(int frame)
     {
-        if (frame == Unloaded + 1) _visitor = _scene.LoadProp([.. Parts().Reverse()]);
+        if (frame == Unloaded + 1) _visitor = _scene.LoadProp(Parts());
         _scene.Draw(_visitor, Matrix4x4.CreateRotationY(.8f) * World(2.7f, 0f, .2f), new Color(.8f, .7f, .95f));
         if (frame == Unloaded) _scene.UnloadProp(_visitor);
     }

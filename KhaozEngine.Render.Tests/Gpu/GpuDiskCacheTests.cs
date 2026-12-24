@@ -34,13 +34,14 @@ namespace KhaozEngine.Tests.Gpu
         [Fact]
         public void ABlankValue_MeansTheDefaultLocationWithTheVersionAsASegment()
         {
-            string fallback = GpuDiskCache.DefaultDirectory(Subfolder, Version);
-            if (fallback.Length == 0) return;   // a platform with no local app data runs without a cache
+            string data = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (data.Length == 0 && OperatingSystem.IsLinux()) return;   // GpuCacheHomeTests covers a missing folder
 
-            Assert.Contains(Subfolder, fallback, StringComparison.Ordinal);
-            Assert.Contains(Version, fallback, StringComparison.Ordinal);
-            Assert.Equal(fallback, GpuDiskCache.ResolveDirectory(null, Subfolder, Version));
-            Assert.Equal(fallback, GpuDiskCache.ResolveDirectory("   ", Subfolder, Version));
+            Assert.NotEmpty(data);
+            string expected = Path.Combine(data, "KhaozEngine", Subfolder, Version);
+            Assert.Equal(expected, GpuDiskCache.DefaultDirectory(Subfolder, Version));
+            Assert.Equal(expected, GpuDiskCache.ResolveDirectory(null, Subfolder, Version));
+            Assert.Equal(expected, GpuDiskCache.ResolveDirectory("   ", Subfolder, Version));
         }
 
         [Fact]

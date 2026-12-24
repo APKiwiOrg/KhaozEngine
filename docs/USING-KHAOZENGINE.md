@@ -22054,7 +22054,9 @@ depth above 4 can destroy a resource the GPU has not finished reading.
 **`KE_VULKAN_PIPELINE_CACHE` controls the persisted pipeline cache.** Compiled pipelines are cached on disk under
 `<local-app-data>/KhaozEngine/vulkan-pipeline-cache/<engine version>/`, in one blob per device keyed on the
 driver's own `pipelineCacheUUID`, its version and the engine version, so only the first start on a given engine
-version and driver pays for the compiles. Point the variable at a directory to relocate it (a CI workspace, or a
+version and driver pays for the compiles. On Linux `<local-app-data>` is `XDG_DATA_HOME`, or `~/.local/share` without
+it, and the cache creates that folder when it is missing. An account without a home folder runs without the cache,
+and one warning per process says so. Point the variable at a directory to relocate it (a CI workspace, or a
 machine whose local app data is not writable), or set it to any of `off`, `0`, `false`, `no` or `none` to compile
 every pipeline fresh, which is what to do when you are chasing a pipeline miscompile and want to be sure of what
 ran. Any other value is a directory path, which is why the disable words are a set rather than `off` alone. Every

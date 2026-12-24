@@ -64,7 +64,7 @@ internal sealed unsafe class CppMetalProvider(bool observeIdentity = false)
         int framesInFlight = MetalFramesInFlight.Default;
         if (frozen is not null)
         {
-            CppMetalDeviceRequest.WarnUnlessSystemDefault(frozen.Device, DeviceLog);
+            CppMetalDeviceRequest.WarnIfSet(frozen.Device, DeviceLog);
             framesInFlight = frozen.FramesInFlight;
         }
         else if (!probing)

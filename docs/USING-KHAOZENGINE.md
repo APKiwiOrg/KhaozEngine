@@ -22295,16 +22295,8 @@ implementation the engine has. The umbrellas carry the package and `AppWindow` r
 boots on it without naming anything. `KE_GRAPHICS_BACKEND=metal` names the retired incumbent and resolves here
 with a WARN.
 
-**Four environment variables steer it, and none is on by default.** `KE_METAL_DEVICE` picks which GPU: a
-zero-based index into `MTLCopyAllDevices()`, a case-insensitive substring of a device name, or `discrete`,
-`integrated` or `low-power`. Unset, it takes `MTLCreateSystemDefaultDevice()`, which was the same device the
-incumbent Metal backend took, so the capability comparison between the two was meaningful by construction and an
-ordinary run never enumerates at all. Metal has exactly one classification flag (`-isLowPower`) and no discrete
-flag, so `discrete` means "not low-power" and `integrated` and `low-power` are the same predicate under two
-names. A request nothing matches WARNS with the full enumeration and falls back rather than failing, and the
-session log says SELECTION or SUBSTITUTED so a measurement taken under a pin is not mistaken for one taken on
-the default. The C++ backend opens only the system default device. It accepts a request that lands on
-that device, and warns and uses the default for any other.
+**The backend opens only the system default device,** `MTLCreateSystemDefaultDevice()`. `KE_METAL_DEVICE` does
+not pick another one. When it is set, whatever it names, the backend logs one warning and opens the default.
 
 `KE_METAL_VALIDATION` takes `0`, `1` or `shaders`, and it REPORTS rather than arms. Metal reads
 `MTL_DEBUG_LAYER` and `MTL_SHADER_VALIDATION` from the environment before the first device exists and offers no

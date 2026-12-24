@@ -14,8 +14,8 @@ for `osx-x64`. The status block and the sections after it describe the Objective
 this package as the control of the comparison suites and has no public registration.
 
 The C++ backend opens the
-default adapter and its queue through the shared native ABI. A `KE_METAL_DEVICE` request that lands on
-another device warns and still opens the default. It reads and reports `KE_METAL_VALIDATION` and
+default adapter and its queue through the shared native ABI. It opens no other device, so `KE_METAL_DEVICE` has
+no effect except one warning in the log, whatever the variable names. It reads and reports `KE_METAL_VALIDATION` and
 `KE_METAL_FRAMES_IN_FLIGHT` as [described below](#the-device-the-queue-and-the-two-variables-that-steer-them), and
 logs the reason once when the support check answers no. It records and submits Shared-buffer blits,
 supports completion fences and reads staging bytes through ordinary maps and nonblocking fenced copies.
@@ -302,13 +302,13 @@ analogue here and none was invented, and there is no second queue and no async c
 thread-safe, command buffers execute in ENQUEUE order, and `commit` enqueues, so committing under one lock makes
 submit order the observable order by construction.
 
-**`KE_METAL_DEVICE`** picks a different one. It takes a zero-based index into `MTLCopyAllDevices()`, a
-case-insensitive substring of a device name, or `discrete`, `integrated` or `low-power`. Unset, the DEFAULT is
-`MTLCreateSystemDefaultDevice()` rather than element zero of the enumeration, and that is a decision rather than
-a shortcut: the deleted Veldrid Metal backend called that function, `GpuCapabilities.DeviceName` was compared
-against it under a zero-permitted-difference bar, and taking the array's first element instead would have
-swapped the GPU underneath the one gate that had to isolate the backend swap. An ordinary run therefore never
-enumerates at all.
+**`KE_METAL_DEVICE`** picks a different one on the Objective-C provider. It takes a zero-based index into
+`MTLCopyAllDevices()`, a case-insensitive substring of a device name, or `discrete`, `integrated` or
+`low-power`. Unset, the DEFAULT is `MTLCreateSystemDefaultDevice()` rather than element zero of the
+enumeration, and that is a decision rather than a shortcut: the deleted Veldrid Metal backend called that
+function, `GpuCapabilities.DeviceName` was compared against it under a zero-permitted-difference bar, and
+taking the array's first element instead would have swapped the GPU underneath the one gate that had to isolate
+the backend swap. An ordinary run therefore never enumerates at all.
 
 Metal has exactly one classification flag, `-isLowPower`, and no `isDiscrete` and no device-type enumeration of
 the kind Vulkan has. So `discrete` means "not low-power", and `integrated` and `low-power` are the same

@@ -358,7 +358,7 @@ public sealed class MetalCandidateRefusalTests
     }
 
     [MetalCandidateTheory]
-    [InlineData(MetalDeviceSelection.EnvVarName, "0", 0)]
+    [InlineData(MetalDeviceSelection.EnvVarName, "0", 1)]
     [InlineData(MetalDeviceSelection.EnvVarName, "99", 1)]
     [InlineData(MetalDeviceSelection.EnvVarName, "a-gpu-this-machine-does-not-have", 1)]
     [InlineData(MetalFramesInFlight.EnvVarName, "2", 0)]

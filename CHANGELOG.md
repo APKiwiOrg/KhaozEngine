@@ -287,7 +287,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - The C++ Vulkan and Metal candidates serialize graphics pipeline witnesses in headless NativeAOT publishes
   using the same JSON format as JIT.
 - The C++ Vulkan candidate returns pipeline compiler reports in NativeAOT publishes instead of throwing `InvalidOperationException`.
-- The opt-in C++ Metal candidate warns and opens the system default device when `KE_METAL_DEVICE` names another one.
+- The C++ Metal backend opens only the system default device. `KE_METAL_DEVICE` no longer picks one, and setting it logs one warning.
   Its creation refusals are all typed, with `MetalBackendCreationRefusal.NativeLibraryUnavailable` for a native library that cannot load.
   Outside CI, the opt-in C++ Vulkan candidate warns and opens without validation when the Khronos layer is not installed.
   Both log the stock backends' warnings and status lines for their environment variables, and the reason when the support

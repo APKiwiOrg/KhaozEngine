@@ -1177,8 +1177,10 @@ write keys. The last eligible submission wins, including culled draws and exact 
 Only a successful record delivers the packet's submissions. If a frame ended with eligible draws
 that were never recorded, supply its complete eligible stream in kind 19 on the next active Begin.
 This covers a dropped preparation, a refused record and draws submitted after the last recorded
-packet. The primary view and its camera history still come from the last recorded frame. The key
-tables retain their entry and bucket storage across frames. A successful record with motion off
+packet. The skinned rows of such a frame go in kind 32 and the bones they point into in kind 33, by the same
+rules. Rigid and skinned keys are apart, so one key on a rigid draw and on a skin is no collision, and a stale
+mesh key keeps its pose. The primary view and its camera history still come from the last recorded frame. The
+key tables and the bones of each frame retain their storage across frames. A successful record with motion off
 retires the motion uniform, slots and previous matrix buffer together. A refused change retains
 the live buffers and their capacities.
 

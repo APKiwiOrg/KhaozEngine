@@ -495,7 +495,7 @@ TEST_SUITE("RenderPacket") {
                .kind = UINT32_MAX,
                .expected = 0,
                .actual = UINT32_MAX});
-        constexpr uint32_t unregistered = KHAOZ_RENDER_BLOCK_WATER_FOCUS_AXES + 1U;
+        constexpr uint32_t unregistered = KHAOZ_RENDER_BLOCK_PREVIOUS_BONES + 1U;
         packet.blocks[0].kind = unregistered;
         check({.reason = KHAOZ_RENDER_REASON_BLOCK_KIND,
                .index = 0,
@@ -635,7 +635,8 @@ TEST_SUITE("RenderPacket") {
                         environment.disc_count = KHAOZ_RENDER_MAX_SKY_DISCS;
                         std::memcpy(bytes.data() + offset, &environment, sizeof(environment));
                     }
-                    if (row->kind == KHAOZ_RENDER_BLOCK_SKINNED_INSTANCES)
+                    if (row->kind == KHAOZ_RENDER_BLOCK_SKINNED_INSTANCES ||
+                        row->kind == KHAOZ_RENDER_BLOCK_PREVIOUS_SKINS)
                         std::memset(bytes.data() + offset + offsetof(khaoz_render_skinned_instance, first_bone), 0,
                                     2 * sizeof(uint32_t));
                     if (row->kind == KHAOZ_RENDER_BLOCK_WATER_SETTINGS) {
@@ -700,6 +701,7 @@ TEST_SUITE("RenderPacket") {
             khaoz_render_reason reason;
             uint64_t expected;
             uint64_t actual;
+            bool replayed{};
         };
         constexpr uint32_t palette = test::skin_packet::palette_bones;
         constexpr std::array cases{
@@ -712,11 +714,21 @@ TEST_SUITE("RenderPacket") {
             bone_case{stale, 0, KHAOZ_RENDER_MAX_SKIN_BONES + 1, KHAOZ_RENDER_REASON_SKIN_BONE_COUNT,
                       KHAOZ_RENDER_MAX_SKIN_BONES, KHAOZ_RENDER_MAX_SKIN_BONES + 1},
             bone_case{stale, 0, mesh_bones - 1, KHAOZ_RENDER_REASON_NONE, 0, 0},
+            bone_case{live, 0, mesh_bones - 1, KHAOZ_RENDER_REASON_NONE, 0, 0, true},
+            bone_case{live, 0, KHAOZ_RENDER_MAX_SKIN_BONES + 1, KHAOZ_RENDER_REASON_SKIN_BONE_COUNT,
+                      KHAOZ_RENDER_MAX_SKIN_BONES, KHAOZ_RENDER_MAX_SKIN_BONES + 1, true},
+            bone_case{live, palette, 1, KHAOZ_RENDER_REASON_SKIN_BONE_RANGE, palette, palette + 1, true},
         };
         for (const auto& subject : cases) {
             CAPTURE(subject.first);
             CAPTURE(subject.count);
+            CAPTURE(subject.replayed);
             test::skin_packet packet;
+            const uint32_t rows =
+                subject.replayed ? KHAOZ_RENDER_BLOCK_PREVIOUS_SKINS : KHAOZ_RENDER_BLOCK_SKINNED_INSTANCES;
+            packet.blocks[1].kind = rows;
+            if (subject.replayed)
+                packet.blocks[2].kind = KHAOZ_RENDER_BLOCK_PREVIOUS_BONES;
             packet.rows[0].mesh_key = live;
             packet.rows[0].bone_count = mesh_bones;
             packet.rows[1].mesh_key = subject.key;
@@ -732,7 +744,7 @@ TEST_SUITE("RenderPacket") {
             if (!accepted) {
                 CHECK(refusal.descriptor_value == 1);
                 CHECK(refusal.block_index == 1);
-                CHECK(refusal.block_kind == KHAOZ_RENDER_BLOCK_SKINNED_INSTANCES);
+                CHECK(refusal.block_kind == rows);
             }
         }
     }

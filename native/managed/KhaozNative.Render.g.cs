@@ -142,6 +142,8 @@ internal enum khaoz_render_block_kind
     KHAOZ_RENDER_BLOCK_WATER_LOOKS = 29,
     KHAOZ_RENDER_BLOCK_WATER_PLANES = 30,
     KHAOZ_RENDER_BLOCK_WATER_FOCUS_AXES = 31,
+    KHAOZ_RENDER_BLOCK_PREVIOUS_SKINS = 32,
+    KHAOZ_RENDER_BLOCK_PREVIOUS_BONES = 33,
 }
 
 internal enum khaoz_render_rigid_flags
@@ -2271,6 +2273,12 @@ internal partial struct khaoz_render_temporal_diagnostics
 
     [NativeTypeName("uint32_t")]
     public uint lit_visibility;
+
+    [NativeTypeName("uint32_t")]
+    public uint keyed_skinned;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
 }
 
 internal enum khaoz_render_temporal_entry

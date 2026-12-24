@@ -46,6 +46,7 @@ static_assert(sizeof(skin_header_slot) == 256);
 
 struct packed_skin {
     uint64_t mesh_key{};
+    uint64_t motion_key{};
     mesh_shadow_bounds sphere{}; // Absolute, grown for poses that leave the rest bounds.
     uint32_t first_bone{};
     uint32_t bone_count{};

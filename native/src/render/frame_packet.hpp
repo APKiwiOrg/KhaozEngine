@@ -46,6 +46,8 @@ struct frame_packet {
     }();
     khaoz_render_temporal_resolve_settings temporal_resolve{};
     std::span<const std::byte> previous_rigid;
+    std::span<const std::byte> previous_skins;
+    std::span<const std::byte> previous_bones;
     std::span<const std::byte> rigid;
     std::span<const std::byte> lines;
     std::span<const std::byte> palette;

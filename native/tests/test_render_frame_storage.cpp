@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <new>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -93,6 +94,15 @@ struct storage_renderer {
             khaoz_render_renderer_destroy(id, nullptr);
     }
 };
+
+constexpr uint32_t skinned_bones = 2;
+
+// Every key names a live mesh.
+khaoz::render::skinned_mesh_lookup posed_meshes() {
+    return {nullptr, [](const void*, uint64_t) noexcept {
+                return std::optional{khaoz::render::skinned_mesh_facts{skinned_bones, 0.0F, {}}};
+            }};
+}
 
 std::vector<std::byte> copy_image(khaoz_renderer_token renderer, uint32_t kind) {
     uint32_t size{};
@@ -343,6 +353,16 @@ TEST_CASE("WarmKeyedFramesReuseMotionEntries" * doctest::test_suite("RenderFrame
     rows[3].transform[12] = 7.0F;
     packet.rigid = std::as_bytes(std::span{rows});
     packet.results.rigid_instance_count = 4;
+    const skin_scene scene{posed_meshes()};
+    const std::array<khaoz_render_bone_matrix, 4> bones{};
+    std::array<khaoz_render_skinned_instance, 2> skins{};
+    for (auto& skin : skins) {
+        skin.motion_key = 1;
+        skin.bone_count = skinned_bones;
+    }
+    skins[1].first_bone = skinned_bones;
+    packet.skins = std::as_bytes(std::span{skins});
+    packet.bone_palette = std::as_bytes(std::span{bones});
     SUBCASE("without ambient occlusion") {}
     SUBCASE("with a second pack for refused ambient occlusion") {
         packet.temporal.ao_radius = packet.temporal.ao_strength = 0.5F;
@@ -350,7 +370,7 @@ TEST_CASE("WarmKeyedFramesReuseMotionEntries" * doctest::test_suite("RenderFrame
     }
     const auto record = [&] {
         ++packet.view.frame_index;
-        frames.prepare(packet, KHAOZ_GPU_BACKEND_VULKAN);
+        frames.prepare(packet, KHAOZ_GPU_BACKEND_VULKAN, {}, false, scene);
         frames.note_recorded();
     };
     record();
@@ -367,5 +387,56 @@ TEST_CASE("WarmKeyedFramesReuseMotionEntries" * doctest::test_suite("RenderFrame
     REQUIRE(image.transforms.size() == 3);
     CHECK(image.transforms[0][12] == 7.0F);
     CHECK(image.slots[1] == -1.0F);
-    CHECK(frames.current().temporal.primary.diagnostics.collisions == 1);
+    CHECK(image.bones.size() == skins.size() * skinned_bones);
+    CHECK(frames.current().temporal.primary.diagnostics.collisions == 2);
+}
+
+TEST_CASE("ARefusedGrowthKeepsTheSubmissionsOfTheFrameThatCanStillRecord" * doctest::test_suite("RenderFrameStorage")) {
+    using namespace khaoz::render;
+    prepared_frame_storage frames;
+    const skin_scene scene{posed_meshes()};
+    frame_packet packet;
+    packet.view.internal_width = packet.view.internal_height = 16;
+    packet.quality.flags = KHAOZ_RENDER_QUALITY_MOTION;
+    packet.temporal.active_at_begin = 1;
+    std::array<khaoz_render_rigid_instance, 1> boxes{};
+    boxes[0].motion_key = 1;
+    std::array<khaoz_render_skinned_instance, 6> skins{};
+    const std::array<khaoz_render_bone_matrix, skins.size() * skinned_bones> bones{};
+    for (uint32_t index = 0; index < skins.size(); ++index) {
+        skins[index].motion_key = index + 1;
+        skins[index].first_bone = index * skinned_bones;
+        skins[index].bone_count = skinned_bones;
+    }
+    // One skin counts in the frame and not in its submissions, so the refused bones have a size of their own.
+    skins.back().flags = KHAOZ_RENDER_RIGID_SKIP_MOTION_WRITE;
+    const auto prepare = [&](std::size_t count) {
+        packet.view.frame_index += 1;
+        boxes[0].transform[12] = skins[0].transform[12] = static_cast<float>(packet.view.frame_index);
+        packet.rigid = std::as_bytes(std::span{boxes});
+        packet.results.rigid_instance_count = 1;
+        packet.skins = std::as_bytes(std::span{skins}.first(count));
+        packet.bone_palette = std::as_bytes(std::span{bones});
+        frames.prepare(packet, KHAOZ_GPU_BACKEND_VULKAN, {}, false, scene);
+    };
+    prepare(1);
+    frames.note_recorded();
+    prepare(1);
+    fail_size = (skins.size() - 1) * skinned_bones * sizeof(khaoz_render_bone_matrix);
+    CHECK_THROWS_AS(prepare(skins.size()), std::bad_alloc);
+    const bool fault_consumed = fail_size == 0;
+    fail_size = 0;
+    REQUIRE(fault_consumed);
+    CHECK(frames.current().view.frame_index == 2);
+    frames.note_recorded();
+    packet.view.frame_index = 2;
+    prepare(skins.size());
+    const auto& motion = frames.current().images.motion;
+    REQUIRE(motion.transforms.size() == 1);
+    CHECK(motion.transforms[0][12] == 2.0F);
+    REQUIRE(motion.skins.size() == skins.size());
+    const auto& last = motion.skins.front();
+    REQUIRE(last.has_value());
+    if (last)
+        CHECK(last->world[12] == 2.0F);
 }

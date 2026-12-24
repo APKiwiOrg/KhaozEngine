@@ -152,6 +152,14 @@ internal sealed unsafe class NativeFramePacketBlocks
             static (Span<byte> bytes, in Inputs input) => MemoryMarshal.AsBytes(input.Water.FocusAxes).CopyTo(bytes),
             count: static (in Inputs input) => input.Water.FocusAxes.Length,
             present: static (in Inputs input) => !input.Water.FocusAxes.IsEmpty),
+        Block.Of<khaoz_render_skinned_instance>(KHAOZ_RENDER_BLOCK_PREVIOUS_SKINS,
+            static (Span<byte> bytes, in Inputs input) => input.Viewport.MissedSkins!.WriteRows(bytes),
+            count: static (in Inputs input) => input.Viewport.MissedSkins!.RowCount,
+            present: static (in Inputs input) => input.Viewport.MissedSkins is { RowCount: > 0 }),
+        Block.Of<khaoz_render_bone_matrix>(KHAOZ_RENDER_BLOCK_PREVIOUS_BONES,
+            static (Span<byte> bytes, in Inputs input) => input.Viewport.MissedSkins!.WriteBones(bytes),
+            count: static (in Inputs input) => input.Viewport.MissedSkins!.BoneCount,
+            present: static (in Inputs input) => input.Viewport.MissedSkins is { BoneCount: > 0 }),
     ];
 
     private BlockRevision<khaoz_render_post_settings> _postRevision;

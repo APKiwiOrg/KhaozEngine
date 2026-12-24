@@ -158,7 +158,9 @@ enum khaoz_render_block_kind {
     KHAOZ_RENDER_BLOCK_WATER_SETTINGS = 28,
     KHAOZ_RENDER_BLOCK_WATER_LOOKS = 29,
     KHAOZ_RENDER_BLOCK_WATER_PLANES = 30,
-    KHAOZ_RENDER_BLOCK_WATER_FOCUS_AXES = 31
+    KHAOZ_RENDER_BLOCK_WATER_FOCUS_AXES = 31,
+    KHAOZ_RENDER_BLOCK_PREVIOUS_SKINS = 32,
+    KHAOZ_RENDER_BLOCK_PREVIOUS_BONES = 33
 };
 
 enum khaoz_render_rigid_flags {
@@ -932,7 +934,7 @@ typedef struct khaoz_render_temporal_diagnostics {
     float jitter_x;
     float jitter_y;
     uint32_t keyed_rigid;
-    uint32_t collisions;
+    uint32_t collisions; /* Of rigid and skinned keys, which never collide with each other. */
     uint32_t history_valid;
     uint32_t last_reset;
     int32_t internal_width;
@@ -949,8 +951,10 @@ typedef struct khaoz_render_temporal_diagnostics {
     uint32_t write_index;
     uint32_t generation;
     uint32_t allocated;
-    uint32_t motion_upload_bytes;
+    uint32_t motion_upload_bytes; /* The motion block and the rigid rows. Skins count in the record results. */
     uint32_t lit_visibility;
+    uint32_t keyed_skinned;
+    uint32_t reserved;
 } khaoz_render_temporal_diagnostics;
 
 enum khaoz_render_temporal_entry {
@@ -1282,13 +1286,16 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
 /* temporal settings (18), prior rigid submissions missing a successful record (19), motion debug (7), */
 /* shadow blobs (20), ground decals (21) and their settings (22), ambient occlusion (23), temporal resolve */
 /* settings (24), skinned rows (25), the bone palette they index (26), skinning settings (27), water settings (28), */
-/* looks (29), planes (30) and focus axes (31). */
+/* looks (29), planes (30), focus axes (31), prior skinned submissions missing a successful record (32) and the */
+/* bones they index (33). */
 /* Each water plane names a row of looks and, for the focused grid, of focus axes. Prepare refuses a missing */
 /* row with WATER_ROW, more than MAX_SKY_DISCS reflected discs with WATER_DISC_COUNT, more than */
 /* WATER_CLIPMAP_MAX_LEVELS levels with WATER_LEVEL_COUNT and more planes than a clipmap buffer holds at their */
 /* largest grid with BLOCK_COUNT. */
 /* Kind 19 replays the entire eligible generation from the preceding Begin when a packet was dropped, */
 /* refused or followed by further submissions. Eligibility is fixed at draw submission. */
+/* Kinds 32 and 33 do the same for skinned draws. Each stream is replayed on its own, so a packet carries the one */
+/* whose draws no record delivered. Their rows are held to the bone limit and range of kind 25, but to no mesh. */
 /* BACKGROUND_SKY requires ENVIRONMENT_SKY. BACKGROUND_ATMOSPHERE requires both ENVIRONMENT_SKY and */
 /* ENVIRONMENT_ATMOSPHERE. Missing matching producer settings are refused at record with FEATURE_UNPORTED */
 /* for Sky (2) or Atmosphere (3). The environment disc count is bounded by MAX_SKY_DISCS (8). When */

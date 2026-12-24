@@ -293,6 +293,7 @@ KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_render_abi_layout(uint32_t member) {
         OFFSET(temporal_diagnostics, allocated),
         OFFSET(temporal_diagnostics, motion_upload_bytes),
         OFFSET(temporal_diagnostics, lit_visibility),
+        OFFSET(temporal_diagnostics, keyed_skinned),
         SIZE(temporal_resolve_settings),
         OFFSET(temporal_resolve_settings, entry),
         OFFSET(temporal_resolve_settings, sharpness),

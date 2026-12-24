@@ -31,6 +31,7 @@ add_library(khaoz_render_objects OBJECT
     ground_decal_images.cpp
     ground_decal_pass.cpp
     material_sets.cpp
+    motion_poses.cpp
     pass_resources.cpp
     p1_display_lines.cpp
     p1_post_passes.cpp
@@ -124,6 +125,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_render_rigid_binding_table.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_screen_effects.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_skin_deform.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_skin_motion.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_skinned_assets.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_skinned_packer.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_temporal.cpp"
@@ -145,6 +147,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(render.Cpu.Packers 18 --test-suite=RenderPackers)
     khaoz_add_doctest(render.Cpu.SkinnedPacker 6 --test-suite=RenderSkinnedPacker)
     khaoz_add_doctest(render.Cpu.SkinDeform 2 --test-suite=RenderSkinDeform)
+    khaoz_add_doctest(render.Cpu.SkinMotion 5 --test-suite=RenderSkinMotion)
     khaoz_add_doctest(render.Cpu.GroundDecals 3 --test-suite=RenderGroundDecals)
     khaoz_add_doctest(render.Cpu.AmbientOcclusion 4 --test-suite=RenderAmbientOcclusion)
     khaoz_add_doctest(render.Cpu.Water 8 --test-suite=RenderWater)
@@ -172,7 +175,7 @@ if(BUILD_TESTING)
         set_tests_properties(render.Device.Assets render.Device.SkinnedAssets PROPERTIES LABELS gpu-driver)
         khaoz_add_doctest(render.Device.Lifetime 8 ${portable} --test-suite=RenderDevice)
         khaoz_add_doctest(render.Device.FramePacket 19 ${portable} --test-suite=RenderPacket)
-        khaoz_add_doctest(render.Device.FrameStorage 4 ${portable} TARGET khaoz_render_frame_storage_tests
+        khaoz_add_doctest(render.Device.FrameStorage 5 ${portable} TARGET khaoz_render_frame_storage_tests
             --test-suite=RenderFrameStorage)
         khaoz_add_doctest(render.Device.Gfx 9 ${portable} --test-suite=RenderGfx)
         khaoz_add_doctest(render.Device.Programs 7 ${portable} --test-suite=RenderPrograms)

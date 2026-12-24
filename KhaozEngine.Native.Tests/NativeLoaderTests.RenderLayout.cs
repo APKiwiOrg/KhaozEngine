@@ -293,7 +293,8 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_render_temporal_diagnostics.generation),
                  nameof(khaoz_render_temporal_diagnostics.allocated),
                  nameof(khaoz_render_temporal_diagnostics.motion_upload_bytes),
-                 nameof(khaoz_render_temporal_diagnostics.lit_visibility)]);
+                 nameof(khaoz_render_temporal_diagnostics.lit_visibility),
+                 nameof(khaoz_render_temporal_diagnostics.keyed_skinned)]);
             CheckNativeLayout<khaoz_render_temporal_resolve_settings>(native, ref member,
                 [nameof(khaoz_render_temporal_resolve_settings.entry),
                  nameof(khaoz_render_temporal_resolve_settings.sharpness),

@@ -18,6 +18,7 @@ internal readonly record struct NativeFrameViewInputs(int ViewportX, int Viewpor
     internal NativeInactiveMotionRows InactiveMotion { get; init; }
     internal List<NativeRigidDraw>? PreviousRigid { get; init; }
     internal NativeSkinStream? Skins { get; init; }
+    internal NativeSkinStream? MissedSkins { get; init; }
 }
 
 /// <summary>The keyed rows submitted while motion was off: every row before the first active one, then the listed late rows.</summary>

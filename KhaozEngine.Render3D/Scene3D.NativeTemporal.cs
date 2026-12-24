@@ -52,9 +52,15 @@ public sealed partial class Scene3D
             }
         }
         _rigidMotionRows.Clear();
-        _skinnedMotionRows.Clear();
         _packetDrawCount = _deliveredDrawCount = 0;
+        BeginPacketSkinMotion();
     }
+
+    void NotePacketDraws() =>
+        (_packetDrawCount, _packetSkinCount) = (_instances.Items.Count, _skinnedInstances.Items.Count);
+
+    void NotePacketDelivered() =>
+        (_deliveredDrawCount, _deliveredSkinCount) = (_packetDrawCount, _packetSkinCount);
 
     khaoz_render_quality_flags TemporalQualityFlags()
     {
@@ -129,7 +135,7 @@ public sealed partial class Scene3D
         PublishNativeTemporalDetail(native);
         ArmNativeTemporalCounts(in state);
         _lastTemporalDiagnostics = new(state.frame_index, (int)state.phase, new Vector2(state.jitter_x, state.jitter_y),
-            (int)state.keyed_rigid, 0, (int)state.collisions, state.history_valid != 0, (TemporalResetReason)state.last_reset);
+            (int)state.keyed_rigid, (int)state.keyed_skinned, (int)state.collisions, state.history_valid != 0, (TemporalResetReason)state.last_reset);
         _temporalSizesFrame = state.frame_index;
         (_temporalInternalWidth, _temporalInternalHeight) = (state.internal_width, state.internal_height);
         (_temporalDisplayWidth, _temporalDisplayHeight) = (state.display_width, state.display_height);

@@ -491,6 +491,9 @@ jobs:
   renderer-tooling-validation:
     needs: legs
     if: inputs.renderer-perf-unit != '' && github.run_attempt == 1
+    permissions:
+      contents: read
+      actions: read
     uses: ./.github/workflows/tooling-validation.yml
     with:
       suite: renderer

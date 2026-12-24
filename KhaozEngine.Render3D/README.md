@@ -468,7 +468,9 @@ golden bake requires the managed renderer.
   `Render3DSurface.Render`'s own
   call is a safety net rather than the effective one - the frame's list is already open by then - so queue and
   prepare the scene in `AppWindow.Run`'s `onPrepare` callback instead (`GameApp3D` does, in `OnPrepareWorld`, see
-  issue #429). A host that does neither no longer gets a silently corrupt frame on one backend: every scene path
+  issue #429). After `Render`, bind `SwapchainFramebuffer` on the frame's list again before a 2D draw, because a native
+  scene leaves the list without a known target
+  ([why](../docs/USING-KHAOZENGINE.md#render3d-khaozenginerender3d)). A host that does neither no longer gets a silently corrupt frame on one backend: every scene path
   that opens a list of its own goes through the seam's open-recording register, so the nesting is a
   `GpuNestedRecordingException` naming both sides on every backend (issue #424). That refusal is the whole of the
   residual since 18.0.0, and the pre-record phase it points at was KEPT rather than retired with the Veldrid leg

@@ -428,6 +428,10 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_platform_window_display(khaoz_platform_w
                                                                 char* name, uint32_t capacity,
                                                                 khaoz_platform_display* display);
 
+/* Show an error box and block until it is closed. Needs no window and takes the UI owner thread. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_platform_message_box_show(const char* title, const char* text,
+                                                                  khaoz_platform_result* result);
+
 #ifdef __cplusplus
 }
 #endif

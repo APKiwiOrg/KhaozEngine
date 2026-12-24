@@ -1,7 +1,8 @@
-target_sources(khaoz_native_tests PRIVATE test_sdl.cpp test_platform_replay.cpp clipboard_replay_driver.c)
+target_sources(khaoz_native_tests PRIVATE test_sdl.cpp test_platform_replay.cpp test_platform_message_box.cpp
+    clipboard_replay_driver.c message_box_replay_driver.c)
 target_include_directories(khaoz_native_tests SYSTEM PRIVATE
     "${sdl_source}/src" "${sdl_build}/include-config-$<LOWER_CASE:$<CONFIG>>/build_config")
-set_source_files_properties(clipboard_replay_driver.c TARGET_DIRECTORY khaoz_native_tests PROPERTIES
+set_source_files_properties(clipboard_replay_driver.c message_box_replay_driver.c TARGET_DIRECTORY khaoz_native_tests PROPERTIES
     COMPILE_DEFINITIONS "SDL_dynapi_h_;SDL_DYNAMIC_API=0;SDL_DECLSPEC=")
 target_link_libraries(khaoz_native_tests PRIVATE SDL3::SDL3-static)
 khaoz_add_doctest(platform.OffscreenWindow 1 --test-suite=platform --test-case=OffscreenWindow)
@@ -38,7 +39,8 @@ endif()
 
 foreach(case IN ITEMS WindowAbiLifecycle WindowAbiOffscreenHandles WindowAbiOrderedRetainedBatch WindowAbiFocusRepeatCapture
                       WindowAbiOverflowResynchronizes WindowAbiControllerReconnect WindowAbiClipboardCapacity
-                      WindowAbiClipboardReadFailure FullscreenSettlementEvidence)
+                      WindowAbiClipboardReadFailure FullscreenSettlementEvidence MessageBoxAbiWithoutDesktop
+                      MessageBoxAbiCarriesItsText)
     khaoz_add_doctest(platform.${case} 1 --test-suite=platform --test-case=${case})
 endforeach()
 
@@ -61,10 +63,11 @@ add_executable(khaoz_native_sdl_dependency_probe sdl_dependency_probe.c)
 target_link_libraries(khaoz_native_sdl_dependency_probe PRIVATE SDL3::SDL3-static khaoz_native_warnings)
 
 # Replay the shipping objects with one SDL instance shared by the ABI and fixture entry points.
-set_source_files_properties(fullscreen_replay_driver.c restore_replay_driver.c PROPERTIES
+set_source_files_properties(fullscreen_replay_driver.c message_box_replay_driver.c restore_replay_driver.c PROPERTIES
     COMPILE_DEFINITIONS "SDL_dynapi_h_;SDL_DYNAMIC_API=0;SDL_DECLSPEC=")
 foreach(fixture IN ITEMS khaoz_native_platform_fixture khaoz_native_platform_partial_fixture)
-    add_library(${fixture} SHARED managed_platform_fixture.cpp fullscreen_replay_driver.c restore_replay_driver.c)
+    add_library(${fixture} SHARED managed_platform_fixture.cpp fullscreen_replay_driver.c message_box_replay_driver.c
+        restore_replay_driver.c)
     target_link_libraries(${fixture} PRIVATE khaoz_native_objects SDL3::SDL3-static khaoz_native_warnings)
     target_include_directories(${fixture} PRIVATE "${PROJECT_SOURCE_DIR}/src")
     target_include_directories(${fixture} SYSTEM PRIVATE

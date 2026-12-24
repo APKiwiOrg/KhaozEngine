@@ -292,6 +292,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - `NativeWindowException.BackendFailure` tells an unsupported runtime, a failed load, a missing export and an ABI
   mismatch apart, with the runtime identifier and both ABI numbers. `AppWindow` checks every platform export it
   calls before it creates a window. [Windowing](KhaozEngine.Windowing/README.md)
+- The platform domain exports `khaoz_platform_message_box_show`, an error box that needs no window.
+  [Native package](native/README.md#platform-domain)
 - A frame trace on the C++ Metal candidate stays open across a present boundary with no submitted work.
 - A game that repins needs the matching `KhaozEngine.Native` nupkg with its four RID payloads in its
   vendored feed. Source launches stage the host library with `-p:KhaozNativeLibPath`, and the snapshot,

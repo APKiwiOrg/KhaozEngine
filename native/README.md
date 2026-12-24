@@ -137,6 +137,14 @@ an empty read returns an operation failure. Win32 window icons and class icons
 use individually selected large and small images. The shared class owns independent icon handles so they
 remain valid if the window that set them closes. X11 applies a single size through SDL.
 
+`khaoz_platform_message_box_show` opens an error box with one button around `SDL_ShowSimpleMessageBox` and returns when it
+is closed. It needs no window and starts no platform session, so it can report that neither could be created. Call it on
+the UI owner thread, which is the main thread on macOS. The runtime mutex is free while the box is open, and other
+platform calls on that thread report `KHAOZ_PLATFORM_REASON_OPERATION_IN_PROGRESS`. If no driver can show the box, the
+call reports `KHAOZ_PLATFORM_REASON_OPERATION_FAILED`. The offscreen and dummy drivers never can. On Linux the box is SDL's
+own X11 dialog, on a Wayland desktop through XWayland. SDL's Wayland driver only knows `zenity`, which the disabled
+process backend can't start.
+
 The gamepad sample carries engine button bits and normalized axes. Player slots, deadzones and rumble policy are host-owned.
 
 The owner-thread presentation query borrows a tagged Cocoa window, Win32 window, X11

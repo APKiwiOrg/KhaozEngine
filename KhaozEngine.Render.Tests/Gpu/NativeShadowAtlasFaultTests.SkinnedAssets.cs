@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
@@ -12,6 +13,7 @@ namespace KhaozEngine.Tests.Gpu;
 
 public sealed partial class NativeShadowAtlasFaultTests
 {
+    const byte DelayImageFailure = 110;
     const byte DelayBufferFailure = 114;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -20,13 +22,15 @@ public sealed partial class NativeShadowAtlasFaultTests
     [StructLayout(LayoutKind.Sequential)]
     struct FixtureLiveObjects { internal uint Images, DescriptorSets; }
 
-    // Every buffer and descriptor set a load asks for is refused once. The last ones belong to the native mesh.
+    // Every image, buffer and descriptor set a load asks for is refused once. The last of each kind is a native one.
     [NativeRendererFaultTheory]
     // The managed and the native copy each hold an index buffer, and vertices unless the view shares its source's.
     [InlineData("load", 4)]
     [InlineData("view", 2)]
     [InlineData("displaced view", 4)]
-    public unsafe void ARefusedSkinnedLoadLeavesNothingBehindAndLoadsOnARetry(string load, int buffers)
+    // Each of the four parts takes three buffers per renderer, and the glow of one takes another two.
+    [InlineData("prop", 26)]
+    public unsafe void ARefusedLoadLeavesNothingBehindAndLoadsOnARetry(string load, int buffers)
     {
         using var gpu = NativeRendererParityTests.OpenCandidate();
         var device = Assert.IsType<CppGpuDevice>(gpu.GpuDevice);
@@ -49,20 +53,22 @@ public sealed partial class NativeShadowAtlasFaultTests
             for (int warm = 0; warm < 2; warm++)
             {
                 count(&before);
-                scene.UnloadSkinnedMesh(Load());
+                Unload(Load());
                 count(&after);
                 Drain();
             }
-            int live = scene.LiveSkinnedMeshCount;
+            int live = LiveMeshes();
             var idle = LiveObjects();
             var held = Load();
             Drain();
             Assert.Equal(buffers, LiveObjects().Buffers - idle.Buffers);
-            scene.UnloadSkinnedMesh(held);
+            Unload(held);
             Drain();
             Assert.Equal(idle, LiveObjects());
-            foreach (var (fault, creations) in new[] { (DelayBufferFailure, after.Buffers - before.Buffers),
-                         (DelayDescriptorFailure, after.DescriptorSets - before.DescriptorSets) })
+            uint images = after.Images - before.Images, sets = after.DescriptorSets - before.DescriptorSets;
+            Assert.Equal((load == "prop", !load.EndsWith("view", StringComparison.Ordinal)), (images != 0, sets != 0));
+            foreach (var (fault, creations) in new[] { (DelayImageFailure, images),
+                         (DelayBufferFailure, after.Buffers - before.Buffers), (DelayDescriptorFailure, sets) })
             {
                 NativeRendererException? last = null;
                 for (int creation = 1; creation <= creations; creation++)
@@ -70,26 +76,37 @@ public sealed partial class NativeShadowAtlasFaultTests
                     for (int i = 0; i < creation; i++) control(fault);
                     last = Record.Exception(() => Load()) as NativeRendererException;
                     Drain();
-                    Assert.Equal(live, scene.LiveSkinnedMeshCount);
+                    Assert.Equal((live, 0), (LiveMeshes(), scene.ResidentMaterialTextureCount));
                     Assert.Equal(idle, LiveObjects());
                     var retried = Load();
-                    Assert.Equal(NativeResourceGap.None, scene.NativeResource(retried).Gap);
-                    scene.UnloadSkinnedMesh(retried);
+                    Assert.All(Resources(retried), resource => Assert.NotEqual(0ul, resource.Token));
+                    Unload(retried);
                     Drain();
                 }
                 if (creations != 0) Assert.Equal(NativeRendererRefusal.AssetGpuFailure, last?.Reason);
-                else Assert.Equal("view", load.Split(' ')[^1]);
             }
             scene.UnloadSkinnedMesh(source);
             Drain();
             Assert.Equal(0, scene.RetiredResourceCount);
 
-            SkinnedMeshHandle Load() => load switch
+            object Load() => load switch
             {
+                "prop" => scene.LoadProp(PropStage.Parts()),
                 "load" => scene.LoadSkinnedMesh(tube),
                 "view" => scene.CreateSkinnedMeshView(source, tube.Indices32.AsSpan(0, 6)),
                 _ => scene.CreateSkinnedMeshView(source, tube.Indices32.AsSpan(0, 6), positions),
             };
+
+            void Unload(object loaded)
+            {
+                if (loaded is Scene3D.PropHandle prop) scene.UnloadProp(prop);
+                else scene.UnloadSkinnedMesh((SkinnedMeshHandle)loaded);
+            }
+
+            IEnumerable<NativeMeshResource> Resources(object loaded) => loaded is Scene3D.PropHandle prop
+                ? prop.Parts.Select(scene.NativeResource) : [scene.NativeResource((SkinnedMeshHandle)loaded)];
+
+            int LiveMeshes() => scene.LiveSkinnedMeshCount + scene.LiveMeshCount;
 
             (int Images, int DescriptorSets, int Buffers) LiveObjects()
             {

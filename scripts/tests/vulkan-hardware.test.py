@@ -217,6 +217,16 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn("--fences", PAID)
         self.assertEqual([name for name, body in jobs(FREE["rehearsal"]).items() if "--fences" in body], ["window"])
 
+    def test_the_short_job_runs_the_steps_that_hold_what_a_pass_has_to_show_first(self):
+        steps_run = re.search(r"^ +for step in ([\w ]+); do$", jobs(FREE["rehearsal"])["window"], re.M)[1].split()
+        self.assertEqual(steps_run, list(STAGES[1:1 + len(steps_run)]))
+        self.assertIn('"$tool" passes --only loss || red=1\n', jobs(FREE["rehearsal"])["window"])
+        self.assertNotIn("--only", PAID)
+        held = {run.kind for run in runs("") if run.started_by in steps_run}
+        self.assertLessEqual({"window", "cache"}, held)
+        self.assertEqual({run.provider for run in runs("") if run.started_by in steps_run and MEMORY in run.selection
+                          and run.stage == "passes"}, {"candidate", "control"})
+
     def test_the_rehearsal_uses_the_paths_of_the_paid_machines(self):
         for system in SYSTEMS:
             row = matrix_row(system)
@@ -306,6 +316,20 @@ class MachineTests(unittest.TestCase):
                 if name == "nothing ran":
                     self.bundle.inventory(self.bundle.runs[0]).unlink()
                 self.assertEqual(self.run_with(**evidence, act=lambda: stage(self.bundle, "rings")), code)
+
+    def test_a_short_rehearsal_can_start_one_group_of_a_step(self):
+        run = self.bundle.runs[0]
+        self.bundle.runs = [replace(run, name="fixture"), replace(run, name="loss-1", group="loss"), run]
+        for only, names in (("loss", ["loss-1"]), ("", ["fixture", "loss-1", "render"])):
+            started = []
+
+            def start(session, run, seconds):
+                started.append(run.name)
+                return {"ended": "finished", "outcomes": {"Passed": 1}}
+
+            with self.subTest(only=only), patch("vulkan_hardware_run.run_tests", start):
+                self.assertEqual(stage(self.bundle, "rings", only), 0)
+                self.assertEqual(started, names)
 
     def test_a_skipped_test_is_recorded_with_its_reason(self):
         self.assertEqual(self.run_with(outcome="NotExecuted")["skipped"],
@@ -517,7 +541,7 @@ class MachineTests(unittest.TestCase):
             self.assertEqual(len(run_native(self.session, replace(native, name="short"), 74)["not_run"]), 2)
         self.assertEqual(limits[2:], [60])
 
-    def cache_run(self, starts):
+    def cache_run(self, starts, kind=HARDWARE):
         """Two starts whose test process saves these bytes and reports these seeds."""
         pending = iter(starts)
 
@@ -534,6 +558,7 @@ class MachineTests(unittest.TestCase):
             return {"ended": "finished" if outcomes else "dropped", "outcomes": outcomes}
 
         self.setUp()
+        self.session.state["kind"] = kind
         with patch("vulkan_hardware_run.run_tests", run):
             return run_cache(self.session, replace(self.bundle.runs[0], stage="cache", name="pipelines", kind="cache"), 120)
 
@@ -559,6 +584,10 @@ class MachineTests(unittest.TestCase):
                 self.assertEqual(record["not_run"], ["warm"] if ended == "limit" else [])
         self.assertEqual((record["starts"][0]["bytes"], record["starts"][0]["vendor"], record["starts"][0]["seconds"]),
                          (500, 0x10DE, 62.5))
+        header = saved(vendor=ADAPTERS[REHEARSAL].vendor, size=32)
+        for seeds, ended in (([[32, 0]], "passed"), ([[0, 0]], "failed")):
+            with self.subTest(seeds=seeds):
+                self.assertEqual(self.cache_run(((header, [], green), (header, seeds, green)), REHEARSAL)["ended"], ended)
 
     def test_the_named_contract_tests_are_counted_with_those_that_did_not_run(self):
         self.case[1:3] = [f"Tests.{NAMED[0]}", f"Tests.{NAMED[0]}(compute: True)"]
@@ -672,6 +701,11 @@ class MachineTests(unittest.TestCase):
                          {("rings", "a"): 640, ("rings", "b"): 820, ("rings", "c"): 940})
         with patch("vulkan_hardware_run.time.monotonic", lambda: 160):
             self.assertEqual(share(self.session, second, 820), 660)
+
+    def test_a_case_that_hangs_alone_leaves_the_others_of_its_group_their_time(self):
+        run = replace(self.bundle.runs[0], group="loss", dumps=True)
+        with patch("vulkan_hardware_run.time.monotonic", lambda: 0):
+            self.assertEqual([share(self.session, run, end) for end in (180, 45)], [60, 45])
 
     def test_only_the_sample_is_cut_short_on_software(self):
         self.session.state["kind"] = REHEARSAL

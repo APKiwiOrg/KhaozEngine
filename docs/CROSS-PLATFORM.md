@@ -594,8 +594,8 @@ machine.dev ends a machine. Two passes on both systems stay under 15 USD. Nothin
   since Vista. So nothing is set there.
 - **Proof of it.** The adapter stage opens 40 instances in one process with the switch and again without it, and counts
   how often the driver library comes and goes. The driver has to load once and stay, or the run ends there. The counts
-  are in the receipt, the loader's log is in `adapter/reload-*.log`. lavapipe never leaves a process, so a rehearsal
-  shows the difference on Mesa's virtio driver, which it opens beside. Each run also records the most instances that one
+  are in the receipt, the loader's log is in `adapter/reload-*.log`. The lavapipe of Ubuntu 24.04 never
+  leaves a process, so a rehearsal opens Mesa's virtio driver beside it, which does. Each run also records the most instances that one
   process opened. A driver that answers `VK_ERROR_INCOMPATIBLE_DRIVER` in a process where it had opened before is
   `DRIVER_LOST` and stops the job like a substitution, because every later test would fail the same way.
 - **GPU stays on.** Without a client NVIDIA's Linux driver shuts the GPU down, and the next device waits
@@ -672,7 +672,10 @@ runners, and passes only if the adapter is llvmpipe. Its evidence and receipt ca
 schema of their own, and the verdict of the paid mode does not accept them. The lavapipe of Ubuntu 22.04 lacks the
 present fences, so both rounds of windows there prove the queue idle route. A separate job opens the same windows from
 the same archive on Ubuntu 24.04, where the driver and both loaders have the fences and each window has to use them. A
-window that stays closed or takes another route fails the rehearsal. Rehearse the commit before every paid dispatch.
+window that stays closed or takes another route fails the rehearsal. That job also runs the contract tests, the cache
+and memory runs and the simulated losses. It ends long before the other two, and GitHub gives out a log only when its
+job ends. lavapipe saves the header of a pipeline cache and never a pipeline, so on software the cache run shows that
+the file is written and taken back, and no gain in time. Rehearse the commit before every paid dispatch.
 
 ## CI matrix (`.github/workflows/cross-platform-gpu.yml`)
 

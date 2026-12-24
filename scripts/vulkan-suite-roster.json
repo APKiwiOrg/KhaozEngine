@@ -439,6 +439,7 @@
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.DisposedDeviceRevokesFactoryAdmission",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.EscapedBundleVariantKeepsItsConstructionIdentity",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.ForeignDiagnosticSettingsUseTheBackendArgumentContract",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.ScissorIndexRefusalCarriesTheIndex",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampCapabilityAgreesWithPoolAdmission",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampTailRefusalsLeaveTheRecordingAdmitted",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampOwnershipReportsControlContextsAndCandidateOwners",

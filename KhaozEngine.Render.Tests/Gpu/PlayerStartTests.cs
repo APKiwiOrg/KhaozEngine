@@ -4,6 +4,7 @@ using System.Linq;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Qualification;
 using KhaozEngine.Gpu.Vulkan;
+using KhaozEngine.Windowing;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -114,6 +115,16 @@ public sealed class PlayerStartTests
         Assert.Contains(nameof(VulkanBackendCreationRefusal.MachineUnsupported), line);
         Assert.Contains("first second", line);
         Assert.DoesNotContain('\n', line);
+    }
+
+    [Fact]
+    public void AWindowHostWithoutTheEngineLibraryGetsTheAdviceOfTheLibrary()
+    {
+        string Advice(NativeStartupRefusal? cause) => PlayerAdvice.For(new PlayerException(PlayerRefusal.Startup, "start"),
+            new WindowStartupRefusal(WindowPlatformFailureReason.BackendUnavailable, cause));
+
+        Assert.Contains("khaoz_native.dll", Advice(new(NativeStartupReason.LoadFailed, "win-x64", 1, null)));
+        Assert.DoesNotContain("khaoz_native.dll", Advice(null));
     }
 
     static SortedDictionary<string, string> Read(params (string Name, string? Value)[] variables)

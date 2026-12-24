@@ -90,8 +90,8 @@ needs a GitHub token with `read:packages`. Engine developers pack a local feed w
 
 ## Try it
 
-With the .NET 10 SDK and a GPU-capable display, build the image, audio and platform domains for
-your host and pass the build directory to the Showcase. [Native build prerequisites and presets](native/README.md#build-and-test)
+With the .NET 10 SDK and a GPU-capable display, build the native library for your host and pass the
+build directory to the Showcase. [Native build prerequisites and presets](native/README.md#build-and-test)
 
 ```bash
 preset=macos-arm64

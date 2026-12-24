@@ -362,8 +362,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   calls before it creates a window. [Windowing](KhaozEngine.Windowing/README.md)
 - A frame trace on the C++ Metal candidate stays open across a present boundary with no submitted work.
 - A game that repins needs the matching `KhaozEngine.Native` nupkg with its four RID payloads in its
-  vendored feed. Source launches stage the host library with `-p:KhaozNativeLibPath`, and the snapshot,
-  tile-edit and coverage tools run without it. [Using KhaozEngine](docs/USING-KHAOZENGINE.md)
+  vendored feed. Source launches stage the host library with `-p:KhaozNativeLibPath`, also those of the
+  snapshot and tile-edit tools. [Using KhaozEngine](docs/USING-KHAOZENGINE.md)
 - .NET tool packages ship native libraries for macOS arm64, Linux x64 and arm64, and Windows x64.
   Tool installs use the same package IDs and carry one copy of each native library per RID, with
   XML documentation omitted. [Packages](docs/PACKAGES.md#development)

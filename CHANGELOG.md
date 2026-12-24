@@ -15,7 +15,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - `KhaozEngine.Native` adds the `worlddata` domain with the `worldstore` and `worldmath` ABI areas.
   The renamed `check-native-fp-scope.py` and
   `check-native-build-flags.py` cover physics and worlddata. The native build vendors CORE-MATH, yyjson
-  and fast_float. The win-x64 build compiles CORE-MATH with a pinned clang-cl.
+  and fast_float. The win-x64 build compiles CORE-MATH with a pinned clang-cl and
+  everything else with MSVC toolset 14.44, because cl 19.52 compiles a loop from a negative constant wrongly.
 - The native `tiles` ABI can publish detached TileWorld snapshots and check region, field and catalog
   coverage on a retained lease. It reads format 1 manifests, hash-checked region bytes and ordered
   catalog sources. Comparison tests reconstruct streaming worlds and catalogs from retained rows

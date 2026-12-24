@@ -171,6 +171,7 @@ class NativePackTests(unittest.TestCase):
             "wrong-domains": "DOMAINS", "unmapped-component": "MISSING_VENDOR_NOTICE",
             "wrong-notices": "NOTICE_CONTENT",
             "wrong-image": "BUILD_RECIPE", "wrong-compiler": "BUILD_RECIPE",
+            "faulty-msvc": "BUILD_RECIPE",
             "wrong-cmake": "BUILD_RECIPE", "wrong-ninja": "BUILD_RECIPE",
         }
         for error, reason in reasons.items():
@@ -209,6 +210,8 @@ class NativePackTests(unittest.TestCase):
                     entry["toolchain"]["image"] = entries["linux-x64"]["toolchain"]["image"]
                 if error == "wrong-compiler":
                     entry["toolchain"]["compiler_version"] = "99.2.1"
+                if error == "faulty-msvc":
+                    entries["win-x64"]["toolchain"]["compiler_version"] = "19.52.37032.0"
                 if error == "wrong-cmake":
                     entries["osx-arm64"]["toolchain"]["cmake_version"] = "4.3.0"
                 if error == "wrong-ninja":

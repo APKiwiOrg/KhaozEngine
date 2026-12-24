@@ -312,7 +312,7 @@ public class SupportGateCostTests(ITestOutputHelper output) : IDisposable
             (hosted ? " dotnet test " + Environment.GetEnvironmentVariable("PROJECT") + " -c Release --no-build --filter \"" +
                 Environment.GetEnvironmentVariable("FILTER") + "\" --logger \"trx;LogFileName=" + Path.GetFileNameWithoutExtension(path) +
                 ".trx\" --results-directory \"" + Path.GetDirectoryName(Path.GetDirectoryName(path)) + "\""
-                : " build-slot --label " + label + " -- dotnet test KhaozEngine.Game.Tests/KhaozEngine.Game.Tests.csproj -c Release --filter \"FullyQualifiedName~SupportGateCostTests.OneShotCostArtifact\"");
+                : " build-slot --kind test --label " + label + " -- dotnet test KhaozEngine.Game.Tests/KhaozEngine.Game.Tests.csproj -c Release --filter \"FullyQualifiedName~SupportGateCostTests.OneShotCostArtifact\"");
         // A hosted run records only. Its verdict is computed offline against the reference recorded at this commit.
         SupportCostArtifact.Write(path, samples, BaseSha, sha, command, hosted);
         Assert.True(File.Exists(path));

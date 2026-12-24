@@ -55,7 +55,7 @@ Build and test the outside-solution projects explicitly from the repository root
 required.
 
 ```sh
-build-slot --label coverage-exact-tool -- dotnet test tools/Coverage.Verify.Tests/Coverage.Verify.Tests.csproj -c Release --filter FullyQualifiedName~Exact
+build-slot --kind test --label coverage-exact-tool -- dotnet test tools/Coverage.Verify.Tests/Coverage.Verify.Tests.csproj -c Release --filter FullyQualifiedName~Exact
 ```
 
 ## Deterministic tables and sample evidence

@@ -1,0 +1,294 @@
+#pragma once
+
+#include "common/fp_scope.hpp"
+#include "khaoz/khaoz_core.h"
+#include "worlddata/store/version.hpp"
+#include "worlddata/tiles/read_types.hpp"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <string_view>
+
+namespace khaoz::worlddata::tiles {
+
+namespace tile_channel {
+inline constexpr uint32_t Height = 1;
+inline constexpr uint32_t Ground = 2;
+inline constexpr uint32_t Walk = 4;
+inline constexpr uint32_t Reach = 8;
+inline constexpr uint32_t Water = 16;
+inline constexpr uint32_t Materials = 32;
+} // namespace tile_channel
+
+namespace tile_setting {
+inline constexpr uint8_t Blocked = 1;
+inline constexpr uint8_t Indoors = 2;
+inline constexpr uint8_t Bridge = 4;
+inline constexpr uint8_t NoDraw = 8;
+inline constexpr uint8_t FeatherOverlay = 16;
+} // namespace tile_setting
+
+namespace tile_cut {
+inline constexpr uint8_t Full = 0;
+inline constexpr uint8_t DiagonalHalf = 1;
+inline constexpr uint8_t CornerQuarter = 2;
+inline constexpr uint8_t CornerThreeQuarter = 3;
+} // namespace tile_cut
+
+struct region_read_request {
+    region_coord region;
+    int32_t plane;
+    uint32_t mask;
+    uint64_t expected_lineage, expected_binding;
+};
+
+enum class region_read_refusal_reason : uint8_t {
+    None,
+    InvalidMask,
+    AbsentPlane,
+    MissingTarget,
+    WrongFamily,
+    WrongLineage,
+    IncompleteCoverage,
+    WrongCatalog,
+    ManagedOnlyInputs,
+    ReentrantRead
+};
+
+struct region_read_refusal {
+    region_read_request request;
+    region_read_refusal_reason reason;
+    bool has_key;
+    block_key offending_key;
+};
+
+struct tile_coord {
+    int32_t x, z, plane;
+};
+
+struct tile_origin {
+    int32_t x, z;
+    float metres_per_tile;
+};
+
+struct vec3 {
+    float x, y, z;
+};
+
+enum class lattice_point : uint8_t { Sw, Se, Nw, Ne, MidS, MidE, MidN, MidW };
+
+vec3 lattice_position(const fp::FpScope& scope, const version& snapshot, tile_coord tile, lattice_point point,
+                      tile_origin origin);
+
+struct corner_heights_cm {
+    int16_t sw, se, nw, ne;
+};
+
+struct cell_cut {
+    uint8_t shape, raw_rotation;
+};
+
+struct lattice_triangle {
+    lattice_point a, b, c;
+    bool overlay;
+};
+
+[[nodiscard]] bool split_sw_ne(corner_heights_cm corners, cell_cut authored) noexcept;
+[[nodiscard]] uint32_t triangulate(cell_cut cut, bool sw_ne, std::span<lattice_triangle, 4> into) noexcept;
+
+// Clear when the archetype key does not resolve. The local anchor is the centre of the turned footprint in metres from
+// the origin tile, and anchor_y is absolute metres. The yaw is unsnapped, with one quarter turn at minus half pi.
+struct object_placement {
+    bool resolved, roof;
+    int32_t rotated_size_x, rotated_size_z;
+    float anchor_local_x, anchor_local_z, anchor_y;
+    float yaw_radians;
+};
+
+// Places the archetype with this ordinal key on a tile, after a raw count of quarter turns. The caller names the key,
+// so an override moves the anchor with its own footprint. The local anchor is scaled by origin.metres_per_tile, as in
+// lattice_position. The version needs a catalog. Throws std::out_of_range when the key resolves but the height of its
+// anchor cannot be read.
+[[nodiscard]] object_placement place_object(const fp::FpScope& scope, const version& snapshot,
+                                            std::u16string_view archetype_key, tile_coord anchor_tile, int32_t rotation,
+                                            tile_origin origin);
+
+struct corner_sample {
+    int16_t height_cm;
+    float height_metres;
+    bool has_owner;
+    region_coord owner;
+    int32_t source_plane;
+    int16_t source_cm;
+    bool authored;
+};
+
+enum class corner_availability : uint8_t { Missing, KnownUnloaded, Available };
+
+struct corner_result {
+    corner_sample legacy, strict;
+    corner_availability availability;
+    std::array<region_coord, 4> inspected;
+    uint8_t inspected_count;
+    // Meaningful only when availability is Missing or KnownUnloaded.
+    region_coord blocking_owner;
+};
+
+struct height_channel {
+    static constexpr std::size_t stride = 67;
+    static constexpr int32_t halo = 1;
+    uint64_t generation;
+    tile_origin origin;
+    std::span<const corner_result, stride * stride> corners;
+};
+
+struct cell_desc {
+    uint16_t underlay, overlay;
+    uint8_t settings, authored_shape, raw_rotation, effective_cut;
+    bool split_sw_ne, drawable;
+    uint32_t triangle_offset, triangle_count;
+};
+
+struct ground_vertex {
+    lattice_point label;
+    vec3 local_metres;
+};
+
+struct ground_triangle {
+    ground_vertex a, b, c;
+    // The raw triangulation flag, set even without an overlay: paint cell.overlay only when it is nonzero.
+    bool overlay;
+    tile_coord source;
+    uint32_t ordinal;
+};
+
+struct ground_channel {
+    static constexpr std::size_t stride = 68;
+    static constexpr int32_t halo = 2;
+    uint64_t generation;
+    tile_origin origin;
+    std::span<const cell_desc, stride * stride> cells;
+    std::span<const ground_triangle> triangles;
+};
+
+struct text_range {
+    uint32_t offset_bytes, length_bytes;
+    bool present;
+};
+
+struct optional_scalar {
+    float value;
+    bool present;
+};
+
+struct material_row {
+    uint16_t key, id;
+    material_kind kind;
+    text_range name, color, texture, normal_texture, roughness_texture, height_texture;
+    text_range source_name;
+    bool is_file;
+    optional_scalar texture_repeats_per_metre, height_blend_sharpness;
+    bool has_feather;
+    optional_scalar feather_width_metres, feather_breakup;
+    anti_tiling tiling;
+    bool has_steep;
+    uint16_t steep_material_key;
+    optional_scalar steep_from_degrees, steep_to_degrees;
+};
+
+struct materials_channel {
+    uint64_t generation;
+    std::span<const material_row> materials;
+    std::span<const uint8_t> text_utf16le;
+};
+
+struct surface_source {
+    region_coord region;
+    int32_t plane;
+    uint32_t object_slot, surface_slot;
+    bool operator==(const surface_source&) const = default;
+};
+
+struct walk_descriptor {
+    surface_source source;
+    int64_t object_id;
+    text_range archetype_key;
+    tile_coord anchor_tile;
+    int32_t rotated_size_x, rotated_size_z;
+    float mesh_min_x, mesh_max_x, mesh_min_z, mesh_max_z;
+    float anchor_local_x, anchor_local_z;
+    // For parity with the managed query only: float32 world metres are too coarse for placement far from the origin.
+    float legacy_world_x, legacy_world_z;
+    float anchor_y, local_height, top_y;
+    float cos_yaw, sin_yaw;
+    bool roof, valid;
+};
+
+struct walk_channel {
+    uint64_t generation;
+    tile_origin origin;
+    std::span<const walk_descriptor> surfaces;
+    std::span<const uint8_t> text_utf16le;
+};
+
+struct reach_channel {
+    uint64_t generation;
+    std::span<const surface_source> sources;
+};
+
+struct water_rectangle {
+    int32_t x, z, width, height;
+};
+
+struct water_body {
+    float surface_y_metres;
+    uint32_t rectangle_offset, rectangle_count;
+};
+
+struct water_channel {
+    uint64_t generation;
+    tile_origin origin;
+    std::span<const water_body> bodies;
+    std::span<const water_rectangle> rectangles;
+};
+
+// Each handle retains its channel's backing rows independently of the lease and other channels.
+struct tile_region_products {
+    std::shared_ptr<const height_channel> height;
+    std::shared_ptr<const ground_channel> ground;
+    std::shared_ptr<const walk_channel> walk;
+    std::shared_ptr<const reach_channel> reach;
+    std::shared_ptr<const water_channel> water;
+    std::shared_ptr<const materials_channel> materials;
+};
+
+struct region_generations {
+    uint64_t height, ground, walk, reach, water, materials;
+};
+
+class tile_product_cache {
+  public:
+    tile_product_cache();
+    ~tile_product_cache();
+    tile_product_cache(const tile_product_cache&) = delete;
+    tile_product_cache& operator=(const tile_product_cache&) = delete;
+
+    void retire(region_coord region, int32_t plane, uint32_t channels) noexcept;
+
+  private:
+    friend khaoz_status read_region_products(tile_product_cache&, const version_lease&, region_read_request,
+                                             tile_region_products&, region_read_refusal&) noexcept;
+    struct impl;
+    std::unique_ptr<impl> impl_;
+};
+
+[[nodiscard]] khaoz_status read_region_products(tile_product_cache& cache, const version_lease& snapshot,
+                                                region_read_request request, tile_region_products& result,
+                                                region_read_refusal& refusal) noexcept;
+[[nodiscard]] khaoz_status read_region_generations(const version_lease& snapshot, region_read_request request,
+                                                   region_generations& result, region_read_refusal& refusal) noexcept;
+
+} // namespace khaoz::worlddata::tiles

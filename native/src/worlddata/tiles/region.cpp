@@ -4,9 +4,9 @@
 #include "byte_codec.hpp"
 #include "common/fp_scope.hpp"
 #include "region_scan.hpp"
+#include "tile_math.hpp"
 
 #include <array>
-#include <bit>
 #include <charconv>
 #include <exception>
 #include <limits>
@@ -187,17 +187,17 @@ struct validation {
         if (!list)
             return missing();
         // Region origins wrap as Int32. TileRect checks both exclusive edges only on Contains.
-        const auto origin = [](i32 n) { return std::bit_cast<i32>(static_cast<std::uint32_t>(n) * 64U); };
-        const i32 x = origin(input.requested.rx);
-        const i32 z = origin(input.requested.rz);
+        const i32 x = wrap_multiply(input.requested.rx, region_edge);
+        const i32 z = wrap_multiply(input.requested.rz, region_edge);
         for (auto& item : *list) {
             if (!item)
                 return missing();
-            if (x > std::numeric_limits<i32>::max() - 64 || z > std::numeric_limits<i32>::max() - 64) {
+            constexpr i32 last = std::numeric_limits<i32>::max() - region_edge;
+            if (x > last || z > last) {
                 refusal.untyped = refusal_detail::untyped_failure::invalid_operation;
                 return false;
             }
-            const bool outside = item->x < x || item->x >= x + 64 || item->z < z || item->z >= z + 64;
+            const bool outside = item->x < x || item->x >= x + region_edge || item->z < z || item->z >= z + region_edge;
             constexpr bool object = std::is_same_v<T, region_object>;
             if (!outside && item->plane >= 0 && item->plane < planes) {
                 if constexpr (object)

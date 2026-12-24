@@ -267,6 +267,13 @@ g" asm("nop"); )tag";
         self.entries[ABI_VERSION]["command"] += f' /FI "{header}"'
         self.assert_rejected(self.run_guard(), ABI_VERSION)
 
+    def test_numeric_header_is_refused_only_with_fp_environment_access(self):
+        self.write_source(ABI_VERSION, "#include <numeric>\n")
+        self.write_source(WORKER_POOL, '#include "common/fp_scope.hpp"\n// #include <numeric>\n')
+        self.assert_passed(self.run_guard())
+        self.write_source(WORKER_POOL, '#include "common/fp_scope.hpp"\n#include <numeric>\n')
+        self.assert_rejected(self.run_guard(), WORKER_POOL)
+
     def test_msvc_force_include_by_include_path_leaks(self):
         self.entries[ABI_VERSION]["command"] = (
             r'"C:\Program Files\MSVC\cl.exe" /fp:precise /I src '

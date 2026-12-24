@@ -578,12 +578,14 @@ machine.dev ends a machine. Two passes on both systems stay under 15 USD. Nothin
   maps source paths to `/home/runner/ke-hardware/source` and `C:\ke-hardware\source`, and the archive unpacks there,
   because the tests find their goldens through the path that the compiler recorded.
 - **Adapter first.** The first test opens the C++ provider and fails unless the device reports NVIDIA's vendor ID and
-  the proprietary driver ID, with a driver version. The managed test runs after it are checked for provider, library
-  digest and adapter, and the native device cases for the adapter. A substitution stops the job. The window stage turns
-  a wrong driver or library into a red window. `rings/fixture`, `rings/render-fixture` and the native `Wait` cases run
-  without the audit library that reports the adapter, most of them because they bring a Vulkan loader of their own. The
-  receipt counts them. For them stand the library digests checked at the start and, on Linux, that only NVIDIA's driver
-  manifest is loaded.
+  the proprietary driver ID, with a driver version. It runs under the validation layer, which most of what a pass has
+  to finish needs. If the device opens only without the layer, the job ends there with `VALIDATION_LAYER_MISSING`, on
+  real hardware and in a rehearsal, and the verdict reads `no test ran, the validation layer did not load`. The
+  managed test runs after it are checked for provider, library digest and adapter, and the native device cases for the
+  adapter. A substitution stops the job. The window stage turns a wrong driver or library into a red window.
+  `rings/fixture`, `rings/render-fixture` and the native `Wait` cases run without the audit library that reports the
+  adapter, most of them because they bring a Vulkan loader of their own. The receipt counts them. For them stand the
+  library digests checked at the start and, on Linux, that only NVIDIA's driver manifest is loaded.
 - **Driver stays loaded.** The Vulkan loader unloads a driver with its last instance and loads it again for the next.
   On Linux each load of NVIDIA's driver takes static TLS that glibc does not get back, so after 26 to 28 devices in one
   process `vkCreateInstance` answers `VK_ERROR_INCOMPATIBLE_DRIVER`. The test processes on Linux therefore run with the

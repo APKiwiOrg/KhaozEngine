@@ -60,24 +60,29 @@ of one value. Loops over many tiles belong in one native call or in a region tab
 | Walk ray | 12 us | 15 us | 126 us |
 | Clearance check | 4.1 ms | 3.9 ms | 28 ms |
 
-"Read held" is a call on a copy that is already open. The whole call opens it as well. The one for a rebake and for a
-clearance check comes after an edit, so it holds a new copy of the world. Steps and paths read a native collision map,
-which is cheap to open. The numbers are of one generated world with 30 regions, taken once on a busy Mac. They show the
-size of a cost and are no limit.
+"Read held" is a call on a copy that is already open. The whole call opens it as well. For the rebake that is a new
+copy after the edit, and for the clearance check the first copy of a fresh document. Steps and paths read a native
+collision map, which is cheap to open.
+
+All numbers in this document are of one generated world with 30 regions, taken once on 25 December 2026 at `1b1ab6486`
+on a busy Apple M2 Max. They show the size of a cost and are no limit.
 
 ## Region tables
 
 A renderer asks for the tables of one region and plane by a bit mask.
 
 - **A generation is a version number and not a counter of rebuilds.** The generation of a table is the version of the
-  newest change among the blocks that its rows rest on. Equal generations of one table mean equal rows. A new generation
-  does not promise other rows, because an edit can touch a block without changing a row.
-- **The list of inputs is one function** for the generation, for the check of a request and for the builder. Three lists
-  would drift apart, and the first sign would be a picture that does not change after an edit.
-- **A wide object makes the list long.** Walk, Reach and Objects follow the regions around the requested one. That is
-  enough while every body and deck is small and every object stands in its own region. Otherwise they follow all regions,
-  and any change of a region then means a new build. An object that stands outside its region does this to Reach
-  everywhere, and to Walk and Objects only in the region that stores it.
+  newest change among the blocks that its rows rest on. In one document, equal generations of the same table of a region
+  and plane mean equal rows. A new generation does not promise other rows, because an edit can touch a block without
+  changing a row.
+- **The list of inputs is one function** for the generation and for the check of a request, and Reach takes the regions
+  that it searches from it. It is a bound for the other builders, which read the ground through kernels of their own.
+  So a kernel that looks further needs a longer list. A test compares the rows and generations of many versions.
+- **A wide object makes the list long.** Walk, Reach and Objects follow the regions around the requested one while the
+  request is [near](../../native/README.md#generations): not too far from zero, a tile size, footprints and decks within
+  the bound, and every object in its own region. Otherwise they follow all regions, and any change of a region then means
+  a new build. One large archetype in the catalog is enough for that, whether it is placed or not. An object that stands
+  outside its region does it to Reach everywhere, and to Walk and Objects only in the region that stores it.
 - **Reads share a build when they ask one cache for the same table of the same version.** The second one waits, and no
   lock is held during the build. It gets the same table or the status of the failed build. A failure is not kept, so the
   next read builds again. Reads of two versions do not wait for each other. Both can build a table of the same
@@ -89,7 +94,9 @@ A renderer asks for the tables of one region and plane by a bit mask.
 - **A value that C# would throw on refuses the whole read.** An array that is too short or an empty object slot can only
   come from code that writes into the document directly. The refusal names the region, and C# may still answer there.
 
-What the tables cost, one region each:
+What the tables cost, in one region and plane. Materials, Archetypes and the description belong to the whole world.
+"Built" is the builder alone. The first read of a version also proves it once, and it stores the table. "Read again" is a
+whole call for a table in the cache.
 
 | Table | Built | Read again |
 |---|---|---|
@@ -105,11 +112,13 @@ What the tables cost, one region each:
 
 ## Memory
 
-The native copy holds the rows of all loaded regions, 2.1 MB in the world measured here. The C# side keeps an image of
-them to compare with: the encoded rows, a decoded copy and the canonical text. Versions share the blocks that did not
-change. So an older lease that is still held keeps its own list of blocks and those that have been replaced since. The
-[TileWorld README](../../KhaozEngine.TileWorld/README.md#renderer-lease) says which ones that are. The cache of tables
-has no limit of its own.
+The native copy holds the rows of all loaded regions. Sent as bytes they are 2.1 MB in the measured world, without
+header, catalog and canonical text. What the native blocks take in memory is not measured. The C# side keeps an image to
+compare with: the encoded rows, a decoded copy and, where it can be written, the canonical text.
+
+Versions share the blocks that did not change. So an older lease that is still held keeps its own list of blocks and
+those that have been replaced since. The [TileWorld README](../../KhaozEngine.TileWorld/README.md#renderer-lease) says
+which ones that are. The cache of tables has no limit of its own.
 
 ## What comes next
 

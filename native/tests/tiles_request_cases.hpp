@@ -159,6 +159,16 @@ inline tiles::admission& state_of(worlddata::document& owner) {
                       asked_world(),
                       {{Height, refused::IncompleteCoverage, tiles::tile_key(tiles::source_kind, unloaded)}},
                       [](worlddata::document& owner) { state_of(owner).regions.erase(body_of(unloaded)); }});
+    worlds.push_back({"an unloaded region with a second entry",
+                      asked_world(),
+                      {{Height, refused::IncompleteCoverage, tiles::tile_key(tiles::admission_kind)},
+                       {Materials, refused::IncompleteCoverage, tiles::tile_key(tiles::admission_kind), far_east}},
+                      [](worlddata::document& owner) {
+                          auto& entries = state_of(owner).regions;
+                          auto second = body_of(unloaded);
+                          second.index = 1;
+                          entries.emplace(second, entries.at(body_of(unloaded)));
+                      }});
     worlds.push_back({"no catalog",
                       changed([](auto& world) { world.catalog.reset(); }),
                       {{Height, refused::WrongCatalog}, {Materials, refused::WrongCatalog, {}, nowhere, 5}}});

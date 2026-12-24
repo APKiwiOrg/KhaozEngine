@@ -24,7 +24,7 @@ inline resource_token next_asset_token(khaoz_assets_kind kind) {
 
 inline uint32_t asset_kind(resource_token token) noexcept {
     const auto tag = token >> asset_token_shift;
-    if (tag <= asset_token_tag || tag > asset_token_tag + KHAOZ_ASSETS_SKINNED_MESH)
+    if (tag <= asset_token_tag || tag > asset_token_tag + KHAOZ_ASSETS_WATER_BATHYMETRY)
         return 0;
     return static_cast<uint32_t>(tag - asset_token_tag);
 }

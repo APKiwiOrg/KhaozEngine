@@ -1581,7 +1581,8 @@ RGBA readback takes the source description from the caller. Submit writes to the
 single-sample RGBA8 or RGBA16F source before calling it between recordings. The helper copies to a staging
 texture and returns packed top-left-origin rows.
 
-The `assets` ABI area mirrors textures, materials, rigid and skinned meshes and grade looks into the renderer.
+The `assets` ABI area mirrors textures, materials, rigid and skinned meshes, grade looks, optics fields and
+bathymetries into the renderer.
 Render3D packs each active nonidentity grade into the 256 × 128 binary16 atlas when the look
 changes and registers it under a facade key. The Post block carries only that key and live strength.
 The key is a hash of the look's samples, so no prepared or recorded view changes the next key.
@@ -1595,6 +1596,15 @@ The recorded grade failure diagnostic reports its native status and reason. The 
 resolved at the last successful prepare, even after the look is unpublished. Unpublishing revokes the
 key immediately, and the host retires the asset token after the last submission that could sample it.
 The atlas diagnostic reads the GPU texture through a staging copy.
+
+An optics field holds the R32F texels of a bilinear depth lattice or of a packed triangle atlas, with its
+extent and its mode. A bathymetry holds a square of RGBA16F texels with metres of depth in red. Every side
+is 2 to 1024 texels. Render3D builds and checks both payloads, and native never reads a texel. One key
+can name a field of each kind. An optics key is the slot and generation of the public handle. A bathymetry
+key is a number for its object and the object's revision, because two fresh objects both stand at revision 1.
+Neither field changes once it exists. An edited or replaced bathymetry is a new asset, so its upload never
+waits for the device, and the old one retires after the first record that carried the new one. Unpublishing
+drops the key at once and keeps the texture until the host releases its token.
 
 RGBA8 textures
 accept either the full mip chain or level zero alone. A full chain with multiple levels is generated

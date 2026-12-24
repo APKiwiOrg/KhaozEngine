@@ -248,11 +248,10 @@ native-lib CVE is patched by re-publishing, not by waiting on an engine package 
 
 When repinning to a release with the shared native runtime, put the matching `KhaozEngine.Native` nupkg in
 the game's vendored feed alongside the engine packages that depend on it. The nupkg carries all four RID
-payloads (`osx-arm64`, `win-x64`, `linux-x64`, `linux-arm64`). Without it no window opens, because
-[SDL is the stock window host](#window-host). See the
+payloads (`osx-arm64`, `win-x64`, `linux-x64`, `linux-arm64`). Without it neither a
+[window](#window-host) nor a graphics device opens, and `KE_WINDOW_PROVIDER=silk` does not change that. See the
 [managed image codec rollback](../KhaozEngine.Render2D/README.md#visual-image-decoding),
-[OpenAL rollback](../KhaozEngine.Audio/README.md#native-desktop-provider),
-[way back to the Silk window host](../KhaozEngine.Windowing/README.md#native-desktop-provider) and
+[OpenAL rollback](../KhaozEngine.Audio/README.md#native-desktop-provider) and
 [Showcase source staging](../KhaozEngine.Showcase/README.md).
 
 If you also single-file publish (`PublishSingleFile=true`), the native libs **must stay loose** next to the
@@ -266,9 +265,10 @@ inherited. The default is a no-op unless you set `PublishSingleFile=true`.
 
 ### Window host
 
-`AppWindow` opens an SDL3 window on `win-x64`, `linux-x64`, `linux-arm64` and `osx-arm64`, and a GLFW window through
-Silk.NET on every other platform. The public API is the same on both, and the game reads the same `InputState`.
-`KE_WINDOW_PROVIDER=silk` in the environment of the game opens the Silk window instead, for one release line, and
+`AppWindow` opens an SDL3 window on `win-x64`, `linux-x64`, `linux-arm64` and `osx-arm64`. On any other platform it
+chooses GLFW through Silk.NET, but the default graphics backend refuses there. The public API is the same on both, and
+the game reads the same `InputState`. `KE_WINDOW_PROVIDER=silk` in the environment of the game
+[goes back to the Silk window](../KhaozEngine.Windowing/README.md#native-desktop-provider) for one release line, and
 `KE_WINDOW_PROVIDER=native` asks for SDL by name. The first window reads the variable for the whole process, so a
 change needs a restart of the game.
 

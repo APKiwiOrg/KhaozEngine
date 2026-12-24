@@ -11,5 +11,6 @@ internal static class NativeWindowBackend
             NativeProbeStatus.MissingExport => NativeWindowBackendStatus.MissingExport,
             NativeProbeStatus.AbiMismatch => NativeWindowBackendStatus.AbiMismatch,
             _ => NativeWindowBackendStatus.LoadFailed,
-        }, error.RuntimeIdentifier, error.ExpectedAbi, error.ActualAbi), $"{error.Message} {WindowHostChoice.WayBack}", error);
+        }, error.RuntimeIdentifier, error.ExpectedAbi, error.ActualAbi),
+            $"{error.Message} The window needs khaoz_native from the same engine version.", error);
 }

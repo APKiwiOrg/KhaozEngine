@@ -10,7 +10,6 @@ internal enum WindowHost { Silk, Sdl }
 internal readonly record struct WindowHostChoice(WindowHost? Host, string? UnknownValue = null)
 {
     const string Variable = "KE_WINDOW_PROVIDER";
-    internal const string WayBack = "Set " + Variable + "=silk to open the window on the Silk host.";
 
     // STOCK_HOST in scripts/packed_gpu_window.py names the same host.
     const WindowHost Stock = WindowHost.Sdl;

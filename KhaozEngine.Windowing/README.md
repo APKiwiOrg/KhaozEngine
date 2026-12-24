@@ -524,9 +524,13 @@ before anything opens. `RequestedProvider` holds the value as it was given. `Pri
 for such a value and does not throw.
 
 The SDL host never falls back to Silk, because that would hide a broken install. A native library that is missing,
-stale or incomplete refuses the window, and `KE_WINDOW_PROVIDER=silk` is the way back. The Silk host stays for one
+stale or incomplete refuses the window. `KE_WINDOW_PROVIDER=silk` does not help then, because the default graphics
+backend needs the same library. It is the way back for a fault of the SDL window itself. The Silk host stays for one
 release line. Choosing a host loads neither the native library nor GLFW, so a process that opens no window needs
 neither of them for windowing.
+
+On a platform the library does not ship for, `AppWindow` chooses Silk, but the default graphics backend refuses there
+with `NativeLibraryUnavailable`. Only Direct3D 11 on win-arm64 still starts.
 
 ### What a game ships
 
@@ -535,7 +539,8 @@ package depends on it, so a restore brings it in once its nupkg is in the game's
 library beside the executable, as `khaoz_native.dll`, `libkhaoz_native.dylib` or `libkhaoz_native.so`. A publish
 without a RID keeps it under `runtimes/<rid>/native`. It is built for macOS 15.0 and for glibc 2.28.
 To check a published build, look for that file and start the build once on a machine that did not build it.
-A game that runs from the engine's source builds the library with the platform domain and passes its directory as
+A game that runs from the engine's source builds the library with the gpu and platform domains and passes its
+directory as
 `KhaozNativeLibPath`, as the [Showcase](../KhaozEngine.Showcase/README.md) does.
 
 Without a matching library `new AppWindow`, `AppWindow.Scaled` and the `GameApp` constructor throw

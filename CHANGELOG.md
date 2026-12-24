@@ -37,7 +37,6 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
     replaced. That covers a layer that is no `CAMetalLayer`, sublayers and masks the host added, a view that
     overrides `makeBackingLayer` and an `NSVisualEffectView` that has its layer. A second device on one window is
     refused with `PresentationTargetInUse`.
-  - `AppWindow` on `KE_WINDOW_PROVIDER=native` lends its window to these backends instead of its handles.
   - Diagnostics on Vulkan: `AttachmentUsages` and `ThreadingCaps` are filled, and `DiagnosticConfiguration` answers on
     every device, with `recording` as `vulkan-cpp` and without `frames-in-flight`. Saved identities and
     Renderer.Perf replays from before differ. A present that fails for lack of memory throws.
@@ -97,7 +96,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   bundles with reflected bindings, and passes the two-frame textured-mesh checker with ordinary staging readback.
   An internal command-list hook restores managed scissor handling after native GPU recording on that list.
 - The explicitly selected C++ Metal candidate opens borrowed Cocoa windows through the public GPU
-  provider and stock Silk `AppWindow`, with backing-pixel resize and retryable drawable retirement at close.
+  provider and a Silk `AppWindow`, with backing-pixel resize and retryable drawable retirement at close.
   A borrowed window can process events before the first open and between a close and a reopen.
 - **Breaking.** Removed the unused `MetalCandidateOperationUnsupportedException` and its
   `MetalCandidateOperationRefusal` enum after the headless operations gained implementations.
@@ -319,8 +318,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   Without it the window is refused with `NativeWindowException`, and the engine does not fall back to GLFW.
   The window now needs macOS 15.0, or glibc 2.28 on Linux. GLFW's library needs macOS 14.0 and glibc 2.34.
   `KE_WINDOW_PROVIDER=silk` in the game's environment opens the GLFW window as before, for one release line. The
-  public API is the same, and other platforms keep GLFW. A player can notice the change. Borderless fullscreen covers
-  the taskbar, exclusive fullscreen stays on the display the window is on, a new window opens in another place, and
+  public API is the same. Other platforms keep GLFW and have no default graphics backend. A player can notice the
+  change. Borderless fullscreen covers the taskbar, exclusive fullscreen stays on the display the window is on, a new
+  window opens in another place, and
   borderless fullscreen asks the system to keep the display awake, as exclusive fullscreen does. On Linux the window
   prefers X11 where the Wayland compositor does not offer to draw window frames, unless `SDL_VIDEO_DRIVER` says
   otherwise. In code, `PrimaryScreenSize()` returns `(0, 0)` until a window exists, and gamepad triggers rest at 0
@@ -345,8 +345,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   [Vulkan](KhaozEngine.Gpu.Vulkan/README.md), [Metal](KhaozEngine.Gpu.Metal/README.md)
 - The opt-in C++ Vulkan candidate keeps its pipeline cache on disk in the managed provider's file and follows
   `KE_VULKAN_PIPELINE_CACHE`. [Pipeline cache](KhaozEngine.Gpu.Vulkan/README.md#environment-controls)
-- `AppWindow` lends its SDL window to a registered C++ Vulkan or Metal device, and the managed devices keep getting
-  the native handles. The device leases the window until its close succeeds, and
+- `AppWindow` lends its SDL window to the C++ Vulkan or Metal device, and Direct3D 11 gets the native handles. The
+  device leases the window until its close succeeds, and
   a `Dispose` before that throws `NativeWindowException` with the new `WindowPlatformFailureReason.WindowLeased`.
   The next `Dispose` repeats the GPU close. The first frame after a minimize presents at the live size on the C++
   devices. [Windowing](KhaozEngine.Windowing/README.md)

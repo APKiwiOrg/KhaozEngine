@@ -4,7 +4,6 @@
     <KhaozStageNativeAssets>true</KhaozStageNativeAssets>
     <IsPackable>false</IsPackable>
     <RootNamespace>GestureInputProbe</RootNamespace>
-    <KhaozStageNativeAssets>true</KhaozStageNativeAssets>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../KhaozEngine.Gui/KhaozEngine.Gui.csproj" />

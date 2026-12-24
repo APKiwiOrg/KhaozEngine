@@ -939,7 +939,7 @@ bytes, apply coalesced resize and VSync while an old present is in flight, and r
 AppWindow. On the hosted Metal full suite, both legs run the Cocoa window contracts in separate
 candidate processes. The public entry point opens a borrowed Cocoa window against a GPU product
 binary built alongside the window fixture, independently of the hosted physics stage. The hidden
-stock AppWindow starts at its open-time backing pixels, forwards
+Silk `AppWindow` starts at its open-time backing pixels, forwards
 the Silk framebuffer resize, advances the presentation sequence and reads back the resized
 fallback texture through the fixture. The SDL resize row does the same on a leased platform window.
 The SDL close row holds GPU work, checks that the unfinished close keeps the window and its lease,
@@ -2761,7 +2761,8 @@ This release delivers the **verification mechanism**, not a finished cross-platf
 1. **Windowed-app native bundling (mostly resolved).** The headless golden tests use `CreateHeadless`
    (no window), so they need no windowing natives. The [stock window host](../KhaozEngine.Windowing/README.md#native-desktop-provider)
    is the SDL3 linked into the native RID asset, and the Silk host brings GLFW for every desktop RID, so a shipped
-   windowed game needs nothing installed. The remaining work is run-verifying the windowed path on Windows/Linux
+   windowed game needs no window library installed. Windows and Linux need a Vulkan 1.3 driver. The remaining
+   work is run-verifying the windowed path on Windows/Linux
    hardware (the headless matrix above does not open a window).
 2. **There is no OpenGL backend and there is not going to be one.** The engine never wrote one, the incumbent's
    was never verified, and `OpenGL` is a RETIRED `GpuBackendKind` member since `18.0.0`: the token still parses,

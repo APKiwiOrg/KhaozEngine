@@ -4,14 +4,14 @@ Opt-in desktop diagnostics for the full-frame `PannableCanvas` and `DraggableBot
 Uses only engine projects, an embedded engine font, a generated white texture and a bounded grid.
 It contains no game assets or consumer implementation. All text is developer output.
 
-Build the native library with the platform domain, then the tool, from the engine root. Use the CMake preset for
-your host. A library built for the [Showcase](../../KhaozEngine.Showcase/README.md) has that domain too.
+Build the native library with the gpu and platform domains, then the tool, from the engine root. Use the CMake preset for
+your host. A library built for the [Showcase](../../KhaozEngine.Showcase/README.md) has both too.
 [Native build prerequisites and presets](../../native/README.md#build-and-test)
 
 ```sh
 preset=macos-arm64
 mkdir -p local-feed
-(cd native && build-slot --kind build --label gesture-probe-native -- sh -c "cmake --preset $preset -DKHAOZ_NATIVE_DOMAINS=platform && cmake --build --preset $preset")
+(cd native && build-slot --kind build --label gesture-probe-native -- sh -c "cmake --preset $preset -DKHAOZ_NATIVE_DOMAINS='gpu;platform' && cmake --build --preset $preset")
 build-slot --kind build --label gesture-probe-build -- dotnet build tools/GestureInputProbe/GestureInputProbe.csproj -c Release -p:KhaozNativeLibPath="$PWD/native/out/build/$preset"
 ```
 

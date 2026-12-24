@@ -44,6 +44,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             internal GpuWindowHostRequest? Prepared { get; private set; }
             internal Exception? CreationThrows { get; init; }
+            internal GpuBackendKind Backend { get; init; } = NativeKind;
 
             public bool IsSupported() => true;
 
@@ -62,7 +63,7 @@ namespace KhaozEngine.Tests.Gpu
                 Assert.False(GpuDeviceContext.LifecycleGateHeldForTests);
                 Assert.Equal(Prepared, request);
                 if (CreationThrows is not null) throw CreationThrows;
-                return new GpuProviderDevice(new RecordingGpuDevice(NativeKind), default, null);
+                return new GpuProviderDevice(new RecordingGpuDevice(Backend), default, null);
             }
         }
 
@@ -100,6 +101,24 @@ namespace KhaozEngine.Tests.Gpu
 
             Assert.Equal(host, candidate.Prepared);
             Assert.Equal(host.Device, managed.LastRequest);
+            Assert.Equal(fallback, context.Backend);
+        }
+
+        [Fact]
+        public void CreateForWindow_GivesTheFallbackProviderThePlatformWindowAfterOneThatTookItsHandles()
+        {
+            GpuBackendKind fallback = GpuBackendSelector.ProbeOS(GpuBackendSelector.DetectOS());
+            var stored = new FakeBackendProvider(NativeKind) { CreationThrows = new NotSupportedException() };
+            var standard = new OwnerThreadProvider { Backend = fallback };
+            var host = HostRequest(41);
+
+            using var environment = new EnvScope(GpuBackendSelector.EnvVarName, null);
+            using var first = new BackendProviderScope(NativeKind, stored);
+            using var second = new BackendProviderScope(fallback, standard);
+            using var context = GpuDeviceContext.CreateForWindow(in host, NativeKind);
+
+            Assert.Equal(host.Device, stored.LastRequest);
+            Assert.Equal(host, standard.Prepared);
             Assert.Equal(fallback, context.Backend);
         }
 

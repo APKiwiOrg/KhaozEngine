@@ -235,7 +235,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   check answers no. `KE_VULKAN_PIPELINE_DIAGNOSTICS=1` works on ordinary creation, and `KE_VULKAN_ACQUIRE=stall` warns that
   it has no effect on the C++ candidate.
 - The C++ Vulkan candidate no longer counts a validation error on MoltenVK for each `VK_KHR_portability_subset` structure the installed layer does not know. It reports them as warnings. [Validation](KhaozEngine.Gpu.Vulkan/README.md#environment-controls)
-- The opt-in C++ Metal candidate accepts a device write to a uniform buffer that submitted work still reads instead of throwing `MetalFrameAccessException`, every recording not yet submitted reads the new bytes, and recording 1584 model draws takes about 2 ms of CPU time instead of 23 ms. [Metal](KhaozEngine.Gpu.Metal/README.md)
+- The opt-in C++ Metal candidate accepts a device write to a uniform buffer that submitted work still reads instead of throwing `MetalFrameAccessException`, and every recording not yet submitted reads the new bytes. [Metal](KhaozEngine.Gpu.Metal/README.md)
+- The opt-in C++ Metal and Vulkan candidates check and list a draw's bindings only when they change, and a managed
+  graphics bind that repeats the last one makes no native call. Recording a draw costs about as much CPU time as on the
+  managed backends. [Metal](KhaozEngine.Gpu.Metal/README.md), [Vulkan](KhaozEngine.Gpu.Vulkan/README.md)
 - Headless frame loops on the opt-in C++ Vulkan candidate retire completed work at `Present()`
   and report device loss found there through `Diagnostics.IsDeviceLost`. [Vulkan](KhaozEngine.Gpu.Vulkan/README.md#layering)
 - The headless C++ Vulkan candidate exposes all nine device counter readings. A lock-free snapshot

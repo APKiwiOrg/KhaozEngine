@@ -175,10 +175,15 @@ bool decode_region_rows(std::string_view bytes, region_block& value, std::uint64
 bool decode_shared_region_rows(std::string_view bytes, std::span<const region_plane> planes, region_block& value,
                                std::uint64_t& revision) {
     region_block decoded;
+    // With its layers a region has to fit the 32 bits that count rows, or nobody could read it back.
+    auto size = bytes.size();
     const auto share = [&](reader&, std::size_t index, region_plane& plane) {
         if (index >= planes.size() || plane.coverage != planes[index].coverage)
             throw invalid_manifest_row{};
         plane = planes[index];
+        covered_layers(
+            plane, [&](u32, const auto& values) { size += field_header_size + (values ? layer_bytes(*values) : 0); });
+        static_cast<void>(narrow(size));
     };
     if (!decode_rows(bytes, decoded, revision, share) || decoded.planes.size() != planes.size())
         return false;

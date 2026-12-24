@@ -3806,12 +3806,14 @@ hold them as bytes. In a `KHAOZ_TILES_SHARED_LIVE` patch every upserted region h
 instead: six tokens in the bit order of the coverage, the coverage, the presence and reserved zeros. The rows leave the
 fields 6 to 11 out and count their fields without them. Their plane count and the coverage of each plane match the table.
 A present layer lies inside the coverage and names a living token with its element size. Every other token is zero. A
-layer can have any length, as in rows. No other row of a patch has a table.
+layer can have any length, as in rows. With its layers written out, a region has to fit the 32 bits that count rows. No
+other row of a patch has a table.
 
-A patch takes its own share of each buffer before it stages anything, so a token can be released while the patch runs. It
-also checks every record before that. One that is invalid makes the patch `KHAOZ_ERROR_INVALID_ARGUMENT`, even beside a
-stale token. Only a patch that is otherwise valid is `KHAOZ_ERROR_STALE_HANDLE`. Another family, lineage or base is refused
-before the records are read, and a contradiction with the base after them.
+A patch takes its own share of each buffer while it reads the records, before it stages anything. A release beside a
+running patch is safe, but one that comes before that moment makes the patch `KHAOZ_ERROR_STALE_HANDLE`. So keep every
+token that a patch names until the call returns. An invalid record makes the patch `KHAOZ_ERROR_INVALID_ARGUMENT`, even
+beside a stale token. Only a patch that is otherwise valid is stale. Another family, lineage or base is refused before the
+records are read, and a contradiction with the base after them.
 
 `KHAOZ_TILES_RETAIN` says that a region is resident in the base and has not changed. Only a patch of all residents on a
 nonzero base can say it, in either kind of patch. The row has its ordinal and a cause that counts for nothing. It has no

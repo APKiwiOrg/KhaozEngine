@@ -33,6 +33,10 @@ enum class scalar : u8 {
     bytes = 12,
     raw_utf16_le = 0x10
 };
+
+/// The number, the type, the presence and the length in front of each field.
+inline constexpr std::size_t field_header_size = 10;
+
 template <class T> inline constexpr scalar type_code = scalar::invalid;
 template <> inline constexpr scalar type_code<bool> = scalar::boolean;
 template <> inline constexpr scalar type_code<u8> = scalar::byte;
@@ -183,7 +187,7 @@ class reader {
 
     u32 count(u32 id) {
         const auto value = number<u32>(id);
-        if (value > fields_ || value > bytes_.size() / 10)
+        if (value > fields_ || value > bytes_.size() / field_header_size)
             throw invalid_manifest_row{};
         return value;
     }

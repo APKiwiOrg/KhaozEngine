@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <functional>
 #include <latch>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <ostream>
@@ -345,6 +346,28 @@ TEST_SUITE("tiles_shared_patch") {
                 CHECK(world.send() == KHAOZ_OK);
                 CHECK(world.refusal.present == 0);
             }
+    }
+
+    TEST_CASE("ASharedRegionFitsTheRowsOfAnInlineOne") {
+        constexpr std::int32_t planes = 256;
+        auto body = test::empty_region(home, planes);
+        for (auto& plane : body.planes)
+            plane.coverage = 32;
+        const auto send = [&](std::size_t length) {
+            patched_world world(KHAOZ_TILES_SHARED_LIVE);
+            world.set_header(test::empty_world(planes).header);
+            world.add(test::resident(body));
+            const test::owned_layer settings{std::span<const std::uint8_t>(std::vector<std::uint8_t>(length))};
+            for (auto& plane : world.shared.front().planes) {
+                plane.presence = plane.coverage;
+                std::span(plane.layers)[settings_slot] = settings.token;
+            }
+            return world.send();
+        };
+        // The rows of the empty body already have the header of each layer.
+        const auto longest = (std::numeric_limits<std::uint32_t>::max() - encode_region_rows(body).size()) / planes;
+        CHECK(send(longest) == KHAOZ_OK);
+        CHECK(send(longest + 1) == KHAOZ_ERROR_INVALID_ARGUMENT);
     }
 
     TEST_CASE("ATokenThatDoesNotLiveIsAStaleHandle") {

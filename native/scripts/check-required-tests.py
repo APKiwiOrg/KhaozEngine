@@ -24,7 +24,7 @@ TILE_FAMILIES = (
     "Unload", "Delete", "Reload", "Coordinates", "Ground", "Collision", "Pathfinder", "Placement", "Walk", "Boxes",
     "Water", "Clearance", "Channels",
 )
-TILE_ACTIVE = (1, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23)
+TILE_ACTIVE = (1, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24)
 TILE_RESIDENCY = (11, 12, 13, 14)
 # Opcode, first step, last step, then the executing sides in order.
 TILE_COMMON = (
@@ -53,7 +53,7 @@ TILE_COMMON_DIGEST = "c71209dc6feb83fb8e906b9cf6ef0425d6c28f419e8a76814a2a7f4c5e
 TILE_PENDING_DIGEST = "006fd8867e3464a6c058d9c627ece7a247754245655400b9547ce8f03b6cc63d"
 TILE_SEGMENTS = (
     14001, 14100, 15001, 15100, 15200, 15300, 16001, 16100, 16200, 16300, 17001, 17100, 18001, 19001, 19100, 20001,
-    20100, 20200, 21001, 21100, 22001, 22100, 22200, 22300, 22400, 22500,
+    20100, 20200, 21001, 21100, 22001, 22100, 22200, 22300, 22400, 22500, 23001, 23100, 23200, 23300,
 )
 # First and last step of each landed segment, one per line.
 TILE_LANDED = (
@@ -83,6 +83,7 @@ TILE_LANDED = (
     (22300, 22310),
     (22400, 22413),
     (22500, 22509),
+    (23001, 23019),
 )
 TILE_COMPANIONS = {
     "managed": {
@@ -215,6 +216,7 @@ TILE_COMPANIONS = {
         "plan": "TilesPlan",
         "clearanceRules": "TilesClearanceRules",
         "clearance": "TilesClearance",
+        "groundChannels": "TilesGroundChannels",
     },
 }
 TILE_REPLAY_INPUTS = ("nativeInput", "liveCanonical", "liveInput")

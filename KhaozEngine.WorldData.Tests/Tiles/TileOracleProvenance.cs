@@ -638,6 +638,22 @@ internal static class TileOracleProvenance
         },
     };
 
+    internal static object GroundChannels => new
+    {
+        sources = SourceInventory.Sources.Where(pin => SourceInventory.LatticeSources.Contains(pin) || SourceInventory.CellSources.Contains(pin) ||
+            pin.Path.EndsWith("/TileWorldDocument.Heights.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileCoords.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Command payload -> u32 operation, the worlds of the cell steps with the known unloaded regions of the lattice steps before their regions, then region x, z and plane queries that every world answers",
+            "CornerHeightCm and TryReadCornerHeight -> the frozen copies in latticeOracle, asked for each corner in both modes",
+            "TryDescribe, LatticePosition, GetUnderlay and GetSettings -> the frozen copies in cellsOracle, asked for each cell",
+            "GetOverlay, GetOverlayShape and GetOverlayRotation of a cell that draws nothing -> a lookup in the same layers",
+            "RegionCoord.OriginX and OriginZ -> key times 64, a halo cell outside the signed 32-bit range -> a clear row",
+        },
+    };
+
     internal static object PublicationContract => new
     {
         sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||

@@ -77,7 +77,9 @@ std::array<tile_coord, 4> corners_of(const bilinear_cell& cell, std::int32_t pla
         {{cell.west, cell.south, plane}, {east, cell.south, plane}, {cell.west, north, plane}, {east, north, plane}}};
 }
 
-corner_result strict_corner(const product_view& view, tile_coord tile, product_outcome& outcome) {
+} // namespace
+
+corner_result strict_corner(const fp::FpScope&, const product_view& view, tile_coord tile, product_outcome& outcome) {
     if (!check_plane(view, tile.plane, outcome))
         return {};
     corner_result result{};
@@ -108,8 +110,6 @@ corner_result strict_corner(const product_view& view, tile_coord tile, product_o
     return result;
 }
 
-} // namespace
-
 corner_sample legacy_corner(const fp::FpScope& scope, const product_view& view, tile_coord tile,
                             product_outcome& outcome) {
     if (!check_plane(view, tile.plane, outcome))
@@ -133,7 +133,7 @@ corner_result read_corner(const fp::FpScope& scope, const version& snapshot, til
                           product_outcome& outcome) {
     const auto view = product_view_of(snapshot, product_need::world);
     if (mode == corner_mode::strict)
-        return strict_corner(view, tile, outcome);
+        return strict_corner(scope, view, tile, outcome);
     corner_result result{};
     result.legacy = legacy_corner(scope, view, tile, outcome);
     return result;
@@ -160,6 +160,10 @@ height_result bilinear_height(const fp::FpScope& scope, const product_view& view
     const float south_edge = southwest + (southeast - southwest) * along_x;
     const float north_edge = northwest + (northeast - northwest) * along_x;
     return {true, south_edge + (north_edge - south_edge) * along_z};
+}
+
+tile_origin region_origin(const product_view& view, region_coord region) noexcept {
+    return {wrap_multiply(region.rx, region_edge), wrap_multiply(region.rz, region_edge), view.geometry.tile_size};
 }
 
 void add_bilinear_regions(const fp::FpScope& scope, const product_view& view, height_request request,

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "autorelease_scope.hpp"
 #include "device.hpp"
 #include "gpu/validation_delivery.hpp"
 
@@ -13,7 +14,7 @@ template <class F> khaoz_status with_device(khaoz_gpu_handle owner, khaoz_gpu_re
         const device_activity::lease active(device->activity());
         if (!active)
             gpu::refuse(KHAOZ_ERROR_STALE_HANDLE, KHAOZ_GPU_REASON_STALE, "The Metal device is closing", owner);
-        const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+        const autorelease_scope pool;
         body(*device);
     });
 }

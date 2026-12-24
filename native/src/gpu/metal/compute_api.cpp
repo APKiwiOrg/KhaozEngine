@@ -8,7 +8,7 @@ template <class Body> auto active_compute(device& device, khaoz_gpu_handle owner
     const device_activity::lease active(device.activity());
     if (!active)
         refuse(KHAOZ_ERROR_STALE_HANDLE, KHAOZ_GPU_REASON_STALE, "The Metal device is closing", owner);
-    const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+    const autorelease_scope pool;
     return body();
 }
 

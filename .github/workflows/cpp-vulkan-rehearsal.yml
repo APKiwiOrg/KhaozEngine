@@ -12,9 +12,6 @@ on:
         description: Successful Product CI run whose native library is used
         required: true
         type: string
-  # TEMPORARY: GitHub dispatches a workflow only once it is on main.
-  push:
-    branches: [feature/native-core-m1-t4-run]
 
 permissions:
   contents: read
@@ -32,7 +29,7 @@ jobs:
     uses: ./.github/workflows/cpp-vulkan-prepare.yml
     with:
       ref: ${{ github.sha }}
-      product-run: ${{ inputs.product-run || '51434900305' }}
+      product-run: ${{ inputs.product-run }}
       systems: '["linux", "windows"]'
 
   rehearsal:

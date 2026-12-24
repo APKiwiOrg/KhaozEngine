@@ -1,6 +1,8 @@
 #include "render_assets_fixture.hpp"
 #include "render_skin_packet_fixture.hpp"
 
+#include <bit>
+
 namespace {
 
 using namespace khaoz::render;

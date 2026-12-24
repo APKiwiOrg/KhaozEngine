@@ -35,6 +35,11 @@
     <Compile Include="../KhaozEngine.Movement.Tests/Fixtures/ArrivalReference.cs" Link="Fixtures/ArrivalReference.cs" />
   </ItemGroup>
   <ItemGroup>
+    <!-- The commands and frozen rows that both worlddata trace replays read. -->
+    <None Include="../native/tests/fixtures/tiles/tiles.trace;../native/tests/fixtures/tiles/tiles.expected"
+          Link="Fixtures/tiles/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <Compile Include="../test-shared/PhysicsBackendWorlds.cs" Link="Physics/PhysicsBackendWorlds.cs" />
   </ItemGroup>
   <Import Project="../test-shared/AllocationMeasurement.props" />

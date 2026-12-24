@@ -16,7 +16,7 @@ internal static unsafe class TilePatchWriter
         var previous = batch.Previous;
         if (expectedBase != 0 && previous.Info.lineage == 0)
             throw new TileAdmissionException(KHAOZ_TILES_STALE_BASE);
-        if (previous.Info.lineage != 0 && (previous.Info.lineage != document || previous.Info.generation != expectedBase))
+        if (previous.Info.lineage != 0 && previous.Info.generation != expectedBase)
             throw new ArgumentException("The previous publication does not match the patch base.", nameof(batch));
         bool complete = previous.Info.selection == (uint)khaoz_tiles_selection.KHAOZ_TILES_COMPLETE;
         if (complete != (previous.Info.binding != 0) || complete != (previous.Selection is not null))
@@ -60,7 +60,7 @@ internal static unsafe class TilePatchWriter
             var desc = new khaoz_tiles_patch_desc
             {
                 byte_size = (uint)sizeof(khaoz_tiles_patch_desc), abi_version = KHAOZ_NATIVE_ABI_VERSION,
-                lineage = document, expected_base = expectedBase, prior_binding = previous.Info.binding,
+                lineage = previous.Info.lineage, expected_base = expectedBase, prior_binding = previous.Info.binding,
                 tag = (byte)khaoz_tiles_patch_tag.KHAOZ_TILES_TRUSTED_LIVE,
                 header = header, header_bytes = (uint)image.Header.Length,
                 catalog_action = (byte)action, catalog_covered = (byte)(image.CatalogAction == TileBlockAction.Keep ? 0 : 1),

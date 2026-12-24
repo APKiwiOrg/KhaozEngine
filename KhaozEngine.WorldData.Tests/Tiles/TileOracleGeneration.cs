@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -56,6 +57,10 @@ public sealed class TileOracleGeneration
         TileCommand[] common = TileOracleRunner.Common(fixtures);
         TileCommand[] pending = TileOracleRunner.Pending(fixtures).ToArray();
         CheckInventory(common, pending);
+        TileProductStep[] products = TileInventory.Reviewed(fixtures);
+        Assert.Equal(products.Select(product => product.Step),
+            common.Where(TileOracleRunner.IsProduct).Select(command => command.Step));
+        var reviewed = products.ToDictionary(product => product.Step);
 
         TileRowFrame[] frames = common.Select(command => Frame(command, portable: true)).ToArray();
         byte[] trace = Stream(common.Length, writer =>
@@ -103,154 +108,41 @@ public sealed class TileOracleGeneration
                 liveComparison = new[] { "TileWorldFile.Load", "TileWorldFile.Save" },
                 rerouted = new[] { "HeightAt", "TryDescribe", "LatticePosition", "AnchorPosition", "IsWater", "CanStep" },
             },
-            manifestOracle = new
-            {
-                sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/Jsonc.cs", StringComparison.Ordinal) ||
-                    pin.Path.Contains("/TileWorld", StringComparison.Ordinal) &&
-                    (pin.Path.EndsWith("/TileWorldFile.cs", StringComparison.Ordinal) ||
-                     pin.Path.EndsWith("/TileWorldManifest.cs", StringComparison.Ordinal) ||
-                     pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||
-                     pin.Path.EndsWith("/TileWorldLoadOptions.cs", StringComparison.Ordinal)))
-                    .Select(pin => new { path = pin.Path, blob = pin.Blob }),
-                substitutions = new[]
-                {
-                    "TileWorldManifest -> Header, TileWorldManifestRegion -> Region, TileWorldManifestMarker -> Marker",
-                    "Lists -> ordered arrays, File.ReadAllText -> StreamReader over raw fixture bytes",
-                    "Registered callbacks -> fixed fixture steps including format 0 planeHeight = 2.5 and pass-through, TileWorldException -> typed rows",
-                    "InvalidOperationException at root lookup or node serialization -> untyped Unicode failure",
-                },
-            },
-            metadataOracle = new
-            {
-                sources = SourceInventory.MetadataSources.Select(pin => new { path = pin.Path, blob = pin.Blob }),
-                substitutions = new[]
-                {
-                    "Header includes detached Layer, Archetype, Clearance and Rule DTO arrays",
-                    "TileFoliageLayer and TileClearanceSettings constructors -> MetadataOracle validation and normalization",
-                    "TileWorldSource.Open -> ordinal index rows, family and BCL exceptions -> cause and typed identifiers",
-                },
-            },
-            regionOracle = new
-            {
-                sources = SourceInventory.Sources.Where(pin => SourceInventory.RegionSources.Contains(pin) ||
-                    pin.Path.EndsWith("/TileWorldManifest.cs", StringComparison.Ordinal) ||
-                    pin.Path.EndsWith("/TileWorldSource.cs", StringComparison.Ordinal) ||
-                    pin.Path.EndsWith("/TileWorldRefusal.cs", StringComparison.Ordinal) ||
-                    pin.Path.EndsWith("/TileWorldException.cs", StringComparison.Ordinal))
-                    .Select(pin => new { path = pin.Path, blob = pin.Blob }),
-                substitutions = new[]
-                {
-                    "u32 manifest length, one pinned manifest entry, then original region bytes",
-                    "TileRegionFileDto, TileRegionPlaneDto, TileObjectDto and TileMarkerDto -> Body, Layers, Placement and ManifestOracle.Marker",
-                    "EnsureLoaded and Parse -> raw SHA-256 then ordered typed rows, unregistered revision zero",
-                    "TileLayerCodec -> checked little-endian byte rows, TileRect -> checked exclusive bounds",
-                },
-            },
-            catalogSchemaOracle = new
-            {
-                sources = SourceInventory.Sources.Where(pin => SourceInventory.CatalogSchemaSources.Contains(pin) ||
-                    pin.Path.EndsWith("/Jsonc.cs", StringComparison.Ordinal) ||
-                    pin.Path.EndsWith("/TileWorldRefusal.cs", StringComparison.Ordinal) ||
-                    pin.Path.EndsWith("/TileWorldException.cs", StringComparison.Ordinal))
-                    .Select(pin => new { path = pin.Path, blob = pin.Blob }),
-                schemaSha256 = SourceInventory.CatalogSchemaSources[0].Sha256,
-                casesSha256 = TileOracleRunner.Hash(File.ReadAllBytes(Path.Combine(fixtures, "format1", "schema-cases.json"))),
-                substitutions = new[]
-                {
-                    "TileWorldSchema.GetCatalogJson -> frozen O schema text, Jsonc -> O document options",
-                    "Catalog schema input -> strict UTF-8 of the instance text after file decoding",
-                    "InvalidOperationException during schema evaluation -> untyped Unicode failure",
-                    "JsonSchemaValidator.CollectFindings -> ordered location, keyword and property rows (JsonSchema.Net 9.1.3)",
-                    "TileWorldCatalogs.LoadJson schema phase -> reason, source, field, cause and first distinct locations",
-                },
-            },
-            catalogOracle = new
-            {
-                sources = SourceInventory.Sources.Where(pin => SourceInventory.CatalogSources.Contains(pin) ||
-                    SourceInventory.CatalogSchemaSources.Contains(pin) ||
-                    pin.Path.EndsWith("/GroundMaterialSteep.cs", StringComparison.Ordinal) ||
-                    pin.Path.EndsWith("/TileWorldRefusal.cs", StringComparison.Ordinal) ||
-                    pin.Path.EndsWith("/TileWorldException.cs", StringComparison.Ordinal) ||
-                    pin.Path.EndsWith("/Jsonc.cs", StringComparison.Ordinal) ||
-                    pin.Path.EndsWith("/PortableMath.cs", StringComparison.Ordinal) ||
-                    pin.Path.EndsWith("/portable_math.cpp", StringComparison.Ordinal))
-                    .Select(pin => new { path = pin.Path, blob = pin.Blob }),
-                substitutions = new[]
-                {
-                    "CatalogFile -> Body, GroundMaterial -> Material, TileObjectArchetype -> Archetype, lists -> arrays",
-                    "GroundMaterialKind -> Kind, GroundMaterialAntiTiling -> Tiling, TileCollisionKind -> Collision",
-                    "GroundMaterialFeather and Steep, TileWalkSurface and TileCollisionBox -> Feather, Steep, Surface, Box",
-                    "LoadJson, AddMaterial, AddArchetype, validation and MergeFrom -> per-source typed rows and refusals",
-                    "File.ReadAllText -> StreamReader with BOM detection and replacement, raw bytes in originalReadback.catalogFiles",
-                    "u32 optional first length, u8 file flag, UTF-8 sources in order, relative catalog-a.json and catalog-b.json",
-                    "GroundMaterialSteepRules.CosOf -> TileOracleMath.Cos, checked against O",
-                },
-            },
-            liveOracle = new
-            {
-                sources = SourceInventory.Sources.Where(pin => SourceInventory.RegionSources.Contains(pin) ||
-                    pin.Path.EndsWith("/TileWorldManifest.cs", StringComparison.Ordinal) ||
-                    pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||
-                    pin.Path.EndsWith("/TileWorldCatalogs.cs", StringComparison.Ordinal) ||
-                    pin.Path.EndsWith("/GroundMaterialFeather.cs", StringComparison.Ordinal) ||
-                    pin.Path.EndsWith("/TileWorldDocument.Heights.cs", StringComparison.Ordinal))
-                    .Select(pin => new { path = pin.Path, blob = pin.Blob }),
-                substitutions = new[]
-                {
-                    "TileWorldDocument -> empty header (1), cleared metadata with raw unloaded hashes (10)",
-                    "TileWorldCatalogs -> label, original keys and edited entries (2)",
-                    "TileRegion -> tied object slots before and after turn edit (3,4), scoped heights (5,6,7), irregular lengths (8), null slots (9)",
-                    "TileRegionFile.WriteCanonical -> frozen compact liveCanonical for complete writable bodies only",
-                },
-            },
-            identityOracle = new
-            {
-                sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldHash.cs", StringComparison.Ordinal) ||
-                    pin.Path.EndsWith("/TileRegionFile.cs", StringComparison.Ordinal))
-                    .Select(pin => new { path = pin.Path, blob = pin.Blob }),
-                substitutions = new[]
-                {
-                    "TileRegionFile.WriteCanonical -> frozen empty one-plane region at (0,0)",
-                    "OfManifestRegions -> Z/X ordered detached keys and invariant casing, null refusal first",
-                    "OfCatalogs -> sorted edited archetypes B, C, A with tied supplementary ids and literal yaw bits",
-                    "OfWorldAndCatalogs -> lowercase hex composition, raw SHA-256 output",
-                },
-            },
-            residencyOracle = new
-            {
-                sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldSource.cs", StringComparison.Ordinal) ||
-                    pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||
-                    pin.Path.EndsWith("/TileWorldManifest.cs", StringComparison.Ordinal) ||
-                    pin.Path.EndsWith("/TileRegion.cs", StringComparison.Ordinal) ||
-                    pin.Path.EndsWith("/TileWorldFile.cs", StringComparison.Ordinal) ||
-                    pin.Path.EndsWith("/TileRegionFile.cs", StringComparison.Ordinal) ||
-                    pin.Path.EndsWith("/TileWorldHash.cs", StringComparison.Ordinal) ||
-                    pin.Path.EndsWith("/TileWorldRefusal.cs", StringComparison.Ordinal))
-                    .Select(pin => new { path = pin.Path, blob = pin.Blob }),
-                substitutions = new[]
-                {
-                    "TileWorldSource -> known (0,0), gate at (1,2,0) tagged north, indexed until unload or delete",
-                    "TileRegion -> one empty plane and a marker, TileRegionFile -> frozen canonical bytes for X 1 and 9",
-                    "TileWorldDocument -> L load, M move gate to X 9, S save, U unload, D delete, R restore",
-                    "TileWorldException -> optional RegionDirty reason, absent bodies retain no live fields",
-                },
-            },
-            publicationContract = new
-            {
-                sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||
-                    pin.Path.EndsWith("/TileWorldCatalogs.cs", StringComparison.Ordinal) ||
-                    pin.Path.EndsWith("/TileRegion.cs", StringComparison.Ordinal) ||
-                    pin.Path.EndsWith("/TileLayers.cs", StringComparison.Ordinal))
-                    .Select(pin => new { path = pin.Path, blob = pin.Blob }),
-                substitutions = new[]
-                {
-                    "TileWorldDocument -> frozen single-plane residents A(0,0) and B(1,0), B height 7 edited to 37",
-                    "TileWorldCatalogs -> two distinct empty selections, then explicit none",
-                    "Contract only. Generation, catalog presence, transport, refusal and admitted B height",
-                    "Full, scoped A, held full, repair, repeat, switch, clear, wrong owner, bad order, bad final upsert",
-                    "Unchanged after failure, heights only, refused region and identity, held after destruction",
-                },
-            },
+            manifestOracle = TileOracleProvenance.Manifest,
+            metadataOracle = TileOracleProvenance.Metadata,
+            regionOracle = TileOracleProvenance.Region,
+            catalogSchemaOracle = TileOracleProvenance.CatalogSchema(fixtures),
+            catalogOracle = TileOracleProvenance.Catalog,
+            liveOracle = TileOracleProvenance.Live,
+            identityOracle = TileOracleProvenance.Identity,
+            residencyOracle = TileOracleProvenance.Residency,
+            coordinatesOracle = TileOracleProvenance.Coordinates,
+            latticeOracle = TileOracleProvenance.Lattice,
+            cellsOracle = TileOracleProvenance.Cells,
+            meshOracle = TileOracleProvenance.Mesh,
+            drawnOracle = TileOracleProvenance.Drawn,
+            groundRayOracle = TileOracleProvenance.GroundRay,
+            mapOracle = TileOracleProvenance.Map,
+            movementOracle = TileOracleProvenance.Movement,
+            bakeOracle = TileOracleProvenance.Bake,
+            rebakeOracle = TileOracleProvenance.Rebake,
+            pathOracle = TileOracleProvenance.Paths,
+            pathWireOracle = TileOracleProvenance.PathWindows,
+            placementOracle = TileOracleProvenance.Placement,
+            walkRowsOracle = TileOracleProvenance.WalkRows,
+            walkOracle = TileOracleProvenance.WalkQueries,
+            lowestOracle = TileOracleProvenance.Lowest,
+            boxesOracle = TileOracleProvenance.Boxes,
+            physicsRowsOracle = TileOracleProvenance.PhysicsRows,
+            waterMaskOracle = TileOracleProvenance.WaterMask,
+            waterOracle = TileOracleProvenance.Water,
+            geometryOracle = TileOracleProvenance.Geometry,
+            solidOracle = TileOracleProvenance.Solid,
+            probeOracle = TileOracleProvenance.Probe,
+            planOracle = TileOracleProvenance.Plan,
+            clearanceRulesOracle = TileOracleProvenance.ClearanceRules,
+            clearanceOracle = TileOracleProvenance.ClearanceReports,
+            publicationContract = TileOracleProvenance.PublicationContract,
             originalReadback = new
             {
                 executingSides = new[] { "managed-original", "native-format" },
@@ -289,11 +181,105 @@ public sealed class TileOracleGeneration
                     migrated = "TileFormatParityTests.LegacyTreeRestoresPlaneHeightBeforeReconstruction",
                     normalized = "TileFormatParityTests.NoncanonicalLayersNormalizeOnForcedSave",
                     streaming = "TileFormatParityTests.ComparisonReadsPreserveDirtyOnlySavesAndRollback",
+                    productScope = "TileProductReadTests.NarrowBorrowCannotSpendFullCoverage",
+                    productRefresh = "TileProductReadTests.EarlierPairStaysOnItsPublicationAcrossRefreshAndDisposal",
+                    productAccess = "TileProductReadTests.ValuesThatFailOnlyWhenReachedLeaveTheirWorldAdmissible",
+                    productCheckpoint = "TileProductCheckpointTests.OneBorrowKeepsEveryProductOnTheSameEdit",
+                    strictOwner = "TileLatticeParityTests.StrictOwnerStopsAtKnownUnloaded",
+                    farHeight = "TileLatticeParityTests.HeightsFollowTheLiveReadPastTheLattice",
+                    unsuppliedBase = "TileLowestParityTests.FullDomainIncludesTheUnsuppliedBase",
+                    liveLowest = "TileLowestParityTests.RangesFollowTheLiveScanAcrossSeamsAndLimits",
+                    raisedBox = "TileBoxParityTests.RaisedBoxSkipsGroundLowering",
+                    liveBoxes = "TileBoxParityTests.BoxesFollowTheLivePlacementOfEverySlot",
+                    limitBoxes = "TileBoxParityTests.SuppliedBoxesFollowTheLiveOnesToTheFloatLimits",
+                    heldBoxes = "TileBoxParityTests.HeldBoxesKeepTheirSlotsThroughEdits",
+                    deckOrder = "TilePhysicsRowsParityTests.DeckProjectionUsesStablePlacementOrder",
+                    heldPhysicsRows = "TilePhysicsRowsParityTests.HeldRowsKeepBothPassesThroughEdits",
+                    authoredSplit = "TileCellsParityTests.MissingOverlayKeepsAuthoredDiagonal",
+                    liveCells = "TileCellsParityTests.EveryShapeTurnAndSettingByteMatchesTheLiveCell",
+                    localMesh = "TileMeshParityTests.MeshKeepsOrderedRegionLocalVertices",
+                    liveMesh = "TileMeshParityTests.WholeRegionMeshMatchesTheLiveBuildAcrossItsSeams",
+                    drawnSplit = "TileDrawnParityTests.DrawnHeightDoesNotInterpolateAcrossTheSplit",
+                    liveDrawn = "TileDrawnParityTests.SamplesFollowTheLiveSurfaceAcrossCutsAndSeams",
+                    rayCrossing = "TileGroundRayParityTests.EqualCrossingVisitsZFirst",
+                    liveRays = "TileGroundRayParityTests.RaysFollowTheLivePickAcrossCutsAndSeams",
+                    mapAdmission = "TileMapParityTests.MapRejectsWorldAndReaderWriterSubstitution",
+                    mapCopy = "TileMapParityTests.CopiesKeepTheLiveKeyOrderAndFlagsAfterLaterPatchesAndTeardown",
+                    farWall = "TileMovementParityTests.DestinationWallStopsAnOtherwiseOpenStep",
+                    everyFlag = "TileMovementParityTests.EachFlagNearABodyAnswersAsTheLiveMap",
+                    mapRepair = "TileMapBridgeTests.FailedMapCaptureRepairsBeforeReusingAnOldMatch",
+                    mapRefused = "TileMapBridgeTests.RefusedPatchKeepsEveryChangeForTheNextRead",
+                    mapSteps = "TileMapBridgeTests.MirroredEditsAnswerEveryCollisionStepAsTheOracle",
+                    mapUnchanged = "TileMapBridgeTests.EditsThatChangeNothingStayOffTheWriterAndWarmReadsAllocateNothing",
+                    mapRestored = "TileMapBridgeTests.RestoredRegionsKeepTheGenerationThatAlreadyHoldsThem",
+                    mapBorrow = "TileMapBridgeTests.EndedMapReadsCannotReleaseAnotherBorrow",
+                    mapRefresh = "TileMapBridgeTests.ReadersThatWaitForARefreshShareItsPublication",
+                    mapRetry = "TileMapBridgeTests.ReaderCaughtByAnEditRetriesOnTheNewPublication",
+                    hiddenGround = "TileBakeParityTests.FullBakeRetainsHiddenGroundAndDropsSpill",
+                    liveBake = "TileBakeParityTests.EveryKindAndTurnAlongTheSeamsMatchesTheLiveBake",
+                    failedBake = "TileBakeParityTests.FailedBakesNameTheirRegionAndLeaveTheWorldReadable",
+                    onePlane = "TileRebakeParityTests.RebakeTouchesOnlyTheRequestedPlaneOfExistingKeys",
+                    liveRebake = "TileRebakeParityTests.EveryRebakeAlongTheSeamsMatchesTheLiveOne",
+                    freeSlot = "TileRebakeParityTests.ReplayedOperationsGiveTheLiveOrderThroughAnEarlierFreeSlot",
+                    failedRebake = "TileRebakeParityTests.FailedRebakesKeepThePriorMapThatTheLiveOneHasHalfChanged",
+                    keptView = "TileBakeBridgeTests.RebakePreservesPreviouslyReturnedRegions",
+                    installedSteps = "TileBakeBridgeTests.BothBakesInstallEveryStepAsTheOracle",
+                    keptMarks = "TileBakeBridgeTests.FailedRebakesKeepTheMapItsViewAndItsMarks",
+                    refusedRebake = "TileBakeBridgeTests.RebakesThatNeverRanStayApartAndChangeNothing",
+                    resultRelease = "TileBakeBridgeTests.EveryExitReleasesItsResultAndItsMapLease",
+                    installMemory = "TileBakeBridgeTests.InstallAllocatesNothingOnceTheMapHasRoom",
+                    reusedPath = "TilePathWireParityTests.ReusedWorkspaceRejectsTheOldPath",
+                    pathStorage = "TilePathWireParityTests.ShortSharedOrDamagedStorageLeavesTheEarlierPathReadable",
+                    pathScratch = "TilePathBridgeTests.ScratchKeepsPriorPathsAndCumulativeCounters",
+                    pathSteps = "TilePathBridgeTests.PathStepsAnswerAsTheOracleExceptTheLargestWindow",
+                    pathRefused = "TilePathBridgeTests.SearchesWithoutAWindowTakeANewIdAndRefusedOnesChangeNothing",
+                    pathFailedRead = "TilePathBridgeTests.FailedReadsReleaseTheArraysAndTheNextSearchStartsClean",
+                    pathMemory = "TilePathBridgeTests.WarmScratchStopsAllocatingTheSearchArrays",
+                    placementMatrix = "TilePlacementParityTests.MatrixKeepsUnsnappedPortableYaw",
+                    livePlacements = "TilePlacementParityTests.SuppliedPlacementsFollowTheLiveOnesAtEveryTurnAndOffset",
+                    attachedPlacements = "TilePlacementParityTests.AttachedPlacementsFollowTheirSlotThroughCatalogEdits",
+                    walkOverhang = "TileWalkRowsParityTests.OverhangBelongsToItsOriginalSlot",
+                    liveWalkRows = "TileWalkRowsParityTests.RowsFollowTheLivePlacementOfEverySurfaceSlot",
+                    heldWalkRows = "TileWalkRowsParityTests.HeldRowsKeepTheirCatalogThroughEdits",
+                    walkLanding = "TileWalkParityTests.WalkRayKeepsTheNearestCoveredPoint",
+                    liveWalkQueries = "TileWalkParityTests.QueriesFollowTheLiveSurfacesAcrossTurnsAndSeams",
+                    probeForms = "TileProbeParityTests.GenericTurnsAnswerInTheFormsThatThisRuntimeShows",
+                    liveMasks = "TileWaterMaskParityTests.MasksFollowTheLiveCutsAcrossShapesAndDensities",
+                    liveWater = "TileWaterParityTests.BodiesFollowTheLiveCollectionAcrossSeamsAndPlanes",
+                    planFirstUse = "TilePlanParityTests.PlanRetainsFirstUseAcrossCatalogReplacement",
+                    liveSchedules = "TilePlanParityTests.SchedulesFollowTheLoadsOfTheLiveCheck",
+                    ownedClearance = "TileClearanceParityTests.ResultOutlivesItsPlanAndOwnsEveryIdentifier",
+                    farTurns = "TileClearanceParityTests.GenericTurnsFarFromTheOriginMatchTheLiveCheck",
+                    preCallback = "TileClearanceBridgeTests.AcquisitionUsesThePreCallbackWorldAndOwnsEachReturn",
+                    sourceFailures = "TileClearanceBridgeTests.ArgumentFailuresBecomeFindingsAndOthersLeaveAsTheSameObject",
+                    managedOnly = "TileClearanceBridgeTests.WorldsThatOnlyTheManagedCheckTakesThrowATypeOfTheirOwn",
+                    noDemand = "TileClearanceBridgeTests.AWorldWithoutRulesNeedsASourceButAsksItNothing",
+                    clearanceRelease = "TileClearanceBridgeTests.EveryExitReleasesItsPlanAndItsResult",
                 },
                 native = new
                 {
                     scope = "TilesPatch", format = "TilesFormat", restart = "TilesCatalogFailure",
-                    layout = "TilesLayout", refusal = "TilesWire",
+                    layout = "TilesLayout", refusal = "TilesWire", product = "TilesProductRead",
+                    lattice = "TilesLattice", lowest = "TilesLowest", boxes = "TilesBoxes", physicsRows = "TilesPhysicsRows", cells = "TilesCells", mesh = "TilesMesh",
+                    drawn = "TilesDrawn",
+                    groundRay = "TilesGroundRay",
+                    map = "TilesMapAbi",
+                    movement = "TilesMovement",
+                    bake = "TilesBake",
+                    rebake = "TilesRebake",
+                    path = "TilesPath",
+                    pathWire = "TilesPathWire",
+                    placement = "TilesPlacement",
+                    walkRows = "TilesWalkRows",
+                    walk = "TilesWalk",
+                    waterMask = "TilesWaterMask",
+                    water = "TilesWater",
+                    geometry = "TilesGeometry",
+                    solid = "TilesSolid",
+                    probe = "TilesProbe",
+                    plan = "TilesPlan",
+                    clearanceRules = "TilesClearanceRules",
+                    clearance = "TilesClearance",
                 },
             },
             residencyCanonical = new[] { ResidencyOracle.Canonical(1), ResidencyOracle.Canonical(9) },
@@ -301,10 +287,14 @@ public sealed class TileOracleGeneration
             pending = pending.Select(Entry),
         };
 
-        static object Entry(TileCommand command) => new
+        object Entry(TileCommand command) => new
         {
             step = command.Step,
             opcode = (uint)command.Opcode,
+            operation = reviewed.GetValueOrDefault(command.Step)?.Operation,
+            @case = reviewed.GetValueOrDefault(command.Step)?.Case,
+            pair = reviewed.GetValueOrDefault(command.Step)?.Pair,
+            phase = reviewed.GetValueOrDefault(command.Step)?.Phase,
             executingSides = TileOracleRunner.ExecutingSides(command),
             nativeInput = TileOracleRunner.NativeHeaderInput(command),
             liveCanonical = command.Opcode == TileOpcode.Live ? LiveOracle.Canonical(command.Step) : null,

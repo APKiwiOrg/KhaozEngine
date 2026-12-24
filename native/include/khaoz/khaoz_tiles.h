@@ -426,6 +426,59 @@ typedef struct khaoz_tiles_admission_result {
     uint16_t reserved;
 } khaoz_tiles_admission_result;
 
+/* What the managed call throws at the first failing value of an admitted read. This is never a refusal. */
+enum khaoz_tiles_outcome_kind {
+    KHAOZ_TILES_OUTCOME_NONE = 0,
+    KHAOZ_TILES_OUTCOME_ARGUMENT_OUT_OF_RANGE = 1,
+    KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE = 2,
+    KHAOZ_TILES_OUTCOME_NULL_REFERENCE = 3,
+    KHAOZ_TILES_OUTCOME_INVALID_OPERATION = 4
+};
+/* The managed parameter name of an argument failure. */
+enum khaoz_tiles_outcome_parameter {
+    KHAOZ_TILES_PARAMETER_NONE = 0,
+    KHAOZ_TILES_PARAMETER_PLANE = 1,
+    KHAOZ_TILES_PARAMETER_P = 2,
+    KHAOZ_TILES_PARAMETER_AGENT_SIZE = 3,
+    KHAOZ_TILES_PARAMETER_D = 4,
+    KHAOZ_TILES_PARAMETER_N = 5,
+    KHAOZ_TILES_PARAMETER_MAX_RADIUS = 6,
+    KHAOZ_TILES_PARAMETER_START = 7,
+    KHAOZ_TILES_PARAMETER_PLANE_COUNT = 8
+};
+enum khaoz_tiles_outcome_field {
+    KHAOZ_TILES_OUTCOME_FIELD_NONE = 0,
+    KHAOZ_TILES_OUTCOME_FIELD_HEIGHTS = 1,
+    KHAOZ_TILES_OUTCOME_FIELD_UNDERLAY = 2,
+    KHAOZ_TILES_OUTCOME_FIELD_OVERLAY = 3,
+    KHAOZ_TILES_OUTCOME_FIELD_OVERLAY_SHAPE = 4,
+    KHAOZ_TILES_OUTCOME_FIELD_OVERLAY_ROTATION = 5,
+    KHAOZ_TILES_OUTCOME_FIELD_SETTINGS = 6,
+    KHAOZ_TILES_OUTCOME_FIELD_OBJECTS = 7,
+    KHAOZ_TILES_OUTCOME_FIELD_X_FAR_EDGE = 8,
+    KHAOZ_TILES_OUTCOME_FIELD_Z_FAR_EDGE = 9,
+    KHAOZ_TILES_OUTCOME_FIELD_COLLISION_BOXES = 10
+};
+enum khaoz_tiles_outcome_presence {
+    KHAOZ_TILES_OUTCOME_HAS_KEY = 1,
+    KHAOZ_TILES_OUTCOME_HAS_PLANE = 2,
+    KHAOZ_TILES_OUTCOME_HAS_INDEX = 4
+};
+
+/* An identifier counts only with its presence bit, zero included. Index is a layer element, or a slot over the whole */
+/* unsigned range that a request can name. */
+typedef struct khaoz_tiles_product_outcome {
+    uint8_t kind;
+    uint8_t parameter;
+    uint8_t field;
+    uint8_t reserved;
+    uint32_t presence;
+    int32_t rx;
+    int32_t rz;
+    int32_t plane;
+    uint32_t index;
+} khaoz_tiles_product_outcome;
+
 enum khaoz_tiles_file_tag { KHAOZ_TILES_ORIGINAL = 0, KHAOZ_TILES_MIGRATED_ORIGINAL = 1 };
 enum khaoz_tiles_input_failure {
     KHAOZ_TILES_DUPLICATE_ROOT = 1,
@@ -439,6 +492,443 @@ typedef struct khaoz_tiles_region_coord {
     int32_t rx;
     int32_t rz;
 } khaoz_tiles_region_coord;
+
+typedef struct khaoz_tiles_tile_coord {
+    int32_t x;
+    int32_t z;
+    int32_t plane;
+} khaoz_tiles_tile_coord;
+
+/* Legacy reads past unloaded regions and wraps at the signed minimum. Strict does neither. */
+enum khaoz_tiles_corner_mode { KHAOZ_TILES_CORNER_LEGACY = 0, KHAOZ_TILES_CORNER_STRICT = 1 };
+enum khaoz_tiles_corner_availability {
+    KHAOZ_TILES_CORNER_MISSING = 0,
+    KHAOZ_TILES_CORNER_KNOWN_UNLOADED = 1,
+    KHAOZ_TILES_CORNER_AVAILABLE = 2
+};
+
+/* The managed TileDirection values. */
+enum khaoz_tiles_direction {
+    KHAOZ_TILES_DIRECTION_WEST = 0,
+    KHAOZ_TILES_DIRECTION_EAST = 1,
+    KHAOZ_TILES_DIRECTION_SOUTH = 2,
+    KHAOZ_TILES_DIRECTION_NORTH = 3,
+    KHAOZ_TILES_DIRECTION_SOUTHWEST = 4,
+    KHAOZ_TILES_DIRECTION_SOUTHEAST = 5,
+    KHAOZ_TILES_DIRECTION_NORTHWEST = 6,
+    KHAOZ_TILES_DIRECTION_NORTHEAST = 7
+};
+
+/* Source centimetres are the stored value before the plane lift. Owner and source fields need has_owner. */
+typedef struct khaoz_tiles_corner_sample {
+    int16_t height_cm;
+    int16_t source_cm;
+    float height_metres;
+    khaoz_tiles_region_coord owner;
+    int32_t source_plane;
+    uint8_t has_owner;
+    uint8_t authored;
+    uint8_t reserved[2];
+} khaoz_tiles_corner_sample;
+
+/* A legacy read fills only legacy. A strict read fills every other field. The first inspected_count keys are in */
+/* owner, west, south, southwest order, and blocking_owner counts only when the corner is not available. */
+typedef struct khaoz_tiles_corner_result {
+    khaoz_tiles_corner_sample legacy;
+    khaoz_tiles_corner_sample strict;
+    khaoz_tiles_region_coord inspected[4];
+    khaoz_tiles_region_coord blocking_owner;
+    uint8_t inspected_count;
+    uint8_t availability;
+    uint8_t reserved[2];
+} khaoz_tiles_corner_result;
+
+/* World metres on one plane. */
+typedef struct khaoz_tiles_height_request {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    float world_x;
+    float world_z;
+    int32_t plane;
+} khaoz_tiles_height_request;
+
+typedef struct khaoz_tiles_height_result {
+    float height_metres;
+    uint8_t found;
+    uint8_t reserved[3];
+} khaoz_tiles_height_result;
+
+/* Lattice corners of one plane, both ends of each axis included. A first corner past the last one is an empty range. */
+typedef struct khaoz_tiles_corner_range {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    int32_t plane;
+    int32_t x0;
+    int32_t x1;
+    int32_t z0;
+    int32_t z1;
+} khaoz_tiles_corner_range;
+
+/* The four corners of a tile, then the midpoint of each edge. */
+enum khaoz_tiles_lattice_point {
+    KHAOZ_TILES_LATTICE_SW = 0,
+    KHAOZ_TILES_LATTICE_SE = 1,
+    KHAOZ_TILES_LATTICE_NW = 2,
+    KHAOZ_TILES_LATTICE_NE = 3,
+    KHAOZ_TILES_LATTICE_MID_S = 4,
+    KHAOZ_TILES_LATTICE_MID_E = 5,
+    KHAOZ_TILES_LATTICE_MID_N = 6,
+    KHAOZ_TILES_LATTICE_MID_W = 7
+};
+
+typedef struct khaoz_tiles_vec3 {
+    float x;
+    float y;
+    float z;
+} khaoz_tiles_vec3;
+
+/* include_no_draw is 0 or 1. With 1 the call never reads the settings and also cuts NoDraw ground. */
+typedef struct khaoz_tiles_cell_request {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    khaoz_tiles_tile_coord tile;
+    uint8_t include_no_draw;
+    uint8_t reserved[3];
+} khaoz_tiles_cell_request;
+
+/* A field the managed call does not read for the request is zero. The split follows authored_shape, the cut is */
+/* full without an overlay. With include_no_draw, drawable only says that the tile has an underlay. */
+typedef struct khaoz_tiles_cell_desc {
+    uint16_t underlay;
+    uint16_t overlay;
+    uint8_t settings;
+    uint8_t authored_shape;
+    uint8_t raw_rotation;
+    uint8_t effective_cut;
+    uint8_t split_sw_ne;
+    uint8_t drawable;
+    uint8_t reserved[2];
+    uint32_t triangle_count;
+} khaoz_tiles_cell_desc;
+
+/* Lattice labels, counterclockwise seen from above. The overlay flag paints only when the cell has an overlay. */
+typedef struct khaoz_tiles_lattice_triangle {
+    uint8_t a;
+    uint8_t b;
+    uint8_t c;
+    uint8_t overlay;
+} khaoz_tiles_lattice_triangle;
+
+typedef struct khaoz_tiles_triangle_buffers {
+    khaoz_tiles_lattice_triangle* triangles;
+    uint32_t triangle_capacity;
+    uint32_t reserved;
+} khaoz_tiles_triangle_buffers;
+
+typedef struct khaoz_tiles_triangle_counts {
+    uint32_t triangles_written;
+    uint32_t triangles_required;
+} khaoz_tiles_triangle_counts;
+
+/* Each capacity counts elements of its own array. */
+typedef struct khaoz_tiles_mesh_buffers {
+    khaoz_tiles_vec3* positions;
+    int32_t* indices;
+    uint32_t position_capacity;
+    uint32_t index_capacity;
+} khaoz_tiles_mesh_buffers;
+
+typedef struct khaoz_tiles_mesh_counts {
+    uint32_t positions_written;
+    uint32_t positions_required;
+    uint32_t indices_written;
+    uint32_t indices_required;
+} khaoz_tiles_mesh_counts;
+
+/* The position is relative to a whole tile. A label above 7 reads as the southwest corner. */
+typedef struct khaoz_tiles_lattice_request {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    khaoz_tiles_tile_coord tile;
+    int32_t origin_x;
+    int32_t origin_z;
+    uint8_t point;
+    uint8_t reserved[3];
+} khaoz_tiles_lattice_request;
+
+/* World metres on one plane. The direction need not have unit length. The limit is measured along it. */
+typedef struct khaoz_tiles_ray_request {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    int32_t plane;
+    khaoz_tiles_vec3 origin;
+    khaoz_tiles_vec3 direction;
+    float max_metres;
+} khaoz_tiles_ray_request;
+
+typedef struct khaoz_tiles_ray_hit {
+    khaoz_tiles_tile_coord tile;
+    khaoz_tiles_vec3 point;
+    float distance_metres;
+    uint8_t found;
+    uint8_t reserved[3];
+} khaoz_tiles_ray_hit;
+
+/* Quarter turns, and the yaw offset of the archetype. */
+typedef struct khaoz_tiles_yaw_desc {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    int32_t rotation;
+    float yaw_offset_degrees;
+} khaoz_tiles_yaw_desc;
+
+/* A supplied placement takes every value from the request and reads no catalog. An attached one names a slot in the */
+/* object list of a resident region and takes the archetype that the object resolves to. */
+enum khaoz_tiles_placement_mode { KHAOZ_TILES_PLACEMENT_SUPPLIED = 0, KHAOZ_TILES_PLACEMENT_ATTACHED = 1 };
+
+/* The region and the slot belong to an attached request. The tile, the sizes, the rotation and the offset belong to */
+/* a supplied one. The fields of the other mode are zero. Both use the origin, where the local anchor starts from. */
+typedef struct khaoz_tiles_placement_desc {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    khaoz_tiles_region_coord region;
+    uint32_t object_slot;
+    khaoz_tiles_tile_coord anchor_tile;
+    int32_t size_x;
+    int32_t size_z;
+    int32_t rotation;
+    float yaw_offset_degrees;
+    int32_t origin_x;
+    int32_t origin_z;
+    uint8_t mode;
+    uint8_t reserved[3];
+} khaoz_tiles_placement_desc;
+
+/* The region, the slot, has_object, object_id and roof are zero for a supplied placement. From rotated_size_x to */
+/* orientation every field is zero unless resolved is 1. The anchor is in world metres. The matrix holds M11 to M44 */
+/* for row vectors, and the orientation X, Y, Z and W. It is the orientation of a box whose sizes turned with the */
+/* object, so it is the identity when cos_yaw and sin_yaw are exact axes. */
+typedef struct khaoz_tiles_placement_row {
+    int64_t object_id;
+    khaoz_tiles_region_coord region;
+    uint32_t object_slot;
+    khaoz_tiles_tile_coord anchor_tile;
+    int32_t rotation;
+    int32_t rotated_size_x;
+    int32_t rotated_size_z;
+    float yaw_radians;
+    float cos_yaw;
+    float sin_yaw;
+    khaoz_tiles_vec3 anchor;
+    float anchor_local_x;
+    float anchor_local_z;
+    float local_to_world[16];
+    float orientation[4];
+    uint8_t has_object;
+    uint8_t resolved;
+    uint8_t roof;
+    uint8_t reserved;
+} khaoz_tiles_placement_row;
+
+/* Literal UTF-16LE without a terminator. Offset and length count bytes from the start of the text array, so both */
+/* are even. An absent text has present 0 and zeros. An empty one has present 1 and length 0. */
+typedef struct khaoz_tiles_text_range {
+    uint32_t offset_bytes;
+    uint32_t length_bytes;
+    uint8_t present;
+    uint8_t reserved[3];
+} khaoz_tiles_text_range;
+
+/* One surface slot of one object, named by the region, the plane and both slots. The slots index the whole object */
+/* list of the region and the whole surface list of the archetype. The key is the one the archetype is listed under, */
+/* which an edit of its id does not change. The mesh extents are metres about the anchor before the turn. The local */
+/* anchor is metres from the southwest corner of the region. The world anchor repeats the managed query and is too */
+/* coarse far from the origin. top_y is anchor_y plus local_height, in metres. cos_yaw and sin_yaw are exact axes */
+/* for a quarter turn, unlike the yaw of a placement row. valid is 0 for a null slot and for extents out of order, */
+/* and then every field from mesh_min_x to roof is zero. */
+typedef struct khaoz_tiles_walk_row {
+    int64_t object_id;
+    khaoz_tiles_region_coord region;
+    int32_t plane;
+    uint32_t object_slot;
+    uint32_t surface_slot;
+    khaoz_tiles_text_range archetype_key;
+    khaoz_tiles_tile_coord anchor_tile;
+    int32_t rotated_size_x;
+    int32_t rotated_size_z;
+    float mesh_min_x;
+    float mesh_max_x;
+    float mesh_min_z;
+    float mesh_max_z;
+    float anchor_local_x;
+    float anchor_local_z;
+    float legacy_world_x;
+    float legacy_world_z;
+    float anchor_y;
+    float local_height;
+    float top_y;
+    float cos_yaw;
+    float sin_yaw;
+    uint8_t roof;
+    uint8_t valid;
+    uint8_t reserved[6];
+} khaoz_tiles_walk_row;
+
+/* The text capacity counts bytes. */
+typedef struct khaoz_tiles_walk_buffers {
+    khaoz_tiles_walk_row* rows;
+    uint8_t* text;
+    uint32_t row_capacity;
+    uint32_t text_capacity;
+} khaoz_tiles_walk_buffers;
+
+typedef struct khaoz_tiles_walk_counts {
+    uint32_t rows_written;
+    uint32_t rows_required;
+    uint32_t text_written;
+    uint32_t text_required;
+} khaoz_tiles_walk_counts;
+
+/* One authored collision box: metres about the anchor and the ground under it, and degrees clockwise from above. */
+typedef struct khaoz_tiles_box {
+    float min_x;
+    float max_x;
+    float min_y;
+    float max_y;
+    float min_z;
+    float max_z;
+    float yaw_degrees;
+} khaoz_tiles_box;
+
+/* A supplied box takes every value from the request and reads no catalog. An attached one names a slot in the object */
+/* list of a resident region and a slot in the box list of the archetype that the object resolves to. The mode is a */
+/* khaoz_tiles_placement_mode, and the fields of the other mode are zero. */
+typedef struct khaoz_tiles_box_request {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    khaoz_tiles_region_coord region;
+    uint32_t object_slot;
+    uint32_t box_slot;
+    khaoz_tiles_tile_coord anchor_tile;
+    int32_t size_x;
+    int32_t size_z;
+    int32_t rotation;
+    float yaw_offset_degrees;
+    khaoz_tiles_box box;
+    uint8_t mode;
+    uint8_t reserved[3];
+} khaoz_tiles_box_request;
+
+/* Every field is zero unless found is 1. The object id, the region, the plane and both slots are zero for a supplied */
+/* box too. The slots index the whole object list of the region and the whole box list of the archetype. Metres are */
+/* absolute. The orientation is X, Y, Z and W. A box whose whole turn takes each axis onto an axis has the identity */
+/* and yaw_degrees 0, with its half extents along the world axes. */
+typedef struct khaoz_tiles_placed_box {
+    int64_t object_id;
+    khaoz_tiles_region_coord region;
+    int32_t plane;
+    uint32_t object_slot;
+    uint32_t box_slot;
+    khaoz_tiles_vec3 centre;
+    khaoz_tiles_vec3 half_extents;
+    float bottom;
+    float top;
+    float yaw_degrees;
+    float orientation[4];
+    uint8_t found;
+    uint8_t reserved[7];
+} khaoz_tiles_placed_box;
+
+typedef struct khaoz_tiles_box_buffers {
+    khaoz_tiles_placed_box* boxes;
+    uint32_t box_capacity;
+    uint32_t reserved;
+} khaoz_tiles_box_buffers;
+
+typedef struct khaoz_tiles_box_counts {
+    uint32_t boxes_written;
+    uint32_t boxes_required;
+} khaoz_tiles_box_counts;
+
+/* What a static collider is made from, by the values of TileColliderKind. Only the kinds of authored rows are here. */
+enum khaoz_tiles_collider_kind { KHAOZ_TILES_COLLIDER_OBJECT = 3, KHAOZ_TILES_COLLIDER_WALK_SURFACE = 4 };
+
+/* One static box for physics. The kind is a khaoz_tiles_collider_kind. The object slot indexes the whole object list */
+/* of the region, and the part slot the whole box list of the archetype for an object or its surface list for a walk */
+/* surface. Metres are absolute. The orientation is X, Y, Z and W. A box that turns onto the axes has the identity, */
+/* with its half extents along the world axes. */
+typedef struct khaoz_tiles_authored_row {
+    int64_t object_id;
+    khaoz_tiles_region_coord region;
+    int32_t plane;
+    uint32_t object_slot;
+    uint32_t part_slot;
+    khaoz_tiles_vec3 centre;
+    khaoz_tiles_vec3 half_extents;
+    float orientation[4];
+    uint8_t kind;
+    uint8_t reserved[3];
+} khaoz_tiles_authored_row;
+
+typedef struct khaoz_tiles_authored_buffers {
+    khaoz_tiles_authored_row* boxes;
+    khaoz_tiles_authored_row* decks;
+    uint32_t box_capacity;
+    uint32_t deck_capacity;
+} khaoz_tiles_authored_buffers;
+
+typedef struct khaoz_tiles_authored_counts {
+    uint32_t boxes_written;
+    uint32_t boxes_required;
+    uint32_t decks_written;
+    uint32_t decks_required;
+} khaoz_tiles_authored_counts;
+
+enum khaoz_tiles_mask_mode { KHAOZ_TILES_MASK_RECTANGLES = 0, KHAOZ_TILES_MASK_COMPONENTS = 1 };
+
+/* One byte for each cell, 1 when the mask covers it and 0 when not. Cell x, z is byte z * width + x. The count is */
+/* width times height, and either of them can be zero. */
+typedef struct khaoz_tiles_mask_desc {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    const uint8_t* cells;
+    uint32_t cell_count;
+    int32_t width;
+    int32_t height;
+    uint32_t reserved;
+} khaoz_tiles_mask_desc;
+
+/* The far edges x + width and z + height are exclusive. */
+typedef struct khaoz_tiles_water_rectangle {
+    int32_t x;
+    int32_t z;
+    int32_t width;
+    int32_t height;
+} khaoz_tiles_water_rectangle;
+
+/* One body and its part of the rectangle array. The height is zero unless has_surface is 1. */
+typedef struct khaoz_tiles_water_body {
+    float surface_y_metres;
+    uint32_t rectangle_offset;
+    uint32_t rectangle_count;
+    uint8_t has_surface;
+    uint8_t reserved[3];
+} khaoz_tiles_water_body;
+
+/* Each capacity counts elements of its own array. */
+typedef struct khaoz_tiles_water_buffers {
+    khaoz_tiles_water_body* bodies;
+    khaoz_tiles_water_rectangle* rectangles;
+    uint32_t body_capacity;
+    uint32_t rectangle_capacity;
+} khaoz_tiles_water_buffers;
+
+typedef struct khaoz_tiles_water_counts {
+    uint32_t bodies_written;
+    uint32_t bodies_required;
+    uint32_t rectangles_written;
+    uint32_t rectangles_required;
+} khaoz_tiles_water_counts;
 
 enum khaoz_tiles_identity_kind {
     KHAOZ_TILES_IDENTITY_WORLD = 1,
@@ -547,6 +1037,350 @@ typedef struct khaoz_tiles_catalog_counts {
     uint32_t archetypes_required;
 } khaoz_tiles_catalog_counts;
 
+/* An upsert carries all flags of the region by plane, then Z, then X. A removal carries none. */
+typedef struct khaoz_tiles_map_region {
+    khaoz_tiles_region_coord key;
+    const uint16_t* flags;
+    uint32_t flag_count;
+    uint8_t action;
+    uint8_t reserved[3];
+} khaoz_tiles_map_region;
+
+/* The order lists every region of the map after the changes, in the enumeration order of the managed map. */
+typedef struct khaoz_tiles_map_patch {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    uint64_t lineage;
+    uint64_t expected_base;
+    const khaoz_tiles_map_region* regions;
+    const khaoz_tiles_region_coord* order;
+    uint32_t region_count;
+    uint32_t order_count;
+    int32_t plane_count;
+    uint32_t reserved;
+} khaoz_tiles_map_patch;
+
+typedef struct khaoz_tiles_map_buffers {
+    khaoz_tiles_region_coord* keys;
+    uint16_t* flags;
+    uint32_t key_capacity;
+    uint32_t flag_capacity;
+} khaoz_tiles_map_buffers;
+
+typedef struct khaoz_tiles_map_counts {
+    int32_t plane_count;
+    uint32_t keys_written;
+    uint32_t keys_required;
+    uint32_t flags_written;
+    uint32_t flags_required;
+} khaoz_tiles_map_counts;
+
+typedef struct khaoz_tiles_tile_rect {
+    int32_t x;
+    int32_t z;
+    int32_t width;
+    int32_t height;
+} khaoz_tiles_tile_rect;
+
+/* A full bake derives every region from the world alone. An incremental one starts from a prior flag map. */
+enum khaoz_tiles_collision_mode { KHAOZ_TILES_COLLISION_FULL = 0, KHAOZ_TILES_COLLISION_INCREMENTAL = 1 };
+
+/* Only an incremental request uses the prior map, its context, the dirty rectangle and the plane. They are zero in a */
+/* full one. */
+typedef struct khaoz_tiles_collision_request {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    khaoz_worldstore_token prior_map;
+    khaoz_tiles_read_context prior_context;
+    khaoz_tiles_tile_rect dirty;
+    int32_t plane;
+    uint8_t mode;
+    uint8_t reserved[3];
+} khaoz_tiles_collision_request;
+
+/* The flags of one region in the flat array, by plane, then Z, then X. */
+typedef struct khaoz_tiles_collision_region {
+    khaoz_tiles_region_coord key;
+    uint32_t flag_offset;
+    uint32_t flag_count;
+} khaoz_tiles_collision_region;
+
+/* One change to the region dictionary of the managed map. KHAOZ_TILES_UPSERT adds a region, and KHAOZ_TILES_REMOVE */
+/* drops one. */
+typedef struct khaoz_tiles_collision_operation {
+    khaoz_tiles_region_coord key;
+    uint8_t action;
+    uint8_t reserved[3];
+} khaoz_tiles_collision_operation;
+
+typedef struct khaoz_tiles_collision_buffers {
+    khaoz_tiles_collision_region* regions;
+    uint16_t* flags;
+    khaoz_tiles_collision_operation* operations;
+    uint32_t region_capacity;
+    uint32_t flag_capacity;
+    uint32_t operation_capacity;
+    uint32_t reserved;
+} khaoz_tiles_collision_buffers;
+
+typedef struct khaoz_tiles_collision_counts {
+    int32_t plane_count;
+    uint32_t regions_written;
+    uint32_t regions_required;
+    uint32_t flags_written;
+    uint32_t flags_required;
+    uint32_t operations_written;
+    uint32_t operations_required;
+} khaoz_tiles_collision_counts;
+
+/* A single search walks to its one goal, or to the nearest tile that it reaches. An ordered one walks to the nearest */
+/* goal of a list, and the lowest index wins a tie. */
+enum khaoz_tiles_path_mode { KHAOZ_TILES_PATH_SINGLE = 0, KHAOZ_TILES_PATH_ORDERED = 1 };
+
+/* The planes on the start and the goals are ignored. A single search leaves the list empty and null, and an ordered */
+/* one leaves goal zero. */
+typedef struct khaoz_tiles_path_request {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    const khaoz_tiles_tile_coord* goals;
+    uint32_t goal_count;
+    int32_t plane;
+    khaoz_tiles_tile_coord start;
+    khaoz_tiles_tile_coord goal;
+    int32_t agent_size;
+    int32_t radius;
+    uint8_t mode;
+    uint8_t reserved[7];
+} khaoz_tiles_path_request;
+
+typedef struct khaoz_tiles_plane_tile {
+    int32_t x;
+    int32_t z;
+} khaoz_tiles_plane_tile;
+
+/* The window of one search and the end of its walk. The origin is the tile of the window with the lowest x and z. */
+typedef struct khaoz_tiles_path_record {
+    uint64_t search;
+    int32_t plane;
+    khaoz_tiles_plane_tile start;
+    khaoz_tiles_plane_tile origin;
+    khaoz_tiles_plane_tile endpoint;
+    int32_t side;
+    uint32_t length;
+    uint32_t reserved;
+} khaoz_tiles_path_record;
+
+/* Element counts of the four scratch arrays. */
+typedef struct khaoz_tiles_path_requirements {
+    uint32_t distances;
+    uint32_t parents;
+    uint32_t queue;
+    uint32_t goal_cells;
+} khaoz_tiles_path_requirements;
+
+/* Scratch that the caller owns and lends to one call at a time. Active and used are zero before the first search. */
+/* Each completed search writes them, and khaoz_tiles_read_path needs them and the arrays unchanged. The reserved */
+/* word of active has to be zero for both calls. */
+typedef struct khaoz_tiles_path_workspace {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    int32_t* distances;
+    uint8_t* parents;
+    int32_t* queue;
+    int32_t* goal_cells;
+    uint32_t distance_capacity;
+    uint32_t parent_capacity;
+    uint32_t queue_capacity;
+    uint32_t goal_cell_capacity;
+    khaoz_tiles_path_record active;
+    khaoz_tiles_path_requirements used;
+} khaoz_tiles_path_workspace;
+
+/* The goal index is -1 when no goal was reached and 0 for a single goal that was. */
+typedef struct khaoz_tiles_path_result {
+    khaoz_tiles_path_record path;
+    int64_t expanded_cells;
+    int32_t goal_index;
+    uint32_t searches;
+    uint8_t reached;
+    uint8_t reserved[7];
+} khaoz_tiles_path_result;
+
+typedef struct khaoz_tiles_path_buffers {
+    khaoz_tiles_tile_coord* steps;
+    uint32_t step_capacity;
+    uint32_t reserved;
+} khaoz_tiles_path_buffers;
+
+typedef struct khaoz_tiles_path_counts {
+    uint32_t steps_written;
+    uint32_t steps_required;
+} khaoz_tiles_path_counts;
+
+/* What a clearance check builds from a mesh. The bits are the products that its rules ask for. */
+enum khaoz_tiles_clearance_demand { KHAOZ_TILES_CLEARANCE_SAMPLES = 1, KHAOZ_TILES_CLEARANCE_SOLID = 2 };
+
+/* One mesh to acquire. The ordinal is the place of the row, counted from zero. The reference is the authored text, */
+/* always present and never blank. */
+typedef struct khaoz_tiles_clearance_input {
+    uint32_t ordinal;
+    uint8_t demand;
+    uint8_t reserved[3];
+    khaoz_tiles_text_range mesh_ref;
+} khaoz_tiles_clearance_input;
+
+/* The text capacity counts bytes. */
+typedef struct khaoz_tiles_clearance_input_buffers {
+    khaoz_tiles_clearance_input* rows;
+    uint8_t* text;
+    uint32_t row_capacity;
+    uint32_t text_capacity;
+} khaoz_tiles_clearance_input_buffers;
+
+typedef struct khaoz_tiles_clearance_input_counts {
+    uint32_t rows_written;
+    uint32_t rows_required;
+    uint32_t text_written;
+    uint32_t text_required;
+} khaoz_tiles_clearance_input_counts;
+
+/* What the source gave for one mesh: its geometry, nothing, nothing although it reported success, or a refused */
+/* argument. */
+enum khaoz_tiles_acquisition {
+    KHAOZ_TILES_ACQUISITION_LOADED = 0,
+    KHAOZ_TILES_ACQUISITION_MISSING = 1,
+    KHAOZ_TILES_ACQUISITION_NULL_SUCCESS = 2,
+    KHAOZ_TILES_ACQUISITION_ARGUMENT_FAILURE = 3
+};
+
+/* One acquired mesh in its own frame, with three indices for each triangle. Both counts are zero unless the mesh is */
+/* loaded. */
+typedef struct khaoz_tiles_clearance_mesh_desc {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    const khaoz_tiles_vec3* positions;
+    const int32_t* indices;
+    uint32_t position_count;
+    uint32_t index_count;
+    uint32_t ordinal;
+    uint8_t outcome;
+    uint8_t reserved[3];
+} khaoz_tiles_clearance_mesh_desc;
+
+/* Which forms of its arithmetic the .NET runtime takes in the managed check: whether a product and its sum round */
+/* once, and whether a matrix is inverted in the SSE form. Each is 0 or 1. The caller finds both by what the runtime */
+/* answers. The record goes when the managed check does. */
+typedef struct khaoz_tiles_clearance_math {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    uint8_t fused_steps;
+    uint8_t sse_inverse;
+    uint8_t reserved[2];
+} khaoz_tiles_clearance_math;
+
+enum khaoz_tiles_clearance_issue_code {
+    KHAOZ_TILES_CLEARANCE_RULE_ISSUE = 1,
+    KHAOZ_TILES_CLEARANCE_MESH_ISSUE = 2,
+    KHAOZ_TILES_CLEARANCE_OVERLAP_ISSUE = 3
+};
+enum khaoz_tiles_clearance_side { KHAOZ_TILES_CLEARANCE_SUBJECT = 0, KHAOZ_TILES_CLEARANCE_OBSTACLE = 1 };
+enum khaoz_tiles_clearance_mesh_failure {
+    KHAOZ_TILES_CLEARANCE_MESH_NONE = 0,
+    KHAOZ_TILES_CLEARANCE_MESH_BLANK_REFERENCE = 1,
+    KHAOZ_TILES_CLEARANCE_MESH_MISSING = 2,
+    KHAOZ_TILES_CLEARANCE_MESH_NULL_SUCCESS = 3,
+    KHAOZ_TILES_CLEARANCE_MESH_ARGUMENT_FAILURE = 4,
+    KHAOZ_TILES_CLEARANCE_MESH_PARTIAL_TRIANGLE = 5,
+    KHAOZ_TILES_CLEARANCE_MESH_NO_TRIANGLES = 6,
+    KHAOZ_TILES_CLEARANCE_MESH_POSITION_NOT_FINITE = 7,
+    KHAOZ_TILES_CLEARANCE_MESH_INDEX_OUT_OF_RANGE = 8,
+    KHAOZ_TILES_CLEARANCE_MESH_TOO_MANY_CELLS = 9
+};
+/* Place covers the region and both objects. */
+enum khaoz_tiles_clearance_issue_presence {
+    KHAOZ_TILES_CLEARANCE_HAS_PLACE = 1,
+    KHAOZ_TILES_CLEARANCE_HAS_RESOURCE = 2,
+    KHAOZ_TILES_CLEARANCE_HAS_ELEMENT = 4,
+    KHAOZ_TILES_CLEARANCE_HAS_CELLS = 8
+};
+
+/* The archetype is the key that the object stores, which an edit of the archetype's id does not change. */
+typedef struct khaoz_tiles_clearance_object {
+    int64_t id;
+    khaoz_tiles_tile_coord tile;
+    khaoz_tiles_text_range archetype;
+} khaoz_tiles_clearance_object;
+
+/* A rule issue has the rule, the side that no archetype matches and the tags of that side, as a range of the tag */
+/* array. A mesh issue has the id of the archetype, its authored mesh reference, the failure and, unless the */
+/* reference is blank, the ordinal of the mesh. The element is the first position or index at fault, and the cells */
+/* are the ones that the solid would need. An overlap has the rule, both objects, the depth in metres and the region */
+/* of the subject's tile, which can differ from the region that lists the subject. All other fields are zero. */
+typedef struct khaoz_tiles_clearance_issue {
+    uint8_t code;
+    uint8_t side;
+    uint8_t mesh_failure;
+    uint8_t presence;
+    uint32_t tag_offset;
+    uint32_t tag_count;
+    uint32_t resource;
+    uint32_t element;
+    float depth;
+    int64_t requested_cells;
+    khaoz_tiles_text_range rule;
+    khaoz_tiles_text_range piece;
+    khaoz_tiles_text_range mesh_ref;
+    khaoz_tiles_region_coord region;
+    uint32_t reserved;
+    khaoz_tiles_clearance_object subject;
+    khaoz_tiles_clearance_object obstacle;
+} khaoz_tiles_clearance_issue;
+
+/* What ended a check early. A singular obstacle is where the managed probe throws an ArgumentException for */
+/* obstacleToWorld. A mesh with too many samples is a limit of this library alone, so the caller has to run the */
+/* managed check for that world. */
+enum khaoz_tiles_clearance_fatal {
+    KHAOZ_TILES_CLEARANCE_FATAL_NONE = 0,
+    KHAOZ_TILES_CLEARANCE_FATAL_PLACEMENT = 1,
+    KHAOZ_TILES_CLEARANCE_FATAL_SINGULAR_OBSTACLE = 2,
+    KHAOZ_TILES_CLEARANCE_FATAL_TOO_MANY_SAMPLES = 3
+};
+
+/* A placement and a singular obstacle name their object by the region that lists it, its slot there, its id and its */
+/* plane. The outcome is what the placement met. Too many samples name the ordinal of the mesh alone. */
+typedef struct khaoz_tiles_clearance_failure {
+    int64_t object_id;
+    khaoz_tiles_region_coord region;
+    uint32_t slot;
+    int32_t plane;
+    uint32_t resource;
+    uint8_t kind;
+    uint8_t reserved[3];
+    khaoz_tiles_product_outcome outcome;
+} khaoz_tiles_clearance_failure;
+
+/* The text capacity counts bytes. */
+typedef struct khaoz_tiles_clearance_issue_buffers {
+    khaoz_tiles_clearance_issue* rows;
+    khaoz_tiles_text_range* tags;
+    uint8_t* text;
+    uint32_t row_capacity;
+    uint32_t tag_capacity;
+    uint32_t text_capacity;
+    uint32_t reserved;
+} khaoz_tiles_clearance_issue_buffers;
+
+/* A result with a failure has no issue, so all six counts are zero. */
+typedef struct khaoz_tiles_clearance_issue_counts {
+    uint32_t rows_written;
+    uint32_t rows_required;
+    uint32_t tags_written;
+    uint32_t tags_required;
+    uint32_t text_written;
+    uint32_t text_required;
+    khaoz_tiles_clearance_failure failure;
+} khaoz_tiles_clearance_issue_counts;
+
 /* Append decoded UTF-8 in ordinal order. A failed append requires another begin, including for an empty set. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_begin_catalog(khaoz_worldstore_token document, uint32_t source_count,
                                                             khaoz_tiles_publication_info* info,
@@ -597,6 +1431,47 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_check_admission(khaoz_worldstore_t
                                                               khaoz_tiles_admission_result* result,
                                                               khaoz_tiles_refusal* refusal);
 
+/* A collision flag map is a document of its own family. Lineage and base are zero for its first patch. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_patch_collision_map(khaoz_worldstore_token document,
+                                                                  const khaoz_tiles_map_patch* patch,
+                                                                  khaoz_tiles_publication_info* info,
+                                                                  khaoz_tiles_refusal* refusal);
+/* Copies the keys in map order and the flags of each region in that order. A map context has binding zero. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_map(khaoz_worldstore_token lease,
+                                                       const khaoz_tiles_read_context* context,
+                                                       const khaoz_tiles_map_buffers* buffers,
+                                                       khaoz_tiles_map_counts* counts, khaoz_tiles_refusal* refusal);
+/* Whether a body of size by size tiles can stand with its lowest x and z on the tile. A tile outside the map is */
+/* blocked. The result is 0 or 1. A size below 1 leaves an outcome and a clear result. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_can_stand(khaoz_worldstore_token lease,
+                                                        const khaoz_tiles_read_context* context,
+                                                        khaoz_tiles_tile_coord tile, int32_t size, uint8_t* result,
+                                                        khaoz_tiles_product_outcome* outcome,
+                                                        khaoz_tiles_refusal* refusal);
+/* Whether that body can take one step. A direction outside khaoz_tiles_direction also leaves an outcome, but a bad */
+/* size is reported first. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_can_step(khaoz_worldstore_token lease,
+                                                       const khaoz_tiles_read_context* context,
+                                                       khaoz_tiles_tile_coord tile, uint8_t direction, int32_t size,
+                                                       uint8_t* result, khaoz_tiles_product_outcome* outcome,
+                                                       khaoz_tiles_refusal* refusal);
+
+/* Searches a square window around the start on one flag map lease. A bad radius, window or size leaves an outcome, */
+/* and a bad radius or window does so before any goal is read. Short scratch reports all four required counts. Both */
+/* leave the workspace and its arrays as they were, as a refusal does. A completed search has a new id, which makes */
+/* every earlier result of the workspace stale. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_find_path(
+    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_path_request* request,
+    khaoz_tiles_path_workspace* workspace, khaoz_tiles_path_requirements* required, khaoz_tiles_path_result* result,
+    khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+/* Copies the steps of the last search in walk order, without the start. Only the path record of the result counts. A */
+/* result of another search is stale. A record that differs from the active one and a damaged chain are invalid. A */
+/* short buffer reports the required count. Every step is checked before the first one is written. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_path(const khaoz_tiles_path_workspace* workspace,
+                                                        const khaoz_tiles_path_result* result,
+                                                        const khaoz_tiles_path_buffers* buffers,
+                                                        khaoz_tiles_path_counts* counts, khaoz_tiles_refusal* refusal);
+
 /* Bind a detached managed write to the unchanged original body on the producing lease. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_set_canonical(khaoz_worldstore_token document,
                                                             const khaoz_tiles_canonical_desc* desc,
@@ -607,6 +1482,207 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_identity(khaoz_worldstore_tok
                                                             const khaoz_tiles_hash_case* unloaded, uint32_t count,
                                                             khaoz_tiles_digest256* digest,
                                                             khaoz_tiles_refusal* refusal);
+
+/* Product reads need one complete publication. A refusal or an outcome leaves the result clear. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_corner(
+    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, khaoz_tiles_tile_coord tile, uint8_t mode,
+    khaoz_tiles_corner_result* result, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+/* Interpolates four legacy corners. A corner that fails leaves an outcome and no height. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_sample_bilinear(
+    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_height_request* request,
+    khaoz_tiles_height_result* result, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+/* The lowest legacy corner of the range in centimetres, and how many of its corners a resident region supplies. */
+/* An empty range answers 32767 and 0 on any plane. A corner that fails leaves an outcome with both values zero. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_lowest_corner(khaoz_worldstore_token lease,
+                                                            const khaoz_tiles_read_context* context,
+                                                            const khaoz_tiles_corner_range* range, int16_t* lowest,
+                                                            int64_t* corners_read, khaoz_tiles_product_outcome* outcome,
+                                                            khaoz_tiles_refusal* refusal);
+/* The height of the triangle drawn under the point. A plane outside the document, a point outside the signed tile */
+/* range and a tile that draws nothing are misses without an outcome. A read that fails leaves an outcome. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_sample_ground(
+    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_height_request* request,
+    khaoz_tiles_height_result* result, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_is_drawable(khaoz_worldstore_token lease,
+                                                          const khaoz_tiles_read_context* context,
+                                                          khaoz_tiles_tile_coord tile, uint8_t* drawable,
+                                                          khaoz_tiles_product_outcome* outcome,
+                                                          khaoz_tiles_refusal* refusal);
+/* A cell has at most four triangles. A short buffer reports the required count and leaves the cell clear. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_describe_cell(
+    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_cell_request* request,
+    khaoz_tiles_cell_desc* cell, const khaoz_tiles_triangle_buffers* buffers, khaoz_tiles_triangle_counts* counts,
+    khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+/* Metres from the origin tile's southwest corner, with absolute height and north on negative Z. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_lattice_position(
+    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_lattice_request* request,
+    khaoz_tiles_vec3* position, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+/* Three positions per triangle, counterclockwise seen from above, in metres from the region's southwest corner. */
+/* Indices run from zero. A short array reports both required counts and leaves both arrays as they are. */
+/* A region that is missing or draws nothing has both counts zero. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_ground_mesh(
+    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, khaoz_tiles_region_coord region,
+    int32_t plane, const khaoz_tiles_mesh_buffers* buffers, khaoz_tiles_mesh_counts* counts,
+    khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+/* The first ground along a ray, from either side and on NoDraw tiles too. A miss leaves a clear hit without an */
+/* outcome. Tiles are read in ray order until one is hit, so a plane outside the document leaves an outcome only once */
+/* the ray reads a tile. A zero direction and a negative or NaN limit read none. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_raycast_ground(
+    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_ray_request* request,
+    khaoz_tiles_ray_hit* hit, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+
+/* The yaw that an instance rotation and an archetype's offset give. It reads no document, so refusal stays clear. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_yaw_radians(const khaoz_tiles_yaw_desc* desc, float* radians,
+                                                          khaoz_tiles_refusal* refusal);
+/* Places one mesh on the ground under the centre of its rotated footprint. An attached slot whose region is not */
+/* resident or whose archetype does not resolve leaves no outcome. The row then names the slot, and the object when */
+/* there is one, with resolved 0. An empty slot, one past the end of the list and a failed height leave an outcome. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_place_object(
+    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_placement_desc* desc,
+    khaoz_tiles_placement_row* row, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+/* The walk surfaces of the objects that a region lists on one plane, null surface slots included, ascending by */
+/* object slot and then surface slot. An object whose archetype does not resolve or has no surface has no row. The */
+/* text holds the archetype keys. A short array reports both required counts and leaves both arrays as they are. */
+/* Both are counted before a row is built. A count past 2^32 - 1 is KHAOZ_ERROR_UNSUPPORTED with clear counts, unless */
+/* an outcome comes before it. A region that is not resident, a plane outside the document and a catalog without a */
+/* surface have both counts zero and read no object. Otherwise a null object, and a height under a valid surface that */
+/* cannot be read, leave an outcome. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_walk_rows(
+    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, khaoz_tiles_region_coord region,
+    int32_t plane, const khaoz_tiles_walk_buffers* buffers, khaoz_tiles_walk_counts* counts,
+    khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+/* The highest walk surface over the point, below the terrain or not. Without one, on a plane outside the document */
+/* and 2^28 tiles from the origin or farther it is a miss without an outcome. A null object leaves an outcome when */
+/* its region is within reach of the point, and so does a height that cannot be read under a surface over the point. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_sample_walk_surface(
+    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_height_request* request,
+    khaoz_tiles_height_result* result, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+/* The nearest walk surface that the ray lands on from above. A miss leaves a clear hit without an outcome. A plane */
+/* outside the document, a level or rising ray, a direction shorter than 1e-6, a negative or NaN limit and values */
+/* without a finite length or place always miss. A null object in a region near the ray leaves an outcome, and so */
+/* does a height that cannot be read under an object near the ray, whether the ray lands on it or not. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_raycast_walk_surface(
+    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_ray_request* request,
+    khaoz_tiles_ray_hit* hit, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+
+/* Places one collision box on the ground under its object. A null slot, bounds out of order, a yaw that is not */
+/* finite and a box that a float cannot hold are misses without an outcome, and so are a region that is not resident */
+/* and an archetype that does not resolve. The archetype may be a roof or of any collision kind. An empty object */
+/* slot, a slot past the end of either list and a height that cannot be read leave an outcome. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_place_box(
+    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_box_request* request,
+    khaoz_tiles_placed_box* box, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+/* The boxes of the objects that a region lists on one plane, for solid and diagonal archetypes that are no roof. */
+/* They ascend by object slot and then box slot. A box that would be a miss has no row, and the others keep their */
+/* slots. A region that is not resident has no box. A null object, and a height that cannot be read, leave an */
+/* outcome. A short array reports the required count and stays as it is. The boxes are counted before a row is built. */
+/* A count past 2^32 - 1 is KHAOZ_ERROR_UNSUPPORTED with clear counts, unless an outcome comes before it. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_placed_boxes(
+    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, khaoz_tiles_region_coord region,
+    int32_t plane, const khaoz_tiles_box_buffers* buffers, khaoz_tiles_box_counts* counts,
+    khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+
+/* The authored collision boxes and the walk decks that physics installs for the objects of one region and plane, in */
+/* two arrays. Both ascend by the Z, X and id of the object, then by its slot and the part slot. A slot that places */
+/* nothing has no row, and neither has the fallback collider of a solid without boxes. All boxes are placed before */
+/* the first deck, so the outcome of a null object or of a height that cannot be read can belong to a later object. */
+/* A region that is not resident has no row. A short array reports both required counts and leaves both arrays as */
+/* they are. Both are counted before a row is built. A count past 2^32 - 1 is KHAOZ_ERROR_UNSUPPORTED with clear */
+/* counts, unless an outcome comes before it. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_physics_rows(
+    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, khaoz_tiles_region_coord region,
+    int32_t plane, float thickness, const khaoz_tiles_authored_buffers* buffers, khaoz_tiles_authored_counts* counts,
+    khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+
+/* Cuts a mask into disjoint rectangles in mask cells, without a document. The mode is a khaoz_tiles_mask_mode. The */
+/* rows are scanned by z, then x. A run of covered cells extends the rectangle that ends in the row before it with */
+/* the same x and width, and any other run opens a new one. Rectangle mode keeps the order in which they open and has */
+/* no bodies. Component mode groups them by body, joined through the four sides of a cell. The bodies are ordered by */
+/* the first cell that the scan meets, and none has a surface. A short array reports both required counts and leaves */
+/* both arrays as they are. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_water_mask_rectangles(const khaoz_tiles_mask_desc* mask, uint8_t mode,
+                                                                    const khaoz_tiles_water_buffers* buffers,
+                                                                    khaoz_tiles_water_counts* counts,
+                                                                    khaoz_tiles_refusal* refusal);
+
+/* Whether a tile draws and its underlay names a water material. The underlay is the key of the material, whatever id */
+/* its row holds, and a key without a material is no water. An overlay plays no part. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_is_water(khaoz_worldstore_token lease,
+                                                       const khaoz_tiles_read_context* context,
+                                                       khaoz_tiles_tile_coord tile, uint8_t* water,
+                                                       khaoz_tiles_product_outcome* outcome,
+                                                       khaoz_tiles_refusal* refusal);
+/* The water of one region and plane as rectangles of world tiles, grouped by body and ordered as in component mode. */
+/* Bodies end at the edges of the region. The surface of each lies 2 cm under the highest corner that its rectangles */
+/* touch, far edges included, so a neighbour that loads or unloads can move it. All tiles are read before the first */
+/* corner, and one that cannot be read leaves an outcome. A region that is not resident or holds no water has both */
+/* counts zero. A short array reports both required counts and leaves both arrays as they are. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_water(
+    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, khaoz_tiles_region_coord region,
+    int32_t plane, const khaoz_tiles_water_buffers* buffers, khaoz_tiles_water_counts* counts,
+    khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+
+/* Bakes the ground of every resident region, then every object, with the exact catalog of the context. The result is */
+/* a handle that needs neither the lease nor the document. It is zero after a refusal, an outcome or an error. */
+/* An incremental request copies its prior flag map and bakes the dirty rectangle, grown by one tile, on one plane of */
+/* the copy. It first drops the stored regions there that the world lacks and adds the missing resident ones with */
+/* ground on every plane. The world is admitted before the map, so a refusal of both names the world's reason. Only */
+/* an empty rectangle allows different plane counts. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_bake_collision(
+    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_collision_request* request,
+    khaoz_worldstore_token* result, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+/* Copies the regions in map order, their flags and the operations in the order they were made. A short array reports */
+/* every required count and leaves all three arrays as they are. A region that a rebake adds takes the slot of */
+/* one that it removed, or the end. Only the operations give its place in a live map that already had a free slot. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_collision(khaoz_worldstore_token result,
+                                                             const khaoz_tiles_collision_buffers* buffers,
+                                                             khaoz_tiles_collision_counts* counts,
+                                                             khaoz_tiles_refusal* refusal);
+/* Release each result once. A read that has already found the result still finishes. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_release_collision(khaoz_worldstore_token result);
+
+/* Fixes what a clearance check reads before its first mesh: the settings, the rules, the objects that take part and */
+/* the meshes to acquire. The plan is a handle that needs neither the lease nor the document, so no later edit */
+/* reaches it. It is zero after a refusal, an outcome or an error. Settings without a rule give an empty plan and */
+/* read no object. Otherwise the first object that the scan cannot take decides. A null object leaves an outcome. An */
+/* object without the waiver tag whose archetype has a null id is KHAOZ_ERROR_UNSUPPORTED, because no outcome stands */
+/* for what the managed check throws there. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_prepare_clearance(khaoz_worldstore_token lease,
+                                                                const khaoz_tiles_read_context* context,
+                                                                khaoz_worldstore_token* plan,
+                                                                khaoz_tiles_product_outcome* outcome,
+                                                                khaoz_tiles_refusal* refusal);
+/* Copies the meshes in the order in which the managed check loads them, each reference once. A short array reports */
+/* both required counts and leaves both arrays as they are. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_clearance_inputs(khaoz_worldstore_token plan,
+                                                                    const khaoz_tiles_clearance_input_buffers* buffers,
+                                                                    khaoz_tiles_clearance_input_counts* counts,
+                                                                    khaoz_tiles_refusal* refusal);
+/* Release each plan once. A call that has already found the plan still finishes. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_release_clearance_plan(khaoz_worldstore_token plan);
+/* Runs the rules of a plan on one descriptor for each of its meshes, in the order in which */
+/* khaoz_tiles_read_clearance_inputs lists them. Another number of descriptors, an ordinal that is not the place of */
+/* its descriptor, counts that do not fit the outcome, a fact other than 0 or 1 and a reserved byte that is not zero */
+/* are KHAOZ_ERROR_INVALID_ARGUMENT. KHAOZ_ERROR_UNSUPPORTED stands for a descriptor of another version, for settings */
+/* with a cell size outside 0.02 to 1, which the managed settings cannot hold, for a result with more than 2^32 - 1 */
+/* issues, tags or bytes of text, and for a used-up range of handles. */
+/* The geometry is read during the call only. The result is a handle that needs neither the plan nor the geometry, */
+/* and it is zero after an error. An object without readable ground, a singular obstacle and a mesh with too many */
+/* samples do not fail the call. The result carries them in its counts. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_check_clearance(khaoz_worldstore_token plan,
+                                                              const khaoz_tiles_clearance_math* math,
+                                                              const khaoz_tiles_clearance_mesh_desc* meshes,
+                                                              uint32_t mesh_count, khaoz_worldstore_token* result,
+                                                              khaoz_tiles_refusal* refusal);
+/* Copies the issues in the order of the managed check: the missing sides by rule with the subject first, the meshes */
+/* by archetype id, then the overlaps by rule, subject id and obstacle id. A short array reports every required count */
+/* and leaves all three arrays as they are. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_clearance_issues(khaoz_worldstore_token result,
+                                                                    const khaoz_tiles_clearance_issue_buffers* buffers,
+                                                                    khaoz_tiles_clearance_issue_counts* counts,
+                                                                    khaoz_tiles_refusal* refusal);
+/* Release each result once. A read that has already found the result still finishes. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_release_clearance_result(khaoz_worldstore_token result);
 
 /* Hashes exactly count bytes of borrowed input. A disjoint digest is cleared on a transport error. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_hash_bytes(const khaoz_tiles_byte_view* input,

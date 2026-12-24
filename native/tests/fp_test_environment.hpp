@@ -77,6 +77,26 @@ inline FpObservation observe_fp() noexcept {
             std::bit_cast<uint32_t>(minimum_subnormal * normal_scale)};
 }
 
+inline void check_fp_unchanged(const FpObservation& before, int exceptions) {
+    CHECK(std::fetestexcept(FE_ALL_EXCEPT) == exceptions);
+    const auto after = observe_fp();
+    CHECK(after.rounding == before.rounding);
+    CHECK(after.midpoint == before.midpoint);
+    CHECK(after.subnormal_input == before.subnormal_input);
+    CHECK(after.subnormal_output == before.subnormal_output);
+}
+
+/// Runs a call under upward rounding and flush to zero, which it has to leave as they were.
+template <class Call> auto with_hostile_fp(Call call) {
+    const RestoreFpEnvironment restore;
+    set_upward_with_flush();
+    const auto before = observe_fp();
+    const auto exceptions = seed_fp_exceptions();
+    const auto result = call();
+    check_fp_unchanged(before, exceptions);
+    return result;
+}
+
 inline void check_solver_fp(const FpObservation& state) {
     CHECK(state.rounding == FE_TONEAREST);
     CHECK(state.midpoint == 0x3f800000u);

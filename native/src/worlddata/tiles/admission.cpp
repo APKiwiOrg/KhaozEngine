@@ -3,7 +3,6 @@
 #include "catalog.hpp"
 
 #include <algorithm>
-#include <array>
 
 namespace khaoz::worlddata::tiles {
 namespace {
@@ -20,11 +19,9 @@ admission_result check_body(const coverage& row, const requirement& req, admissi
             if (req.plane < 0 || static_cast<size_t>(req.plane) >= row.planes.size())
                 return deny(KHAOZ_TILES_UNCOVERED_FIELD, "plane");
             const auto mask = row.planes[static_cast<size_t>(req.plane)];
-            constexpr std::array fields{"heights",      "underlay",        "overlay",
-                                        "overlayShape", "overlayRotation", "settings"};
-            for (size_t i = 0; i < fields.size(); ++i)
+            for (size_t i = 0; i < layer_names.size(); ++i)
                 if ((unsigned{req.layers} & ~unsigned{mask} & (1U << i)) != 0)
-                    return deny(KHAOZ_TILES_UNCOVERED_FIELD, fields[i]);
+                    return deny(KHAOZ_TILES_UNCOVERED_FIELD, layer_names[i]);
         }
         if (req.objects && !row.objects)
             return deny(KHAOZ_TILES_UNCOVERED_FIELD, "objects");
@@ -41,10 +38,7 @@ bool coverage::whole() const {
            std::ranges::all_of(planes, [](auto mask) { return mask == region_plane::full; });
 }
 
-const admission* admission_of(const version& snapshot) {
-    const auto* stored = dynamic_cast<const admission_block*>(snapshot.find(tile_key(admission_kind)));
-    return stored ? &stored->value : nullptr;
-}
+const admission* admission_of(const version& snapshot) { return tile_part<admission>(snapshot, admission_kind); }
 
 const region_block* find_region(const version& snapshot, region_coord coord) {
     return dynamic_cast<const region_block*>(snapshot.find(tile_key(region_kind, coord)));

@@ -10,7 +10,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cfenv>
 #include <cstring>
 #include <ostream>
 
@@ -41,7 +40,6 @@ struct patch_fixture {
     patch_fixture() {
         desc.byte_size = static_cast<uint32_t>(sizeof(desc));
         desc.abi_version = KHAOZ_NATIVE_ABI_VERSION;
-        desc.lineage = 45;
         desc.tag = KHAOZ_TILES_TRUSTED_LIVE;
         residents(true);
         desc.header = data_of(header);
@@ -86,8 +84,10 @@ struct patch_fixture {
         desc.catalog_bytes = action == KHAOZ_TILES_UPSERT ? static_cast<uint32_t>(selection.size()) : 0;
         const khaoz::fp::FpScope scope;
         const auto status = apply_patch(*owner, scope, {45, desc, info}, error);
-        if (status == KHAOZ_OK && !error.admission_reason)
+        if (status == KHAOZ_OK && !error.admission_reason) {
+            desc.lineage = info.lineage;
             desc.prior_binding = info.binding;
+        }
         return status;
     }
 };
@@ -232,11 +232,11 @@ TEST_CASE("ContradictoryLiveMembershipRefusesTheCoordinateWithoutPublication" * 
     khaoz::test::OwnedWorldDocument doc;
     patch_fixture f;
     auto& d = f.desc;
-    d.lineage = doc.token;
     khaoz_tiles_refusal refusal{};
     REQUIRE(khaoz_tiles_apply_patch(doc.token, &d, &f.info, &refusal) == KHAOZ_OK);
     REQUIRE(refusal.present == 0);
     const auto base = f.info.generation;
+    d.lineage = f.info.lineage;
     d.expected_base = base;
     const auto unloaded = encode_manifest_rows(with_unloaded_b());
     auto& b = f.rows[1];
@@ -281,7 +281,7 @@ TEST_CASE("ContradictoryLiveMembershipRefusesTheCoordinateWithoutPublication" * 
     auto req = request(KHAOZ_TILES_MEMBERSHIP);
     req.byte_size = static_cast<uint32_t>(sizeof(req));
     req.abi_version = KHAOZ_NATIVE_ABI_VERSION;
-    req.context = {static_cast<uint32_t>(sizeof(req.context)), KHAOZ_NATIVE_ABI_VERSION, doc.token, 0};
+    req.context = {static_cast<uint32_t>(sizeof(req.context)), KHAOZ_NATIVE_ABI_VERSION, d.lineage, 0};
     khaoz_tiles_admission_result result{};
     REQUIRE(khaoz_tiles_check_admission(lease.token, &req, &result, &refusal) == KHAOZ_OK);
     CHECK(result.admitted == 1);
@@ -538,28 +538,21 @@ TEST_CASE("PatchAndLeaseBoundariesRestoreHostileControlsAndClearFailures" * doct
     khaoz::test::OwnedWorldDocument doc;
     patch_fixture fixture;
     auto& d = fixture.desc;
-    d.lineage = doc.token;
     khaoz_tiles_refusal refusal{};
     khaoz_tiles_publication_info publication{};
     const khaoz::test::RestoreFpEnvironment restore;
     khaoz::test::set_upward_with_flush();
     const auto before = khaoz::test::observe_fp();
-    const auto check = [&](int flags) {
-        CHECK(std::fetestexcept(FE_ALL_EXCEPT) == flags);
-        const auto after = khaoz::test::observe_fp();
-        CHECK(before.rounding == after.rounding);
-        CHECK(before.midpoint == after.midpoint);
-        CHECK(before.subnormal_input == after.subnormal_input);
-        CHECK(before.subnormal_output == after.subnormal_output);
-    };
     auto flags = khaoz::test::seed_fp_exceptions();
     REQUIRE(khaoz_tiles_apply_patch(doc.token, &d, &publication, &refusal) == KHAOZ_OK);
-    check(flags);
-    REQUIRE(publication.lineage == doc.token);
+    khaoz::test::check_fp_unchanged(before, flags);
+    const auto lineage = publication.lineage;
+    REQUIRE(lineage != 0);
+    CHECK(lineage != doc.token);
     --d.byte_size;
     flags = khaoz::test::seed_fp_exceptions();
     CHECK(khaoz_tiles_apply_patch(doc.token, &d, &publication, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
-    check(flags);
+    khaoz::test::check_fp_unchanged(before, flags);
     CHECK(publication.lineage == 0);
     CHECK(refusal.present == 0);
     khaoz::test::RetainedLease lease;
@@ -569,22 +562,22 @@ TEST_CASE("PatchAndLeaseBoundariesRestoreHostileControlsAndClearFailures" * doct
     auto req = request(KHAOZ_TILES_FIELDS);
     req.byte_size = static_cast<uint32_t>(sizeof(req));
     req.abi_version = KHAOZ_NATIVE_ABI_VERSION;
-    req.context = {static_cast<uint32_t>(sizeof(req.context)), KHAOZ_NATIVE_ABI_VERSION, doc.token, 0};
+    req.context = {static_cast<uint32_t>(sizeof(req.context)), KHAOZ_NATIVE_ABI_VERSION, lineage, 0};
     khaoz_tiles_admission_result result{};
     flags = khaoz::test::seed_fp_exceptions();
     REQUIRE(khaoz_tiles_check_admission(lease.token, &req, &result, &refusal) == KHAOZ_OK);
-    check(flags);
+    khaoz::test::check_fp_unchanged(before, flags);
     CHECK(result.admitted == 1);
     void* context_storage = &req.context;
     refusal.present = 0x52;
     CHECK(khaoz_tiles_check_admission(lease.token, &req, static_cast<khaoz_tiles_admission_result*>(context_storage),
                                       &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
-    CHECK(req.context.expected_lineage == doc.token);
+    CHECK(req.context.expected_lineage == lineage);
     CHECK(refusal.present == 0);
     --req.context.abi_version;
     flags = khaoz::test::seed_fp_exceptions();
     CHECK(khaoz_tiles_check_admission(lease.token, &req, &result, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
-    check(flags);
+    khaoz::test::check_fp_unchanged(before, flags);
     CHECK(result.admitted == 0);
     CHECK(refusal.detail == 0);
 }

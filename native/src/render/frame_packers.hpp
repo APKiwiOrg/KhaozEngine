@@ -4,6 +4,7 @@
 #include "environment_images.hpp"
 #include "ground_decal_images.hpp"
 #include "khaoz/khaoz_render.h"
+#include "lighting_clusters.hpp"
 #include "point_light_images.hpp"
 #include "post_filter_images.hpp"
 #include "rigid_image.hpp"

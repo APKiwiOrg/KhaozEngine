@@ -550,6 +550,7 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_m
                                     .column_noise = static_cast<float>(noise_phase)});
     frame.images.point_lights.pack(point_lights, point_cluster_view, view, frame.images.model,
                                    point_shadow.enabled != 0);
+    lighting_clusters::pack(*this, frame.images.point_lights, frame.images.model);
     frame.images.rigid.pack(rigid, view, lookup,
                             shadow.effective_mode == KHAOZ_RENDER_SHADOW_MAP ||
                                 !frame.images.point_lights.requests.empty(),

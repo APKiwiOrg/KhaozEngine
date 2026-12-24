@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import statistics
 
-from vulkan_hardware_plan import COMPLETE, HARDWARE, KNOWN_RED, REHEARSAL, RENDER, WATCHED
+from vulkan_hardware_plan import COMPLETE, HARDWARE, REHEARSAL, RENDER, WATCHED
 
 SCHEMAS = {HARDWARE: "khaozengine.cpp-vulkan-hardware/1", REHEARSAL: "khaozengine.cpp-vulkan-rehearsal/1"}
 ARTIFACTS = {HARDWARE: "cpp-vulkan-hardware-evidence-", REHEARSAL: "REHEARSAL-cpp-vulkan-evidence-"}
@@ -14,7 +14,7 @@ TOLERANCE = 0.01
 # GoldenCompare.InSessionTolerance: what two devices may differ by. A fault in many scenes widens the spread that marks
 # an outlier, so beyond this distance a scene is marked whatever the others do.
 FAR = 0.06
-CPP, SHARED, KNOWN, OPEN = "only the C++ backend", "the managed backend", "software drivers too", "not compared"
+CPP, SHARED, OPEN = "only the C++ backend", "the managed backend", "not compared"
 EXPECTED = "the C++ backend, over an issue this commit still has"
 
 
@@ -57,15 +57,14 @@ def golden_distances(evidence, committed):
     return rows
 
 
-def causes(evidence, system, record, open_issues):
+def causes(evidence, record, open_issues):
     """Match each red render test with its repeat on the managed backend."""
     repeat = read(evidence / "recheck" / f"{record['stage']}-{record['run']}" / "run.json") or {}
     managed_red = {row["test"] for row in repeat.get("failed", [])}
     managed_green = set(repeat.get("passed", []))
     for row in record.get("failed", []):
         issue = next((issue for name, issue in WATCHED.items() if row["method"].endswith(f".{name}")), None)
-        cause = (KNOWN if KNOWN_RED.get((system, row["test"])) == row["reason"] else
-                 EXPECTED if issue in open_issues else
+        cause = (EXPECTED if issue in open_issues else
                  SHARED if record["provider"] == "control" or row["test"] in managed_red else
                  CPP if row["test"] in managed_green else OPEN)
         yield {"test": row["test"], "cause": cause, "reason": row["reason"][:300]}
@@ -122,10 +121,11 @@ def judge_system(folder, kind, system, committed):
             continue
         rows.append({"run": key, "ended": record["ended"], "selected": record["selected"],
                      "passed": record["outcomes"].get("Passed", 0), "skipped": record.get("skipped", []),
-                     "failed": list(causes(evidence, system, record, facts["open_issues"])), "not_run": len(record["not_run"]),
+                     "failed": list(causes(evidence, record, facts["open_issues"])), "not_run": len(record["not_run"]),
                      "seconds": record.get("seconds", 0), "peak_mb": record.get("peak_mb", 0),
                      "unproven": record.get("unproven", 0), "adapters": record.get("adapters", []),
-                     "running": record.get("running", []), "surface_maintenance": record.get("surface_maintenance"),
+                     "running": record.get("running", []), "windows": record.get("windows", []),
+                     "surface_maintenance": record.get("surface_maintenance"),
                      "validation": validation_findings(evidence, record)})
     result = {"system": system, "adapter": session["adapter"], "runs": rows,
               "commit": facts["source"]["commit"], "native_sha256": facts["qualification"]["sha256"],
@@ -137,15 +137,15 @@ def judge_system(folder, kind, system, committed):
 
 
 def complete(row):
-    """Whether a run got through all it selected. A run of red tests alone counts, unless software excuses them."""
-    judged = row["passed"] or any(finding["cause"] != KNOWN for finding in row["failed"])
-    return bool(row["ended"] in COMPLETE and judged and not row["skipped"] and not row["not_run"])
+    """Whether a run got through all it selected. Its red tests are judged by their cause."""
+    ran = row["passed"] or row["failed"]
+    return bool(row["ended"] in COMPLETE and ran and not row["skipped"] and not row["not_run"])
 
 
 def conclude(result):
     if result["stopped"]:
         return "stopped"
-    causes = {finding["cause"] for row in result["runs"] for finding in (*row["failed"], *row["validation"])} - {KNOWN}
+    causes = {finding["cause"] for row in result["runs"] for finding in (*row["failed"], *row["validation"])}
     if CPP in causes:
         return "C++ backend fault"
     if OPEN in causes:
@@ -164,10 +164,20 @@ def rehearsal_problems(result):
     if not result["runs"]:
         return ["no evidence"]
     problems = [f"stopped: {result['stopped']}"] if result["stopped"] else []
-    # The lavapipe of Ubuntu 22.04 cannot show a C++ window. The rehearsal opens one on a newer system.
-    problems += [f"{row['run']} ran no test" for row in result["runs"]
-                 if not row["passed"] and row["ended"] != "unsupported"]
-    return problems
+    problems += [f"{row['run']} ran no test" for row in result["runs"] if not row["passed"]]
+    # Software shows the windows as well, and each machine has to take the route it stands for.
+    return problems + [f"{row['run']} ended {row['ended']}" for row in result["runs"]
+                       if row.get("windows") and row["ended"] != "passed"]
+
+
+def window_table(row):
+    offered = {True: "offers present fences", False: "offers no present fences", None: "was not read"}
+    lines = ["", "| Window | Route it took | Expected | Result |", "| --- | --- | --- | --- |"]
+    for seen in row["windows"]:
+        route = f"{seen['route'] or 'not reported'}{', ' + seen['fence'] if seen['fence'] else ''}"
+        lines.append(f"| {seen['window']} | {route} | {seen['expected']} | {cell(' '.join(seen['failures'])) or 'ok'} |")
+    loaders = ", ".join(f"{name} {offered[state]}" for name, state in row["surface_maintenance"].items())
+    return [*lines, "", f"Vulkan loaders with this driver: {loaders}."]
 
 
 def cell(text):
@@ -193,13 +203,9 @@ def table(result, kind):
               for row in result["runs"] if row.get("running")]
     if unproven := [row for row in result["runs"] if row.get("unproven")]:
         counts = ", ".join(f"{row['unproven']} of {row['selected']} in {row['run']}" for row in unproven)
-        lines += ["", f"Without a report of their adapter: {counts}. These tests bring a Vulkan loader of their own."]
-    for offered in filter(None, (row.get("surface_maintenance") for row in result["runs"])):
-        if offered["used"] is False:
-            lines += ["", "NOT TESTED: the driver offers no surface maintenance, so the C++ backend refuses a window here."]
-        elif offered["system"] is False:
-            lines += ["", "The Vulkan loader of this machine hides surface maintenance, so the C++ backend would refuse a "
-                      "window here. The run used the loader of its archive."]
+        lines += ["", f"Without a report of their adapter: {counts}. These tests run without the audit library."]
+    for row in result["runs"]:
+        lines += window_table(row) if row.get("windows") else []
     for name, seen in result["watched"].items():
         lines += ["", f"`{name}`: **{seen['cpp']}** on C++, {seen['managed']} on managed. "
                   f"{explain(seen, seen['issue'] in result['open_issues'])}"]

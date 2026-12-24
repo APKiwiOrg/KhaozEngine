@@ -51,8 +51,12 @@ class Bundle:
 
     @property
     def loader(self):
-        # Ubuntu 22.04 has a loader from 2022, which hides the surface maintenance that a C++ window needs.
+        # Ubuntu 22.04 has a loader from 2022, which hides newer extensions such as the present fences.
         return self.system_loader if self.windows else self.tools / "loader/libvulkan.so.1"
+
+    @property
+    def loaders(self):
+        return {"machine": self.system_loader, **({} if self.windows else {"archive": self.loader})}
 
     @property
     def layer(self):

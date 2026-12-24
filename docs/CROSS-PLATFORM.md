@@ -567,9 +567,10 @@ machine.dev ends a machine. Two passes on both systems stay under 15 USD. Nothin
 - **Adapter first.** The first test opens the C++ provider and fails unless the device reports NVIDIA's vendor ID and
   the proprietary driver ID, with a driver version. The managed test runs after it are checked for provider, library
   digest and adapter, and the native device cases for the adapter. A substitution stops the job. The window stage turns
-  a wrong driver or library into a red window. `rings/fixture`, `rings/render-fixture` and the native `Wait` cases bring
-  a Vulkan loader of their own, so they carry no report of their adapter, and the receipt counts them. For them stand
-  the library digests checked at the start and, on Linux, that only NVIDIA's driver manifest is loaded.
+  a wrong driver or library into a red window. `rings/fixture`, `rings/render-fixture` and the native `Wait` cases run
+  without the audit library that reports the adapter, most of them because they bring a Vulkan loader of their own. The
+  receipt counts them. For them stand the library digests checked at the start and, on Linux, that only NVIDIA's driver
+  manifest is loaded.
 - **Stages.** Rings, uploads, copies, fences and threads come first, then compute and timestamps, the render passes,
   goldens, a window, temporal, and last a repeat of the red render tests on the managed backend.
   `scripts/vulkan_hardware_plan.py` holds the selections and time limits. The clock starts with the first step of the
@@ -598,24 +599,28 @@ machine.dev ends a machine. Two passes on both systems stay under 15 USD. Nothin
   grids. It marks a scene as `LOOK` that lies far outside the rest or more than 0.06 away, because a fault in many
   scenes shifts the rest along. The visible line has the number of scenes beyond 0.01 and the largest distance. None of
   this fails the run. Both sets of pictures are in the evidence. The run never writes a committed golden.
-- **Red tests.** The verdict job says for each one whether the managed backend fails it on the same machine too. One
-  native case is red on software under Windows as well. It is excused only while it ends the same way, so a crash or a
-  hang in it is a finding.
+- **Red tests.** The verdict job says for each one whether the managed backend fails it on the same machine too. A native
+  case has no managed twin, so a red one is always a finding.
 - **Issue 2270.** The verdict names the result of `ShadowParity_FlagOnVsOff` by itself. Only the C++ providers show
   that fault, so a green repeat on the managed backend is no proof of a new one. The prepare job reads from the tested
   tree whether the skin upload is still inside the cascade shadow pass. If it is, a failure is expected and is that
   issue, and the run is still no pass. If it is not, the test has to pass and a failure is a real finding.
-- **Window.** The C++ backend refuses a window without the present fences of `VK_EXT_swapchain_maintenance1`. The
-  Vulkan loader of Ubuntu 22.04 (1.3.204) does not know the matching `VK_EXT_surface_maintenance1` and hides it from
-  every driver. So the Linux archive carries LunarG's current loader, and every Linux stage uses it. The verdict says
-  when the machine's own loader would have hidden the extension. If the driver itself lacks it, or if neither backend
-  can open a window, the step says `NOT TESTED` and the run is no pass.
+- **Window.** The C++ backend learns that a present is over from a fence, or without
+  `VK_KHR_swapchain_maintenance1` or its EXT form by
+  [waiting for an idle present queue](../KhaozEngine.Gpu.Vulkan/README.md#windowed-candidate). The Vulkan loader of Ubuntu
+  22.04 (1.3.204) does not know the matching surface extension and hides it from every driver. So on Linux the stage
+  opens the C++ windows twice: with the archive's current LunarG loader, which every other stage uses too, and with the
+  machine's own. That shows both routes on one driver. Windows has one loader and one round, over fences. The verdict
+  names the route that the opened device reports for each window. A window on another route than its loader stands for
+  (`ROUTES` in `scripts/vulkan_hardware_plan.py`) is red, because the expected one stayed untested. If no backend can
+  open a window on the machine, the step says `NOT TESTED` and the run is no pass.
 
 `cpp-vulkan-rehearsal.yml` runs the same archive and stages with lavapipe on free Ubuntu 22.04 and Windows Server 2022
 runners, and passes only if the adapter is llvmpipe. Its evidence and receipt carry `REHEARSAL` in their names and a
 schema of their own, and the verdict of the paid mode does not accept them. The lavapipe of Ubuntu 22.04 lacks the
-present fences, so a separate job opens the C++ windows from the same archive on Ubuntu 24.04. Rehearse
-the commit before every paid dispatch.
+present fences, so both rounds of windows there prove the queue idle route. A separate job opens the same windows from
+the same archive on Ubuntu 24.04, where the driver and both loaders have the fences and each window has to use them. A
+window that stays closed or takes another route fails the rehearsal. Rehearse the commit before every paid dispatch.
 
 ## CI matrix (`.github/workflows/cross-platform-gpu.yml`)
 

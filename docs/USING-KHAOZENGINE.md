@@ -652,7 +652,8 @@ frame already prepared and no-ops, which is exactly what its documented idempote
 **3D renderer selection.** Set `GameAppOptions.Renderer` or pass a `RendererKind` to the
 `Render3DSurface` constructor. The
 [Render3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection) covers the default,
-native provider requirements, supported features and refusal details. See the
+native provider requirements, supported features and refusal details. Of the water features below,
+the native renderer draws `WaterPlane` surfaces with procedural waves on either grid and refuses the rest. See the
 [native packet contract](../native/README.md#render-domain) for raw frame inputs.
 
 **Resume after OS sleep/suspend (`OnResume`).** The frame `dt` is clamped to 0.1s (a spiral-of-death guard) and
@@ -6782,7 +6783,10 @@ per-frame vertex deform), and only the per-draw palette + matrices upload each f
 `ModelRenderer` uses for instanced meshes. The two are **pixel-parity** (the shader mirrors
 `SkinningMath.SkinVertex` exactly), respect the same frustum culling and shadow pass, and the flag is flippable
 per frame. The CPU path stays supported, but the GPU one is the faster choice from a handful of characters up,
-because the CPU skin loop costs O(vertices x characters) per frame.
+because the CPU skin loop costs O(vertices x characters) per frame. The native renderer draws both paths. It
+refuses skins in frames with temporal anti-aliasing or the MotionVectors view, and in frames where a skin casts
+while the scene has shadow maps or shadowed point lights. The
+[Render3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection) lists the cases.
 
 **How big the win is, measured.** `FrameUploadAttributionGpuTests` runs both paths over the same streamed-world
 scene (3,894 rigid instances, 24 characters at 13.6k vertices and 48 bones, four cascades at 2048) on one
@@ -22095,8 +22099,16 @@ else.
 configuration including Release, and on `VK_ERROR_DEVICE_LOST` the call's name and the result are latched
 immediately, the device's liveness token flips so every later resource release is a no-op instead of a call
 against freed memory, and the reason reaches you two ways: an ERROR line in the session log naming the site, and
-the `deviceLossReason` field of the telemetry session header. Nothing you write has to catch anything, and there
-is no recovery path: a lost device stays lost, which is what the liveness token makes safe.
+the `deviceLossReason` field of the telemetry session header. A frame that records, uploads, submits and presents
+has nothing to catch. Creating or mapping a resource on the lost device throws. There is no recovery path: a lost
+device stays lost, which is what the liveness token makes safe.
+
+The C++ Vulkan and Metal devices keep the same promise. After a loss, submits, uploads, recording, waits
+and presents do nothing and throw nothing, fences read as signaled, and the device disposes and lets its window
+close. `DeviceLossReason` names the first call that reported the loss, such as
+`VK_ERROR_DEVICE_LOST at vkQueueSubmit2`. A Vulkan map or creation, a fenced read, a timestamp and a Vulkan
+pipeline compiler read still refuse, and the Vulkan refusals name that first call too. A Metal map returns its
+memory as it was.
 
 ### The native Metal package (`KhaozEngine.Gpu.Metal`, 17.35.0)
 
@@ -22416,6 +22428,15 @@ framebuffer bind, or on demand for a present-only call. Repeated binds reuse the
 Construction and `Present` do not pre-acquire the next frame. The recorded duration includes API work and is
 not isolated blocking time. A headless device with no swapchain reports zero for `FramesBegun` and both
 acquire fields.
+
+The C++ Metal device fills the same nine channels. Six readings can differ from the managed device. It
+defers a device-level write only for a segment where unfinished GPU work or an earlier deferred write touches the
+same bytes, and that can be the current segment too. A deferred write that a later one covers stays in
+`OffTimelineOutstanding` until its segment opens again. It takes the drawable at the first GPU write to the
+swapchain, so a frame that only presents raises `FramesBegun` and no acquire. It applies a resize or a vsync change
+without waiting for the GPU, so neither raises `DrainCount`. A minimised window asks for no drawable, so
+`AcquireWaitCount` stands still where the managed device counts one attempt per frame. Each return from minimised
+presents once more and raises `FramesBegun` by one.
 `GpuDeviceDiagnostics.SoftwareAdapter` is `false` with confidence rather than null, because Apple ships no
 software Metal rasterizer, where the deleted Veldrid Metal path correctly reported null because it could not
 answer.
@@ -22707,11 +22728,9 @@ records nothing and leaves a pending render pass open. An upload checks its subr
 payload length before the sample count. A resolve reports a shape mismatch before a closed recording.
 Both providers check for an open staging map before testing fence completion. The C++ backend reads the
 registry without taking the device lock.
-Both providers check device disposal first. After device loss, the C++ backend can report a staging usage
-refusal first for a released sampled texture or a sampled texture with a foreign or released fence.
-A short upload to a released texture can also outrank the C++ backend's loss refusal. The managed provider
-checks loss before staging usage and fence ownership on map. It closes open maps after loss and can reject
-a short upload before checking loss during setup. [#2044](https://github.com/APKiwiOrg/KhaozEngine/issues/2044)
+After a device loss both providers refuse every map with `VulkanDeviceMapRefusal.LossLatched`, close open maps,
+reject a short upload and drop a complete one. The order of these refusals is in the
+[package page](../KhaozEngine.Gpu.Vulkan/README.md).
 
 The equal-sample rule applies to a copy between two images. Two staging textures copy as
 one texel stream whatever sample counts they declare. A subresource refusal names the copy side in `Side`.
@@ -27734,7 +27753,7 @@ Group intervals contain children and their durations must not be added as extra 
 | `opaque.coverage` | Pulled final-surface colour/depth draw, with fused motion metadata when the MRT is active |
 | `shadow.cascade.coverage` | Pulled final-surface cascade draws, occurrence is cascade index |
 | `shadow.directional` | Whole executed cascade recording, or one skipped subtree when cached or inactive |
-| `shadow.directional.setup`, `.skinned-uploads`, `.finish` | Atlas clear, cascade uniforms and foliage uploads, GPU-skinned shadow slots, final scissor restoration |
+| `shadow.directional.skinned-uploads`, `.setup`, `.finish` | GPU-skinned shadow slots before the atlas binds, then foliage uploads, cascade uniforms and atlas clear, final scissor restoration |
 | `shadow.cascade.rigid` | Rigid and CPU-skinned segment, occurrence is cascade index |
 | `shadow.cascade.setup`, `.cpu-skinned` | Cascade bind and CPU-skinned draws, occurrence is cascade index |
 | `shadow.rigid.opaque`, `.cutout`, `.dissolve` | Consecutive same-route spans in original order, occurrence is segment encounter index across cascades |
@@ -31660,8 +31679,8 @@ also attaches the load exception as `InnerException`. Use the structured identif
 the refusal. `VulkanInstanceRefusal` separates a null factory result from incompatible live and
 requested configurations. `VulkanFeatureRefusal.RequiredFeatureMissing`
 carries the feature and device. `VulkanResultRefusal.NativeCallFailed` carries the native function name, Vulkan result code and token.
-The C++ backend reports `CandidateDeviceFaulted` with `Call` for engine state failures and
-`CandidateDeviceLost` with `Call` and `ResultCode` for device loss. `CompletionWaitInconclusive`
+The C++ backend reports `CandidateDeviceFaulted` with `Call` for engine state failures. `CandidateDeviceLost` carries
+the first call that reported the loss in `Call`, with its `ResultCode` and `ResultToken`. `CompletionWaitInconclusive`
 carries `Call`. A submit with an armed fence reports `CompletionFenceArmed` with `Call` and `FenceHandle`.
 `VulkanBackendCreationUnsupportedException` with `NativeLibraryUnavailable` carries
 `RuntimeIdentifier`, `ExpectedAbi` and `ActualAbi` when the asset reports an ABI. Admission

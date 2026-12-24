@@ -29,7 +29,7 @@ void split_spans(std::span<const directional_caster_span> spans, std::span<const
     const auto bit = 1U << cascade;
     const auto merge_gap = static_cast<uint32_t>(std::max(0, settings.cull_merge_gap));
     for (const auto& span : spans) {
-        directional_caster_span kept{span.key, 0, 0};
+        directional_caster_span kept{span.key, 0, 0, span.kind};
         uint32_t gap = 0;
         for (uint32_t i = 0; i < span.count; ++i) {
             if ((masks[candidate++] & bit) != 0) {
@@ -60,19 +60,19 @@ void directional_shadow_casters::collect(const packed_rigid_instances& rigid, co
         const auto mesh = assets.mesh_for_packet(run.mesh_key);
         if (!mesh)
             continue;
-        directional_caster_span span{run.mesh_key, run.start, 0};
+        directional_caster_span span{run.mesh_key, run.start, 0, shadow_cast_kind::none};
         for (uint32_t i = run.start; i < run.start + run.count; ++i) {
             const auto& source = rigid.shadow_sources[i];
-            if (source.casts) {
-                if (span.count == 0)
-                    span.first = i;
-                ++span.count;
-                current_.push_back(
-                    {run.mesh_key, source, shadow_world_sphere(source, mesh->shadow_bounds, fused_transforms)});
-            } else if (span.count != 0) {
-                full_spans_.push_back(span);
-                span.count = 0;
+            if (source.kind != span.kind) {
+                if (span.count != 0)
+                    full_spans_.push_back(span);
+                span = {run.mesh_key, i, 0, source.kind};
             }
+            if (!source.casts())
+                continue;
+            ++span.count;
+            current_.push_back(
+                {run.mesh_key, source, shadow_world_sphere(source, mesh->shadow_bounds, fused_transforms)});
         }
         if (span.count != 0)
             full_spans_.push_back(span);

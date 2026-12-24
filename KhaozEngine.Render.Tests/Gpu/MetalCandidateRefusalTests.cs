@@ -56,6 +56,68 @@ public sealed class MetalCandidateRefusalTests
         commands.End();
     }
 
+    [MetalCandidateTheory]
+    [InlineData("live")]
+    [InlineData("released")]
+    [InlineData("missing")]
+    public void ABindOutsideARecordingIsRefusedAheadOfItsResource(string state)
+    {
+        using IGpuDevice device = MetalTestProvider.CreateHeadless();
+        var factory = device.Factory;
+        using var texture = factory.CreateTexture(GpuTextureDescription.Texture2D(1, 1, GpuPixelFormat.R8G8B8A8UNorm,
+            GpuTextureUsage.RenderTarget));
+        using var framebuffer = factory.CreateFramebuffer(null, texture);
+        using var shaders = factory.CreateShaders(LoadWitnessProgram(("bind-order", "")));
+        using var pipeline = factory.CreateGraphicsPipeline(new GpuPipelineDescription
+        {
+            ShaderSet = shaders,
+            Topology = GpuPrimitiveTopology.TriangleList,
+            Rasterizer = new(GpuFaceCull.None, GpuPolygonFill.Solid, GpuFrontFace.Clockwise, true, false),
+            DepthStencil = GpuDepthStencilState.Disabled,
+            BlendAttachments = [GpuBlendAttachment.OverrideBlend],
+            ResourceLayouts = [],
+            VertexLayouts = [],
+            Outputs = new(null, GpuPixelFormat.R8G8B8A8UNorm),
+        });
+        using var uniform = factory.CreateBuffer(new(16, GpuBufferUsage.UniformBuffer));
+        using var geometry = factory.CreateBuffer(new(16, GpuBufferUsage.VertexBuffer | GpuBufferUsage.IndexBuffer));
+        using var layout = factory.CreateResourceLayout(new(
+            new GpuResourceLayoutElement("tint", GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment)));
+        using var set = factory.CreateResourceSet(new(layout, uniform));
+        using var commands = factory.CreateCommandList();
+        (string Command, IDisposable Resource, Action<bool> Bind)[] binds =
+        [
+            (nameof(IGpuCommandList.SetFramebuffer), framebuffer, missing => commands.SetFramebuffer(missing ? null! : framebuffer)),
+            (nameof(IGpuCommandList.SetPipeline), pipeline, missing => commands.SetPipeline(missing ? null! : pipeline)),
+            (nameof(IGpuCommandList.SetGraphicsResourceSet), set, missing => commands.SetGraphicsResourceSet(0, missing ? null! : set)),
+            (nameof(IGpuCommandList.SetVertexBuffer), geometry, missing => commands.SetVertexBuffer(0, missing ? null! : geometry)),
+            (nameof(IGpuCommandList.SetIndexBuffer), geometry,
+                missing => commands.SetIndexBuffer(missing ? null! : geometry, GpuIndexFormat.UInt16)),
+            (MetalCommandList.ComputeSetRecordingOperation, set, missing => commands.SetComputeResourceSet(0, missing ? null! : set)),
+        ];
+        // A bind the last recording accepted is refused again once it ended.
+        commands.Begin();
+        foreach (var (_, _, bind) in binds) bind(false);
+        commands.End();
+        if (state == "released")
+            foreach (var (_, resource, _) in binds) resource.Dispose();
+
+        foreach (var (command, _, bind) in binds)
+        {
+            var outside = Assert.Throws<GpuRecordingStateException>(() => bind(state == "missing"));
+            Assert.Equal((GpuRecordingStateRefusal.CommandOutsideRecording, command, GpuBackendKind.MetalNative),
+                (outside.Reason, outside.Command, outside.Backend));
+        }
+
+        device.Submit(commands);
+        commands.Begin();
+        if (state == "released")
+            foreach (var (_, _, bind) in binds)
+                Assert.Equal(GpuResourceOwnershipRefusal.NativeHandleReleased,
+                    Assert.Throws<GpuResourceOwnershipDisposedException>(() => bind(false)).Reason);
+        commands.End();
+    }
+
     [MetalCandidateFact]
     public void TimestampTailRefusalsLeaveTheRecordingAdmitted()
     {

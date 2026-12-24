@@ -8,7 +8,7 @@ target_compile_definitions(khaoz_native_gpu_deps PUBLIC
 target_link_libraries(khaoz_native_gpu_deps PUBLIC ${CMAKE_DL_LIBS})
 target_link_libraries(khaoz_native_objects PRIVATE khaoz_native_gpu_deps)
 target_sources(khaoz_native_objects PRIVATE
-    shader_api.cpp compute_api.cpp frame_boundary_api.cpp capability_api.cpp framebuffer_api.cpp resolve_api.cpp attachment_clear_api.cpp
+    shader_api.cpp compute_api.cpp frame_boundary_api.cpp device_loss_api.cpp device_memory_api.cpp capability_api.cpp framebuffer_api.cpp resolve_api.cpp attachment_clear_api.cpp
     timestamp_api.cpp diagnostics_api.cpp diagnostic_json.cpp device_api.cpp legacy_api.cpp
     presentation/window_host.cpp presentation/windowed_api.cpp
     vulkan/gpu_api.cpp vulkan/buffer_api.cpp vulkan/queue_api.cpp
@@ -101,6 +101,7 @@ if(BUILD_TESTING)
         WindowFrameCoalescesExtentAndVsyncBeforeAcquiring
         WindowFrameFailedReplacementNeverReusesTheRetiredOldSwapchain WindowFrameIncompatibleReplacementPreservesTheFramebufferFormat
         WindowFrameSurfaceLossKeepsOffscreenRenderingAndEndsWsi WindowFrameDeviceLossLatchesAndReleasesTheInstanceChild
+        WindowFrameNamesALossMetByAHostCompletionFence
         WindowFramePresentEnqueueFailureCanRetryTheSameSignal WindowFrameCloseIsRefusedDuringFirstAcquireAndCanRetryWhileItsSignalIsHeld
         WindowFrameCloseRetainsTheWindowWhenPresentDrainIsInconclusive WindowFrameFailedAttachReleasesTheWindowAndPartialGeneration)
         khaoz_add_doctest("gpu.Abi.${case}" 1
@@ -170,6 +171,7 @@ if(BUILD_TESTING)
         target_include_directories(khaoz_gpu_window_fixture SYSTEM PRIVATE "${vendor}/metal-cpp")
         foreach(case MetalPresentationBindingDefersAcquisitionUntilAWrite MetalCocoaFrameConfiguresAndReturnsTheOwnedView
             MetalNilDrawableRendersAnOrphanAndRecoversTheNextFrame MetalSplitRetryProtectsEachSubmittedPrefix
+            MetalRepeatedDrawAfterASplitIsListedForItsOwnSubmit
             MetalUniformWriteReachesAnOlderOpenList MetalUniformWriteRefusesBytesAnOlderPrefixHasRead
             MetalCocoaNonzeroHiddenExtentRendersAndSameSizeRestoreAcquires
             MetalCocoaBackingScaleChangeRenewsTheDrawableAndKeepsTheExtent
@@ -384,11 +386,15 @@ if(BUILD_TESTING)
             MetalTimestampPollSurvivesAnOccupiedReadbackGate
             MetalFencedReadbackExcludesOverlappingHostWrites
             MetalFiniteDrainDeclinesAnOccupiedStateGate MetalLossLatchesTheFirstFaultAndRevokesSubmission
+            MetalLossWhileRecordingLeavesNothingToCatch MetalLossEndsAMapThatWaitsForTheGpu
             MetalTeardownDrainsTheHeldCommitBeforeRevokingChildren MetalWrappedUniformReplaysDeferredWritesAfterUnmap
             MetalWrappedUniformWaitsForAnEarlierCompletionReceipt MetalMslProgramDistinguishesSourceEntryAndStage
+            MetalCountersCountOnlyTheWaitsThatBlock
             MetalUniformWriteDuringASubmitReachesEveryFrameSegment MetalRepeatedBindsAndInstancesRecordNoExtraCommands
             MetalUniformWriteReachesAnUnsubmittedListOnABusySegment MetalDrawsUseTheStateBoundSinceThePreviousDraw
-            MetalRepeatedComputeBindsRecordNoExtraCommands
+            MetalRepeatedComputeBindsRecordNoExtraCommands MetalRepeatedDispatchKeepsItsBuffersProtected
+            MetalRepeatedDrawRefusesABufferMappedSinceTheLastOne MetalEveryWindowARepeatedDrawReadsStaysProtected
+            MetalRepeatedDrawRefusesABufferInAFencedRead
             MetalUndeclaredFragmentTextureReportsItsArgumentIdentity
             MetalReflectedArgumentsSampleMipsWithTheRecordedUniformSegment MetalWholeTextureCopyRequiresMatchingMipCounts
             MetalAttachmentClearStateRequiresAnOpenOrSealedRecording
@@ -453,9 +459,11 @@ if(BUILD_TESTING)
         ComputeWritableBufferCanAlsoBindReadOnly ComputeDynamicWindowChecksTheRotatedFrameSegment)
     if(UNIX)
         target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_activity.cpp ../../tests/test_gpu_timestamp_drain.cpp
-            ../../tests/test_gpu_uniform_writes.cpp)
+            ../../tests/test_gpu_uniform_writes.cpp ../../tests/test_gpu_device_loss.cpp)
         foreach(case DeviceUniformWriteDuringASubmitReachesEveryFrameSegment
-            DeviceUniformWritesToBusySegmentsApplyInArrivalOrder)
+            DeviceUniformWritesToBusySegmentsApplyInArrivalOrder
+            LossAtSubmitTakesTheListAndArmsNoFence LossAtAWaitEndsItAndLaterCallsNameThatWait
+            LossAtBeginStillOpensTheList LossWhileRecordingSendsNothingMoreToTheDriver)
             add_gpu_case("gpu.Wait.${case}" Wait "${case}" khaoz_native_tests)
         endforeach()
         add_gpu_case(gpu.Wait.TimestampDrainDoesNotConsumeALaterSubmission Wait
@@ -496,7 +504,8 @@ if(BUILD_TESTING)
             RevokedStagingTextureReleasesItsBufferOutsideDeviceLock DepthStagingUpdateKeepsFenceAndMapAdmissionAvailable
             GraphicsPipelineRefusesAggregateDescriptorLimit GraphicsPipelineRequiresBlendSupportForEnabledColorAttachment
             FiniteDrainFlushesQueuedTextureSetup InconclusiveWait LaterSubmissionCannotOverwriteAnEarlierDrawUniform
-            RepeatedBindsAndInstancesRecordNoExtraCommands
+            RepeatedBindsAndInstancesRecordNoExtraCommands RepeatedDrawsThatWriteStorageStayOrdered
+            RepeatedDrawFollowsTheUniformFrameInsideOneRendering ReadsBeforeAnOrderedChangeStayOrderedBeforeAWrite
             MalformedNativeCompilerStatisticLeavesOutputUntouched
             LaterGeometryWritesPreserveAnEarlierIndexedDraw ReplacedGeometryBuffersRetireWithTheirDraw
             PipelineAdmissionChecksPortableVertexSlotsAndStrideRules

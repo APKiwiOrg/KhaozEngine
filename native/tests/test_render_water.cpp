@@ -1,0 +1,198 @@
+#include "render/frame_packet.hpp"
+
+#include <doctest/doctest.h>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+
+namespace khaoz::render {
+namespace {
+
+template <uint32_t Planes> struct sized_water_packet {
+    khaoz_render_packet_header header{KHAOZ_RENDER_PACKET_VERSION, sizeof(header), sizeof(sized_water_packet), 5};
+    std::array<khaoz_render_packet_block, 5> blocks{{
+        {KHAOZ_RENDER_BLOCK_FRAME_VIEW, offsetof(sized_water_packet, view), sizeof(view), 1, sizeof(view), 0},
+        {KHAOZ_RENDER_BLOCK_WATER_SETTINGS, offsetof(sized_water_packet, settings), sizeof(settings), 1,
+         sizeof(settings), 0},
+        {KHAOZ_RENDER_BLOCK_WATER_LOOKS, offsetof(sized_water_packet, looks), sizeof(looks), 2,
+         sizeof(khaoz_render_water_look), 0},
+        {KHAOZ_RENDER_BLOCK_WATER_PLANES, offsetof(sized_water_packet, planes), sizeof(planes), Planes,
+         sizeof(khaoz_render_water_plane), 0},
+        {KHAOZ_RENDER_BLOCK_WATER_FOCUS_AXES, offsetof(sized_water_packet, axes), sizeof(axes), 1, sizeof(axes), 0},
+    }};
+    khaoz_render_frame_view view{};
+    khaoz_render_water_settings settings{};
+    std::array<khaoz_render_water_look, 2> looks{};
+    std::array<khaoz_render_water_plane, Planes> planes{};
+    khaoz_render_water_focus_axes axes{};
+
+    sized_water_packet() {
+        settings.parts = KHAOZ_RENDER_WATER_PLANES;
+        looks[0].swell_amplitude = 0.5F;
+        looks[0].swell_wavelength = 6.0F;
+        planes[1].look = 1;
+        planes[1].focus_axes = KHAOZ_RENDER_WATER_NO_FOCUS;
+    }
+
+    prepared_frame prepare() const {
+        frame_packet packet;
+        khaoz_render_refusal error{};
+        REQUIRE(read_frame_packet(this, sizeof(sized_water_packet), packet, error));
+        prepared_frame frame;
+        packet.pack(frame, KHAOZ_GPU_BACKEND_VULKAN);
+        return frame;
+    }
+
+    bool refused() const { return prepare().first_unported_feature() == KHAOZ_RENDER_FEATURE_WATER; }
+};
+
+using water_packet = sized_water_packet<3>;
+
+} // namespace
+
+TEST_SUITE("RenderWater") {
+    TEST_CASE("APlaneNamesRowsThePacketCarries") {
+        water_packet packet;
+        frame_packet decoded;
+        khaoz_render_refusal refusal{};
+        REQUIRE(read_frame_packet(&packet, sizeof(packet), decoded, refusal));
+
+        using bounds = std::array<uint64_t, 2>;
+        const auto refuses = [&](khaoz_render_reason reason, uint32_t block) {
+            refusal = {};
+            CHECK_FALSE(read_frame_packet(&packet, sizeof(packet), decoded, refusal));
+            CHECK(refusal.reason == reason);
+            CHECK(refusal.block_index == block);
+            CHECK(refusal.block_kind == packet.blocks.at(block).kind);
+            packet = {};
+            return bounds{refusal.expected, refusal.actual};
+        };
+        packet.planes[1].look = 2;
+        CHECK(refuses(KHAOZ_RENDER_REASON_WATER_ROW, 3) == bounds{2, 2});
+        packet.planes[2].focus_axes = 1;
+        CHECK(refuses(KHAOZ_RENDER_REASON_WATER_ROW, 3) == bounds{1, 1});
+        packet.header.block_count = 4;
+        CHECK(refuses(KHAOZ_RENDER_REASON_WATER_ROW, 3) == bounds{0, 0});
+        packet.planes[2].clipmap_levels = KHAOZ_RENDER_WATER_CLIPMAP_MAX_LEVELS + 1;
+        CHECK(refuses(KHAOZ_RENDER_REASON_WATER_LEVEL_COUNT, 3) ==
+              bounds{KHAOZ_RENDER_WATER_CLIPMAP_MAX_LEVELS, KHAOZ_RENDER_WATER_CLIPMAP_MAX_LEVELS + 1});
+        packet.settings.disc_count = KHAOZ_RENDER_MAX_SKY_DISCS + 1;
+        CHECK(refuses(KHAOZ_RENDER_REASON_WATER_DISC_COUNT, 1) ==
+              bounds{KHAOZ_RENDER_MAX_SKY_DISCS, KHAOZ_RENDER_MAX_SKY_DISCS + 1});
+    }
+
+    TEST_CASE("TheLargestGridOfEveryPlaneFitsOneBuffer") {
+        // The largest grid takes 18,493,720 bytes, and a 32-bit size names 232 of them.
+        constexpr uint32_t most = 232;
+        const auto reads = [](auto& packet, khaoz_render_refusal& refusal) {
+            packet.settings.clipmap_ring_cells = 1000;
+            packet.planes[0].clipmap_levels = KHAOZ_RENDER_WATER_CLIPMAP_MAX_LEVELS;
+            frame_packet decoded;
+            return read_frame_packet(&packet, sizeof(packet), decoded, refusal);
+        };
+        khaoz_render_refusal refusal{};
+        sized_water_packet<most> full;
+        CHECK(reads(full, refusal));
+        sized_water_packet<most + 1> crowded;
+        CHECK_FALSE(reads(crowded, refusal));
+        CHECK(refusal.reason == KHAOZ_RENDER_REASON_BLOCK_COUNT);
+        CHECK(refusal.block_kind == KHAOZ_RENDER_BLOCK_WATER_PLANES);
+        CHECK(refusal.expected == most);
+        CHECK(refusal.actual == most + 1);
+    }
+
+    TEST_CASE("OnlyProceduralPlanesAreAdmitted") {
+        water_packet packet;
+        CHECK(packet.prepare().first_unported_feature() == 0);
+        packet.settings.parts = KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_CLIPMAP;
+        packet.planes[2].focus_axes = KHAOZ_RENDER_WATER_NO_FOCUS;
+        packet.planes[2].clipmap_levels = 2;
+        CHECK(packet.prepare().first_unported_feature() == 0);
+        // A plane that names both grids says nothing about which one draws it.
+        packet.planes[2].focus_axes = 0;
+        CHECK(packet.refused());
+        packet.settings.parts = KHAOZ_RENDER_WATER_CLIPMAP;
+        packet.planes[2].clipmap_levels = 0;
+        CHECK(packet.refused());
+
+        for (uint32_t part = KHAOZ_RENDER_WATER_OCEAN; part <= KHAOZ_RENDER_WATER_BOUNDED * 2U; part <<= 1U) {
+            CAPTURE(part);
+            packet.settings.parts = KHAOZ_RENDER_WATER_PLANES | part;
+            CHECK(packet.refused());
+        }
+        packet.settings.parts = 0;
+        CHECK(packet.refused());
+
+        packet = {};
+        packet.looks[1].wave_source = KHAOZ_RENDER_WATER_FFT_OCEAN;
+        CHECK(packet.refused());
+        packet = {};
+        packet.planes[2].focus_axes = KHAOZ_RENDER_WATER_NO_FOCUS;
+        CHECK(packet.refused());
+        packet = {};
+        packet.header.block_count = 2;
+        packet.settings.parts = KHAOZ_RENDER_WATER_BOUNDED;
+        CHECK(packet.refused());
+    }
+
+    TEST_CASE("AnUnseenPlaneKeepsItsSlotAndTakesNoGeometry") {
+        water_packet packet;
+        for (std::size_t lane = 0; lane < 16; lane += 5)
+            packet.view.view_projection[lane] = 1.0F;
+        packet.view.render_origin[1] = 2.0F;
+        packet.looks[0].opacity = 0.25F;
+        packet.looks[1].opacity = 0.75F;
+        packet.planes[0].center[2] = 9.0F;
+        packet.planes[1].center[1] = 2.25F;
+        packet.planes[2].center[1] = 2.5F;
+        // Past the far edge by less than the swell can carry a crest.
+        packet.planes[2].center[2] = 1.25F;
+        packet.looks[0].swell_steepness = 0.6F;
+        khaoz_render_refusal refusal{};
+        // The raster matrix carries the jitter, so it must not decide which planes are seen.
+        std::array<float, 16> raster{};
+        raster[12] = 100.0F;
+        constexpr std::array light{1.0F, 1.0F, 1.0F, 1.0F};
+        water_images water;
+        const auto pack = [&] {
+            frame_packet decoded;
+            REQUIRE(read_frame_packet(&packet, sizeof(packet), decoded, refusal));
+            water.pack(decoded, {.raster = raster, .light_color = light, .atmosphere = false});
+        };
+        pack();
+
+        REQUIRE(water.draws.size() == 2);
+        CHECK(water.draws[0] == water_draw{1, water_route::quad, 0});
+        CHECK(water.draws[1] == water_draw{2, water_route::grid, 0});
+        CHECK(water.quads.size() == water_quad_vertices);
+        CHECK(water.grids.size() == water_grid_vertices);
+        REQUIRE(water.slots.size() == 3);
+        CHECK(water.slots[0].uniform.shore_glint[3] == 0.0F);
+        CHECK(water.slots[1].uniform.view_projection == raster);
+        CHECK(water.slots[1].uniform.shore_glint[3] == 0.75F);
+        CHECK(water.slots[1].uniform.surf_shape[2] == 0.25F);
+        CHECK(water.slots[2].uniform.shore_glint[3] == 0.25F);
+        CHECK(water.slots[2].uniform.surf_shape[2] == 0.5F);
+        CHECK(water.clipmap_extent == water_clipmap_extent{});
+
+        packet.settings.parts |= KHAOZ_RENDER_WATER_CLIPMAP;
+        for (auto& plane : packet.planes)
+            plane.focus_axes = KHAOZ_RENDER_WATER_NO_FOCUS;
+        packet.planes[0].clipmap_levels = 3;
+        packet.planes[2].clipmap_levels = 1;
+        pack();
+        CHECK(water.draws[1] == water_draw{2, water_route::clipmap, 0});
+        CHECK(water.grids.empty());
+        REQUIRE(water.clipmaps.size() == 1);
+        CHECK(water.clipmaps[0].center == frame_vec3{0.0F, 2.5F, 1.25F});
+        // The unseen plane keeps room for its three rings of 81 vertices, so its return needs no new buffer.
+        CHECK(water.clipmap_extent.planes == 3);
+        CHECK(water.clipmap_extent.vertices == 243);
+        packet.planes[2].center[2] = 9.0F;
+        pack();
+        CHECK(water.clipmap_extent == water_clipmap_extent{});
+    }
+}
+
+} // namespace khaoz::render

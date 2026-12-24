@@ -25,10 +25,8 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
         [nameof(GoldenSnapshotTests.Golden3D_HdrEmissiveBloom)] = Feature.Particles,
         [nameof(GoldenSnapshotTests.Golden3D_ParticlesFlipbook)] = Feature.Particles,
         [nameof(GoldenSnapshotTests.Golden3D_ParticlesModern)] = Feature.Particles,
-        [nameof(GoldenSnapshotTests.Golden3D_SkinnedNormalRoughness)] = Feature.Skinning,
         [nameof(GoldenSnapshotTests.Golden3D_SplatShadow)] = Feature.Splat,
         [nameof(GoldenSnapshotTests.Golden3D_TexturedBillboard_DepthInterleaved)] = Feature.TexturedBillboards,
-        [nameof(GoldenSnapshotTests.Golden3D_Water)] = Feature.Water,
     };
 
     public static IEnumerable<object[]> UnportedScenes => SceneFeatures.Keys.Select(name => new object[] { name });
@@ -47,6 +45,8 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
                 .Concat(NativeRendererDecalTests.SnapshotScenes)
                 .Append(NativeRendererScreenEffectsTests.DistortionFixture)
                 .Append(NativeRendererMaterialTests.NormalFixture)
+                .Append(NativeRendererWaterTests.SnapshotFixture)
+                .Append(NativeRendererSkinTests.GoldenFixture)
                 .Append(NativeDirectionalShadowTests.ShadowMapFixture).Order(StringComparer.Ordinal));
     }
 
@@ -111,18 +111,32 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
     [InlineData(LightShadowMode.Dynamic)]
     public void PointShadowsWithInteriorCutStillRefuse(LightShadowMode mode)
     {
-        VerifyRefusal(64, 48, (scene, _) =>
-        {
-            scene.InteriorCut = InteriorHeightFieldBuilder.Build([new InteriorVolume
-            {
-                Outline = [new(0, 0), new(2, 0), new(2, 2), new(0, 2)], FloorY = -1, CeilingY = 4,
-            }], new InteriorWindow(Vector2.Zero, .25f, 16), InteriorEncoding.For(-1, 4));
-        }, (scene, _) => scene.AddLight(Vector3.UnitY, Color.White, 3f, 1f, new LightShadow(mode, 0)),
+        VerifyRefusal(64, 48, (scene, _) => SetInteriorCut(scene), (scene, _) => scene.AddLight(Vector3.UnitY, Color.White, 3f, 1f, new LightShadow(mode, 0)),
             shadows: null, Feature.InteriorCut);
     }
 
-    static void VerifyRefusal(int width, int height, Action<Scene3D, IGpuDevice> setup, Action<Scene3D, int> draw,
-        ShadowSettings? shadows, NativeRendererFeature feature)
+    [Trait("NativeRendererGpu", "Required")]
+    [Trait("GpuCandidate", "Required")]
+    [NativeRendererCandidateTheory]
+    [InlineData(Feature.InteriorCut)]
+    public void ADissolveStillRefusesWithACut(NativeRendererFeature feature)
+    {
+        MeshHandle box = default;
+        VerifyRefusal(64, 48, (scene, _) =>
+        {
+            box = scene.LoadMesh(MeshPrimitives.Box());
+            SetInteriorCut(scene);
+        }, (scene, _) => scene.Draw(new RigidInstanceDraw(box, Matrix4x4.Identity) { Dissolve = .4f, CutInsideInteriors = true }),
+            shadows: null, feature);
+    }
+
+    static void SetInteriorCut(Scene3D scene) => scene.InteriorCut = InteriorHeightFieldBuilder.Build([new InteriorVolume
+    {
+        Outline = [new(0, 0), new(2, 0), new(2, 2), new(0, 2)], FloorY = -1, CeilingY = 4,
+    }], new InteriorWindow(Vector2.Zero, .25f, 16), InteriorEncoding.For(-1, 4));
+
+    internal static void VerifyRefusal(int width, int height, Action<Scene3D, IGpuDevice> setup, Action<Scene3D, int> draw,
+        ShadowSettings? shadows, NativeRendererFeature feature, Action<Scene3D>? verifyPrepared = null)
     {
         using var gpu = NativeRendererParityTests.OpenCandidate();
         var device = gpu.GpuDevice;
@@ -136,6 +150,7 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
         scene.Begin();
         draw(scene, 0);
         scene.PrepareFrame(width, height);
+        verifyPrepared?.Invoke(scene);
 
         using (GpuRecording.Open(device, commands, nameof(VerifyRefusal)))
         {

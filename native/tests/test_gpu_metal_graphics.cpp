@@ -1,11 +1,13 @@
 #include "gpu/metal/api.hpp"
 #include "gpu_framebuffer_fixture.hpp"
+#include "gpu_metal_checkpoint_gate.hpp"
 #include "gpu_metal_command_witness.hpp"
 #include "gpu_metal_draw_shader_fixture.hpp"
 #include "gpu_metal_event_gate.hpp"
 #include "gpu_metal_fixture.hpp"
 
 #include <array>
+#include <future>
 #include <span>
 #include <string>
 #include <string_view>
@@ -314,7 +316,7 @@ struct shaded_vertex { float shade [[attribute(0)]]; };
 struct shaded_point { float4 position [[position]]; float shade; };
 vertex shaded_point triangle(shaded_vertex input [[stage_in]], uint id [[vertex_id]]) {
     const float2 corners[] = { float2(-1, -1), float2(3, -1), float2(-1, 3) };
-    return { float4(corners[id], 0, 1), input.shade };
+    return { float4(corners[id % 3], 0, 1), input.shade };
 }
 fragment float4 shade(shaded_point input [[stage_in]], constant float4& tint [[buffer(TINT)]],
                       constant float4& mask [[buffer(MASK)]], texture2d<float> color [[texture(COLOR)]],
@@ -765,6 +767,160 @@ fragment float4 shade(constant float4& tint [[buffer(3)]], texture2d<float> colo
         }
         scene.submit();
         check_pixels(owner, scene.staging, {204, 51, 255, 0x80});
+    }
+
+    TEST_CASE("MetalRepeatedDrawRefusesABufferMappedSinceTheLastOne") {
+        const channel_scene scene;
+        const auto owner = scene.owner;
+        scene.begin();
+        scene.bind_pipeline(0);
+        scene.bind_tint(0);
+        scene.bind_material(scene.clamped);
+        scene.bind_shade(0, 0);
+        draw_triangle(owner, scene.list);
+        draw_triangle(owner, scene.list);
+
+        auto draw = record<khaoz_gpu_draw_desc>();
+        draw.vertex_count = 3;
+        draw.instance_count = 1;
+        for (const auto buffer : {scene.tints, scene.shades[0]}) {
+            CAPTURE(buffer);
+            void* mapped{};
+            khaoz_gpu_refusal refusal{};
+            ok(khaoz_gpu_buffer_map(owner, buffer, abi_u32(KHAOZ_GPU_MAP_WRITE), &mapped, nullptr));
+            CHECK(khaoz_gpu_commands_draw(owner, scene.list, &draw, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_USED_WHILE_MAPPED));
+            CHECK(refusal.subject == buffer);
+            CHECK(refusal.existing_map_mode == abi_u32(KHAOZ_GPU_MAP_WRITE));
+            ok(khaoz_gpu_buffer_unmap(owner, buffer, nullptr));
+            ok(khaoz_gpu_commands_draw(owner, scene.list, &draw, nullptr));
+        }
+        ok(khaoz_gpu_commands_copy_texture(owner, scene.list, scene.target, scene.staging, nullptr, nullptr));
+        ok(khaoz_gpu_commands_end(owner, scene.list, nullptr));
+        void* mapped{};
+        khaoz_gpu_refusal refusal{};
+        ok(khaoz_gpu_buffer_map(owner, scene.shades[0], abi_u32(KHAOZ_GPU_MAP_WRITE), &mapped, nullptr));
+        CHECK(khaoz_gpu_submit(owner, scene.list, nullptr, 0, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_USED_WHILE_MAPPED));
+        CHECK(refusal.subject == scene.shades[0]);
+        ok(khaoz_gpu_buffer_unmap(owner, scene.shades[0], nullptr));
+        ok(khaoz_gpu_submit(owner, scene.list, nullptr, 0, nullptr));
+        check_pixels(owner, scene.staging, {255, 51, 255, 0x80});
+    }
+
+    TEST_CASE("MetalRepeatedDrawRefusesABufferInAFencedRead") {
+        const channel_scene scene;
+        const auto owner = scene.owner;
+        const auto shades = scene.device.buffer(abi_u32(KHAOZ_GPU_BUFFER_VERTEX) | abi_u32(KHAOZ_GPU_BUFFER_STAGING));
+        constexpr std::array full{1.f, 1.f, 1.f};
+        ok(khaoz_gpu_buffer_update(owner, shades, 0, full.data(), sizeof(full), nullptr));
+        const auto completed = scene.device.fence();
+        const auto empty = scene.device.list();
+        ok(khaoz_gpu_commands_begin(owner, empty, nullptr));
+        ok(khaoz_gpu_commands_end(owner, empty, nullptr));
+        ok(khaoz_gpu_submit(owner, empty, &completed, 1, nullptr));
+        scene.device.wait();
+
+        scene.begin();
+        scene.bind_pipeline(0);
+        scene.bind_tint(0);
+        scene.bind_material(scene.clamped);
+        ok(khaoz_gpu_commands_set_vertex_buffer(owner, scene.list, shades, 0, 0, nullptr));
+        draw_triangle(owner, scene.list);
+        draw_triangle(owner, scene.list);
+
+        const khaoz::metal::completion_checkpoint_test_gate reserved(
+            khaoz::metal::device_for(owner)->test_checkpoints().buffer_read_reserved);
+        float value{};
+        uint32_t complete{};
+        auto read = std::async(std::launch::async, [&] {
+            return khaoz_gpu_buffer_try_read(owner, shades, completed, 0, &value, sizeof(value), &complete, nullptr);
+        });
+        reserved.wait_until_entered();
+        auto draw = record<khaoz_gpu_draw_desc>();
+        draw.vertex_count = 3;
+        draw.instance_count = 1;
+        khaoz_gpu_refusal refusal{};
+        const auto drawn = khaoz_gpu_commands_draw(owner, scene.list, &draw, &refusal);
+        reserved.release();
+        ok(read.get());
+        CHECK(complete == 1);
+        CHECK(value == full[0]);
+        CHECK(drawn == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_USED_WHILE_MAPPED));
+        CHECK(refusal.subject == shades);
+        CHECK(refusal.existing_map_mode == abi_u32(KHAOZ_GPU_MAP_READ));
+
+        draw_triangle(owner, scene.list);
+        scene.submit();
+        check_pixels(owner, scene.staging, {255, 51, 255, 0x80});
+    }
+
+    TEST_CASE("MetalEveryWindowARepeatedDrawReadsStaysProtected") {
+        const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+        const channel_scene scene;
+        const auto owner = scene.owner;
+        const auto indices = floats(owner, KHAOZ_GPU_BUFFER_INDEX, std::array<float, 6>{});
+        shared_event_gate gate(khaoz::metal::device_for(owner)->adapter());
+        scene.begin();
+        auto& work = *khaoz::metal::list_for(owner, scene.list)->work;
+        work.buffer().encodeWait(gate.event.get(), 1);
+        scene.bind_pipeline(0);
+        scene.bind_tint(0);
+        scene.bind_material(scene.clamped);
+        scene.bind_shade(0, 0);
+        ok(khaoz_gpu_commands_set_index_buffer(owner, scene.list, indices, abi_u32(KHAOZ_GPU_INDEX_UINT32), 0,
+                                               nullptr));
+
+        auto vertices = record<khaoz_gpu_draw_desc>();
+        vertices.vertex_count = 3;
+        vertices.instance_count = 1;
+        auto elements = record<khaoz_gpu_draw_indexed_desc>();
+        elements.index_count = 3;
+        elements.instance_count = 1;
+        scene.clip_to_cell(0);
+        ok(khaoz_gpu_commands_draw(owner, scene.list, &vertices, nullptr));
+        vertices.first_vertex = 3;
+        ok(khaoz_gpu_commands_draw(owner, scene.list, &vertices, nullptr));
+        // An indexed draw reads its whole vertex buffer, so it takes the other one.
+        scene.bind_shade(1, 0);
+        ok(khaoz_gpu_commands_draw_indexed(owner, scene.list, &elements, nullptr));
+        elements.first_index = 3;
+        ok(khaoz_gpu_commands_draw_indexed(owner, scene.list, &elements, nullptr));
+        scene.bind_tint(channel_scene::second_tint);
+        scene.bind_shade(0, 0);
+        vertices.first_vertex = 0;
+        scene.clip_to_cell(1);
+        ok(khaoz_gpu_commands_draw(owner, scene.list, &vertices, nullptr));
+        scene.submit();
+
+        constexpr float changed = 0.f;
+        const auto refuses_write = [&](khaoz_gpu_handle buffer, uint32_t element) {
+            CAPTURE(buffer);
+            CAPTURE(element);
+            khaoz_gpu_refusal refusal{};
+            CHECK(khaoz_gpu_buffer_update(owner, buffer, element * sizeof(changed), &changed, sizeof(changed),
+                                          &refusal) == KHAOZ_ERROR_FAULTED);
+            CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_DEVICE_STATE));
+            CHECK(refusal.subject == buffer);
+        };
+        for (const uint32_t element : {0u, 5u}) {
+            refuses_write(scene.shades[0], element);
+            refuses_write(indices, element);
+        }
+        void* mapped{};
+        khaoz_gpu_refusal refusal{};
+        CHECK(khaoz_gpu_buffer_map(owner, scene.shades[0], abi_u32(KHAOZ_GPU_MAP_WRITE), &mapped, &refusal) ==
+              KHAOZ_ERROR_FAULTED);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_DEVICE_STATE));
+        ok(khaoz_gpu_buffer_update(owner, scene.tints, channel_scene::second_tint, &changed, sizeof(changed), nullptr));
+        for (const auto released : {scene.shades[0], scene.shades[1], indices, scene.tint_set, scene.tints})
+            ok(khaoz_gpu_resource_destroy(owner, released, nullptr));
+        gate.release();
+        std::array<pixel, 16> expected{};
+        expected[0] = {255, 51, 102, 0x80};
+        expected[1] = {204, 51, 255, 0x80};
+        check_cells(owner, scene.staging, expected);
     }
 
     TEST_CASE("MetalWholeTextureCopyRequiresMatchingMipCounts") {

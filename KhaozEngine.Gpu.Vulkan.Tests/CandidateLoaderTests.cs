@@ -145,6 +145,8 @@ public sealed partial class CandidateTests
             return VerifyPresentCompletionRoute();
         if (args[0] == "window-pipeline-cache-fixture")
             return VerifyWindowPipelineCache();
+        if (args[0] is "window-surface-loss-fixture" or "window-device-loss-fixture")
+            return VerifyWindowLoss(wholeDevice: args[0] == "window-device-loss-fixture");
         if (args[0] == "window-close-fixture")
             return VerifyWindowFrameFixture(WindowFrameFixture.HeldAcquire);
         if (args[0] == "window-detach-fixture")

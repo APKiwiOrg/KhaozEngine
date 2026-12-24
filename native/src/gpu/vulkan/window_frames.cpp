@@ -280,7 +280,7 @@ VkResult device::submit_window_sync(VkSemaphore wait, uint64_t value, VkSemaphor
     if (result == VK_SUCCESS)
         submitted_.store(pending);
     else if (result != VK_ERROR_OUT_OF_HOST_MEMORY && result != VK_ERROR_OUT_OF_DEVICE_MEMORY)
-        publish_fault(result);
+        publish_fault(result, "vkQueueSubmit2");
     return result;
 }
 
@@ -350,7 +350,7 @@ VkResult device::present_acquired_frame() {
             ++frames.presents;
     }
     if (result == VK_ERROR_UNKNOWN || result == VK_ERROR_VALIDATION_FAILED_EXT)
-        publish_fault(result);
+        publish_fault(result, "vkQueuePresentKHR");
     return result;
 }
 
@@ -430,7 +430,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_read_presentation(khaoz_gpu_handle owne
         }
         const auto device = khaoz::vulkan::vulkan_device(backend);
         std::lock_guard state(device->mutex);
-        device->require_live();
+        device->require_operational();
         if (extended) {
             const auto observation = device->presentation_observation();
             std::memcpy(static_cast<void*>(snapshot), &observation, sizeof(observation));

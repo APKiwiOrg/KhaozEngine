@@ -57,12 +57,14 @@ khaoz_gpu_texture_mapping map_texture(device& adapter, staging_target target, ui
             require_map_closed(write_mode, {use.id, mode});
 
         const auto through = adapter.completed_value();
-        if (mode != read_mode) {
+        // Metal memory stays mapped after a loss, so a map gives its address and waits for nothing.
+        const bool lost = adapter.route().lost();
+        if (mode != read_mode && !lost) {
             if (const auto prefix = adapter.protected_prefix(use))
                 refuse_texture_busy(use, prefix->value);
         }
         last_use = adapter.conflicting_work(use);
-        if (completion && (completion->target == 0 || completion->target > through || last_use))
+        if (completion && !lost && (completion->target == 0 || completion->target > through || last_use))
             return {};
 
         generation = ++backing.map_generation;
@@ -72,12 +74,14 @@ khaoz_gpu_texture_mapping map_texture(device& adapter, staging_target target, ui
 
     try {
         if (!completion) {
-            if (mode == write_mode) {
-                adapter.flush_texture_setup();
-                adapter.wait_for(last_use);
-            } else {
-                static_cast<void>(adapter.drain(wait_budget(infinite_wait)));
-            }
+            end_on_loss(target.owner, nullptr, [&] {
+                if (mode == write_mode) {
+                    adapter.flush_texture_setup();
+                    adapter.wait_for(last_use);
+                } else {
+                    static_cast<void>(adapter.drain(wait_budget(infinite_wait)));
+                }
+            });
         }
         const std::lock_guard lock(adapter.state());
         registry().inspect(target.owner, use.id, KHAOZ_GPU_KIND_TEXTURE);
@@ -132,30 +136,26 @@ khaoz_status legacy::texture_try_map(khaoz_gpu_handle owner, khaoz_gpu_handle id
                    id);
         const auto completion = fence_id == 0 ? nullptr : fence_for(owner, fence_id);
         require_map_closed(metadata.map_mode(), {id, mode});
-        if (completion && completion->target == 0)
+        if (completion && completion->target == 0 && !adapter.route().lost())
             return;
 
         const auto target = texture_for(owner, id);
         result = map_texture(adapter, {owner, id, *target}, mode, completion);
+        report_loss(owner, refusal);
     });
 }
 
 khaoz_status legacy::texture_unmap(khaoz_gpu_handle owner, khaoz_gpu_handle id, khaoz_gpu_refusal* refusal) {
-    return with_device(
-        owner, refusal,
-        [&](auto& adapter) {
-            const auto target = texture_for(owner, id);
-            if (!target->readback)
-                refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_STAGING, "Only staging textures can be unmapped",
-                       id);
-            const std::lock_guard lock(adapter.state());
-            registry().inspect(owner, id, KHAOZ_GPU_KIND_TEXTURE);
-            if (!target->readback->map)
-                refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_NOT_MAPPED, "The Metal texture is not mapped",
-                       id);
-            clear_map(*target->readback, id);
-        },
-        false);
+    return with_device(owner, refusal, [&](auto& adapter) {
+        const auto target = texture_for(owner, id);
+        if (!target->readback)
+            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_STAGING, "Only staging textures can be unmapped", id);
+        const std::lock_guard lock(adapter.state());
+        registry().inspect(owner, id, KHAOZ_GPU_KIND_TEXTURE);
+        if (!target->readback->map)
+            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_NOT_MAPPED, "The Metal texture is not mapped", id);
+        clear_map(*target->readback, id);
+    });
 }
 // NOLINTEND(bugprone-easily-swappable-parameters)
 

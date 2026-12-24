@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <future>
 
 using namespace khaoz::gpu;
@@ -59,23 +60,32 @@ TEST_SUITE("GpuMetal") {
         completion_checkpoint_test_gate during_submit(candidate->test_checkpoints().before_publication);
         auto submitting =
             std::async(std::launch::async, [&] { return khaoz_gpu_submit(owner, first, nullptr, 0, nullptr); });
-        const bool submit_held = during_submit.entered();
+        during_submit.wait_until_entered();
+        auto& publication_wait = candidate->test_checkpoints().waiting_for_publication;
+        const completion_checkpoint_test_gate waiting_or_written(publication_wait);
+        std::atomic_bool returned{};
         auto writing = std::async(std::launch::async, [&] {
-            return khaoz_gpu_buffer_update(owner, uniform, 0, updated.data(), sizeof(updated), nullptr);
+            const auto status = khaoz_gpu_buffer_update(owner, uniform, 0, updated.data(), sizeof(updated), nullptr);
+            returned = true;
+            publication_wait.signal();
+            return status;
         });
-        const bool returned = writing.wait_for(schedule_guard) == std::future_status::ready;
-        completion_checkpoint_test_gate for_publication(candidate->test_checkpoints().waiting_for_publication);
+        waiting_or_written.wait_until_entered();
+        const bool written_during_submit = returned;
+        if (!written_during_submit) {
+            during_submit.release();
+            gate.release();
+        }
+        REQUIRE(written_during_submit);
+
+        const completion_checkpoint_test_gate map_waiting(publication_wait);
         auto mapping = std::async(std::launch::async, [&] { return read_bytes<contents>(owner, uniform); });
-        const bool map_slept = for_publication.entered();
+        map_waiting.wait_until_entered();
         during_submit.release();
         const auto submitted = submitting.get();
         gate.release();
-        const auto written = writing.get();
-        REQUIRE(submit_held);
         ok(submitted);
-        ok(written);
-        CHECK(returned);
-        CHECK(map_slept);
+        ok(writing.get());
         CHECK(mapping.get() == updated);
 
         std::array<bool, frames_in_flight> visited{};
@@ -147,6 +157,9 @@ TEST_SUITE("GpuMetal") {
         dispatch_release(waiting_or_written);
         ok(written);
         CHECK(waited == !dropped);
+        auto counters = record<khaoz_gpu_device_counters>();
+        ok(khaoz_gpu_device_read_counters(owner, &counters, nullptr));
+        CHECK(counters.backpressure_stall_count == (dropped ? 0 : 1));
 
         ok(khaoz_gpu_submit(owner, lists[1], nullptr, 0, nullptr));
         if (!dropped)

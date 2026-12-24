@@ -147,7 +147,7 @@ public sealed partial class CandidateTests
             else
             {
                 fixture.Invoke(CandidateFixture.Command.LoseNextSubmit);
-                Assert.Throws<VulkanResultException>(() => device.Submit(commands));
+                device.Submit(commands);
             }
         }
         Assert.Empty(Directory.GetFiles(cache.Path));

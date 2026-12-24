@@ -83,15 +83,21 @@ public sealed partial class NativeSceneRendererTests
     [NativeFact]
     public void WarmVulkanBackHalfAllocatesNoManagedBytes()
     {
-        using var device = new CppVulkanProvider().CreateHeadless().Device;
-        AssertWarmFrameAllocation(device);
+        foreach (bool gpuSkinning in new[] { true, false })
+        {
+            using var device = new CppVulkanProvider().CreateHeadless().Device;
+            AssertWarmFrameAllocation(device, gpuSkinning);
+        }
     }
 
     [MetalCandidateFact]
     public void WarmMetalBackHalfAllocatesNoManagedBytes()
     {
-        using var device = new CppMetalProvider().CreateHeadless().Device;
-        AssertWarmFrameAllocation(device);
+        foreach (bool gpuSkinning in new[] { true, false })
+        {
+            using var device = new CppMetalProvider().CreateHeadless().Device;
+            AssertWarmFrameAllocation(device, gpuSkinning);
+        }
     }
 
     static void AssertFrame(IGpuDevice device)
@@ -120,8 +126,8 @@ public sealed partial class NativeSceneRendererTests
         var writer = new NativeFramePacketWriter();
         ulong meshKey = ((ulong)(uint)mesh.Generation << 32) | (uint)mesh.Index;
         var settings = new NativeFrameSettings(scene.Post);
-        writer.Write(in view, in inputs, [new(meshKey, draw, anchor, MainPassCulled: true)], out ulong digest, in settings);
-        Assert.Equal(digest, scene.LastNativePacketDigest);
+        writer.Write(in view, in inputs, [new(meshKey, draw, anchor, MainPassCulled: true)], in settings);
+        Assert.Equal(writer.ComputeDigest(), scene.LastNativePacketDigest);
         Assert.Null(scene.LastFrameRenderer);
 
         using (GpuRecording.Open(device, commands, nameof(AssertFrame)))
@@ -133,28 +139,34 @@ public sealed partial class NativeSceneRendererTests
         Assert.Equal(RendererKind.Native, scene.LastFrameRenderer);
     }
 
-    static void AssertWarmFrameAllocation(IGpuDevice device)
+    static void AssertWarmFrameAllocation(IGpuDevice device, bool gpuSkinning)
     {
         using var texture = MakeTarget(device);
         using var target = device.Factory.CreateFramebuffer(null, texture);
         using var commands = device.Factory.CreateCommandList();
-        using var scene = new Scene3D(device, target.Outputs, renderer: RendererKind.Native);
+        using var scene = new Scene3D(device, target.Outputs, renderer: RendererKind.Native) { UseGpuSkinning = gpuSkinning };
         var mesh = scene.LoadMesh(MeshPrimitives.Box());
         var draw = new RigidInstanceDraw(mesh, Matrix4x4.Identity);
+        var tube = SkinnedMeshBuilder.BuildTube(.22f, 1.5f, 6, 4, 3, Axis.Y);
+        var skin = new SkinnedInstanceDraw(scene.LoadSkinnedMesh(tube), Matrix4x4.Identity);
+        var pose = tube.RestPose;
         scene.Begin();
         scene.Draw(in draw);
+        scene.DrawSkinned(skin, pose);
         scene.PrepareFrame(Width, Height);
         using (GpuRecording.Open(device, commands, nameof(AssertWarmFrameAllocation)))
             Assert.True(scene.TryRecordNativeFrame(commands, Width, Height, target, out _));
 
         scene.Begin();
         var keyed = draw with { Motion = MotionKey.From(5) };
+        var keyedSkin = skin with { Motion = MotionKey.From(6) };
         long drawBytes, prepareBytes, recordBytes;
         bool recorded;
-        using (AllocationRegion.Start("a warm native frame whose first keyed draw is inactive"))
+        using (AllocationRegion.Start("a warm native frame whose first keyed draws are inactive"))
         {
             long before = GC.GetAllocatedBytesForCurrentThread();
             scene.Draw(in keyed);
+            scene.DrawSkinned(keyedSkin, pose);
             drawBytes = GC.GetAllocatedBytesForCurrentThread() - before;
             before = GC.GetAllocatedBytesForCurrentThread();
             scene.PrepareFrame(Width, Height);
@@ -169,6 +181,7 @@ public sealed partial class NativeSceneRendererTests
 
         Assert.True(recorded);
         Assert.Equal(RendererKind.Native, scene.LastFrameRenderer);
+        Assert.Equal(1, scene.DrawnSkinnedInstances);
         Assert.Equal(0L, drawBytes);
         Assert.Equal(0L, prepareBytes);
         Assert.Equal(0L, recordBytes);

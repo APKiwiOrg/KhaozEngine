@@ -66,7 +66,7 @@ namespace KhaozEngine.Tests.Gpu
             return (x, y);
         }
 
-        static void AssertRejectedOnSkinned(IGpuDevice gd, Render3DPreview preview, byte[] noDecal, byte[] withDecal, string tag)
+        static void AssertRejectedOnSkinned(byte[] noDecal, byte[] withDecal, string tag)
         {
             int tube = 0, tubeTouched = 0, ground = 0, groundPainted = 0;
             for (int i = 0; i + 3 < noDecal.Length; i += 4)
@@ -99,7 +99,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             using GpuDeviceContext ctx = GpuDeviceContext.CreateHeadless();
             IGpuDevice gd = ctx.GpuDevice;
-            using var preview = new Render3DPreview(gd, W, H);
+            using var preview = new SkinnedFixturePreview(gd, W, H);
             preview.Scene.Post.Hdr.Enabled = false;   // LDR: keep the magenta separable from the green tube
             preview.Scene.UseGpuSkinning = false;     // the CPU path, pinned now that GPU skinning is the default
             FrameLookingDown(preview.Scene);
@@ -117,10 +117,10 @@ namespace KhaozEngine.Tests.Gpu
                 s.DrawSkinned(skinned, tube.RestPose, tubeAt, green);
             }
 
-            byte[] noDecal = Read(gd, preview.Capture(Base));
-            byte[] withDecal = Read(gd, preview.Capture(s => { Base(s); QueueBandDecal(s); }));
+            byte[] noDecal = preview.Capture(Base);
+            byte[] withDecal = preview.Capture(s => { Base(s); QueueBandDecal(s); });
 
-            AssertRejectedOnSkinned(gd, preview, noDecal, withDecal, "cpu");
+            AssertRejectedOnSkinned(noDecal, withDecal, "cpu");
             preview.Scene.UnloadSkinnedMesh(skinned);
         }
 
@@ -129,7 +129,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             using GpuDeviceContext ctx = GpuDeviceContext.CreateHeadless();
             IGpuDevice gd = ctx.GpuDevice;
-            using var preview = new Render3DPreview(gd, W, H);
+            using var preview = new SkinnedFixturePreview(gd, W, H);
             preview.Scene.Post.Hdr.Enabled = false;
             preview.Scene.UseGpuSkinning = true;   // exercise the dedicated GPU-skinning shader path
             FrameLookingDown(preview.Scene);
@@ -147,10 +147,10 @@ namespace KhaozEngine.Tests.Gpu
                 s.DrawSkinned(skinned, tube.RestPose, tubeAt, green);
             }
 
-            byte[] noDecal = Read(gd, preview.Capture(Base));
-            byte[] withDecal = Read(gd, preview.Capture(s => { Base(s); QueueBandDecal(s); }));
+            byte[] noDecal = preview.Capture(Base);
+            byte[] withDecal = preview.Capture(s => { Base(s); QueueBandDecal(s); });
 
-            AssertRejectedOnSkinned(gd, preview, noDecal, withDecal, "gpu");
+            AssertRejectedOnSkinned(noDecal, withDecal, "gpu");
             preview.Scene.UnloadSkinnedMesh(skinned);
         }
 

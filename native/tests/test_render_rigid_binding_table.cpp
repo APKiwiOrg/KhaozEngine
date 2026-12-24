@@ -15,6 +15,7 @@ using namespace khaoz::render::test;
 
 constexpr uint32_t caustic_map_slot = 16;
 constexpr uint32_t caustic_sampler_slot = 17;
+constexpr uint32_t cascade_map_slot = 7;
 constexpr gfx::texture_desc reader_target{4, 2, gfx::pixel_format::rgba8_unorm, gfx::texture_usage::render_target};
 
 class reordered_reader final : public recording_pass {
@@ -72,27 +73,60 @@ class rigid_reader final : public recording_pass {
     const frame_pipeline* pipeline_{};
 };
 
-// The show program with its image and sampler moved to the caustic rows of model.rigid.
-auto caustic_shader_words() {
+class skinned_reader final : public recording_pass {
+  public:
+    skinned_reader(gfx::framebuffer_handle target, resource_token mesh)
+        : recording_pass(recording_slot::opaque), target_(target), mesh_(mesh) {}
+
+    pass_access access(const pass_context&) const override { return {}; }
+    void prepare(pass_context& context) override {
+        constexpr std::array colors{gfx::color_attachment{reader_target.format}};
+        pipeline_ = &context.pipeline({"model.skinned", {}}, {.colors = colors});
+    }
+    void record(pass_context& context) override {
+        context.commands.set_framebuffer(target_);
+        const auto set = present(context.renderer.assets.skinned_mesh(mesh_)).skinned_set;
+        pipeline_->bind(context.commands, std::array{gfx::graphics_set_binding{1, set}});
+        context.commands.draw(3);
+    }
+    void abandon() noexcept override {}
+
+  private:
+    gfx::framebuffer_handle target_;
+    resource_token mesh_;
+    const frame_pipeline* pipeline_{};
+};
+
+struct shown_rows {
+    uint32_t set;
+    uint32_t map;
+    uint32_t sampler;
+};
+
+// The show program with its image and sampler moved to the given bindings.
+auto moved_shader_words(const shown_rows& rows) {
     struct row {
         uint32_t variable;
         uint32_t from;
         uint32_t to;
     };
     auto words = dispatch_shader_words;
-    for (const auto& moved : {row{14, 0, caustic_map_slot}, row{15, 1, caustic_sampler_slot}}) {
-        const std::array binding{0x00040047u, moved.variable, 0x21u, moved.from};
+    const auto redecorate = [&](uint32_t decoration_kind, const row& moved) {
+        const std::array binding{0x00040047u, moved.variable, decoration_kind, moved.from};
         const auto decoration = std::ranges::search(words, binding);
         REQUIRE(!decoration.empty());
         decoration.begin()[3] = moved.to;
+    };
+    for (const auto& moved : {row{14, 0, rows.map}, row{15, 1, rows.sampler}}) {
+        redecorate(0x21u, moved);
+        redecorate(0x22u, {moved.variable, 0, rows.set});
     }
     return words;
 }
 
-void register_caustic_rigid(program_table& programs) {
-    constexpr std::string_view id = "model.rigid";
-    const auto reflection = rigid_reflection();
-    const auto words = caustic_shader_words();
+void register_shown(program_table& programs, std::string_view id,
+                    std::span<const khaoz_gpu_shader_binding_v2> reflection, const shown_rows& moved) {
+    const auto words = moved_shader_words(moved);
     program_fixture program;
     program.fragment.bytes = words.data();
     program.fragment.byte_count = sizeof(words);
@@ -105,13 +139,16 @@ void register_caustic_rigid(program_table& programs) {
     ok(programs.register_programs(&rows, nullptr, 0, refusal));
 }
 
-class late_water_row final : public recording_pass {
+class late_shared_rows final : public recording_pass {
   public:
-    explicit late_water_row(const gfx::texture_handle& map) : recording_pass(recording_slot::after_opaque), map_(map) {}
+    explicit late_shared_rows(const gfx::texture_handle& map)
+        : recording_pass(recording_slot::after_opaque), map_(map) {}
 
     pass_access access(const pass_context&) const override { return {}; }
     void prepare(pass_context& context) override {
-        context.renderer.rigid.bindings().publish(rigid_binding_owner::water, caustic_map_slot, {map_.id()});
+        auto& rows = context.renderer.rigid.bindings();
+        rows.publish(rigid_binding_owner::water, caustic_map_slot, {map_.id()});
+        rows.publish(rigid_binding_owner::cascade, cascade_map_slot, {map_.id()});
     }
     void record(pass_context&) override {}
     void abandon() noexcept override {}
@@ -142,19 +179,46 @@ TEST_SUITE("RenderRigidBindingTable") {
         CHECK(table.for_material({}, {}).at(frame_slot) == original);
         CHECK(table.shared(frame_slot) == original);
     }
+
+    TEST_CASE("AReplacedRowRetiresItsResourceUnlessARowOrTheRendererStillHoldsIt") {
+        using enum rigid_binding_owner;
+        rigid_binding_table table;
+        CHECK(table.retired_since({}).empty());
+        table.publish(point_shadows, 9, {1});
+        table.publish(point_shadows, 10, {2});
+        table.keep_rows();
+        const auto initial = table;
+
+        table.publish(cascade, 7, {3});
+        table.publish(point_shadows, 9, {4});
+        CHECK(table.retired_since(initial).empty());
+        const auto recorded = table;
+        CHECK(table.retired_since(recorded).empty());
+
+        table.publish(point_shadows, 10, {4});
+        table.publish(point_shadows, 9, {1});
+        CHECK(table.retired_since(recorded).empty());
+        table.publish(cascade, 7, {5});
+        table.publish(cascade, 7, {6});
+        CHECK(table.retired_since(recorded) == std::vector<uint64_t>{3});
+    }
 }
 
 TEST_SUITE("RenderMaterialGenerations") {
-    TEST_CASE("AWaterRowPublishedLastReachesTheRigidSetsAndASetInAnotherOrder") {
+    TEST_CASE("ARowPublishedLastReachesTheRigidAndSkinnedSetsAndASetInAnotherOrder") {
         khaoz::gpu::test::headless device;
         {
             const assets_fixture scene(device.id);
             auto& renderer = resolve(scene.renderer);
-            register_caustic_rigid(renderer.programs);
+            register_shown(renderer.programs, "model.rigid", rigid_reflection(),
+                           {0, caustic_map_slot, caustic_sampler_slot});
+            register_shown(renderer.programs, "model.skinned", skinned_reflection(), {1, 4, 5});
             register_dispatch_programs(renderer.programs, gfx::payload_kind::spirv);
             const auto& gpu = renderer.gpu;
             const auto white = material_request();
-            const auto mesh = renderer.assets.create_mesh(mesh_request(renderer.assets.create_material(white)));
+            const auto material = renderer.assets.create_material(white);
+            const auto mesh = renderer.assets.create_mesh(mesh_request(material));
+            const auto skin = renderer.assets.create_skinned_mesh(skin_request(material));
 
             constexpr size_t texels = size_t{reader_target.width} * reader_target.height;
             const auto solid = [&](std::array<uint8_t, 4> color) {
@@ -173,15 +237,18 @@ TEST_SUITE("RenderMaterialGenerations") {
             constexpr std::array<uint8_t, 4> green{0, 255, 0, 255};
             const auto first = solid(red);
             const auto grown = solid(green);
-            const std::array images{gpu.create_texture(reader_target), gpu.create_texture(reader_target)};
+            const std::array images{gpu.create_texture(reader_target), gpu.create_texture(reader_target),
+                                    gpu.create_texture(reader_target)};
             const auto reordered_target = gpu.create_framebuffer(std::array{images[0].borrow()});
             const auto rigid_target = gpu.create_framebuffer(std::array{images[1].borrow()});
+            const auto skinned_target = gpu.create_framebuffer(std::array{images[2].borrow()});
 
             auto published = first.borrow();
             pass_list passes;
             passes.push_back(std::make_unique<reordered_reader>(reordered_target.borrow()));
             passes.push_back(std::make_unique<rigid_reader>(rigid_target.borrow(), mesh));
-            passes.push_back(std::make_unique<late_water_row>(published));
+            passes.push_back(std::make_unique<skinned_reader>(skinned_target.borrow(), skin));
+            passes.push_back(std::make_unique<late_shared_rows>(published));
             const khaoz_render_renderer_desc description{sizeof(description),
                                                          KHAOZ_RENDER_DESCRIPTOR_VERSION,
                                                          device.id,
@@ -212,8 +279,10 @@ TEST_SUITE("RenderMaterialGenerations") {
 
             check_drawn(red);
             const auto rigid_set = present(renderer.assets.mesh(mesh)).material_set.id();
+            const auto skinned_set = present(renderer.assets.skinned_mesh(skin)).skinned_set.id();
             check_drawn(red);
             CHECK(present(renderer.assets.mesh(mesh)).material_set.id() == rigid_set);
+            CHECK(present(renderer.assets.skinned_mesh(skin)).skinned_set.id() == skinned_set);
 
             published = grown.borrow();
             check_drawn(green);

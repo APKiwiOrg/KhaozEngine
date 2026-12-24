@@ -25,11 +25,13 @@ internal sealed unsafe partial class CppMetalCommands
     {
         const string command = nameof(SetComputeResourceSet);
         ulong device = Owner.RequireHandle();
-        ulong list = RequireRecording(MetalCommandList.ComputeSetRecordingOperation, device);
-        ulong resource = set is null ? 0 : Resource<CppMetalSet>(set, nameof(set), "resource set", command);
+        const string recording = MetalCommandList.ComputeSetRecordingOperation;
+        ulong list = RequireHandle(recording);
+        ulong resource = set is null ? 0 : BoundResource<CppMetalSet>(set, nameof(set), "resource set", command, recording);
         khaoz_gpu_refusal refusal;
-        Check(khaoz_gpu_commands_set_compute_resource_set(device, list, resource, slot, dynamicOffset, &refusal),
-            in refusal, command, nameof(set), "resource set");
+        int status = khaoz_gpu_commands_set_compute_resource_set(device, list, resource, slot, dynamicOffset, &refusal);
+        string operation = (khaoz_gpu_reason)refusal.reason == KHAOZ_GPU_REASON_NOT_RECORDING ? recording : command;
+        Check(status, in refusal, operation, nameof(set), "resource set");
     }
 
     public void Dispatch(uint groupCountX, uint groupCountY, uint groupCountZ)

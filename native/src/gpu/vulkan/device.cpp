@@ -60,7 +60,11 @@ void require_driver(std::span<const VkExtensionProperties> available) {
         return;
     VolkInstanceTable api{};
     volkLoadInstanceTable(&api, probe);
+    uint32_t count{};
+    const VkResult counted = enumerate_adapters(api, probe, &count, nullptr);
     api.vkDestroyInstance(probe, nullptr);
+    if (counted == VK_SUCCESS && count == 0)
+        refuse_no_devices();
 }
 
 } // namespace
@@ -176,10 +180,12 @@ void device::create_instance(uint32_t validation_mode, window_extension_request 
               {"vkEnumerateInstanceLayerProperties", "Could not enumerate validation layers"});
         const bool found = std::ranges::any_of(
             layers, [](const auto& layer) { return std::strcmp(layer.layerName, validation_layer) == 0; });
-        if (!found || !has_extension(available, VK_EXT_DEBUG_UTILS_EXTENSION_NAME)) {
+        if (!found)
+            refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_VALIDATION_LAYER_MISSING,
+                   "The Khronos validation layer is not installed");
+        if (!has_extension(available, VK_EXT_DEBUG_UTILS_EXTENSION_NAME))
             refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_VALIDATION,
-                   "The requested validation layer is unavailable");
-        }
+                   "The loader does not provide the validation messenger extension");
         extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
         desc.enabledLayerCount = 1;
         desc.ppEnabledLayerNames = &validation_layer;
@@ -437,7 +443,7 @@ void device::close(device_state_lock& lock) {
             const std::unique_lock queue(submission_gate);
             const auto result = api.vkDeviceWaitIdle(handle);
             if (result == VK_ERROR_DEVICE_LOST)
-                publish_fault(result);
+                publish_fault(result, "vkDeviceWaitIdle");
             else
                 check(result, {"vkDeviceWaitIdle", "Could not drain the device for teardown"});
         }

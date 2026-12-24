@@ -21,12 +21,13 @@ class compute_recording {
   private:
     friend class compute_recording_test_access;
 
-    std::vector<buffer_use> prepare_buffers(uniform_segment segment) const;
+    std::vector<buffer_use> prepare_buffers(uniform_segment segment, bool checked) const;
     void emit_arguments(uint32_t segment) const;
 
     NS::SharedPtr<MTL::ComputeCommandEncoder> encoder_;
     std::shared_ptr<const compute_pipeline> pipeline_;
     argument_sets sets_;
+    uint64_t checked_cpu_accesses_{};
     bool pipeline_dirty_{true};
 };
 

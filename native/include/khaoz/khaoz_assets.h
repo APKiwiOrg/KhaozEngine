@@ -17,7 +17,8 @@ enum khaoz_assets_kind {
     KHAOZ_ASSETS_MATERIAL = 2,
     KHAOZ_ASSETS_MESH = 3,
     KHAOZ_ASSETS_SAMPLING_RETIREMENT = 4,
-    KHAOZ_ASSETS_GRADE_LOOK = 5
+    KHAOZ_ASSETS_GRADE_LOOK = 5,
+    KHAOZ_ASSETS_SKINNED_MESH = 6
 };
 
 enum khaoz_assets_field {
@@ -40,7 +41,10 @@ enum khaoz_assets_field {
     KHAOZ_ASSETS_INDICES = 17,
     KHAOZ_ASSETS_INDEX_BYTES = 18,
     KHAOZ_ASSETS_CALLER_KEY = 19,
-    KHAOZ_ASSETS_EMISSIVE_FACTOR = 20
+    KHAOZ_ASSETS_EMISSIVE_FACTOR = 20,
+    KHAOZ_ASSETS_BONE_COUNT = 21,
+    KHAOZ_ASSETS_SOURCE = 22,
+    KHAOZ_ASSETS_BOUNDS = 23
 };
 
 /* All asset reasons set renderer, device and block_kind (khaoz_assets_kind, or 0 when unknown). */
@@ -57,14 +61,14 @@ enum khaoz_assets_reason {
     KHAOZ_ASSETS_REASON_KIND = 68,
     /* actual is the supplied token and expected is the number of outstanding references. */
     KHAOZ_ASSETS_REASON_IN_USE = 69,
-    /* The default model.rigid graphics program has no registration. */
+    /* The default model.rigid graphics program has no registration, or model.skinned has none for a skinned mesh. */
     KHAOZ_ASSETS_REASON_PROGRAM_REQUIRED = 70,
-    /* The default model.rigid registration cannot provide the P1 set 0. */
+    /* The default model.rigid registration cannot provide the P1 set 0, or model.skinned its material set 1. */
     KHAOZ_ASSETS_REASON_PROGRAM_LAYOUT = 71,
     /* descriptor_value is the nested khaoz_gpu_reason, or 0 if the drain did not complete. */
     KHAOZ_ASSETS_REASON_GPU_FAILURE = 72,
     KHAOZ_ASSETS_REASON_HOST_ALLOCATION = 73,
-    /* actual is the caller key already bound to a live mesh or grade look. */
+    /* actual is the caller key already bound to a live asset of the same kind. */
     KHAOZ_ASSETS_REASON_DUPLICATE_KEY = 74
 };
 
@@ -122,6 +126,28 @@ typedef struct khaoz_assets_mesh_desc {
     uint32_t index_format;                /* khaoz_gpu_index_format selects 2-byte or 4-byte indices. */
 } khaoz_assets_mesh_desc;
 
+/* Each rest vertex is float32 position[3], normal[3], color[4], UV[2], bone index[4], bone weight[4] and tangent[4], */
+/* in that order. A view draws over the loaded mesh in source with its own material, indices and bounds. Without */
+/* vertices it shares the source's. */
+typedef struct khaoz_assets_skinned_mesh_desc {
+    uint32_t size;                        /* sizeof(khaoz_assets_skinned_mesh_desc), in bytes. */
+    uint32_t version;                     /* KHAOZ_ASSETS_DESCRIPTOR_VERSION. */
+    khaoz_render_resource_token material; /* A live material token from this renderer. */
+    khaoz_render_resource_token source;   /* Zero for a loaded mesh, or a live skinned mesh that is not a view. */
+    uint64_t caller_key;                  /* A nonzero identity used by skinned packet rows, apart from rigid keys. */
+    const void* vertices;                 /* The packed rest vertex stream. Null only for a view. */
+    uint32_t vertex_count;                /* Nonzero, or zero without vertices. */
+    uint32_t vertex_stride;               /* 96 bytes per rest vertex, or zero without vertices. */
+    uint32_t vertex_bytes;                /* Exactly vertex_count times vertex_stride. */
+    uint32_t bone_count;                  /* Matrices in one pose of the mesh. A view repeats its source's. */
+    const void* indices;                  /* The packed unsigned index stream. */
+    uint32_t index_count;                 /* Nonzero number of indices. */
+    uint32_t index_bytes;                 /* Exactly index_count times the format's index width in bytes. */
+    uint32_t index_format;                /* khaoz_gpu_index_format selects 2-byte or 4-byte indices. */
+    float bounds[4];                      /* Rest-pose sphere as center and radius, without a pose margin. */
+    uint32_t reserved;
+} khaoz_assets_skinned_mesh_desc;
+
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_texture_create(khaoz_renderer_token renderer,
                                                               const khaoz_assets_texture_desc* desc,
                                                               khaoz_render_resource_token* texture,
@@ -137,12 +163,23 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_mesh_create(khaoz_renderer_token 
                                                            khaoz_render_resource_token* mesh,
                                                            khaoz_render_refusal* refusal);
 
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_skinned_mesh_create(khaoz_renderer_token renderer,
+                                                                   const khaoz_assets_skinned_mesh_desc* desc,
+                                                                   khaoz_render_resource_token* mesh,
+                                                                   khaoz_render_refusal* refusal);
+
+/* Replace the rest-pose sphere the next prepare culls with. A caller that grows a source also updates its views. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_skinned_mesh_set_bounds(khaoz_renderer_token renderer,
+                                                                       khaoz_render_resource_token mesh,
+                                                                       const float bounds[4],
+                                                                       khaoz_render_refusal* refusal);
+
 /* Rebind textured materials to clamp(requested, 1, 16). Release retired after the last old reader completes. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_set_anisotropy(khaoz_renderer_token renderer, int32_t requested,
                                                               khaoz_render_resource_token* retired,
                                                               khaoz_render_refusal* refusal);
 
-/* Remove the packet lookup immediately. The mesh and its dependencies remain alive until release. */
+/* Remove the packet lookup of a rigid or skinned mesh immediately. It and its dependencies stay alive until release. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_mesh_unpublish(khaoz_renderer_token renderer,
                                                               khaoz_render_resource_token mesh,
                                                               khaoz_render_refusal* refusal);
@@ -164,7 +201,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_grade_look_read_atlas(khaoz_rende
                                                                      khaoz_render_refusal* refusal);
 
 /* The host proves GPU completion before release. */
-/* Release meshes before their materials and materials before their textures. */
+/* Release views before their source, meshes before their materials and materials before their textures. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_release(khaoz_renderer_token renderer,
                                                        khaoz_render_resource_token resource,
                                                        khaoz_render_refusal* refusal);

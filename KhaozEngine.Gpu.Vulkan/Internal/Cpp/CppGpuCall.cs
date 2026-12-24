@@ -41,8 +41,13 @@ internal static unsafe class CppGpuCall
             KHAOZ_GPU_REASON_ALREADY_SEALED => Recording(GpuRecordingStateRefusal.RecordingAlreadySealed, operation, message),
             KHAOZ_GPU_REASON_NOT_SEALED => Recording(GpuRecordingStateRefusal.SubmissionWithoutSeal, operation, message),
             KHAOZ_GPU_REASON_VALIDATION_REENTRY => Recording(GpuRecordingStateRefusal.ValidationSinkReentry, operation, message),
-            KHAOZ_GPU_REASON_VALIDATION => new VulkanValidationException(VulkanValidationRefusal.MessengerUnavailable, message)
-            { Site = operation, Diagnostic = message },
+            KHAOZ_GPU_REASON_VALIDATION or KHAOZ_GPU_REASON_VALIDATION_LAYER_MISSING
+                => new VulkanValidationException(VulkanValidationRefusal.MessengerUnavailable, message)
+                {
+                    Site = operation,
+                    Diagnostic = message,
+                    LayerMissing = refusal.reason == (uint)KHAOZ_GPU_REASON_VALIDATION_LAYER_MISSING,
+                },
             KHAOZ_GPU_REASON_STAGING => new GpuStagingMapArgumentException(
                 GpuStagingMapRefusal.StagingUsageRequired, message, paramName)
             {
@@ -93,7 +98,11 @@ internal static unsafe class CppGpuCall
             KHAOZ_GPU_REASON_FENCE_BUSY => new VulkanResultException(VulkanResultRefusal.CompletionFenceArmed, message)
             { Call = operation, FenceHandle = refusal.subject },
             KHAOZ_GPU_REASON_DEVICE_LOST => new VulkanResultException(VulkanResultRefusal.CandidateDeviceLost, message)
-            { Call = operation, ResultCode = refusal.driver_result },
+            {
+                Call = Marshal.PtrToStringUTF8((nint)refusal.driver_call) ?? operation,
+                ResultCode = refusal.driver_result,
+                ResultToken = VulkanResultCodes.Token(refusal.driver_result),
+            },
             _ => (khaoz_status_code)status switch
             {
                 KHAOZ_ERROR_INVALID_ARGUMENT or KHAOZ_ERROR_WRONG_KIND => new ArgumentException(message, paramName),

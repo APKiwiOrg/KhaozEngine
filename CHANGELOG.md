@@ -110,8 +110,11 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   domains), blob shadows, ground decals, clustered point lights with point shadows, directional
   indirect light, contact ambient occlusion on the HDR route, the MotionVectors debug view of keyed rigid
   motion, temporal antialiasing (Fine and Display history detail, the upscaling presets, sharpening, the
-  material mip bias, pixel counts and the History, Disocclusion, Reactive and Shimmer debug views), the
-  starfield, solid
+  material mip bias, pixel counts and the History, Disocclusion, Reactive and Shimmer debug views),
+  dissolving rigid instances and their shadows, skinned meshes with GPU or CPU skinning (in frames without
+  temporal antialiasing or the MotionVectors view, and without a skin that casts while the scene has shadow
+  maps or shadowed point lights), water planes with procedural waves on the flat, focused and clipmap grids,
+  the starfield, solid
   or stylized sky background, the physical atmosphere with rigid fog and aerial key shadow taps, the
   distortion field, the HDR or LDR route with 4x MSAA resolves, supersampling and a mipped final
   source, bloom, the HDR tonemap with color grade looks, palette quantization and dither, FXAA (also
@@ -147,6 +150,13 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   display size changes, Display is requested or the resolve stops, as the managed renderer does. On a native
   scene `Scene3D.RequestTemporalCounts` made after `PrepareFrame` samples the next frame. On both renderers
   the sampling command list must be submitted before the next `PrepareFrame`, or the counts are undefined.
+- A native scene refuses a second view with water in one `Begin` with `NativeRendererRefusal.LaterWaterView`.
+  The other water parts (the ocean FFT, optics, bathymetry, column light, volumes, caustics and bounded
+  surfaces) refuse as `NativeRendererFeature.Water`. A clipmap plane whose edges are swapped raises
+  `ArgumentException` when the frame is prepared, also when the camera does not see it.
+- Skinned meshes load natively on a native scene. `NativeRendererAssetKind.SkinnedMesh` with
+  `NativeRendererAssetField.BoneCount`, `Source` and `Bounds` names a refused one. With CPU skinning a mesh
+  whose weighted vertex names a bone outside 0 to 127 refuses the draw with `NativeRendererRefusal.SkinBoneIndex`.
 - On a native scene `Scene3D.PassTimingsMs` stays zero, also with `EnableTiming` on, and a `Scene3D.PassObserver`
   sees only the scene begin.
 - A refused point shadow growth on a native scene keeps its diagnostics when the host logger or its clock
@@ -178,9 +188,21 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   `scene_draw_count` in the record results counts decal, ambient occlusion, outline and resolve draws. A
   record whose occlusion or Fine history resources the device refuses draws the frame without them and
   reports the failure.
+- The native render ABI adds skinned instance, bone palette and skinning settings frame blocks (kinds 25 to
+  27), water settings, look, plane and focus axes blocks (28 to 31), packed images 36 to 41 for skins and
+  water, clipmap diagnostics (21 to 23) and six refusal reasons (46 to 51). The assets ABI adds skinned
+  meshes with `khaoz_assets_skinned_mesh_create` and `khaoz_assets_skinned_mesh_set_bounds`.
+  `khaoz_render_prepare_results` grows from 16 to 24 bytes and `khaoz_render_record_results` from 40 to 64,
+  a breaking size change for raw callers.
 - Fixed the bloom bright pass reading stale or uninitialised mips when
   `PixelPostProcessSettings.MipFilterFixedInternalDownscale` was on, in both renderers. The Render3D
   shader bundle hash changed.
+- Fixed cascade shadows that lost their depth part way through the pass with the managed 3D renderer. On the opt-in
+  C++ Vulkan and Metal candidates the upload for GPU-skinned meshes ended the pass. Over MoltenVK a skinned
+  character cast no cascade shadow, and on Metal its shadow could replace that of a rigid mesh nearer the light.
+  That upload now comes before the pass. On every Vulkan provider, the managed one included, the first draw of an actor with
+  host coverage ended the pass too, and what drew after it depended on the driver. Such a frame now keeps the
+  depth. Direct3D 11 was never affected, nor was the Objective-C Metal backend. (Closes #2270)
 - Point shadow failure handling changed in both renderers. The last recorded frame's transient demand
   survives Begins that skip rendering, and disabling clears it at Begin. Growth and reshape apply all
   or nothing, so a refused transient part keeps the previous pair, while a lower row count still
@@ -239,7 +261,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 41 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 42 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)
@@ -267,12 +289,20 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   check answers no. `KE_VULKAN_PIPELINE_DIAGNOSTICS=1` works on ordinary creation, and `KE_VULKAN_ACQUIRE=stall` warns that
   it has no effect on the C++ candidate.
 - The C++ Vulkan candidate no longer counts a validation error on MoltenVK for each `VK_KHR_portability_subset` structure the installed layer does not know. It reports them as warnings. [Validation](KhaozEngine.Gpu.Vulkan/README.md#environment-controls)
-- The opt-in C++ Metal candidate accepts a device write to a uniform buffer that submitted work still reads instead of throwing `MetalFrameAccessException`, every recording not yet submitted reads the new bytes, and recording 1584 model draws takes about 2 ms of CPU time instead of 23 ms. [Metal](KhaozEngine.Gpu.Metal/README.md)
+- The opt-in C++ Metal candidate accepts a device write to a uniform buffer that submitted work still reads instead of throwing `MetalFrameAccessException`, and every recording not yet submitted reads the new bytes. [Metal](KhaozEngine.Gpu.Metal/README.md)
+- The opt-in C++ Metal and Vulkan candidates check and list a draw's bindings only when they change, and a managed
+  graphics bind that repeats the last one makes no native call. Recording a draw costs about as much CPU time as on the
+  managed backends. [Metal](KhaozEngine.Gpu.Metal/README.md), [Vulkan](KhaozEngine.Gpu.Vulkan/README.md)
 - Headless frame loops on the opt-in C++ Vulkan candidate retire completed work at `Present()`
   and report device loss found there through `Diagnostics.IsDeviceLost`. [Vulkan](KhaozEngine.Gpu.Vulkan/README.md#layering)
 - The headless C++ Vulkan candidate exposes all nine device counter readings. A lock-free snapshot
   supplies the drain, uniform-ring stall and deferred uniform write readings. The three swapchain
   readings are zero in headless mode. [Native package](native/README.md#gpu-domain)
+- The opt-in C++ Metal candidate exposes the nine device counter readings, so a telemetry session carries its
+  GPU columns. [Metal](KhaozEngine.Gpu.Metal/README.md)
+- The opt-in C++ Vulkan and Metal candidates implement `IGpuResourceMemoryDiagnostics` with the fields of the
+  managed backends, read through `khaoz_gpu_device_read_memory`. [Vulkan](KhaozEngine.Gpu.Vulkan/README.md),
+  [Metal](KhaozEngine.Gpu.Metal/README.md)
 - Image decoding uses the native stb_image decoder by default on those four RIDs.
   `KE_RUNTIME_IMAGE_CODEC=managed` selects StbImageSharp instead. A stale native library surfaces as a
   typed compatibility failure through image, glTF and map loads. [Render2D](KhaozEngine.Render2D/README.md)
@@ -290,6 +320,15 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   queue there and logs the managed provider's warning. [Resize and close](KhaozEngine.Gpu.Vulkan/README.md#the-c-backend)
 - With `KE_VULKAN_DEVICE` unset on Windows, both Vulkan backends pick the first discrete GPU, then any other GPU,
   then a CPU device. Other systems keep the driver's order. [Environment controls](KhaozEngine.Gpu.Vulkan/README.md#environment-controls)
+- **Breaking.** Both Vulkan providers refuse a machine without a Vulkan loader, driver or device with the new
+  `VulkanBackendCreationRefusal.DriverMissing`, and one where the loader or every adapter stays below Vulkan 1.3 with
+  the new `DriverTooOld`. These cases gave `MachineUnsupported`, `PhysicalDevicesMissing`, `EligibleDeviceMissing` or
+  `NativeCallFailed` before. Creation with frozen diagnostic settings keeps its own reasons. Native callers read an
+  adapter's version from `khaoz_gpu_adapter.api_version`. [Refusals](KhaozEngine.Gpu.Vulkan/README.md#refusals)
+- A lost device on the opt-in C++ Vulkan and Metal candidates goes quiet like the managed ones. Submits, uploads,
+  waits and presents after the loss throw nothing, the window closes, and one ERROR line and `DeviceLossReason` name
+  the first call that failed. Native callers read it with `khaoz_gpu_device_read_loss`.
+  [Vulkan](KhaozEngine.Gpu.Vulkan/README.md), [Metal](KhaozEngine.Gpu.Metal/README.md)
 - The opt-in C++ Vulkan candidate keeps its pipeline cache on disk in the managed provider's file and follows
   `KE_VULKAN_PIPELINE_CACHE`. [Pipeline cache](KhaozEngine.Gpu.Vulkan/README.md#environment-controls)
 - `AppWindow` on `KE_WINDOW_PROVIDER=native` lends its SDL window to a registered C++ Vulkan or Metal device, and

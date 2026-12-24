@@ -32,6 +32,7 @@ namespace KhaozEngine.Tests.Gpu
     {
         readonly Xunit.Abstractions.ITestOutputHelper _out;
         public AlphaCutoutShadowGpuTests(Xunit.Abstractions.ITestOutputHelper o) => _out = o;
+        internal ShadowFixtureCapture Capture { get; init; } = ShadowFixtureSnapshots.Capture;
 
         internal const int W = 480, H = 320;
         internal const int TexN = 8;
@@ -93,13 +94,13 @@ namespace KhaozEngine.Tests.Gpu
             => Matrix4x4.CreateRotationX(facesLight ? -MathF.PI / 3f : 2f * MathF.PI / 3f)
              * Matrix4x4.CreateTranslation(0f, 1.5f, 0f);
 
-        static byte[] RenderBox(Hole hole, float alphaCutoff, bool inverted = false) =>
+        byte[] RenderBox(Hole hole, float alphaCutoff, bool inverted = false) =>
             Render(MeshPrimitives.Box(1f), BoxXform, hole, alphaCutoff, inverted);
 
-        static byte[] Render(GltfMesh casterMesh, Matrix4x4 casterXform, Hole hole, float alphaCutoff, bool inverted = false)
+        byte[] Render(GltfMesh casterMesh, Matrix4x4 casterXform, Hole hole, float alphaCutoff, bool inverted = false)
         {
             MeshHandle floor = default, caster = default;
-            return Render3DSnapshot.Capture(W, H,
+            return Capture($"cutout_{hole}_{alphaCutoff}_{(inverted ? "inverted" : "plain")}", W, H,
                 setup: scene =>
                 {
                     floor = scene.LoadMesh(MeshPrimitives.Tile(60f, 0.1f));

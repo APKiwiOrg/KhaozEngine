@@ -124,8 +124,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             _ => VulkanDescriptorImageLayout.None,
         };
 
-        /// <summary>Whether a descriptor type names a buffer, which decides which payload of a
-        /// <see cref="VulkanDescriptorWrite"/> is read.</summary>
+        /// <summary>Whether a descriptor type names a buffer.</summary>
         internal static bool IsBuffer(VulkanDescriptorType type)
             => type is VulkanDescriptorType.UniformBuffer or VulkanDescriptorType.UniformBufferDynamic
                 or VulkanDescriptorType.StorageBuffer or VulkanDescriptorType.StorageBufferDynamic;

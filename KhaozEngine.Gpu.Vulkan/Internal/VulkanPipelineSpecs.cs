@@ -21,12 +21,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         Scissor,
     }
 
-    /// <summary>
-    /// THE DYNAMIC STATE LIST, AS A VALUE RATHER THAN AS A LINE INSIDE THE SEAM. Row 13's spec says "dynamic state
-    /// is exactly viewport and scissor", and a claim buried in a <c>VkPipelineDynamicStateCreateInfo</c> built
-    /// under a real driver is a claim no headless test can read. Here it is a two-element array a plain
-    /// <c>[Fact]</c> asserts on, and <see cref="VulkanPipelineApi"/> translates it verbatim.
-    /// </summary>
+    /// <summary>The only pipeline state that stays dynamic, as a value a test reads with no loader.</summary>
     internal static class VulkanPipelineDynamicState
     {
         static readonly VulkanDynamicState[] states = [VulkanDynamicState.Viewport, VulkanDynamicState.Scissor];
@@ -35,27 +30,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         internal static ReadOnlySpan<VulkanDynamicState> States => states;
     }
 
-    /// <summary>
-    /// EVERYTHING <c>vkCreateGraphicsPipelines</c> IS ASKED FOR, as this backend's own plain data. Work-breakdown
-    /// row 13 (https://github.com/APKiwiOrg/KhaozEngine/issues/523).
-    ///
-    /// <para><b>IT NAMES NO SILK.NET TYPE</b>, the same split <see cref="IVulkanRenderApi"/> takes: the decisions
-    /// (which attributes sit at which location and offset, how many blend attachments there really are, which
-    /// formats the rendering create-info carries) are engine logic and run under <c>dotnet test</c> with no
-    /// loader, and the translation into the eight <c>VkPipeline*StateCreateInfo</c> structures happens at
-    /// <see cref="VulkanPipelineApi"/> and nowhere above it. The state enums are the SEAM's own
-    /// (<see cref="GpuBlendFactor"/> and friends) rather than a second family invented here, because a copy of
-    /// eleven blend factors would be eleven more mappings to get wrong for no reader benefit.</para>
-    ///
-    /// <para><b>THERE IS NO <c>VkRenderPass</c> IN IT (V-A1).</b> <see cref="ColourFormats"/> and
-    /// <see cref="DepthFormat"/> come straight off <see cref="GpuPipelineDescription.Outputs"/> and become a
-    /// <c>VkPipelineRenderingCreateInfo</c> chained onto the create info, which under dynamic rendering is the
-    /// whole of what a render pass would have carried. That is why row 12
-    /// (https://github.com/APKiwiOrg/KhaozEngine/issues/522) needed no pass cache and why a resize invalidates
-    /// nothing here. <see cref="SampleCount"/> is off the same description and lands somewhere else:
-    /// <c>VkPipelineMultisampleStateCreateInfo.rasterizationSamples</c>, because the rendering create-info has no
-    /// sample-count field at all.</para>
-    /// </summary>
+    /// <summary>Everything a graphics pipeline is created from, without a Silk.NET type, so it is tested with no loader.</summary>
     internal sealed class VulkanGraphicsPipelineSpec
     {
         VulkanGraphicsPipelineSpec(ulong pipelineLayout, ulong vertexModule, ulong fragmentModule,
@@ -77,8 +52,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             SampleCount = (uint)Math.Max(description.Outputs.SampleCount, 1);
         }
 
-        /// <summary>The SHARED <c>VkPipelineLayout</c> from <see cref="VulkanPipelineLayoutCache"/> (V-D5).
-        /// </summary>
+        /// <summary>The shared <c>VkPipelineLayout</c>.</summary>
         internal ulong PipelineLayout { get; }
 
         /// <summary>The vertex stage's shared <c>VkShaderModule</c>.</summary>

@@ -23,7 +23,7 @@ public sealed partial class NativeScreenEffectsFaultTests
         using var foreignTarget = other.GpuDevice.Factory.CreateFramebuffer(null, foreignTexture);
         using var rig = new Rig(gpu, Extent, shadows: new()
         {
-            Mode = lamp || atmosphere ? ShadowMode.Off : ShadowMode.ShadowMap, ShadowMapResolution = 512, ShadowCascadeCount = 1,
+            Mode = lamp || atmosphere ? ShadowMode.Off : ShadowMode.ShadowMap, ShadowMapResolution = 256, ShadowCascadeCount = 2,
             PointShadows = new() { Enabled = lamp, FaceResolution = 128, MaxShadowedLights = 2, MaxStaticRebuildsPerFrame = 8 },
         });
         var scene = rig.Scene;
@@ -52,14 +52,13 @@ public sealed partial class NativeScreenEffectsFaultTests
         void Draw(bool changed)
         {
             stage.Draw(0, casting: false);
-            Box(-.6f);
+            scene.Draw(box, Matrix4x4.CreateTranslation(-.8f, .5f, 0f), new Color(.7f, .5f, .3f));
             if (lamp) scene.AddLight(new Vector3(.4f, 2.6f, .8f), Color.White, 8f, 1.4f, LightShadow.Static(1));
             scene.Post.Atmosphere.RayleighScatteringPerKm = atmosphere && changed ? air * new Vector3(4f, 1f, .25f) : air;
             if (!changed || atmosphere) return;
-            if (change == "skin under the sun") stage.DrawSkin(3, casting: true);
-            else Box(.8f);
+            // Only its shadow shows, so the last comparison proves that the picture has it.
+            if (change == "skin under the sun") stage.DrawSkin(3, casting: true, shadowOnly: true);
+            else scene.DrawShadowOnly(box, Matrix4x4.CreateTranslation(.8f, .5f, 0f));
         }
-
-        void Box(float x) => scene.Draw(box, Matrix4x4.CreateTranslation(x, .5f, 0f), new Color(.7f, .5f, .3f));
     }
 }

@@ -3,7 +3,7 @@
 
 #include "common/fp_scope.hpp"
 #include "doctest_shared_ptr.hpp"
-#include "tiles_channel_rows.hpp"
+#include "tiles_channel_frames.hpp"
 #include "tiles_format_replay.hpp"
 #include "tiles_ground_checks.hpp"
 #include "tiles_inventory.hpp"

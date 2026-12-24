@@ -122,11 +122,8 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         /// generated call uses the same slot.</summary>
         const int CreateSamplerStateSlot = 23;
 
-        // The second unsafe block in the package. Vortice's CreateSamplerState takes its own SamplerDescription
-        // by value and passes that value's address, so a correct struct cannot go through it. This makes the same
-        // COM call Vortice makes, on the same slot, with a pointer to the engine's struct. The result is wrapped
-        // and the HRESULT checked in the order Vortice's generated body uses, so a failure throws the same
-        // SharpGenException it always did.
+        // Vortice's CreateSamplerState passes the address of its own SamplerDescription, so a correct struct cannot
+        // go through it. This is the call Vortice makes, with a pointer to the engine's struct.
         [MethodImpl(MethodImplOptions.NoInlining)]
         static unsafe ID3D11SamplerState CreateWindows(ID3D11Device device, in GpuSamplerDescription description)
         {

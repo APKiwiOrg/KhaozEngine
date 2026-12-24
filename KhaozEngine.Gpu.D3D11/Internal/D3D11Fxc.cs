@@ -95,7 +95,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
             ID3D11ShaderReflection? reflection = null;
             try
             {
-                reflection = Compiler.Reflect<ID3D11ShaderReflection>(dxbc);
+                reflection = D3D11TrimSafeCalls.Reflect(dxbc);
                 ShaderParameterDescription[] parameters = reflection.InputParameters;
                 var semantics = new D3D11ShaderInputSemantic[parameters.Length];
                 for (int i = 0; i < parameters.Length; i++)

@@ -11,14 +11,8 @@
          KhaozEngine.Gpu's own D3D11ThreadingProbe already proves keeps the Vortice assembly off the load path on
          macOS and Linux. With warnings as errors, CA1416 turns that boundary into a compiler-enforced rule rather
          than a convention. -->
-    <!-- TWO unsafe blocks in the whole package. The first is the constant-buffer ring's copy into its mapped
-         segment (D3D11UniformRing.CopyInto). A write into memory the driver handed back as a raw pointer is a
-         raw-pointer write, and the alternatives are worse rather than safer: a byte[] round trip allocates per
-         write on the hottest path the backend has, and the ref-arithmetic spelling of the same thing is unsafe in
-         fact while reading as though it is not. The second is D3D11Sampler.CreateWindows, which calls
-         ID3D11Device::CreateSamplerState through the vtable with the engine's own D3D11SamplerDesc, because
-         Vortice's SamplerDescription does not have the native layout (issue #1192). Same flag KhaozEngine.Gpu,
-         Render2D and Render3D already carry. -->
+    <!-- For the uniform ring's copy into mapped memory and the native calls Vortice passes a wrong layout to or
+         makes through a wrapper that does not survive trimming. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Description>Direct3D 11 backend for KhaozEngine.Gpu and the default Windows backend. Uses the HLSL and binding layout from compiled shader bundles and compiles HLSL to DXBC through FXC.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>

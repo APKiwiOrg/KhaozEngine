@@ -4,8 +4,6 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.Versioning;
-using Vortice.D3DCompiler;
-using Vortice.Direct3D11.Shader;
 
 namespace KhaozEngine.Gpu.D3D11.Internal;
 
@@ -31,7 +29,7 @@ internal sealed class D3D11ShaderReflectionApi : ID3D11ShaderReflectionApi // gi
 
     D3D11ShaderReflection ReadWindows(ReadOnlySpan<byte> dxbc, int maximumCreatorUtf8Bytes)
     {
-        using var reflection = Compiler.Reflect<ID3D11ShaderReflection>(dxbc);
+        using var reflection = D3D11TrimSafeCalls.Reflect(dxbc);
         var d = D3D11ReflectionDescription.Read(reflection.NativePointer);
         string creator = D3D11ReflectionDescription.ReadCreator(d.Creator, maximumCreatorUtf8Bytes);
         var statistics = D3D11ReflectionStatistics.Read(d);

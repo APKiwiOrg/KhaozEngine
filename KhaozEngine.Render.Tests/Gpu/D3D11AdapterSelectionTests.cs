@@ -1,6 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using System.Runtime.Versioning;
+using KhaozEngine.Gpu.D3D11;
 using KhaozEngine.Gpu.D3D11.Internal;
+using Vortice.DXGI;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
@@ -10,9 +14,9 @@ namespace KhaozEngine.Tests.Gpu
     /// <para>
     /// THE ENUMERATION IS WINDOWS-ONLY AND THE CHOICE IS NOT, which is the whole reason
     /// <see cref="D3D11AdapterSelection"/> decides over a list of descriptions and flags rather than over
-    /// <c>IDXGIAdapter</c> objects. Every rule below therefore runs under a plain <c>dotnet test</c> on macOS, and
-    /// the untested-here pieces are the Windows glue in <c>D3D11DxgiQueries</c> and <c>D3D11AdapterResolution</c>,
-    /// which read descriptions, flags and the IDXGIFactory6 ranking and decide nothing.
+    /// <c>IDXGIAdapter</c> objects. Every rule below therefore runs under a plain <c>dotnet test</c> on macOS. The
+    /// Windows glue in <c>D3D11DxgiQueries</c> and <c>D3D11AdapterResolution</c> decides nothing. Its IDXGIFactory6
+    /// ranking has one Windows test here, because the Windows leg pins WARP and never asks for it.
     /// </para>
     /// <para>
     /// The reason this matters is CI integrity rather than convenience. The Windows golden leg runs on WARP only
@@ -323,6 +327,32 @@ namespace KhaozEngine.Tests.Gpu
             {
                 Environment.SetEnvironmentVariable(D3D11AdapterSelection.EnvVarName, original);
             }
+        }
+
+        /// <summary>The first adapter of the high-performance ranking is one DXGI enumerates, and an index past the last is none.</summary>
+        [GpuFact]
+        public void TheHighPerformanceRanking_HoldsEnumeratedAdaptersAndEnds()
+        {
+            if (KhaozEngineD3D11.IsPlatformSupported) VerifyRankingWindows();
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        [SupportedOSPlatform("windows")]
+        static void VerifyRankingWindows()
+        {
+            using IDXGIFactory1 factory = D3D11TrimSafeCalls.CreateDxgiFactory1();
+            var enumerated = new List<string>();
+            for (int i = 0; factory.EnumAdapters1(i, out IDXGIAdapter1? adapter).Success; i++)
+                using (adapter) enumerated.Add(D3D11GpuDevice.AdapterKey(adapter!));
+
+            using IDXGIAdapter1? preferred = D3D11DxgiQueries.HighPerformanceAdapterWindows(factory);
+            Assert.NotNull(preferred);
+            Assert.Contains(D3D11GpuDevice.AdapterKey(preferred), enumerated);
+
+            using IDXGIFactory6 ranking = factory.QueryInterface<IDXGIFactory6>();
+            Assert.Equal(ResultCode.NotFound.Code, D3D11TrimSafeCalls.EnumAdapterByGpuPreference(ranking, 1000,
+                GpuPreference.HighPerformance, out IDXGIAdapter1? past).Code);
+            Assert.Null(past);
         }
     }
 }

@@ -64,7 +64,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         {
             uint creationFlags = settings?.CreationFlags ?? ResolveCreationFlags();
 
-            using IDXGIFactory1 factory = DXGI.CreateDXGIFactory1<IDXGIFactory1>();
+            using IDXGIFactory1 factory = D3D11TrimSafeCalls.CreateDxgiFactory1();
             D3D11AdapterChoice choice = D3D11AdapterResolution.ChooseWindows(factory,
                 out IReadOnlyList<D3D11AdapterInfo> adapters, out string? adapterWarning, settings);
             if (adapterWarning != null) log.Warn(adapterWarning);

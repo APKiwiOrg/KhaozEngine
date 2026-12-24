@@ -265,7 +265,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
                 using IDXGIFactory6? factory6 = factory.QueryInterfaceOrNull<IDXGIFactory6>();
                 if (factory6 is null) return null;
 
-                SharpGen.Runtime.Result result = factory6.EnumAdapterByGpuPreference(0,
+                SharpGen.Runtime.Result result = D3D11TrimSafeCalls.EnumAdapterByGpuPreference(factory6, 0,
                     GpuPreference.HighPerformance, out IDXGIAdapter1? adapter);
                 if (result.Success && adapter is not null) return adapter;
 

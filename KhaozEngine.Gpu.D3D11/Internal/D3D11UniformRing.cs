@@ -318,9 +318,8 @@ namespace KhaozEngine.Gpu.D3D11.Internal
             _memory.Unmap();
         }
 
-        // The one raw-pointer write in the package, and one of its two unsafe blocks (the csproj says why). Everything
-        // above it is arithmetic and everything below it is the driver's memory. Bounds are the caller's: Write
-        // has already refused anything that would leave the frame's own segment.
+        // A raw write, because a byte[] round trip would allocate on every write. Write has already refused anything
+        // that would leave the frame's own segment.
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static unsafe void CopyInto(IntPtr mapped, uint byteOffset, ReadOnlySpan<byte> data)
             => data.CopyTo(new Span<byte>((byte*)mapped + byteOffset, data.Length));

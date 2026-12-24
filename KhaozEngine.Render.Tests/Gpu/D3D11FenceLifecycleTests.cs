@@ -1,7 +1,11 @@
 using System;
+using System.Runtime.CompilerServices;
+using System.Runtime.Versioning;
 using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.D3D11;
 using KhaozEngine.Gpu.D3D11.Internal;
 using KhaozEngine.Gpu.Internal;
+using Vortice.Direct3D11;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
@@ -11,7 +15,7 @@ namespace KhaozEngine.Tests.Gpu
     /// what <c>Reset</c> means when the counter is device-wide, the threshold <c>Signaled</c> reads, and what all
     /// of it answers once the device is dead.
     /// <para>
-    /// Every test here runs on macOS and Linux, driven through a fake timeline. That is the whole reason
+    /// Every test here but the last runs on macOS and Linux, driven through a fake timeline. That is the whole reason
     /// <c>ID3D11FenceTimeline</c> is an interface: what is left behind it is two native calls per mechanism, and
     /// the lifecycle above it is where a defect would be silent. A fence that reported signalled one submission
     /// early frees resources the GPU is still reading, and the corruption surfaces somewhere else entirely.
@@ -424,6 +428,29 @@ namespace KhaozEngine.Tests.Gpu
             public bool Signaled => false;
             public void Reset() { }
             public void Dispose() { }
+        }
+
+        /// <summary>A refused <c>CreateFence</c> falls back to event queries in silence, so this names the mechanism a real device got.</summary>
+        [GpuFact]
+        public void AWindowsDevice_CompletesASignalOnTheMonotonicFence()
+        {
+            if (KhaozEngineD3D11.IsPlatformSupported) CompleteSignalWindows();
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        [SupportedOSPlatform("windows")]
+        static void CompleteSignalWindows()
+        {
+            using GpuDeviceContext gpu = GpuDeviceContext.CreateHeadless(GpuBackendKind.Direct3D11Native);
+            ID3D11DeviceContext context = ((D3D11GpuDevice)gpu.GpuDevice).EmitterContext.Context;
+            using ID3D11Device device = context.Device;
+            using ID3D11FenceTimeline timeline = D3D11FenceTimelines.CreateWindows(device, context);
+            Assert.Equal(D3D11FenceMechanism.MonotonicFence, timeline.Mechanism);
+
+            ulong value = timeline.Signal();
+            timeline.Flush();
+            Assert.True(timeline.TryWaitForValue(value, 30_000));
+            Assert.Equal(value, timeline.CompletedValue);
         }
     }
 }

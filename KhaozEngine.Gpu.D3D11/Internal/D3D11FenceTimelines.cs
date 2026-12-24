@@ -66,18 +66,18 @@ namespace KhaozEngine.Gpu.D3D11.Internal
             Vortice.Direct3D11.ID3D11Device5? device5 = device.QueryInterfaceOrNull<Vortice.Direct3D11.ID3D11Device5>();
             Vortice.Direct3D11.ID3D11DeviceContext4? context4 =
                 immediateContext.QueryInterfaceOrNull<Vortice.Direct3D11.ID3D11DeviceContext4>();
+            Vortice.Direct3D11.ID3D11Fence? fence = null;
 
             try
             {
                 if (device5 is null || context4 is null) return null;
 
-                Vortice.Direct3D11.ID3D11Fence fence = device5.CreateFence<Vortice.Direct3D11.ID3D11Fence>(
-                    0UL, Vortice.Direct3D11.FenceFlags.None);
+                // The generic CreateFence does not survive trimming, see D3D11TrimSafeCalls.
+                fence = device5.CreateFence(0UL, Vortice.Direct3D11.FenceFlags.None);
 
-                // The timeline owns the fence and the context reference from here on, so neither is released
-                // below. Nulling the local is what keeps the finally block honest about that.
+                // The timeline owns the fence and the context reference from here on, so the finally releases neither.
                 var timeline = new D3D11MonotonicFenceTimeline(fence, context4);
-                context4 = null;
+                (fence, context4) = (null, null);
                 return timeline;
             }
             catch (SharpGen.Runtime.SharpGenException)
@@ -90,6 +90,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
             finally
             {
                 device5?.Dispose();
+                fence?.Dispose();
                 context4?.Dispose();
             }
         }

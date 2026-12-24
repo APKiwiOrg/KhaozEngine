@@ -160,6 +160,28 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         [Fact]
+        public void ReflectionReadsACompiledModuleAndRefusesOtherBytes()
+        {
+            var program = Fixtures.GetCompute("landing12Readers.workgroup");
+            if (KhaozEngineD3D11.IsPlatformSupported) VerifyReflection(program);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        [SupportedOSPlatform("windows")]
+        static void VerifyReflection(GpuComputeProgram program)
+        {
+            byte[] dxbc = D3D11ShaderBuild.Compute(program, D3D11ShaderDebug.Optimized, cache: null).Dxbc;
+            var diagnostics = new D3D11ShaderReflectionApi();
+            Assert.True(Assert.Single(diagnostics.Read(dxbc, 4096).Statistics, count => count.Name == "InstructionCount").Value > 0);
+
+            byte[] other = new byte[64];
+            var failure = Assert.Throws<GpuDiagnosticFailureException>(() => diagnostics.Read(other, 4096));
+            Assert.Equal("d3d11.reflect-native", Assert.Single(failure.Failures).Stage);
+            var refusal = Assert.Throws<ShaderValidationException>(() => D3D11Fxc.ReflectVertexInputs(other, "other"));
+            Assert.Equal(ShaderValidationRefusal.D3D11VertexReflectionFailed, refusal.Reason);
+        }
+
+        [Fact]
         public void TheOverlayMeshVertexSink_KeepsTheEmittedInputSignatureGapFree()
         {
             GpuShaderProgram program = Render3DShaderBundle.Get("effects.overlay-mesh");

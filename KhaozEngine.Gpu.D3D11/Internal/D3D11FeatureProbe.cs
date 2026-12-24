@@ -111,8 +111,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
             device = null;
             try
             {
-                using Vortice.DXGI.IDXGIFactory1 factory =
-                    Vortice.DXGI.DXGI.CreateDXGIFactory1<Vortice.DXGI.IDXGIFactory1>();
+                using Vortice.DXGI.IDXGIFactory1 factory = D3D11TrimSafeCalls.CreateDxgiFactory1();
                 D3D11AdapterChoice choice = D3D11AdapterResolution.ChooseWindows(factory, out _, out _);
                 using Vortice.DXGI.IDXGIAdapter1? adapter =
                     D3D11AdapterResolution.AdapterForWindows(factory, choice, out _);

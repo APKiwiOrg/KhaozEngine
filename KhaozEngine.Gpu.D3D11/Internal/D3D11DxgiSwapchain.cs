@@ -109,7 +109,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
                 BufferUsage = Usage.RenderTargetOutput,
             };
 
-            using IDXGIFactory factory = adapter.GetParent<IDXGIFactory>();
+            using IDXGIFactory factory = D3D11TrimSafeCalls.GetParentFactory(adapter);
             IDXGISwapChain swapchain = factory.CreateSwapChain(device, description);
             // Without this DXGI installs its own Alt-Enter handler and flips the swapchain to fullscreen behind
             // the windowing layer, which then holds a window mode that no longer matches reality. The incumbent
@@ -233,7 +233,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         [SupportedOSPlatform("windows")]
         D3D11SwapchainAttachments CreateAttachmentsWindows(uint width, uint height)
         {
-            using ID3D11Texture2D backbuffer = _swapchain.GetBuffer<ID3D11Texture2D>(0);
+            using ID3D11Texture2D backbuffer = D3D11TrimSafeCalls.GetBuffer(_swapchain, 0);
             Texture2DDescription description = backbuffer.Description;
             uint actualWidth = description.Width > 0 ? (uint)description.Width : width;
             uint actualHeight = description.Height > 0 ? (uint)description.Height : height;

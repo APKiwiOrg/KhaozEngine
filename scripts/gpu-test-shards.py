@@ -13,8 +13,8 @@ test project lands in it with no edit. Metal's `projects-1` isolates MapEditor.T
 Only `rest` is primary and runs the once-per-leg steps. The unsharded Windows isolation pass still takes
 every non-Render project. Single-job Metal runs `projects-1` first, then `rest` with Render.Tests included.
 Every `render-N` shard runs one slice of
-KhaozEngine.Render.Tests. Each backend has its own slice table,
-because the three rasterizers disagree about what is expensive (below). Within a table the slices are an
+KhaozEngine.Render.Tests. Each leg has its own slice table,
+because the rasterizers disagree about what is expensive (below). Within a table the slices are an
 ORDERED FIRST-MATCH partition: a test belongs to the first slice whose rules match it, and the last slice has
 no rules and takes everything the earlier ones did not. Each slice's vstest filter is its own rules ANDed with
 the negation of every earlier slice's rules, so no test can match two slices and no test can match none. A new
@@ -81,6 +81,12 @@ The shapes differ by backend:
     waited for it. Replaying the run's class order reproduces both within 0.2 minutes. The chain's methods are
     now split 15 and 14.5 minutes, and render-1 also takes the TemporalD and TemporalE classes, for an
     estimated 22 and 23 minutes of wall time at the median over random class orders, 27 and 28 at the 90th.
+  * windows-vulkan-native runs serialised without validation. The table balances the geometric mean of the strict
+    times of run 51286986030 and the unvalidated ones of run 51462038270, about 875 minutes for Render.Tests.
+    Two TemporalFollowPhaseGpuTests sweeps of 102 and 113 minutes have a slice each and set the floor, so more
+    slices would not shorten the leg. The other seven take 86 to 98 minutes. Hosted runners differ, the follow lines
+    sweep took 43 minutes in one run and 60 in the other, so a slice can pass two hours. The non-Render projects
+    take 39 minutes together and stay on rest.
 Every run uploads each shard's TRX files as `shard-trx-<backend>-<shard>`, which carry the per-test durations
 to re-balance from. Re-balance by moving rules between slices. Coverage cannot drift whatever the rules say.
 """
@@ -130,6 +136,10 @@ NATIVE_RESOURCE_UPLOAD = [("~", "KhaozEngine.Tests.MapDoc.NativeResourceUploadGp
                           ("~", "KhaozEngine.Tests.MapDoc.NativeMapSnapshotGpuTests."),
                           ("=", "KhaozEngine.Tests.MapDoc.NativeMapAllocationTests.WarmGpuQueueUpdateDraw_AllocateZero")]
 
+LINUX_VULKAN = "vulkan-native"
+WINDOWS_VULKAN = "windows-vulkan-native"
+
+# Both tables are keyed by leg, because the two Vulkan legs share a backend and need different plans.
 RENDER_SLICES = {
     "metal-native": [
         ("render-1", [("=", ORTHO_N), ("=", ORTHO_Q), ("=", PERSPECTIVE_PU), ("=", STOP)]
@@ -163,6 +173,17 @@ RENDER_SLICES = {
          + NATIVE_RESOURCE_UPLOAD),
         ("render-12", []),
     ],
+    "windows-vulkan-native": [
+        ("render-1", [("=", ORTHO_Q)]),
+        ("render-2", [("=", PERSPECTIVE_PU)]),
+        ("render-3", [("=", ORTHO_PU)] + gpu("A", "B", "G", "I")),
+        ("render-4", [("=", PERSPECTIVE_NQ)] + gpu("TemporalFollowCameraGpuTests.")),
+        ("render-5", [("=", LINES), ("=", STOP)] + gpu("TemporalFollowStopGpuTests.")),
+        ("render-6", [("=", ORTHO_N)] + gpu("D", "TemporalMovingShade", "TemporalPerspectiveFollowGpuTests.")),
+        ("render-7", gpu("S", "TemporalC", "TemporalE", "TemporalF", "TemporalG", "TemporalN", "TemporalR")),
+        ("render-8", gpu("TemporalA", "TemporalM", "TemporalS", "TemporalV", "W")),
+        ("render-9", []),
+    ],
 }
 
 REST = "rest"
@@ -190,10 +211,10 @@ def fail(message):
     sys.exit(1)
 
 
-def render_slices(backend):
-    if backend not in RENDER_SLICES:
-        fail(f"'{backend}' has no shard plan. Known backends: {', '.join(RENDER_SLICES)}")
-    return RENDER_SLICES[backend]
+def render_slices(leg):
+    if leg not in RENDER_SLICES:
+        fail(f"'{leg}' has no shard plan. Known legs: {', '.join(RENDER_SLICES)}")
+    return RENDER_SLICES[leg]
 
 
 def shards(backend):
@@ -245,7 +266,7 @@ def cmd_build_solution(args):
     selected = {RENDER_PROJECT} if shard.startswith("render-") else {
         path for path in tests if path != RENDER_PROJECT and project_shard(backend, path) == shard
     }
-    if shard == REST and backend in ("direct3d11-native", "vulkan-native"):
+    if shard == REST and backend != "metal-native":
         selected.add(RENDER_PROJECT)
     solution = ET.parse(source)
     source_dir, destination_dir = Path(source).resolve().parent, Path(destination).resolve().parent
@@ -289,6 +310,13 @@ def slice_filter(backend, name):
     # This separately approved unit never belongs to a default partition, even without Category filtering.
     parts.append(rule_text("!=", COVERAGE_COST_METHOD))
     return "&".join(parts)
+
+
+def test_shard(leg, assembly, method):
+    """The shard of this leg that runs one test method."""
+    if assembly != RENDER_ASSEMBLY:
+        return project_shard(leg, f"{assembly}/{assembly}.csproj")
+    return next(name for name, _ in render_slices(leg) if parse_filter(slice_filter(leg, name))(method))
 
 
 def rule_matches(op, value, name):
@@ -359,11 +387,16 @@ FULL_FILTER = "Category!=LiveSocket&Category!=Diagnostic"
 GOLDEN_FILTER = "(FullyQualifiedName~Golden|FullyQualifiedName~FoliageGpuTests|FullyQualifiedName=KhaozEngine.Tests.Gpu.BloomGpuTests.Bloom_reads_the_current_frame_before_mip_filtered_downscale)&Category!=Diagnostic"
 
 
+def runs_on(leg, event):
+    """Whether this leg runs at all on this trigger. A `weekly` leg waits for the schedule or a dispatch."""
+    return leg["fullSuite"] != "weekly" or event in SCHEDULED_EVENTS
+
+
 def full_suite_trigger(leg, event):
     """Whether this leg defaults to the full test filter on this trigger."""
     if leg["fullSuite"] == "landing":
         return event in (*SHARD_EVENTS, "push")
-    return leg["fullSuite"] == "scheduled" and event in SCHEDULED_EVENTS
+    return leg["fullSuite"] in ("scheduled", "weekly") and event in SCHEDULED_EVENTS
 
 
 def cmd_expand(_args):
@@ -393,8 +426,16 @@ def cmd_expand(_args):
         metal_selection != "control" or os.environ.get("WANT") == "metal-native")
     entries, summaries, sync = [], [], []
     native_renderers = []
+    rids = []
     for leg in legs:
-        vulkan = leg["backend"] == "vulkan-native"
+        leg = dict(leg, leg=leg.get("leg", leg["backend"]))
+        # Its goldens come from the Linux leg, so a bake leaves the Windows one out.
+        if not runs_on(leg, event) or bake and leg["leg"] == WINDOWS_VULKAN:
+            continue
+        if renderer != "native" and leg.get("rid") and leg["rid"] not in rids:
+            rids.append(leg["rid"])
+        vulkan = leg["leg"] == LINUX_VULKAN
+        windows_vulkan = leg["leg"] == WINDOWS_VULKAN
         metal = leg["backend"] == "metal-native" and leg.get("runner") == "macos-26"
         full = full_suite_trigger(leg, event)
         leg = dict(leg, full=full, testFilter=render_filter or (FULL_FILTER if full else GOLDEN_FILTER))
@@ -404,26 +445,29 @@ def cmd_expand(_args):
                                          primary="", nativeContracts=False))
         if renderer == "native":
             continue
-        mode = selection if vulkan else metal_selection if metal else ""
+        both_on_windows = windows_vulkan and selection == "both" and os.environ.get("WANT") == WINDOWS_VULKAN
+        mode = ("both" if both_on_windows else "candidate") if windows_vulkan else (
+            selection if vulkan else metal_selection if metal else "")
         providers = ["control", "candidate"] if mode == "both" else [mode]
         window_contracts = metal and full and not bake and not render_filter
         for provider in providers:
-            evidence = vulkan and compare
+            evidence = windows_vulkan or vulkan and compare
             metal_evidence = metal and metal_compare
             metal_candidate = metal_evidence and provider == "candidate"
             row = dict(leg, provider=provider, vulkanEvidence=evidence, metalEvidence=metal_evidence,
-                       providerSuffix=f"-{provider}" if evidence or metal_evidence else "")
+                       providerSuffix=f"-{provider}" if both_on_windows or not windows_vulkan and (evidence or metal_evidence)
+                       else "")
             if vulkan and event in SCHEDULED_EVENTS and not bake:
                 sync.append(row)
-            sharded = (leg["backend"] in RENDER_SLICES and full
+            sharded = (leg["leg"] in RENDER_SLICES and full
                        and event in SHARD_EVENTS and not bake and not render_filter)
             if not sharded:
                 entries.append(window_contract_filter(dict(row, shard="", primary="1", nativeContracts=False,
                                                            metalWindowContracts=window_contracts)))
                 continue
-            summaries.append({key: row[key] for key in ("os", "backend", "providerSuffix")} |
+            summaries.append({key: row[key] for key in ("leg", "os", "backend", "providerSuffix")} |
                              {"metalCandidate": metal_candidate})
-            for shard in shards(leg["backend"]):
+            for shard in shards(leg["leg"]):
                 if metal_candidate and shard.startswith("projects-"):
                     continue
                 entries.append(window_contract_filter(dict(
@@ -433,17 +477,30 @@ def cmd_expand(_args):
     if renderer != "managed" and not native_renderers:
         fail("Select the Vulkan or Metal leg to run native renderer tests")
     entries.extend(native_renderers)
+    if not entries:
+        fail(f"no selected leg runs on {'a golden bake' if bake else event}")
+    systems = set()
+    for entry in entries:
+        entry["osPrimary"] = "1" if entry["primary"] and entry["os"] not in systems else ""
+        if entry["primary"]:
+            systems.add(entry["os"])
+        # Only an unfiltered suite of the Vulkan leg holds the FXC tests. Every other selection needs the step.
+        entry["fxc"] = "1" if entry["osPrimary"] and entry["os"] == "windows-latest" and (
+            entry["leg"] != WINDOWS_VULKAN or entry["testFilter"] != FULL_FILTER) else ""
     print(f"matrix={json.dumps({'include': entries}, separators=(',', ':'))}")
     print(f"sharded={json.dumps(summaries, separators=(',', ':'))}")
     print(f"sync={json.dumps(sync, separators=(',', ':'))}")
-    candidate = any(entry["provider"] == "candidate" and entry["vulkanEvidence"] for entry in entries)
+    print(f"physics-rids={json.dumps(rids, separators=(',', ':'))}")
+    candidate = any(entry["provider"] == "candidate" and entry["leg"] == LINUX_VULKAN for entry in entries)
     print(f"candidate={'true' if candidate else 'false'}")
+    windows_candidate = any(entry["leg"] == WINDOWS_VULKAN for entry in entries)
+    print(f"windows_candidate={'true' if windows_candidate else 'false'}")
     metal_candidate = any(entry["provider"] == "candidate" and entry["metalEvidence"] for entry in entries)
     print(f"metal_candidate={'true' if metal_candidate else 'false'}")
     metal_window_contracts = any(entry.get("metalWindowContracts") for entry in entries)
     print(f"metal_window_contracts={'true' if metal_window_contracts else 'false'}")
     for entry in entries:
-        label = entry["backend"] + (f" / {entry['shard']}" if entry["shard"] else "")
+        label = entry["leg"] + (f" / {entry['shard']}" if entry["shard"] else "")
         print(f"  job: {entry['os']} / {label}", file=sys.stderr)
 
 

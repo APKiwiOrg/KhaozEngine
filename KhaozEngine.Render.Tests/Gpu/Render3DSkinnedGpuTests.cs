@@ -2,7 +2,6 @@ using System;
 using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
-using KhaozEngine.Render2D;
 using KhaozEngine.Render3D;
 using Xunit;
 
@@ -22,7 +21,7 @@ namespace KhaozEngine.Tests.Gpu
             using GpuDeviceContext ctx = GpuDeviceContext.CreateHeadless();
             IGpuDevice gd = ctx.GpuDevice;
 
-            using var preview = new Render3DPreview(gd, W, H);
+            using var preview = new SkinnedFixturePreview(gd, W, H);
             preview.Scene.UseGpuSkinning = false;
             SkinnedMeshHandle h = preview.Scene.LoadSkinnedMesh(SkinnedMeshBuilder.BuildTube(0.5f, 4f, 10, 10, 6, Axis.Z));
             // Frame the camera on the tube (it runs 0..4 along Z, centred ~ (0,0,2)).
@@ -51,13 +50,10 @@ namespace KhaozEngine.Tests.Gpu
                 prevRest = restPos;
             }
 
-            Texture2D restTex = preview.Capture(scene =>
+            byte[] rest = preview.Capture(scene =>
                 scene.DrawSkinned(h, tube.RestPose, Matrix4x4.Identity, new Color(0.8f, 0.4f, 0.3f, 1f)));
-            byte[] rest = GpuReadback.ToRgba(gd, restTex.Handle, W, H);
-
-            Texture2D bentTex = preview.Capture(scene =>
+            byte[] bentPixels = preview.Capture(scene =>
                 scene.DrawSkinned(h, bent, Matrix4x4.Identity, new Color(0.8f, 0.4f, 0.3f, 1f)));
-            byte[] bentPixels = GpuReadback.ToRgba(gd, bentTex.Handle, W, H);
 
             // The tube renders (some opaque pixels), and bending changes the silhouette (the two frames differ).
             int opaque = 0, diff = 0;

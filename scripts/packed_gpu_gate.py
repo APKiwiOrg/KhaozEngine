@@ -137,7 +137,8 @@ def collect(source, branch, runs, inspect, physical):
                                      consumer=evidence[row.key], outcome="passed", device=None, driver=None) | proof
             counts = matrix_counts(rows)
             require(all(counts.get(f"{leg}/{provider}", {}).get("Passed", 0) for provider in ("candidate", "control")
-                        for leg in ("all/vulkan", "all/metal", *HEADLESS)), "GATE_COUNTS")
+                        for leg in ("all/vulkan", "all/metal", *HEADLESS))
+                    and counts.get("all/windows-vulkan/candidate", {}).get("Passed", 0), "GATE_COUNTS")
         except ERRORS as error:
             key = getattr(error, "identifiers", {}).get("row", getattr(inspect, "active", "hosted"))
             gaps[key] = getattr(error, "reason", str(error)[:300])

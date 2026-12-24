@@ -81,6 +81,20 @@ namespace KhaozEngine.Tests.Gpu
             if (expectSkip) Assert.Contains(deviceName!, reason!);
         }
 
+        [Theory]
+        [InlineData(true, "llvmpipe (LLVM 21.1.4, 256 bits)", true)]
+        [InlineData(true, "llvmpipe (LLVM 22.1.8, 256 bits)", false)]
+        [InlineData(false, "llvmpipe (LLVM 21.1.4, 256 bits)", false)]
+        [InlineData(true, "Microsoft Basic Render Driver", false)]
+        [InlineData(true, null, false)]
+        public void Lavapipe_entry_rule_skips_only_the_windows_build_that_leaves_it(
+            bool windows, string? deviceName, bool expectSkip)
+        {
+            string? reason = LavapipeEntryRuleDataAttribute.SkipReason(windows, deviceName);
+            Assert.Equal(expectSkip, reason != null);
+            if (expectSkip) Assert.Contains("Linux vulkan-native leg runs this case", reason!, StringComparison.Ordinal);
+        }
+
         // The paired gate (#682). The paravirtual device drops setDepthClipMode Clamp under MTLDebugDevice, and
         // under nothing else, so BOTH halves have to be true before a row is given up. Keying on the layer alone
         // would retire the row from real Metal, which is the one machine that proves the engine right, and keying

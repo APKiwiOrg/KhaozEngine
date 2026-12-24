@@ -26,6 +26,8 @@ namespace KhaozEngine.Tests.Gpu
     {
         readonly Xunit.Abstractions.ITestOutputHelper _out;
         public ShadowCasterPolicyGpuTests(Xunit.Abstractions.ITestOutputHelper o) => _out = o;
+        internal ShadowFixtureCapture CaptureCascades { get; init; } = (_, width, height, setup, draw, frames) =>
+            Render3DSnapshot.Capture(width, height, setup, draw, frames, shadows: CascadeSettings());
 
         const int W = 480, H = 320;
 
@@ -225,7 +227,7 @@ namespace KhaozEngine.Tests.Gpu
         // iso legs' CamExtent), so the field of view narrows as the camera pulls back and the framing is unchanged.
         const float FrameHeight = 14f;
 
-        static ShadowSettings CascadeSettings() => new()
+        internal static ShadowSettings CascadeSettings() => new()
         {
             Mode = ShadowMode.ShadowMap,
             ShadowCascadeCount = CascadeCount,
@@ -254,10 +256,10 @@ namespace KhaozEngine.Tests.Gpu
             };
         }
 
-        static byte[] RenderAt(float distance, Action<Scene3D, MeshHandle, Matrix4x4> drawCaster)
+        byte[] RenderAt(float distance, Action<Scene3D, MeshHandle, Matrix4x4> drawCaster)
         {
             MeshHandle floor = default, caster = default;
-            return Render3DSnapshot.Capture(W, H,
+            return CaptureCascades($"dissolving_caster_{distance}", W, H,
                 setup: scene =>
                 {
                     floor = scene.LoadMesh(MeshPrimitives.Tile(60f, 0.1f));
@@ -273,7 +275,7 @@ namespace KhaozEngine.Tests.Gpu
                     scene.Draw(floor, Matrix4x4.Identity, new Color(0.60f, 0.61f, 0.63f, 1f));
                     drawCaster(scene, caster, CasterXform);
                 },
-                frames: 2, shadows: CascadeSettings());
+                frames: 2);
         }
 
         static float ShadowRatioAt(byte[] rgba, float distance)

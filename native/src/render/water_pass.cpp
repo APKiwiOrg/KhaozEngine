@@ -1,0 +1,233 @@
+#include "water_pass.hpp"
+
+#include "p4_environment_passes.hpp"
+#include "p4_output_passes.hpp"
+#include "renderer_state.hpp"
+
+namespace khaoz::render {
+namespace {
+
+using binding = gfx::resource_binding;
+using enum frame_target;
+
+constexpr std::array water_targets{recording_target{color}, recording_target{depth}, recording_target{depth_color},
+                                   atmosphere_sky_view_target[0]};
+constexpr std::array ms_water_targets{ms_scene_color, water_targets[1], water_targets[2], water_targets[3]};
+constexpr std::array point_stream{gfx::vertex_stream{sizeof(frame_vec3)}};
+constexpr std::array point_attributes{gfx::vertex_attribute{0, 0, gfx::vertex_format::float3}};
+constexpr std::array ring_stream{gfx::vertex_stream{sizeof(water_clipmap_vertex)}};
+constexpr std::array ring_attributes{
+    gfx::vertex_attribute{0, offsetof(water_clipmap_vertex, position), gfx::vertex_format::float3},
+    gfx::vertex_attribute{0, offsetof(water_clipmap_vertex, coarse), gfx::vertex_format::float2},
+    gfx::vertex_attribute{0, offsetof(water_clipmap_vertex, cell), gfx::vertex_format::float1},
+    gfx::vertex_attribute{0, offsetof(water_clipmap_vertex, morph), gfx::vertex_format::float1}};
+constexpr std::array water_slot_uniform{dynamic_uniform{0, 6}};
+
+constexpr uint32_t quad_side = 2;
+constexpr uint32_t grid_side = KHAOZ_RENDER_WATER_GRID_RESOLUTION;
+
+constexpr uint32_t index_count(uint32_t side) noexcept { return (side - 1) * (side - 1) * 6; }
+
+void ensure_indices(gfx::device gpu, gfx::owned_handle<gfx::object_kind::buffer>& target, uint32_t side) {
+    if (target.borrow().id() != 0)
+        return;
+    std::vector<uint32_t> indices;
+    indices.reserve(index_count(side));
+    for (uint32_t row = 0; row + 1 < side; ++row)
+        for (uint32_t column = 0; column + 1 < side; ++column) {
+            const uint32_t first = row * side + column;
+            const uint32_t below = first + side;
+            indices.insert(indices.end(), {first, below, first + 1, first + 1, below, below + 1});
+        }
+    const auto bytes = std::as_bytes(std::span{indices});
+    auto buffer = gpu.create_buffer(static_cast<uint32_t>(bytes.size()), gfx::buffer_usage::index);
+    gpu.upload_buffer(buffer.borrow(), 0, bytes);
+    target = std::move(buffer);
+}
+
+void ensure_texel(gfx::device gpu, gfx::owned_handle<gfx::object_kind::texture>& target, gfx::pixel_format format,
+                  bool array = false) {
+    if (target.borrow().id() != 0)
+        return;
+    constexpr std::array<std::byte, 8> zero{};
+    const auto texel = std::span{zero}.first(format == gfx::pixel_format::rgba16_float ? 8U : 4U);
+    auto texture = gpu.create_texture(
+        {.width = 1, .height = 1, .format = format, .usage = gfx::texture_usage::sampled, .is_array = array});
+    gpu.upload_texture(texture.borrow(), {1, 1}, texel);
+    target = std::move(texture);
+}
+
+const frame_pipeline& water_pipeline(pass_context& context, std::string_view program, gfx::pipeline_desc desc) {
+    const auto& layout = context.targets.layout();
+    frame_outputs outputs{layout, std::array{color}, true};
+    auto& target = outputs.colors.front();
+    target.blend = true;
+    target.source_color = target.source_alpha = gfx::blend_factor::source_alpha;
+    target.destination_color = target.destination_alpha = gfx::blend_factor::inverse_source_alpha;
+    outputs.apply(desc);
+    desc.depth =
+        gfx::depth_attachment{.format = layout.describe(depth).format, .test = true, .comparison = gfx::compare::less};
+    return context.pipeline({program, {}, water_slot_uniform}, desc);
+}
+
+} // namespace
+
+void water_neutral_resources::ensure(gfx::device gpu) {
+    ensure_texel(gpu, field, gfx::pixel_format::rgba16_float);
+    ensure_texel(gpu, ocean, gfx::pixel_format::rgba16_float, true);
+    ensure_texel(gpu, color, gfx::pixel_format::rgba8_unorm);
+    if (linear_clamp.borrow().id() == 0)
+        linear_clamp = gpu.create_sampler({.filter = gfx::sampler_filter::linear});
+    if (point_clamp.borrow().id() == 0)
+        point_clamp = gpu.create_sampler({});
+}
+
+void water_neutral_resources::abandon() noexcept {
+    field.abandon();
+    ocean.abandon();
+    color.abandon();
+    linear_clamp.abandon();
+    point_clamp.abandon();
+}
+
+pass_access water_pass::access(const pass_context& context) const {
+    const auto& images = context.frame.images;
+    const std::span targets = context.targets.layout().key().output.samples > 1 ? ms_water_targets : water_targets;
+    return {.reads = targets.first(images.environment.has_atmosphere ? 4U : 3U),
+            .writes = targets.first(1),
+            .active = images.water.queued};
+}
+
+void water_pass::ensure_buffers(gfx::device gpu, const water_images& water) {
+    slots_.reserve(gpu, water.slots.size());
+    if (!water.quads.empty()) {
+        ensure_indices(gpu, quad_indices_, quad_side);
+        quads_.ensure(gpu, static_cast<uint32_t>(water.quads.size() / water_quad_vertices));
+    }
+    if (!water.grids.empty()) {
+        ensure_indices(gpu, grid_indices_, grid_side);
+        grids_.ensure(gpu, static_cast<uint32_t>(water.grids.size() / water_grid_vertices));
+    }
+}
+
+void water_pass::prepare(pass_context& context) {
+    surface_.pipeline = rings_.pipeline = nullptr;
+    const auto& water = context.frame.images.water;
+    if (water.draws.empty())
+        return;
+    const auto gpu = context.renderer.gpu;
+    neutral_.ensure(gpu);
+    ensure_buffers(gpu, water);
+    clipmap_.prepare(gpu, water);
+    auto& targets = context.targets;
+    framebuffer_ = targets.framebuffer(std::array{targets.attachment(color)}, targets.attachment(depth));
+    if (water.draws.size() > water.clipmaps.size())
+        surface_.pipeline =
+            &water_pipeline(context, surface_.id, {.streams = point_stream, .attributes = point_attributes});
+    if (!water.clipmaps.empty())
+        rings_.pipeline = &water_pipeline(context, rings_.id, {.streams = ring_stream, .attributes = ring_attributes});
+}
+
+void water_pass::bind_shared_rows(pass_context& context) {
+    if (context.frame.images.water.draws.empty())
+        return;
+    auto& rigid = context.renderer.rigid;
+    const auto& rows = rigid.bindings();
+    const binding field{neutral_.field.borrow().id()};
+    const binding point{rigid.point_sampler().id()};
+    const std::array bindings{field,
+                              binding{neutral_.linear_clamp.borrow().id()},
+                              binding{neutral_.ocean.borrow().id()},
+                              binding{rigid.linear_sampler().id()},
+                              binding{context.targets.texture(depth_color).id()},
+                              point,
+                              binding{slots_.buffer().id(), 0, sizeof(water_slot)},
+                              rows.shared(11),
+                              rows.shared(12),
+                              rows.shared(13),
+                              field,
+                              point,
+                              rows.shared(7),
+                              rows.shared(8),
+                              rows.shared(0),
+                              binding{neutral_.color.borrow().id()},
+                              binding{neutral_.point_clamp.borrow().id()}};
+    for (auto* program : {&surface_, &rings_}) {
+        if (program->pipeline != nullptr)
+            program->set = context.targets.resource_set(program->id, program->pipeline->layout(0), bindings);
+        // The set of a program that sits this frame out would keep a replaced slot buffer alive.
+        context.targets.passes().release_sets_except(program->id, bindings);
+    }
+}
+
+void water_pass::bind_geometry(const gfx::recorder& commands, water_route route) const {
+    if (route == water_route::clipmap) {
+        clipmap_.bind(commands);
+        return;
+    }
+    const bool quad = route == water_route::quad;
+    commands.set_index_buffer((quad ? quad_indices_ : grid_indices_).borrow(), gfx::index_format::uint32);
+    commands.set_vertex_buffer(0, (quad ? quads_ : grids_).storage.borrow());
+}
+
+void water_pass::draw_geometry(const gfx::recorder& commands, const water_images& water, const water_draw& draw) const {
+    if (draw.route == water_route::clipmap) {
+        clipmap_.draw(commands, draw.plane, water.clipmaps[draw.slice]);
+        return;
+    }
+    const bool quad = draw.route == water_route::quad;
+    commands.draw_indexed(index_count(quad ? quad_side : grid_side), 1, 0,
+                          static_cast<int32_t>(draw.slice * (quad ? water_quad_vertices : water_grid_vertices)));
+}
+
+void water_pass::record(pass_context& context) {
+    // Managed counts queued planes as one scene draw whether or not the view reaches one.
+    ++context.result.scene_draw_count;
+    clipmap_.record_uploads(context);
+    const auto& commands = context.commands;
+    const auto& water = context.frame.images.water;
+    if (water.draws.empty())
+        return;
+    upload(commands, slots_.buffer(), water.slots);
+    if (!water.quads.empty())
+        upload(commands, quads_.storage.borrow(), water.quads);
+    if (!water.grids.empty())
+        upload(commands, grids_.storage.borrow(), water.grids);
+
+    commands.set_framebuffer(framebuffer_);
+    std::optional<water_route> bound;
+    for (const auto& draw : water.draws) {
+        const auto& drawn = program(draw.route);
+        const auto offset = draw.plane * static_cast<uint32_t>(sizeof(water_slot));
+        drawn.pipeline->bind(commands, std::array{gfx::graphics_set_binding{0, drawn.set, offset}});
+        if (bound != draw.route) {
+            bind_geometry(commands, draw.route);
+            bound = draw.route;
+        }
+        draw_geometry(commands, water, draw);
+        ++context.result.recorded_draw_count;
+    }
+    ++context.result.recorded_pass_count;
+}
+
+void water_pass::publish() noexcept {
+    slots_.publish();
+    clipmap_.publish();
+}
+
+void water_pass::discard() noexcept {
+    slots_.discard();
+    clipmap_.discard();
+}
+
+void water_pass::abandon() noexcept {
+    slots_.abandon();
+    quads_.storage.abandon();
+    grids_.storage.abandon();
+    quad_indices_.abandon();
+    grid_indices_.abandon();
+    clipmap_.abandon();
+    neutral_.abandon();
+}
+
+} // namespace khaoz::render

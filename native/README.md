@@ -1067,21 +1067,36 @@ to 127 poses like an identity bone. A weighted vertex whose index is outside 0 t
 refuses a frame that keeps such a skin with `SKIN_BONE_INDEX` before anything is recorded, and names the vertex
 and the mesh. An index is truncated first, and NaN counts as zero.
 
-The buffers of both arms at least double when they grow. A refused growth refuses the record and keeps the
-recorded buffers. The record results count the drawn skins, their triangles and the skin bytes of the frame. Those
+The buffers of both arms at least double when they grow, and a growth drops every set that names the replaced buffer.
+A refused growth refuses the record and keeps the recorded buffers. The record results count the drawn skins, their triangles and the skin bytes of the frame. Those
 are 64 for each bone of a kept skin and 128 for each drawn one when the vertex shader deforms, and the whole
 stream and its instances when the CPU does. The skin counts, the upload bytes and the refusals are those of the
 prepared frame. A skin whose mesh is unloaded between prepare and record draws nothing and still counts.
 
-Native does not yet draw a skin into a shadow map or write its motion. A frame with a live skin therefore refuses
-as Skinning (34) before anything is recorded, in both arms, when one of them applies:
+A kept skin that casts draws into the shadow maps in both arms, with its dissolve, complement and shadow inversion.
+The cutoff of its material is ignored there, so a masked skin casts solid.
 
-- a live skin casts and the frame has directional shadow maps or a point shadow request, wherever that skin
-  stands. Outside every map it would still make the managed renderer redraw them
-- the frame writes motion, which temporal frames and the MotionVectors view do
+Every kept caster draws into every cascade. When the vertex shader deforms, the skins follow the rigid casters of all
+cascades with `shadow.cascade-skinned`, `shadow.cascade-skinned-dissolve` or
+`shadow.cascade-skinned-dissolve-inverted`. Each cascade and kept skin has a 256-byte slot in one uniform buffer that
+holds at least eight, and record fills them all before the pass. A solid caster fills 64 bytes of its slot and a
+dissolving one 160, and those are the bytes the record results count. When the CPU deforms, the skins of a cascade
+follow its rigid spans, from the deformed stream and with the rigid program of their cast kind.
 
-Without a shadow map the cast flag changes nothing, so such a frame draws. A skin that is stale at prepare never
-refuses a frame, but an explicit Skinning requirement needs a live one.
+A pose is not part of the caster signature, so the atlas is drawn again in every view with a kept caster, even one
+outside every cascade, and once more in the view after the last one left. Only a successful record moves that state.
+
+In a point shadow row the skins that the light sees follow the rigid spans of each face, with `shadow.point-skinned`
+and its two dissolving forms or, when the CPU deforms, with the rigid point programs. The vertex shader arm has one
+256-byte slot for each kept skin and uploads them once for all faces. A dynamic light draws its skins into its base
+row and a static one into its transient row, which its atlas gains in the frame after the light asked for it. Until
+then the skins go into the base row when a moving rigid caster has that row drawn completely, or when the row still
+holds what moved in an earlier frame. Otherwise they cast from the next frame on. The three pipelines and the first
+slot belong to the atlas, so a refusal of one refuses the layout. A refused growth of the slots refuses the record.
+
+Native does not yet write the motion of a skin. A frame with a live skin that writes motion, which temporal frames and
+the MotionVectors view do, therefore refuses as Skinning (34) before anything is recorded, in both arms. A skin that is
+stale at prepare never refuses a frame, but an explicit Skinning requirement needs a live one.
 
 Environment settings (kind 6) carry the sky anchors, colors and up to eight directional discs.
 For `BACKGROUND_SKY`, set `ENVIRONMENT_SKY`. For `BACKGROUND_ATMOSPHERE`, set both
@@ -1421,13 +1436,13 @@ until the next record, including a record with zero demand. Disabling clears it 
 The first request lights without a map.
 At the next boundary the base atlas reserves keyed static rows and a dynamic budget. Point shadow
 rows are drawn after the directional pass and before cluster and light uploads. Static casters keep
-cached base rows. Moving rigid casters use transient rows or the complete-base fallback. A dissolving caster
+cached base rows. Moving rigid casters use transient rows or the complete-base fallback. A dissolving rigid caster
 draws with `shadow.point-dissolve` or `shadow.point-dissolve-inverted` into either atlas. Its signature word
 holds the threshold in sixteen steps, rounded half to even, beside the complement, the interior flag and the
 cast kind. A static row therefore keeps its image while a dissolve moves inside one step. The atlas
 pair is installed through bindings 9 and 10 after its receiver sets are ready. A new base layout
-also needs the face pipelines of every cast kind, their interior placeholder set, the uniform buffer and the
-dynamic set before it can replace the live layout.
+also needs the face pipelines of every cast kind, rigid and skinned, their interior placeholder set, the uniform
+buffer, the dynamic set and the first skin slot before it can replace the live layout.
 If growth or a resolution-only change fails, the live layout or the initial white fallback stays bound.
 The boundary returns the live and refused dimensions, the refusal cause and whether to log a newly
 refused shape.
@@ -1456,7 +1471,8 @@ the required and supplied byte counts. The scene raster sample count is one litt
 `uint32_t` from the target generation used by the last successful record. Point cluster diagnostics
 report the submitted count, stored or accepted references, overflow count, projection and depth
 range. The prepared point image kinds expose the record bytes and padded cluster prefix.
-The recorded point shadow diagnostics expose the workload, face ring and receiver lanes. The synchronous
+The recorded point shadow diagnostics expose the workload, face ring and receiver lanes, and those of the skins the
+slots of the cascades and of the point rows. The synchronous
 `khaoz_render_copy_point_shadow_atlas` diagnostic reads initialized texels from either atlas between frames.
 For both the atlas and the recorded atmosphere LUTs, size queries and short-buffer checks use metadata,
 including after device loss or teardown. Texel reads require a live device. A loss during readback returns
@@ -1550,7 +1566,8 @@ programs holds the same placeholder the rigid set binds.
 The recorder publishes the reuse state after the entire recording succeeds, so a refused
 recording leaves its depth work pending for the retry.
 The rigid receiver consumes bindings 7 and 8 and the shadow tail of the model frame upload.
-Recorded diagnostics expose the pass decision, per-cascade workload and the two shadow upload images.
+Recorded diagnostics expose the pass decision, per-cascade workload, the two shadow upload images and the texels of
+the atlas, which are read back between frames.
 
 Binding a framebuffer uses its full viewport. Scissor rectangles constrain draws within it.
 The fence probe is nonblocking. An unsignaled result can mean a pending fence or a busy device gate.

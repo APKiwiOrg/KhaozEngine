@@ -47,8 +47,8 @@ temporally with either history detail. The native renderer creates its GPU resou
 leaves the status, failure and texture bytes alone.
 Rigid draws dissolve natively on every one of these outputs, with their edge colour and complement, and their
 key and point shadows dissolve with them, inverted or not.
-Skinned draws that cast no shadow dissolve natively too, outside motion frames.
-Interior cut, skinned casters and foliage retain their respective feature refusals, dissolving or not.
+Skinned draws and their shadows dissolve natively too, outside motion frames.
+Interior cut and foliage retain their respective feature refusals, dissolving or not.
 Call `PrepareFrame(width, height)` before opening the host command list, then record against that viewport.
 The first sized native preparation of a `Begin` captures the view, settings and queued inputs and
 sets `Camera.AspectRatio`, matching managed sizing. It hands `IRenderOriginAware.RenderOrigin` on
@@ -130,14 +130,12 @@ A texture unloaded ahead of its dependent meshes stays resident until those mesh
 views share its vertices and material as they do in the managed renderer. A load that native refuses
 leaves nothing behind, so it can be tried again.
 Native draws skinned meshes through GPU skinning and, with `UseGpuSkinning` false, through CPU skinning, in HDR,
-LDR, 4x MSAA, supersampling and ambient occlusion, and they receive key and point shadows from rigid casters. The
-flag can change between two frames and between two views of one. `DrawnSkinnedInstances`,
-`CulledSkinnedInstances` and `LastFrameStats` count both as the managed renderer does. Two kinds of frame still
-raise `FeatureUnported` for `Skinning` before anything is recorded, and the next frame without the cause draws:
-
-- a skin casts (`CastsShadows`, the default) while the scene has shadow maps or a point light that asks for
-  shadows. With shadows off or blob shadows only, a casting skin draws
-- the frame writes motion, for temporal anti-aliasing or the MotionVectors view
+LDR, 4x MSAA, supersampling and ambient occlusion. They receive key and point shadows and cast into both, a fading
+one with holes and a shadow-only one unseen. The flag can change between two frames and between two views of one.
+`DrawnSkinnedInstances`, `CulledSkinnedInstances`, `LastFrameStats` and the skinned counts of
+`LastShadowPassDiagnostics` are those of the managed renderer. As there, any skin that casts makes the cascades
+redraw every frame. A frame with a skin that writes motion, for temporal anti-aliasing or the MotionVectors view, still
+raises `FeatureUnported` for `Skinning` before anything is recorded, and the next frame without the cause draws.
 
 The counts and refusals are those of the prepared frame. A skin unloaded before that never refuses it, and one
 unloaded between prepare and record draws nothing and still counts.
@@ -210,7 +208,7 @@ Record raises `NativeRendererException` with `Reason == FeatureUnported` and the
 frame's set of unported features, including packet settings and gaps reported by live mesh assets.
 Prepare can succeed for a frame that record refuses. The default `Post` settings are native with
 temporal anti-aliasing, with and without ambient occlusion, and no temporal setting is refused. What a
-frame contains still can be: skinned meshes that cast or move in a temporal frame, coverage, foliage, splat ground, tile ground and terrain,
+frame contains still can be: skinned meshes in a frame that writes motion, coverage, foliage, splat ground, tile ground and terrain,
 an interior cut, the water parts named above, particles, billboards, beams, trails, overlay meshes,
 silhouettes, target outlines, display fills, depth-tested lines, and the asset gaps above.
 `Scene3D.LastFrameRenderer` starts at null and identifies the latest recording attempt, including a

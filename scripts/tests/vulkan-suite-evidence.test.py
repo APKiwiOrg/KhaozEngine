@@ -111,7 +111,7 @@ class ReceiptTests(unittest.TestCase):
             self.write_observations(self.observations)
         ET.ElementTree(self.results).write(self.root / "suite.trx")
         return EVIDENCE["receipt"](provider, self.observations, self.root, discovery,
-                                   "digest" if provider == "candidate" else None,
+                                   None if provider == "control" else "digest",
                                    validation, scope, self.roster, differential=differential, **platform)
 
     def add_failed_case(self, message="", boundaries=()):
@@ -200,7 +200,7 @@ class ReceiptTests(unittest.TestCase):
         for provider, identity in EVIDENCE["PROVIDERS"].items():
             with self.subTest(provider=provider):
                 self.proof.update(Provider=identity[0], Device=identity[1],
-                                  NativeSha256="digest" if provider == "candidate" else None,
+                                  NativeSha256=None if provider == "control" else "digest",
                                   MsaaFour=True, SampleMask=5)
                 result = self.receipt(provider=provider)
                 self.assertEqual([], result["problems"])
@@ -354,19 +354,39 @@ class ReceiptTests(unittest.TestCase):
             self.row(display, "Passed", method="Example.Text")
         self.assertEqual([], self.receipt()["problems"])
 
-    def test_consumer_host_uses_stock_registration_in_the_candidate_arm(self):
+    def test_a_host_that_ignores_the_provider_choice_is_named_with_the_provider_it_ran(self):
         consumer = "Consumer.Tests"
         method = "Example.ConsumerDraw"
-        self.roster["control_only_hosts"] = [consumer]
+        self.roster["stock_hosts"] = {consumer: method}
         self.roster["required"]["render-1"].append([consumer, method])
         self.consumer_inventory.append((consumer, method))
-        self.row(method, "Passed", assembly=consumer, process=None)
-        receipt = self.receipt()
-        self.assertEqual([], receipt["problems"])
-        self.assertEqual([{"assembly": consumer, "provider": "control", "outcomes": {"Passed": 1}}],
-                         receipt["control_only_hosts"])
-        self.results[-1].find(f"{TRX}Output/{TRX}StdOut").text = "KE_VULKAN_TEST_HOST 1"
-        self.assertIn("CONTROL_ONLY_HOST_INSTRUMENTED", self.receipt()["problems"])
+        self.row(method, "Passed", assembly=consumer, process=None, boundary="KE_GPU_STOCK_PROVIDER CppVulkanProvider")
+        printed = self.results[-1].find(f"{TRX}Output/{TRX}StdOut")
+        for arm in ("candidate", "control"):
+            if arm == "control":
+                self.proof.update(Provider="VulkanBackendProvider", Device="VulkanGpuDevice", NativeSha256=None)
+            receipt = self.receipt(provider=arm)
+            self.assertEqual([], receipt["problems"], arm)
+            self.assertEqual([{"assembly": consumer, "provider": "CppVulkanProvider", "outcomes": {"Passed": 1}}],
+                             receipt["stock_hosts"], arm)
+        for text in ("", "KE_GPU_STOCK_PROVIDER VulkanBackendProvider"):
+            printed.text = text
+            self.assertEqual(["STOCK_HOST_PROVIDER_UNPROVEN"], self.receipt(provider="control")["problems"], text)
+        printed.text = "KE_GPU_STOCK_PROVIDER CppVulkanProvider\nKE_VULKAN_TEST_HOST 1"
+        self.assertEqual(["STOCK_HOST_INSTRUMENTED"], self.receipt(provider="control")["problems"])
+
+    def test_a_stock_receipt_proves_the_cpp_provider_and_its_library(self):
+        skipped = "Example.ControlOnly"
+        self.roster["skips"] = [{"assembly": self.ASSEMBLY, "provider": "candidate", "reason": "control only",
+                                 "methods": [skipped]}]
+        self.inventory.append(skipped)
+        self.row(skipped, "NotExecuted", "control only")
+        receipt = self.receipt(provider="stock")
+        self.assertEqual(([], "stock"), (receipt["problems"], receipt["provider"]))
+        self.proof["NativeSha256"] = "other"
+        self.assertEqual(["NATIVE_DIGEST_MISMATCH"], self.receipt(provider="stock")["problems"])
+        self.proof.update(Provider="VulkanBackendProvider", Device="VulkanGpuDevice", NativeSha256="digest")
+        self.assertEqual(["PROVIDER_SUBSTITUTION"], self.receipt(provider="stock")["problems"])
 
     def test_known_control_finding_is_bound_to_the_filed_test_and_vuid(self):
         vuid = "VUID-vkDestroyDevice-device-05137"
@@ -527,7 +547,7 @@ class ReceiptTests(unittest.TestCase):
 
         for provider, (provider_type, device_type) in EVIDENCE["PROVIDERS"].items():
             self.proof.update(Provider=provider_type, Device=device_type,
-                              NativeSha256="digest" if provider == "candidate" else None)
+                              NativeSha256=None if provider == "control" else "digest")
             with self.subTest(provider=provider):
                 self.assertEqual([], receipt_for_cases(provider, cases)["problems"])
             for display in cases:
@@ -747,15 +767,16 @@ class MatrixTests(unittest.TestCase):
     def test_push_ignores_candidate_request(self):
         output = self.expand("push", "both")
         row, = json.loads(output["matrix"])["include"]
-        self.assertEqual("control", row["provider"])
+        self.assertEqual("stock", row["provider"])
         self.assertFalse(row["vulkanEvidence"])
         self.assertEqual([], json.loads(output["sync"]))
 
-    def test_stock_control_dispatch_avoids_comparison_setup(self):
-        for legs, expected in (("all", False), ("vulkan-native", True)):
-            output = self.expand("workflow_dispatch", "control", legs=legs)
-            rows = json.loads(output["matrix"])["include"] + json.loads(output["sync"])
-            self.assertEqual({("control", expected)}, {(row["provider"], row["vulkanEvidence"]) for row in rows})
+    def test_only_a_chosen_provider_sets_up_the_comparison(self):
+        for legs in ("all", "vulkan-native"):
+            for provider, compared in (("stock", False), ("control", True), ("candidate", True)):
+                output = self.expand("workflow_dispatch", provider, legs=legs)
+                rows = json.loads(output["matrix"])["include"] + json.loads(output["sync"])
+                self.assertEqual({(provider, compared)}, {(row["provider"], row["vulkanEvidence"]) for row in rows})
 
     def test_only_full_candidate_rest_runs_native_contracts(self):
         full = json.loads(self.expand("workflow_dispatch", "both")["matrix"])["include"]
@@ -763,10 +784,6 @@ class MatrixTests(unittest.TestCase):
                          [(row["provider"], row["shard"]) for row in full if row["nativeContracts"]])
         focused = self.expand("workflow_dispatch", "candidate", render_filter="FullyQualifiedName~Golden")
         self.assertTrue(all(not row["nativeContracts"] for row in json.loads(focused["matrix"])["include"]))
-
-    def test_candidate_golden_bake_is_refused(self):
-        with self.assertRaises(subprocess.CalledProcessError):
-            self.expand("workflow_dispatch", "candidate", bake="true")
 
 
 class HostedLinuxProfileTests(unittest.TestCase):

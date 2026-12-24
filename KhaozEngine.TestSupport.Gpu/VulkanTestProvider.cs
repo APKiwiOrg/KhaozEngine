@@ -31,7 +31,7 @@ internal static class VulkanTestProvider
 
     internal static void Prepare()
     {
-        if (ExplicitMode is null) return;
+        if (ExplicitMode is null && string.IsNullOrEmpty(VulkanSuiteObservation.EvidenceDirectory)) return;
         string? loader = Environment.GetEnvironmentVariable("KE_VULKAN_SUITE_LOADER");
         if (!string.IsNullOrEmpty(loader)) InstallAuditLoader(loader);
         VulkanSuiteObservation.CapturePumps();

@@ -1088,9 +1088,9 @@
       ]
     }
   ],
-  "control_only_hosts": [
-    "KhaozEngine.WorldMap.Gui.Tests"
-  ],
+  "stock_hosts": {
+    "KhaozEngine.WorldMap.Gui.Tests": "KhaozEngine.Tests.WorldMap.Gui.WorldMapViewSnapshotGoldenTests.Capture_SubmitsDrawsAfterEvictionAndViewDisposal"
+  },
   "known_control_findings": [
     {
       "issue": 1758,

@@ -102,6 +102,9 @@ void p1_frame_upload::prepare(pass_context& context) {
     pending_->slots.ensure(gpu, grow(old_slots, slots));
     pending_->capacity = std::max(64U, grow(old_count, count));
     pending_->transforms = gpu.create_buffer(pending_->capacity * 64U, gfx::buffer_usage::structured_read);
+    if (live_)
+        context.targets.passes().release_sets_naming(
+            std::array{live_->frame.buffer().id(), live_->transforms.borrow().id()});
     replace_ = true;
 }
 

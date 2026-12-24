@@ -304,8 +304,7 @@ session log and the telemetry header's `deviceLossReason`. The managed windowed 
 through terminal teardown and releases its children after the close drain.
 
 The C++ candidate writes the same line and the same reason. The library keeps the first call that reported the
-loss, so a map, a drain or a compiler read that comes later names that call and not itself
-([#2056](https://github.com/APKiwiOrg/KhaozEngine/issues/2056)). Its submit call is `vkQueueSubmit2`. Submits,
+loss, so a map, a drain or a compiler read that comes later names that call and not itself. Its submit call is `vkQueueSubmit2`. Submits,
 uploads, recording, waits, presents and releases on the lost device do nothing and throw nothing. On either
 provider a creation that needs the driver throws an `InvalidOperationException`, and a fence or a framebuffer is
 still created. The managed provider also still returns a shader or a layout that its cache holds.
@@ -2130,9 +2129,8 @@ Both providers check for an open staging map before testing fence completion. Th
 registry without taking the device lock.
 Both providers check device disposal first, then refuse every map after a device loss with
 `VulkanDeviceMapRefusal.LossLatched`. The candidate can report a staging usage refusal ahead of the loss for a
-released sampled texture or a sampled texture with a foreign or released fence.
-[#2044](https://github.com/APKiwiOrg/KhaozEngine/issues/2044) After a loss both close open maps, reject a short
-upload and drop a complete one.
+released sampled texture or a sampled texture with a foreign or released fence. After a loss both close open
+maps, reject a short upload and drop a complete one.
 
 The equal-sample rule applies to a copy between two images. Two staging textures copy as
 one texel stream whatever sample counts they declare. A subresource refusal names the copy side in `Side`.

@@ -22715,11 +22715,9 @@ records nothing and leaves a pending render pass open. An upload checks its subr
 payload length before the sample count. A resolve reports a shape mismatch before a closed recording.
 Both providers check for an open staging map before testing fence completion. The candidate reads the
 registry without taking the device lock.
-Both providers check device disposal first, then refuse every map after a device loss with
-`VulkanDeviceMapRefusal.LossLatched`. The candidate can report a staging usage refusal ahead of the loss for a
-released sampled texture or a sampled texture with a foreign or released fence.
-[#2044](https://github.com/APKiwiOrg/KhaozEngine/issues/2044) After a loss both close open maps, reject a short
-upload and drop a complete one.
+After a device loss both providers refuse every map with `VulkanDeviceMapRefusal.LossLatched`, close open maps,
+reject a short upload and drop a complete one. The order of these refusals is in the
+[package page](../KhaozEngine.Gpu.Vulkan/README.md).
 
 The equal-sample rule applies to a copy between two images. Two staging textures copy as
 one texel stream whatever sample counts they declare. A subresource refusal names the copy side in `Side`.

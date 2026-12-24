@@ -433,6 +433,30 @@ TEST_SUITE("tiles_facts") {
             writer->remove(source, change_cause::edit);
             check_mismatch(source);
         }
+        SUBCASE("an entry under a second key") {
+            const auto plain = tile_key(region_kind, unloaded);
+            auto second = plain;
+            second.index = 1;
+            const auto entry = regions().at(plain);
+            regions().emplace(second, entry);
+            check_mismatch(tile_key(admission_kind));
+            regions().erase(second);
+            check_mismatch({});
+            regions().emplace(tile_key(canonical_kind, unloaded), entry);
+            check_mismatch(tile_key(admission_kind));
+            // A source comes before it, the strays block after it.
+            post_x() = 10;
+            check_mismatch(tile_key(admission_kind));
+            writer->remove(source, change_cause::edit);
+            check_mismatch(source);
+        }
+        SUBCASE("a lost source behind an entry under another key") {
+            // The kind of the first key is lower, so the state lists it before every region.
+            regions()[tile_key(geometry_kind, {9, 9})].membership = KHAOZ_TILES_UNLOADED;
+            check_mismatch(tile_key(admission_kind));
+            regions()[tile_key(region_kind, {-2, 0})].membership = KHAOZ_TILES_UNLOADED;
+            check_mismatch(tile_key(source_kind, {-2, 0}));
+        }
         SUBCASE("a body without a resident comes before every other block") {
             post_x() = 10;
             regions().erase(tile_key(region_kind, unloaded));
@@ -450,6 +474,25 @@ TEST_SUITE("tiles_facts") {
                 (snapshot->find(source) || admission_of(*snapshot)->regions.contains(tile_key(region_kind, unloaded))));
             CHECK_FALSE(first_mismatch(*snapshot));
         }
+    }
+
+    TEST_CASE("AnOrderIsSearchedPastItsFirstMarks") {
+        constexpr std::int32_t regions = 65537;
+        const lone_world world(test::empty_world());
+        const auto writer = writer_of(world.document);
+        const auto order = [&]() -> auto& {
+            return writer->draft<tile_block<std::vector<region_coord>>>(tile_key(order_kind), change_cause::edit).value;
+        };
+        auto& entries = writer->draft<admission_block>(tile_key(admission_kind), change_cause::edit).value.regions;
+        for (std::int32_t x = 0; x < regions; ++x) {
+            const region_coord region{x, 0};
+            writer->draft<region_block>(tile_key(region_kind, region), change_cause::residency).coord = region;
+            entries[tile_key(region_kind, region)].membership = KHAOZ_TILES_RESIDENT;
+            order().push_back(region);
+        }
+        CHECK_FALSE(first_mismatch(*writer->publish()));
+        order().front() = order().back();
+        CHECK((first_mismatch(*writer->publish()) == tile_key(order_kind)));
     }
 
     TEST_CASE("AWorldIsReadableWithWholePlanesAndFullSlots") {

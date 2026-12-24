@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import statistics
 
-from vulkan_hardware_plan import COMPLETE, HARDWARE, NAMED, REHEARSAL, RENDER, WATCHED
+from vulkan_hardware_plan import COMPLETE, HARDWARE, NAMED, REHEARSAL, RENDER, WATCHED, required
 
 SCHEMAS = {HARDWARE: "khaozengine.cpp-vulkan-hardware/1", REHEARSAL: "khaozengine.cpp-vulkan-rehearsal/1"}
 ARTIFACTS = {HARDWARE: "cpp-vulkan-hardware-evidence-", REHEARSAL: "REHEARSAL-cpp-vulkan-evidence-"}
@@ -161,6 +161,7 @@ def judge_system(folder, kind, system, committed):
               "validation": session["validation"], "left_out": facts["left_out"],
               "driver_reloads": session.get("driver_reloads"),
               "watched": watched(evidence, facts), "open_issues": facts["open_issues"], "golden_distances": golden_distances(evidence, committed)}
+    result["unfinished"] = unfinished(rows, required(system))
     result["conclusion"] = conclude(result)
     return result
 
@@ -169,6 +170,19 @@ def complete(row):
     """Whether a run got through all it selected. Its red tests are judged by their cause."""
     ran = row["passed"] or row["failed"]
     return bool(row["ended"] in COMPLETE and ran and not row["skipped"] and not row["not_run"])
+
+
+def unfinished(rows, names):
+    """The runs a pass cannot do without that are missing or did not get through, with the reason."""
+    found = {row["run"]: row for row in rows}
+    reasons = {}
+    for name in names:
+        row = found.get(name)
+        if row is None:
+            reasons[name] = "is not in the archive"
+        elif not complete(row):
+            reasons[name] = f"ended {row['ended']}, {row['not_run']} of {row['selected']} not run"
+    return reasons
 
 
 def conclude(result):
@@ -181,7 +195,7 @@ def conclude(result):
         return "red tests to read"
     if any(row["ended"] == "crashed" for row in result["runs"]):
         return "a test process crashed"
-    if not all(map(complete, result["runs"])):
+    if result["unfinished"] or not all(map(complete, result["runs"])):
         return "incomplete"
     if EXPECTED in causes:
         return f"no new C++ fault, but this commit still has {', '.join(result['open_issues'])}"
@@ -194,6 +208,8 @@ def rehearsal_problems(result):
         return ["no evidence"]
     problems = [f"stopped: {result['stopped']}"] if result["stopped"] else []
     problems += [f"{row['run']} ran no test" for row in result["runs"] if not row["passed"]]
+    ran = {row["run"] for row in result["runs"]}
+    problems += [f"{name} {reason}" for name, reason in result["unfinished"].items() if name not in ran]
     # Software shows the windows as well, and each machine has to take the route it stands for.
     return problems + [f"{row['run']} ended {row['ended']}" for row in result["runs"]
                        if row.get("windows") and row["ended"] != "passed"]
@@ -207,6 +223,13 @@ def window_table(row):
         lines.append(f"| {seen['window']} | {route} | {seen['expected']} | {cell(' '.join(seen['failures'])) or 'ok'} |")
     loaders = ", ".join(f"{name} {offered[state]}" for name, state in row["surface_maintenance"].items())
     return [*lines, "", f"Vulkan loaders with this driver: {loaders}."]
+
+
+def required_lines(result):
+    if not result["unfinished"]:
+        return ["What a pass has to finish is **complete**.", ""]
+    return ["What a pass has to finish is **not complete**:", "",
+            *(f"- {name} {reason}" for name, reason in result["unfinished"].items()), ""]
 
 
 def group_table(result):
@@ -256,7 +279,7 @@ def table(result, kind):
         return lines
     lines += [f"Adapter {adapter.get('name')}, {adapter.get('driver_name')} {adapter.get('driver_info')}. Commit "
               f"{result['commit']}, library {result['native_sha256']} from Product CI run {result['product_run']}. "
-              f"Validation layer {'on where asked' if result['validation'] else 'unavailable'}.", "", *group_table(result),
+              f"Validation layer {'on where asked' if result['validation'] else 'unavailable'}.", "", *required_lines(result), *group_table(result),
               "| Run | Ended | Selected | Passed | Skipped | Red | Not run | Validation errors | Seconds | Peak MB |",
               "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
     for row in result["runs"]:

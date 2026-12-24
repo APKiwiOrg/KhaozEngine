@@ -607,6 +607,9 @@ def stage(bundle, name, only=""):
         return 2
     timed = {"tests": run_tests, "native": run_native, "cache": run_cache}
     records, runs = [], [run for run in bundle.runs if run.started_by == name and run.group.startswith(only)]
+    if not runs:
+        print(f"::error::The step {name} has nothing to run{f' for {only}' if only else ''}", flush=True)
+        return 2
     ends = ends_of(runs, time.monotonic())
     for run in runs:
         print(f"::group::{run.stage}/{run.name}", flush=True)

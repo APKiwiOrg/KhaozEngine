@@ -75,8 +75,7 @@ public sealed partial class CandidateTests
     };
 
     static void AssertCompilerReport(CompilerExpectation expected, GpuPipelineCompilerReadResult actual,
-        GpuPipelineCompilerReadRequest request, GpuPipelineConstructionIdentity witness,
-        VulkanResultRefusal loss = VulkanResultRefusal.CandidateDeviceLost)
+        GpuPipelineCompilerReadRequest request, GpuPipelineConstructionIdentity witness)
     {
         Assert.Equal(request, actual.Request);
         Assert.Equal(expected.Status, actual.Report.Status);
@@ -98,7 +97,7 @@ public sealed partial class CandidateTests
         Assert.Equal(expected.Failure, failure.Error.GetType());
         if (expected.LostCall is null) return;
         var lost = Assert.IsType<VulkanResultException>(failure.Error);
-        Assert.Equal(loss, lost.Reason);
+        Assert.Equal(VulkanResultRefusal.CandidateDeviceLost, lost.Reason);
         Assert.Equal((expected.LostCall, -4, "VK_ERROR_DEVICE_LOST"), (lost.Call, lost.ResultCode, lost.ResultToken));
     }
 

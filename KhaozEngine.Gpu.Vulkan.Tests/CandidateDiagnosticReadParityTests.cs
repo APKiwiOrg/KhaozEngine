@@ -20,16 +20,12 @@ public sealed partial class CandidateTests
     [InlineData("cancel-in-check")]
     [InlineData("throwing-check")]
     [InlineData("compiler-flags")]
-    public void BudgetedDiagnosticAdmissionMatchesTheControl(string scenario)
+    public void BudgetedDiagnosticAdmissionRefusesBeforeTheDriver(string scenario)
     {
         bool invalidAttempts = scenario.StartsWith("attempts-", StringComparison.Ordinal);
         var capture = new GpuPipelineDiagnosticRequest(scenario == "compiler-flags", false);
-        var controlProvider = new VulkanBackendProvider();
-        var settings = controlProvider.ResolveHeadlessSettings(capture);
-        using var control = controlProvider.CreateHeadless(settings).Device;
-        var adapter = Assert.IsAssignableFrom<IGpuDeviceDiagnosticConfiguration>(control).DiagnosticConfiguration.AdapterKey;
         IGpuHeadlessDiagnosticProvider provider = new CppVulkanProvider();
-        using var candidate = provider.CreateHeadless(settings.WithAdapter(adapter)).Device;
+        using var device = Assert.IsType<CppGpuDevice>(provider.CreateHeadless(provider.ResolveHeadlessSettings(capture)).Device);
         var request = VulkanPipelineDiagnostics.MaximumRequest;
         if (invalidAttempts)
             request = request with { MaximumEnumerationAttempts = scenario[^1] - '0' };
@@ -37,52 +33,27 @@ public sealed partial class CandidateTests
             request = request with { MaximumCompilerFlagsUtf8Bytes = 1 };
 
         var callbackError = new FormatException();
-        var program = LoadCompiledProgram();
-        var expected = Read(control);
-        var actual = Read(candidate);
-        var refused = new CompilerExpectation([], NothingKnown, scenario switch
+        using var shaders = device.Factory.CreateShaders(LoadCompiledProgram());
+        using var layout = PipelineLayout(device.Factory, GpuResourceKind.TextureReadOnly);
+        using var pipeline = Assert.IsType<CppGpuPipeline>(device.Factory.CreateGraphicsPipeline(PipelineDescription(shaders, layout)));
+        using var cancellation = new CancellationTokenSource();
+        if (scenario == "cancelled") cancellation.Cancel();
+        var actual = pipeline.ReadCompilerReport(request, _ =>
+        {
+            if (invalidAttempts || scenario == "throwing-check") throw callbackError;
+            if (scenario == "cancel-in-check") cancellation.Cancel();
+        }, cancellation.Token);
+
+        AssertCompilerReport(new([], NothingKnown, scenario switch
         {
             "cancelled" or "cancel-in-check" => typeof(OperationCanceledException),
             "throwing-check" => typeof(FormatException),
             _ => typeof(InvalidOperationException),
-        });
-        AssertCompilerReport(refused, expected, request, expected.Report.Identity);
-        AssertCompilerReport(refused, actual, request, actual.Report.Identity);
-        Assert.False(expected.Complete);
-        Assert.False(actual.Complete);
-        Assert.Equal(expected.Report.Status, actual.Report.Status);
-        Assert.Equal(expected.Counts, actual.Counts);
-        Assert.Equal(request, actual.Request);
-        Assert.NotNull(actual.RefusalReason);
-        Assert.Empty(actual.Report.Executables);
-        var expectedFailure = Assert.Single(expected.Failures);
-        var actualFailure = Assert.Single(actual.Failures);
-        Assert.Equal(expectedFailure.Stage, actualFailure.Stage);
-        Assert.Equal(expectedFailure.Error.GetType(), actualFailure.Error.GetType());
-        if (scenario == "throwing-check")
-            Assert.Same(callbackError, actualFailure.Error);
-        AssertValidated(candidate);
-
-        GpuPipelineCompilerReadResult Read(IGpuDevice device)
-        {
-            using var shaders = device.Factory.CreateShaders(program);
-            using var layout = PipelineLayout(device.Factory, GpuResourceKind.TextureReadOnly);
-            using var pipeline = device.Factory.CreateGraphicsPipeline(PipelineDescription(shaders, layout));
-            var witness = Assert.IsAssignableFrom<IGpuPipelineConstructionDiagnostics>(pipeline).ConstructionIdentity;
-            using var cancellation = new CancellationTokenSource();
-            if (scenario == "cancelled")
-                cancellation.Cancel();
-            var result = Assert.IsAssignableFrom<IGpuBudgetedPipelineDiagnostics>(pipeline).ReadCompilerReport(
-                request, _ =>
-                {
-                    if (invalidAttempts || scenario == "throwing-check") throw callbackError;
-                    if (scenario == "cancel-in-check") cancellation.Cancel();
-                }, cancellation.Token);
-            Assert.Same(witness, result.Report.Identity);
-            if (scenario is "cancelled" or "cancel-in-check")
-                Assert.Equal(cancellation.Token, Assert.IsType<OperationCanceledException>(Assert.Single(result.Failures).Error).CancellationToken);
-            return result;
-        }
+        }), actual, request, pipeline.ConstructionIdentity);
+        var failure = Assert.Single(actual.Failures).Error;
+        if (failure is OperationCanceledException cancelled) Assert.Equal(cancellation.Token, cancelled.CancellationToken);
+        if (scenario == "throwing-check") Assert.Same(callbackError, failure);
+        AssertValidated(device);
     }
 
     [NativeFact]

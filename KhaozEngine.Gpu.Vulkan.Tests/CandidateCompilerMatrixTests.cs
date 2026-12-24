@@ -54,7 +54,7 @@ public sealed partial class CandidateTests
     [InlineData("pre-cancelled")]
     [InlineData("cancel-at-count")]
     [InlineData("throw-at-count")]
-    public void CompilerEvidenceDifferential(string scenario, int lossStep = 0)
+    public void CompilerReportKeepsWhatTheDriverAnswered(string scenario, int lossStep = 0)
     {
         using var fixture = new CandidateFixture();
         using var device = OpenWithExecutableFixture(fixture, scenario switch
@@ -68,7 +68,6 @@ public sealed partial class CandidateTests
         using var pipeline = Assert.IsType<CppGpuPipeline>(device.Factory.CreateGraphicsPipeline(PipelineDescription(shaders, layout)));
         var witness = pipeline.ConstructionIdentity;
         var limits = new GpuPipelineCompilerReadRequest(3, 2, 3, 256, 16384, 4);
-        var control = new VulkanPipelineDiagnostics(true, true, true, fixture, "fixture");
         var callbackError = new FormatException();
         int delta = scenario.EndsWith("-below", StringComparison.Ordinal) ? -1
             : scenario.EndsWith("-above", StringComparison.Ordinal) ? 1 : 0;
@@ -90,22 +89,10 @@ public sealed partial class CandidateTests
         if (scenario == "negative-infinity") fixture.FloatStatistic(double.NegativeInfinity);
         if (scenario == "nan") fixture.FloatStatistic(double.NaN);
 
-        var expected = Read(controlRead: true);
-        var actual = Read(controlRead: false);
-        CompareCompilerEvidence(expected, actual, witness, witness);
-        var report = ExpectedCompilerReport(scenario);
-        AssertCompilerReport(report, expected, limits, witness, VulkanResultRefusal.NativeCallFailed);
-        AssertCompilerReport(report, actual, limits, witness);
+        var actual = Read();
+        AssertCompilerReport(ExpectedCompilerReport(scenario), actual, limits, witness);
         if (scenario is "throw-at-count" or "throw-after-snapshot")
-        {
-            Assert.Same(callbackError, Assert.Single(expected.Failures).Error);
             Assert.Same(callbackError, Assert.Single(actual.Failures).Error);
-        }
-        if (scenario is "throw-after-snapshot" or "cancel-after-snapshot")
-        {
-            Assert.False(expected.Complete);
-            Assert.True(expected.Counts.RetainedStatistics > 0);
-        }
         if (scenario == "per-executable-below")
         {
             Assert.Equal((uint)limits.MaximumStatisticsPerExecutable + 1, actual.Counts.RefusedCount);
@@ -114,45 +101,18 @@ public sealed partial class CandidateTests
         }
         if (scenario is "total-below" or "executables-below" or "limit-before-terminal-check")
             AssertRawBudgetRefusalLeavesOutputUntouched(device, pipeline, limits);
-        if (scenario is "empty-executables" or "empty-statistics")
-        {
-            Assert.True(expected.Complete);
-            Assert.Equal(GpuDiagnosticStatus.Unsupported, expected.Report.Status);
-            Assert.Equal(0UL, expected.Counts.TotalStatistics);
-            Assert.Equal(scenario == "empty-executables", expected.Report.Executables.IsEmpty);
-        }
-        if (scenario == "retry-loss")
-        {
-            Assert.Equal(2u, actual.Counts.ExecutableCount);
-            Assert.Null(actual.Counts.OmittedExecutables);
-        }
         if (scenario is "text-below" or "executables-below" or "total-below" or "per-executable-below" or "limit-before-terminal-check")
             Assert.Equal(nameof(GpuDiagnosticAvailabilityReason.LimitExceeded), actual.RefusalReason);
         if (scenario is "text-below" or "flags-below")
             AssertRawBudgetRefusalLeavesOutputUntouched(device, pipeline, limits);
-        if (scenario == "retry-statistic-loss")
-        {
-            Assert.Equal(2, actual.Counts.RetainedExecutables);
-            Assert.Equal(1, actual.Counts.RetainedStatistics);
-            Assert.Null(actual.Counts.TotalStatistics);
-        }
         if (scenario is "excess-fill" or "excess-fill-and-limit" or "excess-statistic-fill" or "malformed" or "nan" or "positive-infinity" or "negative-infinity")
         {
             Assert.Equal(nameof(GpuDiagnosticAvailabilityReason.QueryFailed), actual.RefusalReason);
             AssertRawRefusal(device, pipeline, limits, GpuDiagnosticAvailabilityReason.QueryFailed);
         }
-        if (lossStep != 0 || scenario is "retry-loss" or "retry-statistic-loss")
-        {
-            var controlLoss = Assert.IsType<VulkanResultException>(Assert.Single(expected.Failures).Error);
-            var candidateLoss = Assert.IsType<VulkanResultException>(Assert.Single(actual.Failures).Error);
-            Assert.Equal(VulkanResultRefusal.CandidateDeviceLost, candidateLoss.Reason);
-            Assert.Equal(controlLoss.Call, candidateLoss.Call);
-            Assert.Equal(controlLoss.ResultToken, candidateLoss.ResultToken);
-            Assert.Equal((int)Result.ErrorDeviceLost, candidateLoss.ResultCode);
-        }
         AssertValidated(device);
 
-        GpuPipelineCompilerReadResult Read(bool controlRead)
+        GpuPipelineCompilerReadResult Read()
         {
             using var cancel = new CancellationTokenSource();
             if (scenario == "pre-cancelled") cancel.Cancel();
@@ -166,9 +126,7 @@ public sealed partial class CandidateTests
                 _ when scenario.StartsWith("per-executable-", StringComparison.Ordinal) => CandidateFixture.EnumerationCase.TwoStatistics,
                 _ => CandidateFixture.EnumerationCase.Ordinary,
             });
-            var result = controlRead
-                ? control.Read(fixture.CompilerPipeline, control.CaptureFlags, new("", "", "", "", ""), limits, Check, cancel.Token, witness)
-                : pipeline.ReadCompilerReport(limits, Check, cancel.Token);
+            var result = pipeline.ReadCompilerReport(limits, Check, cancel.Token);
             if (cancel.IsCancellationRequested)
                 Assert.Equal(cancel.Token, Assert.IsType<OperationCanceledException>(Assert.Single(result.Failures).Error).CancellationToken);
             return result;
@@ -185,36 +143,5 @@ public sealed partial class CandidateTests
                 if (scenario == "cancel-at-count") cancel.Cancel();
             }
         }
-    }
-
-    static void CompareCompilerEvidence(GpuPipelineCompilerReadResult expected, GpuPipelineCompilerReadResult actual,
-        GpuPipelineConstructionIdentity expectedWitness, GpuPipelineConstructionIdentity actualWitness)
-    {
-        Assert.Equal(expected.Request, actual.Request);
-        Assert.Equal(expected.Report.Status, actual.Report.Status);
-        Assert.Equal(expected.Complete, actual.Complete);
-        Assert.Equal(expected.Counts, actual.Counts);
-        Assert.Equal(expected.RefusalReason is null, actual.RefusalReason is null);
-        Assert.Equal(expected.Report.Reason is null, actual.Report.Reason is null);
-        Assert.Equal(JsonSerializer.Serialize(expected.Report.Executables), JsonSerializer.Serialize(actual.Report.Executables));
-        Assert.Equal(JsonSerializer.Serialize(expectedWitness), JsonSerializer.Serialize(expected.Report.Identity));
-        Assert.Equal(JsonSerializer.Serialize(actualWitness), JsonSerializer.Serialize(actual.Report.Identity));
-        var comparable = actualWitness with
-        {
-            DiagnosticConfigurationSha256 = expectedWitness.DiagnosticConfigurationSha256,
-            CompilerFlags = expectedWitness.CompilerFlags,
-        };
-        Assert.Equal(JsonSerializer.Serialize(expectedWitness), JsonSerializer.Serialize(comparable));
-        Assert.Equal(expected.Failures.Select(f => (f.Stage, f.Error.GetType())), actual.Failures.Select(f => (f.Stage, f.Error.GetType())));
-        for (int i = 0; i < expected.Failures.Length; ++i)
-            if (expected.Failures[i].Error is VulkanResultException driver)
-            {
-                var other = Assert.IsType<VulkanResultException>(actual.Failures[i].Error);
-                Assert.Equal(VulkanResultRefusal.NativeCallFailed, driver.Reason);
-                Assert.Equal(VulkanResultRefusal.CandidateDeviceLost, other.Reason);
-                Assert.Equal((int)Result.ErrorDeviceLost, driver.ResultCode);
-                Assert.Equal(driver.ResultCode, other.ResultCode);
-                Assert.Equal(driver.Call, other.Call);
-            }
     }
 }

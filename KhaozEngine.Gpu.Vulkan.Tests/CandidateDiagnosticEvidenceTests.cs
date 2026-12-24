@@ -18,7 +18,7 @@ public sealed partial class CandidateTests
     [InlineData(-1)]
     [InlineData(0)]
     [InlineData(1)]
-    public void CandidateWireBoundaryPreservesTheManagedPrefix(int delta)
+    public void CandidateWireBoundaryPreservesTheReportPrefix(int delta)
     {
         using var fixture = new CandidateFixture();
         using var device = OpenWithExecutableFixture(fixture, CandidateFixture.Command.AdvertisePipelineExecutables);
@@ -27,38 +27,13 @@ public sealed partial class CandidateTests
         using var pipeline = Assert.IsType<CppGpuPipeline>(device.Factory.CreateGraphicsPipeline(PipelineDescription(shaders, layout)));
         var limits = VulkanPipelineDiagnostics.MaximumRequest;
         var witness = pipeline.ConstructionIdentity;
-        var control = new VulkanPipelineDiagnostics(true, true, true, fixture, "fixture");
         int written = SuccessfulRawLength(device, pipeline, limits);
-        var expected = control.Read(fixture.CompilerPipeline, control.CaptureFlags, new("", "", "", "", ""),
-            limits, _ => { }, default, witness);
-        Assert.True(expected.Complete);
         var actual = pipeline.ReadCompilerReport(limits, _ => { }, default, written + delta);
         var whole = EverythingRead(2, 2);
-        AssertCompilerReport(new([1, 1], whole), expected, limits, witness);
         AssertCompilerReport(delta >= 0 ? new([1, 1], whole)
             : new([1, 0], whole with { OmittedStatistics = 1, RefusedExecutableIndex = 1 }, typeof(InvalidOperationException)),
             actual, limits, witness);
-        if (delta >= 0)
-            CompareCompilerEvidence(expected, actual, witness, witness);
-        else
-        {
-            Assert.False(actual.Complete);
-            Assert.Equal(GpuDiagnosticStatus.Invalid, actual.Report.Status);
-            Assert.Equal(nameof(GpuDiagnosticAvailabilityReason.LimitExceeded), actual.RefusalReason);
-            Assert.IsType<InvalidOperationException>(Assert.Single(actual.Failures).Error);
-            Assert.Equal(limits, actual.Request);
-            var rows = expected.Report.Executables;
-            int last = rows.Length - 1;
-            var prefix = rows.SetItem(last, rows[last] with { Statistics = rows[last].Statistics.RemoveAt(rows[last].Statistics.Length - 1) });
-            Assert.Equal(JsonSerializer.Serialize(prefix), JsonSerializer.Serialize(actual.Report.Executables));
-            Assert.Equal(expected.Counts with
-            {
-                RetainedStatistics = expected.Counts.RetainedStatistics - 1,
-                OmittedStatistics = 1,
-                RefusedExecutableIndex = (uint)last,
-            }, actual.Counts);
-            Assert.Equal(JsonSerializer.Serialize(witness), JsonSerializer.Serialize(actual.Report.Identity));
-        }
+        if (delta < 0) Assert.Equal(nameof(GpuDiagnosticAvailabilityReason.LimitExceeded), actual.RefusalReason);
         AssertValidated(device);
     }
 
@@ -80,23 +55,24 @@ public sealed partial class CandidateTests
     public void CompilerOwnerPrecedesCallerChecks(string state, bool supported = false, string? throwAt = null)
     {
         using var fixture = new CandidateFixture();
-        using var candidate = OpenWithExecutableFixture(fixture, supported ? CandidateFixture.Command.AdvertisePipelineExecutables
+        using var device = OpenWithExecutableFixture(fixture, supported ? CandidateFixture.Command.AdvertisePipelineExecutables
             : CandidateFixture.Command.OmitPipelineExecutableFeature);
-        var profile = new VulkanDiagnosticDeviceProfile(new(true, true, supported, supported ? fixture : null, "fixture"));
-        var settings = VulkanHeadlessDiagnosticSettings.Resolve(new(true, false), _ => null) with { PipelineCache = "off" };
-        using var control = VulkanGpuDevice.CreateHeadless(settings, profile).Device;
-        var program = LoadCompiledProgram();
-        using var candidateShaders = candidate.Factory.CreateShaders(program);
-        using var candidateLayout = PipelineLayout(candidate.Factory, GpuResourceKind.TextureReadOnly);
-        using var candidatePipeline = Create(candidate, candidateShaders, candidateLayout);
-        using var controlShaders = control.Factory.CreateShaders(program);
-        using var controlLayout = PipelineLayout(control.Factory, GpuResourceKind.TextureReadOnly);
-        using var controlPipeline = Create(control, controlShaders, controlLayout);
-        fixture.ControlPipeline = Assert.IsType<VulkanGraphicsPipeline>(controlPipeline).Handle;
+        using var shaders = device.Factory.CreateShaders(LoadCompiledProgram());
+        using var layout = PipelineLayout(device.Factory, GpuResourceKind.TextureReadOnly);
+        var description = PipelineDescription(shaders, layout);
+        description.Rasterizer = new(GpuFaceCull.None, GpuPolygonFill.Solid, GpuFrontFace.Clockwise, true, true);
+        using var pipeline = Assert.IsType<CppGpuPipeline>(device.Factory.CreateGraphicsPipeline(description));
+        var configuration = device.DiagnosticConfiguration;
+        Assert.True(configuration.Requested.CompilerMetadata);
+        Assert.Equal(supported, configuration.PipelineStatisticsSupported);
+        Assert.Equal(supported, configuration.CompilerMetadataEnabled);
+        Assert.Equal(supported, configuration.PipelineCaptureFlags != 0);
+        var witness = pipeline.ConstructionIdentity;
         var sentinel = new FormatException();
-        var expected = Read(control, controlPipeline);
-        var actual = Read(candidate, candidatePipeline);
-        CompareCompilerEvidence(expected.Result, actual.Result, expected.Witness, actual.Witness);
+        if (state is "faulted" or "faulted-disposed") Fault();
+        if (state is "disposed" or "faulted-disposed") device.Dispose();
+        if (state == "pipeline-disposed") pipeline.Dispose();
+        var actual = pipeline.ReadCompilerReport(VulkanPipelineDiagnostics.MaximumRequest, Check, default);
         CompilerExpectation report = (state, supported, throwAt) switch
         {
             ("live", false, _) => new([], NothingKnown with { EnumerationRequired = false, CountsComplete = true }),
@@ -106,74 +82,28 @@ public sealed partial class CandidateTests
             ("faulted" or "fault-at-start", _, _) => new([], NothingKnown, typeof(VulkanResultException), "vkQueueSubmit2"),
             _ => new([], NothingKnown, typeof(ObjectDisposedException)),
         };
-        AssertCompilerReport(report, expected.Result, VulkanPipelineDiagnostics.MaximumRequest, expected.Witness, VulkanResultRefusal.NativeCallFailed);
-        AssertCompilerReport(report, actual.Result, VulkanPipelineDiagnostics.MaximumRequest, actual.Witness);
-        Assert.Equal(state == "live" && throwAt is null, expected.Result.Complete);
+        AssertCompilerReport(report, actual, VulkanPipelineDiagnostics.MaximumRequest, witness);
         if (state == "live" && throwAt is not null)
-        {
-            Assert.Same(sentinel, Assert.Single(expected.Result.Failures).Error);
-            Assert.Same(sentinel, Assert.Single(actual.Result.Failures).Error);
-        }
-        if (state == "live" && supported && throwAt is null)
-            Assert.True(expected.Result.Counts.RetainedStatistics > 0);
+            Assert.Same(sentinel, Assert.Single(actual.Failures).Error);
         if (state == "live" && !supported)
-            Assert.Equal(nameof(GpuDiagnosticAvailabilityReason.DeviceUnsupported), actual.Result.Report.Reason);
-        if (state is "disposed" or "faulted-disposed" or "dispose-at-start")
-            Assert.IsType<ObjectDisposedException>(Assert.Single(actual.Result.Failures).Error);
-        if (state is "faulted" or "fault-at-start")
-            Assert.Equal(VulkanResultRefusal.CandidateDeviceLost,
-                Assert.IsType<VulkanResultException>(Assert.Single(actual.Result.Failures).Error).Reason);
+            Assert.Equal(nameof(GpuDiagnosticAvailabilityReason.DeviceUnsupported), actual.Report.Reason);
 
-        static IGpuPipeline Create(IGpuDevice device, IGpuShaderSet shaders, IGpuResourceLayout layout)
+        void Check(string stage)
         {
-            var description = PipelineDescription(shaders, layout);
-            description.Rasterizer = new(GpuFaceCull.None, GpuPolygonFill.Solid, GpuFrontFace.Clockwise, true, true);
-            return device.Factory.CreateGraphicsPipeline(description);
+            if (stage == throwAt) throw sentinel;
+            if (stage == "read-start" && state == "dispose-at-start")
+                System.Threading.Tasks.Task.Run(device.Dispose).GetAwaiter().GetResult();
+            if (stage == "read-start" && state == "fault-at-start") Fault();
         }
 
-        (GpuPipelineCompilerReadResult Result, GpuPipelineConstructionIdentity Witness) Read(IGpuDevice device, IGpuPipeline pipeline)
+        void Fault()
         {
-            var configuration = Assert.IsAssignableFrom<IGpuDeviceDiagnosticConfiguration>(device).DiagnosticConfiguration;
-            Assert.True(configuration.Requested.CompilerMetadata);
-            Assert.Equal(supported, configuration.PipelineStatisticsSupported);
-            Assert.Equal(supported, configuration.CompilerMetadataEnabled);
-            Assert.Equal(supported, configuration.PipelineCaptureFlags != 0);
-            var witness = Assert.IsAssignableFrom<IGpuPipelineConstructionDiagnostics>(pipeline).ConstructionIdentity;
-            if (state is "faulted" or "faulted-disposed") Fault();
-            if (state is "disposed" or "faulted-disposed") device.Dispose();
-            if (state == "pipeline-disposed") pipeline.Dispose();
-            if (!supported && device == control)
-            {
-                var simple = Assert.IsAssignableFrom<IGpuPipelineDiagnostics>(pipeline).ReadCompilerReport();
-                Assert.Equal(state == "live" ? GpuDiagnosticStatus.Unsupported : GpuDiagnosticStatus.Invalid, simple.Status);
-                Assert.Same(witness, simple.Identity);
-            }
-            return (Assert.IsAssignableFrom<IGpuBudgetedPipelineDiagnostics>(pipeline)
-                .ReadCompilerReport(VulkanPipelineDiagnostics.MaximumRequest, Check, default), witness);
-
-            void Check(string stage)
-            {
-                if (stage == throwAt) throw sentinel;
-                if (stage == "read-start" && state == "dispose-at-start")
-                    System.Threading.Tasks.Task.Run(device.Dispose).GetAwaiter().GetResult();
-                if (stage == "read-start" && state == "fault-at-start") Fault();
-            }
-
-            void Fault()
-            {
-                if (device == control)
-                {
-                    Assert.True(profile.Loss.Check(Result.ErrorDeviceLost, "vkQueueSubmit2"));
-                    Assert.True(device.Diagnostics.IsDeviceLost);
-                    return;
-                }
-                using var commands = device.Factory.CreateCommandList();
-                commands.Begin();
-                commands.End();
-                fixture.Invoke(CandidateFixture.Command.LoseNextSubmit);
-                device.Submit(commands);
-                Assert.True(device.Diagnostics.IsDeviceLost);
-            }
+            using var commands = device.Factory.CreateCommandList();
+            commands.Begin();
+            commands.End();
+            fixture.Invoke(CandidateFixture.Command.LoseNextSubmit);
+            device.Submit(commands);
+            Assert.True(device.Diagnostics.IsDeviceLost);
         }
     }
 

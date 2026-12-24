@@ -1354,6 +1354,20 @@ one, which the producer takes so that it matches .NET bit for bit. Part rows (ki
 transform with the exact integer anchor of a rigid row, the dissolve pair and the kind of mesh. Prepare refuses a range
 that ends outside the part rows with `OUTLINE_PART_RANGE` and names the group.
 
+The outlines draw after the blit and the debug view and before the lines, one group after another into the same masks.
+`outline.rigid-full` writes the union of the parts into an R8 image with a depth of its own, and ignores partial
+dissolve. `outline.rigid-visible` then draws the parts again against the depth of the scene, which it only tests, and
+writes what stays visible and how far away it is. A group nothing hides skips that draw. A part whose material cuts out
+samples its albedo, any other a white texel. `outline.composite` blends the border over the host target from both masks
+and the resolved depth. With MSAA each mask has a multisampled twin and resolves. The coverage images carry mip levels
+where scene color does, and the logarithm picks the level that is as fine as the display.
+
+The masks belong to the frame targets, at the internal size and sample count. The first group that draws makes them, a
+frame without an outline never does, and they leave with the targets. Diagnostic kinds 31, 38 and 39 read back the
+coverage, the visible coverage and the visible depth that the last group of the record left. The managed renderer
+profiles these stages as `outline.uploads`, `outline.mask`, `outline.mask-resolve`, `outline.mask-mips`,
+`outline.visible-mask`, `outline.visible-resolve`, `outline.visible-mips` and `outline.composite`.
+
 Water settings (kind 28) name the parts of the water system a frame uses and carry what its planes
 share: the inverse of the jittered raster view-projection before clip correction, the unnormalized key
 light direction, the reflected sky palette with up to eight discs and the ocean sampling frame. The

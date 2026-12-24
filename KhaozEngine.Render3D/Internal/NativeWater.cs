@@ -12,13 +12,15 @@ namespace KhaozEngine.Render3D.Internal;
 /// <summary>One view's water rows, borrowed from <see cref="NativeWaterCapture"/> until its next capture.</summary>
 internal readonly ref struct NativeWater(in khaoz_render_water_settings settings,
     ReadOnlySpan<khaoz_render_water_look> looks, ReadOnlySpan<khaoz_render_water_plane> planes,
-    ReadOnlySpan<khaoz_render_water_focus_axes> focusAxes, in khaoz_render_water_bathymetry bathymetry)
+    ReadOnlySpan<khaoz_render_water_focus_axes> focusAxes, in khaoz_render_water_bathymetry bathymetry,
+    ReadOnlySpan<khaoz_render_water_optics> optics)
 {
     internal readonly ref readonly khaoz_render_water_settings Settings = ref settings;
     internal readonly ReadOnlySpan<khaoz_render_water_look> Looks = looks;
     internal readonly ReadOnlySpan<khaoz_render_water_plane> Planes = planes;
     internal readonly ReadOnlySpan<khaoz_render_water_focus_axes> FocusAxes = focusAxes;
     internal readonly ref readonly khaoz_render_water_bathymetry Bathymetry = ref bathymetry;
+    internal readonly ReadOnlySpan<khaoz_render_water_optics> Optics = optics;
     readonly bool _queued = settings.parts != 0;
 
     internal bool IsEmpty => !_queued;
@@ -32,6 +34,7 @@ internal sealed class NativeWaterCapture
     readonly List<khaoz_render_water_look> _looks = [];
     readonly List<khaoz_render_water_plane> _planes = [];
     readonly List<khaoz_render_water_focus_axes> _focusAxes = [];
+    readonly List<khaoz_render_water_optics> _optics = [];
     khaoz_render_water_settings _settings;
     khaoz_render_water_bathymetry _bathymetry;
     uint? _sceneLook;
@@ -42,6 +45,7 @@ internal sealed class NativeWaterCapture
         _looks.Clear();
         _planes.Clear();
         _focusAxes.Clear();
+        _optics.Clear();
         _settings = default;
         _bathymetry = default;
         if (!planes.IsEmpty || boundedCount > 0)
@@ -65,7 +69,7 @@ internal sealed class NativeWaterCapture
             }
         }
         return new(in _settings, CollectionsMarshal.AsSpan(_looks), CollectionsMarshal.AsSpan(_planes),
-            CollectionsMarshal.AsSpan(_focusAxes), in _bathymetry);
+            CollectionsMarshal.AsSpan(_focusAxes), in _bathymetry, CollectionsMarshal.AsSpan(_optics));
     }
 
     void Require(khaoz_render_water_parts part) => _settings.parts |= (uint)part;
@@ -73,7 +77,13 @@ internal sealed class NativeWaterCapture
     void Add(in WaterPlane plane, Vector3 origin, Vector3 eye, WaterSettings scene,
         in khaoz_render_environment_settings environment)
     {
-        if (plane.Optics.IsBound) Require(KHAOZ_RENDER_WATER_OPTICS);
+        uint optics = KhaozNative.KHAOZ_RENDER_WATER_NO_OPTICS;
+        if (plane.Optics.IsBound)
+        {
+            Require(KHAOZ_RENDER_WATER_OPTICS);
+            optics = (uint)_optics.Count;
+            _optics.Add(PackOptics(plane.Optics));
+        }
         uint focus = KhaozNative.KHAOZ_RENDER_WATER_NO_FOCUS, levels = 0;
         if (!WaterRenderer.UsesFlatQuad(in plane, scene))
         {
@@ -93,7 +103,7 @@ internal sealed class NativeWaterCapture
         uint look = LookNumber(in plane, scene, in environment);
         // Managed lights the bed under a column plane through its volume record. An empty body lights nothing.
         if (LightsColumn(_looks[(int)look]) && !(plane.FloorY >= plane.SurfaceY)) Require(KHAOZ_RENDER_WATER_VOLUMES);
-        var row = new khaoz_render_water_plane { look = look, focus_axes = focus, clipmap_levels = levels };
+        var row = new khaoz_render_water_plane { look = look, focus_axes = focus, clipmap_levels = levels, optics = optics };
         Write(row.center, new Vector3(plane.CenterX, plane.SurfaceY, plane.CenterZ));
         Write(row.half_extents, new Vector2(plane.HalfExtentX, plane.HalfExtentZ));
         _planes.Add(row);
@@ -220,6 +230,14 @@ internal sealed class NativeWaterCapture
         Write(row.column_extinction, column.ColumnExtinction);
         Write(row.column_scattering, column.ColumnScattering);
         Write(row.column_albedo, column.ColumnAlbedo);
+        return row;
+    }
+
+    static khaoz_render_water_optics PackOptics(in WaterOpticsBinding binding)
+    {
+        var row = new khaoz_render_water_optics { field_key = NativeSceneAssets.OpticsKey(binding.Field) };
+        Write(row.origin, binding.Origin);
+        Write(row.size, binding.Size);
         return row;
     }
 

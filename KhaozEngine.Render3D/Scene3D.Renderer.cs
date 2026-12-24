@@ -145,6 +145,7 @@ public sealed partial class Scene3D
         var effects = CaptureScreenEffects();
         var decals = CaptureGroundDecals();
         ValidateWaterColumnInputs();
+        ValidateNativeWaterOptics();
         var water = CaptureNativeWater(in settings);
         // Managed pushes the origin onto the camera only while drawing, so a first view hands it back before native claims the frame.
         if (first) saved.ReturnOrigin(this);
@@ -176,6 +177,7 @@ public sealed partial class Scene3D
             if (later) CaptureNativeView(native, width, height, in saved, first: false);
             else
             {
+                RequireLiveWaterOptics();
                 Camera.AspectRatio = (float)width / height;
                 if (_preparedOriginCamera is not null) ApplyOriginToCamera(_preparedOriginCamera);
             }

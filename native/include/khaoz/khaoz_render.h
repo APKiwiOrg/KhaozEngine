@@ -159,7 +159,8 @@ enum khaoz_render_block_kind {
     KHAOZ_RENDER_BLOCK_WATER_LOOKS = 29,
     KHAOZ_RENDER_BLOCK_WATER_PLANES = 30,
     KHAOZ_RENDER_BLOCK_WATER_FOCUS_AXES = 31,
-    KHAOZ_RENDER_BLOCK_WATER_BATHYMETRY = 34
+    KHAOZ_RENDER_BLOCK_WATER_BATHYMETRY = 34,
+    KHAOZ_RENDER_BLOCK_WATER_OPTICS = 35
 };
 
 enum khaoz_render_rigid_flags {
@@ -822,6 +823,7 @@ typedef struct khaoz_render_water_look {
 } khaoz_render_water_look;
 
 #define KHAOZ_RENDER_WATER_NO_FOCUS 0xffffffffu
+#define KHAOZ_RENDER_WATER_NO_OPTICS 0xffffffffu
 #define KHAOZ_RENDER_WATER_GRID_RESOLUTION 97u
 #define KHAOZ_RENDER_WATER_PLANE_SLOT_BYTES 1280u
 #define KHAOZ_RENDER_WATER_GRID_SLICE_BYTES 112908u
@@ -836,6 +838,8 @@ typedef struct khaoz_render_water_plane {
     uint32_t look;
     uint32_t focus_axes;
     uint32_t clipmap_levels;
+    uint32_t optics; /* Its row of optics bindings, or NO_OPTICS for the scene depth. */
+    uint32_t reserved;
 } khaoz_render_water_plane;
 
 /* Grid line positions relative to the render origin, concentrated around the eye. */
@@ -850,6 +854,15 @@ typedef struct khaoz_render_water_bathymetry {
     float center[2];
     float half_extents[2]; /* Positive. */
 } khaoz_render_water_bathymetry;
+
+/* Where a plane reads its optics field. The origin is absolute, with the rectangle's minimum corner in X and Z and */
+/* the field's reference surface in Y. */
+typedef struct khaoz_render_water_optics {
+    uint64_t field_key; /* The caller key of a water optics field. */
+    float origin[3];
+    float size[2]; /* Positive. */
+    uint32_t reserved;
+} khaoz_render_water_optics;
 
 enum khaoz_render_quality_flags {
     KHAOZ_RENDER_QUALITY_FXAA = 1u << 0u,
@@ -1272,8 +1285,9 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
 /* temporal settings (18), prior rigid submissions missing a successful record (19), motion debug (7), */
 /* shadow blobs (20), ground decals (21) and their settings (22), ambient occlusion (23), temporal resolve */
 /* settings (24), skinned rows (25), the bone palette they index (26), skinning settings (27), water settings (28), */
-/* looks (29), planes (30), focus axes (31) and a bathymetry (34). A field key without a live field counts as none. */
-/* Each water plane names a row of looks and, for the focused grid, of focus axes. Prepare refuses a missing */
+/* looks (29), planes (30), focus axes (31), a bathymetry (34) and optics bindings (35). */
+/* A bathymetry key without a live field counts as none, and a plane whose optics key has none is not drawn. */
+/* Each water plane names a row of looks and, where it uses them, of focus axes and optics. Prepare refuses a missing */
 /* row with WATER_ROW, more than MAX_SKY_DISCS reflected discs with WATER_DISC_COUNT, more than */
 /* WATER_CLIPMAP_MAX_LEVELS levels with WATER_LEVEL_COUNT and more planes than a clipmap buffer holds at their */
 /* largest grid with BLOCK_COUNT. */

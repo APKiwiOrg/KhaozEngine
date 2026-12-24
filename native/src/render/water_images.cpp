@@ -3,6 +3,7 @@
 #include "frame_packet.hpp"
 
 #include <cstring>
+#include <optional>
 
 namespace khaoz::render {
 namespace {
@@ -163,6 +164,33 @@ shore_rows pack_shore(const khaoz_render_water_bathymetry& bathymetry, uint32_t 
             managed_max(size[0] / texels, size[1] / texels)};
 }
 
+// A plane's binding beside the live field it names.
+struct optics_rows {
+    khaoz_render_water_optics binding{};
+    std::optional<water_field_facts> field;
+
+    [[nodiscard]] bool triangles() const noexcept {
+        return field && field->mode == KHAOZ_ASSETS_WATER_OPTICS_TRIANGLES;
+    }
+};
+
+optics_rows read_optics(const frame_packet& packet, const khaoz_render_water_plane& plane) noexcept {
+    if (plane.optics == KHAOZ_RENDER_WATER_NO_OPTICS)
+        return {};
+    const auto binding = read_row<khaoz_render_water_optics>(packet.water_optics, plane.optics);
+    return {binding, packet.water_fields(KHAOZ_ASSETS_WATER_OPTICS, binding.field_key)};
+}
+
+void pack_optics(water_uniform& uniform, const optics_rows& optics, const frame_vec3& origin) noexcept {
+    if (!optics.field)
+        return;
+    const auto& size = optics.binding.size;
+    const auto corner = xyz(optics.binding.origin) - origin;
+    uniform.optics_rect = {corner[0], corner[2], 1.0F / size[0], 1.0F / size[1]};
+    uniform.optics_params = {corner[1], static_cast<float>(optics.field->mode), static_cast<float>(optics.field->width),
+                             static_cast<float>(optics.field->height)};
+}
+
 void append_quad(std::vector<frame_vec3>& vertices, const khaoz_render_water_plane& plane) {
     const auto& center = plane.center;
     const std::array x{center[0] - plane.half_extents[0], center[0] + plane.half_extents[0]};
@@ -190,6 +218,7 @@ void water_images::pack(const frame_packet& packet, const water_view& view) {
     clipmap_extent = {};
     draws.clear();
     bathymetry_key = 0;
+    optics_keys.clear();
     column_planes = 0;
     queued = count != 0 || packet.water.parts != 0;
     supported = count != 0 && (packet.water.parts & KHAOZ_RENDER_WATER_PLANES) != 0 &&
@@ -221,10 +250,16 @@ void water_images::pack(const frame_packet& packet, const water_view& view) {
         const auto route = route_of(plane, look);
         if (route == water_route::clipmap)
             rings.hold(shape.slice(plane.clipmap_levels));
-        if (!may_be_visible(plane, look, frustum))
+        const auto optics = read_optics(packet, plane);
+        const auto optics_key = optics.binding.field_key;
+        if (optics.field && std::ranges::find(optics_keys, optics_key) == optics_keys.end())
+            optics_keys.push_back(optics_key);
+        const bool lost_field = plane.optics != KHAOZ_RENDER_WATER_NO_OPTICS && !optics.field;
+        if (lost_field || !may_be_visible(plane, look, frustum))
             continue;
 
-        draws.push_back({static_cast<uint32_t>(i), route, slices.at(static_cast<std::size_t>(route))++});
+        draws.push_back({static_cast<uint32_t>(i), route, slices.at(static_cast<std::size_t>(route))++, optics_key,
+                         optics.triangles()});
         switch (route) {
         case water_route::quad:
             append_quad(quads, plane);
@@ -243,6 +278,7 @@ void water_images::pack(const frame_packet& packet, const water_view& view) {
         uniform.bathymetry_rect = shore.rect;
         uniform.surf_shape[2] = plane.center[1];
         uniform.surf_shape[3] = shore.texel;
+        pack_optics(uniform, optics, origin);
         if (lights_column(look))
             uniform.column_albedo[3] = view.column_noise;
     }

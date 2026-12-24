@@ -495,7 +495,7 @@ TEST_SUITE("RenderPacket") {
                .kind = UINT32_MAX,
                .expected = 0,
                .actual = UINT32_MAX});
-        constexpr uint32_t unregistered = KHAOZ_RENDER_BLOCK_WATER_BATHYMETRY + 1U;
+        constexpr uint32_t unregistered = KHAOZ_RENDER_BLOCK_WATER_OPTICS + 1U;
         packet.blocks[0].kind = unregistered;
         check({.reason = KHAOZ_RENDER_REASON_BLOCK_KIND,
                .index = 0,
@@ -648,6 +648,7 @@ TEST_SUITE("RenderPacket") {
                         khaoz_render_water_plane plane{};
                         plane.center[0] = 3.0F;
                         plane.focus_axes = KHAOZ_RENDER_WATER_NO_FOCUS;
+                        plane.optics = KHAOZ_RENDER_WATER_NO_OPTICS;
                         plane.clipmap_levels = KHAOZ_RENDER_WATER_CLIPMAP_MAX_LEVELS;
                         std::memcpy(bytes.data() + offset, &plane, sizeof(plane));
                     }

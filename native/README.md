@@ -1313,7 +1313,9 @@ scattering and albedo derived from its color and clarity, so that fit has one im
 Render3D. Plane rows (kind 30) keep queue order and absolute centres. Each names its look and, when it
 draws through the focused grid, a row of focus axes (kind 31) with 97 line positions per axis relative
 to the render origin. A plane on the clipmap grid carries its level count instead, and the settings
-carry the cell size, ring size and geomorph band all planes share. The producer computes the axes, the
+carry the cell size, ring size and geomorph band all planes share. A plane with an optics field names a row
+of bindings (kind 35), which holds the key of the field, the absolute corner and reference height of the
+rectangle it covers and its size. The producer computes the axes, the
 level counts, the angles and the palette, because their powers, logarithms, sines and cosines must match
 .NET bit for bit. A bathymetry row (kind 34) names the depth field under the whole view by its key and carries
 its absolute rectangle. Prepare refuses a plane that names a missing row with `WATER_ROW`, more than eight
@@ -1334,8 +1336,12 @@ index.
 
 Every slot also carries the bathymetry's corner, reciprocal size and texel spacing, with the resolution of the
 live asset. The corner stays absolute, because the shader adds the render origin back before it looks up a depth.
+The rectangle of an optics field moves with the render origin, like the plane, and takes its mode and extent from
+the live asset.
 Shoaling and surf read the field only over the FFT ocean, so procedural water draws the same with and without
-one. A key without a live bathymetry counts as none.
+one. A bathymetry key without a live field counts as none. A plane whose optics key has none is not drawn, both
+when it was gone at prepare and when it goes before the record. Render3D refuses that frame earlier, with the
+exception the managed renderer throws.
 
 A clipmap grid is a square of cells at level 0 and one ring for each further level, with twice the cell
 size and a hole where the finer level lies. Each level centres on the eye, clamped into the plane and
@@ -1349,10 +1355,13 @@ plane keeps its grid, and more planes or a larger grid replace the buffers and b
 The water pass runs after the ground decals and before the scene color resolve, so on a resolving
 frame the opaque copy holds no water. `water.surface` blends over scene color with the depth test on
 and depth writes off, and reads the resolved scene depth. `water.clipmap` does the same from a 28-byte
-vertex, and each program is created for the first frame that draws a plane through it. Planes draw in
-queue order through one set per program whose slot is a dynamic uniform and whose first texture is the bathymetry. The sets take the frame, cascade
-and atmosphere rows of the rigid set once every pass has published them, and bind black one-texel textures
-for the parts that are off.
+vertex. Both read the scene depth or a bilinear optics field. `water.triangle` and `water.clipmap-triangle`
+have the same vertices and read a triangle field. Each program is created for the first frame that draws a
+plane through it. Planes draw in queue order, and the slot is a dynamic uniform, so planes share one set for
+each program and optics field. A field's set leaves with the first record in which no queued plane names the
+field, and all sets are replaced when a row they share changes. The sets take the frame, cascade and atmosphere
+rows of the rigid set once every pass has published them. They bind the bathymetry when the view has one, and
+black one-texel textures for the parts that are off.
 `scene_draw_count` rises by one when any plane is queued, as the managed renderer counts the pass, and
 `recorded_draw_count` by one per plane the view reaches.
 

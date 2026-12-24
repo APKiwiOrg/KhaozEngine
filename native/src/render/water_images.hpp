@@ -44,6 +44,9 @@ struct water_draw {
     uint32_t plane;
     water_route route;
     uint32_t slice;
+    // The optics field the plane reads, or zero for the scene depth.
+    uint64_t optics_key{};
+    bool triangles{};
 
     bool operator==(const water_draw&) const = default;
 };
@@ -64,8 +67,9 @@ struct water_images {
     // Room for the largest grid any queued plane needs, seen or not. Empty without a clipmap plane in view.
     water_clipmap_extent clipmap_extent;
     std::vector<water_draw> draws;
-    // The live bathymetry the slots describe, or zero.
+    // The live bathymetry the slots describe, or zero, and the live optics fields of all queued planes, seen or not.
     uint64_t bathymetry_key{};
+    std::vector<uint64_t> optics_keys;
     // Queued planes whose look lights the column, seen or not.
     uint32_t column_planes{};
     bool queued{};

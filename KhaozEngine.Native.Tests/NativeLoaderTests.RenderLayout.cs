@@ -232,7 +232,9 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_render_water_plane.half_extents),
                  nameof(khaoz_render_water_plane.look),
                  nameof(khaoz_render_water_plane.focus_axes),
-                 nameof(khaoz_render_water_plane.clipmap_levels)]);
+                 nameof(khaoz_render_water_plane.clipmap_levels),
+                 nameof(khaoz_render_water_plane.optics),
+                 nameof(khaoz_render_water_plane.reserved)]);
             CheckNativeLayout<khaoz_render_water_focus_axes>(native, ref member,
                 [nameof(khaoz_render_water_focus_axes.x),
                  nameof(khaoz_render_water_focus_axes.z)]);
@@ -240,6 +242,11 @@ public sealed partial class NativeLoaderTests
                 [nameof(khaoz_render_water_bathymetry.field_key),
                  nameof(khaoz_render_water_bathymetry.center),
                  nameof(khaoz_render_water_bathymetry.half_extents)]);
+            CheckNativeLayout<khaoz_render_water_optics>(native, ref member,
+                [nameof(khaoz_render_water_optics.field_key),
+                 nameof(khaoz_render_water_optics.origin),
+                 nameof(khaoz_render_water_optics.size),
+                 nameof(khaoz_render_water_optics.reserved)]);
             CheckNativeLayout<khaoz_render_ambient_occlusion_failure>(native, ref member,
                 [nameof(khaoz_render_ambient_occlusion_failure.status),
                  nameof(khaoz_render_ambient_occlusion_failure.reason),

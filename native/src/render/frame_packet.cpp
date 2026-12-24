@@ -188,15 +188,19 @@ PIN_FIELD(water_look, ripple_components, 188);
 PIN_FIELD(water_look, wave_source, 244);
 PIN_FIELD(water_look, column_extinction, 248);
 PIN_FIELD(water_look, column_albedo, 280);
-PIN_SIZE(water_plane, 32);
+PIN_SIZE(water_plane, 40);
 PIN_FIELD(water_plane, half_extents, 12);
 PIN_FIELD(water_plane, look, 20);
 PIN_FIELD(water_plane, focus_axes, 24);
 PIN_FIELD(water_plane, clipmap_levels, 28);
+PIN_FIELD(water_plane, optics, 32);
 PIN_SIZE(water_focus_axes, 776);
 PIN_FIELD(water_focus_axes, z, 388);
 PIN_SIZE(water_bathymetry, 24);
 PIN_FIELD(water_bathymetry, half_extents, 16);
+PIN_SIZE(water_optics, 32);
+PIN_FIELD(water_optics, origin, 8);
+PIN_FIELD(water_optics, size, 20);
 
 PIN_SIZE(prepare_results, 24);
 PIN_FIELD(prepare_results, packet_digest, 0);
@@ -371,6 +375,7 @@ bool validate_water(const frame_packet& frame, const block_ranges& ranges, khaoz
     };
     const auto looks = frame.water_looks.size() / sizeof(khaoz_render_water_look);
     const auto axes = frame.water_focus_axes.size() / sizeof(khaoz_render_water_focus_axes);
+    const auto optics = frame.water_optics.size() / sizeof(khaoz_render_water_optics);
     const water_clipmap_shape shape{frame.water};
     water_clipmap_extent rings{.planes =
                                    static_cast<uint32_t>(frame.water_planes.size() / sizeof(khaoz_render_water_plane))};
@@ -378,7 +383,8 @@ bool validate_water(const frame_packet& frame, const block_ranges& ranges, khaoz
         khaoz_render_water_plane plane{};
         std::memcpy(&plane, rows.data(), sizeof(plane));
         if (!names_a_row(plane.look, looks) ||
-            (plane.focus_axes != KHAOZ_RENDER_WATER_NO_FOCUS && !names_a_row(plane.focus_axes, axes)))
+            (plane.focus_axes != KHAOZ_RENDER_WATER_NO_FOCUS && !names_a_row(plane.focus_axes, axes)) ||
+            (plane.optics != KHAOZ_RENDER_WATER_NO_OPTICS && !names_a_row(plane.optics, optics)))
             return false;
         if (plane.clipmap_levels > KHAOZ_RENDER_WATER_CLIPMAP_MAX_LEVELS)
             return bad_planes({.reason = KHAOZ_RENDER_REASON_WATER_LEVEL_COUNT,

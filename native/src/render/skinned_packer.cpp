@@ -106,16 +106,16 @@ void packed_skins::find_lights(packed_skin& skin) {
     skin.light_count = static_cast<uint32_t>(lights.size()) - skin.first_light;
 }
 
-void packed_skins::deform(const packed_skin& skin, const rest_pose& rest, bool fused) {
+void packed_skins::deform(const packed_skin& skin, const rest_pose& rest) {
     if (const auto vertex = rest.first_unposable(); vertex && !unposable)
         unposable = unposable_skin{skin.mesh_key, *vertex};
     if (unposable)
         return;
-    const auto count = rest.vertices().size();
-    if (vertices.size() < skin.first_vertex + count)
-        vertices.resize(skin.first_vertex + count);
-    deform_skin(rest, std::span{bones}.subspan(skin.first_bone, skin.bone_count), fused,
-                std::span{vertices}.subspan(skin.first_vertex, count));
+    const auto end = std::size_t{skin.first_vertex} + skin.vertex_count;
+    if (vertices.size() < end)
+        vertices.resize(end);
+    deform_skin(rest, std::span{bones}.subspan(skin.first_bone, skin.bone_count), fused_transforms,
+                std::span{vertices}.subspan(skin.first_vertex, skin.vertex_count));
 }
 
 void packed_skins::pack(const frame_packet& packet, std::span<const point_shadow_source> requests,
@@ -131,6 +131,7 @@ void packed_skins::pack(const frame_packet& packet, std::span<const point_shadow
     drawn_count = 0;
     culled_count = 0;
     deforms_on_cpu = packet.skinning.cpu_skinning != 0;
+    fused_transforms = packet.skinning.fused_transforms != 0;
     const auto count = skinned_row_count(packet.skins);
     if (count == 0) {
         vertices.clear();
@@ -143,7 +144,6 @@ void packed_skins::pack(const frame_packet& packet, std::span<const point_shadow
     for (std::size_t cascade = 0; cascade < cascades.size(); ++cascade)
         cascades[cascade] = cascade_planes{scene.cascades.matrices[cascade]};
     const auto origin = xyz(packet.view.render_origin);
-    const bool fused = packet.skinning.fused_transforms != 0;
     uint32_t vertex_count = 0;
 
     for (std::size_t index = 0; index < count; ++index) {
@@ -160,7 +160,7 @@ void packed_skins::pack(const frame_packet& packet, std::span<const point_shadow
         skin.main_pass = !shadow_only && (row.flags & KHAOZ_RENDER_RIGID_MAIN_PASS_CULLED) == 0;
         drawn_count += static_cast<uint32_t>(skin.main_pass);
         culled_count += static_cast<uint32_t>(!shadow_only && !skin.main_pass);
-        skin.sphere = world_sphere(mesh->bounds, row.transform, fused);
+        skin.sphere = world_sphere(mesh->bounds, row.transform, fused_transforms);
         skin.sphere.radius *= pose_margin;
         if (skin.casts()) {
             const auto center = skin.sphere.center - origin;
@@ -183,8 +183,9 @@ void packed_skins::pack(const frame_packet& packet, std::span<const point_shadow
         if (deforms_on_cpu) {
             instances.push_back(as_instance(header));
             skin.first_vertex = vertex_count;
-            vertex_count += static_cast<uint32_t>(mesh->rest->vertices().size());
-            deform(skin, *mesh->rest, fused);
+            skin.vertex_count = static_cast<uint32_t>(mesh->rest->vertices().size());
+            vertex_count += skin.vertex_count;
+            deform(skin, *mesh->rest);
         } else {
             headers.push_back({header});
         }

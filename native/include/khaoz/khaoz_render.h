@@ -1089,6 +1089,8 @@ enum khaoz_render_diagnostic_kind {
     /* What the record uploaded as the last pose of the kept skins, relative to this render origin. An 8448-byte */
     /* slot per skin with its world and then its bones, when the vertex shader deforms and the view writes motion. */
     KHAOZ_RENDER_DIAGNOSTIC_PREVIOUS_SKIN_PALETTES = 28,
+    /* The same as the 12-byte position of each deformed vertex, when the CPU deforms. */
+    KHAOZ_RENDER_DIAGNOSTIC_PREVIOUS_SKIN_POSITIONS = 29,
     /* The rg16 float motion of each internal pixel. A view that writes none has none. Submit the list first. */
     KHAOZ_RENDER_DIAGNOSTIC_MOTION_TARGET = 30
 };
@@ -1168,7 +1170,8 @@ typedef struct khaoz_render_record_results {
     /* or 160 for a dissolving one. Point shadow slots are not counted. A view that keeps a skin and writes motion */
     /* adds 8448 bytes for each slot its buffer of last poses holds, used or not. Zero when the CPU deforms. */
     uint32_t skinned_upload_bytes;
-    /* Deformed vertices and an instance of every kept skin. Zero when the vertex shader deforms. */
+    /* Deformed vertices and an instance of every kept skin, and 12 bytes a vertex for its last position in a view */
+    /* that writes motion. Zero when the vertex shader deforms. */
     uint64_t skinned_stream_upload_bytes;
 } khaoz_render_record_results;
 

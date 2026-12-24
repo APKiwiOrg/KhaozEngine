@@ -1,6 +1,7 @@
 #include "skinned_geometry_pass.hpp"
 
 #include "ambient_occlusion_pass.hpp"
+#include "deformed_skin_pass.hpp"
 #include "renderer_state.hpp"
 #include "rest_vertex_layout.hpp"
 #include "skin_motion_upload.hpp"
@@ -33,12 +34,10 @@ const frame_pipeline& skinned_pipeline(pass_context& context, bool dissolving) {
 } // namespace
 
 void reserve_skinned_pipelines(pass_context& context) {
-    if (context.targets.layout().key().output.motion)
-        return; // A frame that writes motion refuses skins.
     for (const bool dissolving : {false, true})
         static_cast<void>(skinned_pipeline(context, dissolving));
-    // The opaque pass already holds the other rigid pipeline.
-    static_cast<void>(rigid_pipeline(context, "model.rigid-dissolve"));
+    for (const bool dissolving : {false, true})
+        static_cast<void>(deformed_pipeline(context, dissolving));
 }
 
 const frame_pipeline& skinned_geometry_pass::create_pipeline(pass_context& context, bool dissolving) const {

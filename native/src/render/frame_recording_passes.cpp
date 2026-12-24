@@ -60,7 +60,7 @@ pass_list production_passes(recording_calls& calls) {
     passes.push_back(std::make_unique<p4_scene_resolve>(scene_resolve_stage::blob_depth));
     passes.push_back(std::make_unique<ground_decal_pass>(decal_stage::blob_shadows, decals));
     passes.push_back(std::make_unique<skinned_geometry_pass>(skins.posed, skin_motion));
-    passes.push_back(std::make_unique<deformed_skin_pass>(skins.deformed));
+    passes.push_back(std::make_unique<deformed_skin_pass>(skins.deformed, skin_motion));
     auto occlusion = std::make_unique<ambient_occlusion_pass>(decals);
     calls.ambient_occlusion = occlusion.get();
     passes.push_back(std::move(occlusion));

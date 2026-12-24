@@ -1,6 +1,7 @@
 #include "deformed_skin_pass.hpp"
 
 #include "renderer_state.hpp"
+#include "skin_motion_upload.hpp"
 
 namespace khaoz::render {
 
@@ -45,13 +46,29 @@ void deformed_skin_upload::abandon() noexcept {
     instances_.abandon();
 }
 
+const frame_pipeline& deformed_pipeline(pass_context& context, bool dissolving) {
+    if (!context.targets.layout().key().output.motion)
+        return rigid_pipeline(context, dissolving ? "model.rigid-dissolve" : "model.rigid");
+    return rigid_pipeline(context, dissolving ? "model.cpu-skinned-dissolve-motion" : "model.cpu-skinned-motion",
+                          {{sizeof(frame_vec3)}, gfx::vertex_format::float3});
+}
+
 const frame_pipeline& deformed_skin_pass::create_pipeline(pass_context& context, bool dissolving) const {
-    return rigid_pipeline(context, dissolving ? "model.rigid-dissolve" : "model.rigid");
+    return deformed_pipeline(context, dissolving);
+}
+
+void deformed_skin_pass::bind_shared_rows(pass_context& context) {
+    motion_set_ =
+        context.frame.images.has_motion ? motion_.deformed_set(context, any_pipeline().layout(1)) : gfx::set_handle{};
 }
 
 void deformed_skin_pass::draw(const gfx::recorder& commands, uint32_t index, const packed_skin& skin,
                               const skinned_mesh_view& mesh) const {
     commands.set_resource_set(0, mesh.rigid_set);
+    if (motion_set_.id() != 0) {
+        commands.set_resource_set(1, motion_set_);
+        commands.set_vertex_buffer(2, motion_.positions());
+    }
     uploads_.draw(commands, index, skin, mesh);
 }
 

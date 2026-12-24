@@ -18,7 +18,7 @@ from native_source import pack_source_identity
 from native_stage import LIBRARIES, sha256
 from vulkan_hardware_host import Bundle, FRAMEWORK, console, describe, environment
 from vulkan_hardware_plan import (BY_CATEGORY, CACHE_STARTS, CANDIDATE, LEFT_OUT, ORDINARY, REHEARSAL, RENDER, SYSTEMS,
-                                  Run, open_issues, runs, windows)
+                                  Run, elsewhere, open_issues, runs, windows)
 from vulkan_suite_discovery import host_cases
 
 SCHEMA = "khaozengine.cpp-vulkan-bundle/1"
@@ -247,9 +247,11 @@ def part_filter(run, rows):
     return f"({run.selection})&({'|'.join(f'FullyQualifiedName~{name}.' for name in classes)})"
 
 
-def write_inventories(bundle):
+def write_inventories(bundle, others=()):
+    """List what each run selects, and how much the runs of another system would have taken."""
     (bundle.root / "discovery").mkdir()
-    listed = {run: list_cases(bundle, run) for run in bundle.runs if run.kind == "tests" and not run.rest}
+    planned = [*bundle.runs, *others]
+    listed = {run: list_cases(bundle, run) for run in planned if run.kind == "tests" and not run.rest}
     for run in bundle.runs:
         if run.kind == "cache":
             list_cases(bundle, run)
@@ -257,12 +259,14 @@ def write_inventories(bundle):
                             for selection in ("FullyQualifiedName~KhaozEngine", ORDINARY))
     taken = [row for run, rows in listed.items() if run.assembly == RENDER for row in rows]
     rest, left = remaining(everything, ordinary, taken, gpu_facts(ROOT / RENDER))
-    for run in bundle.runs:
+    for run in planned:
         if run.rest:
             listed[run] = [row for row in rest if re.search(run.rest, row[1].rpartition(".")[0])]
             rest = [row for row in rest if row not in listed[run]]
             if not listed[run]:
                 raise ValueError(f"{run.stage}/{run.name} selects no test")
+    if rest and any(run.rest for run in planned):
+        raise ValueError(f"{len(rest)} GPU tests are in no run, the first is {rest[0][1]}")
     runs, counts = [], {}
     unlisted = {"native": len(bundle.facts["native_cases"]), "window": len(windows(bundle.facts["system"])),
                 "cache": len(CACHE_STARTS)}
@@ -276,7 +280,8 @@ def write_inventories(bundle):
             runs.append(part)
             bundle.inventory(part).write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
             counts[f"{part.stage}/{part.name}"] = len(rows)
-    return [describe(run) for run in runs], counts, {name: len(rows) for name, rows in left.items()}
+    return ([describe(run) for run in runs], counts, {name: len(rows) for name, rows in left.items()},
+            {f"{run.stage}/{run.name}": len(listed[run]) for run in others})
 
 
 def build(args, golden_filter):
@@ -318,12 +323,13 @@ def build(args, golden_filter):
              "open_issues": open_issues(ROOT), "layer": layer, "loader": loader, "runner": runner, "native_cases": cases,
              "runs": [describe(run) for run in runs(golden_filter) if args.system in run.systems]}
     (root / "bundle.json").write_text(json.dumps(facts, indent=2) + "\n", encoding="utf-8")
-    facts["runs"], facts["selected"], facts["left_out"] = write_inventories(Bundle(root))
+    others = elsewhere(args.system, golden_filter)
+    facts["runs"], facts["selected"], facts["left_out"], facts["elsewhere"] = write_inventories(Bundle(root), others)
     (root / "bundle.json").write_text(json.dumps(facts, indent=2) + "\n", encoding="utf-8")
 
     with tarfile.open(args.archive, "w:gz", compresslevel=4) as archive:
         archive.add(root, arcname=".")
     files = sum(1 for path in root.rglob("*") if path.is_file())
     print(f"{args.archive.name}: {args.archive.stat().st_size >> 20} MiB, {files} files, {facts['selected']}, "
-          f"left out {facts['left_out']}", file=sys.stderr)
+          f"left out {facts['left_out']}, left to the other system {facts['elsewhere']}", file=sys.stderr)
     return sha256(args.archive)

@@ -952,15 +952,15 @@ jobs:
         name: 'Test: adapter and driver of the C++ provider'
         timeout-minutes: 8
         run: ${{ matrix.tool }} adapter
-      - name: 'Test: uniform rings, uploads, copies, maps, fences and threads'
+      - name: 'Test: contracts, windows on screen and the pipeline cache'
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
         timeout-minutes: 16
         run: ${{ matrix.tool }} rings
-      - name: 'Test: compute, storage buffers and timestamps'
+      - name: 'Test: device memory on both backends and the render fixture'
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
         timeout-minutes: 6
         run: ${{ matrix.tool }} compute
-      - name: 'Test: shadow, skinning, culling and every other render pass'
+      - name: 'Test: compute, uniform rings, native cases, simulated losses and the main render passes'
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
         timeout-minutes: 29
         run: ${{ matrix.tool }} passes
@@ -968,11 +968,11 @@ jobs:
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
         timeout-minutes: 13
         run: ${{ matrix.tool }} goldens
-      - name: 'Test: a window on screen'
+      - name: 'Test: motion vectors and scenes far from the origin'
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
         timeout-minutes: 5
         run: ${{ matrix.tool }} window
-      - name: 'Test: temporal resolve'
+      - name: 'Test: depth passes, and on Linux the other passes and temporal resolve'
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
         timeout-minutes: 17
         run: ${{ matrix.tool }} temporal

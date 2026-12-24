@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import statistics
 
-from vulkan_hardware_plan import COMPLETE, HARDWARE, NAMED, REHEARSAL, RENDER, WATCHED, required
+from vulkan_hardware_plan import COMPLETE, DRIVER_MISSING, HARDWARE, NAMED, REHEARSAL, RENDER, WATCHED, required
 
 SCHEMAS = {HARDWARE: "khaozengine.cpp-vulkan-hardware/1", REHEARSAL: "khaozengine.cpp-vulkan-rehearsal/1"}
 ARTIFACTS = {HARDWARE: "cpp-vulkan-hardware-evidence-", REHEARSAL: "REHEARSAL-cpp-vulkan-evidence-"}
@@ -159,6 +159,7 @@ def judge_system(folder, kind, system, committed):
               "commit": facts["source"]["commit"], "native_sha256": facts["qualification"]["sha256"],
               "product_run": facts["qualification"]["producer"]["run"], "stopped": session["stopped"],
               "validation": session["validation"], "left_out": facts["left_out"],
+              "elsewhere": facts.get("elsewhere", {}),
               "driver_reloads": session.get("driver_reloads"),
               "watched": watched(evidence, facts), "open_issues": facts["open_issues"], "golden_distances": golden_distances(evidence, committed)}
     result["unfinished"] = unfinished(rows, required(system))
@@ -185,9 +186,15 @@ def unfinished(rows, names):
     return reasons
 
 
+def tests_reached(result):
+    """How many tests have a result, without the one that names the adapter."""
+    return sum(row["passed"] + len(row["failed"]) for row in result["runs"] if not row["run"].startswith("adapter/"))
+
+
 def conclude(result):
     if result["stopped"]:
-        return "stopped"
+        missing = result["stopped"].startswith(DRIVER_MISSING) and not tests_reached(result)
+        return "no test ran, the install of the graphics driver failed or took too long" if missing else "stopped"
     causes = {finding["cause"] for row in result["runs"] for finding in (*row["failed"], *row["validation"])}
     if CPP in causes:
         return "C++ backend fault"
@@ -223,6 +230,15 @@ def window_table(row):
         lines.append(f"| {seen['window']} | {route} | {seen['expected']} | {cell(' '.join(seen['failures'])) or 'ok'} |")
     loaders = ", ".join(f"{name} {offered[state]}" for name, state in row["surface_maintenance"].items())
     return [*lines, "", f"Vulkan loaders with this driver: {loaders}."]
+
+
+def part_of_the_whole(result):
+    """What a plan leaves to the other system, so nobody takes its result for that of all tests."""
+    if not (left := result["elsewhere"]):
+        return ""
+    ran = sum(row["selected"] for row in result["runs"])
+    return (f"This plan is **not everything**. It has {ran} tests and leaves {sum(left.values())} to the pass on the other "
+            f"system: {', '.join(f'{count} in {name}' for name, count in left.items())}.")
 
 
 def required_lines(result):
@@ -290,10 +306,12 @@ def reload_text(seen):
 def table(result, kind):
     adapter = result.get("adapter") or {}
     title = "REHEARSAL on software, no statement about NVIDIA" if kind == REHEARSAL else "C++ Vulkan on a real driver"
-    why = f", {result['stopped']}" if result.get("stopped") else ""
+    why = f", {result['stopped']}. Tests that ran before that: {tests_reached(result)}" if result.get("stopped") else ""
     lines = [f"## {title}: {result['system']}", "", f"Conclusion: **{result['conclusion']}**{why}", ""]
     if not result["runs"]:
         return lines
+    if note := part_of_the_whole(result):
+        lines += [note, ""]
     lines += [f"Adapter {adapter.get('name')}, {adapter.get('driver_name')} {adapter.get('driver_info')}. Commit "
               f"{result['commit']}, library {result['native_sha256']} from Product CI run {result['product_run']}. "
               f"Validation layer {'on where asked' if result['validation'] else 'unavailable'}.", "", *required_lines(result), *group_table(result),

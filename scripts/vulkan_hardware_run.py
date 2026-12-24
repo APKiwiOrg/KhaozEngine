@@ -16,8 +16,8 @@ import xml.etree.ElementTree as ET
 
 from vulkan_crash_stack import STACK_SECONDS, capture
 from vulkan_hardware_host import KEEP_DRIVER, environment, launch, test_command
-from vulkan_hardware_plan import (ADAPTERS, CACHE_STARTS, COMPLETE, FENCE, HARDWARE, IDLE, NAMED, ROUTES, WATCHED,
-                                  windows)
+from vulkan_hardware_plan import (ADAPTERS, CACHE_STARTS, COMPLETE, DRIVER_MISSING, FENCE, HARDWARE, IDLE, NAMED, ROUTES,
+                                  WATCHED, windows)
 from vulkan_suite_results import discoveries, reconcile, result_rows
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "native/probes/window-system"))
@@ -291,8 +291,24 @@ def run_tests(session, run, seconds=None, extra=()):
     return record
 
 
+def driver_model():
+    """What Windows runs the GPU with: WDDM for graphics, TCC for computing alone, or nothing if no driver answers."""
+    try:
+        model = subprocess.run(["nvidia-smi", "--query-gpu=driver_model.current", "--format=csv,noheader"],
+                               capture_output=True, text=True, timeout=30, check=True).stdout.strip()
+    except (OSError, subprocess.SubprocessError) as error:
+        print(f"::warning::The driver model is unknown: {error}", flush=True)
+        return ""
+    print(f"Driver model: {model}", flush=True)
+    return model
+
+
 def adapter(session, run):
     """Name the adapter the C++ provider opened. Nothing else runs on a machine that fails here."""
+    model = driver_model() if session.bundle.windows and session.kind == HARDWARE else "WDDM"
+    if "TCC" in model:
+        session.stop(f"{DRIVER_MISSING}, Windows still has the one for computing alone")
+        return None
     record = run_tests(session, run)
     session.state["validation"] = record["outcomes"].get("Passed") == 1
     if not session.state["validation"]:
@@ -304,7 +320,11 @@ def adapter(session, run):
               f"driver {seen['driver_name']} {seen['driver_info']}, opened by the C++ provider, "
               f"validation layer {'on' if session.state['validation'] else 'unavailable'}", flush=True)
     session.save()
-    if record.get("problems") or record["outcomes"].get("Passed") != 1:
+    failed = record.get("problems") or record["outcomes"].get("Passed") != 1
+    if failed and not model:
+        # No good machine is given back over a tool, so the device had to decide.
+        session.stop(f"{DRIVER_MISSING}, nothing answers for the GPU and no device opened")
+    elif failed:
         session.stop(f"no {session.kind} adapter: {', '.join(record.get('problems') or ['DEVICE_REPORT_FAILED'])}")
     elif not session.bundle.windows and (problem := reload_problem(count_reloads(session, run))):
         session.stop(f"{run.stage}/{run.name}: {problem}")

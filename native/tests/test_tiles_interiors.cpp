@@ -564,6 +564,7 @@ TEST_SUITE("tiles_interiors") {
             REQUIRE(roofs[0].source->mesh.triangle_count() == 1);
             for (const auto& corner : roofs[0].source->mesh.triangle(0))
                 CHECK(corner.y == height);
+            REQUIRE_FALSE(roofs[0].source->samples.points.empty());
             for (const auto& point : roofs[0].source->samples.points)
                 CHECK(point.y == height);
         }

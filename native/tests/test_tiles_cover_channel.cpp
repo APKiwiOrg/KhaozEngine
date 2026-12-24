@@ -371,13 +371,15 @@ std::size_t downward_normals(const test::product_input& input) {
     const auto objects = collect_cover_objects(scope, view, layers, home, view.order, outcome);
     const cover_source source{required_row(layers.front()), objects.on(0), true};
     std::size_t downward = 0;
-    for (std::size_t at = 0; at < region_tiles; ++at)
+    for (std::size_t at = 0; at < region_tiles; ++at) {
+        const std::size_t column = at % 64, row = at / 64;
         for (const planar_point on : {planar_point{0.25F, 0.25F}, planar_point{0.25F, 0.75F}, planar_point{0.5F, 0.5F}})
             for (const float beside : {-8e-6F, 0.0F, 8e-6F}) {
-                const planar_point point{(static_cast<float>(at % 64) + on.x) * view.geometry.tile_size,
-                                         -(static_cast<float>(at / 64) + on.z + beside) * view.geometry.tile_size};
+                const planar_point point{(static_cast<float>(column) + on.x) * view.geometry.tile_size,
+                                         -(static_cast<float>(row) + on.z + beside) * view.geometry.tile_size};
                 downward += sample_cover(scope, view, source, point, outcome).normal.y <= 0.0F ? 1U : 0U;
             }
+    }
     REQUIRE_FALSE(outcome.failed());
     return downward;
 }

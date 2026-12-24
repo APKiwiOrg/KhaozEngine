@@ -375,8 +375,10 @@ class interior_tables {
             return;
         const cell_lattice lattice(scope, view.geometry.tile_size);
         interiors.cell_metres = lattice.cell_metres();
-        exclude_walls(objects, lattice, indoor);
-        add_roofs(scope, view, objects, lattice, outcome);
+        // The table keeps the units of every key, so it goes before the product is held.
+        key_texts texts(text_);
+        exclude_walls(objects, lattice, indoor, texts);
+        add_roofs(scope, view, objects, lattice, texts, outcome);
         if (!outcome.failed())
             add_volumes(scope, view, room_plan(view, indoor, outcome).take_rooms(), lattice, outcome);
         interiors.volumes = volumes_;
@@ -390,7 +392,8 @@ class interior_tables {
 
   private:
     /// Judges every wall against the stored tiles and only then takes the unsafe ones out.
-    void exclude_walls(const std::vector<attached_object>& objects, const cell_lattice& lattice, indoor_tiles& indoor) {
+    void exclude_walls(const std::vector<attached_object>& objects, const cell_lattice& lattice, indoor_tiles& indoor,
+                       key_texts& texts) {
         std::vector<attached_object> walls;
         std::ranges::copy_if(objects, std::back_inserter(walls), [](const attached_object& placed) {
             const auto kind = placed.archetype->collision;
@@ -401,7 +404,7 @@ class interior_tables {
         for (const auto& wall : walls)
             if (const auto reason = check.fault_of(wall)) {
                 const auto& object = *wall.object;
-                walls_.push_back({object.id, texts_.range_of(object.archetype_id), tile_of(object),
+                walls_.push_back({object.id, texts.range_of(object.archetype_id), tile_of(object),
                                   lattice.sides_of({object.x, object.z, 1, 1}), *reason});
             }
         for (const auto& wall : walls_)
@@ -409,7 +412,7 @@ class interior_tables {
     }
 
     void add_roofs(const fp::FpScope& scope, const product_view& view, const std::vector<attached_object>& objects,
-                   const cell_lattice& lattice, product_outcome& outcome) {
+                   const cell_lattice& lattice, key_texts& texts, product_outcome& outcome) {
         struct archetype_texts {
             text_range id, mesh;
         };
@@ -419,12 +422,12 @@ class interior_tables {
                 continue;
             const auto [names, is_new] = named.try_emplace(archetype);
             if (is_new)
-                names->second = {texts_.range_of(archetype->id), texts_.range_of(archetype->mesh_ref)};
+                names->second = {texts.range_of(archetype->id), texts.range_of(archetype->mesh_ref)};
             const auto size = rotated_dimensions(*archetype, object->rotation);
             const auto placed = placement_matrix(scope, view, {*archetype, *object}, outcome);
             if (outcome.failed())
                 return;
-            roofs_.push_back({object->id, texts_.range_of(object->archetype_id), names->second.id, names->second.mesh,
+            roofs_.push_back({object->id, texts.range_of(object->archetype_id), names->second.id, names->second.mesh,
                               tile_of(*object), size.x, size.z,
                               lattice.sides_of({object->x, object->z, size.x, size.z}), placed});
         }
@@ -464,7 +467,6 @@ class interior_tables {
     std::vector<interior_roof> roofs_;
     std::vector<unsafe_wall> walls_;
     std::vector<std::uint8_t> text_;
-    key_texts texts_{text_};
 };
 
 } // namespace

@@ -345,8 +345,13 @@ typedef struct khaoz_render_point_shadow_diagnostics {
     uint32_t transient_rigid_draws;
     uint32_t rigid_fallback_rows;
     uint32_t rigid_transition_rows;
-    uint32_t face_draws;
+    uint32_t face_draws; /* Rigid and skinned. */
     uint32_t slots_in_use;
+    /* Skinned face draws into dynamic rows, into transient rows, and into static rows that got no transient one. */
+    uint32_t dynamic_skinned_draws;
+    uint32_t transient_skinned_draws;
+    uint32_t fallback_skinned_draws;
+    uint32_t reserved;
 } khaoz_render_point_shadow_diagnostics;
 
 enum khaoz_render_point_cluster_projection {
@@ -1067,6 +1072,8 @@ enum khaoz_render_diagnostic_kind {
     KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_INDICES = 23,
     /* A 256-byte slot per cascade and kept skin, cascade by cascade, when the vertex shader deforms a caster. */
     KHAOZ_RENDER_DIAGNOSTIC_CASCADE_SKIN_SLOTS = 24,
+    /* A 256-byte slot per kept skin, when a point shadow row draws one that the vertex shader deforms. */
+    KHAOZ_RENDER_DIAGNOSTIC_POINT_SKIN_SLOTS = 25,
     /* The r32 depths of the cascade atlas as it stands. Reading waits for the GPU, so submit the list first. */
     KHAOZ_RENDER_DIAGNOSTIC_CASCADE_ATLAS = 26
 };

@@ -21,7 +21,7 @@ frame_vec4 atlas_parameters(const point_shadow_atlas& atlas) noexcept {
 
 khaoz_render_point_shadow_layout point_shadow_pass::configure(renderer_state& renderer, frame_pipeline_cache& cache,
                                                               const khaoz_render_point_shadow_settings& settings) {
-    return atlases_.configure(renderer, cache, settings, history_);
+    return atlases_.configure(renderer, cache, settings, history_, skins_);
 }
 
 void point_shadow_pass::prepare(pass_context& context) {
@@ -34,7 +34,7 @@ void point_shadow_pass::prepare(pass_context& context) {
     if (base && !points.requests.empty())
         casters_.collect(frame.images.rigid, context.renderer.assets, points.fused);
     schedule_.prepare(history_, frame.view, frame.point_shadow, points.requests, casters_,
-                      transient ? transient->shape.rows : 0U);
+                      transient ? transient->shape.rows : 0U, frame.images.skins.lights);
     schedule_.finish(atlases_.ensure_faces(static_cast<uint32_t>(schedule_.rows().size())));
     prepare_receivers(frame);
     if (schedule_.rows().empty())
@@ -47,6 +47,7 @@ void point_shadow_pass::prepare_draws(pass_context& context) {
     auto image = atlases_.faces().prepare();
     spans_.clear();
     draw_rows_.clear();
+    skins_.begin_rows();
     const auto& frame = context.frame;
     const auto origin = xyz(frame.view.render_origin);
     for (const auto& row : rows) {
@@ -60,8 +61,10 @@ void point_shadow_pass::prepare_draws(pass_context& context) {
         }
         const auto first = spans_.size();
         casters_.append_spans(request.absolute, row.layer, spans_);
-        draw_rows_.push_back({first, spans_.size()});
+        draw_rows_.push_back({first, spans_.size(),
+                              row.skins ? skins_.add_row(context, request.source->index) : point_shadow_skins::row{}});
     }
+    skins_.prepare(context);
 }
 
 void point_shadow_pass::prepare_receivers(const prepared_frame& frame) {
@@ -102,6 +105,7 @@ void point_shadow_pass::record(pass_context& context) {
         const auto& faces = atlases_.faces();
         const auto bytes = std::as_bytes(faces.image());
         commands.update_buffer(faces.buffer(), 0, bytes);
+        skins_.upload_slots(context);
         record_atlas_rows(context);
         context.diagnostics.publish(KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_FACES, bytes);
         ++context.result.recorded_pass_count;
@@ -148,35 +152,47 @@ void point_shadow_pass::record_atlas_rows(pass_context& context) {
         commands.draw(3);
         ++context.result.recorded_draw_count;
 
-        const auto& draw = draw_rows_[index];
+        auto& counts = schedule_.diagnostics;
+        auto& skinned_draws = row.transient                                   ? counts.transient_skinned_draws
+                              : schedule_.requests()[row.request].is_static() ? counts.fallback_skinned_draws
+                                                                              : counts.dynamic_skinned_draws;
         for (uint32_t face = 0; face < point_shadow_faces; ++face, offset += point_shadow_face_ring::face_bytes) {
-            if (draw.first_span == draw.end_span)
-                continue;
             commands.set_scissor(0, {face * size, y, size, size});
-            commands.set_vertex_buffer(1, buffers_.instances.storage.borrow());
-            auto bound = shadow_cast_kind::none;
-            for (std::size_t i = draw.first_span; i < draw.end_span; ++i) {
-                const auto& span = spans_[i];
-                if (span.kind != bound) {
-                    pipelines.bind_caster(commands, span.kind, {0, face_set, offset});
-                    bound = span.kind;
-                }
-                commands.set_vertex_buffer(0, span.mesh.vertices);
-                commands.set_index_buffer(span.mesh.indices, span.mesh.index_format);
-                commands.draw_indexed(span.mesh.index_count, span.count, 0, 0, span.first);
-                ++context.result.recorded_draw_count;
-                ++schedule_.diagnostics.face_draws;
-                schedule_.diagnostics.transient_rigid_draws += static_cast<uint32_t>(row.transient);
-            }
+            const auto [rigid, skinned] = draw_face(context, draw_rows_[index], {0, face_set, offset});
+            context.result.recorded_draw_count += rigid + skinned;
+            counts.face_draws += rigid + skinned;
+            counts.transient_rigid_draws += row.transient ? rigid : 0U;
+            skinned_draws += skinned;
         }
     }
     commands.set_full_scissor();
+}
+
+std::array<uint32_t, 2> point_shadow_pass::draw_face(pass_context& context, const draw_row& row,
+                                                     gfx::graphics_set_binding face) const {
+    const auto& commands = context.commands;
+    const auto& pipelines = atlases_.pipelines();
+    const auto spans = std::span{spans_}.subspan(row.first_span, row.end_span - row.first_span);
+    if (!spans.empty())
+        commands.set_vertex_buffer(1, buffers_.instances.storage.borrow());
+    auto bound = shadow_cast_kind::none;
+    for (const auto& span : spans) {
+        if (span.kind != bound) {
+            pipelines.bind_caster(commands, span.kind, face);
+            bound = span.kind;
+        }
+        commands.set_vertex_buffer(0, span.mesh.vertices);
+        commands.set_index_buffer(span.mesh.indices, span.mesh.index_format);
+        commands.draw_indexed(span.mesh.index_count, span.count, 0, 0, span.first);
+    }
+    return {static_cast<uint32_t>(spans.size()), skins_.draw(context, row.skins, pipelines, face)};
 }
 
 void point_shadow_pass::publish() noexcept {
     history_ = schedule_.history();
     atlases_.publish_face_status();
     if (!schedule_.rows().empty()) {
+        skins_.publish();
         atlases_.faces().publish();
         if (auto* base = atlases_.get(false))
             base->cleared = base_cleared_;
@@ -185,6 +201,9 @@ void point_shadow_pass::publish() noexcept {
     }
 }
 
-void point_shadow_pass::abandon() noexcept { atlases_.abandon(); }
+void point_shadow_pass::abandon() noexcept {
+    skins_.abandon();
+    atlases_.abandon();
+}
 
 } // namespace khaoz::render

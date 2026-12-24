@@ -623,6 +623,18 @@ internal partial struct khaoz_render_point_shadow_diagnostics
 
     [NativeTypeName("uint32_t")]
     public uint slots_in_use;
+
+    [NativeTypeName("uint32_t")]
+    public uint dynamic_skinned_draws;
+
+    [NativeTypeName("uint32_t")]
+    public uint transient_skinned_draws;
+
+    [NativeTypeName("uint32_t")]
+    public uint fallback_skinned_draws;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
 }
 
 internal enum khaoz_render_point_cluster_projection
@@ -2407,6 +2419,7 @@ internal enum khaoz_render_diagnostic_kind
     KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_VERTICES = 22,
     KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_INDICES = 23,
     KHAOZ_RENDER_DIAGNOSTIC_CASCADE_SKIN_SLOTS = 24,
+    KHAOZ_RENDER_DIAGNOSTIC_POINT_SKIN_SLOTS = 25,
     KHAOZ_RENDER_DIAGNOSTIC_CASCADE_ATLAS = 26,
 }
 

@@ -2,6 +2,7 @@
 
 #include "point_shadow_faces.hpp"
 #include "point_shadow_schedule.hpp"
+#include "point_shadow_skins.hpp"
 
 #include <memory>
 #include <optional>
@@ -35,7 +36,7 @@ class point_shadow_atlases {
   public:
     khaoz_render_point_shadow_layout configure(renderer_state& renderer, frame_pipeline_cache& cache,
                                                const khaoz_render_point_shadow_settings& settings,
-                                               point_shadow_history& history);
+                                               point_shadow_history& history, point_shadow_skins& skins);
     [[nodiscard]] point_shadow_atlas* get(bool transient) const noexcept {
         return transient ? transient_.get() : base_.get();
     }
@@ -52,6 +53,7 @@ class point_shadow_atlases {
         renderer_state& renderer;
         frame_pipeline_cache& cache;
         point_shadow_history& history;
+        point_shadow_skins& skins;
     };
 
     struct layout_request {

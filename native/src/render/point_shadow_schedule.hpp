@@ -20,13 +20,15 @@ struct point_shadow_row {
     uint32_t row;
     point_caster_layer layer;
     bool transient{};
+    bool skins{};
 };
 
 class point_shadow_schedule {
   public:
+    // The skinned lights are the packet indices of the lights that see a casting skin, in any order.
     void prepare(const point_shadow_history& current, const khaoz_render_frame_view& view,
                  const khaoz_render_point_shadow_settings& settings, std::span<const point_shadow_source> sources,
-                 point_shadow_casters& casters, uint32_t transient_rows);
+                 point_shadow_casters& casters, uint32_t transient_rows, std::span<const uint32_t> skinned_lights = {});
     void finish(bool draw_rows = true) noexcept;
     [[nodiscard]] const auto& history() const noexcept { return history_; }
     [[nodiscard]] const auto& requests() const noexcept { return requests_; }

@@ -62,6 +62,7 @@ add_library(khaoz_render_objects OBJECT
     point_shadow_geometry.cpp
     point_shadow_pass.cpp
     point_shadow_schedule.cpp
+    point_shadow_skins.cpp
     point_shadow_slots.cpp
     post_chain_targets.cpp
     post_filter_images.cpp

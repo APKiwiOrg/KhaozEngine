@@ -135,6 +135,26 @@ inline tiles::admission& state_of(worlddata::document& owner) {
          {{Reach, refused::IncompleteCoverage, tiles::tile_key(tiles::strays_kind)},
           {Materials, refused::IncompleteCoverage, tiles::tile_key(tiles::strays_kind), nowhere, 9, false, true}},
          move_by_hand});
+    worlds.push_back({"an order that names a region twice",
+                      asked_world(),
+                      {{Reach, refused::IncompleteCoverage, tiles::tile_key(tiles::order_kind)},
+                       {Materials, refused::IncompleteCoverage, tiles::tile_key(tiles::order_kind), far_east}},
+                      [](worlddata::document& owner) {
+                          auto& order = owner
+                                            .draft<tiles::tile_block<std::vector<tiles::region_coord>>>(
+                                                tiles::tile_key(tiles::order_kind), worlddata::change_cause::edit)
+                                            .value;
+                          order.back() = order.front();
+                      }});
+    worlds.push_back({"a body that names another region",
+                      asked_world(),
+                      {{Walk | Objects, refused::IncompleteCoverage, body_of(home)},
+                       {Height, refused::IncompleteCoverage, body_of(home), east}},
+                      [](worlddata::document& owner) {
+                          auto& body = owner.draft<tiles::region_block>(body_of(home), worlddata::change_cause::edit);
+                          body.coord = far_east;
+                          body.objects.front()->x = far_east.rx * 64 + 10;
+                      }});
     worlds.push_back({"an unloaded region without its entry",
                       asked_world(),
                       {{Height, refused::IncompleteCoverage, tiles::tile_key(tiles::source_kind, unloaded)}},

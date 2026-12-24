@@ -6,6 +6,7 @@
 #include "walk_extents.hpp"
 
 #include <algorithm>
+#include <bitset>
 #include <cmath>
 #include <cstddef>
 #include <cstdlib>
@@ -100,10 +101,38 @@ std::optional<block_key> source_mismatch(const version& snapshot, const admissio
     return first;
 }
 
+/// Whether the body names the region that its key names. Everything that looks for strays trusts the body.
+bool is_at_home(const version_entry& entry) noexcept {
+    const auto* body = dynamic_cast<const region_block*>(entry.value);
+    return body && body->coord == region_at(entry.key);
+}
+
+/// Whether the order names a region twice. The marks are on the stack, because a generation read allocates nothing.
+bool repeats_a_region(const version& snapshot) {
+    constexpr std::size_t marks = 65536;
+    const auto* order = tile_part<std::vector<region_coord>>(snapshot, order_kind);
+    const auto bodies = blocks_of(snapshot, region_kind);
+    for (std::size_t first = 0; order && first < bodies.size(); first += marks) {
+        std::bitset<marks> seen;
+        for (const auto region : *order) {
+            const auto body = std::ranges::lower_bound(bodies, tile_key(region_kind, region), {}, &version_entry::key);
+            const auto place = static_cast<std::size_t>(body - bodies.begin());
+            if (place < first || place - first >= marks)
+                continue;
+            if (seen[place - first])
+                return true;
+            seen.set(place - first);
+        }
+    }
+    return false;
+}
+
 std::optional<block_key> find_mismatch(const version& snapshot, const admission& state) {
     for (const auto& body : blocks_of(snapshot, region_kind))
-        if (membership_of(state, region_at(body.key)) != KHAOZ_TILES_RESIDENT)
+        if (membership_of(state, region_at(body.key)) != KHAOZ_TILES_RESIDENT || !is_at_home(body))
             return body.key;
+    if (repeats_a_region(snapshot))
+        return tile_key(order_kind);
     if (const auto source = source_mismatch(snapshot, state))
         return source;
     constexpr auto strays = tile_key(strays_kind);

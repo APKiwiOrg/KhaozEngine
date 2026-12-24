@@ -394,6 +394,27 @@ TEST_SUITE("tiles_facts") {
             post_x() = 10;
             check_mismatch({});
         }
+        SUBCASE("an order that names a region twice") {
+            const auto order = [&]() -> auto& {
+                return writer->draft<tile_block<std::vector<region_coord>>>(tile_key(order_kind), change_cause::edit)
+                    .value;
+            };
+            std::ranges::reverse(order());
+            check_mismatch({});
+            order().front() = order().back();
+            check_mismatch(tile_key(order_kind));
+            writer->draft<region_block>(body, change_cause::edit).coord = home;
+            check_mismatch(body);
+        }
+        SUBCASE("a body that names another region") {
+            writer->draft<region_block>(body, change_cause::edit).coord = home;
+            check_mismatch(body);
+            // The coordinate has to be the key itself, not another one with the same first tile.
+            writer->draft<region_block>(body, change_cause::edit).coord = {east.rx + 67108864, east.rz};
+            check_mismatch(body);
+            writer->draft<region_block>(body, change_cause::edit).coord = east;
+            check_mismatch({});
+        }
         SUBCASE("an unloaded region that loses its entry") {
             regions().erase(tile_key(region_kind, unloaded));
             check_mismatch(source);

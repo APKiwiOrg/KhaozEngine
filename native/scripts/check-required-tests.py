@@ -434,6 +434,12 @@ HIGHLIGHT_CASES = {
     HIGHLIGHT_CLASS + f'SkinnedOutlineFixturesHoldOnNative(fixture: "{fixture}", gpuSkinning: True)'
     for fixture in ("reused scene", "both arms", "reused poses")
 }
+CHARACTER_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererCharacterTests."
+CHARACTER_CASES = {
+    CHARACTER_CLASS + f'AttachmentSetsHoldOnNative(fixture: "{fixture}")'
+    for fixture in ("parts at rest", "posed parts", "moving parts", "parts without a shadow", "replaced mesh",
+                    "replaced caller", "reused garment")
+}
 SKIN_SHADOW_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererSkinnedShadowTests."
 SKIN_SHADOW_CASES = {
     SKIN_SHADOW_CLASS + f'CastingSkinsMatchManagedMapsAndPixels(row: "{row}", cpuSkinning: {cpu})'
@@ -1537,7 +1543,7 @@ NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER
                                   | P2_POINT_LIGHT_CASES | P2_POINT_SHADOW_CASES | P3_DISSOLVE_CASES | COMBINED_RENDERER_CASES
                                   | P4_ENVIRONMENT_CASES | P2_MATERIAL_CASES | P2_DECAL_CASES | P2_OCCLUSION_CASES | P5_WATER_CASES
                                   | P4_EFFECTS_CASES | P4_MOTION_CASES | SKINNED_FRAME_CASES | OPAQUE_SKIN_CASES | SKIN_MOTION_CASES | SKIN_SHADOW_CASES
-                                  | HIGHLIGHT_CASES | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES
+                                  | HIGHLIGHT_CASES | CHARACTER_CASES | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES
                                   | REQUIRED["managed-gpu-render-programs"])
 REQUIRED["metal-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-metal-render-packet"]
 REQUIRED["vulkan-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-gpu-render-packet"]

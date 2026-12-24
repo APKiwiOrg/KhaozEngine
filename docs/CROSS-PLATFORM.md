@@ -810,6 +810,10 @@ and the composites with the managed uploads, the masks bit for bit and the pixel
 frames one without an outlined skin, dropped, refused or with a bone index that cannot pose, and outline a skin that
 is unloaded before its frame, alone and beside a rigid part. The skinned outline and pose fixtures of the managed
 suite and the garment outline run on each renderer, both goldens among them.
+The attachment pairs run the rigid and the skinned attachment fixtures of the managed suite on each renderer: five
+parts at rest and posed, the pixels each of them changes, a set that casts nothing, the motion of a set across a
+replaced mesh and a replaced caller, and a garment drawn after others in the same scene and in a fresh one. The rows of
+the garment with one skinning arm are among the skinned, the skinned shadow and the skinned outline pairs.
 The skinned shadow pairs draw every kind of casting skin: solid, dissolving, complementary, inverted, masked,
 shadow-only, off camera and beside one that casts nothing. The rows cover the cascades, a static light shared with a
 moving box, a dynamic light, more lights than transient rows, a skin in the shadow of a box and then of another skin,

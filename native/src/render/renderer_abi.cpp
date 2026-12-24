@@ -252,8 +252,12 @@ khaoz_status copy_recorded_lut(khaoz::render::gfx::device gpu, const khaoz::rend
     if (lut.texture.id() == 0)
         return KHAOZ_OK;
     using enum khaoz::render::gfx::pixel_format;
-    const auto format = lut.description.format;
-    output.size = lut.description.width * lut.description.height * (format == rgba16_float ? 8U : 4U);
+    const auto& image = lut.description;
+    const auto format = image.format;
+    uint32_t texels{};
+    for (uint32_t level = 0; level < image.mip_levels; ++level)
+        texels += std::max(image.width >> level, 1U) * std::max(image.height >> level, 1U);
+    output.size = image.array_layers * texels * (format == rgba16_float ? 8U : 4U);
     return copy_recorded_texture(output, details, [&] {
         if (format == r32_float)
             return khaoz::render::gfx::read_r32(gpu, lut.texture, lut.description);
@@ -261,6 +265,15 @@ khaoz_status copy_recorded_lut(khaoz::render::gfx::device gpu, const khaoz::rend
             return khaoz::render::gfx::read_rg16(gpu, lut.texture, lut.description);
         return khaoz::render::gfx::read_rgba(gpu, lut.texture, lut.description);
     });
+}
+
+khaoz_status copy_recorded_buffer(khaoz::render::gfx::device gpu, const khaoz::render::recorded_buffer& source,
+                                  khaoz::render::recorded_diagnostics_copy output, khaoz_render_refusal& details) {
+    if (source.buffer.id() == 0)
+        return KHAOZ_OK;
+    output.size = source.size_bytes;
+    return copy_recorded_texture(
+        output, details, [&] { return khaoz::render::gfx::read_buffer(gpu, source.buffer, source.size_bytes); });
 }
 
 khaoz_status copy_temporal_counts(khaoz::render::gfx::device gpu, const khaoz::render::temporal_count_grid& grid,
@@ -500,6 +513,10 @@ khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_renderer_to
                     return copy_recorded_lut(entry.state->gpu, *motion, output, details);
                 if (const auto atlas = recording.caustic_atlas(kind))
                     return copy_recorded_lut(entry.state->gpu, *atlas, output, details);
+                if (const auto map = recording.ocean_map(kind))
+                    return copy_recorded_lut(entry.state->gpu, *map, output, details);
+                if (const auto foam = recording.ocean_foam(kind))
+                    return copy_recorded_buffer(entry.state->gpu, *foam, output, details);
                 if (const auto counts = recording.armed_counts(kind))
                     return copy_temporal_counts(entry.state->gpu, *counts, output, details);
                 return recording.copy_diagnostics(output, details);

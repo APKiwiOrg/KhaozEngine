@@ -1156,7 +1156,13 @@ enum khaoz_render_diagnostic_kind {
     /* The rgba16 atlases of the caustics as they stand, once a record has drawn them: where the light of each */
     /* 0.125 m of a surface lands, and how dense it is. Reading waits for the GPU, so submit the list first. */
     KHAOZ_RENDER_DIAGNOSTIC_WATER_CAUSTIC_FIELD = 34,
-    KHAOZ_RENDER_DIAGNOSTIC_WATER_CAUSTIC_MAP = 35
+    KHAOZ_RENDER_DIAGNOSTIC_WATER_CAUSTIC_MAP = 35,
+    /* The rgba16 image the water samples for the FFT ocean as it stands, once a record has evolved one: an array */
+    /* with the displacement of each cascade, then the slope, foam and Jacobian of each. The rows of a layer come */
+    /* with those of its smaller levels, which only the clipmap grid asks for. Submit the list first. */
+    KHAOZ_RENDER_DIAGNOSTIC_WATER_OCEAN_MAP = 36,
+    /* One float of foam per texel of each cascade, accumulated over the recorded frames. */
+    KHAOZ_RENDER_DIAGNOSTIC_WATER_OCEAN_FOAM = 37
 };
 
 /* How a record made the scene color before water readable. */
@@ -1380,7 +1386,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
 /* settings (24), skinned rows (25), the bone palette they index (26), skinning settings (27), water settings (28), */
 /* looks (29), planes (30), focus axes (31), prior skinned submissions missing a successful record (32) and the */
 /* bones they index (33), a bathymetry (34), optics bindings (35) and the view of the caustics (36). */
-/* A bathymetry key without a live field counts as none, and a plane whose optics key has none is not drawn. */
+/* A bathymetry key without a live field counts as none, and a plane whose optics key has none is not drawn. An ocean */
+/* plane whose spectrum key has no live spectrum refuses the record with KHAOZ_ASSETS_REASON_STALE. */
 /* Each water plane names a row of looks and, where it uses them, of focus axes and optics. Prepare refuses a missing */
 /* row with WATER_ROW, more than MAX_SKY_DISCS reflected discs with WATER_DISC_COUNT, more than */
 /* WATER_CLIPMAP_MAX_LEVELS levels with WATER_LEVEL_COUNT and more planes than a clipmap buffer holds at their */
@@ -1468,6 +1475,9 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_r
 /* WATER_COLUMN_LIGHT, WATER_OPTICS, WATER_BATHYMETRY and WATER_VOLUMES as the only parts, procedural waves in */
 /* every look a plane names, and either focus axes or clipmap levels for each plane whose swell displaces it. The */
 /* looks decide which bodies dim their lit receivers, so WATER_VOLUMES asks for nothing more. */
+/* The record of an ocean plane evolves the one sea of the renderer, seen or not. Its foam grows over the time since */
+/* the last recorded ocean, at most 0.1 seconds, and a refused record leaves that time where it was. The foam is */
+/* written in place, so a host that submits the list of such a record has grown it by one step. */
 /* Temporal render_scale only sets size. QUALITY_MOTION selects single-sample rigid motion and implies */
 /* Temporal (10). The first view of a frame with QUALITY_TEMPORAL_RESOLVE resolves, and is native with */
 /* a fused or split entry and one sample. A split entry also needs a device with five color attachments, */

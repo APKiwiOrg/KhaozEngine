@@ -208,6 +208,7 @@ void water_images::pack(const frame_packet& packet, const water_view& view) {
     draws.clear();
     bathymetry_key = 0;
     optics_keys.clear();
+    ocean = {.settings = packet.water.ocean, .mipped = (packet.water.parts & KHAOZ_RENDER_WATER_CLIPMAP) != 0};
     column_planes = 0;
     queued = count != 0 || packet.water.parts != 0;
     supported = count != 0 && (packet.water.parts & KHAOZ_RENDER_WATER_PLANES) != 0 &&
@@ -222,6 +223,8 @@ void water_images::pack(const frame_packet& packet, const water_view& view) {
         bathymetry_key = packet.water_bathymetry.field_key;
         shore = pack_shore(packet.water_bathymetry, field->width);
     }
+    if (const auto spectrum = packet.water_fields.spectrum(ocean.settings.spectrum_key))
+        ocean.spectrum = *spectrum;
     const water_clipmap_shape shape{packet.water};
     const auto origin = xyz(packet.view.render_origin);
     const water_clipmap_viewpoint viewpoint{xyz(packet.view.camera_position) - origin, origin};
@@ -233,6 +236,7 @@ void water_images::pack(const frame_packet& packet, const water_view& view) {
         supported = supported && draws_natively(plane, look);
         if (!supported)
             return;
+        ocean.wanted = ocean.wanted || draws_ocean(look);
         column_planes += lights_column(look) ? 1U : 0U;
         for (std::size_t axis = 0; axis < 3; ++axis)
             plane.center[axis] -= origin.at(axis);

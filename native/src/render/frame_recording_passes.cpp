@@ -17,6 +17,7 @@
 #include "temporal_resolve_passes.hpp"
 #include "water_caustic_pass.hpp"
 #include "water_column_copy.hpp"
+#include "water_ocean_pass.hpp"
 #include "water_pass.hpp"
 
 namespace khaoz::render {
@@ -76,6 +77,9 @@ pass_list production_passes(recording_calls& calls) {
     passes.push_back(std::make_unique<p1_starfield>(background_stage::ordinary));
     passes.push_back(std::make_unique<ground_decal_pass>(decal_stage::ground_decals, decals));
     passes.push_back(std::make_unique<water_column_copy>());
+    auto evolution = std::make_unique<water_ocean_pass>();
+    calls.ocean = evolution.get();
+    passes.push_back(std::move(evolution));
     passes.push_back(std::make_unique<water_pass>());
     passes.push_back(std::make_unique<p4_scene_resolve>(scene_resolve_stage::color));
     passes.push_back(std::make_unique<distortion_pass>());
@@ -134,6 +138,18 @@ std::optional<recorded_lut> frame_recording::caustic_atlas(uint32_t kind) const 
 
 uint32_t frame_recording::caustic_layers() const noexcept {
     return calls_.caustics != nullptr ? calls_.caustics->layers() : 0;
+}
+
+std::optional<recorded_lut> frame_recording::ocean_map(uint32_t kind) const noexcept {
+    if (kind == KHAOZ_RENDER_DIAGNOSTIC_WATER_OCEAN_MAP && calls_.ocean != nullptr)
+        return calls_.ocean->recorded_map();
+    return std::nullopt;
+}
+
+std::optional<recorded_buffer> frame_recording::ocean_foam(uint32_t kind) const noexcept {
+    if (kind == KHAOZ_RENDER_DIAGNOSTIC_WATER_OCEAN_FOAM && calls_.ocean != nullptr)
+        return calls_.ocean->recorded_foam();
+    return std::nullopt;
 }
 
 std::optional<temporal_count_grid> frame_recording::armed_counts(uint32_t kind) const noexcept {

@@ -1419,6 +1419,25 @@ zero without a shadow map. Its noise phase is the frame index modulo 64 on a res
 any other. Recorded diagnostic 24 holds the number of planes that light the column, seen or not, and
 which of the two copies ran. A view without such a plane has none.
 
+Directly before the water pass, a view with an ocean plane evolves its sea in the same command list, whether or not
+the plane is in view. The list writes the parameter block for the frame's own effect time, dispatches `ocean.row` and
+then `ocean.column`, and the water of the frame reads the result. The GPU library orders the two dispatches and the
+draws, so the ocean needs no list of its own and nothing ever waits for it. `LastWaterStats` therefore never reports a
+stall. The work buffer, the foam, the RGBA16F map with two layers per cascade and the two kernels belong to one shape:
+points per side, cascades and whether the clipmap asks for the smaller levels. Those live in a second image, because a
+storage binding covers one level, and the base levels are copied into it before the chain is made. A new shape creates
+all of it first, starts without foam and replaces the old one when its record succeeds. A new spectrum of the same
+shape gets a set of its own and keeps the foam. A view without an ocean keeps everything, and a renderer that never
+sees one creates none of it.
+
+The foam grows by the time since the last recorded ocean, at most 0.1 seconds. A step back, a pause and a step that is
+no number count as zero. A view that is dropped or refused leaves that time where it was. The foam is written in place,
+so a host that submits the list of a refused record has grown it by one step, and the next record grows it by its own
+step from there. That is accepted. The map and its levels are written again by every record, so nothing else remains
+of such a list. Recorded diagnostic 36 copies the image the water samples, each layer with its levels in turn, and 37
+the foam, one float per texel of each cascade. A record whose spectrum key has no live spectrum of the packed shape is
+refused with `KHAOZ_ASSETS_REASON_STALE`.
+
 A larger slot buffer, new clipmap buffers and the grids in them replace the kept ones only after a successful
 record, and the sets of every water program that name the old slot buffer leave with it. A refused record forgets
 each kept slice it had already written, because the host can still submit its command list. The cascade atlas,

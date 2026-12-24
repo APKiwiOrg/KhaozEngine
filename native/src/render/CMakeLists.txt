@@ -56,6 +56,7 @@ add_library(khaoz_render_objects OBJECT
     water_column_copy.cpp
     water_fields.cpp
     water_images.cpp
+    water_ocean_pass.cpp
     water_pass.cpp
     water_surface_window.cpp
     water_volume_bounds.cpp

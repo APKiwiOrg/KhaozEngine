@@ -12,13 +12,16 @@ internal sealed unsafe partial class CppGpuCommands
     {
         ulong commands = Handle;
         ulong owner = Owner.Handle;
-        khaoz_gpu_refusal refusal;
         const string context = "Binding a graphics pipeline";
-        int status = khaoz_gpu_commands_require_recording(owner, commands, &refusal);
-        CheckRendering(status, in refusal, nameof(SetPipeline), context);
-        ArgumentNullException.ThrowIfNull(p);
-        var pipeline = Require<CppGpuPipeline>(p, "pipeline", "a native Vulkan graphics pipeline bind", "graphics pipeline");
-        status = khaoz_gpu_commands_set_pipeline(owner, commands, pipeline.HandleForBinding, &refusal);
+        ulong handle = (p as CppGpuPipeline)?.HandleOrNone ?? 0;
+        if (handle == 0)
+        {
+            RequireRecording(owner, commands, nameof(SetPipeline), context);
+            ArgumentNullException.ThrowIfNull(p);
+            handle = Require<CppGpuPipeline>(p, "pipeline", "a native Vulkan graphics pipeline bind", "graphics pipeline").HandleForBinding;
+        }
+        khaoz_gpu_refusal refusal;
+        int status = khaoz_gpu_commands_set_pipeline(owner, commands, handle, &refusal);
         CheckRendering(status, in refusal, nameof(SetPipeline), context, "pipeline");
     }
 

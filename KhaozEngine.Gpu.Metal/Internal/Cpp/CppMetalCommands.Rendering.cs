@@ -39,8 +39,8 @@ internal sealed unsafe partial class CppMetalCommands
     {
         const string command = nameof(SetFramebuffer);
         ulong device = Owner.RequireHandle();
-        ulong list = RequireRecording(command, device);
-        ulong id = Resource<CppMetalFramebuffer>(fb, nameof(fb), "framebuffer", command);
+        ulong list = RequireHandle(command);
+        ulong id = BoundResource<CppMetalFramebuffer>(fb, nameof(fb), "framebuffer", command);
         var desc = new khaoz_gpu_attachment_store_desc
         {
             size = (uint)sizeof(khaoz_gpu_attachment_store_desc),
@@ -88,13 +88,13 @@ internal sealed unsafe partial class CppMetalCommands
     {
         const string command = nameof(SetPipeline);
         ulong device = Owner.RequireHandle();
-        ulong list = RequireRecording(command, device);
-        var pipeline = RequireResource<CppMetalPipeline>(p, "pipeline", "graphics pipeline", command);
-        ulong id = pipeline.RequireOwner(Owner, command, "pipeline");
+        ulong list = RequireHandle(command);
+        ulong id = BoundResource<CppMetalPipeline>(p, "pipeline", "graphics pipeline", command);
         khaoz_gpu_refusal refusal;
         CheckRender(khaoz_gpu_commands_set_pipeline(device, list, id, &refusal), in refusal, command);
-        _scissorDirty |= _scissorEnabled != pipeline.ScissorEnabled;
-        _scissorEnabled = pipeline.ScissorEnabled;
+        bool scissorEnabled = ((CppMetalPipeline)p).ScissorEnabled;
+        _scissorDirty |= _scissorEnabled != scissorEnabled;
+        _scissorEnabled = scissorEnabled;
     }
 
     public void SetScissorRect(uint index, uint x, uint y, uint w, uint h)
@@ -134,6 +134,16 @@ internal sealed unsafe partial class CppMetalCommands
 
     ulong Resource<T>(object value, string parameter, string kind, string command) where T : CppMetalResource
         => RequireResource<T>(value, parameter, kind, command).RequireOwner(Owner, command, parameter);
+
+    // A list that is not recording is refused ahead of its resource. The setter does that itself for a live handle.
+    ulong BoundResource<T>(object? value, string parameter, string kind, string command, string? recording = null)
+        where T : CppMetalResource
+    {
+        ulong handle = value is T resource ? resource.HandleOn(Owner) : 0;
+        if (handle != 0) return handle;
+        RequireRecording(recording ?? command, Owner.RequireHandle());
+        return Resource<T>(value!, parameter, kind, command);
+    }
 
     ulong RequireRecording(string command, ulong device)
     {

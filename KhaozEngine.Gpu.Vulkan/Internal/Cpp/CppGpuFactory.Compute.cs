@@ -95,6 +95,8 @@ internal sealed class CppGpuComputeShader(CppGpuDevice owner, ulong handle, GpuC
 internal sealed class CppGpuComputePipeline(CppGpuDevice owner, ulong handle, GpuPipelineConstructionIdentity construction)
     : CppGpuDiagnosticPipeline(owner, handle, "compute pipeline", construction), IGpuComputePipeline
 {
+    internal ulong HandleOrNone => HandleOrZero;
+
     internal ulong BindingHandle
     {
         get

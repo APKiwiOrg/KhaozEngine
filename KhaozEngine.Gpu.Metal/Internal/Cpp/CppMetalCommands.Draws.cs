@@ -14,8 +14,8 @@ internal sealed unsafe partial class CppMetalCommands
     {
         const string command = nameof(SetGraphicsResourceSet);
         ulong device = Owner.RequireHandle();
-        ulong list = RequireRecording(command, device);
-        ulong resource = Resource<CppMetalSet>(set, nameof(set), "resource set", command);
+        ulong list = RequireHandle(command);
+        ulong resource = BoundResource<CppMetalSet>(set, nameof(set), "resource set", command);
         khaoz_gpu_refusal refusal;
         Check(khaoz_gpu_commands_set_graphics_resource_set(device, list, resource, slot, dynamicOffset, &refusal),
             in refusal, command, nameof(set), "resource set");
@@ -27,8 +27,8 @@ internal sealed unsafe partial class CppMetalCommands
     {
         const string command = nameof(SetVertexBuffer);
         ulong device = Owner.RequireHandle();
-        ulong list = RequireRecording(command, device);
-        ulong buffer = Resource<CppMetalBuffer>(b, nameof(b), "buffer", command);
+        ulong list = RequireHandle(command);
+        ulong buffer = BoundResource<CppMetalBuffer>(b, nameof(b), "buffer", command);
         khaoz_gpu_refusal refusal;
         int status = khaoz_gpu_commands_set_vertex_buffer(device, list, buffer, slot, offsetBytes, &refusal);
         CheckGeometry(status, in refusal, command);
@@ -38,10 +38,13 @@ internal sealed unsafe partial class CppMetalCommands
     {
         const string command = nameof(SetIndexBuffer);
         ulong device = Owner.RequireHandle();
-        ulong list = RequireRecording(command, device);
-        ulong buffer = Resource<CppMetalBuffer>(b, nameof(b), "buffer", command);
+        ulong list = RequireHandle(command);
+        ulong buffer = BoundResource<CppMetalBuffer>(b, nameof(b), "buffer", command);
         if (fmt is not (GpuIndexFormat.UInt16 or GpuIndexFormat.UInt32))
+        {
+            RequireRecording(command, device);
             throw new ArgumentOutOfRangeException(nameof(fmt), fmt, "The Metal index format is invalid.");
+        }
         khaoz_gpu_refusal refusal;
         int status = khaoz_gpu_commands_set_index_buffer(device, list, buffer, (uint)fmt, 0, &refusal);
         CheckGeometry(status, in refusal, command);

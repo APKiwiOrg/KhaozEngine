@@ -123,6 +123,10 @@ internal sealed class CppGpuFramebuffer(CppGpuDevice owner, ulong handle, GpuOut
     public uint Width { get; } = width;
     public uint Height { get; } = height;
 
+    /// <summary>The live handle of a framebuffer of this backend, otherwise zero.</summary>
+    internal static ulong HandleOrNone(IGpuFramebuffer? framebuffer)
+        => framebuffer is CppGpuFramebuffer or CppGpuPresentationFramebuffer ? ((INativeGpuToken)framebuffer).NativeToken : 0;
+
     internal static ulong RequireHandle(IGpuFramebuffer? framebuffer)
         => framebuffer switch
         {

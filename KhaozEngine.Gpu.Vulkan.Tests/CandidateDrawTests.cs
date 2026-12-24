@@ -66,6 +66,12 @@ public sealed partial class CandidateTests
         Assert.Equal(GpuRecordingStateRefusal.CommandOutsideRecording, recording.Reason);
         Assert.Equal("Drawing", recording.Command);
         Assert.Equal(GpuBackendKind.VulkanNative, recording.Backend);
+        var outside = Assert.Throws<GpuRecordingStateException>(() => commands.SetPipeline(null!));
+        Assert.Equal((GpuRecordingStateRefusal.CommandOutsideRecording, "Binding a graphics pipeline"),
+            (outside.Reason, outside.Command));
+        outside = Assert.Throws<GpuRecordingStateException>(() => commands.SetFramebuffer(null!));
+        Assert.Equal((GpuRecordingStateRefusal.CommandOutsideRecording, "Binding a framebuffer"),
+            (outside.Reason, outside.Command));
 
         commands.Begin();
         var unbound = Assert.Throws<GpuRecordingStateException>(() => commands.Draw(3));

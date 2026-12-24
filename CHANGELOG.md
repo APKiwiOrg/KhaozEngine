@@ -8,6 +8,39 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 2026-12-10
 
+- **Breaking.** The C++ backends in `khaoz_native` are the default graphics backends. Windows runs Vulkan instead
+  of Direct3D 11, Linux runs the C++ Vulkan backend and macOS the C++ Metal backend. Backend kinds, tokens,
+  `KE_GRAPHICS_BACKEND`, `Register()` and package names stay. The managed Vulkan and Objective-C Metal backends
+  have no public registration any more. Entries below that speak of a C++ candidate mean these backends.
+  - Windows needs a graphics driver with Vulkan 1.3, timeline semaphores, synchronization2 and dynamic rendering.
+    No such driver exists for NVIDIA before the GTX 745, 750 and 900 series (so also not for the GTX 760 to
+    780 Ti), AMD before the RX 400 series and Intel before the 6th generation Core. Windows has no software
+    Vulkan driver either, so a PC without a GPU driver does not start, where Direct3D 11 ran on WARP.
+    Nothing falls back to Direct3D 11, also not from a stored Vulkan choice. The refusal reaches the game
+    with a [reason](KhaozEngine.Gpu.Vulkan/README.md#refusals), and its text names what helps.
+  - The way back is `KE_GRAPHICS_BACKEND=d3d11-native` for a player and the engine version before 25.0.0 in the
+    pin of a game. A game can also offer `Direct3D11Native` in its settings, after `KhaozEngineD3D11.Register()`.
+    A stored Direct3D 11 choice that fails falls back to Vulkan with a warning.
+  - A stored `Direct3D11`, retired in 18.0.0, gets one start on Direct3D 11. That start reports
+    `FallbackAfterFailure`, the game clears the setting, and the next start runs Vulkan.
+  - Graphics need the native library, which ships for `win-x64`, `linux-x64`, `linux-arm64` and `osx-arm64`.
+    `osx-x64`, `win-arm64` and musl refuse with `NativeLibraryUnavailable`. Intel Macs lose graphics with this.
+  - `IsBackendSupported` and `SupportedBackends` open a whole device per backend. Ask before the frame loop.
+  - Changed on Windows: with vsync on, a late frame can tear where the driver offers `FIFO_RELAXED`, and vsync off
+    takes mailbox, then immediate. `KE_D3D11_*` variables have no effect. The closest are `KE_VULKAN_DEVICE`,
+    `KE_VULKAN_VALIDATION` and `KE_VULKAN_FRAMES_IN_FLIGHT`. The driver threading warning is gone with its cause.
+  - Hosts with their own Vulkan window create the device on the thread of the HWND and present and close on the
+    creating thread. A zero HINSTANCE is looked up, and a wrong one is refused with `InvalidWindowHandles`. A
+    window no adapter can present to gives its own reason with one entry per adapter instead of
+    `EligibleDeviceMissing`. A separate present queue and another alpha mode than opaque now work.
+  - Hosts with their own Cocoa window: a layer the host supplied is refused with `NativeLayerUnavailable` instead of
+    replaced. That covers a layer that is no `CAMetalLayer`, sublayers and masks the host added, a view that
+    overrides `makeBackingLayer` and an `NSVisualEffectView` that has its layer. A second device on one window is
+    refused with `PresentationTargetInUse`.
+  - `AppWindow` on `KE_WINDOW_PROVIDER=native` lends its window to these backends instead of its handles.
+  - Diagnostics on Vulkan: `AttachmentUsages` and `ThreadingCaps` are filled, and `DiagnosticConfiguration` answers on
+    every device, with `recording` as `vulkan-cpp` and without `frames-in-flight`. Saved identities and
+    Renderer.Perf replays from before differ. A present that fails for lack of memory throws.
 - Native ABI 33 adds `khaoz_gpu_framebuffer_describe`, which reports the pipeline attachment shape of Vulkan and
   Metal framebuffers, `khaoz_gpu_device_frame_boundary_with_trace`, which can start a Metal capture to a
   caller-supplied path at a frame boundary, and `khaoz_gpu_device_drain_for_close`, which waits for submitted
@@ -66,7 +99,6 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - The explicitly selected C++ Metal candidate opens borrowed Cocoa windows through the public GPU
   provider and stock Silk `AppWindow`, with backing-pixel resize and retryable drawable retirement at close.
   A borrowed window can process events before the first open and between a close and a reopen.
-  Game and tool registration continues to select Objective-C Metal.
 - **Breaking.** Removed the unused `MetalCandidateOperationUnsupportedException` and its
   `MetalCandidateOperationRefusal` enum after the headless operations gained implementations.
 - Hosted Metal comparison dispatches record the selected provider, the loaded native artifact and the
@@ -255,7 +287,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - `KE_WINDOW_PROVIDER=native` opts into the SDL3 window and input provider, with trackpad gestures,
   clipboard text, window icons and fullscreen tracking. GLFW stays the default. [Windowing](KhaozEngine.Windowing/README.md)
 - The opt-in C++ Vulkan candidate opens windows on drivers without swapchain maintenance. It waits for an idle present
-  queue there and logs the managed provider's warning. [Resize and close](KhaozEngine.Gpu.Vulkan/README.md#windowed-candidate)
+  queue there and logs the managed provider's warning. [Resize and close](KhaozEngine.Gpu.Vulkan/README.md#the-c-backend)
 - With `KE_VULKAN_DEVICE` unset on Windows, both Vulkan backends pick the first discrete GPU, then any other GPU,
   then a CPU device. Other systems keep the driver's order. [Environment controls](KhaozEngine.Gpu.Vulkan/README.md#environment-controls)
 - The opt-in C++ Vulkan candidate keeps its pipeline cache on disk in the managed provider's file and follows

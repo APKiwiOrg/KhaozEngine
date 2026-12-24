@@ -302,6 +302,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_facts.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_channels.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_cache.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_read.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_map.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_map_abi.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_movement.cpp"
@@ -377,6 +378,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesFacts 7 --test-suite=tiles_facts)
     khaoz_add_doctest(worlddata.TilesChannels 4 --test-suite=tiles_channels)
     khaoz_add_doctest(worlddata.TilesCache 8 --test-suite=tiles_cache)
+    khaoz_add_doctest(worlddata.TilesRead 1 --test-suite=tiles_read)
     khaoz_add_doctest(worlddata.TilesMap 7 --test-suite=tiles_map)
     khaoz_add_doctest(worlddata.TilesMapAbi 7 --test-suite=tiles_map_abi)
     khaoz_add_doctest(worlddata.TilesMovement 3 --test-suite=tiles_movement)

@@ -4216,6 +4216,26 @@ whole world again, which costs more than a frame can spare in a large world. So 
 already marks something dirty, on load, unload and `MarkDirty`, and never once per frame. The copy is needed as long
 as TileWorld stores its data in managed arrays.
 
+#### Taking a lease into native code
+
+The managed side passes on the raw token of a `TileRendererLease`, with its lineage, generation and catalog binding.
+Before native code queues any work, it turns the token into a version of its own:
+
+1. Take the owning version with `acquire_leased_version` while the lease is alive, and move it into a `version_lease`.
+2. Compare its `generation()` with the generation of the lease.
+3. Put the lineage and the binding of the lease into every request. Each region read compares both before it looks up a
+   region. A call of `read_region_generations` builds nothing, so it can check them before the work is queued.
+   `read_world_description` compares the lineage only. `read_chunk_samples` of terrain compares neither, so step 2 is its
+   only check.
+4. Let the token go. From here on the managed lease may end.
+
+A bare token never goes into a queue. All holders of a version share one token, and it answers
+`KHAOZ_ERROR_STALE_HANDLE` only after the last of them has let go. The managed side holds the newest version, so a queued
+token works until an edit and the next lease come in between, and then the work has nothing left to read. The owning
+version stays valid through edits, later publications and the end of the document. Tiles and terrain are separate
+documents, so work that reads both takes one lease of each. [test_tiles_read.cpp](tests/test_tiles_read.cpp) shows the
+whole path with both.
+
 #### Text and ownership
 
 Materials, Archetypes, Walk and Objects each own literal UTF-16LE bytes. A text range has a presence flag

@@ -345,6 +345,8 @@ internal enum khaoz_render_shadow_pass_flags
     KHAOZ_RENDER_SHADOW_RESOLUTION_CHANGED = ((int)(1U << 2)),
     KHAOZ_RENDER_SHADOW_LIGHT_MATRIX_CHANGED = ((int)(1U << 3)),
     KHAOZ_RENDER_SHADOW_CASTER_DATA_CHANGED = ((int)(1U << 4)),
+    KHAOZ_RENDER_SHADOW_ANY_SKINNED_CASTER = ((int)(1U << 5)),
+    KHAOZ_RENDER_SHADOW_SKINNED_CASTERS_CLEARED = ((int)(1U << 6)),
 }
 
 internal partial struct khaoz_render_shadow_diagnostics

@@ -103,8 +103,13 @@ void directional_shadow_pass::prepare(pass_context& context) {
     diagnostics_.cascade_count = fits.count;
     diagnostics_.caster_candidates = candidates_;
     diagnostics_.skinned_caster_count = frame.images.skins.caster_count;
+    // A pose is not compared, so a skin draws the atlas again while it casts, and once more to lift its shadow off.
+    if (diagnostics_.skinned_caster_count != 0)
+        diagnostics_.flags = KHAOZ_RENDER_SHADOW_ANY_SKINNED_CASTER;
+    else if (holds_skins_)
+        diagnostics_.flags = KHAOZ_RENDER_SHADOW_SKINNED_CASTERS_CLEARED;
     if (atlas_rendered_) {
-        diagnostics_.flags = KHAOZ_RENDER_SHADOW_HAD_PREVIOUS;
+        diagnostics_.flags |= KHAOZ_RENDER_SHADOW_HAD_PREVIOUS;
         if (matrix_changed(fits, previous_))
             diagnostics_.flags |= KHAOZ_RENDER_SHADOW_LIGHT_MATRIX_CHANGED;
         if (casters_.changed())
@@ -216,6 +221,7 @@ void directional_shadow_pass::publish() noexcept {
     if ((diagnostics_.flags & KHAOZ_RENDER_SHADOW_RENDERED) == 0)
         return;
     atlas_rendered_ = true;
+    holds_skins_ = diagnostics_.skinned_caster_count != 0;
     skins_.publish();
     previous_ = pending_;
     casters_.commit();

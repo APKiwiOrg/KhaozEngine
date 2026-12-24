@@ -119,7 +119,8 @@ public sealed partial class Scene3D
         _lastShadowPassDiagnostics = new ShadowPassDiagnostics(
             active: true, rendered, skipped: !rendered,
             hadPrevious: (flags & KHAOZ_RENDER_SHADOW_HAD_PREVIOUS) != 0,
-            anySkinnedCaster: false, skinnedCastersCleared: false,
+            anySkinnedCaster: (flags & KHAOZ_RENDER_SHADOW_ANY_SKINNED_CASTER) != 0,
+            skinnedCastersCleared: (flags & KHAOZ_RENDER_SHADOW_SKINNED_CASTERS_CLEARED) != 0,
             resolutionChanged: (flags & KHAOZ_RENDER_SHADOW_RESOLUTION_CHANGED) != 0,
             lightMatrixChanged: (flags & KHAOZ_RENDER_SHADOW_LIGHT_MATRIX_CHANGED) != 0,
             casterDataChanged: (flags & KHAOZ_RENDER_SHADOW_CASTER_DATA_CHANGED) != 0,

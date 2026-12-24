@@ -63,6 +63,7 @@ class directional_shadow_pass final : public recording_pass {
     directional_shadow_casters casters_;
     uint32_t candidates_{};
     bool atlas_rendered_{};
+    bool holds_skins_{};
     cascade_receiver_tail receivers_{};
     cascade_depth_image depth_image_{};
     cascade_depth_image pending_depth_image_{};

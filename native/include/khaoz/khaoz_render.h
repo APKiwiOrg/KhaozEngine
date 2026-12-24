@@ -240,7 +240,9 @@ enum khaoz_render_shadow_pass_flags {
     KHAOZ_RENDER_SHADOW_HAD_PREVIOUS = 1u << 1u,
     KHAOZ_RENDER_SHADOW_RESOLUTION_CHANGED = 1u << 2u,
     KHAOZ_RENDER_SHADOW_LIGHT_MATRIX_CHANGED = 1u << 3u,
-    KHAOZ_RENDER_SHADOW_CASTER_DATA_CHANGED = 1u << 4u
+    KHAOZ_RENDER_SHADOW_CASTER_DATA_CHANGED = 1u << 4u, /* Of the rigid casters. */
+    KHAOZ_RENDER_SHADOW_ANY_SKINNED_CASTER = 1u << 5u,
+    KHAOZ_RENDER_SHADOW_SKINNED_CASTERS_CLEARED = 1u << 6u /* The atlas still holds skins and this view casts none. */
 };
 
 typedef struct khaoz_render_shadow_diagnostics {

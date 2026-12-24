@@ -150,7 +150,7 @@ def judge_system(folder, kind, system, committed):
                      "seconds": record.get("seconds", 0), "peak_mb": record.get("peak_mb", 0),
                      "unproven": record.get("unproven", 0), "adapters": record.get("adapters", []),
                      "most_instances": record.get("most_instances", 0), "starts": record.get("starts", []),
-                     "cases": record.get("cases", []),
+                     "cases": record.get("cases", []), "stacks": record.get("stacks"),
                      "running": record.get("running", []), "windows": record.get("windows", []),
                      "surface_maintenance": record.get("surface_maintenance"),
                      "validation": validation_findings(evidence, record)})
@@ -257,6 +257,19 @@ def cache_table(row):
     return lines
 
 
+def stack_table(rows):
+    """Where each process that may crash did so, or that it did not."""
+    lines = ["", "| May crash | Ended | Driver kept loaded | Crash |", "| --- | --- | --- | --- |"]
+    for row in rows:
+        seen = row["stacks"]
+        crashes = [f"{crash['signal']} in {crash['place']}, stack-{crash['process']}.txt"
+                   f"{', ' + crash['error'] if 'error' in crash else ''}" for crash in seen["crashes"]]
+        missing = [seen["error"]] if "error" in seen else ["no core dump"] if row["ended"] == "crashed" else []
+        lines.append(f"| {row['run']} | {row['ended']} | {'yes' if seen['driver_kept'] else 'no'} | "
+                     f"{cell('. '.join(crashes or missing)) or 'none'} |")
+    return lines
+
+
 def cell(text):
     return (text.splitlines() or [""])[0][:160].replace("|", "/")
 
@@ -299,6 +312,8 @@ def table(result, kind):
         lines += ["", f"Without a report of their adapter: {counts}. These tests run without the audit library."]
     for row in result["runs"]:
         lines += window_table(row) if row.get("windows") else cache_table(row) if row.get("starts") else []
+    if stacks := [row for row in result["runs"] if row.get("stacks")]:
+        lines += stack_table(stacks)
     lines += named_table(result)
     for name, seen in result["watched"].items():
         lines += ["", f"`{name}`: **{seen['cpp']}** on C++, {seen['managed']} on managed. "

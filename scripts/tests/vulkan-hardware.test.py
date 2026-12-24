@@ -451,7 +451,7 @@ class MachineTests(unittest.TestCase):
                          [("candidate", "passes"), ("control", "passes")])
         self.assertIn(f"FullyQualifiedName!~{MEMORY}", next(run.selection for run in planned if run.stage == "temporal"))
 
-    def test_a_case_that_can_crash_runs_alone_and_leaves_its_stacks(self):
+    def test_a_case_that_can_crash_runs_alone_and_leaves_its_stack(self):
         planned = runs("")
         losses = {run.name: run for run in planned if run.group == "loss"}
         fixture = next(run for run in planned if run.name == "fixture")
@@ -465,9 +465,29 @@ class MachineTests(unittest.TestCase):
         for run, kept, dumped in ((fixture, "1", False), (losses["loss-submit"], None, True),
                                   (losses["loss-faulted-count-kept"], "1", True)):
             with self.subTest(run=run.name):
-                env = environment(self.bundle, run, HARDWARE, self.root)
-                self.assertEqual(env.get(KEEP_DRIVER), kept)
-                self.assertEqual(env.get("DOTNET_DbgMiniDumpName"), str(self.root / "crash-%p.dmp") if dumped else None)
+                self.assertEqual(environment(self.bundle, run, HARDWARE, self.root).get(KEEP_DRIVER), kept)
+                self.assertEqual(run.dumps, dumped)
+
+    def test_the_time_of_a_stack_does_not_count_for_the_case_that_crashed(self):
+        crash = {"signal": "SIGSEGV", "process": 77, "place": "vkDestroyInstance"}
+        given, found = [], [[], [crash], [crash]]
+
+        def capture(command, env, folder, seconds, stack_seconds, **options):
+            given.append((seconds, stack_seconds))
+            (folder / "run.log").write_text("Test Run Aborted.")
+            time.sleep(0.2)
+            return {"ending": Ending("finished", 1, 900, 9000), "seconds": 0.1, "driver_kept": False,
+                    "crashes": found[len(given) - 1]}
+
+        runs = [replace(self.bundle.runs[0], name=f"loss-{number}", loader="fixture", dumps=True) for number in range(3)]
+        for run in runs:
+            shutil.copyfile(self.bundle.inventory(self.bundle.runs[0]), self.bundle.inventory(run))
+        with patch("vulkan_hardware_run.capture", capture):
+            records = [run_tests(self.session, run, 60) for run in runs]
+        self.assertEqual(given, [(60 + GRACE_SECONDS, 60), (60 + GRACE_SECONDS, 60), (60 + GRACE_SECONDS, 15)])
+        self.assertEqual([(record["ended"], record["seconds"]) for record in records], [("crashed", 0.1)] * 3)
+        self.assertEqual([record["stacks"] for record in records],
+                         [{"driver_kept": False, "crashes": crashes} for crashes in found])
 
     def test_the_processes_of_a_group_count_once_in_their_step(self):
         self.assertEqual(sum(run.minutes for run in runs("") if run.group == "loss"), 7 * 3)
@@ -880,7 +900,8 @@ class VerdictTests(unittest.TestCase):
     def evidence(self, kind, *, system="linux", failed=(), not_run=(), repeat=None,
                  provider="candidate", watched=None, validation=(), ended="finished", passed=1,
                  open_issues=(), reason="differs", skipped=(), unproven=0, window=False, windows_seen=(), alone=False,
-                 stopped=None, most_instances=0, reloads=None, selected=2, named=None, starts=()):
+                 stopped=None, most_instances=0, reloads=None, selected=2, named=None, starts=(),
+                 stacks=None):
         folder = self.folder if alone else self.folder / f"{ARTIFACTS[kind]}{system}"
         run = {"stage": "rings", "name": "render", "kind": "tests", "provider": provider}
         self.write(folder / "bundle.json", {
@@ -893,7 +914,7 @@ class VerdictTests(unittest.TestCase):
         rows = [{"test": test, "method": test, "reason": reason} for test in failed]
         self.write(folder / "rings/render/run.json", {
             "stage": "rings", "run": "render", "provider": provider, "ended": ended, "selected": selected,
-            "named": named or {}, "starts": list(starts),
+            "named": named or {}, "starts": list(starts), "stacks": stacks,
             "outcomes": {"Passed": passed}, "unproven": unproven, "windows": list(windows_seen),
             "most_instances": most_instances,
             "surface_maintenance": {"machine": False, "archive": True} if windows_seen else None,
@@ -983,6 +1004,22 @@ class VerdictTests(unittest.TestCase):
         text = "\n".join(table(self.judge(HARDWARE)["systems"][0], HARDWARE))
         self.assertIn("| cold | 9.5 s | 500 | 0x10DE | 0 bytes, taken | ok |", text)
         self.assertIn("| warm | 4.5 s | 500 | 0x10DE | 500 bytes, taken, 500 bytes, -3 | the driver did not take it |", text)
+
+    def test_the_summary_says_where_each_case_crashed(self):
+        crash = {"signal": "SIGSEGV", "process": 77, "place": "unloaded code: libGLX_nvidia.so.0+0x123"}
+        for name, ended, stacks, line in (
+                ("crash", "crashed", {"driver_kept": False, "crashes": [crash]},
+                 "crashed | no | SIGSEGV in unloaded code: libGLX_nvidia.so.0+0x123, stack-77.txt |"),
+                ("no stack", "crashed", {"driver_kept": False, "crashes": [{**crash, "place": "unknown", "error": "no gdb"}]},
+                 "crashed | no | SIGSEGV in unknown, stack-77.txt, no gdb |"),
+                ("no dump", "crashed", {"driver_kept": False, "crashes": [], "error": "no core dump: sudo"},
+                 "crashed | no | no core dump: sudo |"),
+                ("no dump and no reason", "crashed", {"driver_kept": False, "crashes": []}, "crashed | no | no core dump |"),
+                ("no crash", "finished", {"driver_kept": True, "crashes": []}, "finished | yes | none |")):
+            with self.subTest(name=name):
+                self.setUp()
+                self.evidence(HARDWARE, ended=ended, stacks=stacks)
+                self.assertIn(f"| rings/render | {line}", "\n".join(table(self.judge(HARDWARE)["systems"][0], HARDWARE)))
 
     def test_a_run_that_a_pass_needs_is_named_when_it_is_missing_or_cut_short(self):
         for name, needed, evidence, reasons in (

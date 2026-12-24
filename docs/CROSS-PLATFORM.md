@@ -623,8 +623,11 @@ machine.dev ends a machine. Two passes on both systems stay under 15 USD. Nothin
   bytes held, released and settled are in `passes/memory/run.log` and `passes/memory-managed/run.log`.
 - **Simulated losses.** Six fixture cases close a managed device without a window after a simulated loss. It destroys
   the instance before the device then, which can end the process. So each case has a process of its own (`rings/loss-*`),
-  without the loader's switch, and a crash leaves a small dump and a report with the stacks of its threads. One case
-  runs a second time with the switch (`loss-faulted-count-kept`), because the crash can come from the unload.
+  without the loader's switch. One case runs a second time with the switch (`loss-faulted-count-kept`), because the crash
+  can come from the unload. `scripts/vulkan_crash_stack.py` runs these cases. It lets the kernel write a core dump, puts
+  the native stack beside the result as `stack-<pid>.txt`, and names the place: `vkDestroyInstance`, code of a library that
+  had left the process, or another one. The verdict shows it for each case. The first crash installs gdb and may take 60
+  seconds for that, each later stack 15. If no stack could be read, the core dump stays in the evidence, up to 200 MB.
 - **Native cases.** Each has 60 seconds before it counts as hung. One that the end of the group cuts off did not run. The
   receipt has the seconds of each.
 - **Pass.** A run is `clean` only if each process got through its whole selection. A test that did not run, a skipped

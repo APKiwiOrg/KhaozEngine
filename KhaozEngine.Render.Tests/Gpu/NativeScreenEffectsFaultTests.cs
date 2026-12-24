@@ -431,6 +431,10 @@ public sealed partial class NativeScreenEffectsFaultTests
             return ((delegate* unmanaged[Cdecl]<uint>)NativeLibrary.GetExport(_fixture, "gpu_fixture_count_live_buffers"))();
         }
 
+        /// <summary>The command lists the queue took so far, those of uploads included, and how often the device was drained for them.</summary>
+        internal (uint Submissions, long Drains) QueueWork() =>
+            (((delegate* unmanaged[Cdecl]<uint>)NativeLibrary.GetExport(_fixture, "gpu_fixture_count_submissions"))(), _device.Counters.DrainCount);
+
         internal bool ObservedSetupTextureIsLive()
         {
             _device.WaitForIdle();

@@ -32,6 +32,7 @@ public sealed class NativeRendererWaterTests(ITestOutputHelper output)
     [InlineData("scene3d_water")]
     [InlineData("scene3d_sky_two_discs")]
     [InlineData("scene3d_water_grid_focus")]
+    [InlineData("scene3d_fftocean")]
     public void WaterGoldenMatchesManagedAndGolden(string label)
     {
         using var gpu = OpenCandidate();
@@ -65,6 +66,9 @@ public sealed class NativeRendererWaterTests(ITestOutputHelper output)
             case "scene3d_sky_two_discs":
                 new SkyWorldHorizonGoldenTests { CaptureOverride = Capture }
                     .Golden3D_SkyTwoDiscs_BothShowAndBothReflectInWater();
+                break;
+            case "scene3d_fftocean":
+                new OceanFftGoldenTests { CaptureOverride = Capture }.Golden3D_FftOcean();
                 break;
             default:
                 new WaterGridFocusGoldenTests { CaptureOverride = Capture }

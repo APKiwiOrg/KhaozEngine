@@ -82,13 +82,15 @@ public sealed partial class NativeSceneRendererTests
         Assert.Equal(bundle.Programs[(int)row].Variant, duplicate.ProgramVariant);
     }
 
+    static readonly (bool GpuSkinning, WaterGridMode Grid)[] WarmFrames = [(true, WaterGridMode.CameraFocused), (false, WaterGridMode.Clipmap)];
+
     [NativeFact]
     public void WarmVulkanBackHalfAllocatesNoManagedBytes()
     {
-        foreach (bool gpuSkinning in new[] { true, false })
+        foreach (var (gpuSkinning, grid) in WarmFrames)
         {
             using var device = KhaozEngineVulkan.CreateCandidate().CreateHeadless().Device;
-            AssertWarmFrameAllocation(device, gpuSkinning);
+            AssertWarmFrameAllocation(device, gpuSkinning, grid);
             AssertWarmMotionAllocation(device, gpuSkinning);
         }
     }
@@ -96,10 +98,10 @@ public sealed partial class NativeSceneRendererTests
     [MetalCandidateFact]
     public void WarmMetalBackHalfAllocatesNoManagedBytes()
     {
-        foreach (bool gpuSkinning in new[] { true, false })
+        foreach (var (gpuSkinning, grid) in WarmFrames)
         {
             using var device = new CppMetalProvider().CreateHeadless().Device;
-            AssertWarmFrameAllocation(device, gpuSkinning);
+            AssertWarmFrameAllocation(device, gpuSkinning, grid);
             AssertWarmMotionAllocation(device, gpuSkinning);
         }
     }
@@ -143,7 +145,7 @@ public sealed partial class NativeSceneRendererTests
         Assert.Equal(RendererKind.Native, scene.LastFrameRenderer);
     }
 
-    static void AssertWarmFrameAllocation(IGpuDevice device, bool gpuSkinning)
+    static void AssertWarmFrameAllocation(IGpuDevice device, bool gpuSkinning, WaterGridMode grid)
     {
         using var texture = MakeTarget(device);
         using var target = device.Factory.CreateFramebuffer(null, texture);
@@ -161,6 +163,9 @@ public sealed partial class NativeSceneRendererTests
         var bed = scene.LoadWaterOpticsField(new WaterOpticsField(2, 2, [2f, 1f, 2f, 1f]));
         var water = new WaterPlane(0, 0, 0, 2, look: new WaterLook { WaterColumnLight = true, UnderwaterCaustics = true }, floorY: -1,
             optics: new WaterOpticsBinding(bed, new Vector3(-8f, 0f, -8f), new Vector2(16f)));
+        var sea = new WaterPlane(0, -.2f, 0, 3, look: new WaterLook { WaveSource = WaterWaveSource.FftOcean, UnderwaterCaustics = true });
+        scene.Post.Water.SeaState.CascadeResolution = 32;
+        scene.Post.Water.GridMode = grid;
         scene.Post.Water.Bathymetry = new WaterBathymetry(8, 0f, 0f, 4f);
         var lamp = new Vector3(.5f, 3f, .5f);
         // The lamp has its atlas in the second frame and a row for the skin in the third.
@@ -171,6 +176,8 @@ public sealed partial class NativeSceneRendererTests
             scene.DrawSkinned(skin, pose);
             scene.AddLight(lamp, Color.White, 8f, 1f, LightShadow.Static(1));
             scene.DrawWater(in water);
+            scene.DrawWater(in sea);
+            scene.EffectTimeSeconds = frame / 64f;
             scene.PrepareFrame(Width, Height);
             using (GpuRecording.Open(device, commands, nameof(AssertWarmFrameAllocation)))
                 Assert.True(scene.TryRecordNativeFrame(commands, Width, Height, target, out _));
@@ -188,6 +195,8 @@ public sealed partial class NativeSceneRendererTests
             scene.DrawSkinned(keyedSkin, pose);
             scene.AddLight(lamp, Color.White, 8f, 1f, LightShadow.Static(1));
             scene.DrawWater(in water);
+            scene.DrawWater(in sea);
+            scene.EffectTimeSeconds = 3 / 64f;
             drawBytes = GC.GetAllocatedBytesForCurrentThread() - before;
             before = GC.GetAllocatedBytesForCurrentThread();
             scene.PrepareFrame(Width, Height);
@@ -205,7 +214,7 @@ public sealed partial class NativeSceneRendererTests
         Assert.Equal(1, scene.DrawnSkinnedInstances);
         Assert.True(scene.WaterColumnLightDiagnostics.CopyRan);
         Assert.NotEqual(0, scene.WaterVolumeClusters.ReferenceCount);
-        Assert.NotEqual(0, scene.WaterCausticDiagnostics.DrawnPlanes);
+        Assert.Equal((1, 1), (scene.WaterCausticDiagnostics.DrawnPlanes, scene.WaterCausticDiagnostics.FftPlanes));
         Assert.NotEqual(0, scene.LastShadowPassDiagnostics.SkinnedDrawCalls);
         Assert.NotEqual(0, scene.LastShadowPassDiagnostics.PointStaticTransientSkinnedDrawCalls);
         Assert.Equal(0L, drawBytes);

@@ -19,14 +19,13 @@ public sealed class NativeRendererWaterRefusalTests
     const int Width = 64, Height = 48;
 
     [NativeRendererCandidateTheory]
-    [InlineData("ocean")]
     [InlineData("bounded")]
     public void EachPartThatIsNotDrawnRefusesItsFirstRecord(string part)
     {
         Action<Scene3D> draw = _ => { };
         NativeRendererRosterTests.VerifyRefusal(Width, Height, (scene, _) => draw = Queue(scene, part),
             (scene, _) => draw(scene), shadows: null, NativeRendererFeature.Water,
-            scene => Assert.Equal(CarriedParts(part), WaterParts(scene.LastNativeFramePacket)));
+            scene => Assert.Equal(KHAOZ_RENDER_WATER_BOUNDED, WaterParts(scene.LastNativeFramePacket)));
     }
 
     [NativeRendererCandidateTheory]
@@ -134,6 +133,8 @@ public sealed class NativeRendererWaterRefusalTests
                 ? LibraryDraws(device, scene, target) : null;
             var live = scene.LoadWaterOpticsField(bed);
             scene.Begin();
+            // An ocean bounds its waves nowhere, so no field is known to cover it.
+            Assert.Throws<NotSupportedException>(() => Draw(live, new WaterLook { WaveSource = WaterWaveSource.FftOcean }));
             Draw(live);
             if (without is { } draws)
             {
@@ -151,7 +152,7 @@ public sealed class NativeRendererWaterRefusalTests
         scene.UnloadWaterOpticsField(last);
         Assert.Throws<ObjectDisposedException>(() => scene.LoadWaterOpticsField(bed));
 
-        void Draw(WaterOpticsHandle field) => scene.DrawWater(new WaterPlane(0f, 0f, 0f, 4f,
+        void Draw(WaterOpticsHandle field, WaterLook? look = null) => scene.DrawWater(new WaterPlane(0f, 0f, 0f, 4f, look: look,
             optics: new WaterOpticsBinding(field, new Vector3(-4f, 0f, -4f), new Vector2(8f))));
 
         static void Refused(Action use) => Assert.Throws<ArgumentException>(use);
@@ -184,26 +185,13 @@ public sealed class NativeRendererWaterRefusalTests
         device.WaitForIdle();
     }
 
-    static Action<Scene3D> Queue(Scene3D scene, string part)
+    static Action<Scene3D> Queue(Scene3D scene, string surface)
     {
-        var water = scene.Post.Water;
-        switch (part)
-        {
-            case "ocean": water.WaveSource = WaterWaveSource.FftOcean; break;
-            case "bounded":
-                byte[] domain = WaterSurfaceDomain.Encode([Vector2.Zero, Vector2.UnitX, Vector2.UnitY]);
-                var mesh = scene.LoadWaterMesh(MeshPrimitives.Plane(2, 2), domain);
-                return target => target.DrawWater(new WaterSurfaceMesh(mesh, default, Matrix4x4.Identity, new WaterLook()));
-        }
-        return target => target.DrawWater(new WaterPlane(0f, 0f, 0f, 4f));
+        if (surface == "plane") return target => target.DrawWater(new WaterPlane(0f, 0f, 0f, 4f));
+        byte[] domain = WaterSurfaceDomain.Encode([Vector2.Zero, Vector2.UnitX, Vector2.UnitY]);
+        var mesh = scene.LoadWaterMesh(MeshPrimitives.Plane(2, 2), domain);
+        return target => target.DrawWater(new WaterSurfaceMesh(mesh, default, Matrix4x4.Identity, new WaterLook()));
     }
-
-    static khaoz_render_water_parts CarriedParts(string part) => part switch
-    {
-        "ocean" => KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_OCEAN,
-        "bounded" => KHAOZ_RENDER_WATER_BOUNDED,
-        _ => throw new ArgumentOutOfRangeException(nameof(part), part, null),
-    };
 
     static khaoz_render_water_parts WaterParts(ReadOnlySpan<byte> packet)
     {

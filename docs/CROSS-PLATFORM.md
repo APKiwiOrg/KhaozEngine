@@ -678,8 +678,8 @@ a plane outside the view. It runs with a palette sky, an atmosphere sky with and
 only an unseen plane, more planes than before and then only flat water. Four temporal pairs move the camera over
 eight frames across the presets and both history details, and two combined pairs put a skin and the water over lit,
 shadowed and decalled ground. Every frame compares the plane slots, quads and grids with the managed uploads. Two rows
-prepare water that is never drawn, in a dropped frame and in a second view, which is refused at capture. Two
-more refuse each water part the native renderer does not draw before any pass is recorded, two refuse water
+prepare water that is never drawn, in a dropped frame and in a second view, which is refused at capture. One
+more refuses bounded water, which the native renderer does not draw, before any pass is recorded, two refuse water
 queued after the frame is prepared, and two refuse an invalid look at the preparation on each renderer.
 The paired scene keeps its swell low, its footprint fade off and the physical sun's reflection on flat water,
 because equal draws with steep crests did not always give equal pixels on an Apple M2 Max. With a steep swell
@@ -734,6 +734,21 @@ frame, an orthographic view, 300 km from the origin and in the combined frame ab
 slot of the one the last frame reads, edit a bathymetry, replace it with one of the same and of another size and switch
 it off and on, and drop or refuse another view before each frame. All compare `WaterOpticsStats`, the plane slots and
 the texels of every field. Procedural waves read no bathymetry, so its slot values and texels are its only proof here.
+The ocean cases draw a sea of small waves over the ground of the column cases, half of the frames beside a procedural
+lake that throws caustics. They compare the uploaded spectrum with the one the managed baker writes, then the plane
+slots, then every level of both maps of each cascade half float for half float and the foam behind them, and only then
+the pixels. Seven routes take the sea through both grids, rotated cascades with an onshore focus and a warped domain,
+column light, a bathymetry and an optics field on the lake. Eight rows run 32, 64, 128 and 256 points with one to three
+cascades over deep and shallow water and check that foam builds up and that the levels of the clipmap start without any.
+Their time steps are 1/64 s, where the managed renderer predicts the wave time of the next frame exactly. Two rows take a short
+step, a long one, none, one back and one of a minute. There each frame equals the first frame of a fresh managed scene,
+and its maps match the direct sum of the managed kernel tests for the frame's own time. Two rows add a bathymetry
+to a standing sea, let the surf break, edit, replace, resize and remove the field, and count the pixels each step changes.
+Three more change the sea and change it back, change its points, cascades and grid, switch it off and on, turn it
+out of view and jump a minute ahead and half of one back, which grows the foam by its longest step and by none. They
+drop or refuse another view before each frame or draw a second one. The managed scene of these rows does
+not see that view, because it would count it as a step of the foam. The ocean fixtures of the managed suite run on
+each renderer, except those that read managed bindings or run the managed producer alone.
 Three rows run the triangle field fixture of the managed renderer on native pixels, and two refuse a field that is
 unloaded before the draw, the preparation or the record on each renderer.
 The ambient occlusion cases compare a contact scene in perspective and orthographic views, a scene with
@@ -816,6 +831,11 @@ loads, unloads, edits, replaces and switches fields on both renderers and finds 
 old bathymetry, which native keeps until the frame that read it is done. Another finds the set of a field gone with the
 first frame that does not read it.
 A replaced slot buffer leaves with the set of a water program that draws nothing in that frame.
+It refuses each image, buffer, set and pipeline of the first ocean and of another shape. The map and the foam of the last
+recorded sea stand and it draws again, and the retry equals the managed renderer. It refuses both buffers of a spectrum
+upload, and finds the spectrum of a changed sea alive until the frames that read it are done. A record that is refused after the
+kernels ran costs nothing, or one step of foam when its command list is submitted. Another row counts submissions and
+device drains: a steady native ocean adds no list to its frame, and neither a new spectrum nor a new shape drains.
 It refuses each image, buffer, set and pipeline of the first caustics and of a larger atlas. The counts, both atlases
 and the pixels of the frame before stand, the live images are the same, and the retry draws. A framebuffer asks neither
 backend for anything that could be refused.

@@ -12,7 +12,7 @@ namespace {
 constexpr uint32_t accepted_parts = uint32_t{KHAOZ_RENDER_WATER_PLANES} | KHAOZ_RENDER_WATER_CLIPMAP |
                                     KHAOZ_RENDER_WATER_COLUMN_LIGHT | KHAOZ_RENDER_WATER_OPTICS |
                                     KHAOZ_RENDER_WATER_BATHYMETRY | KHAOZ_RENDER_WATER_VOLUMES |
-                                    KHAOZ_RENDER_WATER_CAUSTICS;
+                                    KHAOZ_RENDER_WATER_CAUSTICS | KHAOZ_RENDER_WATER_OCEAN;
 
 struct view_frustum {
     std::array<frame_vec4, 6> planes;
@@ -51,11 +51,13 @@ bool swells(const khaoz_render_water_look& look) noexcept {
 
 bool displaces(const khaoz_render_water_look& look) noexcept { return draws_ocean(look) || swells(look); }
 
-// A displaced plane needs exactly one grid to draw through.
-bool draws_natively(const khaoz_render_water_plane& plane, const khaoz_render_water_look& look) noexcept {
+// A displaced plane needs exactly one grid to draw through, and an ocean the part that brings its sea.
+bool draws_natively(const khaoz_render_water_plane& plane, const khaoz_render_water_look& look,
+                    uint32_t parts) noexcept {
     const bool focused = plane.focus_axes != KHAOZ_RENDER_WATER_NO_FOCUS;
-    return look.wave_source == KHAOZ_RENDER_WATER_PROCEDURAL &&
-           (!displaces(look) || focused != (plane.clipmap_levels != 0));
+    const bool known_waves = look.wave_source == KHAOZ_RENDER_WATER_PROCEDURAL ||
+                             (draws_ocean(look) && (parts & KHAOZ_RENDER_WATER_OCEAN) != 0);
+    return known_waves && (!displaces(look) || focused != (plane.clipmap_levels != 0));
 }
 
 water_route route_of(const khaoz_render_water_plane& plane, const khaoz_render_water_look& look) noexcept {
@@ -255,7 +257,7 @@ void water_images::pack(const frame_packet& packet, const water_view& view) {
     for (std::size_t i = 0; i < count; ++i) {
         auto plane = read_water_row<khaoz_render_water_plane>(packet.water_planes, i);
         const auto look = read_water_row<khaoz_render_water_look>(packet.water_looks, plane.look);
-        supported = supported && draws_natively(plane, look);
+        supported = supported && draws_natively(plane, look, packet.water.parts);
         if (!supported)
             return;
         ocean.wanted = ocean.wanted || draws_ocean(look);

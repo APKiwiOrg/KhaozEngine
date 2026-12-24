@@ -36,11 +36,16 @@ Native rigid draws support clustered point lights and point shadows through both
 Point shadow requests carry their map from the next `Begin`, after a warm-up frame. `PointLightClusters`
 reports the last recorded grid and `ResolvedPointShadows` reports the live atlas layout and any degradation.
 Blob shadows and ground decals draw natively in HDR, LDR, 4x MSAA, atmosphere fog and motion frames.
-`WaterPlane` surfaces with procedural waves draw natively in every output the renderer admits, each with
-its own look and as a flat quad, through the camera-focused grid or on the clipmap. `LastWaterStats` reports the
+`WaterPlane` surfaces draw natively in every output the renderer admits, with procedural waves or as the FFT ocean, each
+with its own look and as a flat quad, through the camera-focused grid or on the clipmap. `LastWaterStats` reports the
 clipmap grids the last recorded view with water built, as the managed renderer does, so a preparation that is
-never drawn and a refused draw leave it alone. A frame refuses with `Water` when it uses the FFT ocean or a
-`WaterSurfaceMesh`.
+never drawn and a refused draw leave it alone. A frame refuses with `Water` when it uses a `WaterSurfaceMesh`.
+The native FFT ocean is evolved for `EffectTimeSeconds` of the frame that draws it, in that frame's command list. It never
+waits for the GPU, so `LastWaterStats` reports no stall. The managed renderer evolves the waves of a frame one frame
+ahead and assumes that the last step repeats. At even steps they draw the same sea, except that the second managed frame
+of a run repeats the waves of the first, because no step is known yet. After an uneven step the two can differ by up to
+0.1 s of wave time. The foam grows only with recorded views, so a view that is prepared and never drawn
+leaves it alone. The managed renderer counts such a view as a step.
 Both kinds of `WaterPlane.Optics` draw natively, on every grid. The renderer makes the texture when the field is
 loaded, and a plane whose field was unloaded raises the managed renderer's `ArgumentException` when the frame is
 prepared or recorded. `WaterOpticsStats` counts as on the managed renderer, except that a load the GPU refuses leaves
@@ -48,8 +53,9 @@ no retired bytes. The recording draws the inputs that `PrepareFrame` captured, s
 after it waits for the next frame and is not refused. `Post.Water.Bathymetry` is uploaded natively at the preparation
 that first sees it, and again when its `Revision` or the object changes. An edit uploads a new texture and retires the
 old one after the first recorded view that carries the new one, so it never waits for the device. Switching the same
-field off and on again uploads nothing. Procedural waves read no bathymetry, so a field shows in the picture only with
-the FFT ocean.
+field off and on again uploads nothing. Procedural waves read no bathymetry, so shoaling and surf show only on the FFT ocean.
+A changed `SeaState` is baked and uploaded under the same rules, except that the values which only shape the drawing,
+such as the choppiness, the foam and the sampling frame, need no new bake.
 `WaterColumnLight` and `UnderwaterSunlight` draw natively, over a bed or without a floor. Rigid and skinned receivers
 inside such a body take the refracted and attenuated key light with its wider shadow edge.
 `UnderwaterCaustics` draws natively for bodies with procedural waves, on up to four layers, and the bands reach the bed
@@ -1602,8 +1608,9 @@ golden bake requires the managed renderer.
   PARTITION (never overlap), so the cascades sum additively with no double counting. Foam accumulates and
   dissipates over time rather than being a per-fragment fold test. Wave height follows from the sea state and is
   deliberately not a knob, so `Procedural` remains the right answer for a small body of water. Requires
-  `GpuCapabilities.SupportsCompute` and degrades to `Procedural` silently without it. Priming costs one GPU stall.
-  Steady frames consume the previous frame's row results without a stall. `Internal.OceanSpectrum` bakes the
+  `GpuCapabilities.SupportsCompute` and degrades to `Procedural` silently without it. On the managed renderer priming
+  costs one GPU stall and steady frames consume the previous frame's row results without one. The native renderer
+  evolves each frame's sea in its own list and never stalls. `Internal.OceanSpectrum` bakes the
   spectrum. `Rendering.OceanFftProducer` selects the bundled Slang row and column variants at 32, 64, 128 or
   256 points. The column pass writes the array sampled by the water surface programs. Custom factories serving
   this path forward `CreateComputeShader(GpuComputeProgram)`.

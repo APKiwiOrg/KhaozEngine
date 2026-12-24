@@ -120,7 +120,7 @@ TEST_SUITE("RenderWater") {
         CHECK(refusal.actual == most + 1);
     }
 
-    TEST_CASE("OnlyProceduralPlanesAreAdmitted") {
+    TEST_CASE("OnlyPlanesTheRendererDrawsAreAdmitted") {
         water_packet packet;
         CHECK(packet.prepare().first_unported_feature() == 0);
         packet.settings.parts = KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_CLIPMAP;
@@ -135,7 +135,8 @@ TEST_SUITE("RenderWater") {
         CHECK(packet.refused());
 
         const uint32_t drawn = uint32_t{KHAOZ_RENDER_WATER_COLUMN_LIGHT} | KHAOZ_RENDER_WATER_OPTICS |
-                               KHAOZ_RENDER_WATER_BATHYMETRY | KHAOZ_RENDER_WATER_VOLUMES | KHAOZ_RENDER_WATER_CAUSTICS;
+                               KHAOZ_RENDER_WATER_BATHYMETRY | KHAOZ_RENDER_WATER_VOLUMES |
+                               KHAOZ_RENDER_WATER_CAUSTICS | KHAOZ_RENDER_WATER_OCEAN;
         for (uint32_t part = KHAOZ_RENDER_WATER_OCEAN; part <= KHAOZ_RENDER_WATER_BOUNDED * 2U; part <<= 1U) {
             CAPTURE(part);
             packet.settings.parts = KHAOZ_RENDER_WATER_PLANES | part;
@@ -144,8 +145,18 @@ TEST_SUITE("RenderWater") {
         packet.settings.parts = 0;
         CHECK(packet.refused());
 
+        // An ocean needs the part that brings its sea, and a grid whatever its swell.
         packet = {};
-        packet.looks[1].wave_source = KHAOZ_RENDER_WATER_FFT_OCEAN;
+        packet.looks[0].swell_amplitude = 0.0F;
+        packet.looks[0].wave_source = KHAOZ_RENDER_WATER_FFT_OCEAN;
+        CHECK(packet.refused());
+        packet.settings.parts |= KHAOZ_RENDER_WATER_OCEAN;
+        CHECK_FALSE(packet.refused());
+        packet.planes[0].focus_axes = KHAOZ_RENDER_WATER_NO_FOCUS;
+        CHECK(packet.refused());
+        packet = {};
+        packet.settings.parts |= KHAOZ_RENDER_WATER_OCEAN;
+        packet.looks[1].wave_source = KHAOZ_RENDER_WATER_FFT_OCEAN + 1;
         CHECK(packet.refused());
         packet = {};
         packet.planes[2].focus_axes = KHAOZ_RENDER_WATER_NO_FOCUS;
@@ -310,6 +321,84 @@ TEST_SUITE("RenderWater") {
         CHECK(water.slots[0].uniform.wave_params == frame_vec4{});
         CHECK(water.slots[2].uniform.bathymetry_rect == frame_vec4{});
         CHECK(water.slots[2].uniform.surf_shape[3] == 0.0F);
+    }
+
+    TEST_CASE("AnOceanPlaneDescribesTheLiveSpectrumWhereverItLies") {
+        static constexpr uint64_t live = 7;
+        water_packet packet;
+        packet.header.block_count = 6;
+        for (std::size_t lane = 0; lane < 16; lane += 5)
+            packet.view.view_projection[lane] = 1.0F;
+        packet.bathymetry = {live, {0.0F, 0.0F}, {8.0F, 8.0F}};
+        packet.settings.parts |= KHAOZ_RENDER_WATER_OCEAN;
+        packet.settings.ocean = {live, 1.25F, 40.0F, 2.0F, 0.5F, 0.25F, 0};
+        packet.looks[0].wave_source = KHAOZ_RENDER_WATER_FFT_OCEAN;
+        packet.looks[0].surf_breaker_index = 0.5F;
+        // Far behind the last edge of the view, where a procedural plane is culled.
+        packet.planes[0].center[2] = packet.planes[1].center[2] = 90.0F;
+        const auto pack = [&] {
+            frame_packet decoded;
+            khaoz_render_refusal refusal{};
+            REQUIRE(read_frame_packet(&packet, sizeof(packet), decoded, refusal));
+            decoded.water_fields.resolve = [](const void*, khaoz_assets_kind,
+                                              uint64_t key) noexcept -> std::optional<water_field_facts> {
+                return key == live ? std::optional{water_field_facts{64, 64, 0}} : std::nullopt;
+            };
+            decoded.water_fields.resolve_spectrum = [](const void*,
+                                                       uint64_t key) noexcept -> std::optional<water_spectrum_facts> {
+                if (key != live)
+                    return std::nullopt;
+                return water_spectrum_facts{64, 2, {250, 60, 0}, {0.5F, 0.25F, 0}, {0.125F, 2, 0}, 3.0F};
+            };
+            prepared_frame frame;
+            decoded.pack(frame, KHAOZ_GPU_BACKEND_VULKAN);
+            return frame.images.water;
+        };
+        auto water = pack();
+        CHECK(water.ocean.wanted);
+        CHECK_FALSE(water.ocean.mipped);
+        CHECK(water.ocean.spectrum.resolution == 64);
+        CHECK(water.ocean.settings.foam_bias == 0.5F);
+        REQUIRE(water.draws.size() == 2);
+        CHECK(water.draws[0] == water_draw{0, water_route::grid, 0});
+        const auto& sea = water.slots[0].uniform;
+        CHECK(sea.fft_params == frame_vec4{1.0F, 2.0F, 64.0F, 0.0F});
+        CHECK(sea.fft_tiles == frame_vec4{250.0F, 60.0F, 0.0F, 0.0F});
+        CHECK(sea.fft_variance == frame_vec4{0.5F, 0.25F, 0.0F, 0.0F});
+        CHECK(sea.fft_wave == frame_vec4{0.125F, 2.0F, 0.0F, 0.0F});
+        CHECK(sea.bathymetry_params[0] == 1.0F);
+        CHECK(sea.bathymetry_params[3] == 3.0F);
+        CHECK(sea.surf_params[1] == 6.0F);
+
+        // The smaller levels come with the clipmap, and a depth that is not live holds nothing back.
+        packet.settings.parts |= KHAOZ_RENDER_WATER_CLIPMAP;
+        for (const std::size_t plane : {0, 2}) {
+            packet.planes[plane].focus_axes = KHAOZ_RENDER_WATER_NO_FOCUS;
+            packet.planes[plane].clipmap_levels = 1;
+        }
+        packet.bathymetry.field_key = live + 1;
+        water = pack();
+        CHECK(water.ocean.mipped);
+        CHECK(water.draws[1].route == water_route::clipmap);
+        CHECK(water.slots[2].uniform.fft_params == frame_vec4{1.0F, 2.0F, 64.0F, 6.0F});
+        CHECK(water.slots[2].uniform.bathymetry_params[0] == 0.0F);
+        CHECK(water.slots[2].uniform.bathymetry_params[3] == 3.0F);
+        CHECK(water.slots[2].uniform.surf_params[1] == 0.0F);
+
+        // A lake beside the sea reads none of it.
+        packet.planes[1].center[2] = 0.0F;
+        water = pack();
+        REQUIRE(water.draws.size() == 3);
+        CHECK(water.slots[1].uniform.fft_params == frame_vec4{});
+        CHECK(water.slots[1].uniform.fft_tiles == frame_vec4{});
+        CHECK(water.slots[1].uniform.bathymetry_params[3] == 0.0F);
+
+        packet.settings.ocean.spectrum_key = live + 1;
+        water = pack();
+        CHECK(water.ocean.wanted);
+        CHECK(water.ocean.spectrum.resolution == 0);
+        packet.looks[0].wave_source = KHAOZ_RENDER_WATER_PROCEDURAL;
+        CHECK_FALSE(pack().ocean.wanted);
     }
 
     TEST_CASE("AnUnseenPlaneKeepsItsSlotAndTakesNoGeometry") {

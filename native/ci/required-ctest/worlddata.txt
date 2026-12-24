@@ -43,6 +43,7 @@ worlddata.TilesGroundChannels
 worlddata.TilesCatalogChannels
 worlddata.TilesWalkChannels
 worlddata.TilesObjectChannels
+worlddata.TilesInteriors
 worlddata.TilesDrawn
 worlddata.TilesGroundRay
 worlddata.TilesMap

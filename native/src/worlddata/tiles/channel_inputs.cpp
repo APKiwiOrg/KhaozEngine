@@ -117,4 +117,9 @@ std::uint64_t description_generation(const version& snapshot) {
     return std::max(product_generation(keys, snapshot), snapshot.newest_change(tile_key(source_kind)));
 }
 
+std::uint64_t interiors_generation(const version& snapshot) {
+    constexpr std::array keys{tile_key(geometry_kind), tile_key(catalog_kind), tile_key(order_kind)};
+    return std::max(product_generation(keys, snapshot), snapshot.newest_change(tile_key(region_kind)));
+}
+
 } // namespace khaoz::worlddata::tiles

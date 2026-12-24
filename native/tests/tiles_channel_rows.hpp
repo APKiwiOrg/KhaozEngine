@@ -6,6 +6,7 @@
 #include "worlddata/tiles/archetypes_channel.hpp"
 #include "worlddata/tiles/ground_channel.hpp"
 #include "worlddata/tiles/height_channel.hpp"
+#include "worlddata/tiles/interior_volumes.hpp"
 #include "worlddata/tiles/materials_channel.hpp"
 #include "worlddata/tiles/objects_channel.hpp"
 #include "worlddata/tiles/product_read.hpp"
@@ -35,6 +36,8 @@ namespace tiles = khaoz::worlddata::tiles;
 
 /// Not a mask bit. The world description has no region, so it goes under region (0, 0) and plane zero.
 inline constexpr std::uint32_t description = 256;
+/// The interiors go under the same region and plane.
+inline constexpr std::uint32_t interiors = 0x10000;
 
 /// The rows of one channel for one request.
 struct channel_at {
@@ -227,6 +230,40 @@ inline void add_rows(row_digest& rows, const tiles::world_description& described
             rows.add(region.rx, region.rz);
 }
 
+inline void add_rows(row_digest& rows, const tiles::world_interiors& built) {
+    const auto add_sides = [&](const tiles::tile_sides& sides) {
+        rows.add(sides.west_x, sides.east_x, sides.north_z, sides.south_z);
+    };
+    const auto add_range = [&](const tiles::text_range& text) {
+        rows.add(text.offset_bytes, text.length_bytes, text.present);
+    };
+    rows.add(built.cell_metres, built.volumes.size(), built.roofs.size(), built.unsafe_walls.size());
+    for (const auto& row : built.volumes) {
+        rows.add(row.tiles.x, row.tiles.z, row.tiles.width, row.tiles.height, row.lowest_plane, row.top_plane,
+                 row.floor_y_metres, row.ceiling_y_metres, row.roof_offset, row.roof_count);
+        add_sides(row.sides);
+    }
+    for (const auto roof : built.roof_references)
+        rows.add(roof);
+    for (const auto& row : built.roofs) {
+        rows.add(row.object_id, row.anchor_tile.x, row.anchor_tile.z, row.anchor_tile.plane, row.rotated_size_x,
+                 row.rotated_size_z);
+        for (const auto& text : {row.archetype_key, row.archetype_id, row.mesh})
+            add_range(text);
+        add_sides(row.sides);
+        for (const auto& axis : row.local_to_world.rows)
+            for (const float value : axis)
+                rows.add(value);
+    }
+    for (const auto& row : built.unsafe_walls) {
+        rows.add(row.object_id, row.tile.x, row.tile.z, row.tile.plane, row.reason);
+        add_range(row.archetype_key);
+        add_sides(row.sides);
+    }
+    for (const auto byte : built.text_utf16le)
+        rows.add(byte);
+}
+
 /// The rows of a finished channel or description, without its generation.
 template <class Product> [[nodiscard]] std::uint64_t digest_of(const Product& product) {
     row_digest rows;
@@ -270,6 +307,12 @@ template <class Build> auto built_channel(const row_source& from, const channel_
         return digest_of(*tiles::build_archetypes_channel(from.view, 0));
     case description:
         return digest_of(*tiles::build_world_description(from.view, 0));
+    case interiors: {
+        tiles::product_outcome outcome;
+        const auto built = tiles::build_world_interiors(from.scope, from.view, 0, outcome);
+        REQUIRE_FALSE(outcome.failed());
+        return digest_of(*built);
+    }
     default:
         FAIL("No such channel");
         return 0;

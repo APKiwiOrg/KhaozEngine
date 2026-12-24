@@ -213,6 +213,30 @@ internal static class SourceInventory
             "2dc0d52a09ed10b455a0bda6d921772b202e51d026c71e6104d33c8146195878"),
     ];
 
+    internal static readonly Pin[] InteriorSources =
+    [
+        new("KhaozEngine.TileWorld/TileWorldInteriors.cs", "3c742e62324c4a49a9215a71c01a39e8f851ce9f",
+            "bc15fe1af12c3411568bf3c86cff63010e8eaa548a2c0d26666a7f81404f1ec5"),
+        new("KhaozEngine.TileWorld/TileInteriorRoofSamples.cs", "ef6a72ecdaadeb38c7756a3f8e1fd1e1e85ccb64",
+            "b9b55b3a5807147f317164c2df9cbf5ea27a3d36e9c112c818cfb146f86b5f5b"),
+        new("KhaozEngine.TileWorld/TileInteriorInputs.cs", "26e02642754a149f7b6232cac7efce165800d536",
+            "5c43e12f2d46f9cedbf2981e5c16624830db386aef1276c6c37bf11fbf1e9c03"),
+        new("KhaozEngine.TileWorld/ITileMeshGeometry.cs", "831eace4bcc8e87ef7eb90db0c740d99f8929748",
+            "dd953d120f1949bae630b0783b5f0b82a75627a4112563b90093ee36c0d8a20b"),
+        new("KhaozEngine.TileWorld/TileWorldValidator.cs", "6a4e6ac883e1bcc305069eb830d33f4739d3c2f3",
+            "c906b6e4a3c93c7abbe2848baa30e88805ccb37f6bb5e986edfd90d15089cec0"),
+        new("KhaozEngine.Primitives/InteriorCut/InteriorWindow.cs", "fcdba8150369ecbc2fd48eb8bc1ad0166965d0b3",
+            "9fd98d1ab19aef225c27e9b8806192a2c6d26cc7aeda52c7f6c7fa45f78273a4"),
+        new("KhaozEngine.Primitives/InteriorCut/InteriorLattice.cs", "c9d8726cb5aa26b6246bb1b0d2c14407f1c7a19b",
+            "36219cb9bb7496322d9772d535c339dde3c9bc6b93ac6f629c9170226c1753c3"),
+        new("KhaozEngine.Primitives/InteriorCut/IInteriorSource.cs", "1390514386d7510d8ff80eda8f69c9d6b55bdecc",
+            "a634c635a080e3ba576f7f48d612b6daf43b70a18a23f22dcce0ae0ada6254b6"),
+        new("KhaozEngine.Primitives/InteriorCut/InteriorVolume.cs", "dd9a0bcd49db7bdcd7f681f6a48ffd127362ef13",
+            "25152f109bac89ccfc4a0daac25cbe5b7409e9d89be3e2579613b654522c5c1f"),
+        new("KhaozEngine.TileWorld.Render3D/TileInteriorFill.cs", "8f85a0452ac430ce9ce4ad224caf769ee1d7d88b",
+            "322452308d64a3a337c603ef29d38854744a9af9a46cf419d37f66f3dbc4cd9c"),
+    ];
+
     internal static readonly Pin[] Sources =
     [
         new("KhaozEngine.TileWorld/TileObjectPlacement.cs", "fb00c06019e4bc1f1be246c1ce94db6e53234e59",
@@ -260,6 +284,7 @@ internal static class SourceInventory
         .. SolidSources,
         .. ProbeSources,
         .. PlanSources,
+        .. InteriorSources,
     ];
 
     internal static void VerifyExcerpts(IReadOnlyList<string[]> source, string witness)

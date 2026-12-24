@@ -51,6 +51,8 @@ public sealed class TileOracleGeneration
             Assert.Equal(pin.Sha256, TileOracleRunner.Hash(bytes));
             return Encoding.UTF8.GetString(bytes).Split('\n');
         }).ToArray();
+        // The interior oracle calls the collector of this checkout, so that has to be the pinned one.
+        Assert.All(SourceInventory.InteriorSources, pin => Assert.Equal(pin.Blob, Git("hash-object", Path.Combine(root, pin.Path))));
         SourceInventory.VerifyExcerpts(source, File.ReadAllText(Path.Combine(root, SourceInventory.WitnessFile)));
         Assert.Null(TileOracleDependencies.Check());
 
@@ -146,6 +148,7 @@ public sealed class TileOracleGeneration
             waterChannelOracle = TileOracleProvenance.WaterChannels,
             walkChannelOracle = TileOracleProvenance.WalkChannels,
             objectChannelOracle = TileOracleProvenance.ObjectChannels,
+            interiorOracle = TileOracleProvenance.Interiors,
             publicationContract = TileOracleProvenance.PublicationContract,
             originalReadback = new
             {
@@ -288,6 +291,7 @@ public sealed class TileOracleGeneration
                     catalogChannels = "TilesCatalogChannels",
                     walkChannels = "TilesWalkChannels",
                     objectChannels = "TilesObjectChannels",
+                    interiors = "TilesInteriors",
                 },
             },
             residencyCanonical = new[] { ResidencyOracle.Canonical(1), ResidencyOracle.Canonical(9) },

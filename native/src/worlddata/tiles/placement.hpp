@@ -78,6 +78,9 @@ inline constexpr float degrees_per_rotation = 90.0F;
 
 [[nodiscard]] mat4 local_to_world(const fp::FpScope& scope, const version& snapshot, const placement& placed,
                                   product_outcome& outcome);
+/// The same through a view the caller already holds.
+[[nodiscard]] mat4 placement_matrix(const fp::FpScope& scope, const product_view& view, const placement& placed,
+                                    product_outcome& outcome);
 
 /// Everything at once, with one height read. A failed read leaves the pose clear.
 [[nodiscard]] placement_pose place(const fp::FpScope& scope, const version& snapshot, const placement& placed,

@@ -27,14 +27,14 @@ internal static class TileInventory
     [
         "Protocol", "W0c", "Manifest", "Migration", "Metadata", "Region", "Catalog", "Live",
         "Identity", "Scope", "Edit", "Unload", "Delete", "Reload", "Coordinates", "Ground",
-        "Collision", "Pathfinder", "Placement", "Walk", "Boxes", "Water", "Clearance", "Channels",
+        "Collision", "Pathfinder", "Placement", "Walk", "Boxes", "Water", "Clearance", "Channels", "Cover",
     ];
 
     private static readonly uint[] Segments =
     [
         14001, 14100, 15001, 15100, 15200, 15300, 16001, 16100, 16200, 16300, 17001, 17100, 18001,
         19001, 19100, 20001, 20100, 20200, 21001, 21100, 22001, 22100, 22200, 22300, 22400, 22500,
-        23001, 23100, 23200, 23300,
+        23001, 23100, 23200, 23300, 24100,
     ];
 
     // First and last step of each landed segment, one per line.
@@ -70,6 +70,7 @@ internal static class TileInventory
         new(23100, 23114),
         new(23200, 23216),
         new(23300, 23317),
+        new(24100, 24116),
     ];
 
     private static readonly string[] ReplayInputs = ["nativeInput", "liveCanonical", "liveInput"];

@@ -71,17 +71,16 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
     [Trait("GpuCandidate", "Required")]
     [NativeRendererCandidateTheory]
     [InlineData(Feature.Texture, "model")]
-    [InlineData(Feature.Prop, "model")]
     [InlineData(Feature.ProgressiveUpload, "model")]
-    [InlineData(Feature.Prop, "silhouette")]
-    [InlineData(Feature.Prop, "outline")]
+    [InlineData(Feature.ProgressiveUpload, "silhouette")]
+    [InlineData(Feature.ProgressiveUpload, "outline")]
     [InlineData(Feature.Texture, "skinned outline")]
     public void AssetGapRefusesItsFirstRecord(NativeRendererFeature feature, string drawnAs)
     {
         MeshHandle mesh = default;
         SkinnedMeshHandle skin = default;
         var tube = SkinnedMeshBuilder.BuildTube(.25f, 1.4f, 8, 4, 2, Axis.Y);
-        VerifyRefusal(32, 24, (scene, device) =>
+        VerifyRefusal(32, 24, (scene, _) =>
         {
             scene.Post.RenderScale = RenderScale.MatchViewport;
             var box = MeshPrimitives.Box();
@@ -93,18 +92,8 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
                     mesh = scene.LoadMesh(box, atlas);
                     skin = scene.LoadSkinnedMesh(tube, atlas);
                     break;
-                case Feature.Prop:
-                    var maps = new GltfMaterialMaps(new DecodedImage(white, 1, 1), null, null);
-                    mesh = Assert.Single(scene.LoadPropMeshes([new(box, maps)]));
-                    break;
                 case Feature.ProgressiveUpload:
-                    var data = new SceneUploadData(box, null, null, default);
-                    using (var upload = scene.PrepareResourceUpload(data, new NativeUploadReservation(scene.MeasureResourceUpload(data))))
-                    {
-                        upload.Advance(long.MaxValue);
-                        device.WaitForIdle();
-                        mesh = scene.ResourceMesh(upload.Publish());
-                    }
+                    mesh = LoadProgressively(scene, box);
                     break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(feature));
@@ -116,6 +105,16 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
             else if (drawnAs == "outline") scene.DrawMeshOutline(mesh, Matrix4x4.Identity, Color.White, 2f);
             else scene.DrawSkinnedOutline(skin, tube.RestPose, Matrix4x4.Identity, Color.White, 2f);
         }, shadows: null, feature);
+    }
+
+    /// <summary>A mesh that came through a progressive upload, which native holds nothing of.</summary>
+    internal static MeshHandle LoadProgressively(Scene3D scene, GltfMesh mesh)
+    {
+        var data = new SceneUploadData(mesh, null, null, default);
+        using var upload = scene.PrepareResourceUpload(data, new NativeUploadReservation(scene.MeasureResourceUpload(data)));
+        upload.Advance(long.MaxValue);
+        scene.CompleteResourceUploads();
+        return scene.ResourceMesh(upload.Publish());
     }
 
     [Trait("NativeRendererGpu", "Required")]

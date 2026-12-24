@@ -813,8 +813,7 @@ compares the slots and composites with the managed uploads, the three masks of t
 for bit, and the pixels. Another group is the last one in each frame. More pairs put between two drawn frames one without
 a highlight, dropped, refused, resized or with other samples and one with a skinned part, and queue meshes that are
 unloaded before the frame is prepared, alone and beside live ones. The silhouette, target outline and attachment outline
-fixtures of the managed suite run on each renderer, the silhouette golden among them, apart from the continuity fixture,
-whose prop meshes the native renderer does not load.
+fixtures of the managed suite run on each renderer, the silhouette golden among them, apart from the continuity fixture.
 The skinned outline pairs draw posed bodies on the same stage for eight frames in both skinning arms, under outlines
 of one skin, of a skin and a rigid part in either order, of a body that stands in another pose, of no body at all, of
 a cutout, of a view that shares the vertices of its source and one with its own, and of a dissolving skin beside its

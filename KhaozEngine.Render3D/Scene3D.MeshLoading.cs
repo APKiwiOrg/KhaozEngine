@@ -14,7 +14,7 @@ namespace KhaozEngine.Render3D
             IGpuResourceSet? outlineMaterial = null, int splatMaterial = -1,
             float alphaCutoff = 0f, int tileGroundMaterial = -1, Vector3[]? outlineNormals = null,
             IGpuTexture? cutoutAlbedo = null, TileGroundProgram tileGroundProgram = TileGroundProgram.Plain,
-            SurfaceMaps nativeMaps = default, NativeResourceGap nativeGap = NativeResourceGap.None)
+            SurfaceMaps nativeMaps = default)
         {
             var f = _gd.Factory;
             IGpuBuffer? vb = null, outlineNormalVb = null, ib = null;
@@ -34,8 +34,8 @@ namespace KhaozEngine.Render3D
                     (uint)(upload.OutlineNormals.Length * sizeof(float) * 3), GpuBufferUsage.VertexBuffer));
                 _gd.UpdateBuffer(outlineNormalVb, 0, upload.OutlineNormals);
                 ib = CreateIndexBuffer(upload.Indices, mesh.IndexFormat, out ushort[]? narrowed);
-                if (splatMaterial >= 0) nativeGap = NativeResourceGap.Splat;
-                if (tileGroundMaterial >= 0) nativeGap = NativeResourceGap.TileGround;
+                var nativeGap = tileGroundMaterial >= 0 ? NativeResourceGap.TileGround
+                    : splatMaterial >= 0 ? NativeResourceGap.Splat : NativeResourceGap.None;
                 var nativeUpload = new NativeSceneAssets.MeshUpload(upload, narrowed, mesh.IndexFormat, nativeMaps, nativeGap);
 
                 return PublishMesh(mesh, vb, outlineNormalVb, ib, material, outlineMaterial,

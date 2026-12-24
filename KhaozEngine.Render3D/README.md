@@ -178,7 +178,11 @@ scene skins. CPU skinning also keeps the deformed vertices of the last two prepa
 each skin drawn or outlined. With GPU skinning an outlined skin keeps 8192 bytes in each of them. In frames that
 write motion it also keeps the submitted bones of every keyed skin until the next frame has read them.
 
-Textures with other mip policies, props, splat and tile ground, and progressive
+`LoadProp` and `LoadPropMeshes` mirror every part as a rigid mesh with its own maps, its index width and the outline
+normals joined across the parts. The parts draw, cast, dissolve and take silhouettes and target outlines as in the
+managed renderer. When native refuses a part, the parts before it are unloaded and the call throws, so it can be tried again.
+
+Textures with other mip policies, splat and tile ground, and progressive
 uploads still load through their existing paths.
 The native asset lookup records their unsupported resource kinds for the frame recording path.
 

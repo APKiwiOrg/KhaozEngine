@@ -297,8 +297,8 @@ P1_FRAME_CASES = {
     for enabled in ("True", "False")
 } | {
     f'KhaozEngine.Tests.Gpu.NativeRendererRosterTests.AssetGapRefusesItsFirstRecord(feature: {feature}, drawnAs: "{drawn_as}")'
-    for feature, drawn_as in (("Texture", "model"), ("Prop", "model"), ("ProgressiveUpload", "model"),
-                              ("Prop", "silhouette"), ("Prop", "outline"), ("Texture", "skinned outline"))
+    for feature, drawn_as in (("Texture", "model"), ("ProgressiveUpload", "model"), ("ProgressiveUpload", "silhouette"),
+                              ("ProgressiveUpload", "outline"), ("Texture", "skinned outline"))
 }
 P1_RIGID_ROW_CASES = {
     'KhaozEngine.Tests.Gpu.NativeRendererPackedImageTests.RigidRowsMatchWhenSubmissionChangesBeforePrepare'

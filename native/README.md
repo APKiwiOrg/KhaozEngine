@@ -3953,8 +3953,9 @@ which other channels the mask asks for, so generations read with different masks
 #### Generations
 
 The generation of a channel is the newest change of the blocks that its rows rest on. A removed block counts with its
-removal, and one that never existed counts as zero. `inputs_of` gives the list for the stamp, the request check and the
-builder of a channel, so that they cannot drift apart:
+removal, and one that never existed counts as zero. `inputs_of` gives the list for the stamp and the request check of a
+channel, and Reach searches the regions of that list. The other builders sample through kernels of their own, which have
+to stay inside it:
 
 | Channel | Blocks |
 | --- | --- |

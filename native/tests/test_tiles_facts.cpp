@@ -448,6 +448,13 @@ TEST_SUITE("tiles_facts") {
             writer->remove(source, change_cause::edit);
             check_mismatch(source);
         }
+        SUBCASE("a lost source behind an entry under another key") {
+            // The kind of the first key is lower, so the state lists it before every region.
+            regions()[tile_key(geometry_kind, {9, 9})].membership = KHAOZ_TILES_UNLOADED;
+            check_mismatch(tile_key(admission_kind));
+            regions()[tile_key(region_kind, {-2, 0})].membership = KHAOZ_TILES_UNLOADED;
+            check_mismatch(tile_key(source_kind, {-2, 0}));
+        }
         SUBCASE("a body without a resident comes before every other block") {
             post_x() = 10;
             regions().erase(tile_key(region_kind, unloaded));

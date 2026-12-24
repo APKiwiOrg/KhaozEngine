@@ -84,6 +84,9 @@ bool is_within_bound(const fp::FpScope& scope, const catalog_data& rows, float t
     return side <= longest_side && static_cast<double>(side) / 2.0 + radius <= farthest_reach;
 }
 
+/// Every reader asks for a region by this key, while the world description lists each entry that it meets.
+bool is_plain(block_key key) noexcept { return key == tile_key(region_kind, region_at(key)); }
+
 /// The unloaded regions are the ones with a source and no resident. A resident read from a file keeps its source.
 std::optional<block_key> source_mismatch(const version& snapshot, const admission& state) {
     std::optional<block_key> first;
@@ -95,7 +98,8 @@ std::optional<block_key> source_mismatch(const version& snapshot, const admissio
         }
     for (const auto& [key, fields] : state.regions) {
         const auto source = tile_key(source_kind, region_at(key));
-        if (fields.membership == KHAOZ_TILES_UNLOADED && !snapshot.find(source))
+        // Another key would come out of order here. It has a refusal of its own.
+        if (is_plain(key) && fields.membership == KHAOZ_TILES_UNLOADED && !snapshot.find(source))
             return first ? std::min(*first, source) : source;
     }
     return first;
@@ -127,12 +131,6 @@ bool repeats_a_region(const version& snapshot) {
     return false;
 }
 
-/// Every reader asks for a region by its plain key, while the world description lists each entry that it meets.
-bool has_plain_keys(const admission& state) {
-    return std::ranges::all_of(
-        state.regions, [](const auto& entry) { return entry.first == tile_key(region_kind, region_at(entry.first)); });
-}
-
 std::optional<block_key> find_mismatch(const version& snapshot, const admission& state) {
     for (const auto& body : blocks_of(snapshot, region_kind))
         if (membership_of(state, region_at(body.key)) != KHAOZ_TILES_RESIDENT || !is_at_home(body))
@@ -141,7 +139,7 @@ std::optional<block_key> find_mismatch(const version& snapshot, const admission&
         return tile_key(order_kind);
     if (const auto source = source_mismatch(snapshot, state))
         return source;
-    if (!has_plain_keys(state))
+    if (!std::ranges::all_of(state.regions, is_plain, [](const auto& entry) { return entry.first; }))
         return tile_key(admission_kind);
     constexpr auto strays = tile_key(strays_kind);
     const bool stored = std::ranges::any_of(blocks_of(snapshot, region_kind), is_astray);

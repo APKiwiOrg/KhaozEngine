@@ -51,7 +51,23 @@ def classify(rows, rules, shared_helpers=()):
 
 def skip_approvals(rows, providers):
     return {(row["assembly"], method, row["reason"]) for row in rows
-            if row.get("assembly") and row.get("provider") in providers for method in row["methods"]}
+            if row.get("assembly") and "windows_compiler" not in row and row.get("provider") in providers
+            for method in row["methods"]}
+
+
+def compiled_by(adapter, compiler):
+    return adapter.startswith(f"llvmpipe ({compiler},")
+
+
+def compiler_skip_approvals(rows, devices):
+    """Exact cases that may skip on Windows while every device of their assembly reports the named compiler."""
+    adapters = {}
+    for entry in devices:
+        adapters.setdefault(entry["assembly"], []).append(entry["device"]["Adapter"])
+    return {(row["assembly"], case, row["reason"]) for row in rows
+            if "windows_compiler" in row and row["assembly"] in adapters
+            and all(compiled_by(adapter, row["windows_compiler"]) for adapter in adapters[row["assembly"]])
+            for case in row["cases"]}
 
 
 def case_outcomes(rows):

@@ -692,6 +692,16 @@
       ]
     },
     {
+      "assembly": "KhaozEngine.Render.Tests",
+      "reason": "lavapipe with LLVM 21.1.4 on Windows compiles the two temporal entry points further apart than the software rule measured on Linux allows. The Linux vulkan-native leg runs this case under that rule. The metal-native and direct3d11-native legs compare it bit for bit.",
+      "windows_compiler": "LLVM 21.1.4",
+      "cases": [
+        "KhaozEngine.Tests.Gpu.TemporalEntryIdentityGpuTests.Both_entry_points_write_the_same_history_on_every_frame(preset: Native)",
+        "KhaozEngine.Tests.Gpu.TemporalEntryIdentityGpuTests.Both_entry_points_write_the_same_history_on_every_frame(preset: Quality)",
+        "KhaozEngine.Tests.Gpu.TemporalEntryIdentityGpuTests.Both_entry_points_write_the_same_history_with_the_edge_outline_on(preset: Quality)"
+      ]
+    },
+    {
       "assembly": "KhaozEngine.Server.Tests",
       "reason": "set KE_CATALOG_SQLSERVER to run",
       "methods": [

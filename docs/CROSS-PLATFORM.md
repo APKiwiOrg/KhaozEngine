@@ -642,8 +642,8 @@ its Jolt canary, including the producer attempt and upload digest. Standalone co
 retained stages and qualify a world-data library on the test runner when no stage is available.
 Candidate comparisons use the producer's verified library and record their own receipts.
 
-The Sunday 18:00 UTC schedule still runs all backends in full, including both Vulkan validation
-tiers. The standalone workflow calls the Vulkan sync validation workflow when that tier is
+The Sunday 18:00 UTC schedule still runs all legs in full, including both Vulkan validation
+tiers and the Windows Vulkan leg. The standalone workflow calls the Vulkan sync validation workflow when that tier is
 selected. PRs instantiate only the control matrix, which contributes to the Product CI verdict.
 
 ### Native 3D renderer checks
@@ -1655,7 +1655,7 @@ are retained. A new commit needs a fresh set.
 
 | `legs` | Other inputs and evidence |
 | --- | --- |
-| `all` | Set `bake=false`, `renderer=managed`, `tier=push`, `vulkanImplementation=both` and `metalImplementation=both`. Include the strict, sync, Metal API debug, Cocoa contract and D3D11 WARP rows. |
+| `all` | Set `bake=false`, `renderer=managed`, `tier=push`, `vulkanImplementation=both` and `metalImplementation=both`. Include the strict, sync, Metal API debug, Cocoa contract, D3D11 WARP and Windows Vulkan rows. |
 | `vulkan-headless-linux-arm64` and `vulkan-headless-windows` | Supply `productCiRunId`. Keep each managed reference, grid inventory, full pair and summary. |
 | `metal-packed-macos-15` | The resolver must select the same Product CI package and stage. |
 | `vulkan-window-system-probe` | Require both providers on all six profiles with verified stages and present fences. |
@@ -1760,8 +1760,9 @@ Re-run the same command with the missing evidence or replacement run IDs.
 
 ### Vulkan provider comparison
 
-For Vulkan comparison, set `vulkanImplementation` to `control`, `candidate` or `both`.
-The default is `control`. Pushes, pull requests and the schedule use the managed control.
+For Vulkan comparison on the Linux leg, set `vulkanImplementation` to `control`, `candidate` or `both`.
+The default is `control`. Pushes, pull requests and the schedule use the managed control there. The
+[Windows Vulkan leg](#windows-vulkan-leg) runs the candidate, and both providers when it is selected alone with `both`.
 Set `legs=vulkan-native` for a control-only dispatch with comparison evidence. An all-leg
 control dispatch keeps the stock setup. Dispatch comparisons pin the same lavapipe packages and adapter in both implementations.
 They run in separate processes against the `vulkan-native` goldens and each gets the strict
@@ -1810,11 +1811,55 @@ Filtered dispatches retain detailed output from passing tests on every leg in th
 Leave it empty for release verification and the standard full-suite policy. The filter is passed through
 a quoted environment value, never interpolated into shell source.
 
-**THREE LEGS SINCE `18.0.0`, not six.** The Veldrid incumbent backend was deleted
-([#687](https://github.com/APKiwiOrg/KhaozEngine/issues/687)) and its three legs went with it
-([#689](https://github.com/APKiwiOrg/KhaozEngine/issues/689),
-[#540](https://github.com/APKiwiOrg/KhaozEngine/issues/540)), along with the `libdl` / `libvulkan` symlink step
-that only Veldrid's Vulkan binding needed.
+The matrix has four legs. `metal-native`, `direct3d11-native` and `vulkan-native` each own the golden family
+named after them. The fourth is described next.
+
+#### Windows Vulkan leg
+
+`legs=windows-vulkan-native` runs the whole Windows suite on the C++ Vulkan provider, in jobs named
+`windows-latest / vulkan-native / <shard>`. It takes the verified `win-x64` library of a Product CI run for
+the committed native inputs. Without one the stage job fails, because a library built on the test runner
+would prove a different binary.
+
+It runs on the weekly schedule and by dispatch, alone or with `all`. The `fullSuite` column of the leg table
+in the workflow decides that for each leg. `weekly` keeps a leg off pull requests, merge groups and pushes.
+`scheduled` also puts it there with the golden subset. Exchanging the two words between the Windows rows
+gives Vulkan the landing place of Direct3D 11. The planner then moves the once-per-OS steps, such as FXC
+validation and the cache saves, to the first Windows leg the trigger runs. The unfiltered suite of this leg
+holds the FXC tests itself, so only that selection skips the separate step.
+
+The driver is lavapipe 25.2.5. `scripts/windows-vulkan-leg-driver.json` names its archive, SHA-256, driver
+version and compiler. The setup refuses a runner that already has a driver in any place the Vulkan loader
+reads, and the receipt refuses every device that reports another version or compiler. The window-system
+probe and the headless routes use 26.2.4 from the same publisher. On that version 58 temporal and precision
+test cases fail with both providers on Windows x64, and 57 of them on Linux arm64 too
+([#2268](https://github.com/APKiwiOrg/KhaozEngine/issues/2268)).
+
+Three cases of `TemporalEntryIdentityGpuTests` are skipped by name on this driver. It compiles the two temporal
+entry points further apart than the software rule measured on Linux lavapipe allows, with equal values on both
+providers. The skip is bound to the compiler version in the device name, so the cases run again when the pin
+moves. The roster approves these three cases with their arguments on Windows with that compiler, and nothing
+else. The Linux Vulkan leg runs them under that rule. The Metal and Direct3D 11 legs compare them bit for
+bit. Lavapipe 25.3.3 fails the same three with the same values.
+
+When a test fails on this leg, dispatch it with `vulkanImplementation=both` and a `renderTestFilter`. The two
+jobs run the managed and the C++ provider on the same driver. Equal values mean the driver, different values
+mean the backend. A dispatch on a branch cancels the one already running there.
+
+Each shard writes a receipt with the checks of the [provider comparison](#vulkan-provider-comparison), so
+every GPU test host must have opened the C++ provider on that driver with the verified library, and every
+discovered case must have run. The roster lists required rows by the Linux shards. The receipt looks up
+which Windows shard runs each of them. The artifacts are `vulkan-suite-windows-vulkan-native-<shard>`.
+
+The leg arms no validation layer. The Linux leg runs the same suite on the same backend under `strict` every
+week. Under `strict` the 19 methods of the driver check took 129 test minutes on Windows (run `51286986030`)
+against 98 without it (run `51439446144`), and the longest shard already takes about two hours.
+
+The leg verifies the committed `vulkan-native` goldens, which the Linux leg bakes. It never writes them, so
+a bake dispatch leaves it out. The native candidate contracts and the renderer rows stay on the other legs
+and on the [headless Windows route](#dedicated-hosted-headless-qualification).
+
+#### Shards and tiers
 
 Vulkan full-suite runs serialize both test assemblies and the collections inside each assembly (#218).
 The workflow uses MSBuild `-m:1`, disables parallel target frameworks, and sets VSTest host concurrency
@@ -1853,20 +1898,21 @@ suite in one job. A selected pull request runs one golden job per backend. Each 
   runner ([#1897](https://github.com/APKiwiOrg/KhaozEngine/issues/1897)). In a single-job Metal full suite,
   the same project runs first, followed by all remaining projects including `KhaozEngine.Render.Tests`.
   Both passes use the same build and test filter, and either failure fails the job.
-- `projects-1` on Vulkan runs exactly `KhaozEngine.MapEditor.Tests`, `KhaozEngine.Game.Tests` and
+- `projects-1` on Linux Vulkan runs exactly `KhaozEngine.MapEditor.Tests`, `KhaozEngine.Game.Tests` and
   `KhaozEngine.Movement.Tests`. Their assemblies took 8.55 and 8.03 of the serial non-Render suite's 15.25 and
   14.99 minutes in runs `39039926687` and `39072468288`, whose `rest` jobs reached 20m03s and 20m00s.
   The generated `rest` solution excludes those projects.
-  On Windows it runs only `KhaozEngine.Catalog.Tests`. The Windows `rest` job took 14m24s and 18m55s in those
+  On Direct3D 11 it runs only `KhaozEngine.Catalog.Tests`. The Windows `rest` job took 14m24s and 18m55s in those
   runs, then 22m54s in the Windows-only control `39074411898`. Catalog.Tests took 16.30 minutes there against
   13.01 for MapEditor.Tests. Isolating the longest assembly gives it its own host, while every other Windows
   test project defaults to `rest`. The unsharded Windows isolation pass still includes every non-Render project.
-- `projects-2` on Windows runs `KhaozEngine.MapEditor.Tests` and `KhaozEngine.Server.Tests`. With one assembly
+- `projects-2` on Direct3D 11 runs `KhaozEngine.MapEditor.Tests` and `KhaozEngine.Server.Tests`. With one assembly
   at a time, Windows `rest` took 20.0 test-minutes in run `39085526893`, 5.68 of them MapEditor.Tests and 5.32
   Server.Tests, so those two move out and leave about 9 minutes on `rest`.
 - `render-1` to `render-N` each run one slice of `KhaozEngine.Render.Tests`. Each backend has its own slice
-  table in `scripts/gpu-test-shards.py`, because the three rasterizers disagree about what is expensive:
-  `metal-native` has 2 slices, `direct3d11-native` 3 and `vulkan-native` 11. Every table is an ordered first-match
+  table in `scripts/gpu-test-shards.py`, because the rasterizers disagree about what is expensive:
+  `metal-native` has 2 slices, `direct3d11-native` 3, `vulkan-native` 11 and `windows-vulkan-native` 9.
+  Every table is an ordered first-match
   partition over `FullyQualifiedName`: a test belongs to the first slice whose rules match it, and the last slice
   takes everything the earlier slices do not name. A new class or method therefore always lands in exactly one
   slice. The heaviest methods are named one by one and set each backend's floor. `TemporalFollowPhaseGpuTests`'
@@ -1908,7 +1954,8 @@ caches. PR runs restore the entry `main` saved. The
 [measurement record](verification/2026-10-18-gpu-shard-build-cost-1472.md) compares scoped builds with per-OS
 output sharing.
 
-So a default-input dispatch expands to 4 Metal, 6 Windows and 13 Linux jobs plus the `sync` job.
+So a default-input dispatch expands to 4 Metal, 6 Direct3D 11, 13 Linux Vulkan and 10 Windows Vulkan jobs
+plus the `sync` job.
 The org shares five concurrent hosted macOS slots
 ([GitHub Actions limits](https://docs.github.com/en/actions/reference/limits)). Sharding the complete Metal
 suite in the merge queue shortens the estimated landing critical path from about 145 to 108 minutes.
@@ -2277,9 +2324,9 @@ INTERMEDIATE target, ask what in the final image would have to move before assum
 | Selected merge group | Metal runs four full-suite shards and publishes its suite verdict. Direct3D 11 and Vulkan run the golden subset |
 | Selected merge group reusing a PR run | Metal alone runs its four full-suite shards on the retained `osx-arm64` stage. The PR run's golden subsets stand |
 | Selected main push without queue coverage | Metal runs the full suite in one job. Direct3D 11 and Vulkan run the golden subset |
-| `schedule` (weekly, Sun 18:00 UTC) | **full sweep**: all three legs run the full suite (`vulkan-native` serialized and under `strict` validation, every leg sharded, `metal-native` across four jobs, `direct3d11-native` six and `vulkan-native` thirteen, with one `full suite` check per backend), plus the `sync` validation job. The Metal leg keeps its debug layer here, alone for the same #614 reason, and does NOT arm `MTL_SHADER_VALIDATION` ([#617](https://github.com/APKiwiOrg/KhaozEngine/issues/617)) |
-| `workflow_dispatch` `bake=false` | same as `schedule` (all three legs full suite, `vulkan-native` serialized, every leg sharded unless `renderTestFilter` is set, plus the `sync` job), plus the one thing no other trigger can do: `tier` picks the Metal leg's shape, where `push` (the default) is the unattended debug-device shape, `deep` is the opt-in shader validation tier that adds `MTL_SHADER_VALIDATION=1`, and `capture` adds `MTL_CAPTURE_ENABLED=1` instead. A `push` dispatch against a `deep` one is #617's control since `18.0.0`, the incumbent-leg input that used to be it having gone with that leg |
-| `workflow_dispatch` `bake=true`  | **re-bake** (`KE_UPDATE_GOLDENS=1`) on all three legs, each writing its own family, uploaded as per-backend goldens. A bake is never sharded, so each family arrives as one `goldens-<backend>` artifact. Every leg has been a bake leg since `17.41.0`, when the three native legs became owners. The `sync` job still does not run: it is a validation instrument over a subset rather than a producer of references, and the `vulkan-native` matrix leg bakes that family. The copy constraint that used to sit here died with row 4 of [#683](https://github.com/APKiwiOrg/KhaozEngine/issues/683): each leg's artifact is committed as it comes |
+| `schedule` (weekly, Sun 18:00 UTC) | **full sweep**: all four legs run the full suite (both Vulkan legs serialized, the Linux one under `strict` validation, every leg sharded, `metal-native` across four jobs, `direct3d11-native` six, `vulkan-native` thirteen and `windows-vulkan-native` ten, with one `full suite` check per leg), plus the `sync` validation job. The Metal leg keeps its debug layer here, alone for the same #614 reason, and does NOT arm `MTL_SHADER_VALIDATION` ([#617](https://github.com/APKiwiOrg/KhaozEngine/issues/617)) |
+| `workflow_dispatch` `bake=false` | same as `schedule` (all four legs full suite, both Vulkan legs serialized, every leg sharded unless `renderTestFilter` is set, plus the `sync` job), plus the one thing no other trigger can do: `tier` picks the Metal leg's shape, where `push` (the default) is the unattended debug-device shape, `deep` is the opt-in shader validation tier that adds `MTL_SHADER_VALIDATION=1`, and `capture` adds `MTL_CAPTURE_ENABLED=1` instead. A `push` dispatch against a `deep` one is #617's control since `18.0.0`, the incumbent-leg input that used to be it having gone with that leg |
+| `workflow_dispatch` `bake=true`  | **re-bake** (`KE_UPDATE_GOLDENS=1`) on the three owning legs, each writing its own family, uploaded as per-backend goldens. The Windows Vulkan leg sits it out. A bake is never sharded, so each family arrives as one `goldens-<backend>` artifact. Every leg has been a bake leg since `17.41.0`, when the three native legs became owners. The `sync` job still does not run: it is a validation instrument over a subset rather than a producer of references, and the `vulkan-native` matrix leg bakes that family. The copy constraint that used to sit here died with row 4 of [#683](https://github.com/APKiwiOrg/KhaozEngine/issues/683): each leg's artifact is committed as it comes |
 
 Software rasterizers on the runners (no real GPU):
 
@@ -2293,6 +2340,8 @@ Software rasterizers on the runners (no real GPU):
   ([#540](https://github.com/APKiwiOrg/KhaozEngine/issues/540)).
   The leg additionally pins `KE_VULKAN_DEVICE=llvmpipe`, the device-level belt to the loader-level brace. The
   variable has exactly one reader, the native backend's physical-device selection.
+- Windows Vulkan → a pinned **lavapipe** build, see the [Windows Vulkan leg](#windows-vulkan-leg). An elevated
+  Vulkan loader ignores `VK_DRIVER_FILES`, so the setup script selects the driver through the registry.
 - Windows D3D11 → **WARP** software adapter, which the runtime falls back to automatically when no hardware
   adapter is present. The leg does not ride that accident: it pins `KE_D3D11_ADAPTER=warp`, so the rasterizer
   under the Windows family is stated rather than inherited from the runner image.
@@ -2307,15 +2356,16 @@ packages that carry native assets also link it for consumers that skip the umbre
 The historical GLSL compiler startup failure in [#691](https://github.com/APKiwiOrg/KhaozEngine/issues/691)
 exposed the same resolver mismatch. Current graphics uses embedded shader bundles.
 
-Net result: **all three legs are blocking, none of them informational** - `metal-native` (macOS),
-`direct3d11-native` (Windows/WARP) and `vulkan-native` (Linux/lavapipe). The RASTERIZERS are long validated,
+Net result: **every leg is blocking, none of them informational**, `metal-native` (macOS),
+`direct3d11-native` (Windows/WARP), `vulkan-native` (Linux/lavapipe) and `windows-vulkan-native`
+(Windows/lavapipe). The RASTERIZERS are long validated,
 with months of green runs behind them under the Veldrid incumbent that used to share each one. The three
 BACKENDS block by design rather than by record: a native backend's CI leg is its continuous exercise, so it
 gates from its first run, and their first recorded evidence is rollout gate 1 on
 [#460](https://github.com/APKiwiOrg/KhaozEngine/issues/460),
 [#529](https://github.com/APKiwiOrg/KhaozEngine/issues/529) and
-[#566](https://github.com/APKiwiOrg/KhaozEngine/issues/566). The overall workflow is green only when all three
-verify, and since `17.41.0` that holds on a `bake=true` dispatch too: no leg sits one out any more.
+[#566](https://github.com/APKiwiOrg/KhaozEngine/issues/566). The overall workflow is green only when every
+selected leg verifies. A `bake=true` dispatch runs the three owning legs.
 
 **There is no escape-hatch leg any more.** Each incumbent leg used to be deliberately uncoupled from its native
 sibling's health, installing no validation layer, arming no Metal tier and setting neither `KE_VULKAN_REQUIRED`

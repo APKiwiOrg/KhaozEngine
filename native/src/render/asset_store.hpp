@@ -15,6 +15,7 @@
 namespace khaoz::render {
 
 struct mesh_view {
+    resource_token token;
     gfx::buffer_handle vertices;
     gfx::buffer_handle outline_normals;
     gfx::buffer_handle indices;
@@ -24,6 +25,8 @@ struct mesh_view {
     rigid_material_image material;
     mesh_shadow_bounds shadow_bounds;
     gfx::texture_handle albedo;
+    // The area its bounded water covers, or no resource.
+    gfx::resource_binding water_domain;
 
     [[nodiscard]] bool cuts_out_shadow() const noexcept { return material.alpha_cutoff > 0.0F && albedo.id() != 0; }
 };
@@ -81,6 +84,7 @@ class asset_store {
     void set_skinned_bounds(resource_token token, mesh_shadow_bounds bounds);
     resource_token set_anisotropy(int32_t requested);
     void unpublish_mesh(resource_token token);
+    void attach_water_domain(resource_token mesh, const void* domain, uint32_t bytes);
     void release(resource_token token);
     [[nodiscard]] std::optional<mesh_view> mesh_for_packet(uint64_t caller_key) const;
     [[nodiscard]] std::optional<mesh_view> mesh(resource_token token) const;
@@ -142,6 +146,8 @@ class asset_store {
         uint32_t index_count;
         gfx::index_format index_format;
         mesh_shadow_bounds shadow_bounds;
+        buffer_owner water_domain{};
+        uint32_t water_domain_bytes{};
     };
 
     struct skinned_mesh_entry {

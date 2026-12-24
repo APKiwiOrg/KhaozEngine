@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstring>
 #include <limits>
 #include <stdexcept>
@@ -608,6 +609,80 @@ TEST_SUITE("RenderAssets") {
             CHECK(replacement_draw.vertices.id() == replacement_asset.vertices.id());
             ok(khaoz_assets_release(scene.renderer, replacement, nullptr));
             CHECK_FALSE(state.assets.mesh_for_packet(desc.caller_key));
+            ok(khaoz_assets_release(scene.renderer, material, nullptr));
+        }
+        device.verify_and_close();
+    }
+
+    TEST_CASE("AMeshTakesOneWaterDomainAndKeepsItUntilItsRelease") {
+        khaoz::gpu::test::headless device;
+        {
+            const assets_fixture scene(device.id);
+            const auto reflected = rigid_reflection();
+            register_rigid(scene.renderer, false, reflected);
+            auto& state = resolve(scene.renderer);
+            const auto white = material_request();
+            khaoz_render_resource_token material{}, mesh{};
+            ok(khaoz_assets_material_create(scene.renderer, &white, &material, nullptr));
+            const auto desc = mesh_request(material);
+            ok(khaoz_assets_mesh_create(scene.renderer, &desc, &mesh, nullptr));
+            const auto domain = [&] { return present(state.assets.mesh(mesh)).water_domain; };
+            CHECK(domain() == gfx::resource_binding{});
+
+            const std::array<float, 28> triangles{1, 2, 0,  0, 0.5F, 1, 0,  0, 3, 1, 0,  0,  1, 4,
+                                                  0, 0, -1, 2, 0,    0, -3, 1, 0, 0, -1, -4, 0, 0};
+            constexpr uint32_t bytes = sizeof(triangles);
+            khaoz_render_refusal refusal{};
+            using bounds = std::array<uint64_t, 2>;
+            const auto refuses = [&](const void* data, uint32_t size, khaoz_assets_field field) {
+                refusal = {};
+                CHECK(khaoz_assets_mesh_attach_water_domain(scene.renderer, mesh, data, size, &refusal) ==
+                      KHAOZ_ERROR_INVALID_ARGUMENT);
+                CHECK(refusal.reason == KHAOZ_ASSETS_REASON_DESCRIPTOR_FIELD);
+                CHECK(refusal.block_kind == KHAOZ_ASSETS_MESH);
+                CHECK(refusal.block_index == field);
+                CHECK(domain() == gfx::resource_binding{});
+                return bounds{refusal.expected, refusal.actual};
+            };
+            constexpr uint32_t largest = KHAOZ_ASSETS_WATER_DOMAIN_MAX_BYTES;
+            CHECK(refuses(nullptr, bytes, KHAOZ_ASSETS_VERTICES) == bounds{1, 0});
+            CHECK(refuses(triangles.data(), 16, KHAOZ_ASSETS_VERTEX_BYTES) == bounds{64, 16});
+            CHECK(refuses(triangles.data(), bytes - 16, KHAOZ_ASSETS_VERTEX_BYTES) == bounds{64, 96});
+            CHECK(refuses(triangles.data(), largest + 48, KHAOZ_ASSETS_VERTEX_BYTES) == bounds{largest, largest + 48});
+            const auto lane = [&](std::size_t index, float value, khaoz_assets_field field) {
+                auto edited = triangles;
+                edited.at(index) = value;
+                return refuses(edited.data(), bytes, field) ==
+                       bounds{std::bit_cast<uint32_t>(triangles.at(index)), std::bit_cast<uint32_t>(value)};
+            };
+            CHECK(lane(0, 2, KHAOZ_ASSETS_FORMAT));
+            CHECK(lane(1, 1, KHAOZ_ASSETS_VERTEX_COUNT));
+            CHECK(lane(1, 3, KHAOZ_ASSETS_VERTEX_COUNT));
+            CHECK(lane(2, 1, KHAOZ_ASSETS_FORMAT));
+            CHECK(lane(3, 1, KHAOZ_ASSETS_FORMAT));
+            CHECK(khaoz_assets_mesh_attach_water_domain(scene.renderer, material, triangles.data(), bytes, &refusal) ==
+                  KHAOZ_ERROR_WRONG_KIND);
+            CHECK(refusal.reason == KHAOZ_ASSETS_REASON_KIND);
+
+            ok(khaoz_assets_mesh_attach_water_domain(scene.renderer, mesh, triangles.data(), bytes, nullptr));
+            const auto attached = domain();
+            CHECK(attached.offset == 0);
+            CHECK(attached.range_bytes == bytes);
+            CHECK(present(state.assets.mesh_for_packet(desc.caller_key)).water_domain == attached);
+            expect_buffer(state.gpu, gfx::buffer_handle{attached.resource}, std::as_bytes(std::span{triangles}));
+            CHECK(khaoz_assets_mesh_attach_water_domain(scene.renderer, mesh, triangles.data(), bytes, &refusal) ==
+                  KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(refusal.reason == KHAOZ_ASSETS_REASON_DUPLICATE_KEY);
+            CHECK(refusal.actual == desc.caller_key);
+            CHECK(domain() == attached);
+
+            ok(khaoz_assets_mesh_unpublish(scene.renderer, mesh, nullptr));
+            CHECK(domain() == attached);
+            REQUIRE(state.gpu.drain());
+            ok(khaoz_assets_release(scene.renderer, mesh, nullptr));
+            CHECK(khaoz_assets_mesh_attach_water_domain(scene.renderer, mesh, triangles.data(), bytes, &refusal) ==
+                  KHAOZ_ERROR_STALE_HANDLE);
+            CHECK(refusal.reason == KHAOZ_ASSETS_REASON_STALE);
             ok(khaoz_assets_release(scene.renderer, material, nullptr));
         }
         device.verify_and_close();

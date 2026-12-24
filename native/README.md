@@ -1790,6 +1790,11 @@ with the tile, slope variance and mean wave number of each and the significant h
 it, because its powers, exponentials and logarithms belong to .NET, and only when a value of the sea state it depends on
 changes. Its key is a hash of those values. It is uploaded, replaced and retired as a bathymetry is.
 
+A rigid mesh takes one water domain, which `khaoz_assets_mesh_attach_water_domain` uploads into a structured buffer
+beside its streams. It has no kind, key or token of its own and leaves with the mesh. Native checks the size, the header
+and the triangle count, and Render3D checks the points. A second domain is refused with `DUPLICATE_KEY`, and a domain
+the device refuses leaves the mesh as it was.
+
 RGBA8 textures
 accept either the full mip chain or level zero alone. A full chain with multiple levels is generated
 on a setup list and drained before creation returns. Rigid meshes hold the 64-byte model vertex

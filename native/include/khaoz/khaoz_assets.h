@@ -15,6 +15,8 @@ extern "C" {
 #define KHAOZ_ASSETS_WATER_SPECTRUM_MIN_SIDE 32u
 #define KHAOZ_ASSETS_WATER_SPECTRUM_MAX_SIDE 256u
 #define KHAOZ_ASSETS_WATER_SPECTRUM_MAX_CASCADES 3u
+#define KHAOZ_ASSETS_WATER_DOMAIN_VERSION 1u
+#define KHAOZ_ASSETS_WATER_DOMAIN_MAX_BYTES 16777216u
 
 enum khaoz_assets_kind {
     KHAOZ_ASSETS_TEXTURE = 1,
@@ -77,7 +79,7 @@ enum khaoz_assets_reason {
     /* descriptor_value is the nested khaoz_gpu_reason, or 0 if the drain did not complete. */
     KHAOZ_ASSETS_REASON_GPU_FAILURE = 72,
     KHAOZ_ASSETS_REASON_HOST_ALLOCATION = 73,
-    /* actual is the caller key already bound to a live asset of the same kind. */
+    /* actual is the caller key already bound to a live asset of the same kind, or of a mesh with a water domain. */
     KHAOZ_ASSETS_REASON_DUPLICATE_KEY = 74
 };
 
@@ -235,6 +237,15 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_set_anisotropy(khaoz_renderer_tok
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_mesh_unpublish(khaoz_renderer_token renderer,
                                                               khaoz_render_resource_token mesh,
                                                               khaoz_render_refusal* refusal);
+
+/* Give a rigid mesh the area its bounded water covers. The mesh takes one and drops it with its release. */
+/* The domain is a little-endian float32 vec4 (KHAOZ_ASSETS_WATER_DOMAIN_VERSION, the triangle count, 0, 0) and three */
+/* vec4 (x, z, 0, 0) per triangle in mesh space. A refusal names VERTICES without bytes, VERTEX_BYTES for their size, */
+/* FORMAT for the header and VERTEX_COUNT for the triangle count. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_mesh_attach_water_domain(khaoz_renderer_token renderer,
+                                                                        khaoz_render_resource_token mesh,
+                                                                        const void* domain, uint32_t domain_bytes,
+                                                                        khaoz_render_refusal* refusal);
 
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_grade_look_create(khaoz_renderer_token renderer,
                                                                  const khaoz_assets_grade_look_desc* desc,

@@ -39,6 +39,7 @@ public static class PlayerAdvice
     static string For(StartupRefusal refusal) => refusal switch
     {
         VulkanStartupRefusal { Reason: VulkanBackendCreationRefusal.NativeLibraryUnavailable } or NativeStartupRefusal
+            or WindowStartupRefusal { Cause: not null }
             => $"The engine's own library khaoz_native.dll did not load ({Name(refusal)}). {UnpackAgain}",
         VulkanStartupRefusal { Reason: VulkanBackendCreationRefusal.DriverMissing }
             => $"Windows has no graphics driver with a Vulkan device ({Name(refusal)}). {UpdateDriver}",

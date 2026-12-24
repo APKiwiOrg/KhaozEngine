@@ -14,7 +14,6 @@ internal enum NativeResourceGap
     ManagedRenderer,
     StaleMesh,
     Texture,
-    Prop,
     Splat,
     TileGround,
     ProgressiveUpload,

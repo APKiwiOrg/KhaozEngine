@@ -71,8 +71,10 @@ public sealed partial class NativeSceneRendererTests
             scene.NativeResource(scene.LoadMesh(box, new Scene3D.SurfaceMaps(default, roughness: atlas))).Gap);
         var maps = new GltfMaterialMaps(new DecodedImage(pixels, 1, 1), null, null);
         Assert.NotEqual(0ul, scene.NativeResource(scene.LoadMesh(box, maps)).Token);
-        var prop = Assert.Single(scene.LoadPropMeshes([new(box, maps)]));
-        Assert.Equal(NativeResourceGap.Prop, scene.NativeResource(prop).Gap);
+        var prop = scene.LoadProp([new(box, maps), new(MeshPrimitives.Tile(), default)]);
+        Assert.All(prop.Parts, part => Assert.NotEqual(0ul, scene.NativeResource(part).Token));
+        scene.UnloadProp(prop);
+        Assert.All(prop.Parts, part => Assert.Equal(NativeResourceGap.StaleMesh, scene.NativeResource(part).Gap));
         byte[] splatPixels = [.. pixels, .. pixels, .. pixels, .. pixels];
         var splat = scene.LoadSplatMaterial(2, 2, Enumerable.Repeat(
             new SplatLayerImage { AlbedoRgba = splatPixels, NormalRgba = splatPixels }, SplatMaterialConfig.LayerCount).ToList());

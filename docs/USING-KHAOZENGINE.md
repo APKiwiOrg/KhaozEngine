@@ -23299,8 +23299,8 @@ The rigid `DrawMeshOutlineDissolved(group, mesh, world, dissolve, dissolveComple
 cutInsideInteriors)` overload applies the field to both full and visible coverage masks in either occlusion
 mode. Its border follows the cut boundary. Existing overloads forward false, and skinned outlines remain
 uncut. The view forwards the individual layer's flag but explicitly leaves merged HLOD outlines uncut.
-The native renderer draws silhouettes and groups of rigid and skinned parts. It refuses a frame with
-`Scene3D.InteriorCut` set.
+The native renderer draws silhouettes and groups of rigid and skinned parts, those of props among them. It refuses a
+frame with `Scene3D.InteriorCut` set.
 The cut-aware outline and silhouette defaults on `ITileWorldScene` forward to their old methods, keeping
 custom implementations compatible.
 

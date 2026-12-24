@@ -813,8 +813,16 @@ compares the slots and composites with the managed uploads, the three masks of t
 for bit, and the pixels. Another group is the last one in each frame. More pairs put between two drawn frames one without
 a highlight, dropped, refused, resized or with other samples and one with a skinned part, and queue meshes that are
 unloaded before the frame is prepared, alone and beside live ones. The silhouette, target outline and attachment outline
-fixtures of the managed suite run on each renderer, the silhouette golden among them, apart from the continuity fixture,
-whose prop meshes the native renderer does not load.
+fixtures of the managed suite run on each renderer, the silhouette golden among them.
+The prop pairs draw props of four parts whose borders meet: a plinth without maps, walls with an albedo, a normal and a
+metallic roughness map and 32-bit indices, a roof with an emissive map and masked vanes. Each of the six frames draws one
+prop whole, one by its parts with a motion key each, eight as instances, and one that dissolves against its complement,
+over cascades and beside a static and a dynamic shadowed lamp. A silhouette and two outline groups, one of them
+dissolving, take all parts. One prop is unloaded after its draws are queued, and the next frame loads another one into
+its slots. The rows cover HDR with bloom, LDR, 4x MSAA, two temporal presets and a render origin 73 km out, one of the
+presets with ambient occlusion, bloom and decals. Every frame compares the instances, the shadow maps and slots of
+cascades and lamps, the highlight slots and masks, the motion target and the pixels. The silhouette continuity fixture,
+whose tree has a part per triangle, and the emissive fixtures of the managed suite run on each renderer.
 The skinned outline pairs draw posed bodies on the same stage for eight frames in both skinning arms, under outlines
 of one skin, of a skin and a rigid part in either order, of a body that stands in another pose, of no body at all, of
 a cutout, of a view that shares the vertices of its source and one with its own, and of a dissolving skin beside its
@@ -889,7 +897,8 @@ record and leaves the atlas for the retry. A refused point caster leaves the lig
 changes, and so does each pipeline, buffer and set that the skins of point lights need. Both renderers report the same
 work.
 It refuses each buffer and descriptor set of a skinned load, a view and a displaced view once, checks that the
-live objects match those before the load, and loads again. It also refuses each buffer, set and pipeline of the first
+live objects match those before the load, and loads again. It does the same with each image, buffer and set of a prop, so
+a refused part leaves nothing of the parts before it. It also refuses each buffer, set and pipeline of the first
 skinned frame, of the first one under ambient occlusion and of one that outgrows the skin buffers, in both skinning
 arms, and the light list of a frame where that grows alone. It refuses neither the sets of that frame nor the upload
 buffer of a large deformed stream. After each refusal the frame before it draws again without an allocation, and the

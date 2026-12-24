@@ -20,6 +20,7 @@ lit receivers under water and throws the caustics of procedural bodies on them. 
 water. Rigid and skinned meshes write their motion natively, whichever way the skins are deformed.
 Mesh silhouettes draw at the same point of the frame, after the opaque copy and before the depth and normal resolve.
 Target outlines of rigid and skinned parts draw over the displayed image and under the lines, as in the managed renderer.
+A prop is a rigid mesh per material part in both renderers, and a silhouette uses the normals joined across its parts.
 
 ## The flow
 

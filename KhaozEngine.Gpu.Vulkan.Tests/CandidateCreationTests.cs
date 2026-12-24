@@ -53,15 +53,19 @@ public sealed partial class CandidateTests
             .DiagnosticConfiguration.AdapterKey;
         IGpuHeadlessDiagnosticProvider candidateProvider = new CppVulkanProvider();
         using var device = candidateProvider.CreateHeadless(settings.WithAdapter(adapter)).Device;
-        var expected = control.Capabilities;
-        var actual = device.Capabilities;
-        Assert.Multiple(
+        var expected = PinnedVulkanAdapter.Read(adapter);
+        AssertCapabilities(expected, control.Capabilities, managed: true);
+        AssertCapabilities(expected, device.Capabilities);
+        AssertValidated(device);
+    }
+
+    static void AssertCapabilities(GpuCapabilities expected, GpuCapabilities actual, bool managed = false)
+        => Assert.Multiple(
             () => Assert.Equal(expected.DeviceName, actual.DeviceName),
             () => Assert.Equal(expected.ClipSpaceYInverted, actual.ClipSpaceYInverted),
             () => Assert.Equal(expected.DepthRangeZeroToOne, actual.DepthRangeZeroToOne),
             () => Assert.Equal(expected.SamplerAnisotropy, actual.SamplerAnisotropy),
-            () => Assert.Equal(PinnedVulkanSamplerSupport.Read(adapter,
-                Assert.IsType<VulkanHeadlessDiagnosticSettings>(settings).Validation), actual.SamplerLodBias),
+            () => Assert.Equal(managed || expected.SamplerLodBias, actual.SamplerLodBias),
             () => Assert.Equal(expected.SupportsCompletionFences, actual.SupportsCompletionFences),
             () => Assert.Equal(expected.SupportsCompute, actual.SupportsCompute),
             () => Assert.Equal(expected.SupportsTimestamps, actual.SupportsTimestamps),
@@ -72,8 +76,6 @@ public sealed partial class CandidateTests
             () => Assert.Equal(expected.MaxRenderTexture2DDimension, actual.MaxRenderTexture2DDimension),
             () => Assert.Equal(expected.MaxFragmentStorageBuffers, actual.MaxFragmentStorageBuffers),
             () => Assert.Equal(expected.MaxStorageBufferRangeBytes, actual.MaxStorageBufferRangeBytes));
-        AssertValidated(device);
-    }
 
     [NativeTheory]
     [Trait("VulkanFixture", "Required")]

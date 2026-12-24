@@ -62,14 +62,16 @@ public sealed partial class CandidateTests
 
         if (scenario == "version-globals-create-failure")
         {
-            var stock = new VulkanBackendProvider();
-            fixture.Invoke(CandidateFixture.Command.FailNextInstanceCreation);
-            var settings = stock.ResolveHeadlessSettings(new(false, false));
-            var error = Assert.Throws<VulkanResultException>(() => stock.CreateHeadless(settings));
-            Assert.Equal(VulkanResultRefusal.NativeCallFailed, error.Reason);
-            Assert.Equal("vkCreateInstance", error.Call);
-            Assert.Equal(-3, error.ResultCode);
-            Assert.Equal("VK_ERROR_INITIALIZATION_FAILED", error.ResultToken);
+            foreach (var provider in new IGpuHeadlessDiagnosticProvider[] { new VulkanBackendProvider(), new CppVulkanProvider() })
+            {
+                fixture.Invoke(CandidateFixture.Command.FailNextInstanceCreation);
+                var settings = provider.ResolveHeadlessSettings(new(false, false));
+                var error = Assert.Throws<VulkanResultException>(() => provider.CreateHeadless(settings));
+                Assert.Equal(VulkanResultRefusal.NativeCallFailed, error.Reason);
+                Assert.Equal("vkCreateInstance", error.Call);
+                Assert.Equal(-3, error.ResultCode);
+                Assert.Equal("VK_ERROR_INITIALIZATION_FAILED", error.ResultToken);
+            }
             return 0;
         }
 
@@ -110,6 +112,16 @@ public sealed partial class CandidateTests
             var reason = command is CandidateFixture.Command.OmitInstanceVersion or CandidateFixture.Command.LimitInstanceVersion
                 ? VulkanBackendCreationRefusal.DriverTooOld : VulkanBackendCreationRefusal.MachineUnsupported;
             Assert.Equal((reason, reason), (expected.Reason, actual.Reason));
+            // The fixture's loader answers a failed version query with VK_ERROR_INITIALIZATION_FAILED and an old one with 1.2.
+            string requirement = command switch
+            {
+                CandidateFixture.Command.FailInstanceVersion => VulkanInstanceVersion.QueryFailed(-3).Text,
+                CandidateFixture.Command.OmitInstanceVersion => VulkanInstanceVersion.MissingExport().Text,
+                CandidateFixture.Command.LimitInstanceVersion => VulkanInstanceVersion.BelowFloor((1u << 22) | (2u << 12)).Text,
+                CandidateFixture.Command.OmitCreateInstance => VulkanGlobalEntryPoints.MissingEntryPoint("vkCreateInstance").Text,
+                _ => VulkanGlobalEntryPoints.MissingEntryPoint("vkEnumerateInstanceExtensionProperties").Text,
+            };
+            Assert.Equal((requirement, requirement), (expected.MissingRequirement, actual.MissingRequirement));
             Assert.Equal("GpuBackendSelector.IsBackendSupported", expected.Probe);
             Assert.Equal(expected.Probe, actual.Probe);
             Assert.NotEmpty(expected.MissingRequirement!);

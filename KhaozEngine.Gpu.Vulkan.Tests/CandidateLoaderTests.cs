@@ -174,7 +174,7 @@ public sealed partial class CandidateTests
             var control = MissingLoaderRefusal(new VulkanBackendProvider());
             var candidate = MissingLoaderRefusal(provider);
             Assert.Equal(typeof(FileNotFoundException), control.LoaderExceptionType);
-            Assert.Equal(control.LoaderExceptionType, candidate.LoaderExceptionType);
+            Assert.Equal(typeof(FileNotFoundException), candidate.LoaderExceptionType);
             return 0;
         }
 

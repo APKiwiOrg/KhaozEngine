@@ -1,0 +1,105 @@
+using System;
+using System.Linq;
+using System.Runtime.InteropServices;
+using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Vulkan.Internal;
+using Silk.NET.Vulkan;
+using Xunit;
+
+namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
+
+/// <summary>What an adapter reports to an instance of the test's own, as the capabilities it has to give.</summary>
+internal static unsafe class PinnedVulkanAdapter
+{
+    const ImageUsageFlags SampledColor = ImageUsageFlags.SampledBit | ImageUsageFlags.ColorAttachmentBit;
+    const ImageUsageFlags SampledDepth = ImageUsageFlags.SampledBit | ImageUsageFlags.DepthStencilAttachmentBit;
+
+    internal static GpuCapabilities Read(string adapterKey)
+    {
+        using var audit = VulkanTestAudit.Enter(VulkanTestPurpose.SupportProbe);
+        using var vk = Vk.GetApi();
+        var application = new ApplicationInfo { SType = StructureType.ApplicationInfo, ApiVersion = Vk.Version13 };
+        var create = new InstanceCreateInfo { SType = StructureType.InstanceCreateInfo, PApplicationInfo = &application };
+        Assert.Equal(Result.Success, vk.CreateInstance(&create, null, out var instance));
+        try
+        {
+            return Read(vk, Assert.Single(vk.GetPhysicalDevices(instance), device => AdapterKey(vk, device) == adapterKey));
+        }
+        finally
+        {
+            vk.DestroyInstance(instance, null);
+        }
+    }
+
+    static GpuCapabilities Read(Vk vk, PhysicalDevice device)
+    {
+        var controls = new PhysicalDeviceFloatControlsProperties { SType = StructureType.PhysicalDeviceFloatControlsProperties };
+        var properties = new PhysicalDeviceProperties2 { SType = StructureType.PhysicalDeviceProperties2, PNext = &controls };
+        vk.GetPhysicalDeviceProperties2(device, &properties);
+        vk.GetPhysicalDeviceFeatures(device, out var features);
+        var limits = properties.Properties.Limits;
+
+        uint familyCount = 0;
+        vk.GetPhysicalDeviceQueueFamilyProperties(device, &familyCount, null);
+        var families = new QueueFamilyProperties[familyCount];
+        fixed (QueueFamilyProperties* rows = families) vk.GetPhysicalDeviceQueueFamilyProperties(device, &familyCount, rows);
+        // The device draws and dispatches on one queue, the first family that offers both.
+        const QueueFlags both = QueueFlags.GraphicsBit | QueueFlags.ComputeBit;
+        var queue = families.First(family => family.QueueCount > 0 && (family.QueueFlags & both) == both);
+
+        var color = Samples(Format.R8G8B8A8Unorm, SampledColor) & limits.FramebufferColorSampleCounts;
+        var shadow = Samples(Format.R32Sfloat, SampledColor) & limits.FramebufferColorSampleCounts;
+        var depth = Samples(Format.D32SfloatS8Uint, SampledDepth) & limits.FramebufferDepthSampleCounts
+            & limits.FramebufferStencilSampleCounts;
+
+        // Clip space points Y down in Vulkan, and the backend's negative viewport height already turns it over.
+        return GpuCapabilities.FromSupportedMsaaSampleCounts(clipSpaceYInverted: false, depthRangeZeroToOne: true,
+            (GpuSampleCounts)(uint)(color & shadow & depth),
+            Marshal.PtrToStringUTF8((nint)properties.Properties.DeviceName)!,
+            samplerAnisotropy: features.SamplerAnisotropy,
+            samplerLodBias: SupportsLodBias(vk, device),
+            supportsShadowMaps: (shadow & depth & SampleCountFlags.Count1Bit) != 0,
+            supportsCompute: true, supportsCompletionFences: true) with
+        {
+            MaxColorAttachments = (int)Math.Min(64, Math.Min(limits.MaxColorAttachments, limits.MaxFragmentOutputAttachments)),
+            MaxFragmentStorageBuffers = (int)Math.Min(limits.MaxPerStageDescriptorStorageBuffers, int.MaxValue),
+            MaxStorageBufferRangeBytes = limits.MaxStorageBufferRange,
+            MaxRenderTexture2DDimension = Math.Min(limits.MaxImageDimension2D,
+                Math.Min(limits.MaxFramebufferWidth, limits.MaxFramebufferHeight)),
+            SupportsTimestamps = queue.TimestampValidBits > 0 && limits.TimestampPeriod > 0,
+            SupportsShaderFloatControls = controls.ShaderSignedZeroInfNanPreserveFloat32,
+        };
+
+        SampleCountFlags Samples(Format format, ImageUsageFlags usage)
+            => vk.GetPhysicalDeviceImageFormatProperties(device, format, ImageType.Type2D, ImageTiling.Optimal, usage,
+                ImageCreateFlags.None, out var image) == Result.Success ? image.SampleCounts : SampleCountFlags.None;
+    }
+
+    /// <summary>Vulkan has the bias everywhere except where a portability driver takes it away.</summary>
+    static bool SupportsLodBias(Vk vk, PhysicalDevice device)
+    {
+        uint count = 0;
+        Assert.Equal(Result.Success, vk.EnumerateDeviceExtensionProperties(device, (byte*)null, &count, null));
+        var extensions = new ExtensionProperties[count];
+        fixed (ExtensionProperties* entries = extensions)
+            Assert.Equal(Result.Success, vk.EnumerateDeviceExtensionProperties(device, (byte*)null, &count, entries));
+        if (!Array.Exists(extensions, entry => Marshal.PtrToStringUTF8((nint)entry.ExtensionName) == "VK_KHR_portability_subset"))
+            return true;
+
+        var portability = new PhysicalDevicePortabilitySubsetFeaturesKHR
+        {
+            SType = StructureType.PhysicalDevicePortabilitySubsetFeaturesKhr,
+        };
+        var features = new PhysicalDeviceFeatures2 { SType = StructureType.PhysicalDeviceFeatures2, PNext = &portability };
+        vk.GetPhysicalDeviceFeatures2(device, &features);
+        return portability.SamplerMipLodBias;
+    }
+
+    static string AdapterKey(Vk vk, PhysicalDevice device)
+    {
+        var id = new PhysicalDeviceIDProperties { SType = StructureType.PhysicalDeviceIDProperties };
+        var properties = new PhysicalDeviceProperties2 { SType = StructureType.PhysicalDeviceProperties2, PNext = &id };
+        vk.GetPhysicalDeviceProperties2(device, &properties);
+        return "uuid:" + Convert.ToHexStringLower(new ReadOnlySpan<byte>(id.DeviceUuid, 16));
+    }
+}

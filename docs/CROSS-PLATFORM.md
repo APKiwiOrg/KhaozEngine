@@ -580,7 +580,7 @@ a plane outside the view. It runs with a palette sky, an atmosphere sky with and
 only an unseen plane, more planes than before and then only flat water. Four temporal pairs move the camera over
 eight frames across the presets and both history details, and two combined pairs put the water over lit, shadowed
 and decalled ground. Every frame compares the plane slots, quads and grids with the managed uploads. Two rows
-prepare water that is never drawn, in a dropped frame and in a second view, which is refused at capture. Six
+prepare water that is never drawn, in a dropped frame and in a second view, which is refused at capture. Three
 more refuse each water part the native renderer does not draw before any pass is recorded, two refuse water
 queued after the frame is prepared, and two refuse an invalid look at the preparation on each renderer.
 The paired scene keeps its swell low, its footprint fade off and the physical sun's reflection on flat water,
@@ -605,8 +605,18 @@ fog, a light and a skin that stands in the water. The frames also hide the lit p
 water, turn the shadow map off, put the sun below the horizon, switch to the focused grid and replace the shadow
 atlas. Each compares the plane slots with their noise phase, `WaterColumnLightDiagnostics` and the pixels. Two more
 rows opt in and out, change the internal size and the sample count, and drop or refuse another view before each
-frame. All of them use bodies without depth, and `WaterVolumeClusters` is not compared while a plane lights the
-column, because only managed makes a volume record for it.
+frame. Their bodies reach below the bed, so the bed is dimmed as well.
+The water volume cases put a ramp, a wall, a skin, blocks below, across and above the surface and a dry space under
+a shelf into bodies with underwater sunlight, with column light, with a bound field, side by side and one above
+another. The frames add 40 point lights, turn the shadow map off, set its strength to zero, and widen the shadow
+edge to its limit. They run in HDR with bloom, LDR, HDR 4x MSAA, a temporal frame, an orthographic view, 300 km from the
+origin and in the combined frame above. Two more rows go through frames with bodies, with lights, with both and
+with neither, with a camera whose lights cannot be assigned and one without a grid, and drop or refuse another view
+before each. Three rows draw the fixtures of the managed underwater sunlight and column tests. They hold the dimmed
+light on the bed, a bed 5 cm deep, an eye 1 mm above the water and, with an infinite shore fade, a frame that equals the
+copied bed. One row bounds the noise of the resolved column over 16 frames. Each frame compares `WaterVolumeClusters` and
+the uploaded cluster image before its pixels. Five rows compare that image alone, word for word with the managed
+builder, for the record sets of its unit tests and for 400 random cameras.
 The field cases lay a sea and a pond over the same ground, each with a bilinear field, a triangle field or none, beside
 a plane that never has one. Their frames bind two fields at once and one field to two planes, on the clipmap and the
 focused grid, with and without column light and a bathymetry. They run in HDR with bloom, LDR, HDR 4x MSAA, a temporal

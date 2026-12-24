@@ -1402,10 +1402,9 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_r
 /* A shadow blob that keeps a visible radius and alpha implies BlobShadows (15) and a nonempty ground decal */
 /* block implies GroundDecals (18). Both need decal settings with a defined quality. */
 /* Water planes or any water part imply Water (19). It is native with WATER_PLANES, WATER_CLIPMAP, */
-/* WATER_COLUMN_LIGHT, WATER_OPTICS and WATER_BATHYMETRY as the only parts, procedural waves in every look a */
-/* plane names, and either focus axes or clipmap levels for each plane whose swell displaces it. A look that */
-/* lights the column also dims the lit receivers in the body of its plane, so a producer adds WATER_VOLUMES */
-/* unless each such body is empty. */
+/* WATER_COLUMN_LIGHT, WATER_OPTICS, WATER_BATHYMETRY and WATER_VOLUMES as the only parts, procedural waves in */
+/* every look a plane names, and either focus axes or clipmap levels for each plane whose swell displaces it. The */
+/* looks decide which bodies dim their lit receivers, so WATER_VOLUMES asks for nothing more. */
 /* Temporal render_scale only sets size. QUALITY_MOTION selects single-sample rigid motion and implies */
 /* Temporal (10). The first view of a frame with QUALITY_TEMPORAL_RESOLVE resolves, and is native with */
 /* a fused or split entry and one sample. A split entry also needs a device with five color attachments, */

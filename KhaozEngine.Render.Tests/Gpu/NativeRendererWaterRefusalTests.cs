@@ -20,9 +20,6 @@ public sealed class NativeRendererWaterRefusalTests
 
     [NativeRendererCandidateTheory]
     [InlineData("ocean")]
-    [InlineData("volume")]
-    [InlineData("column")]
-    [InlineData("deep column")]
     [InlineData("caustics")]
     [InlineData("bounded")]
     public void EachPartThatIsNotDrawnRefusesItsFirstRecord(string part)
@@ -169,15 +166,6 @@ public sealed class NativeRendererWaterRefusalTests
         switch (part)
         {
             case "ocean": water.WaveSource = WaterWaveSource.FftOcean; break;
-            case "volume": water.UnderwaterSunlight = true; break;
-            case "column": water.WaterColumnLight = true; break;
-            case "deep column":
-                water.WaterColumnLight = true;
-                return target =>
-                {
-                    target.DrawWater(new WaterPlane(0f, 0f, 0f, 4f, floorY: 0f));
-                    target.DrawWater(new WaterPlane(0f, 0f, 0f, 4f, floorY: -1f));
-                };
             case "caustics": water.UnderwaterCaustics = true; break;
             case "bounded":
                 byte[] domain = WaterSurfaceDomain.Encode([Vector2.Zero, Vector2.UnitX, Vector2.UnitY]);
@@ -190,9 +178,7 @@ public sealed class NativeRendererWaterRefusalTests
     static khaoz_render_water_parts CarriedParts(string part) => part switch
     {
         "ocean" => KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_OCEAN,
-        "volume" => KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_VOLUMES,
-        "column" or "deep column" => KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_COLUMN_LIGHT | KHAOZ_RENDER_WATER_VOLUMES,
-        "caustics" => KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_CAUSTICS | KHAOZ_RENDER_WATER_VOLUMES,
+        "caustics" => KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_CAUSTICS,
         "bounded" => KHAOZ_RENDER_WATER_BOUNDED,
         _ => throw new ArgumentOutOfRangeException(nameof(part), part, null),
     };

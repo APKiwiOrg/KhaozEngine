@@ -15,7 +15,7 @@ internal static class PairedRendererParity
         RendererKind comparisonRenderer = RendererKind.Native, Action<Scene3D, uint>? verifyNativeDraws = null,
         Action<Scene3D>? verifyFrame = null, Action<byte[]>? captureComparison = null, bool compareCascadeUploads = false,
         Action<Scene3D, Scene3D, RecordingGpuCommandList>? compareUploads = null, bool compareEveryFrame = false,
-        Func<int, bool>? repeatRender = null)
+        Func<int, bool>? repeatRender = null, Action<Scene3D, Scene3D, RecordingGpuCommandList>? compareBeforePixels = null)
     {
         Render3DSnapshotRunner.Validate(width, height, frames, warmupFrames: 0);
         RendererSelection.RequireManagedForGoldenBake(comparisonRenderer);
@@ -29,7 +29,7 @@ internal static class PairedRendererParity
         using var managedScene = new Scene3D(device, managedTarget.Outputs, shadows, renderer: RendererKind.Managed);
         using var comparisonScene = new Scene3D(device, comparisonTarget.Outputs, shadows, renderer: comparisonRenderer);
         using var commands = factory.CreateCommandList();
-        using var managedRecording = compareCascadeUploads || compareUploads is not null
+        using var managedRecording = compareCascadeUploads || compareUploads is not null || compareBeforePixels is not null
             ? new RecordingGpuCommandList(factory.CreateCommandList()) { CapturePayloads = true }
             : null;
         managedScene.EnableManagedFrameDigestCapture();
@@ -64,6 +64,8 @@ internal static class PairedRendererParity
                         ? comparisonScene.LastNativePacketDigest : comparisonScene.LastManagedPacketDigest);
                     PairedPixelComparison.RequireMatchingPackets(managedDigest, comparisonDigest);
                 }
+                if (managedRecording is not null)
+                    compareBeforePixels?.Invoke(managedScene, comparisonScene, managedRecording);
                 if (compareEveryFrame)
                     result = ComparePixels($"{name}_frame_{frame}", managedDigest, comparisonDigest);
                 if (compareCascadeUploads && managedRecording is not null)
@@ -158,9 +160,7 @@ internal static class PairedRendererParity
         Assert.Equal(managed.ResolvedPointShadows, native.ResolvedPointShadows);
         Assert.Equal(PointShadowWork(managed.LastShadowPassDiagnostics), PointShadowWork(native.LastShadowPassDiagnostics));
         Assert.Equal(managed.PointLightClusters, native.PointLightClusters);
-        // Native carries no volume records yet and draws a column plane only where its record reaches no receiver.
-        if (managed.WaterColumnLightDiagnostics.OptedInPlanes == 0)
-            Assert.Equal(managed.WaterVolumeClusters, native.WaterVolumeClusters);
+        Assert.Equal(managed.WaterVolumeClusters, native.WaterVolumeClusters);
         Assert.Equal(managed.WaterColumnLightDiagnostics, native.WaterColumnLightDiagnostics);
         Assert.Equal(managed.LastWaterStats, native.LastWaterStats);
         Assert.Equal(LiveOptics(managed.WaterOpticsStats), LiveOptics(native.WaterOpticsStats));

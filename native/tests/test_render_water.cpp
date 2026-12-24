@@ -134,8 +134,8 @@ TEST_SUITE("RenderWater") {
         packet.planes[2].clipmap_levels = 0;
         CHECK(packet.refused());
 
-        const uint32_t drawn =
-            uint32_t{KHAOZ_RENDER_WATER_COLUMN_LIGHT} | KHAOZ_RENDER_WATER_OPTICS | KHAOZ_RENDER_WATER_BATHYMETRY;
+        const uint32_t drawn = uint32_t{KHAOZ_RENDER_WATER_COLUMN_LIGHT} | KHAOZ_RENDER_WATER_OPTICS |
+                               KHAOZ_RENDER_WATER_BATHYMETRY | KHAOZ_RENDER_WATER_VOLUMES;
         for (uint32_t part = KHAOZ_RENDER_WATER_OCEAN; part <= KHAOZ_RENDER_WATER_BOUNDED * 2U; part <<= 1U) {
             CAPTURE(part);
             packet.settings.parts = KHAOZ_RENDER_WATER_PLANES | part;

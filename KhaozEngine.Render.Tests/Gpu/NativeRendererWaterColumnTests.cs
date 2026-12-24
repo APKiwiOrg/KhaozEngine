@@ -43,7 +43,8 @@ public sealed class NativeRendererWaterColumnTests(ITestOutputHelper output)
         List<float> phases = [];
         int recorded = 0;
         PairedRendererParity.Run(gpu.GpuDevice, "water_column_" + route, Width, Height, scene => Arrange(scene, route), output,
-            compareGolden: false, frames: Lit.Length, compareEveryFrame: true, compareUploads: (managed, native, trace) =>
+            compareGolden: false, frames: Lit.Length, compareEveryFrame: true, compareBeforePixels: PairedPointLightUploads.CompareWithWater,
+            compareUploads: (managed, native, trace) =>
             {
                 var frame = (Frame)recorded++;
                 NativeRendererWaterTests.CompareWaterUploads(managed, native, trace);
@@ -80,12 +81,12 @@ public sealed class NativeRendererWaterColumnTests(ITestOutputHelper output)
                 {
                     var renderer = scene.LastFrameRenderer;
                     scene.Begin();
-                    if (unrecorded == "refused") scene.Post.Water.UnderwaterSunlight = true;
+                    if (unrecorded == "refused") scene.Post.Water.UnderwaterCaustics = true;
                     draw((int)(Path[step].Lit ? Frame.Plain : Frame.First));
                     scene.PrepareFrame(Width, Height);
                     if (unrecorded == "refused" && renderer == RendererKind.Native)
                         NativeRendererMotionTests.Refuse(device, scene, Width, Height, NativeRendererFeature.Water);
-                    scene.Post.Water.UnderwaterSunlight = false;
+                    scene.Post.Water.UnderwaterCaustics = false;
                     scene.Begin();
                 }
                 draw((int)(Path[step].Lit ? Frame.First : Frame.Plain));
@@ -145,9 +146,8 @@ public sealed class NativeRendererWaterColumnTests(ITestOutputHelper output)
             if (frame is Frame.Moved or Frame.Unseen) Water(0f, 0f, -40f, 2f, murky);
             Water(2.9f, .2f, 1.2f, 1.2f, plain);
 
-            // An empty body reaches no lit receiver, and native still refuses a volume record that does.
             void Water(float x, float y, float z, float halfExtent, WaterLook? look) =>
-                scene.DrawWater(new WaterPlane(at.X + x, at.Y + y, at.Z + z, halfExtent, halfExtent * .8f, look: look, floorY: at.Y + y));
+                scene.DrawWater(new WaterPlane(at.X + x, at.Y + y, at.Z + z, halfExtent, halfExtent * .8f, look: look, floorY: at.Y - 2.7f));
         };
     }
 

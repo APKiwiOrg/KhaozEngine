@@ -105,8 +105,6 @@ internal sealed class NativeWaterCapture
             }
         }
         uint look = LookNumber(in plane, scene, in environment);
-        // Managed lights the bed under a column plane through its volume record. An empty body lights nothing.
-        if (LightsColumn(_looks[(int)look]) && !(plane.FloorY >= plane.SurfaceY)) Require(KHAOZ_RENDER_WATER_VOLUMES);
         var row = new khaoz_render_water_plane
         {
             look = look, focus_axes = focus, clipmap_levels = levels, optics = optics,
@@ -139,14 +137,10 @@ internal sealed class NativeWaterCapture
 
     void RequireLookParts(in WaterPlane plane, WaterSettings effective)
     {
-        bool caustics = WaterCausticPlan.Participates(in plane, effective);
         if (effective.WaveSource == WaterWaveSource.FftOcean) Require(KHAOZ_RENDER_WATER_OCEAN);
         if (effective.WaterColumnLight) Require(KHAOZ_RENDER_WATER_COLUMN_LIGHT);
-        if (caustics) Require(KHAOZ_RENDER_WATER_CAUSTICS);
-        if (caustics || effective.UnderwaterSunlight) Require(KHAOZ_RENDER_WATER_VOLUMES);
+        if (WaterCausticPlan.Participates(in plane, effective)) Require(KHAOZ_RENDER_WATER_CAUSTICS);
     }
-
-    static bool LightsColumn(in khaoz_render_water_look look) => look.column_extinction[3] != 0f;
 
     static khaoz_render_water_settings PackSettings(in FrameView view, PixelPostProcessSettings post)
     {

@@ -1341,12 +1341,10 @@ reflected discs with `WATER_DISC_COUNT`, more than ten levels with `WATER_LEVEL_
 than a 32-bit buffer size can name at their largest grid with `BLOCK_COUNT`.
 
 Water (19) needs at least one plane, and `WATER_PLANES`, `WATER_CLIPMAP`, `WATER_COLUMN_LIGHT`,
-`WATER_OPTICS` and `WATER_BATHYMETRY` as its only parts. Every look must use procedural waves, and a plane
-whose swell displaces it needs either focus axes or clipmap levels. The FFT ocean, volume records, caustics
-and bounded surfaces each refuse the frame as Water. A plane that lights the column also dims every lit
-receiver in its body, through a volume record. The producer therefore adds `WATER_VOLUMES` for such a
-plane, which refuses the frame, unless the floor of the body is its surface and the body holds no
-receiver. Packing subtracts the render origin, skips each plane whose box,
+`WATER_OPTICS`, `WATER_BATHYMETRY` and `WATER_VOLUMES` as its only parts. Every look must use procedural
+waves, and a plane whose swell displaces it needs either focus axes or clipmap levels. The FFT ocean, caustics
+and bounded surfaces each refuse the frame as Water. The looks alone decide which bodies dim their receivers,
+so `WATER_VOLUMES` asks for nothing more. Packing subtracts the render origin, skips each plane whose box,
 grown by the reach of its swell, lies outside the unjittered frustum, and writes one 1280-byte slot per queued
 plane, zero for a skipped one. A flat plane becomes a quad and a displaced one a 97 by 97 grid or the rings of
 a clipmap. Quads and focused grids take compact slices of their own vertex buffers, while the slot keeps the

@@ -534,6 +534,7 @@ WATER_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererWaterTests."
 WATER_REFUSAL_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererWaterRefusalTests."
 WATER_CLIPMAP_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererWaterClipmapTests."
 WATER_COLUMN_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererWaterColumnTests."
+WATER_FIELD_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererWaterFieldTests."
 P5_WATER_CASES = {
     WATER_CLASS + f'WaterGoldenMatchesManagedAndGolden(label: "{label}")'
     for label in ("scene3d_water", "scene3d_sky_two_discs", "scene3d_water_grid_focus")
@@ -571,7 +572,18 @@ P5_WATER_CASES = {
     WATER_COLUMN_CLASS + f'TheCopyFollowsOptInsSizesAndSamplesPastAViewThatNeverDraws(unrecorded: "{view}")'
     for view in ("dropped", "refused")
 } | {
-    WATER_REFUSAL_CLASS + f"AnInvalidLookIsRefusedAtThePreparationAndTheNextFrameRecords(renderer: {renderer})"
+    WATER_FIELD_CLASS + f'BoundFieldsMatchManagedOnEveryRoute(route: "{route}")'
+    for route in ("hdr_bloom", "ldr", "hdr_msaa", "temporal", "orthographic", "far_origin", "combined")
+} | {
+    WATER_FIELD_CLASS + f'FieldsFollowLoadsEditsAndSwitchesPastAViewThatNeverDraws(unrecorded: "{view}")'
+    for view in ("dropped", "refused")
+} | {
+    WATER_FIELD_CLASS + f'TheTriangleFieldFixtureHoldsOnNativePixels(fact: "{fact}")'
+    for fact in ("affine control", "aged scene", "mixed kinds")
+} | {
+    WATER_REFUSAL_CLASS + f"{method}(renderer: {renderer})"
+    for method in ("AnInvalidLookIsRefusedAtThePreparationAndTheNextFrameRecords",
+                   "AnOpticsFieldThatIsGoneIsRefusedAndTheNextFrameRecords")
     for renderer in ("Managed", "Native")
 }
 OCCLUSION_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererAmbientOcclusionTests."
@@ -1138,6 +1150,19 @@ REQUIRED = {
             for fault in faults
         ),
         "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.TheColumnCopyLivesAsLongAsManagedKeepsIt(extent: 48)",
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f'ARefusedFieldUploadLeavesTheRecordedFrameAndTheRetryLoads(upload: "{upload}", kept: {kept})'
+            for upload, kept in (("lattice", 0), ("facets", 0), ("first bathymetry", 1), ("replaced bathymetry", 0))
+        ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f'ARefusedFieldBindingLeavesTheRecordedFrameAndTheRetryDraws(change: "{change}", fault: {fault}, resources: {resources})'
+            for change, fault, resources in (("first fields", 111, 2), ("first fields", 112, 2), ("other fields", 111, 2),
+                                             ("other bathymetry", 111, 3))
+        ),
+        "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FieldsLiveAsLongAsManagedKeepsThem(extent: 48)",
+        "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AFieldSetLeavesWithTheFirstFrameThatDoesNotReadTheField(extent: 48)",
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
             f"RefusedResizeFallsBackOnBothRenderers(resized: 40, retried: {retried}, fault: {fault})"

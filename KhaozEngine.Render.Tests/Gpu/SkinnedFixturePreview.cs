@@ -7,7 +7,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
 
-/// <summary>The preview a skinned fixture draws through, whose captures a native row traces once per renderer.</summary>
+/// <summary>The preview a skinned fixture draws through. A native row traces its captures, and those of other fixtures, once per renderer.</summary>
 internal sealed class SkinnedFixturePreview(IGpuDevice device, int width, int height) : IDisposable
 {
     internal readonly record struct Shot(ulong Digest, byte[] Pixels, int Width, int Height, RenderFrameStats Stats,

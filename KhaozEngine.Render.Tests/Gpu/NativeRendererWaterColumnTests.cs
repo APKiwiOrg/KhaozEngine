@@ -119,6 +119,43 @@ public sealed class NativeRendererWaterColumnTests(ITestOutputHelper output)
 
     static Action<int> Arrange(Scene3D scene, string route)
     {
+        var at = Centre(route);
+        var ground = Ground(scene, route);
+        var post = scene.Post;
+        var water = post.Water;
+        var murky = new WaterLook { WaterColumnLight = true, SwellAmplitude = 0f, Clarity = .9f, WaterColor = new Color(.3f, .26f, .14f), FoamStrength = 1.4f };
+        var plain = new WaterLook { WaterColumnLight = false, SwellAmplitude = 0f, DeepColor = new Color(.05f, .3f, .12f, 1f), Opacity = .85f };
+        return index =>
+        {
+            var frame = (Frame)index;
+            post.LightDirection = new Vector3(-.4f, frame == Frame.Night ? .3f : -.7f, .6f);
+            post.Quality.Shadows.Mode = frame == Frame.NoShadowMap ? ShadowMode.Off : ShadowMode.ShadowMap;
+            // Takes effect at the next Begin, so the last frame reads another atlas.
+            if (frame == Frame.Focused) scene.RequestShadowMapLayout(512, 2);
+            water.GridMode = frame == Frame.Focused ? WaterGridMode.CameraFocused : WaterGridMode.Clipmap;
+            water.WaterColumnLight = frame != Frame.Plain;
+            ground(index);
+            if (frame == Frame.Dry) return;
+
+            if (frame is not (Frame.Unseen or Frame.Plain))
+            {
+                Water(0f, 0f, 3f, 6f, null);
+                Water(-2f, .3f, 4.6f, 1.3f, murky);
+            }
+            if (frame is Frame.Moved or Frame.Unseen) Water(0f, 0f, -40f, 2f, murky);
+            Water(2.9f, .2f, 1.2f, 1.2f, plain);
+
+            // An empty body reaches no lit receiver, and native still refuses a volume record that does.
+            void Water(float x, float y, float z, float halfExtent, WaterLook? look) =>
+                scene.DrawWater(new WaterPlane(at.X + x, at.Y + y, at.Z + z, halfExtent, halfExtent * .8f, look: look, floorY: at.Y + y));
+        };
+    }
+
+    internal static Vector3 Centre(string route) => route == "far_origin" ? new Vector3(180000f, 40f, -260000f) : Vector3.Zero;
+
+    /// <summary>Sets a route up and draws the ground its water covers, with a camera that moves a little each frame.</summary>
+    internal static Action<int> Ground(Scene3D scene, string route)
+    {
         bool combined = route == "combined", air = combined || route == "fog", far = route == "far_origin";
         var post = scene.Post;
         post.UseSmoothPreset();
@@ -151,10 +188,8 @@ public sealed class NativeRendererWaterColumnTests(ITestOutputHelper output)
         water.ClipmapRingCells = 8;
         water.Clarity = 6f;
         water.WaterColor = new Color(.08f, .3f, .34f);
-        var murky = new WaterLook { WaterColumnLight = true, SwellAmplitude = 0f, Clarity = .9f, WaterColor = new Color(.3f, .26f, .14f), FoamStrength = 1.4f };
-        var plain = new WaterLook { WaterColumnLight = false, SwellAmplitude = 0f, DeepColor = new Color(.05f, .3f, .12f, 1f), Opacity = .85f };
 
-        var at = far ? new Vector3(180000f, 40f, -260000f) : Vector3.Zero;
+        var at = Centre(route);
         scene.RenderOrigin = far ? at + new Vector3(17f, 0f, 16f) : new Vector3(-9f, 1f, 5f);
         var camera = new FlyCamera3D { AspectRatio = (float)Width / Height, NearPlane = .1f, FarPlane = 120f, Pitch = -.42f };
         if (route != "orthographic") scene.CameraOverride = camera;
@@ -166,16 +201,9 @@ public sealed class NativeRendererWaterColumnTests(ITestOutputHelper output)
         var wader = combined ? scene.LoadSkinnedMesh(tube) : default;
         return index =>
         {
-            var frame = (Frame)index;
             camera.Position = at + new Vector3(-.4f + index * .06f, 3.2f, -4.6f);
             if (route == "orthographic") scene.Camera.Frame(new Vector3(index * .06f, -.5f, 3f), new Vector3(8f, 4f, 7f));
             scene.EffectTimeSeconds = .4f + index * .17f;
-            post.LightDirection = new Vector3(-.4f, frame == Frame.Night ? .3f : -.7f, .6f);
-            post.Quality.Shadows.Mode = frame == Frame.NoShadowMap ? ShadowMode.Off : ShadowMode.ShadowMap;
-            // Takes effect at the next Begin, so the last frame reads another atlas.
-            if (frame == Frame.Focused) scene.RequestShadowMapLayout(512, 2);
-            water.GridMode = frame == Frame.Focused ? WaterGridMode.CameraFocused : WaterGridMode.Clipmap;
-            water.WaterColumnLight = frame != Frame.Plain;
 
             scene.Draw(bed, Matrix4x4.CreateTranslation(at + new Vector3(0f, -2.6f, 3f)), new Color(.5f, .46f, .36f));
             Block(new(-3f, -.45f, 3f), new(5f, .2f, 8f), new Color(.62f, .55f, .38f));   // a shallow shelf
@@ -194,19 +222,7 @@ public sealed class NativeRendererWaterColumnTests(ITestOutputHelper output)
                 scene.DrawSkinned(new SkinnedInstanceDraw(wader, Matrix4x4.CreateTranslation(-1.4f, -.5f, 1.4f)) { CastsShadows = false },
                     MotionTestScene.Bent(tube, .06f * index));
             }
-            if (frame == Frame.Dry) return;
 
-            if (frame is not (Frame.Unseen or Frame.Plain))
-            {
-                Water(0f, 0f, 3f, 6f, null);
-                Water(-2f, .3f, 4.6f, 1.3f, murky);
-            }
-            if (frame is Frame.Moved or Frame.Unseen) Water(0f, 0f, -40f, 2f, murky);
-            Water(2.9f, .2f, 1.2f, 1.2f, plain);
-
-            // An empty body reaches no lit receiver, and native still refuses a volume record that does.
-            void Water(float x, float y, float z, float halfExtent, WaterLook? look) =>
-                scene.DrawWater(new WaterPlane(at.X + x, at.Y + y, at.Z + z, halfExtent, halfExtent * .8f, look: look, floorY: at.Y + y));
             void Block(Vector3 center, Vector3 size, Color tint, MotionKey motion = default) => scene.Draw(new RigidInstanceDraw(box,
                 Matrix4x4.CreateScale(size) * Matrix4x4.CreateTranslation(at + center)) { Tint = tint, Motion = motion });
         };

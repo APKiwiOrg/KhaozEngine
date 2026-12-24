@@ -163,7 +163,12 @@ internal static class PairedRendererParity
             Assert.Equal(managed.WaterVolumeClusters, native.WaterVolumeClusters);
         Assert.Equal(managed.WaterColumnLightDiagnostics, native.WaterColumnLightDiagnostics);
         Assert.Equal(managed.LastWaterStats, native.LastWaterStats);
+        Assert.Equal(LiveOptics(managed.WaterOpticsStats), LiveOptics(native.WaterOpticsStats));
     }
+
+    // A retired field is counted down once its fence is polled, which one scene can meet a frame before the other.
+    static WaterOpticsStats LiveOptics(in WaterOpticsStats stats) =>
+        stats with { RetiredTextureBytes = 0, RetiredRetainedCpuBytes = 0 };
 
     static (bool Active, bool Rendered, bool Skipped, int Cascades, int RigidSpans, int Draws, int PointFaceDraws,
         int PointSlots) ShadowWorkload(in ShadowPassDiagnostics stats) =>

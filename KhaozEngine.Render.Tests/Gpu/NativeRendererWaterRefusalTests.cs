@@ -100,6 +100,59 @@ public sealed class NativeRendererWaterRefusalTests
         CheckValidation(device);
     }
 
+    [NativeRendererCandidateTheory]
+    [InlineData(RendererKind.Managed)]
+    [InlineData(RendererKind.Native)]
+    public void AnOpticsFieldThatIsGoneIsRefusedAndTheNextFrameRecords(RendererKind renderer)
+    {
+        using var gpu = OpenCandidate();
+        var device = gpu.GpuDevice;
+        using var texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(Width, Height,
+            GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
+        using var target = device.Factory.CreateFramebuffer(null, texture);
+        using var scene = new Scene3D(device, target.Outputs, renderer: renderer);
+        using var other = new Scene3D(device, target.Outputs, renderer: renderer);
+        var bed = new WaterOpticsField(2, 2, [2f, 1f, 2f, 1f]);
+        scene.Post.Water.SwellAmplitude = 0f;
+        scene.UnloadWaterOpticsField(default);
+        var foreign = other.LoadWaterOpticsField(bed);
+        Refused(() => scene.UnloadWaterOpticsField(foreign));
+        Refused(() => Draw(foreign));
+
+        foreach (string gone in (string[])["before the draw", "before the preparation", "before the record"])
+        {
+            var field = scene.LoadWaterOpticsField(bed);
+            scene.Begin();
+            if (gone != "before the draw") Draw(field);
+            if (gone == "before the record") scene.PrepareFrame(Width, Height);
+            scene.UnloadWaterOpticsField(field);
+            Refused(() => scene.UnloadWaterOpticsField(field));
+            Refused(gone switch
+            {
+                "before the draw" => () => Draw(field),
+                "before the preparation" => () => scene.PrepareFrame(Width, Height),
+                _ => () => Record(device, scene, target),
+            });
+            var live = scene.LoadWaterOpticsField(bed);
+            scene.Begin();
+            Draw(live);
+            Record(device, scene, target);
+            scene.UnloadWaterOpticsField(live);
+        }
+        Assert.Equal((0, 0L, 6), (scene.WaterOpticsStats.LiveFields, scene.WaterOpticsStats.LiveTextureBytes, scene.WaterOpticsStats.UploadCount));
+        CheckValidation(device);
+
+        var last = scene.LoadWaterOpticsField(bed);
+        scene.Dispose();
+        scene.UnloadWaterOpticsField(last);
+        Assert.Throws<ObjectDisposedException>(() => scene.LoadWaterOpticsField(bed));
+
+        void Draw(WaterOpticsHandle field) => scene.DrawWater(new WaterPlane(0f, 0f, 0f, 4f,
+            optics: new WaterOpticsBinding(field, new Vector3(-4f, 0f, -4f), new Vector2(8f))));
+
+        static void Refused(Action use) => Assert.Throws<ArgumentException>(use);
+    }
+
     static void Record(IGpuDevice device, Scene3D scene, IGpuFramebuffer target)
     {
         scene.PrepareFrame(Width, Height);

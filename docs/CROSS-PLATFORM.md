@@ -578,8 +578,8 @@ The water cases compare the three water plane goldens and one scene of two looks
 a plane outside the view. It runs with a palette sky, an atmosphere sky with and without 4x MSAA, HDR bloom, LDR
 4x MSAA and supersampling, from below the surface and 300 km from the origin. Its later frames draw no water,
 only an unseen plane, more planes than before and then only flat water. Four temporal pairs move the camera over
-eight frames across the presets and both history details, and two combined pairs put the water over lit, shadowed
-and decalled ground. Every frame compares the plane slots, quads and grids with the managed uploads. Two rows
+eight frames across the presets and both history details, and two combined pairs put a skin and the water over lit,
+shadowed and decalled ground. Every frame compares the plane slots, quads and grids with the managed uploads. Two rows
 prepare water that is never drawn, in a dropped frame and in a second view, which is refused at capture. Three
 more refuse each water part the native renderer does not draw before any pass is recorded, two refuse water
 queued after the frame is prepared, and two refuse an invalid look at the preparation on each renderer.
@@ -612,7 +612,7 @@ another. The frames add 40 point lights, turn the shadow map off, set its streng
 edge to its limit. They run in HDR with bloom, LDR, HDR 4x MSAA, a temporal frame, an orthographic view, 300 km from the
 origin and in the combined frame above. Two more rows go through frames with bodies, with lights, with both and
 with neither, with a camera whose lights cannot be assigned and one without a grid, and drop or refuse another view
-before each. Three rows draw the fixtures of the managed underwater sunlight and column tests. They hold the dimmed
+before each. The skin changes its skinning arm on every frame. Three rows draw the fixtures of the managed underwater sunlight and column tests. They hold the dimmed
 light on the bed, a bed 5 cm deep, an eye 1 mm above the water and, with an infinite shore fade, a frame that equals the
 copied bed. One row bounds the noise of the resolved column over 16 frames. Each frame compares `WaterVolumeClusters` and
 the uploaded cluster image before its pixels. Five rows compare that image alone, word for word with the managed
@@ -671,7 +671,8 @@ The skin motion pairs draw one cast for seven frames in both skinning arms: an u
 world and the reverse, a dissolving skin and a complement, one key on two skins, one shared with a moving box, one that
 changes to a mesh with other bones, a skin that leaves the view, one that is missing for a frame and one that only casts
 for two. The rows cover LDR, HDR with ambient occlusion, the MotionVectors view, cascades with shadowed lamps, a render
-origin that steps, a wider second view, all presets with both history details and most of these together. Every frame
+origin that steps, a wider second view, all presets with both history details and most of these together. The rows with
+a second view change the skinning arm on every frame, and the combined one between the two views as well. Every frame
 compares the packet, the last palettes or positions, the motion target bit for bit and the pixels. More pairs put between
 two drawn frames one that is skipped, dropped, refused, resized, cut, without motion or switched halfway, skins that are
 queued after a record, and a mesh that is unloaded before its frame is prepared.

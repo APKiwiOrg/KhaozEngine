@@ -230,8 +230,7 @@ public sealed class NativeRendererWaterVolumeTests(ITestOutputHelper output)
         var slab = scene.LoadMesh(MeshPrimitives.Box());
         var bed = scene.LoadWaterOpticsField(NativeRendererWaterFieldTests.Lattice());
         var tube = SkinnedMeshBuilder.BuildTube(.3f, 1.9f, 8, 8, 4, Axis.Y);
-        // A resolving frame draws no skins natively yet.
-        var wader = route == "temporal" ? default : scene.LoadSkinnedMesh(tube);
+        var wader = scene.LoadSkinnedMesh(tube);
         var sunlit = new WaterLook { UnderwaterSunlight = true, WaterColumnLight = false, AbsorptionPerMetre = new Color(.2f, .5f, .9f), SwellAmplitude = 0f };
         var murky = new WaterLook { WaterColumnLight = true, SwellAmplitude = 0f, Clarity = .9f, WaterColor = new Color(.3f, .26f, .14f) };
         var dark = new WaterLook { UnderwaterSunlight = false, WaterColumnLight = false, SwellAmplitude = 0f };
@@ -247,9 +246,9 @@ public sealed class NativeRendererWaterVolumeTests(ITestOutputHelper output)
 
             Draw(Matrix4x4.CreateScale(1.6f, .1f, 2.4f) * Matrix4x4.CreateRotationX(-.5f), new(2.1f, -.5f, 4.6f));   // a ramp out of the water
             Draw(Matrix4x4.CreateScale(2.4f, 2.8f, .12f), new(-.4f, -1.1f, 6f));   // a wall half under it
-            if (route != "temporal")
-                scene.DrawSkinned(new SkinnedInstanceDraw(wader, Matrix4x4.CreateTranslation(at + new Vector3(.2f, -1.1f, 1.2f))),
-                    MotionTestScene.Bent(tube, .06f * index));
+            scene.UseGpuSkinning = index % 2 == 0;
+            scene.DrawSkinned(new SkinnedInstanceDraw(wader, Matrix4x4.CreateTranslation(at + new Vector3(.2f, -1.1f, 1.2f))),
+                MotionTestScene.Bent(tube, .06f * index));
             for (int i = 0; i < frame.Lights; i++)
                 scene.AddLight(frame.Needle ? needle.Position : at + new Vector3(i % 8 - 3.5f, .4f - .3f * (i % 5), 1f + i / 8),
                     new Color(1f, .7f, .4f), 1.3f, .5f);

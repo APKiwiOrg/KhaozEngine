@@ -29,9 +29,7 @@ public sealed partial class NativeScreenEffectsFaultTests
     }
 
     // The counts are every creation of the first frame that writes the motion of the wanted skins, and each is refused once.
-    // Frames without motion have drawn that many before, so the only new buffer is the one of their last poses. The large
-    // stream of the last row needs an upload buffer too, which is not refused, as in the frames without motion.
-    // Between two refusals a smaller frame reads the skins that were submitted for the refused one.
+    // They leave out the upload buffer that the large stream of the last row takes with and without motion.
     [NativeRendererFaultTheory]
     [InlineData("first", false, 1, 3, 2)]
     [InlineData("first", true, 1, 1, 2)]

@@ -65,11 +65,11 @@ public sealed class NativeRendererSkinMotionTests(ITestOutputHelper output)
         PairedRendererParity.Run(device, name, Width, Height, scene =>
         {
             var stage = new Stage(scene, row, preset, fine);
-            scene.UseGpuSkinning = !cpuSkinning;
             return frame =>
             {
                 if (later && frame == 4)
                 {
+                    scene.UseGpuSkinning = (row == "combined") == cpuSkinning;
                     // Twice the skins of the first view, so the second one grows what holds their last poses.
                     stage.DrawSkins(frame + 5);
                     scene.PrepareFrame(WideWidth, Height);
@@ -77,6 +77,7 @@ public sealed class NativeRendererSkinMotionTests(ITestOutputHelper output)
                     repeatMotion[scene] = SkinnedFixturePreview.ReadMotion(scene);
                     scene.Begin();
                 }
+                scene.UseGpuSkinning = cpuSkinning == (later && frame % 2 == 1);
                 stage.Draw(frame);
             };
         }, output, compareGolden: false, frames: Frames, compareEveryFrame: true, compareCascadeUploads: cascades,

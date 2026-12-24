@@ -44,7 +44,7 @@ public sealed class NativeWaterVolumeImageTests(ITestOutputHelper output)
         var grid = new ClusterFrameGrid();
         // One builder and one scene for the whole set, so nothing of a frame may stay for the next.
         var builder = new WaterVolumeClusterBuilder();
-        int frames = 0, blind = 0, records = 0, dropped = 0, references = 0, overflowed = 0;
+        int frames = 0, blind = 0, records = 0, dropped = 0, references = 0, overflowed = 0, counted = 0, lost = 0;
         foreach (var (view, bodies) in Frames(set))
         {
             var camera = new Camera(view);
@@ -73,6 +73,13 @@ public sealed class NativeWaterVolumeImageTests(ITestOutputHelper output)
             Assert.True(first == expected.Length && first == words.Length,
                 $"{set} frame {frames} differs at word {first} of {expected.Length}, native has {words.Length}.");
             Assert.Equal([grid.Depth, grid.CameraForward with { W = builder.RecordCount }], FrameWords(scene).ToArray());
+            if (set == "capacity" && builder.DroppedRecords + builder.OverflowedClusters > 0)
+            {
+                _ = NativeRendererMotionTests.RecordRepeat(device, scene, Width, Height);
+                Assert.Equal(new WaterVolumeClusterDiagnostics(builder.RecordCount, builder.DroppedRecords, builder.ReferenceCount,
+                    builder.OverflowedClusters), scene.WaterVolumeClusters);
+                (counted, lost) = (counted + builder.OverflowedClusters, lost + builder.DroppedRecords);
+            }
             (frames, records, dropped) = (frames + 1, records + builder.RecordCount, dropped + builder.DroppedRecords);
             (references, overflowed) = (references + builder.ReferenceCount, overflowed + builder.OverflowedClusters);
         }
@@ -81,6 +88,7 @@ public sealed class NativeWaterVolumeImageTests(ITestOutputHelper output)
         Assert.True(references > 0 && blind <= frames / 10);
         Assert.Equal(set is "capacity" or "oceans" or "camera sweep", overflowed > 0);
         Assert.Equal(set == "capacity" ? 4 : 0, dropped);
+        if (set == "capacity") Assert.Equal((overflowed, dropped), (counted, lost));
         CheckValidation(device);
     }
 

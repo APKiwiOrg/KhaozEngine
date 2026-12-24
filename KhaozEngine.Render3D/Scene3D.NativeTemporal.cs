@@ -118,6 +118,8 @@ public sealed partial class Scene3D
         var motion = new Vector2[halves.Length / 2];
         for (int i = 0; i < motion.Length; i++)
             motion[i] = new((float)BitConverter.UInt16BitsToHalf(halves[2 * i]), (float)BitConverter.UInt16BitsToHalf(halves[2 * i + 1]));
+        if (motion.Length != _currentFrameView.Width * _currentFrameView.Height)
+            throw new InvalidOperationException("A view of another size was prepared after the recorded one.");
         return new(motion, _currentFrameView.Width, _currentFrameView.Height);
     }
 

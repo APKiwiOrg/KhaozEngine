@@ -30,6 +30,10 @@ public sealed class NativePointShadowTests(ITestOutputHelper output)
     [InlineData("combined")]
     [InlineData("moving_rigid")]
     [InlineData("ring_resize")]
+    [InlineData("dissolve_static")]
+    [InlineData("dissolve_dynamic")]
+    [InlineData("dissolve_moving")]
+    [InlineData("dissolve_steps")]
     public void PointShadowsMatchManagedPixelsAtlasesAndUploads(string scenario)
     {
         using var gpu = NativeRendererParityTests.OpenCandidate();
@@ -38,9 +42,14 @@ public sealed class NativePointShadowTests(ITestOutputHelper output)
         var shots = new List<byte[]>();
         var settings = new ShadowSettings { Mode = ShadowMode.Off, ShadowMapResolution = 256 };
         bool staticScene = scenario is "static_hdr" or "static_ldr";
-        bool compareAtlas = scenario is "static_ldr" or "slot_budget" or "anchored_origin" or "moving_rigid" or "ring_resize";
+        bool dissolves = scenario.StartsWith("dissolve", StringComparison.Ordinal);
+        bool compareAtlas = dissolves
+            || scenario is "static_ldr" or "slot_budget" or "anchored_origin" or "moving_rigid" or "ring_resize";
+        // The threshold stays in step 8 up to the tie at 8.5, leaves it, then swaps its noise set and its shadow set.
+        int[] stepRebuilds = [0, 1, 0, 0, 1, 1, 1, 0];
+        int frames = scenario == "dissolve_steps" ? stepRebuilds.Length : Frames;
         PairedRendererParity.Run(gpu.GpuDevice, $"point_shadows_{scenario}", PointShadowScene.Width,
-            PointShadowScene.Height, scene => Setup(scene, scenario), output, compareGolden: false, frames: Frames,
+            PointShadowScene.Height, scene => Setup(scene, scenario), output, compareGolden: false, frames: frames,
             shadows: settings, compareEveryFrame: true, captureComparison: shots.Add,
             compareUploads: (managed, native, trace) => PairedPointShadowUploads.Compare(managed, native, trace, compareAtlas),
             verifyFrame: scene =>
@@ -63,7 +72,9 @@ public sealed class NativePointShadowTests(ITestOutputHelper output)
                     Assert.Equal(frame == 1 ? 1 : 0, work.PointStaticRebuilds);
                     Assert.Equal(frame == 1, work.PointFaceDrawCalls > 0);
                 }
-                if (scenario == "moving_rigid" && frame >= 2)
+                if (scenario == "dissolve_steps")
+                    Assert.Equal(stepRebuilds[frame], work.PointStaticRebuilds);
+                if (scenario is "moving_rigid" or "dissolve_moving" && frame >= 2)
                     Assert.Equal(1, work.PointTransientRowsRendered);
                 if (scenario == "slot_budget" && frame >= 1)
                     Assert.Equal(1, work.PointDynamicRenders);
@@ -82,7 +93,7 @@ public sealed class NativePointShadowTests(ITestOutputHelper output)
                 Assert.Equal((uint)(scene.LastFrameStats.DrawCalls + 1 + work.PointStaticRebuilds
                     + work.PointFaceDrawCalls), draws);
             } : null);
-        Assert.Equal(Frames, observed);
+        Assert.Equal(frames, observed);
         if (staticScene)
         {
             Assert.False(shots[0].AsSpan().SequenceEqual(shots[1]));
@@ -147,6 +158,13 @@ public sealed class NativePointShadowTests(ITestOutputHelper output)
             }
 
             fixture.DrawFloor();
+            if (scenario.StartsWith("dissolve", StringComparison.Ordinal))
+            {
+                Dissolving(frame);
+                fixture.AddLight(Lamp, Color.White, 12f, PointShadowScene.Intensity,
+                    scenario == "dissolve_dynamic" ? LightShadow.Dynamic : LightShadow.Static(37));
+                return;
+            }
             fixture.DrawWall(scenario == "slot_budget" && frame == 3 ? 1f : 0f);
             if (scenario == "ring_resize")
             {
@@ -192,5 +210,35 @@ public sealed class NativePointShadowTests(ITestOutputHelper output)
             };
             fixture.AddLight(position, Color.White, 12f, PointShadowScene.Intensity, request);
         };
+
+        void Dissolving(int frame)
+        {
+            float threshold = scenario switch
+            {
+                "dissolve_dynamic" => .2f + frame * .15f,
+                "dissolve_steps" => frame switch { < 2 => .5f, 2 => .52f, 3 => .53125f, _ => .54f },
+                _ => .5f,
+            };
+            bool steps = scenario == "dissolve_steps", moving = scenario == "dissolve_moving";
+            var wall = new RigidInstanceDraw(box, Wall(2.2f, 1.5f))
+            {
+                Dissolve = threshold,
+                DissolveComplement = steps && frame >= 5 ? 1f : 0f,
+                InvertShadowDissolve = steps && frame >= 6,
+            };
+            scene.Draw(wall);
+            if (steps) return;
+            scene.Draw(new RigidInstanceDraw(box, Wall(-2.2f, 1.5f)) { Dissolve = .35f, InvertShadowDissolve = true });
+            scene.Draw(new RigidInstanceDraw(box, Wall(-2.9f, .8f)));
+            scene.Draw(wall with { World = Wall(2.9f, .8f), DissolveComplement = 1f });
+            if (!moving) return;
+            scene.Draw(new RigidInstanceDraw(box, Matrix4x4.CreateTranslation(1f, .5f, frame * .5f))
+                { Dissolve = .4f, ShadowMobility = ShadowCasterMobility.Dynamic });
+            scene.Draw(new RigidInstanceDraw(box, Matrix4x4.CreateTranslation(-1f, .5f, frame * -.5f))
+                { Dissolve = .6f, InvertShadowDissolve = true, ShadowMobility = ShadowCasterMobility.Dynamic });
+        }
+
+        static Matrix4x4 Wall(float x, float y) =>
+            Matrix4x4.CreateScale(.4f, y * 2f, 6f) * Matrix4x4.CreateTranslation(x, y, 0f);
     }
 }

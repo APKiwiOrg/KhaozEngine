@@ -152,12 +152,15 @@ void point_shadow_pass::record_atlas_rows(pass_context& context) {
         for (uint32_t face = 0; face < point_shadow_faces; ++face, offset += point_shadow_face_ring::face_bytes) {
             if (draw.first_span == draw.end_span)
                 continue;
-            commands.set_pipeline(pipelines.caster());
             commands.set_scissor(0, {face * size, y, size, size});
-            commands.set_resource_set(0, face_set, offset);
             commands.set_vertex_buffer(1, buffers_.instances.storage.borrow());
+            auto bound = shadow_cast_kind::none;
             for (std::size_t i = draw.first_span; i < draw.end_span; ++i) {
                 const auto& span = spans_[i];
+                if (span.kind != bound) {
+                    pipelines.bind_caster(commands, span.kind, {0, face_set, offset});
+                    bound = span.kind;
+                }
                 commands.set_vertex_buffer(0, span.mesh.vertices);
                 commands.set_index_buffer(span.mesh.indices, span.mesh.index_format);
                 commands.draw_indexed(span.mesh.index_count, span.count, 0, 0, span.first);

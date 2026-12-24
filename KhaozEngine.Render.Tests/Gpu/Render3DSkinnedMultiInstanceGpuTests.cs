@@ -48,7 +48,7 @@ namespace KhaozEngine.Tests.Gpu
             using GpuDeviceContext ctx = GpuDeviceContext.CreateHeadless();
             IGpuDevice gd = ctx.GpuDevice;
 
-            using var preview = new Render3DPreview(gd, W, H);
+            using var preview = new SkinnedFixturePreview(gd, W, H);
             var tube = SkinnedMeshBuilder.BuildTube(0.5f, 4f, 10, 10, 6, Axis.Z);
             SkinnedMeshHandle h = preview.Scene.LoadSkinnedMesh(tube);
             preview.Scene.Camera.Frame(new Vector3(0, 0, 2f), new Vector3(4f, 4f, 5f));
@@ -56,19 +56,19 @@ namespace KhaozEngine.Tests.Gpu
             Matrix4x4[] rest = tube.RestPose;
             Matrix4x4[] bent = BentPose(tube, 0.35f);
 
-            byte[] restOnly = GpuReadback.ToRgba(gd, preview.Capture(s => s.DrawSkinned(h, rest, Matrix4x4.Identity, Tint)).Handle, W, H);
-            byte[] bentOnly = GpuReadback.ToRgba(gd, preview.Capture(s => s.DrawSkinned(h, bent, Matrix4x4.Identity, Tint)).Handle, W, H);
+            byte[] restOnly = preview.Capture(s => s.DrawSkinned(h, rest, Matrix4x4.Identity, Tint));
+            byte[] bentOnly = preview.Capture(s => s.DrawSkinned(h, bent, Matrix4x4.Identity, Tint));
 
             int opaqueRest = OpaqueCount(restOnly);
             int bentContribRef = OpaqueBeyond(bentOnly, restOnly);
             Assert.True(opaqueRest > 100, $"rest reference should render, got {opaqueRest}");
             Assert.True(bentContribRef > 100, $"bent pose must differ from rest, got contribution {bentContribRef}");
 
-            byte[] both = GpuReadback.ToRgba(gd, preview.Capture(s =>
+            byte[] both = preview.Capture(s =>
             {
                 s.DrawSkinned(h, rest, Matrix4x4.Identity, Tint);   // instance 0
                 s.DrawSkinned(h, bent, Matrix4x4.Identity, Tint);   // instance 1
-            }).Handle, W, H);
+            });
 
             int opaqueBoth = OpaqueCount(both);
             int bentContribBoth = OpaqueBeyond(both, restOnly);

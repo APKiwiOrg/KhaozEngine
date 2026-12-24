@@ -16,6 +16,7 @@ struct point_caster_span {
     mesh_view mesh;
     uint32_t first;
     uint32_t count;
+    shadow_cast_kind kind;
 };
 
 class point_shadow_casters {

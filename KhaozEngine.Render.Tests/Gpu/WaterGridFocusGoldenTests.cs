@@ -18,6 +18,8 @@ namespace KhaozEngine.Tests.Gpu
         const float HalfExtent = 600f;
         const float DefaultFocusBias = 1.8f;
 
+        internal Func<int, int, Action<Scene3D>, Action<Scene3D>, int, byte[]>? CaptureOverride { get; init; }
+
         [GpuFact]
         public void Golden3D_LargeWaterPlaneUsesTheDefaultOffCentreGridFocus()
         {
@@ -50,7 +52,7 @@ namespace KhaozEngine.Tests.Gpu
             GoldenCompare.AssertOrUpdate("scene3d_water_grid_focus", focused, W, H);
         }
 
-        static byte[] Capture(float? focusBias)
+        byte[] Capture(float? focusBias)
         {
             var camera = new FlyCamera3D
             {
@@ -64,36 +66,37 @@ namespace KhaozEngine.Tests.Gpu
             };
             MeshHandle seabed = default;
 
-            return Render3DSnapshot.Capture(W, H,
-                setup: scene =>
-                {
-                    seabed = scene.LoadMesh(MeshPrimitives.Tile(HalfExtent * 2f, 1f));
-                    scene.CameraOverride = camera;
-                    scene.EffectTimeSeconds = 1.37f;
-                    scene.Post.Starfield = false;
-                    scene.Post.Outline = false;
-                    scene.Post.BackgroundColor = new Color(0.12f, 0.22f, 0.36f, 1f);
-                    scene.Post.LightDirection = Vector3.Normalize(new Vector3(-0.25f, -0.75f, -0.55f));
+            return CaptureOverride?.Invoke(W, H, Setup, Draw, 2) ?? Render3DSnapshot.Capture(W, H, Setup, Draw, frames: 2);
 
-                    WaterSettings water = scene.Post.Water;
-                    water.WaveSource = WaterWaveSource.Procedural;
-                    water.SwellAmplitude = 0.45f;
-                    water.SwellWavelength = 42f;
-                    water.SwellDirectionDegrees = 30f;
-                    water.SwellSpreadDegrees = 55f;
-                    water.SwellSteepness = 0.6f;
-                    water.SwellSpeed = 0.6f;
-                    water.SwellSeed = 0f;
-                    water.SwellComponents = 4;
-                    if (focusBias.HasValue) water.GridFocusBias = focusBias.Value;
-                },
-                drawFrame: scene =>
-                {
-                    scene.Draw(seabed, Matrix4x4.CreateTranslation(0f, -40f, 0f),
-                        new Color(0.12f, 0.15f, 0.13f, 1f));
-                    scene.DrawWater(new WaterPlane(0f, 0f, 0f, HalfExtent));
-                },
-                frames: 2);
+            void Setup(Scene3D scene)
+            {
+                seabed = scene.LoadMesh(MeshPrimitives.Tile(HalfExtent * 2f, 1f));
+                scene.CameraOverride = camera;
+                scene.EffectTimeSeconds = 1.37f;
+                scene.Post.Starfield = false;
+                scene.Post.Outline = false;
+                scene.Post.BackgroundColor = new Color(0.12f, 0.22f, 0.36f, 1f);
+                scene.Post.LightDirection = Vector3.Normalize(new Vector3(-0.25f, -0.75f, -0.55f));
+
+                WaterSettings water = scene.Post.Water;
+                water.WaveSource = WaterWaveSource.Procedural;
+                water.SwellAmplitude = 0.45f;
+                water.SwellWavelength = 42f;
+                water.SwellDirectionDegrees = 30f;
+                water.SwellSpreadDegrees = 55f;
+                water.SwellSteepness = 0.6f;
+                water.SwellSpeed = 0.6f;
+                water.SwellSeed = 0f;
+                water.SwellComponents = 4;
+                if (focusBias.HasValue) water.GridFocusBias = focusBias.Value;
+            }
+
+            void Draw(Scene3D scene)
+            {
+                scene.Draw(seabed, Matrix4x4.CreateTranslation(0f, -40f, 0f),
+                    new Color(0.12f, 0.15f, 0.13f, 1f));
+                scene.DrawWater(new WaterPlane(0f, 0f, 0f, HalfExtent));
+            }
         }
     }
 }

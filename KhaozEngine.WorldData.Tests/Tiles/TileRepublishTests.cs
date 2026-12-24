@@ -381,9 +381,10 @@ public sealed class TileRepublishTests
     /// <summary>A write into a buffer that was handed out goes into a new one. That is how a mark shows.</summary>
     private static bool MovesWhenWritten<T>(TileLayer<T> layer) where T : unmanaged, IEquatable<T>
     {
-        ulong before = TileLayerBuffer.UsageForTests().Buffers;
+        using var before = layer.Read();
         layer[0] = layer[1];
-        return TileLayerBuffer.UsageForTests().Buffers > before;
+        using var after = layer.Read();
+        return !before.SameBuffer(after);
     }
 
     [NativeTheory]

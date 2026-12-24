@@ -122,7 +122,8 @@ changes.
 - A region is sent with its objects, markers and canonical text, and with the tokens of its layers instead of their values.
 - The catalog is sent when another one is selected or when the selected one changed. Two equal catalogs are two selections.
 - **The header is sent with each patch,** with the density of every foliage layer. A patch without it would withdraw the
-  coverage of the header, the foliage and the clearance. Its bytes are made again only when something in it changed.
+  coverage of the header, the foliage and the clearance. Its bytes are made again when something in it changed or when the
+  publication before did not cover all of it.
 - **A scoped read between two full ones makes the next full one send every region.** A scoped publication covers only what
   it names, so nothing says that the other regions are still current. The full read after that one sends what changed.
 

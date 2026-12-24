@@ -182,8 +182,8 @@ public sealed class TileFoliageLayer
         return _density[z * Width + x];
     }
 
-    /// <summary>All samples, to compare two layers.</summary>
-    internal ReadOnlySpan<byte> Density => _density;
+    /// <summary>All samples, without a copy. Nobody may write to them.</summary>
+    internal byte[] Density => _density;
 
     /// <summary>Returns a detached row-major density copy. X advances within each Z row.</summary>
     public byte[] CopyDensity() => (byte[])_density.Clone();

@@ -55,7 +55,11 @@ internal sealed record TileManifestRows(TileWorldManifest Manifest, string Sourc
     internal byte[] Encode(TileBlockAction foliage, List<TileFoliageLayerDto>? layers)
     {
         var m = Manifest;
-        using var data = new MemoryStream();
+        long density = 0;
+        if (layers is not null)
+            foreach (var layer in layers) density += layer.Density?.Length ?? 0;
+        // A stream that grows would copy a large density again and again.
+        using var data = new MemoryStream((int)Math.Min(density + 1024, Array.MaxLength));
         using var w = new Writer(data);
         w.Write(0);
         w.U32(1, unchecked((uint)m.FormatVersion));

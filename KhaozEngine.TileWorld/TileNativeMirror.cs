@@ -68,7 +68,7 @@ internal sealed class TileNativeMirror(TileWorldDocument document) : IDisposable
                     _bridge = bridge;
                 }
                 Gates.BeforePublish();
-                current = bridge.Publish(image, batch, current?.Commit.Info.generation ?? 0, basis);
+                current = bridge.Publish(image, batch, current?.Commit.Info.generation ?? 0);
             }
             return current.TryBorrow(scope, out var read) ? read : throw new ObjectDisposedException(nameof(TilePublication));
         }

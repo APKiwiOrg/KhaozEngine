@@ -18,7 +18,7 @@ internal sealed class TileManifestImage
     {
         null => Frozen.Encode(TileBlockAction.Keep, null),
         [] => Frozen.Encode(TileBlockAction.Clear, null),
-        _ => Frozen.Encode(TileBlockAction.Replace, [.. _foliage.Select(TileWorldFile.FoliageToDto)]),
+        _ => Frozen.Encode(TileBlockAction.Replace, [.. _foliage.Select(layer => TileWorldFile.FoliageToDto(layer, layer.Density))]),
     };
 
     internal TileManifestImage(TileWorldDocument document, in TileReadScope scope)
@@ -79,6 +79,6 @@ internal sealed class TileManifestImage
                 return false;
         for (int i = 0; i < a.AllowedUnderlays.Count; i++)
             if (a.AllowedUnderlays[i] != b.AllowedUnderlays[i]) return false;
-        return a.Density.SequenceEqual(b.Density);
+        return a.Density.AsSpan().SequenceEqual(b.Density);
     }
 }

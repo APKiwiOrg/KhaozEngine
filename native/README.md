@@ -2774,17 +2774,17 @@ microseconds, the nanoseconds per call, the managed bytes that the calling threa
 equal measurement just before, which also compiled the code. The two times show how far a row can be trusted. The part is
 `open` for opening a read, `kernel` for the native call and its public answer on a read that is already open, and `whole`
 for the public operation, which on the native side also opens the read. A native `whole` finds a current copy of the
-world, with two exceptions. The rebake opens the first read after an edit, so it copies the world again. The clearance
+world, with two exceptions. The rebake opens the first read after an edit, so it publishes the edited region. The clearance
 check starts without a copy, makes one and ends it. Any other operation that finds no copy also pays the `open` row for
 the first of a document. A case that managed code cannot call says `not there`.
 
 The folder also gets the measured world, so that a native program can load the same one. A world without a clearance rule
 is measured with a made-up one, and the exported header holds it. `header.rows`, `catalog.rows` and one `region-NNN.rows`
-for each region hold the bytes that `TilePatchWriter` sends as the header, the catalog and the rows of a full patch. The
-canonical region text is left out, because only identity reads need it. The index `world.tsv` has one tab-separated
-record per line: `tile_size`, `plane_height` and `planes` with their value, `header` and `catalog` with file and byte
-count, and one `region` per resident, in the order of the patch, with file, byte count, x and z. The folder is as private
-as its world.
+for each region hold the header, the catalog and the rows of a full `KHAOZ_TILES_TRUSTED_LIVE` patch. The rows have the
+layers in them, which `TilePatchWriter` names by token instead. The canonical region text is left out, because only
+identity reads need it. The index `world.tsv` has one tab-separated record per line: `tile_size`, `plane_height` and
+`planes` with their value, `header` and `catalog` with file and byte count, and one `region` per resident, in the order of
+the patch, with file, byte count, x and z. The folder is as private as its world.
 
 The program `khaoz_native_tiles_channel_costs` from [measure_tiles_channels.cpp](tests/measure_tiles_channels.cpp) loads
 that folder and builds every channel of one region on plane 0, the world description, the interiors of the world and an

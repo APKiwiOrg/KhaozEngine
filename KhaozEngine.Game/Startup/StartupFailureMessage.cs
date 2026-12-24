@@ -65,6 +65,8 @@ internal static class StartupFailureMessage
 
     static StringId TextFor(StartupFailureCause cause) => cause switch
     {
+        StartupFailureCause.DriverMissing => StartupFailureStrings.DriverMissing,
+        StartupFailureCause.DriverTooOld => StartupFailureStrings.DriverTooOld,
         StartupFailureCause.DriverLacksFeature => StartupFailureStrings.DriverLacksFeature,
         StartupFailureCause.GameFilesIncomplete => StartupFailureStrings.GameFilesIncomplete,
         _ => StartupFailureStrings.General,

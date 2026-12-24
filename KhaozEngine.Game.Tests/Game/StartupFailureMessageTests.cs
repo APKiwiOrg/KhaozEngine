@@ -13,6 +13,8 @@ public sealed class StartupFailureMessageTests
 {
     static readonly Dictionary<StringId, Exception> Failures = new()
     {
+        [StartupFailureStrings.DriverMissing] = Refusal(VulkanBackendCreationRefusal.DriverMissing),
+        [StartupFailureStrings.DriverTooOld] = Refusal(VulkanBackendCreationRefusal.DriverTooOld),
         [StartupFailureStrings.DriverLacksFeature] = Refusal(VulkanBackendCreationRefusal.EligibleDeviceMissing),
         [StartupFailureStrings.GameFilesIncomplete] = Refusal(VulkanBackendCreationRefusal.NativeLibraryUnavailable),
         [StartupFailureStrings.General] = new InvalidOperationException("engine words"),

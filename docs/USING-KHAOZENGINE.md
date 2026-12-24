@@ -246,7 +246,9 @@ Its title is `GameAppOptions.Title`. Its text says what is wrong, what helps and
 
 | Key in `StartupFailureStrings` | The player reads it when |
 |---|---|
-| `startup.failure.driverLacksFeature` | No graphics driver on the computer offers what the engine needs. |
+| `startup.failure.driverMissing` | The computer has no graphics driver with Vulkan. |
+| `startup.failure.driverTooOld` | The graphics driver offers only a Vulkan before 1.3. |
+| `startup.failure.driverLacksFeature` | The graphics driver has Vulkan 1.3 and lacks something else the engine needs. |
 | `startup.failure.gameFilesIncomplete` | `khaoz_native` is missing or belongs to another build. |
 | `startup.failure.general` | Anything else, a window that can't be created included. |
 | `startup.failure.crashFile` | A crash file was written. The line stands above its path. |

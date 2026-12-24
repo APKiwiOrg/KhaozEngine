@@ -8,6 +8,12 @@ namespace KhaozEngine.Game;
 /// <summary>The localization keys of the message a player reads when the window or the graphics can't start, with English defaults.</summary>
 public static class StartupFailureStrings
 {
+    /// <summary>The computer has no graphics driver with Vulkan. No arguments.</summary>
+    public static readonly StringId DriverMissing = new("startup.failure.driverMissing");
+
+    /// <summary>The graphics driver offers only a Vulkan before 1.3. No arguments.</summary>
+    public static readonly StringId DriverTooOld = new("startup.failure.driverTooOld");
+
     /// <summary>The graphics driver lacks something the game needs. No arguments.</summary>
     public static readonly StringId DriverLacksFeature = new("startup.failure.driverLacksFeature");
 
@@ -32,6 +38,10 @@ public static class StartupFailureStrings
     {
         static readonly Dictionary<string, string> Texts = new(StringComparer.Ordinal)
         {
+            [DriverMissing.Key] = "This game needs a graphics driver with Vulkan 1.3. "
+                + "Install the newest driver from the maker of the graphics card.",
+            [DriverTooOld.Key] = "This game needs Vulkan 1.3. Install the newest driver from the maker of the graphics card. "
+                + "If this message comes back, the card is too old for this version of the game.",
             [DriverLacksFeature.Key] = "The graphics driver lacks something this game needs. "
                 + "Install the newest driver from the maker of the graphics card.",
             [GameFilesIncomplete.Key] = "Some of the game's files are missing or damaged. Install the game again. "

@@ -10,6 +10,8 @@ namespace KhaozEngine.Windowing;
 internal enum StartupFailureCause
 {
     Other,
+    DriverMissing,
+    DriverTooOld,
     DriverLacksFeature,
     GameFilesIncomplete,
 }
@@ -19,6 +21,8 @@ internal static class StartupFailureCauses
 {
     static readonly Dictionary<Enum, StartupFailureCause> ByReason = new()
     {
+        [VulkanBackendCreationRefusal.DriverMissing] = StartupFailureCause.DriverMissing,
+        [VulkanBackendCreationRefusal.DriverTooOld] = StartupFailureCause.DriverTooOld,
         [VulkanBackendCreationRefusal.EligibleDeviceMissing] = StartupFailureCause.DriverLacksFeature,
         [VulkanBackendCreationRefusal.WindowInstanceExtensionMissing] = StartupFailureCause.DriverLacksFeature,
         [VulkanBackendCreationRefusal.WindowSwapchainExtensionMissing] = StartupFailureCause.DriverLacksFeature,
@@ -32,6 +36,7 @@ internal static class StartupFailureCauses
         [VulkanFeatureRefusal.RequiredFeatureMissing] = StartupFailureCause.DriverLacksFeature,
         [VulkanBackendCreationRefusal.NativeLibraryUnavailable] = StartupFailureCause.GameFilesIncomplete,
         [MetalBackendCreationRefusal.CandidateUnavailable] = StartupFailureCause.GameFilesIncomplete,
+        [MetalBackendCreationRefusal.NativeLibraryUnavailable] = StartupFailureCause.GameFilesIncomplete,
         [NativeWindowBackendStatus.LoadFailed] = StartupFailureCause.GameFilesIncomplete,
         [NativeWindowBackendStatus.MissingExport] = StartupFailureCause.GameFilesIncomplete,
         [NativeWindowBackendStatus.AbiMismatch] = StartupFailureCause.GameFilesIncomplete,
@@ -42,6 +47,10 @@ internal static class StartupFailureCauses
         while (failure is not null)
         {
             if (ReasonOf(failure) is { } reason && ByReason.TryGetValue(reason, out StartupFailureCause cause)) return cause;
+            // Without the name of a driver command it was the window host that failed.
+            if (failure is VulkanBackendCreationUnsupportedException
+                { Reason: VulkanBackendCreationRefusal.WindowSurfaceUnavailable, MissingRequirement: not null })
+                return StartupFailureCause.DriverLacksFeature;
             // A stored backend choice came first here. What the player can fix is why the platform default failed.
             failure = failure is GpuNoUsableBackendException both ? both.FallbackFailure : failure.InnerException;
         }

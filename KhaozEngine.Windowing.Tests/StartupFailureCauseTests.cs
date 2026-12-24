@@ -10,6 +10,8 @@ namespace KhaozEngine.Tests.Windowing;
 public sealed class StartupFailureCauseTests
 {
     [Theory]
+    [InlineData(VulkanBackendCreationRefusal.DriverMissing, nameof(StartupFailureCause.DriverMissing))]
+    [InlineData(VulkanBackendCreationRefusal.DriverTooOld, nameof(StartupFailureCause.DriverTooOld))]
     [InlineData(VulkanBackendCreationRefusal.MachineUnsupported, nameof(StartupFailureCause.DriverLacksFeature))]
     [InlineData(VulkanBackendCreationRefusal.LoaderUnavailable, nameof(StartupFailureCause.DriverLacksFeature))]
     [InlineData(VulkanBackendCreationRefusal.PhysicalDevicesMissing, nameof(StartupFailureCause.DriverLacksFeature))]
@@ -30,6 +32,13 @@ public sealed class StartupFailureCauseTests
     }
 
     [Theory]
+    [InlineData("vkCreateWin32SurfaceKHR", nameof(StartupFailureCause.DriverLacksFeature))]
+    [InlineData(null, nameof(StartupFailureCause.Other))]
+    public void A_missing_window_surface_blames_the_driver_only_for_a_command_it_lacks(string? command, string expected)
+        => Assert.Equal(expected, Cause(new VulkanBackendCreationUnsupportedException(
+            VulkanBackendCreationRefusal.WindowSurfaceUnavailable, "") { MissingRequirement = command }));
+
+    [Theory]
     [InlineData(VulkanFeatureRefusal.RequiredFeatureMissing, nameof(StartupFailureCause.DriverLacksFeature))]
     [InlineData(VulkanFeatureRefusal.TextureFormatUsageUnsupported, nameof(StartupFailureCause.Other))]
     public void A_missing_Vulkan_feature_blames_the_driver(VulkanFeatureRefusal reason, string expected)
@@ -37,6 +46,7 @@ public sealed class StartupFailureCauseTests
 
     [Theory]
     [InlineData(MetalBackendCreationRefusal.CandidateUnavailable, nameof(StartupFailureCause.GameFilesIncomplete))]
+    [InlineData(MetalBackendCreationRefusal.NativeLibraryUnavailable, nameof(StartupFailureCause.GameFilesIncomplete))]
     [InlineData(MetalBackendCreationRefusal.MachineUnsupported, nameof(StartupFailureCause.Other))]
     public void Both_Metal_refusals_have_the_cause_of_their_reason(MetalBackendCreationRefusal reason, string expected)
     {

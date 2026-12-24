@@ -1,0 +1,125 @@
+name: scratch-layer-proof
+on:
+  push:
+    branches: [feature/native-core-m1-t4-layer-proof]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: scratch-layer-proof
+  cancel-in-progress: true
+jobs:
+  proof:
+    name: The T4 machine's loader against the packed validation layer
+    runs-on: windows-2022
+    timeout-minutes: 45
+    env:
+      BUNDLE_ROOT: C:/ke-hardware
+      PROOF: C:/proof
+      GRID_URL: https://download.microsoft.com/download/0f21fd13-2390-4c79-876a-87ae3dc724c6/596.86_grid_win10_win11_server2022_server2025_dch_64bit_international_azure_swl.exe
+      GRID_SHA256: 242780736af5af2a3329e287b496645d5feaabe0cc249820b8037e60f10d7ae3
+      DOTNET_MULTILEVEL_LOOKUP: '0'
+      DOTNET_NOLOGO: '1'
+      DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1'
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The archive of the paid pass 51671045916
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cpp-vulkan-bundle-windows
+          run-id: 51671045916
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}
+      - name: Unpack it
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'cpp-vulkan-windows.tar.gz'
+          (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant()
+          New-Item -ItemType Directory $env:BUNDLE_ROOT, $env:PROOF | Out-Null
+          & "$env:SystemRoot\System32\tar.exe" -xzf $archive -C $env:BUNDLE_ROOT
+          exit $LASTEXITCODE
+      - name: Install lavapipe and the loader of the rehearsal
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & ./native/probes/window-system/setup-windows.ps1 "$env:RUNNER_TEMP/vulkan-profile"
+          $drivers = 'HKLM:\SOFTWARE\Khronos\Vulkan\Drivers'
+          New-Item -Path $drivers -Force | Out-Null
+          New-ItemProperty -Path $drivers -Name (Resolve-Path "$env:RUNNER_TEMP/vulkan-profile/mesa/lavapipe.json").Path -Value 0 -PropertyType DWord | Out-Null
+          New-Item -ItemType Directory "$env:PROOF/loader-rehearsal" | Out-Null
+          Copy-Item "$env:SystemRoot/System32/vulkan-1.dll" "$env:PROOF/loader-rehearsal/vulkan-1.dll"
+      - name: Take the loader out of the GRID package
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $exe = Join-Path $env:RUNNER_TEMP 'grid.exe'
+          Invoke-WebRequest -Uri $env:GRID_URL -OutFile $exe -UseBasicParsing
+          if ((Get-FileHash -Algorithm SHA256 $exe).Hash.ToLowerInvariant() -cne $env:GRID_SHA256) { throw 'Another package' }
+          & 7z l $exe | Select-String -Pattern 'vulkan'
+          & 7z x $exe "-o$env:RUNNER_TEMP/grid" '*vulkan*' -r -y | Select-Object -Last 4
+          $found = @(Get-ChildItem "$env:RUNNER_TEMP/grid" -Recurse -File)
+          $found | ForEach-Object { "$($_.FullName) $($_.Length) $($_.VersionInfo.FileVersion)" }
+          $loader = @($found | Where-Object Name -Match '^vulkan-1(-x64)?\.dl[l_]$' | Where-Object FullName -NotMatch 'x86|SysWOW')[0]
+          if (-not $loader) { throw 'The package has no 64 bit loader under a known name' }
+          New-Item -ItemType Directory "$env:PROOF/loader-t4" | Out-Null
+          if ($loader.Extension -eq '.dl_') { & expand.exe $loader.FullName "$env:PROOF/loader-t4/vulkan-1.dll" }
+          else { Copy-Item $loader.FullName "$env:PROOF/loader-t4/vulkan-1.dll" }
+      - name: Pack the layer as the new head does
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Copy-Item -Recurse "$env:BUNDLE_ROOT/tools/layer" "$env:PROOF/layer-old"
+          $env:PYTHONPATH = 'scripts'
+          $code = 'import sys; from pathlib import Path; from vulkan_hardware_bundle import copy_layer; m = Path(sys.argv[1]); print(copy_layer(m, m.with_suffix(".dll"), Path(sys.argv[2])))'
+          & "$env:BUNDLE_ROOT/tools/python/python.exe" -B -c $code "$env:RUNNER_TEMP/vulkan-profile/sdk/Bin/VkLayer_khronos_validation.json" "$env:PROOF/layer-new"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($file in "$env:RUNNER_TEMP/vulkan-profile/sdk/Bin", "$env:PROOF/layer-old", "$env:PROOF/layer-new") {
+            $json = Get-Content -Raw "$file/VkLayer_khronos_validation.json" | ConvertFrom-Json
+            "$file $($json.layer.library_path) $((Get-FileHash "$file/VkLayer_khronos_validation.dll").Hash)"
+          }
+          foreach ($name in 't4', 'rehearsal') { "$name loader $((Get-Item "$env:PROOF/loader-$name/vulkan-1.dll").VersionInfo.FileVersion)" }
+      - name: Both loaders, both paths, with and without the SDK on PATH
+        run: |
+          & "$env:BUNDLE_ROOT/tools/python/python.exe" -B .github/scratch/layer_matrix.py $env:PROOF "$env:RUNNER_TEMP\vulkan-profile\sdk\Bin"
+          exit $LASTEXITCODE
+      - name: The adapter step and the first required runs on the T4 machine's loader and on the rehearsal's
+        if: ${{ !cancelled() }}
+        run: |
+          $env:PATH = (($env:PATH -split ';') | Where-Object { $_ -notlike '*vulkan-profile*' }) -join ';'
+          $root, $system = $env:BUNDLE_ROOT, "$env:SystemRoot/System32/vulkan-1.dll"
+          $python, $tool = "$root/tools/python/python.exe", "$root/source/scripts/vulkan-hardware.py"
+          $wrong = @()
+          function Invoke-Case([string]$name, [string]$loader, [string]$layer, [string[]]$steps, [int[]]$expected) {
+            Write-Host "##[group]$name"
+            Copy-Item -Force "$env:PROOF/loader-$loader/vulkan-1.dll" $system
+            Copy-Item -Force "$env:PROOF/layer-$layer/*" "$root/tools/layer/"
+            Remove-Item -Recurse -Force "$root/evidence" -ErrorAction Ignore
+            $codes = @()
+            & $python -B $tool begin rehearsal --minutes 20 | Out-Host
+            foreach ($step in $steps) { & $python -B $tool $step | Out-Host; $codes += $LASTEXITCODE }
+            $kept = "$env:PROOF/$name/REHEARSAL-cpp-vulkan-evidence-windows"
+            New-Item -ItemType Directory -Force (Split-Path $kept) | Out-Null
+            Copy-Item -Recurse "$root/evidence" $kept
+            & $python -B $tool verdict rehearsal '[\"windows\"]' "$env:PROOF/$name" "$env:PROOF/$name/receipt.json" | Select-Object -First 8 | Out-Host
+            Write-Host '##[endgroup]'
+            Write-Host "CASE $name exit codes $($codes -join ' '), expected $($expected -join ' ')"
+            if (($codes -join ' ') -ne ($expected -join ' ')) { $script:wrong += $name }
+          }
+          # As the paid pass had it, which gives 148 red contract tests and three windows that stay open at the end.
+          Invoke-Case 'a-t4-loader-old-archive' t4 old @('adapter', 'rings') @(0, 1)
+          Copy-Item -Force scripts/*.py "$root/source/scripts/"
+          Invoke-Case 'b-t4-loader-old-path-new-scripts' t4 old @('adapter') @(2)
+          Invoke-Case 'c-t4-loader-new-path' t4 new @('adapter', 'rings') @(0, 0)
+          Invoke-Case 'd-rehearsal-loader-new-path' rehearsal new @('adapter', 'rings') @(0, 0)
+          if ($wrong) { Write-Host "::error::Not as expected: $($wrong -join ', ')"; exit 1 }
+          Write-Host 'PROOF: all four cases ended as expected'
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: layer-proof
+          path: |
+            C:/proof
+            !C:/proof/**/*.dll
+          retention-days: 30

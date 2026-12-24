@@ -335,8 +335,8 @@ namespace KhaozEngine.Render3D.Rendering
             // whole-buffer write escapes the partial-uniform-write staging route the incumbent had, which Mapped the
             // immediate context and stalled on the GPU (see the _frameImage note in ModelRenderer.FrameUbo.cs).
             cl.UpdateBuffer(_lightUbo, 0, (ReadOnlySpan<byte>)_lightImage);
-            // Pass-observer timestamp markers can close encoders between caster families. Preserve working
-            // depth in that path. Unobserved rendering is uninterrupted, so both working planes are dead (#595).
+            // No caster upload may follow this bind, because a transfer can end the native pass and drop discarded
+            // depth. A pass observer's timestamp markers end it too, so an observed pass keeps both planes.
             cl.SetFramebufferWithStoreActions(_graph.Framebuffer,
                 new GpuAttachmentStoreActions(DiscardDepth: discardWorkingDepth, DiscardStencil: discardWorkingDepth));
             cl.ClearColorTarget(0, new Color(1f, 1f, 1f, 1f));  // 1.0 = far plane = no caster (whole atlas)

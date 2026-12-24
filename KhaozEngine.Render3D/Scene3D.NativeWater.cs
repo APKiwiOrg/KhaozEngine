@@ -33,6 +33,13 @@ public sealed partial class Scene3D
         });
     }
 
+    void PublishNativeWaterVolumes(NativeSceneRenderer native)
+    {
+        native.TryReadWaterVolumes(out khaoz_render_water_volumes volumes);
+        WaterVolumeClusters = new((int)volumes.record_count, (int)volumes.dropped_record_count,
+            (int)volumes.reference_count, (int)volumes.overflowed_cluster_count);
+    }
+
     // The managed ocean advances once per Begin, so a second view with water has no state to draw from.
     void RefuseLaterWater(NativeSceneRenderer native)
     {

@@ -1467,6 +1467,19 @@ Growth publishes the new light record buffer before material sets refresh. Heade
 order and hold the offset and count for indices in submission order. A cluster above 64 lights
 stores header 255 and uses the full light list. Empty queues skip both uploads and disable the grid.
 
+Every body whose look has underwater sunlight or lights the column becomes a 48-byte record in queue order,
+also when its floor stands at its surface. Column light brings its extinction, and any other look its absorption.
+The first 4096 bodies count and the rest are reported as dropped. The records are binned into the camera
+grid of the lights, which is prepared once for both. Binding 15 of set 0 holds a count for each cluster, 32
+record numbers for each cluster and the records, 652,816 bytes with the four words at the end that caustics
+will use. The used prefix is uploaded with the clusters of the lights, and only by a frame with bodies. A cluster
+above 32 bodies stores 255 and no numbers, and its fragments scan every record. The number of records stands in the
+last word of the cluster camera in the frame block, and at zero no shader reads the buffer, so what an
+earlier frame left in it does not matter. A frame with bodies keeps the grid when its lights cannot be assigned.
+Without the inverse there is no grid and no body dims anything. The producer's fused policy, the order of
+every operation and what its minimum and maximum do with a NaN decide which clusters hold a body, so
+[`water_volume_bounds.cpp`](src/render/water_volume_bounds.cpp) follows the managed builder step by step.
+
 Point shadow atlases belong to the point pass. Call `khaoz_render_begin_point_shadows` before preparing
 a frame to adopt the previous successful record's demand. Enabled boundaries preserve that demand
 until the next record, including a record with zero demand. Disabling clears it immediately.
@@ -1508,6 +1521,8 @@ the required and supplied byte counts. The scene raster sample count is one litt
 `uint32_t` from the target generation used by the last successful record. Point cluster diagnostics
 report the submitted count, stored or accepted references, overflow count, projection and depth
 range. The prepared point image kinds expose the record bytes and padded cluster prefix.
+Water volume diagnostics (kind 32) report the kept and dropped records, the stored references and the clusters
+that overflowed, all zero without a body. Prepared image kind 42 is the uploaded prefix.
 The recorded point shadow diagnostics expose the workload, face ring and receiver lanes, and those of the skins the
 slots of the cascades and of the point rows. The synchronous
 `khaoz_render_copy_point_shadow_atlas` diagnostic reads initialized texels from either atlas between frames.

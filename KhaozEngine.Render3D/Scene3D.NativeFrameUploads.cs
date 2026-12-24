@@ -51,6 +51,7 @@ public sealed partial class Scene3D
         KHAOZ_RENDER_IMAGE_WATER_SLOTS => _water.SlotBuffer,
         KHAOZ_RENDER_IMAGE_WATER_QUADS => _water.QuadVertexBuffer,
         KHAOZ_RENDER_IMAGE_WATER_GRIDS => _water.GridVertexBuffer,
+        KHAOZ_RENDER_IMAGE_WATER_VOLUMES => _model.WaterVolumeUploadBuffer,
         _ => null,
     };
 }

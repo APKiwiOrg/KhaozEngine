@@ -182,8 +182,8 @@ class WorkflowTests(unittest.TestCase):
 
     def test_what_a_pass_has_to_finish_comes_first_with_its_time_measured_without_any_saving(self):
         # Minutes on the first paid Tesla T4, where every device started the GPU anew. The memory runs are not measured.
-        needed = {"rings/contracts": 7.1, "window/smoke": 0.5, "cache/pipelines": 1, "passes/memory": 1,
-                  "passes/memory-managed": 1, "rings/render-fixture": 0.4, "compute/render": 2.3, "rings/render": 3.8,
+        needed = {"rings/contracts": 7.1, "window/smoke": 0.5, "cache/pipelines": 1, "rings/render-fixture": 0.4,
+                  "passes/memory": 1, "passes/memory-managed": 1, "compute/render": 2.3, "rings/render": 3.8,
                   "rings/native": 5.1, "rings/fixture": 5.1, "rings/loss": 1.2}
         planned = {f"{run.stage}/{run.group or run.name}": run.minutes for run in
                    sorted(runs(""), key=lambda run: STAGES.index(run.started_by)) if run.stage != "adapter"}

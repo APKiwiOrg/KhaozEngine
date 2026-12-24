@@ -242,7 +242,7 @@ on:
         default: managed
         options: [managed, native, both]
       vulkanImplementation:
-        description: 'Vulkan implementation for the Linux vulkan-native leg. Candidate and both compare against checked-in goldens. windows-vulkan-native always runs the candidate.'
+        description: 'Vulkan implementation for the Linux vulkan-native leg. Candidate and both compare against checked-in goldens. windows-vulkan-native runs the candidate, and both providers when it is selected alone with both.'
         type: choice
         default: control
         options: [control, candidate, both]

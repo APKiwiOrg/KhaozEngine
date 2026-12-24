@@ -93,6 +93,14 @@ for tiers in "scheduled weekly" "weekly scheduled"; do
   check "the schedule runs both in full with the tiers $tiers" "direct3d11-native True - 1 False -
 windows-vulkan-native True candidate - True -" "$(windows_legs $tiers schedule)"
 done
+windows_providers() { # legs input, Vulkan implementation. Echoes the Windows Vulkan leg's providers and job suffixes
+  printf '[{"leg":"windows-vulkan-native","os":"windows-latest","backend":"vulkan-native","rid":"win-x64","fullSuite":"weekly"}]' \
+    | EVENT=workflow_dispatch BAKE=false RENDER_FILTER=FullyQualifiedName~X WANT=$1 VULKAN_IMPLEMENTATION=$2 python3 "$PLAN" expand 2>/dev/null \
+    | python3 -c 'import json,sys; print(*(e["provider"]+"/"+e["providerSuffix"] for e in json.loads(next(l for l in sys.stdin if l.startswith("matrix="))[7:])["include"]))'
+}
+check "both providers run when the leg is picked alone" "control/-control candidate/-candidate" "$(windows_providers windows-vulkan-native both)"
+check "the leg picked alone defaults to the candidate" "candidate/" "$(windows_providers windows-vulkan-native control)"
+check "a full comparison keeps the Windows leg on the candidate" "candidate/" "$(windows_providers all both)"
 check "a bake keeps Direct3D 11 alone" "direct3d11-native True - 1 False -" "$(windows_legs weekly scheduled workflow_dispatch true)"
 check "a run that would have no leg is refused" refused "$(windows_legs weekly weekly pull_request)"
 

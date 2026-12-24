@@ -439,7 +439,9 @@ def cmd_expand(_args):
                                          primary="", nativeContracts=False))
         if renderer == "native":
             continue
-        mode = "candidate" if windows_vulkan else selection if vulkan else metal_selection if metal else ""
+        both_on_windows = windows_vulkan and selection == "both" and os.environ.get("WANT") == WINDOWS_VULKAN
+        mode = ("both" if both_on_windows else "candidate") if windows_vulkan else (
+            selection if vulkan else metal_selection if metal else "")
         providers = ["control", "candidate"] if mode == "both" else [mode]
         window_contracts = metal and full and not bake and not render_filter
         for provider in providers:
@@ -447,7 +449,8 @@ def cmd_expand(_args):
             metal_evidence = metal and metal_compare
             metal_candidate = metal_evidence and provider == "candidate"
             row = dict(leg, provider=provider, vulkanEvidence=evidence, metalEvidence=metal_evidence,
-                       providerSuffix=f"-{provider}" if not windows_vulkan and (evidence or metal_evidence) else "")
+                       providerSuffix=f"-{provider}" if both_on_windows or not windows_vulkan and (evidence or metal_evidence)
+                       else "")
             if vulkan and event in SCHEDULED_EVENTS and not bake:
                 sync.append(row)
             sharded = (leg["leg"] in RENDER_SLICES and full

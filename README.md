@@ -13,8 +13,8 @@ Four games use the engine and share its fixes through their NuGet references.
 
 ## What's in it
 
-- **Rendering.** Engine-owned GPU backends behind one seam: Metal on macOS, Direct3D 11 on Windows and Vulkan
-  on Linux, with shaders authored in Slang and built for all three backends. A batched 2D renderer with crisp
+- **Rendering.** Engine-owned GPU backends behind one seam: Metal on macOS, Vulkan on Windows and Linux, and
+  Direct3D 11 as a choice on Windows. Shaders are authored in Slang and built for all three. A batched 2D renderer with crisp
   HiDPI text, and a stylized 3D renderer with glTF meshes, skinning, shadows, post effects and particles.
 - **Input you can test.** One window class owns the raw device read. Everything above it reads an immutable
   input snapshot, so every input and routing path runs in unit tests without a window. Rebindable action maps,
@@ -96,14 +96,8 @@ your host and pass the build directory to the Showcase. [Native build prerequisi
 ```bash
 preset=macos-arm64
 mkdir -p local-feed
-(cd native && cmake --preset "$preset" -DKHAOZ_NATIVE_DOMAINS="image;audio;platform" && cmake --build --preset "$preset")
+(cd native && cmake --preset "$preset" -DKHAOZ_NATIVE_DOMAINS="gpu;image;audio;platform;physics;worlddata" && cmake --build --preset "$preset")
 dotnet run --project KhaozEngine.Showcase -c Release -p:KhaozNativeLibPath="$PWD/native/out/build/$preset"
-```
-
-For a source launch without native build outputs, select the managed image codec and OpenAL explicitly.
-
-```bash
-mkdir -p local-feed && KE_RUNTIME_IMAGE_CODEC=managed KE_AUDIO_PROVIDER=openal dotnet run --project KhaozEngine.Showcase -c Release
 ```
 
 The Showcase is a menu of feature rooms: a 2D and GUI tour, a mini-game, a walkable streamed 3D world, a
@@ -115,10 +109,11 @@ particles room, an in-process networked walk, a generated dungeon and the map ed
 | OS | GPU backend |
 |---|---|
 | macOS | Metal |
-| Windows | Direct3D 11 |
-| Linux | Vulkan |
+| Windows | Vulkan 1.3, or Direct3D 11 with `KE_GRAPHICS_BACKEND=d3d11-native` |
+| Linux | Vulkan 1.3 |
 
-The window and audio native libraries ship inside the packages for each runtime. Packages target `net10.0`,
+Graphics, audio and image decoding run in one native library for `win-x64`, `linux-x64`, `linux-arm64` and
+`osx-arm64`. It ships inside the packages, as the window libraries do. Packages target `net10.0`,
 and the Roslyn analyzers target `netstandard2.0`. `KhaozEngine.ServerStatus`, `KhaozEngine.Http` and their
 dependencies also target `net8.0` so they can run on Azure Functions. How rendering is verified on each platform is in [docs/CROSS-PLATFORM.md](docs/CROSS-PLATFORM.md).
 

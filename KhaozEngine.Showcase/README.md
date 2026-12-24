@@ -6,13 +6,13 @@ capture runs in. It has no NuGet package. The [Windows qualification player](../
 publishes the same head against the qualified engine feed.
 
 Run from the repository root with the .NET 10 SDK and a GPU-capable display. Build the native
-library with the image, audio, platform and physics domains and pass its build directory to the Showcase.
+library with the domains below and pass its build directory to the Showcase. The window needs the gpu domain.
 Use the CMake preset for your host. [Native build prerequisites and presets](../native/README.md#build-and-test)
 
 ```bash
 preset=macos-arm64
 mkdir -p local-feed
-(cd native && cmake --preset "$preset" -DKHAOZ_NATIVE_DOMAINS="image;audio;platform;physics" && cmake --build --preset "$preset")
+(cd native && cmake --preset "$preset" -DKHAOZ_NATIVE_DOMAINS="gpu;image;audio;platform;physics;worlddata" && cmake --build --preset "$preset")
 dotnet run --project KhaozEngine.Showcase -c Release -p:KhaozNativeLibPath="$PWD/native/out/build/$preset"
 ```
 

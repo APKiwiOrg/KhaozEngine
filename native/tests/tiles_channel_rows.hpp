@@ -4,8 +4,8 @@
 #include "khaoz/khaoz_tiles.h"
 #include "khaoz/worlddata/tiles_read.hpp"
 #include "worlddata/tiles/catalog_rows.hpp"
-#include "worlddata/tiles/ground_lattice.hpp"
-#include "worlddata/tiles/ground_triangles.hpp"
+#include "worlddata/tiles/ground_channel.hpp"
+#include "worlddata/tiles/height_channel.hpp"
 #include "worlddata/tiles/product_read.hpp"
 #include "worlddata/tiles/walk_rows.hpp"
 #include "worlddata/tiles/water_bodies.hpp"
@@ -24,7 +24,8 @@
 
 #include <doctest/doctest.h>
 
-/// The rows of every tile channel, straight from the kernels. Nothing here knows which blocks a stamp lists.
+/// The rows of every tile channel, from its builder once there is one, else from the kernels. Nothing here knows which
+/// blocks a stamp lists.
 namespace khaoz::test::channels {
 
 namespace tiles = khaoz::worlddata::tiles;
@@ -95,51 +96,32 @@ inline void add_sample(row_digest& rows, const tiles::corner_sample& sample) {
 }
 
 inline void height_rows(row_digest& rows, const row_source& from, const channel_at& at) {
-    const auto origin = from.origin_of(at.region);
-    add_origin(rows, origin);
     tiles::product_outcome outcome;
-    for (std::int32_t z = -1; z <= 65; ++z)
-        for (std::int32_t x = -1; x <= 65; ++x) {
-            const tiles::tile_coord corner{tiles::wrap_add(origin.x, x), tiles::wrap_add(origin.z, z), at.plane};
-            add_sample(rows, tiles::legacy_corner(from.scope, from.view, corner, outcome));
-            // Inside this frame the region itself owns the corner, and then the strict answer is the legacy one.
-            if (x > 0 && x < tiles::region_edge && z > 0 && z < tiles::region_edge)
-                continue;
-            const auto strict =
-                tiles::read_corner(from.scope, from.snapshot, corner, tiles::corner_mode::strict, outcome);
-            add_sample(rows, strict.strict);
-            rows.add(strict.availability, strict.inspected_count, strict.blocking_owner.rx, strict.blocking_owner.rz);
-            for (const auto region : strict.inspected)
-                rows.add(region.rx, region.rz);
-        }
+    const auto channel = tiles::build_height_channel(from.scope, from.view, 0, at.region, at.plane, outcome);
     REQUIRE_FALSE(outcome.failed());
+    add_origin(rows, channel->origin);
+    for (const auto& corner : channel->corners) {
+        add_sample(rows, corner.legacy);
+        add_sample(rows, corner.strict);
+        rows.add(corner.availability, corner.inspected_count, corner.blocking_owner.rx, corner.blocking_owner.rz);
+        for (const auto region : corner.inspected)
+            rows.add(region.rx, region.rz);
+    }
 }
 
 inline void ground_rows(row_digest& rows, const row_source& from, const channel_at& at) {
-    const auto origin = from.origin_of(at.region);
-    add_origin(rows, origin);
-    const auto on_map = [](std::int64_t tile) {
-        return tile >= std::numeric_limits<std::int32_t>::min() && tile <= std::numeric_limits<std::int32_t>::max();
-    };
     tiles::product_outcome outcome;
-    for (std::int32_t z = -2; z <= 65; ++z)
-        for (std::int32_t x = -2; x <= 65; ++x) {
-            if (!on_map(std::int64_t{origin.x} + x) || !on_map(std::int64_t{origin.z} + z))
-                continue;
-            const tiles::tile_coord tile{origin.x + x, origin.z + z, at.plane};
-            const auto stored = [&](auto layer) { return tiles::tile_value(from.view, tile, layer, outcome); };
-            rows.add(stored(tiles::underlay_layer), stored(tiles::overlay_layer), stored(tiles::overlay_shape_layer),
-                     stored(tiles::overlay_rotation_layer), stored(tiles::settings_layer));
-            std::array<tiles::ground_triangle, 4> triangles{};
-            const auto cell = tiles::describe_ground(from.scope, from.view, tile, false, origin, triangles, outcome);
-            rows.add(cell.effective_cut, cell.split_sw_ne, cell.drawable, cell.triangle_count);
-            for (const auto& triangle : std::span(triangles).first(cell.triangle_count)) {
-                rows.add(triangle.overlay);
-                for (const auto& vertex : {triangle.a, triangle.b, triangle.c})
-                    rows.add(vertex.label, vertex.local_metres.x, vertex.local_metres.y, vertex.local_metres.z);
-            }
-        }
+    const auto channel = tiles::build_ground_channel(from.scope, from.view, 0, at.region, at.plane, outcome);
     REQUIRE_FALSE(outcome.failed());
+    add_origin(rows, channel->origin);
+    for (const auto& cell : channel->cells)
+        rows.add(cell.underlay, cell.overlay, cell.settings, cell.authored_shape, cell.raw_rotation, cell.effective_cut,
+                 cell.split_sw_ne, cell.drawable, cell.triangle_offset, cell.triangle_count);
+    for (const auto& triangle : channel->triangles) {
+        rows.add(triangle.overlay, triangle.source.x, triangle.source.z, triangle.source.plane, triangle.ordinal);
+        for (const auto& vertex : {triangle.a, triangle.b, triangle.c})
+            rows.add(vertex.label, vertex.local_metres.x, vertex.local_metres.y, vertex.local_metres.z);
+    }
 }
 
 inline void water_rows(row_digest& rows, const row_source& from, const channel_at& at) {

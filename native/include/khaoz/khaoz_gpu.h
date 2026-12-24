@@ -1086,8 +1086,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_read_loss(khaoz_gpu_handle de
                                                              khaoz_gpu_refusal* refusal);
 /* Initialize size and version before calling. This cold read takes locks. A freed resource leaves the totals once */
 /* the GPU has finished with it. */
-KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_read_memory(khaoz_gpu_handle device,
-                                                               khaoz_gpu_device_memory* memory,
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_read_memory(khaoz_gpu_handle device, khaoz_gpu_device_memory* memory,
                                                                khaoz_gpu_refusal* refusal);
 /* Initialize size and version before calling. Failure leaves the record untouched. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_v2(khaoz_gpu_handle device, khaoz_gpu_device_info_v2* info,

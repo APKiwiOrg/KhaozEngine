@@ -20,8 +20,7 @@ template <class F> khaoz_status with_device(khaoz_gpu_handle owner, khaoz_gpu_re
 
 // A loss drops the rest of the work without a refusal. The body requires a live device after its argument checks.
 template <class F> khaoz_status with_work(khaoz_gpu_handle owner, khaoz_gpu_refusal* refusal, F body) noexcept {
-    return with_device(owner, refusal,
-                       [&](auto& device) { gpu::end_on_loss(owner, refusal, [&] { body(device); }); });
+    return with_device(owner, refusal, [&](auto& device) { gpu::end_on_loss(owner, refusal, [&] { body(device); }); });
 }
 
 template <class F> khaoz_status with_probe(khaoz_gpu_handle owner, khaoz_gpu_refusal* refusal, F body) noexcept {

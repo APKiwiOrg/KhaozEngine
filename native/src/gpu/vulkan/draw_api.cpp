@@ -50,10 +50,9 @@ khaoz_status khaoz::vulkan::legacy::commands_set_scissor(khaoz_gpu_handle owner,
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 khaoz_status khaoz::vulkan::legacy::commands_set_full_scissor(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
                                                               khaoz_gpu_refusal* refusal) {
-    return with_commands({owner, commands}, refusal,
-                         [&](auto& device, auto&) {
-                             require_live_recording(device, {owner, commands})->set_full_scissor();
-                         });
+    return with_commands({owner, commands}, refusal, [&](auto& device, auto&) {
+        require_live_recording(device, {owner, commands})->set_full_scissor();
+    });
 }
 
 // The C ABI validates the kinds and owner of the fixed-width handles.

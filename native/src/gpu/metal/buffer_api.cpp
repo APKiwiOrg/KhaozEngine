@@ -121,8 +121,7 @@ khaoz_status khaoz::metal::legacy::buffer_map(khaoz_gpu_handle owner, khaoz_gpu_
         try {
             device.test_checkpoints().buffer_map_reserved.pause();
             if (mode != write_mode)
-                end_on_loss(owner, nullptr,
-                            [&] { static_cast<void>(device.drain(wait_budget(infinite_wait))); });
+                end_on_loss(owner, nullptr, [&] { static_cast<void>(device.drain(wait_budget(infinite_wait))); });
             const std::lock_guard lock(device.state());
             registry().inspect(owner, id, KHAOZ_GPU_KIND_BUFFER);
             if (!target->map || target->map_generation != reservation)

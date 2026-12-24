@@ -81,11 +81,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         /// <summary>The cache's own folder under the local app-data root.</summary>
         internal const string Subfolder = "d3d11-dxbc";
 
-        /// <summary>
-        /// The default location: <c>&lt;local-app-data&gt;/KhaozEngine/d3d11-dxbc/&lt;engine version&gt;</c>.
-        /// Empty when the platform reports no local application data at all, which is the signal to run without a
-        /// cache rather than to invent a path in the current directory.
-        /// </summary>
+        /// <summary>The default folder, or empty for an account without a usable home, which runs without a cache.</summary>
         internal static string DefaultDirectory()
             => GpuDiskCache.DefaultDirectory(Subfolder, D3D11ShaderKey.EngineVersion);
 
@@ -117,7 +113,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
 
         internal static D3D11DxbcCache? Open(string? value)
             => GpuDiskCache.OpenDirectory(
-                value, Subfolder, D3D11ShaderKey.EngineVersion)
+                value, Subfolder, D3D11ShaderKey.EngineVersion, "Direct3D 11 shader cache", EnvVarName)
                     is { } directory
                 ? new D3D11DxbcCache(directory)
                 : null;

@@ -33,12 +33,20 @@ public sealed class GpuCacheHomeTests : IDisposable
         Assert.True(File.Exists(saved));
     }
 
-    /// <summary>.NET names "/" as the home of an account without one, and keeps the path of a home that is missing.</summary>
+    /// <summary>.NET names "/" as the home of an account without one, and keeps a missing or relative home as it is.</summary>
     [LinuxTheory]
-    [InlineData("/")]
-    [InlineData("missing")]
-    public Task AnAccountWithoutAHomeGetsOneWarningPerCache(string home)
-        => Run("no-home", Path.Combine(_root, home), dataHome: null);
+    [InlineData("/", false)]
+    [InlineData("//", false)]
+    [InlineData("/.", false)]
+    [InlineData("missing", false)]
+    [InlineData("home", true)]
+    public Task AnAccountWithoutAUsableHomeGetsOneWarningPerCache(string home, bool relative)
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "home", ".local", "share"));
+        string path = Path.Combine(_root, home);
+
+        return Run("no-home", relative ? Path.GetRelativePath(AppContext.BaseDirectory, path) : path, dataHome: null);
+    }
 
     static Task<string> Run(string scenario, string home, string? dataHome)
         => NativeTestProcess.Run(typeof(GpuCacheHomeTests).Assembly,
@@ -79,6 +87,9 @@ public sealed class GpuCacheHomeTests : IDisposable
 
     static void VerifyNoHome(VulkanPipelineCacheIdentity identity, LogCapture log)
     {
+        string home = Environment.GetEnvironmentVariable("HOME")!;
+        Assert.True(Path.IsPathRooted(home) || Directory.Exists(Path.Combine(home, ".local", "share")));
+
         Assert.Null(VulkanPipelineCacheFile.Open("off", identity));
         Assert.Equal(0, log.Count(LogLevel.Warn));
 

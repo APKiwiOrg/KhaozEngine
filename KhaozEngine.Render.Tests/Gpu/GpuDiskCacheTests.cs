@@ -225,11 +225,11 @@ namespace KhaozEngine.Tests.Gpu
             string configured = MakeVersionFolder(temp.Path, Version);
             string neighbour = MakeVersionFolder(temp.Path, "something-else-the-caller-keeps");
 
-            Assert.Equal(configured, GpuDiskCache.OpenDirectory(configured, Subfolder, Version));
+            Assert.Equal(configured, Open(configured, Subfolder));
 
             Assert.True(Directory.Exists(neighbour));
             Assert.True(File.Exists(Path.Combine(neighbour, "entry.bin")));
-            Assert.Null(GpuDiskCache.OpenDirectory("off", Subfolder, Version));
+            Assert.Null(Open("off", Subfolder));
         }
 
         /// <summary>The default location is opened AND swept, which is the whole point, and the answer is still
@@ -247,7 +247,7 @@ namespace KhaozEngine.Tests.Gpu
             {
                 string stale = MakeVersionFolder(parent!, "0.0.1");
 
-                Assert.Equal(expected, GpuDiskCache.OpenDirectory(null, OpenSubfolder, Version));
+                Assert.Equal(expected, Open(null, OpenSubfolder));
                 Assert.False(Directory.Exists(stale));
             }
             finally
@@ -260,6 +260,9 @@ namespace KhaozEngine.Tests.Gpu
         /// made. Sharing <see cref="Subfolder"/> with the pure resolution cases would be a test that deletes
         /// whatever another one left behind.</summary>
         const string OpenSubfolder = "test-disk-cache-open";
+
+        static string? Open(string? value, string subfolder)
+            => GpuDiskCache.OpenDirectory(value, subfolder, Version, "test cache", "KE_TEST_CACHE");
 
         static string MakeVersionFolder(string parent, string name)
         {

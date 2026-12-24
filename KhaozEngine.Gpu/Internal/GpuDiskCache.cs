@@ -49,7 +49,7 @@ namespace KhaozEngine.Gpu.Internal
         static readonly ILogger log = Log.Get(nameof(GpuDiskCache));
         static readonly ConcurrentDictionary<string, bool> withoutHome = new();
 
-        /// <summary>The default folder of a cache, which may still have to be created, or empty for an account without a home.</summary>
+        /// <summary>The default folder of a cache, which may still have to be created, or empty for an account without a usable home.</summary>
         internal static string DefaultDirectory(string subfolder, string engineVersion)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(subfolder);
@@ -61,20 +61,27 @@ namespace KhaozEngine.Gpu.Internal
                 : Path.Combine(root, "KhaozEngine", subfolder, engineVersion);
         }
 
-        /// <summary>The user's local data folder, also when it does not exist yet, or empty for an account without a home.</summary>
+        /// <summary>The user's local data folder, also when it does not exist yet, or empty for an account without a usable home.</summary>
         static string LocalDataFolder()
         {
-            string existing = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            if (existing.Length != 0) return existing;
+            string folder = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (folder.Length == 0)
+            {
+                folder = Environment.GetFolderPath(
+                    Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify);
+                if (folder != Environment.GetEnvironmentVariable("XDG_DATA_HOME") && !HasHome()) return string.Empty;
+            }
 
-            string missing = Environment.GetFolderPath(
-                Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify);
-            if (missing == Environment.GetEnvironmentVariable("XDG_DATA_HOME")) return missing;
+            // .NET keeps a relative HOME as it is, which would put the cache into the current directory.
+            return Path.IsPathFullyQualified(folder) ? folder : string.Empty;
+        }
+
+        static bool HasHome()
+        {
+            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
             // On Linux .NET names "/" as the home of an account without one, and no cache belongs there.
-            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            bool hasHome = Path.GetDirectoryName(home) is not null;
-            return hasHome && Path.IsPathFullyQualified(missing) ? missing : string.Empty;
+            return Path.IsPathFullyQualified(home) && Path.GetDirectoryName(Path.GetFullPath(home)) is not null;
         }
 
         /// <summary>
@@ -105,14 +112,16 @@ namespace KhaozEngine.Gpu.Internal
         }
 
         /// <summary>Opens a cache at <see cref="ResolveDirectory"/>'s answer and removes the default folders of other engine versions.</summary>
-        internal static string? OpenDirectory(string? envValue, string subfolder, string engineVersion)
+        internal static string? OpenDirectory(
+            string? envValue, string subfolder, string engineVersion, string cacheName, string variable)
         {
             string? directory = ResolveDirectory(envValue, subfolder, engineVersion);
             if (directory is null)
             {
                 if (string.IsNullOrWhiteSpace(envValue) && withoutHome.TryAdd(subfolder, true))
-                    log.Warn($"The {subfolder} cache is off because this account has no home folder to keep it in. "
-                        + "Every start compiles again what the cache would have saved.");
+                    log.Warn($"The {cacheName} is off because this account has no usable local data folder, so every "
+                        + $"start compiles from scratch. Name a folder for it in {variable}, or on Linux an absolute "
+                        + "path in XDG_DATA_HOME.");
                 return null;
             }
 

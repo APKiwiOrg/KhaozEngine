@@ -22,8 +22,9 @@ KEPT_DUMP_MB = 200
 VSTEST = "vstest.console.dll"
 # vstest keeps what a test host writes to its error stream out of the console, and the Vulkan loader writes there.
 HOST_ERROR = "Test host standard error line: "
-# As far as the machine allows. Asking for more than its hard limit would keep the command from starting at all.
-WITH_DUMPS = "sh", "-c", 'ulimit -S -c "$(ulimit -H -c)"; exec "$@"', "sh"
+# Only root can raise a hard limit. Without it the dump goes as far as the machine allows, and the command always starts.
+WITH_DUMPS = ("sh", "-c", 'sudo -n prlimit --pid $$ --core=unlimited:unlimited 2>/dev/null '
+              '|| ulimit -S -c "$(ulimit -H -c)"; exec "$@"', "sh")
 FRAME = re.compile(r"^#(\d+)\s+(?:(0x[0-9a-f]+) in )?(<signal handler called>|\S+)")
 GDB = ("set pagination off", "set width 0", "set print frame-arguments none", "set backtrace past-main on",
        "echo == crashing thread\\n", "bt 64", "echo == registers\\n", "info registers",

@@ -53,7 +53,7 @@ public sealed class StartupFailureMessageTests
     [Theory]
     [InlineData(false, true, false, nameof(StandardStreamKind.Missing), nameof(StandardStreamKind.Missing), true)]
     [InlineData(false, true, false, nameof(StandardStreamKind.Device), nameof(StandardStreamKind.Device), true)]
-    [InlineData(false, true, false, nameof(StandardStreamKind.Socket), nameof(StandardStreamKind.Socket), true)]
+    [InlineData(false, true, false, nameof(StandardStreamKind.Journal), nameof(StandardStreamKind.Journal), true)]
     [InlineData(true, true, false, nameof(StandardStreamKind.Device), nameof(StandardStreamKind.Device), false)]
     [InlineData(false, false, false, nameof(StandardStreamKind.Device), nameof(StandardStreamKind.Device), false)]
     [InlineData(false, true, true, nameof(StandardStreamKind.Device), nameof(StandardStreamKind.Device), false)]
@@ -61,6 +61,8 @@ public sealed class StartupFailureMessageTests
     [InlineData(false, true, false, nameof(StandardStreamKind.Device), nameof(StandardStreamKind.File), false)]
     [InlineData(false, true, false, nameof(StandardStreamKind.Pipe), nameof(StandardStreamKind.Missing), false)]
     [InlineData(false, true, false, nameof(StandardStreamKind.Missing), nameof(StandardStreamKind.Pipe), false)]
+    [InlineData(false, true, false, nameof(StandardStreamKind.Socket), nameof(StandardStreamKind.Journal), false)]
+    [InlineData(false, true, false, nameof(StandardStreamKind.Journal), nameof(StandardStreamKind.Socket), false)]
     [InlineData(false, true, false, nameof(StandardStreamKind.Unknown), nameof(StandardStreamKind.Device), false)]
     public void Only_a_player_at_a_desktop_gets_a_message(bool suppressed, bool desktop, bool continuousIntegration,
         string output, string error, bool expected)

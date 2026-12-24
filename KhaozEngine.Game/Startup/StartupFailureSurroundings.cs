@@ -18,5 +18,5 @@ internal readonly record struct StartupFailureSurroundings(
 
     // A box in a run nobody watches would hold it for ever, so a stream the system can't name counts as captured.
     static bool IsCaptured(StandardStreamKind stream)
-        => stream is StandardStreamKind.File or StandardStreamKind.Pipe or StandardStreamKind.Unknown;
+        => stream is StandardStreamKind.File or StandardStreamKind.Pipe or StandardStreamKind.Socket or StandardStreamKind.Unknown;
 }

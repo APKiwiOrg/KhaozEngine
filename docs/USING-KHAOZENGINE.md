@@ -270,8 +270,9 @@ such as one in `OnLoad` or in a frame, shows none.
 - `CI` is set.
 - There is no desktop. That is a Windows service, a Mac session without graphics access such as SSH, Linux without
   `DISPLAY` and `WAYLAND_DISPLAY`, or `SDL_VIDEO_DRIVER` set to `offscreen` or `dummy`.
-- Standard output or standard error goes to a file or a pipe. A start from Explorer, Finder, a desktop menu or a
-  terminal does not count. An X11 session that keeps the output of its programs in a file such as `~/.xsession-errors` does.
+- Standard output or standard error goes to a file, a pipe or a socket. Node, for example, captures a program through
+  sockets. A start from Explorer, Finder, a desktop menu or a terminal does not count, also where a Linux desktop sends the
+  output to the systemd journal. An X11 session that keeps it in a file such as `~/.xsession-errors` does.
 - `GameAppOptions.SuppressStartupFailureMessage` is `true`. Set it if your game tells the player itself.
 
 **What Linux and a missing library change.** The box comes from SDL inside `khaoz_native`, whichever window host the game

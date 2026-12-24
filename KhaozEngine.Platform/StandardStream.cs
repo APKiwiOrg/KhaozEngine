@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace KhaozEngine.Platform;
 
@@ -11,6 +12,8 @@ internal enum StandardStreamKind
     Missing,
     /// <summary>A console, a terminal or the null device.</summary>
     Device,
+    /// <summary>The log of systemd, where a Linux desktop sends the output of what it starts.</summary>
+    Journal,
     Socket,
     File,
     Pipe,
@@ -54,14 +57,41 @@ internal static class StandardStream
 
     static StandardStreamKind ReadUnix(int descriptor)
     {
+        if (ModeOffset(OperatingSystem.IsMacOS(), RuntimeInformation.ProcessArchitecture) is not { } mode)
+            return StandardStreamKind.Unknown;
         Span<byte> stat = stackalloc byte[256];
         ref byte start = ref MemoryMarshal.GetReference(stat);
-        // statx has one layout on every Linux architecture, stat does not.
-        (int result, int mode) = OperatingSystem.IsMacOS()
-            ? (fstat(descriptor, ref start), 4)
-            : (statx(descriptor, "", 0x1000, 1, ref start), 28);
-        return FromUnix(result == 0 ? 0 : Marshal.GetLastPInvokeError(), BitConverter.ToUInt16(stat[mode..]));
+        int result = OperatingSystem.IsMacOS() ? fstat(descriptor, ref start) : statx(descriptor, "", 0x1000, 1, ref start);
+        StandardStreamKind kind = FromUnix(result == 0 ? 0 : Marshal.GetLastPInvokeError(), BitConverter.ToUInt16(stat[mode..]));
+        return kind == StandardStreamKind.Socket ? FromPeer(PeerPath(descriptor)) : kind;
     }
+
+    /// <summary>Where the system puts the mode of a stream, or null where its answer has another layout.</summary>
+    internal static int? ModeOffset(bool macOS, Architecture process) => (macOS, process) switch
+    {
+        // The plain fstat symbol of an x64 process still fills the layout from before 64-bit inodes.
+        (true, Architecture.X64) => null,
+        (true, _) => 4,
+        // statx has one layout on every Linux architecture, stat does not.
+        _ => 28,
+    };
+
+    /// <summary>The path a connected Unix socket leads to, empty for one without a name and null when the system does not tell.</summary>
+    internal static string? PeerPath(int descriptor)
+    {
+        const int pathOffset = 2;
+        Span<byte> address = stackalloc byte[128];
+        int length = address.Length;
+        if (getpeername(descriptor, ref MemoryMarshal.GetReference(address), ref length) != 0) return null;
+        ReadOnlySpan<byte> path = address[pathOffset..Math.Clamp(length, pathOffset, address.Length)];
+        int end = path.IndexOf((byte)0);
+        return Encoding.UTF8.GetString(end < 0 ? path : path[..end]);
+    }
+
+    /// <summary>Tells the journal, whose namespaces add a suffix to the folder, from a socket that a program reads.</summary>
+    internal static StandardStreamKind FromPeer(string? path)
+        => path?.StartsWith("/run/systemd/journal", StringComparison.Ordinal) == true
+            ? StandardStreamKind.Journal : StandardStreamKind.Socket;
 
     internal static StandardStreamKind FromWindows(nint handle, uint fileType, int error, bool pipe)
         => handle is 0 or -1 ? StandardStreamKind.Missing : (fileType & ~FileTypeRemote) switch
@@ -102,4 +132,7 @@ internal static class StandardStream
 
     [DllImport("libc", SetLastError = true)]
     static extern int statx(int descriptor, [MarshalAs(UnmanagedType.LPUTF8Str)] string path, int flags, uint mask, ref byte stat);
+
+    [DllImport("libc", SetLastError = true)]
+    static extern int getpeername(int descriptor, ref byte address, ref int length);
 }

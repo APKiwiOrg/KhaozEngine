@@ -20,9 +20,10 @@ from vulkan_hardware_bundle import gpu_facts, remaining, split, write_inventorie
 from vulkan_driver_reload import INSTANCES, count_reloads as probe_driver, library_stem
 from vulkan_hardware_host import KEEP_DRIVER, Bundle, Ending, environment, launch
 from vulkan_hardware_memory import LinuxTree
-from vulkan_hardware_plan import (ADAPTERS, BY_CATEGORY, FENCE, GRID_URL, HARDWARE, IDLE, MEMORY, NAMED, OTHER_MODES,
-                                  OWNER_TEST, REHEARSAL, ROUTES, STAGES, SUBMIT_LOSS, SYSTEMS, WATCHED, AdmissionRefusal,
-                                  Run, admit, matrix_row, on_a_branch, open_issues, required, runs, step_minutes, windows)
+from vulkan_hardware_plan import (ADAPTERS, BY_CATEGORY, DRIVER_MISSING, FENCE, GRID_URL, HARDWARE, IDLE, MEMORY, NAMED,
+                                  OTHER_MODES, OWNER_TEST, REHEARSAL, ROUTES, STAGES, SUBMIT_LOSS, SYSTEMS, WATCHED,
+                                  AdmissionRefusal, Run, admit, elsewhere, matrix_row, on_a_branch, open_issues, required, runs,
+                                  step_minutes, windows)
 from vulkan_hardware_run import (GRACE_SECONDS, QUERY_SECONDS, RECHECK_SECONDS, WINDOW_RESERVE, Session, adapter,
                                  adapter_problems, begin, count_reloads, ends_of, keep_gpu_on, open_window, recheck,
                                  run_cache, run_native, run_tests, run_window, share, stage, unrecorded, window_seconds)
@@ -194,6 +195,14 @@ class WorkflowTests(unittest.TestCase):
         for name, minutes in needed.items():
             self.assertGreaterEqual(planned[name], minutes * 1.1, name)
         self.assertLess(sum(needed.values()), SYSTEMS["linux"].clock * 0.6)
+
+    def test_windows_leaves_named_runs_to_linux_and_nothing_else(self):
+        self.assertEqual([f"{run.stage}/{run.name}" for run in elsewhere("windows")], ["passes/others", "temporal/core"])
+        self.assertEqual(elsewhere("linux"), [])
+        self.assertFalse({"passes/others", "temporal/core"} & {*required("linux"), *required("windows")})
+        for system in SYSTEMS:
+            # A step without a run ends red.
+            self.assertEqual({run.started_by for run in runs("") if system in run.systems}, set(STAGES))
 
     def test_the_rehearsal_names_free_runners_only(self):
         for name, workflow in FREE.items():
@@ -463,6 +472,44 @@ class MachineTests(unittest.TestCase):
                 self.assertEqual("DRIVER_NOT_KEPT" in (self.session.state["stopped"] or ""), stopped)
                 self.assertEqual(seen, ["1", None])
                 seen.clear()
+
+    def test_a_windows_machine_without_its_graphics_driver_is_given_back_before_a_device_opens(self):
+        run = replace(self.bundle.runs[0], stage="adapter")
+        gone, broken = FileNotFoundError("nvidia-smi"), "NVIDIA-SMI has failed"
+        for name, windows_machine, kind, answer, opens, tried, stopped in (
+                ("not installed", True, HARDWARE, "TCC", False, 0, True), ("installed", True, HARDWARE, "WDDM", True, 1, False),
+                ("no answer, but a device", True, HARDWARE, gone, True, 1, False),
+                ("no answer and no device", True, HARDWARE, gone, False, 2, True),
+                ("an error and no device", True, HARDWARE, broken, False, 2, True),
+                ("another fault", True, HARDWARE, "WDDM", False, 2, False),
+                ("a rehearsal", True, REHEARSAL, "TCC", True, 1, False), ("linux", False, HARDWARE, "TCC", True, 1, False)):
+            with self.subTest(name=name):
+                self.setUp()
+                self.bundle.windows, self.session.state["kind"] = windows_machine, kind
+                calls, opened = [], []
+
+                def ask(command, **options):
+                    calls.append(command[0])
+                    if isinstance(answer, Exception):
+                        raise answer
+                    ended = subprocess.CompletedProcess(command, 9 if answer == broken else 0, f"{answer}\n")
+                    if options["check"]:
+                        ended.check_returncode()
+                    return ended
+
+                def open_device(session, run):
+                    opened.append(run)
+                    return {"outcomes": {"Passed": int(opens)}}
+
+                with patch("vulkan_hardware_run.subprocess.run", ask), \
+                        patch("vulkan_hardware_run.run_tests", open_device), \
+                        patch("vulkan_hardware_run.count_reloads", lambda session, run: {}), \
+                        patch("vulkan_hardware_run.reload_problem", lambda seen: None):
+                    adapter(self.session, run)
+                self.assertEqual(calls, ["nvidia-smi"] * (windows_machine and kind == HARDWARE))
+                self.assertEqual(len(opened), tried)
+                self.assertEqual((self.session.state["stopped"] or "").startswith(DRIVER_MISSING), stopped)
+                self.assertEqual(bool(self.session.state["stopped"]), not opens)
 
     def test_a_rehearsal_probes_a_driver_that_can_leave_beside_lavapipe(self):
         drivers = [self.root / name for name in ("lvp_icd.x86_64.json", "virtio_icd.x86_64.json")]
@@ -740,6 +787,24 @@ class MachineTests(unittest.TestCase):
                     self.assertEqual(write_inventories(self.bundle)[1], {
                         "rings/render": 1, "passes/others": 1, "rings/native": 3, "window/smoke": 4})
 
+    def test_a_test_that_another_system_runs_is_counted_there_and_lands_in_no_run_here(self):
+        rows = {name: ["Render.Tests", f"Tests.{name}.Case", "Case", name] for name in ("Depth", "Temporal", "Rest")}
+        first = self.bundle.runs[0]
+        depth = replace(first, stage="passes", name="depth", rest="Depth|Temporal")
+        others, core = replace(first, stage="passes", name="others", rest="."), replace(first, stage="temporal", name="core")
+        listed = {"all": [self.case, *rows.values()], "rings": [self.case], "temporal": [rows["Temporal"]]}
+        self.bundle.runs, self.bundle.facts["native_cases"] = [first, depth], []
+        with patch("vulkan_hardware_bundle.gpu_facts", lambda project: {row[1]: "GpuFact" for row in rows.values()}), \
+                patch("vulkan_hardware_bundle.list_cases", lambda bundle, run: listed[run.stage]):
+            shutil.rmtree(self.root / "discovery")
+            planned, selected, _, left = write_inventories(self.bundle, [others, core])
+            self.assertEqual([run["name"] for run in planned], ["render", "depth"])
+            self.assertEqual(selected, {"rings/render": 1, "passes/depth": 1})
+            self.assertEqual(left, {"passes/others": 1, "temporal/core": 1})
+            shutil.rmtree(self.root / "discovery")
+            with self.assertRaisesRegex(ValueError, r"Tests\.Rest\.Case"):
+                write_inventories(self.bundle, [core])
+
     def test_the_passes_players_see_most_run_before_the_others(self):
         names = [run.name for run in runs("") if run.rest]
         motion = next(run for run in runs("") if run.name == "motion")
@@ -950,11 +1015,12 @@ class VerdictTests(unittest.TestCase):
                  provider="candidate", watched=None, validation=(), ended="finished", passed=1,
                  open_issues=(), reason="differs", skipped=(), unproven=0, window=False, windows_seen=(), alone=False,
                  stopped=None, most_instances=0, reloads=None, selected=2, named=None, starts=(),
-                 stacks=None, cache_bytes=None):
+                 stacks=None, cache_bytes=None, elsewhere=None):
         folder = self.folder if alone else self.folder / f"{ARTIFACTS[kind]}{system}"
         run = {"stage": "rings", "name": "render", "kind": "tests", "provider": provider}
         self.write(folder / "bundle.json", {
-            "system": system, "left_out": {}, "selected": {"rings/render": 2, "window/smoke": len(windows(system))},
+            "system": system, "left_out": {}, "elsewhere": elsewhere or {},
+            "selected": {"rings/render": 2, "window/smoke": len(windows(system))},
             "runs": [run, {"stage": "window", "name": "smoke", "kind": "window", "provider": "candidate"}][:1 + window],
             "open_issues": list(open_issues),
             "source": {"commit": "a" * 40}, "qualification": {"sha256": DIGEST, "producer": {"run": 1}}})
@@ -1020,11 +1086,20 @@ class VerdictTests(unittest.TestCase):
         receipt = self.judge(HARDWARE)
         self.assertFalse(receipt["good"])
         text = "\n".join(table(receipt["systems"][0], HARDWARE))
-        self.assertIn("Conclusion: **stopped**, rings/render reported DRIVER_LOST", text)
+        self.assertIn("Conclusion: **stopped**, rings/render reported DRIVER_LOST. Tests that ran before that: 1", text)
         self.assertIn("One process opened up to 26 Vulkan instances, in rings/render.", text)
         self.assertIn("With the loader's switch: 40 instances, 1 loads and 0 unloads of the driver, unloaded libraries: none. "
                       "Without it: 27 instances, 27 loads and 27 unloads of the driver, then no more (-9), "
                       "unloaded libraries: libGLX_nvidia.so.580 27 times.", text)
+
+    def test_a_failed_driver_install_is_named_only_if_no_test_ran(self):
+        for passed, conclusion in ((0, "no test ran, the install of the graphics driver failed or took too long"), (1, "stopped")):
+            with self.subTest(passed=passed):
+                self.setUp()
+                self.evidence(HARDWARE, stopped=f"{DRIVER_MISSING}, Windows still has the one for computing alone", passed=passed)
+                receipt = self.judge(HARDWARE)
+                self.assertEqual((receipt["good"], receipt["systems"][0]["conclusion"]), (False, conclusion))
+                self.assertIn(f"Tests that ran before that: {passed}", "\n".join(table(receipt["systems"][0], HARDWARE)))
 
     def test_the_summary_counts_each_group_and_the_named_tests(self):
         self.evidence(HARDWARE, failed=["Tests.Ring"], passed=3, not_run=["Tests.Late"], selected=5,
@@ -1054,6 +1129,18 @@ class VerdictTests(unittest.TestCase):
         text = "\n".join(table(self.judge(HARDWARE)["systems"][0], HARDWARE))
         self.assertIn("| cold | 9.5 s | 500 | 0x10DE | 0 bytes, taken | ok |", text)
         self.assertIn("| warm | 4.5 s | 500 | 0x10DE | 500 bytes, taken, 500 bytes, -3 | the driver did not take it |", text)
+
+    def test_a_plan_that_leaves_tests_to_the_other_system_says_so(self):
+        for left, note in (({"passes/others": 528, "temporal/core": 443},
+                            "This plan is **not everything**. It has 2 tests and leaves 971 to the pass on the other system: "
+                            "528 in passes/others, 443 in temporal/core."), ({}, None)):
+            with self.subTest(left=left):
+                self.setUp()
+                self.evidence(HARDWARE, elsewhere=left)
+                result = self.judge(HARDWARE)["systems"][0]
+                text = "\n".join(table(result, HARDWARE))
+                self.assertEqual((result["conclusion"], result["elsewhere"]), ("clean", left))
+                self.assertIn(note, text) if note else self.assertNotIn("not everything", text)
 
     def test_the_summary_shows_the_cache_that_a_run_started_with(self):
         for seen, text in (({"first": 0, "last": 5000}, "0, 5000 bytes"), (None, "not recorded")):

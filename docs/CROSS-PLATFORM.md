@@ -601,17 +601,21 @@ machine.dev ends a machine. Two passes on both systems stay under 15 USD. Nothin
 - **GPU stays on.** Without a client NVIDIA's Linux driver shuts the GPU down, and the next device waits
   [1 to 3 seconds](https://docs.nvidia.com/deploy/driver-persistence/overview.html) for it. So the paid Linux machine
   turns persistence mode on first. If that fails, the run goes on and gets through fewer tests.
-- **Order.** `runs` in `scripts/vulkan_hardware_plan.py` holds the order, selections and time limits, the same for both
-  systems. First comes what a pass has to finish: the contract tests, the windows, the pipeline cache, the memory
+- **Order.** `runs` in `scripts/vulkan_hardware_plan.py` holds the order, selections and time limits. First comes what a pass has to finish: the contract tests, the windows, the pipeline cache, the memory
   figures, compute, the uniform rings, the native cases and, on Linux, the fixture tests. Then a sample: the render
   passes that players see most (models, shadows and lights, then terrain, water and sky, then sprites, text and
   particles), the goldens with the ordinary scenes first, and the rest of the passes. Temporal gives way first, and last
-  the managed backend repeats the red render tests. The whole selection needs hours on a T4, so one pass reads
-  `incomplete`.
+  the managed backend repeats the red render tests. On the Linux T4 the whole selection took 30 minutes.
+- **Windows runs a part.** A Windows T4 costs about six times as much a minute. So its plan stops after the depth passes
+  and leaves `passes/others` and `temporal/core` to the Linux pass. The verdict judges Windows against this plan, says
+  that it is not everything, and names what it leaves with the number of tests.
 - **Limits.** What a pass has to finish has the time it takes when every device starts the GPU anew, and a margin. A run
   that needs less leaves its minutes to the next one of its step. The steps are the workflow's, so a run can sit in a
   step that carries the name of another stage. The evidence folders and the receipt use the name of the run. The clock
-  starts with the first step of the job, so a slow download or driver install shortens the tests and not the end.
+  starts with the first step of the job, so a slow download or driver install shortens the tests and not the end. If the
+  install of the Windows driver runs into its 15 minutes, the adapter stage finds the driver for computing alone and ends
+  the job before it opens a device. The verdict then reads `no test ran, the install of the graphics driver failed or took
+  too long`, and any other stop says how many tests ran before it.
   Whatever does not fit is listed as not run. The repeat may take 3 minutes past the clock, then the evidence is
   uploaded.
 - **Pipeline cache.** One shadowed skinned model is drawn in two processes with a cache folder of their own. The first

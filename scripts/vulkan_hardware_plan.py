@@ -132,6 +132,8 @@ STAGES = "adapter", "rings", "compute", "passes", "goldens", "window", "temporal
 NAMED = "PipelineCacheStartsTheNextDeviceWarm", "PipelineCacheReplacesAFileFromElsewhere"
 # Results that the verdict names by themselves, with the issue a failure belongs to while the commit still has it.
 WATCHED = {"ShadowParity_FlagOnVsOff": "#2270"}
+# The reason to stop a Windows machine on which the install of the graphics driver failed or took too long.
+DRIVER_MISSING = "GRAPHICS_DRIVER_MISSING"
 # How a run ends that got through its whole selection.
 COMPLETE = "finished", "passed"
 # How a window learns that a present is over: from a fence, or by waiting until the present queue is idle.
@@ -234,9 +236,11 @@ def runs(golden_filter):
             first=ORDINARY_GOLDENS, cached=True),
         Run("passes", "motion", 4, validation="sync", rest=MOTION_PASSES, step="window", cached=True),
         Run("passes", "depth", 5, validation="sync", parts=2, rest=DEPTH_PASSES, step="temporal", cached=True),
-        Run("passes", "others", 6, validation="sync", parts=3, rest=".", step="temporal", cached=True),
+        # A Windows T4 costs about six times as much a minute, so what follows runs in the Linux pass only.
+        Run("passes", "others", 6, validation="sync", parts=3, rest=".", systems=linux, step="temporal", cached=True),
         # Last of the tests, so it is what gives way when the minutes run out.
-        Run("temporal", "core", 5, selection=f"{TEMPORAL}&{none_of(MEMORY, *SWEEPS)}", parts=4, cached=True),
+        Run("temporal", "core", 5, selection=f"{TEMPORAL}&{none_of(MEMORY, *SWEEPS)}", parts=4, systems=linux,
+            cached=True),
         Run("recheck", "managed", 5, kind="recheck", provider="control"),
     )
 
@@ -260,6 +264,12 @@ def open_issues(checkout):
     # The skin upload inside the cascade pass ends it on the C++ providers, and the discarded depth is gone.
     shadow_pass = re.search(r"\n    void RenderShadowDepthPass\(.*?\n    }\n", source, re.S)
     return ["#2270"] if shadow_pass and "UploadSkinnedShadowSlots(" in shadow_pass[0] else []
+
+
+def elsewhere(system, golden_filter=""):
+    """The render tests that a pass on this system leaves to the other one."""
+    return [run for run in runs(golden_filter) if system not in run.systems
+            and (run.kind, run.assembly, run.loader) == ("tests", RENDER, "audit")]
 
 
 def required(system):

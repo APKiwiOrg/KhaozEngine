@@ -392,7 +392,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - A game whose window or graphics device can't be created tells the player why. When the process ends because of it,
   `GameApp` shows one error box of the operating system after the crash file is written, with the reason, what helps and
   the path of the file. The texts are the `startup.failure.*` keys of the new `StartupFailureStrings`, with keys of their
-  own for a graphics driver on Linux. CI runs, runs with `KE_MAX_FRAMES`, runs without a desktop, captured output and games
+  own for a graphics driver on Linux. CI runs, runs with `KE_MAX_FRAMES` or `KE_AUTOMATION=1`, runs without a desktop, captured output and games
   that handle the failure show nothing, and `GameAppOptions.SuppressStartupFailureMessage` turns it off. The exception and
   the exit code stay the same. [Using KhaozEngine](docs/USING-KHAOZENGINE.md#when-the-window-or-the-graphics-cant-start)
 - `CrashReport` writes one crash file for one exception object. Before, an object that was reported twice as unhandled

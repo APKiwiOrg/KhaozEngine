@@ -24,6 +24,7 @@ public sealed class StartupFailureProcessTests
     [InlineData("reported-twice", Shown, GameHandler)]
     [InlineData("crash-file-armed-last", GameHandler, Shown)]
     [InlineData("single-instance", GameHandler, InstanceHeld, InstanceFree, Shown)]
+    [InlineData("single-instance-twice", GameHandler, InstanceHeld, InstanceFree, Shown)]
     [InlineData("show-fails", GameHandler, Problem)]
     [InlineData("suppressed", GameHandler)]
     [InlineData("real-surroundings", GameHandler)]
@@ -65,16 +66,17 @@ public sealed class StartupFailureProcessTests
     }
 
     [Theory]
-    [InlineData(false, null, "0", "SDL_VIDEO_DRIVER", "Pipe", "Pipe")]
-    [InlineData(true, "true", "5", "SDL_VIDEODRIVER", "File", "Device")]
-    public async Task The_surroundings_come_from_the_system(bool shell, string? ci, string frames, string driverVariable,
+    [InlineData(false, null, "KE_MAX_FRAMES", "0", "SDL_VIDEO_DRIVER", "Pipe", "Pipe")]
+    [InlineData(true, "true", "KE_MAX_FRAMES", "5", "SDL_VIDEODRIVER", "File", "Device")]
+    [InlineData(false, null, "KE_AUTOMATION", "1", "SDL_VIDEO_DRIVER", "Pipe", "Pipe")]
+    public async Task The_surroundings_come_from_the_system(bool shell, string? ci, string runVariable, string run, string driverVariable,
         string output, string error)
     {
-        Ending ending = await Play("surroundings", shell, new() { ["CI"] = ci, ["KE_MAX_FRAMES"] = frames, [driverVariable] = "offscreen" });
+        Ending ending = await Play("surroundings", shell, new() { ["CI"] = ci, [runVariable] = run, [driverVariable] = "offscreen" });
 
         Assert.Equal(0, ending.ExitCode);
         Assert.Equal($"{nameof(StartupFailureSurroundings)} {{ Desktop = False, ContinuousIntegration = {ci is not null}, "
-            + $"FrameLimited = {frames != "0"}, Output = {output}, Error = {error} }}", Assert.Single(ending.Report));
+            + $"Unattended = {run != "0"}, Output = {output}, Error = {error} }}", Assert.Single(ending.Report));
     }
 
     sealed record Ending(int ExitCode, string[] CrashFiles, string[] Report);
@@ -94,7 +96,7 @@ public sealed class StartupFailureProcessTests
             // The native host checks the size before it loads or opens anything, so no child ever has a window.
             start.Environment["KE_WINDOW_PROVIDER"] = "native";
             start.Environment["DISPLAY"] = ":0";
-            foreach (string variable in new[] { "CI", "KE_MAX_FRAMES", "SDL_VIDEO_DRIVER", "SDL_VIDEODRIVER" }) start.Environment.Remove(variable);
+            foreach (string variable in new[] { "CI", "KE_MAX_FRAMES", "KE_AUTOMATION", "SDL_VIDEO_DRIVER", "SDL_VIDEODRIVER" }) start.Environment.Remove(variable);
             foreach (var (name, value) in environment ?? []) start.Environment[name] = value;
 
             using Process game = Process.Start(start) ?? throw new InvalidOperationException("The game did not start.");

@@ -74,10 +74,12 @@ internal static class StartupFailureProcess
                 Log.Configure(log);
                 Start();
                 break;
-            case "single-instance":
+            case "single-instance" or "single-instance-twice":
                 StartupFailureMessage.ReadSurroundings = static () => { ReportInstance(); return Desktop; };
                 StartupFailureMessage.Show = static (title, text) => { ReportInstance(); ReportShown(title, text); };
-                Start(static (ref GameAppOptions options) => (options.SingleInstance, options.SingleInstanceId) = (true, InstanceKey));
+                Change once = static (ref GameAppOptions options) => (options.SingleInstance, options.SingleInstanceId) = (true, InstanceKey);
+                if (scenario == "single-instance-twice") Handle(once);
+                Start(once);
                 break;
             case "catalog":
                 LocalizationContext.Catalog = new KeyCatalog();
@@ -111,9 +113,9 @@ internal static class StartupFailureProcess
         ProcessLabel = Title,
     });
 
-    static void Handle()
+    static void Handle(Change? change = null)
     {
-        try { Start(); }
+        try { Start(change); }
         catch (VulkanBackendCreationUnsupportedException) { }
     }
 

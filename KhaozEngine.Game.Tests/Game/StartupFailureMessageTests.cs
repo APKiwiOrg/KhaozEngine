@@ -91,9 +91,9 @@ public sealed class StartupFailureMessageTests
     [InlineData(false, true, false, false, nameof(StandardStreamKind.Socket), nameof(StandardStreamKind.Journal), false)]
     [InlineData(false, true, false, false, nameof(StandardStreamKind.Journal), nameof(StandardStreamKind.Socket), false)]
     [InlineData(false, true, false, false, nameof(StandardStreamKind.Unknown), nameof(StandardStreamKind.Device), false)]
-    public void Only_a_player_at_a_desktop_gets_a_message(bool suppressed, bool desktop, bool continuousIntegration, bool frameLimited,
+    public void Only_a_player_at_a_desktop_gets_a_message(bool suppressed, bool desktop, bool continuousIntegration, bool unattended,
         string output, string error, bool expected)
-        => Assert.Equal(expected, new StartupFailureSurroundings(desktop, continuousIntegration, frameLimited,
+        => Assert.Equal(expected, new StartupFailureSurroundings(desktop, continuousIntegration, unattended,
             Enum.Parse<StandardStreamKind>(output), Enum.Parse<StandardStreamKind>(error)).HasPlayer(suppressed));
 
     static VulkanBackendCreationUnsupportedException Refusal(VulkanBackendCreationRefusal reason) => new(reason, "engine words");

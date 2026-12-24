@@ -16,7 +16,7 @@ public sealed class MessageLinesTests
         { Of('\u4e2d', 39) + "\u300c\u4e2d", $"{Of('\u4e2d', 39)}\n\u300c\u4e2d" },
         { $"{Of('\u4e2d', 38)}Vulkan", $"{Of('\u4e2d', 38)}\nVulkan" },
         { $"{Of('\uac00', 30)} {Of('\uac00', 30)}", $"{Of('\uac00', 30)}\n{Of('\uac00', 30)}" },
-        { $"{A(77)}e\u0301 {A(1)}", $"{A(77)}e\u0301 {A(1)}" },
+        { $"{Of('o', 77)}e\u0301 {A(1)}", $"{Of('o', 77)}e\u0301 {A(1)}" },
     };
 
     /// <summary>Latin, a full line, a word that is too long, given breaks, then Chinese, Japanese, mixed, Korean and a combined character.</summary>

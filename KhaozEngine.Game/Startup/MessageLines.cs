@@ -9,7 +9,7 @@ internal static class MessageLines
 {
     internal const int Columns = 80;
 
-    /// <summary>Breaks at spaces and between Chinese or Japanese characters. The breaks of the text stay, and so does a longer word.</summary>
+    /// <summary>Breaks at spaces and beside Chinese or Japanese characters. The breaks of the text stay, and so does a longer word.</summary>
     internal static string Wrap(string text)
     {
         string[] lines = text.Split('\n');

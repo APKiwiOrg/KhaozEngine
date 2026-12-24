@@ -273,13 +273,16 @@ the game again gets a second box and not a silent exit.
 **It stays silent** where no player would see it:
 
 - `CI` is set.
-- `KE_MAX_FRAMES` is a positive number, so the run would end by itself.
+- `KE_MAX_FRAMES` is a positive number or `KE_AUTOMATION` is `1`, so nobody sits in front of the run.
 - There is no desktop. That is a Windows service, a Mac session without graphics access such as SSH, Linux without
   `DISPLAY` and `WAYLAND_DISPLAY`, or `SDL_VIDEO_DRIVER` set to `offscreen` or `dummy`.
 - Standard output or standard error goes to a file, a pipe or a socket. Node, for example, captures a program through
   sockets. A start from Explorer, Finder, a desktop menu or a terminal does not count, also where a Linux desktop sends the
   output to the systemd journal. An X11 session that keeps it in a file such as `~/.xsession-errors` does.
 - `GameAppOptions.SuppressStartupFailureMessage` is `true`. Set it if your game tells the player itself.
+
+A script that starts your game on a desktop and throws its output away looks like a player, because a start from Finder has
+the null device too. Set `CI` there, or the script waits for somebody to close the box.
 
 **What Linux and a missing library change.** The box comes from SDL inside `khaoz_native`, whichever window host the game
 uses. On Linux SDL draws it through X11, which a Wayland desktop provides as XWayland. A Wayland desktop without it, or a
@@ -288,7 +291,7 @@ run with `SDL_VIDEO_DRIVER=wayland`, has only the crash file, because the bundle
 only the crash file. A box that can't be shown leaves one error line in the log, if the log is still open by then.
 
 SDL's own box on X11 is as wide as the longest line, so on Linux `GameApp` breaks the texts into lines of at most 80
-characters. A Chinese, Japanese or Korean character counts as two. The breaks go to spaces and between Chinese or Japanese
+characters. A Chinese, Japanese or Korean character counts as two. The breaks go to spaces and beside Chinese or Japanese
 characters, and a `\n` in a translation stays. Thai, Lao and Khmer break only at spaces, so put a `\n` into a long phrase.
 A word that is longer than a line and the path of the crash file stay whole.
 
@@ -23678,6 +23681,8 @@ constructing a window - so a double-click on the game's icon while it is already
 window, it just brings the first one forward. The winning instance listens for that foreground request on a
 background thread and only sets a flag; the actual `AppWindow.RequestForeground()` call happens on the main
 thread inside `GameApp.Run`'s frame callback, since a window takes calls only on the thread that owns it.
+A game that fails to start gives the key back before it
+[tells the player](#when-the-window-or-the-graphics-cant-start), so a second start does not wait for that box.
 
 Two compositions this was built to get right, both load-bearing for a desktop game with an auto-updater:
 

@@ -105,7 +105,7 @@ bool tile_bits::holds(tile_coord tile) const {
            bits_[std::size_t{row} * width + column];
 }
 
-const cover_exclusions& cover_objects::on(std::int32_t plane) const {
+const cover_exclusions& cover_objects::on(std::int32_t plane) const& {
     const auto found = std::ranges::find(planes, plane, &cover_exclusions::plane);
     return planes.at(static_cast<std::size_t>(found - planes.begin()));
 }

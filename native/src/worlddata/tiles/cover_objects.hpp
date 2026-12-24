@@ -15,8 +15,7 @@ struct tile_window {
     std::int32_t west, south, width, height;
 };
 
-/// The tiles that a sample in the area of a region asks for: each one under that area, and the ones around it. Its
-/// edges are float world metres, so far from zero the area reaches past the 64 tiles.
+/// The tiles that a sample in the area of a region asks for, whose edges are float world metres.
 [[nodiscard]] tile_window sampled_window(const fp::FpScope& scope, const product_view& view,
                                          region_coord region) noexcept;
 
@@ -47,11 +46,12 @@ struct cover_exclusions {
 struct cover_objects {
     std::vector<cover_exclusions> planes;
 
-    [[nodiscard]] const cover_exclusions& on(std::int32_t plane) const;
+    [[nodiscard]] const cover_exclusions& on(std::int32_t plane) const&;
+    // A cover_source keeps the reference for all its samples, and a temporary would not live that long.
+    const cover_exclusions& on(std::int32_t plane) const&& = delete;
 };
 
-/// Looks once at each object of the searched regions, resident or not. The view needs its catalog and a tile size from
-/// 0.001 to 1,000 metres, and no layer is null. A null object records a failure.
+/// Looks once at each object of the searched regions. The caller has checked the batch.
 [[nodiscard]] cover_objects collect_cover_objects(const fp::FpScope& scope, const product_view& view,
                                                   const foliage_rows& layers, region_coord region,
                                                   std::span<const region_coord> searched, product_outcome& outcome);

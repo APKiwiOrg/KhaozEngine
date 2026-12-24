@@ -1854,6 +1854,18 @@
         "blob": "b88f154d69e713e2de2bead47c96c5522422d547"
       },
       {
+        "path": "KhaozEngine.TileWorld/TileCoords.cs",
+        "blob": "4d8e0f9ead7dbbc427dc0d14cfc4babb480993c9"
+      },
+      {
+        "path": "KhaozEngine.TileWorld/TileLayers.cs",
+        "blob": "a5133db25ea3b6f397d786937f7cb02e5e0ed406"
+      },
+      {
+        "path": "KhaozEngine.TileWorld/TileWorldCatalogs.cs",
+        "blob": "889d71ce35e7499930218d3d50ae03b2dd746bfb"
+      },
+      {
         "path": "KhaozEngine.TileWorld/TileWorldSpace.cs",
         "blob": "270f0877f26eb4369242b4b015420e8be4908bcf"
       },
@@ -1890,6 +1902,7 @@
       "Command payload -\u003E u32 operation, then counted worlds: a world of the placement steps, the collision kind and tags of each archetype, the tags of each object, materials as key, id and kind, unloaded regions and foliage layers. Queries of region x and z, layer, smooth normals, world x and z follow, which every world answers",
       "TileWorldDocument -\u003E the 16 tiles around a point with their corner heights, from the frozen copies in latticeOracle and cellsOracle",
       "TileFoliageSurface.IndexObjects and TileCoverObjectIndex.Capture -\u003E one look at every object for each question, without the sets of tiles and the door list",
+      "TileFootprint.Of and Rotated -\u003E copies, TileRect -\u003E far edges in 64 bits, where it throws past the last tile, TileOverlayShape and TileSettings -\u003E their numbers",
       "TileFoliageSurface.SampleDetailed and its rules, TileGroundMesher.CornerNormal -\u003E copies over plain values, TileTriangulation and TileGroundTriangles -\u003E copies, so that a project without the native bridge can compile them",
       "Vector2 of a point inside a tile -\u003E Plan, GroundMaterialKind -\u003E the list of the water keys, TileFoliageRejection -\u003E Reason with the same numbers",
       "ArgumentException for a point that is not finite left out, InvalidOperationException for a point without a triangle -\u003E fields 900 and 901"

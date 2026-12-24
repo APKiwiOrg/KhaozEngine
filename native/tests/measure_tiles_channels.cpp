@@ -178,7 +178,7 @@ foliage_rows measured_layers(const tile_origin& origin) {
 
 /// Samples the middle of each tile of a region.
 std::unique_ptr<float> sample_region(const khaoz::fp::FpScope& scope, const product_view& view,
-                                     const cover_surface& surface, const tile_origin& origin) {
+                                     const cover_source& surface, const tile_origin& origin) {
     constexpr std::int32_t edge = 64;
     product_outcome outcome;
     auto density = std::make_unique<float>(0.0F);

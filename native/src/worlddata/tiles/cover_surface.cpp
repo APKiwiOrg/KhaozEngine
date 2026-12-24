@@ -95,8 +95,7 @@ class tile_ground {
                              shape_.split_sw_ne, triangles_);
     }
 
-    /// Takes the first triangle that holds the point, give or take a rounding step. A point past the last tile has
-    /// none.
+    /// Takes the first triangle that holds the point, give or take a rounding step. Outside the world there is none.
     [[nodiscard]] point at(plan_point local, bool smooth, product_outcome& outcome) const {
         constexpr float tolerance = -1e-5F;
         for (const auto& triangle : std::span(triangles_).first(count_)) {
@@ -184,9 +183,9 @@ struct verdict {
 };
 
 /// The rules for a whole tile. `overlaid` tells whether its overlay, if it has one, covers the point.
-verdict judge(const product_view& view, const cover_surface& surface, tile_coord tile, bool overlaid,
+verdict judge(const product_view& view, const cover_source& source, tile_coord tile, bool overlaid,
               product_outcome& outcome) {
-    const auto& layer = surface.layer;
+    const auto& layer = source.layer;
     if (!view.resident(region_of(tile.x, tile.z)))
         return {cover_rejection::absent_region, 0};
     const auto underlay = tile_value(view, tile, underlay_layer, outcome);
@@ -202,30 +201,30 @@ verdict judge(const product_view& view, const cover_surface& surface, tile_coord
         return {cover_rejection::water, visible};
     if (layer.exclude_indoors && (tile_value(view, tile, settings_layer, outcome) & tile_setting::Indoors) != 0)
         return {cover_rejection::indoors, visible};
-    if (layer.exclude_solid_objects && surface.exclusions.solid.holds(tile))
+    if (layer.exclude_solid_objects && source.exclusions.solid.holds(tile))
         return {cover_rejection::solid, visible};
-    if (layer.exclude_indoors && surface.exclusions.roofed.holds(tile))
+    if (layer.exclude_indoors && source.exclusions.roofed.holds(tile))
         return {cover_rejection::roof, visible};
     return {cover_rejection::none, visible};
 }
 
 /// A neighbour counts by its middle.
-bool is_allowed(const fp::FpScope& scope, const product_view& view, const cover_surface& surface, tile_coord tile,
+bool is_allowed(const fp::FpScope& scope, const product_view& view, const cover_source& source, tile_coord tile,
                 product_outcome& outcome) {
     const bool overlaid =
         tile_value(view, tile, overlay_layer, outcome) != 0 && overlay_covers(scope, view, tile, {0.5F, 0.5F}, outcome);
-    return judge(view, surface, tile, overlaid, outcome).reason == cover_rejection::none;
+    return judge(view, source, tile, overlaid, outcome).reason == cover_rejection::none;
 }
 
-float door_factor(const cover_surface& surface, planar_point at) {
-    const bool near = std::ranges::any_of(surface.exclusions.doors, [&](planar_point door) {
+float door_factor(const cover_source& source, planar_point at) {
+    const bool near = std::ranges::any_of(source.exclusions.doors, [&](planar_point door) {
         const float x = at.x - door.x, z = at.z - door.z;
-        return std::sqrt(x * x + z * z) < surface.layer.door_clearance;
+        return std::sqrt(x * x + z * z) < source.layer.door_clearance;
     });
     return near ? 0.0F : 1.0F;
 }
 
-float edge_factor(const fp::FpScope& scope, const product_view& view, const cover_surface& surface, tile_coord tile,
+float edge_factor(const fp::FpScope& scope, const product_view& view, const cover_source& source, tile_coord tile,
                   plan_point local, product_outcome& outcome) {
     struct side {
         std::int32_t east, north;
@@ -234,13 +233,13 @@ float edge_factor(const fp::FpScope& scope, const product_view& view, const cove
     const std::array<side, 4> sides{
         {{-1, 0, local.x}, {1, 0, 1.0F - local.x}, {0, -1, local.z}, {0, 1, 1.0F - local.z}}};
     float factor = 1.0F;
-    if (surface.layer.edge_fade <= 0.0F)
+    if (source.layer.edge_fade <= 0.0F)
         return factor;
     for (const auto& [east, north, tiles] : sides) {
-        const float share = tiles * view.geometry.tile_size / surface.layer.edge_fade;
+        const float share = tiles * view.geometry.tile_size / source.layer.edge_fade;
         // A side at the fade distance or behind it changes nothing, so its tile needs no look.
         if (share < 1.0F &&
-            !is_allowed(scope, view, surface, {wrap_add(tile.x, east), wrap_add(tile.z, north), tile.plane}, outcome))
+            !is_allowed(scope, view, source, {wrap_add(tile.x, east), wrap_add(tile.z, north), tile.plane}, outcome))
             factor = minimum_f32(factor, share);
     }
     return factor;
@@ -248,19 +247,19 @@ float edge_factor(const fp::FpScope& scope, const product_view& view, const cove
 
 } // namespace
 
-cover_sample sample_cover(const fp::FpScope& scope, const product_view& view, const cover_surface& surface,
+cover_sample sample_cover(const fp::FpScope& scope, const product_view& view, const cover_source& source,
                           planar_point at, product_outcome& outcome) {
-    const auto cell = cell_under(scope, view.geometry, {at.x, at.z, surface.layer.plane});
-    const tile_coord tile{cell.west, cell.south, surface.layer.plane};
+    const auto cell = cell_under(scope, view.geometry, {at.x, at.z, source.layer.plane});
+    const tile_coord tile{cell.west, cell.south, source.layer.plane};
     const plan_point local{cell.tile_x - static_cast<float>(tile.x), cell.tile_z - static_cast<float>(tile.z)};
-    const auto ground = tile_ground(scope, view, tile, outcome).at(local, surface.smooth_normals, outcome);
+    const auto ground = tile_ground(scope, view, tile, outcome).at(local, source.smooth_normals, outcome);
     cover_sample sample{ground.height, ground.normal, 0.0F, cover_rejection::zero_raster, 0};
-    if (const float density = raster_density(surface.layer, at); density > 0.0F) {
-        const auto found = judge(view, surface, tile, ground.overlay, outcome);
+    if (const float density = raster_density(source.layer, at); density > 0.0F) {
+        const auto found = judge(view, source, tile, ground.overlay, outcome);
         sample.reason = found.reason;
         sample.visible_material = found.visible_material;
         if (found.reason == cover_rejection::none) {
-            const float door = door_factor(surface, at), edge = edge_factor(scope, view, surface, tile, local, outcome);
+            const float door = door_factor(source, at), edge = edge_factor(scope, view, source, tile, local, outcome);
             sample.density = std::clamp(density * door * edge, 0.0F, 1.0F);
             if (door == 0.0F)
                 sample.reason = cover_rejection::door;

@@ -4306,14 +4306,14 @@ point of the region can fall on, and one more to every side for the fade.
 
 The caller promises three things:
 
-- The view has its catalog and passed the [checks of a batch](#what-refuses-a-batch). The kernels do not check settings
-  again.
+- The view has its catalog, no layer is null, and the [checks of a batch](#what-refuses-a-batch) have passed. The kernels
+  do not check settings again.
 - A sample lies in the region of its object pass, on the plane of its layer.
 - The named regions hold every object that reaches a tile of the pass. For a region with `rx` and `rz` within 131,072 of
   zero, these tiles lie at most two past its edges. Farther out float edges can lie hundreds of tiles off, and only the
   whole world is a safe list. An unloaded or absent region in the list is skipped.
 
-A null object fails the pass. A sample fails only past the last tile of the world, where the managed one throws too. The
+A null object fails the pass. A sample fails only outside the tiles of the world, where the managed one throws too. The
 sample allocates nothing.
 
 ##### Instance matrix

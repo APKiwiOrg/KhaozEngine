@@ -34,16 +34,14 @@ struct cover_sample {
 };
 
 /// One layer, what the objects take from its plane and the kind of its normals.
-struct cover_surface {
+struct cover_source {
     const manifest_foliage& layer;
     const cover_exclusions& exclusions;
     bool smooth_normals;
 };
 
-/// Samples a layer at a point in world metres. It needs a density of width times height with both at least one, a plane
-/// that the world has, a finite point, and a view with its catalog. No object counts outside the window that the
-/// exclusions were collected for.
-[[nodiscard]] cover_sample sample_cover(const fp::FpScope& scope, const product_view& view,
-                                        const cover_surface& surface, planar_point at, product_outcome& outcome);
+/// Samples a layer at a point in world metres, in the region that the exclusions were collected for.
+[[nodiscard]] cover_sample sample_cover(const fp::FpScope& scope, const product_view& view, const cover_source& source,
+                                        planar_point at, product_outcome& outcome);
 
 } // namespace khaoz::worlddata::tiles

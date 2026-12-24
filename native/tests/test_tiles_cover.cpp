@@ -189,7 +189,8 @@ TEST_CASE("FootprintsEndWhereTheWorldDoes" * doctest::test_suite("tiles_cover"))
         CAPTURE(region.rx);
         CAPTURE(x);
         CAPTURE(z);
-        CHECK(collect(world, region, all, outcome).on(0).solid.holds({x, z, 0}) == solid);
+        const auto objects = collect(world, region, all, outcome);
+        CHECK(objects.on(0).solid.holds({x, z, 0}) == solid);
     }
     // Without the object that reaches every end, the turned ones still stop there.
     const auto stopped = collect(world, first_region, {last_region}, outcome);

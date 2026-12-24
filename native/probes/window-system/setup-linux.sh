@@ -32,9 +32,17 @@ apt_options=(-o "Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=-)
 if [[ "$arch" == amd64 ]]; then
   apt_options+=(-o "APT::Architecture-Variants=$archive_variant")
 fi
+mesa=26.2.4-1ubuntu1~26.04.1
+manifest=$probe_dir/linux-$archive_variant.sha256
+if [[ "$mode" == --headless ]]; then
+  # Mesa 26.2.4 to 26.2.6 report a cut pipeline cache header, and the headless routes test that cache.
+  # https://gitlab.freedesktop.org/mesa/mesa/-/commit/2e1898729c9cb2c614e2027f61c2fc4702d200a6
+  mesa=26.0.3-1ubuntu1
+  manifest=$probe_dir/linux-$archive_variant-headless.sha256
+fi
 vulkan_runtime=(
   libvulkan1=1.4.341.0-1
-  mesa-vulkan-drivers=26.2.4-1ubuntu1~26.04.1
+  "mesa-vulkan-drivers=$mesa"
   vulkan-validationlayers=1.4.341.0-1
 )
 archive=$snapshot
@@ -67,7 +75,6 @@ if [[ "$mode" == --headless ]]; then printf 'apt-source=%s\n' "$archive"; fi
 git rev-parse HEAD
 uname -srm
 dpkg-query -W "${packages[@]}"
-manifest=$probe_dir/linux-$archive_variant.sha256
 if ! sha256sum --strict --check "$manifest"; then
   while read -r expected file; do
     if checksum=$(sha256sum -- "$file"); then

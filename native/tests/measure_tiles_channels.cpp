@@ -1,5 +1,7 @@
 #include "worlddata/tiles/ground_channel.hpp"
 #include "worlddata/tiles/height_channel.hpp"
+#include "worlddata/tiles/materials_channel.hpp"
+#include "worlddata/tiles/water_channel.hpp"
 
 #include "common/fp_scope.hpp"
 #include "khaoz/khaoz_tiles.h"
@@ -178,6 +180,14 @@ void measure(const std::vector<std::string>& arguments) {
     std::cout << "case\tside\tpart\tcalls\ttotal_us\tns_per_call\tbytes\tfirst_us\n";
     add_row("height channel", channel(build_height_channel));
     add_row("ground channel", channel(build_ground_channel));
+    add_row("water channel", [&] {
+        const auto view = product_view_of(*snapshot, product_need::catalog);
+        product_outcome outcome;
+        return build_water_channel(scope, view, snapshot->generation(), region, 0, outcome);
+    });
+    add_row("materials channel", [&] {
+        return build_materials_channel(product_view_of(*snapshot, product_need::catalog), snapshot->generation());
+    });
 }
 
 } // namespace

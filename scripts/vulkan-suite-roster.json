@@ -1054,6 +1054,9 @@
       "assembly": "KhaozEngine.Render.Tests",
       "reason": "Requires the Apple Metal window fixture build and KE_GPU_TESTS=1.",
       "methods": [
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AGameInAVisibleWindowDrawsNativeLikeManaged",
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AGameWithoutASystemWindowDrawsNativeLikeManaged",
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.ANativeSceneInAWindowMatchesTheManagedOne",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AppWindowReportsDeviceLossAheadOfCleanupAfterCloseRetry",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AppWindowResizeForwardsTheFramebufferExtent",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AppWindowRetainsTheHostUntilNativeCloseFinishes",

@@ -109,8 +109,10 @@ void check_layers_at_exit() {
     std::_Exit(EXIT_FAILURE);
 }
 
+bool watch_exit() noexcept { return std::atexit(check_layers_at_exit) == 0; }
+
 /// Registered before the library makes any table, so it runs after the exit has destroyed what it destroys.
-const bool exit_is_checked = std::atexit(check_layers_at_exit) == 0;
+const bool exit_is_checked = watch_exit();
 
 /// One call of the create function over an arena, where its outputs can lie on its values or on each other.
 struct create_call {

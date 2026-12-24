@@ -198,7 +198,8 @@ template <class Change> product_input changed(Change change) {
     worlds.push_back({"an unloaded region with a second entry",
                       asked_world(),
                       {{Height, refused::IncompleteCoverage, tiles::tile_key(tiles::admission_kind)},
-                       {Materials, refused::IncompleteCoverage, tiles::tile_key(tiles::admission_kind), far_east}},
+                       {Cover, refused::IncompleteCoverage, tiles::tile_key(tiles::admission_kind), far_east}},
+                      {{refused::IncompleteCoverage, tiles::tile_key(tiles::admission_kind)}},
                       [](worlddata::document& owner) {
                           auto& entries = state_of(owner).regions;
                           auto second = body_of(unloaded);

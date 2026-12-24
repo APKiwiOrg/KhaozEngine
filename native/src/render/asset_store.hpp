@@ -39,6 +39,9 @@ struct skinned_mesh_view {
     uint32_t bone_count;
     mesh_shadow_bounds bounds;
     const rest_pose* rest; // Lives as long as the mesh.
+    gfx::texture_handle albedo;
+
+    [[nodiscard]] bool cuts_out() const noexcept { return alpha_cutoff > 0.0F && albedo.id() != 0; }
 };
 
 struct texture_view {
@@ -160,6 +163,7 @@ class asset_store {
 
     [[nodiscard]] buffer_owner upload(gfx::buffer_usage usage, const void* bytes, uint32_t size) const;
     [[nodiscard]] rigid_material_bindings material_bindings(const material_entry& material) const;
+    [[nodiscard]] gfx::texture_handle albedo_of(const material_entry& material) const;
     [[nodiscard]] material_sets create_material_sets(const material_entry& material, gfx::sampler_handle sampler,
                                                      const rigid_binding_table& bindings);
     [[nodiscard]] sampler_owner create_material_sampler(int32_t requested) const;

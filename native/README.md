@@ -1374,13 +1374,23 @@ slots (image kind 44) in submission order, with the unjittered view-projection, 
 resolved image. Each group that draws has a 48-byte composite uniform (kind 45). Record uploads the slots once, before
 the first mask.
 
+With GPU skinning each skinned part that draws takes the next 8192-byte palette (image kind 46), whatever slot its
+part has: its bones, then identities. A vertex that names a bone past its mesh therefore stays at rest, which the
+palettes of drawn skins do not promise. With CPU skinning prepare deforms the parts into one stream (image kind 49),
+and each draws from its first vertex. A bone past the mesh is an identity there too, where the managed renderer
+throws, and a bone past `KHAOZ_RENDER_MAX_SKIN_BONES` refuses the record with `SKIN_BONE_INDEX`. The palettes grow
+from four slots and the stream from 256 vertices, both at least doubling, and a refused record keeps the buffers it
+found.
+
 The outlines draw after the blit and the debug view and before the lines, one group after another into the same masks.
 `outline.rigid-full` writes the union of the parts into an R8 image with a depth of its own, and ignores partial
 dissolve. `outline.rigid-visible` then draws the parts again against the depth of the scene, which it only tests, and
-writes what stays visible and how far away it is. A group nothing hides skips that draw. A part whose material cuts out
-samples its albedo, any other a white texel. `outline.composite` blends the border over the host target from both masks
-and the resolved depth. With MSAA each mask has a multisampled twin and resolves. The coverage images carry mip levels
-where scene color does, and the logarithm picks the level that is as fine as the display.
+writes what stays visible and how far away it is. A group nothing hides skips that draw. A part with a palette draws
+through `outline.skinned-full` and `outline.skinned-visible` instead, and deformed vertices through the rigid
+programs, so one group can mix them in any order. A part whose material cuts out samples its albedo, any other a white
+texel. `outline.composite` blends the border over the host target from both masks and the resolved depth. With MSAA
+each mask has a multisampled twin and resolves. The coverage images carry mip levels where scene color does, and the
+logarithm picks the level that is as fine as the display.
 
 The masks belong to the frame targets, at the internal size and sample count. The first group that draws makes them, a
 frame without an outline never does, and they leave with the targets. Diagnostic kinds 31, 38 and 39 read back the

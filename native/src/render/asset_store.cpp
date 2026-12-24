@@ -395,7 +395,6 @@ std::optional<mesh_view> asset_store::mesh(resource_token token) const {
         return std::nullopt;
     const auto& mesh = found->second;
     const auto& material = materials_.at(mesh.material);
-    const auto albedo = material.maps[0] == 0 ? gfx::texture_handle{} : textures_.at(material.maps[0]).image.borrow();
     return mesh_view{mesh.vertices.borrow(),
                      mesh.outline_normals.borrow(),
                      mesh.indices.borrow(),
@@ -404,7 +403,11 @@ std::optional<mesh_view> asset_store::mesh(resource_token token) const {
                      material.sets.rigid.handle.borrow(),
                      {material.emissive, material.alpha_cutoff, material.sets.rigid.overrides},
                      mesh.shadow_bounds,
-                     albedo};
+                     albedo_of(material)};
+}
+
+gfx::texture_handle asset_store::albedo_of(const material_entry& material) const {
+    return material.maps[0] == 0 ? gfx::texture_handle{} : textures_.at(material.maps[0]).image.borrow();
 }
 
 std::optional<mesh_view> asset_store::mesh_for_packet(uint64_t caller_key) const {

@@ -111,7 +111,8 @@ std::optional<skinned_mesh_view> asset_store::skinned_mesh(resource_token token)
                              material.alpha_cutoff,
                              mesh.bone_count,
                              mesh.bounds,
-                             &geometry.rest};
+                             &geometry.rest,
+                             albedo_of(material)};
 }
 
 std::optional<skinned_mesh_view> asset_store::skinned_mesh_for_packet(uint64_t caller_key) const {

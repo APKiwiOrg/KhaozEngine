@@ -36,6 +36,7 @@ add_library(khaoz_render_objects OBJECT
     outline_images.cpp
     outline_masks.cpp
     outline_pass.cpp
+    outline_pose_buffers.cpp
     outline_poses.cpp
     outline_rows.cpp
     pass_resources.cpp

@@ -756,8 +756,7 @@ TEST_SUITE("RenderDeviceLoss") {
         const auto buffer = renderer.device.buffer(KHAOZ_GPU_BUFFER_VERTEX);
         const uint32_t contents = 1;
         control.invoke(gpu_fixture_command::lose_next_submit);
-        REQUIRE(khaoz_gpu_buffer_update(device, buffer, 0, &contents, sizeof(contents), nullptr) ==
-                KHAOZ_ERROR_FAULTED);
+        ok(khaoz_gpu_buffer_update(device, buffer, 0, &contents, sizeof(contents), nullptr));
 
         khaoz_gpu_device_info_v3 info{};
         info.size = sizeof(info);

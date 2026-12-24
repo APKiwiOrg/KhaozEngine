@@ -30,7 +30,7 @@ void require_usage(const buffer& resource, khaoz_gpu_buffer_usage usage) {
 khaoz_status khaoz::vulkan::legacy::commands_set_vertex_buffer(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
                                                                khaoz_gpu_handle id, uint32_t slot, uint32_t offset,
                                                                khaoz_gpu_refusal* refusal) {
-    return with_commands({owner, commands}, refusal, [&](auto&, auto&) {
+    return with_commands({owner, commands}, refusal, [&](auto& device, auto&) {
         const auto list = commands_for(owner, commands);
         const auto resource = buffer_for(owner, id);
         require_usage(*resource, KHAOZ_GPU_BUFFER_VERTEX);
@@ -43,6 +43,7 @@ khaoz_status khaoz::vulkan::legacy::commands_set_vertex_buffer(khaoz_gpu_handle 
         }
         if (offset >= resource->size || offset % vertex_component_bytes != 0)
             binding_argument(KHAOZ_GPU_REASON_GEOMETRY_OFFSET, offset, "The vertex offset is invalid for the buffer");
+        device.require_live();
         if (list->active != nullptr && !list->sealed)
             list->active->set_vertex_buffer(slot, resource, offset);
     });
@@ -53,7 +54,7 @@ khaoz_status khaoz::vulkan::legacy::commands_set_vertex_buffer(khaoz_gpu_handle 
 khaoz_status khaoz::vulkan::legacy::commands_set_index_buffer(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
                                                               khaoz_gpu_handle id, uint32_t format, uint32_t offset,
                                                               khaoz_gpu_refusal* refusal) {
-    return with_commands({owner, commands}, refusal, [&](auto&, auto&) {
+    return with_commands({owner, commands}, refusal, [&](auto& device, auto&) {
         const auto list = commands_for(owner, commands);
         const auto resource = buffer_for(owner, id);
         require_usage(*resource, KHAOZ_GPU_BUFFER_INDEX);
@@ -62,6 +63,7 @@ khaoz_status khaoz::vulkan::legacy::commands_set_index_buffer(khaoz_gpu_handle o
         const auto type = format == abi_u32(KHAOZ_GPU_INDEX_UINT16) ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32;
         if (offset >= resource->size || offset % index_width(type) != 0)
             binding_argument(KHAOZ_GPU_REASON_GEOMETRY_OFFSET, offset, "The index offset is invalid for the buffer");
+        device.require_live();
         if (list->active != nullptr && !list->sealed)
             list->active->set_index_buffer(resource, type, offset);
     });
@@ -72,8 +74,8 @@ khaoz_status khaoz::vulkan::legacy::commands_set_index_buffer(khaoz_gpu_handle o
 khaoz_status khaoz::vulkan::legacy::commands_draw_indexed(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
                                                           const khaoz_gpu_draw_indexed_desc* draw,
                                                           khaoz_gpu_refusal* refusal) {
-    return with_commands({owner, commands}, refusal, [&](auto&, auto&) {
-        const auto work = require_recording(owner, commands);
+    return with_commands({owner, commands}, refusal, [&](auto& device, auto&) {
+        const auto work = require_live_recording(device, {owner, commands});
         work->draw_indexed(descriptor(draw));
     });
 }

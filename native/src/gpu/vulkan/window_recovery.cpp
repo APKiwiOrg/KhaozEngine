@@ -52,6 +52,7 @@ void device::apply_window_result(VkResult result, driver_call call) {
     case VK_ERROR_SURFACE_LOST_KHR: {
         const std::lock_guard state(mutex);
         window_frames_.surface_lost = true;
+        window_frames_.unreported_surface_loss = call.name;
         window_frames_.driver_result = result;
         return;
     }
@@ -214,7 +215,7 @@ void device::refuse_window_close_retry(VkResult result, const char* call) const 
 void device::drain_for_close(uint64_t timeout_ns) {
     require_window_owner();
     const active_operation active{*this};
-    require_unfaulted(fault());
+    gpu::require_unfaulted(token_);
     if (window_frames_.owner_call_active)
         refuse_window_close_retry(VK_NOT_READY, "window_call");
     uint64_t cutoff{};
@@ -229,7 +230,7 @@ void device::drain_for_close(uint64_t timeout_ns) {
         cutoff = submitted_.load();
     }
     const auto* pending = wait_for_submitted({cutoff, std::min(timeout_ns, window_wait_ns)});
-    require_unfaulted(fault());
+    gpu::require_unfaulted(token_);
     if (pending != nullptr)
         refuse_window_close_retry(VK_TIMEOUT, pending);
 }
@@ -245,7 +246,7 @@ void device::close_window_frames() {
     };
     const auto accept = [&](VkResult result, const char* call) {
         if (result == VK_ERROR_DEVICE_LOST) {
-            publish_fault(result);
+            publish_fault(result, call);
             finish_loss();
             return false;
         }
@@ -270,7 +271,7 @@ void device::close_window_frames() {
     if (const auto prior_failure = fault(); prior_failure != VK_SUCCESS) {
         const auto result = api.vkDeviceWaitIdle(handle);
         if (result == VK_ERROR_DEVICE_LOST) {
-            publish_fault(result);
+            publish_fault(result, "vkDeviceWaitIdle");
             return;
         }
         if (result != VK_SUCCESS)
@@ -320,7 +321,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_configure_presentation(khaoz_gpu_handle
         }
         const auto device = khaoz::vulkan::vulkan_device(backend);
         const std::lock_guard state(device->mutex);
-        device->require_live();
+        device->require_operational();
         device->update_window_config(config);
     });
 }

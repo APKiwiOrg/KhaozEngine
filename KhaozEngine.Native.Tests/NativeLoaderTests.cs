@@ -502,6 +502,13 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_gpu_pipeline_cache_info.cache_uuid),
                  nameof(khaoz_gpu_pipeline_cache_info.required_bytes),
                  nameof(khaoz_gpu_pipeline_cache_info.written_bytes)]);
+            CheckNativeLayout<khaoz_gpu_device_loss>(native, ref member,
+                [nameof(khaoz_gpu_device_loss.size),
+                 nameof(khaoz_gpu_device_loss.version),
+                 nameof(khaoz_gpu_device_loss.lost),
+                 nameof(khaoz_gpu_device_loss.driver_result),
+                 nameof(khaoz_gpu_device_loss.driver_call),
+                 nameof(khaoz_gpu_device_loss.detail)]);
             CheckNativeLayout<khaoz_gpu_pipeline_witness_desc>(native, ref member,
                 [nameof(khaoz_gpu_pipeline_witness_desc.size),
                  nameof(khaoz_gpu_pipeline_witness_desc.version),

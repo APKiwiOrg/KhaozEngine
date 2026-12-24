@@ -5,6 +5,7 @@
 #include "framebuffer.hpp"
 #include "geometry_bindings.hpp"
 #include "gpu/backend_device.hpp"
+#include "gpu/device_loss.hpp"
 #include "graphics_draw_state.hpp"
 #include "graphics_pipeline.hpp"
 #include "image_layout_tracker.hpp"
@@ -62,6 +63,9 @@ struct timestamp_submission;
 class recording {
   public:
     explicit recording(device& owner);
+    // A list begun on a lost device has no command buffer, because no command reaches it.
+    struct dropped {};
+    recording(device& owner, dropped);
     ~recording();
     recording(const recording&) = delete;
     recording& operator=(const recording&) = delete;
@@ -189,6 +193,7 @@ class device final : public gpu::backend_device {
     void require_call(khaoz_gpu_handle owner) override;
     khaoz_gpu_framebuffer_info describe_framebuffer(gpu::framebuffer_query query) override;
     void frame_boundary(khaoz_gpu_handle owner) override;
+    std::optional<khaoz_gpu_refusal> take_surface_loss() noexcept override;
     gpu::resolve_textures inspect_resolve(gpu::resolve_recording target,
                                           const khaoz_gpu_texture_resolve_desc& request) override;
     void resolve(gpu::resolve_recording target, const khaoz_gpu_texture_resolve_desc& request) override;
@@ -245,8 +250,10 @@ class device final : public gpu::backend_device {
     bool acquire_timestamp_call() noexcept override;
     void release_timestamp_call() noexcept override;
     void require_resolve_recording(gpu::resolve_recording recording) override;
-    void require_live() const;
     void require_open() const;
+    // Admits a lost device, whose objects stay valid for every call that submits nothing.
+    void require_operational() const;
+    void require_live() const;
     bool is_closing() const { return activity_.closing(); }
     uint64_t completed() const { return completed_.load(); }
     bool is_lost() const { return fault() == VK_ERROR_DEVICE_LOST; }
@@ -257,15 +264,18 @@ class device final : public gpu::backend_device {
         std::unique_lock queue(submission_gate, std::try_to_lock);
         if (!queue) {
             while_unlocked(lock, [&] { queue.lock(); });
-            require_live();
+            require_operational();
         }
         require_queue_available();
+        // Nothing submits this work again, so keeping it would only hold its uploads.
+        if (is_lost())
+            return;
         while_unlocked(lock, [&] {
             if (texture_setup_ == nullptr)
                 texture_setup_ = std::make_shared<recording>(*this);
             record(*texture_setup_);
         });
-        require_live();
+        require_operational();
     }
     void require_image_support(const VkImageCreateInfo& image) const;
     bool supports_color_blend(VkFormat format) const;
@@ -393,7 +403,7 @@ class device final : public gpu::backend_device {
     bool retire_recordings(uint64_t cutoff, gate_access access = gate_access::blocking) noexcept;
     std::optional<VkResult> retire_recordings(uint64_t cutoff, gate_access access,
                                               host_completion_budget budget) noexcept;
-    void publish_fault(VkResult result);
+    void publish_fault(VkResult result, const char* call);
     VkResult fault() const;
     void report_driver_failure(const char* operation, VkResult result) noexcept;
 

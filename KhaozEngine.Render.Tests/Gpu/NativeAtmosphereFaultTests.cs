@@ -1,7 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Render3D;
 using Xunit;
@@ -75,8 +74,8 @@ public sealed class NativeAtmosphereFaultTests
             {
                 using (GpuRecording.Open(device, commands, nameof(LutCopiesKeepDeviceRefusalsAndLeaveMetadataAvailable))) { }
                 control(LoseNextSubmit);
-                Assert.Equal(VulkanResultRefusal.CandidateDeviceLost,
-                    Assert.Throws<VulkanResultException>(() => device.Submit(commands)).Reason);
+                device.Submit(commands);
+                Assert.True(device.Diagnostics.IsDeviceLost);
             }
             else device.Dispose();
 

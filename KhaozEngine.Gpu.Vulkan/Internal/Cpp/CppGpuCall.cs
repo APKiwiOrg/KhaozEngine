@@ -93,7 +93,11 @@ internal static unsafe class CppGpuCall
             KHAOZ_GPU_REASON_FENCE_BUSY => new VulkanResultException(VulkanResultRefusal.CompletionFenceArmed, message)
             { Call = operation, FenceHandle = refusal.subject },
             KHAOZ_GPU_REASON_DEVICE_LOST => new VulkanResultException(VulkanResultRefusal.CandidateDeviceLost, message)
-            { Call = operation, ResultCode = refusal.driver_result },
+            {
+                Call = Marshal.PtrToStringUTF8((nint)refusal.driver_call) ?? operation,
+                ResultCode = refusal.driver_result,
+                ResultToken = VulkanResultCodes.Token(refusal.driver_result),
+            },
             _ => (khaoz_status_code)status switch
             {
                 KHAOZ_ERROR_INVALID_ARGUMENT or KHAOZ_ERROR_WRONG_KIND => new ArgumentException(message, paramName),

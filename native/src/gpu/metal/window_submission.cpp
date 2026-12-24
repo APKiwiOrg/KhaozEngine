@@ -134,6 +134,7 @@ void device::frame_boundary_trace(khaoz_gpu_handle owner, const khaoz_gpu_trace_
         gpu::refuse(KHAOZ_ERROR_STALE_HANDLE, KHAOZ_GPU_REASON_STALE, "The Metal device is closing", owner);
     if (!cocoa_owner_)
         gpu::refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED, "Only Cocoa Metal can trace a frame", owner);
+    route().require_live();
 
     std::optional<cocoa_host_call> host;
     const auto refuse_busy = [owner] {
@@ -247,11 +248,7 @@ void device::schedule_window_present(khaoz_gpu_handle owner) {
     window_->observe_retirement(*frame.drawable.get(), *present->commands.get(), receipt);
     present->commands->presentDrawable(frame.drawable.get());
     present->commands->addCompletedHandler(^(MTL::CommandBuffer* finished) {
-      if (route->enabled() && finished->status() == MTL::CommandBufferStatusError) {
-          const auto callback_pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
-          const auto* error = finished->error();
-          route->publish(error == nullptr ? -1 : static_cast<int32_t>(error->code()));
-      }
+      route->publish_failure(*finished);
       slot->release();
       receipt->buffer_completed.signal();
     });

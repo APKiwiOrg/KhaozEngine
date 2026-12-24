@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gpu/backend_device.hpp"
+#include "gpu/device_loss.hpp"
 #include "gpu/observed_mutex.hpp"
 #include "recording.hpp"
 #include "shader_program.hpp"
@@ -38,6 +39,7 @@ class device final : public gpu::backend_device, public std::enable_shared_from_
     gpu::legacy_backend legacy_route() const noexcept override { return gpu::legacy_backend::metal_native; }
     void require_call(khaoz_gpu_handle owner) override;
     void frame_boundary(khaoz_gpu_handle owner) override;
+    void describe_loss(khaoz_gpu_device_loss& loss) const noexcept override { completion_->describe(loss); }
     void frame_boundary_trace(khaoz_gpu_handle owner, const khaoz_gpu_trace_arm_desc* arm);
     khaoz_gpu_presentation_snapshot read_presentation(khaoz_gpu_handle owner) override;
     void configure_presentation(khaoz_gpu_handle owner, const khaoz_gpu_presentation_config&) override;
@@ -81,7 +83,8 @@ class device final : public gpu::backend_device, public std::enable_shared_from_
     void close(khaoz_gpu_handle owner);
 
     MTL::Device& adapter() const noexcept { return *device_.get(); }
-    std::unique_ptr<recording> begin_recording(khaoz_gpu_handle list);
+    std::unique_ptr<recording> new_recording(khaoz_gpu_handle list);
+    void begin(recording& work);
     uint32_t frame_count() const noexcept { return frames_in_flight_; }
     uint32_t uniform_alignment() const noexcept { return uniform_alignment_; }
     device_activity& activity() noexcept { return activity_; }

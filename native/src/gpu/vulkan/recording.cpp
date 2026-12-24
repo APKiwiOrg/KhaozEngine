@@ -45,6 +45,8 @@ recording::recording(device& owner) : owner_(owner), layouts_(owner.api) {
     pool_ = pool;
 }
 
+recording::recording(device& owner, dropped) : owner_(owner), layouts_(owner.api) {}
+
 recording::~recording() {
     if (has_host_completion())
         owner_.api.vkDestroyFence(owner_.handle, host_completion_, nullptr);

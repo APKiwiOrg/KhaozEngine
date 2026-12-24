@@ -314,14 +314,21 @@ TEST_SUITE("GpuVulkanWindowFrames") {
         window.submit(window.record_clear(initial.framebuffer));
         if (loss_during_acquire)
             driver.next_acquire_result = VK_ERROR_SURFACE_LOST_KHR;
-        window.present();
+        khaoz_gpu_refusal notice{};
+        REQUIRE(khaoz_gpu_device_frame_boundary(window.token, &notice) == KHAOZ_OK);
+        CHECK(notice.reason == KHAOZ_GPU_REASON_WINDOW_SURFACE_LOST);
+        CHECK(notice.driver_result == VK_ERROR_SURFACE_LOST_KHR);
+        REQUIRE(notice.driver_call != nullptr);
+        CHECK(std::string_view{notice.driver_call} ==
+              (loss_during_acquire ? "vkAcquireNextImageKHR" : "vkQueuePresentKHR"));
         const auto lost = window.snapshot();
         CHECK((lost.flags & KHAOZ_GPU_PRESENTATION_SURFACE_LOST) != 0);
         CHECK((lost.flags & KHAOZ_GPU_PRESENTATION_DRAWABLE) == 0);
         CHECK(lost.driver_result == VK_ERROR_SURFACE_LOST_KHR);
         window.configure(KHAOZ_GPU_PRESENTATION_FIELD_EXTENT, initial.width + 1, initial.height);
         window.submit(window.record_clear(lost.framebuffer));
-        window.present();
+        REQUIRE(khaoz_gpu_device_frame_boundary(window.token, &notice) == KHAOZ_OK);
+        CHECK(notice.reason == KHAOZ_GPU_REASON_NONE);
         CHECK(window.snapshot().generation == lost.generation);
         CHECK(window.snapshot().acquisitions == lost.acquisitions);
     }
@@ -329,15 +336,33 @@ TEST_SUITE("GpuVulkanWindowFrames") {
     TEST_CASE("WindowFrameDeviceLossLatchesAndReleasesTheInstanceChild") {
         frame_driver driver;
         opened_window window(driver);
+        const auto* first_call = "vkAcquireNextImageKHR";
         SUBCASE("acquire") { driver.next_acquire_result = VK_ERROR_DEVICE_LOST; }
-        SUBCASE("present") { driver.next_present_result = VK_ERROR_DEVICE_LOST; }
+        SUBCASE("present") {
+            driver.next_present_result = VK_ERROR_DEVICE_LOST;
+            first_call = "vkQueuePresentKHR";
+        }
         const auto snapshot = window.snapshot();
-        window.submit(window.record_clear(snapshot.framebuffer));
-        window.present();
+        const auto list = window.record_clear(snapshot.framebuffer);
+        window.submit(list);
+        for (uint32_t frame = 0; frame < 3; ++frame) {
+            khaoz_gpu_refusal loss{};
+            REQUIRE(khaoz_gpu_device_frame_boundary(window.token, &loss) == KHAOZ_OK);
+            CHECK(loss.reason == KHAOZ_GPU_REASON_DEVICE_LOST);
+            REQUIRE(loss.driver_call != nullptr);
+            CHECK(std::string_view{loss.driver_call} == first_call);
+            window.configure(KHAOZ_GPU_PRESENTATION_FIELD_EXTENT, snapshot.width + frame, snapshot.height);
+            REQUIRE(khaoz_gpu_commands_begin(window.token, list, nullptr) == KHAOZ_OK);
+            REQUIRE(khaoz_gpu_commands_set_framebuffer(window.token, list, snapshot.framebuffer, nullptr, nullptr) ==
+                    KHAOZ_OK);
+            REQUIRE(khaoz_gpu_commands_end(window.token, list, nullptr) == KHAOZ_OK);
+            window.submit(list);
+        }
         const auto token = window.token;
         khaoz_gpu_device_info info{};
         REQUIRE(khaoz_gpu_device_describe(token, &info, nullptr) == KHAOZ_OK);
         CHECK(info.device_lost != 0);
+        REQUIRE(khaoz_gpu_device_drain_for_close(token, UINT64_MAX, nullptr) == KHAOZ_OK);
         REQUIRE(window.close() == KHAOZ_OK);
         CHECK(driver.live_chains.empty());
         const auto lifecycle = driver.admission.recorded_lifecycle();

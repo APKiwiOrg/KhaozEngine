@@ -44,6 +44,11 @@ struct handle_record {
     }
 };
 
+struct device_loss {
+    int32_t result;
+    const char* call;
+};
+
 class handle_slots {
   public:
     khaoz_gpu_handle add(const handle_record& record, std::shared_ptr<void> value,
@@ -58,6 +63,7 @@ class handle_slots {
             *counters = entry.counters.get();
             (*counters)->reset();
         }
+        entry.loss_call.store(nullptr);
         entry.owner.store(record.owner);
         entry.properties.store(record.properties |
                                (counters != nullptr ? static_cast<uint32_t>(handle_flag::counters) : 0u));
@@ -75,6 +81,21 @@ class handle_slots {
         // Sequentially consistent loads bracket the metadata with its unique live generation.
         handle_record record{entry->owner.load(), entry->properties.load()};
         return entry->token.load() == id ? std::optional{record} : std::nullopt;
+    }
+
+    std::optional<device_loss> loss(khaoz_gpu_handle id) const noexcept {
+        const auto record = inspect(id);
+        if (!record || !record->has(handle_flag::device_lost))
+            return std::nullopt;
+        const auto& entry = at(index_of(id));
+        const device_loss result{static_cast<int32_t>(record->payload()), entry.loss_call.load()};
+        return entry.token.load() == id ? std::optional{result} : std::nullopt;
+    }
+
+    // The first lost call stays in the slot. Every reader that sees the loss flag sees that call.
+    void name_loss(khaoz_gpu_handle id, const char* call) noexcept {
+        const char* unnamed{};
+        at(index_of(id)).loss_call.compare_exchange_strong(unnamed, call);
     }
 
     std::optional<khaoz_gpu_device_counters> read_counters(khaoz_gpu_handle id) const noexcept {
@@ -142,6 +163,7 @@ class handle_slots {
         std::atomic_uint64_t token{};
         std::atomic_uint64_t owner{};
         std::atomic_uint64_t properties{};
+        std::atomic<const char*> loss_call{};
         mutable std::mutex value_gate;
         std::shared_ptr<void> value;
         std::unique_ptr<device_counter_values> counters;

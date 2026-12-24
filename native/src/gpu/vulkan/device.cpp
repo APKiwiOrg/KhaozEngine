@@ -410,7 +410,7 @@ void device::close(device_state_lock& lock) {
             const std::unique_lock queue(submission_gate);
             const auto result = api.vkDeviceWaitIdle(handle);
             if (result == VK_ERROR_DEVICE_LOST)
-                publish_fault(result);
+                publish_fault(result, "vkDeviceWaitIdle");
             else
                 check(result, {"vkDeviceWaitIdle", "Could not drain the device for teardown"});
         }

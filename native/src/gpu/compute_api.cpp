@@ -1,4 +1,5 @@
 #include "backend_device.hpp"
+#include "device_loss.hpp"
 #include "dispatch.hpp"
 
 namespace khaoz::gpu {
@@ -83,7 +84,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_set_compute_pipeline(khaoz_gpu_handle
         const auto backend = backend_for(owner);
         registry().inspect(owner, commands, KHAOZ_GPU_KIND_COMMANDS);
         registry().inspect(owner, pipeline, KHAOZ_GPU_KIND_COMPUTE_PIPELINE);
-        backend->set_compute_pipeline(owner, commands, pipeline);
+        end_on_loss(owner, refusal, [&] { backend->set_compute_pipeline(owner, commands, pipeline); });
     });
 }
 
@@ -98,7 +99,8 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_set_compute_resource_set(khaoz_gpu_ha
         registry().inspect(owner, commands, KHAOZ_GPU_KIND_COMMANDS);
         if (set != 0)
             registry().inspect(owner, set, KHAOZ_GPU_KIND_RESOURCE_SET);
-        backend->set_compute_resource_set(owner, commands, {set, slot, dynamic_offset});
+        end_on_loss(owner, refusal,
+                    [&] { backend->set_compute_resource_set(owner, commands, {set, slot, dynamic_offset}); });
     });
 }
 
@@ -111,7 +113,9 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_dispatch(khaoz_gpu_handle owner, khao
         const auto backend = backend_for(owner);
         registry().inspect(owner, commands, KHAOZ_GPU_KIND_COMMANDS);
         const dispatch_groups groups{desc.group_count_x, desc.group_count_y, desc.group_count_z};
-        require_group_counts(groups, backend->compute_dispatch_limits(owner, commands));
-        backend->dispatch_compute(owner, commands, groups);
+        end_on_loss(owner, refusal, [&] {
+            require_group_counts(groups, backend->compute_dispatch_limits(owner, commands));
+            backend->dispatch_compute(owner, commands, groups);
+        });
     });
 }

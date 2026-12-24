@@ -155,7 +155,8 @@ public sealed partial class CandidateTests
                 commands.Begin();
                 commands.End();
                 fixture.Invoke(CandidateFixture.Command.LoseNextSubmit);
-                Assert.Throws<VulkanResultException>(() => device.Submit(commands));
+                device.Submit(commands);
+                Assert.True(device.Diagnostics.IsDeviceLost);
             }
         }
     }

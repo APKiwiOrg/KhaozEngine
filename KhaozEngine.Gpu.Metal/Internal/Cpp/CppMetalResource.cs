@@ -15,6 +15,9 @@ internal abstract class CppMetalResource(CppMetalDevice owner, ulong handle, str
     protected ulong HandleOrZero => Volatile.Read(ref _handle);
     internal bool IsDisposed => HandleOrZero == 0;
 
+    protected void Check(int status, in khaoz_gpu_refusal refusal, string command, string? parameter = null,
+        string kind = "device") => Owner.Check(status, in refusal, command, parameter, kind);
+
     internal ulong RequireHandle(string command)
     {
         ulong value = HandleOrZero;

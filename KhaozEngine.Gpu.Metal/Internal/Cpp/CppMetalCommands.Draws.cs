@@ -90,7 +90,7 @@ internal sealed unsafe partial class CppMetalCommands
         CheckDraw(status, in refusal, command);
     }
 
-    static void CheckDraw(int status, in khaoz_gpu_refusal refusal, string command)
+    void CheckDraw(int status, in khaoz_gpu_refusal refusal, string command)
     {
         if (status == 0) return;
         var reason = (khaoz_gpu_reason)refusal.reason switch
@@ -113,7 +113,7 @@ internal sealed unsafe partial class CppMetalCommands
         CheckRender(status, in refusal, command);
     }
 
-    static void CheckGeometry(int status, in khaoz_gpu_refusal refusal, string command)
+    void CheckGeometry(int status, in khaoz_gpu_refusal refusal, string command)
     {
         switch ((khaoz_gpu_reason)refusal.reason)
         {

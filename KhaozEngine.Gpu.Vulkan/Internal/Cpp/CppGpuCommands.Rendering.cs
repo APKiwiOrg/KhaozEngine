@@ -60,7 +60,7 @@ internal sealed unsafe partial class CppGpuCommands
         CheckRendering(status, in refusal, nameof(ClearDepthStencil), "Clearing the depth attachment");
     }
 
-    static void CheckRendering(int status, in khaoz_gpu_refusal refusal, string command, string recordingContext,
+    void CheckRendering(int status, in khaoz_gpu_refusal refusal, string command, string recordingContext,
         string? parameter = null, string kind = "buffer")
     {
         var reason = (khaoz_gpu_reason)refusal.reason;

@@ -22,6 +22,7 @@ internal sealed unsafe partial class CppGpuFactory
         ulong pool;
         khaoz_gpu_refusal refusal;
         int status = khaoz_gpu_timestamp_pool_create(device.Handle, &request, &pool, &refusal);
+        device.NoteLoss(in refusal);
         CheckTimestamp(status, in refusal, operation, nameof(capacity));
         return new CppGpuTimestampPool(device, pool, capacity);
     }
@@ -70,6 +71,7 @@ internal sealed unsafe partial class CppGpuCommands : IGpuCommandListTimestampEn
         int status = khaoz_gpu_commands_timestamps(owner, commands, &request, &refusal);
         if (refusal.reason == (uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_OWNER)
             throw native.ForeignOwner(refusal.expected_owner, operation, refusal.actual_owner, refusal.subject);
+        Owner.NoteLoss(in refusal);
         CheckTimestamp(status, in refusal, operation, parameter);
     }
 }
@@ -116,6 +118,7 @@ internal sealed unsafe class CppGpuTimestampPool(CppGpuDevice owner, ulong handl
             };
             khaoz_gpu_refusal refusal;
             int status = khaoz_gpu_timestamp_try_resolve(Owner.Handle, Handle, &request, &result, &refusal);
+            Owner.NoteLoss(in refusal);
             CheckTimestamp(status, in refusal, operation, refusal.reason == (uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_TIMESTAMP_OUTPUT
                 ? nameof(ticks) : nameof(completion));
         }

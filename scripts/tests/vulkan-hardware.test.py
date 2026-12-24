@@ -20,8 +20,8 @@ from vulkan_hardware_bundle import copy_layer, gpu_facts, remaining, split, writ
 from vulkan_driver_reload import INSTANCES, count_reloads as probe_driver, library_stem
 from vulkan_hardware_host import KEEP_DRIVER, Bundle, Ending, environment, launch
 from vulkan_hardware_memory import LinuxTree
-from vulkan_hardware_plan import (ADAPTERS, BY_CATEGORY, DRIVER_MISSING, FENCE, GRID_URL, HARDWARE, IDLE, MEMORY, NAMED,
-                                  OTHER_MODES, OWNER_TEST, REHEARSAL, ROUTES, STAGES, SUBMIT_LOSS, SYSTEMS, WATCHED,
+from vulkan_hardware_plan import (ADAPTERS, BY_CATEGORY, DRIVER_MISSING, FENCE, GRID_URL, HARDWARE, IDLE, LAYER_MISSING, MEMORY,
+                                  NAMED, OTHER_MODES, OWNER_TEST, REHEARSAL, ROUTES, STAGES, SUBMIT_LOSS, SYSTEMS, WATCHED,
                                   AdmissionRefusal, Run, admit, elsewhere, matrix_row, on_a_branch, open_issues, required, runs,
                                   step_minutes, windows)
 from vulkan_hardware_run import (GRACE_SECONDS, QUERY_SECONDS, RECHECK_SECONDS, WINDOW_RESERVE, Session, adapter,
@@ -510,6 +510,29 @@ class MachineTests(unittest.TestCase):
                 self.assertEqual(len(opened), tried)
                 self.assertEqual((self.session.state["stopped"] or "").startswith(DRIVER_MISSING), stopped)
                 self.assertEqual(bool(self.session.state["stopped"]), not opens)
+
+    def test_a_machine_whose_validation_layer_does_not_load_is_given_back_after_the_first_test(self):
+        run = replace(self.bundle.runs[0], stage="adapter", name="report", validation="strict")
+        for kind in (HARDWARE, REHEARSAL):
+            for windows_machine in (True, False):
+                for layer in (True, False):
+                    with self.subTest(kind=kind, windows=windows_machine, layer=layer):
+                        self.setUp()
+                        self.bundle.windows, self.session.state["kind"] = windows_machine, kind
+                        opened, probed = [], []
+
+                        def open_device(session, run):
+                            opened.append(run.validation)
+                            return {"outcomes": {"Passed": 1} if layer or not run.validation else {}}
+
+                        with patch("vulkan_hardware_run.driver_model", lambda: "WDDM"), \
+                                patch("vulkan_hardware_run.run_tests", open_device), \
+                                patch("vulkan_hardware_run.count_reloads", lambda session, run: probed.append(run)), \
+                                patch("vulkan_hardware_run.reload_problem", lambda seen: None):
+                            adapter(self.session, run)
+                        self.assertEqual(opened, ["strict"] if layer else ["strict", ""])
+                        self.assertEqual((self.session.state["stopped"] or "").partition(",")[0], "" if layer else LAYER_MISSING)
+                        self.assertEqual(len(probed), layer and not windows_machine)
 
     def test_a_rehearsal_probes_a_driver_that_can_leave_beside_lavapipe(self):
         drivers = [self.root / name for name in ("lvp_icd.x86_64.json", "virtio_icd.x86_64.json")]
@@ -1106,14 +1129,18 @@ class VerdictTests(unittest.TestCase):
                       "Without it: 27 instances, 27 loads and 27 unloads of the driver, then no more (-9), "
                       "unloaded libraries: libGLX_nvidia.so.580 27 times.", text)
 
-    def test_a_failed_driver_install_is_named_only_if_no_test_ran(self):
-        for passed, conclusion in ((0, "no test ran, the install of the graphics driver failed or took too long"), (1, "stopped")):
-            with self.subTest(passed=passed):
-                self.setUp()
-                self.evidence(HARDWARE, stopped=f"{DRIVER_MISSING}, Windows still has the one for computing alone", passed=passed)
-                receipt = self.judge(HARDWARE)
-                self.assertEqual((receipt["good"], receipt["systems"][0]["conclusion"]), (False, conclusion))
-                self.assertIn(f"Tests that ran before that: {passed}", "\n".join(table(receipt["systems"][0], HARDWARE)))
+    def test_a_machine_that_was_not_fit_for_a_pass_is_named_only_if_no_test_ran(self):
+        for reason, cause in ((DRIVER_MISSING, "the install of the graphics driver failed or took too long"),
+                              (LAYER_MISSING, "the validation layer did not load")):
+            for kind in (HARDWARE, REHEARSAL):
+                for passed, conclusion in ((0, f"no test ran, {cause}"), (1, "stopped")):
+                    with self.subTest(reason=reason, kind=kind, passed=passed):
+                        self.setUp()
+                        self.evidence(kind, stopped=f"{reason}, and more about it", passed=passed)
+                        receipt = self.judge(kind)
+                        self.assertEqual((receipt["good"], receipt["systems"][0]["conclusion"]), (False, conclusion))
+                        self.assertIn(f"Conclusion: **{conclusion}**, {reason}, and more about it. Tests that ran before "
+                                      f"that: {passed}", "\n".join(table(receipt["systems"][0], kind)))
 
     def test_the_summary_counts_each_group_and_the_named_tests(self):
         self.evidence(HARDWARE, failed=["Tests.Ring"], passed=3, not_run=["Tests.Late"], selected=5,

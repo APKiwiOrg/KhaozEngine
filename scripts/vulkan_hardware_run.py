@@ -16,8 +16,8 @@ import xml.etree.ElementTree as ET
 
 from vulkan_crash_stack import STACK_SECONDS, capture
 from vulkan_hardware_host import KEEP_DRIVER, environment, launch, test_command
-from vulkan_hardware_plan import (ADAPTERS, CACHE_STARTS, COMPLETE, DRIVER_MISSING, FENCE, HARDWARE, IDLE, NAMED, ROUTES,
-                                  WATCHED, windows)
+from vulkan_hardware_plan import (ADAPTERS, CACHE_STARTS, COMPLETE, DRIVER_MISSING, FENCE, HARDWARE, IDLE, LAYER_MISSING,
+                                  NAMED, ROUTES, WATCHED, windows)
 from vulkan_suite_results import discoveries, reconcile, result_rows
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "native/probes/window-system"))
@@ -312,7 +312,8 @@ def adapter(session, run):
     record = run_tests(session, run)
     session.state["validation"] = record["outcomes"].get("Passed") == 1
     if not session.state["validation"]:
-        print("::warning::The device did not open under the validation layer. Trying once without the layer", flush=True)
+        print("::warning::The device did not open under the validation layer. Trying once without it, to name the cause",
+              flush=True)
         record = run_tests(session, replace(run, name="report-unvalidated", validation=""))
     for seen in record.get("adapters", []):
         session.state["adapter"] = seen
@@ -326,6 +327,8 @@ def adapter(session, run):
         session.stop(f"{DRIVER_MISSING}, nothing answers for the GPU and no device opened")
     elif failed:
         session.stop(f"no {session.kind} adapter: {', '.join(record.get('problems') or ['DEVICE_REPORT_FAILED'])}")
+    elif not session.state["validation"]:
+        session.stop(f"{LAYER_MISSING}, the device opens only without it, see adapter/report/run.log")
     elif not session.bundle.windows and (problem := reload_problem(count_reloads(session, run))):
         session.stop(f"{run.stage}/{run.name}: {problem}")
     elif session.kind != HARDWARE:

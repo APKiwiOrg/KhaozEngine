@@ -134,6 +134,8 @@ NAMED = "PipelineCacheStartsTheNextDeviceWarm", "PipelineCacheReplacesAFileFromE
 WATCHED = {"ShadowParity_FlagOnVsOff": "#2270"}
 # The reason to stop a Windows machine on which the install of the graphics driver failed or took too long.
 DRIVER_MISSING = "GRAPHICS_DRIVER_MISSING"
+# The reason to stop a machine on which the validation layer does not load. Most of what a pass has to finish needs it.
+LAYER_MISSING = "VALIDATION_LAYER_MISSING"
 # How a run ends that got through its whole selection.
 COMPLETE = "finished", "passed"
 # How a window learns that a present is over: from a fence, or by waiting until the present queue is idle.

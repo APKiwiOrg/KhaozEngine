@@ -6,7 +6,8 @@ from pathlib import Path
 import re
 import statistics
 
-from vulkan_hardware_plan import COMPLETE, DRIVER_MISSING, HARDWARE, NAMED, REHEARSAL, RENDER, WATCHED, required
+from vulkan_hardware_plan import (COMPLETE, DRIVER_MISSING, HARDWARE, LAYER_MISSING, NAMED, REHEARSAL, RENDER, WATCHED,
+                                  required)
 
 SCHEMAS = {HARDWARE: "khaozengine.cpp-vulkan-hardware/1", REHEARSAL: "khaozengine.cpp-vulkan-rehearsal/1"}
 ARTIFACTS = {HARDWARE: "cpp-vulkan-hardware-evidence-", REHEARSAL: "REHEARSAL-cpp-vulkan-evidence-"}
@@ -191,10 +192,14 @@ def tests_reached(result):
     return sum(row["passed"] + len(row["failed"]) for row in result["runs"] if not row["run"].startswith("adapter/"))
 
 
+NOTHING_RAN = {DRIVER_MISSING: "the install of the graphics driver failed or took too long",
+               LAYER_MISSING: "the validation layer did not load"}
+
+
 def conclude(result):
     if result["stopped"]:
-        missing = result["stopped"].startswith(DRIVER_MISSING) and not tests_reached(result)
-        return "no test ran, the install of the graphics driver failed or took too long" if missing else "stopped"
+        cause = NOTHING_RAN.get(result["stopped"].partition(",")[0])
+        return f"no test ran, {cause}" if cause and not tests_reached(result) else "stopped"
     causes = {finding["cause"] for row in result["runs"] for finding in (*row["failed"], *row["validation"])}
     if CPP in causes:
         return "C++ backend fault"

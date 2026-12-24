@@ -40,7 +40,7 @@ public sealed class NativeRendererHighlightTests(ITestOutputHelper output)
     {
         using var gpu = OpenCandidate();
         var device = gpu.GpuDevice;
-        bool later = row == "later view", repeatCompared = false;
+        bool later = row == "later view", shaded = row is "bloom" or "combined", repeatCompared = false;
         string name = "highlights_" + row.Replace(' ', '_');
         var repeats = new Dictionary<Scene3D, RepeatView>();
         int observed = 0;
@@ -60,13 +60,15 @@ public sealed class NativeRendererHighlightTests(ITestOutputHelper output)
                 stage.Draw(frame, frame < 2 ? FewHulls : ManyHulls, frame < 2 ? FewGroups : ManyGroups);
             };
         }, output, compareGolden: false, frames: 8, compareEveryFrame: true, repeatRender: frame => later && frame == 1,
-            shadows: new ShadowSettings { Mode = ShadowMode.Off }, compareBeforePixels: (managed, native, trace) =>
+            shadows: new ShadowSettings { Mode = shaded ? ShadowMode.ShadowMap : ShadowMode.Off, ShadowMapResolution = 512, ShadowCascadeCount = 2 },
+            compareBeforePixels: (managed, native, trace) =>
             {
                 repeatCompared |= CompareRepeats(device, name + "_repeat", repeats, managed, native, WideWidth, Height, output);
                 bool few = observed++ < 2;
                 Assert.Equal(few ? FewHulls : ManyHulls, PairedHighlights.CompareHulls(managed, native, trace));
                 Assert.Equal(DrawnBy(few ? FewGroups : ManyGroups), PairedHighlights.CompareOutlines(device, managed, native, trace));
                 Assert.Equal(row == "msaa" ? 4 : 1, native.RenderTargetSampleCount);
+                Assert.Equal(shaded ? AmbientOcclusionStatus.Active : AmbientOcclusionStatus.Disabled, native.EffectiveAmbientOcclusion);
                 Assert.Equal(row is "motion" or "resolved" or "upscaled" or "debug view" or "combined", native.TemporalActive);
                 if (native.TemporalActive)
                     PairedSkinMotion.RequireSameBits(managed.ReadMotionTargetForTests(), native.ReadNativeMotionTarget());

@@ -227,7 +227,8 @@ the scene was created. A mismatch raises `NativeRendererRefusal.HostTargetMismat
 recording and identifies the field and host target token.
 
 Record raises `NativeRendererException` with `Reason == FeatureUnported` and the lowest id in the
-frame's set of unported features, including packet settings and gaps reported by live mesh assets.
+frame's set of unported features, including packet settings and gaps reported by live mesh assets, also
+when only a silhouette or a target outline draws the mesh.
 Prepare can succeed for a frame that record refuses. The default `Post` settings are native with
 temporal anti-aliasing, with and without ambient occlusion, and no temporal setting is refused. What a
 frame contains still can be: coverage, foliage, splat ground, tile ground

@@ -70,12 +70,17 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
     [Trait("NativeRendererGpu", "Required")]
     [Trait("GpuCandidate", "Required")]
     [NativeRendererCandidateTheory]
-    [InlineData(Feature.Texture)]
-    [InlineData(Feature.Prop)]
-    [InlineData(Feature.ProgressiveUpload)]
-    public void AssetGapRefusesItsFirstRecord(NativeRendererFeature feature)
+    [InlineData(Feature.Texture, "model")]
+    [InlineData(Feature.Prop, "model")]
+    [InlineData(Feature.ProgressiveUpload, "model")]
+    [InlineData(Feature.Prop, "silhouette")]
+    [InlineData(Feature.Prop, "outline")]
+    [InlineData(Feature.Texture, "skinned outline")]
+    public void AssetGapRefusesItsFirstRecord(NativeRendererFeature feature, string drawnAs)
     {
         MeshHandle mesh = default;
+        SkinnedMeshHandle skin = default;
+        var tube = SkinnedMeshBuilder.BuildTube(.25f, 1.4f, 8, 4, 2, Axis.Y);
         VerifyRefusal(32, 24, (scene, device) =>
         {
             scene.Post.RenderScale = RenderScale.MatchViewport;
@@ -84,7 +89,9 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
             switch (feature)
             {
                 case Feature.Texture:
-                    mesh = scene.LoadMesh(box, scene.LoadTexture(white, 1, 1, TextureMipPolicy.AtlasGrid(1, 1)));
+                    var atlas = scene.LoadTexture(white, 1, 1, TextureMipPolicy.AtlasGrid(1, 1));
+                    mesh = scene.LoadMesh(box, atlas);
+                    skin = scene.LoadSkinnedMesh(tube, atlas);
                     break;
                 case Feature.Prop:
                     var maps = new GltfMaterialMaps(new DecodedImage(white, 1, 1), null, null);
@@ -102,7 +109,13 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
                 default:
                     throw new ArgumentOutOfRangeException(nameof(feature));
             }
-        }, (scene, _) => scene.Draw(mesh, Matrix4x4.Identity), shadows: null, feature);
+        }, (scene, _) =>
+        {
+            if (drawnAs == "model") scene.Draw(mesh, Matrix4x4.Identity);
+            else if (drawnAs == "silhouette") scene.DrawMeshSilhouette(mesh, Matrix4x4.Identity, Color.White, .1f);
+            else if (drawnAs == "outline") scene.DrawMeshOutline(mesh, Matrix4x4.Identity, Color.White, 2f);
+            else scene.DrawSkinnedOutline(skin, tube.RestPose, Matrix4x4.Identity, Color.White, 2f);
+        }, shadows: null, feature);
     }
 
     [Trait("NativeRendererGpu", "Required")]

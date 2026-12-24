@@ -141,8 +141,7 @@ public sealed partial class Scene3D
         features.AddWhen(_beamItems.Count > 0, Beams);
         features.AddWhen(_trailItems.Count > 0, Trails);
         features.AddWhen(HasLiveOverlayMeshes(), OverlayMeshes);
-        features.AddWhen(HasLiveSilhouettes(), Silhouettes);
-        features.AddWhen(HasLiveTargetOutlines(), TargetOutlines);
+        AddHighlightFeatures(ref features);
         features.AddWhen(_fillVerts.Count > 0, DisplayFills);
         features.AddWhen(_depthLineVerts.Count > 0, DepthLines);
         features.AddWhen(ScreenTransition is { IsActive: true }, NativeRendererFeature.Transition);
@@ -162,27 +161,28 @@ public sealed partial class Scene3D
         return false;
     }
 
-    bool HasLiveSilhouettes()
+    void AddHighlightFeatures(ref NativeFrameFeatures features)
     {
         foreach (var draw in _silhouetteDraws)
-            if (HasLiveMesh(draw.Mesh)) return true;
-        return false;
-    }
-
-    bool HasLiveTargetOutlines()
-    {
+        {
+            if (!HasLiveMesh(draw.Mesh)) continue;
+            features.Add(Silhouettes);
+            features.AddResourceGap(NativeResource(draw.Mesh).Gap);
+        }
         foreach (var group in _meshOutlineGroups)
             foreach (var part in group.Parts)
             {
-                bool live = part.Kind == MeshOutlinePartKind.Rigid
-                    ? HasLiveMesh(part.Mesh)
-                    : _skinnedSlots.IsValid(part.SkinnedMesh.Index, part.SkinnedMesh.Generation)
-                        && _skinnedMeshes[part.SkinnedMesh.Index] is not null;
-                if (live) return true;
+                bool rigid = part.Kind == MeshOutlinePartKind.Rigid;
+                if (!(rigid ? HasLiveMesh(part.Mesh) : HasLiveSkin(part.SkinnedMesh))) continue;
+                features.Add(TargetOutlines);
+                bool dissolved = part.DissolveComplement ? part.Dissolve <= 0f : part.Dissolve >= 1f;
+                if (!dissolved) features.AddResourceGap((rigid ? NativeResource(part.Mesh) : NativeResource(part.SkinnedMesh)).Gap);
             }
-        return false;
     }
 
     bool HasLiveMesh(MeshHandle mesh) =>
         _slots.IsValid(mesh.Index, mesh.Generation) && _meshes[mesh.Index] is not null;
+
+    bool HasLiveSkin(SkinnedMeshHandle mesh) =>
+        _skinnedSlots.IsValid(mesh.Index, mesh.Generation) && _skinnedMeshes[mesh.Index] is not null;
 }

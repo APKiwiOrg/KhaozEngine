@@ -10,10 +10,7 @@ namespace KhaozEngine.Tests.Gpu;
 
 public sealed partial class NativeScreenEffectsFaultTests
 {
-    // The counts are every creation of the first frame that draws the wanted highlights, and each is refused once.
-    // Between two refusals the held ones are drawn again without a creation. A pipeline outlives the record that made it,
-    // so the refusals of the pipelines come first and each of them finds the one before in place.
-    // The first frame makes the four masks and the multisampled twins of three of them.
+    // A pipeline outlives the refused record that made it, so the pipelines are refused first.
     [NativeRendererFaultTheory]
     [InlineData("first", 3, 7, 7, 4)]
     [InlineData("grown", 2, 0, 3, 0)]

@@ -296,8 +296,9 @@ P1_FRAME_CASES = {
     P1_FRAME_CLASS + f"OffscreenCasterStaysInUpload(frustumCulling: {enabled})"
     for enabled in ("True", "False")
 } | {
-    f"KhaozEngine.Tests.Gpu.NativeRendererRosterTests.AssetGapRefusesItsFirstRecord(feature: {feature})"
-    for feature in ("Texture", "Prop", "ProgressiveUpload")
+    f'KhaozEngine.Tests.Gpu.NativeRendererRosterTests.AssetGapRefusesItsFirstRecord(feature: {feature}, drawnAs: "{drawn_as}")'
+    for feature, drawn_as in (("Texture", "model"), ("Prop", "model"), ("ProgressiveUpload", "model"),
+                              ("Prop", "silhouette"), ("Prop", "outline"), ("Texture", "skinned outline"))
 }
 P1_RIGID_ROW_CASES = {
     'KhaozEngine.Tests.Gpu.NativeRendererPackedImageTests.RigidRowsMatchWhenSubmissionChangesBeforePrepare'

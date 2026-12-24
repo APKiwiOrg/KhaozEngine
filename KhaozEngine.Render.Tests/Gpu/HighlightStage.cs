@@ -21,7 +21,7 @@ internal sealed class HighlightStage
     readonly Vector3 _origin;
     readonly RenderAnchor _anchor;
     readonly bool _combined;
-    readonly MeshHandle _floor, _box, _cone, _sheet;
+    readonly MeshHandle _floor, _box, _cone, _sheet, _prop;
     readonly SkinnedGltfMesh _tube = SkinnedMeshBuilder.BuildTube(.25f, 1.4f, 12, 8, 4, Axis.Y);
     readonly SkinnedMeshHandle _skin;
 
@@ -57,7 +57,7 @@ internal sealed class HighlightStage
         scene.RenderOrigin = _origin;
         post.BackgroundColor = new Color(.08f, .12f, .2f, 1f);
         post.Hdr.Enabled = row != "ldr";
-        post.Bloom.Enabled = row is "bloom" or "combined";
+        post.Bloom.Enabled = post.AmbientOcclusion.Enabled = row is "bloom" or "combined";
         scene.Camera.Azimuth = .55f;
         _floor = scene.LoadMesh(MeshPrimitives.Tile(30f, .1f));
         _box = scene.LoadMesh(MeshPrimitives.Box());
@@ -66,6 +66,8 @@ internal sealed class HighlightStage
         _sheet = scene.LoadMesh(MeshPrimitives.Plane(1.3f, 1.3f), new Scene3D.SurfaceMaps(
             scene.LoadTexture(AlphaCutoutShadowGpuTests.CenterBandAlbedo(), texels, texels), alphaCutoff: .5f));
         _skin = scene.LoadSkinnedMesh(_tube);
+        // Native holds no props yet, so only a part that draws nothing may name one.
+        _prop = scene.LoadPropMeshes([new(MeshPrimitives.Box(), new GltfMaterialMaps(new DecodedImage([255, 255, 255, 255], 1, 1), null, null))])[0];
     }
 
     /// <summary>The parts and the groups that the first groups of a frame draw.</summary>
@@ -139,7 +141,7 @@ internal sealed class HighlightStage
                 _scene.BeginMeshOutline(Rims[0], 4f);
                 var gone = _scene.BeginMeshOutline(Rims[1], 4f);
                 _scene.DrawMeshOutlineDissolved(gone, _box, Placement(0, frame), 1f, dissolveComplement: false);
-                _scene.DrawMeshOutlineDissolved(gone, _box, Placement(0, frame), 0f, dissolveComplement: true);
+                _scene.DrawMeshOutlineDissolved(gone, _prop, Placement(0, frame), 0f, dissolveComplement: true);
                 _scene.DrawSkinnedOutlineDissolved(gone, _skin, _tube.RestPose, World(0f, 0f, 0f), 1f, dissolveComplement: false);
                 break;
         }

@@ -792,7 +792,8 @@ one lies over the one before, around boxes and cones of which some dissolve, wit
 outlines have one part and several, widths from 0.5 to 8 pixels, a cutout, a dissolving part beside its complement, an
 anchored one that dissolves, both occlusion modes and groups with nothing to draw. The rows cover LDR, HDR with bloom, 4x
 MSAA, supersampling, a pixelated and a smooth fixed size, a frame that writes motion, two temporal presets, a render
-origin 73 km out, a wider second view, the MotionVectors view and one frame with skins, water and decals. Every frame
+origin 73 km out, a wider second view, the MotionVectors view and one frame with skins, water and decals. That frame and
+the one with bloom also have ambient occlusion and a shadow map. Every frame
 compares the slots and composites with the managed uploads, the three masks of the last group and the motion target bit
 for bit, and the pixels. Another group is the last one in each frame. More pairs put between two drawn frames one without
 a highlight, dropped, refused, resized or with other samples, one refused for a skinned part, and queue meshes that are

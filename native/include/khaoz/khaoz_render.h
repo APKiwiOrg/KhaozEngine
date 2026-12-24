@@ -1555,10 +1555,11 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_r
 /* admit it. Call khaoz_render_begin_point_shadows at the frame boundary to adopt prior demand. */
 /* A shadow blob that keeps a visible radius and alpha implies BlobShadows (15) and a nonempty ground decal */
 /* block implies GroundDecals (18). Both need decal settings with a defined quality. */
-/* Water planes or any water part imply Water (19). It is native with every part but WATER_BOUNDED, with WATER_OCEAN */
-/* whenever a plane's look has FFT waves, and with either focus axes or clipmap levels for each plane whose waves */
-/* displace it. The looks decide which bodies dim their lit receivers, so WATER_VOLUMES asks for nothing more. */
-/* The record of an ocean plane evolves the one sea of the renderer, seen or not. Its foam grows over the time since */
+/* Water planes, bounded surfaces or any water part imply Water (19). It is native with WATER_PLANES whenever planes */
+/* are queued, WATER_BOUNDED whenever surfaces are, WATER_OCEAN whenever the look of either has FFT waves, and either */
+/* focus axes or clipmap levels for each plane whose waves displace it. The looks of planes decide which bodies dim */
+/* their lit receivers, so WATER_VOLUMES asks for nothing more. Bounded surfaces draw last and are never culled. */
+/* The record of ocean water evolves the one sea of the renderer, seen or not. Its foam grows over the time since */
 /* the last recorded ocean, at most 0.1 seconds, and a refused record leaves that time where it was. The foam is */
 /* written in place, so a host that submits the list of such a record has grown it by one step. */
 /* Temporal render_scale only sets size. QUALITY_MOTION selects single-sample rigid motion and implies */

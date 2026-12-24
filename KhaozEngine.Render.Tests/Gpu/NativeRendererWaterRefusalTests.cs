@@ -1,12 +1,9 @@
 using System;
 using System.Numerics;
-using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Render3D;
 using Xunit;
-using static KhaozEngine.Native.Interop.khaoz_render_water_parts;
 using static KhaozEngine.Tests.Gpu.NativeRendererAtmosphereTests;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -17,16 +14,6 @@ namespace KhaozEngine.Tests.Gpu;
 public sealed class NativeRendererWaterRefusalTests
 {
     const int Width = 64, Height = 48;
-
-    [NativeRendererCandidateTheory]
-    [InlineData("bounded")]
-    public void EachPartThatIsNotDrawnRefusesItsFirstRecord(string part)
-    {
-        Action<Scene3D> draw = _ => { };
-        NativeRendererRosterTests.VerifyRefusal(Width, Height, (scene, _) => draw = Queue(scene, part),
-            (scene, _) => draw(scene), shadows: null, NativeRendererFeature.Water,
-            scene => Assert.Equal(KHAOZ_RENDER_WATER_BOUNDED, WaterParts(scene.LastNativeFramePacket)));
-    }
 
     [NativeRendererCandidateTheory]
     [InlineData("plane")]
@@ -158,6 +145,91 @@ public sealed class NativeRendererWaterRefusalTests
         static void Refused(Action use) => Assert.Throws<ArgumentException>(use);
     }
 
+    [NativeRendererCandidateTheory]
+    [InlineData(RendererKind.Managed)]
+    [InlineData(RendererKind.Native)]
+    public void ASurfaceWhoseMeshIsGoneIsRefusedAndTheNextFrameRecords(RendererKind renderer)
+    {
+        using var gpu = OpenCandidate();
+        var device = gpu.GpuDevice;
+        using var texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(Width, Height,
+            GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
+        using var target = device.Factory.CreateFramebuffer(null, texture);
+        using var scene = new Scene3D(device, target.Outputs, renderer: renderer);
+        var still = new WaterLook { SwellAmplitude = 0f };
+        var floor = BoundedWaterMeshes.Floor(scene);
+        MeshHandle kept = Pond(scene), mesh = Pond(scene);
+        byte[] both = Frame(mesh), alone = Frame();
+        Assert.NotEqual(alone, both);
+        foreach (string gone in (string[])["before the draw", "before the preparation", "before the record"])
+        {
+            Queue(gone == "before the draw" ? [] : [mesh]);
+            if (gone == "before the record") scene.PrepareFrame(Width, Height);
+            scene.UnloadMesh(mesh);
+            if (gone == "before the draw") Assert.Throws<ArgumentException>(() => Draw(mesh, -1f));
+            // A native frame that is prepared draws without the surface, and the one behind it keeps its place.
+            if (gone == "before the draw" || (renderer == RendererKind.Native && gone == "before the record"))
+            {
+                Record(device, scene, target);
+                Assert.Equal(alone, Pixels());
+            }
+            else Assert.Throws<InvalidOperationException>(() => Record(device, scene, target));
+            mesh = Pond(scene);
+            Assert.Equal(both, Frame(mesh));
+        }
+        CheckValidation(device);
+
+        byte[] Frame(params MeshHandle[] others)
+        {
+            Queue(others);
+            Record(device, scene, target);
+            return Pixels();
+        }
+
+        void Queue(params MeshHandle[] others)
+        {
+            scene.Begin();
+            floor(scene.Camera.Target - Vector3.UnitY);
+            foreach (var other in others) Draw(other, -1f);
+            Draw(kept, 1f);
+        }
+
+        void Draw(MeshHandle surface, float x) =>
+            scene.DrawWater(new WaterSurfaceMesh(surface, default, Matrix4x4.CreateTranslation(scene.Camera.Target + new Vector3(x, 0f, 0f)), still));
+
+        byte[] Pixels() => GpuReadback.ToRgba(device, texture, Width, Height);
+    }
+
+    [NativeRendererCandidateTheory]
+    [InlineData(RendererKind.Managed)]
+    [InlineData(RendererKind.Native)]
+    public void ADomainGoesToOneFlatLiveMeshOnce(RendererKind renderer)
+    {
+        using var gpu = OpenCandidate();
+        var device = gpu.GpuDevice;
+        using var texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(Width, Height,
+            GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
+        using var target = device.Factory.CreateFramebuffer(null, texture);
+        using var scene = new Scene3D(device, target.Outputs, renderer: renderer);
+        byte[] domain = WaterSurfaceDomain.Encode(Corner);
+        MeshHandle flat = scene.LoadMesh(MeshPrimitives.Plane(2, 2)), box = scene.LoadMesh(MeshPrimitives.Box()), gone = scene.LoadMesh(MeshPrimitives.Plane(2, 2));
+        scene.UnloadMesh(gone);
+        Assert.Throws<ArgumentException>(() => scene.LoadWaterDomain(gone, domain));
+        Assert.Throws<ArgumentException>(() => scene.LoadWaterDomain(box, domain));
+        Assert.Throws<ArgumentException>(() => scene.LoadWaterDomain(flat, domain.AsMemory(16)));
+        scene.Begin();
+        foreach (var mesh in (MeshHandle[])[flat, box])
+            Assert.Throws<ArgumentException>(() => Draw(mesh));
+
+        scene.LoadWaterDomain(flat, domain);
+        Assert.Throws<InvalidOperationException>(() => scene.LoadWaterDomain(flat, domain));
+        Draw(flat);
+        Record(device, scene, target);
+        CheckValidation(device);
+
+        void Draw(MeshHandle mesh) => scene.DrawWater(new WaterSurfaceMesh(mesh, default, Matrix4x4.Identity, new WaterLook()));
+    }
+
     /// <summary>Records the prepared view without the checks of the scene and returns how many draws it holds.</summary>
     static unsafe uint LibraryDraws(IGpuDevice device, Scene3D scene, IGpuFramebuffer target)
     {
@@ -188,21 +260,11 @@ public sealed class NativeRendererWaterRefusalTests
     static Action<Scene3D> Queue(Scene3D scene, string surface)
     {
         if (surface == "plane") return target => target.DrawWater(new WaterPlane(0f, 0f, 0f, 4f));
-        byte[] domain = WaterSurfaceDomain.Encode([Vector2.Zero, Vector2.UnitX, Vector2.UnitY]);
-        var mesh = scene.LoadWaterMesh(MeshPrimitives.Plane(2, 2), domain);
+        var mesh = Pond(scene);
         return target => target.DrawWater(new WaterSurfaceMesh(mesh, default, Matrix4x4.Identity, new WaterLook()));
     }
 
-    static khaoz_render_water_parts WaterParts(ReadOnlySpan<byte> packet)
-    {
-        var header = MemoryMarshal.Read<khaoz_render_packet_header>(packet);
-        int stride = Unsafe.SizeOf<khaoz_render_packet_block>();
-        for (int i = 0; i < header.block_count; i++)
-        {
-            var block = MemoryMarshal.Read<khaoz_render_packet_block>(packet[((int)header.header_size + i * stride)..]);
-            if (block.kind == (uint)khaoz_render_block_kind.KHAOZ_RENDER_BLOCK_WATER_SETTINGS)
-                return (khaoz_render_water_parts)MemoryMarshal.Read<khaoz_render_water_settings>(packet[(int)block.offset..]).parts;
-        }
-        return 0;
-    }
+    static readonly Vector2[] Corner = [Vector2.Zero, Vector2.UnitX, Vector2.UnitY];
+
+    static MeshHandle Pond(Scene3D scene) => BoundedWaterMeshes.Load(scene, MeshPrimitives.Plane(2, 2), Corner);
 }

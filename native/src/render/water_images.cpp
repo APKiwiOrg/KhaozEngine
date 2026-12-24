@@ -9,7 +9,7 @@
 namespace khaoz::render {
 namespace {
 
-constexpr uint32_t known_parts = KHAOZ_RENDER_WATER_BOUNDED - 1U;
+constexpr uint32_t known_parts = KHAOZ_RENDER_WATER_BOUNDED * 2U - 1U;
 
 struct view_frustum {
     std::array<frame_vec4, 6> planes;

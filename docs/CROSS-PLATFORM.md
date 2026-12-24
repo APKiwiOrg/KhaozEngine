@@ -678,9 +678,9 @@ a plane outside the view. It runs with a palette sky, an atmosphere sky with and
 only an unseen plane, more planes than before and then only flat water. Four temporal pairs move the camera over
 eight frames across the presets and both history details, and two combined pairs put a skin and the water over lit,
 shadowed and decalled ground. Every frame compares the plane slots, quads and grids with the managed uploads. Two rows
-prepare water that is never drawn, in a dropped frame and in a second view, which is refused at capture. One
-more refuses bounded water, which the native renderer does not draw, before any pass is recorded, two refuse water
-queued after the frame is prepared, and two refuse an invalid look at the preparation on each renderer.
+prepare water that is never drawn, in a dropped frame and in a second view, which is refused at capture. Two
+more refuse water queued after the frame is prepared, and two refuse an invalid look at the preparation on each
+renderer.
 The paired scene keeps its swell low, its footprint fade off and the physical sun's reflection on flat water,
 because equal draws with steep crests did not always give equal pixels on an Apple M2 Max. With a steep swell
 managed differed from managed by up to 53/255 on Metal and 8/255 on MoltenVK, at one crest
@@ -735,8 +735,18 @@ frame, an orthographic view, 300 km from the origin and in the combined frame ab
 slot of the one the last frame reads, edit a bathymetry, replace it with one of the same and of another size and switch
 it off and on, and drop or refuse another view before each frame. All compare `WaterOpticsStats`, the plane slots and
 the texels of every field. Procedural waves read no bathymetry, so its slot values and texels are its only proof here.
+The bounded water cases draw three surfaces of two meshes over the ground of the column cases and a floor that fills the
+view: a triangular domain that cuts its mesh, drawn twice with other transforms, and a mirrored star of five triangles
+whose mesh lies above its own origin. One swell carries vertices over the edge of its domain, one look is shared with a plane and one lights the
+column. The frames put them beside planes of every route, beside one plane behind the camera and alone, and draw no
+water. They run in HDR with bloom, LDR, HDR 4x MSAA, a temporal frame, 300 km out on integer anchors under a moving
+render origin, and in the combined frame above. Each compares the slots and the transforms before its pixels. Three
+more rows go through frames with more surfaces than the buffers held, with none and with a mesh loaded into the place
+of an unloaded one, and drop, refuse or repeat another view before each. Two rows unload the mesh of a surface before
+the draw, the preparation and the record, and two offer domains to meshes that cannot take them, on each renderer.
 The ocean cases draw a sea of small waves over the ground of the column cases, half of the frames beside a procedural
-lake that throws caustics. They compare the uploaded spectrum with the one the managed baker writes, then the plane
+lake that throws caustics. Four of their frames add a bounded surface, as a lake in the sea, as a sea of its own beside
+the plane and as the only ocean of the view. They compare the uploaded spectrum with the one the managed baker writes, then the plane
 slots, then every level of both maps of each cascade half float for half float and the foam behind them, and only then
 the pixels. Seven routes take the sea through both grids, rotated cascades with an onshore focus and a warped domain,
 column light, a bathymetry and an optics field on the lake. Eight rows run 32, 64, 128 and 256 points with one to three

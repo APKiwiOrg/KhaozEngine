@@ -73,6 +73,7 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
     [InlineData(Feature.Texture, "model")]
     [InlineData(Feature.Prop, "model")]
     [InlineData(Feature.ProgressiveUpload, "model")]
+    [InlineData(Feature.ProgressiveUpload, "bounded water")]
     [InlineData(Feature.Prop, "silhouette")]
     [InlineData(Feature.Prop, "outline")]
     [InlineData(Feature.Texture, "skinned outline")]
@@ -98,7 +99,8 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
                     mesh = Assert.Single(scene.LoadPropMeshes([new(box, maps)]));
                     break;
                 case Feature.ProgressiveUpload:
-                    var data = new SceneUploadData(box, null, null, default);
+                    var data = drawnAs == "model" ? new SceneUploadData(box, null, null, default)
+                        : new SceneUploadData(MeshPrimitives.Plane(2, 2), null, null, WaterSurfaceDomain.Encode([Vector2.Zero, Vector2.UnitX, Vector2.UnitY]));
                     using (var upload = scene.PrepareResourceUpload(data, new NativeUploadReservation(scene.MeasureResourceUpload(data))))
                     {
                         upload.Advance(long.MaxValue);
@@ -112,6 +114,7 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
         }, (scene, _) =>
         {
             if (drawnAs == "model") scene.Draw(mesh, Matrix4x4.Identity);
+            else if (drawnAs == "bounded water") scene.DrawWater(new WaterSurfaceMesh(mesh, default, Matrix4x4.Identity, new WaterLook()));
             else if (drawnAs == "silhouette") scene.DrawMeshSilhouette(mesh, Matrix4x4.Identity, Color.White, .1f);
             else if (drawnAs == "outline") scene.DrawMeshOutline(mesh, Matrix4x4.Identity, Color.White, 2f);
             else scene.DrawSkinnedOutline(skin, tube.RestPose, Matrix4x4.Identity, Color.White, 2f);

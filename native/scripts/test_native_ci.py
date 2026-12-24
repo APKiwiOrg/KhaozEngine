@@ -619,7 +619,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads")
         scissor_handoff = ("KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests."
                            "ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)")
-        for suite, expected_count in (("metal-native-renderer", 705), ("vulkan-native-renderer", 706)):
+        for suite, expected_count in (("metal-native-renderer", 718), ("vulkan-native-renderer", 719)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertIn(scissor_handoff, cases)
@@ -760,6 +760,14 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
                 f"OnlyManagedDrainsTheDeviceForAnOcean(renderer: {renderer})" for renderer in ("Managed", "Native")
             ),
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedWaterDomainLeavesItsMeshWithoutOneAndTheRetryLoads(extent: 48)",
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f"ARefusedSurfaceResourceKeepsTheRecordedFrameAndTheRetryMatchesManaged(later: {later}, fault: {fault}, "
+                f"creations: {creations})" for later, faults in (("False", ((114, 2), (111, 3), (112, 1))), ("True", ((114, 2), (111, 3))))
+                for fault, creations in faults
+            ),
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ADomainSetLeavesWithTheFirstFrameThatDoesNotReadTheDomain(extent: 48)",
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AReplacedSlotBufferLeavesWithTheSetOfTheProgramThatSitsOut(extent: 48)",
             'KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AReplacedFrameBufferLeavesWithTheSetOfTheArmThatSitsOut(grown: "lights")',
             'KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AReplacedFrameBufferLeavesWithTheSetOfTheArmThatSitsOut(grown: "keyed draws")',

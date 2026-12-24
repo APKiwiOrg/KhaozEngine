@@ -298,7 +298,7 @@ P1_FRAME_CASES = {
 } | {
     f'KhaozEngine.Tests.Gpu.NativeRendererRosterTests.AssetGapRefusesItsFirstRecord(feature: {feature}, drawnAs: "{drawn_as}")'
     for feature, drawn_as in (("Texture", "model"), ("Prop", "model"), ("ProgressiveUpload", "model"),
-                              ("Prop", "silhouette"), ("Prop", "outline"), ("Texture", "skinned outline"))
+                              ("ProgressiveUpload", "bounded water"), ("Prop", "silhouette"), ("Prop", "outline"), ("Texture", "skinned outline"))
 }
 P1_RIGID_ROW_CASES = {
     'KhaozEngine.Tests.Gpu.NativeRendererPackedImageTests.RigidRowsMatchWhenSubmissionChangesBeforePrepare'
@@ -609,6 +609,7 @@ P2_DECAL_CASES = {
 }
 WATER_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererWaterTests."
 WATER_REFUSAL_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererWaterRefusalTests."
+WATER_BOUNDED_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererBoundedWaterTests."
 WATER_CLIPMAP_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererWaterClipmapTests."
 WATER_COLUMN_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererWaterColumnTests."
 WATER_FIELD_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererWaterFieldTests."
@@ -634,7 +635,11 @@ P5_WATER_CASES = {
     WATER_CLASS + f'AViewOfWaterThatNeverDrawsLeavesTheNextFrameAlone(unrecorded: "{view}")'
     for view in ("dropped", "later view")
 } | {
-    WATER_REFUSAL_CLASS + 'EachPartThatIsNotDrawnRefusesItsFirstRecord(part: "bounded")'
+    WATER_BOUNDED_CLASS + f'BoundedSurfacesMatchManagedOnEveryRoute(route: "{route}")'
+    for route in ("hdr_bloom", "ldr", "hdr_msaa", "temporal", "far_origin", "combined")
+} | {
+    WATER_BOUNDED_CLASS + f'SurfacesComeAndGoPastAViewThatNeverDraws(unrecorded: "{view}")'
+    for view in ("dropped", "refused", "later view")
 } | {
     WATER_REFUSAL_CLASS + f'WaterQueuedAfterThePreparationIsRefusedAndTheFrameStillRecords(surface: "{surface}")'
     for surface in ("plane", "bounded")
@@ -715,7 +720,8 @@ P5_WATER_CASES = {
 } | {
     WATER_REFUSAL_CLASS + f"{method}(renderer: {renderer})"
     for method in ("AnInvalidLookIsRefusedAtThePreparationAndTheNextFrameRecords",
-                   "AnOpticsFieldThatIsGoneIsRefusedAndTheNextFrameRecords")
+                   "AnOpticsFieldThatIsGoneIsRefusedAndTheNextFrameRecords",
+                   "ASurfaceWhoseMeshIsGoneIsRefusedAndTheNextFrameRecords", "ADomainGoesToOneFlatLiveMeshOnce")
     for renderer in ("Managed", "Native")
 }
 OCCLUSION_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererAmbientOcclusionTests."
@@ -1283,6 +1289,14 @@ REQUIRED = {
             f'ASubmittedRefusalCostsTheImageItDrewOver(change: "{change}")'
             for change in ("box under the sun", "skin under the sun", "box beside a lamp", "atmosphere")
         ),
+        "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedWaterDomainLeavesItsMeshWithoutOneAndTheRetryLoads(extent: 48)",
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f"ARefusedSurfaceResourceKeepsTheRecordedFrameAndTheRetryMatchesManaged(later: {later}, fault: {fault}, "
+            f"creations: {creations})" for later, faults in (("False", ((114, 2), (111, 3), (112, 1))), ("True", ((114, 2), (111, 3))))
+            for fault, creations in faults
+        ),
+        "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ADomainSetLeavesWithTheFirstFrameThatDoesNotReadTheDomain(extent: 48)",
         "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AReplacedSlotBufferLeavesWithTheSetOfTheProgramThatSitsOut(extent: 48)",
         'KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AReplacedFrameBufferLeavesWithTheSetOfTheArmThatSitsOut(grown: "lights")',
         'KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AReplacedFrameBufferLeavesWithTheSetOfTheArmThatSitsOut(grown: "keyed draws")',

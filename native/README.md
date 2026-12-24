@@ -1424,11 +1424,12 @@ reflected discs with `WATER_DISC_COUNT`, more than ten levels with `WATER_LEVEL_
 than a 32-bit buffer size can name at their largest grid with `BLOCK_COUNT`. A bounded surface that names a missing
 look is refused with `WATER_ROW` too, and more of them than a 32-bit slot buffer can hold with `BLOCK_COUNT`.
 
-Water (19) needs at least one plane, and `WATER_PLANES`, `WATER_CLIPMAP`, `WATER_COLUMN_LIGHT`,
-`WATER_OPTICS`, `WATER_BATHYMETRY`, `WATER_VOLUMES`, `WATER_CAUSTICS` and `WATER_OCEAN` as its only parts. A plane
-whose look has FFT waves needs `WATER_OCEAN`, and it needs either focus axes or clipmap levels, as a plane with a
-swell does. Bounded surfaces refuse the frame as Water. The looks alone decide which bodies dim their receivers and which
-throw caustics, so `WATER_VOLUMES` and `WATER_CAUSTICS` ask for nothing more. Packing subtracts the render origin, skips each plane whose box,
+Water (19) needs at least one plane or bounded surface, and `WATER_PLANES`, `WATER_CLIPMAP`,
+`WATER_COLUMN_LIGHT`, `WATER_OPTICS`, `WATER_BATHYMETRY`, `WATER_VOLUMES`, `WATER_CAUSTICS`, `WATER_OCEAN` and
+`WATER_BOUNDED` as its only parts. Planes need `WATER_PLANES` and bounded surfaces `WATER_BOUNDED`. A body whose look
+has FFT waves needs `WATER_OCEAN`, and a plane with them needs either focus axes or clipmap levels, as one with a
+swell does. The looks of the planes alone decide which bodies dim their receivers and which throw caustics, so
+`WATER_VOLUMES` and `WATER_CAUSTICS` ask for nothing more. Packing subtracts the render origin, skips each plane whose box,
 grown by the reach of its swell, lies outside the unjittered frustum, and writes one 1280-byte slot per queued
 plane, zero for a skipped one. An ocean plane is never skipped, because nothing bounds its waves. A flat plane becomes a quad and a displaced one a 97 by 97 grid or the rings of
 a clipmap. Quads and focused grids take compact slices of their own vertex buffers, while the slot keeps the

@@ -209,6 +209,7 @@ bool device::copy_completed_buffer(const buffer_use& use, const fence& completio
         note_cpu_access();
     }
     const readback_lease reading{*use.target};
+    test_checkpoints_.buffer_read_reserved.pause();
     if (use.window.length != 0)
         std::memcpy(data, use.target->contents + use.window.offset, use.window.length);
     return true;

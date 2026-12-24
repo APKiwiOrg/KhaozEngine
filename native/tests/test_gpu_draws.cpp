@@ -91,6 +91,50 @@ khaoz_gpu_graphics_pipeline_desc fullscreen_pipeline(khaoz_gpu_handle owner, con
     return graphics;
 }
 
+khaoz_gpu_handle storage_layout(khaoz_gpu_handle owner, khaoz_gpu_resource_kind kind) {
+    const khaoz_gpu_resource_layout_element element{sizeof(element), KHAOZ_GPU_DESCRIPTOR_VERSION, abi_u32(kind),
+                                                    abi_u32(KHAOZ_GPU_SHADER_FRAGMENT), 0};
+    const khaoz_gpu_resource_layout_desc desc{sizeof(desc), KHAOZ_GPU_DESCRIPTOR_VERSION, &element, 1};
+    khaoz_gpu_handle layout{};
+    ok(khaoz_gpu_resource_layout_create(owner, &desc, &layout, nullptr));
+    return layout;
+}
+
+khaoz_gpu_handle storage_buffer(khaoz_gpu_handle owner) {
+    const khaoz_gpu_buffer_desc desc{sizeof(desc), KHAOZ_GPU_DESCRIPTOR_VERSION, sizeof(red_uniform),
+                                     abi_u32(KHAOZ_GPU_BUFFER_STRUCTURED_WRITE)};
+    khaoz_gpu_handle buffer{};
+    ok(khaoz_gpu_buffer_create(owner, &desc, &buffer, nullptr));
+    return buffer;
+}
+
+struct storage_slot {
+    khaoz_gpu_handle layout;
+    khaoz_gpu_handle buffer;
+};
+
+khaoz_gpu_handle storage_set(khaoz_gpu_handle owner, const storage_slot& slot) {
+    const khaoz_gpu_resource_binding binding{sizeof(binding), KHAOZ_GPU_DESCRIPTOR_VERSION, slot.buffer, 0,
+                                             sizeof(red_uniform)};
+    const khaoz_gpu_resource_set_desc desc{sizeof(desc), KHAOZ_GPU_DESCRIPTOR_VERSION, slot.layout, &binding, 1};
+    khaoz_gpu_handle set{};
+    ok(khaoz_gpu_resource_set_create(owner, &desc, &set, nullptr));
+    return set;
+}
+
+// Slot 0 is the uniform that colors the draw, the slots after it declare storage of one kind.
+khaoz_gpu_handle storage_pipeline(khaoz_gpu_handle owner, std::span<const khaoz_gpu_handle> layouts,
+                                  khaoz_gpu_resource_kind storage) {
+    const std::array declared{shader_binding(0, 0, KHAOZ_GPU_RESOURCE_UNIFORM_BUFFER), shader_binding(1, 0, storage),
+                              shader_binding(2, 0, storage)};
+    auto desc = fullscreen_pipeline(owner, layouts.data(), false);
+    desc.layout_count = static_cast<uint32_t>(layouts.size());
+    desc.program = fullscreen_program(owner, "frag", std::span(declared).first(layouts.size()));
+    khaoz_gpu_handle pipeline{};
+    ok(khaoz_gpu_graphics_pipeline_create(owner, &desc, &pipeline, nullptr));
+    return pipeline;
+}
+
 struct draw_target {
     khaoz_gpu_handle texture{};
     khaoz_gpu_handle staging{};
@@ -545,43 +589,92 @@ TEST_SUITE("GpuWait") {
         fixture.verify_pixels(commands, expected);
     }
 
+    TEST_CASE("RepeatedDrawFollowsTheUniformFrameInsideOneRendering") {
+        const wait_control control;
+        fullscreen_fixture fixture;
+        const auto owner = fixture.device.id;
+        const auto clip = [&](khaoz_gpu_handle commands, std::array<uint32_t, 2> columns) {
+            const khaoz_gpu_scissor_desc rect{
+                sizeof(rect), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, columns[0], 0, columns[1], 2};
+            ok(khaoz_gpu_commands_set_scissor(owner, commands, &rect, nullptr));
+        };
+        const auto held = fixture.begin();
+        fixture.bind(held, 0);
+        clip(held, {0, 1});
+        fixture.draw(held);
+        fixture.draw(held);
+
+        ok(khaoz_gpu_device_frame_boundary(owner, nullptr));
+        const auto writer = fixture.device.recording();
+        ok(khaoz_gpu_commands_update_buffer(owner, writer, fixture.constants, 0, green_uniform.data(),
+                                            sizeof(green_uniform), nullptr));
+        ok(khaoz_gpu_commands_end(owner, writer, nullptr));
+        ok(khaoz_gpu_submit(owner, writer, nullptr, 0, nullptr));
+
+        clip(held, {1, 2});
+        fixture.draw(held);
+        const std::array expected{red, green, green, red, green, green};
+        fixture.verify_pixels(held, expected);
+    }
+
     TEST_CASE("RepeatedDrawsThatWriteStorageStayOrdered") {
         const wait_control control;
         fullscreen_fixture fixture;
         const auto owner = fixture.device.id;
-        const khaoz_gpu_resource_layout_element element{sizeof(element), KHAOZ_GPU_DESCRIPTOR_VERSION,
-                                                        abi_u32(KHAOZ_GPU_RESOURCE_STRUCTURED_BUFFER_READ_WRITE),
-                                                        abi_u32(KHAOZ_GPU_SHADER_FRAGMENT), 0};
-        const khaoz_gpu_resource_layout_desc layout{sizeof(layout), KHAOZ_GPU_DESCRIPTOR_VERSION, &element, 1};
-        std::array layouts{uniform_layout(owner, uniform_mode::dynamic_uniform), khaoz_gpu_handle{}};
-        ok(khaoz_gpu_resource_layout_create(owner, &layout, &layouts[1], nullptr));
-        auto graphics = fullscreen_pipeline(owner, layouts.data(), false);
-        graphics.layout_count = static_cast<uint32_t>(layouts.size());
-        const std::array declared{shader_binding(0, 0, KHAOZ_GPU_RESOURCE_UNIFORM_BUFFER),
-                                  shader_binding(1, 0, KHAOZ_GPU_RESOURCE_STRUCTURED_BUFFER_READ_WRITE)};
-        graphics.program = fullscreen_program(owner, "frag", declared);
-        khaoz_gpu_handle pipeline{};
-        ok(khaoz_gpu_graphics_pipeline_create(owner, &graphics, &pipeline, nullptr));
-
-        const khaoz_gpu_buffer_desc buffer{sizeof(buffer), KHAOZ_GPU_DESCRIPTOR_VERSION, sizeof(red_uniform),
-                                           abi_u32(KHAOZ_GPU_BUFFER_STRUCTURED_WRITE)};
-        khaoz_gpu_handle storage{};
-        ok(khaoz_gpu_buffer_create(owner, &buffer, &storage, nullptr));
-        const khaoz_gpu_resource_binding binding{sizeof(binding), KHAOZ_GPU_DESCRIPTOR_VERSION, storage, 0,
-                                                 sizeof(red_uniform)};
-        const khaoz_gpu_resource_set_desc bindings{sizeof(bindings), KHAOZ_GPU_DESCRIPTOR_VERSION, layouts[1], &binding,
-                                                   1};
-        khaoz_gpu_handle set{};
-        ok(khaoz_gpu_resource_set_create(owner, &bindings, &set, nullptr));
+        const auto writes = storage_layout(owner, KHAOZ_GPU_RESOURCE_STRUCTURED_BUFFER_READ_WRITE);
+        const std::array layouts{uniform_layout(owner, uniform_mode::dynamic_uniform), writes};
+        const auto pipeline = storage_pipeline(owner, layouts, KHAOZ_GPU_RESOURCE_STRUCTURED_BUFFER_READ_WRITE);
 
         const auto commands = fixture.begin();
         ok(khaoz_gpu_commands_set_pipeline(owner, commands, pipeline, nullptr));
         fixture.bind(commands, 0);
-        ok(khaoz_gpu_commands_set_graphics_resource_set(owner, commands, set, 1, 0, nullptr));
+        ok(khaoz_gpu_commands_set_graphics_resource_set(
+            owner, commands, storage_set(owner, {writes, storage_buffer(owner)}), 1, 0, nullptr));
         fixture.draw(commands);
         // A second draw alone would be one command. The barrier for the first draw's writes comes ahead of it.
         for (int repeat = 0; repeat < 2; ++repeat)
             CHECK(control.recorded_commands([&] { fixture.draw(commands); }) > 1);
+        const std::array expected{red, red, red, red, red, red};
+        fixture.verify_pixels(commands, expected);
+    }
+
+    TEST_CASE("ReadsBeforeAnOrderedChangeStayOrderedBeforeAWrite") {
+        const wait_control control;
+        fullscreen_fixture fixture;
+        const auto owner = fixture.device.id;
+        const auto uniform = uniform_layout(owner, uniform_mode::dynamic_uniform);
+        const auto reads = storage_layout(owner, KHAOZ_GPU_RESOURCE_STRUCTURED_BUFFER_READ_ONLY);
+        const auto writes = storage_layout(owner, KHAOZ_GPU_RESOURCE_STRUCTURED_BUFFER_READ_WRITE);
+        const std::array reader_layouts{uniform, reads, reads};
+        const auto reader = storage_pipeline(owner, reader_layouts, KHAOZ_GPU_RESOURCE_STRUCTURED_BUFFER_READ_ONLY);
+        const std::array writer_layouts{uniform, writes};
+        const auto writer = storage_pipeline(owner, writer_layouts, KHAOZ_GPU_RESOURCE_STRUCTURED_BUFFER_READ_WRITE);
+        const auto first = storage_buffer(owner);
+        const auto second = storage_buffer(owner);
+        const auto commands = fixture.begin();
+        const auto bind = [&](uint32_t slot, khaoz_gpu_handle set) {
+            ok(khaoz_gpu_commands_set_graphics_resource_set(owner, commands, set, slot, 0, nullptr));
+        };
+        ok(khaoz_gpu_commands_set_pipeline(owner, commands, writer, nullptr));
+        fixture.bind(commands, 0);
+        bind(1, storage_set(owner, {writes, second}));
+        fixture.draw(commands);
+
+        ok(khaoz_gpu_commands_set_pipeline(owner, commands, reader, nullptr));
+        bind(1, storage_set(owner, {reads, first}));
+        bind(2, storage_set(owner, {reads, first}));
+        fixture.draw(commands);
+        CHECK(control.recorded_commands([&] { fixture.draw(commands); }) == 1);
+        bind(2, storage_set(owner, {reads, second}));
+        // More than the bind and the draw. The read of the second buffer waits for its write.
+        CHECK(control.recorded_commands([&] { fixture.draw(commands); }) > 2);
+
+        // More than the pipeline, the bind and the draw. The write waits for the read that slot 1 repeated.
+        CHECK(control.recorded_commands([&] {
+            ok(khaoz_gpu_commands_set_pipeline(owner, commands, writer, nullptr));
+            bind(1, storage_set(owner, {writes, first}));
+            fixture.draw(commands);
+        }) > 3);
         const std::array expected{red, red, red, red, red, red};
         fixture.verify_pixels(commands, expected);
     }

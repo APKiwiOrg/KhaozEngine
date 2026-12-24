@@ -2035,7 +2035,9 @@ Both providers report the adapter's per-stage storage buffer limit through
 
 The candidate's managed command list leaves out a graphics bind of what the recording last bound to the same
 slot. After recording into that list through the native GPU ABI, call
-`(list as IGpuCommandListNativeRecording)?.AfterNativeRecording()` before the next managed bind.
+`(list as IGpuCommandListNativeRecording)?.AfterNativeRecording()` before the next managed bind. Such a repeated
+bind also returns inside a validation callback, after a submit with an unknown outcome and while another thread
+ends the list, where a new bind and the next draw are refused.
 
 Candidate graphics pipeline creation checks the compiled program's bindings against the
 declared resource layouts before calling native code. The Vulkan pipeline uses dynamic-rendering

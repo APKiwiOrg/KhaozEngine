@@ -45,7 +45,8 @@ Recording through the native GPU ABI on the candidate's managed command list lea
 framebuffer, store actions, scissor and other bindings in place. Before resuming managed draws,
 call `(list as IGpuCommandListNativeRecording)?.AfterNativeRecording()` and rebind the framebuffer
 with its intended store actions, the pipeline and the bindings the draws use. The list leaves out a bind
-of what it last bound to the same slot, so without that call a rebind can go missing. Set a managed scissor
+of what it last bound to the same slot, so without that call a rebind can go missing. Such a repeated bind also
+returns inside a validation callback, where a new bind and the next draw are refused. Set a managed scissor
 if needed. The first draw after the framebuffer bind applies that scissor or the full target.
 
 The coverage pass recorder reads pending clears and the count of clear-bearing encoders opened by

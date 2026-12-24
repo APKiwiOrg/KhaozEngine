@@ -647,9 +647,10 @@ drain pair unchanged. On Vulkan a frame boundary waits outside the device
 and submission gates when the next uniform segment is busy. A device-level uniform update
 counts each busy inactive segment whose write the GPU queue orders after earlier work. The
 outstanding gauge falls when the upload submission retires. On Metal the claim of a segment by
-`khaoz_gpu_commands_begin` waits and counts the stall. A device-level uniform update counts each segment
-that has to take its bytes later, and the gauge falls when the claim of that segment writes them or when the
-buffer is released first.
+`khaoz_gpu_commands_begin` waits and counts the stall. A device-level uniform update also waits and counts one
+when submitted work still reads the written bytes of the only segment, or of a segment that an unsubmitted
+recording holds. Otherwise it counts each segment that has to take its bytes later, and the gauge falls when the
+claim of that segment writes them or when the buffer is released first.
 Each atomic reading is whole. Frames begun and swapchain acquisition readings are zero on a
 headless device.
 

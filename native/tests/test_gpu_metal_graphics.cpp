@@ -1,11 +1,13 @@
 #include "gpu/metal/api.hpp"
 #include "gpu_framebuffer_fixture.hpp"
+#include "gpu_metal_checkpoint_gate.hpp"
 #include "gpu_metal_command_witness.hpp"
 #include "gpu_metal_draw_shader_fixture.hpp"
 #include "gpu_metal_event_gate.hpp"
 #include "gpu_metal_fixture.hpp"
 
 #include <array>
+#include <future>
 #include <span>
 #include <string>
 #include <string_view>
@@ -803,6 +805,54 @@ fragment float4 shade(constant float4& tint [[buffer(3)]], texture2d<float> colo
         CHECK(refusal.subject == scene.shades[0]);
         ok(khaoz_gpu_buffer_unmap(owner, scene.shades[0], nullptr));
         ok(khaoz_gpu_submit(owner, scene.list, nullptr, 0, nullptr));
+        check_pixels(owner, scene.staging, {255, 51, 255, 0x80});
+    }
+
+    TEST_CASE("MetalRepeatedDrawRefusesABufferInAFencedRead") {
+        const channel_scene scene;
+        const auto owner = scene.owner;
+        const auto shades = scene.device.buffer(abi_u32(KHAOZ_GPU_BUFFER_VERTEX) | abi_u32(KHAOZ_GPU_BUFFER_STAGING));
+        constexpr std::array full{1.f, 1.f, 1.f};
+        ok(khaoz_gpu_buffer_update(owner, shades, 0, full.data(), sizeof(full), nullptr));
+        const auto completed = scene.device.fence();
+        const auto empty = scene.device.list();
+        ok(khaoz_gpu_commands_begin(owner, empty, nullptr));
+        ok(khaoz_gpu_commands_end(owner, empty, nullptr));
+        ok(khaoz_gpu_submit(owner, empty, &completed, 1, nullptr));
+        scene.device.wait();
+
+        scene.begin();
+        scene.bind_pipeline(0);
+        scene.bind_tint(0);
+        scene.bind_material(scene.clamped);
+        ok(khaoz_gpu_commands_set_vertex_buffer(owner, scene.list, shades, 0, 0, nullptr));
+        draw_triangle(owner, scene.list);
+        draw_triangle(owner, scene.list);
+
+        const khaoz::metal::completion_checkpoint_test_gate reserved(
+            khaoz::metal::device_for(owner)->test_checkpoints().buffer_read_reserved);
+        float value{};
+        uint32_t complete{};
+        auto read = std::async(std::launch::async, [&] {
+            return khaoz_gpu_buffer_try_read(owner, shades, completed, 0, &value, sizeof(value), &complete, nullptr);
+        });
+        reserved.wait_until_entered();
+        auto draw = record<khaoz_gpu_draw_desc>();
+        draw.vertex_count = 3;
+        draw.instance_count = 1;
+        khaoz_gpu_refusal refusal{};
+        const auto drawn = khaoz_gpu_commands_draw(owner, scene.list, &draw, &refusal);
+        reserved.release();
+        ok(read.get());
+        CHECK(complete == 1);
+        CHECK(value == full[0]);
+        CHECK(drawn == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_USED_WHILE_MAPPED));
+        CHECK(refusal.subject == shades);
+        CHECK(refusal.existing_map_mode == abi_u32(KHAOZ_GPU_MAP_READ));
+
+        draw_triangle(owner, scene.list);
+        scene.submit();
         check_pixels(owner, scene.staging, {255, 51, 255, 0x80});
     }
 

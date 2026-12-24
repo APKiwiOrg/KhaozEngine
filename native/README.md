@@ -1030,7 +1030,8 @@ to preserve byte identity across math runtimes. An absent inverse or invalid gri
 submitted light list. Point shadow settings (kind 15) carry the enable flag, budgets, layout and
 receiver settings. The per-light request fields stay in kind 12. A request with point shadows enabled
 implies feature 17. Supply the managed 90 degree perspective scale in kind 15 for byte-identical face
-matrices across runtimes.
+matrices across runtimes. A frame whose water dims lit receivers supplies the cluster view too, with or
+without lights.
 
 A frame with skinned draws carries three more blocks. The 160-byte skinned rows (kind 25) hold a skinned
 mesh key, an absolute transform, colors, dissolve values, a motion key, the rigid row's flags and a bone range.
@@ -1325,7 +1326,9 @@ palette travels here because environment settings carry it only for a Sky backgr
 it over any background. Look rows (kind 29) hold one distinct look each, with its overrides applied, and
 the row index is the look number. A look that lights the water column also carries the extinction,
 scattering and albedo derived from its color and clarity, so that fit has one implementation, in
-Render3D. Plane rows (kind 30) keep queue order and absolute centres. Each names its look and, when it
+Render3D. It also says whether its bodies dim the key light on the lit receivers inside them, and how far
+the shadow of a caster widens per metre under water. Plane rows (kind 30) keep queue order, absolute centres
+and the absolute floor of the body. A plane without a floor says so in a flag of its own. Each names its look and, when it
 draws through the focused grid, a row of focus axes (kind 31) with 97 line positions per axis relative
 to the render origin. A plane on the clipmap grid carries its level count instead, and the settings
 carry the cell size, ring size and geomorph band all planes share. A plane with an optics field names a row
@@ -1338,16 +1341,14 @@ reflected discs with `WATER_DISC_COUNT`, more than ten levels with `WATER_LEVEL_
 than a 32-bit buffer size can name at their largest grid with `BLOCK_COUNT`.
 
 Water (19) needs at least one plane, and `WATER_PLANES`, `WATER_CLIPMAP`, `WATER_COLUMN_LIGHT`,
-`WATER_OPTICS` and `WATER_BATHYMETRY` as its only parts. Every look must use procedural waves, and a plane
-whose swell displaces it needs either focus axes or clipmap levels. The FFT ocean, volume records, caustics
-and bounded surfaces each refuse the frame as Water. A plane that lights the column also dims every lit
-receiver in its body, through a volume record. The producer therefore adds `WATER_VOLUMES` for such a
-plane, which refuses the frame, unless the floor of the body is its surface and the body holds no
-receiver. Packing subtracts the render origin, skips each plane whose box, grown by the reach of its
-swell, lies outside the unjittered frustum, and writes one 1280-byte slot per queued plane, zero for a
-skipped one. A flat plane becomes a quad and a displaced one a 97 by 97 grid or the rings of a clipmap.
-Quads and focused grids take compact slices of their own vertex buffers, while the slot keeps the queue
-index.
+`WATER_OPTICS`, `WATER_BATHYMETRY` and `WATER_VOLUMES` as its only parts. Every look must use procedural
+waves, and a plane whose swell displaces it needs either focus axes or clipmap levels. The FFT ocean, caustics
+and bounded surfaces each refuse the frame as Water. The looks alone decide which bodies dim their receivers,
+so `WATER_VOLUMES` asks for nothing more. Packing subtracts the render origin, skips each plane whose box,
+grown by the reach of its swell, lies outside the unjittered frustum, and writes one 1280-byte slot per queued
+plane, zero for a skipped one. A flat plane becomes a quad and a displaced one a 97 by 97 grid or the rings of
+a clipmap. Quads and focused grids take compact slices of their own vertex buffers, while the slot keeps the
+queue index.
 
 Every slot also carries the bathymetry's corner, reciprocal size and texel spacing, with the resolution of the
 live asset. The corner stays absolute, because the shader adds the render origin back before it looks up a depth.
@@ -1464,6 +1465,19 @@ Growth publishes the new light record buffer before material sets refresh. Heade
 order and hold the offset and count for indices in submission order. A cluster above 64 lights
 stores header 255 and uses the full light list. Empty queues skip both uploads and disable the grid.
 
+Every body whose look has underwater sunlight or lights the column becomes a 48-byte record in queue order,
+also when its floor stands at its surface. Column light brings its extinction, and any other look its absorption.
+The first 4096 bodies count and the rest are reported as dropped. The records are binned into the camera
+grid of the lights, which is prepared once for both. Binding 15 of set 0 holds a count for each cluster, 32
+record numbers for each cluster and the records, 652,816 bytes with the four words at the end that caustics
+will use. The used prefix is uploaded with the clusters of the lights, and only by a frame with bodies. A cluster
+above 32 bodies stores 255 and no numbers, and its fragments scan every record. The number of records stands in the
+last word of the cluster camera in the frame block, and at zero no shader reads the buffer, so what an
+earlier frame left in it does not matter. A frame with bodies keeps the grid when its lights cannot be assigned.
+Without the inverse there is no grid and no body dims anything. The producer's fused policy, the order of
+every operation and what its minimum and maximum do with a NaN decide which clusters hold a body, so
+[`water_volume_bounds.cpp`](src/render/water_volume_bounds.cpp) follows the managed builder step by step.
+
 Point shadow atlases belong to the point pass. Call `khaoz_render_begin_point_shadows` before preparing
 a frame to adopt the previous successful record's demand. Enabled boundaries preserve that demand
 until the next record, including a record with zero demand. Disabling clears it immediately.
@@ -1505,6 +1519,8 @@ the required and supplied byte counts. The scene raster sample count is one litt
 `uint32_t` from the target generation used by the last successful record. Point cluster diagnostics
 report the submitted count, stored or accepted references, overflow count, projection and depth
 range. The prepared point image kinds expose the record bytes and padded cluster prefix.
+Water volume diagnostics (kind 32) report the kept and dropped records, the stored references and the clusters
+that overflowed, all zero without a body. Prepared image kind 42 is the uploaded prefix.
 The recorded point shadow diagnostics expose the workload, face ring and receiver lanes, and those of the skins the
 slots of the cascades and of the point rows. The synchronous
 `khaoz_render_copy_point_shadow_atlas` diagnostic reads initialized texels from either atlas between frames.

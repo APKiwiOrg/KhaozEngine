@@ -15,8 +15,8 @@ order and diagnostics.
 
 The flow below describes the managed renderer. The native renderer draws water planes with procedural
 waves, on either grid, at the same point of the frame, after the ground decals and before the scene color
-resolve. It reads bound optics fields and the bathymetry, and lights the water column of a plane whose body
-has no depth, with the same colour copy. It refuses a frame that uses any other water input described here.
+resolve. It reads bound optics fields and the bathymetry, lights the water column with the same colour copy and
+dims the lit receivers under water. It refuses a frame that uses the FFT ocean, caustics or bounded water.
 
 ## The flow
 

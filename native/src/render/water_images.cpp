@@ -1,8 +1,8 @@
 #include "water_images.hpp"
 
 #include "frame_packet.hpp"
+#include "water_rows.hpp"
 
-#include <cstring>
 #include <optional>
 
 namespace khaoz::render {
@@ -10,7 +10,7 @@ namespace {
 
 constexpr uint32_t accepted_parts = uint32_t{KHAOZ_RENDER_WATER_PLANES} | KHAOZ_RENDER_WATER_CLIPMAP |
                                     KHAOZ_RENDER_WATER_COLUMN_LIGHT | KHAOZ_RENDER_WATER_OPTICS |
-                                    KHAOZ_RENDER_WATER_BATHYMETRY;
+                                    KHAOZ_RENDER_WATER_BATHYMETRY | KHAOZ_RENDER_WATER_VOLUMES;
 constexpr int32_t maximum_swell_components = 8;
 constexpr int32_t maximum_ripple_components = 12;
 
@@ -44,14 +44,6 @@ struct view_frustum {
         });
     }
 };
-
-template <typename Row> Row read_row(std::span<const std::byte> rows, std::size_t index) noexcept {
-    Row row{};
-    std::memcpy(&row, rows.data() + index * sizeof(Row), sizeof(Row));
-    return row;
-}
-
-bool lights_column(const khaoz_render_water_look& look) noexcept { return look.column_extinction[3] != 0.0F; }
 
 bool displaces(const khaoz_render_water_look& look) noexcept {
     return look.swell_amplitude > 0.0F && look.swell_wavelength > 0.0F;
@@ -178,7 +170,7 @@ struct optics_rows {
 optics_rows read_optics(const frame_packet& packet, const khaoz_render_water_plane& plane) noexcept {
     if (plane.optics == KHAOZ_RENDER_WATER_NO_OPTICS)
         return {};
-    const auto binding = read_row<khaoz_render_water_optics>(packet.water_optics, plane.optics);
+    const auto binding = read_water_row<khaoz_render_water_optics>(packet.water_optics, plane.optics);
     return {binding, packet.water_fields(KHAOZ_ASSETS_WATER_OPTICS, binding.field_key)};
 }
 
@@ -240,8 +232,8 @@ void water_images::pack(const frame_packet& packet, const water_view& view) {
     water_clipmap_extent rings{.planes = static_cast<uint32_t>(count)};
     std::array<uint32_t, 3> slices{};
     for (std::size_t i = 0; i < count; ++i) {
-        auto plane = read_row<khaoz_render_water_plane>(packet.water_planes, i);
-        const auto look = read_row<khaoz_render_water_look>(packet.water_looks, plane.look);
+        auto plane = read_water_row<khaoz_render_water_plane>(packet.water_planes, i);
+        const auto look = read_water_row<khaoz_render_water_look>(packet.water_looks, plane.look);
         supported = supported && draws_natively(plane, look);
         if (!supported)
             return;
@@ -266,7 +258,7 @@ void water_images::pack(const frame_packet& packet, const water_view& view) {
             append_quad(quads, plane);
             break;
         case water_route::grid:
-            append_grid(grids, read_row<khaoz_render_water_focus_axes>(packet.water_focus_axes, plane.focus_axes),
+            append_grid(grids, read_water_row<khaoz_render_water_focus_axes>(packet.water_focus_axes, plane.focus_axes),
                         plane.center[1]);
             break;
         case water_route::clipmap:

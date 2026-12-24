@@ -63,7 +63,8 @@ public sealed class NativeRendererWaterFieldTests(ITestOutputHelper output)
                 scene.Post.Water.Bathymetry = Frames[frame].Shore ? shore : null;
                 draw(frame, Frames[frame], fields);
             };
-        }, output, compareGolden: false, frames: Frames.Length, compareEveryFrame: true, compareUploads: (managed, native, trace) =>
+        }, output, compareGolden: false, frames: Frames.Length, compareEveryFrame: true,
+        compareBeforePixels: PairedPointLightUploads.CompareWithWater, compareUploads: (managed, native, trace) =>
         {
             int frame = recorded++;
             NativeRendererWaterTests.CompareWaterUploads(managed, native, trace);
@@ -104,12 +105,12 @@ public sealed class NativeRendererWaterFieldTests(ITestOutputHelper output)
                     var unread = scene.LoadWaterOpticsTriangles(Facets());
                     scene.Begin();
                     water.Bathymetry = never;
-                    water.UnderwaterSunlight = unrecorded == "refused";
+                    water.UnderwaterCaustics = unrecorded == "refused";
                     draw(step, new(Bed.Facets, Bed.Lattice, Shore: true), [default, bed, unread]);
                     scene.PrepareFrame(Width, Height);
                     if (unrecorded == "refused" && renderer == RendererKind.Native)
                         NativeRendererMotionTests.Refuse(device, scene, Width, Height, NativeRendererFeature.Water);
-                    water.UnderwaterSunlight = false;
+                    water.UnderwaterCaustics = false;
                     scene.UnloadWaterOpticsField(unread);
                     scene.Begin();
                 }
@@ -200,12 +201,11 @@ public sealed class NativeRendererWaterFieldTests(ITestOutputHelper output)
             Water(2.9f, .2f, 1.2f, 1.2f, plain, Bed.None);
             if (waters.Shore) Water(0f, 0f, -40f, 2f, pond, waters.Sea);
 
-            // An empty body reaches no lit receiver, and native still refuses a volume record that does.
             void Water(float x, float y, float z, float halfExtent, WaterLook? look, Bed bed)
             {
                 var centre = at + new Vector3(x, y, z);
                 scene.DrawWater(new WaterPlane(centre.X, centre.Y, centre.Z, halfExtent, halfExtent * .8f, look: look,
-                    optics: bed == Bed.None ? default : Bind(beds[(int)bed], bed, centre), floorY: centre.Y));
+                    optics: bed == Bed.None ? default : Bind(beds[(int)bed], bed, centre), floorY: at.Y - 2.7f));
             }
         };
     }

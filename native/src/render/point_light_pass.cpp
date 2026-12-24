@@ -26,6 +26,9 @@ void point_light_pass::prepare(pass_context& context) {
 
 void point_light_pass::record(pass_context& context) {
     const auto& points = context.frame.images.point_lights;
+    const auto& volumes = context.frame.images.lighting.volumes;
+    if (!volumes.image().empty())
+        context.commands.update_buffer(context.renderer.rigid.water_volumes(), 0, std::as_bytes(volumes.image()));
     if (!points.records.empty()) {
         const auto& commands = context.commands;
         commands.update_buffer(context.renderer.rigid.point_clusters(), 0, std::as_bytes(points.clusters.image()));
@@ -37,6 +40,8 @@ void point_light_pass::record(pass_context& context) {
     }
     context.diagnostics.publish(KHAOZ_RENDER_DIAGNOSTIC_POINT_CLUSTERS,
                                 std::as_bytes(std::span{&points.clusters.diagnostics(), 1}));
+    context.diagnostics.publish(KHAOZ_RENDER_DIAGNOSTIC_WATER_VOLUMES,
+                                std::as_bytes(std::span{&volumes.diagnostics(), 1}));
 }
 
 } // namespace khaoz::render

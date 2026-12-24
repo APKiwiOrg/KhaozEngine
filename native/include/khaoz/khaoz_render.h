@@ -829,6 +829,9 @@ typedef struct khaoz_render_water_look {
     float column_extinction[4]; /* The last lane is one with column light. */
     float column_scattering[4]; /* The last lane is zero. */
     float column_albedo[4];     /* The last lane is zero. The renderer writes the noise phase there. */
+    /* Nonzero dims the key light on lit receivers in the body, by absorption or by the extinction of column light. */
+    uint32_t underwater_sunlight;
+    float underwater_penumbra_per_metre;
 } khaoz_render_water_look;
 
 #define KHAOZ_RENDER_WATER_NO_FOCUS 0xffffffffu
@@ -848,6 +851,8 @@ typedef struct khaoz_render_water_plane {
     uint32_t focus_axes;
     uint32_t clipmap_levels;
     uint32_t optics; /* Its row of optics bindings, or NO_OPTICS for the scene depth. */
+    float floor_y;   /* Absolute. */
+    uint32_t has_floor;
     uint32_t reserved;
 } khaoz_render_water_plane;
 
@@ -1065,7 +1070,9 @@ enum khaoz_render_image_kind {
     KHAOZ_RENDER_IMAGE_DEFORMED_INSTANCES = 38,
     KHAOZ_RENDER_IMAGE_WATER_SLOTS = 39, /* A 1280-byte slot per queued plane. A culled plane's slot is zero. */
     KHAOZ_RENDER_IMAGE_WATER_QUADS = 40,
-    KHAOZ_RENDER_IMAGE_WATER_GRIDS = 41
+    KHAOZ_RENDER_IMAGE_WATER_GRIDS = 41,
+    /* A record count per cluster, 32 record numbers per cluster and the 48-byte records. */
+    KHAOZ_RENDER_IMAGE_WATER_VOLUMES = 42
 };
 
 enum khaoz_render_diagnostic_kind {
@@ -1102,7 +1109,9 @@ enum khaoz_render_diagnostic_kind {
     /* A 256-byte slot per kept skin, when a point shadow row draws one that the vertex shader deforms. */
     KHAOZ_RENDER_DIAGNOSTIC_POINT_SKIN_SLOTS = 26,
     /* The r32 depths of the cascade atlas as it stands. Reading waits for the GPU, so submit the list first. */
-    KHAOZ_RENDER_DIAGNOSTIC_CASCADE_ATLAS = 27
+    KHAOZ_RENDER_DIAGNOSTIC_CASCADE_ATLAS = 27,
+    /* One khaoz_render_water_volumes, all zero without a body that dims its receivers. */
+    KHAOZ_RENDER_DIAGNOSTIC_WATER_VOLUMES = 32
 };
 
 /* How a record made the scene color before water readable. */
@@ -1115,6 +1124,14 @@ typedef struct khaoz_render_water_column {
     uint32_t planes; /* Queued planes whose look lights the column, seen or not. */
     uint32_t path;
 } khaoz_render_water_column;
+
+/* Bodies that dim the key light. References leave out clusters above 32 bodies, which scan every record. */
+typedef struct khaoz_render_water_volumes {
+    uint32_t record_count;
+    uint32_t dropped_record_count; /* Bodies past the first 4096. */
+    uint32_t reference_count;
+    uint32_t overflowed_cluster_count;
+} khaoz_render_water_volumes;
 
 typedef struct khaoz_render_atmosphere_counts {
     uint32_t static_builds;
@@ -1326,7 +1343,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
 /* PointLights (16) requires */
 /* a nonempty light stream. Supply the backend-corrected raster inverse, the camera forward and the fused */
 /* policy in kind 13. For perspective supply log(far / near) and 23 interior split depths. An absent inverse */
-/* selects complete-list lighting. Kind 15 owns the point shadow enable flag, layout, filter and budgets. */
+/* selects complete-list lighting. A look that dims lit receivers needs kind 13 too, with or without lights, and */
+/* dims none without its inverse. Kind 15 owns the point shadow enable flag, layout, filter and budgets. */
 /* A nonzero light shadow mode with that flag set implies PointShadows (17). */
 /* In shadow settings, supply the active split depths for each possible live cascade count and the hold angle */
 /* from the last held direction in the directional diagnostic. Use positive infinity to adopt immediately. */
@@ -1384,10 +1402,9 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_r
 /* A shadow blob that keeps a visible radius and alpha implies BlobShadows (15) and a nonempty ground decal */
 /* block implies GroundDecals (18). Both need decal settings with a defined quality. */
 /* Water planes or any water part imply Water (19). It is native with WATER_PLANES, WATER_CLIPMAP, */
-/* WATER_COLUMN_LIGHT, WATER_OPTICS and WATER_BATHYMETRY as the only parts, procedural waves in every look a */
-/* plane names, and either focus axes or clipmap levels for each plane whose swell displaces it. A look that */
-/* lights the column also dims the lit receivers in the body of its plane, so a producer adds WATER_VOLUMES */
-/* unless each such body is empty. */
+/* WATER_COLUMN_LIGHT, WATER_OPTICS, WATER_BATHYMETRY and WATER_VOLUMES as the only parts, procedural waves in */
+/* every look a plane names, and either focus axes or clipmap levels for each plane whose swell displaces it. The */
+/* looks decide which bodies dim their lit receivers, so WATER_VOLUMES asks for nothing more. */
 /* Temporal render_scale only sets size. QUALITY_MOTION selects single-sample rigid motion and implies */
 /* Temporal (10). The first view of a frame with QUALITY_TEMPORAL_RESOLVE resolves, and is native with */
 /* a fused or split entry and one sample. A split entry also needs a device with five color attachments, */

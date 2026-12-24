@@ -280,6 +280,65 @@ TEST_CASE("FailedPrepareLeavesTheLastSuccessfulFramePublished" * doctest::test_s
     CHECK(std::ranges::all_of(allocations, [](auto* memory) { return memory == nullptr; }));
 }
 
+TEST_CASE("AFailedWaterImageLeavesTheLastOneAndAWarmFrameKeepsBoth" * doctest::test_suite("RenderFrameStorage")) {
+    using namespace khaoz::render;
+    prepared_frame_storage frames;
+    frame_packet packet;
+    constexpr std::array projection{1.0F / 16, 0.0F, 0.0F,       0.0F, 0.0F, 1.0F / 9, 0.0F,       0.0F,
+                                    0.0F,      0.0F, -1.0F / 24, 0.0F, 0.0F, 0.0F,     -1.0F / 24, 1.0F};
+    constexpr std::array inverse{16.0F, 0.0F, 0.0F,   0.0F, 0.0F, 9.0F, 0.0F,  0.0F,
+                                 0.0F,  0.0F, -24.0F, 0.0F, 0.0F, 0.0F, -1.0F, 1.0F};
+    std::ranges::copy(projection, packet.view.projection);
+    std::ranges::copy(inverse, packet.point_cluster_view.inverse_raster_view_projection);
+    packet.point_cluster_view.camera_forward[2] = -1.0F;
+    packet.point_cluster_view.has_inverse = 1;
+    khaoz_render_water_look look{};
+    look.underwater_sunlight = 1;
+    packet.water_looks = std::as_bytes(std::span{&look, 1});
+    std::array<khaoz_render_water_plane, 40> planes{};
+    for (auto& plane : planes) {
+        std::ranges::copy(std::array{1.0F, 0.5F, -1.5F}, plane.center);
+        std::ranges::copy(std::array{0.25F, 0.25F}, plane.half_extents);
+        plane.has_floor = 1;
+    }
+    const auto prepare = [&](std::size_t bodies) {
+        packet.water_planes = std::as_bytes(std::span{planes}.first(bodies));
+        frames.prepare(packet, KHAOZ_GPU_BACKEND_VULKAN);
+    };
+    const auto image = [&] {
+        const auto words = frames.current().images.lighting.volumes.image();
+        return std::vector<uint32_t>{words.begin(), words.end()};
+    };
+    // Column 8 and row 4 of the first slice hold the body.
+    constexpr std::size_t cluster = 4 * 16 + 8;
+    constexpr std::size_t first_number = 3456 + cluster * 32;
+    prepare(2);
+    const auto last = image();
+    REQUIRE(last.size() == 114048 + 2 * 12);
+    CHECK(last[cluster] == 2);
+    CHECK(last[first_number + 1] == 1);
+
+    fail_size = water_volume_clusters::buffer_bytes;
+    fail_mode = allocation_match_mode::at_least;
+    CHECK_THROWS_AS(prepare(planes.size()), std::bad_alloc);
+    const bool fault_consumed = fail_size == 0;
+    fail_size = 0;
+    fail_mode = allocation_match_mode::exact;
+    REQUIRE(fault_consumed);
+    CHECK(image() == last);
+
+    prepare(planes.size());
+    prepare(planes.size());
+    watched_count = 0;
+    watch_allocations = true;
+    prepare(planes.size());
+    prepare(1);
+    watch_allocations = false;
+    CHECK(watched_count == 0);
+    CHECK(image()[cluster] == 1);
+    CHECK(image()[first_number + 1] == 0);
+}
+
 TEST_CASE("AFailedFirstPrepareLeavesItsFrameForTheRetry" * doctest::test_suite("RenderFrameStorage")) {
     using namespace khaoz::render;
     prepared_frame_storage frames;

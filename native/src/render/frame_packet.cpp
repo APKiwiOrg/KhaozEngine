@@ -182,7 +182,7 @@ PIN_FIELD(water_settings, discs, 136);
 PIN_FIELD(water_settings, ocean_focus, 456);
 PIN_FIELD(water_settings, ocean_sector, 504);
 PIN_FIELD(water_settings, clipmap_geomorph_band, 528);
-PIN_SIZE(water_look, 296);
+PIN_SIZE(water_look, 304);
 PIN_FIELD(water_look, wave_scale, 80);
 PIN_FIELD(water_look, glint_strength, 112);
 PIN_FIELD(water_look, swell_components, 164);
@@ -190,12 +190,14 @@ PIN_FIELD(water_look, ripple_components, 188);
 PIN_FIELD(water_look, wave_source, 244);
 PIN_FIELD(water_look, column_extinction, 248);
 PIN_FIELD(water_look, column_albedo, 280);
-PIN_SIZE(water_plane, 40);
+PIN_FIELD(water_look, underwater_sunlight, 296);
+PIN_SIZE(water_plane, 48);
 PIN_FIELD(water_plane, half_extents, 12);
 PIN_FIELD(water_plane, look, 20);
 PIN_FIELD(water_plane, focus_axes, 24);
 PIN_FIELD(water_plane, clipmap_levels, 28);
 PIN_FIELD(water_plane, optics, 32);
+PIN_FIELD(water_plane, floor_y, 36);
 PIN_SIZE(water_focus_axes, 776);
 PIN_FIELD(water_focus_axes, z, 388);
 PIN_SIZE(water_bathymetry, 24);
@@ -550,6 +552,7 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_m
                                     .column_noise = static_cast<float>(noise_phase)});
     frame.images.point_lights.pack(point_lights, point_cluster_view, view, frame.images.model,
                                    point_shadow.enabled != 0);
+    frame.images.lighting.pack(*this, frame.images.point_lights, frame.images.model);
     frame.images.rigid.pack(rigid, view, lookup,
                             shadow.effective_mode == KHAOZ_RENDER_SHADOW_MAP ||
                                 !frame.images.point_lights.requests.empty(),

@@ -39,8 +39,8 @@ Blob shadows and ground decals draw natively in HDR, LDR, 4x MSAA, atmosphere fo
 `WaterPlane` surfaces with procedural waves draw natively in every output the renderer admits, each with
 its own look and as a flat quad, through the camera-focused grid or on the clipmap. `LastWaterStats` reports the
 clipmap grids the last recorded view with water built, as the managed renderer does, so a preparation that is
-never drawn and a refused draw leave it alone. A frame refuses with `Water` when it uses the FFT ocean,
-`UnderwaterSunlight`, caustics or a `WaterSurfaceMesh`.
+never drawn and a refused draw leave it alone. A frame refuses with `Water` when it uses the FFT ocean, caustics or
+a `WaterSurfaceMesh`.
 Both kinds of `WaterPlane.Optics` draw natively, on every grid. The renderer makes the texture when the field is
 loaded, and a plane whose field was unloaded raises the managed renderer's `ArgumentException` when the frame is
 prepared or recorded. `WaterOpticsStats` counts as on the managed renderer, except that a load the GPU refuses leaves
@@ -50,10 +50,10 @@ that first sees it, and again when its `Revision` or the object changes. An edit
 old one after the first recorded view that carries the new one, so it never waits for the device. Switching the same
 field off and on again uploads nothing. Procedural waves read no bathymetry, so a field shows in the picture only with
 the FFT ocean.
-`WaterColumnLight` draws natively for a plane whose `FloorY` equals its `SurfaceY`, and
-`WaterColumnLightDiagnostics` reports it as the managed renderer does. Any deeper or unbounded body also dims
-the lit receivers under it, which the native renderer cannot do yet, so such a plane refuses with `Water`.
-`WaterVolumeClusters` stays empty on the native renderer.
+`WaterColumnLight` and `UnderwaterSunlight` draw natively, over a bed or without a floor. Rigid and skinned receivers
+inside such a body take the refracted and attenuated key light with its wider shadow edge.
+`WaterColumnLightDiagnostics` and `WaterVolumeClusters` report what the managed renderer reports, and a refused draw
+leaves both at the last recorded view.
 Contact ambient occlusion draws natively in the lit and MotionVectors views and on frames that resolve
 temporally with either history detail. The native renderer creates its GPU resources while it records, so a refusal shows in
 `EffectiveAmbientOcclusion` after the draw and not after `PrepareFrame`. A later view that does not record

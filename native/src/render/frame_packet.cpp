@@ -1,5 +1,6 @@
 #include "frame_packet.hpp"
 #include "frame_packet_blocks.hpp"
+#include "water_clipmap.hpp"
 
 #include <algorithm>
 #include <array>
@@ -68,6 +69,25 @@ PIN_FIELD(rigid_instance, dissolve, 160);
 PIN_FIELD(rigid_instance, dissolve_edge_width, 164);
 PIN_FIELD(rigid_instance, dissolve_complement, 168);
 PIN_FIELD(rigid_instance, flags, 172);
+
+PIN_SIZE(skinned_instance, 160);
+PIN_FIELD(skinned_instance, mesh_key, 0);
+PIN_FIELD(skinned_instance, motion_key, 8);
+PIN_FIELD(skinned_instance, transform, 16);
+PIN_FIELD(skinned_instance, tint, 80);
+PIN_FIELD(skinned_instance, emissive, 96);
+PIN_FIELD(skinned_instance, dissolve_edge_color, 112);
+PIN_FIELD(skinned_instance, specular, 128);
+PIN_FIELD(skinned_instance, shininess, 132);
+PIN_FIELD(skinned_instance, dissolve, 136);
+PIN_FIELD(skinned_instance, dissolve_edge_width, 140);
+PIN_FIELD(skinned_instance, dissolve_complement, 144);
+PIN_FIELD(skinned_instance, flags, 148);
+PIN_FIELD(skinned_instance, first_bone, 152);
+PIN_FIELD(skinned_instance, bone_count, 156);
+PIN_SIZE(bone_matrix, 64);
+PIN_SIZE(skinning_settings, 8);
+PIN_FIELD(skinning_settings, fused_transforms, 4);
 
 PIN_SIZE(post_settings, 216);
 PIN_FIELD(post_settings, grade_strength, 148);
@@ -152,13 +172,36 @@ PIN_FIELD(environment_settings, discs, 48);
 PIN_FIELD(environment_settings, atmosphere, 368);
 PIN_FIELD(environment_settings, sample, 492);
 PIN_FIELD(atmosphere_settings, aerial_shadow_samples, 120);
+PIN_SIZE(water_settings, 536);
+PIN_FIELD(water_settings, inverse_view_projection, 8);
+PIN_FIELD(water_settings, light_direction, 72);
+PIN_FIELD(water_settings, sky_horizon, 88);
+PIN_FIELD(water_settings, discs, 136);
+PIN_FIELD(water_settings, ocean_focus, 456);
+PIN_FIELD(water_settings, ocean_sector, 504);
+PIN_FIELD(water_settings, clipmap_geomorph_band, 528);
+PIN_SIZE(water_look, 248);
+PIN_FIELD(water_look, wave_scale, 80);
+PIN_FIELD(water_look, glint_strength, 112);
+PIN_FIELD(water_look, swell_components, 164);
+PIN_FIELD(water_look, ripple_components, 188);
+PIN_FIELD(water_look, wave_source, 244);
+PIN_SIZE(water_plane, 32);
+PIN_FIELD(water_plane, half_extents, 12);
+PIN_FIELD(water_plane, look, 20);
+PIN_FIELD(water_plane, focus_axes, 24);
+PIN_FIELD(water_plane, clipmap_levels, 28);
+PIN_SIZE(water_focus_axes, 776);
+PIN_FIELD(water_focus_axes, z, 388);
 
-PIN_SIZE(prepare_results, 16);
+PIN_SIZE(prepare_results, 24);
 PIN_FIELD(prepare_results, packet_digest, 0);
 PIN_FIELD(prepare_results, block_count, 8);
 PIN_FIELD(prepare_results, rigid_instance_count, 12);
+PIN_FIELD(prepare_results, drawn_skinned_count, 16);
+PIN_FIELD(prepare_results, culled_skinned_count, 20);
 
-PIN_SIZE(record_results, 40);
+PIN_SIZE(record_results, 64);
 PIN_FIELD(record_results, recorded_pass_count, 0);
 PIN_FIELD(record_results, recorded_draw_count, 4);
 PIN_FIELD(record_results, scene_draw_count, 8);
@@ -168,6 +211,10 @@ PIN_FIELD(record_results, culled_rigid_instance_count, 20);
 PIN_FIELD(record_results, shadow_only_rigid_instance_count, 24);
 PIN_FIELD(record_results, rigid_instance_upload_bytes, 28);
 PIN_FIELD(record_results, rigid_triangle_count, 32);
+PIN_FIELD(record_results, skinned_triangle_count, 40);
+PIN_FIELD(record_results, drawn_skinned_instance_count, 48);
+PIN_FIELD(record_results, skinned_upload_bytes, 52);
+PIN_FIELD(record_results, skinned_stream_upload_bytes, 56);
 
 PIN_SIZE(refusal, 56);
 PIN_FIELD(refusal, reason, 0);
@@ -284,6 +331,63 @@ bool validate_environment(const khaoz_render_environment_settings& environment, 
     return true;
 }
 
+uint32_t table_index(const block_ranges& ranges, khaoz_render_block_kind kind) noexcept {
+    const auto row = std::ranges::find(frame_packet_blocks, kind, &frame_packet_block::kind);
+    return ranges[static_cast<std::size_t>(row - frame_packet_blocks.begin())].index;
+}
+
+bool validate_skins(const frame_packet& frame, const block_ranges& ranges, skinned_mesh_lookup meshes,
+                    khaoz_render_refusal& refusal) noexcept {
+    const auto failure =
+        check_skinned_rows(frame.skins, frame.bone_palette.size() / sizeof(khaoz_render_bone_matrix), meshes);
+    if (!failure)
+        return true;
+    refusal.descriptor_value = failure->row;
+    return invalid(refusal, {.reason = failure->reason,
+                             .expected = failure->expected,
+                             .actual = failure->actual,
+                             .index = table_index(ranges, KHAOZ_RENDER_BLOCK_SKINNED_INSTANCES),
+                             .kind = KHAOZ_RENDER_BLOCK_SKINNED_INSTANCES});
+}
+
+bool validate_water(const frame_packet& frame, const block_ranges& ranges, khaoz_render_refusal& refusal) noexcept {
+    if (frame.water.disc_count > KHAOZ_RENDER_MAX_SKY_DISCS)
+        return invalid(refusal, {.reason = KHAOZ_RENDER_REASON_WATER_DISC_COUNT,
+                                 .expected = KHAOZ_RENDER_MAX_SKY_DISCS,
+                                 .actual = frame.water.disc_count,
+                                 .index = table_index(ranges, KHAOZ_RENDER_BLOCK_WATER_SETTINGS),
+                                 .kind = KHAOZ_RENDER_BLOCK_WATER_SETTINGS});
+    const auto bad_planes = [&](packet_expectation details) {
+        details.index = table_index(ranges, KHAOZ_RENDER_BLOCK_WATER_PLANES);
+        details.kind = KHAOZ_RENDER_BLOCK_WATER_PLANES;
+        return invalid(refusal, details);
+    };
+    const auto names_a_row = [&](uint32_t row, uint64_t count) {
+        return row < count || bad_planes({.reason = KHAOZ_RENDER_REASON_WATER_ROW, .expected = count, .actual = row});
+    };
+    const auto looks = frame.water_looks.size() / sizeof(khaoz_render_water_look);
+    const auto axes = frame.water_focus_axes.size() / sizeof(khaoz_render_water_focus_axes);
+    const water_clipmap_shape shape{frame.water};
+    water_clipmap_extent rings{.planes =
+                                   static_cast<uint32_t>(frame.water_planes.size() / sizeof(khaoz_render_water_plane))};
+    for (auto rows = frame.water_planes; !rows.empty(); rows = rows.subspan(sizeof(khaoz_render_water_plane))) {
+        khaoz_render_water_plane plane{};
+        std::memcpy(&plane, rows.data(), sizeof(plane));
+        if (!names_a_row(plane.look, looks) ||
+            (plane.focus_axes != KHAOZ_RENDER_WATER_NO_FOCUS && !names_a_row(plane.focus_axes, axes)))
+            return false;
+        if (plane.clipmap_levels > KHAOZ_RENDER_WATER_CLIPMAP_MAX_LEVELS)
+            return bad_planes({.reason = KHAOZ_RENDER_REASON_WATER_LEVEL_COUNT,
+                               .expected = KHAOZ_RENDER_WATER_CLIPMAP_MAX_LEVELS,
+                               .actual = plane.clipmap_levels});
+        if (plane.clipmap_levels != 0)
+            rings.hold(shape.slice(plane.clipmap_levels));
+    }
+    return rings.planes <= rings.most_planes() ||
+           bad_planes(
+               {.reason = KHAOZ_RENDER_REASON_BLOCK_COUNT, .expected = rings.most_planes(), .actual = rings.planes});
+}
+
 uint64_t hash_bytes(uint64_t hash, std::span<const std::byte> bytes) noexcept {
     for (auto value : bytes)
         hash = (hash ^ std::to_integer<uint8_t>(value)) * UINT64_C(1099511628211);
@@ -298,7 +402,8 @@ uint64_t hash_block(uint64_t hash, khaoz_render_block_kind kind, std::span<const
 
 } // namespace
 
-bool read_frame_packet(const void* packet, uint32_t size, frame_packet& frame, khaoz_render_refusal& refusal) noexcept {
+bool read_frame_packet(const void* packet, uint32_t size, frame_packet& frame, khaoz_render_refusal& refusal,
+                       skinned_mesh_lookup skinned_meshes) noexcept {
     if (packet == nullptr || size < header_bytes)
         return invalid(refusal, {.reason = KHAOZ_RENDER_REASON_PACKET_BUFFER,
                                  .expected = header_bytes,
@@ -366,6 +471,8 @@ bool read_frame_packet(const void* packet, uint32_t size, frame_packet& frame, k
             return false;
         digest = hash_block(digest, shape.kind, payload);
     }
+    if (!validate_skins(frame, ranges, skinned_meshes, refusal) || !validate_water(frame, ranges, refusal))
+        return false;
     frame.results.rigid_instance_count =
         static_cast<uint32_t>(frame.rigid.size() / sizeof(khaoz_render_rigid_instance));
     frame.results.packet_digest = digest;
@@ -394,7 +501,7 @@ frame_target_key prepared_frame::target_key() const noexcept {
 }
 
 void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_material_lookup lookup,
-                        const transition_history& previous, const temporal_latch* last) const {
+                        const transition_history& previous, const temporal_latch* last, const skin_scene& scene) const {
     const auto line_count = lines.size() / sizeof(khaoz_render_line_vertex);
     frame.images.rigid.reserve(results.rigid_instance_count);
     frame.images.display_lines.reserve(line_count);
@@ -424,12 +531,18 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_m
     frame.images.distortion.pack(view, post, frame.images.display_view_projection, distortion, distortion_sprites);
     frame.images.decals.pack(*this, std::span{frame.images.model}.first<16>(), frame.images.environment.has_atmosphere);
     frame.images.ambient_occlusion.pack(ambient_occlusion, view, post);
+    frame.images.water.pack(*this, {.raster = std::span{frame.images.model}.first<16>(),
+                                    .light_color = frame.post.key_color,
+                                    .atmosphere = frame.images.environment.has_atmosphere});
     frame.images.point_lights.pack(point_lights, point_cluster_view, view, frame.images.model,
                                    point_shadow.enabled != 0);
     frame.images.rigid.pack(rigid, view, lookup,
                             shadow.effective_mode == KHAOZ_RENDER_SHADOW_MAP ||
                                 !frame.images.point_lights.requests.empty(),
                             frame.temporal.active());
+    frame.images.skins.pack(*this, frame.images.point_lights.requests, scene);
+    frame.results.drawn_skinned_count = frame.images.skins.drawn_count;
+    frame.results.culled_skinned_count = frame.images.skins.culled_count;
     frame.images.display_lines.resize(line_count);
     if (!lines.empty())
         std::memcpy(frame.images.display_lines.data(), lines.data(), lines.size());
@@ -455,9 +568,9 @@ void prepared_frame_storage::note_recorded(const khaoz_render_temporal_diagnosti
 }
 
 void prepared_frame_storage::prepare(const frame_packet& packet, khaoz_gpu_backend backend, mesh_material_lookup lookup,
-                                     bool grade_resolved) {
+                                     bool grade_resolved, const skin_scene& skins) {
     const auto* last = last_ ? &*last_ : nullptr;
-    packet.pack(staging_, backend, lookup, previous_, last);
+    packet.pack(staging_, backend, lookup, previous_, last, skins);
     staging_.without_ambient_occlusion.prepare(packet, staging_, submissions_, last);
     if (!grade_resolved)
         staging_.images.tone[3] = 0.0F;

@@ -33,7 +33,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             using GpuDeviceContext ctx = GpuDeviceContext.CreateHeadless();
             IGpuDevice gd = ctx.GpuDevice;
-            using var preview = new Render3DPreview(gd, W, H);
+            using var preview = new SkinnedFixturePreview(gd, W, H);
             var tube = SkinnedMeshBuilder.BuildTube(0.5f, 4f, 10, 10, 6, Axis.Z);
             SkinnedMeshHandle h = preview.Scene.LoadSkinnedMesh(tube);
             preview.Scene.Camera.Frame(new Vector3(0, 0, 2f), new Vector3(4f, 5f, 5f));
@@ -45,11 +45,11 @@ namespace KhaozEngine.Tests.Gpu
             bool ok = true;
             foreach (int n in new[] { 2, 8, 32, 64, 128, 192 })
             {
-                byte[] px = GpuReadback.ToRgba(gd, preview.Capture(s =>
+                byte[] px = preview.Capture(s =>
                 {
                     for (int i = 0; i < n - 1; i++) s.DrawSkinned(h, rest, top, Tint);  // N-1 at top
                     s.DrawSkinned(h, rest, bottom, Tint);                                // the Nth, alone at bottom
-                }).Handle, W, H);
+                });
                 int bot = BottomOpaque(px);
                 results.Add($"N={n}: bottom(lastDraw)={bot}");
                 if (bot <= 100) ok = false;
@@ -66,7 +66,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             using GpuDeviceContext ctx = GpuDeviceContext.CreateHeadless();
             IGpuDevice gd = ctx.GpuDevice;
-            using var preview = new Render3DPreview(gd, W, H);
+            using var preview = new SkinnedFixturePreview(gd, W, H);
             var tubeA = SkinnedMeshBuilder.BuildTube(0.5f, 4f, 8, 8, 6, Axis.Z);
             var tubeB = SkinnedMeshBuilder.BuildTube(0.4f, 4f, 10, 10, 8, Axis.Z);
             SkinnedMeshHandle a = preview.Scene.LoadSkinnedMesh(tubeA);
@@ -79,12 +79,12 @@ namespace KhaozEngine.Tests.Gpu
             bool ok = true;
             foreach (int n in new[] { 2, 32, 128, 192 })
             {
-                byte[] px = GpuReadback.ToRgba(gd, preview.Capture(s =>
+                byte[] px = preview.Capture(s =>
                 {
                     s.DrawSkinned(a, tubeA.RestPose, top, Tint);                       // fixed draw of mesh A (top)
                     for (int i = 0; i < n - 1; i++) s.DrawSkinned(b, tubeB.RestPose, top, Tint);
                     s.DrawSkinned(b, tubeB.RestPose, bottom, Tint);                    // mesh B's last, alone at bottom
-                }).Handle, W, H);
+                });
                 int bot = BottomOpaque(px);
                 results.Add($"N={n}: meshB_lastDraw={bot}");
                 if (bot <= 100) ok = false;

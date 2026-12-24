@@ -1,5 +1,6 @@
 #pragma once
 
+#include "cascade_depth_routes.hpp"
 #include "directional_cascade_images.hpp"
 #include "directional_shadow_casters.hpp"
 #include "recording_pass.hpp"
@@ -24,12 +25,12 @@ class directional_shadow_pass final : public recording_pass {
     void publish() noexcept override;
     void abandon() noexcept override;
     void configure(renderer_state& renderer, const khaoz_render_shadow_layout& layout);
+    // The cascades the next record of this packet fits, without moving the held light.
+    [[nodiscard]] cascade_fits fits_for(const frame_packet& packet) const;
 
     [[nodiscard]] const cascade_receiver_tail& receivers() const noexcept { return receivers_; }
 
   private:
-    using set_owner = gfx::owned_handle<gfx::object_kind::resource_set>;
-
     struct atlas {
         atlas(gfx::device gpu, uint32_t tile_resolution, uint32_t column_count);
         void abandon() noexcept;
@@ -41,26 +42,16 @@ class directional_shadow_pass final : public recording_pass {
         gfx::owned_handle<gfx::object_kind::framebuffer> framebuffer;
     };
 
-    struct depth_route {
-        void ensure(pass_context& context, gfx::buffer_handle uniforms, bool alpha_masked);
-        void abandon() noexcept;
-
-        gfx::owned_handle<gfx::object_kind::resource_layout> layout;
-        const frame_pipeline* pipeline{};
-        set_owner cascade_set;
-    };
-
+    [[nodiscard]] khaoz_render_shadow_settings with_live_layout(khaoz_render_shadow_settings settings) const noexcept;
     void prepare_depth(pass_context& context, const cascade_fits& fits, const khaoz_render_shadow_settings& settings);
-    void prepare_cutout_sets(pass_context& context, uint32_t cascade_count);
+    void prepare_routes(pass_context& context, uint32_t cascade_count);
     void draw_cascade(pass_context& context, uint32_t cascade);
 
     const p1_frame_upload& buffers_;
     std::unique_ptr<atlas> atlas_;
     gfx::owned_handle<gfx::object_kind::sampler> sampler_;
     gfx::owned_handle<gfx::object_kind::buffer> uniforms_;
-    depth_route opaque_;
-    depth_route cutout_;
-    set_owner interior_;
+    cascade_depth_routes routes_;
     std::optional<cascade_light_basis> held_light_;
     std::optional<cascade_light_basis> pending_light_;
     cascade_fits previous_{};

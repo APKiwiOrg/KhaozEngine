@@ -652,7 +652,8 @@ frame already prepared and no-ops, which is exactly what its documented idempote
 **3D renderer selection.** Set `GameAppOptions.Renderer` or pass a `RendererKind` to the
 `Render3DSurface` constructor. The
 [Render3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection) covers the default,
-native provider requirements, supported features and refusal details. See the
+native provider requirements, supported features and refusal details. Of the water features below,
+the native renderer draws `WaterPlane` surfaces with procedural waves on either grid and refuses the rest. See the
 [native packet contract](../native/README.md#render-domain) for raw frame inputs.
 
 **Resume after OS sleep/suspend (`OnResume`).** The frame `dt` is clamped to 0.1s (a spiral-of-death guard) and
@@ -6782,7 +6783,10 @@ per-frame vertex deform), and only the per-draw palette + matrices upload each f
 `ModelRenderer` uses for instanced meshes. The two are **pixel-parity** (the shader mirrors
 `SkinningMath.SkinVertex` exactly), respect the same frustum culling and shadow pass, and the flag is flippable
 per frame. The CPU path stays supported, but the GPU one is the faster choice from a handful of characters up,
-because the CPU skin loop costs O(vertices x characters) per frame.
+because the CPU skin loop costs O(vertices x characters) per frame. The native renderer draws both paths. It
+refuses skins in frames with temporal anti-aliasing or the MotionVectors view, and in frames where a skin casts
+while the scene has shadow maps or shadowed point lights. The
+[Render3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection) lists the cases.
 
 **How big the win is, measured.** `FrameUploadAttributionGpuTests` runs both paths over the same streamed-world
 scene (3,894 rigid instances, 24 characters at 13.6k vertices and 48 bones, four cascades at 2048) on one
@@ -14775,9 +14779,11 @@ objects and named markers. GPU-free, in the `Foundation` umbrella, so the client
 read one document through one path. TileWorld needs `khaoz_native` with the worlddata domain at run time, including
 on servers. The `KhaozEngine.Native` package supplies it for the four supported RIDs. Source-run heads must stage
 the matching host library. The [native tiles reader and publication API](../native/README.md#world-data-domain)
-is used only for comparisons, including streaming reconstruction, ordered catalog loads and
-scheme 2 world, catalog and combined identities.
-Games continue to read and edit the managed document.
+is used only for comparisons, including streaming reconstruction, ordered catalog loads,
+scheme 2 world, catalog and combined identities, and the
+[derived products](../KhaozEngine.TileWorld/README.md#compared-products) such as heights, meshes, collision, paths,
+water and clearance.
+Games continue to read and edit the managed document, and every public query answers from it.
 
 ```csharp
 var doc = new TileWorldDocument { Id = "mygame", DisplayName = "MyGame", PlaneCount = 4 };

@@ -41,6 +41,8 @@ FP_PRAGMA = re.compile(
     rf"{FP_ACCESS_NAME}(?:[ \t(]+(?P<mode>on|off|default)\b)?",
     re.MULTILINE | re.IGNORECASE,
 )
+# MSVC's <numeric> turns precise semantics off, which is error C3198 while fenv_access is on.
+NUMERIC_INCLUDE = re.compile(r"^[ \t]*#[ \t]*include[ \t]*<numeric>", re.MULTILINE)
 FP_ENVIRONMENT_WRITE = re.compile(
     r"\b(?:fe(?:clear|disable|enable|hold|raise|set)except|feset(?:env|exceptflag|mode|round)"
     r"|feupdateenv|_mm_setcsr)\s*\("
@@ -192,6 +194,7 @@ def source_domain(source, areas):
 def audit_sources(problems, areas):
     header_enables_access = False
     boundaries = set()
+    numeric_users = set()
     for folder in ("include", "src", "tests"):
         for source in sorted((NATIVE / folder).rglob("*")):
             if source.suffix.lower() not in SOURCE_SUFFIXES or not source.is_file():
@@ -202,6 +205,8 @@ def audit_sources(problems, areas):
             if folder != "include" and source.suffix.lower() in COMPILED_SUFFIXES:
                 if source in FP_TESTS or includes_scope(source, includes):
                     boundaries.add(source)
+                if NUMERIC_INCLUDE.search(text):
+                    numeric_users.add(source)
             if source == ENVIRONMENT_HEADER:
                 header_enables_access = bool(pragmas and (pragmas[-1]["mode"] or "").lower() == "on")
             else:
@@ -217,7 +222,7 @@ def audit_sources(problems, areas):
                 for offset in assembly:
                     line = contents.physical_line(offset)
                     problems.append(f"{source}:{line}: inline assembly outside {SCOPE_HEADER.name}")
-    return header_enables_access, boundaries
+    return header_enables_access, boundaries, numeric_users
 
 
 def configured_boundaries(boundaries, domains, tests, areas):
@@ -240,10 +245,12 @@ def main():
     areas = dict(line.split() for line in (NATIVE / "areas.txt").read_text(encoding="ascii").splitlines())
     seen = set()
     problems = []
-    header_enables_access, boundaries = audit_sources(problems, areas)
+    header_enables_access, boundaries, numeric_users = audit_sources(problems, areas)
     for entry in entries:
         source = compile_source(entry)
         enabled_by, msvc = effective_fp_access(entry, header_enables_access, problems)
+        if enabled_by and source in numeric_users:
+            problems.append(f"{source}: <numeric> does not compile with FP environment access on MSVC")
         if source in boundaries:
             seen.add(source)
             if not enabled_by:

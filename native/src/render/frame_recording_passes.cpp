@@ -1,6 +1,7 @@
 #include "frame_recording.hpp"
 
 #include "ambient_occlusion_pass.hpp"
+#include "deformed_skin_pass.hpp"
 #include "directional_shadow_pass.hpp"
 #include "ground_decal_pass.hpp"
 #include "p1_recording_passes.hpp"
@@ -10,9 +11,12 @@
 #include "p4_screen_effects.hpp"
 #include "point_light_pass.hpp"
 #include "point_shadow_pass.hpp"
+#include "skinned_geometry_pass.hpp"
+#include "skinned_upload.hpp"
 #include "temporal_count_probe.hpp"
 #include "temporal_debug_view.hpp"
 #include "temporal_resolve_passes.hpp"
+#include "water_pass.hpp"
 
 namespace khaoz::render {
 namespace {
@@ -28,6 +32,12 @@ pass_list production_passes(recording_calls& calls) {
     auto upload = std::make_unique<p1_frame_upload>();
     const auto& buffers = *upload;
     passes.push_back(std::move(upload));
+    auto skins_upload = std::make_unique<skinned_upload>();
+    const auto& skins = *skins_upload;
+    passes.push_back(std::move(skins_upload));
+    auto deformed_upload = std::make_unique<deformed_skin_upload>();
+    const auto& deformed = *deformed_upload;
+    passes.push_back(std::move(deformed_upload));
     auto post_upload = std::make_unique<post_uniform_upload>();
     const auto& uniforms = *post_upload;
     passes.push_back(std::move(post_upload));
@@ -47,6 +57,8 @@ pass_list production_passes(recording_calls& calls) {
     passes.push_back(std::make_unique<p1_opaque>(buffers, shadows, point_shadows));
     passes.push_back(std::make_unique<p4_scene_resolve>(scene_resolve_stage::blob_depth));
     passes.push_back(std::make_unique<ground_decal_pass>(decal_stage::blob_shadows, decals));
+    passes.push_back(std::make_unique<skinned_geometry_pass>(skins));
+    passes.push_back(std::make_unique<deformed_skin_pass>(deformed));
     auto occlusion = std::make_unique<ambient_occlusion_pass>(decals);
     calls.ambient_occlusion = occlusion.get();
     passes.push_back(std::move(occlusion));
@@ -57,6 +69,7 @@ pass_list production_passes(recording_calls& calls) {
     passes.push_back(std::make_unique<sky_background_pass>(background_stage::ordinary));
     passes.push_back(std::make_unique<p1_starfield>(background_stage::ordinary));
     passes.push_back(std::make_unique<ground_decal_pass>(decal_stage::ground_decals, decals));
+    passes.push_back(std::make_unique<water_pass>());
     passes.push_back(std::make_unique<p4_scene_resolve>(scene_resolve_stage::color));
     passes.push_back(std::make_unique<distortion_pass>());
     passes.push_back(std::make_unique<temporal_outline_inputs>(uniforms));
@@ -109,6 +122,14 @@ frame_recording::configure_point_shadows(renderer_state& renderer, const khaoz_r
 
 const point_shadow_atlas* frame_recording::point_atlas(bool transient) const noexcept {
     return calls_.point_shadows != nullptr ? calls_.point_shadows->atlas(transient) : nullptr;
+}
+
+skin_scene frame_recording::scene_for(const frame_packet& packet, skinned_mesh_lookup meshes) const {
+    if (packet.skins.empty())
+        return {};
+    return {.meshes = meshes,
+            .cascades = calls_.shadows != nullptr ? calls_.shadows->fits_for(packet) : cascade_fits{},
+            .point_atlas = point_atlas(false) != nullptr};
 }
 
 } // namespace khaoz::render

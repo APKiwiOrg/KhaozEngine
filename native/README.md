@@ -58,7 +58,9 @@ out of shared translation units.
 [`check-native-fp-scope.py`](scripts/check-native-fp-scope.py) confines direct FP environment writes
 in first-party source to [`FpScope`](src/common/fp_scope.hpp) and explicit test probes, and requires
 FP environment access when compiling a translation unit that uses the guard. Windows boundaries
-force-include the [shared pragma header](src/common/fp_environment.hpp). Product CI audits each
+force-include the [shared pragma header](src/common/fp_environment.hpp). Such a unit can't include
+`<numeric>`, because the MSVC header turns precise semantics off, so the check refuses it on every
+platform. Product CI audits each
 shipping RID's compile database against its source snapshot and also audits the Linux sanitizer build.
 Both checks use the [same exception list](scripts/native_fp_exceptions.py) for the JPEG thumbnail
 decoder in the shared native object target. The decoder uses `/fp:strict` with MSVC and
@@ -1030,6 +1032,59 @@ receiver settings. The per-light request fields stay in kind 12. A request with 
 implies feature 17. Supply the managed 90 degree perspective scale in kind 15 for byte-identical face
 matrices across runtimes.
 
+A frame with skinned draws carries three more blocks. The 160-byte skinned rows (kind 25) hold a skinned
+mesh key, an absolute transform, colors, dissolve values, a motion key, the rigid row's flags and a bone range.
+The mesh brings its material and alpha cutoff, as a rigid mesh does. The bone palette (kind 26) holds the
+composed matrices the ranges point into. Render3D writes the bones of each live row in submission order and only as
+many as its mesh has. The skinning settings (kind 27) say whether the scene deforms in the vertex shader or
+before upload. Prepare refuses a range outside the palette, more than 128 bones and a count that differs from
+the live mesh, and names the row. A stale key skips the draw.
+
+Prepare also decides which skins later passes draw. A skin stays when the camera sees it, or when it casts and
+a cascade or an eligible point light sees its rest sphere, grown by half for poses that leave the rest bounds.
+The near plane of a cascade hides nothing, because casters in front of it are clamped onto it. A static point
+light is eligible while its atlas exists, and dynamic ones, nearest first, while the frame's budget lasts. The
+prepare results count the live skins the camera sees and those it culls. Shadow-only skins are in neither count.
+What follows for a skin depends on the arm the skinning settings choose. Each view brings its own settings, so
+the arm can change between two frames and between two views of one frame.
+
+When the vertex shader deforms, the kept skins take consecutive 256-byte header slots (image kind 36) and a
+compact copy of their bones. Record uploads the headers and one 8192-byte palette slot for each kept skin before
+the first draw, into two uniform buffers that hold at least eight slots. A slot past a skin's own bones keeps
+what an earlier frame left there, or zero in a slot never used. No load checks the bone indices of a mesh, so
+callers keep them below its bone count. After the blob shadows, the skins the camera sees draw one by one in
+submission order with `model.skinned` or `model.skinned-dissolve`, in the variant of the output. Both programs
+share a frame set built from the shared `model.rigid` rows with the header at a dynamic offset, a palette set at
+a dynamic offset and set 1 of the material. A changed row replaces that set and drops those of other outputs, so
+none keeps a replaced buffer alive.
+
+When the CPU deforms, prepare writes the 64-byte vertices of every kept skin into one stream (image kind 37) and
+a 128-byte rigid instance for each (kind 38), both in submission order. The arithmetic is that of the managed
+`SkinningMath.SkinVertex`, with the fused or plain multiply and add the settings name, so the bytes are those the
+managed renderer uploads. It runs on the calling thread and a warm frame allocates nothing. The last two prepared
+frames keep their streams. Record uploads both into vertex buffers for at least 4096 vertices and 64 instances.
+The skins draw at the same place and in the same order with `model.rigid` or `model.rigid-dissolve` and the rigid
+set of their material, each from its own base vertex and first instance. A bone index from the mesh's bone count
+to 127 poses like an identity bone. A weighted vertex whose index is outside 0 to 127 cannot pose, so record
+refuses a frame that keeps such a skin with `SKIN_BONE_INDEX` before anything is recorded, and names the vertex
+and the mesh. An index is truncated first, and NaN counts as zero.
+
+The buffers of both arms at least double when they grow. A refused growth refuses the record and keeps the
+recorded buffers. The record results count the drawn skins, their triangles and the skin bytes of the frame. Those
+are 64 for each bone of a kept skin and 128 for each drawn one when the vertex shader deforms, and the whole
+stream and its instances when the CPU does. The skin counts, the upload bytes and the refusals are those of the
+prepared frame. A skin whose mesh is unloaded between prepare and record draws nothing and still counts.
+
+Native does not yet draw a skin into a shadow map or write its motion. A frame with a live skin therefore refuses
+as Skinning (34) before anything is recorded, in both arms, when one of them applies:
+
+- a live skin casts and the frame has directional shadow maps or a point shadow request, wherever that skin
+  stands. Outside every map it would still make the managed renderer redraw them
+- the frame writes motion, which temporal frames and the MotionVectors view do
+
+Without a shadow map the cast flag changes nothing, so such a frame draws. A skin that is stale at prepare never
+refuses a frame, but an explicit Skinning requirement needs a live one.
+
 Environment settings (kind 6) carry the sky anchors, colors and up to eight directional discs.
 For `BACKGROUND_SKY`, set `ENVIRONMENT_SKY`. For `BACKGROUND_ATMOSPHERE`, set both
 `ENVIRONMENT_SKY` and `ENVIRONMENT_ATMOSPHERE`. Recording reports `FEATURE_UNPORTED` with
@@ -1248,6 +1303,55 @@ reads it again. Ground decals draw after that resolve and the background, and re
 The scene color resolve follows them. Both passes bind the atmosphere uniform, sky view and sampler,
 and the frame block turns fog on when atmosphere is active.
 
+Water settings (kind 28) name the parts of the water system a frame uses and carry what its planes
+share: the inverse of the jittered raster view-projection before clip correction, the unnormalized key
+light direction, the reflected sky palette with up to eight discs and the ocean sampling frame. The
+palette travels here because environment settings carry it only for a Sky background, and water
+reflects it over any background. Look rows (kind 29) hold one distinct look each, with its overrides
+applied, and the row index is the look number. Plane rows (kind 30) keep queue order and absolute
+centres. Each names its look and, when it draws through the focused grid, a row of focus axes (kind 31)
+with 97 line positions per axis relative to the render origin. A plane on the clipmap grid carries its
+level count instead, and the settings carry the cell size, ring size and geomorph band all planes share.
+The producer computes the axes, the level counts, the angles and the palette, because their powers,
+logarithms, sines and cosines must match .NET bit for bit. Prepare refuses a plane that names a missing
+row with `WATER_ROW`, more than eight reflected discs with `WATER_DISC_COUNT`, more than ten levels with
+`WATER_LEVEL_COUNT`, and more planes than a 32-bit buffer size can name at their largest grid with
+`BLOCK_COUNT`.
+
+Water (19) needs at least one plane, and `WATER_PLANES` and `WATER_CLIPMAP` as its only parts. Every look
+must use procedural waves, and a plane whose swell displaces it needs either focus axes or clipmap levels.
+The FFT ocean, optical fields, bathymetry, column light, volume records, caustics and bounded surfaces each
+refuse the frame as Water. Packing subtracts the render origin, skips each plane whose box, grown by the
+reach of its swell, lies outside the unjittered frustum, and writes one 1280-byte slot per queued plane,
+zero for a skipped one. A flat plane becomes a quad and a displaced one a 97 by 97 grid or the rings of a
+clipmap. Quads and focused grids take compact slices of their own vertex buffers, while the slot keeps the
+queue index.
+
+A clipmap grid is a square of cells at level 0 and one ring for each further level, with twice the cell
+size and a hole where the finer level lies. Each level centres on the eye, clamped into the plane and
+snapped to a multiple of twice its cell in absolute space, so a moved render origin changes the vertex
+bytes but no ring. Toward its outer edge a ring blends into the lattice of the next one and meets it there
+without a gap. The snap indices, the plane, the render origin and the scene's cell size, ring size and blend
+band decide the whole grid, so the water pass keeps the last grid of each queue index in a slice of its
+clipmap buffers and builds it again only when one of them changed. A slice keeps its largest size, a culled
+plane keeps its grid, and more planes or a larger grid replace the buffers and build every visible grid again.
+
+The water pass runs after the ground decals and before the scene color resolve, so on a resolving
+frame the opaque copy holds no water. `water.surface` blends over scene color with the depth test on
+and depth writes off, and reads the resolved scene depth. `water.clipmap` does the same from a 28-byte
+vertex, and each program is created for the first frame that draws a plane through it. Planes draw in
+queue order through one set per program whose slot is a dynamic uniform. The sets take the frame, cascade
+and atmosphere rows of the rigid set once every pass has published them, and bind black one-texel textures
+for the parts that are off.
+`scene_draw_count` rises by one when any plane is queued, as the managed renderer counts the pass, and
+`recorded_draw_count` by one per plane the view reaches.
+
+A larger slot buffer, new clipmap buffers and the grids in them replace the kept ones only after a successful
+record, and the sets of both programs that name the old slot buffer leave with it. A refused record forgets
+each kept slice it had already written, because the host can still submit its command list. Recorded
+diagnostics 21 to 23 hold the number of grids a view with water built and their vertex and index bytes. A
+view without water has none of the three.
+
 Ambient occlusion settings (kind 23) carry the radius, the strength and the inverse of the jittered
 projection with a flag that says whether one exists. The producer inverts that matrix for the same
 reason as the decal one. AmbientOcclusion (11) needs a positive finite radius, a strength above zero and
@@ -1262,12 +1366,13 @@ scene color and keeps its alpha. Without an inverse projection neither draw runs
 attachment stays. Both images are pass images of the current targets and stay out of the target key,
 so switching ambient occlusion on or off keeps scene color and the source of a crossfade.
 
-Record creates the images, uniform, framebuffers, sets and pipelines before any pass prepares. If the
-GPU refuses one, the frame records the ordinary opaque output. Its reset reason, motion upload, resolve
-uniform and recorded settings are the ones a frame without ambient occlusion has, because history compares
-what was drawn. `KHAOZ_RENDER_DIAGNOSTIC_AMBIENT_OCCLUSION_FAILURE` returns that refusal. Native tries
-again whenever a packet asks, so the caller decides how long to hold a refused request. A driver that runs
-out of memory is such a refusal, host memory included. Only device loss and a failed allocation of the
+Record creates the images, uniform, framebuffers, sets and pipelines before any pass prepares. Without motion
+these include the pipelines of both skinning arms, queued skins or not, so a skin that walks in cannot end the
+occlusion. If the GPU refuses one, the frame records the ordinary opaque output. Its reset reason, motion
+upload, resolve uniform and recorded settings are the ones a frame without ambient occlusion has, because
+history compares what was drawn. `KHAOZ_RENDER_DIAGNOSTIC_AMBIENT_OCCLUSION_FAILURE` returns that refusal.
+Native tries again whenever a packet asks, so the caller decides how long to hold a refused request. A driver
+that runs out of memory is such a refusal, host memory included. Only device loss and a failed allocation of the
 library itself refuse the record.
 
 Transition settings (kind 8) carry active state, style, cover, reset generation and RGBA.
@@ -1319,9 +1424,13 @@ until the next record, including a record with zero demand. Disabling clears it 
 The first request lights without a map.
 At the next boundary the base atlas reserves keyed static rows and a dynamic budget. Point shadow
 rows are drawn after the directional pass and before cluster and light uploads. Static casters keep
-cached base rows. Moving rigid casters use transient rows or the complete-base fallback. The atlas
+cached base rows. Moving rigid casters use transient rows or the complete-base fallback. A dissolving caster
+draws with `shadow.point-dissolve` or `shadow.point-dissolve-inverted` into either atlas. Its signature word
+holds the threshold in sixteen steps, rounded half to even, beside the complement, the interior flag and the
+cast kind. A static row therefore keeps its image while a dissolve moves inside one step. The atlas
 pair is installed through bindings 9 and 10 after its receiver sets are ready. A new base layout
-also needs the face pipelines, uniform buffer and dynamic set before it can replace the live layout.
+also needs the face pipelines of every cast kind, their interior placeholder set, the uniform buffer and the
+dynamic set before it can replace the live layout.
 If growth or a resolution-only change fails, the live layout or the initial white fallback stays bound.
 The boundary returns the live and refused dimensions, the refusal cause and whether to log a newly
 refused shape.
@@ -1431,6 +1540,16 @@ apply replacements through `khaoz_render_configure_shadow_layout` before prepari
 Each cascade uses a column scissor and a 256-byte dynamic uniform slot. Working depth and stencil
 are discarded after an atlas draw. The pass culls casters by cascade, including casters in front of the light near
 plane, and reuses the previous atlas while the fitted matrices and caster signature match.
+A rigid caster is opted out, solid, dissolving or dissolving with an inverted shadow. A dissolve threshold, a
+complement or the row's interior flag makes it dissolving. The signature compares that kind with the uploaded
+threshold, complement and flag, and a caster span ends where the kind changes. A solid mesh draws with
+`shadow.cascade`, `shadow.cascade-dissolve` or `shadow.cascade-dissolve-inverted` and culls front faces. A mesh
+that cuts out its shadow draws with `shadow.cascade-cutout`, or `shadow.cascade-cutout-inverted` when its shadow
+is inverted, and culls nothing. The cutout programs evaluate the dissolve too. The dissolving programs read the
+render origin and the noise scale from their cascade's uniform slot, so a wide cascade gets coarser noise. The
+first span of a kind creates its pipeline while the frame is prepared, so a refusal there refuses the record and
+leaves the atlas for the next frame. The native renderer refuses an interior cut, so the interior set of these
+programs holds the same placeholder the rigid set binds.
 The recorder publishes the reuse state after the entire recording succeeds, so a refused
 recording leaves its depth work pending for the retry.
 The rigid receiver consumes bindings 7 and 8 and the shadow tail of the model frame upload.
@@ -1446,7 +1565,7 @@ RGBA readback takes the source description from the caller. Submit writes to the
 single-sample RGBA8 or RGBA16F source before calling it between recordings. The helper copies to a staging
 texture and returns packed top-left-origin rows.
 
-The `assets` ABI area mirrors textures, materials, meshes and grade looks into the renderer.
+The `assets` ABI area mirrors textures, materials, rigid and skinned meshes and grade looks into the renderer.
 Render3D packs each active nonidentity grade into the 256 × 128 binary16 atlas when the look
 changes and registers it under a facade key. The Post block carries only that key and live strength.
 The key is a hash of the look's samples, so no prepared or recorded view changes the next key.
@@ -1465,6 +1584,12 @@ RGBA8 textures
 accept either the full mip chain or level zero alone. A full chain with multiple levels is generated
 on a setup list and drained before creation returns. Rigid meshes hold the 64-byte model vertex
 stream, the 12-byte outline-normal stream, the original GPU index width and their material token.
+Skinned meshes hold the 96-byte rest vertex stream, the original GPU index width, a bone count, a
+rest-pose sphere and their material token. A view names a loaded skinned mesh as its source. It draws
+that mesh's vertices, or displaced ones of its own, with its own indices, sphere and material. The host
+grows a sphere in place when an attachment reaches past it. A vertex stream also stays in host memory at 96 bytes
+a vertex until its mesh is released, because a scene can deform on the CPU in any frame. A view that draws its
+source's vertices shares that copy.
 
 The default `model.rigid` registration supplies the set 0 layout through its reflected bindings.
 An incompatible binding kind refuses material creation with `KHAOZ_ASSETS_REASON_PROGRAM_LAYOUT`.
@@ -1486,7 +1611,15 @@ Producers publish changed set 0 bindings during preparation. The recorder refres
 after all active passes prepare and before any pass records. A set that orders these bindings
 differently reads each shared one by its `model.rigid` slot. Its pass builds the set at that same
 point, so a binding published anywhere in preparation reaches it in the same frame. The set is
-replaced only when one of its bindings changed.
+replaced only when one of its bindings changed. The recorder also keeps the shared rows of its last
+successful record. Once a resource of those rows is in no row any more, the next record drops every set
+in its targets that names it, even when the pass that built the set draws nothing. So a replaced shadow
+atlas or light buffer leaves with that record, and a refused record keeps it. The resources the rows
+start with live as long as the renderer, and sets may go on naming them.
+A material that a skinned mesh uses also holds set 1 of `model.skinned`, whose reflected bindings come
+from that program's default registration. Its 13 bindings are bindings 3 to 10 and 18 to 22 of the
+material's `model.rigid` set in ascending order. Both sets are replaced together, so a new sampler, a new shadow
+atlas or a binding published late in preparation reaches skins in the same frame as rigid draws.
 Viewport resizing preserves material sets. All real maps use the clamped anisotropic wrap sampler
 where supported. Missing maps use the shared linear wrap sampler. An anisotropy change replaces the textured sets
 and returns a token for their previous sets and sampler. The host releases that token after the
@@ -1494,13 +1627,14 @@ last submission that uses it completes.
 
 Frame packets identify resources by caller keys that are independent of the selected renderer.
 Mesh keys encode the scene slot and generation. Native mesh creation registers the key and
-returns a separate token for asset ownership. A duplicate live key refuses creation. Unpublishing
+returns a separate token for asset ownership. A duplicate live key refuses creation. Skinned keys are
+apart from rigid ones, because a scene numbers its skinned slots on their own. Unpublishing
 a mesh makes its key stale for frame lookup and preserves its GPU resources for earlier submissions.
 An unknown or stale key resolves to an absent mesh. The recorder skips its draw while preserving the packet row.
 
 Texture, material and mesh tokens are scoped to their renderer and generation. The host proves
-completion before release, then releases meshes before their materials, and materials before their
-textures. Destroying the renderer drains the device before freeing renderer resources. The 1x1
+completion before release, then releases views before their source, meshes before their materials, and
+materials before their textures. Destroying the renderer drains the device before freeing renderer resources. The 1x1
 cascade placeholder applies before the directional pass publishes its atlas. With cascade strength
 zero, the shader returns before sampling it.
 
@@ -1808,11 +1942,602 @@ byte length and value. Types and presence use one byte each. Other framing integ
 An absent field has no payload. Scalar text is strict UTF-8. Type `0x10` preserves literal UTF-16LE
 code units without a BOM, including unpaired surrogates. Floating-point values preserve their bits
 and the sign of zero. Only generated NaNs use a canonical representation in the digest.
+
+A product query that fails emits these two fields in place of its product fields. A query that succeeds emits
+neither.
+
+| Field | Type | Value |
+| --- | --- | --- |
+| 900 | U8 | The `khaoz_tiles_outcome_kind` value, 1 to 4 |
+| 901 | UTF-8 | The managed parameter name, absent when the exception carries none |
+
+The frame leaves out key, plane and index, because the managed exceptions carry nothing else that both sides can
+compare. Live tests check those. The oracle and the managed replay both call
+[TileOutcomeRows](../KhaozEngine.WorldData.Tests/Tiles/Oracle/TileOutcomeRows.cs), which accepts the four exact
+exception types and rethrows any other. The native replay uses
+[tiles_outcome_rows.hpp](tests/tiles_outcome_rows.hpp).
+
 The [digest list](tests/fixtures/tiles/tiles.sha256) covers each result frame, each family's frames
 and the whole ordered sequence, excluding file headers. World data uses the scalar HACL* SHA-256
 implementation. The [vendor pin](third_party/README.md) and [file checksums](third_party/hacl/files.sha256)
 identify the source. The [worlddata notices](notices/worlddata.json) include the attribution and
 both licence files.
+
+Before a runner replays a command, and before the CI gate accepts a receipt, a validator compares the
+inventory's declarations with its own registry. The registries are written by hand in
+[C++](tests/tiles_inventory.hpp), [C#](../KhaozEngine.WorldData.Tests/Tiles/TileInventory.cs) and
+[Python](scripts/check-required-tests.py). None of them reads its values from another, from the inventory
+or from the fixture generator, so a wrong declaration fails even when a receipt hash was recomputed over
+it. Each registry fixes:
+
+- The control commit and tree, the schema and `opcodeVersion` 1.
+- All 24 families in opcode order, with their names, inclusive step ranges and exact common and pending
+  counts, zeros included.
+- The active families, which are the ones with common steps.
+- Every retained step with its opcode and ordered executing sides, 430 common and 41 pending.
+- One SHA-256 over the retained common records and one over the pending records. A record is the u32 step
+  and opcode, the input bytes, the full expected frame and then the optional `nativeInput`,
+  `liveCanonical` and `liveInput` strings in UTF-8. A u32 byte length precedes each block, and a presence
+  byte precedes the length of each optional string. The two `residencyCanonical` strings follow the common
+  records as two more counted UTF-8 blocks. The digests cover the bytes that never reach a stream.
+- The product segments that have landed, each with its first and last step.
+
+The gate alone fixes `companions`, in the Python registry, because it is the only consumer that requires
+their results. It holds the 96 managed and 31 native names and needs one passing result for each, and for
+the six W0c witness cases.
+
+No validator compares `engineFormat`, `formatCasesSha256`, `oracleApi`, `originalReadback`,
+`publicationContract` or the `*Oracle` source records. Other managed tests check
+`formatCasesSha256`, the two hashes in `catalogSchemaOracle` and parts of `engineFormat` and
+`originalReadback`. The rest documents where the frozen rows came from.
+
+The validator also matches every common entry with the streams by step, opcode, input bytes and complete
+result frame. Edit, Unload, Delete and Reload frames keep only fields 2, 4, 5 and 6 for that comparison,
+because the managed writer owns the others. Every other frame is compared whole.
+
+Steps after the retained set come from the reviewed
+[product step list](tests/fixtures/tiles/required-product-steps.tsv). Write and
+review its records before generating any fixture. The list is tab separated with LF line endings and holds
+one record per step in payload order.
+
+The list must hold exactly the landed segments, every step from the first to the last, in the numeric order
+of the 26 registered segments. To land a segment, add one line with its first and last step to the landed
+list in all three registries. Segments can land in any order. A segment or a trailing step that disappears
+from the list, the inventory and both streams together still fails, because the landed lists name it.
+
+| Column | Value |
+| --- | --- |
+| `opcode` | Family number. |
+| `segment` | First step of a landed segment. Its last step stays inside the same hundred. |
+| `step` | Command step, contiguous within its segment. |
+| `operation`, `case` | Names in printable ASCII without spaces. |
+| `pair` | Edit pair id, or `-` for a control. |
+| `phase` | `control`, `before` or `after`. The two rows of a pair are adjacent, share the segment and operation, and use an id that no other pair has. |
+
+A product entry in the inventory repeats `operation`, `case`, `pair` and `phase` from its record. The
+generator copies them from the list and stops when the list and the oracle's cases name different steps. The
+native replay checks the operation name against the payload, while case, pair and phase names rest on review of
+the list. Its executing sides are `managed` and `native-` followed by the lowercase family name. No digest
+covers product entries, so an entry that carries `nativeInput`, `liveCanonical` or `liveInput` is refused. The
+first segment of a family also adds the opcode to the active list in each language.
+
+Steps 14001 to 14014 replay the [tile coordinate arithmetic](src/worlddata/tiles/tile_math.hpp). It has no C
+export, so the native side calls the C++ functions and the managed side calls the shipping `TileCoord`,
+`RegionCoord`, `TileRect` and `TileWorldSpace` conversions, with `BigInteger` for the wide values. Regions
+floor, tile offsets and region origins wrap, and a rectangle whose origin, size or far edge leaves the signed
+32-bit range is refused. A float converts to an integer as in C#: toward zero, saturating, with NaN as zero.
+Squared distances and inclusive rectangle areas can pass 2^64, so `wide65` keeps one carry bit and compares it
+before the low 64 bits. It is exact for differences up to 2^32 - 1 and extents up to 2^32.
+
+A Coordinates payload is a u32 operation followed by 32-bit operands. Operations 2 to 5 can repeat the operand
+group, and each group adds its fields to the result in order. Operations 1 and 6 take one group. The native
+replay also compares the operation number with the name in the inventory entry.
+
+| Operation | Operands of one group | Result fields |
+| --- | --- | --- |
+| 1 `region-of` | Tile x, z | Region x, z, then local x, z |
+| 2 `region-rect` | Region x, z, offset x, z, margin | Moved region x, z, origin x, z, far edge x, z, then the rectangle grown by the margin. A refused edge or rectangle is absent. |
+| 3 `truncate` | f32 value | i32 value |
+| 4 `tile-space` | f32 tile x, z, tile size | World x, z, then tile x, z back in f32 and in f64 |
+| 5 `square-sum` | Tile x, z, goal x, z | Low u64, u8 carry, then the order against the previous group, absent for the first |
+| 6 `area` | Inclusive corners x0, z0, x1, z1 | Low u64, u8 carry |
+
+Steps 14100 to 14115 replay the [corner and bilinear reads](src/worlddata/tiles/ground_lattice.hpp). Their payload
+is a u32 operation, a u32 world count, the worlds and then the queries. Every value is 32 bits wide, and counts come
+before their rows.
+
+| Block | Values |
+| --- | --- |
+| World | Plane count, f32 plane height, f32 tile size, counted known-unloaded region x, z, then counted regions |
+| Region | Region x, z, then its counted planes |
+| Plane | Height count, fill in centimetres and counted index and height edits, then the length of a zeroed overlay shape layer. A length of -1 is an unallocated layer and has no fill or edits. |
+
+A runner publishes every world on one document before the first query. It then answers all queries on each world in
+order, so the rows of an earlier world come from a retained read. The shape layer only has to stay unread.
+
+| Operation | Query | Result fields |
+| --- | --- | --- |
+| 7 `read-corner` | Mode (0 legacy, 1 strict), tile x, z, plane | 1 and 2 height in centimetres and metres, 3 and 4 owner, 5 source plane, 6 source centimetres, 7 authored. Strict adds 8 availability, 9 inspected count, one 10 and 11 pair per inspected key, then 12 and 13 blocking owner. |
+| 8 `sample-bilinear` | f32 world x, z, plane | 1 height in metres |
+
+Fields 3 to 7 are absent without an owner, 1 and 2 when strict finds none, and 12 and 13 when it does.
+
+Steps 15001 to 15015 replay the [cell cuts and lattice positions](src/worlddata/tiles/ground_triangles.hpp). Their
+payload has the frame of steps 14100 to 14115: a u32 operation, a u32 world count, the worlds and then the queries.
+Every world is published before the first query.
+
+| Block | Values |
+| --- | --- |
+| World | Plane count, f32 plane height, f32 tile size, then counted regions |
+| Region | Region x, z, then its counted planes |
+| Plane | Six layers in the order heights, underlay, overlay, overlay shape, overlay rotation, settings |
+| Layer | Length, fill, then counted index and value edits. A length of -1 is an unallocated layer and ends there. |
+
+| Operation | Query | Result fields |
+| --- | --- | --- |
+| 1 `is-drawable` | Tile x, z, plane | 1 drawable |
+| 2 `describe-cell` | Include NoDraw (0 or 1), tile x, z, plane | 1 drawable, 2 underlay, 3 settings, 4 authored shape, 5 raw rotation, 6 overlay, 7 effective cut, 8 split, 9 triangle count, then per triangle 10 to 12 the A, B and C labels and 13 its overlay flag |
+| 3 `lattice-position` | Label, tile x, z, plane, origin x, z | 1 to 3 the position in metres |
+
+A field that the managed call never reads is present as zero.
+
+Steps 15100 to 15105 replay the [region mesh](src/worlddata/tiles/ground_mesh.hpp) with the payload of steps 15001 to
+15015 and one more operation. The native side calls the kernel. The managed side sizes and fills the C export on one
+lease and compares it with `TileGroundTriangles.Build`.
+
+| Operation | Query | Result fields |
+| --- | --- | --- |
+| 4 `build-mesh` | Region x, z, plane | 1 position count, 2 index count, then 3 to 5 for each position in metres and 6 for each index |
+
+Steps 15200 to 15207 replay the [drawn ground sample](src/worlddata/tiles/ground_height.hpp) with the payload of steps
+15001 to 15015 and two more operations. The native side calls the kernels. The managed side calls the C exports and
+compares them with `TileGroundHeight.TrySample` and `HeightAt`.
+
+| Operation | Query | Result fields |
+| --- | --- | --- |
+| 5 `sample-ground` | f32 world x, z, plane | 1 found, 2 height in metres |
+| 6 `sample-both` | f32 world x, z, plane | The fields of operation 5, then 3 the bilinear height in metres |
+
+A miss has a height of zero. In operation 6 the two samples fail apart, and fields 900 and 901 replace only the fields
+of the one that failed.
+
+Steps 15300 to 15309 replay the [ground ray](src/worlddata/tiles/ground_ray.hpp) with the payload of steps 15001 to
+15015 and one more operation. The native side calls the kernel. The managed side calls the C export and compares it
+with `TileRaycast.Pick`.
+
+| Operation | Query | Result fields |
+| --- | --- | --- |
+| 7 `raycast-ground` | f32 origin x, y, z, f32 direction x, y, z, f32 limit in metres, plane | 1 found, 2 to 4 the tile x, z and plane, 5 to 7 the point in metres, 8 the distance in metres |
+
+Fields 2 to 8 are absent after a miss.
+
+Steps 16001 to 16008 replay the [flag map kernel](src/worlddata/tiles/collision_map.hpp) and its two
+[C exports](src/abi/tiles_map_abi.cpp). The native side publishes every patch of a step on one document through
+the kernel and on another through the exports. It reads each version only after the last publication, so an
+earlier read has to survive the later ones. The managed side applies the same patches to the shipping
+`TileCollisionMap`, reads it after each one and compares it with the copies that the exports return for its state.
+
+Their payload is a u32 operation, the i32 plane count, the counted tiles to read as x, z and plane, and then
+patches to the end. A patch holds the counted regions to remove, the counted regions to write and the counted
+final key order. A written region replaces every plane. It lists its nonzero flags as an index and the raw bits,
+and the index counts tiles by plane, then Z, then X. The listed order is input to the kernel, and the managed
+replay checks that its own map reaches the same order.
+
+| Operation | Result fields after each patch |
+| --- | --- |
+| 1 `flags-at` | For each tile, whether its region is stored (1) and its u16 flags (2) |
+| 2 `key-order` | The same, then the key count (3) and the x (4) and z (5) of each region in key order |
+
+Steps 16100 to 16114 replay the [movement rules](src/worlddata/tiles/movement.hpp) and their two
+[C exports](src/abi/tiles_movement_abi.cpp). Their payload has the same shape, with the counted queries in place of
+the counted tiles, and every published version answers all queries in order. Every query value is 32 bits wide. The
+native side asks the kernel and the exports. The managed side asks the shipping `TileCollision` after each patch and
+the exports after the last one.
+
+| Operation | Query | Result field |
+| --- | --- | --- |
+| 3 `can-stand` | Tile x, z and plane, body size | 1, whether the body can stand there |
+| 4 `can-step` | Tile x, z and plane, direction, body size | 1, whether the body can take the step |
+
+A query with a bad size or direction emits fields 900 and 901 instead. The case names use these words:
+
+| Word | Meaning |
+| --- | --- |
+| own, mirror | The bit on the tile that a step leaves, and the bit for the same wall or corner on the tile that it enters |
+| leg | One of the four straight crossings around a diagonal |
+| lane, cross wall, lane wall | The track of one tile of a 2x2 body, a wall across it, and a wall between the two lanes |
+| ahead, behind | On the tiles that a 2x2 body enters, and on the ones that it leaves |
+| limit wrap | A step from the signed 32-bit limit to the opposite edge of the world |
+
+Steps 16200 to 16209 replay the [full bake](src/worlddata/tiles/collision_bake.hpp). Their payload is a u32 operation, a
+u32 world count, the worlds and then one u32 mode per bake, which is always 0. Every world answers all bakes in order. A
+world of these steps is a world of the cell steps with two more blocks:
+
+| Block | Values |
+| --- | --- |
+| Archetypes | Their count, then for each one its key, collision kind, size x and size z |
+| Objects | For each region in order the count of its slots, then for each slot 0 for a null object, or 1 and the key, x, z, plane and turn |
+
+A key is one UTF-16 unit. An object can also hold 0 for empty text and -1 for null. Kinds, sizes and turns are raw
+values. Operation 5 `bake-collision` emits these fields, or fields 900 and 901 when the bake fails:
+
+| Field | Value |
+| --- | --- |
+| 1, 2 | Plane count and region count |
+| 3, 4 | Region x and z, for each region in map order, followed by its flag runs |
+| 5, 6 | Length and u16 bits of one run of equal flags. The flags of a region go by plane, then Z, then X, and a run can cross into the next plane. |
+| 7 | Operation count |
+| 8, 9, 10 | Action, region x and region z of each operation, in order |
+
+The native side asks the kernel. The managed side asks the exports and compares each world with the shipping
+`TileCollisionBaker` while it is live. An archetype that keeps its id is edited on the live catalogs.
+
+Steps 16300 to 16308 replay the [rebake](src/worlddata/tiles/collision_rebake.hpp) as operation 6 `rebake-collision`.
+Their payload holds the worlds of the bake steps, the counted prior maps and then rebakes to the end. A map is its
+plane count and its counted regions in map order. Each region gives its x and z, then the flags of every plane, encoded
+as a ground layer. A rebake is six values: the index of its map, the x, z, width and height of the rectangle, and the
+plane. Every world answers all rebakes in order with the fields of operation 5.
+
+These maps never had a region removed, so the native order is also the order of the managed dictionary. The native side
+asks the kernel and reads every prior map again at the end. The managed side borrows live maps that stay as they are and
+asks the export. It runs the shipping `TileCollisionBaker.Rebake` on copies of them while the world is live. What such a
+copy holds after an exception is not a row.
+[TileRebakeParityTests](../KhaozEngine.WorldData.Tests/Tiles/TileRebakeParityTests.cs) compares it with the oracle.
+
+Steps 17001 to 17012 and 17100 to 17106 replay the [path search](src/worlddata/tiles/pathfinder.hpp) and its two
+[C exports](src/abi/tiles_path_abi.cpp). Their payload has the shape of steps 16100 to 16114, and every published
+version answers all queries in order. A query is the start x, z and plane, the plane to search, the body size and the
+radius, then the goal of operations 1 and 3 or the counted goals of operations 2 and 4 as x, z and plane. The native
+side asks the kernel and the exports. The managed side asks the shipping `TilePathfinder` after each patch and the
+exports after the last one. Each search keeps one scratch for a whole step, so a small window also runs in storage that
+a larger one has used.
+
+| Operation | Result fields |
+| --- | --- |
+| 1 `find-path` | 1 reached, 3 to 5 the x, z and plane of the end, 6 expanded cells, 7 searches, 8 step count, then 9 to 11 the x, z and plane of each step. Field 2 is absent. |
+| 2 `find-path-to-any` | The same, with the index of the winning goal or -1 in field 2 |
+| 3 `size-path`, 4 `size-path-to-any` | What operations 1 and 2 ask for without any scratch: 1 distances, 2 parents, 3 queue entries and 4 goal cells |
+
+Fields 6 and 7 are what the query adds to the `CellsExpanded` and `SearchesRun` counters of the managed scratch. A
+query with a bad radius, window or size emits fields 900 and 901 instead. In the case names a tile is absent when no
+stored region holds it, and a goal is outside when the window does not reach it.
+
+The managed side reads the distances and the parents off the arrays of a new `TilePathfinderScratch`. It has no such
+array for the queue and the goal cells, so there it repeats the cell count and the length of the list. The arrays of the
+largest radius take 335 MB, so that side searches with the default radius there and only counts the cells of the largest
+one.
+
+Steps 18001 to 18011 replay the [object placement](src/worlddata/tiles/placement.hpp). The native side calls the kernel,
+and asks `place_object` for each attached object whose key resolves. The managed side calls the C exports and compares
+them with `TileObjectPlacement`. Their payload is operation 1 `place-object`, the counted worlds and the queries. Every
+world is published before the first query.
+
+| Block | Values |
+| --- | --- |
+| World | A world of steps 15001 to 15015, then its counted archetypes, then the counted object slots of each region |
+| Archetype | Key, size x, size z, f32 yaw offset in degrees, roof |
+| Object slot | 0 for an empty slot, or 1 and an object |
+| Object | Id, key, x, z, plane, quarter turns |
+| Attached query | 1, region x, region z, slot, x and z of the local origin |
+| Supplied query | 0, an archetype, an object, x and z of the local origin |
+
+A key is one character, 0 for empty text or -1 for null. The key and the roof of a supplied archetype name nothing. They
+show that a supplied query ignores a listed archetype under the same key.
+
+| Fields | Value | Present |
+| --- | --- | --- |
+| 1 | Whether the archetype resolved | Always |
+| 2 to 5 | Region x, region z, slot, object id | Attached |
+| 6 to 9 | Tile x, z, plane, quarter turns | Always |
+| 10, 11 | The turned footprint in tiles | Resolved |
+| 12 | Roof | Attached and resolved |
+| 13 to 15 | Yaw in radians, then the cosine and sine of the planar basis | Resolved |
+| 16 to 18 | The anchor in world metres | Resolved |
+| 19, 20 | The anchor in metres from the local origin | Resolved |
+| 21 to 36 | The matrix, M11 to M44 | Resolved |
+| 37 to 40 | The orientation as x, y, z, w | Resolved |
+
+A query that fails emits its outcome fields instead. In the case names a turn is one quarter turn, `held` marks the world
+before the edit, and a lifted plane has no heights of its own. A tile or an origin is its x, then its z. Corner heights
+run southwest, southeast, northwest, northeast around the tile under the anchor. A name leaves out plane 0, turn 0, a
+missing offset and the origin of tile 0 0. Attached objects are asked for in slot order from slot 0, in region 0 0 unless
+the name gives another.
+
+Steps 19001 to 19009 replay the [walk rows](src/worlddata/tiles/walk_rows.hpp) and the reach of the catalog. The native
+side calls the kernel. The managed side reads the rows through the C export and builds the same table from the live
+document with `TileObjectPlacement`. The reach has no C export, so that side takes it from `TileWalkSurfaces`. Their
+payload is operation 1 `read-walk-surfaces`, the counted worlds and the queries. Every world is published before the first
+query.
+
+| Block | Values |
+| --- | --- |
+| World | A world of steps 18001 to 18011, then a surface list for each of its archetypes |
+| Surface list | -1 for no list, or the counted slots |
+| Surface slot | 0 for a null slot, or 1, f32 height, a mask of the extents given, then f32 min x, max x, min z, max z |
+| Row query | 0, region x, region z, plane |
+| Reach query | 1 |
+
+The mask has bit 1 for min x, 2 for max x, 4 for min z and 8 for max z. The word of an extent that is not given is zero.
+
+| Fields | Value | Present |
+| --- | --- | --- |
+| 1 | The reach in tiles, the whole answer to a reach query | Always |
+| 2 | How many rows follow | Always |
+| 3 to 7 | Region x, region z, plane, object slot, surface slot | Always |
+| 8, 9 | Object id, and the archetype key in UTF-16LE | Always |
+| 10 to 12 | Anchor tile x, z, plane | Always |
+| 13, 14 | The turned footprint in tiles | Always |
+| 15 | Whether the row is valid | Always |
+| 16 to 19 | Mesh min x, max x, min z, max z | Valid |
+| 20, 21 | The anchor in metres from the southwest corner of the region | Valid |
+| 22 to 26 | The anchor in world metres as x and z, its height, the height of the surface over it, and the top | Valid |
+| 27, 28 | The cosine and sine of the planar basis | Valid |
+| 29 | Roof | Valid |
+
+A row query that fails emits its outcome fields instead. O keeps no such table. Its oracle writes one row for each step
+of the object and surface loops in `TryHeightAt` and `Raycast`, with the values they test a point against. In the case
+names a deck is a filled slot, given by its height in metres. A reversed slot has its min at 1 and its max at -1.
+Queries are for region 0 0 and plane 0 unless the name gives others, and `held` marks the world before the edit.
+
+Steps 19100 to 19111 replay the two [walk queries](src/worlddata/tiles/walk_queries.hpp) with the payload of steps 19001
+to 19009 and two more operations. The native side calls the kernels. The managed side calls the C exports and compares
+them with `TileWalkSurfaces`.
+
+| Operation | Query | Result fields |
+| --- | --- | --- |
+| 2 `sample-walk-surface` | f32 world x, z, plane | 1 found, 2 height in metres |
+| 3 `raycast-walk-surface` | f32 origin x, y, z, f32 direction x, y, z, f32 limit in metres, plane | 1 found, 2 to 4 the tile x, z and plane, 5 to 7 the point in metres, 8 the distance in metres |
+
+A height that is not found is zero, and fields 2 to 8 of a ray are absent after a miss. A query that fails emits its
+outcome fields instead. The case names use the words of steps 19001 to 19009. A deck is given by its height over the
+ground under it. A tile alone is asked for at its middle, and a ray goes straight down with a limit of 10 metres unless
+the name says otherwise. Heights that end at corner 1 1 are a layer whose last element is that corner.
+
+Steps 20001 to 20008 replay the [lowest corner](src/worlddata/tiles/lowest_corner.hpp) of a range. The native side calls
+the kernel. The managed side calls the C export and compares it with `TileCollisionBoxes.LowestCornerCm`. The corners under
+world extents have no C export, so that side takes them from `TileLoadedCorners`. Their payload is operation 1
+`lowest-corner`, the counted worlds of steps 15001 to 15015 and the queries. Every world is published before the first
+query.
+
+| Block | Values |
+| --- | --- |
+| Range query | 0, plane, x0, x1, z0, z1 |
+| Extents query | 1, plane, then f64 min x, max x, min z and max z in world metres, each as its low and its high word |
+
+| Fields | Value | Present |
+| --- | --- | --- |
+| 1 to 4 | The x0, x1, z0 and z1 that the extents give inside the loaded regions | Extents |
+| 5 | The lowest height in centimetres, 32767 for an empty range | Always |
+| 6 | How many corners were read | Always |
+
+A query that fails emits its outcome fields instead. In the case names a range is its x corners, then its z corners, and one
+number stands for both ends. The highest and the lowest x or z are the ends of the signed 32-bit range, and `every-corner`
+is the range between them. A region is its x, then its z, and its own corners are given by their local x and z. A level
+region has one height on plane 0, and a lifted plane has no heights of its own. A name leaves out plane 0, and `held` marks
+the world before the edit.
+
+Steps 20100 to 20109 replay the [collision boxes](src/worlddata/tiles/collision_boxes.hpp). The native side calls the
+kernel. The managed side calls the two C exports and compares them with `TileCollisionBoxes` on the live document. Their
+payload is operation 2 `place-boxes`, the counted worlds and the queries. Every world is published before the first query.
+
+| Block | Values |
+| --- | --- |
+| World | A world of steps 18001 to 18011, then the collision kind and the box list of each of its archetypes |
+| Box list | -1 for no list, or the counted slots |
+| Box slot | 0 for a null slot, or 1 and a box |
+| Box | f32 min x, max x, min y, max y, min z, max z and yaw in degrees |
+| Supplied query | 0, an archetype and an object of steps 18001 to 18011, then a box |
+| Slot query | 1, region x, region z, object slot, box slot |
+| Region query | 2, region x, region z, plane |
+
+| Fields | Value | Present |
+| --- | --- | --- |
+| 1 | How many boxes follow, for a region query | Always |
+| 2 | Whether the box was placed, for the other two | Always |
+| 3 to 7 | Region x, region z, plane, object slot, box slot | Placed and not supplied |
+| 8 | Object id | Placed and not supplied |
+| 9 to 14 | Centre x, y, z, then half extents x, y, z | Placed |
+| 15 to 17 | Bottom, top, and the turn in degrees | Placed |
+| 18 to 21 | Orientation x, y, z, w | Placed |
+
+A query that fails emits its outcome fields instead. In the case names a box runs from its min y, which stands for the
+height over the ground under the anchor. A reversed box has its min at 1 and its max at -1. Turns count quarter turns of
+the object, an offset belongs to its archetype and a box yaw to the box, and each is 0 unless given. Queries are for region
+0 0 and plane 0 unless the name gives others, and `held` marks the world before the edit.
+
+Steps 20200 to 20209 replay the [authored physics rows](src/worlddata/tiles/physics_rows.hpp), the collision boxes and the
+walk decks of one region. The native side calls the kernel. The managed side calls the C export and compares its boxes with
+`TileCollisionBoxes` on the live document. Their payload is operation 3 `read-physics-rows`, the counted worlds and the
+queries. Every world is published before the first query.
+
+| Block | Values |
+| --- | --- |
+| World | A world of steps 19001 to 19009, then the collision kind and the box list of steps 20100 to 20109 for each of its archetypes |
+| Query | Region x, region z, plane, f32 deck thickness |
+
+| Fields | Value |
+| --- | --- |
+| 1, 2 | How many boxes and how many decks follow, the boxes first |
+| 3 | The `TileColliderKind`, 3 for a box and 4 for a deck |
+| 4 to 6 | Region x, region z, plane |
+| 7, 8 | Object slot, then the slot in the box list or the surface list |
+| 9 | Object id |
+| 10 to 15 | Centre x, y, z, then half extents x, y, z |
+| 16 to 19 | Orientation x, y, z, w |
+
+A query that fails emits its outcome fields instead. The case names list objects in slot order and follow the names of
+steps 19001 to 19009 for decks and of steps 20100 to 20109 for boxes. Queries are for region 0 0 unless the name gives
+others.
+
+`TileAuthoredProjectionTests` reads the same commands and frames in the tile physics tests. It builds every world again
+and compares the colliders of `TileColliderBuilder` with the frozen rows, so the WorldData tests need no reference to
+physics. A collider keeps no slot, so that comparison takes the order, the kind, the id, the pose and the half extents.
+
+Steps 21001 to 21007 replay the [water mask cut](src/worlddata/tiles/water_mask.hpp). The native side calls the kernel. The
+managed side calls the C export and compares it with `TileWaterBodies`. Their payload is operation 1 `cover-mask` and the
+counted masks. A mask is its width, its height and one word for each cell, 0 or 1, by z and then x. Each mask is cut in
+rectangle mode and then in component mode, and each cut gives all of these fields.
+
+| Fields | Value |
+| --- | --- |
+| 1 | How many rectangles follow |
+| 2 to 5 | The x, z, width and height of each rectangle, in cells |
+| 6 | How many bodies follow, which is 0 in rectangle mode |
+| 7, 8 | The first rectangle of each body and how many it has |
+
+In the case names a mask is its rows from z 0 on with a slash between them, and `#` is a covered cell. A mask without cells
+is its width and height.
+
+Steps 21100 to 21109 replay the [water of a document](src/worlddata/tiles/water_bodies.hpp). The native side calls the
+kernel. The managed side calls the C exports and compares them with `TileWaterBodies` on the live document. Their payload is
+the operation, the counted worlds and the queries. Every world is published before the first query, and every query runs
+on every world.
+
+| Operation | Query | Fields |
+| --- | --- | --- |
+| 2 `is-water` | Tile x, tile z, plane | 1, whether the tile is water |
+| 3 `read-water` | Region x, region z, plane | 1 to 8 as for a mask in component mode, in world tiles, and 9 after each field 8, the f32 surface height in metres |
+
+A world is one of steps 15001 to 15015, then its counted materials as key, id and kind, then the counted keys of its known
+but unloaded regions. A query that fails emits its outcome fields instead. In the case names water is key 4 and soil key 9
+unless the name gives keys, tiles and corners are in world tiles, and a tile that no name covers is void. Queries are for
+region 0 0 and plane 0 unless the name gives others, and `held` marks the world before the edit.
+
+Steps 22001 to 22008 replay the [clearance mesh checks and samples](src/worlddata/tiles/clearance_geometry.hpp), which
+have no C export. The native side runs the kernel. The managed side runs the shipping `ClearanceMesh` and
+`ClearanceSamples`. Their payload is a u32 operation and the counted meshes. A mesh is its counted positions as f32 x, y
+and z, then its counted i32 indices. A mesh of operation 2 ends with its counted f32 pitches.
+
+| Operation | Result fields |
+| --- | --- |
+| 1 `validate-mesh` | For each mesh, 1 accepted, 2 the parameter at fault and 3 the first element at fault. An accepted mesh adds 4 to 6 the lowest corner of its bounds, 7 to 9 the highest one, 10 the position count, 11 to 13 for each position, 14 the index count and 15 for each index. |
+| 2 `sample-mesh` | For each pitch of each mesh, 1 accepted and 2 the parameter at fault. An accepted pitch adds 3 the point count and 4 to 6 for each point in visiting order. |
+
+Field 2 is absent without a fault. Field 3 is absent as well when the number of indices is at fault. The managed
+exception names its element only in the message, so the managed side finds it by offering each element alone. In the case
+names a position or an index is its place in its list, counted from zero, and the letters of an edge are the authored
+corners of its triangle.
+
+Steps 22100 to 22108 replay the [clearance solid](src/worlddata/tiles/clearance_solid.hpp) beside the samples of the same
+mesh, again without a C export. The managed side runs the shipping `ClearanceSolid` and `ClearanceSamples`. A mesh in
+their payload is followed by its f32 cell size, its u32 product mask (1 samples, 2 solid) and its counted f32 points.
+
+| Operation | Result fields |
+| --- | --- |
+| 3 `prepare-geometry` | For each mesh, the products of its mask. Samples give fields 1 to 6 as in operation 2, at a pitch of the cell size. The solid gives 7 accepted, 8 the parameter at fault and 9 the i64 cell count that the budget refused. An accepted solid adds 10 the depth at each point. |
+
+Fields 8 and 9 are absent without their fault. A product outside the mask has no field at all, and points without an
+accepted solid give none. A cell in the case names is its place along x and z, counted from zero. A one-point triangle
+uses one position three times, so it fills one cell.
+
+Steps 22200 to 22207 replay the [clearance probe](src/worlddata/tiles/clearance_probe.hpp), which has no C export either.
+The managed side runs the shipping `ClearanceProbe` and `Matrix4x4.Invert`. A matrix is its 16 f32 values from M11 to M44.
+
+| Operation | Payload | Result fields |
+| --- | --- | --- |
+| 4 `world-bounds` | Counted meshes, each with its counted matrices | For each matrix, 1 and 2 the lowest x and z, 3 and 4 the highest |
+| 5 `invert-obstacle` | Counted matrices | For each matrix, 1 inverted, then 2 to 17 the inverse |
+| 6 `probe-depth` | Counted pairs. A pair is the subject mesh, its f32 pitch and its matrix, then the obstacle mesh, its f32 cell size and its matrix, then the counted f32 tolerances | For each tolerance, 1 inverted, 2 the parameter at fault, 3 found, 4 the depth and 5 to 7 the world point |
+
+A singular matrix of operation 5 has field 1 alone, and a singular obstacle has fields 1 and 2 alone. Field 2 is absent for
+any other obstacle. Fields 4 to 7 follow only a penetration. In the case names a subject is its points, and the 8x8 cell
+solid has cells of 0.5 from -2 to 2 in x and z and fills the heights from -1 to 1. A tolerance belongs to every pair named
+since the last one.
+
+.NET inverts a matrix and adds a product in more than one way, as the kernel section below says. These rows hold only
+inputs on which all ways agree, and the native replay runs every step in all four forms. The answers that differ are in
+[clearance-forms.json](tests/fixtures/tiles/clearance-forms.json), outside the streams. Each entry has the payload of an
+operation and one result frame for each form, with the operation in place of the step. The frames come from the shipping
+probe on .NET 10.0.16: `fusedCofactor` on osx-arm64, `fusedSse` on osx-x64, `sse` there without FMA and `cofactor` there
+with `DOTNET_EnableHWIntrinsic=0`. `TileProbeParityTests` finds the form of its own runtime and compares that frame, so
+it fails when a .NET update changes one. `TilesProbe` compares the kernel with all four frames. The oracle generator does
+not write this file, because one runtime shows one form. To capture it again, run `TileProbeRows.Answer` on each input
+under each of the four runtimes, encode the rows with `TileRowCodec.EncodeFrame` and the operation as the step, and then
+run `TilesProbe`.
+
+Steps 22300 to 22310 replay the [clearance schedule](src/worlddata/tiles/clearance_plan.hpp), which
+`khaoz_tiles_prepare_clearance` hands out. The payload is u32 operation 7 `plan-clearance` and the counted worlds of one
+document. The native side makes all plans first and reads them once the document is gone. The managed side takes fields 1
+to 4 from the export. The export has no more than those, so fields 5 to 13 come from the shipping
+`TileWorldClearance.Check`, which shows them through its issues and overlaps on chosen meshes.
+
+| Part of a world | Words |
+| --- | --- |
+| Settings | 0 for none. Otherwise 1, the waiver text and the counted rules, each with its subject and its obstacle tags |
+| Counted archetypes | The key as one unit, the id text, the mesh text and the tags |
+| Counted regions | Region x, region z and the counted slots. A slot is 0 for a null object, or 1, the key and the tags |
+
+A text is its unit count and its UTF-16 units, one per word, and a tag list is its count and its texts. A count of -1 is
+null. In a slot, key 0 is an empty text and -1 is null. Object ids count every slot of a world from 1, null ones included.
+
+| Fields | Value |
+| --- | --- |
+| 1 | The mesh count |
+| 2 to 4 | For each mesh, its ordinal, its reference as raw UTF-16 and its products as U8, 1 samples and 2 solid |
+| 5 and 6 | The count of pieces that a rule needs, then the ordinal of the mesh of each. A blank reference has none, so its field is absent |
+| 7 | The rule count |
+| 8 and 9 | For each rule, whether the catalog lacks its subject tags, then its obstacle tags |
+| 10 to 13 | For each rule, the subject count with each i64 object id, then the same for the obstacles |
+
+A world whose check fails emits its outcome fields instead. In the case names an archetype is its key, and its id and its
+mesh are the same letter unless the name gives them. A subject is tagged s and an obstacle o, and the rule is s over o.
+The objects are in region 0 0 without a tag list of their own. All of that holds unless the name gives others.
+
+Steps 22400 to 22413 replay the [clearance rules](src/worlddata/tiles/clearance_query.hpp). The native side holds each plan
+until its document is gone, and then runs the kernel on every world in all four forms of the arithmetic that the probe steps
+describe. The managed side takes its rows from `khaoz_tiles_check_clearance`, in the form of its own runtime. It also runs
+the shipping `TileWorldClearance.Check` and the [managed adapter](../KhaozEngine.TileWorld/README.md#clearance-check-comparison)
+of the native check, each on fresh meshes. Of both it compares the code, the region, the tile and the overlap of each issue,
+or the exception with its parameter, and both have to ask for the same meshes in the same order. They show the other fields
+only in their messages, so those are compared with the frozen check alone.
+
+| Operation | Payload | Result fields |
+| --- | --- | --- |
+| 8 `check-clearance` | The counted worlds of one document | The fields below for each world |
+| 9 `sort-ids` | Counted lists of counted i64 ids, each as its low and then its high word | For each list, 1 its count, then 2 the original place of each id in sorted order |
+
+A world is one of steps 18001 to 18011, followed by these words:
+
+| Part of a world | Words |
+| --- | --- |
+| Settings | The f32 cell size, the waiver text and the counted rules, each with its name, its subject tags, its obstacle tags and its f32 tolerance |
+| Archetypes | For each one, its id, its mesh and its tags |
+| Objects | For each one, its tags |
+| Counted sources | A mesh text and u32 0 for geometry, 2 for none, 3 for none on success or 4 for a refused argument. Geometry is followed by a mesh of steps 22001 to 22008 |
+
+Texts and tag lists are as in the schedule above.
+
+| Fields | Value |
+| --- | --- |
+| 1 | The issue count |
+| 2 | For each issue its kind as U8: 1 rule, 2 mesh, 3 overlap |
+| 3 and 4 | A rule issue: the rule name, and whether its obstacle side is the missing one |
+| 5 to 10 | A mesh issue: the archetype id, the mesh, the reason, the requested cells as I64, the parameter at fault and the element at fault. The reason is 1 for a blank mesh, 2 to 4 as in the sources, 5 for refused geometry and 6 for too many cells. The mesh is absent when it is blank, the cells are there only for reason 6, and the parameter and element only for reason 5 |
+| 3 and 11 to 18 | An overlap: the rule name, region x and z, tile x and z, plane, subject id, obstacle id and depth |
+| 19 to 23 | Behind the outcome fields of a check that failed: the region x and z that lists the object, its slot, its i64 id and its plane |
+
+The names follow the ones of the schedule steps, and a number behind an archetype is the object id. The rule has a
+tolerance of zero and the cell size is 1. An archetype covers one tile and has no yaw offset, and an object is not turned.
+A dot is one point half a metre above its anchor. A slab is 2 by 2 metres and stands at its anchor height with a flat top
+2 metres up. All of that holds unless the name gives others.
+
+Steps 22500 to 22509 replay [clearance reports](src/worlddata/tiles/clearance_result.hpp), which hold every identifier behind
+an issue. Both sides take their rows from `khaoz_tiles_check_clearance` and `khaoz_tiles_read_clearance_issues`, and read
+each result once its plan and its document are gone. The native side does so in all four forms. The operation is 10
+`report-clearance`, and its worlds are those of operation 8. An issue has the fields of operation 8 with another field 6,
+and then fields 24 to 31:
+
+| Fields | Value |
+| --- | --- |
+| 6 | A mesh issue: the mesh as the archetype holds it, so a blank one keeps its text. Null is absent |
+| 24 and 25 | A rule issue: the tag count of the missing side, then each tag |
+| 26 | A mesh issue: the ordinal of the mesh in the order of the loads. A blank mesh has none, so its field is absent |
+| 27 to 31 | An overlap: the key of the subject, the key of the obstacle, then tile x, tile z and plane of the obstacle |
+
+The names follow the ones of the rule steps. A position, an index and its place are counted from zero, and `u-` stands
+before a UTF-16 unit in hexadecimal. In step 22501 a mesh of three positions has them at 0 0 0, 1 0 0 and 0 0 1. The worlds of
+steps 22504 to 22509 have two planes and the earlier ones have one. The ground has a height of zero, and each plane is 3
+metres above the last. An object stands on tile 0 0 of plane 0. All of that holds unless the name gives others.
 
 The [format comparison](../KhaozEngine.WorldData.Tests/Tiles/TileFormatCorpus.cs) checks the original
 format 1 reader and a trusted live publication against frozen control rows and a separately loaded
@@ -1821,6 +2546,14 @@ saves go to empty directories. Dirty-only saves start from separate copies so cl
 markers in unloaded regions can survive. The [fixture inventory](tests/fixtures/tiles/inventory.json)
 names the public inputs, migration callbacks, expected rows and save checks. Standalone prefab
 files stay in the managed tests.
+
+The streaming comparison also asks both worlds for every [compared product](../KhaozEngine.TileWorld/README.md#compared-products)
+after each edit, save, unload, failed load, deletion, restore and catalog repair. It publishes the control through a second
+document, so the control itself never gets a mirror. The two worlds have to give the same native rows, and each has to match
+its own managed answers. Only the deck rows have their managed comparison elsewhere, in the tile physics tests.
+[TileProductCheckpointTests](../KhaozEngine.WorldData.Tests/Tiles/TileProductCheckpointTests.cs) does the same on a world with
+a ramp, water, decks, boxes and a clearance overlap. It holds one borrow while the world is edited, published again and saved,
+and it reads a finished bake and a prepared clearance check after the mirror is gone.
 
 For a local corpus, the diagnostic `TilePrivateCorpusTests.CompareSuppliedCorpus` takes absolute
 paths in `M5_TILE_CORPUS` and `M5_TILE_OUT`. Supply a readable tree containing at least one
@@ -1972,18 +2705,762 @@ requirements. The scheme spells nonfinite numbers independently of the JSON writ
 
 Every tiles export checks each output against the other outputs and all input storage
 before writing. This includes descriptors, read contexts, arrays and nested spans such as
-file names, source bytes, patch rows, canonical bytes and hash text. Destination buffers
+file names, source bytes, patch rows, canonical bytes, map flags and hash text. Destination buffers
 must also be disjoint from one another. An overlap returns `KHAOZ_ERROR_INVALID_ARGUMENT`
 and leaves the shared storage untouched. Disjoint valid output records are still cleared,
 including counts, digests and refusals.
+
+Derived tile products have one [admission path](src/worlddata/tiles/product_read.hpp). A product reads a
+version only after `admit_product` has checked the whole publication for one of three needs. A world need
+ignores the catalog and the settings. A catalog need adds the exact selection, and a clearance need adds the
+settings to that. The check stops at the first gap in this order:
+
+1. Family, then lineage.
+2. Coverage of all residents, header coverage, the geometry block, then an order block that names only residents
+   and is as long as the resident set.
+3. Each resident by signed `(rx, rz)`: body, objects, markers, then planes ascending with their layers in mask
+   bit order. Both the recorded coverage and the stored block must hold the field. An unknown membership is
+   refused at its own key.
+4. For a catalog or clearance need, a complete selection with its block, then its exact binding.
+5. For a clearance need, settings coverage.
+
+| Reason | Gap | Identifiers |
+| --- | --- | --- |
+| `KHAOZ_TILES_WRONG_FAMILY`, `KHAOZ_TILES_WRONG_LINEAGE` | Another document. | None |
+| `KHAOZ_TILES_INCOMPLETE_SCOPE` | Omitted global coverage, a missing global block or an unknown membership. | The region of an unknown membership |
+| `KHAOZ_TILES_UNCOVERED_FIELD` | A missing resident field. | Region, plane for a layer, and the field name in the owned detail |
+| `KHAOZ_TILES_CATALOG_UNAVAILABLE`, `KHAOZ_TILES_WRONG_BINDING` | No complete selection, or a different one. | None |
+
+Admission does not look for a repeated key in the order block. A full patch refuses duplicate region rows and
+rebuilds the block from the resident ones, so no publication can hold a repeat. The checks allocate nothing.
+
+Settings that the publication omits are refused. Settings that it covers and clears are valid and leave
+`product_view::clearance` null. Canonical bytes are not required. The scan reads the captured planes, so a later
+`PlaneCount` edit does not make a resident incomplete.
+
+An admitted read can still reach a value that the managed read throws on. That result is a
+`khaoz_tiles_product_outcome` and never a refusal. It gives the exception kind, the managed parameter name, the
+layer, list or far edge, and the key, plane and index with a presence bit for each. The index is unsigned, so any slot
+that a request can name comes back as it was given. The checked accessors make the managed checks in the managed order
+and only when a product reaches the value:
+
+| Managed read | Accessor | Failure |
+| --- | --- | --- |
+| Document plane, before the region lookup | `check_plane` | Argument out of range, `plane` |
+| Region plane | `plane_at` | Argument out of range, `p` |
+| Ground, overlay or settings element | `layer_value`, or `tile_value` for the whole getter | Index out of range at the row-major tile index |
+| Stored height at a resolved corner | `stored_height` | The region plane check, then index out of range at the row-major corner index |
+| Object slot | `object_at` | Null reference at the original slot |
+| `TileRect.X1`, `TileRect.Z1` | `rect_x1`, `rect_z1` | Invalid operation, with the axis as the field |
+| Any other argument check | `fail_argument` | Argument out of range with the named parameter |
+
+An unallocated layer reads as zero, except for heights. `tile_value` and `layer_value` do not accept heights,
+because the document has no plain getter for them. `CornerHeightCm` falls back to the west, south and southwest
+regions, and lifts plane 0 when the plane has no heights. `stored_height` does neither. Its caller resolves the
+owning region and index first. For an unallocated layer it returns no value and records no failure, and the caller
+applies the lift.
+
+A short layer fails only past its end, extra elements stay unread and a null object fails only where its slot is
+read. Null walk surface and collision box slots are skipped by the products that enumerate them. The first recorded
+failure is kept.
+
+Product exports share [tiles_product_io.hpp](src/abi/tiles_product_io.hpp). `clear_product_records` settles every
+overlap between inputs, destinations and output records before the first write, for any number of arrays. It then
+clears each record that shares no storage. `read_product` admits a world lease and passes it to `deliver_product`,
+which evaluates, records a failure or delivers. A refusal skips the evaluation and a failure skips the delivery, so
+neither leaves a partial payload. The height and the ray queries share `answer_query` in
+[tiles_query_io.hpp](src/abi/tiles_query_io.hpp), which does all of this around one kernel. A read of another document
+family admits its own lease, then calls `deliver_product` directly if it can end in an outcome. `khaoz_tiles_read_map`
+cannot, so it calls `copy_product` alone. `copy_product` reports every required count and fills all arrays or none.
+`read_measured_product` serves lists that can be far longer than what they are made from. It measures the product first,
+and builds it only when `size_product` has found room for every array. A flag map read admits its lease with
+`acquire_map` in [tiles_map_io.hpp](src/abi/tiles_map_io.hpp). A product that is too large to compute twice is delivered
+into a [handle table](src/abi/tiles_handles.hpp) and copied from there.
+
+On the managed side `TileNativeRead.ProductLease` hands out the raw lease and context for one call inside the
+borrow. It checks the borrow's slot, stamp and requested scope on every use. Only a borrow requested with
+`TileReadScope.Full` gets the pair, even when a narrower request was served by a complete cached publication.
+`TileProductOutcome` rebuilds the managed exception from the enums. Only comparison tests ask for the lease and call
+the product exports. No public TileWorld read does, and none of them creates a mirror.
+
+`khaoz_tiles_read_corner` repeats one of the two managed corner reads. Both search the owner, west, south and then
+southwest region, and both take the height from the first resident one. A plane with its own heights returns the stored
+value. Any other plane lifts the plane 0 value by the plane number times the plane height, rounded to a whole
+centimetre with ties to even. The lift wraps in signed 32-bit arithmetic before it saturates to 16 bits.
+
+| Mode | Managed read | Rules |
+| --- | --- | --- |
+| Legacy | `CornerHeightCm` | Reads past unloaded regions and wraps to the opposite edge at the signed minimum. Without a resident it returns the lifted zero and no owner. It fills only `legacy`. |
+| Strict | `TryReadCornerHeight` | Skips the west or south step at the signed minimum and stops at the first known unloaded region. It fills availability, the inspected keys without repeats, the blocking owner of a miss and `strict`. |
+
+`legacy` and `strict` come from separate calls, because either search can reach a short layer that the other never
+reads. `khaoz_tiles_sample_bilinear` repeats `HeightAt` with four legacy corners in the order southwest, southeast,
+northwest, northeast. It converts each corner to metres once, then interpolates the south edge, the north edge and
+between them. An admitted read always finds a height unless a corner fails.
+
+`khaoz_tiles_lowest_corner` repeats `TileCollisionBoxes.LowestCornerCm`, the ground search under a collision box, for a
+range with both ends included. The [kernel](src/worlddata/tiles/lowest_corner.hpp) goes through the resident regions in
+document order and never through the space between them, so a range over the whole signed domain costs no more than the
+regions in it.
+
+- A region is read for its own corners in the range, then for the seam to its east, the one to its north and the corner
+  northeast of it, each only where the region beside it is not resident. Those are all the corners that a legacy read takes
+  from a region.
+- The seams wrap like the managed arithmetic, so the last region column supplies the first column of the domain. A region
+  whose own origin wraps supplies nothing, because no corner is looked up under its key.
+- `corners_read` counts each corner once, at the region that supplies it. Up to three seams meet in the southwest corner of
+  a missing region. Each of them reads it, because the first read in document order decides which failure is reported.
+- Every other corner has the base height, zero lifted to the plane. That height is compared once, when the range holds more
+  corners than were counted. The number of corners in the range is exact beyond 64 bits.
+- An empty range answers 32767 and 0 before the plane is checked. Any other range on a plane outside the document fails,
+  even when it reaches no region.
+
+`loaded_corners` has no C export. It holds the bounding corners of all resident regions and turns world extents in double
+into a range inside them, as `TileLoadedCorners` does. An extent past the bounds stops at them, and NaN takes the lower one.
+
+Three exports repeat [TileGroundTriangles](../KhaozEngine.TileWorld/TileGroundTriangles.cs) through one
+[native kernel](src/worlddata/tiles/ground_triangles.hpp). `khaoz_tiles_is_drawable` answers `IsDrawable`.
+`khaoz_tiles_describe_cell` answers `TryDescribe`, or `TryDescribeIncludingNoDraw` when `include_no_draw` is 1. The
+order of the reads is part of the contract, because the first one that fails decides the outcome. A tile that stops
+early never reaches a short layer behind that point.
+
+| Tile | Reads in order | Fields left at zero |
+| --- | --- | --- |
+| No underlay | Underlay | All |
+| Marked `NoDraw`, without `include_no_draw` | Underlay, settings | All except the underlay and the settings |
+| Drawn, without `include_no_draw` | Underlay, settings, the southwest, southeast, northwest and northeast corners, overlay shape, rotation, overlay | None |
+| Any underlay, with `include_no_draw` | The same without the settings | Settings |
+
+`drawable` repeats the managed return value. With `include_no_draw` it is set for every tile that has an underlay,
+marked `NoDraw` or not. The [cell rules](#ground-cells-and-triangles) say how the authored shape, the split and the
+effective cut differ. A cell has at most four triangles, so a buffer of four always suffices. One that is too short
+for the cell returns `KHAOZ_ERROR_INSUFFICIENT_CAPACITY` with the required count, a clear cell and no triangle.
+
+`khaoz_tiles_lattice_position` answers `LatticePosition` at the document's tile size. The step to a corner and the
+distance from the origin tile both wrap in 32 bits before the conversion to float. A label above 7 reads as the
+southwest corner, as in the managed call. A corner is placed as it stands and only a midpoint is averaged, from its
+two placed ends, so every tile that shares a corner gets the same bits.
+
+In C++ `describe_ground` also places each triangle, from the southwest corner of the tile's own region or from an
+origin the caller names, and leaves `triangle_offset` at zero. It writes no triangle when a read fails and only
+`triangle_count` of the four slots otherwise. The public `lattice_position` has no outcome to report, so it throws
+`std::out_of_range` when a corner cannot be read and never returns a zero position for it. `locate_lattice_point`
+records the same failure as an outcome.
+
+`khaoz_tiles_read_ground_mesh` answers `Build` for one region and plane. Its
+[kernel](src/worlddata/tiles/ground_mesh.hpp) visits the 64 by 64 tiles with Z outer and X inner and takes the placed
+triangles of each cell from `describe_ground`. Every triangle gets three positions of its own, A, B and C in that
+order, so the indices count up from zero and both arrays have the same length. A region needs at most 49,152 elements
+in each. Positions are metres from the region's southwest corner. The origin is subtracted before the conversion to
+float, so a distant region gets the bits of the same region at the world origin. The origin wraps in 32 bits like the
+managed one, so a key outside the tile range reads the region it wraps to.
+
+A region that is missing or draws nothing is a mesh with both counts zero. The first read that fails ends the whole
+mesh with an outcome and zero counts. When either array is too short, the call reports both required counts and fills
+neither, so two null arrays with zero capacities ask for the sizes.
+
+`khaoz_tiles_sample_ground` answers `TileGroundHeight.TrySample` and shares its records with
+`khaoz_tiles_sample_bilinear`. Its [kernel](src/worlddata/tiles/ground_height.hpp) takes the triangles of the tile under
+the point from `describe_ground`, so the height follows the split and the effective cut that the ground is drawn with.
+The bilinear height crosses both. They also part ways where there is no ground to stand on:
+
+| Query | `khaoz_tiles_sample_ground` | `khaoz_tiles_sample_bilinear` |
+| --- | --- | --- |
+| Plane outside the document | A miss | An outcome that names `plane` |
+| NaN, infinity or a tile outside the signed 32-bit range | A miss | A height from the tile that the C# conversion gives, which can be NaN |
+| Missing region, void tile or `NoDraw` tile | A miss | A height from the corners |
+| A layer that ends before the read | An outcome | An outcome when a corner needs the layer |
+
+A miss has `found` 0, a height of zero and no outcome. The first two rows are settled before any layer is read. The
+range check applies to the tile coordinate and its upper bound is exclusive, because the largest signed value rounds up
+to 2147483648 as a float. The largest float inside is 2147483520.
+
+The point gets three weights in every triangle, from the lattice labels in tile units. The triangle whose least weight
+is highest wins and a tie keeps the earlier one. That order is part of the answer, because two triangles can give one
+point of their shared edge different bits. Rounding can also carry the sum past the vertices, so the height is clamped
+to the lowest and the highest vertex of its triangle.
+
+`khaoz_tiles_raycast_ground` answers `TileRaycast.Pick` without a tile filter. Its
+[kernel](src/worlddata/tiles/ground_ray.hpp) walks the tiles under the ray and tests the triangles that
+`describe_ground` places in each, from both sides and with `NoDraw` tiles included. Vertices are placed from tile
+(0, 0), as in the managed pick, because a nearer origin gives other bits far away.
+
+| Rule | Value |
+| --- | --- |
+| Direction | Need not have unit length. A squared length below 1e-12 is a miss. One past the float range leaves no direction, so the ray reads its first tile and finds nothing. |
+| Step to the next tile | The axis whose crossing comes first. Two equal crossings step Z. |
+| Vertical ray | Below 1e-6 on both axes of the unit direction, divided by the tile size. It tests only its first tile. |
+| Axis without crossings | Below 1e-9 in the same units |
+| End of the walk | A crossing past the limit, or 100,000 tiles. The limit itself is inside. |
+| Triangle | A determinant below 1e-9 is parallel. Each edge has a slack of 1e-5, so a point can lie just outside the tile. |
+| Answer | The nearest triangle of the first tile that has one within the limit. A later tile never replaces it. |
+
+Layers are read only for a tile that the ray reaches, so what the walk meets first decides between a miss, a hit and an
+outcome. A plane outside the document is an outcome at the first tile. A zero direction and a negative or NaN limit
+read no tile and miss on any plane. A NaN or infinite origin or direction is not refused. The walk starts on the tile
+that the C# conversion gives and finds nothing.
+
+[vector_math.hpp](src/worlddata/tiles/vector_math.hpp) repeats the .NET 10 `Vector3` dot product, cross product, length
+and normalization with the same rounding steps. No product is fused with a sum, on any processor. The dot product adds
+x and y, then z and a zero, and the zero decides the sign of a hit at distance zero.
+
+A collision [flag map](src/worlddata/tiles/collision_map.hpp) is a registered document of its own, with its own
+lineage and no catalog binding. It stores one block of u16 flags per region, by plane, then Z, then X, with 4096
+tiles in a plane, and one block with the plane count and the key order. That order is the enumeration order of the
+managed dictionary, which gives a new key the slot of the last removed one. The keys alone cannot give it, so the
+writer sends it and nothing sorts it.
+
+`apply_map_patch` takes the document and its registered lineage. The first patch has a zero lineage and
+generation, and each later one names the publication it replaces. A denied patch returns `KHAOZ_OK` with one of
+these reasons, checked in this order:
+
+| Reason | Cause |
+| --- | --- |
+| `KHAOZ_TILES_WRONG_FAMILY` | The document holds a publication that is not a flag map, a tile world for example |
+| `KHAOZ_TILES_WRONG_LINEAGE` | The patch, the published map and the writer do not share one lineage |
+| `KHAOZ_TILES_STALE_BASE` | The generation is not the published one |
+
+A patch returns `KHAOZ_ERROR_INVALID_ARGUMENT` when its plane count is below one or differs from the published map,
+when a region appears twice or has other than 4096 flags per plane, or when the final order and the stored regions
+do not match one to one. Every check runs before the first draft, and a failure while drafting discards the drafts,
+so the publication stays as it was. Unchanged regions keep their blocks. A patch that changes nothing keeps the
+generation, and removing a region that the map does not hold changes nothing.
+
+`admit_map` checks the family, the lineage and then the zero binding before any map block is read. A world lease
+fails the family check even with its own lineage, and a map lease fails the same check in both world admissions. A
+tile in a region without storage or on a plane outside the map reads as `Blocked`. No call converts a document from
+one family to the other. A world patch on a map is refused with `KHAOZ_TILES_WRONG_FAMILY`, and a manifest load
+into one with `KHAOZ_TILES_STALE_BASE`, as on a published tile world.
+
+`khaoz_tiles_patch_collision_map` runs that patch for the live document token of the writer. Its rows upsert a
+region with every flag or remove one without any. An unknown action, a nonzero reserved value or a bad span returns
+`KHAOZ_ERROR_INVALID_ARGUMENT` before admission. The lineage and generation that it returns name a publication for
+later patches and reads. They open nothing, so a lineage or a lease token in place of the writer's token returns
+`KHAOZ_ERROR_WRONG_KIND`.
+
+`khaoz_tiles_read_map` copies the map of one lease: the keys in map order, then the flags by key, plane, Z and X.
+Its context holds the map's lineage and binding zero. Sizing and filling pass the same `admit_map`. `copy_sizes`
+then works out both counts from the region and plane counts alone, so a short key or flag array returns both required
+counts without collecting a flag and writes neither array. A map with a count past 32 bits returns
+`KHAOZ_ERROR_UNSUPPORTED` with every count clear. The counts carry the plane count, because an empty map has no flags
+to derive it from. No managed read can fail here, so the call has no outcome record. Only comparison tests use the two
+exports. They call them directly in
+[TileMapParityTests](../KhaozEngine.WorldData.Tests/Tiles/TileMapParityTests.cs) and through the internal
+[mirror of a live collision map](../KhaozEngine.TileWorld/README.md#collision-map-comparison-reads).
+
+`khaoz_tiles_can_stand` and `khaoz_tiles_can_step` repeat `TileCollision.CanStand` and `CanStep` on one flag map
+lease. A body covers size by size tiles, with its lowest x and z on the given tile. Tile offsets wrap in signed
+32-bit arithmetic, and a tile without storage is blocked, so a step out of the map is an answer of 0.
+
+- A body can stand when none of its tiles is blocked and no wall lies between two of them. A wall counts from
+  either of its two tiles. The outer edges do not count.
+- A straight step needs no wall on the edge that it crosses, again from either tile, and an open target.
+- A diagonal step needs an open target, no corner bit on the origin or on the target for the corner between them,
+  and all four straight steps around that corner.
+- A larger body needs the step for each of its tiles, and it has to be able to stand where it arrives. The step
+  alone does not see a wall along the direction of travel that ends up inside the body.
+- The blocked flag of the tile that the step leaves does not refuse the step.
+
+An admitted call with a size below 1 ends in an argument outcome for `agentSize`, and one with a direction above
+`KHAOZ_TILES_DIRECTION_NORTHEAST` in one for `d`. The size is checked first, and both come before the flags are
+read. The rules in [movement.hpp](src/worlddata/tiles/movement.hpp) take a `collision_map_view`, return a plain
+bool, allocate nothing and expect the caller to settle those two checks, so a native search can ask them for every
+step. Only comparison tests call the two exports.
+
+`khaoz_tiles_bake_collision` repeats `TileCollisionBaker.Bake` without a custom ground rule, which stays managed. It
+needs the exact catalog of the context. The [kernel](src/worlddata/tiles/collision_bake.hpp) adds and bakes every
+resident region in captured order and only then applies the objects by region and slot. That order decides which failure
+is reported when a world holds more than one.
+
+| Reached value | Outcome |
+| --- | --- |
+| A plane count below 1, before anything else | Argument out of range, `planeCount` |
+| A region in the last signed row or column, when its ground is baked | Invalid operation with the region and the axis, Z first |
+| A plane the region lacks, a short underlay or short settings under an underlay | The outcome of the [checked accessor](#world-data-domain) |
+| A null object | Null reference with the region and the slot |
+| A footprint whose far edge leaves the signed range | Invalid operation with the region that lists the object and the axis |
+
+- A tile is blocked when it has no underlay or when its settings carry `Blocked`. The settings of a tile without
+  underlay stay unread, and `NoDraw` alone leaves the tile open.
+- A solid blocks its turned footprint and a diagonal blocks its anchor. A wall and a wall corner set the bits on their
+  own tile and the mirrored bits on the tiles behind them. That one step wraps in 32 bits.
+- A solid writes only the stored tiles of its footprint, and it never goes over the empty space between them. So a size
+  far beyond the world costs no more than the world does.
+- An object is skipped before its plane is looked at when its archetype is missing, and after that when the document does
+  not have its plane. Other collision kinds block nothing.
+- A flag outside the resident regions is dropped. No footprint and no mirrored bit adds a region.
+- The origin of a region key past the tile range wraps, as in the managed bake. Its ground then goes to the region that
+  owns those tiles, and its own flags stay clear.
+
+The result is the first product with a handle of its own. It holds copies only, so it outlives the lease, the document
+and later edits. `khaoz_tiles_read_collision` copies the regions in map order with their range in the flat flags, the
+flags, and the operations that lead from an empty map to that order. A full bake only adds regions. A refusal, an
+outcome or an error leaves the handle zero. `khaoz_tiles_release_collision` retires it once. A read that has already
+found the result finishes, and every later one gets `KHAOZ_ERROR_STALE_HANDLE`. A world whose flags would need more than
+32 bits to count returns `KHAOZ_ERROR_UNSUPPORTED` before the bake allocates anything.
+
+A full request leaves the prior map, its context, the dirty rectangle, the plane and the reserved bytes zero. One with
+`KHAOZ_TILES_COLLISION_INCREMENTAL` repeats `TileCollisionBaker.Rebake` on a copy of a flag map, which the request names
+by its lease and its own context. The request record is checked first. The world is admitted next and the map last, and
+both publications are held until the call ends. The [kernel](src/worlddata/tiles/collision_rebake.hpp) keeps the managed
+order:
+
+1. An empty rectangle returns the map as it is, before the rectangle or the plane is checked.
+2. The rectangle grows by one tile on each side. Every stored region that it touches and the world does not hold is
+   removed. Then every resident region that it touches and the map does not hold is added, with its ground on every
+   plane. Both passes go by Z, then X.
+3. The plane is checked. The tiles of the grown rectangle lose their flags on that plane and get their ground again, row
+   by row.
+4. The grown rectangle grows again by the largest side in the whole catalog, and by two tiles at least. In each region
+   that it now touches, an object on the plane is applied when its footprint, grown by one tile, touches a cleared tile.
+   It is applied whole, so it can also set bits outside the cleared tiles.
+
+Every other flag stays, custom bits included. The outcomes of a full bake apply to the regions, the ground and the
+objects that a rebake reads. It adds these:
+
+| Reached value | Outcome |
+| --- | --- |
+| The dirty or the grown rectangle, when growing it leaves the signed range | Argument out of range, `n` |
+| A plane outside the map | Argument out of range, `plane`, with the plane |
+| A footprint, when growing it leaves the signed range | Argument out of range, `n`, with the region and the slot |
+
+The result lists every region that the map holds afterwards. Its operations are the removals and additions alone, and a
+region that is only cleared has none. An added region takes the slot that the same rebake freed last, then the end, as
+in the managed dictionary. A live map can also have a slot that an earlier removal freed. Its published order does not
+show that slot, so only the operations, replayed on the live map, give the order there.
+
+The prior map never changes, while the managed rebake keeps what it changed before an exception. A map with another
+plane count than the world returns `KHAOZ_ERROR_UNSUPPORTED` unless the rectangle is empty, and stays with the managed
+rebake. So does a result whose flags would need more than 32 bits to count. Both are refused before a flag is copied.
+Only comparison tests call the three exports, directly and through the internal
+[bake adapter](../KhaozEngine.TileWorld/README.md#collision-bake-comparison).
+
+`find_path` in [pathfinder.hpp](src/worlddata/tiles/pathfinder.hpp) repeats `TilePathfinder.FindPath` for a single
+goal and `FindPathToAny` for an ordered list. It floods a square window around the start breadth first, tries the
+neighbours in `khaoz_tiles_direction` order and asks `can_step` for every move. The planes on the start and the goals
+are ignored.
+
+- A single search stops when it discovers the goal, in the middle of a level. An unreached goal gives a partial walk to
+  the reached tile with the least squared distance to it, then the shortest walk, then the lowest Z and X. The start
+  counts as reached. The squared distance keeps all 65 bits.
+- An ordered search decides between levels, and once before the first expansion. The shortest walk wins, then the
+  lowest index. It gives no partial walk.
+- The radius is checked first, then the window edges, then the size. The size only matters to a search that tests a
+  move. A start on its goal, an empty list and a list that holds the start accept any size.
+
+The caller lends a `path_workspace` of four separate arrays. The distances, the parent directions and the queue need
+one element per window cell, and an ordered list needs one goal cell per goal. A start on its single goal and an empty
+list need no element. `path_requirements` receives all four counts, both when the search runs and when the scratch is
+too short. A failed argument is an outcome and clears them. A list with more goals than a signed 32-bit index can name
+returns `KHAOZ_ERROR_INVALID_ARGUMENT`. None of these refusals changes the arrays or the active search, so an earlier
+result can still be read.
+
+Each completed search has an id that the process issues once, and the workspace keeps its own copy of the window, the
+endpoint and the length under that id. A search that finds no id left returns `KHAOZ_ERROR_UNSUPPORTED` and leaves the
+workspace as it was. `read_path` checks a result against that copy and writes no step before every check has passed:
+
+| Gap, in this order | Status |
+| --- | --- |
+| The id is zero or not the active one | `KHAOZ_ERROR_STALE_HANDLE` |
+| The result differs from the active record, the record describes no valid window or the arrays no longer cover it | `KHAOZ_ERROR_INVALID_ARGUMENT` |
+| The output is shorter than the walk | `KHAOZ_ERROR_INSUFFICIENT_CAPACITY` |
+| A parent is no direction or lies outside the window, a distance does not fall by one, or the walk misses the start | `KHAOZ_ERROR_INVALID_ARGUMENT` |
+
+The kernel expects arrays, goals and records that share no storage, and one caller at a time for the workspace.
+
+`khaoz_tiles_find_path` runs the search on one flag map lease, and `khaoz_tiles_read_path` copies its walk. Both take a
+`khaoz_tiles_path_workspace`, which names the four arrays and their capacities and holds the active record and the
+counts in use. The caller owns all of it, so there is no handle and nothing to release. The search id alone ties a
+result to a workspace. Active and used are zero before the first search, each completed search writes them, and reading
+the walk needs them and the arrays as that search left them. It needs no lease.
+
+- Before the first write, each call compares every span with every other one, the goal list and the four arrays
+  included. Only its input records and the goal list can share storage with each other. An overlap returns
+  `KHAOZ_ERROR_INVALID_ARGUMENT`, leaves the shared bytes alone and clears the other output records. A request or a
+  workspace of another size names no arrays, so what it may point at is not compared.
+- A search then checks the context and its lease, the two descriptors and last the rules above. The radius and the window
+  come before it reads or copies a goal. A search that opens no window still needs an admitted context.
+- A single search has a goal and no list, and an ordered one has a list and a zero goal. Anything else, an unknown mode
+  or a nonzero reserved byte returns `KHAOZ_ERROR_INVALID_ARGUMENT`. The reserved word in the active record of the
+  workspace counts too, for a search as for a read.
+- An outcome, a refusal and short scratch leave the workspace and its arrays as they were, so the last walk can still be
+  read.
+- `khaoz_tiles_read_path` checks the chain before it looks at the capacity of the output, so a required count always
+  belongs to a walk that can be read. A short output stays as it is.
+
+Only comparison tests call the two exports, directly and through the internal
+[path adapter](../KhaozEngine.TileWorld/README.md#path-search-comparison).
+
+`khaoz_tiles_place_object` gives the pose of one object, as `TileObjectPlacement` does. `khaoz_tiles_yaw_radians` gives
+only the yaw and reads no document. The [kernel](src/worlddata/tiles/placement.hpp) has two sources of values:
+
+| Mode | Values | Needs |
+| --- | --- | --- |
+| Supplied | Tile, plane, sizes, turns and offset from the request. No archetype is looked up, so a listed one under the same key changes nothing. | The world |
+| Attached | The object in one slot of a resident region, and the archetype that its key resolves to | The world and its catalog |
+
+| Value | Rule |
+| --- | --- |
+| Turned footprint | An odd number of quarter turns, negative ones included, swaps the two sizes. |
+| Yaw | `-(turns * 90 + offset) * (pi / 180)`, float at every step |
+| Planar basis | Exact axes for a whole number of quarter turns below 1e15, otherwise the cosine and sine of the yaw. The turns are counted in double. |
+| Anchor | The middle of the turned footprint, at the bilinear ground height of the object's plane |
+| Local anchor | The same middle from the origin of the request. The tiles are subtracted as 64-bit integers before the conversion to float. |
+| Matrix | The rotation about Y by the unsnapped yaw, then the anchor as translation, for row vectors |
+| Orientation | The identity when the planar basis is a quarter turn, otherwise the rotation about Y by the yaw |
+
+- The yaw and the planar basis disagree on purpose. Past 2^24 turns the yaw has lost bits that the quarter count still
+  has. An offset too small to change the yaw still makes the count uneven, and then the basis is not snapped.
+- The matrix never snaps. One quarter turn has a cosine of `b33bbd2e` where the planar basis has zero.
+- The orientation belongs to a box whose sizes already turned, so its quarter turns are the identity. A half turn is
+  one of them. The test is on the basis and not on the count, so an offset that rounds to an exact axis also passes.
+- The unused components of a turned orientation are zeros with the sign of its sine.
+- The matrix adds its products in the order of the .NET 10 `Matrix4x4` product. A negative zero in the rotation can come
+  out positive, and an infinite or NaN component of the anchor makes the rest of its column NaN.
+
+An attached object without a resolved archetype is a miss. The row has `resolved` 0 and names the region and the slot. It
+has `has_object` 1 and the id, tile and turns of the object if there is one, and it stays blank after that when the region
+is not resident. An empty slot, a slot past the end of the list and a height that cannot be read are outcomes with a clear
+row.
+
+`khaoz_tiles_place_box` places one collision box, as `TileCollisionBoxes.TryPlace` does. `khaoz_tiles_read_placed_boxes`
+lists the boxes of the objects that one region holds on one plane, by object slot and then box slot. The physics builder
+sorts the objects first. One [kernel](src/worlddata/tiles/collision_boxes.hpp) serves both.
+
+| Value | Rule |
+| --- | --- |
+| Centre | The middle of the bounds, turned by the planar basis of the object and added to its anchor in world metres |
+| Turn | The turns of the object, the offset of its archetype and the yaw of the box, added in this order. A cardinal turn is reported as 0. |
+| Half extents | Half of the bounds. They swap when the whole turn takes x onto z. |
+| Top and bottom | `max_y` and `min_y` over the ground height at the anchor |
+| Lowered bottom | A box with `min_y` at or below zero, a negative zero included, reaches down to the lowest corner under its turned plan when that is lower. The corners stay inside those of the resident regions. |
+| Orientation | The identity for a whole turn that is cardinal, otherwise the rotation about Y |
+
+- The turn is added twice. The double sum decides whether it is a whole number of quarters. The float sum is the one that is
+  reported and that the sine and cosine take. A box yaw of 0.000001 degrees on a half turn is no quarter turn in double and
+  180 degrees in float, so it is reported as 180 with the orientation of a half turn.
+- Bounds that are not in order, a NaN and a yaw that is not finite place nothing before the document is read, even on a
+  plane that it lacks. An infinite bound is in order. It places nothing in the end, but only after the reads, so a height
+  that cannot be read is an outcome for it.
+- Everything up to the final values is in double, so bounds whose float sum overflows still give their middle. A box places
+  nothing when a half extent or the height rounds to zero, or when a turned corner reaches the largest float, because the
+  declared physics bounds widen by one float.
+- The corners turn through the two products of the .NET 10 `Vector3.Transform`. The first of them can overflow for a corner
+  that would fit, and then the box places nothing.
+- The list holds solid and diagonal archetypes that are no roof. A single box is placed whatever the kind and the roof are,
+  as the live call does. The caller supplies all of its values, or names a region, an object slot and a box slot.
+- Slots count every entry of both lists. A null box and one that places nothing have no row, and the slots after them do
+  not close up. `khaoz_tiles_place_box` gives a clear record with `found` 0 for them, and for a region that is not resident
+  or an archetype that does not resolve.
+- A null object, a height that cannot be read, and an object or box slot past the end of its list are outcomes. A list with
+  an outcome has no rows. It fails on a null object for every plane, and on a plane outside the document only at a box that
+  reads a height there.
+
+The box is in legacy world metres and does not follow an origin.
+
+`khaoz_tiles_read_physics_rows` lists what the physics builder makes for the objects of one region and plane, its authored
+collision boxes in one array and its walk decks in another. Both ascend by the Z, X and id of the object, and by its slot
+when all three are equal. The caller picks the order of regions. The builder adds the boxes of every region before the
+first deck, so a caller joins the arrays of several regions one kind at a time.
+
+| Value | Rule for a deck |
+| --- | --- |
+| Centre | The middle of the bounds in double, rounded to float, then turned by the planar basis of the object and added to its anchor in float |
+| Overflowing centre | The same sum in double from the unrounded middle, for each of x and z on its own |
+| Top | The ground height at the anchor plus the surface height, summed in double and rounded to float |
+| Bottom and centre height | That rounded top less the thickness, and less half of it |
+| Half extents | Half of the bounds and half of the thickness. The two along the ground swap when the turn takes x onto z. |
+| Orientation | The identity when the turn is cardinal, otherwise the rotation about Y |
+
+- A box row is a box of `khaoz_tiles_read_placed_boxes` without its bottom, top and turn. A deck has to pass the same
+  final check as a box.
+- A solid or diagonal archetype that lists no box gets a fallback collider from the builder, over its footprint or its
+  anchor tile. It has no box row, so a missing collision height goes unnoticed here. Its decks have their rows. A roof
+  has neither boxes nor decks.
+- The bounds of a deck need a min below the max. Walk rows accept equal ones.
+- A thickness that is not finite and positive gives no deck and is no error. `TileColliderOptions` refuses it.
+- Decks read the ground under an object before they look at its surface slots, so an object with only null slots can
+  fail, while walk rows read a height for a valid slot alone. A roof, an archetype that does not resolve and one without
+  a slot read nothing.
+- All boxes are placed before the first deck, so an outcome can belong to a box of a later object. A null object is an
+  outcome for every plane. An outcome leaves both arrays empty.
+
+`khaoz_tiles_read_walk_rows` lists the walk surfaces of one region and plane. Each row holds what `TileWalkSurfaces` places
+one surface by. The [rows and frames](#walk-rows-and-frames) are those of the internal Walk channel, with the archetype
+keys in a second array of literal UTF-16LE bytes. Each key is in it once. A short array reports both required counts and
+leaves both arrays as they are.
+
+- A row belongs to the region that lists its object, however far the surface reaches and wherever the anchor tile lies.
+- Null slots and extents out of order keep their row and their ordinal with `valid` 0. An extent of zero width is in order,
+  and a NaN one is not.
+- A missing extent is half of the footprint before the turn. A turn never swaps the extents.
+- Only an object with a valid slot reads the ground, once. A height that cannot be read is an outcome without rows, and so
+  is a null object, for every plane of the document.
+- A plane outside the document, a region that is not resident and a catalog without a surface give no rows and no outcome.
+  No object is read for them.
+
+The [kernel](src/worlddata/tiles/walk_rows.hpp) also returns the keys of every region that the anchor heights looked in,
+resident or not. `walk_reach` is the search window of `TileWalkSurfaces` in tiles: the farthest extent corner in the catalog,
+rounded up, plus the longest footprint side and one, at most 4096. It is -1 without a surface. It counts archetypes that are
+not placed, extents out of order and the side of an archetype whose slots are all null. A NaN corner does not count. A
+renderer has to bound its own reach, because this one covers points and not whole draw volumes. The reach has no C export.
+
+`khaoz_tiles_read_placed_boxes`, `khaoz_tiles_read_physics_rows` and `khaoz_tiles_read_walk_rows` count in 64 bits before
+they build a row, because a region can list one archetype with many slots many times. The count goes over the same objects
+and slots by the same rules, so it also ends in the outcome that the rows would end in. Short storage gets every required
+count and costs no row. A count past 2^32 - 1 ends the call with `KHAOZ_ERROR_UNSUPPORTED` and clear counts. Only a call
+with room for everything goes over the slots a second time.
+
+`khaoz_tiles_sample_walk_surface` answers `TileWalkSurfaces.TryHeightAt`, and `khaoz_tiles_raycast_walk_surface` answers
+`Raycast` without its two filters. The filters stay managed, because the ABI has no callbacks. Both take the records of the
+ground queries. Their [kernel](src/worlddata/tiles/walk_queries.hpp) places a surface as its walk row does, with inclusive
+edges, but builds no rows.
+
+| Rule | Height | Ray |
+| --- | --- | --- |
+| Answer | The highest surface over the point | The nearest landing from above, at the limit or before it |
+| Regions, in this order | Those within reach of the point, by Z, then X | Those whose box, grown by the reach, meets the ray before its limit, in document order |
+| Objects | An anchor tile within reach on both axes | An anchor tile whose southwest corner is within reach of the shadow of the ray on the ground |
+| Ground under an object | Read once a surface covers the point | Read for every such object with a surface slot, null slots included |
+| Always a miss | A plane outside the document, a NaN position, and one 2^28 tiles from the origin or farther | A plane outside the document, a negative or NaN limit, an origin that is not finite, a squared direction length below 1e-12 or past the float range, and a level or rising ray |
+
+- The reach is `walk_reach`. Neither query finds the part of a surface beyond its cap of 4096 tiles, a surface that a
+  negative footprint moves farther than the reach from its tile, or an object listed by a region that lies far from it.
+- A null object in a region that a query visits is an outcome, whatever its place in the list. So is a height that cannot
+  be read where the table says that one is read. The first failure ends the query, and the two queries visit regions in
+  different orders, so they can fail differently at the same place.
+- The first of equal answers stays. The height shows that only through NaN, because a first NaN top is kept and a later one
+  is not. A ray never lands on a NaN top, and a hit does not name its object.
+- The limit can be infinite. The tile of a hit is the floor of its point, so it can lie beside the footprint.
+- The edges of a region wrap in 32 bits in the ray test. A vertical ray over the last column of the tile range finds
+  nothing, while an oblique one does.
+
+`khaoz_tiles_water_mask_rectangles` cuts a mask into disjoint rectangles, as `TileWaterBodies` cuts the water tiles of one
+region and plane. It takes the mask itself, so it needs no document and no lease. The managed mask is indexed `[x, z]`, and
+this one has cell x, z at byte `z * width + x`.
+
+| Mode | Answer | Order |
+| --- | --- | --- |
+| `KHAOZ_TILES_MASK_RECTANGLES` | `Rectangles`, without bodies | The order in which a scan by z, then x opens the rectangles |
+| `KHAOZ_TILES_MASK_COMPONENTS` | `Components`, with a body for each | The bodies by the first cell that the scan meets, and the rectangles of a body in the order they open |
+
+- A run of covered cells extends the rectangle that ends in the row before it when both have the same x and width. Any other
+  run opens a rectangle, so a bare row in between ends every one.
+- Cells belong to one body through their four sides. Cells that meet only at a corner do not.
+- Both modes give the same rectangles. Equal runs in neighbouring rows touch, so a rectangle never spans two bodies, and
+  component mode only groups them.
+- Rectangles are in mask cells. A mask has no heights, so `has_surface` is 0 on every body.
+- Either axis can be zero, and the answer is then empty. A negative axis, a count that is not width times height, a cell
+  above 1 and an unknown mode are `KHAOZ_ERROR_INVALID_ARGUMENT`.
+
+The [kernel](src/worlddata/tiles/water_mask.hpp) passes over the mask at most three times, however many bodies it has, and
+allocates one block beside its two results.
+
+`khaoz_tiles_is_water` answers `TileWaterBodies.IsWater`, and `khaoz_tiles_read_water` answers `Collect` for one region and
+plane. Both need the catalog, because the kind of a material decides.
+
+- A tile is water when it draws and its underlay is the key of a `Water` material. The id inside the material plays no part,
+  a key without a material is no water, and neither is a tile with only a water overlay.
+- The bodies are those of component mode over the 64 by 64 tiles of the region, in world tiles. Water that crosses the edge
+  of a region gives a body on either side, and each has its own height.
+- The surface lies 2 cm under the highest corner that the rectangles of the body touch, far edges included. The corner in
+  metres and the drop round one after the other. `has_surface` is 1 on every body, so a height of 0 is a real one.
+- A corner on a far edge belongs to the neighbour behind it. While that one is not resident, the corner comes from the west,
+  south or southwest, as in every legacy corner read. So the answer depends on the regions to the east, north and northeast,
+  resident or not, and on the northwest one while the north one is not resident. A lease keeps its answer when a neighbour
+  loads or unloads.
+- All tiles are read by z, then x, before the first corner. Corners are read body by body and rectangle by rectangle, by z,
+  then x. The first failure in that order is the outcome, and it leaves no body at all. A region without water reads no corner.
+
+`validate_mesh` and `sample_mesh` in [clearance_geometry.hpp](src/worlddata/tiles/clearance_geometry.hpp) repeat
+`ClearanceMesh` and `ClearanceSamples` for the clearance check. They have no C export. A mesh is refused for the first of
+these reasons:
+
+| Checked, in this order | Fault | Element |
+| --- | --- | --- |
+| The number of indices is no multiple of three | `partial_triangle` | None |
+| There are no indices | `no_triangles` | None |
+| A position is infinite or NaN, whether a triangle uses it or not | `position_not_finite` | The first such position |
+| An index is negative or names no position | `index_out_of_range` | The first such index |
+
+An accepted mesh owns its copy of both lists, so the caller can change or release the input. Its bounds cover every
+position and order negative zero below positive zero, as `Vector3.Min` and `Vector3.Max` do.
+
+Sampling goes through the triangles in authored order. The longest edge of a triangle runs from its start to its end, and
+AB wins a tie, then BC. The points come in this order:
+
+1. Rows parallel to the longest edge, each with both ends. The first row is that edge, and the last one stops short of
+   the apex.
+2. The apex.
+3. The points between the start and the apex, then between the end and the apex.
+
+A triangle whose edges all measure zero has one point, its first corner. That includes edges so short that their squares
+underflow. Lengths, weights and points round to float at every step. The number of steps is the length divided by the
+pitch in double, rounded up, and at least one. A float quotient would lose a step where the double one is just above a
+whole number.
+
+The pitch has to be finite and at least 0.01. `for_each_sample` visits the points without storing them, so the solid can
+share it. `count_samples` counts them first by walking the rows alone. `sample_mesh` refuses more than 2147483591 points,
+the length of the longest .NET array, before it stores any. The managed sampler has no such check. It would walk about two
+billion points for an edge whose length overflows, and then run out of memory. The managed solid visits the
+points without storing them, so past this number it only takes longer.
+
+`build_solid` in [clearance_solid.hpp](src/worlddata/tiles/clearance_solid.hpp) repeats `ClearanceSolid`. It divides the
+planar bounds of a mesh into square cells and fills each cell that holds a sample, from the lowest corner of the mesh up
+to its highest sample. These samples are at most half a cell apart, while the ones of `sample_mesh` for the same check are
+at most a whole cell apart. `lay_out_solid` makes every check first and allocates nothing:
+
+| Checked, in this order | Fault | Requested cells |
+| --- | --- | --- |
+| The cell size is outside 0.02 to 1, or NaN | `cell_size` | Zero |
+| The grid has more than 4194304 cells | `too_many_cells` | The count, at most the largest i64 |
+| Half the cell size gives more than 2147483591 samples | `too_many_samples` | The count |
+
+The last check is a deliberate difference from the managed solid, which has no such limit. The cell budget is planar, so
+a tall mesh can pass it and still have billions of samples, and the managed solid visits them all before it answers. A
+comparison with the managed solid has to leave such a mesh out.
+
+An axis has as many cells as its extent divided by the cell size in double, less 0.0001 and rounded up, and at least one.
+A coordinate up to 0.0001 cells below an edge belongs to the cell above it. A sample outside the grid moves into the
+nearest cell of the edge, but `depth_at` finds nothing more than 0.0001 cells outside.
+
+`depth_at` returns the least of the distance down to the base, up to the top of the cell and sideways to the nearest empty
+cell. The last one counts cells, one for a straight step and the square root of two for a diagonal one, less half a cell.
+Everything outside the grid is empty. The base is inside with a depth of zero, and the top is outside. A height of NaN
+over a filled cell gives NaN.
+
+`prepare_clearance_geometry` validates one mesh and prepares the samples, the solid or both. Each product has its own
+outcome, so a refused solid leaves the samples usable, and a cell size can suit one product alone. A caller that needs no
+samples after a refused solid asks `build_solid` first and `sample_mesh` afterwards, on the same mesh.
+
+`clearance_world_bounds` and `clearance_depth` in [clearance_probe.hpp](src/worlddata/tiles/clearance_probe.hpp) repeat
+`ClearanceProbe` for placed pieces. The bounds cover the eight corners of the mesh bounds in the world. They order
+negative zero below positive zero, and a NaN corner makes its axis NaN. `clearance_depth` moves each sample to the world,
+rounds it to float there and then moves it into the frame of the obstacle, because one combined matrix gives other bits
+far from the origin. It returns one of three outcomes:
+
+| Outcome | Meaning |
+| --- | --- |
+| `clear` | No depth is greater than the tolerance. An equal depth is clear, and a NaN tolerance finds nothing. A negative one finds even a depth of zero. |
+| `penetration` | The deepest sample with its depth and its world point. The first of equal depths wins. |
+| `singular_obstacle` | The determinant of the obstacle matrix is zero, where the managed probe throws an `ArgumentException` for `obstacleToWorld`. The inverse comes first, so this holds without samples as well. A NaN determinant is no failure and leaves every depth at zero. |
+
+.NET takes the SSE form of `Matrix4x4.Invert` where it has SSE, and a plain cofactor form elsewhere. It adds a product in
+one fused step where the processor has one, in `Vector3.Transform` and in the SSE form. So a turned obstacle far from the
+origin can have another inverse on arm64 than on x64, by up to 0.00024 metres at 2,000 metres, and an almost singular
+matrix can fail on one of them alone. `runtime_math` holds both choices as an argument, so the kernel gives the bits of
+the managed check on every machine without asking the processor. The caller finds them by what the runtime answers, as
+[TileRuntimeMath](../KhaozEngine.TileWorld/TileRuntimeMath.cs) does. Both the argument and the SSE form go when the
+managed check does. The cofactor form then stays for every machine.
+
+`plan_clearance` in [clearance_plan.hpp](src/worlddata/tiles/clearance_plan.hpp) repeats what `TileWorldClearance.Check`
+settles before it loads its first mesh. It needs the exact catalog and settings of the context. Without a rule the plan is
+empty, and no object is read. Otherwise the order is:
+
+1. All objects, in resident order and then by slot. A null object ends the check with a null reference. An object with an
+   unknown key or with the waiver tag is left out. The others form one piece for each `Id` of their archetypes, which can
+   differ from the keys, and the first object of a piece supplies its archetype.
+2. The rules, in authored order. A side is missing when no archetype of the catalog has any of its tags. An archetype
+   that nothing places counts as well. A missing side drops the whole rule. Every other rule lists its subjects and its
+   obstacles, and an object can be both.
+3. The pieces that a rule needs, by `Id` in ordinal UTF-16 order. A piece without a mesh reference, or with one of white
+   space alone, is an issue in its own place. Every other mesh gets its ordinal where a piece first names it, and it needs
+   the samples of all its subjects and the solid of all its obstacles.
+
+Ids, tags and references are compared by their units, so a different case or a trailing space makes another one.
+
+The plan keeps its version alive, and `khaoz_tiles_prepare_clearance` returns it as a handle. The plan needs neither the
+lease nor the document any more, and a later edit or catalog selection leaves it as it is.
+`khaoz_tiles_read_clearance_inputs` copies the meshes in load order. A caller has to load them one at a time in that order,
+because a load that throws ends the check there. `khaoz_tiles_release_clearance_plan` retires the handle once, and
+`acquire_clearance_plan` in [tiles_plan.hpp](src/abi/tiles_plan.hpp) shares the plan with a later native step, so the
+plan can outlive its handle.
+
+An archetype whose `Id` is null has no outcome, because the managed check throws an `ArgumentNullException` for a
+parameter of the dictionary behind it. When the scan reaches such an object, the prepare call returns
+`KHAOZ_ERROR_UNSUPPORTED` and no handle. A caller has to run the managed check for that world.
+
+`check_clearance` in [clearance_query.hpp](src/worlddata/tiles/clearance_query.hpp) does the rest of the check. It takes the
+plan and one input for each of its meshes, which is the borrowed geometry or the reason why the source gave none. Another
+number of inputs throws a `std::logic_error`. The issues come out in this order:
+
+1. The missing sides, in the order of the rules, the subject side before the obstacle side.
+2. One mesh issue for each piece without usable geometry, in the order of the pieces. Its objects take no part in any rule.
+   A mesh is checked once, but each piece fails for itself. The solid comes first and only a piece with an obstacle needs
+   it, so a mesh with too many cells still serves a piece that has subjects alone.
+3. The overlaps, by rule, subject id and obstacle id.
+
+Each rule places its subjects in the order of the plan and then its obstacles, and an object is placed once for the whole
+check. This happens even when the other side is empty. All objects of a piece use the archetype that the plan gives the
+piece. The first object whose ground cannot be read ends the check, and so does the first probed obstacle without an
+inverse. Such a failure leaves no issue, as an exception of the managed check does. An overlap names the region of the
+anchor tile of its subject, which can differ from the region that lists the object.
+
+`sort_as_list` in [list_sort.hpp](src/worlddata/tiles/list_sort.hpp) puts each side into id order with the steps of the .NET
+10 `List.Sort`. That sort is not stable, so objects that share an id come out in an order that `std::sort` and
+`std::stable_sort` do not give. It goes when the managed check does.
+
+`find_overlaps` puts the obstacles of a rule into buckets of 16 metres in x and z. An obstacle over more than 1024 buckets
+stays out of them and is considered for every subject, and a subject over more than that considers every obstacle. A pair
+is probed when its planar bounds touch, shared edges included, whichever planes its objects stand on. Two objects with the
+same id are never probed, even when they are different objects.
+
+A mesh whose heights need more samples than a .NET array holds ends the check as a `tall_piece`. The managed check has no
+such limit, so a caller has to run it for that world.
+
+`khaoz_tiles_check_clearance` runs the check on the handle of a plan. The caller gives one descriptor for each mesh of
+`khaoz_tiles_read_clearance_inputs`, in that order, with the geometry or with the reason why the source gave none. It also
+gives the two facts of `runtime_math`, which the library never works out itself. Every descriptor is checked before any
+mesh is read:
+
+| Input | Status |
+| --- | --- |
+| Another number of descriptors, or an ordinal that is not the place of its descriptor | `KHAOZ_ERROR_INVALID_ARGUMENT` |
+| Geometry beside an outcome other than loaded, or an unknown outcome | `KHAOZ_ERROR_INVALID_ARGUMENT` |
+| A fact other than 0 or 1, or a reserved byte that is not zero | `KHAOZ_ERROR_INVALID_ARGUMENT` |
+| A descriptor of another ABI version | `KHAOZ_ERROR_UNSUPPORTED` |
+| Settings with a cell size outside 0.02 to 1 | `KHAOZ_ERROR_UNSUPPORTED` |
+
+Managed code never reaches the last one, because the constructor of `TileClearanceSettings` refuses such a size. Only a raw
+patch can publish it. A loaded mesh without a position or an index passes these checks and becomes a mesh issue.
+
+After the check, a result with more than 2^32 - 1 issues, tags or bytes of text returns `KHAOZ_ERROR_UNSUPPORTED` as well,
+and so does a used-up range of handles. Each overlap repeats the name of its rule, so one long name can lead there. The
+result is measured before any of it is copied, by the pass that also copies it.
+
+The call shares the plan until its result is complete, so another thread can release the plan or its document during the
+check. [materialize_clearance_result](src/worlddata/tiles/clearance_result.hpp) then turns the places in the plan into
+records with their own texts. The result is a handle of its own kind. It refers to neither the plan, the document nor the
+geometry, and `khaoz_tiles_release_clearance_result` retires it once.
+
+`khaoz_tiles_read_clearance_issues` copies the issues, the tags of the missing sides and the text. A mesh issue keeps the
+reference as it is authored, so null, empty and white space stay apart. Two texts that are equal take their place in the
+text array twice. The records hold what the managed messages say, but no message.
+
+A check that ended early has no issue. Its failure is in the counts, in one of three kinds:
+
+| Kind | Fields | In the managed check |
+| --- | --- | --- |
+| Placement | The object by region, slot, id and plane, and the outcome of the height that could not be read | The exception of that outcome |
+| Singular obstacle | The object | An `ArgumentException` for `obstacleToWorld`. No world leads there, because a yaw always has an inverse |
+| Too many samples | The ordinal of the mesh | No failure, so a caller has to run the managed check |
+
+Only comparison tests call the clearance exports, directly and through the internal
+[clearance adapter](../KhaozEngine.TileWorld/README.md#clearance-check-comparison), which loads the meshes.
 
 Input failures without a world reason use `khaoz_tiles_input_failure` in the input contract
 family. An inner cause is one length-prefixed row containing a byte for JSON (1), foliage (2),
 clearance (3), null argument (4) or format (5), followed by a little-endian u32 world reason
 for foliage and clearance or zero otherwise. The enclosing detail owns the identifiers.
 
-`khaoz_tiles_apply_patch` accepts trusted live rows, the intended document token and its
-expected base generation. Region ordinals count resident upserts in enumeration order.
+`khaoz_tiles_apply_patch` takes the writer's document token and trusted live rows.
+On an unpublished document, set both `expected_base` and `lineage` to zero. Once the
+document has a publication, supply its generation and lineage, including after a manifest
+load. The native writer takes the new publication's lineage from the registered document.
+Replaying a patch with both fields zero after a live publication returns
+`KHAOZ_TILES_STALE_BASE`. A current nonzero base with missing lineage, or a foreign
+lineage, returns `KHAOZ_TILES_WRONG_LINEAGE`.
+Region ordinals count resident upserts in enumeration order.
 The live header lists hashes only for unloaded regions and carries a copy of the
 streaming source's marker index. Reloading a region requires a resident upsert
 and an explicit removal of its source hash in the same patch. A source-only deletion
@@ -2035,7 +3512,7 @@ The native writer stages the complete patch before creating drafts and publishes
 canonical overrides and read coverage in one worldstore version. Complete canonical
 content is bound to its resident block revision. A partial replacement drops that override.
 
-`khaoz_tiles_check_admission` checks a single lease against the original document token
+`khaoz_tiles_check_admission` checks a single lease against the document's read lineage
 and the operation's dependencies. A scoped refresh withdraws global access even if
 the selected raw bytes match. An unexamined region cannot establish absence. An
 uncovered field returns an admission refusal with the field identifier in its owned
@@ -2083,6 +3560,13 @@ and publication reuses an existing matching product if another caller publishes 
 build leaves no new history. Builders borrow the snapshot and can return products that outlive it.
 
 Create a document with a sized descriptor carrying the library ABI version.
+Keep its token with the single writer. Only that token can publish, acquire the current
+lease or destroy the document. Each document also gets a nonzero 36-bit lineage from a
+separate process-wide sequence. It carries no token tag. A failed registration consumes
+its reserved lineage and exhaustion returns `KHAOZ_ERROR_UNSUPPORTED` without wrapping.
+Tile publication receipts, read contexts and copy counts use this lineage to identify the
+owner. Passing it as a document token returns `KHAOZ_ERROR_WRONG_KIND`. This separation
+prevents accidental writes through a reader within the process.
 `khaoz_worldstore_lease_current` returns a lease token and its generation.
 `khaoz_worldstore_read_changes` takes two live leases from the same document.
 On a short read, the required count is reported in rows and the destination is left
@@ -2192,6 +3676,158 @@ Acceptance reads all five remaining channels and returns the normalized normal,
 root position, model index, scale, yaw and rank. The caller clips to its area,
 samples the surface, notifies observers and builds instance matrices.
 
+### Tile region read interface v1
+
+[`khaoz/worlddata/tiles_read.hpp`](src/worlddata/include/khaoz/worlddata/tiles_read.hpp)
+declares the internal C++ contract alongside the terrain reader in `khaoz/worlddata/read.hpp`.
+The [worked reader](tests/test_tiles_contract.cpp) consumes example rows. The region and
+generation reads and the cache have declarations only. The lattice position and the two
+triangle rules are in [ground_triangles.cpp](src/worlddata/tiles/ground_triangles.cpp), and the
+placement by key is in [placement.cpp](src/worlddata/tiles/placement.cpp). The rows of the Walk
+channel come from [walk_rows.cpp](src/worlddata/tiles/walk_rows.cpp), which no channel uses yet. There
+is no renderer C export or change to the managed TileWorld routes.
+
+`read_region_products` takes a single version lease and a request for signed region
+`(rx, rz)`, plane, channel mask, expected document lineage and exact catalog binding.
+Before any lookup, including a cache hit, the contract requires a complete resident
+publication of the right family, lineage and binding. A zero mask or unknown bit is
+invalid. A refusal identifies the request, reason and offending block key when present.
+An absent plane, missing target, wrong family, wrong lineage, incomplete coverage,
+wrong catalog, managed-only input and reentry have distinct reasons.
+
+`KHAOZ_OK` means every requested slot in the caller's fixed `tile_region_products` aggregate
+is filled and the refusal reason is `None`. A semantic refusal returns
+`KHAOZ_ERROR_INVALID_ARGUMENT` with `reason` set. Every other status is a transport failure
+with a default `region_read_refusal`, so its reason is `None`: `KHAOZ_ERROR_STALE_HANDLE`
+for an empty lease, `KHAOZ_ERROR_WRONG_OWNER` for a cache already bound to another document
+and `KHAOZ_ERROR_OUT_OF_MEMORY` for a failed allocation. Every status other than `KHAOZ_OK`
+leaves all slots empty. The tiles C exports instead report a semantic refusal as `KHAOZ_OK`
+with a presence flag. This reader is internal C++ and follows the terrain reader
+`read_chunk_samples`, so a caller that checks only the status never reads an empty slot.
+
+`read_region_generations` takes the same admission and refusals as `read_region_products`. It
+builds and allocates nothing and returns the generation each built channel would carry. A
+masked-out channel is zero. A requested channel never is, because every channel reads the
+header or the catalog. Every status other than `KHAOZ_OK` leaves all generations zero. To learn
+whether packed rows are still current, compare for equality with the generations they were
+packed from, for the same lineage, region and plane. A channel's generation does not depend on
+which other channels the mask asks for, so generations read with different masks compare.
+
+Each requested slot independently retains an immutable channel and all storage behind
+its spans. Disabled slots are empty. Keep the handle while using any row or text.
+Destroying the document leaves retained handles valid. Products never own a version. The
+reader contract allows no callbacks or steady-state allocation. Use each channel's
+generation for reuse. Stamp every inspected block, including selectors, competing owners,
+never-present inputs and removal tombstones. Change sets distinguish removal from
+modification and residency from edits.
+
+`tile_product_cache::retire` is `noexcept` and may run on any thread, beside reads and other
+retires. It drops only the cache's own reference to the masked channels of that region and
+plane, and never touches a held handle. A later read on the same lease rebuilds the same rows
+with the same generation. A build in flight finishes for its callers and is not kept. The
+cache holds one shared Materials product per catalog binding. The call names no binding, so
+retiring the Materials bit drops every Materials product the cache holds.
+
+A region covers 64 by 64 tiles. Its signed integer tile origin and float32 metres per
+tile define the local frame. East is +X, up is +Y and north is negative world Z.
+Subtract origins in widened integer arithmetic before float conversion and scaling.
+`lattice_position` wraps that difference to 32 bits instead, as the managed read does. Only an
+offset outside the signed 32-bit range differs.
+Keep Y absolute in metres. Use corners directly and average the two endpoint positions
+for an edge midpoint. For a distant anchor add half the rotated footprint to the raw
+tile delta before scaling. Legacy world-space queries retain their own arithmetic.
+
+Height and Ground carry a halo around the region, one corner wide for Height and two cells
+wide for Ground. Both index with `(z+halo)*stride+x+halo`, using the channel's own constants.
+
+| Mask | Rows and indexing |
+| --- | --- |
+| Height 1 | 67 by 67 corners from -1 through 65, core 0 through 64. Read `(z+1)*67+x+1` for a corner or axial normal tap. Legacy height uses signed 16-bit centimetres and float32 metres. Strict availability distinguishes a resolved owner, a missing owner and a known unloaded blocker. Preserve source plane, source centimetres, authorship and up to four unique inspected regions in owner, west, south, southwest order. `blocking_owner` is meaningful only when availability is `Missing` or `KnownUnloaded`. A miss names the primary owner unless a known unloaded candidate blocked the search. |
+| Ground 2 | 68 by 68 cells from -2 through 65, core 0 through 63, at `(z+2)*68+x+2`. Underlay and overlay are lookup keys. Keep settings, authored shape, raw rotation, effective cut, split and drawability. Slice the triangle span by element offset and count. Each triangle has ordered A/B/C lattice labels and local positions, overlay flag, source world tile and ordinal. Request a neighbour on the same lease for taps past either halo. |
+| Walk 4 | One row per source region, plane, anchor object and surface slot, with a signed 64-bit object id, archetype lookup key, anchor world tile, rotated dimensions in tiles, mesh bounds, region-local and legacy world anchors, anchor Y, local height and absolute top in metres, yaw cosine and sine, roof and validity. |
+| Reach 8 | Unique references to `(rx, rz, plane, object_slot, surface_slot)`, sorted ascending by that tuple with signed coordinates. Invalid Walk rows never appear. Resolve Walk on the same lease and deduplicate that tuple across windows. An overhanging deck belongs to its source. Stamp catalog reach, missing selectors and every candidate dependency. Test exact intersection inside a conservative neighbourhood. Without a proven bound, stamp complete membership and scan sparse residents. |
+| Water 16 | Each region-clipped body carries absolute float32 surface Y in metres and a rectangle offset and count in elements. Signed world-tile rectangles use x, z, width and height with exclusive far edges. Bodies and rectangles keep the managed discovery and row scan order. Stamp drawable ground, underlay material and every rim tap across seams. |
+| Materials 32 | Every request returns the whole effective catalog, whichever region it names. Rows sorted by lookup key for binary search. The editable record id is separate. Rows carry kind, name, color, texture paths, source name and file provenance, scale, relief, feather, anti-tiling, steep companion and threshold presence. `steep_material_key` is a lookup key in the same channel, never a record id. `texture_repeats_per_metre` counts texture repeats per world metre and is unrelated to `tile_origin.metres_per_tile`. Catalog value edits leave id-only Ground reusable. |
+
+#### Ground cells and triangles
+
+`settings` holds the `tile_setting` bits. `authored_shape` and `effective_cut` are raw
+`tile_cut` bytes, and an unknown value draws as `Full`. Only the low two bits of
+`raw_rotation` turn the cut. A cell without an overlay has a `Full` effective cut, while an
+authored diagonal half still forces its split.
+
+`split_sw_ne` and `triangulate` apply those rules to plain values and need no snapshot. The
+split takes the authored shape. A `DiagonalHalf` gets its diagonal from the authored rotation,
+and every other shape gets it from the corner heights. The cut passed to `triangulate` is the
+authored shape when the cell has an overlay key, otherwise `Full`. It fills the slots from the
+first, in `ordinal` order, and returns how many of the four it wrote. The rest keep their values.
+
+A cell is `drawable` when it has an underlay and `NoDraw` is not set. Every drawable cell owns
+triangles, halo cells included, because an overlay's feathered edge reads its neighbours'
+triangles. A feathered core cell walks its neighbours and each neighbour edge probes just past
+it, so Ground needs the second halo cell. A Ground cell in an absent or unloaded region has
+every field zero, so its underlay is 0 and it is not drawable. Cell ranges are contiguous,
+never overlap and follow cell index order. A region mesh walks the core cells 0 to 63 on each
+axis and must not draw the whole span, which would repeat the neighbours' ground. `ordinal`
+counts from zero within its cell. Triangles wind counterclockwise seen from above.
+
+A cell with no underlay or with `NoDraw` set has zero triangle count and offset, and zero cut
+and split. Its lookup keys, settings, authored shape and raw rotation keep their stored values,
+because NoDraw ground still tints its neighbours.
+
+The triangle's overlay flag is the raw triangulation flag, and a `Full` cut sets it on both
+triangles even without an overlay. A triangle paints the overlay only when `cell.overlay` is
+not zero and its flag is set. Otherwise it paints ground from the underlay. There the managed
+mesher blends the materials of the tile's four corners, so the cell's own underlay is not its full
+look. See the [overlay](../KhaozEngine.TileWorld.Render3D/TileGroundMesher.Overlays.cs) and
+[corner material](../KhaozEngine.TileWorld.Render3D/TileGroundMesher.Materials.cs) sources.
+
+#### Walk rows and frames
+
+A resident object on the requested plane whose archetype resolves and has at least one surface
+slot emits one row per slot, null slots included. No other object emits a row. `object_slot`
+indexes the region's complete object list over all planes and `surface_slot` indexes the
+archetype's list. Rows ascend by `(object_slot, surface_slot)`. `valid` is true when the slot
+is not null and `mesh_min <= mesh_max` holds on both axes. An invalid row defines `source`,
+`object_id`, `archetype_key`, `anchor_tile` and the rotated footprint, and every other field is
+zero. Stamp all anchor height samples even outside reach.
+
+`anchor_local_x` and `anchor_local_z` are the anchor in region-local metres. `mesh_min_x`,
+`mesh_max_x`, `mesh_min_z` and `mesh_max_z` are mesh-local metres about the anchor, before yaw,
+with a null extent already resolved from the unrotated footprint. With `(dx, dz)` the
+region-local offset from the anchor:
+
+- Region to mesh: `x = dx*cos - dz*sin`, `z = dx*sin + dz*cos`.
+- Mesh to region: `dx = x*cos + z*sin`, `dz = -x*sin + z*cos`.
+
+Edges are inclusive. Quarter turns use exact axes, and one turn is `cos 0, sin -1`.
+`legacy_world_x` and `legacy_world_z` are float32 world metres kept only for parity with the
+managed query. They lose precision far from the origin, so never place anything with them.
+
+#### Placement by archetype key
+
+`place_object` places one archetype of the version's catalog on a tile. The caller passes the key, not
+an object, so a renderer that draws an override passes the key of the override. The footprint, the
+anchor and its height then follow that archetype. Keys compare by ordinal, and an empty key resolves
+to nothing. An unresolved key gives a clear row.
+
+`anchor_local_x` and `anchor_local_z` are metres from the tile origin of the request, scaled by its
+`metres_per_tile`. `anchor_y` is the absolute ground height in metres under the middle of the turned
+footprint. `yaw_radians` is unsnapped, with one quarter turn at minus half pi. Its cosine and sine
+are the pair of the walk formulas above, but a walk row snaps them for a quarter turn.
+
+The function throws `std::out_of_range` when a resolved archetype stands on a plane that the document
+or a sampled region lacks, or over heights that end early.
+
+#### Text and ownership
+
+Materials and Walk each own literal UTF-16LE bytes. A text range has a presence flag
+and zero-based byte offset and length, with no terminator. Absence requires two zeros.
+Present empty text has zero length and a valid offset. Check both values for evenness
+and their widened sum against the span size before dividing by two for code units.
+World data owns shared geometry, collision-facing bounds and source residency. The
+renderer owns mesh packing, LOD, water optics, render residency and job scheduling.
+
 ## Managed loader
 
 `NativeLibraryGate` probes the app-local `runtimes/<rid>/native` asset first. On glibc Linux it
@@ -2243,7 +3879,8 @@ The staged Jolt canary must pass. The Linux Vulkan candidate
 gate runs cases marked `VulkanFixture=Required` with its dedicated loader fixture. The Linux Vulkan
 candidate step and the macOS `Test: native Metal renderer programs` step require a passing real-bundle
 renderer warm-up. The build job requires the WorldData test project
-when the fixture build includes `worlddata`. Each listed project must produce a passing, nonempty result
+when the fixture build includes `worlddata`. The physics job requires the TileWorld physics test project and its suite.
+Each listed project must produce a passing, nonempty result
 with no skips. Suites with required witnesses check their names in the TRX so a passing unrelated
 case cannot hide an omitted witness.
 

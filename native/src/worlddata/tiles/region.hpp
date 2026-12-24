@@ -2,6 +2,7 @@
 
 #include "../store/block.hpp"
 #include "manifest.hpp"
+#include "read_types.hpp"
 
 #include <bit>
 #include <cstddef>
@@ -11,12 +12,6 @@
 #include <vector>
 
 namespace khaoz::worlddata::tiles {
-
-struct region_coord {
-    std::int32_t rx = 0;
-    std::int32_t rz = 0;
-    bool operator==(const region_coord&) const = default;
-};
 
 struct region_plane {
     static constexpr std::uint8_t full = 0x3f;

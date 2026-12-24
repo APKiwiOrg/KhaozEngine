@@ -13,14 +13,14 @@ public sealed partial class Scene3D
     /// Untextured meshes sample the 1x1 white default, so their colour is the baked vertex colour times any
     /// per-instance tint.</summary>
     public SkinnedMeshHandle LoadSkinnedMesh(SkinnedGltfMesh mesh) =>
-        LoadSkinnedInternal(mesh, null, null, null, null, null, 0f);
+        LoadSkinnedInternal(mesh, null, null, null, null, null, default);
 
     /// <summary>Upload a skinned mesh and bind <paramref name="texture"/> as its albedo
     /// (<c>texRgb * vColor * vTint</c>). An invalid handle falls back to untextured.</summary>
     public SkinnedMeshHandle LoadSkinnedMesh(SkinnedGltfMesh mesh, TextureHandle texture)
     {
         IGpuTexture? albedo = texture.IsValid ? _textures[texture.ListIndex] : null;
-        return LoadSkinnedInternal(mesh, albedo, null, null, null, null, 0f);
+        return LoadSkinnedInternal(mesh, albedo, null, null, null, null, new SurfaceMaps(texture));
     }
 
     /// <summary>Upload a skinned mesh and bind a full PBR-lite material (<paramref name="maps"/>): albedo +
@@ -41,7 +41,7 @@ public sealed partial class Scene3D
         try
         {
             handle = LoadSkinnedInternal(mesh, TextureOrNull(maps.Albedo), TextureOrNull(maps.Normal),
-                TextureOrNull(maps.Roughness), TextureOrNull(maps.Emissive), materialParams, maps.AlphaCutoff);
+                TextureOrNull(maps.Roughness), TextureOrNull(maps.Emissive), materialParams, in maps);
         }
         catch
         {
@@ -59,7 +59,7 @@ public sealed partial class Scene3D
         IGpuTexture? roughness,
         IGpuTexture? emissive,
         IGpuBuffer? materialParams,
-        float alphaCutoff)
+        in SurfaceMaps maps)
     {
         if (mesh.Coverage is not null) mesh = RetainSkinningSource(mesh);
         IGpuBuffer? vertexBuffer = null;
@@ -87,8 +87,8 @@ public sealed partial class Scene3D
             MeshBounds bounds = MeshBounds.FromVertices(mesh.Vertices);
             var entry = new SkinnedMeshEntry(
                 vertexBuffer, indexBuffer, mesh.Indices32.Length, mesh.IndexFormat,
-                material, skinnedMaterial, outlineMaterial, alphaCutoff, mesh, in bounds);
-            return StoreSkinnedEntry(entry, mesh.Vertices);
+                material, skinnedMaterial, outlineMaterial, maps.AlphaCutoff, mesh, in bounds);
+            return PublishNativeSkin(StoreSkinnedEntry(entry, mesh.Vertices), in maps);
         }
         catch
         {

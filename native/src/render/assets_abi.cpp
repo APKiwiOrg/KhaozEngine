@@ -1,5 +1,5 @@
 #include "abi/abi_guard.hpp"
-#include "asset_failure.hpp"
+#include "asset_checks.hpp"
 #include "gfx/error.hpp"
 #include "renderer_state.hpp"
 
@@ -102,6 +102,28 @@ khaoz_status KHAOZ_CALL khaoz_assets_mesh_create(khaoz_renderer_token renderer, 
     return create(renderer, KHAOZ_ASSETS_MESH, desc, mesh, refusal, &asset_store::create_mesh);
 }
 
+khaoz_status KHAOZ_CALL khaoz_assets_skinned_mesh_create(khaoz_renderer_token renderer,
+                                                         const khaoz_assets_skinned_mesh_desc* desc,
+                                                         khaoz_render_resource_token* mesh,
+                                                         khaoz_render_refusal* refusal) {
+    return create(renderer, KHAOZ_ASSETS_SKINNED_MESH, desc, mesh, refusal, &asset_store::create_skinned_mesh);
+}
+
+// The ABI checks the owner and kind of both handles.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+khaoz_status KHAOZ_CALL khaoz_assets_skinned_mesh_set_bounds(khaoz_renderer_token renderer,
+                                                             khaoz_render_resource_token mesh, const float bounds[4],
+                                                             khaoz_render_refusal* refusal) {
+    return with_assets({renderer, KHAOZ_ASSETS_SKINNED_MESH}, refusal, [&](asset_store& assets) {
+        if (bounds == nullptr)
+            throw asset_failure{KHAOZ_ERROR_INVALID_ARGUMENT,
+                                KHAOZ_ASSETS_REASON_DESCRIPTOR_FIELD,
+                                "A skinned mesh needs a bounding sphere",
+                                {1, 0, KHAOZ_ASSETS_BOUNDS}};
+        assets.set_skinned_bounds(mesh, {{bounds[0], bounds[1], bounds[2]}, bounds[3]});
+    });
+}
+
 // The public C ABI fixes the argument order and representation.
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 khaoz_status KHAOZ_CALL khaoz_assets_set_anisotropy(khaoz_renderer_token renderer, int32_t requested,
@@ -118,7 +140,9 @@ khaoz_status KHAOZ_CALL khaoz_assets_set_anisotropy(khaoz_renderer_token rendere
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 khaoz_status KHAOZ_CALL khaoz_assets_mesh_unpublish(khaoz_renderer_token renderer, khaoz_render_resource_token mesh,
                                                     khaoz_render_refusal* refusal) {
-    return with_assets({renderer, KHAOZ_ASSETS_MESH}, refusal,
+    const auto kind =
+        khaoz::render::asset_kind(mesh) == KHAOZ_ASSETS_SKINNED_MESH ? KHAOZ_ASSETS_SKINNED_MESH : KHAOZ_ASSETS_MESH;
+    return with_assets({renderer, static_cast<uint32_t>(kind)}, refusal,
                        [&](asset_store& assets) { assets.unpublish_mesh(mesh); });
 }
 

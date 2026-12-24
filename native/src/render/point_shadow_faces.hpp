@@ -2,7 +2,9 @@
 
 #include "frame_pipelines.hpp"
 #include "point_shadow_geometry.hpp"
+#include "shadow_cast_kind.hpp"
 
+#include <array>
 #include <memory>
 #include <span>
 #include <vector>
@@ -14,16 +16,17 @@ struct renderer_state;
 class point_shadow_pipelines {
   public:
     void ensure(renderer_state& renderer, frame_pipeline_cache& cache);
-    void abandon() noexcept { layout_.abandon(); }
+    void bind_caster(const gfx::recorder& commands, shadow_cast_kind kind, gfx::graphics_set_binding face) const;
+    void abandon() noexcept;
 
     [[nodiscard]] gfx::layout_handle layout() const noexcept { return layout_.borrow(); }
     [[nodiscard]] gfx::pipeline_handle clear() const noexcept { return clear_->pipeline(); }
-    [[nodiscard]] gfx::pipeline_handle caster() const noexcept { return caster_->pipeline(); }
 
   private:
     gfx::owned_handle<gfx::object_kind::resource_layout> layout_;
+    gfx::owned_handle<gfx::object_kind::resource_set> interior_;
     const frame_pipeline* clear_{};
-    const frame_pipeline* caster_{};
+    std::array<const frame_pipeline*, 3> casters_{};
 };
 
 class point_shadow_face_ring {

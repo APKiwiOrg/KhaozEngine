@@ -531,6 +531,7 @@ public sealed partial class TileFormatParityTests
             var (managed, live) = TileFormatCorpus.CompareLive(control, subject, catalogs, selected, absent);
             Assert.Equal(pin, managed);
             Assert.Equal(pin, live);
+            TileProductFixture.CompareProducts(control.Document, doc, catalogs, selected);
         }
 
         void Save(TileFormatIdentity pin)
@@ -636,6 +637,10 @@ public sealed partial class TileFormatParityTests
         doc.RestoreRegion(after);
         Check(BothDirty);
         Save(BothDirty);
+        catalogs.Archetypes["B"].SizeX = selected.Archetypes["B"].SizeX = 3;
+        TileProductFixture.CompareProducts(control.Document, doc, catalogs, selected);
+        catalogs.Archetypes["B"].SizeX = selected.Archetypes["B"].SizeX = 1;
+        Check(BothDirty);
         var reopened = TileWorldFile.Load(copyRoot);
         Assert.Equal("dock", reopened.FindMarker("dock")!.Name);
         Assert.Equal((ushort)9, reopened.GetUnderlay(70, 6, 0));

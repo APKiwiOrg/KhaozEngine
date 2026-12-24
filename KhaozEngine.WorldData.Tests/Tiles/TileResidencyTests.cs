@@ -628,10 +628,10 @@ public sealed class TileResidencyTests
         Assert.Equal(final.Info.generation, adopted.generation);
         journal.Acknowledge(finalImage, final.Included.AsSpan());
         Assert.Empty(journal.Capture(TileReadScope.Full).Entries);
-        var original = TileOriginalReader.CopyManifest(old.lease, token).Rows.Manifest;
+        var original = TileOriginalReader.CopyManifest(old.lease, initial.Info.lineage).Rows.Manifest;
         Assert.Equal(2, original.Markers.Count);
         Assert.Equal(B.Rx, Assert.Single(original.Regions).Rx);
-        var manifest = TileOriginalReader.CopyManifest(adopted.lease, token).Rows.Manifest;
+        var manifest = TileOriginalReader.CopyManifest(adopted.lease, final.Info.lineage).Rows.Manifest;
         var marker = Assert.Single(manifest.Markers);
         Assert.Equal(9, marker.X);
         Assert.Equal("east", Assert.Single(marker.Tags!));

@@ -19,19 +19,24 @@ public sealed class TileTraceTests(ITestOutputHelper output)
         Assert.Null(TileOracleDependencies.Check());
         var commands = TileRowCodec.ReadCommands(File.ReadAllBytes(Path.Combine(FixtureRoot, "tiles.trace")));
         var expected = TileRowCodec.ReadRows(File.ReadAllBytes(Path.Combine(FixtureRoot, "tiles.expected")));
-        CheckSteps(Common(), commands, expected);
+        var common = Common();
+        CheckSteps(common, commands, expected);
         byte[] inventory = File.ReadAllBytes(Path.Combine(FixtureRoot, "inventory.json"));
         using var document = JsonDocument.Parse(inventory);
-        var entries = document.RootElement.GetProperty("common").EnumerateArray().ToArray();
-        Assert.Equal(commands.Length, entries.Length);
+        var pending = Pending(FixtureRoot).ToArray();
+        TileInventory.Validate(document.RootElement, common, pending);
+        CheckFixtures("common", commands);
+        CheckFixtures("pending", pending);
+        for (int i = 0; i < commands.Length; i++)
+        {
+            var frozen = TileRowCodec.EncodeFrame(commands[i].Step, Portable(commands[i]));
+            Assert.Null(TileRowCodec.FirstDifference(expected[i], frozen));
+        }
+
         var actual = new TileRowFrame[commands.Length];
         for (int i = 0; i < commands.Length; i++)
         {
-            var command = commands[i];
-            TileOracleTests.CheckFixture(command, entries[i]);
-            var frozen = TileRowCodec.EncodeFrame(command.Step, Portable(command));
-            Assert.Null(TileRowCodec.FirstDifference(expected[i], frozen));
-            actual[i] = Replay(command);
+            actual[i] = Replay(commands[i]);
             Assert.Null(TileRowCodec.FirstDifference(expected[i], actual[i]));
         }
         Assert.Equal(File.ReadAllText(Path.Combine(FixtureRoot, "tiles.sha256")), Digests(commands, actual));
@@ -53,6 +58,13 @@ public sealed class TileTraceTests(ITestOutputHelper output)
             all = HashFrames(actual.Select(row => row.Bytes)),
             companions = new { callbacks = "passed", residency = "passed" },
         }));
+
+        void CheckFixtures(string group, TileCommand[] steps)
+        {
+            var entries = document.RootElement.GetProperty(group).EnumerateArray().ToArray();
+            Assert.Equal(steps.Length, entries.Length);
+            for (int i = 0; i < steps.Length; i++) TileOracleTests.CheckFixture(steps[i], entries[i]);
+        }
     }
 
     private static TileRowFrame Replay(TileCommand command) => command.Opcode switch
@@ -67,6 +79,30 @@ public sealed class TileTraceTests(ITestOutputHelper output)
         TileOpcode.Identity => TileFormatParityTests.ReplayIdentity(command),
         TileOpcode.Edit or TileOpcode.Unload or TileOpcode.Delete or TileOpcode.Reload =>
             TileResidencyTests.ReplayResidency(command, publish: true),
+        TileOpcode.Coordinates when command.Step >= LatticeOracle.First => TileLatticeParityTests.Replay(command),
+        TileOpcode.Coordinates => TileCoordinatesRows.Replay(command),
+        TileOpcode.Ground when command.Step >= GroundRayOracle.First => TileGroundRayParityTests.Replay(command),
+        TileOpcode.Ground when command.Step >= DrawnOracle.First => TileDrawnParityTests.Replay(command),
+        TileOpcode.Ground when command.Step >= MeshOracle.First => TileMeshParityTests.Replay(command),
+        TileOpcode.Ground => TileCellsParityTests.Replay(command),
+        TileOpcode.Collision when command.Step >= RebakeOracle.First => TileRebakeParityTests.Replay(command),
+        TileOpcode.Collision when command.Step >= BakeOracle.First => TileBakeParityTests.Replay(command),
+        TileOpcode.Collision when command.Step >= MovementOracle.First => TileMovementParityTests.Replay(command),
+        TileOpcode.Collision => TileMapParityTests.Replay(command),
+        TileOpcode.Pathfinder => TilePathRows.Replay(command),
+        TileOpcode.Placement => TilePlacementParityTests.Replay(command),
+        TileOpcode.Walk when command.Step >= WalkOracle.First => TileWalkParityTests.Replay(command),
+        TileOpcode.Walk => TileWalkRowsParityTests.Replay(command),
+        TileOpcode.Boxes when command.Step >= PhysicsRowsOracle.First => TilePhysicsRowsParityTests.Replay(command),
+        TileOpcode.Boxes when command.Step >= BoxesOracle.First => TileBoxParityTests.Replay(command),
+        TileOpcode.Boxes => TileLowestParityTests.Replay(command),
+        TileOpcode.Water when command.Step >= WaterOracle.First => TileWaterParityTests.Replay(command),
+        TileOpcode.Water => TileWaterMaskParityTests.Replay(command),
+        TileOpcode.Clearance when command.Step >= ClearanceRulesOracle.First => TileClearanceRuleRows.Replay(command),
+        TileOpcode.Clearance when command.Step >= PlanOracle.First => TilePlanParityTests.Replay(command),
+        TileOpcode.Clearance when command.Step >= ProbeOracle.First => TileProbeRows.Replay(command),
+        TileOpcode.Clearance when command.Step >= SolidOracle.First => TileSolidRows.Replay(command),
+        TileOpcode.Clearance => TileGeometryRows.Replay(command),
         _ => throw new InvalidDataException($"Unregistered TileWorld step {command.Step}."),
     };
 }

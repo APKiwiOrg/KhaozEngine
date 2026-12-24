@@ -1,5 +1,6 @@
 using System;
 using System.Buffers.Binary;
+using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using KhaozEngine.Native.Interop;
@@ -62,7 +63,7 @@ public sealed class NativeFramePacketTests
                     CutInsideInteriors = true,
                 };
                 NativeRigidDraw[] draws = [new(41, rigid), new(42, rigid, new RenderAnchor(16777217, -9, 12))];
-                ReadOnlySpan<byte> packet = writer.Write(in view, in output, draws, out ulong digest);
+                ReadOnlySpan<byte> packet = writer.Write(in view, in output, draws);
                 khaoz_render_prepare_results results;
                 khaoz_render_refusal refusal;
                 fixed (byte* bytes = packet)
@@ -70,7 +71,7 @@ public sealed class NativeFramePacketTests
                     Assert.Equal((int)KHAOZ_OK,
                         KhaozNative.khaoz_render_prepare(renderer, bytes, (uint)packet.Length, &results, &refusal));
                 }
-                Assert.Equal(digest, results.packet_digest);
+                Assert.Equal(writer.ComputeDigest(), results.packet_digest);
                 Assert.Equal(6u, results.block_count);
                 Assert.Equal(2u, results.rigid_instance_count);
 
@@ -122,7 +123,8 @@ public sealed class NativeFramePacketTests
         var writer = new NativeFramePacketWriter();
         var view = MakeView();
         var output = new NativeFrameViewInputs(0, 0, 640, 360, 1280, 720, Vector3.Zero, false, 0);
-        var packet = writer.Write(in view, in output, [], out ulong actual);
+        var packet = writer.Write(in view, in output, []);
+        ulong actual = writer.ComputeDigest();
         var header = MemoryMarshal.Read<khaoz_render_packet_header>(packet);
         var blocks = MemoryMarshal.Cast<byte, khaoz_render_packet_block>(packet.Slice(
             (int)header.header_size, (int)header.block_count * sizeof(khaoz_render_packet_block)));
@@ -149,7 +151,7 @@ public sealed class NativeFramePacketTests
         var view = MakeView();
         var output = new NativeFrameViewInputs(0, 0, 640, 360, 1280, 720, Vector3.Zero, false, 0);
         LineRenderer.LineVertex[] lines = [new(Vector3.Zero, Vector4.One), new(Vector3.UnitX, Vector4.One)];
-        var packet = writer.Write(in view, in output, new NativeRigidDraw[1], out _, lines: lines);
+        var packet = writer.Write(in view, in output, new NativeRigidDraw[1], lines: lines);
         var header = MemoryMarshal.Read<khaoz_render_packet_header>(packet);
         var blocks = MemoryMarshal.Cast<byte, khaoz_render_packet_block>(packet.Slice(
             (int)header.header_size, (int)header.block_count * sizeof(khaoz_render_packet_block)));
@@ -185,7 +187,7 @@ public sealed class NativeFramePacketTests
         var domain = new khaoz_render_shadow_capture { count = 1 };
         LineRenderer.LineVertex[] lines = [new(Vector3.Zero, Vector4.One), new(Vector3.UnitX, Vector4.One)];
         var settings = new NativeFrameSettings(post, shadow: in shadow, shadowCapture: in domain);
-        var packet = writer.Write(in view, in output, [], out _, in settings, lines: lines);
+        var packet = writer.Write(in view, in output, [], in settings, lines: lines);
         var atlas = NativeFrameSettingsTests.Block(packet, KHAOZ_RENDER_BLOCK_SHADOW_SETTINGS);
         var capture = NativeFrameSettingsTests.Block(packet, KHAOZ_RENDER_BLOCK_SHADOW_CAPTURE);
         Assert.Equal(512u, MemoryMarshal.Read<khaoz_render_shadow_settings>(packet[(int)atlas.offset..]).resolution);
@@ -193,7 +195,7 @@ public sealed class NativeFramePacketTests
         CheckLines(packet);
 
         settings = new NativeFrameSettings(post, shadowCapture: in domain);
-        packet = writer.Write(in view, in output, [], out _, in settings, lines: lines);
+        packet = writer.Write(in view, in output, [], in settings, lines: lines);
         capture = NativeFrameSettingsTests.Block(packet, KHAOZ_RENDER_BLOCK_SHADOW_CAPTURE);
         Assert.Equal(1u, MemoryMarshal.Read<khaoz_render_shadow_capture>(packet[(int)capture.offset..]).count);
         Assert.Equal(7u, MemoryMarshal.Read<khaoz_render_packet_header>(packet).block_count);
@@ -226,15 +228,16 @@ public sealed class NativeFramePacketTests
         post.Bloom.Intensity = .5f;
         var writer = new NativeFramePacketWriter();
         var settings = new NativeFrameSettings(post);
-        var packet = writer.Write(in view, in output, [], out ulong offDigest, in settings);
+        var packet = writer.Write(in view, in output, [], in settings);
+        ulong offDigest = writer.ComputeDigest();
         Assert.Equal(6u, MemoryMarshal.Read<khaoz_render_packet_header>(packet).block_count);
 
         post.Quantize = true;
         post.Dither = true;
         const ulong lookKey = (1UL << 35) | 7UL;
         settings = new NativeFrameSettings(post, gradeLookKey: lookKey);
-        packet = writer.Write(in view, in output, [], out ulong activeDigest, in settings);
-        Assert.NotEqual(offDigest, activeDigest);
+        packet = writer.Write(in view, in output, [], in settings);
+        Assert.NotEqual(offDigest, writer.ComputeDigest());
         var header = MemoryMarshal.Read<khaoz_render_packet_header>(packet);
         var packedPost = NativeFrameSettingsTests.Block(packet, KHAOZ_RENDER_BLOCK_POST_SETTINGS);
         var bytes = packet.Slice((int)packedPost.offset, (int)packedPost.size);
@@ -286,7 +289,8 @@ public sealed class NativeFramePacketTests
         var point = new khaoz_render_point_shadow_settings { enabled = 1, face_resolution = 64,
             row_floor = 3, projection_scale = 1f };
         var settings = new NativeFrameSettings(new PixelPostProcessSettings(), pointShadow: in point);
-        var packet = writer.Write(in view, in output, [], out ulong digest, in settings, lights: submitted, pointClusterView: in cluster);
+        var packet = writer.Write(in view, in output, [], in settings, lights: submitted, pointClusterView: in cluster);
+        ulong digest = writer.ComputeDigest();
         var stream = NativeFrameSettingsTests.Block(packet, KHAOZ_RENDER_BLOCK_POINT_LIGHTS);
         var clusterBlock = NativeFrameSettingsTests.Block(packet, KHAOZ_RENDER_BLOCK_POINT_CLUSTER_VIEW);
         Assert.Equal((2u, 104u, 208u), (stream.count, stream.stride, stream.size));
@@ -316,8 +320,8 @@ public sealed class NativeFramePacketTests
         Assert.Equal(1.41421354f, packedView.perspective_split_depths[11]);
 
         Array.Reverse(submitted);
-        writer.Write(in view, in output, [], out ulong reversed, in settings, lights: submitted, pointClusterView: in cluster);
-        Assert.NotEqual(digest, reversed);
+        writer.Write(in view, in output, [], in settings, lights: submitted, pointClusterView: in cluster);
+        Assert.NotEqual(digest, writer.ComputeDigest());
     }
 
     [Fact]
@@ -333,23 +337,38 @@ public sealed class NativeFramePacketTests
         features.Add(NativeRendererFeature.Dissolve);
         LineRenderer.LineVertex[] lines =
             [new(Vector3.Zero, Vector4.One), new(Vector3.UnitX, Vector4.One)];
+        var composed = new List<Matrix4x4> { Matrix4x4.Identity, Matrix4x4.Identity };
+        var skins = new NativeSkinStream();
+        var skinned = output with { Skins = skins };
+        FillSkins();
 
-        writer.Write(in view, in output, draws, out ulong populatedDigest, in settings, features, lines);
-        writer.Write(in view, in output, [], out ulong emptyDigest, in settings);
+        writer.Write(in view, in skinned, draws, in settings, features, lines);
+        ulong populatedDigest = writer.ComputeDigest();
+        writer.Write(in view, in output, [], in settings);
+        ulong emptyDigest = writer.ComputeDigest();
         long before = GC.GetAllocatedBytesForCurrentThread();
-        ulong digest = 0;
         for (int i = 0; i < 16; i++)
         {
             if ((i & 1) == 0)
-                writer.Write(in view, in output, [], out digest, in settings);
+                writer.Write(in view, in output, [], in settings);
             else
-                writer.Write(in view, in output, draws, out digest, in settings, features, lines);
+            {
+                FillSkins();
+                writer.Write(in view, in skinned, draws, in settings, features, lines);
+            }
         }
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         Assert.Equal(0, allocated);
         Assert.NotEqual(emptyDigest, populatedDigest);
-        Assert.Equal(populatedDigest, digest);
+        Assert.Equal(populatedDigest, writer.ComputeDigest());
+
+        void FillSkins()
+        {
+            skins.Begin(composed, cpuSkinning: false);
+            for (int i = 0; i < 8; i++)
+                skins.Add(new SkinnedSceneInstances.Instance(default, Matrix4x4.Identity, Color.White, Material.None), 0, 2, false, false);
+        }
     }
 
     private static FrameView MakeView()

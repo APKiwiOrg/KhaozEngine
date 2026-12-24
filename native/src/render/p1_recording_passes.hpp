@@ -67,6 +67,11 @@ struct opaque_target {
 };
 
 [[nodiscard]] opaque_target prepare_opaque_target(pass_context& context);
+// A program with the inputs and set 0 of the rigid material programs, over the opaque attachments.
+[[nodiscard]] const frame_pipeline& rigid_pipeline(pass_context& context, std::string_view program);
+[[nodiscard]] std::span<const recording_target> opaque_attachments(const pass_context& context);
+[[nodiscard]] gfx::framebuffer_handle opaque_framebuffer(pass_context& context);
+void enable_depth(gfx::pipeline_desc& pipeline, gfx::compare comparison, bool write);
 
 class p1_opaque final : public recording_pass {
   public:

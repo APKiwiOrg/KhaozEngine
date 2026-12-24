@@ -274,6 +274,9 @@ def run_tests(session, run, seconds=None, extra=()):
         if ended == "finished" and (set(record["unfinished"]) - set(without)
                                     or broke_off(ending, record["failed"], folder / "run.log")):
             ended = "limit" if elapsed >= seconds else "crashed"
+        if record.get("stacks", {}).get("crashes") and ended == "finished":
+            # The console reports no crash of a host that has sent its last result.
+            ended = "crashed"
         record.update(ended=ended, exit=ending.code, seconds=round(elapsed, 1), peak_mb=ending.peak_mb,
                       free_mb=ending.free_mb, running=[] if ended == "finished" else interrupted(folder))
     # The fixture tests replace the loader with their own, so nothing reports the adapter they open.

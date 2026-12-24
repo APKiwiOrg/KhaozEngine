@@ -18,8 +18,8 @@ $runtime = Receive-VerifiedArchive `
     'vulkan-runtime.exe' '3f03bda2522d1d10d05461ce8a47364f9af6f5dc8642b7c45e43943dba164303'
 # Not the 26.2.4 of native/probes/window-system: there 58 temporal and precision tests fail with both providers.
 $mesa = Receive-VerifiedArchive `
-    'https://github.com/jakoch/rasterizers/releases/download/20260413/lavapipe-win64-25.2.5.zip' `
-    'lavapipe.zip' '41abababf99235a47828e54af6d86f47cbea9c5b5baafecc4f20120dc969b6bd'
+    'https://github.com/jakoch/rasterizers/releases/download/20260113/lavapipe-x64-25.3.3.zip' `
+    'lavapipe.zip' '86c93d210af71eecd77fcd1cc10af205298e5f26dbe5383548203470ddc9acec'
 
 $installer = Start-Process -FilePath $runtime -ArgumentList '/S' -Wait -PassThru
 if ($installer.ExitCode -ne 0) { throw "Vulkan runtime installer exited $($installer.ExitCode)" }

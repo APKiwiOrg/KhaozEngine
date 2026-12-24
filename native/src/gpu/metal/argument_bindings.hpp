@@ -2,6 +2,8 @@
 
 #include "resources.hpp"
 
+#include <bit>
+
 namespace khaoz::metal {
 
 inline uint32_t caller_offset(const set_binding& bound, uint32_t binding) noexcept {
@@ -27,24 +29,46 @@ class argument_sets {
     enum class change : uint8_t { none, offset, set };
 
     const set_binding& operator[](uint32_t slot) const noexcept { return bound_[slot]; }
-    void bind(uint32_t slot, set_binding next) noexcept { bound_[slot] = std::move(next); }
-    void forget_emitted() noexcept { emitted_.fill({}); }
 
-    change changed(uint32_t slot) const noexcept {
-        if (bound_[slot].set != emitted_[slot].set)
-            return change::set;
-        return bound_[slot].offset != emitted_[slot].offset ? change::offset : change::none;
+    void bind(uint32_t slot, set_binding next) noexcept {
+        bound_[slot] = std::move(next);
+        note_change(slot);
     }
 
-    void mark_emitted() noexcept {
+    void forget_emitted() noexcept {
+        emitted_.fill({});
         for (uint32_t slot = 0; slot < bound_.size(); ++slot)
-            if (changed(slot) != change::none)
-                emitted_[slot] = bound_[slot];
+            note_change(slot);
+    }
+
+    bool any_changed() const noexcept { return changed_slots_ != 0; }
+    change changed(uint32_t slot) const noexcept { return changes_[slot]; }
+
+    void mark_emitted() noexcept {
+        for (; changed_slots_ != 0; changed_slots_ &= changed_slots_ - 1) {
+            const auto slot = static_cast<uint32_t>(std::countr_zero(changed_slots_));
+            emitted_[slot] = bound_[slot];
+            changes_[slot] = change::none;
+        }
     }
 
   private:
+    void note_change(uint32_t slot) noexcept {
+        const auto& next = bound_[slot];
+        const auto& last = emitted_[slot];
+        auto& result = changes_[slot] = change::none;
+        if (next.set != last.set)
+            result = change::set;
+        else if (next.offset != last.offset)
+            result = change::offset;
+        const auto bit = uint32_t{1} << slot;
+        changed_slots_ = result == change::none ? changed_slots_ & ~bit : changed_slots_ | bit;
+    }
+
     std::array<set_binding, set_limit> bound_;
     std::array<set_binding, set_limit> emitted_;
+    std::array<change, set_limit> changes_{};
+    uint32_t changed_slots_{};
 };
 
 template <class Emit> void changed_runs(std::span<const argument_slot> slots, const argument_sets& sets, Emit emit) {

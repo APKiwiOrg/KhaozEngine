@@ -388,7 +388,8 @@ if(BUILD_TESTING)
             MetalWrappedUniformWaitsForAnEarlierCompletionReceipt MetalMslProgramDistinguishesSourceEntryAndStage
             MetalUniformWriteDuringASubmitReachesEveryFrameSegment MetalRepeatedBindsAndInstancesRecordNoExtraCommands
             MetalUniformWriteReachesAnUnsubmittedListOnABusySegment MetalDrawsUseTheStateBoundSinceThePreviousDraw
-            MetalRepeatedComputeBindsRecordNoExtraCommands
+            MetalRepeatedComputeBindsRecordNoExtraCommands MetalRepeatedDispatchKeepsItsBuffersProtected
+            MetalRepeatedDrawRefusesABufferMappedSinceTheLastOne MetalEveryWindowARepeatedDrawReadsStaysProtected
             MetalUndeclaredFragmentTextureReportsItsArgumentIdentity
             MetalReflectedArgumentsSampleMipsWithTheRecordedUniformSegment MetalWholeTextureCopyRequiresMatchingMipCounts
             MetalAttachmentClearStateRequiresAnOpenOrSealedRecording

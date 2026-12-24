@@ -36,9 +36,16 @@ class render_recording {
         uint32_t first;
     };
 
-    MTL::RenderCommandEncoder* prepare(device& device, recording& work, instance_range instances, uint64_t vertices,
-                                       bool indexed, std::optional<buffer_use> indices);
-    void prepare_buffers(uint32_t segment, instance_range instances, uint64_t vertices, bool indexed);
+    // The part of the bound buffer that the recording's use list already holds.
+    struct draw_use {
+        buffer_use use;
+        byte_range* listed;
+    };
+
+    MTL::RenderCommandEncoder* prepare(device& device, recording& work, instance_range instances, uint64_t last_vertex,
+                                       std::optional<byte_range> indices);
+    void list_set_uses(uint32_t segment, bool checked);
+    void list_vertex_uses(instance_range instances, uint64_t last_vertex, bool indexed);
     void apply_pipeline(MTL::RenderCommandEncoder& encoder) const;
     void apply_arguments(MTL::RenderCommandEncoder& encoder, uint32_t segment) const;
 
@@ -46,8 +53,11 @@ class render_recording {
     argument_sets sets_;
     std::array<std::optional<geometry_binding>, buffer_argument_limit> vertices_;
     std::optional<index_binding> index_;
-    std::vector<buffer_use> draw_uses_;
+    std::array<byte_range, buffer_argument_limit> listed_vertices_{};
+    byte_range listed_indices_{};
+    std::vector<draw_use> draw_uses_;
     uint64_t emitted_epoch_{};
+    uint64_t checked_cpu_accesses_{};
     MTL::ScissorRect emitted_scissor_{};
     uint32_t dirty_vertices_{};
     bool pipeline_dirty_{};

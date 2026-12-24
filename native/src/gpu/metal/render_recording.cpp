@@ -73,9 +73,14 @@ void render_recording::bind_vertex(uint32_t slot, geometry_binding buffer) {
         return;
     bound = std::move(buffer);
     dirty_vertices_ |= uint32_t{1} << slot;
+    listed_vertices_[slot] = {};
 }
 
-void render_recording::bind_index(index_binding index) { index_ = std::move(index); }
+void render_recording::bind_index(index_binding index) {
+    if (!index_ || index_->buffer.data != index.buffer.data)
+        listed_indices_ = {};
+    index_ = std::move(index);
+}
 
 void render_recording::apply_pipeline(MTL::RenderCommandEncoder& encoder) const {
     encoder.setRenderPipelineState(pipeline_->render.get());
@@ -123,12 +128,11 @@ void render_recording::apply_arguments(MTL::RenderCommandEncoder& encoder, uint3
     }
 }
 
-void render_recording::prepare_buffers(uint32_t segment, instance_range instances, uint64_t vertices, bool indexed) {
+void render_recording::list_set_uses(uint32_t segment, bool checked) {
     const auto& target = pass.require_target();
-    draw_uses_.clear();
     for (uint32_t slot = 0; slot < pipeline_->layouts.size(); ++slot) {
         const auto& expected = pipeline_->layouts[slot];
-        if (expected->elements.empty())
+        if (expected->elements.empty() || (checked && sets_.changed(slot) == argument_sets::change::none))
             continue;
         const auto& binding = sets_[slot];
         if (!binding.set)
@@ -140,7 +144,8 @@ void render_recording::prepare_buffers(uint32_t segment, instance_range instance
             if (const auto* value = std::get_if<std::shared_ptr<buffer>>(&resource.object)) {
                 const auto dynamic = expected->elements[index].dynamic_offset != 0 ? binding.offset : 0;
                 const auto physical = uint64_t{(*value)->stride} * segment + resource.window.offset + dynamic;
-                draw_uses_.push_back({resource.window.resource, *value, {physical, resource.window.range_bytes}});
+                draw_uses_.push_back(
+                    {{resource.window.resource, *value, {physical, resource.window.range_bytes}}, nullptr});
             } else if (const auto* image = std::get_if<std::shared_ptr<texture>>(&resource.object)) {
                 if (*image == target.depth || std::ranges::find(target.colors, *image) != target.colors.end()) {
                     khaoz_gpu_refusal details{};
@@ -152,6 +157,9 @@ void render_recording::prepare_buffers(uint32_t segment, instance_range instance
             }
         }
     }
+}
+
+void render_recording::list_vertex_uses(instance_range instances, uint64_t last_vertex, bool indexed) {
     for (uint32_t slot = 0; slot < pipeline_->streams.size(); ++slot) {
         const auto& stream = pipeline_->streams[slot];
         if (stream.attribute_end == 0)
@@ -160,33 +168,44 @@ void render_recording::prepare_buffers(uint32_t segment, instance_range instance
         if (!bound)
             refuse_draw(KHAOZ_GPU_REASON_DRAW_VERTEX_NOT_BOUND, slot, "A required Metal vertex buffer is unbound");
         const auto remaining = bound->data->logical_size - bound->offset;
-        uint64_t last_vertex = vertices;
-        if (stream.instance_step != 0)
-            last_vertex = (uint64_t{instances.first} + instances.count - 1) / stream.instance_step;
+        const auto last = stream.instance_step == 0
+                              ? last_vertex
+                              : (uint64_t{instances.first} + instances.count - 1) / stream.instance_step;
         uint64_t length = remaining;
         if (!indexed || stream.instance_step != 0) {
-            if (remaining < stream.attribute_end || last_vertex > (remaining - stream.attribute_end) / stream.stride)
+            if (remaining < stream.attribute_end || last > (remaining - stream.attribute_end) / stream.stride)
                 refuse_draw(KHAOZ_GPU_REASON_VERTEX_FETCH_RANGE, slot, "The Metal vertex fetch exceeds its buffer");
-            length = last_vertex * stream.stride + stream.attribute_end;
+            length = last * stream.stride + stream.attribute_end;
         }
-        draw_uses_.push_back({bound->handle, bound->data, {bound->offset, length}});
+        const byte_range window{bound->offset, length};
+        if (!covers(listed_vertices_[slot], window))
+            draw_uses_.push_back({{bound->handle, bound->data, window}, &listed_vertices_[slot]});
     }
 }
 
 MTL::RenderCommandEncoder* render_recording::prepare(device& device, recording& work, instance_range instances,
-                                                     uint64_t vertices, bool indexed,
-                                                     std::optional<buffer_use> indices) {
+                                                     uint64_t last_vertex, std::optional<byte_range> indices) {
     const auto& target = pass.require_target();
-    require_outputs(*pipeline_, target);
-    prepare_buffers(work.segment, instances, vertices, indexed);
+    // The use list leaves a recording only with its encoder closed, so what an open encoder holds is still listed.
+    const auto cpu_accesses = device.cpu_accesses();
+    const bool checked =
+        pass.open() && emitted_epoch_ == pass.epoch() && !pipeline_dirty_ && checked_cpu_accesses_ == cpu_accesses;
+    if (!checked) {
+        require_outputs(*pipeline_, target);
+        listed_vertices_.fill({});
+        listed_indices_ = {};
+    }
+    draw_uses_.clear();
+    list_set_uses(work.segment, checked);
+    list_vertex_uses(instances, last_vertex, indices.has_value());
     const auto scissor = pass.scissor();
     if (scissor.width == 0 || scissor.height == 0)
         return nullptr;
-    if (indices)
-        draw_uses_.push_back(std::move(*indices));
-    {
+    if (indices && !covers(listed_indices_, *indices))
+        draw_uses_.push_back({{index_->buffer.handle, index_->buffer.data, *indices}, &listed_indices_});
+    if (!draw_uses_.empty()) {
         const std::lock_guard lock(device.state());
-        for (const auto& use : draw_uses_)
+        for (const auto& [use, listed] : draw_uses_)
             require_gpu_access(use);
     }
     work.reserve_uses(draw_uses_.size());
@@ -201,7 +220,8 @@ MTL::RenderCommandEncoder* render_recording::prepare(device& device, recording& 
     }
     if (fresh_encoder || pipeline_dirty_)
         apply_pipeline(encoder);
-    apply_arguments(encoder, work.segment);
+    if (sets_.any_changed())
+        apply_arguments(encoder, work.segment);
     for (uint32_t slot = 0; slot < pipeline_->streams.size(); ++slot) {
         const auto& bound = vertices_[slot];
         if (bound && pipeline_->streams[slot].attribute_end != 0 && (dirty_vertices_ & (uint32_t{1} << slot)) != 0)
@@ -211,10 +231,15 @@ MTL::RenderCommandEncoder* render_recording::prepare(device& device, recording& 
         encoder.setScissorRect(scissor);
     emitted_epoch_ = pass.epoch();
     emitted_scissor_ = scissor;
+    checked_cpu_accesses_ = cpu_accesses;
     dirty_vertices_ = 0;
     pipeline_dirty_ = false;
     sets_.mark_emitted();
-    std::ranges::move(draw_uses_, std::back_inserter(work.uses));
+    for (auto& [use, listed] : draw_uses_) {
+        if (listed != nullptr)
+            *listed = use.window;
+        work.uses.push_back(std::move(use));
+    }
     return &encoder;
 }
 
@@ -225,7 +250,7 @@ void render_recording::draw(device& device, recording& work, const khaoz_gpu_dra
     if (request.vertex_count == 0 || request.instance_count == 0)
         return;
     auto* encoder = prepare(device, work, {request.instance_count, request.first_instance},
-                            uint64_t{request.first_vertex} + request.vertex_count - 1, false, std::nullopt);
+                            uint64_t{request.first_vertex} + request.vertex_count - 1, std::nullopt);
     if (encoder)
         encoder->drawPrimitives(pipeline_->topology, request.first_vertex, request.vertex_count, request.instance_count,
                                 request.first_instance);
@@ -245,8 +270,8 @@ void render_recording::draw_indexed(device& device, recording& work, const khaoz
     if (offset + bytes > indices.buffer.data->logical_size)
         refuse_draw(KHAOZ_GPU_REASON_DRAW_INDEX_RANGE, request.first_index, "The Metal index window exceeds its buffer",
                     {.actual = request.index_count});
-    const buffer_use index_use{indices.buffer.handle, indices.buffer.data, {offset, bytes}};
-    auto* encoder = prepare(device, work, {request.instance_count, request.first_instance}, 0, true, index_use);
+    auto* encoder =
+        prepare(device, work, {request.instance_count, request.first_instance}, 0, byte_range{offset, bytes});
     if (encoder)
         encoder->drawIndexedPrimitives(pipeline_->topology, request.index_count,
                                        indices.width == 2 ? MTL::IndexTypeUInt16 : MTL::IndexTypeUInt32,

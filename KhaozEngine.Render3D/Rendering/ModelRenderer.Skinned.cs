@@ -214,7 +214,7 @@ internal sealed partial class ModelRenderer
         _shadowMap.PackSkinnedShadowSlot(slot, model, cascadeDepthMat, renderOrigin, noiseScale, dissolveThreshold,
             dissolveComplement);
 
-    /// <summary>Upload every packed GPU-skinned shadow slot in one whole-buffer write.</summary>
+    /// <summary>Upload every packed GPU-skinned shadow slot in one whole-buffer write, before <see cref="BeginShadowPass"/>.</summary>
     public void UploadSkinnedShadowSlots(IGpuCommandList cl) => _shadowMap.UploadSkinnedShadowSlots(cl);
 
     /// <summary>Bind cascade <paramref name="cascade"/> for the GPU-skinning depth draws: scissor its atlas column

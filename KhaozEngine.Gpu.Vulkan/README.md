@@ -2160,8 +2160,9 @@ inverted-edge pattern this package is the second instance of.
 `SetFramebufferWithStoreActions` maps each declared dead colour, depth and stencil attachment to Vulkan's
 `AttachmentStoreOp.DontCare`. All other attachments use `Store`. The intent applies to each rendering
 instance for the binding. A pass interrupted by transfers or dispatches must not load discarded data when
-it reopens. The unobserved directional cascade pass is uninterrupted and clears its separate working depth and stencil
-on every rebuild. Its sampled R32F atlas remains stored. See
+it reopens. The same holds for the barrier before a draw that reads what a dispatch wrote. The directional
+cascade pass keeps its working depth and stencil when a pass observer is attached or a covered skinned actor
+draws, and discards them otherwise. It clears both on every rebuild. Its sampled R32F atlas remains stored. See
 [the owner proof](../docs/METAL-FRAME-SUBMISSION.md#attachment-store-intent).
 
 Foreign resources at map, readback and upload entry points use

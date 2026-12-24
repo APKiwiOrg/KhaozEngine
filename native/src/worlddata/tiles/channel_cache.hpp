@@ -44,9 +44,6 @@ class channel_cache {
         return shared.status;
     }
 
-    /// Whether this thread is inside a build of this cache, where another read could wait for itself.
-    [[nodiscard]] bool building_here() const noexcept { return flights_.building_here(); }
-
     /// Lets go of every generation of the product and of those that are being built.
     template <class Product> void retire(product_key key) {
         // Freed after the lock, because a product can end here.

@@ -29,8 +29,7 @@ using region_builder = std::shared_ptr<const Channel> (*)(const fp::FpScope&, co
                                                           region_coord, std::int32_t, product_outcome&);
 template <class Channel> using catalog_builder = std::shared_ptr<const Channel> (*)(const product_view&, std::uint64_t);
 
-/// Reads the channels of one request that has passed the check, one after the other up to the first that fails. All
-/// that it builds share one view.
+/// Reads the channels of one request that has passed the check, up to the first that fails.
 class region_reader {
   public:
     region_reader(channel_cache& cache, const fp::FpScope& scope, const version& snapshot,
@@ -76,7 +75,7 @@ class region_reader {
 /// The last step of a read that has passed the check of its request, before it looks anything up.
 khaoz_status enter_cache(channel_cache& channels, const version& snapshot, const region_read_request& request,
                          region_read_refusal& refusal) {
-    if (channels.building_here()) {
+    if (channel_flights::building_here()) {
         refusal = {request, region_read_refusal_reason::ReentrantRead, false, {}};
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     }

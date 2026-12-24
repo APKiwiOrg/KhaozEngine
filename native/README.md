@@ -4006,11 +4006,12 @@ never wait for each other. When both build a channel with the same generation, t
 read never waits while a build of its own runs, so two reads cannot wait for each other either.
 
 A read that waits gets the same product, or the status of the failed build. It never gets a refusal from another read,
-because it has passed its own check before. After a failure the next read builds again.
+because it has passed its own check before. The text of an error stays on the thread that built. After a failure the next
+read builds again.
 
-A read from inside a build of the same cache on the same thread could wait for itself. It is refused with
-`ReentrantRead`, after its own check and before any lookup. The builders read no cache, so this guards against a mistake and
-is no supported path. Reads of another cache are allowed there.
+A read from inside a build could wait for itself, or two builds for each other when each reads the other's cache. So a
+thread that builds for any tile cache is refused with `ReentrantRead`, after its own check and before any lookup. The builders
+read no cache, so this guards against a mistake.
 
 #### Products and rows
 
@@ -4026,7 +4027,8 @@ modification and residency from edits.
 retires. It drops only the cache's own reference to the masked channels of that region and
 plane, and never touches a held handle. A later read on the same lease rebuilds the same rows
 with the same generation. Unknown bits do nothing. A build that runs at that moment finishes for its callers and is not
-kept.
+kept. A read that is under way can still build its remaining channels afterwards, and the cache keeps those. To empty a
+region, retire it after its last read has returned.
 
 Materials and Archetypes are whole-catalog channels. For one catalog binding every request returns the same shared
 product, whichever region and plane it names. `retire` names no binding, so either bit drops that channel's products

@@ -2490,6 +2490,33 @@ the builder takes the four corners.
 Every row is there in full. A field that an invalid row does not define goes in as zero. Queries are for region 0 0 and
 plane 0 unless the name gives others, a tile is its x and then its z, and `held` marks the world before the edit.
 
+Steps 23300 to 23317 replay the builders of the [Objects](src/worlddata/tiles/objects_channel.hpp) and
+[Archetypes](src/worlddata/tiles/archetypes_channel.hpp) channels and of the
+[world description](src/worlddata/tiles/world_description.hpp) in the same way. The managed side places each object of the
+live document as steps 18001 to 18011 do, lists the archetypes that `TileWorldCatalogs.Archetype` finds by their key, and
+edits one document from world to world. No load accepts an empty archetype key, so the catalogs of these steps are put
+together from rows.
+
+| Operation | Payload | Rows |
+| --- | --- | --- |
+| 7 `build-objects` | The counted worlds of steps 18001 to 18011, then region x, z and plane queries. A key above 65535 is a code point that takes two UTF-16 units | 1 the object count, 4 to 6 the origin as above, then 140 to 154 for each object |
+| 8 `build-archetypes` | The counted catalogs, each with its counted archetypes: lookup key, record id, mesh, LOD mesh, size x and z, yaw offset, collision, roof, tags, source name and file flag. The flag of a text or of a tag list comes first and its value follows only when the flag is set. A text is its counted UTF-16 units, and a list is its counted texts | 1 the archetype count, 2 the tag count, then 160 to 171 for each archetype and 172 for each tag |
+| 9 `describe-world` | The counted worlds: plane count, tile size, plane height, the counted residents in the order of the document, then the counted unloaded regions, each as x and z | 1 the resident count, 2 the unloaded count, 180 and 181, then 182 and 183 for each resident and 184 and 185 for each unloaded region |
+
+| Fields | Value |
+| --- | --- |
+| 140 to 142 | An object: slot, id, then the archetype key as UTF-16 units |
+| 143 to 146 | Anchor tile x, z and plane, then the stored rotation |
+| 147 to 150 | Resolved, roof, then the turned footprint x and z in tiles |
+| 151 to 154 | The anchor x and z in the region and the anchor height in metres, then the yaw in radians |
+| 160 to 163 | An archetype: lookup key, mesh, LOD mesh and source name as UTF-16 units |
+| 164 to 167 | Whether the source is a file, roof, then the footprint x and z in tiles before any turn |
+| 168, 169 | Yaw offset in degrees, then the collision as its number |
+| 170 to 172 | Tag offset and tag count, and for each tag its UTF-16 units |
+| 180 to 185 | Plane count, metres per tile, then the x and z of a resident and the x and z of an unloaded region |
+
+Every row is there in full. The placement of an object whose key resolves to nothing goes in as zero.
+
 A wrong digest names no row. Set `KETT_ROWS` to an existing empty folder and run both drivers, and each writes every row of
 these steps there. Files of an earlier run would count as this one's, because the native driver stops at its first
 difference. Then [compare-tile-rows.py](scripts/compare-tile-rows.py) with that folder names the first step, row and field
@@ -2547,11 +2574,11 @@ count, and one `region` per resident, in the order of the patch, with file, byte
 as its world.
 
 The program `khaoz_native_tiles_channel_costs` from [measure_tiles_channels.cpp](tests/measure_tiles_channels.cpp) loads
-that folder and builds the Height, Ground, Walk, Reach and Water channels of one region on plane 0, and the Materials
-channel. It is built with the tests and is not a test. Its arguments are the folder and, if wanted, the region x and z.
-Without them it takes the region with the most ground cells. It prints rows with the columns of `tile-reads.tsv`, one call
-each, where the bytes are zero because no managed memory is involved. The last column is the first build and the time
-before it an equal second one.
+that folder and builds the Height, Ground, Walk, Reach, Water and Objects channels of one region on plane 0, the
+Materials and Archetypes channels and the world description. It is built with the tests and is not a test. Its arguments
+are the folder and, if wanted, the region x and z. Without them it takes the region with the most ground cells. It prints
+rows with the columns of `tile-reads.tsv`, one call each, where the bytes are zero because no managed memory is involved.
+The last column is the first build and the time before it an equal second one.
 
 The internal JSON reader checks syntax with a [shared token reader](src/worlddata/json/token_reader.cpp)
 before yyjson builds the document. It follows System.Text.Json with comments skipped, trailing
@@ -3703,16 +3730,19 @@ samples the surface, notifies observers and builds instance matrices.
 declares the internal C++ contract alongside the terrain reader in `khaoz/worlddata/read.hpp`.
 The [worked reader](tests/test_tiles_contract.cpp) consumes example rows. The generation read and the check
 that every region read makes are in [region_request.cpp](src/worlddata/tiles/region_request.cpp), and the blocks behind
-each generation are in [channel_inputs.cpp](src/worlddata/tiles/channel_inputs.cpp). The region read, the world
-description and the cache have declarations only. The lattice position and the two
+each generation are in [channel_inputs.cpp](src/worlddata/tiles/channel_inputs.cpp). The region read, the read of the
+world description and the cache have declarations only. The lattice position and the two
 triangle rules are in [ground_triangles.cpp](src/worlddata/tiles/ground_triangles.cpp), and the
 placement by key is in [placement.cpp](src/worlddata/tiles/placement.cpp). The Height and Ground
 channels are built in [height_channel.cpp](src/worlddata/tiles/height_channel.cpp) and
 [ground_channel.cpp](src/worlddata/tiles/ground_channel.cpp), the Walk and Reach channels in
 [walk_channel.cpp](src/worlddata/tiles/walk_channel.cpp) and
-[reach_channel.cpp](src/worlddata/tiles/reach_channel.cpp), and the Water and Materials channels in
+[reach_channel.cpp](src/worlddata/tiles/reach_channel.cpp), the Water and Materials channels in
 [water_channel.cpp](src/worlddata/tiles/water_channel.cpp) and
-[materials_channel.cpp](src/worlddata/tiles/materials_channel.cpp). No read uses them yet. There
+[materials_channel.cpp](src/worlddata/tiles/materials_channel.cpp), and the Objects and Archetypes channels in
+[objects_channel.cpp](src/worlddata/tiles/objects_channel.cpp) and
+[archetypes_channel.cpp](src/worlddata/tiles/archetypes_channel.cpp). The world description is built in
+[world_description.cpp](src/worlddata/tiles/world_description.cpp). No read uses them yet. There
 is no renderer C export or change to the managed TileWorld routes.
 
 `read_region_products` takes a single version lease and a request for signed region
@@ -3866,6 +3896,26 @@ after its live edits, and nothing is filled in:
   water.
 - An empty catalog gives a channel without rows.
 
+Objects has one row for each object that the region stores on the plane, with its values as they are stored:
+
+- `object_slot` counts over all planes. The same slot names the same object in Objects, Walk and Reach.
+- A key that resolves to nothing keeps its row with a clear placement. An unknown key and an empty one are present, and a
+  null one is absent.
+- `raw_rotation` can be negative or above 3. The turned footprint and the yaw of the placement already contain it.
+- An object can stand outside the region that stores it. Its row stays with that region, and its anchor then lies outside
+  the 64 tiles. A region key whose origin wraps measures from the wrapped tile.
+- Rows with the same key share its text.
+
+Archetypes depends on no region or plane. Its rows hold the values of each record after its live edits:
+
+- `key` is the lookup key. An edit can change the id of the record, and no object finds the archetype by that id, so the
+  row leaves it out.
+- The order of UTF-16 units is not the one of UTF-8 bytes or code points. A surrogate pair comes before U+E000 to U+FFFF.
+- A side of the footprint can be zero or negative, and `collision` can be a number outside its enum, because an edit is not
+  validated and the managed code does not clamp them.
+- The tag ranges follow each other in the order of the rows. A row without tags has the offset where the next ones start.
+- An empty catalog gives a channel without rows.
+
 | Mask | Rows and indexing |
 | --- | --- |
 | Height 1 | 67 by 67 corners from -1 through 65, core 0 through 64. Read `(z+1)*67+x+1` for a corner or axial normal tap. Legacy height uses signed 16-bit centimetres and float32 metres. Strict availability distinguishes a resolved owner, a missing owner and a known unloaded blocker. Preserve source plane, source centimetres, authorship and up to four unique inspected regions in owner, west, south, southwest order. `blocking_owner` is meaningful only when availability is `Missing` or `KnownUnloaded`. A miss names the primary owner unless a known unloaded candidate blocked the search. |
@@ -3982,6 +4032,9 @@ document, so `retire` has no bit for it.
 generation comes from `description_generation`. It changes when a region is created, loads, unloads or is deleted, and
 when the plane count or the tile size changes. It can also change when no field does, for example with the plane height.
 An edit inside a region leaves it alone.
+
+The builder asks for the membership of a region and not for its source block. A region that was loaded from a file keeps
+that block, and it is listed as resident only.
 
 #### When to open a read
 

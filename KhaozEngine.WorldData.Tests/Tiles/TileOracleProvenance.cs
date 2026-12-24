@@ -691,6 +691,26 @@ internal static class TileOracleProvenance
         },
     };
 
+    internal static object ObjectChannels => new
+    {
+        sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileObjectPlacement.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileObject.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldCatalogs.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileCoords.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Command payload of build-objects -> u32 operation, the worlds of the placement steps, then region x, z and plane queries that every world answers. A key above 65535 is a code point of two units",
+            "Command payload of build-archetypes -> u32 operation, then counted catalogs of counted archetypes, each text and tag list behind a u32 flag",
+            "Command payload of describe-world -> u32 operation, then counted worlds: plane count, tile size, plane height, the residents and the unloaded regions",
+            "TileObjectPlacement -> the frozen placement of placementOracle, asked for one slot at a time with the origin of its region, and an absent field as zero",
+            "RegionCoord.OriginX and OriginZ -> key times 64, which wraps",
+            "TileWorldCatalogs.Archetypes -> its entries by ordinal comparison of the lookup key, without the empty key that Archetype refuses, with the source and the file flag of each",
+            "TileWorldDocument.Regions and UnloadedRegionHashes -> their keys by z, then x",
+        },
+    };
+
     internal static object PublicationContract => new
     {
         sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||

@@ -1,9 +1,12 @@
+#include "worlddata/tiles/archetypes_channel.hpp"
 #include "worlddata/tiles/ground_channel.hpp"
 #include "worlddata/tiles/height_channel.hpp"
 #include "worlddata/tiles/materials_channel.hpp"
+#include "worlddata/tiles/objects_channel.hpp"
 #include "worlddata/tiles/reach_channel.hpp"
 #include "worlddata/tiles/walk_channel.hpp"
 #include "worlddata/tiles/water_channel.hpp"
+#include "worlddata/tiles/world_description.hpp"
 
 #include "common/fp_scope.hpp"
 #include "khaoz/khaoz_tiles.h"
@@ -184,6 +187,7 @@ void measure(const std::vector<std::string>& arguments) {
     add_row("ground channel", channel(build_ground_channel));
     add_row("walk channel", channel(build_walk_channel, product_need::catalog));
     add_row("reach channel", channel(build_reach_channel, product_need::catalog));
+    add_row("objects channel", channel(build_objects_channel, product_need::catalog));
     add_row("water channel", [&] {
         const auto view = product_view_of(*snapshot, product_need::catalog);
         product_outcome outcome;
@@ -191,6 +195,12 @@ void measure(const std::vector<std::string>& arguments) {
     });
     add_row("materials channel", [&] {
         return build_materials_channel(product_view_of(*snapshot, product_need::catalog), snapshot->generation());
+    });
+    add_row("archetypes channel", [&] {
+        return build_archetypes_channel(product_view_of(*snapshot, product_need::catalog), snapshot->generation());
+    });
+    add_row("world description", [&] {
+        return build_world_description(product_view_of(*snapshot, product_need::world), snapshot->generation());
     });
 }
 

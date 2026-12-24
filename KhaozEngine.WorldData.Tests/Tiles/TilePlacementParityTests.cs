@@ -270,7 +270,7 @@ public sealed unsafe class TilePlacementParityTests
         return yaw;
     }
 
-    private static khaoz_tiles_placement_row LiveRow(TileWorldDocument live, TileWorldCatalogs? catalogs, khaoz_tiles_placement_desc asked,
+    internal static khaoz_tiles_placement_row LiveRow(TileWorldDocument live, TileWorldCatalogs? catalogs, khaoz_tiles_placement_desc asked,
         out TileObjectArchetype? archetype)
     {
         var row = new khaoz_tiles_placement_row { region = asked.region, object_slot = asked.object_slot };

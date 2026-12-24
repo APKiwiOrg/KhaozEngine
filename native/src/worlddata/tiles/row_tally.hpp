@@ -4,10 +4,18 @@
 #include <cstdint>
 #include <limits>
 #include <span>
+#include <stdexcept>
 #include <string_view>
 #include <vector>
 
 namespace khaoz::worlddata::tiles {
+
+/// Every offset, count and slot of a channel has 32 bits.
+inline std::uint32_t narrow_count(std::uint64_t count) {
+    if (count > std::numeric_limits<std::uint32_t>::max())
+        throw std::length_error("A channel counts in 32 bits");
+    return static_cast<std::uint32_t>(count);
+}
 
 /// Where a pass sends the elements of one result array. It either keeps them all or only counts them.
 template <class Row> class row_tally {

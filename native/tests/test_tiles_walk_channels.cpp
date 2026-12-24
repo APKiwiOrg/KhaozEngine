@@ -29,8 +29,6 @@ namespace {
 
 constexpr std::uint32_t build_walk = 5, build_reach = 6;
 
-std::uint8_t flag(bool value) { return value ? 1 : 0; }
-
 using source_names = std::array<std::string_view, 5>;
 
 template <class Visit>
@@ -69,60 +67,28 @@ template <class Visit> void deck_fields(const walk_descriptor& row, const channe
     visit(126, field_type::boolean, "valid", flag(row.valid));
 }
 
-struct channel_query {
-    std::uint32_t answer;
-    region_coord region;
-    std::int32_t plane;
-};
-
-template <class Channel, class Build>
-std::shared_ptr<const Channel> built(const version& world, const channel_query& query, Build build) {
-    const auto view = product_view_of(world, product_need::catalog);
-    product_outcome outcome;
-    auto channel = build(view, world.generation(), query.region, query.plane, outcome);
-    REQUIRE_FALSE(outcome.failed());
-    REQUIRE((channel != nullptr));
-    CHECK(channel->generation == world.generation());
-    return channel;
-}
-
-/// The row count comes first and every row follows in full.
-template <class Rows, class Fields>
-void add_rows(manifest_frame& frame, text_table& table, std::uint32_t answer, const Rows& rows, Fields fields) {
-    for (const auto& row : rows) {
-        fields(row, field_frame{frame});
-        table.add([&](const auto& visit) {
-            visit(0, field_type::u32, "answer", answer);
-            fields(row, visit);
-        });
-    }
-}
-
-void add_count(manifest_frame& frame, std::size_t count) {
-    frame.number(1, field_type::u32, std::optional(static_cast<std::uint32_t>(count)));
-}
-
 void walk_answer(const fp::FpScope& scope, const version& world, const channel_query& query, manifest_frame& frame,
                  text_table& table) {
-    const auto channel =
-        built<walk_channel>(world, query, [&](auto&&... asked) { return build_walk_channel(scope, asked...); });
-    add_count(frame, channel->surfaces.size());
-    frame.signed_word(4, channel->origin.x);
-    frame.signed_word(5, channel->origin.z);
-    frame.number(6, field_type::f32, std::optional(channel->origin.metres_per_tile));
-    add_rows(frame, table, query.answer, channel->surfaces, [&](const walk_descriptor& row, const auto& visit) {
-        deck_fields(row, text_of(channel->text_utf16le, row.archetype_key), visit);
-    });
+    const auto channel = built<walk_channel>(world, product_need::catalog, query,
+                                             [&](auto&&... asked) { return build_walk_channel(scope, asked...); });
+    answer_rows out(frame, query.answer);
+    out.count(1, channel->surfaces.size());
+    origin_fields(channel->origin, field_frame{frame});
+    for (const auto& row : channel->surfaces)
+        out.add(table,
+                [&](const auto& visit) { deck_fields(row, text_of(channel->text_utf16le, row.archetype_key), visit); });
 }
 
 void reach_answer(const fp::FpScope& scope, const version& world, const channel_query& query, manifest_frame& frame,
                   text_table& table) {
-    const auto channel =
-        built<reach_channel>(world, query, [&](auto&&... asked) { return build_reach_channel(scope, asked...); });
-    add_count(frame, channel->sources.size());
-    add_rows(frame, table, query.answer, channel->sources, [](const surface_source& source, const auto& visit) {
-        source_fields(source, 130, {"rx", "rz", "plane", "object_slot", "surface_slot"}, visit);
-    });
+    const auto channel = built<reach_channel>(world, product_need::catalog, query,
+                                              [&](auto&&... asked) { return build_reach_channel(scope, asked...); });
+    answer_rows out(frame, query.answer);
+    out.count(1, channel->sources.size());
+    for (const auto& source : channel->sources)
+        out.add(table, [&](const auto& visit) {
+            source_fields(source, 130, {"rx", "rz", "plane", "object_slot", "surface_slot"}, visit);
+        });
 }
 
 } // namespace

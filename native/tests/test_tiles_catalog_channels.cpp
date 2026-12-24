@@ -28,8 +28,6 @@
 namespace khaoz::worlddata::tiles::trace {
 namespace {
 
-std::uint8_t flag(bool value) { return value ? 1 : 0; }
-
 struct scalar_ids {
     std::uint32_t value, present;
 };
@@ -72,12 +70,6 @@ void material_fields(const materials_channel& channel, const material_row& row, 
     scalar_fields(row.steep_to_degrees, {95, 96}, {"steep_to_degrees.value", "steep_to_degrees.present"}, visit);
 }
 
-template <class Visit> void origin_fields(const tile_origin& origin, const Visit& visit) {
-    visit(4, field_type::i32, "origin.x", origin.x);
-    visit(5, field_type::i32, "origin.z", origin.z);
-    visit(6, field_type::f32, "metres_per_tile", origin.metres_per_tile);
-}
-
 template <class Visit> void body_fields(const water_body& body, const Visit& visit) {
     visit(60, field_type::f32, "surface_y_metres", body.surface_y_metres);
     visit(61, field_type::u32, "rectangle_offset", body.rectangle_offset);
@@ -89,37 +81,6 @@ template <class Visit> void rectangle_fields(const water_rectangle& rectangle, c
     visit(64, field_type::i32, "z", rectangle.z);
     visit(65, field_type::i32, "width", rectangle.width);
     visit(66, field_type::i32, "height", rectangle.height);
-}
-
-/// UTF-8 for well-formed text and raw units for any other, as the managed writer sends them.
-manifest_text as_sent(std::u16string_view units) {
-    std::string bytes;
-    for (std::size_t i = 0; i < units.size(); ++i) {
-        std::uint32_t point = units[i];
-        if (point >= 0xd800 && point < 0xe000) {
-            const std::uint32_t low = i + 1 < units.size() ? std::uint32_t{units[++i]} : 0U;
-            if (point >= 0xdc00 || low < 0xdc00 || low >= 0xe000)
-                return std::u16string(units);
-            point = 0x10000 + ((point - 0xd800) << 10U) + (low - 0xdc00);
-        }
-        unsigned trailing = 0;
-        for (const std::uint32_t limit : {0x80U, 0x800U, 0x10000U})
-            trailing += point >= limit ? 1U : 0U;
-        constexpr std::array<std::uint32_t, 4> leads{0, 0xc0, 0xe0, 0xf0};
-        bytes.push_back(static_cast<char>(leads.at(trailing) | (point >> (6U * trailing))));
-        for (auto left = trailing; left-- > 0;)
-            bytes.push_back(static_cast<char>(0x80U | ((point >> (6U * left)) & 0x3fU)));
-    }
-    return bytes;
-}
-
-nullable_manifest_text read_optional_text(row_reader& input) {
-    if (input.word() == 0)
-        return std::nullopt;
-    std::u16string units;
-    for (auto left = input.count(4); left > 0; --left)
-        units.push_back(static_cast<char16_t>(input.word()));
-    return as_sent(units);
 }
 
 std::optional<float> read_optional_scalar(row_reader& input) {
@@ -178,28 +139,6 @@ test::product_input read_water_world(row_reader& input) {
     }
     return world;
 }
-
-/// Adds rows to the frame and to the text table of their kind.
-class answer_rows {
-  public:
-    answer_rows(manifest_frame& rows, std::uint32_t answer) : rows_(rows), answer_(answer) {}
-
-    void count(std::uint32_t id, std::size_t rows) {
-        rows_.number(id, field_type::u32, std::optional(static_cast<std::uint32_t>(rows)));
-    }
-
-    template <class Fields> void add(text_table& table, Fields fields) {
-        fields(field_frame{rows_});
-        table.add([&](const auto& visit) {
-            visit(0, field_type::u32, "answer", answer_);
-            fields(visit);
-        });
-    }
-
-  private:
-    manifest_frame& rows_;
-    std::uint32_t answer_;
-};
 
 using held_worlds = std::vector<std::shared_ptr<const version>>;
 

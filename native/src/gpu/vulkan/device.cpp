@@ -60,7 +60,11 @@ void require_driver(std::span<const VkExtensionProperties> available) {
         return;
     VolkInstanceTable api{};
     volkLoadInstanceTable(&api, probe);
+    uint32_t count{};
+    const VkResult counted = enumerate_adapters(api, probe, &count, nullptr);
     api.vkDestroyInstance(probe, nullptr);
+    if (counted == VK_SUCCESS && count == 0)
+        refuse_no_devices();
 }
 
 } // namespace

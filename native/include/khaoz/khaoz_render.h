@@ -1127,7 +1127,13 @@ enum khaoz_render_diagnostic_kind {
     /* The r32 depths of the cascade atlas as it stands. Reading waits for the GPU, so submit the list first. */
     KHAOZ_RENDER_DIAGNOSTIC_CASCADE_ATLAS = 27,
     /* One khaoz_render_water_volumes, all zero without a body that dims its receivers. */
-    KHAOZ_RENDER_DIAGNOSTIC_WATER_VOLUMES = 32
+    KHAOZ_RENDER_DIAGNOSTIC_WATER_VOLUMES = 32,
+    /* One khaoz_render_water_caustics. A view without a body that opts in to caustics has none. */
+    KHAOZ_RENDER_DIAGNOSTIC_WATER_CAUSTICS = 33,
+    /* The rgba16 atlases of the caustics as they stand, once a record has drawn them: where the light of each */
+    /* 0.125 m of a surface lands, and how dense it is. Reading waits for the GPU, so submit the list first. */
+    KHAOZ_RENDER_DIAGNOSTIC_WATER_CAUSTIC_FIELD = 34,
+    KHAOZ_RENDER_DIAGNOSTIC_WATER_CAUSTIC_MAP = 35
 };
 
 /* How a record made the scene color before water readable. */

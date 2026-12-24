@@ -51,6 +51,7 @@ add_library(khaoz_render_objects OBJECT
     water_caustic_plan.cpp
     water_clipmap.cpp
     water_clipmap_buffers.cpp
+    water_caustic_pass.cpp
     water_column_copy.cpp
     water_fields.cpp
     water_images.cpp

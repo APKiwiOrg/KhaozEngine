@@ -14,6 +14,7 @@
 #include "temporal_count_probe.hpp"
 #include "temporal_debug_view.hpp"
 #include "temporal_resolve_passes.hpp"
+#include "water_caustic_pass.hpp"
 #include "water_column_copy.hpp"
 #include "water_pass.hpp"
 
@@ -51,6 +52,9 @@ pass_list production_passes(recording_calls& calls) {
     auto point = std::make_unique<point_shadow_pass>(buffers, skins);
     auto* point_shadows = calls.point_shadows = point.get();
     passes.push_back(std::move(point));
+    auto caustics = std::make_unique<water_caustic_pass>();
+    calls.caustics = caustics.get();
+    passes.push_back(std::move(caustics));
     passes.push_back(std::make_unique<point_light_pass>(point_shadows));
     passes.push_back(std::make_unique<p1_opaque>(buffers, shadows, point_shadows));
     passes.push_back(std::make_unique<p4_scene_resolve>(scene_resolve_stage::blob_depth));
@@ -104,6 +108,18 @@ std::optional<recorded_lut> frame_recording::cascade_atlas(uint32_t kind) const 
     if (kind == KHAOZ_RENDER_DIAGNOSTIC_CASCADE_ATLAS && calls_.shadows != nullptr)
         return calls_.shadows->rendered_atlas();
     return std::nullopt;
+}
+
+std::optional<recorded_lut> frame_recording::caustic_atlas(uint32_t kind) const noexcept {
+    const bool atlas =
+        kind == KHAOZ_RENDER_DIAGNOSTIC_WATER_CAUSTIC_FIELD || kind == KHAOZ_RENDER_DIAGNOSTIC_WATER_CAUSTIC_MAP;
+    if (atlas && calls_.caustics != nullptr)
+        return calls_.caustics->drawn_atlas(kind);
+    return std::nullopt;
+}
+
+uint32_t frame_recording::caustic_layers() const noexcept {
+    return calls_.caustics != nullptr ? calls_.caustics->layers() : 0;
 }
 
 std::optional<temporal_count_grid> frame_recording::armed_counts(uint32_t kind) const noexcept {

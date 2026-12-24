@@ -1481,13 +1481,26 @@ Without the inverse there is no grid and no body dims anything. The producer's f
 every operation and what its minimum and maximum do with a NaN decide which clusters hold a body, so
 [`water_volume_bounds.cpp`](src/render/water_volume_bounds.cpp) follows the managed builder step by step.
 
-Prepare plans the caustics of a view as [Water caustics](../docs/RENDER-PIPELINE.md#water-caustics) describes them, and
-no pass draws them yet. The plan takes the inverse from the packet and repeats every other operation of the managed
+Prepare plans the caustics of a view as [Water caustics](../docs/RENDER-PIPELINE.md#water-caustics) describes them. The
+plan takes the inverse from the packet and repeats every other operation of the managed
 one in its order of single and double precision. Two bodies share a look when they name the same row, so two rows with
 equal values stay two looks. A sun at or below the horizon, a rectangle that is empty or not finite and a strength of
 zero leave the counts and take the layers away.
 Packed images 47 and 48 hold a 256-byte slot for each body with a layer and the 12-byte corners of its patches, slice by
 slice. They have the bytes this view uses and no spare capacity.
+
+A record of a view with such a body runs one pass between the point shadows and the cluster upload. It sizes the field
+and map atlases for every body that takes part, whether or not the window or the sun reaches it, to one, two or four
+layers. They never shrink. Larger atlases, the slot and instance buffers and the sets are created first, and they
+replace the recorded ones when the record succeeds. The new map takes binding 16 of set 0 before the lit sets are
+built. A refused record puts the last row back and keeps the atlases with their texels, and the next record tries again.
+The pass uploads both images, clears the field to zero and draws a quad per body, then clears the map to one and draws a
+quad and the patches of each body. A scissor keeps each draw in its layer. `scene_draw_count` and `recorded_draw_count`
+rise by three per body with a layer. The programs `water.caustic-field`, `water.caustic-subtract` and
+`water.caustic-sheet` are created for the first body that gets one, and a view without a body that takes part creates
+and draws nothing.
+Recorded diagnostic 33 holds the counts, for any view with an opt-in. Diagnostics 34 and 35 copy the field and the map as
+packed RGBA16F rows once a record has drawn them, also after a view that drew none.
 
 Point shadow atlases belong to the point pass. Call `khaoz_render_begin_point_shadows` before preparing
 a frame to adopt the previous successful record's demand. Enabled boundaries preserve that demand

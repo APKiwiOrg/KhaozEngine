@@ -397,6 +397,7 @@ khaoz_status KHAOZ_CALL khaoz_render_prepare(khaoz_renderer_token renderer, cons
             if (!khaoz::render::read_frame_packet(packet, packet_size, frame, failure, skins))
                 return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, failure, "The renderer frame packet is invalid");
             frame.water_fields = entry.state->assets.water_fields().lookup();
+            frame.caustic_atlas_layers = entry.state->recording.caustic_layers();
 
             try {
                 entry.state->resources.collect();
@@ -490,6 +491,8 @@ khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_renderer_to
                 if (const auto lut = recording.atmosphere_lut(kind))
                     return copy_recorded_lut(entry.state->gpu, *lut, output, details);
                 if (const auto atlas = recording.cascade_atlas(kind))
+                    return copy_recorded_lut(entry.state->gpu, *atlas, output, details);
+                if (const auto atlas = recording.caustic_atlas(kind))
                     return copy_recorded_lut(entry.state->gpu, *atlas, output, details);
                 if (const auto counts = recording.armed_counts(kind))
                     return copy_temporal_counts(entry.state->gpu, *counts, output, details);

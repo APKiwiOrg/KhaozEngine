@@ -2710,7 +2710,8 @@ that folder and builds the Height, Ground, Walk, Reach, Water and Objects channe
 Materials and Archetypes channels and the world description. It is built with the tests and is not a test. Its arguments
 are the folder and, if wanted, the region x and z. Without them it takes the region with the most ground cells. It prints
 rows with the columns of `tile-reads.tsv`, one call each, where the bytes are zero because no managed memory is involved.
-The last column is the first build and the time before it an equal second one.
+The last column is the first build and the time before it an equal second one. A second row for each channel, its
+`warm read`, times `read_region_products` for that channel alone when the cache holds it. It includes the request check.
 
 The internal JSON reader checks syntax with a [shared token reader](src/worlddata/json/token_reader.cpp)
 before yyjson builds the document. It follows System.Text.Json with comments skipped, trailing
@@ -3731,7 +3732,9 @@ An absent block keeps its last removal generation in the version. Product genera
 take the maximum last-change generation of the declared input keys, counting zero for
 a key that has never appeared. This invalidates products when an input disappears,
 including when it was older than the other inputs. Reuse requires matching dependency keys
-and their change stamp. For each product key and type, the cache retains the result used by the
+and their change stamp. A caller can give the generation itself instead of a list. Then the generation alone decides, so it
+has to change whenever the product does, and such a product never answers a request with a list. For each product key and
+type, the cache retains the result used by the
 latest requested snapshot within the document, even when that snapshot reuses an older product.
 A matching historical product stays reusable while a caller holds it and can be rebuilt on the
 next request after release.
@@ -3862,8 +3865,9 @@ samples the surface, notifies observers and builds instance matrices.
 declares the internal C++ contract alongside the terrain reader in `khaoz/worlddata/read.hpp`.
 The [worked reader](tests/test_tiles_contract.cpp) consumes example rows. The generation read and the check
 that every region read makes are in [region_request.cpp](src/worlddata/tiles/region_request.cpp), and the blocks behind
-each generation are in [channel_inputs.cpp](src/worlddata/tiles/channel_inputs.cpp). The region read, the read of the
-world description and the cache have declarations only. The lattice position and the two
+each generation are in [channel_inputs.cpp](src/worlddata/tiles/channel_inputs.cpp). The region read and the read of the
+world description are in [read_products.cpp](src/worlddata/tiles/read_products.cpp), and they keep what they build in the
+cache of [channel_cache.cpp](src/worlddata/tiles/channel_cache.cpp). The lattice position and the two
 triangle rules are in [ground_triangles.cpp](src/worlddata/tiles/ground_triangles.cpp), and the
 placement by key is in [placement.cpp](src/worlddata/tiles/placement.cpp). The Height and Ground
 channels are built in [height_channel.cpp](src/worlddata/tiles/height_channel.cpp) and
@@ -3874,7 +3878,7 @@ channels are built in [height_channel.cpp](src/worlddata/tiles/height_channel.cp
 [materials_channel.cpp](src/worlddata/tiles/materials_channel.cpp), and the Objects and Archetypes channels in
 [objects_channel.cpp](src/worlddata/tiles/objects_channel.cpp) and
 [archetypes_channel.cpp](src/worlddata/tiles/archetypes_channel.cpp). The world description is built in
-[world_description.cpp](src/worlddata/tiles/world_description.cpp). No read uses them yet. There
+[world_description.cpp](src/worlddata/tiles/world_description.cpp). Only tests call the reads so far. There
 is no renderer C export or change to the managed TileWorld routes.
 
 [Ground cover](#ground-cover), [world interiors](#world-interiors) and the [indoor fill](#indoor-fill) have declarations
@@ -3890,9 +3894,10 @@ wrong catalog, unreadable region and reentry have distinct reasons.
 
 #### Region requests
 
-`check_region_request` makes the check for both reads. A refusal returns `KHAOZ_ERROR_INVALID_ARGUMENT` and fills the
-record. An empty lease returns `KHAOZ_ERROR_STALE_HANDLE` and leaves the record empty. Each step runs only when the ones
-before it pass:
+`check_region_request` makes the check for the region read and the generation read. The read of the world description runs
+the steps from `WrongFamily` to `IncompleteCoverage` in `check_description_request`. A refusal returns
+`KHAOZ_ERROR_INVALID_ARGUMENT` and fills the record. An empty lease returns `KHAOZ_ERROR_STALE_HANDLE` and leaves the
+record empty. Each step runs only when the ones before it pass:
 
 | Reason | Refused when | Key |
 | --- | --- | --- |
@@ -3933,12 +3938,12 @@ after the regions exist.
 is filled and the refusal reason is `None`. A semantic refusal returns
 `KHAOZ_ERROR_INVALID_ARGUMENT` with `reason` set. Every other status is a transport failure
 with a default `region_read_refusal`, so its reason is `None`: `KHAOZ_ERROR_STALE_HANDLE`
-for an empty lease, `KHAOZ_ERROR_WRONG_OWNER` for a cache already bound to another document
-and `KHAOZ_ERROR_OUT_OF_MEMORY` for a failed allocation. Every status other than `KHAOZ_OK`
-leaves all slots empty, even when only one channel failed to build. The channels that were already built stay in
-the cache, because their rows are right. The tiles C exports instead report a semantic refusal as `KHAOZ_OK`
-with a presence flag. This reader is internal C++ and follows the terrain reader
-`read_chunk_samples`, so a caller that checks only the status never reads an empty slot.
+for an empty lease, `KHAOZ_ERROR_WRONG_OWNER` for a cache already bound to another document,
+`KHAOZ_ERROR_OUT_OF_MEMORY` for a failed allocation and `KHAOZ_ERROR_INTERNAL` for a builder that meets a value
+the check should have refused. Every status other than `KHAOZ_OK` leaves all slots empty, even when only one channel
+failed to build. The tiles C exports instead report a semantic refusal as `KHAOZ_OK` with a presence flag. This reader
+is internal C++ and follows the terrain reader `read_chunk_samples`, so a caller that checks only the status never
+reads an empty slot.
 
 `read_region_generations` takes the same admission and refusals as `read_region_products`. It
 builds and allocates nothing and returns the generation each built channel would carry. A
@@ -3987,6 +3992,39 @@ Whether a request is near depends only on its coordinates and on blocks that are
 different lists, one of the shared blocks changed between them, and rows that differ always have different generations.
 Anything else that chooses a list would need a new proof.
 
+#### The product cache
+
+One `tile_product_cache` serves one document. The first read that passes the check binds it, and a refused one does not. It
+holds the newest product of each channel for each region and plane that was read, under the key exactly as it was asked. So
+a region key whose origin wraps has products of its own. Materials, Archetypes and the world description have one product
+each for the whole cache. Nothing else limits it, and a region that unloads keeps its products until `retire`. For one
+region and plane Height takes about 0.5 MB. Ground takes about 0.7 MB when every cell is drawn without a cut, and up to
+1.4 MB when every cell has one.
+
+The generation is the whole stamp of a product, because it changes whenever a row does. So after an edit elsewhere the new
+version finds the same object again. A product of an older version is found as long as somebody holds it. When it is gone, a
+read of that version builds it again, and the result never replaces the newer product.
+
+A read that finds everything still makes the whole request check. After that it costs one generation and one lookup under a
+lock for each requested channel, and it allocates nothing. The first read of a new version also proves the facts that the
+version then remembers.
+
+A refused read builds nothing. A read that fails in one channel returns no slot and leaves no entry for that channel, so the
+next read tries again. The channels are built in the order of their mask bits, and those before the failed one stay.
+
+Reads on several threads share their builds, in [channel_flight.cpp](src/worlddata/tiles/channel_flight.cpp). A read takes
+its channels one by one. It looks for the finished product, then waits for a running build of the same channel, region,
+plane and version, and otherwise builds. So two reads share exactly the channels that both ask for. Reads of two versions
+never wait for each other. When both build a channel with the same generation, the cache keeps one of the two products. A
+read never waits while a build of its own runs, so two reads cannot wait for each other either.
+
+A read that waits gets the same product, or the status of the failed build. It never gets a refusal from another read,
+because it has passed its own check before. After a failure the next read builds again.
+
+A read from inside a build of the same cache on the same thread could wait for itself. It is refused with
+`ReentrantRead`, after its own check and before any lookup. The builders read no cache, so this guards against a mistake and
+is no supported path. Reads of another cache are allowed there.
+
 #### Products and rows
 
 Each requested slot independently retains an immutable channel and all storage behind
@@ -4000,7 +4038,8 @@ modification and residency from edits.
 `tile_product_cache::retire` is `noexcept` and may run on any thread, beside reads and other
 retires. It drops only the cache's own reference to the masked channels of that region and
 plane, and never touches a held handle. A later read on the same lease rebuilds the same rows
-with the same generation. A build in flight finishes for its callers and is not kept.
+with the same generation. Unknown bits do nothing. A build that runs at that moment finishes for its callers and is not
+kept.
 
 Materials and Archetypes are whole-catalog channels. For one catalog binding every request returns the same shared
 product, whichever region and plane it names. `retire` names no binding, so either bit drops that channel's products

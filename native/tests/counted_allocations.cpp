@@ -3,25 +3,42 @@
 #include <cstddef>
 #include <cstdlib>
 #include <new>
+#include <optional>
 
 // They have a file of their own because GCC warns about a mismatched free where it inlines only the delete:
 // https://gcc.gnu.org/bugzilla/show_bug.cgi?id=103993
 
 namespace {
 thread_local std::size_t allocations = 0;
+thread_local std::ptrdiff_t live = 0;
+thread_local std::optional<std::size_t> left_before_failure;
 } // namespace
 
 std::size_t khaoz::test::scalar_allocations() noexcept { return allocations; }
 
+std::ptrdiff_t khaoz::test::live_allocations() noexcept { return live; }
+
+void khaoz::test::fail_allocation_after(std::size_t count) noexcept { left_before_failure = count; }
+
+bool khaoz::test::allocation_failure_pending() noexcept { return left_before_failure.has_value(); }
+
 void* operator new(std::size_t bytes) {
     ++allocations;
+    if (left_before_failure && (*left_before_failure)-- == 0) {
+        left_before_failure.reset();
+        throw std::bad_alloc();
+    }
     // NOLINTNEXTLINE(cppcoreguidelines-avoid-malloc): Count C++ allocations in this test executable.
-    if (void* memory = std::malloc(bytes == 0 ? 1 : bytes))
+    if (void* memory = std::malloc(bytes == 0 ? 1 : bytes)) {
+        ++live;
         return memory;
+    }
     throw std::bad_alloc();
 }
 
 void operator delete(void* memory) noexcept {
+    if (memory)
+        --live;
     // NOLINTNEXTLINE(cppcoreguidelines-avoid-malloc): Match this test executable's scalar allocation.
     std::free(memory);
 }

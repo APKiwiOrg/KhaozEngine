@@ -101,20 +101,27 @@ std::optional<block_key> first_unreadable(const fp::FpScope& scope, const produc
     return first;
 }
 
-denial find_denial(const fp::FpScope& scope, const version& snapshot, const region_read_request& request) {
-    if (request.mask == 0 || (request.mask & ~known_channels) != 0)
-        return {refused::InvalidMask, {}};
+/// Why no read can use this version, whatever it asks for.
+denial find_version_denial(const version& snapshot, std::uint64_t expected_lineage) {
     const auto* state = admission_of(snapshot);
     if (!state || state->family != family::tiles)
         return {refused::WrongFamily, {}};
-    if (state->lineage != request.expected_lineage)
+    if (state->lineage != expected_lineage)
         return {refused::WrongLineage, {}};
     if (const auto gap = check_complete(snapshot); gap.reason)
         return {refused::IncompleteCoverage,
                 gap.region ? std::optional(tile_key(region_kind, *gap.region)) : std::nullopt};
     if (const auto mismatch = first_mismatch(snapshot))
         return {refused::IncompleteCoverage, mismatch};
-    if (!catalog(snapshot) || state->binding != request.expected_binding)
+    return {};
+}
+
+denial find_denial(const fp::FpScope& scope, const version& snapshot, const region_read_request& request) {
+    if (request.mask == 0 || (request.mask & ~known_channels) != 0)
+        return {refused::InvalidMask, {}};
+    if (const auto denied = find_version_denial(snapshot, request.expected_lineage); denied.why != refused::None)
+        return denied;
+    if (!catalog(snapshot) || admission_of(snapshot)->binding != request.expected_binding)
         return {refused::WrongCatalog, {}};
 
     const auto view = product_view_of(snapshot, product_need::catalog);
@@ -129,17 +136,29 @@ denial find_denial(const fp::FpScope& scope, const version& snapshot, const regi
     return {};
 }
 
+khaoz_status answer(const denial& denied, const region_read_request& request, region_read_refusal& refusal) {
+    if (denied.why == refused::None)
+        return KHAOZ_OK;
+    refusal = {request, denied.why, denied.key.has_value(), denied.key.value_or(block_key{})};
+    return KHAOZ_ERROR_INVALID_ARGUMENT;
+}
+
 } // namespace
 
 khaoz_status check_region_request(const fp::FpScope& scope, const version_lease& snapshot,
                                   const region_read_request& request, region_read_refusal& refusal) {
     if (!snapshot.get())
         return KHAOZ_ERROR_STALE_HANDLE;
-    const auto denied = find_denial(scope, *snapshot, request);
-    if (denied.why == refused::None)
-        return KHAOZ_OK;
-    refusal = {request, denied.why, denied.key.has_value(), denied.key.value_or(block_key{})};
-    return KHAOZ_ERROR_INVALID_ARGUMENT;
+    return answer(find_denial(scope, *snapshot, request), request, refusal);
+}
+
+khaoz_status check_description_request(const version_lease& snapshot, std::uint64_t expected_lineage,
+                                       region_read_refusal& refusal) {
+    if (!snapshot.get())
+        return KHAOZ_ERROR_STALE_HANDLE;
+    region_read_request request{};
+    request.expected_lineage = expected_lineage;
+    return answer(find_version_denial(*snapshot, expected_lineage), request, refusal);
 }
 
 khaoz_status read_region_generations(const version_lease& snapshot, region_read_request request,

@@ -33,27 +33,47 @@ std::vector<uint8_t> map_pixels(const device& gpu, texture_handle staging, const
     return pixels;
 }
 
+texture_desc level_image(const texture_desc& source, uint32_t level) noexcept {
+    return {.width = std::max(source.width >> level, 1U),
+            .height = std::max(source.height >> level, 1U),
+            .format = source.format,
+            .usage = texture_usage::staging};
+}
+
 std::vector<uint8_t> read_pixels(const device& gpu, texture_handle source, const texture_desc& source_desc,
                                  uint32_t pixel_bytes) {
-    if (source_desc.mip_levels != 1 || source_desc.array_layers != 1 || source_desc.sample_count != 1 ||
-        source_desc.is_array || (detail::value(source_desc.usage) & detail::value(texture_usage::cubemap)) != 0 ||
-        source_desc.width == 0 || source_desc.height == 0) {
-        throw std::invalid_argument("Readback requires a single-level, single-sample 2D texture");
+    if (source_desc.mip_levels == 0 || source_desc.array_layers == 0 || source_desc.sample_count != 1 ||
+        (detail::value(source_desc.usage) & detail::value(texture_usage::cubemap)) != 0 || source_desc.width == 0 ||
+        source_desc.height == 0) {
+        throw std::invalid_argument("Readback requires a single-sample 2D texture");
     }
     const uint64_t row_bytes = uint64_t{source_desc.width} * pixel_bytes;
     if (row_bytes > std::numeric_limits<size_t>::max() / source_desc.height) {
         throw std::length_error("Texture readback is too large for a packed CPU image");
     }
 
-    const auto staging =
-        gpu.create_texture({source_desc.width, source_desc.height, source_desc.format, texture_usage::staging});
+    std::vector<owned_handle<object_kind::texture>> staging;
+    staging.reserve(size_t{source_desc.array_layers} * source_desc.mip_levels);
     const auto commands = gpu.create_commands();
     const recorder record{gpu.borrow(), commands.borrow()};
     record.begin();
-    record.copy_texture(source, staging.borrow());
+    for (uint32_t layer = 0; layer < source_desc.array_layers; ++layer)
+        for (uint32_t level = 0; level < source_desc.mip_levels; ++level) {
+            const auto image = level_image(source_desc, level);
+            const texture_copy region{
+                .width = image.width, .height = image.height, .source_mip = level, .source_layer = layer};
+            record.copy_texture(source, staging.emplace_back(gpu.create_texture(image)).borrow(), &region);
+        }
     record.end();
     gpu.submit(commands.borrow());
-    return map_pixels(gpu, staging.borrow(), source_desc, row_bytes);
+
+    std::vector<uint8_t> pixels;
+    for (size_t index = 0; index < staging.size(); ++index) {
+        const auto image = level_image(source_desc, static_cast<uint32_t>(index % source_desc.mip_levels));
+        const auto level = map_pixels(gpu, staging[index].borrow(), image, uint64_t{image.width} * pixel_bytes);
+        pixels.insert(pixels.end(), level.begin(), level.end());
+    }
+    return pixels;
 }
 
 } // namespace
@@ -82,6 +102,28 @@ std::vector<uint8_t> read_rg16(const device& gpu, texture_handle source, const t
     if (source_desc.format != pixel_format::rg16_float)
         throw std::invalid_argument("Motion readback requires RG16F pixels");
     return read_pixels(gpu, source, source_desc, 4);
+}
+
+std::vector<uint8_t> read_buffer(const device& gpu, buffer_handle source, uint32_t size_bytes) {
+    const auto owner = gpu.borrow().id();
+    const auto staging = gpu.create_buffer(size_bytes, buffer_usage::staging);
+    const auto commands = gpu.create_commands();
+    const recorder record{gpu.borrow(), commands.borrow()};
+    record.begin();
+    detail::checked(operation::copy_buffer, khaoz_gpu_commands_copy_buffer, owner, commands.borrow().id(), source.id(),
+                    0U, staging.borrow().id(), 0U, size_bytes);
+    record.end();
+    gpu.submit(commands.borrow());
+
+    void* mapped{};
+    detail::checked(operation::map_buffer, khaoz_gpu_buffer_map, owner, staging.borrow().id(), KHAOZ_GPU_MAP_READ,
+                    &mapped);
+    if (mapped == nullptr)
+        throw std::runtime_error("Synchronous buffer readback returned no mapped bytes");
+    const auto* const first = static_cast<const uint8_t*>(mapped);
+    std::vector<uint8_t> bytes(first, first + size_bytes);
+    detail::checked(operation::unmap_buffer, khaoz_gpu_buffer_unmap, owner, staging.borrow().id());
+    return bytes;
 }
 
 std::vector<uint8_t> read_staged_rgba8(const device& gpu, texture_handle staging, const texture_desc& staging_desc) {

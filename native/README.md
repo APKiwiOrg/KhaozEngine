@@ -1673,9 +1673,9 @@ A device drain waits on submitted work and returns the GPU ABI's completion resu
 blocking wait requires GPU ABI support.
 The explicit frame-boundary operation follows GPU ABI support, which covers Vulkan and, on Metal, a device
 with a window surface.
-RGBA readback takes the source description from the caller. Submit writes to the single-level,
-single-sample RGBA8 or RGBA16F source before calling it between recordings. The helper copies to a staging
-texture and returns packed top-left-origin rows.
+Readback takes the source description from the caller. Submit writes to the single-sample source before
+calling it between recordings. The helper copies to staging textures and returns packed top-left-origin rows, each
+array layer in turn from its base level down. A buffer comes back as its bytes.
 
 The `assets` ABI area mirrors textures, materials, rigid and skinned meshes, grade looks, optics fields and
 bathymetries into the renderer.

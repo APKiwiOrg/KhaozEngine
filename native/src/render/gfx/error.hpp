@@ -49,7 +49,10 @@ enum class operation : uint8_t {
     resolve_texture,
     set_compute_pipeline,
     set_compute_set,
-    dispatch
+    dispatch,
+    copy_buffer,
+    map_buffer,
+    unmap_buffer
 };
 
 class error final : public std::exception {

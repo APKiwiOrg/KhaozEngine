@@ -454,6 +454,9 @@ PROP_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererPropTests."
 PROP_CASES = {
     PROP_CLASS + f'PropsMatchManagedOnEveryOutput(row: "{row}")'
     for row in ("bloom", "ldr", "msaa", "resolved", "origin", "combined")
+} | {
+    PROP_CLASS + f'PropFixturesHoldOnNative(fixture: "{fixture}")'
+    for fixture in ("glowing panel", "glow that blooms", "welded facets")
 }
 SKIN_SHADOW_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererSkinnedShadowTests."
 SKIN_SHADOW_CASES = {

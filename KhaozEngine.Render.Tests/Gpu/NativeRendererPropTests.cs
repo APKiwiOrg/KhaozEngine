@@ -1,3 +1,4 @@
+using System;
 using KhaozEngine.Render3D;
 using Xunit;
 using Xunit.Abstractions;
@@ -49,4 +50,18 @@ public sealed class NativeRendererPropTests(ITestOutputHelper output)
         Assert.Equal(PropStage.Frames, observed);
         CheckValidation(device);
     }
+
+    [NativeRendererCandidateTheory]
+    [InlineData("glowing panel")]
+    [InlineData("glow that blooms")]
+    [InlineData("welded facets")]
+    public void PropFixturesHoldOnNative(string fixture) =>
+        SkinnedFixturePreview.HoldOnNative("prop_" + fixture.Replace(' ', '_'), fixture switch
+        {
+            "glowing panel" => new MaterialEmissiveGoldenTests(output).Golden3D_GltfEmissive,
+            "glow that blooms" => new MaterialEmissiveGoldenTests(output).Emissive_FeedsBloomUnderHdr_Golden,
+            "welded facets" => new SilhouetteContinuityGoldenTests()
+                .Golden3D_Silhouette_WeldedFacetsStayContinuousAndSceneDepthOccludesThem,
+            _ => throw new ArgumentOutOfRangeException(nameof(fixture)),
+        }, output);
 }

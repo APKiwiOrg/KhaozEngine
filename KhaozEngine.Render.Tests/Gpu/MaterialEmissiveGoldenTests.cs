@@ -123,7 +123,7 @@ namespace KhaozEngine.Tests.Gpu
             static byte[] Bloomed(bool emissive)
             {
                 MeshHandle quad = default;
-                return Render3DSnapshot.Capture(W, H,
+                return SkinnedFixturePreview.Snapshot(W, H,
                     setup: scene =>
                     {
                         Vector3 glow = emissive ? new Vector3(4f, 2f, 1f) : Vector3.Zero;
@@ -173,7 +173,7 @@ namespace KhaozEngine.Tests.Gpu
             MeshHandle flat = default, reference = default;
             SkinnedMeshHandle tube = default;
 
-            byte[] rgba = Render3DSnapshot.Capture(GW, GH,
+            byte[] rgba = SkinnedFixturePreview.Snapshot(GW, GH,
                 setup: scene =>
                 {
                     prop = scene.LoadProp(lantern);

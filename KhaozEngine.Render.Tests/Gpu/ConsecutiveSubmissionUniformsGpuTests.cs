@@ -13,8 +13,7 @@ namespace KhaozEngine.Tests.Gpu
     /// draws it into its own target, and every target reads back its own list's value. That is the seam's promise for
     /// <see cref="IGpuCommandList.UpdateBuffer{T}(IGpuBuffer, uint, in T)"/>, and it is what a headless render loop, such
     /// as <see cref="KhaozEngine.Render3D.Render3DSnapshot"/>, and a frame that opens more than one recording both rely
-    /// on. Within ONE list the last write still decides every draw (see <see cref="RecordTimeUniformRewriteGpuTests"/>),
-    /// which is a different contract.
+    /// on. <see cref="RecordTimeUniformRewriteGpuTests"/> covers two writes within ONE list, which is a different contract.
     /// <para>
     /// A ring that rotated its uniform segment only at a present gave every list of such a loop the same segment, so a
     /// later list's write landed in memory an earlier, still queued list had yet to read, and every target read the last

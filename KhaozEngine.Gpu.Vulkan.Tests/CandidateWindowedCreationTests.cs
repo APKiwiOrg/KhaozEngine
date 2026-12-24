@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Gpu.Vulkan;
@@ -127,6 +128,31 @@ public sealed partial class CandidateTests
         Assert.Equal(VulkanBackendCreationRefusal.WindowInstanceExtensionMissing, refusal.Reason);
         Assert.Equal(GpuWindowKind.Wayland, refusal.WindowKind);
         Assert.Equal(extension, refusal.RequiredExtension);
+    }
+
+    [Theory, Trait("Category", "Native")]
+    [InlineData("vkCreateXlibSurfaceKHR")]
+    [InlineData(null)]
+    public unsafe void CandidateUnavailableSurfaceNamesTheCommandTheDriverLacks(string? command)
+    {
+        nint name = Marshal.StringToCoTaskMemUTF8(command);
+        try
+        {
+            var wire = new khaoz_gpu_refusal
+            {
+                reason = (uint)KHAOZ_GPU_REASON_WINDOW_SURFACE_UNAVAILABLE,
+                driver_call = (sbyte*)name,
+            };
+            var refusal = Assert.Throws<VulkanBackendCreationUnsupportedException>(() =>
+                CppVulkanWindowedDevice.RefuseAdmission(GpuWindowKind.X11, in wire, new(default, null), "Admission refused."));
+            Assert.Equal(VulkanBackendCreationRefusal.WindowSurfaceUnavailable, refusal.Reason);
+            Assert.Equal(GpuWindowKind.X11, refusal.WindowKind);
+            Assert.Equal(command, refusal.MissingRequirement);
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(name);
+        }
     }
 
     [Theory, Trait("Category", "Native")]

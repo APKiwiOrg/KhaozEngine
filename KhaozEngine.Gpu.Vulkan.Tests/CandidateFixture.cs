@@ -56,7 +56,6 @@ internal sealed partial class CandidateFixture : IDisposable
         PortabilityBiasOff = 60,
         DenySampledStorageCombination = 61,
         DenyCubeArrays = 62,
-        AllowNullDeviceLookups = 72,
         PermitSampledStorageQueries = 73,
         AdvertiseFourSamples = 74,
         FailNextImageCreation = 75,

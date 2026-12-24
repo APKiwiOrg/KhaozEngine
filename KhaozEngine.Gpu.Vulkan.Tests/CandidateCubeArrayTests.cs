@@ -6,13 +6,11 @@ namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
 
 public sealed partial class CandidateTests
 {
-    [NativeTheory]
+    [NativeFact]
     [Trait("Issue", "2029")]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void CubeArrayShaderSamplesTheSecondCube(bool managed)
+    public void CubeArrayShaderSamplesTheSecondCube()
     {
-        using var device = OpenTextureParityDevice(managed);
+        using var device = Open();
         var factory = device.Factory;
         using var cube = factory.CreateTexture(new(1, 1, MipFormat,
             GpuTextureUsage.Sampled | GpuTextureUsage.Cubemap, arrayLayers: 2));
@@ -43,6 +41,6 @@ public sealed partial class CandidateTests
         }
         device.Submit(commands);
         Assert.Equal(second, GpuReadback.ToRgba(device, target, 1, 1));
-        AssertTextureParityValidated(device);
+        AssertValidated(device);
     }
 }

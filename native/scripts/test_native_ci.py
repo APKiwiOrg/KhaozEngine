@@ -1603,6 +1603,22 @@ class NativeHandoffTests(unittest.TestCase):
                 self.assertIn("hashFiles('native/scripts/lavapipe-packages.txt')", before)
                 self.assertIn("run: sh native/scripts/ci-install-lavapipe.sh", after)
 
+    def test_sync_validation_on_ubuntu_24_loads_the_pinned_layer(self):
+        product = WORKFLOW.read_text(encoding="utf-8").split("\n  native-gpu-linux-x64:\n", 1)[1]
+        product = re.split(r"\n  [a-z0-9-]+:\n", product, maxsplit=1)[0]
+        for name, job in (("product", product), ("sync", WORKFLOW.with_name("gpu-vulkan-sync.yml").read_text(encoding="utf-8"))):
+            self.assertIn("ci_sync_validation_layer.py install", job)
+            steps = [step for step in job.split("\n      - ") if "KE_VULKAN_VALIDATION: sync" in step]
+            self.assertTrue(steps)
+            for step in steps:
+                with self.subTest(name, step=step.splitlines()[0]):
+                    self.assertIn("VK_LAYER_PATH: ${{ env.SYNC_LAYER_PATH }}", step)
+                    self.assertIn("ci_sync_validation_layer.py check", step)
+        pin = runpy.run_path(str(SCRIPTS / "ci_sync_validation_layer.py"))
+        prepare = WORKFLOW.with_name("cpp-vulkan-prepare.yml").read_text(encoding="utf-8")
+        self.assertIn(f"VULKAN_SDK_URL: {pin['ARCHIVE']}", prepare)
+        self.assertIn(f"VULKAN_SDK_SHA256: {pin['ARCHIVE_SHA256']}", prepare)
+
     @staticmethod
     def lavapipe(root, *, warm=False, bad_hash=False, loader_matches=False):
         rows = [line.split() for line in (SCRIPTS / "lavapipe-packages.txt").read_text().splitlines()

@@ -17,13 +17,16 @@ public sealed partial class NativeScreenEffectsFaultTests
     [InlineData("cascades", false, 1, 2, 3)]
     [InlineData("cascades", true, 0, 3, 2)]
     [InlineData("grown cascades", false, 1, 1, 0)]
+    [InlineData("grown unseen cascades", false, 3, 2, 0)]
     [InlineData("lamp", false, 0, 1, 0)]
     [InlineData("grown lamp", false, 1, 1, 0)]
     public void ARefusedSkinnedCasterLeavesTheMapsForTheRetry(string frame, bool cpuSkinning, int buffers, int sets, int pipelines)
     {
         bool lamp = frame.EndsWith("lamp", StringComparison.Ordinal), grown = frame.StartsWith("grown", StringComparison.Ordinal);
+        bool unseen = frame.Contains("unseen", StringComparison.Ordinal);
         // Two cascades of four skins fill the first cascade slots, and one skin fills the first slot of a lamp.
-        int held = lamp ? 1 : 4, wanted = !grown ? held : lamp ? 3 : 5;
+        // Nine unseen skins outgrow the headers and palettes too, which the sets of the held main view name.
+        int held = lamp ? 1 : 4, wanted = !grown ? held : unseen ? 9 : lamp ? 3 : 5;
         var managed = Draw(RendererKind.Managed, refuse: false);
         Assert.Equal(managed, Draw(RendererKind.Native, refuse: false));
         Assert.Equal(managed, Draw(RendererKind.Native, refuse: true));
@@ -39,15 +42,15 @@ public sealed partial class NativeScreenEffectsFaultTests
             var scene = rig.Scene;
             scene.UseGpuSkinning = !cpuSkinning;
             var stage = new CastingStage(scene);
-            // The geometry pass has its pipelines before the frames that are counted.
-            rig.Record(_ => stage.Draw(wanted, casting: false));
+            // The geometry pass has its pipelines before the frames that are counted. Unseen skins never reach it.
+            rig.Record(_ => stage.Draw(unseen ? held : wanted, casting: false));
             for (int i = 0; i < 3; i++) rig.Record(Held);
             var recorded = rig.Pixels();
             var (objects, live) = (rig.Live(), rig.LiveBuffers());
             if (refuse)
                 // Pipelines outlive a refused record, so the next one missing is the first or second. The sets of a rigid
                 // route outlive it too, and leave one to refuse in the arm that shares those routes.
-                foreach (var (fault, creations, furthest) in new[] { (DelayBufferFailure, buffers, 1), (DelayPipelineFailure, pipelines, 2),
+                foreach (var (fault, creations, furthest) in new[] { (DelayBufferFailure, buffers, buffers), (DelayPipelineFailure, pipelines, 2),
                              (DelayDescriptorFailure, cpuSkinning ? 1 : sets, sets) })
                     for (int creation = 1; creation <= creations; creation++)
                     {
@@ -74,11 +77,11 @@ public sealed partial class NativeScreenEffectsFaultTests
             return pixels;
 
             void Held(Scene3D _) => Queue(held, casting: grown);
-            void Casting(Scene3D _) => Queue(wanted, casting: true);
+            void Casting(Scene3D _) => Queue(wanted, casting: true, unseen);
 
-            void Queue(int skins, bool casting)
+            void Queue(int skins, bool casting, bool shadowOnly = false)
             {
-                stage.Draw(skins, casting);
+                stage.Draw(skins, casting, shadowOnly);
                 if (lamp) scene.AddLight(new Vector3(.4f, 2.6f, .8f), Color.White, 8f, 1.4f, LightShadow.Dynamic);
             }
         }
@@ -148,16 +151,16 @@ public sealed partial class NativeScreenEffectsFaultTests
             _skin = scene.LoadSkinnedMesh(_tube);
         }
 
-        internal void Draw(int skins, bool casting)
+        internal void Draw(int skins, bool casting, bool shadowOnly = false)
         {
             _scene.Draw(_floor, Matrix4x4.CreateTranslation(0f, -.05f, 0f), new Color(.5f, .5f, .5f));
-            for (int i = 0; i < skins; i++) DrawSkin(i, casting);
+            for (int i = 0; i < skins; i++) DrawSkin(i, casting, shadowOnly);
         }
 
-        internal void DrawSkin(int index, bool casting) =>
+        internal void DrawSkin(int index, bool casting, bool shadowOnly = false) =>
             _scene.DrawSkinned(new SkinnedInstanceDraw(_skin, Matrix4x4.CreateTranslation(index * .7f - 1f, 0f, index % 2 * .7f - .3f))
             {
-                Tint = new Color(.9f, .2f + index * .1f, .3f), CastsShadows = casting,
+                Tint = new Color(.9f, .2f + index * .1f, .3f), CastsShadows = casting, ShadowOnly = shadowOnly,
                 Dissolve = index % 3 == 0 ? 0f : .5f, InvertShadowDissolve = index % 3 == 2,
             }, MotionTestScene.Bent(_tube, .1f * index));
     }

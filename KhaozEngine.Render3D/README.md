@@ -2840,13 +2840,14 @@ The loader never switches to the managed codec for that load.
 
 The clustered point-light receiver skips its shadow filter when banded NdotL is exactly zero. Both diffuse
 and specular are already zero there, with specular gated by `step(0.0001, ndl)`. `AddLight` ignores non-finite
-intensities, keeping attenuation finite. The unobserved directional cascade keeps its sampled R32F colour atlas and
-declares only its separate working depth and stencil dead. Those planes are cleared before every rebuild
+intensities, keeping attenuation finite. The directional cascade keeps its sampled R32F colour atlas. Without a pass
+observer and without covered actors it declares its separate working depth and stencil dead. Those planes are cleared before every rebuild
 and never sampled, captured or read back. See [attachment lifetime](../docs/METAL-FRAME-SUBMISSION.md#attachment-store-intent).
 
 A registered pass observer keeps cascade working depth and stencil stored because timestamp markers can
 end native encoders between caster families. This preserves capture output. Per-pass timing campaigns
-include those stores, while unobserved rendering receives the discard.
+include those stores. A frame that draws an actor with host coverage keeps them too, because Vulkan ends the
+pass for the barrier between the carry dispatches and the first coverage draw.
 
 Coverage cost schema 5 therefore keeps pass-timed observations separate from its primary scene pair.
 The observer adds `coverage.carry`, `geometry.coverage-uploads`, `opaque.coverage` and

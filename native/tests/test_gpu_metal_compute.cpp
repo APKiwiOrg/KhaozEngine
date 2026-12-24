@@ -422,9 +422,11 @@ TEST_SUITE("GpuMetal") {
         const auto owner = device.owner;
         const auto uniform = device.buffer(abi_u32(KHAOZ_GPU_BUFFER_UNIFORM));
         const std::array storage{device.buffer(abi_u32(KHAOZ_GPU_BUFFER_STRUCTURED_WRITE)),
+                                 device.buffer(abi_u32(KHAOZ_GPU_BUFFER_STRUCTURED_WRITE)),
                                  device.buffer(abi_u32(KHAOZ_GPU_BUFFER_STRUCTURED_WRITE))};
         const auto layout = device.layout();
-        const std::array sets{device.set(layout, {uniform, storage[0]}), device.set(layout, {uniform, storage[1]})};
+        const std::array sets{device.set(layout, {uniform, storage[0]}), device.set(layout, {uniform, storage[1]}),
+                              device.set(layout, {uniform, storage[2]})};
         khaoz_gpu_handle program{};
         khaoz_gpu_handle pipeline{};
         ok(device.program(program, nullptr));
@@ -443,11 +445,11 @@ TEST_SUITE("GpuMetal") {
 
         void* mapped{};
         khaoz_gpu_refusal refusal{};
-        ok(khaoz_gpu_buffer_map(owner, storage[1], abi_u32(KHAOZ_GPU_MAP_WRITE), &mapped, nullptr));
+        ok(khaoz_gpu_buffer_map(owner, storage.back(), abi_u32(KHAOZ_GPU_MAP_WRITE), &mapped, nullptr));
         CHECK(device.dispatch(list, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
         CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_USED_WHILE_MAPPED));
-        CHECK(refusal.subject == storage[1]);
-        ok(khaoz_gpu_buffer_unmap(owner, storage[1], nullptr));
+        CHECK(refusal.subject == storage.back());
+        ok(khaoz_gpu_buffer_unmap(owner, storage.back(), nullptr));
         ok(device.dispatch(list, nullptr));
         ok(khaoz_gpu_commands_end(owner, list, nullptr));
         ok(khaoz_gpu_submit(owner, list, nullptr, 0, nullptr));

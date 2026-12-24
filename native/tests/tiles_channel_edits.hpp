@@ -68,6 +68,27 @@ inline auto drop_object(tiles::region_coord region) {
     return [=](product_input& world) { resident(world, region).objects.pop_back(); };
 }
 
+/// Regions with two planes, each with ground, a pool and an object of its own. One publication brings them all, so only
+/// a key can tell their products apart.
+inline product_input keyed_world(const std::vector<tiles::region_coord>& regions) {
+    auto world = empty_world(2);
+    world.catalog = world_catalog();
+    std::size_t place = 1;
+    for (const auto region : regions) {
+        auto& body = world.residents.emplace_back(empty_region(region, 2));
+        for (const std::int32_t plane : {0, 1}) {
+            auto& ground = body.planes.at(static_cast<std::size_t>(plane));
+            ground.heights.emplace(region_tiles, static_cast<std::int16_t>(100 * place));
+            ground.underlay.emplace(region_tiles, soil_key);
+            ground.underlay->at(tile_index(place, 5)) = water_key;
+            const auto x = tiles::wrap_multiply(region.rx, tiles::region_edge) + static_cast<std::int32_t>(3 * place);
+            body.objects.emplace_back(stored_object("oak", {x, region.rz * tiles::region_edge + 9, plane}));
+            ++place;
+        }
+    }
+    return world;
+}
+
 /// A deck half a metre deep on each side of its anchor.
 inline tiles::catalog_surface strip(float west, float east) { return {0.5F, west, east, -0.5F, 0.5F}; }
 

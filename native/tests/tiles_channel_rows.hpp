@@ -234,6 +234,11 @@ template <class Product> [[nodiscard]] std::uint64_t digest_of(const Product& pr
     return rows.value();
 }
 
+/// Zero for an empty slot.
+[[nodiscard]] inline slot_values<std::uint64_t> digests_of(const tiles::tile_region_products& products) {
+    return each_slot(products, [](const auto& slot) { return slot ? digest_of(*slot) : 0; });
+}
+
 /// The channel that a builder makes of one region. The read of it has to succeed.
 template <class Build> auto built_channel(const row_source& from, const channel_at& at, Build build) {
     tiles::product_outcome outcome;

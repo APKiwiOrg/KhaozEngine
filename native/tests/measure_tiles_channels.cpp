@@ -1,3 +1,4 @@
+#include "khaoz/worlddata/tiles_read.hpp"
 #include "worlddata/tiles/archetypes_channel.hpp"
 #include "worlddata/tiles/ground_channel.hpp"
 #include "worlddata/tiles/height_channel.hpp"
@@ -90,7 +91,12 @@ const std::uint8_t* bytes_of(const std::string& rows) {
     return static_cast<const std::uint8_t*>(data);
 }
 
-std::shared_ptr<const version> publish(const exported_world& world) {
+struct published_world {
+    version_lease snapshot;
+    std::uint64_t lineage, binding;
+};
+
+published_world publish(const exported_world& world) {
     std::vector<khaoz_tiles_patch_region> regions;
     for (const auto& [coord, rows] : world.regions) {
         khaoz_tiles_patch_region region{};
@@ -131,7 +137,7 @@ std::shared_ptr<const version> publish(const exported_world& world) {
             "No version");
     khaoz_worldstore_release_lease(lease.lease);
     khaoz_worldstore_destroy_document(document);
-    return snapshot;
+    return {version_lease(std::move(snapshot)), info.lineage, info.binding};
 }
 
 std::ptrdiff_t ground_cells(const product_view& view, region_coord region) {
@@ -160,7 +166,7 @@ template <class Build> double microseconds(Build build) {
     return time.count();
 }
 
-/// The second of two equal builds, and the first one in the last column, as in tile-reads.tsv.
+/// The second of two equal reads, and the first one in the last column, as in tile-reads.tsv.
 template <class Build> void add_row(std::string_view name, Build build) {
     const double first = microseconds(build), second = microseconds(build);
     std::cout << name << "\tnative\tkernel\t1\t" << second << '\t' << second * 1000 << "\t0\t" << first << '\n';
@@ -168,7 +174,8 @@ template <class Build> void add_row(std::string_view name, Build build) {
 
 void measure(const std::vector<std::string>& arguments) {
     const auto world = read_world(arguments.at(0));
-    const auto snapshot = publish(world);
+    const auto published = publish(world);
+    const auto& snapshot = published.snapshot;
     const khaoz::fp::FpScope scope;
     const auto region = chosen_region(world, product_view_of(*snapshot, product_need::world), arguments);
     std::cerr << "region " << region.rx << ' ' << region.rz << ", plane 0, "
@@ -181,22 +188,35 @@ void measure(const std::vector<std::string>& arguments) {
             return build(scope, view, snapshot->generation(), region, 0, outcome);
         };
     };
+    tile_product_cache cache;
+    tile_region_products products;
+    // Null for a read that failed.
+    const auto read = [&](std::uint32_t mask) {
+        region_read_refusal refusal{};
+        const region_read_request request{region, 0, mask, published.lineage, published.binding};
+        return read_region_products(cache, snapshot, request, products, refusal) == KHAOZ_OK ? &products : nullptr;
+    };
+    const auto add_channel = [&](const std::string& name, std::uint32_t mask, auto build) {
+        add_row(name + " channel", build);
+        require(read(mask) != nullptr, "The first read of a channel failed");
+        add_row(name + " warm read", [&] { return read(mask); });
+    };
     std::cout << std::fixed << std::setprecision(1);
     std::cout << "case\tside\tpart\tcalls\ttotal_us\tns_per_call\tbytes\tfirst_us\n";
-    add_row("height channel", channel(build_height_channel));
-    add_row("ground channel", channel(build_ground_channel));
-    add_row("walk channel", channel(build_walk_channel, product_need::catalog));
-    add_row("reach channel", channel(build_reach_channel, product_need::catalog));
-    add_row("objects channel", channel(build_objects_channel, product_need::catalog));
-    add_row("water channel", [&] {
+    add_channel("height", tile_channel::Height, channel(build_height_channel));
+    add_channel("ground", tile_channel::Ground, channel(build_ground_channel));
+    add_channel("walk", tile_channel::Walk, channel(build_walk_channel, product_need::catalog));
+    add_channel("reach", tile_channel::Reach, channel(build_reach_channel, product_need::catalog));
+    add_channel("objects", tile_channel::Objects, channel(build_objects_channel, product_need::catalog));
+    add_channel("water", tile_channel::Water, [&] {
         const auto view = product_view_of(*snapshot, product_need::catalog);
         product_outcome outcome;
         return build_water_channel(scope, view, snapshot->generation(), region, 0, outcome);
     });
-    add_row("materials channel", [&] {
+    add_channel("materials", tile_channel::Materials, [&] {
         return build_materials_channel(product_view_of(*snapshot, product_need::catalog), snapshot->generation());
     });
-    add_row("archetypes channel", [&] {
+    add_channel("archetypes", tile_channel::Archetypes, [&] {
         return build_archetypes_channel(product_view_of(*snapshot, product_need::catalog), snapshot->generation());
     });
     add_row("world description", [&] {

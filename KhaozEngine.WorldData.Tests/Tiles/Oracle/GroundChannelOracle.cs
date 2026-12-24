@@ -65,7 +65,7 @@ internal static class GroundChannelOracle
                 Block(least, 0, Bare(Filled(700, At(0, 0, 701), At(0, 63, 763)))),
                 Block(last, 1, Bare(Filled(800, At(63, 0, 863)))),
                 Block(last, 0, Bare(Filled(900, At(63, 0, 963)))))],
-            Join(Ask(last, last, 0), Ask(least, 0, 0)));
+            Join(Ask(last, last, 0), Ask(least, 0, 0), Ask(least, least, 0)));
     }
 
     private static uint[] NorthSeam(int shared) => Document(1, 1f, new uint[0][],
@@ -121,7 +121,8 @@ internal static class GroundChannelOracle
         uint[] Soiled(int height) => Plane(Filled(height, At(0, 0, height + 7), At(63, 63, height + 55), At(0, 31, height - 60)),
             Filled(Soil), Unset(), Unset(), Unset(), Unset());
         return Case(step, BuildGround,
-            [Document(1, 1.3f, new uint[0][], Block(last, last, Soiled(100)), Block(least, last, Soiled(200)), Block(least, least, Soiled(300)))],
+            [Document(1, 1.3f, new uint[0][], Block(last, last, Soiled(100)), Block(least, last, Soiled(200)), Block(least, least, Soiled(300)),
+                Block(last, least, Soiled(400)))],
             Join(Ask(last, last, 0), Ask(least, least, 0)));
     }
 
@@ -150,7 +151,7 @@ internal static class GroundChannelOracle
         const int wrapped = 1 << 26;
         uint[] Soiled(int height) => Plane(Filled(height, At(0, 0, height + 1), At(63, 63, height + 63)), Filled(Soil), Unset(), Unset(), Unset(), Unset());
         return Case(step, operation, [Document(1, 1.3f, new uint[0][], Block(0, 0, Soiled(100)), Block(-1, 0, Soiled(200)), Block(wrapped, 0, Soiled(900)))],
-            Ask(wrapped, 0, 0));
+            Join(Ask(wrapped, 0, 0), Ask(0, wrapped, 0)));
     }
 
     internal static TileRow[] Evaluate(in TileCommand input)

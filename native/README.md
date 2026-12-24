@@ -2437,8 +2437,9 @@ one, an inspected region past the count and the blocking owner of an available c
 the last row, both ends of the core and one row on each seam. After them come the rows that the edit or the special case of
 the step touches, or one of each kind when it touches a whole seam. A shown cell is followed by its triangles.
 
-A wrong digest names no row. Set `KETT_ROWS` to an existing folder and run both drivers, and each writes every row of these
-steps there. Then [compare-tile-rows.py](scripts/compare-tile-rows.py) with that folder names the first step, row and field
+A wrong digest names no row. Set `KETT_ROWS` to an existing empty folder and run both drivers, and each writes every row of
+these steps there. Files of an earlier run would count as this one's, because the native driver stops at its first
+difference. Then [compare-tile-rows.py](scripts/compare-tile-rows.py) with that folder names the first step, row and field
 that differs, with both values. A float is written as its bits:
 
 ```sh
@@ -3723,7 +3724,11 @@ for an edge midpoint. For a distant anchor add half the rotated footprint to the
 tile delta before scaling. Legacy world-space queries retain their own arithmetic.
 
 Height and Ground carry a halo around the region, one corner wide for Height and two cells
-wide for Ground. Both index with `(z+halo)*stride+x+halo`, using the channel's own constants.
+wide for Ground. Both index with `(z+halo)*stride+x+halo`, using the channel's own constants. At the
+ends of the signed 32-bit tile range they differ, as the managed reads do. A Ground halo cell past the
+end has every field zero. Every corner is read at its wrapped tile, so a Height halo corner past the end,
+or the far corner of the last Ground cell, comes from the other end of the world. A region key whose
+origin wraps reads the tiles of the wrapped origin.
 
 | Mask | Rows and indexing |
 | --- | --- |

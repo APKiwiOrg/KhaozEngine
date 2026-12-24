@@ -49,6 +49,11 @@ def first_difference(files):
     return None
 
 
+def has_rows(path):
+    with path.open(encoding="ascii") as lines:
+        return len(list(zip(range(2), lines))) == 2
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
@@ -59,9 +64,10 @@ def main():
         if len(files) == len(SIDES) and (found := first_difference(files)):
             number, place, difference = found
             parser.exit(1, f"step {step}, {table} row {number} ({place}), {difference}\n")
-    # A native driver stops at its first difference in any family, so a missing table is the weaker message.
+    # A native driver stops at its first difference in any family, so a missing table is the weaker message. It also
+    # writes no file for a table without rows, where the managed side leaves only the header.
     for (step, table), files in tables.items():
-        if len(files) != len(SIDES):
+        if len(files) != len(SIDES) and has_rows(*files.values()):
             parser.exit(1, f"step {step}, {table}: only the {next(iter(files))} side wrote its rows\n")
     print(f"All rows of {len({step for step, _ in tables})} steps agree.")
 

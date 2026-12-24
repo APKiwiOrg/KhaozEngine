@@ -7,8 +7,7 @@
 
 namespace khaoz::worlddata::tiles {
 
-/// Reads each corner at its wrapped tile, legacy and strict, as read_corner does. The handle owns the rows and holds no
-/// version. A failed read leaves it empty.
+/// Reads each corner at its wrapped tile, legacy and strict, as read_corner does. A failed read leaves it empty.
 [[nodiscard]] std::shared_ptr<const height_channel> build_height_channel(const fp::FpScope& scope,
                                                                          const product_view& view,
                                                                          std::uint64_t generation, region_coord region,

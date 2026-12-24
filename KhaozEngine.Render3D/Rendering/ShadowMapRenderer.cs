@@ -309,7 +309,7 @@ namespace KhaozEngine.Render3D.Rendering
         /// draw casters, then <see cref="EndDepthPass"/>. The origin rides at slot offset 64 and the noise scale at
         /// 80, both read only by the dissolve variants' vertex (the plain depth vertex declares just the matrix).
         /// A short <paramref name="noiseScales"/> falls back to the base scale for the cascades it does not cover.
-        /// Set <paramref name="discardWorkingDepth"/> false when an observer may record encoder-ending markers.</summary>
+        /// Set <paramref name="discardWorkingDepth"/> false when anything in the pass may end the native pass.</summary>
         public void BeginDepthPass(IGpuCommandList cl, ReadOnlySpan<Matrix4x4> depthMats, int cascadeCount,
             Vector3 renderOrigin, ReadOnlySpan<float> noiseScales, bool discardWorkingDepth = true)
         {
@@ -336,7 +336,7 @@ namespace KhaozEngine.Render3D.Rendering
             // immediate context and stalled on the GPU (see the _frameImage note in ModelRenderer.FrameUbo.cs).
             cl.UpdateBuffer(_lightUbo, 0, (ReadOnlySpan<byte>)_lightImage);
             // No caster upload may follow this bind, because a transfer can end the native pass and drop discarded
-            // depth. A pass observer's timestamp markers end it too, so an observed pass keeps both planes.
+            // depth. Timestamp markers and the barrier of a coverage draw end it too, so those passes keep it.
             cl.SetFramebufferWithStoreActions(_graph.Framebuffer,
                 new GpuAttachmentStoreActions(DiscardDepth: discardWorkingDepth, DiscardStencil: discardWorkingDepth));
             cl.ClearColorTarget(0, new Color(1f, 1f, 1f, 1f));  // 1.0 = far plane = no caster (whole atlas)

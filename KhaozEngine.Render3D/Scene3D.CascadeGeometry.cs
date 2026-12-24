@@ -194,8 +194,10 @@ public sealed partial class Scene3D
             using var cpu = ProfileCpu("cpu.shadow.upload-packing");
             using var setup = ProfilePass(cl, "shadow.directional.setup");
             foliagePreparation = UploadFoliageShadowCascades(cl);
+            // Vulkan ends the pass for the barrier between the carry dispatches and the first coverage draw.
+            bool uninterrupted = _profiling is null && _coverageDraws.Count == 0;
             _model.BeginShadowPass(cl, _cascadeDepthVps.AsSpan(0, count), count, _frameOrigin,
-                _cascadeNoiseScales.AsSpan(0, count), discardWorkingDepth: _profiling is null);
+                _cascadeNoiseScales.AsSpan(0, count), discardWorkingDepth: uninterrupted);
             return foliagePreparation;
         }
         catch

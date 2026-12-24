@@ -47,9 +47,10 @@ def vulkan(directory, provider, tier, scope, source, library, *, ordinary=False,
     failed = report["outcomes"].get("Failed", 0)
     require(report["test_exit"] == int(bool(failed)) if differential else not failed, "TEST_EXIT")
     device, *driver = EVIDENCE["device_identity"](report)
+    required, theories = VK["required_rows"](VULKAN, scope, leg)
     return dict(device=device, driver=driver, counts=report["outcomes"], skipped=report["skipped"],
                 known=report["known_control_findings"], injected=report["expected_validation_errors"],
-                required=VULKAN["required"].get(scope, []), theories=VULKAN["required_theory_rows"].get(scope, []))
+                required=required, theories=theories)
 
 
 def metal(directory, row, scope, stage):

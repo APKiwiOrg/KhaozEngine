@@ -17,6 +17,7 @@ from packed_gpu_receipt import (APP, STOCK_GAPS, check_managed_publish, check_na
                                 missing_witness, provider_for, substituted_image, validation_requested, wrong_provider,
                                 wrong_stock_defaults)
 from packed_gpu_refusals import CASES, launch_probes
+from packed_gpu_stock_window import SCENARIO as STOCK_WINDOW, SKIPPED, check_stock_window
 import packed_gpu_window
 from packed_gpu_window import PROFILES, check_window_receipt, read_window_receipt
 from packed_gpu_window_launch import window_launch_env
@@ -120,7 +121,7 @@ def launch(command, scenario, version, work, env):
     with log.open("w", encoding="utf-8") as stream:
         result = subprocess.run([*command, scenario, version, output], cwd=work / "player-cwd", env=env,
                                 stdout=stream, stderr=subprocess.STDOUT, timeout=180)
-    if scenario == "window":
+    if scenario in ("window", STOCK_WINDOW):
         return read_window_receipt(output, result.returncode, log), result.returncode
     require(output.is_file(), "PLAYER_RECEIPT", scenario=scenario, exit=result.returncode, log=str(log))
     return read_json(output), result.returncode
@@ -142,6 +143,23 @@ def headless_run(args, command, scenario, work, manifest, image, digest):
         check_windows_loader(report["packed"]["windowsVulkan"], Path(os.environ["SYSTEMROOT"]) / "System32",
                              os.environ.get("KE_PACKED_WINDOWS_PROFILE"), requested)
     return report, exit_code, verify
+
+
+def window_run(args, command, scenario, work, manifest, image, digest):
+    """Run one window scenario in its own process, check its receipt and return its exit code."""
+    stock, host = scenario == STOCK_WINDOW, packed_gpu_window.STOCK_HOST
+    profile, evidence = PROFILES[args.window], work / "evidence"
+    env = player_launch_env(work, args.rid, stock=stock)
+    session, images = window_launch_env(profile, env, os.environ, None if stock else host)
+    write_json(evidence / f"{scenario}-profile.json", {"profile": args.window, "session": session, "vulkan": images})
+    report, exit_code = launch(command, scenario, manifest["version"], work, env)
+    receipt = (report, exit_code, profile, session, images, manifest["version"], manifest["abi"], image, digest,
+               evidence / f"{scenario}.log")
+    if stock:
+        check_stock_window(*receipt)
+    else:
+        check_window_receipt(*receipt, host)
+    return exit_code
 
 
 def write_json(path, data):
@@ -177,13 +195,13 @@ def run_cell(args):
                        "result": "published", "command": list(map(str, command)), "native": str(image),
                        "nativeSha256": digest, "noticesSha256": notices_digest})
             return
-        host = packed_gpu_window.STOCK_HOST
-        session, images = window_launch_env(profile, env, os.environ, host)
-        write_json(work / "evidence/window-profile.json", {"profile": args.window, "session": session, "vulkan": images})
-        report, exit_code = launch(command, "window", version, work, env)
-        check_window_receipt(report, exit_code, profile, session, images, version, manifest["abi"], image, digest,
-                             work / "evidence/window.log", host)
-        write_json(work / "evidence/cell.json", {"rid": args.rid, "mode": args.mode, "profile": args.window, "exit": exit_code})
+
+        def start(scenario):
+            return window_run(args, command, scenario, work, manifest, image, digest)
+
+        cell = {"rid": args.rid, "mode": args.mode, "profile": args.window, "exit": start("window")}
+        cell["stockWindow"] = {"skipped": SKIPPED[args.window]} if args.window in SKIPPED else {"exit": start(STOCK_WINDOW)}
+        write_json(work / "evidence/cell.json", cell)
         return
 
     report, exit_code, verify = headless_run(args, command, "headless", work, manifest, image, digest)

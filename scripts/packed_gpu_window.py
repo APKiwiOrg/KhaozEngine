@@ -37,7 +37,7 @@ VULKAN_PRESENT_FENCES = (0x10, 0x20)
 
 
 def read_window_receipt(path, exit_code, log):
-    require(path.is_file(), "PLAYER_RECEIPT", scenario="window", exit=exit_code, log=str(log))
+    require(path.is_file(), "PLAYER_RECEIPT", scenario=path.stem, exit=exit_code, log=str(log))
     result = read_json(path)
     require(isinstance(result, dict), "RECEIPT_SCHEMA", actual=type(result).__name__)
     return result
@@ -54,8 +54,8 @@ def check_window_host(report, host, provider):
     require(report.get("windowRoute") == route, "WINDOW_ROUTE", expected=route, actual=report.get("windowRoute"))
 
 
-def check_window_receipt(report, exit_code, profile, session, images, version, abi, native, digest, log, host):
-    started = check_startup(report, exit_code, profile.rid, window=True)
+def check_window_receipt(report, exit_code, profile, session, images, version, abi, native, digest, log, host, *, stock=False):
+    started = check_startup(report, exit_code, profile.rid, window=True, stock=stock)
     runtime = check_runtime(report, profile.rid, "jit", version)
     check_stage(started, profile.rid, version, abi, native, digest, window=True)
     window = runtime.get("window") or {}

@@ -347,6 +347,7 @@ jobs:
           sh scripts/tests/pack-local-feed.test.sh
           python3 -B scripts/tests/packed-gpu-cell.test.py
           python3 -B scripts/tests/packed-gpu-window.test.py
+          python3 -B scripts/tests/packed-gpu-stock-window.test.py
           python3 -B scripts/tests/packed-gpu-goldens.test.py
           python3 -B scripts/tests/packed-gpu-showcase.test.py
           python3 -B scripts/tests/packed-gpu-sizes.test.py

@@ -8,7 +8,7 @@ target_compile_definitions(khaoz_native_gpu_deps PUBLIC
 target_link_libraries(khaoz_native_gpu_deps PUBLIC ${CMAKE_DL_LIBS})
 target_link_libraries(khaoz_native_objects PRIVATE khaoz_native_gpu_deps)
 target_sources(khaoz_native_objects PRIVATE
-    shader_api.cpp compute_api.cpp frame_boundary_api.cpp capability_api.cpp framebuffer_api.cpp resolve_api.cpp attachment_clear_api.cpp
+    shader_api.cpp compute_api.cpp frame_boundary_api.cpp device_loss_api.cpp device_memory_api.cpp capability_api.cpp framebuffer_api.cpp resolve_api.cpp attachment_clear_api.cpp
     timestamp_api.cpp diagnostics_api.cpp diagnostic_json.cpp device_api.cpp legacy_api.cpp
     presentation/window_host.cpp presentation/windowed_api.cpp
     vulkan/gpu_api.cpp vulkan/buffer_api.cpp vulkan/queue_api.cpp
@@ -17,6 +17,7 @@ target_sources(khaoz_native_objects PRIVATE
     vulkan/swapchain_generation.cpp vulkan/swapchain_capture.cpp vulkan/validation.cpp
     vulkan/shader_module_cache.cpp vulkan/shader_program_api.cpp
     vulkan/vertex_shader_inputs.cpp vulkan/spirv_vertex_specialization.cpp vulkan/vertex_pipeline_input.cpp
+    vulkan/pipeline_cache.cpp vulkan/pipeline_cache_api.cpp
     vulkan/graphics_pipeline.cpp vulkan/graphics_pipeline_state.cpp vulkan/graphics_pipeline_api.cpp
     vulkan/attachment_support.cpp vulkan/capability_contract.cpp vulkan/framebuffer.cpp vulkan/rendering.cpp
     vulkan/compute.cpp vulkan/compute_recording.cpp vulkan/shader_access_tracker.cpp
@@ -69,8 +70,9 @@ if(BUILD_TESTING)
         ../../tests/test_gpu_staging_cleanup.cpp ../../tests/test_gpu_attachment_clear_contract.cpp
         ../../tests/test_gpu_windowed_contract.cpp
         ../../tests/test_gpu_vulkan_surface_admission.cpp ../../tests/test_gpu_vulkan_window_lifetime.cpp
-        ../../tests/test_gpu_vulkan_window_frames.cpp ../../tests/test_gpu_vulkan_swapchain_capture.cpp
-        ../../tests/test_gpu_vulkan_validation.cpp)
+        ../../tests/test_gpu_vulkan_window_frames.cpp ../../tests/test_gpu_vulkan_window_present_idle.cpp
+        ../../tests/test_gpu_vulkan_swapchain_capture.cpp
+        ../../tests/test_gpu_vulkan_validation.cpp ../../tests/test_gpu_vulkan_pipeline_cache.cpp)
     add_library(khaoz_gpu_window_fixture SHARED ../../tests/gpu_window_fixture.cpp)
     target_include_directories(khaoz_gpu_window_fixture PRIVATE "${PROJECT_SOURCE_DIR}/src")
     target_compile_definitions(khaoz_gpu_window_fixture PRIVATE KHAOZ_NATIVE_FIXTURE_BUILD)
@@ -80,6 +82,7 @@ if(BUILD_TESTING)
         RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
     foreach(case WindowSelectionRanksOnlyAdmittedAdapters WindowLogicalDeviceUsesOneQueueForCombinedFamilies
         WindowAdmissionReportsMixedAdapterRejections WindowSelectorDeclineIgnoresAnOtherwiseRejectedName
+        WindowOpenTellsAMissingDriverFromAMissingWindowExtension DeviceSelectionTellsNoDeviceFromAFailedDeviceList
         WindowDeviceDestroyRequiresTheOwnerThread WindowOpenUnwindsTheDeviceSurfaceInstanceAndLease
         VulkanSeparatesAdapterIdentityFromDeviceSoftwareDiagnostics)
         khaoz_add_doctest("gpu.Abi.${case}" 1
@@ -98,11 +101,22 @@ if(BUILD_TESTING)
         WindowFrameCoalescesExtentAndVsyncBeforeAcquiring
         WindowFrameFailedReplacementNeverReusesTheRetiredOldSwapchain WindowFrameIncompatibleReplacementPreservesTheFramebufferFormat
         WindowFrameSurfaceLossKeepsOffscreenRenderingAndEndsWsi WindowFrameDeviceLossLatchesAndReleasesTheInstanceChild
+        WindowFrameNamesALossMetByAHostCompletionFence
         WindowFramePresentEnqueueFailureCanRetryTheSameSignal WindowFrameCloseIsRefusedDuringFirstAcquireAndCanRetryWhileItsSignalIsHeld
-        WindowFrameCloseRetainsTheWindowWhenPresentDrainIsInconclusive WindowFrameFailedAttachReleasesTheWindowAndPartialGeneration
-        WindowFrameRefusesAnAdapterThatCannotProvePresentCompletion)
+        WindowFrameCloseRetainsTheWindowWhenPresentDrainIsInconclusive WindowFrameFailedAttachReleasesTheWindowAndPartialGeneration)
         khaoz_add_doctest("gpu.Abi.${case}" 1
             --case-sensitive=true --test-suite=GpuVulkanWindowFrames "--test-case=${case}")
+        set_tests_properties("gpu.Abi.${case}" PROPERTIES TIMEOUT 15)
+    endforeach()
+    foreach(case WindowPresentIdleOpensWithoutFencesAndWaitsOnlyBeforeItReleases
+        WindowPresentIdleRetiresAReplacedSwapchainAfterItsGraphicsWork
+        WindowPresentIdleReleasesTheSwapchainOfALostSurface
+        WindowPresentIdleKeepsTheWindowUntilTheCloseWaitSucceeds
+        WindowPresentIdleEndsWhenTheDeviceIsLost
+        WindowPresentIdleHoldsTheSubmissionGateOnlyForASharedQueue
+        WindowPresentFencesNeverWaitForAnIdleQueue)
+        khaoz_add_doctest("gpu.Abi.${case}" 1
+            --case-sensitive=true --test-suite=GpuVulkanWindowPresentIdle "--test-case=${case}")
         set_tests_properties("gpu.Abi.${case}" PROPERTIES TIMEOUT 15)
     endforeach()
     foreach(case WindowCaptureRequeriesSurfaceUsageOnRecreation WindowCaptureRejectsInvalidConfigurationWithoutQueuingAChange
@@ -111,6 +125,11 @@ if(BUILD_TESTING)
         WindowCaptureCopiesThePendingClearOfTheBoundImage)
         khaoz_add_doctest("gpu.Abi.${case}" 1
             --case-sensitive=true --test-suite=GpuVulkanWindowCapture "--test-case=${case}")
+    endforeach()
+    foreach(case PipelineCacheServesItsSeedToEveryPipelineAndTakesNoSecondOne
+        PipelineCacheRefusedSeedLeavesAnEmptyCacheForTheFirstPipeline PipelineCacheReadWritesTheWholeCacheOrNothing)
+        khaoz_add_doctest("gpu.Abi.${case}" 1
+            --case-sensitive=true --test-suite=GpuVulkanPipelineCache "--test-case=${case}")
     endforeach()
     khaoz_add_doctest(gpu.Abi.ValidationCountsEveryErrorExceptUnknownPortabilityStructures 1
         --case-sensitive=true --test-suite=GpuVulkanValidation
@@ -152,6 +171,8 @@ if(BUILD_TESTING)
         target_include_directories(khaoz_gpu_window_fixture SYSTEM PRIVATE "${vendor}/metal-cpp")
         foreach(case MetalPresentationBindingDefersAcquisitionUntilAWrite MetalCocoaFrameConfiguresAndReturnsTheOwnedView
             MetalNilDrawableRendersAnOrphanAndRecoversTheNextFrame MetalSplitRetryProtectsEachSubmittedPrefix
+            MetalRepeatedDrawAfterASplitIsListedForItsOwnSubmit
+            MetalUniformWriteReachesAnOlderOpenList MetalUniformWriteRefusesBytesAnOlderPrefixHasRead
             MetalCocoaNonzeroHiddenExtentRendersAndSameSizeRestoreAcquires
             MetalCocoaBackingScaleChangeRenewsTheDrawableAndKeepsTheExtent
             MetalCocoaHostResizeChangesTheExtentOnlyWhenRequested
@@ -354,7 +375,8 @@ if(BUILD_TESTING)
         target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_metal_completion.cpp
             ../../tests/test_gpu_metal_readback.cpp
             ../../tests/test_gpu_metal_graphics.cpp ../../tests/test_gpu_metal_transfers.cpp
-            ../../tests/test_gpu_metal_compute.cpp)
+            ../../tests/test_gpu_metal_compute.cpp ../../tests/test_gpu_metal_uniform_writes.cpp
+            ../../tests/gpu_metal_command_witness.mm)
         target_include_directories(khaoz_native_tests SYSTEM PRIVATE "${vendor}/metal-cpp")
         foreach(case MetalHeldCopyDoesNotBlockCompletionProbesOrFenceReset
             MetalIdleReadbackSurvivesRegistryContention MetalIdleUploadFenceSurvivesRegistryContention
@@ -364,8 +386,15 @@ if(BUILD_TESTING)
             MetalTimestampPollSurvivesAnOccupiedReadbackGate
             MetalFencedReadbackExcludesOverlappingHostWrites
             MetalFiniteDrainDeclinesAnOccupiedStateGate MetalLossLatchesTheFirstFaultAndRevokesSubmission
+            MetalLossWhileRecordingLeavesNothingToCatch MetalLossEndsAMapThatWaitsForTheGpu
             MetalTeardownDrainsTheHeldCommitBeforeRevokingChildren MetalWrappedUniformReplaysDeferredWritesAfterUnmap
             MetalWrappedUniformWaitsForAnEarlierCompletionReceipt MetalMslProgramDistinguishesSourceEntryAndStage
+            MetalCountersCountOnlyTheWaitsThatBlock
+            MetalUniformWriteDuringASubmitReachesEveryFrameSegment MetalRepeatedBindsAndInstancesRecordNoExtraCommands
+            MetalUniformWriteReachesAnUnsubmittedListOnABusySegment MetalDrawsUseTheStateBoundSinceThePreviousDraw
+            MetalRepeatedComputeBindsRecordNoExtraCommands MetalRepeatedDispatchKeepsItsBuffersProtected
+            MetalRepeatedDrawRefusesABufferMappedSinceTheLastOne MetalEveryWindowARepeatedDrawReadsStaysProtected
+            MetalRepeatedDrawRefusesABufferInAFencedRead
             MetalUndeclaredFragmentTextureReportsItsArgumentIdentity
             MetalReflectedArgumentsSampleMipsWithTheRecordedUniformSegment MetalWholeTextureCopyRequiresMatchingMipCounts
             MetalAttachmentClearStateRequiresAnOpenOrSealedRecording
@@ -429,7 +458,14 @@ if(BUILD_TESTING)
         ComputeDispatchRequiresPipelineAndUsesTheDeviceLimit ComputeSetRequiresAStorageViewForAStorageImage
         ComputeWritableBufferCanAlsoBindReadOnly ComputeDynamicWindowChecksTheRotatedFrameSegment)
     if(UNIX)
-        target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_activity.cpp ../../tests/test_gpu_timestamp_drain.cpp)
+        target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_activity.cpp ../../tests/test_gpu_timestamp_drain.cpp
+            ../../tests/test_gpu_uniform_writes.cpp ../../tests/test_gpu_device_loss.cpp)
+        foreach(case DeviceUniformWriteDuringASubmitReachesEveryFrameSegment
+            DeviceUniformWritesToBusySegmentsApplyInArrivalOrder
+            LossAtSubmitTakesTheListAndArmsNoFence LossAtAWaitEndsItAndLaterCallsNameThatWait
+            LossAtBeginStillOpensTheList LossWhileRecordingSendsNothingMoreToTheDriver)
+            add_gpu_case("gpu.Wait.${case}" Wait "${case}" khaoz_native_tests)
+        endforeach()
         add_gpu_case(gpu.Wait.TimestampDrainDoesNotConsumeALaterSubmission Wait
             TimestampDrainDoesNotConsumeALaterSubmission khaoz_native_tests)
         add_gpu_case(gpu.Wait.BoundedCallsCompleteInsidePeerRelease Wait BoundedCallsCompleteInsidePeerRelease khaoz_native_tests)
@@ -468,6 +504,8 @@ if(BUILD_TESTING)
             RevokedStagingTextureReleasesItsBufferOutsideDeviceLock DepthStagingUpdateKeepsFenceAndMapAdmissionAvailable
             GraphicsPipelineRefusesAggregateDescriptorLimit GraphicsPipelineRequiresBlendSupportForEnabledColorAttachment
             FiniteDrainFlushesQueuedTextureSetup InconclusiveWait LaterSubmissionCannotOverwriteAnEarlierDrawUniform
+            RepeatedBindsAndInstancesRecordNoExtraCommands RepeatedDrawsThatWriteStorageStayOrdered
+            RepeatedDrawFollowsTheUniformFrameInsideOneRendering ReadsBeforeAnOrderedChangeStayOrderedBeforeAWrite
             MalformedNativeCompilerStatisticLeavesOutputUntouched
             LaterGeometryWritesPreserveAnEarlierIndexedDraw ReplacedGeometryBuffersRetireWithTheirDraw
             PipelineAdmissionChecksPortableVertexSlotsAndStrideRules

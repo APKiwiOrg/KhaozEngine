@@ -33,7 +33,8 @@ khaoz_status khaoz::vulkan::legacy::buffer_create(khaoz_gpu_handle owner, const 
                        "The uniform frame allocation is too large");
             allocation.uniform_stride = static_cast<uint32_t>(stride);
         }
-        auto value = std::make_shared<khaoz::vulkan::buffer>(device.allocator, allocation);
+        device.require_live();
+        auto value = std::make_shared<khaoz::vulkan::buffer>(device.allocator, device.memory(), allocation);
         const bool staging = value->staging;
         *id = publish_child(device, lock, std::move(value), [&](const auto& child) {
             return registry().add_memory(owner, KHAOZ_GPU_KIND_BUFFER, child, request.size_bytes, staging);
@@ -50,6 +51,7 @@ khaoz_status khaoz::vulkan::legacy::buffer_update(khaoz_gpu_handle owner, khaoz_
         require_unmapped(*target, id);
         if (length == 0)
             return;
+        device.require_live();
 
         auto work = std::make_shared<khaoz::vulkan::recording>(device);
         try {
@@ -92,7 +94,7 @@ khaoz_status khaoz::vulkan::legacy::buffer_map(khaoz_gpu_handle owner, khaoz_gpu
 
 khaoz_status khaoz::vulkan::legacy::buffer_unmap(khaoz_gpu_handle owner, khaoz_gpu_handle id,
                                                  khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto&, auto&) {
+    return with_work(owner, refusal, [&](auto&, auto&) {
         auto target = buffer_for(owner, id);
         require_staging(*target, id);
         if (!target->has_mapping()) {
@@ -112,7 +114,7 @@ khaoz_status khaoz::vulkan::legacy::buffer_try_read(khaoz_gpu_handle owner, khao
     return with_owner(owner, refusal, [&] {
         output(completed) = 0;
         require_data(data, length);
-        require_readable_device(owner);
+        require_unfaulted(owner);
         const auto buffer_record = registry().inspect(owner, id, KHAOZ_GPU_KIND_BUFFER);
         registry().inspect(owner, fence_id, KHAOZ_GPU_KIND_FENCE);
         require_range(buffer_record.payload(), {offset, length}, id);
@@ -137,7 +139,7 @@ khaoz_status khaoz::vulkan::legacy::buffer_try_read(khaoz_gpu_handle owner, khao
             return;
         require_map_closed(target->mapping_mode(), {id, read});
 
-        require_readable_device(owner);
+        require_unfaulted(owner);
         if (device->is_closing())
             return;
         const auto through = device->poll();

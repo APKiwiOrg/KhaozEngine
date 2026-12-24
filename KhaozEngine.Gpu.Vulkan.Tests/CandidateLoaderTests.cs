@@ -4,6 +4,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
+using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal;
@@ -120,6 +121,7 @@ public sealed partial class CandidateTests
     public static int Main(string[] args)
     {
         if (args is ["qualification", var scenario]) return VerifyQualificationRefusal(scenario);
+        if (args is ["missing-validation-layer", var host]) return VerifyMissingValidationLayer(host == "ci");
         if (args is ["qualification-headless", var validation]) return VerifyQualificationHeadless(validation == "on");
         if (args is ["window-mixed-adapter-fixture", var expectedAdapter])
             return VerifyWindowFrameFixture(WindowFrameFixture.MixedSoftwareAdapters, device =>
@@ -139,6 +141,12 @@ public sealed partial class CandidateTests
             return VerifyWindowFrameFixture(WindowFrameFixture.Rendering, VerifyWindowCapture);
         if (args[0] == "window-copy-refusals-fixture")
             return VerifyWindowFrameFixture(WindowFrameFixture.Rendering, VerifyWindowCopyRefusals);
+        if (args[0] == "window-present-idle-fixture")
+            return VerifyPresentCompletionRoute();
+        if (args[0] == "window-pipeline-cache-fixture")
+            return VerifyWindowPipelineCache();
+        if (args[0] is "window-surface-loss-fixture" or "window-device-loss-fixture")
+            return VerifyWindowLoss(wholeDevice: args[0] == "window-device-loss-fixture");
         if (args[0] == "window-close-fixture")
             return VerifyWindowFrameFixture(WindowFrameFixture.HeldAcquire);
         if (args[0] == "window-detach-fixture")
@@ -150,6 +158,11 @@ public sealed partial class CandidateTests
             return 0;
         }
         var provider = KhaozEngineVulkan.CreateCandidate();
+        using (var log = new LogCapture())
+        {
+            Assert.False(provider.IsSupported());
+            Assert.Equal(LogLevel.Info, Assert.Single(log.Entries).Level);
+        }
         if (args[0] == "missing-loader-bootstrap")
         {
             AssertMissingLoaderBootstrap(provider);
@@ -190,7 +203,7 @@ public sealed partial class CandidateTests
     static VulkanBackendCreationUnsupportedException MissingLoaderRefusal(IGpuBackendProvider provider)
     {
         var error = Assert.Throws<VulkanBackendCreationUnsupportedException>(() => provider.CreateHeadless());
-        Assert.Equal(VulkanBackendCreationRefusal.MachineUnsupported, error.Reason);
+        Assert.Equal(VulkanBackendCreationRefusal.DriverMissing, error.Reason);
         Assert.Equal("GpuBackendSelector.IsBackendSupported", error.Probe);
         Assert.StartsWith(VulkanSupportProbe.NoLoaderResolved, error.MissingRequirement);
         Assert.Null(error.DriverPackage);

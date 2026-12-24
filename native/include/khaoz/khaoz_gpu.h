@@ -246,7 +246,7 @@ enum khaoz_gpu_reason {
     KHAOZ_GPU_REASON_WINDOW_FRAMEBUFFER_OWNED = 141,
     /* subject is the window device. */
     KHAOZ_GPU_REASON_WINDOW_QUEUE_BUSY = 142,
-    /* A window adapter needs a matching completion mechanism. actual_kind identifies the window kind. */
+    /* Reserved. An adapter without present fences opens and waits for the present queue to go idle. */
     KHAOZ_GPU_REASON_WINDOW_PRESENT_COMPLETION = 143,
     /* The device and window lease remain live. */
     /* subject is the device. actual_kind, driver_call and driver_result identify the close failure. */
@@ -263,7 +263,14 @@ enum khaoz_gpu_reason {
     KHAOZ_GPU_REASON_WINDOW_COCOA_VIEW_MISSING = 148,
     KHAOZ_GPU_REASON_WINDOW_COCOA_LAYER_UNAVAILABLE = 149,
     /* actual_kind is Cocoa and invalid_value is Metal. The existing presentation owner keeps custody. */
-    KHAOZ_GPU_REASON_WINDOW_COCOA_PRESENTATION_IN_USE = 150
+    KHAOZ_GPU_REASON_WINDOW_COCOA_PRESENTATION_IN_USE = 150,
+    /* driver_result: vkCreatePipelineCache result. The device stays usable and starts with an empty cache. */
+    KHAOZ_GPU_REASON_PIPELINE_CACHE_SEED = 151,
+    /* The frame boundary that meets a lost window surface succeeds and gives this reason once. */
+    /* subject is the device. actual_kind is the window kind. driver_call and driver_result report the loss. */
+    KHAOZ_GPU_REASON_WINDOW_SURFACE_LOST = 152,
+    /* The loader lists no Khronos validation layer. VALIDATION stays for a layer that is there and fails. */
+    KHAOZ_GPU_REASON_VALIDATION_LAYER_MISSING = 153
 };
 
 enum khaoz_gpu_loader_entry_point {
@@ -327,6 +334,8 @@ typedef struct khaoz_gpu_dynamic_offset_refusal {
     uint32_t segment_stride;
 } khaoz_gpu_dynamic_offset_refusal;
 
+/* A call that a device loss turns into nothing returns KHAOZ_OK with reason DEVICE_LOST in this record. */
+/* DEVICE_LOST always gives driver_call and driver_result of the first call that reported the loss. */
 typedef struct khaoz_gpu_refusal {
     uint32_t reason;
     int32_t driver_result;
@@ -372,7 +381,8 @@ typedef struct khaoz_gpu_adapter {
     uint32_t software_adapter;
     /* Zero outside window admission, or the window-specific rejection for this adapter. */
     uint32_t window_reason;
-    uint32_t reserved;
+    /* The packed Vulkan version the adapter supports. */
+    uint32_t api_version;
 } khaoz_gpu_adapter;
 
 /* The adapter array and its strings are borrowed only during selection. Return -1 to decline all candidates. */
@@ -424,6 +434,17 @@ typedef struct khaoz_gpu_device_info {
     uint32_t max_render_texture_dimension;
 } khaoz_gpu_device_info;
 
+typedef struct khaoz_gpu_device_loss {
+    uint32_t size;
+    uint32_t version;
+    uint32_t lost;
+    int32_t driver_result;
+    /* Static UTF-8 name of the first call that reported the loss. NULL on a live device. */
+    const char* driver_call;
+    /* Null-terminated UTF-8 driver description. Empty when the driver gives none. */
+    char detail[512];
+} khaoz_gpu_device_loss;
+
 typedef struct khaoz_gpu_device_counters {
     uint32_t size;
     uint32_t version;
@@ -437,6 +458,28 @@ typedef struct khaoz_gpu_device_counters {
     uint64_t acquire_wait_count;
     uint64_t acquire_wait_ns;
 } khaoz_gpu_device_counters;
+
+enum khaoz_gpu_memory_architecture {
+    KHAOZ_GPU_MEMORY_UNKNOWN = 0,
+    KHAOZ_GPU_MEMORY_UNIFIED = 1,
+    KHAOZ_GPU_MEMORY_DISCRETE = 2
+};
+
+/* Payload counts what the caller asked for. committed_bytes counts what the driver gave. Never add them. */
+typedef struct khaoz_gpu_device_memory {
+    uint32_t size;
+    uint32_t version;
+    uint64_t buffer_payload_bytes;
+    uint64_t texture_payload_bytes;
+    /* Staging and uniform ring bytes. They overlap the payload of the same resources. */
+    uint64_t staging_capacity_bytes;
+    uint64_t peak_payload_bytes;
+    uint64_t resource_count;
+    /* Vulkan gives its vkAllocateMemory blocks. Metal gives MTLDevice.currentAllocatedSize. */
+    uint64_t committed_bytes;
+    uint32_t architecture;
+    uint32_t reserved;
+} khaoz_gpu_device_memory;
 
 typedef struct khaoz_gpu_device_info_v2 {
     uint32_t size;
@@ -1035,6 +1078,17 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe(khaoz_gpu_handle dev
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_read_counters(khaoz_gpu_handle device,
                                                                  khaoz_gpu_device_counters* counters,
                                                                  khaoz_gpu_refusal* refusal);
+/* Initialize size and version before calling. A live device reports lost as zero. */
+/* After a loss, recording and queue calls do nothing and return KHAOZ_OK. Recording still needs an open list. */
+/* Uploads and submits still check their arguments. Waits report completion and fences read as signaled. */
+/* Release and description still work. Fenced reads, timestamps and pipeline reads refuse with DEVICE_LOST. */
+/* Vulkan refuses maps too, and every creation except a fence and a framebuffer. Metal still creates and maps. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_read_loss(khaoz_gpu_handle device, khaoz_gpu_device_loss* loss,
+                                                             khaoz_gpu_refusal* refusal);
+/* Initialize size and version before calling. This cold read takes locks. A freed resource leaves the totals once */
+/* the GPU has finished with it. On Metal a texture and its staging bytes can leave them at the release. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_read_memory(khaoz_gpu_handle device, khaoz_gpu_device_memory* memory,
+                                                               khaoz_gpu_refusal* refusal);
 /* Initialize size and version before calling. Failure leaves the record untouched. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_v2(khaoz_gpu_handle device, khaoz_gpu_device_info_v2* info,
                                                                khaoz_gpu_refusal* refusal);
@@ -1208,6 +1262,7 @@ enum khaoz_gpu_window_adapter_failure {
     KHAOZ_GPU_WINDOW_ADAPTER_SWAPCHAIN = 1,
     KHAOZ_GPU_WINDOW_ADAPTER_PRESENT_QUEUE = 2,
     KHAOZ_GPU_WINDOW_ADAPTER_SURFACE_PROFILE = 4,
+    /* Reserved with KHAOZ_GPU_REASON_WINDOW_PRESENT_COMPLETION. */
     KHAOZ_GPU_WINDOW_ADAPTER_PRESENT_COMPLETION = 8
 };
 
@@ -1285,13 +1340,15 @@ enum khaoz_gpu_window_instance_feature {
     KHAOZ_GPU_WINDOW_INSTANCE_SYNC_VALIDATION = 16
 };
 
+/* A window that presents on Vulkan reports exactly one of the last three, the route that retires its presents. */
 enum khaoz_gpu_window_device_feature {
     KHAOZ_GPU_WINDOW_DEVICE_SWAPCHAIN = 1,
     KHAOZ_GPU_WINDOW_DEVICE_DYNAMIC_RENDERING = 2,
     KHAOZ_GPU_WINDOW_DEVICE_SYNCHRONIZATION_2 = 4,
     KHAOZ_GPU_WINDOW_DEVICE_TIMELINE_SEMAPHORE = 8,
     KHAOZ_GPU_WINDOW_DEVICE_KHR_PRESENT_FENCE = 16,
-    KHAOZ_GPU_WINDOW_DEVICE_EXT_PRESENT_FENCE = 32
+    KHAOZ_GPU_WINDOW_DEVICE_EXT_PRESENT_FENCE = 32,
+    KHAOZ_GPU_WINDOW_DEVICE_PRESENT_QUEUE_IDLE = 64
 };
 
 #define KHAOZ_GPU_PRESENTATION_MODE_CAPACITY 8
@@ -1443,6 +1500,21 @@ typedef struct khaoz_gpu_device_diagnostic_info {
     uint8_t adapter_id[16];
 } khaoz_gpu_device_diagnostic_info;
 
+/* The vendor, device and UUID are the ones the driver writes into its own pipeline cache header. */
+typedef struct khaoz_gpu_pipeline_cache_info {
+    uint32_t size;
+    uint32_t version;
+    uint32_t vendor_id;
+    uint32_t device_id;
+    uint32_t driver_version;
+    uint32_t reserved;
+    uint8_t cache_uuid[16];
+    /* Zero until a seed or a first pipeline creates the cache. */
+    uint64_t required_bytes;
+    /* Zero unless the whole cache fits the caller's bytes. */
+    uint64_t written_bytes;
+} khaoz_gpu_pipeline_cache_info;
+
 typedef struct khaoz_gpu_pipeline_witness_desc {
     uint32_t size;
     uint32_t version;
@@ -1499,6 +1571,14 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_pipeline_read_diagnostics(khaoz_gpu_
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_diagnostics(khaoz_gpu_handle device,
                                                                         khaoz_gpu_device_diagnostic_info* info,
                                                                         khaoz_gpu_refusal* refusal);
+/* Vulkan only. Seed once, before the first pipeline. A driver refusal reports PIPELINE_CACHE_SEED. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_seed_pipeline_cache(khaoz_gpu_handle device, const uint8_t* bytes,
+                                                                       uint64_t byte_count, khaoz_gpu_refusal* refusal);
+/* Vulkan only. Zero byte capacity reads the identity and the size. A lost device refuses. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_read_pipeline_cache(khaoz_gpu_handle device, uint8_t* bytes,
+                                                                       uint64_t byte_capacity,
+                                                                       khaoz_gpu_pipeline_cache_info* info,
+                                                                       khaoz_gpu_refusal* refusal);
 /* Vulkan and Metal require and copy the caller's compact UTF-8 JSON witness. Limit: 32 KiB and eight value levels. */
 /* CompilerFlags is limited to 16,384 decoded UTF-8 bytes. Vulkan requires literal flags. Metal accepts JSON escapes. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_graphics_pipeline_create_v2(khaoz_gpu_handle device,

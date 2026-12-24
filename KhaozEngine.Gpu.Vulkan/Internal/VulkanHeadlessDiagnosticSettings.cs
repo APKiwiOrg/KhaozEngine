@@ -21,7 +21,7 @@ internal sealed record VulkanHeadlessDiagnosticSettings(GpuPipelineDiagnosticReq
                 throw new InvalidOperationException("A frozen environment option exceeds 4096 UTF-8 bytes.");
             return value;
         }
-        string? diagnostics = Read("KE_VULKAN_PIPELINE_DIAGNOSTICS");
+        string? diagnostics = Read(VulkanPipelineDiagnostics.EnvVarName);
         if (!request.CompilerMetadata && diagnostics == "1")
             throw new InvalidOperationException("Approved environment requests Vulkan compiler capture on the timed device.");
         if (request.RuntimeInvocations) throw new NotSupportedException("Vulkan has no runtime invocation diagnostics route.");

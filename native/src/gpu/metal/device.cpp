@@ -16,7 +16,24 @@ namespace khaoz::metal {
 void device::require_call(khaoz_gpu_handle owner) {
     gpu::validation_delivery::require_outside(owner);
     gpu::registry().inspect(0, owner, KHAOZ_GPU_KIND_DEVICE);
-    route().require_live();
+}
+
+void device::read_native_memory(khaoz_gpu_handle owner, khaoz_gpu_device_memory& memory) {
+    const device_activity::lease active(activity_);
+    if (!active)
+        gpu::refuse(KHAOZ_ERROR_STALE_HANDLE, KHAOZ_GPU_REASON_STALE, "The Metal device is closing", owner);
+    const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+    memory.committed_bytes = device_->currentAllocatedSize();
+    memory.architecture =
+        gpu::abi_u32(device_->hasUnifiedMemory() ? KHAOZ_GPU_MEMORY_UNIFIED : KHAOZ_GPU_MEMORY_DISCRETE);
+}
+
+std::shared_ptr<texture> device::allocate_texture(const khaoz_gpu_texture_desc& request) {
+    auto value = std::make_shared<texture>(adapter(), request);
+    value->memory = {memory(),
+                     {.textures = gpu::texel_payload(value->desc, value->slices(), value->staging_texel_bytes()),
+                      .capacity = value->readback ? value->readback->storage->length() : 0}};
+    return value;
 }
 
 khaoz_gpu_device_info_v3 device::describe_capabilities(khaoz_gpu_handle owner) {
@@ -100,7 +117,9 @@ khaoz_gpu_handle open_gpu_device(const khaoz_gpu_device_desc& request, gpu::devi
     auto candidate = std::make_shared<device>(options.frames_in_flight);
     candidate->freeze_pipeline_diagnostics(options.diagnostic_features);
     candidate->open(request);
-    const auto handle = gpu::registry().add_device(candidate);
+    gpu::device_counter_values* counters{};
+    const auto handle = gpu::registry().add_device(candidate, &counters);
+    candidate->bind_counters(counters);
     candidate->route().bind(handle);
     try {
         candidate->report_identity(handle, request);
@@ -112,7 +131,11 @@ khaoz_gpu_handle open_gpu_device(const khaoz_gpu_device_desc& request, gpu::devi
     return handle;
 }
 
-void destroy_gpu_device(khaoz_gpu_handle owner) { device_for(owner)->close(owner); }
+std::optional<khaoz_gpu_refusal> destroy_gpu_device(khaoz_gpu_handle owner) {
+    const auto target = device_for(owner);
+    target->close(owner);
+    return target->route().loss();
+}
 
 std::shared_ptr<device> device_for(khaoz_gpu_handle owner) {
     return std::static_pointer_cast<device>(gpu::registry().get<gpu::backend_device>(0, owner, KHAOZ_GPU_KIND_DEVICE));
@@ -124,15 +147,19 @@ std::shared_ptr<device> try_device_for(khaoz_gpu_handle owner, gpu::pin_wait wai
 }
 
 std::unique_ptr<recording> device::open_recording(khaoz_gpu_handle list, bool retains_resources) {
-    auto work = std::make_unique<recording>(*this, slots_, list);
+    auto work = new_recording(list);
     allocate_recording(*work, retains_resources);
     return work;
 }
 
-std::unique_ptr<recording> device::begin_recording(khaoz_gpu_handle list) {
-    if (cocoa_owner_)
-        return std::make_unique<recording>(*this, slots_, list);
-    return open_recording(list);
+std::unique_ptr<recording> device::new_recording(khaoz_gpu_handle list) {
+    return std::make_unique<recording>(*this, slots_, list);
+}
+
+void device::begin(recording& work) {
+    if (!cocoa_owner_)
+        allocate_recording(work);
+    work.segment = claim_segment(work);
 }
 
 void device::allocate_recording(recording& work, bool retains_resources) {
@@ -180,7 +207,6 @@ void device::destroy_after_drain(khaoz_gpu_handle owner) {
     window_.reset();
     queue_.reset();
     device_.reset();
-    route().require_live();
 }
 
 } // namespace khaoz::metal

@@ -1,4 +1,6 @@
 #include "gpu/metal/api.hpp"
+#include "gpu_metal_command_witness.hpp"
+#include "gpu_metal_event_gate.hpp"
 #include "gpu_metal_fixture.hpp"
 
 #include <array>
@@ -364,6 +366,104 @@ TEST_SUITE("GpuMetal") {
         CHECK(words[1] == 26u);
         CHECK(words[2] == 154u);
         ok(khaoz_gpu_buffer_unmap(owner, staging, nullptr));
+    }
+
+    TEST_CASE("MetalRepeatedComputeBindsRecordNoExtraCommands") {
+        const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+        compute_fixture device;
+        const auto owner = device.owner;
+        const auto second_window = khaoz::metal::device_for(owner)->uniform_alignment();
+        auto desc = record<khaoz_gpu_buffer_desc>();
+        desc.size_bytes = second_window * 2;
+        desc.usage = abi_u32(KHAOZ_GPU_BUFFER_UNIFORM);
+        khaoz_gpu_handle uniform{};
+        ok(khaoz_gpu_buffer_create(owner, &desc, &uniform, nullptr));
+        constexpr uint32_t first = 19, second = 71;
+        ok(khaoz_gpu_buffer_update(owner, uniform, 0, &first, sizeof(first), nullptr));
+        ok(khaoz_gpu_buffer_update(owner, uniform, second_window, &second, sizeof(second), nullptr));
+        const auto storage = device.buffer(abi_u32(KHAOZ_GPU_BUFFER_STRUCTURED_WRITE));
+        const auto staging = device.buffer(abi_u32(KHAOZ_GPU_BUFFER_STAGING));
+        const auto layout = device.layout();
+        const auto set = device.set(layout, {uniform, storage});
+        khaoz_gpu_handle program{};
+        khaoz_gpu_handle pipeline{};
+        ok(device.program(program, nullptr));
+        ok(device.pipeline(program, &layout, pipeline, nullptr));
+
+        const auto list = device.list();
+        ok(khaoz_gpu_commands_begin(owner, list, nullptr));
+        const auto dispatch_at = [&](uint32_t offset) {
+            ok(khaoz_gpu_commands_set_compute_pipeline(owner, list, pipeline, nullptr));
+            ok(khaoz_gpu_commands_set_compute_resource_set(owner, list, set, 0, offset, nullptr));
+            ok(device.dispatch(list, nullptr));
+        };
+        dispatch_at(0);
+        {
+            const auto& work = khaoz::metal::list_for(owner, list)->work->compute;
+            metal_command_witness witness(*khaoz::metal::compute_recording_test_access::encoder(work));
+            CHECK(witness.count([&] { dispatch_at(0); }) == 1);
+            CHECK(witness.count([&] { dispatch_at(second_window); }) == 2);
+        }
+        ok(khaoz_gpu_commands_copy_buffer(owner, list, storage, 0, staging, 0, sizeof(second), nullptr));
+        ok(khaoz_gpu_commands_end(owner, list, nullptr));
+        ok(khaoz_gpu_submit(owner, list, nullptr, 0, nullptr));
+        device.wait();
+
+        void* mapped{};
+        ok(khaoz_gpu_buffer_map(owner, staging, abi_u32(KHAOZ_GPU_MAP_READ), &mapped, nullptr));
+        REQUIRE(mapped != nullptr);
+        CHECK(*static_cast<const uint32_t*>(mapped) == second + 1);
+        ok(khaoz_gpu_buffer_unmap(owner, staging, nullptr));
+    }
+
+    TEST_CASE("MetalRepeatedDispatchKeepsItsBuffersProtected") {
+        const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+        compute_fixture device;
+        const auto owner = device.owner;
+        const auto uniform = device.buffer(abi_u32(KHAOZ_GPU_BUFFER_UNIFORM));
+        const std::array storage{device.buffer(abi_u32(KHAOZ_GPU_BUFFER_STRUCTURED_WRITE)),
+                                 device.buffer(abi_u32(KHAOZ_GPU_BUFFER_STRUCTURED_WRITE)),
+                                 device.buffer(abi_u32(KHAOZ_GPU_BUFFER_STRUCTURED_WRITE))};
+        const auto layout = device.layout();
+        const std::array sets{device.set(layout, {uniform, storage[0]}), device.set(layout, {uniform, storage[1]}),
+                              device.set(layout, {uniform, storage[2]})};
+        khaoz_gpu_handle program{};
+        khaoz_gpu_handle pipeline{};
+        ok(device.program(program, nullptr));
+        ok(device.pipeline(program, &layout, pipeline, nullptr));
+
+        shared_event_gate gate(khaoz::metal::device_for(owner)->adapter());
+        const auto list = device.list();
+        ok(khaoz_gpu_commands_begin(owner, list, nullptr));
+        khaoz::metal::list_for(owner, list)->work->buffer().encodeWait(gate.event.get(), 1);
+        ok(khaoz_gpu_commands_set_compute_pipeline(owner, list, pipeline, nullptr));
+        for (const auto set : sets) {
+            ok(khaoz_gpu_commands_set_compute_resource_set(owner, list, set, 0, 0, nullptr));
+            ok(device.dispatch(list, nullptr));
+            ok(device.dispatch(list, nullptr));
+        }
+
+        void* mapped{};
+        khaoz_gpu_refusal refusal{};
+        ok(khaoz_gpu_buffer_map(owner, storage.back(), abi_u32(KHAOZ_GPU_MAP_WRITE), &mapped, nullptr));
+        CHECK(device.dispatch(list, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_USED_WHILE_MAPPED));
+        CHECK(refusal.subject == storage.back());
+        ok(khaoz_gpu_buffer_unmap(owner, storage.back(), nullptr));
+        ok(device.dispatch(list, nullptr));
+        ok(khaoz_gpu_commands_end(owner, list, nullptr));
+        ok(khaoz_gpu_submit(owner, list, nullptr, 0, nullptr));
+
+        constexpr uint32_t changed = 7;
+        for (const auto buffer : storage) {
+            CAPTURE(buffer);
+            CHECK(khaoz_gpu_buffer_update(owner, buffer, 0, &changed, sizeof(changed), &refusal) ==
+                  KHAOZ_ERROR_FAULTED);
+            CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_DEVICE_STATE));
+            CHECK(refusal.subject == buffer);
+        }
+        gate.release();
+        device.wait();
     }
 
     TEST_CASE("MetalComputeReadsCapturedUniformWindowsInReverseSubmitOrder") {

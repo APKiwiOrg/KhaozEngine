@@ -35,6 +35,7 @@ static class WindowFeatures
         return new((flags & KHAOZ_GPU_WINDOW_DEVICE_SWAPCHAIN) != 0,
             (flags & KHAOZ_GPU_WINDOW_DEVICE_DYNAMIC_RENDERING) != 0,
             (flags & KHAOZ_GPU_WINDOW_DEVICE_SYNCHRONIZATION_2) != 0,
-            (flags & KHAOZ_GPU_WINDOW_DEVICE_TIMELINE_SEMAPHORE) != 0, presentFence);
+            (flags & KHAOZ_GPU_WINDOW_DEVICE_TIMELINE_SEMAPHORE) != 0, presentFence,
+            (flags & KHAOZ_GPU_WINDOW_DEVICE_PRESENT_QUEUE_IDLE) != 0);
     }
 }

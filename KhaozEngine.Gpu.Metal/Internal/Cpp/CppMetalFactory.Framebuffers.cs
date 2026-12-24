@@ -62,7 +62,7 @@ internal sealed unsafe partial class CppMetalFactory
                         NativeGpuApi.Message(command), nameof(colour))
                     { AttachmentIndex = refusal.binding, AttachmentToken = refusal.subject };
             }
-            Check(status, in refusal, command, nameof(colour), "framebuffer");
+            device.Check(status, in refusal, command, nameof(colour), "framebuffer");
             return new CppMetalFramebuffer(device, result, extent.Width, extent.Height,
                 new GpuOutputDescription(depth?.Format, formats).WithSampleCount(checked((int)extent.SampleCount)));
         }

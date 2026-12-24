@@ -1,15 +1,21 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Threading.Tasks;
+using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Gpu.Metal;
 using KhaozEngine.Gpu.Metal.Internal;
 using KhaozEngine.Gpu.Metal.Internal.Cpp;
 using KhaozEngine.Gpu.TestKit;
+using KhaozEngine.Native.Interop;
+using KhaozEngine.Tests.Native;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -35,6 +41,81 @@ public sealed class MetalCandidateRefusalTests
         Assert.Equal(GpuTimestampRefusal.TimestampUnsupported, failure.Reason);
         Assert.Equal(GpuBackendKind.MetalNative, failure.Backend);
         Assert.Equal(nameof(IGpuResourceFactory.CreateTimestampPool), failure.Command);
+    }
+
+    [MetalCandidateFact]
+    public void ScissorIndexRefusalCarriesTheIndex()
+    {
+        using IGpuDevice device = MetalTestProvider.CreateHeadless();
+        using var commands = device.Factory.CreateCommandList();
+        commands.Begin();
+        var refusal = Assert.Throws<ArgumentOutOfRangeException>(() => commands.SetScissorRect(1, 0, 0, 1, 1));
+        Assert.Equal("index", refusal.ParamName);
+        Assert.Equal(1u, refusal.ActualValue);
+        commands.SetScissorRect(0, 0, 0, 1, 1);
+        commands.End();
+    }
+
+    [MetalCandidateTheory]
+    [InlineData("live")]
+    [InlineData("released")]
+    [InlineData("missing")]
+    public void ABindOutsideARecordingIsRefusedAheadOfItsResource(string state)
+    {
+        using IGpuDevice device = MetalTestProvider.CreateHeadless();
+        var factory = device.Factory;
+        using var texture = factory.CreateTexture(GpuTextureDescription.Texture2D(1, 1, GpuPixelFormat.R8G8B8A8UNorm,
+            GpuTextureUsage.RenderTarget));
+        using var framebuffer = factory.CreateFramebuffer(null, texture);
+        using var shaders = factory.CreateShaders(LoadWitnessProgram(("bind-order", "")));
+        using var pipeline = factory.CreateGraphicsPipeline(new GpuPipelineDescription
+        {
+            ShaderSet = shaders,
+            Topology = GpuPrimitiveTopology.TriangleList,
+            Rasterizer = new(GpuFaceCull.None, GpuPolygonFill.Solid, GpuFrontFace.Clockwise, true, false),
+            DepthStencil = GpuDepthStencilState.Disabled,
+            BlendAttachments = [GpuBlendAttachment.OverrideBlend],
+            ResourceLayouts = [],
+            VertexLayouts = [],
+            Outputs = new(null, GpuPixelFormat.R8G8B8A8UNorm),
+        });
+        using var uniform = factory.CreateBuffer(new(16, GpuBufferUsage.UniformBuffer));
+        using var geometry = factory.CreateBuffer(new(16, GpuBufferUsage.VertexBuffer | GpuBufferUsage.IndexBuffer));
+        using var layout = factory.CreateResourceLayout(new(
+            new GpuResourceLayoutElement("tint", GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment)));
+        using var set = factory.CreateResourceSet(new(layout, uniform));
+        using var commands = factory.CreateCommandList();
+        (string Command, IDisposable Resource, Action<bool> Bind)[] binds =
+        [
+            (nameof(IGpuCommandList.SetFramebuffer), framebuffer, missing => commands.SetFramebuffer(missing ? null! : framebuffer)),
+            (nameof(IGpuCommandList.SetPipeline), pipeline, missing => commands.SetPipeline(missing ? null! : pipeline)),
+            (nameof(IGpuCommandList.SetGraphicsResourceSet), set, missing => commands.SetGraphicsResourceSet(0, missing ? null! : set)),
+            (nameof(IGpuCommandList.SetVertexBuffer), geometry, missing => commands.SetVertexBuffer(0, missing ? null! : geometry)),
+            (nameof(IGpuCommandList.SetIndexBuffer), geometry,
+                missing => commands.SetIndexBuffer(missing ? null! : geometry, GpuIndexFormat.UInt16)),
+            (MetalCommandList.ComputeSetRecordingOperation, set, missing => commands.SetComputeResourceSet(0, missing ? null! : set)),
+        ];
+        // A bind the last recording accepted is refused again once it ended.
+        commands.Begin();
+        foreach (var (_, _, bind) in binds) bind(false);
+        commands.End();
+        if (state == "released")
+            foreach (var (_, resource, _) in binds) resource.Dispose();
+
+        foreach (var (command, _, bind) in binds)
+        {
+            var outside = Assert.Throws<GpuRecordingStateException>(() => bind(state == "missing"));
+            Assert.Equal((GpuRecordingStateRefusal.CommandOutsideRecording, command, GpuBackendKind.MetalNative),
+                (outside.Reason, outside.Command, outside.Backend));
+        }
+
+        device.Submit(commands);
+        commands.Begin();
+        if (state == "released")
+            foreach (var (_, _, bind) in binds)
+                Assert.Equal(GpuResourceOwnershipRefusal.NativeHandleReleased,
+                    Assert.Throws<GpuResourceOwnershipDisposedException>(() => bind(false)).Reason);
+        commands.End();
     }
 
     [MetalCandidateFact]
@@ -276,6 +357,84 @@ public sealed class MetalCandidateRefusalTests
         Assert.Equal("window", failure.ParamName);
     }
 
+    [MetalCandidateTheory]
+    [InlineData(MetalDeviceSelection.EnvVarName, "0", 0)]
+    [InlineData(MetalDeviceSelection.EnvVarName, "99", 1)]
+    [InlineData(MetalDeviceSelection.EnvVarName, "a-gpu-this-machine-does-not-have", 1)]
+    [InlineData(MetalFramesInFlight.EnvVarName, "2", 0)]
+    [InlineData(MetalFramesInFlight.EnvVarName, "99", 1)]
+    public void AnUnusableSettingWarnsOnceAndTheDefaultOpens(string variable, string value, int warnings)
+    {
+        var provider = Assert.IsType<CppMetalProvider>(GpuBackendProviders.Require(GpuBackendKind.MetalNative));
+        string? previous = Environment.GetEnvironmentVariable(variable);
+        Environment.SetEnvironmentVariable(variable, null);
+        try
+        {
+            var expected = OpenAndCountWarnings(provider);
+            Environment.SetEnvironmentVariable(variable, value);
+            using (var probe = new LogCapture())
+            {
+                Assert.True(provider.IsSupported());
+                Assert.Empty(probe.Entries);
+            }
+
+            var actual = OpenAndCountWarnings(provider);
+            Assert.Equal((expected.Device, expected.Headless + warnings, expected.Windowed + warnings), actual);
+        }
+        finally { Environment.SetEnvironmentVariable(variable, previous); }
+    }
+
+    static unsafe (string Device, int Headless, int Windowed) OpenAndCountWarnings(CppMetalProvider provider)
+    {
+        string name;
+        int headless;
+        using (var log = new LogCapture())
+        {
+            using IGpuDevice device = provider.CreateHeadless().Device;
+            name = device.Capabilities.DeviceName;
+            headless = log.Count(LogLevel.Warn);
+        }
+
+        // The native open is replaced by a refusal, so no window appears.
+        var host = new GpuWindowHostRequest(new(new(GpuWindowKind.Cocoa, 7), 320, 240, false));
+        using var windowed = new LogCapture();
+        var refusal = Assert.Throws<MetalBackendCreationArgumentException>(() =>
+            CppMetalWindowedDevice.OpenFixture(in host, (_, _, refused) =>
+            {
+                *refused = new() { reason = (uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_WINDOW_THREAD };
+                return (int)khaoz_status_code.KHAOZ_ERROR_WRONG_OWNER;
+            }));
+        Assert.Equal(MetalBackendCreationRefusal.WindowOwnerThreadRequired, refusal.Reason);
+        return (name, headless, windowed.Count(LogLevel.Warn));
+    }
+
+    [MetalCandidateTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task ValidationRequestIsCheckedAgainstTheLaunchEnvironment(bool armed)
+        => NativeTestProcess.Run(typeof(MetalCandidateRefusalTests).Assembly, new Dictionary<string, string?>
+        {
+            [MetalValidation.EnvVarName] = "on",
+            [MetalValidation.DebugLayerVar] = armed ? "1" : null,
+            [MetalValidation.ShaderValidationVar] = null,
+            [MetalValidation.CaptureEnabledVar] = null,
+            [MetalDeviceSelection.EnvVarName] = null,
+            [MetalFramesInFlight.EnvVarName] = null,
+        }, null, "metal-validation-report", armed ? "armed" : "unarmed");
+
+    internal static int VerifyValidationReport(bool armed)
+    {
+        var provider = new CppMetalProvider();
+        using (var log = new LogCapture())
+        {
+            using var device = provider.CreateHeadless().Device;
+            Assert.Equal(armed ? (0, 2) : (1, 1), (log.Count(LogLevel.Warn), log.Count(LogLevel.Info)));
+        }
+        var (_, headless, windowed) = OpenAndCountWarnings(provider);
+        Assert.Equal(headless, windowed);
+        return 0;
+    }
+
     [MetalCandidateFact]
     public void DiagnosticSettingsFreezeTheRequestedEvidence()
     {
@@ -296,6 +455,10 @@ public sealed class MetalCandidateRefusalTests
         Assert.Equal(configuration.AdapterKey, replayConfiguration.AdapterKey);
         Assert.Equal(configuration.ValidationEnabled, replayConfiguration.ValidationEnabled);
         Assert.False(replayConfiguration.CompilerMetadataEnabled);
+        var pinned = Assert.Throws<MetalBackendCreationStateException>(() =>
+            provider.CreateHeadless(settings.WithAdapter("registry:absent")));
+        Assert.Equal(MetalBackendCreationRefusal.PinnedAdapterUnavailable, pinned.Reason);
+        Assert.Equal("registry:absent", pinned.AdapterKey);
 
         var program = ComputePreciseMathGpuTests.Program(precise: true);
         using var layout = device.Factory.CreateResourceLayout(ComputePreciseMathGpuTests.Layout);

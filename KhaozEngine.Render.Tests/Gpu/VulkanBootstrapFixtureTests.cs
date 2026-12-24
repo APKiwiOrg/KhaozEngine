@@ -33,7 +33,7 @@ public sealed class VulkanBootstrapFixtureTests
         try
         {
             using var loader = new ObservedLibraryLoader();
-            Assert.NotNull(VulkanSupportProbe.MissingRequirement(loader));
+            Assert.Equal(VulkanBackendCreationRefusal.DriverMissing, VulkanSupportProbe.MissingRequirement(loader)?.Reason);
             Assert.Equal((1, 1), loader.References);
 
             var error = Assert.Throws<VulkanResultException>(() => VulkanInstance.CreateNative(Headless, loader));

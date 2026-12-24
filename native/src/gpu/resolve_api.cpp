@@ -1,4 +1,5 @@
 #include "backend_device.hpp"
+#include "device_loss.hpp"
 #include "dispatch.hpp"
 #include "validation_delivery.hpp"
 
@@ -65,6 +66,6 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_resolve_texture(khaoz_gpu_handle owne
         if (!textures.recording)
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_NOT_RECORDING, "The command list is not recording",
                    commands);
-        backend->resolve(recording, request);
+        end_on_loss(owner, refusal, [&] { backend->resolve(recording, request); });
     });
 }

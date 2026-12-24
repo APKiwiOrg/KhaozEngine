@@ -84,12 +84,13 @@ void device::close_cocoa(khaoz_gpu_handle owner) {
     if (!activity_.wait_for_idle(deadline))
         refuse_close(owner, "device_activity", route().fault());
 
+    // A lost device may never finish this work, so its close waits out the budget once and goes on.
     const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
     for (const auto& item : pending_)
-        if (!item->completion->wait(deadline))
-            refuse_close(owner, "MTLCommandBuffer.renderCompletion", route().fault());
-    if (const auto* operation = window_->finish_retirement(deadline))
-        refuse_close(owner, operation, route().fault());
+        if (!item->completion->wait(deadline) && !route().lost())
+            refuse_close(owner, "MTLCommandBuffer.renderCompletion", 0);
+    if (const auto* operation = window_->finish_retirement(deadline); operation != nullptr && !route().lost())
+        refuse_close(owner, operation, 0);
     trace_.stop();
 
     if (window_->has_target())

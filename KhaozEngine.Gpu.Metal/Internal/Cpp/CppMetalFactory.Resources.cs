@@ -39,7 +39,7 @@ internal sealed unsafe partial class CppMetalFactory
             };
             khaoz_gpu_refusal refusal;
             ulong result;
-            Check(khaoz_gpu_resource_layout_create(owner, &desc, &result, &refusal), in refusal, command, nameof(d));
+            device.Check(khaoz_gpu_resource_layout_create(owner, &desc, &result, &refusal), in refusal, command, nameof(d));
             return new CppMetalLayout(device, result, new(elements));
         }
     }
@@ -86,7 +86,7 @@ internal sealed unsafe partial class CppMetalFactory
                     RequiredBufferUsage = (GpuBufferUsage)refusal.required_usage,
                 };
             }
-            Check(status, in refusal, command, "resource", "resource set");
+            device.Check(status, in refusal, command, "resource", "resource set");
             return new CppMetalSet(device, result);
         }
     }

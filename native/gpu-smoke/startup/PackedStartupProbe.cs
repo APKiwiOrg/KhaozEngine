@@ -30,7 +30,7 @@ internal static class PackedStartupProbe
         WarpControlReport? warp = null;
         if (scenario == "warp")
             warp = OpenWarpControl();
-        else if (scenario == "presentation-refused")
+        else if (scenario is "presentation-refused" or "missing-driver-window")
         {
             using var result = CandidateStartup.RegisterPinned().OpenWindow(CreateWindow);
             report = result.Report;

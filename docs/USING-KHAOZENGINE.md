@@ -21924,13 +21924,16 @@ KE_VULKAN_DEVICE=1            # a zero-based index into the vkEnumeratePhysicalD
 KE_VULKAN_DEVICE=GeForce      # a case-insensitive substring of a device name
 ```
 
-Unset takes the first device that meets the backend's requirements, which is `physicalDevices[0]` on every
-machine where device zero qualifies. There is no unrecognized VALUE, because anything that is not one of the
+Unset takes a device that meets the backend's requirements. On Windows that is the first discrete GPU, then the
+first other GPU, then a CPU device, so a laptop that lists its integrated GPU first still runs on the fast one.
+Elsewhere it is the first one the driver lists, because `DRI_PRIME` and the Mesa device selection layer order the
+list there. There is no unrecognized VALUE, because anything that is not one of the
 four names or an integer is read as a name substring. A device that cannot run the backend is never chosen even
 by an explicit index: honouring that pin would trade a warning now for a crash on frame one, so the warning
-names the device's own rejection reason instead. When the default has to skip past an ineligible device zero the
-INFO line says SUBSTITUTED in as many words, which is the distinction a soak session needs: "this run chose
-device 1" and "device 0 cannot run the backend" are different machines from a measurement's point of view.
+names the device's own rejection reason instead. When the default prefers a GPU over an earlier eligible device,
+the INFO line names the device it passed over. When it has to skip past an ineligible device zero the line says
+SUBSTITUTED in as many words, which is the distinction a soak session needs: "this run chose device 1" and
+"device 0 cannot run the backend" are different machines from a measurement's point of view.
 
 Pin it if you gate anything on golden images. The Linux Vulkan leg gets lavapipe from a loader-level pin, and
 that pin has needed repairing before when a runner image moved the ICD manifest, so a device-level pin is the
@@ -22066,7 +22069,8 @@ two positions produce the same mean by construction, so the A/B capture is taken
 both off, and the discriminating number is near-zero acquire-wait milliseconds on the semaphore side against a
 substantial fraction of the frame interval on the stall side. An unrecognised value warns and leaves the default,
 deliberately: a typo that silently kept the default would produce a capture that reads as evidence about the
-stall path and was taken on the other one. **This variable is removed at rollout gate 4** with the losing path
+stall path and was taken on the other one. The opt-in C++ candidate has only the semaphore acquire, so `stall`
+warns there and changes nothing. **This variable is removed at rollout gate 4** with the losing path
 deleted, whichever way the measurement goes, so do not build anything on it.
 
 **`KE_VULKAN_REQUIRED=1` is a CI lever, not a device one**, and it is here because it changes what a green test
@@ -22081,8 +22085,16 @@ else.
 configuration including Release, and on `VK_ERROR_DEVICE_LOST` the call's name and the result are latched
 immediately, the device's liveness token flips so every later resource release is a no-op instead of a call
 against freed memory, and the reason reaches you two ways: an ERROR line in the session log naming the site, and
-the `deviceLossReason` field of the telemetry session header. Nothing you write has to catch anything, and there
-is no recovery path: a lost device stays lost, which is what the liveness token makes safe.
+the `deviceLossReason` field of the telemetry session header. A frame that records, uploads, submits and presents
+has nothing to catch. Creating or mapping a resource on the lost device throws. There is no recovery path: a lost
+device stays lost, which is what the liveness token makes safe.
+
+The opt-in C++ Vulkan and Metal devices keep the same promise. After a loss, submits, uploads, recording, waits
+and presents do nothing and throw nothing, fences read as signaled, and the device disposes and lets its window
+close. `DeviceLossReason` names the first call that reported the loss, such as
+`VK_ERROR_DEVICE_LOST at vkQueueSubmit2`. A Vulkan map or creation, a fenced read, a timestamp and a Vulkan
+pipeline compiler read still refuse, and the Vulkan refusals name that first call too. A Metal map returns its
+memory as it was.
 
 ### The native Metal package (`KhaozEngine.Gpu.Metal`, 17.35.0)
 
@@ -22277,7 +22289,8 @@ ordinary run never enumerates at all. Metal has exactly one classification flag 
 flag, so `discrete` means "not low-power" and `integrated` and `low-power` are the same predicate under two
 names. A request nothing matches WARNS with the full enumeration and falls back rather than failing, and the
 session log says SELECTION or SUBSTITUTED so a measurement taken under a pin is not mistaken for one taken on
-the default.
+the default. The opt-in C++ candidate opens only the system default device. It accepts a request that lands on
+that device, and warns and uses the default for any other.
 
 `KE_METAL_VALIDATION` takes `0`, `1` or `shaders`, and it REPORTS rather than arms. Metal reads
 `MTL_DEBUG_LAYER` and `MTL_SHADER_VALIDATION` from the environment before the first device exists and offers no
@@ -22402,6 +22415,15 @@ framebuffer bind, or on demand for a present-only call. Repeated binds reuse the
 Construction and `Present` do not pre-acquire the next frame. The recorded duration includes API work and is
 not isolated blocking time. A headless device with no swapchain reports zero for `FramesBegun` and both
 acquire fields.
+
+The opt-in C++ Metal device fills the same nine channels. Six readings can differ from the managed device. It
+defers a device-level write only for a segment where unfinished GPU work or an earlier deferred write touches the
+same bytes, and that can be the current segment too. A deferred write that a later one covers stays in
+`OffTimelineOutstanding` until its segment opens again. It takes the drawable at the first GPU write to the
+swapchain, so a frame that only presents raises `FramesBegun` and no acquire. It applies a resize or a vsync change
+without waiting for the GPU, so neither raises `DrainCount`. A minimised window asks for no drawable, so
+`AcquireWaitCount` stands still where the managed device counts one attempt per frame. Each return from minimised
+presents once more and raises `FramesBegun` by one.
 `GpuDeviceDiagnostics.SoftwareAdapter` is `false` with confidence rather than null, because Apple ships no
 software Metal rasterizer, where the deleted Veldrid Metal path correctly reported null because it could not
 answer.
@@ -22693,11 +22715,9 @@ records nothing and leaves a pending render pass open. An upload checks its subr
 payload length before the sample count. A resolve reports a shape mismatch before a closed recording.
 Both providers check for an open staging map before testing fence completion. The candidate reads the
 registry without taking the device lock.
-Both providers check device disposal first. After device loss, the candidate can report a staging usage
-refusal first for a released sampled texture or a sampled texture with a foreign or released fence.
-A short upload to a released texture can also outrank the candidate's loss refusal. The managed provider
-checks loss before staging usage and fence ownership on map. It closes open maps after loss and can reject
-a short upload before checking loss during setup. [#2044](https://github.com/APKiwiOrg/KhaozEngine/issues/2044)
+After a device loss both providers refuse every map with `VulkanDeviceMapRefusal.LossLatched`, close open maps,
+reject a short upload and drop a complete one. The order of these refusals is in the
+[package page](../KhaozEngine.Gpu.Vulkan/README.md).
 
 The equal-sample rule applies to a copy between two images. Two staging textures copy as
 one texel stream whatever sample counts they declare. A subresource refusal names the copy side in `Side`.
@@ -31602,7 +31622,9 @@ See the [D3D11 refusal table](../KhaozEngine.Gpu.D3D11/README.md#refusals) for t
 ### Native Metal creation and binding refusals
 
 `MetalBackendCreationRefusal` identifies platform, machine, Cocoa handle, native-layer and presentation
-custody failures.
+custody failures. When the C++ candidate cannot load a matching native library, headless and windowed creation
+throw `MetalBackendCreationUnsupportedException` with `NativeLibraryUnavailable`, `RuntimeIdentifier`,
+`ExpectedAbi`, and `ActualAbi` when the asset reports an ABI.
 The explicitly selected C++ candidate opens borrowed Cocoa windows through
 `GpuDeviceContext.CreateForWindow`. A busy or inconclusive close keeps the device and borrowed
 Cocoa host alive for another AppKit main-thread disposal. `AppWindow` hides the window and retains
@@ -31624,12 +31646,15 @@ See the [Metal refusal table](../KhaozEngine.Gpu.Metal/README.md#refusals) for e
 
 ### Native Vulkan creation and device refusals
 
-For both Vulkan providers, parameterless `CreateHeadless()` reports `MachineUnsupported` with
-`MissingRequirement` and `Probe` when the loader is missing, the instance-version query fails, or
-the loader cannot meet the Vulkan 1.3 floor. `CreateHeadless(settings)` reports a negative
-`vkEnumerateInstanceVersion` result as `NativeCallFailed` with `Call`, `ResultCode` and
-`ResultToken`. A missing version export or a reported version below 1.3 still gives
-`MachineUnsupported` with frozen settings. A loader missing `vkGetInstanceProcAddr` gives
+Both Vulkan providers report `DriverMissing` for a machine without a loader, driver or device and
+`DriverTooOld` when the loader or every adapter is below Vulkan 1.3. The
+[table in the Vulkan README](../KhaozEngine.Gpu.Vulkan/README.md#refusals) says what the player can do
+about each reason. A window that no adapter can present to gives one of the `Window*` reasons of the
+C++ provider, and `EligibleDeviceMissing` on the managed control provider. Parameterless
+`CreateHeadless()` reports a failed instance-version query as
+`MachineUnsupported`. `CreateHeadless(settings)` reports it as `NativeCallFailed` with `Call`,
+`ResultCode` and `ResultToken`, a missing loader as `LoaderUnavailable` and a loader without a device
+as `PhysicalDevicesMissing`. A loader missing `vkGetInstanceProcAddr` gives
 `MachineUnsupported` on either path. A successful version check can also produce that refusal
 if the loader lacks `vkCreateInstance`, `vkEnumerateInstanceExtensionProperties` or
 `vkEnumerateInstanceLayerProperties`. `MissingRequirement` names the missing command.
@@ -31641,8 +31666,8 @@ also attaches the load exception as `InnerException`. Use the structured identif
 the refusal. `VulkanInstanceRefusal` separates a null factory result from incompatible live and
 requested configurations. `VulkanFeatureRefusal.RequiredFeatureMissing`
 carries the feature and device. `VulkanResultRefusal.NativeCallFailed` carries the native function name, Vulkan result code and token.
-The candidate reports `CandidateDeviceFaulted` with `Call` for engine state failures and
-`CandidateDeviceLost` with `Call` and `ResultCode` for device loss. `CompletionWaitInconclusive`
+The candidate reports `CandidateDeviceFaulted` with `Call` for engine state failures. `CandidateDeviceLost` carries
+the first call that reported the loss in `Call`, with its `ResultCode` and `ResultToken`. `CompletionWaitInconclusive`
 carries `Call`. A candidate submit with an armed fence reports `CompletionFenceArmed` with `Call` and `FenceHandle`.
 `VulkanBackendCreationUnsupportedException` with `NativeLibraryUnavailable` carries
 `RuntimeIdentifier`, `ExpectedAbi` and `ActualAbi` when the asset reports an ABI. The admission-only candidate returns

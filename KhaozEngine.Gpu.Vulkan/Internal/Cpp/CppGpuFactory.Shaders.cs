@@ -8,6 +8,9 @@ namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 
 internal sealed unsafe partial class CppGpuFactory
 {
+    // Slang uses "main" for SPIR-V unless the build passes -fvk-use-entrypoint-name.
+    internal static ReadOnlySpan<byte> SpirvEntryPoint => "main\0"u8;
+
     public IGpuShaderSet CreateShaders(GpuShaderProgram program)
     {
         ArgumentNullException.ThrowIfNull(program);
@@ -23,7 +26,7 @@ internal sealed unsafe partial class CppGpuFactory
             vertex = SpirvPreciseMath.Declare(vertex.ToArray());
 
         var identity = VulkanShaderIdentity.CandidateProgram(program, vertex);
-        ReadOnlySpan<byte> entry = VulkanPipelineApi.SpirvEntryPoint;
+        ReadOnlySpan<byte> entry = SpirvEntryPoint;
         var bindings = new khaoz_gpu_shader_binding[program.Bindings.Count];
         for (int i = 0; i < bindings.Length; i++)
         {

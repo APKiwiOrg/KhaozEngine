@@ -178,7 +178,7 @@ public sealed partial class CandidateTests
             var observed = window.ReadPresentationObservation();
             Assert.Equal(1ul, observed.legacy.presents);
             Assert.Equal(route, observed.device_features & (queueIdle | fence));
-            Assert.Equal(warnings, recent.Snapshot().Count(line => line.Contains(VulkanPresentFenceSupport.UnavailableWarning)));
+            Assert.Equal(warnings, recent.Snapshot().Count(line => line.Contains(CppGpuWindowDevice.PresentFenceWarning)));
         }
     }
 

@@ -23,8 +23,14 @@ void staged_buffer::reserve(pass_context& context, std::size_t items) {
 }
 
 void staged_buffer::publish() noexcept {
-    if (pending_)
+    if (pending_ || withdrawn_)
         live_ = std::move(pending_);
+    withdrawn_ = false;
+}
+
+void staged_buffer::discard() noexcept {
+    pending_.reset();
+    withdrawn_ = false;
 }
 
 void staged_buffer::abandon() noexcept {

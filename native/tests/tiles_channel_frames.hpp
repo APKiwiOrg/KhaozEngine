@@ -4,11 +4,9 @@
 #include "tiles_manifest_frame.hpp"
 #include "tiles_trace_rows.hpp"
 
-#include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <ios>

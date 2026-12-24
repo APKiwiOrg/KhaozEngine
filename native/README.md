@@ -1851,7 +1851,7 @@ it. Each registry fixes:
 - The product segments that have landed, each with its first and last step.
 
 The gate alone fixes `companions`, in the Python registry, because it is the only consumer that requires
-their results. It holds the 96 managed and 32 native names and needs one passing result for each, and for
+their results. It holds the 96 managed and 34 native names and needs one passing result for each, and for
 the six W0c witness cases.
 
 No validator compares `engineFormat`, `formatCasesSha256`, `oracleApi`, `originalReadback`,
@@ -2465,6 +2465,31 @@ Every row is shown, so these steps have no digest. The value of an absent scalar
 side checks the range of each text before it reads it. In the case names a key belongs to a material, and a corner or a
 height is in the units of the water steps.
 
+Steps 23200 to 23216 replay the builders of the [Walk](src/worlddata/tiles/walk_channel.hpp) and
+[Reach](src/worlddata/tiles/reach_channel.hpp) channels in the same way. Their payload is a u32 operation, the counted
+worlds of steps 19001 to 19009 and then region x, z and plane queries. The managed side places each surface in the live
+document, as in those steps. O has no Reach. Its oracle scans every resident region and takes no list from the builder,
+because two sides with the same list would agree on a missing deck. It adds up the box from the ends of the deck, where
+the builder takes the four corners.
+
+| Operation | Rows |
+| --- | --- |
+| 5 `build-walk` | One for each surface slot |
+| 6 `build-reach` | One for each source |
+
+| Fields | Value |
+| --- | --- |
+| 1 | The row count |
+| 4 to 6 | Walk only: the origin x and z in tiles, and the metres per tile |
+| 100 to 106 | A surface: region x, region z, plane, object slot, surface slot, object id, then the archetype key in UTF-16LE |
+| 107 to 111 | Anchor tile x, z and plane, then the turned footprint x and z in tiles |
+| 112 to 119 | Mesh min x, max x, min z and max z, the anchor x and z in the region, then the anchor x and z in the world, all in metres |
+| 120 to 126 | The anchor height, the height of the surface over it, the top, the cosine, the sine, roof and valid |
+| 130 to 134 | A source: region x, region z, plane, object slot, surface slot |
+
+Every row is there in full. A field that an invalid row does not define goes in as zero. Queries are for region 0 0 and
+plane 0 unless the name gives others, a tile is its x and then its z, and `held` marks the world before the edit.
+
 A wrong digest names no row. Set `KETT_ROWS` to an existing empty folder and run both drivers, and each writes every row of
 these steps there. Files of an earlier run would count as this one's, because the native driver stops at its first
 difference. Then [compare-tile-rows.py](scripts/compare-tile-rows.py) with that folder names the first step, row and field
@@ -2522,11 +2547,11 @@ count, and one `region` per resident, in the order of the patch, with file, byte
 as its world.
 
 The program `khaoz_native_tiles_channel_costs` from [measure_tiles_channels.cpp](tests/measure_tiles_channels.cpp) loads
-that folder and builds the Height and the Ground channel of one region on plane 0. It is built with the tests and is not a
-test. Its arguments are the folder and, if wanted, the region x and z. Without them it takes the region with the most
-ground cells. It also builds the Water channel of that region and the Materials channel. It prints rows with the columns of
-`tile-reads.tsv`, one call each, where the bytes are zero because no managed memory is involved. The last column is the
-first build and the time before it an equal second one.
+that folder and builds the Height, Ground, Walk, Reach and Water channels of one region on plane 0, and the Materials
+channel. It is built with the tests and is not a test. Its arguments are the folder and, if wanted, the region x and z.
+Without them it takes the region with the most ground cells. It prints rows with the columns of `tile-reads.tsv`, one call
+each, where the bytes are zero because no managed memory is involved. The last column is the first build and the time
+before it an equal second one.
 
 The internal JSON reader checks syntax with a [shared token reader](src/worlddata/json/token_reader.cpp)
 before yyjson builds the document. It follows System.Text.Json with comments skipped, trailing
@@ -3195,11 +3220,11 @@ leaves both arrays as they are.
 - A plane outside the document, a region that is not resident and a catalog without a surface give no rows and no outcome.
   No object is read for them.
 
-The [kernel](src/worlddata/tiles/walk_rows.hpp) also returns the keys of every region that the anchor heights looked in,
-resident or not. `walk_reach` is the search window of `TileWalkSurfaces` in tiles: the farthest extent corner in the catalog,
-rounded up, plus the longest footprint side and one, at most 4096. It is -1 without a surface. It counts archetypes that are
-not placed, extents out of order and the side of an archetype whose slots are all null. A NaN corner does not count. A
-renderer has to bound its own reach, because this one covers points and not whole draw volumes. The reach has no C export.
+`walk_reach` in the [kernel](src/worlddata/tiles/walk_rows.hpp) is the search window of `TileWalkSurfaces` in tiles: the
+farthest extent corner in the catalog, rounded up, plus the longest footprint side and one, at most 4096. It is -1
+without a surface. It counts archetypes that are not placed, extents out of order and the side of an archetype whose
+slots are all null. A NaN corner does not count. A renderer has to bound its own reach, because this one covers points
+and not whole draw volumes. The reach has no C export.
 
 `khaoz_tiles_read_placed_boxes`, `khaoz_tiles_read_physics_rows` and `khaoz_tiles_read_walk_rows` count in 64 bits before
 they build a row, because a region can list one archetype with many slots many times. The count goes over the same objects
@@ -3683,10 +3708,11 @@ description and the cache have declarations only. The lattice position and the t
 triangle rules are in [ground_triangles.cpp](src/worlddata/tiles/ground_triangles.cpp), and the
 placement by key is in [placement.cpp](src/worlddata/tiles/placement.cpp). The Height and Ground
 channels are built in [height_channel.cpp](src/worlddata/tiles/height_channel.cpp) and
-[ground_channel.cpp](src/worlddata/tiles/ground_channel.cpp), which no read uses yet. The Materials and Water
-channels are built in [materials_channel.cpp](src/worlddata/tiles/materials_channel.cpp) and
-[water_channel.cpp](src/worlddata/tiles/water_channel.cpp), and no read uses them either. The rows of the Walk
-channel come from [walk_rows.cpp](src/worlddata/tiles/walk_rows.cpp), which no channel uses yet. There
+[ground_channel.cpp](src/worlddata/tiles/ground_channel.cpp), the Walk and Reach channels in
+[walk_channel.cpp](src/worlddata/tiles/walk_channel.cpp) and
+[reach_channel.cpp](src/worlddata/tiles/reach_channel.cpp), and the Water and Materials channels in
+[water_channel.cpp](src/worlddata/tiles/water_channel.cpp) and
+[materials_channel.cpp](src/worlddata/tiles/materials_channel.cpp). No read uses them yet. There
 is no renderer C export or change to the managed TileWorld routes.
 
 `read_region_products` takes a single version lease and a request for signed region
@@ -3845,7 +3871,7 @@ after its live edits, and nothing is filled in:
 | Height 1 | 67 by 67 corners from -1 through 65, core 0 through 64. Read `(z+1)*67+x+1` for a corner or axial normal tap. Legacy height uses signed 16-bit centimetres and float32 metres. Strict availability distinguishes a resolved owner, a missing owner and a known unloaded blocker. Preserve source plane, source centimetres, authorship and up to four unique inspected regions in owner, west, south, southwest order. `blocking_owner` is meaningful only when availability is `Missing` or `KnownUnloaded`. A miss names the primary owner unless a known unloaded candidate blocked the search. |
 | Ground 2 | 68 by 68 cells from -2 through 65, core 0 through 63, at `(z+2)*68+x+2`. Underlay and overlay are lookup keys. Keep settings, authored shape, raw rotation, effective cut, split and drawability. Slice the triangle span by element offset and count. Each triangle has ordered A/B/C lattice labels and local positions, overlay flag, source world tile and ordinal. Request a neighbour on the same lease for taps past either halo. |
 | Walk 4 | One row per source region, plane, anchor object and surface slot, with a signed 64-bit object id, archetype lookup key, anchor world tile, rotated dimensions in tiles, mesh bounds, region-local and legacy world anchors, anchor Y, local height and absolute top in metres, yaw cosine and sine, roof and validity. |
-| Reach 8 | Unique references to `(rx, rz, plane, object_slot, surface_slot)`, sorted ascending by that tuple with signed coordinates. Invalid Walk rows never appear. Resolve Walk on the same lease and deduplicate that tuple across windows. An overhanging deck belongs to its source. Stamp catalog reach, missing selectors and every candidate dependency. Test exact intersection inside a conservative neighbourhood. Without a proven bound, stamp complete membership and scan sparse residents. |
+| Reach 8 | Unique references to `(rx, rz, plane, object_slot, surface_slot)`, sorted ascending by that tuple with signed coordinates. Invalid Walk rows never appear. Resolve Walk on the same lease and deduplicate that tuple across windows. An overhanging deck belongs to its source. The [box](#reach-sources) around the turned deck decides, edges included, so a deck can be listed that only comes close. |
 | Water 16 | Each region-clipped body carries absolute float32 surface Y in metres and a rectangle offset and count in elements. Signed world-tile rectangles use x, z, width and height with exclusive far edges. Bodies and rectangles keep the managed discovery and row scan order. Stamp drawable ground, underlay material and every rim tap across seams. |
 | Materials 32 | The whole effective catalog. Rows sorted by lookup key for binary search. The editable record id is separate. Rows carry kind, name, color, texture paths, source name and file provenance, scale, relief, feather, anti-tiling, steep companion and threshold presence. `steep_material_key` is a lookup key in the same channel, never a record id. `texture_repeats_per_metre` counts texture repeats per world metre and is unrelated to `tile_origin.metres_per_tile`. Catalog value edits leave id-only Ground reusable. |
 | Objects 64 | One row per object of the requested plane in slot order, objects whose key does not resolve included. `object_slot` counts as in Walk. A row without an archetype has `placement.resolved` false and keeps its slot, id, key, tile and raw rotation. Other placements are those of [`place_object`](#placement-by-archetype-key) for the object's own key, and `origin` is the one their anchors were scaled with. Tags, the solid flag and door clearance are not in the row. They belong to ground cover placement, which reads the managed document. The generation changes with the catalog, the scale and every corner height that an anchor was sampled from. Under a large footprint those corners can lie in a neighbouring or diagonal region. |
@@ -3905,6 +3931,28 @@ region-local offset from the anchor:
 Edges are inclusive. Quarter turns use exact axes, and one turn is `cos 0, sin -1`.
 `legacy_world_x` and `legacy_world_z` are float32 world metres kept only for parity with the
 managed query. They lose precision far from the origin, so never place anything with them.
+
+The [builder](src/worlddata/tiles/walk_channel.cpp) keeps the rows of `khaoz_tiles_read_walk_rows` as they are and adds the
+origin. A region key whose origin wraps measures its local anchors from the wrapped tile.
+
+#### Reach sources
+
+The [builder](src/worlddata/tiles/reach_channel.cpp) looks for decks in the regions that `inputs_of` lists for the stamp,
+and nowhere else. It reads no height. The request check lets Reach pass over a short height layer, and the stamp leaves out
+the ground under an anchor beyond the ring.
+
+A deck touches the region when the box around the turned deck does. The box is in tiles from the origin of the requested
+region, in doubles. Its centre is the anchor tile minus that origin plus half the turned footprint, and its sides are the
+smallest and the largest of the four turned corners on each axis, each moved outward by one double. It touches when it
+meets 0 to 64 on both axes, edges included.
+
+- A deck turned by an odd angle can be listed for a region that only its box meets. A deck that meets the region is never
+  left out. Test the row itself where that matters.
+- An extent can be infinite, and then the deck has no end on that side. Square to its direction it keeps its own width.
+- The world has ends here. Anchor tile and origin are subtracted in 64 bits and never wrap, so a deck on the last tile of
+  the world is not next to the first one.
+- Only the origin wraps. A region key whose origin wraps onto another region lists the same decks as that one.
+- Two regions can hold objects with the same id, so a deck is named by its source and never by the id.
 
 #### Placement by archetype key
 

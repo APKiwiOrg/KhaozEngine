@@ -674,6 +674,23 @@ internal static class TileOracleProvenance
         },
     };
 
+    internal static object WalkChannels => new
+    {
+        sources = SourceInventory.Sources.Where(pin => SourceInventory.WalkSources.Contains(pin) ||
+            pin.Path.EndsWith("/TileWalkSurface.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileObjectPlacement.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileCoords.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Command payload -> u32 operation, the worlds of the walk row steps, then region x, z and plane queries that every world answers",
+            "Walk rows -> the rows of walkRowsOracle, asked for one region at a time, with the fields in the order of the channel and an absent one as zero",
+            "RegionCoord.OriginX and OriginZ -> key times 64, which wraps, local anchor -> not in O, the exact tile difference from that origin",
+            "Reach -> not in O, the valid rows of every resident region whose box meets the region, by region x, then z",
+            "Box -> not in O, the extents and the yaw axes that Covers undoes, added up from the nearer and the farther end of each mesh axis in doubles",
+        },
+    };
+
     internal static object PublicationContract => new
     {
         sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||

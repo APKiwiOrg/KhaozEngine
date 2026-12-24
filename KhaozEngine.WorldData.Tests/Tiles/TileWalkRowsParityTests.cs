@@ -250,7 +250,7 @@ public sealed unsafe class TileWalkRowsParityTests
     }
 
     /// <summary>The object and surface loops of TileWalkSurfaces, with the values it tests a point against.</summary>
-    private static List<Row> LiveRows(TileWorldDocument live, TileWorldCatalogs catalogs, RegionCoord key, int plane)
+    internal static List<Row> LiveRows(TileWorldDocument live, TileWorldCatalogs catalogs, RegionCoord key, int plane)
     {
         var rows = new List<Row>();
         if ((uint)plane >= (uint)live.PlaneCount || TileWalkSurfaces.ReachTiles(catalogs, live.TileSize) < 0 ||

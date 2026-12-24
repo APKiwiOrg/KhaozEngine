@@ -35,11 +35,10 @@ struct walk_anchor {
     basis turn;
 };
 
-/// The arrays of a walk product. A count leaves the taps out.
+/// The arrays of a walk product.
 struct walk_arrays {
     row_tally<walk_descriptor> surfaces;
     row_tally<std::uint8_t> text;
-    std::vector<block_key>* taps;
 
     [[nodiscard]] bool overflowed() const noexcept { return surfaces.overflowed() || text.overflowed(); }
 };
@@ -72,10 +71,8 @@ class walk_pass {
                 return;
             auto added = row;
             ++row.source.surface_slot;
-            const auto extents = surface
-                                     ? std::optional(extents_of(scope_, *archetype, *surface, view_.geometry.tile_size))
-                                     : std::nullopt;
-            if (extents && extents->ordered()) {
+            const auto extents = deck_of(scope_, *archetype, surface, view_.geometry.tile_size);
+            if (surface && extents) {
                 if (!anchored)
                     anchored = locate(placed, outcome);
                 if (outcome.failed())
@@ -106,19 +103,10 @@ class walk_pass {
     }
 
     walk_anchor locate(const placement& placed, product_outcome& outcome) {
-        const auto tile_size = view_.geometry.tile_size;
         const auto world = anchor(scope_, view_, placed, outcome);
         if (outcome.failed())
             return {};
-        if (arrays_.taps) {
-            std::vector<region_coord> regions;
-            add_bilinear_regions(scope_, view_, {world.x, world.z, placed.object.plane}, regions);
-            for (const auto region : regions)
-                arrays_.taps->push_back(tile_key(region_kind, region));
-        }
-        const tile_origin origin{wrap_multiply(region_.rx, region_edge), wrap_multiply(region_.rz, region_edge),
-                                 tile_size};
-        return {world, local_anchor(scope_, placed, origin), planar_basis(scope_, placed)};
+        return {world, local_anchor(scope_, placed, region_origin(view_, region_)), planar_basis(scope_, placed)};
     }
 
     text_range key_of(const catalog_archetype& archetype) {
@@ -138,9 +126,8 @@ class walk_pass {
     std::map<const catalog_archetype*, text_range> keys_;
 };
 
-void list_walk_rows(const fp::FpScope& scope, const version& snapshot, region_coord region, std::int32_t plane,
+void list_walk_rows(const fp::FpScope& scope, const product_view& view, region_coord region, std::int32_t plane,
                     const walk_arrays& arrays, product_outcome& outcome) {
-    const auto view = product_view_of(snapshot, product_need::catalog);
     product_outcome outside;
     const auto* body = check_plane(view, plane, outside) ? view.resident(region) : nullptr;
     const auto walkable = [](const catalog_archetype& archetype) { return !slots_of(archetype).empty(); };
@@ -158,23 +145,22 @@ void list_walk_rows(const fp::FpScope& scope, const version& snapshot, region_co
 
 walk_product build_walk_rows(const fp::FpScope& scope, const version& snapshot, region_coord region, std::int32_t plane,
                              product_outcome& outcome) {
+    return place_walk_rows(scope, product_view_of(snapshot, product_need::catalog), region, plane, outcome);
+}
+
+walk_product place_walk_rows(const fp::FpScope& scope, const product_view& view, region_coord region,
+                             std::int32_t plane, product_outcome& outcome) {
     walk_product product;
-    auto& taps = product.anchor_taps;
-    list_walk_rows(scope, snapshot, region, plane,
-                   {row_tally(product.surfaces), row_tally(product.text_utf16le), &taps}, outcome);
+    list_walk_rows(scope, view, region, plane, {row_tally(product.surfaces), row_tally(product.text_utf16le)}, outcome);
     if (outcome.failed())
         return {};
-    std::ranges::sort(taps);
-    const auto repeats = std::ranges::unique(taps);
-    taps.erase(repeats.begin(), repeats.end());
     return product;
 }
 
 void count_walk_rows(const fp::FpScope& scope, const version& snapshot, region_coord region, std::int32_t plane,
                      walk_sizes& sizes, product_outcome& outcome) {
-    list_walk_rows(scope, snapshot, region, plane,
-                   {row_tally<walk_descriptor>(sizes.surfaces), row_tally<std::uint8_t>(sizes.text_bytes), nullptr},
-                   outcome);
+    list_walk_rows(scope, product_view_of(snapshot, product_need::catalog), region, plane,
+                   {row_tally<walk_descriptor>(sizes.surfaces), row_tally<std::uint8_t>(sizes.text_bytes)}, outcome);
 }
 
 std::int32_t walk_reach(const fp::FpScope& scope, const version& snapshot) {

@@ -103,6 +103,7 @@ public sealed class TileTraceTests(ITestOutputHelper output)
         TileOpcode.Clearance when command.Step >= ProbeOracle.First => TileProbeRows.Replay(command),
         TileOpcode.Clearance when command.Step >= SolidOracle.First => TileSolidRows.Replay(command),
         TileOpcode.Clearance => TileGeometryRows.Replay(command),
+        TileOpcode.Channels when command.Step >= ReachChannelOracle.First => TileWalkChannelRows.Replay(command),
         TileOpcode.Channels when command.Step >= WaterChannelOracle.First => TileWaterChannelRows.Replay(command),
         TileOpcode.Channels => TileGroundChannelRows.Replay(command),
         _ => throw new InvalidDataException($"Unregistered TileWorld step {command.Step}."),

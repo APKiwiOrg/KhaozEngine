@@ -8,6 +8,8 @@
 #include "worlddata/tiles/height_channel.hpp"
 #include "worlddata/tiles/materials_channel.hpp"
 #include "worlddata/tiles/product_read.hpp"
+#include "worlddata/tiles/reach_channel.hpp"
+#include "worlddata/tiles/walk_channel.hpp"
 #include "worlddata/tiles/walk_rows.hpp"
 #include "worlddata/tiles/water_channel.hpp"
 
@@ -160,15 +162,17 @@ inline tiles::walk_product walk_of(const row_source& from, tiles::region_coord r
 }
 
 inline void walk_rows(row_digest& rows, const row_source& from, const channel_at& at) {
-    add_origin(rows, from.origin_of(at.region));
-    const auto product = walk_of(from, at.region, at.plane);
-    for (const auto& row : product.surfaces)
+    tiles::product_outcome outcome;
+    const auto channel = tiles::build_walk_channel(from.scope, from.view, 0, at.region, at.plane, outcome);
+    REQUIRE_FALSE(outcome.failed());
+    add_origin(rows, channel->origin);
+    for (const auto& row : channel->surfaces)
         rows.add(row.source.object_slot, row.source.surface_slot, row.object_id, row.archetype_key.offset_bytes,
                  row.archetype_key.length_bytes, row.anchor_tile.x, row.anchor_tile.z, row.rotated_size_x,
                  row.rotated_size_z, row.mesh_min_x, row.mesh_max_x, row.mesh_min_z, row.mesh_max_z, row.anchor_local_x,
                  row.anchor_local_z, row.legacy_world_x, row.legacy_world_z, row.anchor_y, row.local_height, row.top_y,
                  row.cos_yaw, row.sin_yaw, row.roof, row.valid);
-    for (const auto byte : product.text_utf16le)
+    for (const auto byte : channel->text_utf16le)
         rows.add(byte);
 }
 
@@ -226,7 +230,11 @@ inline std::vector<tiles::surface_source> decks_over(const row_source& from, con
 }
 
 inline void reach_rows(row_digest& rows, const row_source& from, const channel_at& at) {
-    for (const auto& source : decks_over(from, at))
+    tiles::product_outcome outcome;
+    const auto channel = tiles::build_reach_channel(from.scope, from.view, 0, at.region, at.plane, outcome);
+    REQUIRE_FALSE(outcome.failed());
+    CHECK(std::ranges::equal(channel->sources, decks_over(from, at)));
+    for (const auto& source : channel->sources)
         rows.add(source.region.rx, source.region.rz, source.plane, source.object_slot, source.surface_slot);
 }
 

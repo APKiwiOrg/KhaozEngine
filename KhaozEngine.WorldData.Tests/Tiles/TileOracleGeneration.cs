@@ -144,6 +144,7 @@ public sealed class TileOracleGeneration
             clearanceOracle = TileOracleProvenance.ClearanceReports,
             groundChannelOracle = TileOracleProvenance.GroundChannels,
             waterChannelOracle = TileOracleProvenance.WaterChannels,
+            walkChannelOracle = TileOracleProvenance.WalkChannels,
             publicationContract = TileOracleProvenance.PublicationContract,
             originalReadback = new
             {
@@ -284,6 +285,7 @@ public sealed class TileOracleGeneration
                     clearance = "TilesClearance",
                     groundChannels = "TilesGroundChannels",
                     catalogChannels = "TilesCatalogChannels",
+                    walkChannels = "TilesWalkChannels",
                 },
             },
             residencyCanonical = new[] { ResidencyOracle.Canonical(1), ResidencyOracle.Canonical(9) },

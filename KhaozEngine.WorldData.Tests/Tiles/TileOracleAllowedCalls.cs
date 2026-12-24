@@ -248,6 +248,17 @@ internal static class TileOracleAllowedCalls
         "System.Runtime:System.Nullable`1::.ctor(System.Single)->System.Void",
     };
 
+    private static readonly HashSet<string> ReachChannelCalls = new(StringComparer.Ordinal)
+    {
+        "System.Runtime:System.Nullable`1::.ctor(System.Single)->System.Void",
+        "System.Runtime:System.Math::Min(System.Double,System.Double)->System.Double",
+        "System.Runtime:System.Math::Max(System.Double,System.Double)->System.Double",
+        "System.Runtime:System.Math::BitDecrement(System.Double)->System.Double",
+        "System.Runtime:System.Math::BitIncrement(System.Double)->System.Double",
+        "System.Collections:System.Collections.Generic.List`1::Add(KhaozEngine.Tests.WorldData.TileRow[])->System.Void",
+        "System.Collections:System.Collections.Generic.List`1::ToArray()->KhaozEngine.Tests.WorldData.TileRow[][]",
+    };
+
     private static readonly HashSet<string> DrawnCalls = new(StringComparer.Ordinal)
     {
         "System.Runtime:System.MathF::Floor(System.Single)->System.Single",
@@ -622,5 +633,6 @@ internal static class TileOracleAllowedCalls
         [typeof(ClearanceOracle).FullName!] = Plain(ClearanceCalls, SharedDtoCalls),
         [typeof(GroundChannelOracle).FullName!] = Plain(GroundChannelCalls, SharedDtoCalls),
         [typeof(WaterChannelOracle).FullName!] = Plain(WaterChannelCalls, SharedDtoCalls),
+        [typeof(ReachChannelOracle).FullName!] = Plain(ReachChannelCalls, SharedDtoCalls),
     };
 }

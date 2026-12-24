@@ -1,6 +1,8 @@
 #include "worlddata/tiles/ground_channel.hpp"
 #include "worlddata/tiles/height_channel.hpp"
 #include "worlddata/tiles/materials_channel.hpp"
+#include "worlddata/tiles/reach_channel.hpp"
+#include "worlddata/tiles/walk_channel.hpp"
 #include "worlddata/tiles/water_channel.hpp"
 
 #include "common/fp_scope.hpp"
@@ -169,9 +171,9 @@ void measure(const std::vector<std::string>& arguments) {
     std::cerr << "region " << region.rx << ' ' << region.rz << ", plane 0, "
               << ground_cells(product_view_of(*snapshot, product_need::world), region) << " cells with ground\n";
 
-    const auto channel = [&](auto build) {
-        return [&, build] {
-            const auto view = product_view_of(*snapshot, product_need::world);
+    const auto channel = [&](auto build, product_need need = product_need::world) {
+        return [&, build, need] {
+            const auto view = product_view_of(*snapshot, need);
             product_outcome outcome;
             return build(scope, view, snapshot->generation(), region, 0, outcome);
         };
@@ -180,6 +182,8 @@ void measure(const std::vector<std::string>& arguments) {
     std::cout << "case\tside\tpart\tcalls\ttotal_us\tns_per_call\tbytes\tfirst_us\n";
     add_row("height channel", channel(build_height_channel));
     add_row("ground channel", channel(build_ground_channel));
+    add_row("walk channel", channel(build_walk_channel, product_need::catalog));
+    add_row("reach channel", channel(build_reach_channel, product_need::catalog));
     add_row("water channel", [&] {
         const auto view = product_view_of(*snapshot, product_need::catalog);
         product_outcome outcome;

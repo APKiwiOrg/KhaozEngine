@@ -55,6 +55,8 @@ add_library(khaoz_native_worlddata_objects OBJECT
     tiles/ground_mesh.cpp
     tiles/ground_channel.cpp
     tiles/height_channel.cpp
+    tiles/reach_channel.cpp
+    tiles/walk_channel.cpp
     tiles/ground_ray.cpp
     tiles/ground_triangles.cpp
     tiles/patch.cpp
@@ -151,6 +153,8 @@ set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     tiles/ground_mesh.cpp
     tiles/ground_channel.cpp
     tiles/height_channel.cpp
+    tiles/reach_channel.cpp
+    tiles/walk_channel.cpp
     tiles/ground_ray.cpp
     tiles/ground_triangles.cpp
     tiles/placement.cpp
@@ -184,6 +188,7 @@ set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_mesh.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_ground_channels.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_catalog_channels.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_tiles_walk_channels.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_drawn.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_ground_ray.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_inventory.cpp"
@@ -271,6 +276,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_mesh.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_ground_channels.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_catalog_channels.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_walk_channels.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_drawn.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_ground_ray.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_inventory.cpp"
@@ -338,6 +344,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesMesh 3 --test-suite=tiles_mesh)
     khaoz_add_doctest(worlddata.TilesGroundChannels 4 --test-suite=tiles_ground_channels)
     khaoz_add_doctest(worlddata.TilesCatalogChannels 4 --test-suite=tiles_catalog_channels)
+    khaoz_add_doctest(worlddata.TilesWalkChannels 4 --test-suite=tiles_walk_channels)
     khaoz_add_doctest(worlddata.TilesDrawn 4 --test-suite=tiles_drawn)
     khaoz_add_doctest(worlddata.TilesGroundRay 4 --test-suite=tiles_ground_ray)
     khaoz_add_doctest(worlddata.TilesHandles 6 --test-suite=tiles_handles)

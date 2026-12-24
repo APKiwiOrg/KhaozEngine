@@ -50,6 +50,7 @@ internal static class TileOracleRunner
         TileOpcode.Clearance when input.Step >= ProbeOracle.First => ProbeOracle.Evaluate(input),
         TileOpcode.Clearance when input.Step >= SolidOracle.First => SolidOracle.Evaluate(input),
         TileOpcode.Clearance => GeometryOracle.Evaluate(input),
+        TileOpcode.Channels when input.Step >= ReachChannelOracle.First => ReachChannelOracle.Evaluate(input),
         TileOpcode.Channels when input.Step >= WaterChannelOracle.First => WaterChannelOracle.Evaluate(input),
         TileOpcode.Channels => GroundChannelOracle.Evaluate(input),
         TileOpcode.Region => RegionOracle.Evaluate(input),
@@ -119,6 +120,7 @@ internal static class TileOracleRunner
         .. ClearanceOracle.Cases(),
         .. GroundChannelOracle.Cases(),
         .. WaterChannelOracle.Cases(),
+        .. ReachChannelOracle.Cases(),
     ];
 
     internal static TileRow[] Portable(TileCommand command)

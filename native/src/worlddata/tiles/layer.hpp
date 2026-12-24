@@ -46,7 +46,7 @@ struct layer_shape {
     std::size_t count;
 };
 
-/// A counted block of values, aligned to 16. Only this object can write it, and it holds a share of it as well.
+/// A counted block of values, aligned to 16. Nothing may write it once a layer shares it, as no comparison sees that.
 class layer_buffer {
   public:
     /// Zeroed.
@@ -76,7 +76,7 @@ class layer_buffer {
     layer_share share_;
 };
 
-/// The values of one layer, which never change. A copy holds the same buffer.
+/// The values of one layer, which it cannot write. A copy holds the same buffer.
 template <layer_element T> class layer {
   public:
     using value_type = T;
@@ -90,7 +90,8 @@ template <layer_element T> class layer {
     [[nodiscard]] const T* data() const noexcept { return static_cast<const T*>(share_.data()); }
     [[nodiscard]] const T* begin() const noexcept { return data(); }
     [[nodiscard]] const T* end() const noexcept { return data() + size_; }
-    [[nodiscard]] const T& operator[](std::size_t index) const noexcept { return data()[index]; }
+    // Through a span, because the hardened standard libraries check its index and nobody checks that of a pointer.
+    [[nodiscard]] const T& operator[](std::size_t index) const noexcept { return std::span(data(), size_)[index]; }
     [[nodiscard]] const T& at(std::size_t index) const {
         if (index >= size_)
             throw std::out_of_range("Layer index out of range");

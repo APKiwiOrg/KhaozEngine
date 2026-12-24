@@ -3816,10 +3816,11 @@ and releasing retired blocks take place outside that mutex. The internal
 `khaoz/worlddata/read.hpp` interface exposes the leased snapshot, changes and product
 stamps to native consumers.
 
-A tile region keeps each layer of a plane in a counted [buffer](src/worlddata/tiles/layer.hpp). Every version that has the
-region holds the same buffers, and a draft of the region holds them too. No version changes one. An edited layer is a new
-buffer, so an older version keeps the values it was published with. The last holder frees a buffer, on whichever thread it
-runs. An absent layer, an empty one and one outside the coverage are three different things.
+A tile region keeps each layer of a plane in a counted [buffer](src/worlddata/tiles/layer.hpp). Versions between which the
+region did not change hold the same buffers, and a draft of a region starts with those of the stored one. No version
+changes one. An edited layer is a new buffer, so an older version keeps the values it was published with. The last holder
+frees a buffer, on whichever thread it runs. An absent layer, an empty one and one outside the coverage are three
+different things.
 
 A patch sends the layers of a region as bytes, so all of them arrive in new buffers. The region counts as changed when any
 row would differ from the stored ones, apart from the generation. Two layers in one buffer are equal without a look at

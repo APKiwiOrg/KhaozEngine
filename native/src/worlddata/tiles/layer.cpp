@@ -1,5 +1,6 @@
 #include "layer.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <cstring>
 #include <limits>
@@ -9,6 +10,7 @@ namespace khaoz::worlddata::tiles {
 namespace {
 
 constexpr auto relaxed = std::memory_order_relaxed;
+constexpr std::size_t alignment = 16;
 
 struct living_layers {
     std::atomic<std::size_t> buffers{0}, bytes{0}, holders{0};
@@ -34,8 +36,9 @@ std::size_t bytes_of(layer_shape shape) {
 }
 
 void* zeroed_block(std::size_t bytes) {
-    static_assert(__STDCPP_DEFAULT_NEW_ALIGNMENT__ >= 16);
-    void* block = ::operator new(bytes);
+    static_assert(__STDCPP_DEFAULT_NEW_ALIGNMENT__ >= alignment);
+    // A block smaller than the alignment has no promise of it.
+    void* block = ::operator new(std::max(bytes, alignment));
     std::memset(block, 0, bytes);
     living.buffers.fetch_add(1, relaxed);
     living.bytes.fetch_add(bytes, relaxed);

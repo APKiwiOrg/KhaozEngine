@@ -934,6 +934,26 @@ REQUIRED = {
             "(reason: 135, expected: WindowPresentQueueMissing, extension: null)",
             "CandidateRefusalIdentifiesTheWindowAdapterRule"
             "(reason: 136, expected: WindowSurfaceProfileUnsupported, extension: null)",
+            "CandidateWindowRefusalTellsAMissingDriverFromATooOldOne"
+            "(reason: 5, newestMinor: 2, expected: DriverMissing)",
+            "CandidateWindowRefusalTellsAMissingDriverFromATooOldOne"
+            "(reason: 6, newestMinor: 2, expected: DriverMissing)",
+            "CandidateWindowRefusalTellsAMissingDriverFromATooOldOne"
+            "(reason: 24, newestMinor: 2, expected: DriverMissing)",
+            "CandidateWindowRefusalTellsAMissingDriverFromATooOldOne"
+            "(reason: 26, newestMinor: 2, expected: DriverTooOld)",
+            "CandidateWindowRefusalTellsAMissingDriverFromATooOldOne"
+            "(reason: 89, newestMinor: 2, expected: DriverTooOld)",
+            "CandidateWindowRefusalTellsAMissingDriverFromATooOldOne"
+            "(reason: 25, newestMinor: 2, expected: MachineUnsupported)",
+            "CandidateWindowRefusalTellsAMissingDriverFromATooOldOne"
+            "(reason: 7, newestMinor: 2, expected: DriverTooOld)",
+            "CandidateWindowRefusalTellsAMissingDriverFromATooOldOne"
+            "(reason: 7, newestMinor: 3, expected: EligibleDeviceMissing)",
+            "CandidateWindowRefusalTellsAMissingDriverFromATooOldOne"
+            "(reason: 137, newestMinor: 2, expected: DriverTooOld)",
+            "CandidateWindowRefusalTellsAMissingDriverFromATooOldOne"
+            "(reason: 137, newestMinor: 3, expected: WindowAdaptersRejected)",
         )
     } | {
         COMPUTE_REFUSAL_CLASS + case for case in (
@@ -1004,9 +1024,13 @@ REQUIRED = {
             'InstanceVersionRefusalsMatchControl(scenario: "version-diagnostic-missing-extensions")',
             'InstanceVersionRefusalsMatchControl(scenario: "version-globals-create-failure")',
             'InstanceVersionRefusalsMatchControl(scenario: "version-omit-layers")',
+            'InstanceVersionRefusalsMatchControl(scenario: "version-adapters-none")',
+            'InstanceVersionRefusalsMatchControl(scenario: "version-adapters-rejected")',
+            'InstanceVersionRefusalsMatchControl(scenario: "version-adapters-low")',
             "IneligibleDevicesCarryTheCandidateDiagnostics",
             'PinnedStartupReportsAdapterAndVersionRefusals(scenario: "no-physical-devices")',
             'PinnedStartupReportsAdapterAndVersionRefusals(scenario: "all-devices-rejected")',
+            'PinnedStartupReportsAdapterAndVersionRefusals(scenario: "all-devices-too-old")',
             'PinnedStartupReportsAdapterAndVersionRefusals(scenario: "old-loader-api")',
             "FixtureReportsTheBelowThreeFragmentStorageLimit",
             "FinishedTailReportsTimestampDeviceLossWithoutPublishingTicks",

@@ -381,7 +381,8 @@ typedef struct khaoz_gpu_adapter {
     uint32_t software_adapter;
     /* Zero outside window admission, or the window-specific rejection for this adapter. */
     uint32_t window_reason;
-    uint32_t reserved;
+    /* The packed Vulkan version the adapter supports. */
+    uint32_t api_version;
 } khaoz_gpu_adapter;
 
 /* The adapter array and its strings are borrowed only during selection. Return -1 to decline all candidates. */

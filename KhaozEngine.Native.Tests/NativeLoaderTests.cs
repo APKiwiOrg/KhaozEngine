@@ -124,7 +124,7 @@ public sealed partial class NativeLoaderTests
                 [nameof(khaoz_gpu_adapter.name), nameof(khaoz_gpu_adapter.rejection),
                  nameof(khaoz_gpu_adapter.persistent_id), nameof(khaoz_gpu_adapter.adapter_class),
                  nameof(khaoz_gpu_adapter.software_adapter), nameof(khaoz_gpu_adapter.window_reason),
-                 nameof(khaoz_gpu_adapter.reserved)]);
+                 nameof(khaoz_gpu_adapter.api_version)]);
             CheckNativeLayout<khaoz_gpu_buffer_desc>(native, ref member,
                 [nameof(khaoz_gpu_buffer_desc.size), nameof(khaoz_gpu_buffer_desc.version),
                  nameof(khaoz_gpu_buffer_desc.size_bytes), nameof(khaoz_gpu_buffer_desc.usage)]);

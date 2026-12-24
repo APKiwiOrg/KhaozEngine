@@ -503,7 +503,7 @@ def check_gpu_call_layouts(include_root, target):
         '_Static_assert(KHAOZ_GPU_WINDOW_PLATFORM == 5, "gpu-window-platform");',
         '_Static_assert(sizeof(khaoz_gpu_adapter) == 48, "gpu-adapter-size");',
         '_Static_assert(__builtin_offsetof(khaoz_gpu_adapter, window_reason) == 40, "gpu-adapter-window-reason");',
-        '_Static_assert(__builtin_offsetof(khaoz_gpu_adapter, reserved) == 44, "gpu-adapter-reserved");',
+        '_Static_assert(__builtin_offsetof(khaoz_gpu_adapter, api_version) == 44, "gpu-adapter-api-version");',
         '_Static_assert(KHAOZ_GPU_WINDOW_ADMISSION_ONLY == 4, "gpu-window-admission-only");',
         '_Static_assert(KHAOZ_GPU_WINDOW_ADAPTER_SWAPCHAIN == 1, "gpu-window-adapter-swapchain");',
         '_Static_assert(KHAOZ_GPU_WINDOW_ADAPTER_PRESENT_QUEUE == 2, "gpu-window-adapter-present-queue");',

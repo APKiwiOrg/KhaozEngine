@@ -166,10 +166,33 @@ class ReceiptTests(unittest.TestCase):
         probes(self.root, "linux-x64", self.campaign.identity)
         collide(self.root, "unsupported-rid")
         self.assertEqual("UnsupportedRid", refusal(self.root, "unsupported-rid", self.campaign.identity)["cause"])
-        self.assertEqual("MachineUnsupported", refusal(self.root, "missing-driver", self.campaign.identity)["refusal"])
+        self.assertEqual("DriverMissing", refusal(self.root, "missing-driver", self.campaign.identity)["refusal"])
         result = self.replay_archive("gpu-packed-refusals-linux-x64", lambda d: collide(d, "missing-driver"))
         self.assertEqual("refused", result["outcome"])
         self.assertEqual("PROBE_PROCESS_REUSED", result["gaps"][key])
+
+    def test_a_missing_driver_and_a_too_old_one_keep_their_own_reasons(self):
+        adapters = dict(family="VulkanBackendCreationStateException", candidateCount=1, candidateNames=["GPU"],
+                        candidateRejections=["old"])
+        for scenario, changes, reason in (
+                ("missing-loader", dict(reason="MachineUnsupported"), "PROBE_REQUIREMENT"),
+                ("missing-driver", dict(reason="DriverTooOld"), "PROBE_REQUIREMENT"),
+                ("unsupported-device", dict(reason="DriverTooOld"), "PROBE_ADAPTERS"),
+                ("d3d11-only", adapters | dict(reason="DriverTooOld"), None),
+                ("d3d11-only", dict(family=adapters["family"], reason="DriverMissing", physicalDeviceCount=0), None),
+                ("d3d11-only", dict(family=adapters["family"], reason="DriverMissing", physicalDeviceCount=1), "PROBE_COUNT")):
+            with self.subTest(scenario=scenario, changes=changes):
+                probes(self.root, "win-x64" if scenario == "d3d11-only" else "linux-x64", self.campaign.identity)
+                path, session = self.root / f"{scenario}.json", read_json(self.root / "session.json")
+                report = read_json(path)
+                report["report"]["refusal"].update(changes)
+                session["processes"][scenario]["sha256"] = sha256(write(path, report))
+                write(self.root / "session.json", session)
+                try:
+                    actual = refusal(self.root, scenario, self.campaign.identity)["refusal"]
+                except CellRefusal as error:
+                    actual = error.reason
+                self.assertEqual(reason or changes["reason"], actual)
 
     def test_missing_presentation_refusal_cannot_be_replaced_by_a_green_window_job(self):
         key = "desktop-packed/refusals/presentation-refused"

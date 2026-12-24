@@ -81,7 +81,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// it. The probe reports the requirement when the loader is missing or below the version floor.
         /// </para>
         /// </summary>
-        internal static string? MissingRequirement(LibraryLoader? loader = null)
+        internal static VulkanMissingRequirement? MissingRequirement(LibraryLoader? loader = null)
         {
             Vk vk;
             try
@@ -92,16 +92,17 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             {
                 // No loader at all, which is machine state one. The common case on macOS, where this package
                 // ships, is never selected, and phase 4 brings a real Metal backend.
-                return NoLoaderResolved + " (" + ex.GetType().Name + ": " + ex.Message + ")";
+                return new(VulkanBackendCreationRefusal.DriverMissing,
+                    NoLoaderResolved + " (" + ex.GetType().Name + ": " + ex.Message + ")");
             }
 
             using (vk)
                 return Probe(vk);
         }
 
-        static string? Probe(Vk vk)
+        static VulkanMissingRequirement? Probe(Vk vk)
         {
-            if (!VulkanInstanceVersion.TryQuery(vk, out Result versionResult, out uint loaderVersion, out string? missing))
+            if (!VulkanInstanceVersion.TryQuery(vk, out Result versionResult, out uint loaderVersion, out VulkanMissingRequirement missing))
                 return missing;
 
             if (versionResult != Result.Success)
@@ -123,7 +124,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         // The throwaway instance and everything under it. No layers, no extensions: the headless path enables no
         // surface extension (V-N6) and the validation knob is a device-creation concern, so the smallest instance
         // that can enumerate devices is the right one to ask through.
-        static string? MissingRequirementThroughInstance(Vk vk, VulkanGlobalEntryPoints globals, uint apiVersion)
+        static VulkanMissingRequirement? MissingRequirementThroughInstance(Vk vk, VulkanGlobalEntryPoints globals, uint apiVersion)
         {
             using var audit = VulkanTestAudit.Enter(VulkanTestPurpose.SupportProbe);
             var applicationInfo = new ApplicationInfo(
@@ -140,14 +141,14 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 // loader answers them out of its own version rather than a driver's, so this is the first call
                 // that can know. Reported as the machine fact it is rather than by its result code, and folded
                 // into the same sentence the zero-device path below uses, because the two are one machine.
-                return NoDriverInstalled + " (vkCreateInstance returned " + VulkanResultCodes.Token(created) + ")";
+                return NoDriver(" (vkCreateInstance returned " + VulkanResultCodes.Token(created) + ")");
             }
 
             if (created != Result.Success)
             {
-                return "a Vulkan instance could not be created at apiVersion "
+                return Unusable("a Vulkan instance could not be created at apiVersion "
                     + VulkanDeviceRequirements.FormatApiVersion(apiVersion) + " (vkCreateInstance returned "
-                    + VulkanResultCodes.Token(created) + ")";
+                    + VulkanResultCodes.Token(created) + ")");
             }
 
             try
@@ -166,14 +167,14 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         // Null as soon as ANY physical device meets the requirements, which is the same "first device that
         // qualifies" shape V-N3's default selection takes. When none does, every device's own reason is reported,
         // because on a two-device machine the interesting information is usually why the OTHER one was rejected.
-        static string? MissingRequirementAcrossDevices(Vk vk, Instance instance)
+        static VulkanMissingRequirement? MissingRequirementAcrossDevices(Vk vk, Instance instance)
         {
             uint deviceCount = 0;
             Result counted = vk.EnumeratePhysicalDevices(instance, &deviceCount, null);
             if (counted != Result.Success && counted != Result.Incomplete)
             {
-                return "the physical devices could not be enumerated (vkEnumeratePhysicalDevices returned "
-                    + counted + ")";
+                return Unusable("the physical devices could not be enumerated (vkEnumeratePhysicalDevices returned "
+                    + counted + ")");
             }
 
             if (deviceCount == 0)
@@ -181,7 +182,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 // Machine state two's OTHER spelling. Some loaders refuse at vkCreateInstance and some create an
                 // instance with nothing under it, and a reader who has to tell those apart has been given a
                 // distinction that costs them time and buys them nothing.
-                return NoDriverInstalled + " (the instance created and vkEnumeratePhysicalDevices found none)";
+                return NoDriver(" (the instance created and vkEnumeratePhysicalDevices found none)");
             }
 
             var devices = new PhysicalDevice[deviceCount];
@@ -190,12 +191,13 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 Result filled = vk.EnumeratePhysicalDevices(instance, &deviceCount, handles);
                 if (filled != Result.Success && filled != Result.Incomplete)
                 {
-                    return "the physical devices could not be read (vkEnumeratePhysicalDevices returned "
-                        + filled + ")";
+                    return Unusable("the physical devices could not be read (vkEnumeratePhysicalDevices returned "
+                        + filled + ")");
                 }
             }
 
             var rejections = new List<string>();
+            bool reachesFloor = false;
             for (uint i = 0; i < deviceCount; i++)
             {
                 VulkanDeviceFacts facts = VulkanPhysicalDeviceReader.Read(vk, devices[i]).Facts;
@@ -207,12 +209,18 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 string? missing = VulkanDeviceRequirements.MissingRequirement(facts, presentationRequired: false);
                 if (missing is null) return null;
 
+                reachesFloor |= facts.ApiVersion >= VulkanDeviceRequirements.MinimumApiVersion;
                 rejections.Add(facts.DeviceName + ": " + missing);
             }
 
-            return "no physical device on this machine can run the native Vulkan backend. "
-                + string.Join(". ", rejections);
+            return new(reachesFloor ? VulkanBackendCreationRefusal.EligibleDeviceMissing : VulkanBackendCreationRefusal.DriverTooOld,
+                "no physical device on this machine can run the native Vulkan backend. " + string.Join(". ", rejections));
         }
+
+        static VulkanMissingRequirement NoDriver(string detail)
+            => new(VulkanBackendCreationRefusal.DriverMissing, NoDriverInstalled + detail, "mesa-vulkan-drivers");
+
+        static VulkanMissingRequirement Unusable(string text) => new(VulkanBackendCreationRefusal.MachineUnsupported, text);
 
         // Every physical-device read goes through VulkanPhysicalDeviceReader, which is where they moved when
         // row 4 needed the same four calls plus the feature bits it enables and the queue family it creates. Row

@@ -34,6 +34,7 @@ TEST_SUITE("GpuVulkanWindowLifetime") {
         request.select_adapter = [](const khaoz_gpu_adapter* adapters, uint32_t size, void* context) -> int32_t {
             REQUIRE(size == 2);
             CHECK((adapters[0].software_adapter != 0) == *static_cast<const bool*>(context));
+            CHECK(adapters[0].api_version == VK_API_VERSION_1_3);
             return 0;
         };
         const auto token =

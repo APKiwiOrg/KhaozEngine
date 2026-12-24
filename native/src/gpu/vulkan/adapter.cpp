@@ -172,6 +172,7 @@ const adapter* choose(const khaoz_gpu_device_desc& request, std::span<const adap
             choice.adapter_class = gpu::abi_u32(adapter_class(adapter.properties.deviceType));
             choice.software_adapter = adapter.llvmpipe;
             choice.window_reason = gpu::abi_u32(window_reason(adapter));
+            choice.api_version = adapter.properties.apiVersion;
             choices.push_back(choice);
         }
         const auto picked =

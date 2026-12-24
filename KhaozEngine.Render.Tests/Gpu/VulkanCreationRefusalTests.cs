@@ -43,12 +43,11 @@ public sealed class VulkanCreationRefusalTests
     [InlineData(true)]
     public void MachineAdmissionIsDeviceFreeAndCarriesTheDriverRemedy(bool noDriver)
     {
-        string missing = noDriver ? VulkanSupportProbe.NoDriverInstalled : VulkanSupportProbe.NoLoaderResolved;
+        var missing = noDriver ? new VulkanMissingRequirement(VulkanBackendCreationRefusal.DriverMissing, "driver", "package")
+            : new VulkanMissingRequirement(VulkanBackendCreationRefusal.DriverTooOld, "loader");
         var refusal = Assert.Throws<VulkanBackendCreationUnsupportedException>(() => VulkanBackendProvider.RequireMachineSupportForTests(missing));
-        Assert.Equal(VulkanBackendCreationRefusal.MachineUnsupported, refusal.Reason);
-        Assert.Equal(missing, refusal.MissingRequirement);
+        Assert.Equal(missing, new(refusal.Reason, refusal.MissingRequirement!, refusal.DriverPackage));
         Assert.Equal("GpuBackendSelector.IsBackendSupported", refusal.Probe);
-        Assert.Equal(noDriver ? "mesa-vulkan-drivers" : null, refusal.DriverPackage);
         Assert.IsAssignableFrom<NotSupportedException>(refusal);
         VulkanBackendProvider.RequireMachineSupportForTests(null);
     }
@@ -56,7 +55,7 @@ public sealed class VulkanCreationRefusalTests
     [Fact]
     public void TheCppProbeReportsAMissingDriverAsMissing()
     {
-        var refusal = new VulkanBackendCreationUnsupportedException(VulkanBackendCreationRefusal.MachineUnsupported, "native message")
+        var refusal = new VulkanBackendCreationUnsupportedException(VulkanBackendCreationRefusal.DriverMissing, "native message")
         {
             MissingRequirement = CppVulkanStartup.MissingDriver,
         };

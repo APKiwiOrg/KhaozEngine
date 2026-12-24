@@ -34,7 +34,7 @@ internal sealed unsafe class CppAdapterSelection(VulkanDeviceRequest request, st
         if (_error is not null) ExceptionDispatchInfo.Throw(_error);
         if (reason == VulkanBackendCreationRefusal.WindowAdapterSelectionDeclined && adapterKey is not null)
             VulkanBackendCreationChecks.RequirePinnedAdapterForTests(-1, adapterKey);
-        throw new VulkanBackendCreationStateException(reason, message)
+        throw new VulkanBackendCreationStateException(VulkanBackendCreationChecks.AdapterRule(_candidates, reason), message)
         {
             WindowKind = kind,
             AdapterKey = adapterKey,
@@ -76,7 +76,7 @@ internal sealed unsafe class CppAdapterSelection(VulkanDeviceRequest request, st
             // The callback software flag identifies llvmpipe. The adapter_class field identifies CPU devices.
             _candidates[i] = new(Marshal.PtrToStringUTF8((nint)device.name) ?? string.Empty,
                 (VulkanPhysicalDeviceClass)device.adapter_class, device.software_adapter != 0,
-                rejection is null, rejection);
+                rejection is null, rejection, device.api_version);
         }
 
         if (adapterKey is not null)

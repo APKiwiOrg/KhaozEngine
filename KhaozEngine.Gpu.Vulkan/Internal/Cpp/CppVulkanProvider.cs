@@ -207,7 +207,8 @@ internal sealed unsafe class CppVulkanProvider(Func<GpuWindowHandle, nint>? reso
                 throw VulkanBackendProvider.ThisMachineCannot(VulkanGlobalEntryPoints.MissingEntryPoint(command));
             case KHAOZ_GPU_REASON_LOADER:
                 if (selecting)
-                    throw VulkanBackendProvider.ThisMachineCannot(VulkanSupportProbe.NoLoaderResolved);
+                    throw VulkanBackendProvider.ThisMachineCannot(
+                        new(VulkanBackendCreationRefusal.DriverMissing, VulkanSupportProbe.NoLoaderResolved));
                 throw new VulkanBackendCreationUnsupportedException(VulkanBackendCreationRefusal.LoaderUnavailable,
                     CppGpuCall.Message(operation))
                 {
@@ -222,14 +223,15 @@ internal sealed unsafe class CppVulkanProvider(Func<GpuWindowHandle, nint>? reso
             case KHAOZ_GPU_REASON_LOADER_VERSION:
                 throw VulkanBackendProvider.ThisMachineCannot(VulkanInstanceVersion.BelowFloor(refusal.invalid_value));
             case KHAOZ_GPU_REASON_NO_DRIVER:
-                throw new VulkanBackendCreationUnsupportedException(VulkanBackendCreationRefusal.MachineUnsupported,
+                throw new VulkanBackendCreationUnsupportedException(VulkanBackendCreationRefusal.DriverMissing,
                     CppGpuCall.Message(operation))
                 {
                     MissingRequirement = CppVulkanStartup.MissingDriver,
                     Probe = "GpuBackendSelector.IsBackendSupported",
                 };
             case KHAOZ_GPU_REASON_NO_DEVICES:
-                VulkanBackendCreationChecks.RequirePhysicalDevicesForTests(0);
+                VulkanBackendCreationChecks.RequirePhysicalDevicesForTests(0, selecting
+                    ? VulkanBackendCreationRefusal.DriverMissing : VulkanBackendCreationRefusal.PhysicalDevicesMissing);
                 break;
             case KHAOZ_GPU_REASON_ADAPTER:
                 selection.RequireEligible();

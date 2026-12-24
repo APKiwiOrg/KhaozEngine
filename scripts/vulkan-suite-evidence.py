@@ -6,6 +6,7 @@ from collections import Counter
 import hashlib
 import json
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 
@@ -14,7 +15,7 @@ from gpu_suite_stage import check_qualification, stage_hosts as stage_gpu_hosts
 from native_source import pack_source_identity
 from vulkan_suite_findings import validation_findings
 from vulkan_suite_lifecycle import SUITE, check_lifecycle
-from vulkan_suite_attribution import case_outcomes, classify, skip_approvals
+from vulkan_suite_attribution import case_outcomes, classify, compiled_by, compiler_skip_approvals, skip_approvals
 from vulkan_suite_results import discoveries, reconcile, result_rows
 
 PROVIDERS = {
@@ -23,10 +24,28 @@ PROVIDERS = {
 }
 PACKAGES = ["mesa-vulkan-drivers", "libvulkan1", "vulkan-validationlayers"]
 ROSTER = Path(__file__).with_name("vulkan-suite-roster.json")
+SHARDS = runpy.run_path(str(Path(__file__).resolve().with_name("gpu-test-shards.py")))
+LINUX = SHARDS["LINUX_VULKAN"]
+WINDOWS = SHARDS["WINDOWS_VULKAN"]
+PIN = json.loads(Path(__file__).resolve().with_name("windows-vulkan-leg-driver.json").read_text())
 
 
-def stage_hosts(source, checkout):
-    stage_gpu_hosts(source, checkout, "linux-x64")
+def stage_hosts(source, checkout, rid="linux-x64"):
+    stage_gpu_hosts(source, checkout, rid)
+
+
+def required_rows(roster, scope, leg=LINUX):
+    """The required rows and theory rows of one shard. The roster lists them by the Linux leg's shards."""
+    rows, theories = roster["required"], roster.get("required_theory_rows", {})
+    if leg == LINUX or scope not in SHARDS["shards"](leg):
+        return rows.get(scope, []), theories.get(scope, [])
+    planned = [name for name in rows if name in SHARDS["shards"](LINUX)]
+
+    def here(assembly, method):
+        return SHARDS["test_shard"](leg, assembly, method) == scope
+
+    return ([row for name in planned for row in rows[name] if here(*row)],
+            [row for name in planned for row in theories.get(name, []) if here(row["assembly"], row["method"])])
 
 
 def observations(directory, provider, digest, validation, hosts, problems):
@@ -47,20 +66,22 @@ def observations(directory, provider, digest, validation, hosts, problems):
         armed_instances = [event for event in trace
                            if event["kind"] == "instance" and event["purpose"] == SUITE and event["layer"]]
         drivers = [event for event in trace if event["kind"] == "device"]
-        mode = {"strict": "Strict", "sync": "Sync"}[validation]
+        armed = validation != "off"
+        mode = {"off": "", "strict": "Strict", "sync": "Sync"}[validation]
 
         if (proof["Provider"], proof["Device"]) != PROVIDERS[provider]:
             problems.append("PROVIDER_SUBSTITUTION")
         if not (proof["Software"] and "llvmpipe" in proof["Adapter"].lower()):
             problems.append("ADAPTER_MISMATCH")
-        if proof["Armed"] is not True:
-            problems.append("VALIDATION_NOT_ARMED")
-        if (len(armed_instances) != 1 or armed_instances[0]["sync"] != (validation == "sync")
+        if proof["Armed"] is not armed:
+            problems.append("VALIDATION_NOT_ARMED" if armed else "VALIDATION_TIER_MISMATCH")
+        if armed and (len(armed_instances) != 1 or armed_instances[0]["sync"] != (validation == "sync")
                 or not suite_pumps or any(pump["Mode"] != mode for pump in suite_pumps)):
             problems.append("VALIDATION_TIER_MISMATCH")
-        if not pumps or any(not pump["Closed"] for pump in pumps):
+        if armed and not pumps or any(not pump["Closed"] for pump in pumps):
             problems.append("VALIDATION_TEARDOWN_MISSING")
-        if not drivers or not drivers[-1]["driver_id"] or not armed_instances or not armed_instances[-1]["layer_spec"]:
+        if not drivers or not drivers[-1]["driver_id"] or armed and (
+                not armed_instances or not armed_instances[-1]["layer_spec"]):
             problems.append("ACTIVE_VULKAN_VERSIONS_MISSING")
         if proof["NativeSha256"] != digest:
             problems.append("NATIVE_DIGEST_MISMATCH")
@@ -76,7 +97,16 @@ def observations(directory, provider, digest, validation, hosts, problems):
     return records
 
 
-def receipt(provider, directory, results, discovery, digest, validation, scope, roster, *, differential=False, windows=sys.platform == "win32"):
+def pinned_driver(devices):
+    """Whether every device of the Windows leg came from the lavapipe build its setup pins."""
+    versions = {device.get("driver_version") for entry in devices
+                for device in [entry["driver"] or {}, *(row for instance in entry["lifetimes"] for row in instance["devices"])]}
+    return versions == {PIN["driver_version"]} and all(
+        compiled_by(entry["device"]["Adapter"], PIN["compiler"]) for entry in devices)
+
+
+def receipt(provider, directory, results, discovery, digest, validation, scope, roster, *, differential=False,
+            windows=sys.platform == "win32", leg=LINUX):
     problems = []
     inventory = discoveries(discovery)
     assemblies = {row[0].casefold(): row[0] for row in inventory} if windows else None
@@ -88,13 +118,15 @@ def receipt(provider, directory, results, discovery, digest, validation, scope, 
     if any(census.values()):
         problems.append("TEST_CENSUS_MISMATCH")
 
-    declared = roster["required"].get(scope, [])
+    declared, theories = required_rows(roster, scope, leg)
     discovered_assemblies = {assembly for assembly, _, _, _ in inventory}
     hosts = discovered_assemblies & set(roster["gpu_hosts"])
     hosts.update(assembly for assembly, _ in declared)
     control_only = set(roster.get("control_only_hosts", []))
     hosts -= control_only
     devices = observations(directory, provider, digest, validation, hosts, problems)
+    if leg == WINDOWS and not pinned_driver(devices):
+        problems.append("PINNED_DRIVER_MISMATCH")
     if any(device["assembly"] in control_only for device in devices) or any(
             row["hosts"] for row in rows if row["assembly"] in control_only):
         problems.append("CONTROL_ONLY_HOST_INSTRUMENTED")
@@ -124,7 +156,7 @@ def receipt(provider, directory, results, discovery, digest, validation, scope, 
                or "NotExecuted" in outcomes[key] or ((differential or key in anchors) and set(outcomes[key]) != {"Passed"})}
     required_cases = {
         (theory["assembly"], theory["method"], theory["method"] + suffix)
-        for theory in roster.get("required_theory_rows", {}).get(scope, [])
+        for theory in theories
         for suffix in theory["suffixes"]
     }
     missing.update(required_cases - passed_cases)
@@ -134,9 +166,11 @@ def receipt(provider, directory, results, discovery, digest, validation, scope, 
     if any(not row.get("assembly") for row in roster["skips"]):
         problems.append("SKIP_APPROVAL_ASSEMBLY_MISSING")
     allowed = skip_approvals(roster["skips"], {None, provider})
+    allowed_cases = compiler_skip_approvals(roster["skips"], devices) if windows else set()
     skipped = [{key: row[key] for key in ("assembly", "test", "method", "reason")}
                for row in rows if row["outcome"] == "NotExecuted"]
-    unexpected = [row for row in skipped if (row["assembly"], row["method"], row["reason"]) not in allowed]
+    unexpected = [row for row in skipped if (row["assembly"], row["method"], row["reason"]) not in allowed
+                  and (row["assembly"], row["test"], row["reason"]) not in allowed_cases]
     if unexpected:
         problems.append("UNRECOGNIZED_SKIP")
 
@@ -173,6 +207,7 @@ def main():
     stage.add_argument("library", type=Path)
     stage.add_argument("--checkout", type=Path, default=Path.cwd())
     stage.add_argument("--qualification", type=Path)
+    stage.add_argument("--rid", default="linux-x64")
     check = commands.add_parser("check")
     check.add_argument("provider", choices=PROVIDERS)
     check.add_argument("observations", type=Path)
@@ -180,7 +215,8 @@ def main():
     check.add_argument("output", type=Path)
     check.add_argument("--library", type=Path)
     check.add_argument("--discovery", type=Path, required=True)
-    check.add_argument("--validation", choices=["strict", "sync"], required=True)
+    check.add_argument("--validation", choices=["off", "strict", "sync"], required=True)
+    check.add_argument("--leg", default=LINUX)
     check.add_argument("--scope", required=True)
     check.add_argument("--profile", type=Path)
     check.add_argument("--differential-test-exit", type=int)
@@ -191,14 +227,14 @@ def main():
             check_qualification(qualified, pack_source_identity(), args.library, qualified["rid"])
             stage_gpu_hosts(args.library, args.checkout, qualified["rid"])
         else:
-            stage_hosts(args.library, args.checkout)
+            stage_hosts(args.library, args.checkout, args.rid)
         return 0
     if (args.provider == "candidate") != bool(args.library):
         parser.error("A verified library is required for the candidate")
     digest = hashlib.sha256(args.library.read_bytes()).hexdigest() if args.library else None
     test_exit = args.differential_test_exit
     result = receipt(args.provider, args.observations, args.results, args.discovery, digest,
-                     args.validation, args.scope, json.loads(ROSTER.read_text()), differential=test_exit is not None)
+                     args.validation, args.scope, json.loads(ROSTER.read_text()), differential=test_exit is not None, leg=args.leg)
     if test_exit is not None:
         result["test_exit"] = test_exit
         if test_exit != int(bool(result["outcomes"].get("Failed", 0))):

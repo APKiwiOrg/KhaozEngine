@@ -1,0 +1,6 @@
+{
+  "archive": "https://github.com/jakoch/rasterizers/releases/download/20260413/lavapipe-win64-25.2.5.zip",
+  "sha256": "41abababf99235a47828e54af6d86f47cbea9c5b5baafecc4f20120dc969b6bd",
+  "driver_version": 104865797,
+  "compiler": "LLVM 21.1.4"
+}

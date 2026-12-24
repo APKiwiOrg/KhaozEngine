@@ -113,6 +113,13 @@ def matrix():
                           rid, provider, "sync", (f"vulkan-suite-sync-{provider}",),
                           ("Validate the Vulkan suite receipt", "Run the golden and compute suite under synchronisation validation"), runner)
             yield Row("all", f"{key}/summary", f"{base} / full suite", rid, provider, "census")
+    leg, runner = SHARDS["WINDOWS_VULKAN"], RUNNERS["win-x64"]
+    base = f"{runner} / vulkan-native"
+    for scope in SHARDS["shards"](leg):
+        yield Row("all", f"windows-vulkan/candidate/{scope}", f"{base} / {scope}", "win-x64", "candidate", "off",
+                  (f"shard-report-{leg}-{scope}", f"vulkan-suite-{leg}-{scope}"),
+                  ("Run test suite", "Validate the Vulkan suite receipt", "Record the shard report"), runner)
+    yield Row("all", "windows-vulkan/candidate/summary", f"{base} / full suite", "win-x64", "candidate", "census")
 
 
 def references(route, rid):

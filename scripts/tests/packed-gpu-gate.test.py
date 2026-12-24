@@ -93,6 +93,11 @@ class ReceiptTests(unittest.TestCase):
         for provider in ("candidate", "control"):
             for leg in ("all/metal", "all/vulkan", "vulkan-headless-windows", "vulkan-headless-linux-arm64"):
                 self.assertGreater(result["counts"][leg + "/" + provider]["Passed"], 0)
+        self.assertGreater(result["counts"]["all/windows-vulkan/candidate"]["Passed"], 0)
+        allocation = "KhaozEngine.Tests.Gpu.MotionFrameAllocationGpuTests"
+        for leg, shard in (("all/vulkan/candidate", "render-8"), ("all/windows-vulkan/candidate", "render-9")):
+            self.assertEqual([f"{leg}/{shard}"], [key for key, row in result["rows"].items() if key.startswith(leg + "/")
+                                                  and any(allocation in item["method"] for item in row.get("theories", []))])
         for leg in ("vulkan-headless-windows", "vulkan-headless-linux-arm64"):
             differential = result["rows"][leg + "/render-10"]
             self.assertTrue(differential["matched_failures"])

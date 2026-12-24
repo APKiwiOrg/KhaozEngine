@@ -60,6 +60,7 @@ public sealed partial class MetalCandidateWindowFrameGpuTests(ITestOutputHelper 
             switch (scene)
             {
                 case [NativeScene, var scenario, var host]: VerifyNativeScene(fixture, scenario, host); break;
+                case [GameScene, var host]: VerifyGameScene(fixture, host); break;
                 default: throw new ArgumentException("Unknown native scene scenario.", nameof(scene));
             }
         }

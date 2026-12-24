@@ -63,7 +63,7 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
 
     internal static Task Run(string scenario) => Run(scenario, MetalWindowFixtureFactAttribute.Fixture);
 
-    static Task<string> Run(string scenario, string? nativeLibrary, bool sdlHost = false)
+    static Task<string> Run(string scenario, string? nativeLibrary, bool sdlHost = false, bool hidden = true)
     {
         var environment = new Dictionary<string, string?>
         {
@@ -73,7 +73,7 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
         if (sdlHost)
         {
             environment["SDL_VIDEO_DRIVER"] = "cocoa";
-            environment["SDL_MAC_BACKGROUND_APP"] = "1";
+            if (hidden) environment["SDL_MAC_BACKGROUND_APP"] = "1";
         }
         return NativeTestProcess.Run(typeof(MetalCandidateWindowFrameGpuTests).Assembly, environment, nativeLibrary,
             "metal-window-frame", scenario);

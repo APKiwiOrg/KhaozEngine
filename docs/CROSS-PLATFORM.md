@@ -1394,27 +1394,30 @@ analyzer and generated IDs, compiler references, published dependencies, room as
 image and notices. The stock head keeps its normal backend registrations.
 
 The private head checks the pinned player and feed manifests, Native archive and inventory,
-published files, loaded assemblies and native ABI before window creation. It registers the C++
-Vulkan candidate before constructing the app and verifies the selected provider and live device
-on the Win32 window. It refuses loader overrides and forced ICDs. Startup refusals
+published files, loaded assemblies and native ABI before window creation. It starts on the engine's
+own registration and selection, refuses a backend pin or a provider somebody else registered, and
+verifies that the C++ Vulkan provider and device run on the Win32 window. It refuses loader overrides
+and forced ICDs. Startup refusals
 and capture failures leave structured reasons in `showcase.json`. The first refused assembly
 identity survives unloading. The player checks it before opening and again at receipt completion.
 
-The same package runs on both window hosts. `KE_WINDOW_PROVIDER` has to be `silk` or `native`, and
-the player refuses an unset or other value. The host in the receipt is read from the opened window,
+The same package runs on both window hosts. `--window-host` names the one a run checks, and the player
+refuses a `KE_WINDOW_PROVIDER` that does not fit it. `stock` leaves the host to the engine, as a game
+does. The host in the receipt is read from the opened window,
 and the route from asking for a second lease on it. The player refuses with `WindowHost` when they
 do not match the request.
 
-| `KE_WINDOW_PROVIDER` | `windowHost` | `windowRoute` |
-| --- | --- | --- |
-| `silk` | `silk` | `borrowed-handles` |
-| `native` | `sdl` | `platform-window` |
+| `--window-host` | `KE_WINDOW_PROVIDER` | `windowHost` | `windowRoute` |
+| --- | --- | --- | --- |
+| `stock` | unset | the engine's default | the route of that host |
+| `silk` | `silk` | `silk` | `borrowed-handles` |
+| `sdl` | `native` | `sdl` | `platform-window` |
 
 Every other field means the same on both hosts, so one set of checks covers both.
 
 The bounded hosted run uses the Win32 cell's pinned lavapipe, validation layer, registry scope
-and loader witness. It starts the player once per host, each in its own process, and both have to
-pass. Only this profile requires software rendering. It sets `KE_SHOWCASE_ROOM=3D`,
+and loader witness. It starts the player once with `stock` and once on the other window host, each in
+its own process, and both have to pass. Only this profile requires software rendering. It sets `KE_SHOWCASE_ROOM=3D`,
 requires actual overworld entry and a rendered world pass, drives the same screenshot action as
 F12 and closes after an accepted present and completed save. A room miss, timeout, incorrect
 decoded dimensions, insufficient color variation in the central half of the image, mismatched
@@ -1427,19 +1430,29 @@ reads those. The other host adds its name, which today gives `showcase-sdl.json`
 
 For the physical check, extract the player into a writable directory on a Windows x64 machine
 with a hardware Vulkan 1.3 driver. Use the same checkout and qualified feed as the Windows
-goldens. In Windows Git Bash replace `<player-dir>` with the absolute extraction directory
-(for example `C:/KhaozEngine/qualification/player`). Replace each other placeholder with the
-same-named field of the verified job's `handoff.json`. Keep the digest values from that independent
-artifact. Do not regenerate them from the install being tested. Run all steps below once per host
-from the same directory. The first command is the Silk host and the second is SDL. They differ only in
-`KE_WINDOW_PROVIDER`.
+goldens. Open PowerShell in the extraction directory and start the player as a game starts, with no
+`KE_*` variable set:
 
-```bash
-KE_WINDOW_PROVIDER=silk KE_GRAPHICS_BACKEND=vulkan-native '<player-dir>/KhaozEngine.Showcase.exe' --profile hardware --provider cpp-vulkan --engine-commit '<commit>' --native-package '<nativePackage>' --package-sha256 '<packageSha256>' --manifest-sha256 '<manifestSha256>' --player-sha256 '<playerSha256>'
-KE_WINDOW_PROVIDER=native KE_GRAPHICS_BACKEND=vulkan-native '<player-dir>/KhaozEngine.Showcase.exe' --profile hardware --provider cpp-vulkan --engine-commit '<commit>' --native-package '<nativePackage>' --package-sha256 '<packageSha256>' --manifest-sha256 '<manifestSha256>' --player-sha256 '<playerSha256>'
+```powershell
+.\KhaozEngine.Showcase.exe --profile hardware --window-host stock --engine-commit <commit> --native-package <nativePackage> --package-sha256 <packageSha256> --manifest-sha256 <manifestSha256> --player-sha256 <playerSha256>
 ```
 
-Leave `KE_MAX_FRAMES`, `KE_SHOWCASE_ROOM`, `KE_RUNTIME_IMAGE_CODEC` and driver overrides unset.
+The job's build step prints this command as its last line with the values filled in. They are the
+same-named fields of the verified job's `handoff.json`. Keep the digest values from that independent
+artifact. Do not regenerate them from the install being tested.
+
+The player refuses a hardware run with any other `KE_*` variable than the one its window host needs, and
+names them all. A blank `KE_GRAPHICS_BACKEND` counts as set. `VK_SDK_PATH` and other `VK_*` variables may
+stay, except those that force a loader, a driver or a layer. The receipt records every one that is set.
+Arguments, variables and the files are checked before a window opens. A missing driver and the driver facts
+the receipt needs only show after it opened, and end the run before the first capture. The last console
+line says what is wrong and what to do. The exception stands above it, and `errors` in `showcase.json`
+holds the reasons.
+
+To check a named window host as well, repeat all steps below with `--window-host silk` after
+`$env:KE_WINDOW_PROVIDER = 'silk'`, or with `--window-host sdl` after `$env:KE_WINDOW_PROVIDER = 'native'`.
+`Remove-Item Env:KE_WINDOW_PROVIDER` brings back the stock run.
+
 The hardware profile starts at the menu and refuses software devices. Enter the 3D overworld,
 walk, orbit the camera and check the textured props and UI. Stay in the room. Take one F12
 screenshot at each step below, waiting for the saved toast before continuing. Keep moving
@@ -1486,15 +1499,15 @@ Linux. Give it the player directory from the verified job, the receipt in the ru
 `checks/<launch>/` folder and the independent handoff digest. On Windows it decodes with the player's
 own library. Elsewhere it takes the library for that machine from the Native package in the player
 directory, after checking the package's hash. Both give the same pixels, which `image.VisualDecode` pins
-on every runtime. Pass `--host silk` or `--host sdl` for the run being checked. The checker refuses a
-receipt with no host with `WINDOW_HOST`, as it does one from the other host. The wrong route gives
+on every runtime. A stock run needs no `--host`. Pass `--host silk` or `--host sdl` for a run that named its
+host. The checker refuses a receipt from another host with `WINDOW_HOST` and the wrong route with
 `WINDOW_ROUTE`.
 
-```bash
-python3 -B scripts/run-packed-gpu-showcase.py check --host silk --player '<player-dir>' --receipt '<receipt-path>' --player-sha256 '<playerSha256>'
+```powershell
+python -B scripts/run-packed-gpu-showcase.py check --player <player-dir> --receipt <receipt-path> --player-sha256 <playerSha256>
 ```
 
-On Windows the command is `python` instead of `python3`.
+On macOS and Linux the command is `python3` instead of `python`.
 
 Each hosted Showcase run must request and observe `Sync` and show the synchronization feature
 on the actual Vulkan instance. Windows validates the capture and records the SHA-256 of

@@ -31674,7 +31674,7 @@ if the loader lacks `vkCreateInstance`, `vkEnumerateInstanceExtensionProperties`
 The managed provider reports the same refusal when the instance cannot resolve `vkCreateDevice`.
 
 `VulkanBackendCreationRefusal` separates machine support, surface kind and native-loader failures.
-Both providers supply `LoaderExceptionType` and `Probe` for `LoaderUnavailable`. The stock provider
+Both providers supply `LoaderExceptionType` and `Probe` for `LoaderUnavailable`. The managed provider
 also attaches the load exception as `InnerException`. Use the structured identifiers when handling
 the refusal. `VulkanInstanceRefusal` separates a null factory result from incompatible live and
 requested configurations. `VulkanFeatureRefusal.RequiredFeatureMissing`

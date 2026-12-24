@@ -3886,6 +3886,7 @@ channels are built in [height_channel.cpp](src/worlddata/tiles/height_channel.cp
 [archetypes_channel.cpp](src/worlddata/tiles/archetypes_channel.cpp). The world description is built in
 [world_description.cpp](src/worlddata/tiles/world_description.cpp). Only tests call the reads so far. There
 is no renderer C export or change to the managed TileWorld routes.
+[Native tile world reads](../docs/design/TILEWORLD-NATIVE-READS.md) has the reasons behind this shape and the costs.
 
 `read_region_products` takes a single version lease and a request for signed region
 `(rx, rz)`, plane, channel mask, expected document lineage and exact catalog binding.

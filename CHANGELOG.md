@@ -26,6 +26,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   ground cells, meshes and rays, collision bakes and rebakes, standing, stepping and path searches, object
   placements, walk surfaces, collision boxes, physics rows, water and the clearance check. Comparison tests hold
   each answer against the managed one across edits, saves and reloads. The public TileWorld methods stay managed.
+- Native code can read a tile region as prepared tables: heights, ground, walk surfaces, reach, water, objects, materials
+  and archetypes, kept until their inputs change. The interface is internal, for the native
+  renderer, and only tests use it yet.
 - `KhaozEngine.Terrain` uses portable native sampling for terrain, collision queries, prop scatter and
   ground cover. Built-in terrain samples use the same float bits across the four desktop RIDs.
 - Tile placement, collision box and collider orientations, and steep material checks use correctly rounded

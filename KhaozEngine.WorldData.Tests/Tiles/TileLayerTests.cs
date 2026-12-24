@@ -24,7 +24,8 @@ public sealed class TileLayerTests
 
     private static short[] Ramp(int length) => [.. Enumerable.Range(1, length).Select(i => (short)i)];
 
-    private static (ulong Buffers, ulong Bytes, ulong Holders) Settle()
+    /// <summary>The native layers once everything that nobody holds is gone.</summary>
+    internal static (ulong Buffers, ulong Bytes, ulong Holders) Settle()
     {
         for (int i = 0; i < 3; i++)
         {

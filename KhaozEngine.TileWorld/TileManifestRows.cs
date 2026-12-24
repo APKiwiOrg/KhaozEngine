@@ -5,11 +5,11 @@ using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
-using static KhaozEngine.TileWorld.TileLiveImage;
 
 namespace KhaozEngine.TileWorld;
 
-internal enum TileBlockAction : byte { Keep = 0, Clear = 1, Replace = 2 }
+/// <summary>Retain says that the base has the same and stays as it is. Only the patch writer uses it.</summary>
+internal enum TileBlockAction : byte { Keep = 0, Clear = 1, Replace = 2, Retain = 3 }
 
 internal sealed record TileManifestRows(TileWorldManifest Manifest, string SourceName,
     TileBlockAction Foliage, TileBlockAction Clearance)
@@ -49,64 +49,10 @@ internal sealed record TileManifestRows(TileWorldManifest Manifest, string Sourc
         };
     }
 
-    internal bool Matches(TileWorldDocument doc, in TileReadScope scope)
-    {
-        var m = Manifest;
-        if (m.Id != doc.Id || m.DisplayName != doc.DisplayName || !SameBits(m.TileSize, doc.TileSize) ||
-            !SameBits(m.PlaneHeight, doc.PlaneHeight) || m.PlaneCount != doc.PlaneCount ||
-            m.NextObjectId != doc.NextObjectId || !TileRegionImage.SameTags(m.CatalogPaths, doc.CatalogPaths) ||
-            m.Regions.Count != doc.UnloadedRegionHashes.Count) return false;
-        int index = 0;
-        foreach (var (coord, hash) in doc.UnloadedRegionHashes)
-        {
-            var row = m.Regions[index++];
-            if (row.Rx != coord.Rx || row.Rz != coord.Rz || row.Hash != hash) return false;
-        }
-        if (doc.Source is { } source ? !source.MatchesIndex(m.Markers) : m.Markers.Count != 0) return false;
-        if (scope.Foliage)
-        {
-            if (Foliage == TileBlockAction.Keep || (m.FoliageLayers?.Count ?? 0) != doc.FoliageLayers.Count) return false;
-            for (int i = 0; i < doc.FoliageLayers.Count; i++)
-                if (!SameLayer(m.FoliageLayers![i], doc.FoliageLayers[i])) return false;
-        }
-        if (!scope.Clearance) return true;
-        if (Clearance == TileBlockAction.Keep) return false;
-        if (m.Clearance is not { } a || doc.Clearance is not { } b)
-            return m.Clearance is null && doc.Clearance is null;
-        if (a.MeshRoot != b.MeshRoot || !SameBits(a.CellSize, b.CellSize) || a.WaiverTag != b.WaiverTag ||
-            a.Rules.Count != b.Rules.Count) return false;
-        for (int i = 0; i < a.Rules.Count; i++)
-        {
-            var x = a.Rules[i];
-            var y = b.Rules[i];
-            if (x.Name != y.Name || !SameBits(x.Tolerance, y.Tolerance) ||
-                !TileRegionImage.SameTags(x.SubjectTags, y.SubjectTags) ||
-                !TileRegionImage.SameTags(x.ObstacleTags, y.ObstacleTags)) return false;
-        }
-        return true;
-    }
+    internal byte[] Encode() => Encode(Foliage, Manifest.FoliageLayers);
 
-    private static bool SameLayer(TileFoliageLayerDto a, TileFoliageLayer b)
-    {
-        if (a.Id != b.Id || a.Plane != b.Plane || !SameBits(a.OriginX, b.OriginX) || !SameBits(a.OriginZ, b.OriginZ) ||
-            !SameBits(a.CellSize, b.CellSize) || a.Width != b.Width || a.Height != b.Height || a.Seed != b.Seed ||
-            !SameBits(a.Spacing, b.Spacing) || !SameBits(a.ScaleMin, b.ScaleMin) || !SameBits(a.ScaleMax, b.ScaleMax) ||
-            !SameBits(a.RootOffset, b.RootOffset) || a.ExcludeIndoors != b.ExcludeIndoors ||
-            a.ExcludeSolidObjects != b.ExcludeSolidObjects || !SameBits(a.DoorClearance, b.DoorClearance) ||
-            !SameBits(a.EdgeFade, b.EdgeFade) || a.Archetypes.Count != b.Archetypes.Count ||
-            a.AllowedUnderlays!.Count != b.AllowedUnderlays.Count) return false;
-        for (int i = 0; i < a.Archetypes.Count; i++)
-            if (a.Archetypes[i].Id != b.Archetypes[i].Id || !SameBits(a.Archetypes[i].Weight, b.Archetypes[i].Weight))
-                return false;
-        for (int i = 0; i < a.AllowedUnderlays.Count; i++)
-            if (a.AllowedUnderlays[i] != b.AllowedUnderlays[i]) return false;
-        for (int z = 0; z < a.Height; z++)
-            for (int x = 0; x < a.Width; x++)
-                if (a.Density[z * a.Width + x] != b.DensityAt(x, z)) return false;
-        return true;
-    }
-
-    internal byte[] Encode()
+    /// <summary>The rows with these foliage layers in place of those of the manifest.</summary>
+    internal byte[] Encode(TileBlockAction foliage, List<TileFoliageLayerDto>? layers)
     {
         var m = Manifest;
         using var data = new MemoryStream();
@@ -127,8 +73,8 @@ internal sealed record TileManifestRows(TileWorldManifest Manifest, string Sourc
             w.Tags(21, marker.Tags);
         }
         w.Text(23, m.Schema); w.Text(24, SourceName);
-        w.Action(25, Foliage, m.FoliageLayers is not null);
-        if (m.FoliageLayers is { } layers)
+        w.Action(25, foliage, layers is not null);
+        if (layers is not null)
         {
             w.Count(26, layers.Count);
             foreach (var l in layers)

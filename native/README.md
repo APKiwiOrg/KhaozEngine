@@ -3773,7 +3773,8 @@ without a row is published as an edit. A staged row or listed hash the batch lea
 or a resident row whose projection keeps instead of upserting, gets the same refusal and
 coordinate, and the generation stays where it was. An acknowledged entry that keeps both
 actions, or any action that clears a resident the image still holds, is an invalid entry and
-fails with an argument error instead.
+fails with an argument error instead. A resident that the batch names without an entry goes as
+retained when [nothing in it changed](../KhaozEngine.TileWorld/README.md#what-a-publication-sends).
 The journal and the adopted image share one immutable comparison index.
 [Managed comparison reads](../KhaozEngine.TileWorld/README.md#managed-comparison-reads)
 retain the committed version through lease capture and repair.
@@ -3809,7 +3810,7 @@ instead: six tokens in the bit order of the coverage, the coverage, the presence
 fields 6 to 11 out and count their fields without them. Their plane count and the coverage of each plane match the table.
 A present layer lies inside the coverage and names a living token with its element size. Every other token is zero. A
 layer can have any length, as in rows. With its layers written out, a region has to fit the 32 bits that count rows. No
-other row of a patch has a table.
+other row of a patch has a table. The managed writer of a live document always sends the second kind.
 
 A patch takes its own share of each buffer while it reads the records, before it stages anything. A release beside a
 running patch is safe, but one that comes before that moment makes the patch `KHAOZ_ERROR_STALE_HANDLE`. So keep every
@@ -4683,10 +4684,11 @@ that block, and it is listed as resident only.
 
 #### When to open a read
 
-Opening a read of a live document compares the whole world with the last native copy. After any change it copies the
-whole world again, which costs more than a frame can spare in a large world. So a renderer opens a read when its view
-already marks something dirty, on load, unload and `MarkDirty`, and never once per frame. The copy is needed as long
-as TileWorld stores its data in managed arrays.
+Opening a read of a live document compares the whole world with the last native copy. After a change it publishes
+[what changed](../KhaozEngine.TileWorld/README.md#what-a-publication-sends). Each comparison goes over all objects and
+markers of the world. So a renderer opens a read when its view already marks something dirty, on load, unload and
+`MarkDirty`, and never once per frame. The copy is needed as long as TileWorld keeps its regions, objects and markers in
+managed objects.
 
 #### Taking a lease into native code
 

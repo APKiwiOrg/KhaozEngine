@@ -17,7 +17,7 @@ import xml.etree.ElementTree as ET
 from vulkan_crash_stack import STACK_SECONDS, capture
 from vulkan_hardware_host import KEEP_DRIVER, environment, launch, test_command
 from vulkan_hardware_plan import (ADAPTERS, CACHE_STARTS, COMPLETE, DRIVER_MISSING, FENCE, HARDWARE, IDLE, NAMED, ROUTES,
-                                  WATCHED, windows)
+                                  TRACE, TRACED, WATCHED, windows)
 from vulkan_suite_results import discoveries, reconcile, result_rows
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "native/probes/window-system"))
@@ -223,7 +223,8 @@ def unrecorded(bundle, run):
     if run.golden != "compare" or run.stage != "goldens":
         return []
     reference = bundle.evidence / run.stage / run.name.replace("compare", "reference") / "run.json"
-    return json.loads(reference.read_text(encoding="utf-8"))["unfinished"]
+    late = json.loads(reference.read_text(encoding="utf-8"))["unfinished"]
+    return late + [method.removesuffix(TRACED) + TRACE for method in late if method.endswith(f".{TRACED}")]
 
 
 def interrupted(folder):

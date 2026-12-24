@@ -158,7 +158,11 @@ WORLD_PASSES = (r"\.(TexturedTerrainRender|SplatTerrain|SplatTerrainDistance|Ter
 SCREEN_PASSES = (r"\.(SpriteBatch\w*|ButtonLabelScale|ButtonStateTint|HudTextBaseline|PopupPanelBorder|TabBar\w*|TextFieldClip|"
                  r"TooltipOpacity|RadialMenu|SlotGridContent|DrawStringScale|WidgetTextScaleForward|BootScreenVisual|"
                  r"FlipbookParticle|TexturedBillboard|ParticleSceneExtensions|Vfx|GroundDecalBatch)(Gpu|Golden)?Tests$")
-ORDINARY_GOLDENS = (r"\.(GoldenSnapshot|GoldenTileWorld|AtmosphereSky|CascadeShadow|SplatTerrainGrid)(Gpu|Golden)?Tests$")
+ORDINARY_GOLDENS = (r"\.(GoldenSnapshot(ShaderTrace)?|GoldenTileWorld|AtmosphereSky|CascadeShadow|SplatTerrainGrid)"
+                    r"(Gpu|Golden)?Tests$")
+# Draws a golden scene again to list its shaders, and compares it with the picture of that scene.
+TRACE = "GoldenSnapshotShaderTraceTests.Golden3D_TexturedMeshUsesOnlyBundledShaders"
+TRACED = "GoldenSnapshotTests.Golden3D_TexturedMesh"
 # A shadowed skinned model, so a graphics pipeline for each of its passes.
 CACHED = ".Render3DSkinnedGpuTests."
 CACHE_STARTS = "cold", "warm"
@@ -170,6 +174,8 @@ DEPTH_PASSES = "Shadow|Skin|Cull|Lod|Crossfade|Cascade|Caster|Attachment|Msaa|De
 
 PIPELINE_READ = "vkGetPipelineExecutablePropertiesKHR/count-before"
 OWNER_TEST, SUBMIT_LOSS = "CompilerOwnerPrecedesCallerChecks", "ASubmitLossIsQuietAndEveryLaterReadReportsItLikeTheControl"
+# Loses the device of one backend while no other one is in the process, so a crash names its backend.
+LOST_ALONE = "ALostDeviceClosesWithItsPipelineAndNoOtherBackend"
 # The fixture cases that close a managed device without a window after a simulated loss. Its instance goes before the
 # device then, which can end the process, so each one gets a process of its own.
 LOSSES = {
@@ -187,6 +193,8 @@ def owner_case(state, supported, throw_at):
 def loss_runs():
     selections = {name: owner_case(*case) for name, case in LOSSES.items()}
     selections["submit"] = f"FullyQualifiedName~.{SUBMIT_LOSS}"
+    for backend in ("cpp", "managed"):
+        selections[f"alone-{backend}"] = f'FullyQualifiedName~.{LOST_ALONE}&DisplayName~backend: "{backend}"'
     shared = Run("rings", "", 3, assembly=CANDIDATE, validation="1", loader="fixture", systems=("linux",), group="loss",
                  step="passes", unloads=True, dumps=True, required=True)
     yield from (replace(shared, name=f"loss-{name}", selection=selection) for name, selection in selections.items())
@@ -222,7 +230,7 @@ def runs(golden_filter):
         Run("rings", "native", 6, kind="native", step="passes", required=True),
         # The fixture that holds submits and waits is built for POSIX only.
         Run("rings", "fixture", 6, assembly=CANDIDATE, selection="Category=Native&VulkanFixture=Required"
-            f'&FullyQualifiedName!~.{SUBMIT_LOSS}&(FullyQualifiedName!~.{OWNER_TEST}|DisplayName!~state: "fault)',
+            f'&{none_of(f".{SUBMIT_LOSS}", f".{LOST_ALONE}")}&(FullyQualifiedName!~.{OWNER_TEST}|DisplayName!~state: "fault)',
             validation="1", loader="fixture", systems=linux, step="passes", required=True),
         *loss_runs(),
         # The sample starts with what players see most.
@@ -232,8 +240,8 @@ def runs(golden_filter):
         # The managed backend draws the reference on this very GPU, so a driver difference cancels out.
         Run("goldens", "reference", 6, selection=f"{golden_filter}&{ORDINARY}", provider="control", golden="record", parts=2,
             first=ORDINARY_GOLDENS, cached=True),
-        Run("goldens", "compare", 6, selection=f"{golden_filter}&{ORDINARY}", golden="compare", parts=2,
-            first=ORDINARY_GOLDENS, cached=True),
+        Run("goldens", "compare", 6, selection=f"({golden_filter}|{any_of(f'.{TRACE}')})&{ORDINARY}", golden="compare",
+            parts=2, first=ORDINARY_GOLDENS, cached=True),
         Run("passes", "motion", 4, validation="sync", rest=MOTION_PASSES, step="window", cached=True),
         Run("passes", "depth", 5, validation="sync", parts=2, rest=DEPTH_PASSES, step="temporal", cached=True),
         # A Windows T4 costs about six times as much a minute, so what follows runs in the Linux pass only.

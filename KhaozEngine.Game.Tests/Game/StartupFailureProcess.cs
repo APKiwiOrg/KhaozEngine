@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using KhaozEngine.App;
 using KhaozEngine.Diagnostics;
 using KhaozEngine.Game;
@@ -16,6 +17,7 @@ internal static class StartupFailureProcess
     internal const string Command = "startup-failure";
     internal const string Title = "Broken Game";
     internal const string Shown = "shown", GameHandler = "handler", GameCatch = "catch", Problem = "problem";
+    internal const string InstanceHeld = "instance held", InstanceFree = "instance free";
 
     static readonly StartupFailureSurroundings Desktop = new(true, false, false, StandardStreamKind.Device, StandardStreamKind.Device);
     static string s_folder = "";
@@ -72,6 +74,11 @@ internal static class StartupFailureProcess
                 Log.Configure(log);
                 Start();
                 break;
+            case "single-instance":
+                StartupFailureMessage.ReadSurroundings = static () => { ReportInstance(); return Desktop; };
+                StartupFailureMessage.Show = static (title, text) => { ReportInstance(); ReportShown(title, text); };
+                Start(static (ref GameAppOptions options) => (options.SingleInstance, options.SingleInstanceId) = (true, InstanceKey));
+                break;
             case "catalog":
                 LocalizationContext.Catalog = new KeyCatalog();
                 StartupFailureMessage.Show = static (_, text) => Report(text[..text.IndexOf('\n')]);
@@ -125,6 +132,20 @@ internal static class StartupFailureProcess
     {
         string path = text[(text.LastIndexOf('\n') + 1)..];
         Report($"{Shown}|{title}|{(File.Exists(path) ? path : "")}");
+    }
+
+    static string InstanceKey => "KhaozEngine.Tests." + Path.GetFileName(s_folder);
+
+    // The lock belongs to a thread, so another one has to ask for it.
+    static void ReportInstance()
+    {
+        var second = new Thread(static () =>
+        {
+            using var instance = new SystemSingleInstanceLock();
+            Report(instance.TryAcquire(InstanceKey, TimeSpan.Zero) ? InstanceFree : InstanceHeld);
+        });
+        second.Start();
+        second.Join();
     }
 
     static void Report(string line) => File.AppendAllText(Path.Combine(s_folder, "report.txt"), line + "\n");

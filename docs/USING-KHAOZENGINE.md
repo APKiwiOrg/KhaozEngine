@@ -266,6 +266,10 @@ same as without a box. A game that catches the exception and goes on shows nothi
 throws it again, or throws its own exception around it, shows one box. A failure after the window and the device exist,
 such as one in `OnLoad` or in a frame, shows none.
 
+With `GameAppOptions.SingleInstance` the box does not keep the
+[instance lock](#single-instance-guard-khaozengineappsingleinstanceguard-101100). A player who overlooks the box and starts
+the game again gets a second box and not a silent exit.
+
 **It stays silent** where no player would see it:
 
 - `CI` is set.

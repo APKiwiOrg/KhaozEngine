@@ -10,7 +10,7 @@ namespace KhaozEngine.Game;
 /// <summary>Tells the player why the window or its graphics device could not be created, once that failure ends the process.</summary>
 internal static class StartupFailureMessage
 {
-    sealed record Startup(string Title, bool Suppressed);
+    sealed record Startup(string Title, bool Suppressed, Action ReleaseInstance);
 
     static readonly ConditionalWeakTable<Exception, Startup> failures = new();
     static int listening;
@@ -20,9 +20,9 @@ internal static class StartupFailureMessage
     internal static Action<string, string> Show { get; set; } = SystemMessageBox.ShowError;
 
     /// <summary>An exception filter that remembers a creation failure on its way out and never catches it.</summary>
-    internal static bool Mark(Exception failure, in GameAppOptions options)
+    internal static bool Mark(Exception failure, in GameAppOptions options, Action releaseInstance)
     {
-        failures.AddOrUpdate(failure, new Startup(options.Title ?? "", options.SuppressStartupFailureMessage));
+        failures.AddOrUpdate(failure, new Startup(options.Title ?? "", options.SuppressStartupFailureMessage, releaseInstance));
         // Listening from here on puts the box behind the handlers of the game, which then have written their logs.
         if (Interlocked.Exchange(ref listening, 1) == 0) AppDomain.CurrentDomain.UnhandledException += OnUnhandledException;
         return false;
@@ -43,8 +43,10 @@ internal static class StartupFailureMessage
         try
         {
             string? crashFile = CrashReport.OnUnhandled(e.ExceptionObject, e.IsTerminating);
-            if (ReadSurroundings().HasPlayer(startup.Suppressed))
-                Show(startup.Title, Compose(failure, crashFile, OperatingSystem.IsLinux()));
+            if (!ReadSurroundings().HasPlayer(startup.Suppressed)) return;
+            // The box can stay open for long, and a second start has to fail with its own instead of ending in silence.
+            startup.ReleaseInstance();
+            Show(startup.Title, Compose(failure, crashFile, OperatingSystem.IsLinux()));
         }
         catch (Exception problem)
         {

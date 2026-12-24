@@ -23,6 +23,7 @@ public sealed class StartupFailureProcessTests
     [InlineData("wrapped", GameHandler, Shown)]
     [InlineData("reported-twice", Shown, GameHandler)]
     [InlineData("crash-file-armed-last", GameHandler, Shown)]
+    [InlineData("single-instance", GameHandler, InstanceHeld, InstanceFree, Shown)]
     [InlineData("show-fails", GameHandler, Problem)]
     [InlineData("suppressed", GameHandler)]
     [InlineData("real-surroundings", GameHandler)]

@@ -821,6 +821,7 @@ VKAPI_ATTR VkResult VKAPI_CALL create_instance(const VkInstanceCreateInfo* desc,
     {
         std::lock_guard lock(control);
         image_creations.until_failure = 0;
+        image_creations.fails_twice = false;
         buffer_creations.until_failure = 0;
         buffer_creations.fails_twice = false;
         descriptor_creations.until_failure = 0;
@@ -1844,6 +1845,10 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
     case gpu_fixture_command::fail_next_two_buffer_creations:
         buffer_creations.until_failure = 1;
         buffer_creations.fails_twice = true;
+        break;
+    case gpu_fixture_command::fail_next_two_image_creations:
+        image_creations.until_failure = 1;
+        image_creations.fails_twice = true;
         break;
     case gpu_fixture_command::fail_next_descriptor_allocation:
         descriptor_creations.until_failure = 1;

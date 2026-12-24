@@ -208,4 +208,5 @@ enum class gpu_fixture_command : uint8_t {
     limit_adapter_version,
     empty_device_list,
     fail_next_two_buffer_creations,
+    fail_next_two_image_creations,
 };

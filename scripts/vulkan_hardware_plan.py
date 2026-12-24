@@ -105,6 +105,8 @@ SWEEPS = (
     ".TemporalConvergedStability", ".TemporalDetailStore", ".TemporalDetailExactCost", ".TemporalAcceptanceRig",
     "PathShareGpuTests.", "CostPerfGpuTests.")
 TEMPORAL = f"FullyQualifiedName~.Temporal&{FACTS}&{ORDINARY}"
+# Prints the device memory that temporal targets hold while they are replaced and after they are released.
+MEMORY = ".TemporalEntryFlipMemoryGpuTests."
 CONTRACTS = ("Category=Native&VulkanFixture!=Required&VulkanFixture!=Window"
              "&FullyQualifiedName!~CandidateNativeAssetRefusals"
              "&FullyQualifiedName!~PinnedStartupReportsLibraryAndDriverRefusals")
@@ -136,9 +138,9 @@ def runs(golden_filter):
     return (
         Run("adapter", "report", 3, selection="FullyQualifiedName~GpuCapabilitiesDiagTests.LiveDeviceReportsName",
             validation="strict"),
-        Run("rings", "render", 4, selection=f"({RINGS}|FullyQualifiedName~.Candidate)&FullyQualifiedName!~.Compute"
+        Run("rings", "render", 3, selection=f"({RINGS}|FullyQualifiedName~.Candidate)&FullyQualifiedName!~.Compute"
             f"&{none_of(*NOT_A_CPP_TEST)}&{ORDINARY}", validation="strict"),
-        Run("rings", "contracts", 2, assembly=CANDIDATE, selection=CONTRACTS, validation="strict"),
+        Run("rings", "contracts", 3, assembly=CANDIDATE, selection=CONTRACTS, validation="strict"),
         # The fixture that holds submits and waits is built for POSIX only.
         Run("rings", "fixture", 2, assembly=CANDIDATE, selection="Category=Native&VulkanFixture=Required",
             validation="1", loader="fixture", systems=linux),
@@ -148,15 +150,18 @@ def runs(golden_filter):
         Run("rings", "native", 3, kind="native"),
         Run("compute", "render", 4, selection=f"{COMPUTE}&{FACTS}&{ORDINARY}", validation="strict"),
         Run("passes", "watched", 1, selection=f"{any_of(*(f'.{name}' for name in WATCHED))}&{ORDINARY}", validation="sync"),
+        # Alone in a process, so nothing else moves its count of bytes.
+        Run("passes", "memory", 2, selection=f"{any_of(MEMORY)}&{ORDINARY}"),
+        Run("passes", "memory-managed", 2, selection=f"{any_of(MEMORY)}&{ORDINARY}", provider="control"),
         Run("passes", "motion", 2, validation="sync", rest=MOTION_PASSES),
         Run("passes", "depth", 8, validation="sync", parts=2, rest=DEPTH_PASSES),
-        Run("passes", "others", 14, validation="sync", parts=3, rest="."),
+        Run("passes", "others", 9, validation="sync", parts=3, rest="."),
         # The managed backend draws the reference on this very GPU, so a driver difference cancels out.
         Run("goldens", "reference", 5, selection=f"{golden_filter}&{ORDINARY}", provider="control", golden="record", parts=2),
         Run("goldens", "compare", 5, selection=f"{golden_filter}&{ORDINARY}", golden="compare", parts=2),
         Run("window", "smoke", 4, kind="window", validation="sync"),
         # Last of the tests, so it is what gives way when the minutes run out.
-        Run("temporal", "core", 15, selection=f"{TEMPORAL}&{none_of(*SWEEPS)}", parts=4),
+        Run("temporal", "core", 15, selection=f"{TEMPORAL}&{none_of(MEMORY, *SWEEPS)}", parts=4),
         Run("recheck", "managed", 5, kind="recheck", provider="control"),
     )
 

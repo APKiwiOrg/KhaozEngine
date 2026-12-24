@@ -105,6 +105,9 @@ def explain(seen, still_open):
 
 def judge_system(folder, kind, system, committed):
     evidence = folder / f"{ARTIFACTS[kind]}{system}"
+    if not evidence.is_dir():
+        # The download step makes no folder for an artifact that is the only one it finds.
+        evidence = folder
     facts, session = read(evidence / "bundle.json"), read(evidence / "session.json")
     if facts is None or session is None or (session["kind"], facts["system"]) != (kind, system):
         return {"system": system, "conclusion": "no evidence", "runs": []}
@@ -124,6 +127,7 @@ def judge_system(folder, kind, system, committed):
                      "failed": list(causes(evidence, record, facts["open_issues"])), "not_run": len(record["not_run"]),
                      "seconds": record.get("seconds", 0), "peak_mb": record.get("peak_mb", 0),
                      "unproven": record.get("unproven", 0), "adapters": record.get("adapters", []),
+                     "most_instances": record.get("most_instances", 0),
                      "running": record.get("running", []), "windows": record.get("windows", []),
                      "surface_maintenance": record.get("surface_maintenance"),
                      "validation": validation_findings(evidence, record)})
@@ -131,6 +135,7 @@ def judge_system(folder, kind, system, committed):
               "commit": facts["source"]["commit"], "native_sha256": facts["qualification"]["sha256"],
               "product_run": facts["qualification"]["producer"]["run"], "stopped": session["stopped"],
               "validation": session["validation"], "left_out": facts["left_out"],
+              "driver_reloads": session.get("driver_reloads"),
               "watched": watched(evidence, facts), "open_issues": facts["open_issues"], "golden_distances": golden_distances(evidence, committed)}
     result["conclusion"] = conclude(result)
     return result
@@ -184,10 +189,18 @@ def cell(text):
     return (text.splitlines() or [""])[0][:160].replace("|", "/")
 
 
+def reload_text(seen):
+    if "error" in seen:
+        return cell(seen["error"])
+    refused = f", then no more ({seen['refused']})" if seen["refused"] is not None else ""
+    return f"{seen['opened']} instances, {seen['loads']} loads, {seen['unloads']} unloads{refused}"
+
+
 def table(result, kind):
     adapter = result.get("adapter") or {}
     title = "REHEARSAL on software, no statement about NVIDIA" if kind == REHEARSAL else "C++ Vulkan on a real driver"
-    lines = [f"## {title}: {result['system']}", "", f"Conclusion: **{result['conclusion']}**", ""]
+    why = f", {result['stopped']}" if result.get("stopped") else ""
+    lines = [f"## {title}: {result['system']}", "", f"Conclusion: **{result['conclusion']}**{why}", ""]
     if not result["runs"]:
         return lines
     lines += [f"Adapter {adapter.get('name')}, {adapter.get('driver_name')} {adapter.get('driver_info')}. Commit "
@@ -201,6 +214,12 @@ def table(result, kind):
                      f"{len(row['failed'])} | {row['not_run']} | {errors} | {row['seconds']:.0f} | {row.get('peak_mb', 0)} |")
     lines += [f"- {row['run']} ended ({row['ended']}) during {', '.join(row['running'])}"
               for row in result["runs"] if row.get("running")]
+    busiest = max(result["runs"], key=lambda row: row.get("most_instances", 0))
+    if busiest.get("most_instances"):
+        lines += ["", f"One process opened up to {busiest['most_instances']} Vulkan instances, in {busiest['run']}."]
+    if reloads := result.get("driver_reloads"):
+        lines += ["", "The driver library in one process that opens instances one after another. "
+                  f"With the loader's switch: {reload_text(reloads['kept'])}. Without it: {reload_text(reloads['unloading'])}."]
     if unproven := [row for row in result["runs"] if row.get("unproven")]:
         counts = ", ".join(f"{row['unproven']} of {row['selected']} in {row['run']}" for row in unproven)
         lines += ["", f"Without a report of their adapter: {counts}. These tests run without the audit library."]

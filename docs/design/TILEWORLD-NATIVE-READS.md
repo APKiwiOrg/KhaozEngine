@@ -1,6 +1,7 @@
 # Native tile world reads
 
-Status: implemented and tested. Only tests use it. The next step is native storage of the document itself.
+Status: implemented and tested. Only tests use it. The layers of a document are in native memory. The next step is to
+publish only what changed.
 
 `khaoz_native` can answer what a tile world derives from its document: heights, drawn ground, placement, collision,
 movement, paths, rays, clearance and water. It can also build the tables from which a renderer draws a region. This
@@ -15,7 +16,7 @@ in the [TileWorld README](../../KhaozEngine.TileWorld/README.md).
 | Queries of one tile, one step, one path, one ray | Yes | Comparison tests |
 | Ground mesh, water, bake, rebake, clearance check | Yes | Comparison tests |
 | Ten tables of a region, the world description, the interiors of the world and an indoor fill (`tiles_read.hpp`) | Yes | Native tests. The native renderer will read them |
-| Storage of the document | No. Regions and layers are C# arrays | |
+| Storage of the document | The layers of a region. Regions, objects and markers are C# objects | Every document |
 | Load, save and edit | C#. Native readers and writers of the files exist | Comparison tests call the native ones |
 
 The comparison tests hold each answer against C#, down to the bits of a float. The few cases with another outcome are
@@ -23,8 +24,8 @@ in the [TileWorld README](../../KhaozEngine.TileWorld/README.md#compared-product
 
 ## Why public functions stay in C#
 
-A native read needs a native copy of the document, and the arrays of a region are public and writable. No counter can
-tell whether one was changed. So each new read compares the whole world with the last copy, and after any change it
+A native read needs a native copy of the document. The layers are in native memory, but a game writes them directly, and
+the copy does not share them yet. So each new read compares the whole world with the last copy, and after any change it
 copies the whole world again.
 
 | Opening a read of the whole document | Time | Allocated in C# |
@@ -34,10 +35,10 @@ copies the whole world again.
 | First read of a document | 25 ms | 24 MB |
 
 A public function that asks for one height would pay the comparison for every call. That is why nothing is switched
-before the document is stored natively. Then the copy and the comparison are gone.
+before a read copies only what changed.
 
-Reads of a single tile stay in C# after that too, over native memory. A call into native code costs more than the read
-of one value. Loops over many tiles belong in one native call or in a region table.
+Reads of a single tile stay in C# after that too, over the native memory of the layers. A call into native code costs
+more than the read of one value. Loops over many tiles belong in one native call or in a region table.
 
 ## What the queries cost
 
@@ -138,6 +139,7 @@ which ones that are. The cache of tables has no limit of its own.
 
 ## What comes next
 
-Storage. Region layers then live in native memory, and C# reads and writes them through views. The comparison and the
-copy of whole worlds end there. Each family of public queries can switch after that, one by one, where it is measured to
-be at least as fast in the place that calls it.
+Publishing only what changed. The copy then shares the layers of the document, and a region that did not change is not
+sent again. The [TileWorld README](../../KhaozEngine.TileWorld/README.md#layers) says how a layer is shared. Each family
+of public queries can switch after that, one by one, where it is measured to be at least as fast in the place that calls
+it.

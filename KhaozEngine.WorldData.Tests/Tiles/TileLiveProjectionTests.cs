@@ -51,14 +51,14 @@ public sealed class TileLiveProjectionTests
                 {
                     var heights = new short[TileRegion.TileCount];
                     if (step == 7005) heights[0] = 37;
-                    body.Planes[0].Heights = heights;
+                    body.Planes[0].Heights = new(heights);
                 }
                 body.Markers.Add(null!);
             }
             if (step == 7008)
             {
                 body.Planes[0].Heights = [1];
-                body.Planes[0].Settings = new byte[TileRegion.TileCount + 1];
+                body.Planes[0].Settings = new(TileRegion.TileCount + 1);
                 body.Planes[0].OverlayShape = [];
             }
             if (step == 7009) { body.Objects.Add(null!); body.Markers.Add(null!); }

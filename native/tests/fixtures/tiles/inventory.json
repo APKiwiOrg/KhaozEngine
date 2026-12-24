@@ -2014,10 +2014,6 @@
         "blob": "fb00c06019e4bc1f1be246c1ce94db6e53234e59"
       },
       {
-        "path": "KhaozEngine.TileWorld/TileWorldDocument.Heights.cs",
-        "blob": "b88f154d69e713e2de2bead47c96c5522422d547"
-      },
-      {
         "path": "native/managed/PortableMath.cs",
         "blob": "7acdb0fc72c9caab06b3bfea7919d21ca8962ac7"
       },
@@ -2034,10 +2030,6 @@
         "blob": "cbfd40a3880594e7e04d560e59aa6f1c98b2b229"
       },
       {
-        "path": "KhaozEngine.TileWorld/TileLayers.cs",
-        "blob": "a5133db25ea3b6f397d786937f7cb02e5e0ed406"
-      },
-      {
         "path": "KhaozEngine.TileWorld/TileObject.cs",
         "blob": "7a271c5e09ab43199f9f9190b1fdc9f3dfabff96"
       },
@@ -2046,20 +2038,36 @@
         "blob": "270f0877f26eb4369242b4b015420e8be4908bcf"
       },
       {
-        "path": "KhaozEngine.TileWorld/TileWorldDocument.Tiles.cs",
-        "blob": "3a8a9a86448e93ee3b67bb3323a42898b8a7792b"
-      },
-      {
-        "path": "KhaozEngine.TileWorld/TileCollisionBaker.cs",
-        "blob": "8c2c8769e9f7e05d9c3763a3d679e278277299b1"
-      },
-      {
         "path": "KhaozEngine.Primitives/Clearance/ClearanceMesh.cs",
         "blob": "cd32e32173d8e7d7dcd7eaaa26cacfa794a33590"
       },
       {
         "path": "KhaozEngine.Primitives/Clearance/ClearanceSamples.cs",
         "blob": "bac8fd89da48e1bc2dc9440f83b2bcf2fdc292ab"
+      },
+      {
+        "path": "KhaozEngine.TileWorld/TileCollisionBaker.cs",
+        "blob": "57e42f86fd83b32081171948fd0b9bcbe95e4e9c"
+      },
+      {
+        "path": "KhaozEngine.TileWorld/TileWorldDocument.Heights.cs",
+        "blob": "7099515661504b63ce733126d2d0bd639b9b3851"
+      },
+      {
+        "path": "KhaozEngine.TileWorld/TileWorldDocument.Tiles.cs",
+        "blob": "39a4308d0dc690df609a0874219e0404dc90f0ce"
+      },
+      {
+        "path": "KhaozEngine.TileWorld/TileLayers.cs",
+        "blob": "47b664e7c68204d0793928e122420da7705e9caa"
+      },
+      {
+        "path": "KhaozEngine.TileWorld/TileLayer.cs",
+        "blob": "8b3b9eb3661f237d62000ef7ba5007b05f0aa962"
+      },
+      {
+        "path": "KhaozEngine.TileWorld/TileLayerBuffer.cs",
+        "blob": "89b6d2c0d49cf4ecf098f82b0cab6e855c292ce1"
       }
     ],
     "excerpts": [
@@ -2128,6 +2136,7 @@
       "Command payload of collect-interiors -\u003E u32 operation, then counted worlds: a world of the placement steps, then collision kind, record id key and mesh key of each archetype. Counted mesh sets of counted meshes follow, each with its key, positions and indices, then windows as mesh set, least x and z, cell size and cells, which every world answers",
       "Command payload of fill-interior -\u003E u32 operation, the worlds of the cells steps, then the seeds as x, z and plane, which every world answers",
       "TileWorldInteriors.Collect, CellSizeFor and LastIssues -\u003E called as they are, over a live document and catalogs of the payload. Generation refuses a checkout in which one of the sources is not the pinned one, an excerpt is another one or a live row does not keep what it is given. The rest of TileWorldDocument.cs and TileWorldCatalogs.cs is that of the checkout",
+      "Arrays of a plane -\u003E layers in native memory. The files that hold and read them are pinned as reviewed and not as they stand in O. The rows of the steps are those that the collector of O gave",
       "ITileMeshGeometry -\u003E the mesh set of the window, so that a mesh can change without an edit of the document",
       "TileWorldIssue -\u003E code, tile, and the object id and archetype from the start of the message",
       "TileInteriorFill.Rebuild -\u003E a copy over the settings of plain regions that reads the seed itself, with its tiles as runs along x",

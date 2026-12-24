@@ -28,7 +28,7 @@ public sealed unsafe class TileWalkRowsParityTests
         var document = new TileWorldDocument { PlaneCount = 1 };
         using var mirror = document.StartNativeMirror();
         RegionCoord east = new(1, 0);
-        foreach (var key in (RegionCoord[])[default, east]) Array.Fill(document.GetOrCreateRegion(key).Planes[0].HeightsOrAlloc(), (short)100);
+        foreach (var key in (RegionCoord[])[default, east]) document.GetOrCreateRegion(key).Planes[0].HeightsOrAlloc().Fill((short)100);
         document.GetRegion(default)!.Objects.AddRange([
             new() { Id = 1, ArchetypeId = "p", X = 5, Z = 5 }, new() { Id = 2, ArchetypeId = "o", X = 62, Z = 5 }]);
         document.GetRegion(east)!.Objects.Add(new() { Id = 3, ArchetypeId = "p", X = 70, Z = 5 });

@@ -15,12 +15,12 @@ internal static class TileRegionFile
         {
             dto.Planes.Add(p.IsEmpty ? null : new TileRegionPlaneDto
             {
-                Heights = p.Heights is null ? null : TileLayerCodec.Encode(p.Heights),
-                Underlay = p.Underlay is null ? null : TileLayerCodec.Encode(p.Underlay),
-                Overlay = p.Overlay is null ? null : TileLayerCodec.Encode(p.Overlay),
-                OverlayShape = p.OverlayShape is null ? null : TileLayerCodec.Encode(p.OverlayShape),
-                OverlayRotation = p.OverlayRotation is null ? null : TileLayerCodec.Encode(p.OverlayRotation),
-                Settings = p.Settings is null ? null : TileLayerCodec.Encode(p.Settings),
+                Heights = TileLayerCodec.Encode(p.Heights),
+                Underlay = TileLayerCodec.Encode(p.Underlay),
+                Overlay = TileLayerCodec.Encode(p.Overlay),
+                OverlayShape = TileLayerCodec.Encode(p.OverlayShape),
+                OverlayRotation = TileLayerCodec.Encode(p.OverlayRotation),
+                Settings = TileLayerCodec.Encode(p.Settings),
             });
         }
         dto.Objects = region.Objects
@@ -62,12 +62,12 @@ internal static class TileRegionFile
             if (pd is null) continue;
             TilePlaneData p = region.Planes[i];
             const int n = TileRegion.TileCount;
-            if (pd.Heights is not null) p.Heights = TileLayerCodec.DecodeShorts(pd.Heights, n, "heights", sourceName, i);
-            if (pd.Underlay is not null) p.Underlay = TileLayerCodec.DecodeUShorts(pd.Underlay, n, "underlay", sourceName, i);
-            if (pd.Overlay is not null) p.Overlay = TileLayerCodec.DecodeUShorts(pd.Overlay, n, "overlay", sourceName, i);
-            if (pd.OverlayShape is not null) p.OverlayShape = TileLayerCodec.DecodeBytes(pd.OverlayShape, n, "overlayShape", sourceName, i);
-            if (pd.OverlayRotation is not null) p.OverlayRotation = TileLayerCodec.DecodeBytes(pd.OverlayRotation, n, "overlayRotation", sourceName, i);
-            if (pd.Settings is not null) p.Settings = TileLayerCodec.DecodeBytes(pd.Settings, n, "settings", sourceName, i);
+            if (pd.Heights is not null) p.Heights = TileLayerCodec.Decode<short>(pd.Heights, n, "heights", sourceName, i);
+            if (pd.Underlay is not null) p.Underlay = TileLayerCodec.Decode<ushort>(pd.Underlay, n, "underlay", sourceName, i);
+            if (pd.Overlay is not null) p.Overlay = TileLayerCodec.Decode<ushort>(pd.Overlay, n, "overlay", sourceName, i);
+            if (pd.OverlayShape is not null) p.OverlayShape = TileLayerCodec.Decode<byte>(pd.OverlayShape, n, "overlayShape", sourceName, i);
+            if (pd.OverlayRotation is not null) p.OverlayRotation = TileLayerCodec.Decode<byte>(pd.OverlayRotation, n, "overlayRotation", sourceName, i);
+            if (pd.Settings is not null) p.Settings = TileLayerCodec.Decode<byte>(pd.Settings, n, "settings", sourceName, i);
         }
         TileRect rect = expected.Rect;
         foreach (TileObjectDto o in dto.Objects)

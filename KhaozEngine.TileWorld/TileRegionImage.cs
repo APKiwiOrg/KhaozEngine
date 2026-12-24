@@ -99,8 +99,13 @@ internal sealed class TileRegionImage
         ((mask & 16) == 0 || Same(a.OverlayRotation, b.OverlayRotation)) &&
         ((mask & 32) == 0 || Same(a.Settings, b.Settings));
 
-    private static bool Same<T>(T[]? a, T[]? b) where T : unmanaged, IEquatable<T> =>
-        a is null || b is null ? a == b : a.AsSpan().SequenceEqual(b);
+    private static bool Same<T>(TileLayer<T>? a, TileLayer<T>? b) where T : unmanaged, IEquatable<T>
+    {
+        if (a is null || b is null) return a == b;
+        using var left = a.Read();
+        using var right = b.Read();
+        return left.Values.SequenceEqual(right.Values);
+    }
 
     internal static bool SameTags(IReadOnlyList<string>? a, IReadOnlyList<string>? b)
     {

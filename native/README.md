@@ -3794,6 +3794,7 @@ length is allowed whose bytes fit 32 bits, and a layer without elements has an a
 through the address until the first patch that names the token. After that nobody may write it, not even while the token
 lives. Every version that shares the buffer would show the write, and the next patch with that token would count as
 unchanged. A changed layer needs a new buffer. The address is good for as long as the token lives.
+Every layer of a managed tile document is such a buffer, see the [TileWorld README](../KhaozEngine.TileWorld/README.md#layers).
 
 `khaoz_tiles_layer_release` lets a token go, once and on any thread, a finalizer included. It waits for no patch. The
 buffer stays with the versions that share it and goes with its last holder. A token that is zero, was released or was
@@ -4076,7 +4077,7 @@ The region and generation reads check this before any build, for every region th
 If one is not readable, the whole read is refused with the key of the first such region by signed `rx`, then `rz`.
 So one bad region never hides behind a partial result, and nothing of that read is cached. The managed read is less
 strict and throws only when it reaches the bad value. No load produces such a region. Only code that changes the
-managed document directly can make one, with a layer array that is too short, a null object or a higher `PlaneCount`
+managed document directly can make one, with a layer that is too short, a null object or a higher `PlaneCount`
 after the regions exist.
 
 `KHAOZ_OK` means every requested slot in the caller's fixed `tile_region_products` aggregate

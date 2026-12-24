@@ -59,7 +59,7 @@ public sealed unsafe class TileLatticeParityTests
         Fill(document, default, 40);
         Fill(document, RegionCoord.Of(int.MaxValue, 0), 700);
         Fill(document, RegionCoord.Of(int.MinValue, 0), 900);
-        short[] heights = document.GetRegion(default)!.Planes[0].Heights!;
+        var heights = document.GetRegion(default)!.Planes[0].Heights!;
         for (int i = 0; i < heights.Length; i++) heights[i] = (short)(i * 37 % 991 - 400);
 
         using var read = Read(document, null);
@@ -216,7 +216,7 @@ public sealed unsafe class TileLatticeParityTests
     private static RegionCoord Key(khaoz_tiles_region_coord key) => new(key.rx, key.rz);
 
     private static void Fill(TileWorldDocument document, RegionCoord key, short cm) =>
-        Array.Fill(document.GetOrCreateRegion(key).Planes[0].Heights = new short[TileRegion.TileCount], cm);
+        (document.GetOrCreateRegion(key).Planes[0].Heights = new(TileRegion.TileCount)).Fill(cm);
 
     private static void Apply(TileWorldDocument document, LatticeOracle.World world)
     {
@@ -230,8 +230,8 @@ public sealed unsafe class TileLatticeParityTests
             Assert.Equal(region.Planes.Length, planes.Length);
             for (int i = 0; i < planes.Length; i++)
             {
-                planes[i].Heights = region.Planes[i].Heights;
-                planes[i].OverlayShape = region.Planes[i].ShapeLength < 0 ? null : new byte[region.Planes[i].ShapeLength];
+                planes[i].Heights = region.Planes[i].Heights is { } heights ? new(heights) : null;
+                planes[i].OverlayShape = region.Planes[i].ShapeLength < 0 ? null : new(region.Planes[i].ShapeLength);
             }
         }
         foreach (var key in world.Unloaded) document.UnloadedRegionHashes.Add(Key(key), "AbC");

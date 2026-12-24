@@ -223,7 +223,7 @@ public sealed unsafe class TilePatchTests
         using var owner = Create(out var token);
         var doc = new TileWorldDocument { PlaneCount = 1 };
         foreach (var key in (RegionCoord[])[kept, edited])
-            Array.Fill(doc.GetOrCreateRegion(key).Planes[0].Heights = new short[TileRegion.TileCount], (short)25);
+            (doc.GetOrCreateRegion(key).Planes[0].Heights = new(TileRegion.TileCount)).Fill((short)25);
         var image = TileLiveImage.Capture(doc, null, TileReadScope.Full);
         var first = TilePatchWriter.Apply(token, image, Standalone(image), 0);
 
@@ -256,7 +256,7 @@ public sealed unsafe class TilePatchTests
     }
 
     /// <summary>Sends a full patch that keeps one region and names the layers of the other by token.</summary>
-    private static khaoz_tiles_publication_info SendRetainedAndShared(ulong token, khaoz_tiles_publication_info previous,
+    internal static khaoz_tiles_publication_info SendRetainedAndShared(ulong token, khaoz_tiles_publication_info previous,
         ReadOnlySpan<byte> header, RegionCoord kept, RegionCoord edited, khaoz_tiles_shared_plane* plane)
     {
         using var data = new MemoryStream();
@@ -289,7 +289,7 @@ public sealed unsafe class TilePatchTests
         }
     }
 
-    private static TileRegionRows ReadRows(ulong lease, RegionCoord key)
+    internal static TileRegionRows ReadRows(ulong lease, RegionCoord key)
     {
         var coord = new khaoz_tiles_region_coord { rx = key.Rx, rz = key.Rz };
         khaoz_tiles_region_buffers buffers = default;

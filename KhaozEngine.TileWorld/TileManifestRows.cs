@@ -2,7 +2,8 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
-using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 using static KhaozEngine.TileWorld.TileLiveImage;
 
@@ -252,12 +253,14 @@ internal sealed record TileManifestRows(TileWorldManifest Manifest, string Sourc
         internal void Float(uint id, float value) { Header(id, 9, 4); Write(value); }
         internal void Bytes(uint id, byte[] value) { Header(id, 12, value.Length); Write(value); }
 
-        internal void Layer<T>(uint id, T[]? values) where T : unmanaged, IBinaryInteger<T>
+        // Rows are little-endian, and so is every host that has the native library.
+        internal void Layer<T>(uint id, TileLayer<T>? layer) where T : unmanaged, IEquatable<T>
         {
-            if (values is null) { Header(id, 12, 0, false); return; }
-            if (values is byte[] bytes) { Bytes(id, bytes); return; }
-            Header(id, 12, checked(values.Length * 2));
-            foreach (T value in values) Write(ushort.CreateTruncating(value));
+            if (layer is null) { Header(id, 12, 0, false); return; }
+            using var read = layer.Read();
+            var bytes = MemoryMarshal.AsBytes(read.Values);
+            Header(id, 12, bytes.Length);
+            Write(bytes);
         }
 
         internal void Text(uint id, string? value)
@@ -352,16 +355,12 @@ internal sealed record TileManifestRows(TileWorldManifest Manifest, string Sourc
         internal byte[] Bytes(uint id) => Take(id, 12).ToArray();
         internal string RequiredText(uint id) => Text(id) ?? throw new InvalidDataException();
 
-        internal T[]? Layer<T>(uint id) where T : unmanaged, IBinaryInteger<T>
+        internal TileLayer<T>? Layer<T>(uint id) where T : unmanaged, IEquatable<T>
         {
             var bytes = Take(id, 12, out bool present);
             if (!present) return null;
-            if (typeof(T) == typeof(byte)) return (T[])(object)bytes.ToArray();
-            if ((bytes.Length & 1) != 0) throw new InvalidDataException();
-            var result = new T[bytes.Length / 2];
-            for (int i = 0; i < result.Length; i++)
-                result[i] = T.CreateTruncating(BinaryPrimitives.ReadUInt16LittleEndian(bytes[(2 * i)..]));
-            return result;
+            if (bytes.Length % Unsafe.SizeOf<T>() != 0) throw new InvalidDataException();
+            return new(MemoryMarshal.Cast<byte, T>(bytes));
         }
 
         internal string? Text(uint id)

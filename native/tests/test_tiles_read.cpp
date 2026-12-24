@@ -11,7 +11,6 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <latch>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -48,6 +47,11 @@ version_lease take(const handed_over& lease, std::weak_ptr<const version>& kept)
     return version_lease(std::move(snapshot));
 }
 
+khaoz_status ask_again(khaoz_worldstore_token token) {
+    std::shared_ptr<const version> late;
+    return acquire_leased_version(token, late);
+}
+
 struct ground_document {
     test::OwnedWorldDocument document;
 
@@ -69,49 +73,31 @@ struct ground_document {
     }
 };
 
-/// One batch of the renderer.
+/// One batch in the queue of the renderer. It owns its versions and names no token.
 struct render_batch {
-    handed_over tile_lease, ground_lease;
+    version_lease tile_world, ground_world;
     region_read_request request;
     chunk_grid_request chunk;
 };
 
-struct hand_over {
-    std::latch taken{1}, leases_ended{1};
-};
-
-/// A worker that takes both versions while the leases live and reads after they have ended.
-struct batch_reader {
-    std::weak_ptr<const version> tiles_kept, ground_kept;
-    khaoz_status checked = KHAOZ_ERROR_UNSUPPORTED, late_tiles = KHAOZ_OK, late_ground = KHAOZ_OK;
+struct batch_result {
     khaoz_status tiles_read = KHAOZ_ERROR_UNSUPPORTED, ground_read = KHAOZ_ERROR_UNSUPPORTED;
-    tiles::region_generations generations{};
     tiles::tile_region_products products;
     std::shared_ptr<const chunk_sample_grid> ground;
-
-    void run(const render_batch& batch, hand_over& steps) {
-        const auto tile_world = take(batch.tile_lease, tiles_kept),
-                   ground_world = take(batch.ground_lease, ground_kept);
-        tiles::region_read_refusal refusal{};
-        checked = read_region_generations(tile_world, batch.request, generations, refusal);
-        steps.taken.count_down();
-        steps.leases_ended.wait();
-
-        std::shared_ptr<const version> late;
-        late_tiles = acquire_leased_version(batch.tile_lease.token, late);
-        late_ground = acquire_leased_version(batch.ground_lease.token, late);
-        // Gone only after a hand-over that has failed, and then there is nothing to read.
-        if (tiles_kept.expired() || ground_kept.expired())
-            return;
-        tiles::tile_product_cache tile_cache;
-        terrain::chunk_sample_cache ground_cache(batch.chunk.metres_per_origin_cell);
-        terrain::chunk_sample_refusal ground_refusal{};
-        tiles_read = read_region_products(tile_cache, tile_world, batch.request, products, refusal);
-        ground_read = read_chunk_samples(ground_cache, ground_world, batch.chunk, ground, ground_refusal);
-        tile_cache.retire(batch.request.region, batch.request.plane, every_channel);
-        ground_cache.retire(batch.chunk.origin_cell_x, batch.chunk.origin_cell_z, batch.chunk.resolution);
-    }
 };
+
+/// The work of one worker. The versions and the caches end with it.
+void read_batch(render_batch batch, batch_result& result) {
+    tiles::tile_product_cache tile_cache;
+    terrain::chunk_sample_cache ground_cache(batch.chunk.metres_per_origin_cell);
+    tiles::region_read_refusal refusal{};
+    terrain::chunk_sample_refusal ground_refusal{};
+    result.tiles_read = read_region_products(tile_cache, batch.tile_world, batch.request, result.products, refusal);
+    result.ground_read =
+        read_chunk_samples(ground_cache, batch.ground_world, batch.chunk, result.ground, ground_refusal);
+    tile_cache.retire(batch.request.region, batch.request.plane, every_channel);
+    ground_cache.retire(batch.chunk.origin_cell_x, batch.chunk.origin_cell_z, batch.chunk.resolution);
+}
 
 } // namespace
 
@@ -141,36 +127,37 @@ TEST_SUITE("tiles_read") {
         CHECK(second.context.expected_binding == first.context.expected_binding);
         ground_owner->set_height(7);
 
-        const render_batch batch{{first.lease.token, first.snapshot->generation()},
-                                 {ground_info.lease, ground_info.generation},
-                                 request,
-                                 {0, 0, 1, 1}};
-        first.snapshot.reset();
-        batch_reader read;
-        hand_over steps;
-        {
-            const std::jthread worker([&] { read.run(batch, steps); });
-            steps.taken.wait();
-            CHECK(first.lease.release() == KHAOZ_OK);
-            CHECK(ground_lease.release() == KHAOZ_OK);
-            tile_owner.reset();
-            ground_owner.reset();
-            // Only the worker still holds the two versions.
-            CHECK_FALSE(read.tiles_kept.expired());
-            CHECK_FALSE(read.ground_kept.expired());
-            steps.leases_ended.count_down();
-        }
+        std::weak_ptr<const version> tiles_kept, ground_kept;
+        const handed_over tile_world{first.lease.token, first.snapshot->generation()};
+        const handed_over ground_world{ground_info.lease, ground_info.generation};
+        render_batch queued{take(tile_world, tiles_kept), take(ground_world, ground_kept), request, {0, 0, 1, 1}};
+        REQUIRE(queued.tile_world.get());
+        REQUIRE(queued.ground_world.get());
+        tiles::region_generations generations{};
+        tiles::region_read_refusal refusal{};
+        REQUIRE(read_region_generations(queued.tile_world, request, generations, refusal) == KHAOZ_OK);
 
-        CHECK(read.checked == KHAOZ_OK);
-        CHECK(read.late_tiles == KHAOZ_ERROR_STALE_HANDLE);
-        CHECK(read.late_ground == KHAOZ_ERROR_STALE_HANDLE);
+        first.snapshot.reset();
+        CHECK(first.lease.release() == KHAOZ_OK);
+        CHECK(ground_lease.release() == KHAOZ_OK);
+        CHECK(ask_again(tile_world.token) == KHAOZ_ERROR_STALE_HANDLE);
+        CHECK(ask_again(ground_world.token) == KHAOZ_ERROR_STALE_HANDLE);
+        tile_owner.reset();
+        ground_owner.reset();
+        // Only the queue still holds the two versions.
+        REQUIRE_FALSE(tiles_kept.expired());
+        REQUIRE_FALSE(ground_kept.expired());
+
+        batch_result read;
+        std::jthread worker([&read, batch = std::move(queued)]() mutable { read_batch(std::move(batch), read); });
+        worker.join();
         REQUIRE(read.tiles_read == KHAOZ_OK);
         REQUIRE(read.ground_read == KHAOZ_OK);
         // The worker has let go of the versions and of its caches. The rows stay.
-        CHECK(read.tiles_kept.expired());
-        CHECK(read.ground_kept.expired());
+        CHECK(tiles_kept.expired());
+        CHECK(ground_kept.expired());
         CHECK(digests_of(read.products) == rows);
-        CHECK(generations_of(read.products) == generations_of(read.generations));
+        CHECK(generations_of(read.products) == generations_of(generations));
         CHECK(std::ranges::count(generations_of(read.products), std::uint64_t{0}) == 0);
         CHECK(std::ranges::count(read.ground->heights(), 3.0F) == 4);
     }

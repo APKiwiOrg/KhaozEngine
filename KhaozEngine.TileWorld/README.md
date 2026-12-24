@@ -111,16 +111,21 @@ the old one.
 
 - Acquiring runs on the document's thread, like every use of the mirror. The lease itself may go to any thread.
 - A lease stays valid through edits, later publications and the end of the mirror. Only its `Dispose` ends it, on any
-  thread, and a second one does nothing. After that `Token` throws `ObjectDisposedException`, and the native side refuses
-  a copy of the token that somebody kept.
+  thread, and a second one does nothing. After that `Token` throws `ObjectDisposedException`.
+- `Token` is a plain number and holds nothing. Keep the lease until the native call that takes the version has returned,
+  and end it on no other thread before that. All holders of a version share one native token, and the mirror holds the
+  newest version. So a kept number can still work after the lease has ended, and it fails once the last holder lets go,
+  for example at the next lease after an edit. Do not rely on either.
 - The call returns false only for a world that cannot be copied, with the `TileLiveIssue`: a null plane, an invalid
   resident or an invalid catalog entry. A lease from before stays valid. A disposed mirror throws
   `ObjectDisposedException`, and a failed native call throws what a comparison read throws.
 
 Holding a lease that is still the newest version costs no extra copy of the world. The mirror keeps that version anyway,
-and every read and lease of the unchanged document shares it. Two versions share each block that did not change. So an
-older lease keeps in memory what has changed since: the whole body of each region that was edited, unloaded or removed,
-the catalog and the world settings if they changed, and its own list of blocks.
+and every read and lease of the unchanged document with the same catalog object shares it. An equal catalog in another
+object publishes a new version. Two versions share each block that did not change. So an older lease keeps in memory what
+has changed since: the whole body of each region that was edited, unloaded or removed, the catalog and the world
+settings if they changed, and its own list of blocks. A comparison that publishes a partial copy in between replaces the
+bodies that it covers, edited or not, and the older lease then keeps those too.
 
 Acquire once for each batch of dirty regions and hold the lease until the next region is marked dirty, never once per
 frame. Each acquisition compares the whole document with the last copy, and after a change it copies the whole document

@@ -24,6 +24,7 @@ internal sealed class TileNativeMirror(TileWorldDocument document) : IDisposable
     internal bool TryAcquireRendererLease(TileWorldCatalogs catalogs, [NotNullWhen(true)] out TileRendererLease? lease,
         out TileLiveIssue issue)
     {
+        ArgumentNullException.ThrowIfNull(catalogs);
         var read = Borrow(catalogs, TileReadScope.Full);
         issue = read.Reason;
         lease = issue == TileLiveIssue.None ? read.MoveToRenderer() : null;

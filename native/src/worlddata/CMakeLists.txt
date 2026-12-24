@@ -516,7 +516,7 @@ if(BUILD_TESTING)
         --test-suite=tiles_flights)
     khaoz_add_doctest(worlddata.TilesLayer 12 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=tiles_layer)
-    khaoz_add_doctest(worlddata.TilesLayerAbi 8 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.TilesLayerAbi 9 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=tiles_layer_abi)
     khaoz_add_doctest(worlddata.TilesSharedPatch 12 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=tiles_shared_patch)

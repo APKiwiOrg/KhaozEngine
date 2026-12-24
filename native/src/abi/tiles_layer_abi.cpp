@@ -14,7 +14,8 @@ using namespace khaoz::worlddata;
 using namespace khaoz::worlddata::tiles;
 
 auto& layers() {
-    static layer_handle_table<const layer_buffer> table;
+    // Never destroyed, because a managed thread can still read a layer while the process runs its exit handlers.
+    static auto& table = *new layer_handle_table<const layer_buffer>;
     return table;
 }
 

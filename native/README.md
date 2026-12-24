@@ -3793,7 +3793,8 @@ or two bytes, zeroed or with a copy of the given values, and returns its token a
 length is allowed whose bytes fit 32 bits, and a layer without elements has an address as well. The caller may write
 through the address until the first patch that names the token. After that nobody may write it, not even while the token
 lives. Every version that shares the buffer would show the write, and the next patch with that token would count as
-unchanged. A changed layer needs a new buffer. The address is good for as long as the token lives.
+unchanged. A changed layer needs a new buffer. The address is good for as long as the token lives, and a token that nobody
+released lives through the exit handlers of the process. A thread that still reads then reads the values.
 Every layer of a managed tile document is such a buffer, see the [TileWorld README](../KhaozEngine.TileWorld/README.md#layers).
 
 `khaoz_tiles_layer_release` lets a token go, once and on any thread, a finalizer included. It waits for no patch. The

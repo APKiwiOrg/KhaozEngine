@@ -378,7 +378,9 @@ doc.GetOrCreateRegion(new RegionCoord(0, 0)).Dirty = true;    // see below
   either shows in both. Two layers are equal only when they are the same object. Compare values with `SequenceEqual`.
 - A write through a layer does not mark its region as changed. Use the document's setters, or set `Dirty` before a
   normal save. The same holds when you replace a layer.
-- One thread writes a document, and with it every name of its layers. `foreach` reads each value as its turn comes.
+- One thread writes a document, and with it every name of its layers. No other thread may read a layer meanwhile, not even
+  one value, because a write can move the layer to other memory. Give that thread a copy, for example `ToArray()`.
+- `foreach` reads each value as its turn comes.
 - **A missing library shows at the first layer.** An empty document works without it, also to save and load one. The
   first layer throws the load refusal of `KhaozEngine.Native`, an `InvalidOperationException`, whether it comes from a
   constructor, a setter or a file. The document and its `Dirty` flags are then as they were.

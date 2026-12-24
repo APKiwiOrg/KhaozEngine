@@ -12,6 +12,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <limits>
@@ -96,6 +98,19 @@ template <class T> void check_created_values() {
         CHECK(test::same_bytes(usage(), start));
     }
 }
+
+std::uint64_t layers_at_exit = 0;
+
+void check_layers_at_exit() {
+    khaoz_tiles_layer_counts counts{};
+    if (khaoz_tiles_layer_usage(&counts) == KHAOZ_OK && counts.buffers == layers_at_exit)
+        return;
+    std::fputs("The exit of the process has taken a layer\n", stderr);
+    std::_Exit(EXIT_FAILURE);
+}
+
+/// Registered before the library makes any table, so it runs after the exit has destroyed what it destroys.
+const bool exit_is_checked = std::atexit(check_layers_at_exit) == 0;
 
 /// One call of the create function over an arena, where its outputs can lie on its values or on each other.
 struct create_call {
@@ -256,6 +271,12 @@ TEST_SUITE("tiles_layer_abi") {
         CHECK(test::same_bytes(usage(), with(start, 1, tiles_in_region * 2)));
         snapshot.reset();
         CHECK(test::same_bytes(usage(), start));
+    }
+
+    TEST_CASE("ALayerOutlivesTheExitHandlers") {
+        REQUIRE(exit_is_checked);
+        REQUIRE(create(2, 4).status == KHAOZ_OK);
+        ++layers_at_exit;
     }
 
     TEST_CASE("TheUsageNeedsAPlace") {

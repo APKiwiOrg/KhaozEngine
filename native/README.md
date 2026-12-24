@@ -2710,7 +2710,8 @@ that folder and builds the Height, Ground, Walk, Reach, Water and Objects channe
 Materials and Archetypes channels and the world description. It is built with the tests and is not a test. Its arguments
 are the folder and, if wanted, the region x and z. Without them it takes the region with the most ground cells. It prints
 rows with the columns of `tile-reads.tsv`, one call each, where the bytes are zero because no managed memory is involved.
-The last column is the first build and the time before it an equal second one.
+The last column is the first build and the time before it an equal second one. A second row for each channel, its
+`warm read`, times `read_region_products` for that channel alone when the cache holds it. It includes the request check.
 
 The internal JSON reader checks syntax with a [shared token reader](src/worlddata/json/token_reader.cpp)
 before yyjson builds the document. It follows System.Text.Json with comments skipped, trailing
@@ -3998,6 +3999,19 @@ version then remembers.
 A refused read builds nothing. A read that fails in one channel returns no slot and leaves no entry for that channel, so the
 next read tries again. The channels are built in the order of their mask bits, and those before the failed one stay.
 
+Reads on several threads share their builds, in [channel_flight.cpp](src/worlddata/tiles/channel_flight.cpp). A read takes
+its channels one by one. It looks for the finished product, then waits for a running build of the same channel, region,
+plane and version, and otherwise builds. So two reads share exactly the channels that both ask for. Reads of two versions
+never wait for each other. When both build a channel with the same generation, the cache keeps one of the two products. A
+read never waits while a build of its own runs, so two reads cannot wait for each other either.
+
+A read that waits gets the same product, or the status of the failed build. It never gets a refusal from another read,
+because it has passed its own check before. After a failure the next read builds again.
+
+A read from inside a build of the same cache on the same thread could wait for itself. It is refused with
+`ReentrantRead`, after its own check and before any lookup. The builders read no cache, so this guards against a mistake and
+is no supported path. Reads of another cache are allowed there.
+
 #### Products and rows
 
 Each requested slot independently retains an immutable channel and all storage behind
@@ -4011,7 +4025,8 @@ modification and residency from edits.
 `tile_product_cache::retire` is `noexcept` and may run on any thread, beside reads and other
 retires. It drops only the cache's own reference to the masked channels of that region and
 plane, and never touches a held handle. A later read on the same lease rebuilds the same rows
-with the same generation. Unknown bits do nothing. A read that is building at that moment can still keep its product.
+with the same generation. Unknown bits do nothing. A build that runs at that moment finishes for its callers and is not
+kept.
 
 Materials and Archetypes are whole-catalog channels. For one catalog binding every request returns the same shared
 product, whichever region and plane it names. `retire` names no binding, so either bit drops that channel's products

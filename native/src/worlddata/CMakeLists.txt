@@ -69,6 +69,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     tiles/materials_channel.cpp
     tiles/archetypes_channel.cpp
     tiles/world_description.cpp
+    tiles/channel_flight.cpp
     tiles/channel_cache.cpp
     tiles/read_products.cpp
     tiles/water_channel.cpp
@@ -468,7 +469,7 @@ if(BUILD_TESTING)
 
     add_executable(khaoz_native_tiles_allocation_tests
         "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp" "${PROJECT_SOURCE_DIR}/tests/counted_allocations.cpp"
-        "${PROJECT_SOURCE_DIR}/tests/test_tiles_allocations.cpp")
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_allocations.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_flights.cpp")
     target_include_directories(khaoz_native_tiles_allocation_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
     target_link_libraries(khaoz_native_tiles_allocation_tests PRIVATE
         khaoz_native_objects khaoz_native_doctest khaoz_native_warnings Threads::Threads)
@@ -478,6 +479,8 @@ if(BUILD_TESTING)
     endif()
     khaoz_add_doctest(worlddata.TilesAllocations 4 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=tiles_allocations)
+    khaoz_add_doctest(worlddata.TilesFlights 12 TARGET khaoz_native_tiles_allocation_tests
+        --test-suite=tiles_flights)
 
     add_executable(khaoz_native_terrain_chunk_tests
         "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp" "${PROJECT_SOURCE_DIR}/tests/test_terrain_chunk_samples.cpp")

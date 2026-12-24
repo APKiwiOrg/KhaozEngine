@@ -4,19 +4,17 @@
 #include "khaoz/khaoz_tiles.h"
 #include "tiles_channel_edits.hpp"
 #include "tiles_channel_rows.hpp"
-#include "tiles_ground_checks.hpp"
 #include "tiles_product_fixture.hpp"
 #include "tiles_product_reads.hpp"
 #include "tiles_request_cases.hpp"
 #include "worlddata/store/document.hpp"
 #include "worlddata/store/document_registry.hpp"
-#include "worlddata/tiles/tile_math.hpp"
 
 #include <algorithm>
 #include <array>
-#include <barrier>
 #include <cstddef>
 #include <cstdint>
+#include <latch>
 #include <map>
 #include <memory>
 #include <optional>
@@ -38,6 +36,7 @@ namespace channels = khaoz::test::channels;
 namespace requests = khaoz::test::requests;
 using channels::admitted_description;
 using channels::admitted_products;
+using channels::digests_of;
 using channels::every_channel;
 using channels::generations_of;
 using channels::handles_of;
@@ -50,30 +49,8 @@ using refused = region_read_refusal_reason;
 constexpr region_coord north{0, 1};
 constexpr std::uint32_t catalog_channels = tile_channel::Materials | tile_channel::Archetypes;
 
-/// Four regions with two planes, each with ground, a pool and an object of its own. One publication brings them all, so
-/// only a key can tell their products apart. Region (0, 0) comes first.
-test::product_input keyed_world() {
-    auto world = test::empty_world(2);
-    world.catalog = test::world_catalog();
-    std::size_t place = 1;
-    for (const auto region : {home, east, north, wrapped}) {
-        auto& body = world.residents.emplace_back(test::empty_region(region, 2));
-        for (const std::int32_t plane : {0, 1}) {
-            auto& ground = body.planes.at(static_cast<std::size_t>(plane));
-            ground.heights.emplace(channels::region_tiles, static_cast<std::int16_t>(100 * place));
-            ground.underlay.emplace(channels::region_tiles, channels::soil_key);
-            ground.underlay->at(test::tile_index(place, 5)) = channels::water_key;
-            const auto x = wrap_multiply(region.rx, region_edge) + static_cast<std::int32_t>(5 * place);
-            body.objects.emplace_back(test::stored_object("oak", {x, region.rz * region_edge + 9, plane}));
-            ++place;
-        }
-    }
-    return world;
-}
-
-channels::slot_values<std::uint64_t> digests_of(const tile_region_products& products) {
-    return channels::each_slot(products, [](const auto& slot) { return slot ? channels::digest_of(*slot) : 0; });
-}
+/// Region (0, 0) comes first.
+test::product_input keyed_world() { return channels::keyed_world({home, east, north, wrapped}); }
 
 /// The same reads through a cache that has seen every version before and through an empty one.
 class cache_comparison {
@@ -182,7 +159,7 @@ template <class Read> void keeps_the_newest(const two_versions& versions, Read r
         CHECK((read(cache, versions.second) == newer.lock()));
     }
     tile_product_cache cache;
-    std::barrier start(2);
+    std::latch start(2);
     decltype(read(cache, versions.first)) old, newest;
     std::jthread other([&] {
         start.arrive_and_wait();

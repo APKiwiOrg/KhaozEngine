@@ -44,13 +44,8 @@ void recording::set_compute_resource_set(uint32_t slot, const std::shared_ptr<co
     auto& binding = compute_sets_[slot];
     if (binding.set == set && binding.offset == offset)
         return;
-    if (set != nullptr && binding.set != set) {
-        retain(set);
-        for (const auto& resource : set->resources) {
-            if (const auto* buffer = std::get_if<bound_buffer>(&resource))
-                buffers.insert(buffer->target);
-        }
-    }
+    if (set != nullptr && binding.set != set)
+        retain_set(set);
     binding = {set, offset, true};
 }
 

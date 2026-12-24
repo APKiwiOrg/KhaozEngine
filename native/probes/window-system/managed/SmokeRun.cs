@@ -1,5 +1,5 @@
 using System;
-using KhaozEngine.Gpu.Vulkan.Internal;
+using KhaozEngine.Gpu;
 using KhaozEngine.Windowing;
 
 namespace KhaozEngine.Probes.VulkanWindow;
@@ -10,13 +10,13 @@ static class SmokeRun
         Func<string> operation, Func<bool> validationClosed)
     {
         AppWindow? window = null;
-        VulkanGpuDevice? managed = null;
+        IGpuDevice? device = null;
         SmokeFailure? bodyError = null;
         Exception? cleanupError = null;
         try
         {
             window = open();
-            managed = window.GpuDevice as VulkanGpuDevice;
+            device = window.GpuDevice;
             exercise(window);
         }
         catch (Exception failure)
@@ -34,6 +34,6 @@ static class SmokeRun
             }
         }
 
-        return SmokeClose.Read(validationClosed(), managed, cleanupError, bodyError);
+        return SmokeClose.Read(validationClosed(), device, cleanupError, bodyError);
     }
 }

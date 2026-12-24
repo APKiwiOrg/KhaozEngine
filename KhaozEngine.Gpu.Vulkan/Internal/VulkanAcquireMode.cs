@@ -100,22 +100,29 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             => Resolve(Environment.GetEnvironmentVariable(EnvVarName), out unrecognizedValue);
 
         /// <summary>The WARN body for a value that was set and understood as nothing.</summary>
-        internal static string UnrecognizedWarning(string value)
+        internal static string UnrecognizedWarning(string value, bool stallSupported = true)
             => $"{EnvVarName}='{value}' is neither '{SemaphoreValue}' nor '{StallValue}'. The native Vulkan "
                 + "backend acquires the next swapchain image with a binary semaphore, which is the default and "
-                + $"the shipped path. Set {EnvVarName}={StallValue} to restore the incumbent's blocking acquire "
-                + "for the frame-pacing A/B.";
+                + "the shipped path."
+                + (stallSupported ? $" Set {EnvVarName}={StallValue} to restore the incumbent's blocking acquire "
+                    + "for the frame-pacing A/B." : string.Empty);
+
+        /// <summary>The WARN body for a stall request on the C++ backend, which has only the semaphore acquire.</summary>
+        internal static string StallUnsupportedWarning()
+            => $"{EnvVarName}={StallValue} has no effect on the C++ Vulkan backend, which acquires every swapchain "
+                + "image with a binary semaphore. A frame-pacing capture from this run describes the semaphore path.";
 
         /// <summary>
         /// The INFO line naming which model this run got, so a capture proves the position its acquire-wait
         /// counters were measured in rather than resting on the tester believing they set the variable. MV2's exit
         /// criterion compares two captures, and a capture that cannot say which side it is from settles nothing.
         /// </summary>
-        internal static string ActiveDescription(VulkanAcquireMode mode)
+        internal static string ActiveDescription(VulkanAcquireMode mode, bool stallSupported = true)
             => mode == VulkanAcquireMode.Semaphore
                 ? "The native Vulkan backend acquires the next swapchain image with a binary semaphore the "
-                    + "frame's submit waits on, which is the default and does not block the CPU. Set "
-                    + $"{EnvVarName}={StallValue} to restore the incumbent's blocking acquire, which is MV2's A/B."
+                    + "frame's submit waits on, which is the default and does not block the CPU."
+                    + (stallSupported ? $" Set {EnvVarName}={StallValue} to restore the incumbent's blocking acquire, "
+                        + "which is MV2's A/B." : string.Empty)
                 : "The native Vulkan backend acquires the next swapchain image with a fence and BLOCKS THE CPU on "
                     + $"it, restoring the incumbent's shape ({EnvVarName}={StallValue}). The submit carries no "
                     + "image-availability wait semaphore and the present carries no wait semaphore, which is what "

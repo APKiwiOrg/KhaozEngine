@@ -119,6 +119,7 @@ void device::commit(command_list& list, std::span<const khaoz_gpu_handle> fence_
             for (const auto& use : list.work->uses)
                 require_gpu_access(use);
             work = std::move(list.work);
+            work->claim.reset();
             item->uses = std::move(work->uses);
             pending_.splice(pending_.end(), admitted);
         }
@@ -176,11 +177,7 @@ bool device::schedule(recording& work, const std::shared_ptr<submission>& item) 
     const auto slot = work.slot;
     const auto timestamp_keepalive = item->timestamp_keepalive ? item : std::shared_ptr<submission>{};
     work.commands->addCompletedHandler(^(MTL::CommandBuffer* finished) {
-      if (completion->enabled() && finished->status() == MTL::CommandBufferStatusError) {
-          const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
-          const auto* error = finished->error();
-          completion->publish(error == nullptr ? -1 : static_cast<int32_t>(error->code()));
-      }
+      completion->publish_failure(*finished);
       slot->release();
       // A lost device can drop pending receipts before an unretained setup buffer completes.
       static_cast<void>(setup_keepalive);
@@ -197,6 +194,13 @@ bool device::schedule(recording& work, const std::shared_ptr<submission>& item) 
 }
 
 bool device::drain(const wait_budget& budget) {
+    std::optional<gpu::measured_wait> waiting;
+    return drain(budget, waiting);
+}
+
+bool device::drain(const wait_budget& budget, std::optional<gpu::measured_wait>& waiting) {
+    // A bounded wait gives up on a busy gate, which a lost device must not answer with.
+    route().require_live();
     std::vector<std::shared_ptr<submission>> prefix;
     {
         const submission_turn turn(*this, budget.bounded());
@@ -223,12 +227,15 @@ bool device::drain(const wait_budget& budget) {
         lock.unlock();
         commit_setup(std::move(*setup));
     }
+    if (!waiting && !prefix.empty() && !budget.polls())
+        waiting.emplace(counters_ != nullptr ? &counters_->drains : nullptr);
     for (const auto& item : prefix) {
         if (!budget.wait(*item->completion, route())) {
             route().require_live();
             return false;
         }
     }
+    waiting.reset();
 
     submissions retired;
     std::unique_lock lock(state_, std::defer_lock);
@@ -252,8 +259,22 @@ void device::wait_for(const std::shared_ptr<submission>& item) const {
     route().require_live();
 }
 
+// The caller rechecks its condition under the lock, which this releases while it waits.
+void device::await_completion(std::unique_lock<std::mutex>& state, uint64_t value) {
+    if (value > submitted_) {
+        test_checkpoints_.waiting_for_publication.signal();
+        publication_changed_.wait(state, [&] { return value <= submitted_ || route().lost(); });
+        route().require_live();
+        return;
+    }
+    auto earliest = *std::ranges::find_if(pending_, [this](const auto& item) { return item->value > completed_; });
+    state.unlock();
+    wait_for(earliest);
+    earliest.reset();
+    state.lock();
+}
+
 uint32_t device::claim_segment(recording& work) {
-    std::shared_ptr<submission> previous;
     std::list<uniform_patch> applied;
     std::unique_lock lock(state_);
     auto segment = next_segment_;
@@ -268,21 +289,17 @@ uint32_t device::claim_segment(recording& work) {
         segment_reservations_[segment] = work.reservation;
     }
     next_segment_ = (segment + 1) % frames_in_flight_;
+    std::optional<gpu::measured_wait> stall;
     // Segment admission and patch replay share the contiguous completion cutoff.
     while (segment_owner_[segment] > completed_value()) {
-        if (segment_owner_[segment] > submitted_) {
-            test_checkpoints_.waiting_for_publication.signal();
-            publication_changed_.wait(lock, [this, segment] { return segment_owner_[segment] <= submitted_; });
-            continue;
-        }
-        previous = *std::ranges::find_if(pending_, [this](const auto& item) { return item->value > completed_; });
-        lock.unlock();
-        wait_for(previous);
-        previous.reset();
-        lock.lock();
+        if (!stall)
+            stall.emplace(counters_ != nullptr ? &counters_->stalls : nullptr);
+        await_completion(lock, segment_owner_[segment]);
     }
+    stall.reset();
     route().require_live();
     apply_patches(segment, applied);
+    work.claim.emplace(unsubmitted_, segment);
     current_segment_ = segment;
     return segment;
 }

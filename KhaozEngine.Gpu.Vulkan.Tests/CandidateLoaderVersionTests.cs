@@ -26,6 +26,10 @@ public sealed partial class CandidateTests
     [InlineData("version-diagnostic-missing-extensions")]
     [InlineData("version-globals-create-failure")]
     [InlineData("version-omit-layers")]
+    [InlineData("version-adapters-none")]
+    [InlineData("version-adapters-zero")]
+    [InlineData("version-adapters-rejected")]
+    [InlineData("version-adapters-low")]
     public async Task InstanceVersionRefusalsMatchControl(string scenario)
     {
         var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
@@ -46,6 +50,12 @@ public sealed partial class CandidateTests
         if (scenario == "version-omit-layers")
         {
             AssertMissingLayerCommand(fixture);
+            return 0;
+        }
+
+        if (scenario.StartsWith("version-adapters-", StringComparison.Ordinal))
+        {
+            AssertAdapterReasons(scenario, fixture);
             return 0;
         }
 
@@ -96,8 +106,9 @@ public sealed partial class CandidateTests
         {
             var expected = Assert.IsType<VulkanBackendCreationUnsupportedException>(control);
             var actual = Assert.IsType<VulkanBackendCreationUnsupportedException>(candidate);
-            Assert.Equal(VulkanBackendCreationRefusal.MachineUnsupported, expected.Reason);
-            Assert.Equal(expected.Reason, actual.Reason);
+            var reason = command is CandidateFixture.Command.OmitInstanceVersion or CandidateFixture.Command.LimitInstanceVersion
+                ? VulkanBackendCreationRefusal.DriverTooOld : VulkanBackendCreationRefusal.MachineUnsupported;
+            Assert.Equal((reason, reason), (expected.Reason, actual.Reason));
             Assert.Equal("GpuBackendSelector.IsBackendSupported", expected.Probe);
             Assert.Equal(expected.Probe, actual.Probe);
             Assert.NotEmpty(expected.MissingRequirement!);
@@ -114,6 +125,43 @@ public sealed partial class CandidateTests
         return 0;
     }
 
+    static void AssertAdapterReasons(string scenario, CandidateFixture fixture)
+    {
+        var (command, ordinary, frozen) = scenario switch
+        {
+            "version-adapters-none" or "version-adapters-zero" => (scenario == "version-adapters-none"
+                ? CandidateFixture.Command.NoDevices : CandidateFixture.Command.EmptyDeviceList,
+                VulkanBackendCreationRefusal.DriverMissing, VulkanBackendCreationRefusal.PhysicalDevicesMissing),
+            "version-adapters-rejected" => (CandidateFixture.Command.RejectAdapters, VulkanBackendCreationRefusal.EligibleDeviceMissing,
+                VulkanBackendCreationRefusal.EligibleDeviceMissing),
+            _ => (CandidateFixture.Command.LimitAdapterVersion, VulkanBackendCreationRefusal.DriverTooOld,
+                VulkanBackendCreationRefusal.DriverTooOld),
+        };
+        Environment.SetEnvironmentVariable(VulkanValidation.EnvVarName, "off");
+        foreach (var create in new Func<IGpuBackendProvider>[] { () => new VulkanBackendProvider(), KhaozEngineVulkan.CreateCandidate })
+        {
+            Assert.Equal(ordinary, CreationReason(VersionRefusal(create(), command, diagnostic: false, fixture)));
+            Assert.Equal(frozen, CreationReason(VersionRefusal(create(), command, diagnostic: true, fixture)));
+        }
+
+        fixture.Invoke(command);
+        var window = Record.Exception(() =>
+        {
+            using var device = new VulkanBackendProvider().CreateForWindow(new(new(GpuWindowKind.X11, 1, 1), 320, 240, true)).Device;
+        });
+        Assert.Equal(ordinary, CreationReason(window));
+        Assert.Equal(ordinary == VulkanBackendCreationRefusal.DriverMissing ? "mesa-vulkan-drivers" : null,
+            Assert.IsType<VulkanBackendCreationUnsupportedException>(window).DriverPackage);
+    }
+
+    static VulkanBackendCreationRefusal CreationReason(Exception? refusal) => refusal switch
+    {
+        VulkanBackendCreationUnsupportedException error => error.Reason,
+        VulkanBackendCreationStateException error => error.Reason,
+        GpuDiagnosticFailureException transport => CreationReason(transport.Failures[0].Error),
+        _ => throw new InvalidOperationException("The creation ended without a reason of its refusal family.", refusal),
+    };
+
     static void AssertMissingLayerCommand(CandidateFixture fixture)
     {
         const string omitted = "vkEnumerateInstanceLayerProperties";
@@ -127,7 +175,7 @@ public sealed partial class CandidateTests
         }), omitted);
 
         fixture.Invoke(CandidateFixture.Command.OmitInstanceLayers);
-        Assert.Contains("vkCreateInstance returned VK_ERROR_INITIALIZATION_FAILED", VulkanSupportProbe.MissingRequirement());
+        Assert.Contains("vkCreateInstance returned VK_ERROR_INITIALIZATION_FAILED", VulkanSupportProbe.MissingRequirement()?.Text);
 
         var candidate = KhaozEngineVulkan.CreateCandidate();
         fixture.Invoke(CandidateFixture.Command.OmitInstanceLayers);

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal;
 
@@ -14,15 +15,20 @@ internal static class VulkanBackendCreationChecks
         { AdapterKey = adapterKey };
     }
 
-    internal static void RequirePhysicalDevicesForTests(uint count)
+    internal static void RequirePhysicalDevicesForTests(uint count,
+        VulkanBackendCreationRefusal reason = VulkanBackendCreationRefusal.PhysicalDevicesMissing)
     {
         if (count != 0) return;
-        throw new VulkanBackendCreationStateException(VulkanBackendCreationRefusal.PhysicalDevicesMissing,
-            "The native Vulkan backend found no physical device, on a machine whose support probe "
-            + "answered yes. That is a loader with no installed ICD behind it, and it means the machine "
-            + "changed between the probe and this call.")
+        throw new VulkanBackendCreationStateException(reason,
+            "The native Vulkan backend found no physical device. That is a loader with no installed ICD behind it.")
         { PhysicalDeviceCount = count };
     }
+
+    /// <summary>The rule that refused these adapters, which is a too old driver when none of them reaches Vulkan 1.3.</summary>
+    internal static VulkanBackendCreationRefusal AdapterRule(IReadOnlyList<VulkanPhysicalDeviceInfo> candidates,
+        VulkanBackendCreationRefusal rule)
+        => candidates.Count > 0 && candidates.All(candidate => candidate.ApiVersion < VulkanDeviceRequirements.MinimumApiVersion)
+            ? VulkanBackendCreationRefusal.DriverTooOld : rule;
 
     internal static void RequireEligibleDeviceForTests(bool eligible, IReadOnlyList<VulkanPhysicalDeviceInfo> candidates)
     {
@@ -36,7 +42,7 @@ internal static class VulkanBackendCreationChecks
             rejections[i] = candidates[i].RejectionReason;
             reasons.Add(names[i] + ": " + (rejections[i] ?? "no reason recorded"));
         }
-        throw new VulkanBackendCreationStateException(VulkanBackendCreationRefusal.EligibleDeviceMissing,
+        throw new VulkanBackendCreationStateException(AdapterRule(candidates, VulkanBackendCreationRefusal.EligibleDeviceMissing),
             "No physical device on this machine can run the native Vulkan backend, on a machine whose support "
             + "probe answered yes. Every device and its own reason: " + string.Join(". ", reasons)
             + ". The probe and this call ask the same requirement method, so a disagreement means the machine "

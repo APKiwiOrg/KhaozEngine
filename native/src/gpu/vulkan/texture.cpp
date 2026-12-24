@@ -105,9 +105,14 @@ texture::texture(const device& owner, const khaoz_gpu_texture_desc& request)
             layer_pitch += (uint64_t{size} + 3u) & ~uint64_t{3};
         }
         layer_pitch_ = checked_size(layer_pitch);
-        staging =
-            std::make_shared<buffer>(owner.allocator, buffer_allocation{checked_size(layer_pitch * layers),
-                                                                        abi_u32(KHAOZ_GPU_BUFFER_STAGING), false});
+        auto single_sample = desc;
+        single_sample.sample_count = 1;
+        staging = std::make_shared<buffer>(
+            owner.allocator, owner.memory(),
+            buffer_allocation{.size = checked_size(layer_pitch * layers),
+                              .usage = abi_u32(KHAOZ_GPU_BUFFER_STAGING),
+                              .upload = false,
+                              .texture_payload = texel_payload(single_sample, layers, texel_bytes_)});
         return;
     }
 
@@ -185,6 +190,7 @@ texture::texture(const device& owner, const khaoz_gpu_texture_desc& request)
         vmaDestroyImage(owner.allocator, handle, allocation_);
         throw;
     }
+    memory_ = {owner.memory(), {.textures = texel_payload(desc, layers, texel_bytes_)}};
 }
 
 texture::~texture() {

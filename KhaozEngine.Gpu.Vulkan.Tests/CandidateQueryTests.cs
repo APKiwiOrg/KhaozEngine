@@ -147,8 +147,8 @@ public sealed partial class CandidateTests
         Assert.IsAssignableFrom<IGpuCommandListTimestampEnd>(commands).FinishTimestampsOnEnd(pool, 0);
         commands.End();
         fixture.Invoke(CandidateFixture.Command.LoseNextSubmit);
-        var loss = Assert.Throws<VulkanResultException>(() => device.Submit(commands, fence));
-        Assert.Equal(VulkanResultRefusal.CandidateDeviceLost, loss.Reason);
+        device.Submit(commands, fence);
+        Assert.True(device.Diagnostics.IsDeviceLost);
 
         ulong[] ticks = [37];
         var refusal = Assert.Throws<GpuTimestampStateException>(() => pool.TryResolve(fence, ticks, out _));
@@ -184,6 +184,36 @@ public sealed partial class CandidateTests
         Assert.Empty(report.Executables);
         Assert.Same(Assert.IsAssignableFrom<IGpuPipelineConstructionDiagnostics>(pipeline).ConstructionIdentity,
             report.Identity);
+    }
+
+    [NativeTheory]
+    [InlineData(null, false)]
+    [InlineData("1", true)]
+    public unsafe void OrdinaryCreationHonoursTheStatisticsVariable(string? value, bool requested)
+    {
+        uint windowFeatures = uint.MaxValue;
+        var provider = new CppVulkanProvider(createWindow: (request, _, refusal) =>
+        {
+            windowFeatures = request->startup.diagnostic_features;
+            *refusal = new() { reason = (uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_WINDOW_THREAD };
+            return (int)khaoz_status_code.KHAOZ_ERROR_WRONG_OWNER;
+        });
+        string? previous = Environment.GetEnvironmentVariable(VulkanPipelineDiagnostics.EnvVarName);
+        Environment.SetEnvironmentVariable(VulkanPipelineDiagnostics.EnvVarName, value);
+        try
+        {
+            using var device = provider.CreateHeadless().Device;
+            var configuration = Assert.IsAssignableFrom<IGpuDeviceDiagnosticConfiguration>(device).DiagnosticConfiguration;
+            Assert.Equal(new GpuPipelineDiagnosticRequest(requested, false), configuration.Requested);
+            var report = ReadGraphicsReport(device, LoadCompiledProgram());
+            Assert.Equal(requested, report.Reason != nameof(GpuDiagnosticAvailabilityReason.NotRequested));
+
+            using var audit = VulkanTestAudit.Enter(VulkanTestPurpose.ExpectedCreationRefusal);
+            Assert.Throws<VulkanBackendCreationUnsupportedException>(() =>
+                provider.CreateForWindow(new(new(GpuWindowKind.Wayland, 7, 9), 320, 240, true)));
+            Assert.Equal(requested ? (uint)khaoz_gpu_diagnostic_feature.KHAOZ_GPU_DIAGNOSTIC_COMPILER_METADATA : 0u, windowFeatures);
+        }
+        finally { Environment.SetEnvironmentVariable(VulkanPipelineDiagnostics.EnvVarName, previous); }
     }
 
     [NativeFact]

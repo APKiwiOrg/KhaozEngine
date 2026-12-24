@@ -50,6 +50,7 @@ class texture {
     const device& owner_;
     VmaAllocation allocation_{};
     uint32_t texel_bytes_{};
+    gpu::memory_lease memory_;
     bool mip_generation_{};
     uint32_t layer_pitch_{};
     std::vector<texture_layout> planes_;

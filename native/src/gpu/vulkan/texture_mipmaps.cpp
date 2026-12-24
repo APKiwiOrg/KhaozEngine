@@ -38,7 +38,7 @@ khaoz_status khaoz::vulkan::legacy::commands_generate_mipmaps(khaoz_gpu_handle o
     // NOLINTEND(bugprone-easily-swappable-parameters)
     using namespace khaoz;
     using namespace khaoz::vulkan;
-    return with_device(owner, refusal, [&](auto& device, auto& lock) {
+    return with_work(owner, refusal, [&](auto& device, auto& lock) {
         record_mipmaps(device, lock, {owner, commands, target_id},
                        [&] { return command_list_lock(device, lock, {owner, commands}); });
     });

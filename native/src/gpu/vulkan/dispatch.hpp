@@ -5,7 +5,6 @@
 #include "gpu/handles.hpp"
 #include "gpu/validation_delivery.hpp"
 
-#include <bit>
 #include <exception>
 #include <utility>
 
@@ -48,29 +47,46 @@ template <class F> void translate_device_loss(device& owner, F body) {
     }
 }
 
+// A lost device still answers here. A creation that needs the driver requires a live device in its body.
 template <class F> khaoz_status with_device(khaoz_gpu_handle owner, khaoz_gpu_refusal* refusal, F body) noexcept {
     return with_owner(owner, refusal, [&] {
         const auto device = device_for(owner);
         const deliver_validation_on_exit delivery{*device};
         std::unique_lock lock(device->mutex);
-        device->require_live();
+        device->require_operational();
         translate_device_loss(*device, [&] { body(*device, lock); });
+    });
+}
+
+// A loss drops the rest of the work without a refusal. The body requires a live device after its argument checks.
+template <class F> khaoz_status with_work(khaoz_gpu_handle owner, khaoz_gpu_refusal* refusal, F body) noexcept {
+    return with_owner(owner, refusal, [&] {
+        gpu::end_on_loss(owner, refusal, [&] {
+            const auto device = device_for(owner);
+            const deliver_validation_on_exit delivery{*device};
+            std::unique_lock lock(device->mutex);
+            device->require_operational();
+            translate_device_loss(*device, [&] { body(*device, lock); });
+        });
     });
 }
 
 template <class F> khaoz_status with_submission(khaoz_gpu_handle owner, khaoz_gpu_refusal* refusal, F body) noexcept {
     return with_owner(owner, refusal, [&] {
-        const auto device = device_for(owner);
-        const deliver_validation_on_exit delivery{*device};
-        std::unique_lock queue(device->submission_gate);
-        device->require_queue_available();
-        std::unique_lock state(device->mutex);
-        device->require_live();
-        translate_device_loss(*device, [&] { body(*device, submission_admission{queue, state}); });
+        gpu::end_on_loss(owner, refusal, [&] {
+            const auto device = device_for(owner);
+            const deliver_validation_on_exit delivery{*device};
+            std::unique_lock queue(device->submission_gate);
+            device->require_queue_available();
+            std::unique_lock state(device->mutex);
+            device->require_operational();
+            translate_device_loss(*device, [&] { body(*device, submission_admission{queue, state}); });
+        });
     });
 }
 
 template <class F> auto create_child_unlocked(device& owner, device_state_lock& lock, F create) {
+    owner.require_live();
     decltype(create()) value;
     std::exception_ptr failure;
     try {
@@ -80,11 +96,10 @@ template <class F> auto create_child_unlocked(device& owner, device_state_lock& 
     }
 
     try {
-        if (owner.is_lost())
-            require_unfaulted(VK_ERROR_DEVICE_LOST);
+        if (owner.is_lost() || !failure)
+            owner.require_live();
         if (failure)
             std::rethrow_exception(failure);
-        owner.require_live();
     } catch (...) {
         if (value != nullptr)
             owner.release_child(lock, std::move(value));
@@ -129,7 +144,7 @@ class command_list_lock {
         lock.unlock();
         serial_.lock();
         lock.lock();
-        owner.require_live();
+        owner.require_operational();
     }
 
   private:
@@ -138,7 +153,7 @@ class command_list_lock {
 };
 
 template <class F> khaoz_status with_commands(command_identity commands, khaoz_gpu_refusal* refusal, F body) noexcept {
-    return with_device(commands.owner, refusal, [&](device& owner, auto& lock) {
+    return with_work(commands.owner, refusal, [&](device& owner, auto& lock) {
         const command_list_lock serial(owner, lock, commands);
         body(owner, lock);
     });
@@ -157,6 +172,12 @@ inline auto require_recording(khaoz_gpu_handle owner, khaoz_gpu_handle id) {
     const auto list = commands_for(owner, id);
     require_recording(*list, id);
     return list->active;
+}
+
+inline auto require_live_recording(const device& owner, command_identity commands) {
+    auto work = require_recording(commands.owner, commands.list);
+    owner.require_live();
+    return work;
 }
 
 inline void require_map_mode(uint32_t mode) {
@@ -179,11 +200,6 @@ inline void require_map_closed(std::optional<uint32_t> existing, map_request req
         details.requested_map_mode = request.mode;
         throw gpu::refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, "The staging resource is already mapped"};
     }
-}
-
-inline void require_readable_device(khaoz_gpu_handle owner) {
-    const auto record = gpu::registry().inspect(0, owner, KHAOZ_GPU_KIND_DEVICE);
-    require_unfaulted(static_cast<VkResult>(std::bit_cast<int32_t>(record.payload())));
 }
 
 inline void require_unmapped(const buffer& target, khaoz_gpu_handle id) {

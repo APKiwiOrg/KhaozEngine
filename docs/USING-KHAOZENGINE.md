@@ -22084,6 +22084,13 @@ against freed memory, and the reason reaches you two ways: an ERROR line in the 
 the `deviceLossReason` field of the telemetry session header. Nothing you write has to catch anything, and there
 is no recovery path: a lost device stays lost, which is what the liveness token makes safe.
 
+The opt-in C++ Vulkan and Metal devices keep the same promise. After a loss, submits, uploads, recording, waits
+and presents do nothing and throw nothing, fences read as signaled, and the device disposes and lets its window
+close. `DeviceLossReason` names the first call that reported the loss, such as
+`VK_ERROR_DEVICE_LOST at vkQueueSubmit2`. A Vulkan map or creation, a fenced read, a timestamp and a Vulkan
+pipeline compiler read still refuse, and the Vulkan refusals name that first call too. A Metal map returns its
+memory as it was.
+
 ### The native Metal package (`KhaozEngine.Gpu.Metal`, 17.35.0)
 
 Carried by the `KhaozEngine.Game2D` and `KhaozEngine.Game3D` umbrellas since 18.0.0, so a game on either one
@@ -22403,6 +22410,15 @@ framebuffer bind, or on demand for a present-only call. Repeated binds reuse the
 Construction and `Present` do not pre-acquire the next frame. The recorded duration includes API work and is
 not isolated blocking time. A headless device with no swapchain reports zero for `FramesBegun` and both
 acquire fields.
+
+The opt-in C++ Metal device fills the same nine channels. Six readings can differ from the managed device. It
+defers a device-level write only for a segment where unfinished GPU work or an earlier deferred write touches the
+same bytes, and that can be the current segment too. A deferred write that a later one covers stays in
+`OffTimelineOutstanding` until its segment opens again. It takes the drawable at the first GPU write to the
+swapchain, so a frame that only presents raises `FramesBegun` and no acquire. It applies a resize or a vsync change
+without waiting for the GPU, so neither raises `DrainCount`. A minimised window asks for no drawable, so
+`AcquireWaitCount` stands still where the managed device counts one attempt per frame. Each return from minimised
+presents once more and raises `FramesBegun` by one.
 `GpuDeviceDiagnostics.SoftwareAdapter` is `false` with confidence rather than null, because Apple ships no
 software Metal rasterizer, where the deleted Veldrid Metal path correctly reported null because it could not
 answer.
@@ -22694,11 +22710,11 @@ records nothing and leaves a pending render pass open. An upload checks its subr
 payload length before the sample count. A resolve reports a shape mismatch before a closed recording.
 Both providers check for an open staging map before testing fence completion. The candidate reads the
 registry without taking the device lock.
-Both providers check device disposal first. After device loss, the candidate can report a staging usage
-refusal first for a released sampled texture or a sampled texture with a foreign or released fence.
-A short upload to a released texture can also outrank the candidate's loss refusal. The managed provider
-checks loss before staging usage and fence ownership on map. It closes open maps after loss and can reject
-a short upload before checking loss during setup. [#2044](https://github.com/APKiwiOrg/KhaozEngine/issues/2044)
+Both providers check device disposal first, then refuse every map after a device loss with
+`VulkanDeviceMapRefusal.LossLatched`. The candidate can report a staging usage refusal ahead of the loss for a
+released sampled texture or a sampled texture with a foreign or released fence.
+[#2044](https://github.com/APKiwiOrg/KhaozEngine/issues/2044) After a loss both close open maps, reject a short
+upload and drop a complete one.
 
 The equal-sample rule applies to a copy between two images. Two staging textures copy as
 one texel stream whatever sample counts they declare. A subresource refusal names the copy side in `Side`.
@@ -31644,8 +31660,8 @@ also attaches the load exception as `InnerException`. Use the structured identif
 the refusal. `VulkanInstanceRefusal` separates a null factory result from incompatible live and
 requested configurations. `VulkanFeatureRefusal.RequiredFeatureMissing`
 carries the feature and device. `VulkanResultRefusal.NativeCallFailed` carries the native function name, Vulkan result code and token.
-The candidate reports `CandidateDeviceFaulted` with `Call` for engine state failures and
-`CandidateDeviceLost` with `Call` and `ResultCode` for device loss. `CompletionWaitInconclusive`
+The candidate reports `CandidateDeviceFaulted` with `Call` for engine state failures. `CandidateDeviceLost` carries
+the first call that reported the loss in `Call`, with its `ResultCode` and `ResultToken`. `CompletionWaitInconclusive`
 carries `Call`. A candidate submit with an armed fence reports `CompletionFenceArmed` with `Call` and `FenceHandle`.
 `VulkanBackendCreationUnsupportedException` with `NativeLibraryUnavailable` carries
 `RuntimeIdentifier`, `ExpectedAbi` and `ActualAbi` when the asset reports an ABI. The admission-only candidate returns

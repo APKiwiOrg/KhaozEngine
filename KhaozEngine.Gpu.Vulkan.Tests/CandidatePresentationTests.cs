@@ -25,6 +25,8 @@ public sealed partial class CandidateTests
         DetachAllocationFailure = 6,
         MixedSoftwareAdapters = 7,
         WithoutPresentFences = 8,
+        SurfaceLostAtPresent = 9,
+        DeviceLostAtPresent = 10,
     }
 
     [NativeFact]
@@ -288,6 +290,8 @@ public sealed partial class CandidateTests
         try
         {
             ulong handle = device.Handle;
+            var memory = device.ReadMemorySnapshot();
+            Assert.NotNull(memory.LiveResourceCount.Value);
             var failure = Assert.Throws<GpuDiagnosticFailureException>(context.Dispose);
             var closeFailure = Assert.Single(failure.Failures);
             Assert.Equal("gpu.context.dispose.native", closeFailure.Stage);
@@ -300,6 +304,7 @@ public sealed partial class CandidateTests
             Assert.Equal(heldAcquire ? "Timeout" : null, close.ResultToken);
             Assert.Equal(handle, device.Handle);
             Assert.Equal(0u, released());
+            Assert.Equal(memory, device.ReadMemorySnapshot());
         }
         finally
         {
@@ -313,10 +318,15 @@ public sealed partial class CandidateTests
     static IGpuCommandList RecordClear(IGpuDevice device, IGpuFramebuffer framebuffer)
     {
         var commands = device.Factory.CreateCommandList();
+        RecordClear(commands, framebuffer);
+        return commands;
+    }
+
+    static void RecordClear(IGpuCommandList commands, IGpuFramebuffer framebuffer)
+    {
         commands.Begin();
         commands.SetFramebuffer(framebuffer);
         commands.ClearColorTarget(0, new Color(0.5f, 0.25f, 1f, 1f));
         commands.End();
-        return commands;
     }
 }

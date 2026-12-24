@@ -19,14 +19,14 @@ internal sealed unsafe partial class CppMetalFactory(CppMetalDevice device) : IG
         };
         khaoz_gpu_refusal refusal;
         ulong handle;
-        Check(khaoz_gpu_buffer_create(owner, &request, &handle, &refusal), in refusal, nameof(CreateBuffer), nameof(d));
+        device.Check(khaoz_gpu_buffer_create(owner, &request, &handle, &refusal), in refusal, nameof(CreateBuffer), nameof(d));
         return new CppMetalBuffer(device, handle, in d);
     }
     public IGpuCommandList CreateCommandList()
     {
         khaoz_gpu_refusal refusal;
         ulong handle;
-        Check(khaoz_gpu_commands_create(device.RequireHandle(), &handle, &refusal), in refusal, nameof(CreateCommandList));
+        device.Check(khaoz_gpu_commands_create(device.RequireHandle(), &handle, &refusal), in refusal, nameof(CreateCommandList));
         return new CppMetalCommands(device, handle);
     }
 
@@ -34,7 +34,7 @@ internal sealed unsafe partial class CppMetalFactory(CppMetalDevice device) : IG
     {
         khaoz_gpu_refusal refusal;
         ulong handle;
-        Check(khaoz_gpu_fence_create(device.RequireHandle(), &handle, &refusal), in refusal, nameof(CreateFence));
+        device.Check(khaoz_gpu_fence_create(device.RequireHandle(), &handle, &refusal), in refusal, nameof(CreateFence));
         return new CppMetalFence(device, handle);
     }
     public IGpuTimestampPool CreateTimestampPool(uint capacity) => device.CreateTimestampPool(capacity);

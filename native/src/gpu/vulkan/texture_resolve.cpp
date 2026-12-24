@@ -20,7 +20,7 @@ std::shared_ptr<texture> resolve_image(gpu::resolve_recording recording, khaoz_g
 gpu::resolve_textures device::inspect_resolve(gpu::resolve_recording target,
                                               const khaoz_gpu_texture_resolve_desc& request) {
     std::lock_guard lock(mutex);
-    require_live();
+    require_operational();
     const auto list = commands_for(target.owner, target.commands);
     return {shape(*resolve_image(target, request.source)), shape(*resolve_image(target, request.destination)),
             list->active != nullptr && !list->sealed};
@@ -29,9 +29,9 @@ gpu::resolve_textures device::inspect_resolve(gpu::resolve_recording target,
 void device::resolve(gpu::resolve_recording target, const khaoz_gpu_texture_resolve_desc& request) {
     const deliver_validation_on_exit delivery{*this};
     std::unique_lock lock(mutex);
-    require_live();
+    require_operational();
     const command_list_lock serial(*this, lock, {target.owner, target.commands});
-    auto work = require_recording(target.owner, target.commands);
+    auto work = require_live_recording(*this, {target.owner, target.commands});
     while_unlocked(lock, [&] {
         const auto active = std::move(work);
         const auto source = resolve_image(target, request.source);

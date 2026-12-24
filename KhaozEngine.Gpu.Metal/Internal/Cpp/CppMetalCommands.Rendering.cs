@@ -143,7 +143,7 @@ internal sealed unsafe partial class CppMetalCommands
         return list;
     }
 
-    static void CheckRender(int status, in khaoz_gpu_refusal refusal, string command)
+    void CheckRender(int status, in khaoz_gpu_refusal refusal, string command)
     {
         if (status == 0) return;
         string message = NativeGpuApi.Message(command);

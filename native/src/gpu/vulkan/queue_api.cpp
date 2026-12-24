@@ -31,11 +31,25 @@ class submission_reservation {
     const fences& completions_;
 };
 
+// A list that a loss opens takes its calls and records nothing.
+std::shared_ptr<recording> open_recording(device& owner) {
+    std::shared_ptr<recording> result;
+    try {
+        if (!owner.is_lost())
+            translate_device_loss(owner, [&] { result = std::make_shared<recording>(owner); });
+    } catch (const refusal_error&) {
+        if (!owner.is_lost())
+            throw;
+    }
+    return result != nullptr ? result : std::make_shared<recording>(owner, recording::dropped{});
+}
+
 } // namespace
 
 khaoz_status khaoz::vulkan::legacy::commands_create(khaoz_gpu_handle owner, khaoz_gpu_handle* id,
                                                     khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto&, auto&) {
+    return with_device(owner, refusal, [&](auto& device, auto&) {
+        device.require_live();
         output(id) = registry().add(owner, KHAOZ_GPU_KIND_COMMANDS, std::make_shared<khaoz::vulkan::command_list>());
     });
 }
@@ -49,7 +63,8 @@ khaoz_status khaoz::vulkan::legacy::fence_create(khaoz_gpu_handle owner, khaoz_g
 
 khaoz_status khaoz::vulkan::legacy::commands_begin(khaoz_gpu_handle owner, khaoz_gpu_handle id,
                                                    khaoz_gpu_refusal* refusal) {
-    return with_commands({owner, id}, refusal, [&](auto& device, auto& lock) {
+    return with_device(owner, refusal, [&](auto& device, auto& lock) {
+        const command_list_lock serial(device, lock, {owner, id});
         std::shared_ptr<recording> previous;
         {
             const auto list = commands_for(owner, id);
@@ -59,12 +74,13 @@ khaoz_status khaoz::vulkan::legacy::commands_begin(khaoz_gpu_handle owner, khaoz
             }
             if (list->recording_id == std::numeric_limits<uint64_t>::max())
                 refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DEVICE_STATE, "The recording sequence is exhausted", id);
-            previous = std::exchange(list->active, std::make_shared<recording>(device));
+            previous = std::exchange(list->active, open_recording(device));
             ++list->recording_id;
             list->sealed = false;
         }
         if (previous != nullptr)
             device.release_child(lock, std::move(previous));
+        report_loss(owner, refusal);
     });
 }
 
@@ -77,21 +93,29 @@ khaoz_status khaoz::vulkan::legacy::commands_end(khaoz_gpu_handle owner, khaoz_g
                    id);
         }
         require_recording(*list, id);
-        try {
-            if (list->active->timestamp_tail_armed()) {
-                list->encoding_timestamps = true;
-                list->active->end(lock);
+        // Submit takes a list that a loss ended like any other sealed one, and drops it.
+        end_on_loss(owner, refusal, [&] {
+            device.require_live();
+            try {
+                translate_device_loss(device, [&] {
+                    if (list->active->timestamp_tail_armed()) {
+                        list->encoding_timestamps = true;
+                        list->active->end(lock);
+                        list->encoding_timestamps = false;
+                    } else {
+                        list->active->end();
+                    }
+                });
+            } catch (...) {
                 list->encoding_timestamps = false;
-            } else {
-                list->active->end();
+                if (device.is_lost())
+                    throw;
+                auto rejected = std::move(list->active);
+                list.reset();
+                device.release_child(lock, std::move(rejected));
+                throw;
             }
-        } catch (...) {
-            list->encoding_timestamps = false;
-            auto rejected = std::move(list->active);
-            list.reset();
-            device.release_child(lock, std::move(rejected));
-            throw;
-        }
+        });
         list->sealed = true;
     });
 }
@@ -101,8 +125,8 @@ khaoz_status khaoz::vulkan::legacy::commands_end(khaoz_gpu_handle owner, khaoz_g
 khaoz_status khaoz::vulkan::legacy::commands_update_buffer(khaoz_gpu_handle owner, khaoz_gpu_handle list,
                                                            khaoz_gpu_handle id, uint32_t offset, const void* data,
                                                            uint32_t length, khaoz_gpu_refusal* refusal) {
-    return with_commands({owner, list}, refusal, [&](auto&, auto&) {
-        const auto work = require_recording(owner, list);
+    return with_commands({owner, list}, refusal, [&](auto& device, auto&) {
+        const auto work = require_live_recording(device, {owner, list});
         auto target = buffer_for(owner, id);
         require_data(data, length);
         require_range(target->size, {offset, length}, id);
@@ -118,8 +142,8 @@ khaoz_status khaoz::vulkan::legacy::commands_copy_buffer(khaoz_gpu_handle owner,
                                                          khaoz_gpu_handle source_id, uint32_t source_offset,
                                                          khaoz_gpu_handle target_id, uint32_t target_offset,
                                                          uint32_t length, khaoz_gpu_refusal* refusal) {
-    return with_commands({owner, list}, refusal, [&](auto&, auto&) {
-        const auto work = require_recording(owner, list);
+    return with_commands({owner, list}, refusal, [&](auto& device, auto&) {
+        const auto work = require_live_recording(device, {owner, list});
         auto source = buffer_for(owner, source_id);
         auto target = buffer_for(owner, target_id);
         require_range(source->size, {source_offset, length}, source_id);
@@ -148,12 +172,24 @@ khaoz_status khaoz::vulkan::legacy::submit(khaoz_gpu_handle owner, khaoz_gpu_han
         queue.lock();
         device.require_queue_available();
         state.lock();
-        device.require_live();
+        device.require_operational();
         const submission_admission admission{queue, state};
         auto list = commands_for(owner, id);
         if (!list->sealed || list->active == nullptr) {
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_NOT_SEALED, "Submit requires a sealed command list",
                    id);
+        }
+        // A lost device takes the list and arms no fence.
+        const auto drop = [&] {
+            auto dropped = std::move(list->active);
+            list->sealed = false;
+            list.reset();
+            admission.queue.unlock();
+            device.release_child(admission.state, std::move(dropped));
+        };
+        if (device.is_lost()) {
+            drop();
+            device.require_live();
         }
         device.require_current_frame(*list->active, id);
         const auto require_unmapped_resources = [&] {
@@ -189,6 +225,10 @@ khaoz_status khaoz::vulkan::legacy::submit(khaoz_gpu_handle owner, khaoz_gpu_han
             for (const auto& completion : completions)
                 completion->completion = value;
         } catch (...) {
+            if (device.is_lost()) {
+                drop();
+                throw;
+            }
             admission.queue.unlock();
             device.release_child(admission.state, std::move(list));
             throw;
@@ -207,16 +247,20 @@ khaoz_status khaoz::vulkan::legacy::fence_signaled(khaoz_gpu_handle owner, khaoz
         output(signaled) = 0;
         registry().inspect(0, owner, KHAOZ_GPU_KIND_DEVICE);
         registry().inspect(owner, id, KHAOZ_GPU_KIND_FENCE);
-        const auto device = try_device_for(owner);
-        if (device == nullptr)
-            return;
-        std::unique_lock lock(device->mutex, std::try_to_lock);
-        if (!lock)
-            return;
-        const auto fence = registry().try_get<khaoz::vulkan::fence>(owner, id, KHAOZ_GPU_KIND_FENCE);
-        if (fence == nullptr)
-            return;
-        *signaled = device->is_lost() || (fence->completion != 0 && device->poll() >= fence->completion);
+        const bool lost = end_on_loss(owner, refusal, [&] {
+            require_not_lost(owner);
+            const auto device = try_device_for(owner);
+            if (device == nullptr)
+                return;
+            std::unique_lock lock(device->mutex, std::try_to_lock);
+            if (!lock)
+                return;
+            const auto fence = registry().try_get<khaoz::vulkan::fence>(owner, id, KHAOZ_GPU_KIND_FENCE);
+            if (fence != nullptr)
+                *signaled = fence->completion != 0 && device->poll() >= fence->completion;
+        });
+        if (lost)
+            *signaled = 1;
     });
 }
 

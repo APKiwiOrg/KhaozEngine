@@ -241,6 +241,11 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - The headless C++ Vulkan candidate exposes all nine device counter readings. A lock-free snapshot
   supplies the drain, uniform-ring stall and deferred uniform write readings. The three swapchain
   readings are zero in headless mode. [Native package](native/README.md#gpu-domain)
+- The opt-in C++ Metal candidate exposes the nine device counter readings, so a telemetry session carries its
+  GPU columns. [Metal](KhaozEngine.Gpu.Metal/README.md)
+- The opt-in C++ Vulkan and Metal candidates implement `IGpuResourceMemoryDiagnostics` with the fields of the
+  managed backends, read through `khaoz_gpu_device_read_memory`. [Vulkan](KhaozEngine.Gpu.Vulkan/README.md),
+  [Metal](KhaozEngine.Gpu.Metal/README.md)
 - Image decoding uses the native stb_image decoder by default on those four RIDs.
   `KE_RUNTIME_IMAGE_CODEC=managed` selects StbImageSharp instead. A stale native library surfaces as a
   typed compatibility failure through image, glTF and map loads. [Render2D](KhaozEngine.Render2D/README.md)
@@ -258,6 +263,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   queue there and logs the managed provider's warning. [Resize and close](KhaozEngine.Gpu.Vulkan/README.md#windowed-candidate)
 - With `KE_VULKAN_DEVICE` unset on Windows, both Vulkan backends pick the first discrete GPU, then any other GPU,
   then a CPU device. Other systems keep the driver's order. [Environment controls](KhaozEngine.Gpu.Vulkan/README.md#environment-controls)
+- A lost device on the opt-in C++ Vulkan and Metal candidates goes quiet like the managed ones. Submits, uploads,
+  waits and presents after the loss throw nothing, the window closes, and one ERROR line and `DeviceLossReason` name
+  the first call that failed. Native callers read it with `khaoz_gpu_device_read_loss`.
+  [Vulkan](KhaozEngine.Gpu.Vulkan/README.md), [Metal](KhaozEngine.Gpu.Metal/README.md)
 - The opt-in C++ Vulkan candidate keeps its pipeline cache on disk in the managed provider's file and follows
   `KE_VULKAN_PIPELINE_CACHE`. [Pipeline cache](KhaozEngine.Gpu.Vulkan/README.md#environment-controls)
 - `AppWindow` on `KE_WINDOW_PROVIDER=native` lends its SDL window to a registered C++ Vulkan or Metal device, and

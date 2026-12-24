@@ -45,6 +45,8 @@ recording::recording(device& owner) : owner_(owner), layouts_(owner.api) {
     pool_ = pool;
 }
 
+recording::recording(device& owner, dropped) : owner_(owner), layouts_(owner.api) {}
+
 recording::~recording() {
     if (has_host_completion())
         owner_.api.vkDestroyFence(owner_.handle, host_completion_, nullptr);
@@ -140,7 +142,7 @@ std::shared_ptr<buffer> device::acquire_upload(uint32_t length) {
         if (free_upload_count_ != 0)
             return std::move(free_uploads_[--free_upload_count_]);
     }
-    return std::make_shared<buffer>(allocator, buffer_allocation{std::max(chunk_bytes, length), 0, true});
+    return std::make_shared<buffer>(allocator, memory(), buffer_allocation{std::max(chunk_bytes, length), 0, true});
 }
 
 void device::recycle_upload(std::shared_ptr<buffer>& chunk) noexcept {

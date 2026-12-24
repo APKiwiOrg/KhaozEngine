@@ -61,7 +61,7 @@ internal sealed unsafe partial class CppGpuCommands
             Context = context,
         };
 
-    static void CheckGeometryBind(int status, in khaoz_gpu_refusal refusal, string command, string context)
+    void CheckGeometryBind(int status, in khaoz_gpu_refusal refusal, string command, string context)
     {
         switch ((khaoz_gpu_reason)refusal.reason)
         {

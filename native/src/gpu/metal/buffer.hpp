@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gpu/dispatch.hpp"
+#include "gpu/memory_ledger.hpp"
 
 #include <Metal/Metal.hpp>
 #include <array>
@@ -48,6 +49,7 @@ struct buffer {
     std::atomic_size_t readbacks{};
     std::optional<byte_range> host_write;
     std::vector<const byte_range*> texture_writes;
+    gpu::memory_lease memory;
 };
 
 struct buffer_use {

@@ -209,7 +209,7 @@ compute_pipeline::~compute_pipeline() { api_.vkDestroyPipeline(device_, handle, 
 void device::require_compute_recording(khaoz_gpu_handle owner, khaoz_gpu_handle commands) {
     gpu::validation_delivery::require_outside(owner);
     std::lock_guard lock(mutex);
-    require_live();
+    require_operational();
     require_recording(owner, commands);
 }
 
@@ -221,7 +221,7 @@ khaoz_gpu_handle device::create_shader_program(khaoz_gpu_handle owner, khaoz_gpu
     gpu::validation_delivery::require_outside(owner);
     const deliver_validation_on_exit delivery{*this};
     std::unique_lock lock(mutex);
-    require_live();
+    require_operational();
     khaoz_gpu_handle result{};
     translate_device_loss(*this, [&] {
         auto value = create_child_unlocked(*this, lock, [&] { return make_program(*this, request); });
@@ -235,7 +235,7 @@ khaoz_gpu_handle device::create_compute_pipeline(khaoz_gpu_handle owner, const g
     gpu::validation_delivery::require_outside(owner);
     const deliver_validation_on_exit delivery{*this};
     std::unique_lock lock(mutex);
-    require_live();
+    require_operational();
     const auto program = registry().get<compute_program>(owner, request.program, KHAOZ_GPU_KIND_COMPUTE_PROGRAM);
     const auto& limits = physical.properties.limits;
     auto binding_limits = limits;
@@ -268,9 +268,9 @@ void device::set_compute_pipeline(khaoz_gpu_handle owner, khaoz_gpu_handle comma
     gpu::validation_delivery::require_outside(owner);
     const deliver_validation_on_exit delivery{*this};
     std::unique_lock lock(mutex);
-    require_live();
+    require_operational();
     const command_list_lock serial(*this, lock, {owner, commands});
-    auto work = require_recording(owner, commands);
+    auto work = require_live_recording(*this, {owner, commands});
     auto target = registry().get<compute_pipeline>(owner, pipeline, KHAOZ_GPU_KIND_COMPUTE_PIPELINE);
     while_unlocked(lock, [&] {
         const auto active = std::move(work);
@@ -283,12 +283,13 @@ void device::set_compute_resource_set(khaoz_gpu_handle owner, khaoz_gpu_handle c
                                       const gpu::resource_set_binding& binding) {
     gpu::validation_delivery::require_outside(owner);
     std::unique_lock lock(mutex);
-    require_live();
+    require_operational();
     const command_list_lock serial(*this, lock, {owner, commands});
     const auto list = commands_for(owner, commands);
     const auto set =
         binding.set == 0 ? nullptr : registry().get<resource_set>(owner, binding.set, KHAOZ_GPU_KIND_RESOURCE_SET);
     require_set_bind(set.get(), binding);
+    require_live();
     if (list->active != nullptr && !list->sealed)
         list->active->set_compute_resource_set(binding.slot, set, binding.dynamic_offset);
 }
@@ -297,9 +298,9 @@ void device::set_compute_resource_set(khaoz_gpu_handle owner, khaoz_gpu_handle c
 gpu::dispatch_groups device::compute_dispatch_limits(khaoz_gpu_handle owner, khaoz_gpu_handle commands) {
     gpu::validation_delivery::require_outside(owner);
     std::unique_lock lock(mutex);
-    require_live();
+    require_operational();
     const command_list_lock serial(*this, lock, {owner, commands});
-    require_recording(owner, commands)->require_compute_pipeline(commands);
+    require_live_recording(*this, {owner, commands})->require_compute_pipeline(commands);
     const auto& limits = physical.properties.limits.maxComputeWorkGroupCount;
     return {limits[0], limits[1], limits[2]};
 }
@@ -309,9 +310,9 @@ void device::dispatch_compute(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
     gpu::validation_delivery::require_outside(owner);
     const deliver_validation_on_exit delivery{*this};
     std::unique_lock lock(mutex);
-    require_live();
+    require_operational();
     const command_list_lock serial(*this, lock, {owner, commands});
-    auto work = require_recording(owner, commands);
+    auto work = require_live_recording(*this, {owner, commands});
     work->require_compute_pipeline(commands);
     const auto frame = uniforms.current();
     while_unlocked(lock, [&] {

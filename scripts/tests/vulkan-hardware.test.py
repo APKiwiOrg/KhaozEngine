@@ -349,20 +349,26 @@ class MachineTests(unittest.TestCase):
             def vkDestroyInstance(self, instance, allocator):
                 self.loaded = self.keeps
 
-        for loader, seen in ((Loader(True, 1), (INSTANCES, 1, 0, None)), (Loader(False), (INSTANCES, INSTANCES, INSTANCES, None)),
-                             (Loader(False, 27), (27, 27, 27, -9))):
+        driver, layer, always = "libGLX_nvidia.so.580.126.20", "libVkLayer.so", {"libc.so.6"}
+        for loader, name, seen in (
+                (Loader(True, 1), driver, (INSTANCES, 1, 0, None, {})),
+                (Loader(False), driver, (INSTANCES, INSTANCES, INSTANCES, None, {driver: INSTANCES})),
+                (Loader(False), layer, (INSTANCES, 0, 0, None, {layer: INSTANCES})),
+                (Loader(False, 27), driver, (27, 27, 27, -9, {driver: 27}))):
             with self.subTest(seen=seen):
-                self.assertEqual(tuple(probe_driver(loader, lambda: loader.loaded).values()), seen)
+                counted = probe_driver(loader, "libGLX_nvidia.so", lambda: always | ({name} if loader.loaded else set()))
+                self.assertEqual(tuple(counted.values()), seen)
         for name in ("libGLX_nvidia.so.0", "/usr/lib/x86_64-linux-gnu/libGLX_nvidia.so.0"):
             manifest = self.root / "icd.json"
             manifest.write_text(json.dumps({"ICD": {"library_path": name}}))
             self.assertEqual(library_stem(manifest), "libGLX_nvidia.so")
 
     def test_a_driver_that_does_not_stay_loaded_ends_the_run_in_the_adapter_stage(self):
-        good = {"opened": 40, "loads": 1, "unloads": 0, "refused": None}
+        good = {"opened": 40, "loads": 1, "unloads": 0, "refused": None, "unloaded": {}}
         run, seen = replace(self.bundle.runs[0], stage="adapter"), []
         for kept, stopped in ((good, False), ({**good, "unloads": 1}, True), ({**good, "loads": 2}, True),
-                              ({**good, "opened": 27, "refused": -9}, True), (None, True)):
+                              ({**good, "opened": 27, "refused": -9}, True), ({**good, "unloaded": {"libX11.so.6": 40}}, False),
+                              (None, True)):
             def probe(command, env, **options):
                 seen.append(env.get(KEEP_DRIVER))
                 return subprocess.CompletedProcess(command, 0, json.dumps(kept if env.get(KEEP_DRIVER) else good) if kept else "")
@@ -374,6 +380,24 @@ class MachineTests(unittest.TestCase):
                 self.assertEqual("DRIVER_NOT_KEPT" in (self.session.state["stopped"] or ""), stopped)
                 self.assertEqual(seen, ["1", None])
                 seen.clear()
+
+    def test_a_rehearsal_probes_a_driver_that_can_leave_beside_lavapipe(self):
+        drivers = [self.root / name for name in ("lvp_icd.x86_64.json", "virtio_icd.x86_64.json")]
+        for path in drivers:
+            path.touch()
+        (self.root / "evidence/adapter").mkdir()
+        for kind, expected in ((REHEARSAL, drivers), (HARDWARE, drivers[:1])):
+            seen = []
+
+            def probe(command, env, **options):
+                seen.append((env["VK_DRIVER_FILES"], command[-1]))
+                return subprocess.CompletedProcess(command, 0, "{}")
+
+            self.session.state["kind"] = kind
+            with self.subTest(kind=kind), patch.dict("os.environ", {"VK_DRIVER_FILES": str(drivers[0])}), \
+                    patch("vulkan_hardware_run.subprocess.run", probe):
+                count_reloads(self.session, replace(self.bundle.runs[0], stage="adapter"))
+                self.assertEqual(seen, [(os.pathsep.join(map(str, expected)), str(drivers[0]))] * 2)
 
     def test_the_memory_figures_come_from_a_process_of_their_own_on_both_backends(self):
         planned = runs("")
@@ -738,16 +762,18 @@ class VerdictTests(unittest.TestCase):
                          ["no evidence", "clean"])
 
     def test_the_summary_says_why_a_run_stopped_and_how_many_instances_a_process_opened(self):
-        held = {"opened": 40, "loads": 1, "unloads": 0, "refused": None}
+        held = {"opened": 40, "loads": 1, "unloads": 0, "refused": None, "unloaded": {}}
         self.evidence(HARDWARE, stopped="rings/render reported DRIVER_LOST", most_instances=26, reloads={
-            "kept": held, "unloading": {"opened": 27, "loads": 27, "unloads": 27, "refused": -9}})
+            "kept": held, "unloading": {"opened": 27, "loads": 27, "unloads": 27, "refused": -9,
+                                        "unloaded": {"libGLX_nvidia.so.580": 27}}})
         receipt = self.judge(HARDWARE)
         self.assertFalse(receipt["good"])
         text = "\n".join(table(receipt["systems"][0], HARDWARE))
         self.assertIn("Conclusion: **stopped**, rings/render reported DRIVER_LOST", text)
         self.assertIn("One process opened up to 26 Vulkan instances, in rings/render.", text)
-        self.assertIn("With the loader's switch: 40 instances, 1 loads, 0 unloads. Without it: 27 instances, 27 loads, "
-                      "27 unloads, then no more (-9).", text)
+        self.assertIn("With the loader's switch: 40 instances, 1 loads and 0 unloads of the driver, unloaded libraries: none. "
+                      "Without it: 27 instances, 27 loads and 27 unloads of the driver, then no more (-9), "
+                      "unloaded libraries: libGLX_nvidia.so.580 27 times.", text)
 
     def test_a_dropped_test_is_no_pass(self):
         self.evidence(HARDWARE, not_run=["Tests.Ring"])

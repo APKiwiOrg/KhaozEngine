@@ -85,7 +85,8 @@ internal sealed class TileWorkloadWorld
         for (int i = 0; i < image.Regions.Length; i++)
         {
             var region = image.Regions[i];
-            Line("region", Save($"region-{i:000}.rows", region.Rows), region.Rows.Length, region.Coord.Rx, region.Coord.Rz);
+            byte[] rows = region.Frozen!.Encode();
+            Line("region", Save($"region-{i:000}.rows", rows), rows.Length, region.Coord.Rx, region.Coord.Rz);
         }
         File.WriteAllText(Path.Combine(folder, "world.tsv"), index.ToString());
 

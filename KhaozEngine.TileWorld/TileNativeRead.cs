@@ -127,6 +127,8 @@ internal readonly unsafe ref struct TileNativeRead
         return 0;
     }
 
+    internal TileJournalPair[] AcknowledgedForTests => [.. Current.Commit.Included.AsSpan()];
+
     internal void CheckCatalogBindingForTests(ulong binding)
     {
         var context = Context;

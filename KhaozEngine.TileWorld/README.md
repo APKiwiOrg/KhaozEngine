@@ -99,6 +99,35 @@ and serial pairs then only assign prepared values. The reader then checks curren
 Existing borrows keep their snapshots through replacement and the end of the mirror. Disposing
 any copy of a borrow ends that acquisition once. Other borrows remain valid.
 
+### What a publication sends
+
+The native copy shares the [layers](#layers) of the document. A capture marks the layers that it covers and takes a share
+of each, and it copies the objects, the markers and their tags. The next write to such a layer goes into new memory, so
+the copy keeps what was published.
+
+**A read that finds nothing changed costs a comparison.** Two layers in the same memory are equal without a look at their
+values. A layer that was replaced by an equal one is compared value by value on each read, until something else in its
+region changes. The same holds for a foliage layer that an equal object replaced, until something else in the header
+changes.
+
+**A full read after a change sends what changed.** Two rules save the rest, and the second one asks for more:
+
+| | Saves | When |
+| --- | --- | --- |
+| A region uses its image again | The copy in C# | It is the same `TileRegion` object as in the publication before, and every field is equal |
+| A region stays in the native copy | Its rows, its canonical text and the native work | The read and the publication before it both cover the whole world, the region uses its image of that publication again, and the journal has no entry for it |
+
+- A region that was detached and restored, or that another order moved, has an entry in the journal. It uses its image
+  again and is still sent, because the journal hands out a receipt for it.
+- A region is sent with its objects, markers and canonical text, and with the tokens of its layers instead of their values.
+- The catalog is sent when another one is selected or when the selected one changed. Two equal catalogs are two selections.
+- **The header is sent with each patch,** with the density of every foliage layer. A patch without it would withdraw the
+  coverage of the header, the foliage and the clearance. Its bytes are made again only when something in it changed.
+- **A scoped read between two full ones makes the next full one send every region.** A scoped publication covers only what
+  it names, so nothing says that the other regions are still current. The full read after that one sends what changed.
+
+A native refusal gets no second try in another form. The next read sends the regions of the refused patch again.
+
 ### Renderer lease
 
 A native renderer needs a complete world that stays valid while its workers read it.
@@ -124,15 +153,16 @@ the old one.
 
 Holding a lease that is still the newest version costs no extra copy of the world. The mirror keeps that version anyway,
 and every read and lease of the unchanged document with the same catalog object shares it. An equal catalog in another
-object publishes a new version. Two versions share each block that did not change. So an older lease keeps in memory what
-has changed since: the whole body of each region that was edited, unloaded or removed, the catalog and the world
-settings if they changed, and its own list of blocks. A comparison that publishes a partial copy in between can replace
-the body of a region that nobody edited, because the body also records what the copy covers. The older lease then keeps
-the old one too.
+object publishes a new version. Two versions share each block that did not change, and two bodies of a region share each
+layer that nobody wrote. So an older lease keeps in memory what has changed since: the rows of each region that was
+edited with the layers that were written, the whole body of each region that was unloaded or removed, the catalog and
+the world settings if they changed, and its own list of blocks. A comparison that publishes a partial copy in between
+can replace the body of a region that nobody edited, because the body also records what the copy covers. The older lease
+then keeps the old one too.
 
 Acquire once for each batch of dirty regions and hold the lease until the next region is marked dirty, never once per
-frame. Each acquisition compares the whole document with the last copy, and after a change it copies the whole document
-again. The native side takes a share of its own before the lease ends, as
+frame. Each acquisition compares the whole document with the last copy, and after a change it publishes
+[what changed](#what-a-publication-sends). The native side takes a share of its own before the lease ends, as
 [its rule for leases](../native/README.md#taking-a-lease-into-native-code) says.
 
 ### Compared products
@@ -386,7 +416,8 @@ doc.GetOrCreateRegion(new RegionCoord(0, 0)).Dirty = true;    // see below
   constructor, a setter or a file. The document and its `Dirty` flags are then as they were.
 
 The movement snapshot of `KhaozEngine.TileWorld.Physics` and the build snapshots of `KhaozEngine.TileWorld.Render3D`
-share the memory of a layer instead of copying it. Three objects keep that safe:
+share the memory of a layer instead of copying it, and so does the [native copy](#what-a-publication-sends) of a document.
+Three objects keep that safe:
 
 | Object | Rule |
 | --- | --- |

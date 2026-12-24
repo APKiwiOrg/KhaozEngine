@@ -681,6 +681,7 @@ jobs:
           CXX: ${{ matrix.cxx }}
           MSVC_ARCH: ${{ matrix.msvc_arch }}
           MSVC_COMPONENT: ${{ matrix.msvc_component }}
+          MSVC_TOOLSET: ${{ matrix.msvc_toolset }}
           CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
           CTEST_EXE: ${{ steps.tools.outputs.ctest }}
           BUILD_TOOL_ARCHIVE_CACHE: ${{ runner.temp }}/native-build-tool-archives
@@ -690,7 +691,9 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * `
             -requires $env:MSVC_COMPONENT -property installationPath
-          & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch $env:MSVC_ARCH -HostArch $env:MSVC_ARCH -SkipAutomaticLocation
+          Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation `
+            -DevCmdArguments "-arch=$env:MSVC_ARCH -host_arch=$env:MSVC_ARCH -vcvars_ver=$env:MSVC_TOOLSET"
           python -B native/scripts/build-qualified.py $env:RID $env:PRESET $env:BUILD_DIR "--domains=$env:DOMAINS" `
             --cmake $env:CMAKE_EXE --ninja $env:NINJA_EXE --archive-cache $env:BUILD_TOOL_ARCHIVE_CACHE
           $build = Join-Path $PWD $env:BUILD_DIR

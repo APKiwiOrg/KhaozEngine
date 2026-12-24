@@ -17,7 +17,6 @@ namespace KhaozEngine.Tests.Gpu;
 public sealed class NativeSkinnedFrameTests(ITestOutputHelper output)
 {
     const int Extent = 64;
-    const string Refused = "motion turned on";
     static readonly Vector3 FarOrigin = new(65536f, 0f, -32768f);
 
     // Two frames without skins, then one with them, then the first scene again.
@@ -36,19 +35,16 @@ public sealed class NativeSkinnedFrameTests(ITestOutputHelper output)
     [InlineData("static light", 1)]
     [InlineData("dynamic light", 1)]
     [InlineData("past the light budget", 0)]
-    [InlineData(Refused, 2)]
+    [InlineData("motion turned on", 2)]
     public void ASkinnedFrameMatchesManagedAndLeavesTheNextOneAsItWas(string scenario, int kept)
     {
         var managed = Run(RendererKind.Managed, scenario);
         var native = Run(RendererKind.Native, scenario);
         Assert.Equal(managed.Digest, native.Digest);
         Assert.Equal(managed.Counts, native.Counts);
-        if (scenario != Refused)
-        {
-            Assert.Equal((managed.Stats, managed.Work), (native.Stats, native.Work));
-            PairedPixelComparison.AssertWithinBar(managed.Digest, native.Digest, managed.Pixels, native.Pixels, Extent, Extent,
-                "skinned_frame_" + scenario.Replace(' ', '_'), native.Backend, GoldenCompare.EvidenceDir(), output);
-        }
+        Assert.Equal((managed.Stats, managed.Work), (native.Stats, native.Work));
+        PairedPixelComparison.AssertWithinBar(managed.Digest, native.Digest, managed.Pixels, native.Pixels, Extent, Extent,
+            "skinned_frame_" + scenario.Replace(' ', '_'), native.Backend, GoldenCompare.EvidenceDir(), output);
         Assert.Equal(kept * (scenario == "cpu skinning" ? 128 : 256), native.Slots.Length);
         // Managed fills only the headers its camera pass draws from.
         if (managed.Counts.Drawn != 0)
@@ -79,7 +75,7 @@ public sealed class NativeSkinnedFrameTests(ITestOutputHelper output)
         if (secondView)
         {
             stage.DrawSkins();
-            Record(refused: false);
+            Record();
         }
         ulong digest = Assert.IsType<ulong>(renderer == RendererKind.Native ? scene.LastNativePacketDigest : scene.LastManagedPacketDigest);
         var counts = scene.PreparedNativeSkins ?? (scene.DrawnSkinnedInstances, scene.CulledSkinnedInstances);
@@ -103,22 +99,15 @@ public sealed class NativeSkinnedFrameTests(ITestOutputHelper output)
             stage.DrawRigid();
             if (skins) stage.DrawSkins();
             scene.PrepareFrame(Extent, Extent);
-            Record(refused: skins && scenario == Refused);
+            Record();
         }
 
-        void Record(bool refused)
+        void Record()
         {
             commands.Clear();
             using (GpuRecording.Open(device, commands.Inner, nameof(NativeSkinnedFrameTests)))
             {
-                if (renderer == RendererKind.Managed) scene.RenderInternal(commands, Extent, Extent, target);
-                else if (!refused) scene.RenderInternal(commands.Inner, Extent, Extent, target);
-                else
-                {
-                    Assert.False(scene.TryRecordNativeFrame(commands.Inner, Extent, Extent, target, out var failure));
-                    Assert.Equal(NativeRendererFeature.Skinning, failure.ToException().Feature);
-                    Assert.Equal(default, failure.RecordResults);
-                }
+                scene.RenderInternal(renderer == RendererKind.Managed ? commands : commands.Inner, Extent, Extent, target);
             }
             device.Submit(commands.Inner);
         }
@@ -222,7 +211,7 @@ public sealed class NativeSkinnedFrameTests(ITestOutputHelper output)
                     Lamp(200f, mode);
                     _scene.DrawSkinned(one with { Model = World(0f, 0f, 200f) }, bent);
                     break;
-                case Refused:
+                case "motion turned on":
                     // A keyed skin queued before the frame writes motion is told apart from one queued after.
                     _scene.DrawSkinned(one, bent);
                     _scene.DebugView = SceneDebugView.MotionVectors;

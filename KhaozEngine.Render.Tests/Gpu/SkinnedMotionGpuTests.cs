@@ -44,9 +44,11 @@ public sealed class SkinnedMotionGpuTests
             s.DrawSkinned(new SkinnedInstanceDraw(tube, Matrix4x4.CreateTranslation(Placement(n, -3f))) { Motion = Key }, pose);
         }
 
-        fx.Frame(Draw);
+        void Frame() => SkinnedFixturePreview.Observe(fx.Device, fx.Scene, W, H, () => fx.Frame(Draw));
+
+        Frame();
         IsoCamera3D then = MotionExpectation.Snapshot(fx.Scene.Camera);
-        fx.Frame(Draw);
+        Frame();
         IsoCamera3D now = MotionExpectation.Snapshot(fx.Scene.Camera);
 
         Vector3 moved = PoseShift(1) - PoseShift(0) + Placement(1, 0f) - Placement(0, 0f);
@@ -54,12 +56,12 @@ public sealed class SkinnedMotionGpuTests
         Assert.True(expected.Length() > 5f, $"the keyed body moves {expected} px");
 
         Assert.True(MathF.Abs(expected.Y) > 1f, $"the keyed body's vertical motion {expected.Y} px pins screen y");
-        AssertBodies(fx.Scene.ReadMotionTargetForTests(), expected);
+        AssertBodies(SkinnedFixturePreview.ReadMotion(fx.Scene), expected);
 
         // A third frame reads the second's pose, so a history that stopped advancing after one swap shows here. The
         // motion is linear in n and the camera is still, so the expectation is unchanged.
-        fx.Frame(Draw);
-        AssertBodies(fx.Scene.ReadMotionTargetForTests(), expected);
+        Frame();
+        AssertBodies(SkinnedFixturePreview.ReadMotion(fx.Scene), expected);
     }
 
     static void AssertBodies(MotionTargetReadback motion, Vector2 expected)

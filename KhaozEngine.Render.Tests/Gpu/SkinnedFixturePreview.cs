@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
+using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Render3D.Rendering;
 using Xunit;
 using Xunit.Abstractions;
@@ -64,6 +65,10 @@ internal sealed class SkinnedFixturePreview(IGpuDevice device, int width, int he
     /// <summary>The cascade atlas of the renderer that drew the last frame.</summary>
     internal static float[] ReadShadowMap(Scene3D scene) => scene.LastFrameRenderer == RendererKind.Native
         ? scene.ReadNativeShadowMap() : scene.DebugReadShadowMap(out _, out _);
+
+    /// <summary>The motion target of the renderer that drew the last frame.</summary>
+    internal static MotionTargetReadback ReadMotion(Scene3D scene) => scene.LastFrameRenderer == RendererKind.Native
+        ? scene.ReadNativeMotionTarget() : scene.ReadMotionTargetForTests();
 
     /// <summary>The atlas rows a light was given by the renderer that drew the last frame, or -1.</summary>
     internal static (int Base, int Transient) ReadPointShadowRows(Scene3D scene, int light)

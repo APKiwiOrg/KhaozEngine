@@ -126,15 +126,14 @@ public sealed class NativeRendererSkinnedShadowTests(ITestOutputHelper output)
                 var (skin, between, _) = Visits[frame];
                 if (between.Length != 0)
                 {
-                    scene.Post.Quality.AntiAliasing = between == "refused" ? AntiAliasing.Temporal : AntiAliasing.Off;
+                    if (between == "refused") scene.DrawBillboard(Vector3.Zero, 1f, Color.White);
                     stage.DrawVisit(skin == "inside" ? "none" : "inside");
                     scene.PrepareFrame(Width, Height);
                     if (between == "refused" && scene.LastFrameRenderer == RendererKind.Native)
                     {
-                        Refuse(device, scene, Width, Height, NativeRendererFeature.Skinning);
+                        Refuse(device, scene, Width, Height, NativeRendererFeature.DisplayBillboards);
                         refused++;
                     }
-                    scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
                     scene.Begin();
                 }
                 stage.DrawVisit(skin);

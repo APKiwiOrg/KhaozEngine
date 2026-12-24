@@ -6785,7 +6785,7 @@ per-frame vertex deform), and only the per-draw palette + matrices upload each f
 `SkinningMath.SkinVertex` exactly), respect the same frustum culling and shadow pass, and the flag is flippable
 per frame. The CPU path stays supported, but the GPU one is the faster choice from a handful of characters up,
 because the CPU skin loop costs O(vertices x characters) per frame. The native renderer draws both paths with
-their key and point shadows, and refuses a skin in a frame that writes motion. See the
+their key and point shadows and their motion. See the
 [Render3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection).
 
 **How big the win is, measured.** `FrameUploadAttributionGpuTests` runs both paths over the same streamed-world

@@ -281,7 +281,7 @@ TEST_SUITE("RenderSkinnedPacker") {
         CHECK(stage.packed.headers.size() == 1);
     }
 
-    TEST_CASE("OnlyALiveSkinInAFrameThatWritesMotionIsRefusedInEitherArm") {
+    TEST_CASE("OnlyARequirementWithoutALiveSkinIsRefusedInEitherArm") {
         enum class part : uint8_t { none, cascades, point_light, motion, maps, declared };
         struct refusal_case {
             part extra;
@@ -298,10 +298,9 @@ TEST_SUITE("RenderSkinnedPacker") {
             refusal_case{part::cascades, off_camera, false},
             refusal_case{part::cascades, shadow_only, false},
             refusal_case{part::point_light, casts, false},
-            refusal_case{part::motion, 0, true},
-            refusal_case{part::motion, casts, true},
-            refusal_case{part::motion, off_camera, true},
+            refusal_case{part::motion, casts, false},
             refusal_case{part::motion, 0, false, live_mesh + 1},
+            refusal_case{part::declared, off_camera, false},
             refusal_case{part::declared, 0, true, live_mesh + 1},
         };
         for (const auto& row : cases) {

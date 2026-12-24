@@ -333,7 +333,7 @@ P4_MOTION_CASES = {
     for scene in ("rigid", "camera", "cut", "rebase", "resize", "repeat", "toggle")
 } | {
     f'KhaozEngine.Tests.Gpu.NativeRendererMotionTests.PreviousMotionFollowsSubmissionAcrossASkippedView(middle: "{middle}")'
-    for middle in ("active", "disabled", "refused", "late", "skinned")
+    for middle in ("active", "disabled", "refused", "late")
 } | {
     f'KhaozEngine.Tests.Gpu.NativeRendererMotionTests.DroppedSecondViewLeavesTheRecordedGradeLook(dropped: "{dropped}")'
     for dropped in ("hdr-off", "replaced", "restored", "refused")
@@ -367,7 +367,7 @@ OPAQUE_SKIN_CASES = {
     SKIN_CLASS + 'AFrameNativeDoesNotDrawLeavesTheNextOneToMatchManaged(part: "bone index", cpuSkinning: True)',
 } | {
     SKIN_CLASS + f'AFrameNativeDoesNotDrawLeavesTheNextOneToMatchManaged(part: "{part}", cpuSkinning: {cpu})'
-    for part in ("temporal", "dropped")
+    for part in ("refused", "dropped")
     for cpu in ("False", "True")
 } | {
     SKIN_CLASS + f'SkinnedFixturesHoldOnNative(fixture: "{fixture}")'
@@ -381,7 +381,25 @@ OPAQUE_SKIN_CASES = {
                     "tube under a ground decal", "tube under a ground decal on the CPU",
                     "opted out under a shadow map", "opted out under a shadow map on the CPU",
                     "complementary garment", "complementary garment on the CPU",
-                    "posed garment", "posed garment on the CPU")
+                    "posed garment", "posed garment on the CPU",
+                    "moving body", "moving body on the CPU", "moving body and origin", "moving body and origin on the CPU",
+                    "key on another mesh", "key on another mesh on the CPU", "moving garment", "moving garment on the CPU")
+}
+SKIN_MOTION_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererSkinMotionTests."
+SKIN_MOTION_CASES = {
+    SKIN_MOTION_CLASS + f'SkinsWriteTheMotionManagedWrites(row: "{row}", cpuSkinning: {cpu})'
+    for row in ("motion", "vectors", "ldr", "occluded", "shadows", "origin", "later_view", "combined")
+    for cpu in ("False", "True")
+} | {
+    SKIN_MOTION_CLASS + f"EveryPresetResolvesSkinsLikeManaged(preset: {preset}, fine: {fine}, cpuSkinning: {cpu})"
+    for preset in ("Native", "Quality", "Balanced", "Performance", "UltraPerformance")
+    for fine in ("False", "True")
+    for cpu in ("False", "True")
+} | {
+    SKIN_MOTION_CLASS + f'AFrameReadsTheLastPosesThatManagedReads(path: "{path}", cpuSkinning: {cpu})'
+    for path in ("skipped", "dropped", "refused", "drawn after the record", "switched halfway", "off for a frame", "resized",
+                 "cut", "mesh unloaded")
+    for cpu in ("False", "True")
 }
 SKIN_SHADOW_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererSkinnedShadowTests."
 SKIN_SHADOW_CASES = {
@@ -1155,7 +1173,8 @@ REQUIRED = {
         ),
         "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ASubmittedRefusalCostsTheClipmapGridsItWrote(extent: 48)",
         "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AReplacedSlotBufferLeavesWithTheSetOfTheProgramThatSitsOut(extent: 48)",
-        "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AReplacedLightListLeavesWithTheSetOfTheArmThatSitsOut(extent: 48)",
+        'KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AReplacedFrameBufferLeavesWithTheSetOfTheArmThatSitsOut(grown: "lights")',
+        'KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AReplacedFrameBufferLeavesWithTheSetOfTheArmThatSitsOut(grown: "keyed draws")',
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
             f'ARefusedColumnResourceLeavesTheRecordedFrameAndTheRetryDraws(change: "{change}", fault: {fault})'
@@ -1173,7 +1192,7 @@ REQUIRED = {
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
             f'RefusedOcclusionDrawsTheOrdinaryFrameUntilAResize(fault: {fault}, creation: {creation}, refused: "first view")'
-            for fault, creations in ((76, 1), (110, 2), (111, 2), (112, 4))
+            for fault, creations in ((76, 1), (110, 2), (111, 2), (112, 8))
             for creation in range(1, creations + 1)
         ),
         *(
@@ -1197,6 +1216,17 @@ REQUIRED = {
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
             f"ARefusedTransientAtlasIsHeldUntilTheSkinsAskForOtherRows(cpuSkinning: {cpu})"
+            for cpu in ("False", "True")
+        ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedSkinMotionLeavesTheLastPosesForTheRetry"
+            f'(frame: "{frame}", cpuSkinning: {cpu}, buffers: {buffers}, sets: {sets}, pipelines: {pipelines})'
+            for frame, cpu, buffers, sets, pipelines in (
+                ("first", "False", 1, 3, 2), ("first", "True", 1, 1, 2), ("grown", "False", 1, 1, 0), ("grown", "True", 2, 0, 0))
+        ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f"AFourAttachmentDeviceWritesSkinMotionLikeManaged(cpuSkinning: {cpu})"
             for cpu in ("False", "True")
         ),
         *(
@@ -1381,7 +1411,7 @@ NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER
                                   | P1_RIGID_ROW_CASES | P1_FRAME_CASES | P2_DIRECTIONAL_SHADOW_CASES | P4_OUTPUT_CASES | P4_POST_CASES
                                   | P2_POINT_LIGHT_CASES | P2_POINT_SHADOW_CASES | P3_DISSOLVE_CASES | COMBINED_RENDERER_CASES
                                   | P4_ENVIRONMENT_CASES | P2_MATERIAL_CASES | P2_DECAL_CASES | P2_OCCLUSION_CASES | P5_WATER_CASES
-                                  | P4_EFFECTS_CASES | P4_MOTION_CASES | SKINNED_FRAME_CASES | OPAQUE_SKIN_CASES | SKIN_SHADOW_CASES | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES
+                                  | P4_EFFECTS_CASES | P4_MOTION_CASES | SKINNED_FRAME_CASES | OPAQUE_SKIN_CASES | SKIN_MOTION_CASES | SKIN_SHADOW_CASES | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES
                                   | REQUIRED["managed-gpu-render-programs"])
 REQUIRED["metal-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-metal-render-packet"]
 REQUIRED["vulkan-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-gpu-render-packet"]

@@ -17,6 +17,7 @@ The flow below describes the managed renderer. The native renderer draws water p
 waves, on either grid, at the same point of the frame, after the ground decals and before the scene color
 resolve. It lights the water column of a plane whose body has no depth, with the same colour copy, and
 refuses a frame that uses any other water input described here.
+Rigid and skinned meshes write their motion natively, whichever way the skins are deformed.
 
 ## The flow
 

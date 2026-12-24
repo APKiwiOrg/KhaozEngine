@@ -27,6 +27,7 @@ constexpr std::array ring_attributes{
     gfx::vertex_attribute{0, offsetof(water_clipmap_vertex, cell), gfx::vertex_format::float1},
     gfx::vertex_attribute{0, offsetof(water_clipmap_vertex, morph), gfx::vertex_format::float1}};
 constexpr std::array water_slot_uniform{dynamic_uniform{0, 6}};
+constexpr std::size_t optics_row = 10;
 
 constexpr uint32_t quad_side = 2;
 constexpr uint32_t grid_side = KHAOZ_RENDER_WATER_GRID_RESOLUTION;
@@ -97,6 +98,9 @@ void water_neutral_resources::abandon() noexcept {
 
 pass_access water_pass::access(const pass_context& context) const {
     const auto& images = context.frame.images;
+    // A view without water lets go of the fields the last one read.
+    if (!images.water.queued)
+        return {.active = !recorded_fields_.empty()};
     const std::span targets = context.targets.layout().key().output.samples > 1 ? ms_water_targets : water_targets;
     const std::size_t first = images.environment.has_atmosphere ? 0 : 1;
     std::size_t last = targets.size();
@@ -104,8 +108,7 @@ pass_access water_pass::access(const pass_context& context) const {
         last -= 2;
     else if (!has_directional_shadow(context.frame.shadow))
         --last;
-    return {
-        .reads = targets.subspan(first, last - first), .writes = targets.subspan(1, 1), .active = images.water.queued};
+    return {.reads = targets.subspan(first, last - first), .writes = targets.subspan(1, 1)};
 }
 
 void water_pass::ensure_buffers(pass_context& context, const water_images& water) {
@@ -122,7 +125,8 @@ void water_pass::ensure_buffers(pass_context& context, const water_images& water
 }
 
 void water_pass::prepare(pass_context& context) {
-    surface_.pipeline = rings_.pipeline = nullptr;
+    for (auto& program : programs_)
+        program.pipeline = nullptr;
     const auto& water = context.frame.images.water;
     if (water.draws.empty())
         return;
@@ -132,42 +136,89 @@ void water_pass::prepare(pass_context& context) {
     clipmap_.prepare(gpu, water);
     auto& targets = context.targets;
     framebuffer_ = targets.framebuffer(std::array{targets.attachment(color)}, targets.attachment(depth));
-    if (water.draws.size() > water.clipmaps.size())
-        surface_.pipeline =
-            &water_pipeline(context, surface_.id, {.streams = point_stream, .attributes = point_attributes});
-    if (!water.clipmaps.empty())
-        rings_.pipeline = &water_pipeline(context, rings_.id, {.streams = ring_stream, .attributes = ring_attributes});
+    for (const auto& draw : water.draws) {
+        auto& program = programs_.at(program_of(draw));
+        if (program.pipeline != nullptr)
+            continue;
+        gfx::pipeline_desc desc{.streams = point_stream, .attributes = point_attributes};
+        if (draw.route == water_route::clipmap)
+            desc = {.streams = ring_stream, .attributes = ring_attributes};
+        program.pipeline = &water_pipeline(context, program.id, desc);
+    }
+}
+
+// The set of a field the view no longer reads would keep its texture alive.
+void water_pass::read_fields(pass_context& context) {
+    const auto& water = context.frame.images.water;
+    const auto& live = context.renderer.assets.water_fields();
+    fields_.clear();
+    if (const auto bathymetry = live.find(KHAOZ_ASSETS_WATER_BATHYMETRY, water.bathymetry_key))
+        fields_.push_back(bathymetry->texels.id());
+    for (const auto key : water.optics_keys)
+        if (const auto optics = live.find(KHAOZ_ASSETS_WATER_OPTICS, key))
+            fields_.push_back(optics->texels.id());
+
+    std::vector<uint64_t> unread;
+    for (const auto field : recorded_fields_)
+        if (std::ranges::find(fields_, field) == fields_.end())
+            unread.push_back(field);
+    if (!unread.empty())
+        context.targets.passes().release_sets_naming(unread);
+}
+
+water_pass::set_rows water_pass::shared_rows(const pass_context& context) const {
+    const auto& water = context.frame.images.water;
+    auto& rigid = context.renderer.rigid;
+    const auto& rows = rigid.bindings();
+    const auto bathymetry =
+        context.renderer.assets.water_fields().find(KHAOZ_ASSETS_WATER_BATHYMETRY, water.bathymetry_key);
+    const binding field{neutral_.field.borrow().id()};
+    const binding point{rigid.point_sampler().id()};
+    const auto scene_color = water.column_planes != 0 ? copied_scene_color(context) : neutral_.color.borrow();
+    return {bathymetry ? binding{bathymetry->texels.id()} : field,
+            binding{neutral_.linear_clamp.borrow().id()},
+            binding{neutral_.ocean.borrow().id()},
+            binding{rigid.linear_sampler().id()},
+            binding{context.targets.texture(depth_color).id()},
+            point,
+            binding{slots_.buffer().id(), 0, sizeof(water_slot)},
+            rows.shared(11),
+            rows.shared(12),
+            rows.shared(13),
+            field,
+            point,
+            rows.shared(7),
+            rows.shared(8),
+            rows.shared(0),
+            binding{scene_color.id()},
+            binding{neutral_.point_clamp.borrow().id()}};
 }
 
 void water_pass::bind_shared_rows(pass_context& context) {
-    if (context.frame.images.water.draws.empty())
+    read_fields(context);
+    sets_.clear();
+    const auto& water = context.frame.images.water;
+    if (water.draws.empty())
         return;
-    auto& rigid = context.renderer.rigid;
-    const auto& rows = rigid.bindings();
-    const binding field{neutral_.field.borrow().id()};
-    const binding point{rigid.point_sampler().id()};
-    const auto scene_color =
-        context.frame.images.water.column_planes != 0 ? copied_scene_color(context) : neutral_.color.borrow();
-    const std::array bindings{field,
-                              binding{neutral_.linear_clamp.borrow().id()},
-                              binding{neutral_.ocean.borrow().id()},
-                              binding{rigid.linear_sampler().id()},
-                              binding{context.targets.texture(depth_color).id()},
-                              point,
-                              binding{slots_.buffer().id(), 0, sizeof(water_slot)},
-                              rows.shared(11),
-                              rows.shared(12),
-                              rows.shared(13),
-                              field,
-                              point,
-                              rows.shared(7),
-                              rows.shared(8),
-                              rows.shared(0),
-                              binding{scene_color.id()},
-                              binding{neutral_.point_clamp.borrow().id()}};
-    for (auto* program : {&surface_, &rings_})
-        if (program->pipeline != nullptr)
-            program->set = context.targets.resource_set(program->id, program->pipeline->layout(0), bindings);
+    auto rows = shared_rows(context);
+    const auto unbound = rows.at(optics_row);
+    // The set of a program or a field that sits this frame out would keep a replaced buffer or image alive.
+    for (const auto& program : programs_)
+        for (std::size_t row = 0; row < rows.size(); ++row)
+            if (row != optics_row)
+                context.targets.passes().release_sets_without(program.id, rows.at(row).resource);
+    for (const auto& draw : water.draws) {
+        const auto optics = context.renderer.assets.water_fields().find(KHAOZ_ASSETS_WATER_OPTICS, draw.optics_key);
+        if (draw.optics_key != 0 && !optics) {
+            sets_.emplace_back();
+            continue;
+        }
+        rows.at(optics_row) = optics ? binding{optics->texels.id()} : unbound;
+        const auto& program = programs_.at(program_of(draw));
+        // Slot zero has no field. A field keeps the slot of its token, so its sets outlive changes to the others.
+        const auto slot = optics ? static_cast<uint32_t>(optics->token) : 0U;
+        sets_.push_back(context.targets.passes().resource_set(program.id, program.pipeline->layout(0), rows, slot));
+    }
 }
 
 void water_pass::bind_geometry(const gfx::recorder& commands, water_route route) const {
@@ -191,11 +242,13 @@ void water_pass::draw_geometry(const gfx::recorder& commands, const water_images
 }
 
 void water_pass::record(pass_context& context) {
+    const auto& water = context.frame.images.water;
+    if (!water.queued)
+        return;
     // Managed counts queued planes as one scene draw whether or not the view reaches one.
     ++context.result.scene_draw_count;
     clipmap_.record_uploads(context);
     const auto& commands = context.commands;
-    const auto& water = context.frame.images.water;
     if (water.draws.empty())
         return;
     upload(commands, slots_.buffer(), water.slots);
@@ -206,10 +259,13 @@ void water_pass::record(pass_context& context) {
 
     commands.set_framebuffer(framebuffer_);
     std::optional<water_route> bound;
-    for (const auto& draw : water.draws) {
-        const auto& drawn = program(draw.route);
+    for (std::size_t i = 0; i < water.draws.size(); ++i) {
+        const auto& draw = water.draws[i];
+        const auto set = sets_.at(i);
+        if (set.id() == 0)
+            continue;
         const auto offset = draw.plane * static_cast<uint32_t>(sizeof(water_slot));
-        drawn.pipeline->bind(commands, std::array{gfx::graphics_set_binding{0, drawn.set, offset}});
+        programs_.at(program_of(draw)).pipeline->bind(commands, std::array{gfx::graphics_set_binding{0, set, offset}});
         if (bound != draw.route) {
             bind_geometry(commands, draw.route);
             bound = draw.route;
@@ -221,6 +277,7 @@ void water_pass::record(pass_context& context) {
 }
 
 void water_pass::publish() noexcept {
+    recorded_fields_.swap(fields_);
     slots_.publish();
     clipmap_.publish();
 }

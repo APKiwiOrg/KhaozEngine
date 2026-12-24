@@ -11,6 +11,7 @@ extern "C" {
 #define KHAOZ_ASSETS_GRADE_ATLAS_WIDTH 256u
 #define KHAOZ_ASSETS_GRADE_ATLAS_HEIGHT 128u
 #define KHAOZ_ASSETS_GRADE_ATLAS_BYTES 262144u
+#define KHAOZ_ASSETS_WATER_FIELD_MAX_SIDE 1024u
 
 enum khaoz_assets_kind {
     KHAOZ_ASSETS_TEXTURE = 1,
@@ -18,7 +19,9 @@ enum khaoz_assets_kind {
     KHAOZ_ASSETS_MESH = 3,
     KHAOZ_ASSETS_SAMPLING_RETIREMENT = 4,
     KHAOZ_ASSETS_GRADE_LOOK = 5,
-    KHAOZ_ASSETS_SKINNED_MESH = 6
+    KHAOZ_ASSETS_SKINNED_MESH = 6,
+    KHAOZ_ASSETS_WATER_OPTICS = 7,
+    KHAOZ_ASSETS_WATER_BATHYMETRY = 8
 };
 
 enum khaoz_assets_field {
@@ -44,7 +47,8 @@ enum khaoz_assets_field {
     KHAOZ_ASSETS_EMISSIVE_FACTOR = 20,
     KHAOZ_ASSETS_BONE_COUNT = 21,
     KHAOZ_ASSETS_SOURCE = 22,
-    KHAOZ_ASSETS_BOUNDS = 23
+    KHAOZ_ASSETS_BOUNDS = 23,
+    KHAOZ_ASSETS_MODE = 24
 };
 
 /* All asset reasons set renderer, device and block_kind (khaoz_assets_kind, or 0 when unknown). */
@@ -94,6 +98,32 @@ typedef struct khaoz_assets_grade_look_desc {
     const void* pixels;   /* Packed 256 by 128 RGBA binary16 atlas, in little-endian row order. */
     uint32_t pixel_bytes; /* KHAOZ_ASSETS_GRADE_ATLAS_BYTES. */
 } khaoz_assets_grade_look_desc;
+
+/* How a plane reads the texels of its optics field. */
+enum khaoz_assets_water_optics_mode {
+    KHAOZ_ASSETS_WATER_OPTICS_BILINEAR = 1, /* Signed bed depths on a regular lattice. */
+    KHAOZ_ASSETS_WATER_OPTICS_TRIANGLES = 2 /* The producer's packed triangle atlas. */
+};
+
+typedef struct khaoz_assets_water_optics_desc {
+    uint32_t size;        /* sizeof(khaoz_assets_water_optics_desc), in bytes. */
+    uint32_t version;     /* KHAOZ_ASSETS_DESCRIPTOR_VERSION. */
+    uint64_t caller_key;  /* Nonzero facade identity used by frame packets. */
+    const void* pixels;   /* Packed rows of one little-endian binary32 per texel. */
+    uint32_t pixel_bytes; /* Exactly width times height times four. */
+    uint32_t width;       /* Texels, from 2 to KHAOZ_ASSETS_WATER_FIELD_MAX_SIDE. */
+    uint32_t height;      /* Texels, from 2 to KHAOZ_ASSETS_WATER_FIELD_MAX_SIDE. */
+    uint32_t mode;        /* khaoz_assets_water_optics_mode. */
+} khaoz_assets_water_optics_desc;
+
+typedef struct khaoz_assets_water_bathymetry_desc {
+    uint32_t size;        /* sizeof(khaoz_assets_water_bathymetry_desc), in bytes. */
+    uint32_t version;     /* KHAOZ_ASSETS_DESCRIPTOR_VERSION. */
+    uint64_t caller_key;  /* Nonzero facade identity of one revision of one bathymetry. */
+    const void* pixels;   /* Packed rows of little-endian RGBA binary16 texels, with metres of depth in red. */
+    uint32_t pixel_bytes; /* Exactly resolution times resolution times eight. */
+    uint32_t resolution;  /* Texels per side, from 2 to KHAOZ_ASSETS_WATER_FIELD_MAX_SIDE. */
+} khaoz_assets_water_bathymetry_desc;
 
 typedef struct khaoz_assets_material_desc {
     uint32_t size;                         /* sizeof(khaoz_assets_material_desc), in bytes. */
@@ -199,6 +229,26 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_grade_look_read_atlas(khaoz_rende
                                                                      khaoz_render_resource_token look, void* pixels,
                                                                      uint32_t pixel_bytes,
                                                                      khaoz_render_refusal* refusal);
+
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_water_optics_create(khaoz_renderer_token renderer,
+                                                                   const khaoz_assets_water_optics_desc* desc,
+                                                                   khaoz_render_resource_token* field,
+                                                                   khaoz_render_refusal* refusal);
+
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_water_bathymetry_create(khaoz_renderer_token renderer,
+                                                                       const khaoz_assets_water_bathymetry_desc* desc,
+                                                                       khaoz_render_resource_token* field,
+                                                                       khaoz_render_refusal* refusal);
+
+/* Remove the packet lookup of an optics field or a bathymetry immediately and retain its texture until release. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_water_field_unpublish(khaoz_renderer_token renderer,
+                                                                     khaoz_render_resource_token field,
+                                                                     khaoz_render_refusal* refusal);
+
+/* Synchronous readback of a live optics field or bathymetry into exactly the bytes it was created from. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_water_field_read(khaoz_renderer_token renderer,
+                                                                khaoz_render_resource_token field, void* pixels,
+                                                                uint32_t pixel_bytes, khaoz_render_refusal* refusal);
 
 /* The host proves GPU completion before release. */
 /* Release views before their source, meshes before their materials and materials before their textures. */

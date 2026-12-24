@@ -580,7 +580,7 @@ a plane outside the view. It runs with a palette sky, an atmosphere sky with and
 only an unseen plane, more planes than before and then only flat water. Four temporal pairs move the camera over
 eight frames across the presets and both history details, and two combined pairs put the water over lit, shadowed
 and decalled ground. Every frame compares the plane slots, quads and grids with the managed uploads. Two rows
-prepare water that is never drawn, in a dropped frame and in a second view, which is refused at capture. Seven
+prepare water that is never drawn, in a dropped frame and in a second view, which is refused at capture. Six
 more refuse each water part the native renderer does not draw before any pass is recorded, two refuse water
 queued after the frame is prepared, and two refuse an invalid look at the preparation on each renderer.
 The paired scene keeps its swell low, its footprint fade off and the physical sun's reflection on flat water,
@@ -607,6 +607,15 @@ atlas. Each compares the plane slots with their noise phase, `WaterColumnLightDi
 rows opt in and out, change the internal size and the sample count, and drop or refuse another view before each
 frame. All of them use bodies without depth, and `WaterVolumeClusters` is not compared while a plane lights the
 column, because only managed makes a volume record for it.
+The field cases lay a sea and a pond over the same ground, each with a bilinear field, a triangle field or none, beside
+a plane that never has one. Their frames bind two fields at once and one field to two planes, on the clipmap and the
+focused grid, with and without column light and a bathymetry. They run in HDR with bloom, LDR, HDR 4x MSAA, a temporal
+frame, an orthographic view, 300 km from the origin and in the combined frame above. Two more rows load a field into the
+slot of the one the last frame reads, edit a bathymetry, replace it with one of the same and of another size and switch
+it off and on, and drop or refuse another view before each frame. All compare `WaterOpticsStats`, the plane slots and
+the texels of every field. Procedural waves read no bathymetry, so its slot values and texels are its only proof here.
+Three rows run the triangle field fixture of the managed renderer on native pixels, and two refuse a field that is
+unloaded before the draw, the preparation or the record on each renderer.
 The ambient occlusion cases compare a contact scene in perspective and orthographic views, a scene with
 directional shadows, atmosphere fog and directional irradiance, blobs with ground decals, a projection
 without an inverse, and odd internal sizes through resizes. Each frame compares the uniform bytes,
@@ -671,6 +680,11 @@ A replaced shadow atlas leaves with the next successful record once no water is 
 It refuses each image, buffer, set and pipeline of the first water that lights the column, of an opt-in and of
 replaced targets, and checks that the frame before it draws again without a creation. One row walks through opt-ins,
 sizes and sample counts on both renderers and finds the column copy alive in the same frames.
+It refuses the image and the buffer of each field upload, and the sets and triangle pipelines of the first fields, of
+other fields and of another bathymetry. The frame before draws again without a creation, and the retry succeeds. One row
+loads, unloads, edits, replaces and switches fields on both renderers and finds the same images alive, apart from the
+old bathymetry, which native keeps until the frame that read it is done. Another finds the set of a field gone with the
+first frame that does not read it.
 A replaced slot buffer leaves with the set of a water program that draws nothing in that frame.
 It refuses each pipeline and set of the dissolving shadow casters once. A refused cascade route refuses the
 record and leaves the atlas for the retry. A refused point caster leaves the lights unshadowed until the request

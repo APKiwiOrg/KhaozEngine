@@ -145,11 +145,13 @@ public sealed partial class Scene3D
         var effects = CaptureScreenEffects();
         var decals = CaptureGroundDecals();
         ValidateWaterColumnInputs();
+        ValidateNativeWaterOptics();
         var water = CaptureNativeWater(in settings);
         // Managed pushes the origin onto the camera only while drawing, so a first view hands it back before native claims the frame.
         if (first) saved.ReturnOrigin(this);
         var look = PacketGradeLook;
         native.Assets.PrepareGradeLook(look?.PacketKey ?? 0, look, _retired);
+        PrepareNativeWaterFields(native, in water);
         native.Prepare(in _currentFrameView, in inputs, _instances.Items, visibility, in settings,
             features, CollectionsMarshal.AsSpan(_lineVerts), CollectionsMarshal.AsSpan(_lights),
             clusters, effects, decals, water);
@@ -175,6 +177,7 @@ public sealed partial class Scene3D
             if (later) CaptureNativeView(native, width, height, in saved, first: false);
             else
             {
+                RequireLiveWaterOptics();
                 Camera.AspectRatio = (float)width / height;
                 if (_preparedOriginCamera is not null) ApplyOriginToCamera(_preparedOriginCamera);
             }

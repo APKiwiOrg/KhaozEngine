@@ -156,7 +156,10 @@ public sealed partial class NativeSceneRendererTests
         var tube = SkinnedMeshBuilder.BuildTube(.22f, 1.5f, 6, 4, 3, Axis.Y);
         var skin = new SkinnedInstanceDraw(scene.LoadSkinnedMesh(tube), Matrix4x4.Identity);
         var pose = tube.RestPose;
-        var water = new WaterPlane(0, 0, 0, 2, look: new WaterLook { WaterColumnLight = true }, floorY: 0);
+        var bed = scene.LoadWaterOpticsField(new WaterOpticsField(2, 2, [2f, 1f, 2f, 1f]));
+        var water = new WaterPlane(0, 0, 0, 2, look: new WaterLook { WaterColumnLight = true }, floorY: 0,
+            optics: new WaterOpticsBinding(bed, new Vector3(-8f, 0f, -8f), new Vector2(16f)));
+        scene.Post.Water.Bathymetry = new WaterBathymetry(8, 0f, 0f, 4f);
         var lamp = new Vector3(.5f, 3f, .5f);
         // The lamp has its atlas in the second frame and a row for the skin in the third.
         for (int frame = 0; frame < 3; frame++)

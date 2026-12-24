@@ -155,6 +155,13 @@ inline constexpr std::array frame_packet_blocks{
                        .stride = sizeof(khaoz_render_water_focus_axes),
                        .payload = packet_member<&frame_packet::water_focus_axes>(),
                        .max_count = std::numeric_limits<uint32_t>::max() / KHAOZ_RENDER_WATER_GRID_SLICE_BYTES},
+    frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_WATER_BATHYMETRY,
+                       .stride = sizeof(khaoz_render_water_bathymetry),
+                       .payload = packet_member<&frame_packet::water_bathymetry>()},
+    frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_WATER_OPTICS,
+                       .stride = sizeof(khaoz_render_water_optics),
+                       .payload = packet_member<&frame_packet::water_optics>(),
+                       .max_count = std::numeric_limits<uint32_t>::max()},
 };
 
 } // namespace khaoz::render

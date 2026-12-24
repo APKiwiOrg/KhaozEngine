@@ -158,7 +158,9 @@ enum khaoz_render_block_kind {
     KHAOZ_RENDER_BLOCK_WATER_SETTINGS = 28,
     KHAOZ_RENDER_BLOCK_WATER_LOOKS = 29,
     KHAOZ_RENDER_BLOCK_WATER_PLANES = 30,
-    KHAOZ_RENDER_BLOCK_WATER_FOCUS_AXES = 31
+    KHAOZ_RENDER_BLOCK_WATER_FOCUS_AXES = 31,
+    KHAOZ_RENDER_BLOCK_WATER_BATHYMETRY = 34,
+    KHAOZ_RENDER_BLOCK_WATER_OPTICS = 35
 };
 
 enum khaoz_render_rigid_flags {
@@ -830,6 +832,7 @@ typedef struct khaoz_render_water_look {
 } khaoz_render_water_look;
 
 #define KHAOZ_RENDER_WATER_NO_FOCUS 0xffffffffu
+#define KHAOZ_RENDER_WATER_NO_OPTICS 0xffffffffu
 #define KHAOZ_RENDER_WATER_GRID_RESOLUTION 97u
 #define KHAOZ_RENDER_WATER_PLANE_SLOT_BYTES 1280u
 #define KHAOZ_RENDER_WATER_GRID_SLICE_BYTES 112908u
@@ -844,6 +847,8 @@ typedef struct khaoz_render_water_plane {
     uint32_t look;
     uint32_t focus_axes;
     uint32_t clipmap_levels;
+    uint32_t optics; /* Its row of optics bindings, or NO_OPTICS for the scene depth. */
+    uint32_t reserved;
 } khaoz_render_water_plane;
 
 /* Grid line positions relative to the render origin, concentrated around the eye. */
@@ -851,6 +856,22 @@ typedef struct khaoz_render_water_focus_axes {
     float x[KHAOZ_RENDER_WATER_GRID_RESOLUTION];
     float z[KHAOZ_RENDER_WATER_GRID_RESOLUTION];
 } khaoz_render_water_focus_axes;
+
+/* The water depth every plane of the view lies over. The rectangle is absolute. */
+typedef struct khaoz_render_water_bathymetry {
+    uint64_t field_key; /* The caller key of a water bathymetry. */
+    float center[2];
+    float half_extents[2]; /* Positive. */
+} khaoz_render_water_bathymetry;
+
+/* Where a plane reads its optics field. The origin is absolute, with the rectangle's minimum corner in X and Z and */
+/* the field's reference surface in Y. */
+typedef struct khaoz_render_water_optics {
+    uint64_t field_key; /* The caller key of a water optics field. */
+    float origin[3];
+    float size[2]; /* Positive. */
+    uint32_t reserved;
+} khaoz_render_water_optics;
 
 enum khaoz_render_quality_flags {
     KHAOZ_RENDER_QUALITY_FXAA = 1u << 0u,
@@ -1280,8 +1301,9 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
 /* temporal settings (18), prior rigid submissions missing a successful record (19), motion debug (7), */
 /* shadow blobs (20), ground decals (21) and their settings (22), ambient occlusion (23), temporal resolve */
 /* settings (24), skinned rows (25), the bone palette they index (26), skinning settings (27), water settings (28), */
-/* looks (29), planes (30) and focus axes (31). */
-/* Each water plane names a row of looks and, for the focused grid, of focus axes. Prepare refuses a missing */
+/* looks (29), planes (30), focus axes (31), a bathymetry (34) and optics bindings (35). */
+/* A bathymetry key without a live field counts as none, and a plane whose optics key has none is not drawn. */
+/* Each water plane names a row of looks and, where it uses them, of focus axes and optics. Prepare refuses a missing */
 /* row with WATER_ROW, more than MAX_SKY_DISCS reflected discs with WATER_DISC_COUNT, more than */
 /* WATER_CLIPMAP_MAX_LEVELS levels with WATER_LEVEL_COUNT and more planes than a clipmap buffer holds at their */
 /* largest grid with BLOCK_COUNT. */
@@ -1361,10 +1383,11 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_r
 /* admit it. Call khaoz_render_begin_point_shadows at the frame boundary to adopt prior demand. */
 /* A shadow blob that keeps a visible radius and alpha implies BlobShadows (15) and a nonempty ground decal */
 /* block implies GroundDecals (18). Both need decal settings with a defined quality. */
-/* Water planes or any water part imply Water (19). It is native with WATER_PLANES, WATER_CLIPMAP and */
-/* WATER_COLUMN_LIGHT as the only parts, procedural waves in every look a plane names, and either focus axes or */
-/* clipmap levels for each plane whose swell displaces it. A look that lights the column also dims the lit */
-/* receivers in the body of its plane, so a producer adds WATER_VOLUMES unless each such body is empty. */
+/* Water planes or any water part imply Water (19). It is native with WATER_PLANES, WATER_CLIPMAP, */
+/* WATER_COLUMN_LIGHT, WATER_OPTICS and WATER_BATHYMETRY as the only parts, procedural waves in every look a */
+/* plane names, and either focus axes or clipmap levels for each plane whose swell displaces it. A look that */
+/* lights the column also dims the lit receivers in the body of its plane, so a producer adds WATER_VOLUMES */
+/* unless each such body is empty. */
 /* Temporal render_scale only sets size. QUALITY_MOTION selects single-sample rigid motion and implies */
 /* Temporal (10). The first view of a frame with QUALITY_TEMPORAL_RESOLVE resolves, and is native with */
 /* a fused or split entry and one sample. A split entry also needs a device with five color attachments, */

@@ -142,6 +142,8 @@ internal enum khaoz_render_block_kind
     KHAOZ_RENDER_BLOCK_WATER_LOOKS = 29,
     KHAOZ_RENDER_BLOCK_WATER_PLANES = 30,
     KHAOZ_RENDER_BLOCK_WATER_FOCUS_AXES = 31,
+    KHAOZ_RENDER_BLOCK_WATER_BATHYMETRY = 34,
+    KHAOZ_RENDER_BLOCK_WATER_OPTICS = 35,
 }
 
 internal enum khaoz_render_rigid_flags
@@ -2053,6 +2055,12 @@ internal partial struct khaoz_render_water_plane
     [NativeTypeName("uint32_t")]
     public uint clipmap_levels;
 
+    [NativeTypeName("uint32_t")]
+    public uint optics;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+
     [InlineArray(3)]
     public partial struct _center_e__FixedBuffer
     {
@@ -2082,6 +2090,57 @@ internal partial struct khaoz_render_water_focus_axes
 
     [InlineArray(97)]
     public partial struct _z_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal partial struct khaoz_render_water_bathymetry
+{
+    [NativeTypeName("uint64_t")]
+    public ulong field_key;
+
+    [NativeTypeName("float[2]")]
+    public _center_e__FixedBuffer center;
+
+    [NativeTypeName("float[2]")]
+    public _half_extents_e__FixedBuffer half_extents;
+
+    [InlineArray(2)]
+    public partial struct _center_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(2)]
+    public partial struct _half_extents_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal partial struct khaoz_render_water_optics
+{
+    [NativeTypeName("uint64_t")]
+    public ulong field_key;
+
+    [NativeTypeName("float[3]")]
+    public _origin_e__FixedBuffer origin;
+
+    [NativeTypeName("float[2]")]
+    public _size_e__FixedBuffer size;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+
+    [InlineArray(3)]
+    public partial struct _origin_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(2)]
+    public partial struct _size_e__FixedBuffer
     {
         public float e0;
     }
@@ -2808,6 +2867,9 @@ internal static unsafe partial class KhaozNative
 
     [NativeTypeName("#define KHAOZ_RENDER_WATER_NO_FOCUS 0xffffffffu")]
     public const uint KHAOZ_RENDER_WATER_NO_FOCUS = 0xffffffffU;
+
+    [NativeTypeName("#define KHAOZ_RENDER_WATER_NO_OPTICS 0xffffffffu")]
+    public const uint KHAOZ_RENDER_WATER_NO_OPTICS = 0xffffffffU;
 
     [NativeTypeName("#define KHAOZ_RENDER_WATER_GRID_RESOLUTION 97u")]
     public const uint KHAOZ_RENDER_WATER_GRID_RESOLUTION = 97U;

@@ -41,8 +41,7 @@ region_list regions_at(region_coord region, std::span<const tile_step> steps) {
 /// Up to here an anchor that is computed in float world coordinates misses its tile by at most one.
 constexpr std::int32_t farthest_region = 32768;
 
-/// Whether the regions around this one hold every tile under the anchors of its objects, and every deck that touches
-/// it. The answer rests only on blocks that both lists name.
+/// Whether the ring is enough, decided only by blocks that both lists name.
 bool is_near(const fp::FpScope& scope, const version& snapshot, region_coord region, bool decks) {
     const auto within = [](std::int32_t axis) { return axis >= -farthest_region && axis <= farthest_region; };
     if (!within(region.rx) || !within(region.rz) || !is_compact(scope, snapshot).value_or(false))

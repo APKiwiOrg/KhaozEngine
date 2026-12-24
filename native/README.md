@@ -3669,7 +3669,9 @@ wrong catalog, unreadable region and reentry have distinct reasons.
 
 #### Region requests
 
-`check_region_request` makes the check for both reads, and each step runs only when the ones before it pass:
+`check_region_request` makes the check for both reads. A refusal returns `KHAOZ_ERROR_INVALID_ARGUMENT` and fills the
+record. An empty lease returns `KHAOZ_ERROR_STALE_HANDLE` and leaves the record empty. Each step runs only when the ones
+before it pass:
 
 | Reason | Refused when | Key |
 | --- | --- | --- |

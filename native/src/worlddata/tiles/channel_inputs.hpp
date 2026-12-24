@@ -22,11 +22,14 @@ class region_list {
 
     [[nodiscard]] bool holds_every() const noexcept { return every_; }
     /// Empty when the list stands for every region.
-    [[nodiscard]] std::span<const region_coord> named() const noexcept { return std::span(named_).first(count_); }
+    [[nodiscard]] std::span<const region_coord> named() const& noexcept { return std::span(named_).first(count_); }
     /// Where a builder looks for bodies: in the named regions, or in all residents in the order of the document.
-    [[nodiscard]] std::span<const region_coord> searched(const product_view& view) const noexcept {
+    [[nodiscard]] std::span<const region_coord> searched(const product_view& view) const& noexcept {
         return every_ ? view.order : named();
     }
+    // The spans point into the list, and a range-for does not keep a temporary list alive.
+    std::span<const region_coord> named() const&& = delete;
+    std::span<const region_coord> searched(const product_view& view) const&& = delete;
 
   private:
     std::array<region_coord, capacity> named_{};
@@ -42,12 +45,10 @@ struct channel_inputs {
     bool sources = false;
 };
 
-/// The requested region, and the regions of the tiles one step before its origin, at it and one edge past it on both
-/// axes. The steps wrap, as in the kernels.
+/// The requested region and the nine around its wrapped origin.
 [[nodiscard]] region_list ring_around(region_coord region);
 
-/// The one list of a tile_channel bit, for its stamp, its request check and its builder. The version has to pass
-/// check_region_request first.
+/// The one list for the stamp, the check and the builder of a channel, for a version that passed the check.
 [[nodiscard]] channel_inputs inputs_of(const fp::FpScope& scope, const version& snapshot, region_coord region,
                                        std::uint32_t channel);
 

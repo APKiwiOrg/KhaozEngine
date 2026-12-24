@@ -115,8 +115,7 @@ inline std::vector<neighbour_step> neighbours() {
     return steps;
 }
 
-/// Nine regions, each level at a height of its own. The middle one has a pool in each corner whose rim looks at a
-/// neighbour, and one object whose anchor stands at the closest tile of each neighbour.
+/// Nine level regions, with three pools and one object in the middle that look at the neighbours.
 inline product_input nine_regions(std::size_t planes) {
     auto world = empty_world(static_cast<std::int32_t>(planes));
     world.catalog = world_catalog();
@@ -260,8 +259,7 @@ inline edit_script lone_pool() {
     return script;
 }
 
-/// Ten residents. The anchor of the object rounds from region 16777217 into the absent one before it, and its height
-/// then falls back to the one before that.
+/// The anchor rounds into the absent region before its own and falls back to the one before that.
 inline edit_script far_anchor() {
     constexpr tiles::region_coord source{16777217, 0}, sampled{16777215, 0};
     std::vector<tiles::region_coord> regions{source, sampled};
@@ -348,8 +346,7 @@ inline edit_script side_at_the_bound() {
     return script;
 }
 
-/// Half a tile of footprint and a radius of 61 tiles are inside the bound, and 62 tiles are not. The deck of 60 metres
-/// ends just short of region (0, 0), and the one of 61 metres reaches it.
+/// With half a tile of footprint a radius of 61 tiles is inside the bound, and 62 tiles are not.
 inline edit_script radius_at_the_bound() {
     constexpr tiles::region_coord next{1, 0};
     constexpr channel_at reach{tiles::tile_channel::Reach, home};
@@ -385,8 +382,7 @@ inline edit_script stray_returns() {
     return script;
 }
 
-/// The near region changes in the publication that brings the stray. When the stray goes, the ring alone would still
-/// hold that generation.
+/// The near region changes in the publication that brings the stray, so the ring alone hides that it goes.
 inline edit_script stray_beside_a_near_change() {
     constexpr tiles::region_coord near_region{1, 0}, source{5, 0};
     const std::vector<channel_at> moves{{tiles::tile_channel::Reach, home}};

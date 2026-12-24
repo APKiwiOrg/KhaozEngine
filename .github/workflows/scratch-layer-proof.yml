@@ -98,11 +98,15 @@ jobs:
             Remove-Item -Recurse -Force "$root/evidence" -ErrorAction Ignore
             $codes = @()
             & $python -B $tool begin rehearsal --minutes 20 | Out-Host
+            Write-Host "Registered layers: $((Get-Item 'HKLM:\SOFTWARE\Khronos\Vulkan\ExplicitLayers').Property -join ', ')"
+            Write-Host "Path in the manifest: $((Get-Content -Raw "$root/tools/layer/VkLayer_khronos_validation.json" | ConvertFrom-Json).layer.library_path)"
+            Write-Host "On PATH: $((Get-Command VkLayer_khronos_validation.dll -ErrorAction Ignore).Source)"
+            Write-Host "Loader: $((Get-Item $system).VersionInfo.FileVersion)"
             foreach ($step in $steps) { & $python -B $tool $step | Out-Host; $codes += $LASTEXITCODE }
             $kept = "$env:PROOF/$name/REHEARSAL-cpp-vulkan-evidence-windows"
             New-Item -ItemType Directory -Force (Split-Path $kept) | Out-Null
             Copy-Item -Recurse "$root/evidence" $kept
-            & $python -B $tool verdict rehearsal '[\"windows\"]' "$env:PROOF/$name" "$env:PROOF/$name/receipt.json" | Select-Object -First 8 | Out-Host
+            & $python -B $tool verdict rehearsal '["windows"]' "$env:PROOF/$name" "$env:PROOF/$name/receipt.json" | Select-Object -First 8 | Out-Host
             Write-Host '##[endgroup]'
             Write-Host "CASE $name exit codes $($codes -join ' '), expected $($expected -join ' ')"
             if (($codes -join ' ') -ne ($expected -join ' ')) { $script:wrong += $name }

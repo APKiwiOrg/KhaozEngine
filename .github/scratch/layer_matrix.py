@@ -28,12 +28,16 @@ for loader in ("t4", "rehearsal"):
             answer = json.loads(ended.stdout) if ended.stdout.startswith("{") else {"result": f"exit {ended.returncode}"}
             failed = [line for line in ended.stderr.splitlines() if "Failed to open dynamic library" in line]
             rows.append({"loader": loader, "library_path": json.loads(path.read_text())["layer"]["library_path"],
-                         "sdk_on_path": on_path, **answer, "error": failed[0].strip() if failed else None})
+                         "sdk_on_path": on_path, "result": answer["result"], "layer": answer.get("layer"), "error": failed[0].strip() if failed else None})
             print(json.dumps(rows[-1]), flush=True)
+# The cases that follow must not find a manifest of this matrix.
+with winreg.CreateKeyEx(winreg.HKEY_LOCAL_MACHINE, KEY, 0, winreg.KEY_ALL_ACCESS | winreg.KEY_WOW64_64KEY) as key:
+    for name in [winreg.EnumValue(key, index)[0] for index in range(winreg.QueryInfoKey(key)[1])]:
+        winreg.DeleteValue(key, name)
 (proof / "matrix.json").write_text(json.dumps(rows, indent=1))
 found = {(row["loader"], row["library_path"][1], row["sdk_on_path"]): row for row in rows}
 own = str(proof / "layer-new").lower()
-problems = [f"{loader}: the new path attaches {row['layer'] if 'layer' in row else row}" for loader in ("t4", "rehearsal")
+problems = [f"{loader}: the new path gives {row}" for loader in ("t4", "rehearsal")
             if (row := found[loader, "\\", False])["result"] != 0 or not (row["layer"] or "").lower().startswith(own)]
 old = found["t4", "/", False]
 if old["result"] == 0 or "error 87" not in (old["error"] or ""):

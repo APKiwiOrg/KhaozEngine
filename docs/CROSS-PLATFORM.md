@@ -628,9 +628,11 @@ machine.dev ends a machine. Two passes on both systems stay under 15 USD. Nothin
 - **Native cases.** Each has 60 seconds before it counts as hung. One that the end of the group cuts off did not run. The
   receipt has the seconds of each.
 - **Pass.** A run is `clean` only if each process got through its whole selection. A test that did not run, a skipped
-  test, a stage without a record or a process that was killed makes it `incomplete`. The receipt counts for each
-  group what was selected, reached, passed, failed, skipped and not reached. The summary names each skipped test
-  with its reason. A test host that dies after its last result reads `crashed`, because a driver fault at teardown shows
+  test, a stage without a record or a process that was killed makes it `incomplete`. The verdict also names each run that
+  a pass has to finish and that is missing or was cut short. It takes that list from the tested commit and not from the
+  archive, so a run that fell out of the archive shows too. The receipt counts for each group what was selected, reached,
+  passed, failed, skipped and not reached. The summary names each skipped test with its reason. A test host that dies
+  after its last result reads `crashed`, because a driver fault at teardown shows
   nowhere else.
 - **Nothing falls out silently.** The render pass stage runs every GPU fact that no other stage selects: motion vectors
   and render origins first, then the passes that store and reload depth. Which test is a GPU fact is read from its

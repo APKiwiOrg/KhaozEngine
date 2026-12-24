@@ -22,7 +22,7 @@ from vulkan_hardware_host import KEEP_DRIVER, Bundle, Ending, environment, launc
 from vulkan_hardware_memory import LinuxTree
 from vulkan_hardware_plan import (ADAPTERS, BY_CATEGORY, FENCE, GRID_URL, HARDWARE, IDLE, MEMORY, NAMED, OTHER_MODES,
                                   OWNER_TEST, REHEARSAL, ROUTES, STAGES, SUBMIT_LOSS, SYSTEMS, WATCHED, AdmissionRefusal,
-                                  Run, admit, matrix_row, on_a_branch, open_issues, runs, step_minutes, windows)
+                                  Run, admit, matrix_row, on_a_branch, open_issues, required, runs, step_minutes, windows)
 from vulkan_hardware_run import (GRACE_SECONDS, QUERY_SECONDS, RECHECK_SECONDS, WINDOW_RESERVE, Session, adapter,
                                  adapter_problems, begin, count_reloads, ends_of, keep_gpu_on, open_window, recheck,
                                  run_cache, run_native, run_tests, run_window, share, stage, unrecorded, window_seconds)
@@ -188,6 +188,9 @@ class WorkflowTests(unittest.TestCase):
         planned = {f"{run.stage}/{run.group or run.name}": run.minutes for run in
                    sorted(runs(""), key=lambda run: STAGES.index(run.started_by)) if run.stage != "adapter"}
         self.assertEqual(list(planned)[:len(needed)], list(needed))
+        self.assertEqual({re.sub("/loss-.*", "/loss", name) for name in required("linux")}, set(needed))
+        self.assertEqual(set(required("linux")) - set(required("windows")),
+                         {name for name in required("linux") if "fixture" in name or "loss" in name})
         for name, minutes in needed.items():
             self.assertGreaterEqual(planned[name], minutes * 1.1, name)
         self.assertLess(sum(needed.values()), SYSTEMS["linux"].clock * 0.6)
@@ -316,6 +319,10 @@ class MachineTests(unittest.TestCase):
                 if name == "nothing ran":
                     self.bundle.inventory(self.bundle.runs[0]).unlink()
                 self.assertEqual(self.run_with(**evidence, act=lambda: stage(self.bundle, "rings")), code)
+
+    def test_a_step_that_has_nothing_to_run_is_no_success(self):
+        self.assertEqual(stage(self.bundle, "rings", "typo"), 2)
+        self.assertEqual(stage(self.bundle, "temporal"), 2)
 
     def test_a_short_rehearsal_can_start_one_group_of_a_step(self):
         run = self.bundle.runs[0]
@@ -584,6 +591,9 @@ class MachineTests(unittest.TestCase):
                 self.assertEqual(record["not_run"], ["warm"] if ended == "limit" else [])
         self.assertEqual((record["starts"][0]["bytes"], record["starts"][0]["vendor"], record["starts"][0]["seconds"]),
                          (500, 0x10DE, 62.5))
+        # NVIDIA's cache fails in a rehearsal by its vendor, so the weaker rule for software never judges a T4.
+        nvidia = saved(size=32)
+        self.assertEqual(self.cache_run(((nvidia, [], green), (nvidia, [[32, 0]], green)), REHEARSAL)["ended"], "failed")
         header = saved(vendor=ADAPTERS[REHEARSAL].vendor, size=32)
         for seeds, ended in (([[32, 0]], "passed"), ([[0, 0]], "failed")):
             with self.subTest(seeds=seeds):
@@ -857,7 +867,12 @@ class MemoryTests(unittest.TestCase):
 
 
 class VerdictTests(unittest.TestCase):
+    needed = ()
+
     def setUp(self):
+        needs = patch("vulkan_hardware_verdict.required", lambda system: self.needed)
+        needs.start()
+        self.addCleanup(needs.stop)
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.folder = Path(directory.name)
@@ -911,7 +926,8 @@ class VerdictTests(unittest.TestCase):
                    str(self.folder), str(self.folder / "receipt.json")]
         ended = subprocess.run(command, env={**os.environ, "PYTHONIOENCODING": "cp1252", "GITHUB_STEP_SUMMARY": ""},
                                capture_output=True, check=False)
-        self.assertEqual((ended.returncode, ended.stderr), (0, b""))
+        self.assertEqual(ended.stderr, b"")
+        self.assertEqual(json.loads((self.folder / "receipt.json").read_text())["class"], REHEARSAL)
 
     def test_a_system_without_evidence_is_no_pass(self):
         self.evidence(HARDWARE)
@@ -967,6 +983,30 @@ class VerdictTests(unittest.TestCase):
         text = "\n".join(table(self.judge(HARDWARE)["systems"][0], HARDWARE))
         self.assertIn("| cold | 9.5 s | 500 | 0x10DE | 0 bytes, taken | ok |", text)
         self.assertIn("| warm | 4.5 s | 500 | 0x10DE | 500 bytes, taken, 500 bytes, -3 | the driver did not take it |", text)
+
+    def test_a_run_that_a_pass_needs_is_named_when_it_is_missing_or_cut_short(self):
+        for name, needed, evidence, reasons in (
+                ("complete", ("rings/render",), {}, {}),
+                ("not in the archive", ("rings/render", "rings/contracts"), {}, {"rings/contracts": "is not in the archive"}),
+                ("no record", ("window/smoke",), {"window": True}, {"window/smoke": "ended never started, 4 of 4 not run"}),
+                ("cut short", ("rings/render",), {"ended": "limit", "not_run": ["Tests.Late"]},
+                 {"rings/render": "ended limit, 1 of 2 not run"})):
+            with self.subTest(name=name):
+                self.setUp()
+                self.needed = needed
+                self.evidence(HARDWARE, **evidence)
+                receipt = self.judge(HARDWARE)
+                result = receipt["systems"][0]
+                self.assertEqual((receipt["good"], result["conclusion"]), (not reasons, "incomplete" if reasons else "clean"))
+                self.assertEqual(result["unfinished"], reasons)
+                text = "\n".join(table(result, HARDWARE))
+                self.assertIn(f"What a pass has to finish is **{'not complete' if reasons else 'complete'}**", text)
+                for run, reason in reasons.items():
+                    self.assertIn(f"- {run} {reason}", text)
+        self.setUp()
+        self.needed = ("rings/render", "rings/contracts")
+        self.evidence(REHEARSAL)
+        self.assertFalse(self.judge(REHEARSAL)["good"])
 
     def test_a_dropped_test_is_no_pass(self):
         self.evidence(HARDWARE, not_run=["Tests.Ring"])

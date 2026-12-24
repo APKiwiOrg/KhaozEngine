@@ -79,6 +79,8 @@ class Run:
     unloads: bool = False
     # Whether a crash may be what the run is there for, so it leaves the stacks of its threads.
     dumps: bool = False
+    # Whether a pass is worth nothing without it.
+    required: bool = False
 
     @property
     def started_by(self):
@@ -182,7 +184,7 @@ def loss_runs():
     selections = {name: owner_case(*case) for name, case in LOSSES.items()}
     selections["submit"] = f"FullyQualifiedName~.{SUBMIT_LOSS}"
     shared = Run("rings", "", 3, assembly=CANDIDATE, validation="1", loader="fixture", systems=("linux",), group="loss",
-                 step="passes", unloads=True, dumps=True)
+                 step="passes", unloads=True, dumps=True, required=True)
     yield from (replace(shared, name=f"loss-{name}", selection=selection) for name, selection in selections.items())
     # The same case with the driver kept, because the crash can come from the unload.
     yield replace(shared, name="loss-faulted-count-kept", selection=selections["faulted-count"], unloads=False)
@@ -197,23 +199,26 @@ def runs(golden_filter):
         # What a pass has to finish, with the time it takes when each device has to start the GPU, and a margin. A run that
         # needs less leaves the rest to the next one. The steps and their limits are the workflow's, so a run can sit in a
         # step that carries the name of another stage.
-        Run("rings", "contracts", 9, assembly=CANDIDATE, selection=CONTRACTS, validation="strict"),
-        Run("window", "smoke", 3, kind="window", validation="sync", step="rings"),
-        Run("cache", "pipelines", 2, kind="cache", selection=f"{any_of(CACHED)}&{ORDINARY}", step="rings"),
+        Run("rings", "contracts", 9, assembly=CANDIDATE, selection=CONTRACTS, validation="strict", required=True),
+        Run("window", "smoke", 3, kind="window", validation="sync", step="rings", required=True),
+        Run("cache", "pipelines", 2, kind="cache", selection=f"{any_of(CACHED)}&{ORDINARY}", step="rings",
+            required=True),
         # Alone in a process, so nothing else moves its count of bytes.
-        Run("passes", "memory", 2, selection=f"{any_of(MEMORY)}&{ORDINARY}", step="compute"),
-        Run("passes", "memory-managed", 2, selection=f"{any_of(MEMORY)}&{ORDINARY}", provider="control", step="compute"),
+        Run("passes", "memory", 2, selection=f"{any_of(MEMORY)}&{ORDINARY}", step="compute", required=True),
+        Run("passes", "memory-managed", 2, selection=f"{any_of(MEMORY)}&{ORDINARY}", provider="control", step="compute",
+            required=True),
         # The native renderer's own fault tests stay with the renderer.
         Run("rings", "render-fixture", 1, selection="VulkanFixture=Required&FullyQualifiedName!~.Native",
-            validation="1", loader="fixture", systems=linux, step="compute"),
-        Run("compute", "render", 3, selection=f"{COMPUTE}&{FACTS}&{ORDINARY}", validation="strict", step="passes"),
+            validation="1", loader="fixture", systems=linux, step="compute", required=True),
+        Run("compute", "render", 3, selection=f"{COMPUTE}&{FACTS}&{ORDINARY}", validation="strict", step="passes",
+            required=True),
         Run("rings", "render", 5, selection=f"({RINGS}|FullyQualifiedName~.Candidate)&FullyQualifiedName!~.Compute"
-            f"&{none_of(*NOT_A_CPP_TEST)}&{ORDINARY}", validation="strict", step="passes"),
-        Run("rings", "native", 6, kind="native", step="passes"),
+            f"&{none_of(*NOT_A_CPP_TEST)}&{ORDINARY}", validation="strict", step="passes", required=True),
+        Run("rings", "native", 6, kind="native", step="passes", required=True),
         # The fixture that holds submits and waits is built for POSIX only.
         Run("rings", "fixture", 6, assembly=CANDIDATE, selection="Category=Native&VulkanFixture=Required"
             f'&FullyQualifiedName!~.{SUBMIT_LOSS}&(FullyQualifiedName!~.{OWNER_TEST}|DisplayName!~state: "fault)',
-            validation="1", loader="fixture", systems=linux, step="passes"),
+            validation="1", loader="fixture", systems=linux, step="passes", required=True),
         *loss_runs(),
         # The sample starts with what players see most.
         Run("passes", "scene", 2, validation="sync", rest=SCENE_PASSES),
@@ -252,6 +257,11 @@ def open_issues(checkout):
     # The skin upload inside the cascade pass ends it on the C++ providers, and the discarded depth is gone.
     shadow_pass = re.search(r"\n    void RenderShadowDepthPass\(.*?\n    }\n", source, re.S)
     return ["#2270"] if shadow_pass and "UploadSkinnedShadowSlots(" in shadow_pass[0] else []
+
+
+def required(system):
+    """What a pass on this system has to finish, read from the tested commit and not from what the archive holds."""
+    return [f"{run.stage}/{run.name}" for run in runs("") if run.required and system in run.systems]
 
 
 def windows(system):

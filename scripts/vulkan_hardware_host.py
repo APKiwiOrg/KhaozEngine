@@ -86,6 +86,7 @@ def environment(bundle, run, kind, folder=None, *, validation=True):
         (folder / "observations").mkdir(parents=True, exist_ok=True)
     if run.golden:
         env["KE_VULKAN_GOLDEN_REFERENCE"] = str(bundle.evidence / "goldens/grids")
+        env["KE_GOLDEN_KEEP_PICTURES"] = "1"
     if run.golden == "record":
         env["KE_VULKAN_GOLDEN_RECORD"] = "1"
     return env

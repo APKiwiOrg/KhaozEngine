@@ -1,9 +1,11 @@
 """Read the evidence of the machines on a free runner and say what each red result means."""
 
+from collections import Counter
 import json
 from pathlib import Path
+import statistics
 
-from vulkan_hardware_plan import HARDWARE, KNOWN_RED, REHEARSAL, RENDER
+from vulkan_hardware_plan import HARDWARE, KNOWN_RED, REHEARSAL, RENDER, WATCHED
 
 SCHEMAS = {HARDWARE: "khaozengine.cpp-vulkan-hardware/1", REHEARSAL: "khaozengine.cpp-vulkan-rehearsal/1"}
 ARTIFACTS = {HARDWARE: "cpp-vulkan-hardware-evidence-", REHEARSAL: "REHEARSAL-cpp-vulkan-evidence-"}
@@ -21,16 +23,29 @@ def grid(path):
     return [float(value) for row in rows for value in row]
 
 
-def golden_drift(reference, committed):
-    """How far this GPU's managed pictures lie from the committed lavapipe grids. Information, never a verdict."""
-    drift = {}
-    for path in sorted(reference.glob("*.txt")):
-        baseline = committed / path.name
-        if baseline.is_file():
-            ours, theirs = grid(path), grid(baseline)
-            drift[path.name.split(".")[0]] = (round(max(abs(a - b) for a, b in zip(ours, theirs, strict=True)), 4)
-                                              if len(ours) == len(theirs) else None)
-    return drift
+def golden_distances(evidence, committed):
+    """How far both backends lie from the committed lavapipe grids, farthest first. Information, never a verdict."""
+    ours = {"managed": {path.name: path for path in (evidence / "goldens/grids").glob("*.txt")},
+            "cpp": {path.name.replace(".got.txt", ".txt"): path
+                    for path in (evidence / "goldens").glob("compare*/pictures/*.got.txt")}}
+    rows = []
+    for name in sorted(ours["managed"]):
+        if not (committed / name).is_file():
+            continue
+        baseline, row = grid(committed / name), {"scene": name.split(".")[0]}
+        for backend, paths in ours.items():
+            cells = grid(paths[name]) if name in paths else []
+            row[backend] = (round(max(abs(a - b) for a, b in zip(cells, baseline)), 4)
+                            if len(cells) == len(baseline) else None)
+        rows.append(row)
+    rows.sort(key=lambda row: -max(row["managed"] or 0, row["cpp"] or 0))
+    seen = [max(row["managed"] or 0, row["cpp"] or 0) for row in rows]
+    if len(seen) > 3:
+        # The usual fence for a far outlier. Within the tolerance nothing is worth a look.
+        lower, _, upper = statistics.quantiles(seen, n=4)
+        for row, distance in zip(rows, seen):
+            row["look"] = distance > max(TOLERANCE, upper + 3 * (upper - lower))
+    return rows
 
 
 def causes(evidence, system, record):
@@ -43,6 +58,27 @@ def causes(evidence, system, record):
                  SHARED if record["provider"] == "control" or row["test"] in managed_red else
                  CPP if row["test"] in managed_green else OPEN)
         yield {"test": row["test"], "cause": cause, "reason": row["reason"][:300]}
+
+
+def validation_findings(evidence, record):
+    """The validation errors of one run by their ID, and whether the managed backend draws the same one."""
+    repeat = read(evidence / "recheck" / f"{record['stage']}-{record['run']}" / "run.json")
+    managed = {row["vuid"] for row in (repeat or {}).get("validation_errors", [])}
+    errors = record.get("validation_errors", [])
+    return [{"vuid": vuid, "count": count, "tests": sorted({row["method"] or "" for row in errors if row["vuid"] == vuid}),
+             "cause": SHARED if record["provider"] == "control" or vuid in managed else CPP if repeat else OPEN}
+            for vuid, count in Counter(row["vuid"] for row in errors).most_common()]
+
+
+def watched(evidence, facts):
+    """The result of each test that the verdict names by itself, on the C++ and, if it was repeated, the managed backend."""
+    results = {name: {"issue": issue, "cpp": "not run", "managed": "not repeated"} for name, issue in WATCHED.items()}
+    names = [(run["stage"], run["name"]) for run in facts["runs"] if run["provider"] == "candidate"]
+    for backend, folders in (("cpp", names), ("managed", [("recheck", f"{stage}-{name}") for stage, name in names])):
+        for folder in folders:
+            for name, outcome in (read(evidence.joinpath(*folder, "run.json")) or {}).get("watched", {}).items():
+                results[name][backend] = outcome.lower()
+    return results
 
 
 def judge_system(folder, kind, system, committed):
@@ -58,19 +94,19 @@ def judge_system(folder, kind, system, committed):
         record = read(evidence / run["stage"] / run["name"] / "run.json")
         if record is None:
             rows.append({"run": key, "ended": "never started", "selected": facts["selected"].get(key, 0), "passed": 0,
-                         "failed": [], "not_run": facts["selected"].get(key, 0), "seconds": 0, "validation_errors": 0})
+                         "failed": [], "not_run": facts["selected"].get(key, 0), "seconds": 0, "validation": []})
             continue
         rows.append({"run": key, "ended": record["ended"], "selected": record["selected"],
                      "passed": record["outcomes"].get("Passed", 0), "skipped": record["outcomes"].get("NotExecuted", 0),
                      "failed": list(causes(evidence, system, record)), "not_run": len(record["not_run"]),
                      "seconds": record.get("seconds", 0), "peak_mb": record.get("peak_mb", 0),
                      "running": record.get("running", []),
-                     "validation_errors": sum(row["count"] for row in record.get("validation_errors", []))})
-    drift = golden_drift(evidence / "goldens/grids", committed)
+                     "validation": validation_findings(evidence, record)})
     result = {"system": system, "adapter": session["adapter"], "runs": rows,
               "commit": facts["source"]["commit"], "native_sha256": facts["qualification"]["sha256"],
               "product_run": facts["qualification"]["producer"]["run"], "stopped": session["stopped"],
-              "validation": session["validation"], "left_out": facts["left_out"], "golden_drift": drift}
+              "validation": session["validation"], "left_out": facts["left_out"],
+              "watched": watched(evidence, facts), "golden_distances": golden_distances(evidence, committed)}
     result["conclusion"] = conclude(result)
     return result
 
@@ -78,14 +114,14 @@ def judge_system(folder, kind, system, committed):
 def conclude(result):
     if result["stopped"]:
         return "stopped"
-    red = [failure for row in result["runs"] for failure in row["failed"] if failure["cause"] != KNOWN]
-    if any(failure["cause"] == CPP for failure in red):
+    causes = {finding["cause"] for row in result["runs"] for finding in (*row["failed"], *row["validation"])} - {KNOWN}
+    if CPP in causes:
         return "C++ backend fault"
-    if any(failure["cause"] == OPEN for failure in red):
+    if OPEN in causes:
         return "red tests to read"
     if any(row["not_run"] for row in result["runs"]):
         return "incomplete"
-    return "red on the managed backend" if red else "clean"
+    return "red on the managed backend too, no C++ fault" if causes else "clean"
 
 
 def rehearsal_problems(result):
@@ -109,24 +145,38 @@ def table(result, kind):
               "| Run | Ended | Selected | Passed | Skipped | Red | Not run | Validation errors | Seconds | Peak MB |",
               "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
     for row in result["runs"]:
+        errors = sum(finding["count"] for finding in row["validation"])
         lines.append(f"| {row['run']} | {row['ended']} | {row['selected']} | {row['passed']} | {row.get('skipped', 0)} | "
-                     f"{len(row['failed'])} | {row['not_run']} | {row['validation_errors']} | {row['seconds']:.0f} | {row.get('peak_mb', 0)} |")
+                     f"{len(row['failed'])} | {row['not_run']} | {errors} | {row['seconds']:.0f} | {row.get('peak_mb', 0)} |")
     lines += [f"- {row['run']} ended ({row['ended']}) during {', '.join(row['running'])}"
               for row in result["runs"] if row.get("running")]
+    for name, seen in result["watched"].items():
+        issue = f" ({seen['issue']})" if "failed" in (seen["cpp"], seen["managed"]) else ""
+        lines += ["", f"`{name}`: **{seen['cpp']}** on C++, {seen['managed']} on managed{issue}."]
     red = [(row["run"], failure) for row in result["runs"] for failure in row["failed"]]
     if red:
         lines += ["", "| Red test | Run | Red on | Reason |", "| --- | --- | --- | --- |"]
         for name, failure in red[:200]:
             reason = failure["reason"].splitlines()[0][:160].replace("|", "/") if failure["reason"] else ""
             lines.append(f"| {failure['test'].replace('|', '/')} | {name} | {failure['cause']} | {reason} |")
-    drift = result["golden_drift"]
-    if drift:
-        moved = {name: value for name, value in drift.items() if value is None or value > TOLERANCE}
-        lines += ["", f"Managed pictures of this GPU against the committed lavapipe grids: {len(drift) - len(moved)} of "
-                  f"{len(drift)} scenes within {TOLERANCE}. Moved: "
-                  + (", ".join(f"{name} {value}" for name, value in moved.items()) or "none") + "."]
-    lines += ["", "Left out of this run: " + ", ".join(f"{count} {name}" for name, count in result["left_out"].items()) + "."]
-    return lines
+    findings = [(row["run"], finding) for row in result["runs"] for finding in row["validation"]]
+    if findings:
+        lines += ["", "| Validation error | Run | Count | On | Tests |", "| --- | --- | ---: | --- | --- |"]
+        lines += [f"| {finding['vuid']} | {name} | {finding['count']} | {finding['cause']} | "
+                  f"{', '.join(finding['tests'][:3])} |" for name, finding in findings]
+    return lines + distance_table(result["golden_distances"]) + [
+        "", "Left out of this run: " + ", ".join(f"{count} {name}" for name, count in result["left_out"].items()) + "."]
+
+
+def distance_table(rows):
+    if not rows:
+        return []
+    look = [row["scene"] for row in rows if row.get("look")]
+    return ["", f"Pictures of this GPU against the committed lavapipe grids, farthest first. LOOK: {', '.join(look) or 'none'}. "
+            "Both backends draw what the renderer asks for, so a fault of the renderer shows only here.", "",
+            "<details><summary>Distances</summary>", "", "| Scene | Managed | C++ | |", "| --- | ---: | ---: | --- |",
+            *(f"| {row['scene']} | {row['managed']} | {row['cpp']} | {'LOOK' if row.get('look') else ''} |" for row in rows),
+            "", "</details>"]
 
 
 def verdict(folder, kind, systems, checkout):

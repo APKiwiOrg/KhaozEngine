@@ -2,6 +2,7 @@
 
 from collections import Counter
 from dataclasses import replace
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -10,9 +11,8 @@ import sys
 import time
 import xml.etree.ElementTree as ET
 
-from gpu_suite_stage import sha256
 from vulkan_hardware_host import environment, launch, test_command
-from vulkan_hardware_plan import ADAPTERS, HARDWARE
+from vulkan_hardware_plan import ADAPTERS, HARDWARE, WATCHED
 from vulkan_suite_results import discoveries, reconcile, result_rows
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "native/probes/window-system"))
@@ -25,6 +25,13 @@ ADAPTER_KEYS = ("name", "vendor", "device", "device_type", "driver_id", "driver_
 RESULT_LINE = re.compile(r"\s+(Passed|Failed|Skipped) \S")
 # A session that reached its limit still needs time to write its results.
 GRACE_SECONDS = 40
+# What the tests leave of the time, so that red ones can be repeated on the managed backend.
+RECHECK_SECONDS = 180
+
+
+def digest(path):
+    # The paid Linux image has Python 3.10, which lacks hashlib.file_digest.
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def write(path, record):
@@ -62,7 +69,7 @@ def begin(bundle, kind, minutes):
         raise ValueError("This machine already began a run")
     expected = bundle.facts["qualification"]["sha256"]
     for image in bundle.facts["images"]:
-        if sha256(bundle.root / image) != expected:
+        if digest(bundle.root / image) != expected:
             raise ValueError(f"{image} is not the qualified native library")
     if bundle.windows:
         register_layer(bundle.layer)
@@ -101,7 +108,7 @@ def adapter_problems(device, kind):
     return problems
 
 
-def inspect(folder, run, kind, digest):
+def inspect(folder, run, kind, library):
     """Read which provider, library and adapter the test processes of one run really used."""
     observations = folder / "observations"
     problems, devices, errors, proofs = set(), [], [], 0
@@ -110,12 +117,12 @@ def inspect(folder, run, kind, digest):
         proofs += 1
         if (proof["Provider"], proof["Device"]) != PROVIDERS[run.provider]:
             problems.add("PROVIDER_SUBSTITUTION")
-        if run.provider == "candidate" and proof["NativeSha256"] != digest:
+        if run.provider == "candidate" and proof["NativeSha256"] != library:
             problems.add("NATIVE_LIBRARY_SUBSTITUTION")
         pumps = path.with_name(path.name.replace(".device.json", ".pumps.json"))
         for pump in json.loads(pumps.read_text(encoding="utf-8")) if pumps.is_file() else []:
             if pump["Purpose"] == 0 and pump["Errors"]:
-                errors.append({"process": path.name, "count": pump["Errors"], "events": pump.get("ErrorEvents")})
+                errors += [{"vuid": event["Vuid"], "method": event["Method"]} for event in pump.get("ErrorEvents") or []]
     for path in observations.glob("vulkan-*.jsonl"):
         devices.extend(row for row in read_lines(path) if row["kind"] == "device")
     if not proofs or not devices:
@@ -141,7 +148,8 @@ def outcomes(bundle, run, folder):
     return {"selected": sum(inventory.values()) or len(rows), "outcomes": dict(Counter(row["outcome"] for row in rows)),
             "passed": sorted(row["test"] for row in rows if row["outcome"] == "Passed") if not inventory else [],
             "not_run": [case[2] for case in census["missing"]], "failed": failed,
-            "unfinished": sorted({case[1] for case in census["missing"]})}
+            "unfinished": sorted({case[1] for case in census["missing"]}),
+            "watched": {name: row["outcome"] for name in WATCHED for row in rows if row["method"].endswith(f".{name}")}}
 
 
 def unrecorded(bundle, run):
@@ -335,7 +343,9 @@ def recheck(session, run):
         if (source.kind, source.assembly, source.loader, source.provider) != ("tests", run.assembly, "audit", "candidate") \
                 or source.stage == "adapter" or not path.is_file():
             continue
-        methods = sorted({row["method"] for row in json.loads(path.read_text(encoding="utf-8"))["failed"]})
+        record = json.loads(path.read_text(encoding="utf-8"))
+        methods = sorted({row["method"] for row in (*record["failed"], *record.get("validation_errors", []))
+                          if row["method"]})
         if not methods or session.state["stopped"]:
             continue
         repeated = replace(run, name=f"{source.stage}-{source.name}", validation=source.validation, golden=source.golden,
@@ -346,11 +356,11 @@ def recheck(session, run):
 def share(session, run, until):
     """The seconds for one run. The parts of a split run draw on the same minutes, in order."""
     if session.kind != HARDWARE and run.group:
-        # Software gets through a fraction in any case, so each part shows its route in a few minutes.
+        # Software gets through a fraction in any case, so each part shows its route in a third of the time.
         parts = sum((other.stage, other.group) == (run.stage, run.group) for other in session.bundle.runs)
-        return run.minutes * 30 / parts
+        return run.minutes * 20 / parts
     end = until.setdefault(run.group or run.name, time.monotonic() + run.minutes * 60)
-    return end - time.monotonic()
+    return min(end - time.monotonic(), session.seconds_left() - RECHECK_SECONDS)
 
 
 def stage(bundle, name):
@@ -377,6 +387,5 @@ def stage(bundle, name):
                   f"{len(record.get('not_run', []))} not run, peak {record.get('peak_mb', 0)} MB", flush=True)
         if session.state["stopped"]:
             return 2
-    red = [record for record in records if record.get("failed") or record.get("not_run") or record["ended"] != "finished"
-           and record["ended"] != "passed"]
-    return int(bool(red))
+    return int(any(record["ended"] not in ("finished", "passed") or record.get("failed") or record.get("not_run")
+                   or record.get("validation_errors") for record in records))

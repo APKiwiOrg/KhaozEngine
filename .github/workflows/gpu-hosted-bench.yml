@@ -836,8 +836,8 @@ jobs:
       github.ref == 'refs/heads/main' && github.repository == 'APKiwiOrg/KhaozEngine'
     name: C++ Vulkan / ${{ matrix.system }} T4
     runs-on: ${{ matrix.runner }}
-    # The stages stop themselves 45 minutes after the clock starts. This cap is for a machine that hangs.
-    timeout-minutes: 55
+    # The stages stop themselves 50 minutes after the clock starts. This cap is for a machine that hangs.
+    timeout-minutes: 60
     permissions: {}
     strategy:
       fail-fast: false
@@ -875,7 +875,7 @@ jobs:
           exit $LASTEXITCODE
       - name: Start the clock and check the native library
         timeout-minutes: 3
-        run: ${{ matrix.tool }} begin hardware --minutes 45
+        run: ${{ matrix.tool }} begin hardware --minutes 50
 
       # 14 of 17 past installs took 3 to 4 minutes. Three machines with slow disks took 14, 51 and 58, so a slow
       # one is given up here and the adapter check then ends the job.
@@ -939,18 +939,22 @@ jobs:
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
         timeout-minutes: 6
         run: ${{ matrix.tool }} compute
+      - name: 'Test: shadow, skinning, culling and every other render pass'
+        if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
+        timeout-minutes: 27
+        run: ${{ matrix.tool }} passes
       - name: 'Test: goldens against the managed backend on this GPU'
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
         timeout-minutes: 13
         run: ${{ matrix.tool }} goldens
-      - name: 'Test: temporal resolve'
-        if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
-        timeout-minutes: 17
-        run: ${{ matrix.tool }} temporal
       - name: 'Test: a window on screen'
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
         timeout-minutes: 5
         run: ${{ matrix.tool }} window
+      - name: 'Test: temporal resolve'
+        if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
+        timeout-minutes: 17
+        run: ${{ matrix.tool }} temporal
       - name: 'Test: red tests again on the managed backend'
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
         timeout-minutes: 7

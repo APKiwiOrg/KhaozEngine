@@ -8,17 +8,18 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
-from vulkan_hardware_bundle import split
+from vulkan_hardware_bundle import gpu_facts, remaining, split
 from vulkan_hardware_host import Bundle, Ending, environment, launch
 from vulkan_hardware_memory import LinuxTree
-from vulkan_hardware_plan import (GRID_URL, HARDWARE, KNOWN_RED, OTHER_MODES, REHEARSAL, STAGES, SYSTEMS,
-                                  AdmissionRefusal, Run, admit, matrix_row, stage_minutes)
-from vulkan_hardware_run import Session, adapter_problems, run_tests, stage, unrecorded
+from vulkan_hardware_plan import (BY_CATEGORY, GRID_URL, HARDWARE, KNOWN_RED, OTHER_MODES, REHEARSAL, STAGES, SYSTEMS,
+                                  WATCHED, AdmissionRefusal, Run, admit, matrix_row, runs, stage_minutes)
+from vulkan_hardware_run import Session, adapter_problems, run_tests, share, stage, unrecorded
 from vulkan_hardware_verdict import ARTIFACTS, CPP, SHARED, verdict
 
 WORKFLOWS = ROOT / ".github/workflows"
@@ -227,6 +228,36 @@ class MachineTests(unittest.TestCase):
         record = run_tests(self.session, self.bundle.runs[0])
         self.assertEqual((record["ended"], record["not_run"]), ("dropped", [self.case[2]]))
 
+    def test_a_new_gpu_class_lands_in_a_stage_or_under_a_named_exclusion(self):
+        source = """namespace Tests.Gpu;
+            public sealed class {0}
+            {{
+                [{1}]
+                public void Draws() {{ }}
+                [Fact]
+                public void Headless() {{ }}
+            }}
+            """
+        classes = {"RingGpuTests": "GpuFact", "NewPassGpuTests": "GpuTheory", "NewDeviceTests": "SomeNewDeviceFact(Id = 1)",
+                   "MetalNewGpuTests": "GpuFact", "NewBenchGpuTests": "GpuFact", "SlowGpuTests": "GpuFact",
+                   "HeadlessTests": "NativeFact"}
+        for name, attribute in classes.items():
+            (self.root / f"{name}.cs").write_text(source.format(name, attribute))
+        rows = [["Render.Tests", f"Tests.Gpu.{name}.{method}", method, name] for name in classes
+                for method in ("Draws", "Headless")]
+        ordinary = [row for row in rows if row[3] != "SlowGpuTests"]
+        taken = [row for row in rows if row[3] == "RingGpuTests"]
+        rest, left = remaining(rows, ordinary, taken, gpu_facts(self.root))
+        self.assertEqual([row[1] for row in rest], ["Tests.Gpu.NewPassGpuTests.Draws", "Tests.Gpu.NewDeviceTests.Draws"])
+        self.assertEqual({name: [row[3] for row in found] for name, found in left.items() if found},
+                         {"tests of other backends": ["MetalNewGpuTests"], "cost and bench": ["NewBenchGpuTests"],
+                          BY_CATEGORY: ["SlowGpuTests"]})
+        self.assertEqual([run.rest for run in runs("") if run.rest][-1], ".")
+
+    def test_the_tests_leave_time_to_repeat_red_ones(self):
+        self.session.state["deadline"] = time.time() + 300
+        self.assertLess(share(self.session, self.bundle.runs[0], {}), 300 - 120)
+
     def test_a_long_run_deals_every_test_to_exactly_one_process(self):
         rows = [["Render.Tests", f"Tests.C{group}.Case{number}", f"{group}.{number}", str(number)]
                 for group in range(5) for number in range(group + 1)]
@@ -286,9 +317,9 @@ class VerdictTests(unittest.TestCase):
         self.folder = Path(directory.name)
 
     def evidence(self, kind, *, system="linux", failed=(), not_run=(), repeat=None,
-                 provider="candidate"):
+                 provider="candidate", watched=None, validation=()):
         folder = self.folder / f"{ARTIFACTS[kind]}{system}"
-        run = {"stage": "rings", "name": "render", "kind": "tests"}
+        run = {"stage": "rings", "name": "render", "kind": "tests", "provider": provider}
         self.write(folder / "bundle.json", {
             "system": system, "runs": [run], "selected": {"rings/render": 2}, "left_out": {},
             "source": {"commit": "a" * 40}, "qualification": {"sha256": DIGEST, "producer": {"run": 1}}})
@@ -296,7 +327,8 @@ class VerdictTests(unittest.TestCase):
         rows = [{"test": test, "method": test, "reason": "differs"} for test in failed]
         self.write(folder / "rings/render/run.json", {
             "stage": "rings", "run": "render", "provider": provider, "ended": "finished", "selected": 2, "outcomes": {"Passed": 1},
-            "failed": rows, "not_run": list(not_run)})
+            "failed": rows, "not_run": list(not_run), "watched": watched or {},
+            "validation_errors": [{"vuid": vuid, "method": "Tests.Ring"} for vuid in validation]})
         if repeat:
             self.write(folder / "recheck/rings-render/run.json", repeat)
 
@@ -340,6 +372,43 @@ class VerdictTests(unittest.TestCase):
         self.assertTrue(self.judge(HARDWARE, (system,))["good"])
         self.evidence(HARDWARE, system=system, failed=[test, "Tests.Ring"])
         self.assertFalse(self.judge(HARDWARE, (system,))["good"])
+
+    def test_a_validation_error_of_the_cpp_backend_alone_is_its_fault(self):
+        for managed, conclusion in (([], CPP), (["VUID-1"], SHARED)):
+            with self.subTest(managed=managed):
+                self.evidence(HARDWARE, validation=["VUID-1"], repeat={
+                    "failed": [], "validation_errors": [{"vuid": vuid, "method": "Tests.Ring"} for vuid in managed]})
+                receipt = self.judge(HARDWARE)
+                self.assertFalse(receipt["good"])
+                self.assertEqual(receipt["systems"][0]["runs"][0]["validation"][0]["cause"], conclusion)
+
+    def test_the_watched_result_is_named_whether_it_passed_or_failed(self):
+        for outcome, managed in (("Passed", None), ("Failed", "Failed")):
+            name, issue = next(iter(WATCHED.items()))
+            with self.subTest(outcome=outcome):
+                self.evidence(HARDWARE, watched={name: outcome},
+                              repeat=managed and {"failed": [], "watched": {name: managed}})
+                record, text = verdict(self.folder, HARDWARE, ["linux"], ROOT)
+                self.assertEqual(record["systems"][0]["watched"][name]["cpp"], outcome.lower())
+                self.assertEqual(issue in text, outcome == "Failed")
+
+    def test_a_picture_far_from_the_committed_one_is_marked_and_fails_nothing(self):
+        committed = self.folder / "checkout/KhaozEngine.Render.Tests/Gpu/goldens"
+        folder = self.folder / f"{ARTIFACTS[HARDWARE]}linux/goldens"
+        for path in (committed, folder / "grids", folder / "compare-1/pictures"):
+            path.mkdir(parents=True)
+        self.evidence(HARDWARE)
+        near = [(0.5 + step / 1000, 0.5) for step in range(10)]
+        for number, (managed, cpp) in enumerate((*near, (0.58, 0.5), (0.5, 0.6))):
+            scene = f"scene{number}.vulkan-native"
+            (committed / f"{scene}.txt").write_text("0.5 0.5 0.5\n")
+            (folder / f"grids/{scene}.txt").write_text(f"0.5 0.5 {managed}\n")
+            (folder / f"compare-1/pictures/{scene}.got.txt").write_text(f"0.5 0.5 {cpp}\n")
+        receipt = verdict(self.folder, HARDWARE, ["linux"], self.folder / "checkout")[0]
+        self.assertTrue(receipt["good"])
+        rows = receipt["systems"][0]["golden_distances"]
+        self.assertEqual([(row["scene"], row["look"]) for row in rows[:3]],
+                         [("scene11", True), ("scene10", True), ("scene9", False)])
 
     def test_a_red_managed_reference_is_no_cpp_fault(self):
         self.evidence(HARDWARE, failed=["Tests.Ring"], provider="control")

@@ -33,7 +33,7 @@ class LinuxTree:
                 fields = path.read_text(errors="replace").rpartition(")")[2].split()
             except OSError:
                 continue
-            if int(fields[3]) == self.session:
+            if fields and int(fields[3]) == self.session:
                 pages += int(fields[21])
         return pages * os.sysconf("SC_PAGE_SIZE") >> 20
 

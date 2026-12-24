@@ -128,18 +128,22 @@ jobs:
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
         timeout-minutes: 6
         run: ${{ matrix.tool }} compute
+      - name: 'Test: shadow, skinning, culling and every other render pass'
+        if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
+        timeout-minutes: 27
+        run: ${{ matrix.tool }} passes
       - name: 'Test: goldens against the managed backend on this GPU'
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
         timeout-minutes: 13
         run: ${{ matrix.tool }} goldens
-      - name: 'Test: temporal resolve'
-        if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
-        timeout-minutes: 17
-        run: ${{ matrix.tool }} temporal
       - name: 'Test: a window on screen'
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
         timeout-minutes: 5
         run: ${{ matrix.tool }} window
+      - name: 'Test: temporal resolve'
+        if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
+        timeout-minutes: 17
+        run: ${{ matrix.tool }} temporal
       - name: 'Test: red tests again on the managed backend'
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
         timeout-minutes: 7

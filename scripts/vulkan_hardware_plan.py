@@ -64,6 +64,8 @@ class Run:
     # A long run is split by test class into this many processes, so none of them grows for long. They share the minutes.
     parts: int = 1
     group: str = ""
+    # A run of what no other stage selects takes the facts that match this pattern.
+    rest: str = ""
 
 
 def any_of(*names):
@@ -102,7 +104,11 @@ CONTRACTS = ("Category=Native&VulkanFixture!=Required&VulkanFixture!=Window"
              "&FullyQualifiedName!~CandidateNativeAssetRefusals"
              "&FullyQualifiedName!~PinnedStartupReportsLibraryAndDriverRefusals")
 
-STAGES = "adapter", "rings", "compute", "goldens", "temporal", "window", "recheck"
+STAGES = "adapter", "rings", "compute", "passes", "goldens", "window", "temporal", "recheck"
+# Results that the verdict names by themselves, with the issue a failure belongs to.
+WATCHED = {"ShadowParity_FlagOnVsOff": "#2270"}
+# The passes that store, discard and reload depth run before the other ones.
+DEPTH_PASSES = "Shadow|Skin|Cull|Lod|Crossfade|Cascade|Caster|Attachment|Msaa|Depth"
 
 
 def runs(golden_filter):
@@ -122,18 +128,29 @@ def runs(golden_filter):
             validation="1", loader="fixture", systems=linux),
         Run("rings", "native", 3, kind="native"),
         Run("compute", "render", 4, selection=f"{COMPUTE}&{FACTS}&{ORDINARY}", validation="strict"),
+        Run("passes", "watched", 1, selection=f"{any_of(*(f'.{name}' for name in WATCHED))}&{ORDINARY}", validation="sync"),
+        Run("passes", "depth", 8, validation="sync", parts=2, rest=DEPTH_PASSES),
+        Run("passes", "others", 14, validation="sync", parts=3, rest="."),
         # The managed backend draws the reference on this very GPU, so a driver difference cancels out.
         Run("goldens", "reference", 5, selection=f"{golden_filter}&{ORDINARY}", provider="control", golden="record", parts=2),
         Run("goldens", "compare", 5, selection=f"{golden_filter}&{ORDINARY}", golden="compare", parts=2),
-        Run("temporal", "core", 15, selection=f"{TEMPORAL}&{none_of(*SWEEPS)}", parts=4),
         Run("window", "smoke", 4, kind="window", validation="sync"),
+        # Last of the tests, so it is what gives way when the minutes run out.
+        Run("temporal", "core", 15, selection=f"{TEMPORAL}&{none_of(*SWEEPS)}", parts=4),
         Run("recheck", "managed", 5, kind="recheck", provider="control"),
     )
 
 
 # Red on software under Windows as well, so no statement about the NVIDIA driver.
 KNOWN_RED = {("windows", "gpu.Device.LegacyRoutesRefuseDestroyedAndWrongKindOwners")}
-LEFT_OUT = {"temporal sweeps": f"{TEMPORAL}&{any_of(*SWEEPS)}"}
+# GPU facts that no stage runs, by the attribute and name they carry. The first match names them.
+LEFT_OUT = {
+    "tests of other backends": "Metal|D3D11",
+    "native renderer": "NativeRenderer",
+    "cost and bench": r"(Perf|Bench|Cost)GpuTests\.",
+    "temporal sweeps": rf"(?=.*\.Temporal)({'|'.join(map(re.escape, SWEEPS))})",
+}
+BY_CATEGORY = "diagnostic and fixture"
 
 
 def stage_minutes(stage, golden_filter=""):

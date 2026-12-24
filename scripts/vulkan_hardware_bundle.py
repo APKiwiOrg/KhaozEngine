@@ -17,7 +17,7 @@ from gpu_suite_stage import check_qualification, host_library
 from native_source import pack_source_identity
 from native_stage import LIBRARIES, sha256
 from vulkan_hardware_host import Bundle, FRAMEWORK, console, describe, environment
-from vulkan_hardware_plan import CANDIDATE, LEFT_OUT, REHEARSAL, RENDER, SYSTEMS, Run, runs
+from vulkan_hardware_plan import BY_CATEGORY, CANDIDATE, LEFT_OUT, ORDINARY, REHEARSAL, RENDER, SYSTEMS, Run, runs
 from vulkan_suite_discovery import host_cases
 
 SCHEMA = "khaozengine.cpp-vulkan-bundle/1"
@@ -149,6 +149,48 @@ def list_cases(bundle, run):
         return rows
 
 
+# Every fact with an attribute of its own opens a device, but for those that only load the native library.
+FACT = re.compile(r"\[(?:\w+\.)*(?!Native(?:Fact|Theory)\b)(\w+(?:Fact|Theory))\b")
+CLASS = re.compile(r"\s*(?:\[.*\]\s*)?(?:(?:public|internal|sealed|partial|abstract|static|file|unsafe)\s+)*class (\w+)")
+METHOD = re.compile(r"\bpublic (?:async |unsafe |static |override )*[\w<>\[\]?.]+ (\w+)\s*\(")
+
+
+def gpu_facts(project):
+    """Read from the sources which test methods are GPU facts. vstest lists the names but not the attributes."""
+    facts = {}
+    for path in project.rglob("*.cs"):
+        if {"bin", "obj"} & set(path.relative_to(project).parts):
+            continue
+        space = owner = attribute = None
+        for line in path.read_text(encoding="utf-8-sig").splitlines():
+            if line.lstrip().startswith("//"):
+                continue
+            if found := re.match(r"\s*namespace ([\w.]+)", line):
+                space = found[1]
+            if found := CLASS.match(line):
+                owner = found[1]
+            if found := FACT.search(line):
+                attribute = found[1]
+            if attribute and (found := METHOD.search(line)):
+                facts[f"{space}.{owner}.{found[1]}"], attribute = attribute, None
+    return facts
+
+
+def remaining(everything, ordinary, taken, facts):
+    """The GPU facts that no stage selects, and those left out under the name that says why."""
+    ordinary, taken = set(map(tuple, ordinary)), set(map(tuple, taken))
+    rest, left = [], {name: [] for name in (*LEFT_OUT, BY_CATEGORY)}
+    for row in everything:
+        if row[1] not in facts or tuple(row) in taken:
+            continue
+        subject = f"{facts[row[1]]} {row[1]}"
+        name = next((name for name, pattern in LEFT_OUT.items() if re.search(pattern, subject)), None)
+        if name is None and tuple(row) not in ordinary:
+            name = BY_CATEGORY
+        (rest if name is None else left[name]).append(row)
+    return rest, left
+
+
 def split(run, rows):
     """Deal the test classes of a long run out to its processes, the largest class first."""
     if run.parts == 1:
@@ -159,25 +201,37 @@ def split(run, rows):
     parts = [[] for _ in range(run.parts)]
     for name in sorted(classes, key=lambda name: (-len(classes[name]), name)):
         min(parts, key=lambda part: sum(len(classes[other]) for other in part)).append(name)
-    return [(replace(run, name=f"{run.name}-{number}", group=run.name, parts=1,
-                     selection=f"({run.selection})&({'|'.join(f'FullyQualifiedName~{name}.' for name in part)})"),
-             sorted(row for name in part for row in classes[name])) for number, part in enumerate(parts, 1) if part]
+    dealt = [sorted(row for name in part for row in classes[name]) for part in parts if part]
+    return [(replace(run, name=f"{run.name}-{number}", group=run.name, parts=1, selection=part_filter(run, rows)), rows)
+            for number, rows in enumerate(dealt, 1)]
+
+
+def part_filter(run, rows):
+    if run.rest:
+        return "|".join(sorted({f"FullyQualifiedName={row[1]}" for row in rows}))
+    classes = sorted({row[1].rpartition(".")[0] for row in rows})
+    return f"({run.selection})&({'|'.join(f'FullyQualifiedName~{name}.' for name in classes)})"
 
 
 def write_inventories(bundle):
     (bundle.root / "discovery").mkdir()
+    listed = {run: list_cases(bundle, run) for run in bundle.runs if run.kind == "tests" and not run.rest}
+    everything, ordinary = (list_cases(bundle, Run("all", "all", 0, selection=selection))
+                            for selection in ("FullyQualifiedName~KhaozEngine", ORDINARY))
+    taken = [row for run, rows in listed.items() if run.assembly == RENDER for row in rows]
+    rest, left = remaining(everything, ordinary, taken, gpu_facts(bundle.source / RENDER))
+    for run in bundle.runs:
+        if run.rest:
+            listed[run] = [row for row in rest if re.search(run.rest, row[1].rpartition(".")[0])]
+            rest = [row for row in rest if row not in listed[run]]
     runs, counts = [], {}
     for run in bundle.runs:
-        if run.kind != "tests":
-            runs.append(run)
-            continue
-        for part, rows in split(run, list_cases(bundle, run)):
-            bundle.inventory(part).write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
-            counts[f"{part.stage}/{part.name}"] = len(rows)
+        for part, rows in split(run, listed[run]) if run in listed else [(run, None)]:
             runs.append(part)
-    left = {name: len(list_cases(bundle, Run("left-out", name, 0, selection=selection)))
-            for name, selection in LEFT_OUT.items()}
-    return [describe(run) for run in runs], counts, left
+            if rows is not None:
+                bundle.inventory(part).write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+                counts[f"{part.stage}/{part.name}"] = len(rows)
+    return [describe(run) for run in runs], counts, {name: len(rows) for name, rows in left.items()}
 
 
 def build(args, golden_filter):

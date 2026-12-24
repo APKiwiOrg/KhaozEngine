@@ -547,18 +547,26 @@ retains it, about seven days. A push run on `main` that reused the merge queue's
 - **Adapter first.** The first test opens the C++ provider and fails unless the device reports NVIDIA's vendor ID and
   the proprietary driver ID, with a driver version. Every later run is checked for provider, library digest and
   adapter. A substitution stops the job.
-- **Stages.** Rings, uploads, copies, fences and threads come first, then compute and timestamps, goldens, temporal,
-  a window, and last a repeat of the red render tests on the managed backend. `scripts/vulkan_hardware_plan.py` holds
-  the selections and time limits. Whatever does not fit into 45 minutes is listed as not run and is no pass. The
-  long temporal picture sweeps are left out.
+- **Stages.** Rings, uploads, copies, fences and threads come first, then compute and timestamps, the render passes,
+  goldens, a window, temporal, and last a repeat of the red render tests on the managed backend.
+  `scripts/vulkan_hardware_plan.py` holds the selections and time limits. Whatever does not fit into 50 minutes is
+  listed as not run and is no pass. Temporal is the one that gives way.
+- **Nothing falls out silently.** The render pass stage runs every GPU fact that no other stage selects, the passes
+  that store and reload depth first. Which test is a GPU fact is read from its attribute in the sources. What is left
+  out is counted by name in the receipt: other backends, the native renderer, cost and bench, diagnostic and fixture
+  tests, and the long temporal picture sweeps. A new GPU test class therefore runs without a change to the plan.
+- **Validation.** Rings and compute run under `strict`, the render passes and the window under `sync`, which finds
+  hazards but throws nothing. So an error there is a finding of its own in the verdict, with its ID and test.
 - **Memory.** Each run is a process of its own, and the long ones are split by test class into several. A process is
   stopped when the machine has less than 1.5 GB left, because the kernel would otherwise kill it and take the
   runner's service along. It counts as `killed` with its tests not run, and the next one starts. Every run records
   its peak.
 - **Goldens.** The committed grids come from lavapipe, and another GPU may differ from them without a fault. So the
   managed backend records its pictures on the T4 first, into the evidence folder, and the C++ backend has to match
-  those within the usual 0.01. A red golden is a difference between the backends on one GPU. The distance of the
-  managed pictures from the committed grids is reported for information. The run never writes a committed golden.
+  those within the usual 0.01. A red golden is a difference between the backends on one GPU. A fault of the renderer
+  cancels out there, because both backends draw it. So the verdict also lists how far both lie from the committed
+  grids and marks a scene far outside the rest as `LOOK`, which fails nothing. Both sets of pictures are in the
+  evidence. The run never writes a committed golden.
 - **Red tests.** The verdict job says for each one whether the managed backend fails it on the same machine too.
 - **Window.** If neither backend can open a window there, the step says `NOT TESTED` and the run is no pass.
 
@@ -2240,6 +2248,7 @@ also writes viewable PNGs (via the BCL-only `KhaozEngine.Imaging.PngWriter`) to 
   full-red with a black inner border so they are unmistakable). The three paths are appended to the failure text.
 - **missing golden** writes `.got.png` so a brand-new scene can be eyeballed before its first bake.
 - **bake** (`KE_UPDATE_GOLDENS=1`) writes `.bake.png` (the full-res capture) alongside each baked grid.
+- **a passing compare** writes `.got.png` and its grid as `.got.txt` with `KE_GOLDEN_KEEP_PICTURES=1`.
 
 CI uploads these as artifacts on the `cross-platform-gpu` matrix: `golden-evidence-<backend>` on any failed leg
 (`if: failure()`), and the bake evidence rides along in the `goldens-<backend>` bake artifact. Every leg also

@@ -239,7 +239,9 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_render_water_look.underwater_sunlight),
                  nameof(khaoz_render_water_look.underwater_penumbra_per_metre),
                  nameof(khaoz_render_water_look.underwater_caustics),
-                 nameof(khaoz_render_water_look.caustic_strength)]);
+                 nameof(khaoz_render_water_look.caustic_strength),
+                 nameof(khaoz_render_water_look.surf_breaker_index),
+                 nameof(khaoz_render_water_look.reserved)]);
             CheckNativeLayout<khaoz_render_water_plane>(native, ref member,
                 [nameof(khaoz_render_water_plane.center),
                  nameof(khaoz_render_water_plane.half_extents),

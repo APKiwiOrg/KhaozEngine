@@ -2023,6 +2023,11 @@ internal partial struct khaoz_render_water_look
 
     public float caustic_strength;
 
+    public float surf_breaker_index;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+
     [InlineArray(4)]
     public partial struct _deep_color_e__FixedBuffer
     {

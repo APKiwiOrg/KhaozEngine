@@ -45,9 +45,11 @@ struct view_frustum {
     }
 };
 
-bool displaces(const khaoz_render_water_look& look) noexcept {
+bool swells(const khaoz_render_water_look& look) noexcept {
     return look.swell_amplitude > 0.0F && look.swell_wavelength > 0.0F;
 }
+
+bool displaces(const khaoz_render_water_look& look) noexcept { return draws_ocean(look) || swells(look); }
 
 // A displaced plane needs exactly one grid to draw through.
 bool draws_natively(const khaoz_render_water_plane& plane, const khaoz_render_water_look& look) noexcept {
@@ -62,11 +64,14 @@ water_route route_of(const khaoz_render_water_plane& plane, const khaoz_render_w
     return plane.clipmap_levels != 0 ? water_route::clipmap : water_route::grid;
 }
 
-// The swell moves a point at most this far, so a culled plane has no crest in view.
+// The swell moves a point at most this far, so a culled plane has no crest in view. Nothing bounds the maps of an
+// ocean.
 bool may_be_visible(const khaoz_render_water_plane& plane, const khaoz_render_water_look& look,
                     const view_frustum& frustum) noexcept {
+    if (draws_ocean(look))
+        return true;
     constexpr float inverse_two_pi = 0.15915494F;
-    const bool moves = displaces(look);
+    const bool moves = swells(look);
     const float horizontal = moves ? std::abs(look.swell_steepness) * look.swell_wavelength * inverse_two_pi : 0.0F;
     const float vertical = moves ? look.swell_amplitude : 0.0F;
     const float x = std::abs(plane.half_extents[0]) + horizontal;
@@ -151,6 +156,23 @@ shore_rows pack_shore(const khaoz_render_water_bathymetry& bathymetry, uint32_t 
     const auto texels = static_cast<float>(resolution);
     return {{center[0] - half[0], center[1] - half[1], 1.0F / size[0], 1.0F / size[1]},
             managed_max(size[0] / texels, size[1] / texels)};
+}
+
+void pack_ocean(water_uniform& uniform, const water_ocean_frame& ocean) noexcept {
+    const auto& spectrum = ocean.spectrum;
+    const auto per_cascade = [](const cascade_lanes& lane) { return frame_vec4{lane[0], lane[1], lane[2], 0.0F}; };
+    uniform.fft_params = {1.0F, static_cast<float>(spectrum.cascades), static_cast<float>(spectrum.resolution),
+                          ocean.mipped ? static_cast<float>(full_mip_levels(spectrum.resolution) - 1) : 0.0F};
+    uniform.fft_tiles = per_cascade(spectrum.tile_metres);
+    uniform.fft_variance = per_cascade(spectrum.slope_variance);
+    uniform.fft_wave = per_cascade(spectrum.mean_wave_number);
+    uniform.bathymetry_params[3] = spectrum.significant_height;
+}
+
+// The shallows weigh each cascade by its own mean wave number, so they act on an ocean only.
+void pack_shallows(water_uniform& uniform, const khaoz_render_water_look& look, float significant_height) noexcept {
+    uniform.bathymetry_params[0] = 1.0F;
+    uniform.surf_params[1] = managed_max(significant_height, 0.0F) / managed_max(look.surf_breaker_index, 1e-3F);
 }
 
 // A plane's binding beside the live field it names.
@@ -271,6 +293,11 @@ void water_images::pack(const frame_packet& packet, const water_view& view) {
         uniform.bathymetry_rect = shore.rect;
         uniform.surf_shape[2] = plane.center[1];
         uniform.surf_shape[3] = shore.texel;
+        if (draws_ocean(look)) {
+            pack_ocean(uniform, ocean);
+            if (bathymetry_key != 0)
+                pack_shallows(uniform, look, ocean.spectrum.significant_height);
+        }
         pack_optics(uniform, optics, origin);
         if (lights_column(look))
             uniform.column_albedo[3] = view.column_noise;

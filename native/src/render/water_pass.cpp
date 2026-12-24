@@ -175,9 +175,10 @@ water_pass::set_rows water_pass::shared_rows(const pass_context& context) const 
     const binding field{neutral_.field.borrow().id()};
     const binding point{rigid.point_sampler().id()};
     const auto scene_color = water.column_planes != 0 ? copied_scene_color(context) : neutral_.color.borrow();
+    const auto ocean = water.ocean.wanted ? ocean_.map() : neutral_.ocean.borrow();
     return {bathymetry ? binding{bathymetry->texels.id()} : field,
             binding{neutral_.linear_clamp.borrow().id()},
-            binding{neutral_.ocean.borrow().id()},
+            binding{ocean.id()},
             binding{rigid.linear_sampler().id()},
             binding{context.targets.texture(depth_color).id()},
             point,

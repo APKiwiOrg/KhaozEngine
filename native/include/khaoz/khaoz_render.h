@@ -850,6 +850,8 @@ typedef struct khaoz_render_water_look {
     /* Nonzero with a positive strength and procedural waves throws moving bands of light on lit receivers below. */
     uint32_t underwater_caustics;
     float caustic_strength;
+    float surf_breaker_index; /* Wave height over water depth where a crest breaks. */
+    uint32_t reserved;
 } khaoz_render_water_look;
 
 #define KHAOZ_RENDER_WATER_NO_FOCUS 0xffffffffu

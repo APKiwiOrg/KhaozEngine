@@ -1372,7 +1372,7 @@ procedural waves, and a plane whose swell displaces it needs either focus axes o
 bounded surfaces each refuse the frame as Water. The looks alone decide which bodies dim their receivers and which
 throw caustics, so `WATER_VOLUMES` and `WATER_CAUSTICS` ask for nothing more. Packing subtracts the render origin, skips each plane whose box,
 grown by the reach of its swell, lies outside the unjittered frustum, and writes one 1280-byte slot per queued
-plane, zero for a skipped one. A flat plane becomes a quad and a displaced one a 97 by 97 grid or the rings of
+plane, zero for a skipped one. An ocean plane is never skipped, because nothing bounds its waves. A flat plane becomes a quad and a displaced one a 97 by 97 grid or the rings of
 a clipmap. Quads and focused grids take compact slices of their own vertex buffers, while the slot keeps the
 queue index.
 
@@ -1381,7 +1381,9 @@ live asset. The corner stays absolute, because the shader adds the render origin
 The rectangle of an optics field moves with the render origin, like the plane, and takes its mode and extent from
 the live asset.
 Shoaling and surf read the field only over the FFT ocean, so procedural water draws the same with and without
-one. A bathymetry key without a live field counts as none. A plane whose optics key has none is not drawn, both
+one. The slot of an ocean plane also carries the tile, the slope variance and the mean wave number of each cascade,
+the number of the smallest map level, and the depth its waves break in, which is the significant height over the
+breaker index. A procedural plane beside it has zeros there and reads no map. A bathymetry key without a live field counts as none. A plane whose optics key has none is not drawn, both
 when it was gone at prepare and when it goes before the record. Render3D refuses that frame earlier, with the
 exception the managed renderer throws.
 
@@ -1402,8 +1404,8 @@ have the same vertices and read a triangle field. Each program is created for th
 plane through it. Planes draw in queue order, and the slot is a dynamic uniform, so planes share one set for
 each program and optics field. A field's set leaves with the first record in which no queued plane names the
 field, and all sets are replaced when a row they share changes. The sets take the frame, cascade and atmosphere
-rows of the rigid set once every pass has published them. They bind the bathymetry when the view has one, and
-black one-texel textures for the parts that are off.
+rows of the rigid set once every pass has published them. They bind the bathymetry when the view has one, the ocean
+map when it has an ocean plane, and black one-texel textures for the parts that are off.
 `scene_draw_count` rises by one when any plane is queued, as the managed renderer counts the pass, and
 `recorded_draw_count` by one per plane the view reaches.
 

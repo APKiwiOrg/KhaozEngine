@@ -244,6 +244,7 @@ internal sealed class NativeWaterCapture
             underwater_penumbra_per_metre = water.UnderwaterPenumbraPerMetre,
             underwater_caustics = water.UnderwaterCaustics ? 1u : 0u,
             caustic_strength = water.CausticStrength,
+            surf_breaker_index = water.SurfBreakerIndex,
         };
         Write(row.deep_color, water.DeepColor.ToVector4());
         Write(row.shallow_color, water.ShallowColor.ToVector4());

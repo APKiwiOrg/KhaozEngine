@@ -3,6 +3,7 @@
 #include "p1_recording_passes.hpp"
 #include "staged_buffer.hpp"
 #include "water_clipmap_buffers.hpp"
+#include "water_ocean_pass.hpp"
 
 namespace khaoz::render {
 
@@ -20,7 +21,7 @@ struct water_neutral_resources {
 
 class water_pass final : public recording_pass {
   public:
-    water_pass() : recording_pass(recording_slot::after_opaque) {}
+    explicit water_pass(const water_ocean_pass& ocean) : recording_pass(recording_slot::after_opaque), ocean_(ocean) {}
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
@@ -48,6 +49,7 @@ class water_pass final : public recording_pass {
     void bind_geometry(const gfx::recorder& commands, water_route route) const;
     void draw_geometry(const gfx::recorder& commands, const water_images& water, const water_draw& draw) const;
 
+    const water_ocean_pass& ocean_;
     staged_buffer slots_{{sizeof(water_slot), 1, gfx::buffer_usage::uniform}};
     p1_vertex_buffer quads_{water_quad_vertices * sizeof(frame_vec3), 4};
     p1_vertex_buffer grids_{KHAOZ_RENDER_WATER_GRID_SLICE_BYTES, 1};

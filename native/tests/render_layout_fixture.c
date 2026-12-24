@@ -239,6 +239,8 @@ KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_render_abi_layout(uint32_t member) {
         OFFSET(water_look, underwater_penumbra_per_metre),
         OFFSET(water_look, underwater_caustics),
         OFFSET(water_look, caustic_strength),
+        OFFSET(water_look, surf_breaker_index),
+        OFFSET(water_look, reserved),
         SIZE(water_plane),
         OFFSET(water_plane, center),
         OFFSET(water_plane, half_extents),

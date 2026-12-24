@@ -1,7 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
-using System.IO;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Tests.WorldData.Tiles.Oracle;
@@ -39,7 +37,7 @@ internal static class TileGroundChannelRows
 
     internal static TileRowFrame Replay(TileCommand command)
     {
-        if (Environment.GetEnvironmentVariable("KETT_ROWS") is { Length: > 0 } folder) Write(folder, command.Step, GroundChannelOracle.Read(command));
+        if (TileChannelTables.Folder is { } folder) Write(folder, command.Step, GroundChannelOracle.Read(command));
         var rows = new List<TileRow>();
         foreach (var world in ReadWorlds(command, out int queries))
         {
@@ -146,7 +144,6 @@ internal static class TileGroundChannelRows
         return new(region.OriginX, region.OriginZ, live.TileSize, grid, [.. triangles]);
     }
 
-    /// <summary>Every row of a step as text, one table for each kind of row, for compare-tile-rows.py.</summary>
     private static void Write(string folder, uint step, Channel[] answers)
     {
         if (answers[0].Triangles is null)
@@ -158,23 +155,8 @@ internal static class TileGroundChannelRows
         Table("triangles", TriangleNames, (GroundStride, GroundHalo), answer => answer.Grid.SelectMany((cell, place) =>
             answer.Triangles!.Skip((int)cell[Offset].Bits).Take((int)cell[Count].Bits).Select(row => (place, row))));
 
-        void Table(string name, string[] columns, (int Stride, int Halo) grid, Func<Channel, IEnumerable<(int Place, TileRow[] Row)>> rows)
-        {
-            using var file = new StreamWriter(Path.Combine(folder, $"{step}-{name}.managed.tsv")) { NewLine = "\n" };
-            file.WriteLine(string.Join('\t', (string[])["answer", "x", "z", .. columns]));
-            for (int answer = 0; answer < answers.Length; answer++)
-                foreach (var (place, row) in rows(answers[answer]))
-                    file.WriteLine(string.Join('\t', (string[])[Text(answer), Text(place % grid.Stride - grid.Halo), Text(place / grid.Stride - grid.Halo), .. row.Select(Spelled)]));
-        }
-
-        static string Spelled(TileRow field) => field.Type switch
-        {
-            TileFieldType.F32 => $"0x{field.Bits:x8}",
-            TileFieldType.I16 => Text((short)field.Bits),
-            TileFieldType.I32 => Text((int)field.Bits),
-            _ => Text((long)field.Bits),
-        };
-
-        static string Text(long value) => value.ToString(CultureInfo.InvariantCulture);
+        void Table(string name, string[] columns, (int Stride, int Halo) grid, Func<Channel, IEnumerable<(int Place, TileRow[] Row)>> rows) =>
+            TileChannelTables.Write(folder, step, name, ["answer", "x", "z", .. columns], answers.SelectMany((channel, answer) => rows(channel)
+                .Select(cell => ((int[])[answer, cell.Place % grid.Stride - grid.Halo, cell.Place / grid.Stride - grid.Halo], cell.Row))));
     }
 }

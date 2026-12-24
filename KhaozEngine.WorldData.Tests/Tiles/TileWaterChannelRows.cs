@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -28,7 +27,7 @@ internal static class TileWaterChannelRows
 
     internal static TileRowFrame Replay(TileCommand command)
     {
-        if (Environment.GetEnvironmentVariable("KETT_ROWS") is { Length: > 0 } folder) Write(folder, command, Read(command));
+        if (TileChannelTables.Folder is { } folder) Write(folder, command, Read(command));
         var answers = command.Word(0) == BuildMaterials ? ReadCatalogs(command).Select(Materials) : Water(command);
         return TileOracleTests.AssertRows(command, [.. answers.SelectMany(Frame)]);
     }
@@ -125,7 +124,6 @@ internal static class TileWaterChannelRows
         return new(OriginRow(region.OriginX, region.OriginZ, live.TileSize), [[.. bodies], [.. rectangles]]);
     }
 
-    /// <summary>Every row of a step as text, one table for each kind of row, for compare-tile-rows.py.</summary>
     private static void Write(string folder, TileCommand command, Channel[] answers)
     {
         if (command.Word(0) == BuildMaterials)
@@ -137,25 +135,7 @@ internal static class TileWaterChannelRows
         Table("bodies", BodyNames, answer => answer.Tables[0]);
         Table("rectangles", RectangleNames, answer => answer.Tables[1]);
 
-        void Table(string name, string[] columns, Func<Channel, TileRow[][]> rows)
-        {
-            using var file = new StreamWriter(Path.Combine(folder, $"{command.Step}-{name}.managed.tsv")) { NewLine = "\n" };
-            file.WriteLine(string.Join('\t', (string[])["answer", .. columns]));
-            foreach (var (answer, index) in answers.Select((answer, index) => (answer, index)))
-                foreach (var row in rows(answer))
-                    file.WriteLine(string.Join('\t', (string[])[Text(index), .. row.Select(Spelled)]));
-        }
-
-        static string Spelled(TileRow field) => field.Type switch
-        {
-            TileFieldType.F32 => $"0x{field.Bits:x8}",
-            TileFieldType.I32 => Text((int)field.Bits),
-            TileFieldType.RawUtf16LE => field.Text is { } text ? $"\"{string.Concat(text.Select(Unit))}\"" : "absent",
-            _ => Text((long)field.Bits),
-        };
-
-        static string Unit(char unit) => unit is >= ' ' and <= '~' and not '"' and not '\\' ? unit.ToString() : $"\\u{(int)unit:x4}";
-
-        static string Text(long value) => value.ToString(CultureInfo.InvariantCulture);
+        void Table(string name, string[] columns, Func<Channel, TileRow[][]> rows) => TileChannelTables.Write(folder, command.Step, name,
+            ["answer", .. columns], answers.SelectMany((channel, answer) => rows(channel).Select(row => ((int[])[answer], row))));
     }
 }

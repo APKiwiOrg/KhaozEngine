@@ -1,7 +1,4 @@
-using System;
 using System.Collections.Generic;
-using System.Globalization;
-using System.IO;
 using System.Linq;
 using KhaozEngine.Tests.WorldData.Tiles.Oracle;
 using KhaozEngine.TileWorld;
@@ -23,7 +20,7 @@ internal static class TileWalkChannelRows
 
     internal static TileRowFrame Replay(TileCommand command)
     {
-        if (Environment.GetEnvironmentVariable("KETT_ROWS") is { Length: > 0 } folder) Write(folder, command);
+        if (TileChannelTables.Folder is { } folder) Write(folder, command);
         var rows = new List<TileRow>();
         int queries = 1;
         foreach (var scene in WalkRowsOracle.Scenes(command, ref queries))
@@ -50,24 +47,10 @@ internal static class TileWalkChannelRows
             .SelectMany(key => Surfaces(live, catalogs, key, plane))
             .Where(row => Touches(row, region.OriginX, region.OriginZ, live.TileSize)).Select(Source);
 
-    /// <summary>Every row of a step as text, for compare-tile-rows.py.</summary>
     private static void Write(string folder, TileCommand command)
     {
         bool walk = command.Word(0) == BuildWalk;
-        using var file = new StreamWriter(Path.Combine(folder, $"{command.Step}-{(walk ? "surfaces" : "sources")}.managed.tsv")) { NewLine = "\n" };
-        file.WriteLine(string.Join('\t', (string[])["answer", .. walk ? SurfaceNames : SourceNames]));
-        foreach (var (answer, channel) in Read(command).Index())
-            foreach (var row in channel.Rows)
-                file.WriteLine(string.Join('\t', (string[])[Text(answer), .. row.Select(Spelled)]));
-
-        static string Spelled(TileRow field) => field.Type switch
-        {
-            TileFieldType.F32 => $"0x{field.Bits:x8}",
-            TileFieldType.I32 => Text((int)field.Bits),
-            TileFieldType.RawUtf16LE => field.Text is null ? "absent" : "u" + string.Concat(field.Text.Select(unit => $"-{(int)unit:x4}")),
-            _ => Text((long)field.Bits),
-        };
-
-        static string Text(long value) => value.ToString(CultureInfo.InvariantCulture);
+        TileChannelTables.Write(folder, command.Step, walk ? "surfaces" : "sources", ["answer", .. walk ? SurfaceNames : SourceNames],
+            Read(command).SelectMany((channel, answer) => channel.Rows.Select(row => ((int[])[answer], row))));
     }
 }

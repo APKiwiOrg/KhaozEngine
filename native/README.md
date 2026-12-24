@@ -2939,7 +2939,8 @@ settings to that. The check stops at the first gap in this order:
 | `KHAOZ_TILES_CATALOG_UNAVAILABLE`, `KHAOZ_TILES_WRONG_BINDING` | No complete selection, or a different one. | None |
 
 Admission does not look for a repeated key in the order block. A full patch refuses duplicate region rows and
-rebuilds the block from the resident ones, so no publication can hold a repeat. The checks allocate nothing.
+rebuilds the block from the resident ones, so no publication can hold a repeat. The checks allocate nothing. The
+[region reads](#region-requests) do look for one, because it would change the rows of a table without its generation.
 
 Settings that the publication omits are refused. Settings that it covers and clears are valid and leave
 `product_view::clearance` null. Canonical bytes are not required. The scan reads the captured planes, so a later
@@ -3964,7 +3965,7 @@ record empty. Each step runs only when the ones before it pass:
 | `InvalidMask` | The mask is zero or has an unknown bit. | None |
 | `WrongFamily` | The version holds no tile world. | None |
 | `WrongLineage` | It belongs to another document. | None |
-| `IncompleteCoverage` | The publication has a gap, or a block contradicts its residents, its unloaded regions or its stray objects. | The region with the gap, or the block. A gap of the whole publication has none. |
+| `IncompleteCoverage` | The publication has a gap, or a block contradicts its residents, their order, its unloaded regions or its stray objects. | The region with the gap, or the block. A gap of the whole publication has none. |
 | `IncompleteCoverage` | A Cover bit is set and the publication left the foliage settings out. | The foliage block |
 | `WrongCatalog` | No catalog is selected, or not the expected one. This holds for every mask, also for one without a catalog channel. | None |
 | `AbsentPlane` | The world has no such plane. | None |
@@ -4561,12 +4562,12 @@ Before native code queues any work, it turns the token into a version of its own
    only check.
 4. Let the token go. From here on the managed lease may end.
 
-A bare token never goes into a queue. All holders of a version share one token, and it answers
-`KHAOZ_ERROR_STALE_HANDLE` only after the last of them has let go. The managed side holds the newest version, so a queued
-token works until an edit and the next lease come in between, and then the work has nothing left to read. The owning
-version stays valid through edits, later publications and the end of the document. Tiles and terrain are separate
-documents, so work that reads both takes one lease of each. [test_tiles_read.cpp](tests/test_tiles_read.cpp) shows the
-whole path with both.
+A bare token never goes into a queue. It names one native lease, and all managed leases and reads of a version share
+that one. The managed side also holds it while the version is the newest. So a queued token works until an edit and the
+next lease come in between. Then it answers `KHAOZ_ERROR_STALE_HANDLE`, also while some worker still owns the version,
+because an owning version does not keep the token alive. The owning version itself stays valid through edits, later
+publications and the end of the document. Tiles and terrain are separate documents, so work that reads both takes one
+lease of each. [test_tiles_read.cpp](tests/test_tiles_read.cpp) shows the whole path with both.
 
 #### Text and ownership
 

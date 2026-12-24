@@ -40,8 +40,8 @@ struct stray_objects {
 /// carry the ground under it or its decks. Nothing without a selected catalog.
 [[nodiscard]] std::optional<bool> is_compact(const fp::FpScope& scope, const version& snapshot);
 
-/// The first block in key order that contradicts the membership or the objects of a complete version, or the state
-/// block when it is missing. No writer publishes one, so it finds only a version that was drafted by hand.
+/// The first block in key order that contradicts the membership, the order or the objects of a complete version, or the
+/// state block when it is missing. No writer publishes one, so it finds only a version that was drafted by hand.
 [[nodiscard]] std::optional<block_key> first_mismatch(const version& snapshot);
 
 } // namespace khaoz::worlddata::tiles

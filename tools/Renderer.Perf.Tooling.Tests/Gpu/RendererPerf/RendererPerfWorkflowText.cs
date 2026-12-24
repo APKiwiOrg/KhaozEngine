@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
@@ -8,9 +9,13 @@ internal sealed class RendererPerfWorkflowText(string text)
 {
     readonly string _text = text.ReplaceLineEndings("\n");
 
-    internal string Job(string name) =>
-        Regex.Match(_text.Split("\njobs:\n", 2)[1], $@"(?<=^  {Regex.Escape(name)}:\n).*?(?=^  [\w-]+:\n|\z)",
-            RegexOptions.Multiline | RegexOptions.Singleline).Value;
+    internal string Job(string name)
+    {
+        string jobs = Regex.Split(_text, "^jobs:\n", RegexOptions.Multiline)[1];
+        Match job = Regex.Match(jobs, $@"(?<=^  {Regex.Escape(name)}:\n).*?(?=^\n?  [\w-]+:\n|\z)",
+            RegexOptions.Multiline | RegexOptions.Singleline);
+        return job.Success ? job.Value : throw new ArgumentException($"The workflow has no job {name}", nameof(name));
+    }
 
     internal static string Selector([CallerFilePath] string source = "")
     {

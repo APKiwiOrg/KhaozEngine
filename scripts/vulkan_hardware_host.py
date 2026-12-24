@@ -58,6 +58,10 @@ class Bundle:
     def layer(self):
         return self.tools / "layer/VkLayer_khronos_validation.json"
 
+    @property
+    def audit(self):
+        return self.tools / self.facts["audit"]
+
     def tests(self, assembly):
         return self.source / assembly / "bin/Release" / FRAMEWORK / f"{assembly}.dll"
 
@@ -85,9 +89,8 @@ def environment(bundle, run, kind, folder=None, *, validation=True):
         if not ADAPTERS[kind].name:
             del env["KE_VULKAN_DEVICE"]
         return env
-    audit = str(bundle.tools / bundle.facts["audit"])
     env.update(KE_VULKAN_TEST_PROVIDER=run.provider, KE_VULKAN_SUITE_SYSTEM_LOADER=str(bundle.loader),
-               KE_VULKAN_SUITE_LOADER=audit, KHAOZ_NATIVE_VULKAN_LOADER=audit)
+               KE_VULKAN_SUITE_LOADER=str(bundle.audit), KHAOZ_NATIVE_VULKAN_LOADER=str(bundle.audit))
     if folder is not None:
         env.update(KE_VULKAN_SUITE_EVIDENCE=str(folder / "observations"), KE_GOLDEN_EVIDENCE_DIR=str(folder / "pictures"))
         (folder / "observations").mkdir(parents=True, exist_ok=True)

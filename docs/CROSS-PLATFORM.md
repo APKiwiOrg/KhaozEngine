@@ -531,31 +531,60 @@ gh workflow run gpu-hosted-bench.yml --ref main -f ref=<commit SHA> \
 ```
 
 The Product CI run must be a successful one that built the native library for the same `native/` tree and still
-retains it, about seven days. A push run on `main` that reused the merge queue's result has none, so name the
-`merge_group` run then.
+retains it, about seven days. A run that reused an earlier result has none. That is usual for a push run on `main` and
+happens in the merge queue too, and then the pull request's own run has it. Name the run whose artifacts include
+`khaoz-native-stage-linux-x64` and `khaoz-native-stage-win-x64`:
+
+```sh
+gh api repos/APKiwiOrg/KhaozEngine/actions/runs/<run ID>/artifacts --paginate --jq '.artifacts[].name'
+```
+
+| System | Rate in USD a minute | Tests stop | Job cap | Largest cost of one pass |
+| --- | ---: | ---: | ---: | ---: |
+| Linux | 0.01753 | minute 50 | 60 min | 1.31 USD |
+| Windows | 0.102 | minute 48 | 55 min | 6.12 USD |
+
+The largest cost counts the 5 minutes that GitHub gives a cancelled job, and on Linux the 10 idle minutes after which
+machine.dev ends a machine. Two passes on both systems stay under 15 USD. Nothing limits the number of dispatches.
 
 - **Machines.** Windows runs on `gpu-t4-windows`. Linux runs on a machine.dev on-demand T4 with Ubuntu 22.04, 4 CPUs
-  and 16 GB. No other mode uses machine.dev. Its runner is outside the `gpu-bench` group, so the workflow is the
-  guard: it has no trigger but a dispatch, and the admission and the paid job each refuse any ref but `main`, any
-  re-run and, in the admission, an input of another mode or a branch name as `ref`. The paid job has no token
-  permissions and no secret.
+  and 16 GB. No other mode uses machine.dev.
+- **Who can start a machine.** The runner group `gpu-bench` guards `gpu-t4-windows`: GitHub gives it to `main`'s copy
+  of this file only. Nothing of the kind guards machine.dev, whose app serves any workflow of this repository that asks
+  for its label. Two things keep strangers out. A workflow run from an outside contributor's pull request waits for a
+  maintainer's approval (repository setting `all_external_contributors`), so read a changed workflow before approving
+  it. And only an account with write access can push a branch. A test refuses a paid label in every other workflow file
+  and any new job or runner in this one.
+- **Admission.** `main`'s copy has no trigger but a dispatch. The admission and the paid job refuse any ref but `main`
+  and any re-run. The admission also refuses an input of another mode, a branch name as `ref`, and a commit that no
+  branch of this repository contains, because GitHub serves the commits of forks from here as well. The paid job has no
+  token permissions and no secret.
 - **Free first.** `cpp-vulkan-prepare.yml` resolves the library, builds the tests, lists them and packs one archive
   per system. The paid machine unpacks it, installs the driver and runs. It needs no checkout, SDK or restore. The
   Linux files are built on Ubuntu 22.04 because a newer one would need a C library the paid machine lacks. The build
   maps source paths to `/home/runner/ke-hardware/source` and `C:\ke-hardware\source`, and the archive unpacks there,
   because the tests find their goldens through the path that the compiler recorded.
 - **Adapter first.** The first test opens the C++ provider and fails unless the device reports NVIDIA's vendor ID and
-  the proprietary driver ID, with a driver version. Every later run is checked for provider, library digest and
-  adapter. A substitution stops the job.
+  the proprietary driver ID, with a driver version. The managed test runs after it are checked for provider, library
+  digest and adapter, and the native device cases for the adapter. A substitution stops the job. The window stage turns
+  a wrong driver or library into a red window. `rings/fixture`, `rings/render-fixture` and the native `Wait` cases bring
+  a Vulkan loader of their own, so they carry no report of their adapter, and the receipt counts them. For them stand
+  the library digests checked at the start and, on Linux, that only NVIDIA's driver manifest is loaded.
 - **Stages.** Rings, uploads, copies, fences and threads come first, then compute and timestamps, the render passes,
   goldens, a window, temporal, and last a repeat of the red render tests on the managed backend.
-  `scripts/vulkan_hardware_plan.py` holds the selections and time limits. Whatever does not fit into 50 minutes is
-  listed as not run and is no pass. Temporal is the one that gives way.
-- **Nothing falls out silently.** The render pass stage runs every GPU fact that no other stage selects, the passes
-  that store and reload depth first. Which test is a GPU fact is read from its attribute in the sources. What is left
-  out is counted by name in the receipt: other backends, the native renderer, cost and bench, diagnostic and fixture
-  tests, the long temporal picture sweeps and the comparison of the committed goldens. A new GPU
-  test class therefore runs without a change to the plan.
+  `scripts/vulkan_hardware_plan.py` holds the selections and time limits. The clock starts with the first step of the
+  job, so a slow download or driver install shortens the tests and not the end. Whatever does not fit is listed as not
+  run. Temporal is the one that gives way. The repeat may take 3 minutes past the clock, then the evidence is uploaded.
+- **Pass.** A run is `clean` only if each process got through its whole selection. A test that did not run, a skipped
+  test, a stage without a record or a process that was killed makes it `incomplete`. The summary names each skipped test
+  with its reason. A test host that dies after its last result reads `crashed`, because a driver fault at teardown shows
+  nowhere else.
+- **Nothing falls out silently.** The render pass stage runs every GPU fact that no other stage selects: motion vectors
+  and render origins first, then the passes that store and reload depth. Which test is a GPU fact is read from its
+  attribute in the sources, and the prepare job fails with the name of a fact that matches no discovered test. What is
+  left out is counted by name in the receipt: other backends, the native renderer, cost and bench, diagnostic and
+  fixture tests, the long temporal picture sweeps and the comparison of the committed goldens. A new GPU test class
+  therefore runs without a change to the plan.
 - **Validation.** Rings and compute run under `strict`, the render passes and the window under `sync`, which finds
   hazards but throws nothing. So an error there is a finding of its own in the verdict, with its ID and test.
 - **Memory.** Each run is a process of its own, and the long ones are split by test class into several. A process is
@@ -566,9 +595,12 @@ retains it, about seven days. A push run on `main` that reused the merge queue's
   managed backend records its pictures on the T4 first, into the evidence folder, and the C++ backend has to match
   those within the usual 0.01. A red golden is a difference between the backends on one GPU. A fault of the renderer
   cancels out there, because both backends draw it. So the verdict also lists how far both lie from the committed
-  grids and marks a scene far outside the rest as `LOOK`, which fails nothing. Both sets of pictures are in the
-  evidence. The run never writes a committed golden.
-- **Red tests.** The verdict job says for each one whether the managed backend fails it on the same machine too.
+  grids. It marks a scene as `LOOK` that lies far outside the rest or more than 0.06 away, because a fault in many
+  scenes shifts the rest along. The visible line has the number of scenes beyond 0.01 and the largest distance. None of
+  this fails the run. Both sets of pictures are in the evidence. The run never writes a committed golden.
+- **Red tests.** The verdict job says for each one whether the managed backend fails it on the same machine too. One
+  native case is red on software under Windows as well. It is excused only while it ends the same way, so a crash or a
+  hang in it is a finding.
 - **Issue 2270.** The verdict names the result of `ShadowParity_FlagOnVsOff` by itself. Only the C++ providers show
   that fault, so a green repeat on the managed backend is no proof of a new one. The prepare job reads from the tested
   tree whether the skin upload is still inside the cascade shadow pass. If it is, a failure is expected and is that

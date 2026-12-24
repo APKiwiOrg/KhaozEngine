@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -14,19 +15,28 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
-from vulkan_hardware_bundle import gpu_facts, remaining, split
+from vulkan_hardware_bundle import gpu_facts, remaining, split, write_inventories
 from vulkan_hardware_host import Bundle, Ending, environment, launch
 from vulkan_hardware_memory import LinuxTree
 from vulkan_hardware_plan import (BY_CATEGORY, GRID_URL, HARDWARE, KNOWN_RED, OTHER_MODES, REHEARSAL, STAGES, SYSTEMS,
-                                  WATCHED, AdmissionRefusal, Run, admit, matrix_row, open_issues, runs,
-                                  stage_minutes)
-from vulkan_hardware_run import Session, adapter_problems, run_tests, run_window, share, stage, unrecorded
-from vulkan_hardware_verdict import ARTIFACTS, CPP, EXPECTED, SHARED, verdict
+                                  WATCHED, WINDOWS, AdmissionRefusal, Run, admit, matrix_row, on_a_branch, open_issues,
+                                  runs, stage_minutes)
+from vulkan_hardware_run import (GRACE_SECONDS, RECHECK_SECONDS, Session, adapter_problems, recheck, run_native, run_tests,
+                                 run_window, share, stage, unrecorded)
+from vulkan_hardware_verdict import ARTIFACTS, CPP, EXPECTED, SHARED, table, verdict
 
 WORKFLOWS = ROOT / ".github/workflows"
 PAID = (WORKFLOWS / "gpu-hosted-bench.yml").read_text()
 FREE = {name: (WORKFLOWS / f"cpp-vulkan-{name}.yml").read_text() for name in ("prepare", "rehearsal")}
 FREE_RUNNERS = {"ubuntu-22.04", "ubuntu-24.04", "windows-2022"}
+# The runner or the called workflow of every job in the file that the paid runner group admits.
+RUNNERS = {"legs": "ubuntu-latest", "bench": "${{ matrix.runner }}",
+           "renderer-tooling-validation": "./.github/workflows/tooling-validation.yml",
+           "renderer-bench": "${{ matrix.runner }}", "cpp-vulkan-admission": "ubuntu-24.04",
+           "cpp-vulkan-prepare": "./.github/workflows/cpp-vulkan-prepare.yml",
+           "cpp-vulkan-hardware": "${{ matrix.runner }}", "cpp-vulkan-verdict": "ubuntu-24.04"}
+# USD a minute. The owner's limit for two passes on both systems.
+RATES, LIMIT = {"linux": 0.01753, "windows": 0.102}, 15
 DISPATCH = {**OTHER_MODES, "WORKFLOW_EVENT": "workflow_dispatch", "WORKFLOW_RUN_ATTEMPT": "1",
             "WORKFLOW_REF": "refs/heads/main", "TESTED_REF": "a" * 40,
             "CPP_VULKAN_PRODUCT_RUN": "51406569792", "CPP_VULKAN_SYSTEMS": "both"}
@@ -52,18 +62,39 @@ class AdmissionTests(unittest.TestCase):
     def test_a_dispatch_from_main_gets_only_the_chosen_systems(self):
         for choice, systems in (("linux", ["linux"]), ("windows", ["windows"]), ("both", ["linux", "windows"])):
             with self.subTest(choice=choice):
-                self.assertEqual(admit({**DISPATCH, "CPP_VULKAN_SYSTEMS": choice}), systems)
+                self.assertEqual(admit({**DISPATCH, "CPP_VULKAN_SYSTEMS": choice}, lambda commit: True), systems)
 
     def test_every_other_dispatch_is_refused_before_a_paid_runner(self):
         broken = [("RERUN", "WORKFLOW_RUN_ATTEMPT", "2"), ("EVENT", "WORKFLOW_EVENT", "push"),
                   ("WORKFLOW_REF", "WORKFLOW_REF", "refs/heads/topic"),
-                  ("COMMIT", "TESTED_REF", "main"), ("PRODUCT_RUN", "CPP_VULKAN_PRODUCT_RUN", ""),
-                  ("SYSTEMS", "CPP_VULKAN_SYSTEMS", "none")]
+                  ("COMMIT", "TESTED_REF", "main"), ("NO_BRANCH", "TESTED_REF", "b" * 40),
+                  ("PRODUCT_RUN", "CPP_VULKAN_PRODUCT_RUN", ""), ("SYSTEMS", "CPP_VULKAN_SYSTEMS", "none")]
         broken += [("MIXED_MODES", name, "other") for name in OTHER_MODES]
         for reason, name, value in broken:
-            with self.subTest(name=name), self.assertRaises(AdmissionRefusal) as refusal:
-                admit({**DISPATCH, name: value})
+            with self.subTest(name=name, reason=reason), self.assertRaises(AdmissionRefusal) as refusal:
+                admit({**DISPATCH, name: value}, lambda commit: commit == DISPATCH["TESTED_REF"])
             self.assertEqual(refusal.exception.reason, reason)
+
+    def test_a_commit_that_is_on_no_branch_is_a_strangers(self):
+        with tempfile.TemporaryDirectory() as folder:
+            def git(*command, where="origin"):
+                return subprocess.run(["git", "-C", f"{folder}/{where}", "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                                       *command], check=True, capture_output=True, text=True).stdout.strip()
+
+            os.mkdir(f"{folder}/origin")
+            git("init", "-q", "-b", "main")
+            git("commit", "-q", "--no-verify", "--allow-empty", "-m", "base")
+            git("branch", "topic")
+            base = git("rev-parse", "HEAD")
+            subprocess.run(["git", "clone", "-q", f"{folder}/origin", f"{folder}/clone"], check=True, capture_output=True)
+            # The object is there, as after a checkout of a fork's commit, and no branch leads to it.
+            stranger = git("commit-tree", f"{base}^{{tree}}", "-p", base, "-m", "fork", where="clone")
+            self.assertTrue(on_a_branch(base, f"{folder}/clone"))
+            self.assertFalse(on_a_branch(stranger, f"{folder}/clone"))
+            self.assertFalse(on_a_branch("b" * 40, f"{folder}/clone"))
+
+    def test_the_admission_sees_every_branch(self):
+        self.assertIn("          fetch-depth: 0\n", jobs(PAID)["cpp-vulkan-admission"])
 
 
 class WorkflowTests(unittest.TestCase):
@@ -95,26 +126,43 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("    permissions: {}\n", job)
         self.assertNotRegex(job, r"secrets\.|github\.token|GH_TOKEN")
 
-    def test_machine_dev_serves_this_mode_and_no_other(self):
-        self.assertNotIn("machine/", PAID)
+    def test_every_job_of_the_paid_file_keeps_its_runner(self):
+        found = {name: re.findall(r"(?m)^    (?:runs-on|uses):(.*)$", body) for name, body in jobs(PAID).items()}
+        self.assertEqual(found, {name: [f" {runner}"] for name, runner in RUNNERS.items()})
+        self.assertEqual([name for name, body in jobs(PAID).items() if "cpp-vulkan-admission.outputs.matrix" in body],
+                         ["cpp-vulkan-hardware"])
+
+    def test_no_other_workflow_names_a_paid_runner(self):
+        for path in WORKFLOWS.glob("*.y*ml"):
+            with self.subTest(workflow=path.name):
+                self.assertNotRegex(path.read_text(encoding="utf-8"),
+                                    "machine/" if path.name == "gpu-hosted-bench.yml" else "machine/|gpu-t4|gpu-bench")
         self.assertEqual(matrix_row("linux", "77", "1")["runner"],
                          "machine/gpu=t4/cpu=4/tenancy=on_demand/regions=us-east-1/id=77-1-cpp-vulkan-linux")
         self.assertEqual(matrix_row("windows", "77", "1")["runner"], "gpu-t4-windows")
-        runners = {name: re.search(r"(?m)^    runs-on: (.+)$", body)[1] for name, body in jobs(PAID).items()
-                   if "    runs-on:" in body}
-        self.assertEqual({name for name, runner in runners.items() if "matrix." in runner},
-                         {"bench", "renderer-bench", "cpp-vulkan-hardware"})
 
-    def test_the_paid_job_waits_for_the_free_ones_and_stays_under_the_cap(self):
+    def test_the_paid_job_waits_for_the_free_ones_and_limits_every_step(self):
         job = jobs(PAID)["cpp-vulkan-hardware"]
         self.assertIn("    needs: [cpp-vulkan-admission, cpp-vulkan-prepare]\n", job)
-        cap = int(re.search(r"^    timeout-minutes: (\d+)$", job, re.M)[1])
-        clock = int(re.search(r"begin hardware --minutes (\d+)$", job, re.M)[1])
-        self.assertLessEqual(cap, 63)
-        self.assertLess(clock, cap)
         for step in steps(job):
-            self.assertRegex(step, r"(?m)^        (timeout-minutes: \d+|if: always\(\))$")
+            self.assertRegex(step, r"(?m)^        timeout-minutes: \d+$")
         self.assertNotRegex(job, r"dotnet (build|restore|test)|setup-dotnet|actions/checkout")
+
+    def test_the_clock_starts_with_the_job_and_leaves_room_for_the_repeat_and_the_upload(self):
+        job = jobs(PAID)["cpp-vulkan-hardware"]
+        self.assertIn("    timeout-minutes: ${{ matrix.cap }}\n", job)
+        self.assertEqual([step.count("JOB_BEGAN=") for step in steps(job)[:3]], [1, 1, 0])
+        self.assertIn("begin hardware --minutes ${{ matrix.clock }} --since ${{ env.JOB_BEGAN }}\n", job)
+        upload = int(re.search(r"timeout-minutes: (\d+)", steps(job)[-1])[1])
+        for name in SYSTEMS:
+            with self.subTest(system=name):
+                row = matrix_row(name)
+                self.assertLess(row["clock"] + RECHECK_SECONDS / 60 + upload, row["cap"])
+
+    def test_two_passes_on_both_systems_stay_under_the_cost_limit(self):
+        # GitHub gives a cancelled job 5 more minutes, and machine.dev ends an idle machine after 10.
+        minutes = {"linux": matrix_row("linux")["cap"] + 5 + 10, "windows": matrix_row("windows")["cap"] + 5}
+        self.assertLess(2 * sum(RATES[name] * minutes[name] for name in SYSTEMS), LIMIT)
 
     def test_each_stage_has_its_own_step_with_room_for_its_runs(self):
         found = []
@@ -122,7 +170,8 @@ class WorkflowTests(unittest.TestCase):
             name = re.search(r"^        run: \$\{\{ matrix\.tool \}\} (\w+)$", step, re.M)
             if name:
                 found.append(name[1])
-                self.assertGreater(int(re.search(r"timeout-minutes: (\d+)", step)[1]), stage_minutes(name[1]))
+                late = sum(run.stage == name[1] for run in runs("")) * GRACE_SECONDS / 60
+                self.assertGreater(int(re.search(r"timeout-minutes: (\d+)", step)[1]), stage_minutes(name[1]) + late)
                 self.assertEqual("steps.adapter.outcome == 'success'" in step, name[1] != "adapter")
         self.assertEqual(tuple(found), STAGES)
 
@@ -145,8 +194,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(len(shared), len(rehearsed))
         for ours, theirs in zip(shared, rehearsed):
             ours = ours.replace(ARTIFACTS[HARDWARE], ARTIFACTS[REHEARSAL])
-            ours = re.sub(r"begin hardware --minutes \d+", "begin", ours)
-            self.assertEqual(ours, re.sub(r"begin rehearsal --minutes \d+", "begin", theirs))
+            self.assertEqual(ours.replace("begin hardware", "begin"), theirs.replace("begin rehearsal", "begin"))
 
     def test_the_rehearsal_uses_the_paths_of_the_paid_machines(self):
         for system in SYSTEMS:
@@ -191,11 +239,26 @@ class MachineTests(unittest.TestCase):
         self.session.state = {"kind": HARDWARE, "deadline": 1e12, "stopped": None, "adapter": None, "validation": True}
         self.session.save()
 
+    def results(self, outcome):
+        method, _, name = self.case[1].rpartition(".")
+        return f"""<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+            <Results>{"".join(f"""<UnitTestResult testId="{self.case[3]}" testName="{self.case[2]}" outcome="{part}"
+                executionId="{number}"><Output><ErrorInfo><Message>needs a flag</Message></ErrorInfo></Output>
+                </UnitTestResult>""" for number, part in enumerate(outcome.split("+")))}</Results>
+            <TestDefinitions><UnitTest id="{self.case[3]}">
+                <TestMethod codeBase="{self.case[0]}.dll" className="{method}" name="{name}" /></UnitTest></TestDefinitions>
+            </TestRun>"""
+
     def run_with(self, *, provider="CppVulkanProvider", device="CppGpuDevice", digest=DIGEST, adapter=T4,
-                 ending=Ending("finished", 1, 900, 9000)):
+                 outcome="Passed", log="", ending=Ending("finished", 0, 900, 9000), act=None):
+        output = log
+
         def launch(command, env, log, seconds, **options):
+            log.write_text(output)
             if ending.how == "killed":
                 return ending
+            if outcome:
+                (log.parent / "results.trx").write_text(self.results(outcome))
             folder = Path(env["KE_VULKAN_SUITE_EVIDENCE"])
             (folder / "host.device.json").write_text(json.dumps(
                 {"Provider": provider, "Device": device, "NativeSha256": digest}))
@@ -203,11 +266,26 @@ class MachineTests(unittest.TestCase):
             return ending
 
         with patch("vulkan_hardware_run.launch", launch):
-            return run_tests(self.session, self.bundle.runs[0])
+            return act() if act else run_tests(self.session, self.bundle.runs[0])
 
     def test_a_run_on_the_right_provider_library_and_driver_goes_on(self):
-        self.assertEqual(self.run_with()["problems"], [])
+        record = self.run_with()
+        self.assertEqual((record["ended"], record["problems"], record["unproven"]), ("finished", [], 0))
         self.assertIsNone(self.session.state["stopped"])
+
+    def test_a_stage_that_skipped_a_test_or_lost_its_process_is_no_success(self):
+        for name, evidence, code in (("passed", {}, 0), ("skipped", {"outcome": "Passed+NotExecuted"}, 1),
+                                     ("crashed", {"ending": Ending("finished", 134, 900, 9000)}, 1),
+                                     ("nothing ran", {"outcome": None}, 1)):
+            with self.subTest(name=name):
+                self.setUp()
+                if name == "nothing ran":
+                    self.bundle.inventory(self.bundle.runs[0]).unlink()
+                self.assertEqual(self.run_with(**evidence, act=lambda: stage(self.bundle, "rings")), code)
+
+    def test_a_skipped_test_is_recorded_with_its_reason(self):
+        self.assertEqual(self.run_with(outcome="NotExecuted")["skipped"],
+                         [{"test": self.case[2], "reason": "needs a flag"}])
 
     def test_a_substituted_provider_library_or_driver_stops_every_later_stage(self):
         for problem, evidence in (("PROVIDER_SUBSTITUTION", {"provider": "VulkanBackendProvider", "device": "VulkanGpuDevice"}),
@@ -223,18 +301,64 @@ class MachineTests(unittest.TestCase):
         self.assertEqual((record["ended"], record["failed"], record["not_run"]), ("killed", [], [self.case[2]]))
         self.assertIsNone(self.session.state["stopped"])
 
-    def test_a_process_that_ends_before_its_last_test_is_named_a_crash(self):
-        self.assertEqual(self.run_with()["ended"], "crashed")
+    def test_a_process_that_breaks_off_is_named_a_crash_even_after_its_last_test(self):
+        aborted = "The active test run was aborted.\nTest Run Aborted.\n"
+        for name, evidence, ended in (
+                ("before the last test", {"outcome": None, "ending": Ending("finished", 1, 900, 9000)}, "crashed"),
+                ("teardown", {"ending": Ending("finished", 1, 900, 9000)}, "crashed"),
+                ("teardown signal", {"ending": Ending("finished", 134, 900, 9000)}, "crashed"),
+                ("a red test", {"outcome": "Failed", "ending": Ending("finished", 1, 900, 9000)}, "finished"),
+                ("teardown after a red test",
+                 {"outcome": "Failed", "log": aborted, "ending": Ending("finished", 1, 900, 9000)}, "crashed")):
+            with self.subTest(name=name):
+                self.setUp()
+                self.assertEqual(self.run_with(**evidence)["ended"], ended)
+
+    def test_a_native_case_reports_its_adapter_unless_it_brings_its_own_loader(self):
+        fixture = {"KHAOZ_NATIVE_VULKAN_LOADER": "./libkhaoz_gpu_wait_fixture.so"}
+        self.bundle.facts["native_cases"] = [{"name": name, "command": ["./tests"], "env": env} for name, env in
+                                             (("gpu.Device.Opens", {}), ("gpu.Wait.Held", fixture), ("gpu.Wait.Parked", {}))]
+
+        def launch(command, env, log, seconds, **options):
+            if "KE_VULKAN_SUITE_EVIDENCE" in env:
+                self.assertEqual(env["KHAOZ_NATIVE_VULKAN_LOADER"], str(self.bundle.audit))
+                Path(env["KE_VULKAN_SUITE_EVIDENCE"], f"vulkan-{log.stem}.jsonl").write_text(
+                    json.dumps({"kind": "device", **adapter}) + "\n")
+            return Ending("finished", 0, 1, 9000)
+
+        native = replace(self.bundle.runs[0], name="native", kind="native")
+        for adapter, stopped in ((T4, False), (LLVMPIPE, True)):
+            with self.subTest(adapter=adapter["name"]), patch("vulkan_hardware_run.launch", launch):
+                record = run_native(self.session, replace(native, name=f"native-{stopped}"))
+                self.assertEqual((record["outcomes"], record["unproven"]), ({"Passed": 3}, 2))
+                self.assertEqual([seen["name"] for seen in record["adapters"]], [adapter["name"]])
+                self.assertEqual(bool(self.session.state["stopped"]), stopped)
 
     def test_a_stage_without_time_left_is_dropped_by_name(self):
         self.session.state["deadline"] = 0
         record = run_tests(self.session, self.bundle.runs[0])
         self.assertEqual((record["ended"], record["not_run"]), ("dropped", [self.case[2]]))
 
+    def project(self, files):
+        """A test project with these sources, one of them linked in from outside it."""
+        folder = self.root / "Render.Tests"
+        folder.mkdir(exist_ok=True)
+        (folder / "Render.Tests.csproj").write_text('<Compile Include="../shared/*.cs" Link="Shared/%(Filename)" />')
+        for name, source in files.items():
+            (folder / name).parent.mkdir(exist_ok=True)
+            (folder / name).write_text(source)
+        return folder
+
     def test_a_new_gpu_class_lands_in_a_stage_or_under_a_named_exclusion(self):
         source = """namespace Tests.Gpu;
+            public sealed class Before {{ }}
             public sealed class {0}
             {{
+                sealed class Helper
+                {{
+                    public void Draws() {{ }}
+                }}
+
                 [{1}]
                 public void Draws() {{ }}
                 [Fact]
@@ -243,23 +367,77 @@ class MachineTests(unittest.TestCase):
             """
         classes = {"RingGpuTests": "GpuFact", "NewPassGpuTests": "GpuTheory", "NewDeviceTests": "SomeNewDeviceFact(Id = 1)",
                    "MetalNewGpuTests": "GpuFact", "NewBenchGpuTests": "GpuFact", "SlowGpuTests": "GpuFact",
-                   "HeadlessTests": "NativeFact"}
-        for name, attribute in classes.items():
-            (self.root / f"{name}.cs").write_text(source.format(name, attribute))
+                   "HeadlessTests": "NativeFact", "SharedTests": 'Trait("Category", "New"), GpuFact'}
+        project = self.project({f"{'../shared/' * (name == 'SharedTests')}{name}.cs": source.format(name, attribute)
+                                for name, attribute in classes.items()})
         rows = [["Render.Tests", f"Tests.Gpu.{name}.{method}", method, name] for name in classes
                 for method in ("Draws", "Headless")]
         ordinary = [row for row in rows if row[3] != "SlowGpuTests"]
         taken = [row for row in rows if row[3] == "RingGpuTests"]
-        rest, left = remaining(rows, ordinary, taken, gpu_facts(self.root))
-        self.assertEqual([row[1] for row in rest], ["Tests.Gpu.NewPassGpuTests.Draws", "Tests.Gpu.NewDeviceTests.Draws"])
+        rest, left = remaining(rows, ordinary, taken, gpu_facts(project))
+        self.assertEqual([row[1] for row in rest], ["Tests.Gpu.NewPassGpuTests.Draws", "Tests.Gpu.NewDeviceTests.Draws",
+                                                    "Tests.Gpu.SharedTests.Draws"])
         self.assertEqual({name: [row[3] for row in found] for name, found in left.items() if found},
                          {"tests of other backends": ["MetalNewGpuTests"], "cost and bench": ["NewBenchGpuTests"],
                           BY_CATEGORY: ["SlowGpuTests"]})
         self.assertEqual([run.rest for run in runs("") if run.rest][-1], ".")
 
-    def test_the_tests_leave_time_to_repeat_red_ones(self):
+    def test_a_gpu_fact_that_matches_no_discovered_test_ends_the_preparation(self):
+        with self.assertRaisesRegex(ValueError, r"Tests\.Gpu\.LostTests\.Draws"):
+            remaining([["Render.Tests", "Tests.Gpu.Other.Draws", "", ""]], [], [], {"Tests.Gpu.LostTests.Draws": "GpuFact"})
+        for source in ("[GpuFact]\n    void Hidden() { }\n    [Fact]\n    public void Headless() { }\n",
+                       "[GpuFact]\n    void Hidden() { }\n"):
+            with self.subTest(source=source), self.assertRaisesRegex(ValueError, "Odd.cs"):
+                gpu_facts(self.project({"Odd.cs": f"namespace Tests;\nclass Odd\n{{\n    {source}}}\n"}))
+
+    def test_the_archive_counts_what_every_run_selects(self):
+        rest = ["Render.Tests", "Tests.Pass.Case", "Case", "2"]
+        first = self.bundle.runs[0]
+        self.bundle.facts["native_cases"] = [{}, {}, {}]
+        for pattern in (".", "Nothing"):
+            with self.subTest(pattern=pattern), \
+                    patch("vulkan_hardware_bundle.gpu_facts", lambda project: {rest[1]: "GpuFact"}), \
+                    patch("vulkan_hardware_bundle.list_cases", lambda bundle, run:
+                          [self.case, rest] if run.stage == "all" else [self.case]):
+                shutil.rmtree(self.root / "discovery")
+                self.bundle.runs = [first, replace(first, stage="passes", name="others", rest=pattern),
+                                    replace(first, name="native", kind="native"),
+                                    replace(first, stage="window", name="smoke", kind="window")]
+                if pattern == "Nothing":
+                    self.assertRaisesRegex(ValueError, "passes/others selects no test", write_inventories, self.bundle)
+                else:
+                    self.assertEqual(write_inventories(self.bundle)[1], {
+                        "rings/render": 1, "passes/others": 1, "rings/native": 3, "window/smoke": len(WINDOWS)})
+
+    def test_the_motion_and_camera_passes_run_before_the_long_ones(self):
+        names = [run.name for run in runs("") if run.stage == "passes"]
+        motion = next(run for run in runs("") if run.name == "motion")
+        self.assertLess(names.index("motion"), names.index("depth"))
+        for name in ("MotionTargetGpuTests", "MotionTargetLifecycleGpuTests", "FarFromOriginGoldenTests"):
+            self.assertRegex(f"KhaozEngine.Tests.Gpu.{name}", motion.rest)
+        # Nothing selects a run of the remaining facts but the facts themselves.
+        (_, rows), = [split(motion, [["Render.Tests", "Tests.Motion.Case", "Case", "1"]])[0]]
+        part, _ = split(motion, rows)[0]
+        self.assertEqual(part.selection, "FullyQualifiedName=Tests.Motion.Case")
+
+    def test_no_test_goes_on_after_the_clock_and_the_window_gets_its_time(self):
         self.session.state["deadline"] = time.time() + 300
-        self.assertLess(share(self.session, self.bundle.runs[0], {}), 300 - 120)
+        rings, last = self.bundle.runs[0], replace(self.bundle.runs[0], stage="temporal", minutes=15)
+        self.assertLessEqual(share(self.session, last, {}) + GRACE_SECONDS, 300)
+        self.assertGreater(share(self.session, last, {}), 200)
+        self.assertLessEqual(share(self.session, rings, {}) + GRACE_SECONDS, 300 - 155)
+
+    def test_red_tests_are_repeated_for_a_short_time_after_the_clock(self):
+        self.session.state["deadline"] = time.time()
+        failed = {"failed": [{"method": "Tests.Ring"}]}
+        folder = self.root / "evidence/rings/render"
+        folder.mkdir(parents=True)
+        (folder / "run.json").write_text(json.dumps(failed))
+        seconds = []
+        with patch("vulkan_hardware_run.run_tests", lambda session, run, limit: seconds.append(limit)):
+            recheck(self.session, replace(self.bundle.runs[0], stage="recheck", name="managed", minutes=5))
+        self.assertEqual(len(seconds), 1)
+        self.assertTrue(20 < seconds[0] <= RECHECK_SECONDS - GRACE_SECONDS)
 
     def test_a_long_run_deals_every_test_to_exactly_one_process(self):
         rows = [["Render.Tests", f"Tests.C{group}.Case{number}", f"{group}.{number}", str(number)]
@@ -336,18 +514,20 @@ class VerdictTests(unittest.TestCase):
 
     def evidence(self, kind, *, system="linux", failed=(), not_run=(), repeat=None,
                  provider="candidate", watched=None, validation=(), ended="finished", passed=1,
-                 open_issues=()):
+                 open_issues=(), reason="differs", skipped=(), unproven=0, window=False):
         folder = self.folder / f"{ARTIFACTS[kind]}{system}"
         run = {"stage": "rings", "name": "render", "kind": "tests", "provider": provider}
         self.write(folder / "bundle.json", {
-            "system": system, "runs": [run], "selected": {"rings/render": 2}, "left_out": {},
+            "system": system, "left_out": {}, "selected": {"rings/render": 2, "window/smoke": len(WINDOWS)},
+            "runs": [run, {"stage": "window", "name": "smoke", "kind": "window", "provider": "candidate"}][:1 + window],
             "open_issues": list(open_issues),
             "source": {"commit": "a" * 40}, "qualification": {"sha256": DIGEST, "producer": {"run": 1}}})
         self.write(folder / "session.json", {"kind": kind, "stopped": None, "validation": True, "adapter": T4})
-        rows = [{"test": test, "method": test, "reason": "differs"} for test in failed]
+        rows = [{"test": test, "method": test, "reason": reason} for test in failed]
         self.write(folder / "rings/render/run.json", {
             "stage": "rings", "run": "render", "provider": provider, "ended": ended, "selected": 2,
-            "outcomes": {"Passed": passed},
+            "outcomes": {"Passed": passed}, "unproven": unproven,
+            "skipped": [{"test": test, "reason": "needs a flag"} for test in skipped],
             "failed": rows, "not_run": list(not_run), "watched": watched or {},
             "validation_errors": [{"vuid": vuid, "method": "Tests.Ring"} for vuid in validation]})
         if repeat:
@@ -387,6 +567,28 @@ class VerdictTests(unittest.TestCase):
         self.evidence(HARDWARE, not_run=["Tests.Ring"])
         self.assertFalse(self.judge(HARDWARE)["good"])
 
+    def test_a_run_that_proved_nothing_is_no_pass(self):
+        for name, evidence, conclusion in (
+                ("every test skipped", {"passed": 0, "skipped": ["Tests.Ring", "Tests.Late"]}, "incomplete"),
+                ("one test skipped", {"skipped": ["Tests.Late"]}, "incomplete"),
+                ("nothing ran", {"passed": 0}, "incomplete"),
+                ("the window stage left no record", {"window": True}, "incomplete"),
+                ("the process died after its last test", {"ended": "crashed", "passed": 2}, "a test process crashed"),
+                ("the process was killed", {"ended": "killed", "passed": 2}, "incomplete")):
+            with self.subTest(name=name):
+                self.evidence(HARDWARE, **evidence)
+                receipt = self.judge(HARDWARE)
+                self.assertFalse(receipt["good"])
+                self.assertEqual(receipt["systems"][0]["conclusion"], conclusion)
+        self.evidence(HARDWARE, window=True)
+        self.assertEqual(self.judge(HARDWARE)["systems"][0]["runs"][1]["not_run"], len(WINDOWS))
+
+    def test_the_summary_names_skipped_tests_and_runs_without_a_device_report(self):
+        self.evidence(HARDWARE, skipped=["Tests.Late"], unproven=2)
+        text = "\n".join(table(self.judge(HARDWARE)["systems"][0], HARDWARE))
+        self.assertIn("| Tests.Late | rings/render | needs a flag |", text)
+        self.assertIn("2 of 2 in rings/render", text)
+
     def test_a_window_the_driver_cannot_offer_fails_a_hardware_run_only(self):
         for kind, ended, good in ((HARDWARE, "unsupported", False), (REHEARSAL, "unsupported", True),
                                   (REHEARSAL, "unavailable", False)):
@@ -395,11 +597,12 @@ class VerdictTests(unittest.TestCase):
                 self.assertEqual(self.judge(kind)["good"], good)
 
     def test_a_red_test_that_software_shows_too_is_no_finding_about_the_driver(self):
-        system, test = next(iter(KNOWN_RED))
-        self.evidence(HARDWARE, system=system, failed=[test])
-        self.assertTrue(self.judge(HARDWARE, (system,))["good"])
-        self.evidence(HARDWARE, system=system, failed=[test, "Tests.Ring"])
-        self.assertFalse(self.judge(HARDWARE, (system,))["good"])
+        (system, test), reason = next(iter(KNOWN_RED.items()))
+        for failed, seen, good in (([test], reason, True), ([test, "Tests.Ring"], reason, False),
+                                   ([test], "finished, exit 3221225477", False), ([test], "hung, exit 1", False)):
+            with self.subTest(failed=failed, reason=seen):
+                self.evidence(HARDWARE, system=system, failed=failed, reason=seen)
+                self.assertEqual(self.judge(HARDWARE, (system,))["good"], good)
 
     def test_a_validation_error_of_the_cpp_backend_alone_is_its_fault(self):
         for managed, conclusion in (([], CPP), (["VUID-1"], SHARED)):
@@ -458,6 +661,22 @@ class VerdictTests(unittest.TestCase):
         rows = receipt["systems"][0]["golden_distances"]
         self.assertEqual([(row["scene"], row["look"]) for row in rows[:3]],
                          [("scene11", True), ("scene10", True), ("scene9", False)])
+
+    def test_a_fault_in_many_pictures_is_marked_as_well(self):
+        for faulty in (20, 45, 60, 158):
+            with self.subTest(faulty=faulty):
+                self.setUp()
+                committed = self.folder / "checkout/KhaozEngine.Render.Tests/Gpu/goldens"
+                grids = self.folder / f"{ARTIFACTS[HARDWARE]}linux/goldens/grids"
+                for path in (committed, grids):
+                    path.mkdir(parents=True)
+                self.evidence(HARDWARE)
+                for number in range(158):
+                    (committed / f"scene{number}.txt").write_text("0.5\n")
+                    (grids / f"scene{number}.txt").write_text(f"{0.8 if number < faulty else 0.502}\n")
+                receipt, text = verdict(self.folder, HARDWARE, ["linux"], self.folder / "checkout")
+                self.assertEqual(sum(row["look"] for row in receipt["systems"][0]["golden_distances"]), faulty)
+                self.assertIn(f"{faulty} of 158 lie more than 0.01 away, the farthest 0.3.", text)
 
     def test_a_red_managed_reference_is_no_cpp_fault(self):
         self.evidence(HARDWARE, failed=["Tests.Ring"], provider="control")

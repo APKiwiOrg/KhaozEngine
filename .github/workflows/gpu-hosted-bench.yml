@@ -4,9 +4,12 @@
 # Vulkan. The Windows and Linux legs of cross-platform-gpu.yml run on software rasterizers (WARP and lavapipe), so
 # they prove output and never speed.
 #
-# BILLING: GPU runners are larger runners, billed per minute even on this public repo. So this workflow runs on
-# workflow_dispatch only, each runner is capped at one machine, and the org runner group `gpu-bench` admits this
-# file on main and nothing else. A dispatch names the ref to test, so the file never has to live on a branch.
+# BILLING: GPU runners are billed per minute even on this public repo. So this workflow runs on workflow_dispatch only.
+# A dispatch names the ref to test, so the file never has to live on a branch. GitHub guards its own larger runners,
+# gpu-t4-windows and gpu-t4-linux: the org runner group `gpu-bench` admits this file on main and nothing else, and each
+# is capped at one machine. It does not guard the machine.dev T4 of the C++ Vulkan mode, which any workflow in this
+# repository can ask for by its label. What keeps strangers out there is that a run from an outside contributor's pull
+# request waits for a maintainer's approval, and that nobody else can push a branch without write access.
 #
 # THE ADAPTER IS PINNED to the NVIDIA device on both APIs, and Vulkan is required on the Vulkan legs
 # (KE_VULKAN_REQUIRED). Direct3D 11 takes a name substring, and its adapter is named "NVIDIA Tesla T4". Vulkan's
@@ -92,8 +95,8 @@ permissions:
   contents: read
 
 # No concurrency group. A group keeps one run pending and cancels any older pending run when a newer one queues,
-# which dropped a dispatched run (36553965942). Each GPU runner is capped at one machine, so jobs already queue for a
-# free runner, and every dispatch runs in turn.
+# which dropped a dispatched run (36553965942). Each of GitHub's GPU runners is capped at one machine, so jobs already
+# queue for a free runner, and every dispatch runs in turn. machine.dev starts a machine for each job.
 
 jobs:
   legs:
@@ -779,8 +782,9 @@ jobs:
           path: ${{ runner.temp }}/renderer-perf
           if-no-files-found: warn
 
-  # The C++ Vulkan backend on the T4, Linux on a machine.dev machine and Windows on GitHub's. It shares no job with the modes above, and setting any of their inputs with it
-  # is refused. Everything up to the paid job runs on free machines. docs/CROSS-PLATFORM.md explains the mode.
+  # The C++ Vulkan backend on the T4, Linux on a machine.dev machine and Windows on GitHub's. It shares no job with the
+  # modes above, and setting any of their inputs with it is refused. Everything up to the paid job runs on free
+  # machines. docs/CROSS-PLATFORM.md explains the mode.
   cpp-vulkan-admission:
     if: inputs.cpp-vulkan-product-run != '' || inputs.cpp-vulkan-systems != 'none'
     name: Scope / C++ Vulkan
@@ -793,6 +797,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.workflow_sha }}
+          # Every branch, because the commit to test has to be on one of them.
+          fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - id: admit
         shell: bash
@@ -829,15 +836,15 @@ jobs:
 
   cpp-vulkan-hardware:
     needs: [cpp-vulkan-admission, cpp-vulkan-prepare]
-    # machine.dev's runner is outside the gpu-bench group, so this condition and the admission are its guard. A re-run
-    # of failed jobs would skip the admission.
+    # GitHub does not limit who may ask for machine.dev's runner, so main's copy of this file has to. A re-run of failed
+    # jobs would skip the admission.
     if: >-
       github.run_attempt == 1 && github.event_name == 'workflow_dispatch' &&
       github.ref == 'refs/heads/main' && github.repository == 'APKiwiOrg/KhaozEngine'
     name: C++ Vulkan / ${{ matrix.system }} T4
     runs-on: ${{ matrix.runner }}
-    # The stages stop themselves 50 minutes after the clock starts. This cap is for a machine that hangs.
-    timeout-minutes: 60
+    # The stages stop by themselves at matrix.clock. This cap is for a machine that hangs.
+    timeout-minutes: ${{ matrix.cap }}
     permissions: {}
     strategy:
       fail-fast: false
@@ -849,6 +856,16 @@ jobs:
       BUNDLE_ROOT: ${{ matrix.root }}
       BUNDLE_SHA256: ${{ needs.cpp-vulkan-prepare.outputs[matrix.system] }}
     steps:
+      - name: Start the clock (Linux)
+        if: runner.os == 'Linux'
+        timeout-minutes: 1
+        run: echo "JOB_BEGAN=$(date +%s)" >> "$GITHUB_ENV"
+      - name: Start the clock (Windows)
+        if: runner.os == 'Windows'
+        timeout-minutes: 1
+        run: |
+          "JOB_BEGAN=$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())" |
+            Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         timeout-minutes: 5
         with:
@@ -873,9 +890,9 @@ jobs:
           New-Item -ItemType Directory $env:BUNDLE_ROOT | Out-Null
           & "$env:SystemRoot\System32\tar.exe" -xzf $archive -C $env:BUNDLE_ROOT
           exit $LASTEXITCODE
-      - name: Start the clock and check the native library
+      - name: Check the native library
         timeout-minutes: 3
-        run: ${{ matrix.tool }} begin hardware --minutes 50
+        run: ${{ matrix.tool }} begin hardware --minutes ${{ matrix.clock }} --since ${{ env.JOB_BEGAN }}
 
       # 14 of 17 past installs took 3 to 4 minutes. Three machines with slow disks took 14, 51 and 58, so a slow
       # one is given up here and the adapter check then ends the job.
@@ -941,7 +958,7 @@ jobs:
         run: ${{ matrix.tool }} compute
       - name: 'Test: shadow, skinning, culling and every other render pass'
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
-        timeout-minutes: 27
+        timeout-minutes: 29
         run: ${{ matrix.tool }} passes
       - name: 'Test: goldens against the managed backend on this GPU'
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
@@ -961,6 +978,7 @@ jobs:
         run: ${{ matrix.tool }} recheck
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
+        timeout-minutes: 3
         with:
           name: cpp-vulkan-hardware-evidence-${{ matrix.system }}
           path: ${{ matrix.root }}/evidence

@@ -13,7 +13,7 @@ import time
 import xml.etree.ElementTree as ET
 
 from vulkan_hardware_host import environment, launch, test_command
-from vulkan_hardware_plan import ADAPTERS, HARDWARE, WATCHED
+from vulkan_hardware_plan import ADAPTERS, COMPLETE, HARDWARE, STAGES, WATCHED, WINDOWS
 from vulkan_suite_results import discoveries, reconcile, result_rows
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "native/probes/window-system"))
@@ -26,8 +26,10 @@ ADAPTER_KEYS = ("name", "vendor", "device", "device_type", "driver_id", "driver_
 RESULT_LINE = re.compile(r"\s+(Passed|Failed|Skipped) \S")
 # A session that reached its limit still needs time to write its results.
 GRACE_SECONDS = 40
-# What the tests leave of the time, so that red ones can be repeated on the managed backend.
+# How far the repeat of red tests may go past the clock that ends the other stages.
 RECHECK_SECONDS = 180
+# What the stages before the window leave it, and what it needs for three programs and two loader queries.
+WINDOW_RESERVE, WINDOW_SECONDS, QUERY_SECONDS = 180, 45, 10
 
 
 def digest(path):
@@ -64,7 +66,7 @@ class Session:
         return self.state["deadline"] - time.time()
 
 
-def begin(bundle, kind, minutes):
+def begin(bundle, kind, minutes, since=None):
     session = Session(bundle)
     if session.state is not None:
         raise ValueError("This machine already began a run")
@@ -74,15 +76,15 @@ def begin(bundle, kind, minutes):
             raise ValueError(f"{image} is not the qualified native library")
     if bundle.windows:
         register_layer(bundle.layer)
-    now = time.time()
-    session.state = {"kind": kind, "began": now, "deadline": now + minutes * 60, "stopped": None, "adapter": None,
+    began = since or time.time()
+    session.state = {"kind": kind, "began": began, "deadline": began + minutes * 60, "stopped": None, "adapter": None,
                      "validation": False, "github_run": os.environ.get("GITHUB_RUN_ID"),
                      "runner": os.environ.get("RUNNER_NAME")}
     session.save()
     write(bundle.evidence / "bundle.json", bundle.facts)
     producer = bundle.facts["qualification"]["producer"]
     print(f"{kind} run of commit {bundle.facts['source']['commit']} on {bundle.facts['system']}, library {expected} "
-          f"from Product CI run {producer['run']}, {minutes} minutes from now")
+          f"from Product CI run {producer['run']}, {session.seconds_left() / 60:.1f} of {minutes} minutes left")
     return 0
 
 
@@ -109,10 +111,19 @@ def adapter_problems(device, kind):
     return problems
 
 
+def seen_devices(observations, kind):
+    """The adapters that the audit library saw opened, and what is wrong with them."""
+    devices = [row for path in observations.glob("vulkan-*.jsonl") for row in read_lines(path) if row["kind"] == "device"]
+    adapters = {json.dumps({key: device.get(key) for key in ADAPTER_KEYS}, sort_keys=True) for device in devices}
+    return ({"adapters": [json.loads(row) for row in sorted(adapters)], "devices_opened": len(devices)},
+            {problem for device in devices for problem in adapter_problems(device, kind)})
+
+
 def inspect(folder, run, kind, library):
     """Read which provider, library and adapter the test processes of one run really used."""
     observations = folder / "observations"
-    problems, devices, errors, proofs = set(), [], [], 0
+    seen, problems = seen_devices(observations, kind)
+    errors, proofs = [], 0
     for path in sorted(observations.glob("*.device.json")):
         proof = json.loads(path.read_text(encoding="utf-8"))
         proofs += 1
@@ -124,15 +135,9 @@ def inspect(folder, run, kind, library):
         for pump in json.loads(pumps.read_text(encoding="utf-8")) if pumps.is_file() else []:
             if pump["Purpose"] == 0 and pump["Errors"]:
                 errors += [{"vuid": event["Vuid"], "method": event["Method"]} for event in pump.get("ErrorEvents") or []]
-    for path in observations.glob("vulkan-*.jsonl"):
-        devices.extend(row for row in read_lines(path) if row["kind"] == "device")
-    if not proofs or not devices:
+    if not proofs or not seen["devices_opened"]:
         problems.add("DEVICE_PROOF_MISSING")
-    for device in devices:
-        problems.update(adapter_problems(device, kind))
-    adapters = {json.dumps({key: device.get(key) for key in ADAPTER_KEYS}, sort_keys=True) for device in devices}
-    return {"problems": sorted(problems), "adapters": [json.loads(row) for row in sorted(adapters)],
-            "devices_opened": len(devices), "validation_errors": errors}
+    return {**seen, "problems": sorted(problems), "validation_errors": errors}
 
 
 def outcomes(bundle, run, folder):
@@ -146,9 +151,11 @@ def outcomes(bundle, run, folder):
     census = reconcile(inventory, rows)
     failed = [{"method": row["method"], "test": row["test"], "assembly": row["assembly"], "reason": row["reason"][:2000]}
               for row in rows if row["outcome"] == "Failed"]
+    skipped = [{"test": row["test"], "reason": row["reason"][:300]} for row in rows
+               if row["outcome"] not in ("Passed", "Failed")]
     return {"selected": sum(inventory.values()) or len(rows), "outcomes": dict(Counter(row["outcome"] for row in rows)),
             "passed": sorted(row["test"] for row in rows if row["outcome"] == "Passed") if not inventory else [],
-            "not_run": [case[2] for case in census["missing"]], "failed": failed,
+            "not_run": [case[2] for case in census["missing"]], "failed": failed, "skipped": skipped,
             "unfinished": sorted({case[1] for case in census["missing"]}),
             "watched": {name: row["outcome"] for name in WATCHED for row in rows if row["method"].endswith(f".{name}")}}
 
@@ -167,6 +174,13 @@ def interrupted(folder):
             if case.get("Completed") == "False"]
 
 
+def broke_off(ending, failed, log):
+    """Whether the test host died although each test has a result, for example while its fixtures tore the device down."""
+    # The console exits 1 for a red test and for a dead host alike, but it names the second one.
+    aborted = "Test Run Aborted" in log.read_text(encoding="utf-8", errors="replace")
+    return aborted or ending.code not in (0, int(bool(failed)))
+
+
 def run_tests(session, run, seconds=None):
     bundle = session.bundle
     folder = bundle.evidence / run.stage / run.name
@@ -175,7 +189,8 @@ def run_tests(session, run, seconds=None):
     if without:
         excluded = "".join(f"&FullyQualifiedName!={method}" for method in without)
         run = replace(run, selection=f"({run.selection}){excluded}")
-    seconds = min(run.minutes * 60 if seconds is None else seconds, session.seconds_left())
+    if seconds is None:
+        seconds = min(run.minutes * 60, session.seconds_left() - GRACE_SECONDS)
     record = {"stage": run.stage, "run": run.name, "provider": run.provider, "selection": run.selection,
               "validation": run.validation if session.state["validation"] or run.stage == "adapter" else ""}
     if run.golden:
@@ -193,9 +208,12 @@ def run_tests(session, run, seconds=None):
         ended = ending.how
         if ended == "finished" and set(record["unfinished"]) - set(without):
             ended = "limit" if elapsed >= seconds else "crashed"
+        elif ended == "finished" and broke_off(ending, record["failed"], folder / "run.log"):
+            ended = "crashed"
         record.update(ended=ended, exit=ending.code, seconds=round(elapsed, 1), peak_mb=ending.peak_mb,
                       free_mb=ending.free_mb, running=[] if ended == "finished" else interrupted(folder))
-    # The fixture tests replace the loader with their own and create the C++ provider themselves.
+    # The fixture tests replace the loader with their own, so nothing reports the adapter they open.
+    record["unproven"] = record["selected"] if run.loader == "fixture" else 0
     if run.loader == "audit" and record["ended"] != "dropped":
         record.update(inspect(folder, run, session.kind, bundle.facts["qualification"]["sha256"]))
         # A process that was gone before its first test proves nothing, and the next one gets its chance.
@@ -232,12 +250,19 @@ def run_native(session, run):
     folder = bundle.evidence / run.stage / run.name
     started = time.monotonic()
     deadline = started + min(run.minutes * 60, session.seconds_left())
-    results = []
+    observations = folder / "observations"
+    observations.mkdir(parents=True)
+    results, unproven = [], 0
     for case in bundle.facts["native_cases"]:
         env = {**environment(bundle, replace(run, loader="fixture"), session.kind),
                "LD_LIBRARY_PATH": f"{home}:{bundle.loader.parent}"}
         env.pop("KHAOZ_NATIVE_VULKAN_LOADER")
         env.update(case["env"])
+        if case["name"].startswith("gpu.Device."):
+            env.update(KHAOZ_NATIVE_VULKAN_LOADER=str(bundle.audit), KE_VULKAN_SUITE_SYSTEM_LOADER=str(bundle.loader),
+                       KE_VULKAN_SUITE_EVIDENCE=str(observations))
+        else:
+            unproven += 1
         left = deadline - time.monotonic()
         if left < 5 or not session.state["validation"]:
             results.append({"name": case["name"], "outcome": "NotRun"})
@@ -248,12 +273,16 @@ def run_native(session, run):
         results.append({"name": case["name"], "outcome": outcome, "ending": ending})
         print(f"  {outcome} {case['name']}", flush=True)
     counts = Counter(row["outcome"] for row in results)
+    seen, problems = seen_devices(observations, session.kind)
+    if problems:
+        session.stop(f"{run.stage}/{run.name} reported {', '.join(sorted(problems))}")
     record = {"stage": run.stage, "run": run.name, "provider": "candidate", "selected": len(results),
               "seconds": round(time.monotonic() - started, 1),
               "peak_mb": max((row["ending"].peak_mb for row in results if "ending" in row), default=0),
               "ended": "finished" if not counts["NotRun"] else "limit", "validation": "1",
               "outcomes": {key: value for key, value in counts.items() if key != "NotRun"},
               "not_run": [row["name"] for row in results if row["outcome"] == "NotRun"],
+              **seen, "problems": sorted(problems), "unproven": unproven if seen["devices_opened"] else len(results),
               "failed": [{"test": row["name"], "method": row["name"], "assembly": "native",
                           "reason": f"{row['ending'].how}, exit {row['ending'].code}"}
                          for row in results if row["outcome"] == "Failed"]}
@@ -295,7 +324,7 @@ def open_window(session, run, provider, host, folder):
         env["XDG_SESSION_TYPE"] = "x11"
         command = ["xvfb-run", "-a", *command]
     try:
-        ending = launch(command, env, folder / f"{name}.log", min(45, max(5, session.seconds_left())))
+        ending = launch(command, env, folder / f"{name}.log", WINDOW_SECONDS)
     except OSError as error:
         return {"window": name, "failures": [f"launch:{error}"], "opened": False, "peak_mb": 0}
     try:
@@ -314,7 +343,7 @@ def surface_maintenance(session, run, loader):
     query = [sys.executable, "-B", Path(__file__).with_name("vulkan_loader_extensions.py"), loader]
     try:
         listed = subprocess.run([str(part) for part in query], env=environment(session.bundle, run, session.kind),
-                                capture_output=True, text=True, timeout=30, check=True).stdout
+                                capture_output=True, text=True, timeout=QUERY_SECONDS, check=True).stdout
     except subprocess.SubprocessError:
         return None
     return bool({"VK_KHR_surface_maintenance1", "VK_EXT_surface_maintenance1"} & set(json.loads(listed)))
@@ -325,9 +354,9 @@ def run_window(session, run):
     folder = session.bundle.evidence / run.stage / run.name
     folder.mkdir(parents=True)
     started, results = time.monotonic(), []
-    if session.seconds_left() >= 60:
-        results = [open_window(session, run, provider, host, folder)
-                   for provider, host in (("managed", "silk"), ("cpp", "silk"), ("cpp", "sdl"))]
+    names = "managed-silk", *WINDOWS
+    if session.seconds_left() >= len(names) * WINDOW_SECONDS + 2 * QUERY_SECONDS:
+        results = [open_window(session, run, *name.split("-"), folder) for name in names]
     cpp = [row for row in results if row["window"].startswith("cpp-")]
     failed = [row for row in cpp if row["failures"]]
     offered = {name: surface_maintenance(session, run, loader) for name, loader in
@@ -341,13 +370,13 @@ def run_window(session, run):
     print(f"  surface maintenance: {offered}", flush=True)
     if not presentable:
         print(f"::error::NOT TESTED, window {verdict}: this is no pass. See the logs of this stage", flush=True)
-    record = {"stage": run.stage, "run": run.name, "provider": "candidate", "ended": verdict, "selected": 2,
+    record = {"stage": run.stage, "run": run.name, "provider": "candidate", "ended": verdict, "selected": len(WINDOWS),
               "seconds": round(time.monotonic() - started, 1),
               "peak_mb": max((row["peak_mb"] for row in results), default=0),
               "validation": run.validation if session.state["validation"] else "", "windows": results,
               "surface_maintenance": offered,
               "outcomes": {"Passed": len(cpp) - len(failed), "Failed": len(failed)} if presentable else {},
-              "not_run": [] if presentable else ["cpp-silk", "cpp-sdl"],
+              "not_run": [] if presentable else list(WINDOWS),
               "failed": [{"test": row["window"], "method": row["window"], "assembly": "window",
                           "reason": " ".join(row["failures"])} for row in failed] if presentable else []}
     write(folder / "run.json", record)
@@ -357,7 +386,7 @@ def run_window(session, run):
 def recheck(session, run):
     """Repeat the red render tests on the managed backend of this machine. Red there too is not a C++ fault."""
     bundle = session.bundle
-    until = time.monotonic() + run.minutes * 60
+    until = time.monotonic() + min(run.minutes * 60, session.seconds_left() + RECHECK_SECONDS - GRACE_SECONDS)
     for source in bundle.runs:
         path = bundle.evidence / source.stage / source.name / "run.json"
         if (source.kind, source.assembly, source.loader, source.provider) != ("tests", run.assembly, "audit", "candidate") \
@@ -378,9 +407,11 @@ def share(session, run, until):
     if session.kind != HARDWARE and run.group:
         # Software gets through a fraction in any case, so each part shows its route in a third of the time.
         parts = sum((other.stage, other.group) == (run.stage, run.group) for other in session.bundle.runs)
-        return run.minutes * 20 / parts
-    end = until.setdefault(run.group or run.name, time.monotonic() + run.minutes * 60)
-    return min(end - time.monotonic(), session.seconds_left() - RECHECK_SECONDS)
+        seconds = run.minutes * 20 / parts
+    else:
+        seconds = until.setdefault(run.group or run.name, time.monotonic() + run.minutes * 60) - time.monotonic()
+    reserve = WINDOW_RESERVE if STAGES.index(run.stage) < STAGES.index("window") else 0
+    return min(seconds, session.seconds_left() - GRACE_SECONDS - reserve)
 
 
 def stage(bundle, name):
@@ -404,8 +435,11 @@ def stage(bundle, name):
         if record is not None:
             records.append(record)
             print(f"{run.stage}/{run.name}: {record['ended']}, {record.get('outcomes')}, "
-                  f"{len(record.get('not_run', []))} not run, peak {record.get('peak_mb', 0)} MB", flush=True)
+                  f"{len(record.get('not_run', []))} not run, peak {record.get('peak_mb', 0)} MB, "
+                  f"{record.get('unproven', 0)} without a report of their adapter, the others on "
+                  f"{', '.join(seen['name'] for seen in record.get('adapters', [])) or 'none'}", flush=True)
         if session.state["stopped"]:
             return 2
-    return int(any(record["ended"] not in ("finished", "passed") or record.get("failed") or record.get("not_run")
-                   or record.get("validation_errors") for record in records))
+    return int(any(record["ended"] not in COMPLETE or not record["outcomes"].get("Passed") or record.get("failed")
+                   or record.get("skipped") or record.get("not_run") or record.get("validation_errors")
+                   for record in records))

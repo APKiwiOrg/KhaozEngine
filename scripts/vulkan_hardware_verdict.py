@@ -5,12 +5,15 @@ import json
 from pathlib import Path
 import statistics
 
-from vulkan_hardware_plan import HARDWARE, KNOWN_RED, REHEARSAL, RENDER, WATCHED
+from vulkan_hardware_plan import COMPLETE, HARDWARE, KNOWN_RED, REHEARSAL, RENDER, WATCHED
 
 SCHEMAS = {HARDWARE: "khaozengine.cpp-vulkan-hardware/1", REHEARSAL: "khaozengine.cpp-vulkan-rehearsal/1"}
 ARTIFACTS = {HARDWARE: "cpp-vulkan-hardware-evidence-", REHEARSAL: "REHEARSAL-cpp-vulkan-evidence-"}
 # GoldenCompare.Tolerance: the largest channel difference a golden cell may show.
 TOLERANCE = 0.01
+# GoldenCompare.InSessionTolerance: what two devices may differ by. A fault in many scenes widens the spread that marks
+# an outlier, so beyond this distance a scene is marked whatever the others do.
+FAR = 0.06
 CPP, SHARED, KNOWN, OPEN = "only the C++ backend", "the managed backend", "software drivers too", "not compared"
 EXPECTED = "the C++ backend, over an issue this commit still has"
 
@@ -22,6 +25,10 @@ def read(path):
 def grid(path):
     rows = [line.split() for line in path.read_text(encoding="utf-8").splitlines() if line and line[0] != "#"]
     return [float(value) for row in rows for value in row]
+
+
+def distance(row):
+    return max(row["managed"] or 0, row["cpp"] or 0)
 
 
 def golden_distances(evidence, committed):
@@ -39,13 +46,14 @@ def golden_distances(evidence, committed):
             row[backend] = (round(max(abs(a - b) for a, b in zip(cells, baseline)), 4)
                             if len(cells) == len(baseline) else None)
         rows.append(row)
-    rows.sort(key=lambda row: -max(row["managed"] or 0, row["cpp"] or 0))
-    seen = [max(row["managed"] or 0, row["cpp"] or 0) for row in rows]
+    rows.sort(key=lambda row: -distance(row))
+    seen, limit = [distance(row) for row in rows], FAR
     if len(seen) > 3:
         # The usual fence for a far outlier. Within the tolerance nothing is worth a look.
         lower, _, upper = statistics.quantiles(seen, n=4)
-        for row, distance in zip(rows, seen):
-            row["look"] = distance > max(TOLERANCE, upper + 3 * (upper - lower))
+        limit = min(FAR, max(TOLERANCE, upper + 3 * (upper - lower)))
+    for row in rows:
+        row["look"] = distance(row) > limit
     return rows
 
 
@@ -56,7 +64,7 @@ def causes(evidence, system, record, open_issues):
     managed_green = set(repeat.get("passed", []))
     for row in record.get("failed", []):
         issue = next((issue for name, issue in WATCHED.items() if row["method"].endswith(f".{name}")), None)
-        cause = (KNOWN if (system, row["test"]) in KNOWN_RED else
+        cause = (KNOWN if KNOWN_RED.get((system, row["test"])) == row["reason"] else
                  EXPECTED if issue in open_issues else
                  SHARED if record["provider"] == "control" or row["test"] in managed_red else
                  CPP if row["test"] in managed_green else OPEN)
@@ -109,12 +117,14 @@ def judge_system(folder, kind, system, committed):
         record = read(evidence / run["stage"] / run["name"] / "run.json")
         if record is None:
             rows.append({"run": key, "ended": "never started", "selected": facts["selected"].get(key, 0), "passed": 0,
-                         "failed": [], "not_run": facts["selected"].get(key, 0), "seconds": 0, "validation": []})
+                         "failed": [], "skipped": [], "not_run": facts["selected"].get(key, 0), "seconds": 0,
+                         "validation": []})
             continue
         rows.append({"run": key, "ended": record["ended"], "selected": record["selected"],
-                     "passed": record["outcomes"].get("Passed", 0), "skipped": record["outcomes"].get("NotExecuted", 0),
+                     "passed": record["outcomes"].get("Passed", 0), "skipped": record.get("skipped", []),
                      "failed": list(causes(evidence, system, record, facts["open_issues"])), "not_run": len(record["not_run"]),
                      "seconds": record.get("seconds", 0), "peak_mb": record.get("peak_mb", 0),
+                     "unproven": record.get("unproven", 0), "adapters": record.get("adapters", []),
                      "running": record.get("running", []), "surface_maintenance": record.get("surface_maintenance"),
                      "validation": validation_findings(evidence, record)})
     result = {"system": system, "adapter": session["adapter"], "runs": rows,
@@ -126,6 +136,12 @@ def judge_system(folder, kind, system, committed):
     return result
 
 
+def complete(row):
+    """Whether a run got through all it selected. A run of red tests alone counts, unless software excuses them."""
+    judged = row["passed"] or any(finding["cause"] != KNOWN for finding in row["failed"])
+    return bool(row["ended"] in COMPLETE and judged and not row["skipped"] and not row["not_run"])
+
+
 def conclude(result):
     if result["stopped"]:
         return "stopped"
@@ -134,7 +150,9 @@ def conclude(result):
         return "C++ backend fault"
     if OPEN in causes:
         return "red tests to read"
-    if any(row["not_run"] for row in result["runs"]):
+    if any(row["ended"] == "crashed" for row in result["runs"]):
+        return "a test process crashed"
+    if not all(map(complete, result["runs"])):
         return "incomplete"
     if EXPECTED in causes:
         return f"no new C++ fault, but this commit still has {', '.join(result['open_issues'])}"
@@ -152,6 +170,10 @@ def rehearsal_problems(result):
     return problems
 
 
+def cell(text):
+    return (text.splitlines() or [""])[0][:160].replace("|", "/")
+
+
 def table(result, kind):
     adapter = result.get("adapter") or {}
     title = "REHEARSAL on software, no statement about NVIDIA" if kind == REHEARSAL else "C++ Vulkan on a real driver"
@@ -165,10 +187,13 @@ def table(result, kind):
               "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
     for row in result["runs"]:
         errors = sum(finding["count"] for finding in row["validation"])
-        lines.append(f"| {row['run']} | {row['ended']} | {row['selected']} | {row['passed']} | {row.get('skipped', 0)} | "
+        lines.append(f"| {row['run']} | {row['ended']} | {row['selected']} | {row['passed']} | {len(row['skipped'])} | "
                      f"{len(row['failed'])} | {row['not_run']} | {errors} | {row['seconds']:.0f} | {row.get('peak_mb', 0)} |")
     lines += [f"- {row['run']} ended ({row['ended']}) during {', '.join(row['running'])}"
               for row in result["runs"] if row.get("running")]
+    if unproven := [row for row in result["runs"] if row.get("unproven")]:
+        counts = ", ".join(f"{row['unproven']} of {row['selected']} in {row['run']}" for row in unproven)
+        lines += ["", f"Without a report of their adapter: {counts}. These tests bring a Vulkan loader of their own."]
     for offered in filter(None, (row.get("surface_maintenance") for row in result["runs"])):
         if offered["used"] is False:
             lines += ["", "NOT TESTED: the driver offers no surface maintenance, so the C++ backend refuses a window here."]
@@ -182,8 +207,10 @@ def table(result, kind):
     if red:
         lines += ["", "| Red test | Run | Red on | Reason |", "| --- | --- | --- | --- |"]
         for name, failure in red[:200]:
-            reason = failure["reason"].splitlines()[0][:160].replace("|", "/") if failure["reason"] else ""
-            lines.append(f"| {failure['test'].replace('|', '/')} | {name} | {failure['cause']} | {reason} |")
+            lines.append(f"| {cell(failure['test'])} | {name} | {failure['cause']} | {cell(failure['reason'])} |")
+    if skipped := [(row["run"], test) for row in result["runs"] for test in row["skipped"]]:
+        lines += ["", "| Skipped test | Run | Reason |", "| --- | --- | --- |"]
+        lines += [f"| {cell(test['test'])} | {name} | {cell(test['reason'])} |" for name, test in skipped[:200]]
     findings = [(row["run"], finding) for row in result["runs"] for finding in row["validation"]]
     if findings:
         lines += ["", "| Validation error | Run | Count | On | Tests |", "| --- | --- | ---: | --- | --- |"]
@@ -196,11 +223,14 @@ def table(result, kind):
 def distance_table(rows):
     if not rows:
         return []
-    look = [row["scene"] for row in rows if row.get("look")]
+    look = [row["scene"] for row in rows if row["look"]]
+    above = sum(distance(row) > TOLERANCE for row in rows)
     return ["", "Pictures of this GPU against the committed lavapipe grids, farthest first. "
-            f"LOOK: {', '.join(look) or 'none'}. Both backends draw what the renderer asks for, so a fault of the renderer shows only here.", "",
+            f"{above} of {len(rows)} lie more than {TOLERANCE} away, the farthest {distance(rows[0])}. "
+            f"LOOK: {', '.join(look) or 'none'}. Both backends draw what the renderer asks for, so a fault of the "
+            "renderer shows only here.", "",
             "<details><summary>Distances</summary>", "", "| Scene | Managed | C++ | |", "| --- | ---: | ---: | --- |",
-            *(f"| {row['scene']} | {row['managed']} | {row['cpp']} | {'LOOK' if row.get('look') else ''} |" for row in rows),
+            *(f"| {row['scene']} | {row['managed']} | {row['cpp']} | {'LOOK' if row['look'] else ''} |" for row in rows),
             "", "</details>"]
 
 

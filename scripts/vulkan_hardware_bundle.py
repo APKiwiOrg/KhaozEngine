@@ -17,7 +17,8 @@ from gpu_suite_stage import check_qualification, host_library
 from native_source import pack_source_identity
 from native_stage import LIBRARIES, sha256
 from vulkan_hardware_host import Bundle, FRAMEWORK, console, describe, environment
-from vulkan_hardware_plan import BY_CATEGORY, CANDIDATE, LEFT_OUT, ORDINARY, REHEARSAL, RENDER, SYSTEMS, Run, open_issues, runs
+from vulkan_hardware_plan import (BY_CATEGORY, CANDIDATE, LEFT_OUT, ORDINARY, REHEARSAL, RENDER, SYSTEMS, WINDOWS, Run,
+                                  open_issues, runs)
 from vulkan_suite_discovery import host_cases
 
 SCHEMA = "khaozengine.cpp-vulkan-bundle/1"
@@ -155,35 +156,57 @@ def list_cases(bundle, run):
         return rows
 
 
+FACT = re.compile(r"[\[,]\s*(?:\w+\.)*(\w*(?:Fact|Theory))\b")
 # Every fact with an attribute of its own opens a device, but for those that only load the native library.
-FACT = re.compile(r"\[(?:\w+\.)*(?!Native(?:Fact|Theory)\b)(\w+(?:Fact|Theory))\b")
+HEADLESS = "Fact", "Theory", "NativeFact", "NativeTheory"
 CLASS = re.compile(r"\s*(?:\[.*\]\s*)?(?:(?:public|internal|sealed|partial|abstract|static|file|unsafe)\s+)*class (\w+)")
 METHOD = re.compile(r"\bpublic (?:async |unsafe |static |override )*[\w<>\[\]?.]+ (\w+)\s*\(")
+
+
+def sources(project):
+    """The files of a test project, with those it links in from elsewhere."""
+    file = project / f"{project.name}.csproj"
+    linked = re.findall(r'<Compile Include="(\.\./[^"$]+\.cs)"', file.read_text(encoding="utf-8-sig"))
+    yield from (path for path in project.rglob("*.cs") if not {"bin", "obj"} & set(path.relative_to(project).parts))
+    yield from (path for pattern in linked for path in project.glob(pattern))
+
+
+def refuse_orphan(path, attribute):
+    if attribute and attribute not in HEADLESS:
+        raise ValueError(f"{path.name}: no method found for a {attribute}")
 
 
 def gpu_facts(project):
     """Read from the sources which test methods are GPU facts. vstest lists the names but not the attributes."""
     facts = {}
-    for path in project.rglob("*.cs"):
-        if {"bin", "obj"} & set(path.relative_to(project).parts):
-            continue
-        space = owner = attribute = None
+    for path in sources(project):
+        space, owners, attribute = None, [], None
         for line in path.read_text(encoding="utf-8-sig").splitlines():
-            if line.lstrip().startswith("//"):
+            text = line.lstrip()
+            depth = len(line) - len(text)
+            if text.startswith("//"):
                 continue
-            if found := re.match(r"\s*namespace ([\w.]+)", line):
+            if found := re.match(r"namespace ([\w.]+)", text):
                 space = found[1]
             if found := CLASS.match(line):
-                owner = found[1]
-            if found := FACT.search(line):
+                owners = [owner for owner in owners if owner[0] < depth] + [(depth, found[1])]
+            if text.startswith("[") and (found := FACT.search(line)):
+                refuse_orphan(path, attribute)
                 attribute = found[1]
             if attribute and (found := METHOD.search(line)):
-                facts[f"{space}.{owner}.{found[1]}"], attribute = attribute, None
+                # A class that closed above the method, such as a nested helper, stands no further left than it.
+                owner = "+".join(name for left, name in owners if left < depth)
+                if attribute not in HEADLESS:
+                    facts[f"{space}.{owner}.{found[1]}"] = attribute
+                attribute = None
+        refuse_orphan(path, attribute)
     return facts
 
 
 def remaining(everything, ordinary, taken, facts):
     """The GPU facts that no stage selects, and those left out under the name that says why."""
+    if lost := sorted(set(facts) - {row[1] for row in everything}):
+        raise ValueError(f"{len(lost)} GPU facts of the sources match no discovered test: {', '.join(lost)}")
     ordinary, taken = set(map(tuple, ordinary)), set(map(tuple, taken))
     rest, left = [], {name: [] for name in (*LEFT_OUT, BY_CATEGORY)}
     for row in everything:
@@ -200,7 +223,7 @@ def remaining(everything, ordinary, taken, facts):
 def split(run, rows):
     """Deal the test classes of a long run out to its processes, the largest class first."""
     if run.parts == 1:
-        return [(run, rows)]
+        return [(replace(run, selection=part_filter(run, rows)) if run.rest else run, rows)]
     classes = {}
     for row in rows:
         classes.setdefault(row[1].rpartition(".")[0], []).append(row)
@@ -225,18 +248,25 @@ def write_inventories(bundle):
     everything, ordinary = (list_cases(bundle, Run("all", "all", 0, selection=selection))
                             for selection in ("FullyQualifiedName~KhaozEngine", ORDINARY))
     taken = [row for run, rows in listed.items() if run.assembly == RENDER for row in rows]
-    rest, left = remaining(everything, ordinary, taken, gpu_facts(bundle.source / RENDER))
+    rest, left = remaining(everything, ordinary, taken, gpu_facts(ROOT / RENDER))
     for run in bundle.runs:
         if run.rest:
             listed[run] = [row for row in rest if re.search(run.rest, row[1].rpartition(".")[0])]
             rest = [row for row in rest if row not in listed[run]]
+            if not listed[run]:
+                raise ValueError(f"{run.stage}/{run.name} selects no test")
     runs, counts = [], {}
+    unlisted = {"native": len(bundle.facts["native_cases"]), "window": len(WINDOWS)}
     for run in bundle.runs:
-        for part, rows in split(run, listed[run]) if run in listed else [(run, None)]:
+        if run not in listed:
+            runs.append(run)
+            if run.kind in unlisted:
+                counts[f"{run.stage}/{run.name}"] = unlisted[run.kind]
+            continue
+        for part, rows in split(run, listed[run]):
             runs.append(part)
-            if rows is not None:
-                bundle.inventory(part).write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
-                counts[f"{part.stage}/{part.name}"] = len(rows)
+            bundle.inventory(part).write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+            counts[f"{part.stage}/{part.name}"] = len(rows)
     return [describe(run) for run in runs], counts, {name: len(rows) for name, rows in left.items()}
 
 
@@ -280,7 +310,6 @@ def build(args, golden_filter):
              "runs": [describe(run) for run in runs(golden_filter) if args.system in run.systems]}
     (root / "bundle.json").write_text(json.dumps(facts, indent=2) + "\n", encoding="utf-8")
     facts["runs"], facts["selected"], facts["left_out"] = write_inventories(Bundle(root))
-    facts["selected"]["rings/native"] = len(cases)
     (root / "bundle.json").write_text(json.dumps(facts, indent=2) + "\n", encoding="utf-8")
 
     with tarfile.open(args.archive, "w:gz", compresslevel=4) as archive:

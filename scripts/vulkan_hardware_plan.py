@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 import re
+import subprocess
 
 RENDER = "KhaozEngine.Render.Tests"
 CANDIDATE = "KhaozEngine.Gpu.Vulkan.Tests"
@@ -16,15 +17,18 @@ class System:
     shell: str
     root: str
     python: str
+    # Minutes after which GitHub cancels the paid job, and after which no test goes on. Both count from its start.
+    cap: int
+    clock: int
 
 
 # The root is the same absolute path on the free and the paid machine, because the tests find their goldens
 # through the source path that the compiler recorded.
 SYSTEMS = {
     "linux": System("linux-x64", "machine/gpu=t4/cpu=4/tenancy=on_demand/regions=us-east-1/id={job}", "bash",
-                    "/home/runner/ke-hardware", "/usr/bin/python3"),
+                    "/home/runner/ke-hardware", "/usr/bin/python3", cap=60, clock=50),
     "windows": System("win-x64", "gpu-t4-windows", "powershell", "C:/ke-hardware",
-                      "C:/ke-hardware/tools/python/python.exe"),
+                      "C:/ke-hardware/tools/python/python.exe", cap=55, clock=48),
 }
 
 
@@ -108,6 +112,12 @@ CONTRACTS = ("Category=Native&VulkanFixture!=Required&VulkanFixture!=Window"
 STAGES = "adapter", "rings", "compute", "passes", "goldens", "window", "temporal", "recheck"
 # Results that the verdict names by themselves, with the issue a failure belongs to while the commit still has it.
 WATCHED = {"ShadowParity_FlagOnVsOff": "#2270"}
+# How a run ends that got through its whole selection.
+COMPLETE = "finished", "passed"
+# The windows of the C++ backend that the window stage opens.
+WINDOWS = "cpp-silk", "cpp-sdl"
+# Short, and a fault here moves every later picture. So a clock that runs out never reaches them.
+MOTION_PASSES = "MotionTarget|FarFromOrigin"
 # The passes that store, discard and reload depth run before the other ones.
 DEPTH_PASSES = "Shadow|Skin|Cull|Lod|Crossfade|Cascade|Caster|Attachment|Msaa|Depth"
 
@@ -130,6 +140,7 @@ def runs(golden_filter):
         Run("rings", "native", 3, kind="native"),
         Run("compute", "render", 4, selection=f"{COMPUTE}&{FACTS}&{ORDINARY}", validation="strict"),
         Run("passes", "watched", 1, selection=f"{any_of(*(f'.{name}' for name in WATCHED))}&{ORDINARY}", validation="sync"),
+        Run("passes", "motion", 2, validation="sync", rest=MOTION_PASSES),
         Run("passes", "depth", 8, validation="sync", parts=2, rest=DEPTH_PASSES),
         Run("passes", "others", 14, validation="sync", parts=3, rest="."),
         # The managed backend draws the reference on this very GPU, so a driver difference cancels out.
@@ -142,8 +153,8 @@ def runs(golden_filter):
     )
 
 
-# Red on software under Windows as well, so no statement about the NVIDIA driver.
-KNOWN_RED = {("windows", "gpu.Device.LegacyRoutesRefuseDestroyedAndWrongKindOwners")}
+# Red on software under Windows as well, so no statement about the NVIDIA driver while it ends the same way.
+KNOWN_RED = {("windows", "gpu.Device.LegacyRoutesRefuseDestroyedAndWrongKindOwners"): "finished, exit 1"}
 # GPU facts that no stage runs, by the attribute and name they carry. The first match names them.
 LEFT_OUT = {
     "tests of other backends": "Metal|D3D11",
@@ -183,7 +194,14 @@ OTHER_MODES = {
 }
 
 
-def admit(inputs):
+def on_a_branch(commit, checkout):
+    """Whether a branch of this repository contains the commit. GitHub serves the commits of forks from here as well."""
+    found = subprocess.run(["git", "-C", str(checkout), "for-each-ref", "--count=1", "--contains", commit,
+                            "refs/remotes/origin"], capture_output=True, text=True, check=False)
+    return found.returncode == 0 and bool(found.stdout.strip())
+
+
+def admit(inputs, branched):
     """Return the chosen systems, or refuse before any paid runner is asked for."""
     if inputs["WORKFLOW_RUN_ATTEMPT"] != "1":
         raise AdmissionRefusal("RERUN", "A re-run would spend paid minutes again. Dispatch a new run")
@@ -196,6 +214,8 @@ def admit(inputs):
         raise AdmissionRefusal("MIXED_MODES", f"The C++ Vulkan run cannot be mixed with {', '.join(changed)}")
     if not re.fullmatch(r"[0-9a-f]{40}", inputs["TESTED_REF"]):
         raise AdmissionRefusal("COMMIT", "ref must be the full commit SHA")
+    if not branched(inputs["TESTED_REF"]):
+        raise AdmissionRefusal("NO_BRANCH", "No branch of this repository contains ref, so it can be a stranger's commit")
     if not re.fullmatch(r"[1-9][0-9]{0,19}", inputs["CPP_VULKAN_PRODUCT_RUN"]):
         raise AdmissionRefusal("PRODUCT_RUN", "cpp-vulkan-product-run must be a Product CI run ID")
     chosen = {"linux": ["linux"], "windows": ["windows"], "both": ["linux", "windows"]}.get(inputs["CPP_VULKAN_SYSTEMS"])
@@ -208,6 +228,6 @@ def matrix_row(name, run_id="", attempt=""):
     """The machine for one system. machine.dev gives a machine to the job that asks for its exact label."""
     system = SYSTEMS[name]
     runner = system.runner.format(job=f"{run_id}-{attempt}-cpp-vulkan-{name}")
-    row = {"system": name, "runner": runner, "shell": system.shell, "root": system.root,
-           "tool": f"{system.python} -B {system.root}/source/scripts/vulkan-hardware.py"}
+    row = {"system": name, "runner": runner, "shell": system.shell, "root": system.root, "cap": system.cap,
+           "clock": system.clock, "tool": f"{system.python} -B {system.root}/source/scripts/vulkan-hardware.py"}
     return row if name == "linux" else {**row, "driver": GRID_URL, "driver-sha256": GRID_SHA256}

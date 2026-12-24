@@ -11,7 +11,7 @@ import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vulkan_hardware_plan import (GRID_SHA256, GRID_URL, HARDWARE, OTHER_MODES, REHEARSAL, STAGES, SYSTEMS,
-                                  AdmissionRefusal, admit, matrix_row)
+                                  AdmissionRefusal, admit, matrix_row, on_a_branch)
 
 ROOT = Path(__file__).resolve().parents[1]
 INPUTS = (*OTHER_MODES, "TESTED_REF", "CPP_VULKAN_PRODUCT_RUN", "CPP_VULKAN_SYSTEMS", "WORKFLOW_EVENT",
@@ -20,7 +20,7 @@ INPUTS = (*OTHER_MODES, "TESTED_REF", "CPP_VULKAN_PRODUCT_RUN", "CPP_VULKAN_SYST
 
 def admission():
     try:
-        systems = admit({name: os.environ.get(name, "") for name in INPUTS})
+        systems = admit({name: os.environ.get(name, "") for name in INPUTS}, lambda commit: on_a_branch(commit, ROOT))
     except AdmissionRefusal as refusal:
         print(f"::error::{refusal.reason}: {refusal}", file=sys.stderr)
         return 1
@@ -71,7 +71,7 @@ def on_machine(args):
 
     bundle = Bundle(ROOT.parent)
     if args.command == "begin":
-        return begin(bundle, args.kind, args.minutes)
+        return begin(bundle, args.kind, args.minutes, args.since)
     return stage(bundle, args.command)
 
 
@@ -88,7 +88,8 @@ def main():
     bundle.add_argument("--c-runtime", type=Path, help="Folder with the Visual C++ runtime, for Windows")
     start = commands.add_parser("begin", help="Start the clock on the machine and check the unpacked files")
     start.add_argument("kind", choices=(HARDWARE, REHEARSAL))
-    start.add_argument("--minutes", type=int, required=True)
+    start.add_argument("--minutes", type=int, required=True, help="Minute after which no test goes on")
+    start.add_argument("--since", type=float, help="When the job began, in seconds since 1970. Now by default")
     for name in STAGES:
         commands.add_parser(name)
     result = commands.add_parser("verdict", help="Judge the uploaded evidence")

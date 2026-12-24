@@ -58,6 +58,8 @@ namespace KhaozEngine.Tests.Gpu
 
         public WaterSwellFacetGpuTests(ITestOutputHelper output) => _out = output;
 
+        internal Func<int, int, Action<Scene3D>, Action<Scene3D>, int, byte[]>? CaptureOverride { get; init; }
+
         const int Size = 720;
         const float ViewMin = -54f, ViewMax = 126f;
         const float LakeHalfExtent = 120f;
@@ -190,11 +192,13 @@ namespace KhaozEngine.Tests.Gpu
 
         enum Subject { Control, Glint, Foam }
 
-        static byte[] Render(WaterPlane plane, TopDownCamera camera, Subject subject, float time = FrozenTime)
+        byte[] Render(WaterPlane plane, TopDownCamera camera, Subject subject, float time = FrozenTime)
         {
             MeshHandle seabed = default;
-            return Render3DSnapshot.Capture(Size, Size,
-                setup: scene =>
+            Func<int, int, Action<Scene3D>, Action<Scene3D>, int, byte[]> capture = CaptureOverride
+                ?? ((width, height, setup, draw, frames) => Render3DSnapshot.Capture(width, height, setup, draw, frames));
+            return capture(Size, Size,
+                scene =>
                 {
                     seabed = scene.LoadMesh(MeshPrimitives.Tile(400f, 0.1f));
                     scene.CameraOverride = camera;
@@ -244,13 +248,13 @@ namespace KhaozEngine.Tests.Gpu
                         w.ShallowColor = new Color(0.05f, 0.10f, 0.15f, 1f);
                     }
                 },
-                drawFrame: scene =>
+                scene =>
                 {
                     float bedTop = subject == Subject.Control ? -0.6f : -40f;
                     scene.Draw(seabed, Matrix4x4.CreateTranslation(0f, bedTop - 0.1f, 0f), new Color(0.2f, 0.2f, 0.2f, 1f));
                     scene.DrawWater(plane);
                 },
-                frames: 2);
+                2);
         }
 
         /// <summary>One drawn clipmap quad: its level and its four corners in PIXELS, displaced exactly as the vertex

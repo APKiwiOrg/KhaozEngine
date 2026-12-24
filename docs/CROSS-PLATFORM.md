@@ -574,6 +574,29 @@ render origins, and queues of blobs and decals that grow, shrink and empty in HD
 atmosphere fog and MotionVectors frames. Each frame compares the frame blocks and instance bytes
 with the managed uploads. Two more pairs draw other blobs and decals in a second view of another
 size in the same open command list.
+The water cases compare the three water plane goldens and one scene of two looks, overlapping planes and
+a plane outside the view. It runs with a palette sky, an atmosphere sky with and without 4x MSAA, HDR bloom, LDR
+4x MSAA and supersampling, from below the surface and 300 km from the origin. Its later frames draw no water,
+only an unseen plane, more planes than before and then only flat water. Four temporal pairs move the camera over
+eight frames across the presets and both history details, and two combined pairs put the water over lit, shadowed
+and decalled ground. Every frame compares the plane slots, quads and grids with the managed uploads. Two rows
+prepare water that is never drawn, in a dropped frame and in a second view, which is refused at capture. Seven
+more refuse each water part the native renderer does not draw before any pass is recorded, two refuse water
+queued after the frame is prepared, and two refuse an invalid look at the preparation on each renderer.
+The paired scene keeps its swell low, its footprint fade off and the physical sun's reflection on flat water,
+because equal draws with steep crests did not always give equal pixels on an Apple M2 Max. With a steep swell
+managed differed from managed by up to 53/255 on Metal and 8/255 on MoltenVK, at one crest
+pixel with at most one other above 1/255, and most often between the first dense frame on a device and the next.
+Native against managed reached 19/255 at a crest and 57/255 at the rim of the reflected sun. With the settings
+above all 528 repeated frames were equal. The likely cause is that the GPU changes the derivatives at mesh edges
+between frames, which is a guess and not a measurement.
+The clipmap cases move a camera over the snap lines of two clipmap planes with different looks and level counts,
+beside a flat plane, in HDR with bloom, LDR 4x MSAA and temporal frames, 300 km out under a moving render origin,
+and over lit, shadowed and decalled ground. The frames also change the queue order, the ring size and the number
+of planes, draw no water, switch to the focused grid and back, and turn one plane out of view. Each frame compares
+the clipmap vertices and indices with the managed uploads and the number of grids built with the managed count.
+Two rows prepare or refuse another view before every frame and check that it builds nothing, and two run the
+swell facet and whitecap checks of the managed renderer on native pixels.
 The ambient occlusion cases compare a contact scene in perspective and orthographic views, a scene with
 directional shadows, atmosphere fog and directional irradiance, blobs with ground decals, a projection
 without an inverse, and odd internal sizes through resizes. Each frame compares the uniform bytes,
@@ -592,6 +615,29 @@ Six more combined pairs resolve a moving contact under a sky with a blob and gro
 ambient occlusion on, change its strength, cut the camera and switch it off again, with a wider later view
 between two frames. They cover both resolve entries, both history details, three presets and outlines, and
 compare the reset reasons and the resolve uniforms of every frame.
+The dissolve cases run the dissolve fixtures of the managed suite on native: the holes and edge colour, a zero
+dissolve against the plain draw, a partial shadow in the first, third and fourth cascade and an inverted cutout
+caster. One scene mixes every cast kind over four cascades and moves one threshold, one complement and one
+shadow inversion on frames of their own, comparing spans and atlas reuse. Eight rows draw a crossfade with
+decals on it whose threshold moves each frame, in HDR, LDR, 4x MSAA, MotionVectors, ambient occlusion and
+temporal frames, the last with default settings and occlusion. Four point shadow rows compare the raw atlases of
+dissolving casters under static and dynamic lights and moving casters, and the rebuilds of a threshold that
+crosses a signature step.
+The skinned pairs draw eight skins in several poses, among them a view and a displaced view of one mesh, a mapped
+material with a cutoff and a half dissolved skin next to its complement, with blob shadows under them and ground
+decals over them. From the third frame there are twelve, which outgrows the buffers of either skinning arm. The
+rows cover HDR with bloom, LDR, 4x MSAA, supersampling, ambient occlusion, clustered and shadowed point lights,
+received cascades, a far render origin, a second view in one frame and most of these together over six frames.
+Each row runs with GPU and with CPU skinning.
+The second frame of the LDR row draws only the dissolving pair, so one skinned program records without the other.
+Two more rows change the arm on every frame and between two views of one frame. The CPU rows also compare the
+deformed vertices and the instances with the managed uploads, byte for byte. Nine more pairs put a frame between
+two drawn ones that is dropped or refused, for a caster in a cascade or under a point light, temporal
+anti-aliasing or a bone index that cannot pose. The fixture pairs run the managed skinning tests on each renderer
+and compare every capture, and the skinned map golden also holds on native with CPU skinning.
+The skinned frame rows check what native prepares for skins it does not draw yet. Every skin in them casts into a
+shadow map or writes motion. They compare the packet digest, the drawn and culled counts and the header slots with
+managed, expect the `Skinning` refusal with nothing recorded, and compare the next frame's pixels.
 The Vulkan grade fault rows fail an atlas build on a dropped first view and refuse a record after the
 grade set failed, then check that the next look is graded with no reported failure. Two more rows
 make the log clock throw while each failure is reported. They check that the view still draws, that
@@ -600,7 +646,20 @@ The Vulkan fault suite checks that a
 refused target change keeps the previous target generation recordable while its prepared packet
 still ends the capture source, and that refused field replacements preserve the prior distortion
 quality. It checks that a refused decal buffer or binding drops the larger instance buffer and leaves
-the recorded one in use.
+the recorded one in use. A refused water image, buffer, set or pipeline fails its view, is released and
+draws on the retry, and refused growth of the water buffers leaves the earlier planes drawable and every
+clipmap grid built. A refused record whose command list still runs costs the clipmap grids it had written.
+A replaced shadow atlas leaves with the next successful record once no water is drawn, and a refused record keeps it.
+A replaced slot buffer leaves with the set of a water program that draws nothing in that frame.
+It refuses each pipeline and set of the dissolving shadow casters once. A refused cascade route refuses the
+record and leaves the atlas for the retry. A refused point caster leaves the lights unshadowed until the request
+changes. Both renderers report the same work.
+It refuses each buffer and descriptor set of a skinned load, a view and a displaced view once, checks that the
+live objects match those before the load, and loads again. It also refuses each buffer, set and pipeline of the first
+skinned frame, of the first one under ambient occlusion and of one that outgrows the skin buffers, in both skinning
+arms, and the light list of a frame where that grows alone. It refuses neither the sets of that frame nor the upload
+buffer of a large deformed stream. After each refusal the frame before it draws again without an allocation, and the
+retry matches managed. After a growth no set keeps a replaced buffer alive, also when the other skinning arm draws.
 It also checks that a refused queue withdrawal leaves the earlier frame recordable without
 another descriptor allocation,
 that a refused ambient occlusion image, buffer, binding or pipeline draws the ordinary frame on both
@@ -2375,6 +2434,10 @@ D3D11 or Vulkan. The golden matrix above has caught the failures below.
   rejection to the entry. `MslDiscardTerminationTests` checks every Render3D fragment variant against an
   independent roster, including routes with zero discards. It also checks that the pulled point shadow shader
   exits its entry at every discard.
+  MoltenVK translates SPIR-V itself, and the lit rigid model still leaves that stale memory in its colour targets
+  where a discarded fragment is a pixel's only one, with either renderer. Two managed frames of a dissolving box
+  over a bare background differ there, so a paired colour row on MoltenVK needs a surface behind its holes. The
+  raw atlases of dissolving point shadow casters match there without one.
 - **Texture sampling order follows the shader.** Metal uses the argument indices stored in the bundle.
   The higher-binding-first conditional pixel-readback case in
   `MetalConditionalTextureOrderGpuTests` verifies both runtime branches. Samples can be conditional

@@ -36,11 +36,19 @@ Native rigid draws support clustered point lights and point shadows through both
 Point shadow requests carry their map from the next `Begin`, after a warm-up frame. `PointLightClusters`
 reports the last recorded grid and `ResolvedPointShadows` reports the live atlas layout and any degradation.
 Blob shadows and ground decals draw natively in HDR, LDR, 4x MSAA, atmosphere fog and motion frames.
+`WaterPlane` surfaces with procedural waves draw natively in every output the renderer admits, each with
+its own look and as a flat quad, through the camera-focused grid or on the clipmap. `LastWaterStats` reports the
+clipmap grids the last recorded view with water built, as the managed renderer does, so a preparation that is
+never drawn and a refused draw leave it alone. A frame refuses with `Water` when it uses the FFT ocean, an
+optical field, `Post.Water.Bathymetry`, `WaterColumnLight`, `UnderwaterSunlight`, caustics or a `WaterSurfaceMesh`.
 Contact ambient occlusion draws natively in the lit and MotionVectors views and on frames that resolve
 temporally with either history detail. The native renderer creates its GPU resources while it records, so a refusal shows in
 `EffectiveAmbientOcclusion` after the draw and not after `PrepareFrame`. A later view that does not record
 leaves the status, failure and texture bytes alone.
-Interior cut, skinned casters and foliage retain their respective feature refusals.
+Rigid draws dissolve natively on every one of these outputs, with their edge colour and complement, and their
+key and point shadows dissolve with them, inverted or not.
+Skinned draws that cast no shadow dissolve natively too, outside motion frames.
+Interior cut, skinned casters and foliage retain their respective feature refusals, dissolving or not.
 Call `PrepareFrame(width, height)` before opening the host command list, then record against that viewport.
 The first sized native preparation of a `Begin` captures the view, settings and queued inputs and
 sets `Camera.AspectRatio`, matching managed sizing. It hands `IRenderOriginAware.RenderOrigin` on
@@ -55,7 +63,11 @@ a closed command list. Drawing that view captures the scene as it stands at the 
 and records in one step, so a camera or queue change made after `PrepareFrame` is drawn. A repeat
 draw at the noted size needs no further `PrepareFrame`, and a draw at any other size raises
 `FrameNotPrepared`. Several views of one `Begin` can record into the same open command list. A
-later view keeps the primary temporal state and diagnostics.
+later view keeps the primary temporal state and diagnostics. Only the first view of a `Begin` can
+hold water. Drawing a later one raises `NativeRendererRefusal.LaterWaterView` before it captures
+anything, and the managed renderer throws there too, because its water state advances once per frame.
+Queue both forms of `DrawWater` before `PrepareFrame`. A native scene refuses a `WaterSurfaceMesh`
+queued after it with the `InvalidOperationException` a late `WaterPlane` raises on either renderer.
 
 A draw that throws or that the renderer refuses restores `Camera.AspectRatio`, the camera's
 `RenderOrigin`, the frame view and the latches, and delivers nothing. It cannot undo what a
@@ -114,7 +126,32 @@ A mirrored mesh unload removes its packet key on the renderer's owner thread. A 
 refusal leaves the mesh handle and any shared cache key available for retry.
 A texture unloaded ahead of its dependent meshes stays resident until those meshes retire.
 
-Textures with other mip policies, props, skinned geometry, splat and tile ground, and progressive
+`LoadSkinnedMesh` and both `CreateSkinnedMeshView` overloads mirror a skinned mesh with its maps, and its
+views share its vertices and material as they do in the managed renderer. A load that native refuses
+leaves nothing behind, so it can be tried again.
+Native draws skinned meshes through GPU skinning and, with `UseGpuSkinning` false, through CPU skinning, in HDR,
+LDR, 4x MSAA, supersampling and ambient occlusion, and they receive key and point shadows from rigid casters. The
+flag can change between two frames and between two views of one. `DrawnSkinnedInstances`,
+`CulledSkinnedInstances` and `LastFrameStats` count both as the managed renderer does. Two kinds of frame still
+raise `FeatureUnported` for `Skinning` before anything is recorded, and the next frame without the cause draws:
+
+- a skin casts (`CastsShadows`, the default) while the scene has shadow maps or a point light that asks for
+  shadows. With shadows off or blob shadows only, a casting skin draws
+- the frame writes motion, for temporal anti-aliasing or the MotionVectors view
+
+The counts and refusals are those of the prepared frame. A skin unloaded before that never refuses it, and one
+unloaded between prepare and record draws nothing and still counts.
+
+Native deforms on the calling thread while it prepares the frame, and that writes the same vertex bytes as
+managed. A weighted vertex whose bone index is below 0 or above 127 cannot pose. Managed throws
+`IndexOutOfRangeException` for it, and native raises `SkinBoneIndex` with the vertex in `DescriptorValue` and the
+bone limit in `Expected`. GPU skinning checks no index in either renderer, so keep them below the mesh's bone count.
+
+Native keeps a copy of every skinned vertex stream in host memory for this, 96 bytes a vertex, whichever way the
+scene skins. CPU skinning also keeps the deformed vertices of the last two prepared frames, 64 bytes a vertex for
+each skin drawn.
+
+Textures with other mip policies, props, splat and tile ground, and progressive
 uploads still load through their existing paths.
 The native asset lookup records their unsupported resource kinds for the frame recording path.
 
@@ -173,8 +210,9 @@ Record raises `NativeRendererException` with `Reason == FeatureUnported` and the
 frame's set of unported features, including packet settings and gaps reported by live mesh assets.
 Prepare can succeed for a frame that record refuses. The default `Post` settings are native with
 temporal anti-aliasing, with and without ambient occlusion, and no temporal setting is refused. What a
-frame contains still can be: skinned meshes, coverage, foliage, splat ground, tile ground and terrain,
-dissolving instances, an interior cut, water, particles, billboards, beams, trails, overlay meshes,
+frame contains still can be: skinned meshes in a temporal frame or with a caster under shadow maps or shadowed
+point lights, coverage, foliage, splat ground, tile ground and terrain,
+an interior cut, the water parts named above, particles, billboards, beams, trails, overlay meshes,
 silhouettes, target outlines, display fills, depth-tested lines, and the asset gaps above.
 `Scene3D.LastFrameRenderer` starts at null and identifies the latest recording attempt, including a
 native refusal. Native final-image snapshots record at least two frames and read the last one. A 3D

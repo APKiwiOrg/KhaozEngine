@@ -77,7 +77,7 @@ namespace KhaozEngine.Tests.Gpu
             // only the floor, exactly as if the draw had not been queued.
             using GpuDeviceContext ctx = GpuDeviceContext.CreateHeadless();
             IGpuDevice gd = ctx.GpuDevice;
-            using var preview = new Render3DPreview(gd, W, H);
+            using var preview = new SkinnedFixturePreview(gd, W, H);
             Scene3D scene = preview.Scene;
             scene.UseGpuSkinning = gpuSkinning;
 

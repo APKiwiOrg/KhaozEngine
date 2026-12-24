@@ -2,6 +2,7 @@
 
 #include "shadow_caster_math.hpp"
 
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstddef>
@@ -45,6 +46,17 @@ uint64_t quantized(float metres) noexcept {
     return static_cast<uint64_t>(static_cast<int64_t>(scaled - std::remainder(scaled, 1.0F)));
 }
 
+// Sixteen steps let a dissolve move without redrawing every static row it touches on each frame.
+uint64_t caster_word(const rigid_shadow_source& source) noexcept {
+    const float steps = source.dissolve > 0.0F ? std::min(source.dissolve, 1.0F) * 16.0F : 0.0F;
+    auto word = static_cast<uint32_t>(steps - std::remainder(steps, 1.0F));
+    if (source.complement)
+        word |= 1U << 8U;
+    if (source.cut)
+        word |= 1U << 9U;
+    return word | (uint64_t{static_cast<uint8_t>(source.kind)} << 32U);
+}
+
 } // namespace
 
 void point_shadow_casters::collect(const packed_rigid_instances& rigid, const asset_store& assets, bool fused) {
@@ -56,7 +68,7 @@ void point_shadow_casters::collect(const packed_rigid_instances& rigid, const as
             continue;
         for (uint32_t slot = run.start; slot < run.start + run.count; ++slot) {
             const auto& source = rigid.shadow_sources[slot];
-            if (source.casts) {
+            if (source.casts()) {
                 casters_.push_back({*mesh, run.mesh_key, slot, source});
                 index_.add(shadow_world_sphere(source, mesh->shadow_bounds, fused));
             }
@@ -95,7 +107,7 @@ void point_shadow_casters::classify(point_shadow_request& request) {
         previous_key = caster.mesh_key;
         ++count;
         mix(run_hash, caster.mesh_key);
-        mix(run_hash, UINT64_C(1) << 32U);
+        mix(run_hash, caster_word(caster.source));
         mix_matrix(run_hash, absolute_shadow_transform(caster.source));
         if (caster.source.anchored) {
             for (const auto anchor : caster.source.anchor)
@@ -130,11 +142,11 @@ void point_shadow_casters::append_spans(const point_shadow_shape& shape, point_c
         const auto& caster = casters_[index];
         if (layer != point_caster_layer::all && (layer == point_caster_layer::moving) != caster.source.moving)
             continue;
-        if (output.size() > first && previous_key == caster.mesh_key &&
+        if (output.size() > first && previous_key == caster.mesh_key && output.back().kind == caster.source.kind &&
             output.back().first + output.back().count == caster.slot)
             ++output.back().count;
         else
-            output.push_back({caster.mesh, caster.slot, 1});
+            output.push_back({caster.mesh, caster.slot, 1, caster.source.kind});
         previous_key = caster.mesh_key;
     }
 }

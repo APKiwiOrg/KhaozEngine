@@ -40,6 +40,19 @@ public sealed class NativeRendererRefusalTests
         Assert.Equal(37ul, refusal.RendererToken);
     }
 
+    [Fact]
+    public void ASkinThatLeavesItsPaletteNamesTheVertexAndTheMesh()
+    {
+        var details = new khaoz_render_refusal
+        {
+            reason = (uint)KHAOZ_RENDER_REASON_SKIN_BONE_INDEX, descriptor_value = 7, expected = 128, actual = 41,
+        };
+        var refusal = new NativeRenderFailure(-1, details, GpuBackendKind.VulkanNative).ToException();
+
+        Assert.Equal(NativeRendererRefusal.SkinBoneIndex, refusal.Reason);
+        Assert.Equal((7u, 128ul, 41ul), (refusal.DescriptorValue, refusal.Expected, refusal.Actual));
+    }
+
     [Theory]
     [InlineData((uint)KHAOZ_RENDER_REASON_FRAME_NOT_RECORDED, (int)KHAOZ_ERROR_INVALID_ARGUMENT,
         NativeRendererRefusal.FrameNotRecorded, 0u, false)]

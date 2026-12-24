@@ -12,7 +12,7 @@ import sys
 import time
 import xml.etree.ElementTree as ET
 
-from vulkan_hardware_host import environment, launch, test_command
+from vulkan_hardware_host import KEEP_DRIVER, environment, launch, test_command
 from vulkan_hardware_plan import ADAPTERS, COMPLETE, FENCE, HARDWARE, IDLE, ROUTES, STAGES, WATCHED, windows
 from vulkan_suite_results import discoveries, reconcile, result_rows
 
@@ -23,11 +23,15 @@ PROVIDERS = {"control": ("VulkanBackendProvider", "VulkanGpuDevice"), "candidate
 WINDOW_HOSTS = {"silk": "silk", "sdl": "native"}
 ADAPTER_KEYS = ("name", "vendor", "device", "device_type", "driver_id", "driver_name", "driver_info", "driver_version",
                 "api_version")
+VK_ERROR_INCOMPATIBLE_DRIVER = -9
 RESULT_LINE = re.compile(r"\s+(Passed|Failed|Skipped) \S")
 # A session that reached its limit still needs time to write its results.
 GRACE_SECONDS = 40
 # How far the repeat of red tests may go past the clock that ends the other stages.
 RECHECK_SECONDS = 180
+RELOAD_SECONDS = 60
+# Software gets through a fraction of a long run, and each of its processes still has to finish a test.
+SOFTWARE_SECONDS = 90
 # What the stages before the window leave it. A window or a loader query that hangs may not take more than its share.
 WINDOW_RESERVE, WINDOW_SLACK, WINDOW_SECONDS, QUERY_SECONDS = 180, 20, 45, 5
 
@@ -79,6 +83,7 @@ def begin(bundle, kind, minutes, since=None, fences=False):
     began = since or time.time()
     routes = ROUTES[kind, bundle.facts["system"]]
     session.state = {"kind": kind, "began": began, "deadline": began + minutes * 60, "stopped": None, "adapter": None,
+                     "gpu_kept_on": keep_gpu_on() if kind == HARDWARE and not bundle.windows else None,
                      "validation": False, "routes": dict.fromkeys(routes, FENCE) if fences else routes,
                      "github_run": os.environ.get("GITHUB_RUN_ID"),
                      "runner": os.environ.get("RUNNER_NAME")}
@@ -88,6 +93,19 @@ def begin(bundle, kind, minutes, since=None, fences=False):
     print(f"{kind} run of commit {bundle.facts['source']['commit']} on {bundle.facts['system']}, library {expected} "
           f"from Product CI run {producer['run']}, {session.seconds_left() / 60:.1f} of {minutes} minutes left")
     return 0
+
+
+def keep_gpu_on():
+    """Without a client NVIDIA's Linux driver shuts the GPU down, and the next device waits 1 to 3 seconds for it."""
+    # https://docs.nvidia.com/deploy/driver-persistence/overview.html
+    try:
+        ended = subprocess.run(["sudo", "-n", "nvidia-smi", "-pm", "1"], capture_output=True, text=True, timeout=30,
+                               check=False)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        print(f"::warning::The GPU restarts for every device, which costs seconds each: {error}")
+        return False
+    print(f"nvidia-smi -pm 1: {(ended.stdout + ended.stderr).strip()}")
+    return ended.returncode == 0
 
 
 def register_layer(manifest):
@@ -113,12 +131,27 @@ def adapter_problems(device, kind):
     return problems
 
 
+def lost_driver(trace):
+    """Whether one process found no driver any more after the same driver had opened for it."""
+    opened = False
+    for row in trace:
+        opened |= row["kind"] == "instance"
+        if opened and row["kind"] == "instance_refused" and row["result"] == VK_ERROR_INCOMPATIBLE_DRIVER:
+            return True
+    return False
+
+
 def seen_devices(observations, kind):
-    """The adapters that the audit library saw opened, and what is wrong with them."""
-    devices = [row for path in observations.glob("vulkan-*.jsonl") for row in read_lines(path) if row["kind"] == "device"]
+    """The instances and adapters that the audit library saw opened, and what is wrong with them."""
+    traces = [read_lines(path) for path in observations.glob("vulkan-*.jsonl")]
+    devices = [row for trace in traces for row in trace if row["kind"] == "device"]
     adapters = {json.dumps({key: device.get(key) for key in ADAPTER_KEYS}, sort_keys=True) for device in devices}
-    return ({"adapters": [json.loads(row) for row in sorted(adapters)], "devices_opened": len(devices)},
-            {problem for device in devices for problem in adapter_problems(device, kind)})
+    problems = {problem for device in devices for problem in adapter_problems(device, kind)}
+    if any(map(lost_driver, traces)):
+        problems.add("DRIVER_LOST")
+    return ({"adapters": [json.loads(row) for row in sorted(adapters)], "devices_opened": len(devices),
+             "most_instances": max((sum(row["kind"] == "instance" for row in trace) for trace in traces), default=0)},
+            problems)
 
 
 def inspect(folder, run, kind, library):
@@ -208,10 +241,9 @@ def run_tests(session, run, seconds=None):
         elapsed = time.monotonic() - started
         record.update(outcomes(bundle, run, folder))
         ended = ending.how
-        if ended == "finished" and set(record["unfinished"]) - set(without):
+        if ended == "finished" and (set(record["unfinished"]) - set(without)
+                                    or broke_off(ending, record["failed"], folder / "run.log")):
             ended = "limit" if elapsed >= seconds else "crashed"
-        elif ended == "finished" and broke_off(ending, record["failed"], folder / "run.log"):
-            ended = "crashed"
         record.update(ended=ended, exit=ending.code, seconds=round(elapsed, 1), peak_mb=ending.peak_mb,
                       free_mb=ending.free_mb, running=[] if ended == "finished" else interrupted(folder))
     # The fixture tests replace the loader with their own, so nothing reports the adapter they open.
@@ -241,9 +273,37 @@ def adapter(session, run):
     session.save()
     if record.get("problems") or record["outcomes"].get("Passed") != 1:
         session.stop(f"no {session.kind} adapter: {', '.join(record.get('problems') or ['DEVICE_REPORT_FAILED'])}")
+    elif not session.bundle.windows and (problem := reload_problem(count_reloads(session, run))):
+        session.stop(f"{run.stage}/{run.name}: {problem}")
     elif session.kind != HARDWARE:
         print("::notice::This is a rehearsal, the adapter is llvmpipe. It says nothing about an NVIDIA driver", flush=True)
     return record
+
+
+def count_reloads(session, run):
+    """Open more instances in one process than NVIDIA's driver bears to be loaded, as the tests do and as a game does."""
+    bundle, seen = session.bundle, {}
+    kept = environment(bundle, run, session.kind)
+    kept.update(VK_LOADER_DEBUG="error,warn,info,driver")
+    for name, env in (("kept", kept), ("unloading", {key: value for key, value in kept.items() if key != KEEP_DRIVER})):
+        command = [sys.executable, "-B", Path(__file__).with_name("vulkan_driver_reload.py"), bundle.loader,
+                   env["VK_DRIVER_FILES"]]
+        with (bundle.evidence / run.stage / f"reload-{name}.log").open("w", encoding="utf-8") as log:
+            try:
+                seen[name] = json.loads(subprocess.run([str(part) for part in command], env=env, stdout=subprocess.PIPE,
+                                                       stderr=log, text=True, timeout=RELOAD_SECONDS, check=True).stdout)
+            except (subprocess.SubprocessError, ValueError) as error:
+                seen[name] = {"error": str(error)[-300:]}
+        print(f"Driver library, {name}: {seen[name]}", flush=True)
+    session.state["driver_reloads"] = seen
+    session.save()
+    return seen
+
+
+def reload_problem(seen):
+    kept = seen["kept"]
+    held = kept.get("opened") and (kept["loads"], kept["unloads"], kept["refused"]) == (1, 0, None)
+    return None if held else f"DRIVER_NOT_KEPT {kept}"
 
 
 def run_native(session, run):
@@ -426,9 +486,9 @@ def recheck(session, run):
 def share(session, run, until):
     """The seconds for one run. The parts of a split run draw on the same minutes, in order."""
     if session.kind != HARDWARE and run.group:
-        # Software gets through a fraction in any case, so each part shows its route in a third of the time.
+        # Each part shows its route in a third of the time.
         parts = sum((other.stage, other.group) == (run.stage, run.group) for other in session.bundle.runs)
-        seconds = run.minutes * 20 / parts
+        seconds = max(run.minutes * 20 / parts, SOFTWARE_SECONDS)
     else:
         seconds = until.setdefault(run.group or run.name, time.monotonic() + run.minutes * 60) - time.monotonic()
     reserve = WINDOW_RESERVE if STAGES.index(run.stage) < STAGES.index("window") else 0
@@ -457,6 +517,7 @@ def stage(bundle, name):
             records.append(record)
             print(f"{run.stage}/{run.name}: {record['ended']}, {record.get('outcomes')}, "
                   f"{len(record.get('not_run', []))} not run, peak {record.get('peak_mb', 0)} MB, "
+                  f"up to {record.get('most_instances', 0)} instances in one process, "
                   f"{record.get('unproven', 0)} without a report of their adapter, the others on "
                   f"{', '.join(seen['name'] for seen in record.get('adapters', [])) or 'none'}", flush=True)
         if session.state["stopped"]:

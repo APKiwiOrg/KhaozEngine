@@ -584,11 +584,32 @@ machine.dev ends a machine. Two passes on both systems stay under 15 USD. Nothin
   without the audit library that reports the adapter, most of them because they bring a Vulkan loader of their own. The
   receipt counts them. For them stand the library digests checked at the start and, on Linux, that only NVIDIA's driver
   manifest is loaded.
+- **Driver stays loaded.** The Vulkan loader unloads a driver with its last instance and loads it again for the next.
+  On Linux each load of NVIDIA's driver takes static TLS that glibc does not get back, so after 26 to 28 devices in one
+  process `vkCreateInstance` answers `VK_ERROR_INCOMPATIBLE_DRIVER`. The test processes on Linux therefore run with the
+  loader's switch `VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING=1`, which needs a loader of 1.3.259 or later. The archive's
+  one has it. The windows and the native cases open few devices each and run without the switch, as a game does. Windows
+  has no such fixed reserve, because it supports
+  [static TLS in DLLs loaded at run time](https://learn.microsoft.com/windows/win32/debug/pe-format#the-tls-section)
+  since Vista. So nothing is set there.
+- **Proof of it.** The adapter stage opens 40 instances in one process with the switch and again without it, and counts
+  how often the driver library comes and goes. The driver has to load once and stay, or the run ends there. The counts
+  are in the receipt, the loader's log is in `adapter/reload-*.log`. Each run also records the most instances that one
+  process opened. A driver that answers `VK_ERROR_INCOMPATIBLE_DRIVER` in a process where it had opened before is
+  `DRIVER_LOST` and stops the job like a substitution, because every later test would fail the same way.
+- **GPU stays on.** Without a client NVIDIA's Linux driver shuts the GPU down, and the next device waits
+  [1 to 3 seconds](https://docs.nvidia.com/deploy/driver-persistence/overview.html) for it. So the paid Linux machine
+  turns persistence mode on first. If that fails, the run goes on and gets through fewer tests.
 - **Stages.** Rings, uploads, copies, fences and threads come first, then compute and timestamps, the render passes,
   goldens, a window, temporal, and last a repeat of the red render tests on the managed backend.
   `scripts/vulkan_hardware_plan.py` holds the selections and time limits. The clock starts with the first step of the
   job, so a slow download or driver install shortens the tests and not the end. Whatever does not fit is listed as not
   run. Temporal is the one that gives way. The repeat may take 3 minutes past the clock, then the evidence is uploaded.
+  The render passes, goldens and temporal need hours on a T4, so one pass gets through a part of them and reads
+  `incomplete`.
+- **Memory figures.** `TemporalEntryFlipMemoryGpuTests` runs in a process of its own on each backend, at the start of the
+  render passes. Its lines with the bytes held, released and settled are in `passes/memory/run.log` and
+  `passes/memory-managed/run.log`.
 - **Pass.** A run is `clean` only if each process got through its whole selection. A test that did not run, a skipped
   test, a stage without a record or a process that was killed makes it `incomplete`. The summary names each skipped test
   with its reason. A test host that dies after its last result reads `crashed`, because a driver fault at teardown shows

@@ -3731,7 +3731,9 @@ An absent block keeps its last removal generation in the version. Product genera
 take the maximum last-change generation of the declared input keys, counting zero for
 a key that has never appeared. This invalidates products when an input disappears,
 including when it was older than the other inputs. Reuse requires matching dependency keys
-and their change stamp. For each product key and type, the cache retains the result used by the
+and their change stamp. A caller can give the generation itself instead of a list. Then the generation alone decides, so it
+has to change whenever the product does, and such a product never answers a request with a list. For each product key and
+type, the cache retains the result used by the
 latest requested snapshot within the document, even when that snapshot reuses an older product.
 A matching historical product stays reusable while a caller holds it and can be rebuilt on the
 next request after release.
@@ -3982,7 +3984,8 @@ One `tile_product_cache` serves one document. The first read that passes the che
 holds the newest product of each channel for each region and plane that was read, under the key exactly as it was asked. So
 a region key whose origin wraps has products of its own. Materials, Archetypes and the world description have one product
 each for the whole cache. Nothing else limits it, and a region that unloads keeps its products until `retire`. For one
-region and plane Height takes about 0.5 MB, and Ground about 0.7 MB when every cell is drawn.
+region and plane Height takes about 0.5 MB. Ground takes about 0.7 MB when every cell is drawn without a cut, and up to
+1.4 MB when every cell has one.
 
 The generation is the whole stamp of a product, because it changes whenever a row does. So after an edit elsewhere the new
 version finds the same object again. A product of an older version is found as long as somebody holds it. When it is gone, a

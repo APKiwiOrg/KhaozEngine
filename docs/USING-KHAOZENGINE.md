@@ -248,9 +248,9 @@ Its title is `GameAppOptions.Title`. Its text says what is wrong, what helps and
 |---|---|
 | `startup.failure.driverMissing` | The computer has no graphics driver with Vulkan. |
 | `startup.failure.driverTooOld` | The graphics driver offers only a Vulkan before 1.3. |
-| `startup.failure.driverLacksFeature` | The graphics driver has Vulkan 1.3 and lacks something else the engine needs. |
+| `startup.failure.driverLacksFeature` | A graphics driver is there and lacks something else the engine needs, or its Vulkan loader is broken. |
 | `startup.failure.driverMissingOnLinux`, `startup.failure.driverTooOldOnLinux`, `startup.failure.driverLacksFeatureOnLinux` | The same three on Linux, where the help comes from the packages of the distribution and not from the maker of the card. |
-| `startup.failure.gameFilesIncomplete` | `khaoz_native` is missing or belongs to another build. |
+| `startup.failure.gameFilesIncomplete` | `khaoz_native` is missing, doesn't load or belongs to another build. |
 | `startup.failure.general` | Anything else, a window that can't be created included. |
 | `startup.failure.crashFile` | A crash file was written. The line stands above its path. |
 
@@ -284,8 +284,8 @@ the game again gets a second box and not a silent exit.
 **What Linux and a missing library change.** The box comes from SDL inside `khaoz_native`, whichever window host the game
 uses. On Linux SDL draws it through X11, which a Wayland desktop provides as XWayland. A Wayland desktop without it, or a
 run with `SDL_VIDEO_DRIVER=wayland`, has only the crash file, because the bundled SDL can't start `zenity`. If
-`khaoz_native` itself doesn't load, Windows shows its own box and macOS and Linux have only the crash file. A box that
-can't be shown leaves one error line in the log, if the log is still open by then.
+`khaoz_native` is missing, doesn't load or belongs to another build, Windows shows its own box and macOS and Linux have
+only the crash file. A box that can't be shown leaves one error line in the log, if the log is still open by then.
 
 SDL's own box on X11 is as wide as the longest line, so on Linux `GameApp` breaks the texts into lines of at most 80
 characters. A Chinese, Japanese or Korean character counts as two. The breaks go to spaces and between Chinese or Japanese

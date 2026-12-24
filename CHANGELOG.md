@@ -393,9 +393,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   `GameApp` shows one error box of the operating system after the crash file is written, with the reason, what helps and
   the path of the file. The texts are the `startup.failure.*` keys of the new `StartupFailureStrings`, with keys of their
   own for a graphics driver on Linux. CI runs, runs with `KE_MAX_FRAMES`, runs without a desktop, captured output and games
-  that handle the failure show nothing, and `GameAppOptions.SuppressStartupFailureMessage` turns it off. The exception, the
-  crash file and the exit code stay the same.
-  [Using KhaozEngine](docs/USING-KHAOZENGINE.md#when-the-window-or-the-graphics-cant-start)
+  that handle the failure show nothing, and `GameAppOptions.SuppressStartupFailureMessage` turns it off. The exception and
+  the exit code stay the same. [Using KhaozEngine](docs/USING-KHAOZENGINE.md#when-the-window-or-the-graphics-cant-start)
+- `CrashReport` writes one crash file for one exception object. Before, an object that was reported twice as unhandled
+  left two.
 - The platform domain exports `khaoz_platform_message_box_show`, an error box that needs no window.
   [Native package](native/README.md#platform-domain)
 - A frame trace on the C++ Metal candidate stays open across a present boundary with no submitted work.

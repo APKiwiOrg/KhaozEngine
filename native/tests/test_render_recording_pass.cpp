@@ -185,6 +185,8 @@ TEST_SUITE("RenderRecordingPass") {
                 frame.shadow.cascade_count = 1;
             };
             pass_list passes;
+            const skinned_upload posed;
+            const deformed_skin_upload deformed;
             auto slot = recording_slot::opaque;
             auto atlas = point_shadow_target.front();
             SUBCASE("Point only") {
@@ -194,7 +196,7 @@ TEST_SUITE("RenderRecordingPass") {
             SUBCASE("Combined") {
                 frame.images.point_lights.records.resize(1);
                 map_shadows();
-                auto producer = std::make_unique<directional_shadow_pass>(upload);
+                auto producer = std::make_unique<directional_shadow_pass>(upload, skin_uploads{posed, deformed});
                 const auto* directional = producer.get();
                 passes.push_back(std::move(producer));
                 passes.push_back(std::make_unique<p1_opaque>(upload, directional));

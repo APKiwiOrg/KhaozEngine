@@ -1,9 +1,14 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
+using KhaozEngine.Render3D.Rendering;
 using Xunit;
+using Xunit.Abstractions;
+using static KhaozEngine.Native.Interop.khaoz_render_diagnostic_kind;
 
 namespace KhaozEngine.Tests.Gpu;
 
@@ -41,6 +46,36 @@ internal sealed class SkinnedFixturePreview(IGpuDevice device, int width, int he
             s_trace = null;
             Environment.SetEnvironmentVariable("KE_RENDERER", previous);
         }
+    }
+
+    /// <summary>Runs a fixture and its own checks with either renderer, and holds every native capture to the managed one.</summary>
+    internal static void HoldOnNative(string name, Action fixture, ITestOutputHelper output, int ownDigestShot = -1)
+    {
+        var managed = Trace(RendererKind.Managed, fixture);
+        var native = Trace(RendererKind.Native, fixture);
+        Assert.NotEmpty(native);
+        Assert.Equal(managed.Select(shot => (shot.Stats, shot.Skins)), native.Select(shot => (shot.Stats, shot.Skins)));
+        for (int i = 0; i < native.Count; i++)
+            PairedPixelComparison.AssertWithinBar(managed[i].Digest, i == ownDigestShot ? managed[i].Digest : native[i].Digest,
+                managed[i].Pixels, native[i].Pixels, native[i].Width, native[i].Height, $"{name}_{i}",
+                native[i].Backend, GoldenCompare.EvidenceDir(), output);
+    }
+
+    /// <summary>The cascade atlas of the renderer that drew the last frame.</summary>
+    internal static float[] ReadShadowMap(Scene3D scene) => scene.LastFrameRenderer == RendererKind.Native
+        ? scene.ReadNativeShadowMap() : scene.DebugReadShadowMap(out _, out _);
+
+    /// <summary>The atlas rows a light was given by the renderer that drew the last frame, or -1.</summary>
+    internal static (int Base, int Transient) ReadPointShadowRows(Scene3D scene, int light)
+    {
+        if (scene.LastFrameRenderer == RendererKind.Managed)
+            return (scene.PointShadowBaseSlotForLight(light), scene.PointShadowTransientSlotForLight(light));
+        const uint kind = (uint)KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_LIGHTS;
+        var records = new ModelRenderer.PointLightGpuData[scene.CopyNativeRecordedDiagnostics(kind, [])
+            / ModelRenderer.PointLightRecordBytes];
+        if (records.Length == 0) return (-1, -1);
+        scene.CopyNativeRecordedDiagnostics(kind, MemoryMarshal.AsBytes(records.AsSpan()));
+        return ((int)records[light].ShadowParams.X, (int)records[light].ShadowParams.W);
     }
 
     internal byte[] Capture(Action<Scene3D> draw) => Observe(device, Scene, _preview.Width, _preview.Height, () =>

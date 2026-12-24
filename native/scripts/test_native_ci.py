@@ -619,7 +619,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads")
         scissor_handoff = ("KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests."
                            "ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)")
-        for suite, expected_count in (("metal-native-renderer", 417), ("vulkan-native-renderer", 418)):
+        for suite, expected_count in (("metal-native-renderer", 466), ("vulkan-native-renderer", 467)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertIn(scissor_handoff, cases)
@@ -659,7 +659,9 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
                 f"ARefusedDissolvingPointCasterLeavesNoAtlasUntilTheRequestChanges({arguments})"
                 for arguments in ("fault: 112, creation: 3, managedCreation: 2", "fault: 112, creation: 4, managedCreation: 3",
-                                  "fault: 111, creation: 1, managedCreation: 1")
+                                  *(f"fault: {fault}, creation: {creation}, managedCreation: {creation}"
+                                    for fault, creations in ((112, (5, 6, 7)), (111, (1, 2, 3)), (114, (1, 2)))
+                                    for creation in creations))
             ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
@@ -743,6 +745,19 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
                 f'RefusedOcclusionDrawsTheOrdinaryFrameUntilAResize(fault: 112, creation: {creation}, refused: "still view")'
                 for creation in (4, 5, 6)
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedSkinnedCasterLeavesTheMapsForTheRetry"
+                f'(frame: "{frame}", cpuSkinning: {cpu}, buffers: {buffers}, sets: {sets}, pipelines: {pipelines})'
+                for frame, cpu, buffers, sets, pipelines in (
+                    ("cascades", "False", 1, 2, 3), ("cascades", "True", 0, 3, 2), ("grown cascades", "False", 1, 1, 0),
+                    ("grown unseen cascades", "False", 3, 2, 0),
+                    ("lamp", "False", 0, 1, 0), ("grown lamp", "False", 1, 1, 0))
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f"ARefusedTransientAtlasIsHeldUntilTheSkinsAskForOtherRows(cpuSkinning: {cpu})"
+                for cpu in ("False", "True")
             ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedSkinnedFrameLeavesTheRecordedOneAndDrawsOnARetry"

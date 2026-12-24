@@ -267,10 +267,10 @@ rendering at most once per frame. Their row counters and caster draws remain vis
 `ShadowPassDiagnostics`. See [point-shadow caster layers](design/POINT-SHADOW-CASTERS.md) for ownership,
 resource refusal and lifecycle details.
 
-The native point-shadow pass follows this lifecycle for rigid geometry, dissolving casters included. A frame
-with a skinned caster and a point shadow request is refused as `Skinning` before it records. The pass
-commits the row cache and the next frame's atlas demand with the successful recording. Its point depth
-work runs after directional shadows and before the point light and cluster uploads.
+The native point-shadow pass follows this lifecycle for rigid and skinned casters, dissolving ones included, with
+skins deformed on the GPU or the CPU. The pass commits the row cache and the next frame's atlas demand with the
+successful recording. Its point depth work runs after directional shadows and before the point light and cluster
+uploads.
 
 ## Terrain splat pipeline (second model-pass pipeline)
 

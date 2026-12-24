@@ -12,6 +12,10 @@ enum class cascade_route : uint8_t { opaque, dissolve, dissolve_inverted, cutout
 
 [[nodiscard]] cascade_route route_for(shadow_cast_kind kind, bool masked) noexcept;
 [[nodiscard]] constexpr bool cuts_out(cascade_route route) noexcept { return route >= cascade_route::cutout; }
+// A pipeline over the cascade atlas, whose spans the caller keeps alive.
+[[nodiscard]] gfx::pipeline_desc cascade_caster_pipeline(std::span<const gfx::vertex_stream> streams,
+                                                         std::span<const gfx::vertex_attribute> attributes,
+                                                         gfx::cull_mode cull) noexcept;
 
 // The pipelines that draw rigid casters into the cascade atlas, each created for the first span that needs it.
 class cascade_depth_routes {

@@ -207,6 +207,7 @@ TEST_SUITE("RenderSkinnedPacker") {
         const auto& packed = stage.packed;
         CHECK(packed.drawn_count == 1);
         CHECK(packed.culled_count == 2);
+        CHECK(packed.caster_count == 3);
         REQUIRE(packed.skins.size() == 3);
         REQUIRE(packed.headers.size() == 3);
         CHECK(packed.skins[0].main_pass);
@@ -280,7 +281,7 @@ TEST_SUITE("RenderSkinnedPacker") {
         CHECK(stage.packed.headers.size() == 1);
     }
 
-    TEST_CASE("OnlyALiveSkinThatWouldCastOrMoveIsRefusedInEitherArm") {
+    TEST_CASE("OnlyALiveSkinInAFrameThatWritesMotionIsRefusedInEitherArm") {
         enum class part : uint8_t { none, cascades, point_light, motion, maps, declared };
         struct refusal_case {
             part extra;
@@ -293,14 +294,13 @@ TEST_SUITE("RenderSkinnedPacker") {
             refusal_case{part::none, casts, false},
             refusal_case{part::none, shadow_only, false},
             refusal_case{part::maps, casts, false},
-            refusal_case{part::cascades, casts, true},
-            refusal_case{part::cascades, off_camera, true},
-            refusal_case{part::cascades, shadow_only, true},
-            refusal_case{part::cascades, 0, false},
-            refusal_case{part::cascades, casts, false, live_mesh + 1},
-            refusal_case{part::point_light, casts, true},
-            refusal_case{part::point_light, 0, false},
+            refusal_case{part::cascades, casts, false},
+            refusal_case{part::cascades, off_camera, false},
+            refusal_case{part::cascades, shadow_only, false},
+            refusal_case{part::point_light, casts, false},
             refusal_case{part::motion, 0, true},
+            refusal_case{part::motion, casts, true},
+            refusal_case{part::motion, off_camera, true},
             refusal_case{part::motion, 0, false, live_mesh + 1},
             refusal_case{part::declared, 0, true, live_mesh + 1},
         };
@@ -309,7 +309,7 @@ TEST_SUITE("RenderSkinnedPacker") {
             CAPTURE(row.flags);
             CAPTURE(row.mesh);
             skin_stage stage;
-            // Far from every cascade and lamp, where a casting skin still makes managed redraw the maps.
+            // A culled skin counts too, because the frame after it needs its motion.
             stage.add({500.0F, 0.0F, 0.0F}, row.flags).mesh_key = row.mesh;
             auto& packet = stage.packet;
             packet.skins = std::as_bytes(std::span{stage.rows});

@@ -347,7 +347,7 @@ P4_MOTION_CASES = {
     for outcome in ("dropped", "refused", "throwing", "dropped-first", "recorded")
 }
 SKINNED_FRAME_CASES = {
-    "KhaozEngine.Tests.Gpu.NativeSkinnedFrameTests.ASkinnedFrameIsPreparedLikeManagedAndRefusedWithoutATrace"
+    "KhaozEngine.Tests.Gpu.NativeSkinnedFrameTests.ASkinnedFrameMatchesManagedAndLeavesTheNextOneAsItWas"
     f'(scenario: "{scenario}", kept: {kept})'
     for scenario, kept in (("one skin", 1), ("shared mesh", 2), ("two materials", 2), ("views", 2), ("shadow only", 1),
                            ("grown bounds", 1), ("culled", 1), ("dissolving", 2), ("cpu skinning", 1), ("far origin", 1),
@@ -367,7 +367,7 @@ OPAQUE_SKIN_CASES = {
     SKIN_CLASS + 'AFrameNativeDoesNotDrawLeavesTheNextOneToMatchManaged(part: "bone index", cpuSkinning: True)',
 } | {
     SKIN_CLASS + f'AFrameNativeDoesNotDrawLeavesTheNextOneToMatchManaged(part: "{part}", cpuSkinning: {cpu})'
-    for part in ("cascade", "point light", "temporal", "dropped")
+    for part in ("temporal", "dropped")
     for cpu in ("False", "True")
 } | {
     SKIN_CLASS + f'SkinnedFixturesHoldOnNative(fixture: "{fixture}")'
@@ -382,6 +382,32 @@ OPAQUE_SKIN_CASES = {
                     "opted out under a shadow map", "opted out under a shadow map on the CPU",
                     "complementary garment", "complementary garment on the CPU",
                     "posed garment", "posed garment on the CPU")
+}
+SKIN_SHADOW_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererSkinnedShadowTests."
+SKIN_SHADOW_CASES = {
+    SKIN_SHADOW_CLASS + f'CastingSkinsMatchManagedMapsAndPixels(row: "{row}", cpuSkinning: {cpu})'
+    for row in ("casters", "static_light", "dynamic_light", "crowded_lights", "received", "far_origin", "later_view",
+                "combined")
+    for cpu in ("False", "True")
+} | {
+    SKIN_SHADOW_CLASS + f'CastingSkinsMatchManagedMapsAndPixels(row: "{row}", cpuSkinning: False)'
+    for row in ("occluded", "msaa")
+} | {
+    SKIN_SHADOW_CLASS + f"TheCascadesAreDrawnWhileASkinCastsAndOnceMoreAfterTheLastOneLeft(cpuSkinning: {cpu})"
+    for cpu in ("False", "True")
+} | {
+    SKIN_SHADOW_CLASS + f'CastingFixturesHoldOnNative(fixture: "{fixture}", cpuSkinning: False)'
+    for fixture in ("golden", "static light", "aged scene", "both arms")
+} | {
+    SKIN_SHADOW_CLASS + f'CastingFixturesHoldOnNative(fixture: "{fixture}", cpuSkinning: {cpu})'
+    for fixture in ("dynamic light", "second light", "half dissolve", "off camera under a lamp", "near radius",
+                    "exclusion box", "large origin", "off camera under the sun", "outside every map",
+                    "garment flags under the sun", "garment flags under a lamp",
+                    "shadow only garment under the sun", "shadow only garment under a lamp")
+    for cpu in ("False", "True")
+} | {
+    SKIN_SHADOW_CLASS + f'CasterPolicyFixturesHoldOnNative(fixture: "{fixture}", cpuSkinning: {cpu})'
+    for fixture, cpu in (("partial shadow", "False"), ("partial shadow", "True"), ("plain arguments", "False"))
 }
 LATER_VIEW_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererLaterViewTests."
 P4_MOTION_CASES |= {
@@ -1161,6 +1187,19 @@ REQUIRED = {
             for creation in (4, 5, 6)
         ),
         *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedSkinnedCasterLeavesTheMapsForTheRetry"
+            f'(frame: "{frame}", cpuSkinning: {cpu}, buffers: {buffers}, sets: {sets}, pipelines: {pipelines})'
+            for frame, cpu, buffers, sets, pipelines in (
+                ("cascades", "False", 1, 2, 3), ("cascades", "True", 0, 3, 2), ("grown cascades", "False", 1, 1, 0),
+                ("grown unseen cascades", "False", 3, 2, 0),
+                ("lamp", "False", 0, 1, 0), ("grown lamp", "False", 1, 1, 0))
+        ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f"ARefusedTransientAtlasIsHeldUntilTheSkinsAskForOtherRows(cpuSkinning: {cpu})"
+            for cpu in ("False", "True")
+        ),
+        *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedSkinnedFrameLeavesTheRecordedOneAndDrawsOnARetry"
             f'(frame: "{frame}", cpuSkinning: {cpu}, buffers: {buffers}, sets: {sets}, pipelines: {pipelines})'
             for frame, cpu, buffers, sets, pipelines in (
@@ -1228,7 +1267,8 @@ REQUIRED = {
         *(
             "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests.ARefusedDissolvingPointCasterLeavesNoAtlasUntilTheRequestChanges"
             f"(fault: {fault}, creation: {creation}, managedCreation: {managed})"
-            for fault, creation, managed in ((112, 3, 2), (112, 4, 3), (111, 1, 1))
+            for fault, creation, managed in ((112, 3, 2), (112, 4, 3), (112, 5, 5), (112, 6, 6), (112, 7, 7), (111, 1, 1),
+                                             (111, 2, 2), (111, 3, 3), (114, 1, 1), (114, 2, 2))
         ),
         *(
             f'KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests.ARefusedSkinnedLoadLeavesNothingBehindAndLoadsOnARetry(load: "{load}", buffers: {buffers})'
@@ -1341,7 +1381,7 @@ NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER
                                   | P1_RIGID_ROW_CASES | P1_FRAME_CASES | P2_DIRECTIONAL_SHADOW_CASES | P4_OUTPUT_CASES | P4_POST_CASES
                                   | P2_POINT_LIGHT_CASES | P2_POINT_SHADOW_CASES | P3_DISSOLVE_CASES | COMBINED_RENDERER_CASES
                                   | P4_ENVIRONMENT_CASES | P2_MATERIAL_CASES | P2_DECAL_CASES | P2_OCCLUSION_CASES | P5_WATER_CASES
-                                  | P4_EFFECTS_CASES | P4_MOTION_CASES | SKINNED_FRAME_CASES | OPAQUE_SKIN_CASES | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES
+                                  | P4_EFFECTS_CASES | P4_MOTION_CASES | SKINNED_FRAME_CASES | OPAQUE_SKIN_CASES | SKIN_SHADOW_CASES | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES
                                   | REQUIRED["managed-gpu-render-programs"])
 REQUIRED["metal-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-metal-render-packet"]
 REQUIRED["vulkan-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-gpu-render-packet"]

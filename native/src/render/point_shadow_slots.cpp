@@ -73,18 +73,20 @@ uint32_t point_shadow_slots::in_use() const noexcept {
 
 bool requires_point_transition(const point_shadow_slot& slot, const point_shadow_request& request) noexcept {
     return slot.known && slot.key == request.key &&
-           (slot.contains_moving || ((request.touches_moving || slot.previously_moving) &&
-                                     (slot.dirty || slot.static_content != request.signature)));
+           (slot.contains_transient || ((request.touches_moving || slot.previously_moving) &&
+                                        (slot.dirty || slot.static_content != request.signature)));
 }
 
 point_base_work plan_point_base(point_shadow_slot& slot, const point_shadow_request& request) noexcept {
     if (!slot.rendered || !slot.known) {
         slot.known = true;
-        slot.contains_moving = false;
+        slot.contains_transient = false;
         slot.previously_moving = false;
         slot.static_content = 0;
     }
-    const bool fallback = request.transient_row < 0 && request.touches_moving;
+    // A row that never held a skin keeps its map without one. Only a mover makes it take transient casters.
+    const bool fallback =
+        request.transient_row < 0 && (request.touches_moving || (slot.contains_transient && request.touches_skinned));
     const bool transition = slot.rendered && requires_point_transition(slot, request);
     slot.previously_moving = request.touches_moving;
     if (fallback)

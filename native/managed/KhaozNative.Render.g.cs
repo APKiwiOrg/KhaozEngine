@@ -345,6 +345,8 @@ internal enum khaoz_render_shadow_pass_flags
     KHAOZ_RENDER_SHADOW_RESOLUTION_CHANGED = ((int)(1U << 2)),
     KHAOZ_RENDER_SHADOW_LIGHT_MATRIX_CHANGED = ((int)(1U << 3)),
     KHAOZ_RENDER_SHADOW_CASTER_DATA_CHANGED = ((int)(1U << 4)),
+    KHAOZ_RENDER_SHADOW_ANY_SKINNED_CASTER = ((int)(1U << 5)),
+    KHAOZ_RENDER_SHADOW_SKINNED_CASTERS_CLEARED = ((int)(1U << 6)),
 }
 
 internal partial struct khaoz_render_shadow_diagnostics
@@ -372,6 +374,12 @@ internal partial struct khaoz_render_shadow_diagnostics
 
     [NativeTypeName("uint32_t")]
     public uint has_held_light;
+
+    [NativeTypeName("uint32_t")]
+    public uint skinned_caster_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint skinned_draw_calls;
 
     [InlineArray(4)]
     public partial struct _rigid_span_counts_e__FixedBuffer
@@ -615,6 +623,18 @@ internal partial struct khaoz_render_point_shadow_diagnostics
 
     [NativeTypeName("uint32_t")]
     public uint slots_in_use;
+
+    [NativeTypeName("uint32_t")]
+    public uint dynamic_skinned_draws;
+
+    [NativeTypeName("uint32_t")]
+    public uint transient_skinned_draws;
+
+    [NativeTypeName("uint32_t")]
+    public uint fallback_skinned_draws;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
 }
 
 internal enum khaoz_render_point_cluster_projection
@@ -2426,6 +2446,9 @@ internal enum khaoz_render_diagnostic_kind
     KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_VERTICES = 22,
     KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_INDICES = 23,
     KHAOZ_RENDER_DIAGNOSTIC_WATER_COLUMN = 24,
+    KHAOZ_RENDER_DIAGNOSTIC_CASCADE_SKIN_SLOTS = 25,
+    KHAOZ_RENDER_DIAGNOSTIC_POINT_SKIN_SLOTS = 26,
+    KHAOZ_RENDER_DIAGNOSTIC_CASCADE_ATLAS = 27,
 }
 
 internal enum khaoz_render_water_column_path

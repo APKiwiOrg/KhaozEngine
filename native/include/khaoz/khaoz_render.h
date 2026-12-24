@@ -240,7 +240,9 @@ enum khaoz_render_shadow_pass_flags {
     KHAOZ_RENDER_SHADOW_HAD_PREVIOUS = 1u << 1u,
     KHAOZ_RENDER_SHADOW_RESOLUTION_CHANGED = 1u << 2u,
     KHAOZ_RENDER_SHADOW_LIGHT_MATRIX_CHANGED = 1u << 3u,
-    KHAOZ_RENDER_SHADOW_CASTER_DATA_CHANGED = 1u << 4u
+    KHAOZ_RENDER_SHADOW_CASTER_DATA_CHANGED = 1u << 4u, /* Of the rigid casters. */
+    KHAOZ_RENDER_SHADOW_ANY_SKINNED_CASTER = 1u << 5u,
+    KHAOZ_RENDER_SHADOW_SKINNED_CASTERS_CLEARED = 1u << 6u /* The atlas still holds skins and this view casts none. */
 };
 
 typedef struct khaoz_render_shadow_diagnostics {
@@ -252,6 +254,8 @@ typedef struct khaoz_render_shadow_diagnostics {
     int32_t cascade_caster_counts[KHAOZ_RENDER_MAX_CASCADES];
     float held_light_direction[3];
     uint32_t has_held_light;
+    uint32_t skinned_caster_count; /* Kept skins that cast, whichever map sees them. */
+    uint32_t skinned_draw_calls;   /* One for each of them in each cascade. */
 } khaoz_render_shadow_diagnostics;
 
 enum khaoz_render_point_light_flags { KHAOZ_RENDER_POINT_LIGHT_ANCHORED = 1u << 0u };
@@ -341,8 +345,13 @@ typedef struct khaoz_render_point_shadow_diagnostics {
     uint32_t transient_rigid_draws;
     uint32_t rigid_fallback_rows;
     uint32_t rigid_transition_rows;
-    uint32_t face_draws;
+    uint32_t face_draws; /* Rigid and skinned. */
     uint32_t slots_in_use;
+    /* Skinned face draws into dynamic rows, into transient rows, and into static rows that got no transient one. */
+    uint32_t dynamic_skinned_draws;
+    uint32_t transient_skinned_draws;
+    uint32_t fallback_skinned_draws;
+    uint32_t reserved;
 } khaoz_render_point_shadow_diagnostics;
 
 enum khaoz_render_point_cluster_projection {
@@ -1066,7 +1075,13 @@ enum khaoz_render_diagnostic_kind {
     KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_VERTICES = 22,
     KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_INDICES = 23,
     /* One khaoz_render_water_column. A view without a plane that lights the column has none. */
-    KHAOZ_RENDER_DIAGNOSTIC_WATER_COLUMN = 24
+    KHAOZ_RENDER_DIAGNOSTIC_WATER_COLUMN = 24,
+    /* A 256-byte slot per cascade and kept skin, cascade by cascade, when the vertex shader deforms a caster. */
+    KHAOZ_RENDER_DIAGNOSTIC_CASCADE_SKIN_SLOTS = 25,
+    /* A 256-byte slot per kept skin, when a point shadow row draws one that the vertex shader deforms. */
+    KHAOZ_RENDER_DIAGNOSTIC_POINT_SKIN_SLOTS = 26,
+    /* The r32 depths of the cascade atlas as it stands. Reading waits for the GPU, so submit the list first. */
+    KHAOZ_RENDER_DIAGNOSTIC_CASCADE_ATLAS = 27
 };
 
 /* How a record made the scene color before water readable. */
@@ -1139,8 +1154,9 @@ typedef struct khaoz_render_record_results {
     uint32_t rigid_instance_upload_bytes; /* Includes every packed instance slot. */
     uint64_t rigid_triangle_count;
     uint64_t skinned_triangle_count;
-    uint32_t drawn_skinned_instance_count; /* Skins submitted to indexed draws. */
-    /* Bones of every kept skin and a 128-byte header of each drawn one. Zero when the CPU deforms. */
+    uint32_t drawn_skinned_instance_count; /* Skins submitted to indexed draws of the view and of each cascade. */
+    /* Bones of every kept skin, a 128-byte header of each drawn one, and 64 bytes for each caster in each cascade, */
+    /* or 160 for a dissolving one. Point shadow slots are not counted. Zero when the CPU deforms. */
     uint32_t skinned_upload_bytes;
     /* Deformed vertices and an instance of every kept skin. Zero when the vertex shader deforms. */
     uint64_t skinned_stream_upload_bytes;

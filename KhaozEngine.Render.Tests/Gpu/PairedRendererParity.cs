@@ -165,18 +165,21 @@ internal static class PairedRendererParity
         Assert.Equal(managed.LastWaterStats, native.LastWaterStats);
     }
 
-    static (bool Active, bool Rendered, bool Skipped, int Cascades, int RigidSpans, int Draws, int PointFaceDraws,
-        int PointSlots) ShadowWorkload(in ShadowPassDiagnostics stats) =>
+    static (bool Active, bool Rendered, bool Skipped, int Cascades, int RigidSpans, int RigidDraws, int SkinnedDraws,
+        int PointFaceDraws, int PointSlots) ShadowWorkload(in ShadowPassDiagnostics stats) =>
         (stats.Active, stats.Rendered, stats.Skipped, stats.CascadeCount, stats.TotalRigidSpanCount,
-            stats.TotalDrawCalls, stats.PointFaceDrawCalls, stats.PointSlotsInUse);
+            stats.RigidDrawCalls, stats.SkinnedDrawCalls, stats.PointFaceDrawCalls, stats.PointSlotsInUse);
 
-    static (bool HadPrevious, bool ResolutionChanged, bool LightMatrixChanged, bool CasterDataChanged)
-        ShadowDecision(in ShadowPassDiagnostics stats) =>
-        (stats.HadPrevious, stats.ResolutionChanged, stats.LightMatrixChanged, stats.CasterDataChanged);
+    static (bool HadPrevious, bool ResolutionChanged, bool LightMatrixChanged, bool CasterDataChanged, int SkinnedCasters,
+        bool AnySkinned, bool SkinnedCleared) ShadowDecision(in ShadowPassDiagnostics stats) =>
+        (stats.HadPrevious, stats.ResolutionChanged, stats.LightMatrixChanged, stats.CasterDataChanged,
+            stats.SkinnedCasterCount, stats.AnySkinnedCaster, stats.SkinnedCastersCleared);
 
-    static (int Static, int Dynamic, int Demand, int Transient, int MovingDraws, int Fallback, int Transition)
-        PointShadowWork(in ShadowPassDiagnostics stats) =>
+    static (int Static, int Dynamic, int Demand, int Transient, int MovingDraws, int Fallback, int Transition,
+        (int Dynamic, int Transient, int Fallback) SkinnedDraws) PointShadowWork(in ShadowPassDiagnostics stats) =>
         (stats.PointStaticRebuilds, stats.PointDynamicRenders, stats.PointTransientDemand,
             stats.PointTransientRowsRendered, stats.PointStaticTransientRigidDrawCalls,
-            stats.PointRigidFallbackRowsRendered, stats.PointRigidTransitionRowsRendered);
+            stats.PointRigidFallbackRowsRendered, stats.PointRigidTransitionRowsRendered,
+            (stats.PointDynamicSkinnedDrawCalls, stats.PointStaticTransientSkinnedDrawCalls,
+                stats.PointStaticFallbackSkinnedDrawCalls));
 }

@@ -72,12 +72,13 @@ void point_shadow_atlas::abandon() noexcept {
 
 khaoz_render_point_shadow_layout point_shadow_atlases::configure(renderer_state& renderer, frame_pipeline_cache& cache,
                                                                  const khaoz_render_point_shadow_settings& settings,
-                                                                 point_shadow_history& history) {
+                                                                 point_shadow_history& history,
+                                                                 point_shadow_skins& skins) {
     reported_ = {};
     if (settings.enabled == 0) {
         disable(renderer, history);
     } else if (base_ || history.layout_pending) {
-        apply_layout({renderer, cache, history}, wanted_shape(settings, history.static_requests),
+        apply_layout({renderer, cache, history, skins}, wanted_shape(settings, history.static_requests),
                      history.transient_demand);
     }
     if (base_) {
@@ -168,8 +169,10 @@ khaoz_render_point_shadow_failure point_shadow_atlases::replace(const boundary& 
         });
         if (atlas_failure != KHAOZ_RENDER_POINT_SHADOW_NO_FAILURE)
             return atlas_failure;
-        const auto pipeline_failure =
-            attempt(KHAOZ_RENDER_POINT_SHADOW_FACE_PIPELINE, [&] { pipelines_.ensure(renderer, next.cache); });
+        const auto pipeline_failure = attempt(KHAOZ_RENDER_POINT_SHADOW_FACE_PIPELINE, [&] {
+            pipelines_.ensure(renderer, next.cache);
+            next.skins.ensure(renderer, next.cache, pipelines_.layout());
+        });
         if (pipeline_failure != KHAOZ_RENDER_POINT_SHADOW_NO_FAILURE)
             return pipeline_failure;
         const auto face_failure = attempt(KHAOZ_RENDER_POINT_SHADOW_FACE_BUFFER, [&] {

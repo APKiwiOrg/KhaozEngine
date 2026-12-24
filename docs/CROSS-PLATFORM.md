@@ -641,13 +641,21 @@ received cascades, a far render origin, a second view in one frame and most of t
 Each row runs with GPU and with CPU skinning.
 The second frame of the LDR row draws only the dissolving pair, so one skinned program records without the other.
 Two more rows change the arm on every frame and between two views of one frame. The CPU rows also compare the
-deformed vertices and the instances with the managed uploads, byte for byte. Nine more pairs put a frame between
-two drawn ones that is dropped or refused, for a caster in a cascade or under a point light, temporal
-anti-aliasing or a bone index that cannot pose. The fixture pairs run the managed skinning tests on each renderer
-and compare every capture, and the skinned map golden also holds on native with CPU skinning.
-The skinned frame rows check what native prepares for skins it does not draw yet. Every skin in them casts into a
-shadow map or writes motion. They compare the packet digest, the drawn and culled counts and the header slots with
-managed, expect the `Skinning` refusal with nothing recorded, and compare the next frame's pixels.
+deformed vertices and the instances with the managed uploads, byte for byte. Five more pairs put a frame between
+two drawn ones that is dropped or refused. Its skins cast into a shadow map and under lamps, and a refused one asks for
+temporal anti-aliasing or has a bone index that cannot pose. The fixture pairs run the managed skinning tests on each
+renderer and compare every capture, and the skinned map golden also holds on native with CPU skinning.
+The skinned frame rows compare one frame of casting skins with managed: the packet digest, the drawn and culled
+counts, the header slots, the shadow work and the pixels, then the pixels of the frame after it. A frame that writes
+motion expects the `Skinning` refusal with nothing recorded instead.
+The skinned shadow pairs draw every kind of casting skin: solid, dissolving, complementary, inverted, masked,
+shadow-only, off camera and beside one that casts nothing. The rows cover the cascades, a static light shared with a
+moving box, a dynamic light, more lights than transient rows, a skin in the shadow of a box and then of another skin,
+a far render origin, a second view in one frame, ambient occlusion, 4x MSAA and most of these together over six
+frames. Every frame compares the caster slots, both point atlases, the cascade atlas texel for texel, the counters
+and the pixels, with GPU and with CPU skinning. Two more pairs walk one skin in and out of the cascades, with views
+between that are dropped or refused, and check which frames draw the atlas. The fixtures of the managed suite that need
+a casting skin run on each renderer, the skinned point shadow golden among them.
 The Vulkan grade fault rows fail an atlas build on a dropped first view and refuse a record after the
 grade set failed, then check that the next look is graded with no reported failure. Two more rows
 make the log clock throw while each failure is reported. They check that the view still draws, that
@@ -666,13 +674,17 @@ sizes and sample counts on both renderers and finds the column copy alive in the
 A replaced slot buffer leaves with the set of a water program that draws nothing in that frame.
 It refuses each pipeline and set of the dissolving shadow casters once. A refused cascade route refuses the
 record and leaves the atlas for the retry. A refused point caster leaves the lights unshadowed until the request
-changes. Both renderers report the same work.
+changes, and so does each pipeline, buffer and set that the skins of point lights need. Both renderers report the same
+work.
 It refuses each buffer and descriptor set of a skinned load, a view and a displaced view once, checks that the
 live objects match those before the load, and loads again. It also refuses each buffer, set and pipeline of the first
 skinned frame, of the first one under ambient occlusion and of one that outgrows the skin buffers, in both skinning
 arms, and the light list of a frame where that grows alone. It refuses neither the sets of that frame nor the upload
 buffer of a large deformed stream. After each refusal the frame before it draws again without an allocation, and the
 retry matches managed. After a growth no set keeps a replaced buffer alive, also when the other skinning arm draws.
+The first frame whose skins cast into the cascades or under a lamp, and the first with more casters than slots, go
+through the same steps. A transient atlas refused for a skin is not asked for again until the skins want another number
+of rows.
 It also checks that a refused queue withdrawal leaves the earlier frame recordable without
 another descriptor allocation,
 that a refused ambient occlusion image, buffer, binding or pipeline draws the ordinary frame on both

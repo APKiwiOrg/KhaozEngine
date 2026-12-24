@@ -5,6 +5,7 @@ using KhaozEngine.Gpu.Metal.Internal.Cpp;
 using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Native.Interop;
+using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Tests.Gpu;
@@ -145,20 +146,30 @@ public sealed partial class NativeSceneRendererTests
         using var texture = MakeTarget(device);
         using var target = device.Factory.CreateFramebuffer(null, texture);
         using var commands = device.Factory.CreateCommandList();
-        using var scene = new Scene3D(device, target.Outputs, renderer: RendererKind.Native) { UseGpuSkinning = gpuSkinning };
+        var shadows = new ShadowSettings
+        {
+            Mode = ShadowMode.ShadowMap, ShadowMapResolution = 256, PointShadows = new PointShadowSettings { FaceResolution = 64 },
+        };
+        using var scene = new Scene3D(device, target.Outputs, shadows, renderer: RendererKind.Native) { UseGpuSkinning = gpuSkinning };
         var mesh = scene.LoadMesh(MeshPrimitives.Box());
         var draw = new RigidInstanceDraw(mesh, Matrix4x4.Identity);
         var tube = SkinnedMeshBuilder.BuildTube(.22f, 1.5f, 6, 4, 3, Axis.Y);
         var skin = new SkinnedInstanceDraw(scene.LoadSkinnedMesh(tube), Matrix4x4.Identity);
         var pose = tube.RestPose;
         var water = new WaterPlane(0, 0, 0, 2, look: new WaterLook { WaterColumnLight = true }, floorY: 0);
-        scene.Begin();
-        scene.Draw(in draw);
-        scene.DrawSkinned(skin, pose);
-        scene.DrawWater(in water);
-        scene.PrepareFrame(Width, Height);
-        using (GpuRecording.Open(device, commands, nameof(AssertWarmFrameAllocation)))
-            Assert.True(scene.TryRecordNativeFrame(commands, Width, Height, target, out _));
+        var lamp = new Vector3(.5f, 3f, .5f);
+        // The lamp has its atlas in the second frame and a row for the skin in the third.
+        for (int frame = 0; frame < 3; frame++)
+        {
+            scene.Begin();
+            scene.Draw(in draw);
+            scene.DrawSkinned(skin, pose);
+            scene.AddLight(lamp, Color.White, 8f, 1f, LightShadow.Static(1));
+            scene.DrawWater(in water);
+            scene.PrepareFrame(Width, Height);
+            using (GpuRecording.Open(device, commands, nameof(AssertWarmFrameAllocation)))
+                Assert.True(scene.TryRecordNativeFrame(commands, Width, Height, target, out _));
+        }
 
         scene.Begin();
         var keyed = draw with { Motion = MotionKey.From(5) };
@@ -170,6 +181,7 @@ public sealed partial class NativeSceneRendererTests
             long before = GC.GetAllocatedBytesForCurrentThread();
             scene.Draw(in keyed);
             scene.DrawSkinned(keyedSkin, pose);
+            scene.AddLight(lamp, Color.White, 8f, 1f, LightShadow.Static(1));
             scene.DrawWater(in water);
             drawBytes = GC.GetAllocatedBytesForCurrentThread() - before;
             before = GC.GetAllocatedBytesForCurrentThread();
@@ -187,6 +199,8 @@ public sealed partial class NativeSceneRendererTests
         Assert.Equal(RendererKind.Native, scene.LastFrameRenderer);
         Assert.Equal(1, scene.DrawnSkinnedInstances);
         Assert.True(scene.WaterColumnLightDiagnostics.CopyRan);
+        Assert.NotEqual(0, scene.LastShadowPassDiagnostics.SkinnedDrawCalls);
+        Assert.NotEqual(0, scene.LastShadowPassDiagnostics.PointStaticTransientSkinnedDrawCalls);
         Assert.Equal(0L, drawBytes);
         Assert.Equal(0L, prepareBytes);
         Assert.Equal(0L, recordBytes);

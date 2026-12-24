@@ -1,6 +1,6 @@
 #pragma once
 
-#include "gfx/device.hpp"
+#include "recording_pass.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -19,7 +19,8 @@ class staged_buffer {
   public:
     explicit staged_buffer(const staged_buffer_desc& desc) noexcept : desc_(desc) {}
 
-    void reserve(gfx::device gpu, std::size_t items);
+    // Drops every target set that names a buffer it replaces, whatever pass or output variant made the set.
+    void reserve(pass_context& context, std::size_t items);
     void publish() noexcept;
     void discard() noexcept { pending_.reset(); }
     void abandon() noexcept;

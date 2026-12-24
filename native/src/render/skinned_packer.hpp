@@ -53,13 +53,11 @@ struct packed_skin {
     uint32_t first_light{};
     uint32_t light_count{};
     shadow_cast_kind kind{};
-    uint8_t cascades{};
+    uint8_t cascades{}; // Whose view of the sphere keeps the skin. A caster draws into every cascade.
     bool main_pass{};
     bool dissolving{};
 
-    [[nodiscard]] bool in_cascade(uint32_t cascade) const noexcept {
-        return ((uint32_t{cascades} >> cascade) & 1U) != 0;
-    }
+    [[nodiscard]] bool casts() const noexcept { return kind != shadow_cast_kind::none; }
 };
 
 // A kept skin the CPU cannot deform, because the vertex needs a bone past the palette.
@@ -84,7 +82,7 @@ class packed_skins {
     std::optional<unposable_skin> unposable;
     std::vector<uint32_t> lights; // Packet indices of the point lights that see each caster.
     uint32_t live_count{};        // Rows whose mesh is live, kept or not.
-    uint32_t caster_count{};      // Live rows that cast, kept or not.
+    uint32_t caster_count{};      // Kept skins that cast.
     uint32_t drawn_count{};
     uint32_t culled_count{};
     bool deforms_on_cpu{};

@@ -118,10 +118,6 @@ public sealed class NativeRendererSkinTests(ITestOutputHelper output)
     }
 
     [NativeRendererCandidateTheory]
-    [InlineData("cascade", false)]
-    [InlineData("cascade", true)]
-    [InlineData("point light", false)]
-    [InlineData("point light", true)]
     [InlineData("temporal", false)]
     [InlineData("temporal", true)]
     [InlineData("dropped", false)]
@@ -131,7 +127,7 @@ public sealed class NativeRendererSkinTests(ITestOutputHelper output)
     {
         using var gpu = OpenCandidate();
         var device = gpu.GpuDevice;
-        bool refused = false;
+        bool shadowed = part != "bone index", refused = false;
         PairedRendererParity.Run(device, $"skins_without_{part.Replace(' ', '_')}_{(cpuSkinning ? "cpu" : "gpu")}", Width, Height, scene =>
         {
             var stage = new Stage(scene, part);
@@ -158,12 +154,13 @@ public sealed class NativeRendererSkinTests(ITestOutputHelper output)
 
             void Set(bool on)
             {
-                if (part is "cascade" or "point light") stage.Casts = on;
+                // The skins cast only in the view that native does not draw.
+                if (shadowed) stage.Casts = on;
                 stage.LeavesPalette = on && part == "bone index";
                 scene.Post.Quality.AntiAliasing = on && part == "temporal" ? AntiAliasing.Temporal : AntiAliasing.Off;
             }
         }, output, compareGolden: false, frames: 3, compareEveryFrame: true,
-            shadows: new ShadowSettings { Mode = part == "cascade" ? ShadowMode.ShadowMap : ShadowMode.Blob });
+            shadows: new ShadowSettings { Mode = shadowed ? ShadowMode.ShadowMap : ShadowMode.Blob });
         Assert.Equal(part != "dropped", refused);
         CheckValidation(device);
     }
@@ -235,18 +232,9 @@ public sealed class NativeRendererSkinTests(ITestOutputHelper output)
                 () => Garment(tests => tests.Posed_garment_on_host_matches_independent_skinned_controls(gpuSkinning)),
             _ => throw new ArgumentOutOfRangeException(nameof(fixture)),
         };
-        var managed = SkinnedFixturePreview.Trace(RendererKind.Managed, run);
-        var native = SkinnedFixturePreview.Trace(RendererKind.Native, run);
-        Assert.NotEmpty(native);
-        Assert.Equal(managed.Select(shot => (shot.Stats, shot.Skins)), native.Select(shot => (shot.Stats, shot.Skins)));
-        for (int i = 0; i < native.Count; i++)
-        {
-            // Every limb brings a motion key of its own, so the packets of two limbs differ until it is unloaded.
-            bool ownKey = fixture == nameof(SkinnedLimbGpuTests.Limb_BuildsUpdatesDrawsAndUnloadsOnDispose) && i == 0;
-            PairedPixelComparison.AssertWithinBar(managed[i].Digest, ownKey ? managed[i].Digest : native[i].Digest,
-                managed[i].Pixels, native[i].Pixels, native[i].Width, native[i].Height, $"{fixture}_{i}",
-                native[i].Backend, GoldenCompare.EvidenceDir(), output);
-        }
+        // Every limb brings a motion key of its own, so the packets of two limbs differ until it is unloaded.
+        SkinnedFixturePreview.HoldOnNative(fixture, run, output,
+            ownDigestShot: fixture == nameof(SkinnedLimbGpuTests.Limb_BuildsUpdatesDrawsAndUnloadsOnDispose) ? 0 : -1);
 
         void Garment(Action<SkinnedAttachmentSetGoldenTests> draw)
         {
@@ -273,7 +261,7 @@ public sealed class NativeRendererSkinTests(ITestOutputHelper output)
         {
             _scene = scene;
             _origin = row == "far_origin" ? FarOrigin : Vector3.Zero;
-            _lit = row is "lights" or "combined" or "point light";
+            _lit = row is "lights" or "combined" or "temporal" or "dropped";
             _blobs = scene.Post.Quality.Shadows.Mode == ShadowMode.Blob;
             Casts = _blobs && !_lit;
             scene.RenderOrigin = _origin;

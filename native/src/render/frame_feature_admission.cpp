@@ -62,14 +62,6 @@ uint32_t resolve_attachments(const prepared_frame& frame) noexcept {
     return frame.temporal_resolve.entry == KHAOZ_RENDER_TEMPORAL_ENTRY_SPLIT ? 5 : 0;
 }
 
-// A caster outside every shadow map still makes managed draw the maps again, so a frame with one refuses all casters.
-bool draws_skins(const prepared_frame& frame) noexcept {
-    const auto& skins = frame.images.skins;
-    const bool maps_shadows =
-        frame.shadow.effective_mode == KHAOZ_RENDER_SHADOW_MAP || !frame.images.point_lights.requests.empty();
-    return skins.live_count != 0 && !frame.temporal.active() && !(maps_shadows && skins.caster_count != 0);
-}
-
 constexpr std::array frame_feature_rules{
     frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_TEMPORAL,
                        .implied_by =
@@ -193,8 +185,11 @@ constexpr std::array frame_feature_rules{
     frame_feature_rule{
         .feature = KHAOZ_RENDER_FEATURE_SKINNING,
         .implied_by = [](const prepared_frame& frame) noexcept { return frame.images.skins.live_count != 0; },
-        .producer = "The skinned programs, or the rigid ones over a CPU deform, without motion or a shadow map",
-        .available_for = draws_skins},
+        .producer = "The skinned programs, or the rigid ones over a CPU deform, without motion",
+        .available_for =
+            [](const prepared_frame& frame) noexcept {
+                return frame.images.skins.live_count != 0 && !frame.temporal.active();
+            }},
     frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_MATERIAL_MAPS,
                        .producer = "model.rigid and model.skinned material bindings",
                        .available_for =
@@ -202,7 +197,8 @@ constexpr std::array frame_feature_rules{
                                return !frame.images.rigid.materials.empty() || frame.images.skins.live_count != 0;
                            }},
     frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_DISSOLVE,
-                       .producer = "model.rigid and the dissolving programs of both shadow maps"},
+                       .producer =
+                           "model.rigid, model.skinned-dissolve and the dissolving programs of both shadow maps"},
     frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_DIRECTIONAL_INDIRECT,
                        .implied_by = directional_indirect,
                        .producer = "model.rigid indirect irradiance",

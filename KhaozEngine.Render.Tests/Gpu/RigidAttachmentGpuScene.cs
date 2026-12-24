@@ -78,8 +78,8 @@ public sealed class RigidAttachmentGpuScene : IDisposable
         EnsureScene();
         Configure(_fixture!.Scene, shadows: false);
         _fixture.Scene.ForceTemporalForTests = true;
-        return _fixture.Frame((_, _) => (replacement ? _replacement! : _bound!).Queue(
-            _skeleton, _rest!, Matrix4x4.CreateTranslation(modelX, 0, 0), key));
+        return SkinnedFixturePreview.Observe(_fixture.Device, _fixture.Scene, W, H, () => _fixture.Frame((_, _) =>
+            (replacement ? _replacement! : _bound!).Queue(_skeleton, _rest!, Matrix4x4.CreateTranslation(modelX, 0, 0), key)));
     }
 
     internal static void Evidence(string name, byte[] rgba)

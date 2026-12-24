@@ -384,6 +384,12 @@ typedef struct khaoz_render_point_cluster_diagnostics {
     float far_depth;
 } khaoz_render_point_cluster_diagnostics;
 
+enum khaoz_render_renderer_flags {
+    /* Keeps a copy of what the last record uploaded, for the diagnostic kinds that name this flag. Without it those */
+    /* kinds have no payload and a record allocates nothing for its diagnostics. */
+    KHAOZ_RENDER_RENDERER_KEEPS_UPLOADS = 1u << 0u
+};
+
 typedef struct khaoz_render_renderer_desc {
     uint32_t size;
     uint32_t version;
@@ -393,6 +399,8 @@ typedef struct khaoz_render_renderer_desc {
     uint32_t host_color_formats[KHAOZ_RENDER_MAX_HOST_COLORS]; /* Ordered khaoz_gpu_pixel_format values. */
     uint32_t host_depth_format;                                /* khaoz_gpu_pixel_format or KHAOZ_RENDER_NO_DEPTH. */
     uint32_t host_sample_count;
+    uint32_t flags; /* KHAOZ_RENDER_RENDERER_KEEPS_UPLOADS or zero. */
+    uint32_t reserved;
 } khaoz_render_renderer_desc;
 
 /* Little-endian and IEEE 754 binary32. The block table starts immediately after the header. */
@@ -1169,16 +1177,16 @@ enum khaoz_render_image_kind {
 
 enum khaoz_render_diagnostic_kind {
     KHAOZ_RENDER_DIAGNOSTIC_DIRECTIONAL_SHADOW = 1,
-    KHAOZ_RENDER_DIAGNOSTIC_CASCADE_DEPTH_IMAGE = 2,
-    KHAOZ_RENDER_DIAGNOSTIC_CASCADE_RECEIVER_TAIL = 3,
+    KHAOZ_RENDER_DIAGNOSTIC_CASCADE_DEPTH_IMAGE = 2,   /* Needs KEEPS_UPLOADS. */
+    KHAOZ_RENDER_DIAGNOSTIC_CASCADE_RECEIVER_TAIL = 3, /* Needs KEEPS_UPLOADS. */
     /* One uint32_t with the allocated scene raster attachment sample count. */
     KHAOZ_RENDER_DIAGNOSTIC_SCENE_RASTER_SAMPLES = 4,
     KHAOZ_RENDER_DIAGNOSTIC_POINT_CLUSTERS = 5,
     KHAOZ_RENDER_DIAGNOSTIC_COLOR_GRADE_FAILURE = 6,
     KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW = 7,
-    KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_FACES = 8,
-    KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_RECEIVERS = 9,
-    KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_LIGHTS = 10,
+    KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_FACES = 8,     /* Needs KEEPS_UPLOADS. */
+    KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_RECEIVERS = 9, /* Needs KEEPS_UPLOADS. */
+    KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_LIGHTS = 10,   /* Needs KEEPS_UPLOADS. */
     KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_LAYOUT = 11,
     KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_COUNTS = 12,
     KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_TRANSMITTANCE = 13,
@@ -1191,21 +1199,24 @@ enum khaoz_render_diagnostic_kind {
     KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL_COUNTS = 20,
     /* One uint32_t with the clipmap grids a view with water built. A view without water has none. */
     KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_REBUILDS = 21,
-    /* The 28-byte vertices and the uint32_t indices of those grids, in queue order. */
+    /* The 28-byte vertices and the uint32_t indices of those grids, in queue order. Both need KEEPS_UPLOADS. */
     KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_VERTICES = 22,
     KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_INDICES = 23,
     /* One khaoz_render_water_column. A view without a plane that lights the column has none. */
     KHAOZ_RENDER_DIAGNOSTIC_WATER_COLUMN = 24,
     /* A 256-byte slot per cascade and kept skin, cascade by cascade, when the vertex shader deforms a caster. */
+    /* Needs KEEPS_UPLOADS. */
     KHAOZ_RENDER_DIAGNOSTIC_CASCADE_SKIN_SLOTS = 25,
     /* A 256-byte slot per kept skin, when a point shadow row draws one that the vertex shader deforms. */
+    /* Needs KEEPS_UPLOADS. */
     KHAOZ_RENDER_DIAGNOSTIC_POINT_SKIN_SLOTS = 26,
     /* The r32 depths of the cascade atlas as it stands. Reading waits for the GPU, so submit the list first. */
     KHAOZ_RENDER_DIAGNOSTIC_CASCADE_ATLAS = 27,
     /* What the record uploaded as the last pose of the kept skins, relative to this render origin. An 8448-byte */
     /* slot per skin with its world and then its bones, when the vertex shader deforms and the view writes motion. */
+    /* Needs KEEPS_UPLOADS. */
     KHAOZ_RENDER_DIAGNOSTIC_PREVIOUS_SKIN_PALETTES = 28,
-    /* The same as the 12-byte position of each deformed vertex, when the CPU deforms. */
+    /* The same as the 12-byte position of each deformed vertex, when the CPU deforms. Needs KEEPS_UPLOADS. */
     KHAOZ_RENDER_DIAGNOSTIC_PREVIOUS_SKIN_POSITIONS = 29,
     /* The rg16 float motion of each internal pixel. A view that writes none has none. Submit the list first. */
     KHAOZ_RENDER_DIAGNOSTIC_MOTION_TARGET = 30,
@@ -1510,7 +1521,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_packed_image(khaoz_renderer_
                                                                  khaoz_render_refusal* refusal);
 
 /* Copies diagnostics from the last successful record on the renderer's creating thread. */
-/* Pass a null destination with zero capacity to query the size. An absent payload has size zero. */
+/* Pass a null destination with zero capacity to query the size. An absent payload has size zero, and so has an */
+/* upload that the renderer was not asked to keep. */
 /* Atmosphere LUTs return packed RGBA16F rows only when atmosphere was enabled in the last successful record. */
 /* Submit that list before requesting the texels. Texel copies require a live device. The size query and */
 /* capacity check use the recorded metadata and can run after device loss or teardown. */

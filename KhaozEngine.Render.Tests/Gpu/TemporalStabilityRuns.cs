@@ -240,7 +240,7 @@ namespace KhaozEngine.Tests.Gpu
             using var fx = new TemporalFixture(W, H, setup);
             fx.SkipFrames(first);
             var frames = new byte[count][];
-            for (int i = 0; i < count; i++) frames[i] = fx.Frame(draw);
+            for (int i = 0; i < count; i++) frames[i] = TemporalAcceptance.Capture(fx, draw);
             return frames;
         }
 

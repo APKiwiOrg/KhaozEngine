@@ -400,7 +400,7 @@ public sealed partial class NativeShadowAtlasFaultTests(ITestOutputHelper output
                 MaxDynamicLightsPerFrame = shrink || scenario == "base_frame_faces" ? 0 : 1,
             };
             var settings = new ShadowSettings { Mode = ShadowMode.Off, PointShadows = budget };
-            using var scene = new Scene3D(device, target.Outputs, settings, logger, renderer: renderer);
+            using var scene = new Scene3D(device, target.Outputs, settings, logger, renderer: renderer, keepNativeUploads: true);
             if (comparePixels && renderer == RendererKind.Managed) scene.EnableManagedFrameDigestCapture();
             int frame = 0;
             PointShadowScene.Setup(scene);

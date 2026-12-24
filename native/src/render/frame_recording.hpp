@@ -68,6 +68,7 @@ class frame_recording {
     recording_calls calls_;
     pass_list passes_;
     std::vector<recorded_diagnostic_reader> readers_;
+    bool keeps_uploads_;
     recorded_frame_diagnostics diagnostics_;
 };
 

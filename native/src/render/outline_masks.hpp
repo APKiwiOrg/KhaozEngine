@@ -18,8 +18,10 @@ struct outline_mask_image {
 
     // Resolves what was drawn and makes its smaller levels, each only where the image has them.
     void finish(const gfx::recorder& commands) const;
-    void publish(recorded_frame_diagnostics& diagnostics, uint32_t kind) const {
-        diagnostics.publish_image(kind, sampled, description);
+    // The base level of the image, for a reader of the record.
+    [[nodiscard]] recorded_lut recorded() const noexcept {
+        return {sampled,
+                {description.width, description.height, description.format, gfx::texture_usage::render_target}};
     }
 };
 

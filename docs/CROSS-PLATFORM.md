@@ -825,6 +825,21 @@ and the composites with the managed uploads, the masks bit for bit and the pixel
 frames one without an outlined skin, dropped, refused or with a bone index that cannot pose, and outline a skin that
 is unloaded before its frame, alone and beside a rigid part. The skinned outline and pose fixtures of the managed
 suite and the garment outline run on each renderer, both goldens among them.
+The attachment pairs run the rigid and the skinned attachment fixtures of the managed suite on each renderer: five
+parts at rest and posed, the pixels each of them changes, a set that casts nothing, the motion of a set across a
+replaced mesh and a replaced caller, and a garment drawn after others in the same scene and in a fresh one. The rows of
+the garment with one skinning arm are among the skinned, the skinned shadow and the skinned outline pairs. Thirteen
+more fixtures needed skins or a dissolve that resolves: a blob under its caster and after the caster left, an emissive
+skin, a skin among 40 lamps in either arm, the cascades of a caster that leaves and of one that stays, the split point
+shadow rows of moving mixed casters with both filters, and a prop held at half dissolve in both history details.
+The character scene draws all of this in one place for 26 frames, 73 km from the origin: keyed skins that walk and bend,
+one that hands over to another through a dissolve, leaves and comes back, one that only casts at first, one under water,
+a masked one, and from the 18th frame a crowd that outgrows every skinning buffer. A box moves beside a shadowed lamp,
+decals and blobs lie under the skins, and a silhouette, a rigid and a skinned outline group are drawn over them. Shadow
+maps change to blobs and back. A view is refused before one frame and another is dropped before a later one, and the
+internal size shrinks and grows again. Two rows resolve with bloom in either skinning arm, and one runs at 4x MSAA. Every
+frame compares what the pairs above compare: shadow slots and atlases, last poses and motion, decals, water, highlight
+slots and masks, and the pixels.
 The skinned shadow pairs draw every kind of casting skin: solid, dissolving, complementary, inverted, masked,
 shadow-only, off camera and beside one that casts nothing. The rows cover the cascades, a static light shared with a
 moving box, a dynamic light, more lights than transient rows, a skin in the shadow of a box and then of another skin,
@@ -943,8 +958,9 @@ The managed suite includes the CPU comparison tests and excludes the candidate r
 `NativeRendererCostDiagnosticTests` prints what a warm frame costs with each renderer on one C++ device: the
 CPU time of prepare and record, the native packet call repeated on a prepared frame, and the GPU time where the
 device has timestamps. The repeated call finds its storage and caches warm, so it is not the call's share of
-prepare. The test checks no time, and its `Diagnostic` category keeps it out of every hosted selection. Run it
-alone in a heavy build slot, without a validation layer, with `KE_NATIVE_RENDER_TESTS=1`, `KE_GPU_TESTS=1`
+prepare. Its crowd rows draw 200 skins and repeat the native run on a renderer that keeps its uploads for a test.
+The test checks no time, and its `Diagnostic` category keeps it out of every hosted selection. Run it alone in a
+heavy build slot, without a validation layer, with `KE_NATIVE_RENDER_TESTS=1`, `KE_GPU_TESTS=1`
 and `KE_METAL_TEST_PROVIDER=candidate` or `KE_VULKAN_TEST_PROVIDER=candidate`.
 
 Paired parity uses one candidate device and two instances of the same scene in one process. The

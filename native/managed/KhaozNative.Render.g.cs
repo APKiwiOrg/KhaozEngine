@@ -677,6 +677,11 @@ internal partial struct khaoz_render_point_cluster_diagnostics
     public float far_depth;
 }
 
+internal enum khaoz_render_renderer_flags
+{
+    KHAOZ_RENDER_RENDERER_KEEPS_UPLOADS = ((int)(1U << 0)),
+}
+
 internal partial struct khaoz_render_renderer_desc
 {
     [NativeTypeName("uint32_t")]
@@ -702,6 +707,12 @@ internal partial struct khaoz_render_renderer_desc
 
     [NativeTypeName("uint32_t")]
     public uint host_sample_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint flags;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
 
     [InlineArray(8)]
     public partial struct _host_color_formats_e__FixedBuffer

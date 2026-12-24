@@ -108,7 +108,8 @@ pass_list production_passes(recording_calls& calls) {
 } // namespace
 
 frame_recording::frame_recording(const khaoz_render_renderer_desc& desc)
-    : outputs_(desc), passes_(production_passes(calls_)), readers_(recorded_diagnostics_readers) {}
+    : outputs_(desc), passes_(production_passes(calls_)), readers_(recorded_diagnostics_readers),
+      keeps_uploads_((desc.flags & KHAOZ_RENDER_RENDERER_KEEPS_UPLOADS) != 0) {}
 
 std::optional<recorded_lut> frame_recording::atmosphere_lut(uint32_t kind) const noexcept {
     if (diagnostics_.recorded && calls_.atmosphere != nullptr)

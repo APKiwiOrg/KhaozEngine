@@ -85,7 +85,9 @@ struct storage_renderer {
                                               1,
                                               {KHAOZ_GPU_FORMAT_RGBA8_UNORM},
                                               KHAOZ_RENDER_NO_DEPTH,
-                                              1};
+                                              1,
+                                              0,
+                                              0};
         khaoz::gpu::test::ok(khaoz_render_renderer_create(&desc, &id, nullptr));
     }
 

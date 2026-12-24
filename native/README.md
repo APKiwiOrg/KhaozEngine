@@ -995,7 +995,8 @@ When the run also builds native code, `Test: native-gpu-sanitized-linux-x64` run
 own ASan and UBSan library, repeats the candidate test against it and keeps its results in
 `vulkan-sanitized-results`. With strict validation the same library then draws real `Scene3D` packets
 through both renderers: the paired parity controls, the six combined rows that resolve with ambient
-occlusion, and the combined point shadow scenario. A run without a native build skips the job.
+occlusion, the combined point shadow scenario, the character scene and the combined casting skins, both
+in each skinning arm. A run without a native build skips the job.
 
 The same job runs the `gpu-driver` CTest roster on the pinned lavapipe driver with ASan, UBSan and
 LeakSanitizer. It checks native host-memory leaks across the same resource lifetimes using only
@@ -1130,7 +1131,7 @@ The physical atmosphere record carries transport settings and the producer's sam
 camera altitude, including the resolved sun and moon, transmission, opacity, fog and lighting.
 The producer evaluates this sample with the managed math before prepare. Native packs the
 384-byte atmosphere and 608-byte sky uniforms and applies the sampled key, ambient and fill before
-recording shadows and rigid shading. The packet includes nine RGB irradiance coefficients for
+recording shadows and the lit draws, rigid and skinned. The packet includes nine RGB irradiance coefficients for
 directional indirect lighting. For directional mode without an atmosphere, block 6 can carry
 authored coefficients even without a sky. Absent or all-zero coefficients in that case select
 ambient RGB divided by the constant basis value 0.282095 in coefficient zero. An active
@@ -1159,8 +1160,8 @@ Each row starts at `(count - 1) * 4` and has `count` active depths. Store the ho
 between the live sun and the direction reported by the last successful directional diagnostic.
 Positive infinity selects immediate adoption when there is no held direction. Render3D computes
 the split depths and angle with the same routines as the managed renderer. The
-opaque pass clears the scene attachments and draws rigid instances that sample the atlas while
-writing the scene's single-sample or multisample attachments. Atmosphere records its LUTs before
+opaque pass clears the scene attachments and draws the rigid instances. The skins follow after the blob shadows.
+Both sample the atlas and write the scene's single-sample or multisample attachments. Atmosphere records its LUTs before
 the directional atlas. It rebuilds transmittance and multiple scattering when the physical
 settings change and draws sky-view on every enabled recording. MSAA resolves raster depth color
 and normals before the far-depth background draw, then resolves scene color after the last
@@ -1172,11 +1173,11 @@ Edge taps compensate for preceding ping writes when reading scene normals and de
 requests mip generation, build the mip chain only on the last written source. The final blit corrects
 the chain's vertical orientation.
 
-For single-sample rigid motion set `QUALITY_MOTION` and supply temporal settings (kind 18).
+For single-sample motion of rigid and skinned draws set `QUALITY_MOTION` and supply temporal settings (kind 18).
 Set `QUALITY_MOTION_VISIBILITY` on devices with at least five color attachments. Motion occupies
 RG16F output 3 and clears both channels to 65504. The optional R8 key visibility output occupies
-slot 4 and clears white. Both use `model.rigid-motion`, with variant `visibility4` for the fifth
-attachment. Debug settings (kind 7) with `DEBUG_MOTION_VECTORS` replace the host image after
+slot 4 and clears white. Rigid draws use `model.rigid-motion` and skins the motion programs above, with variant
+`visibility4` for the fifth attachment. Debug settings (kind 7) with `DEBUG_MOTION_VECTORS` replace the host image after
 blit and before lines. Temporal sizing on its own remains independent of resolve.
 
 Advance the frame index once per Begin. The primary view fixes the AA mode, debug mode, dimensions
@@ -1501,8 +1502,8 @@ A larger slot buffer, new clipmap buffers and the grids in them replace the kept
 record, and the sets of every water program that name the old slot buffer leave with it. A refused record forgets
 each kept slice it had already written, because the host can still submit its command list. The cascade atlas,
 the static rows of the point shadow atlas and the static atmosphere tables follow the same rule. Recorded
-diagnostics 21 to 23 hold the number of grids a view with water built and their vertex and index bytes. A
-view without water has none of the three.
+diagnostics 21 to 23 hold the number of grids a view with water built and, for a renderer that keeps its
+uploads, their vertex and index bytes. A view without water has none of the three.
 
 Ambient occlusion settings (kind 23) carry the radius, the strength and the inverse of the jittered
 projection with a flag that says whether one exists. The producer inverts that matrix for the same
@@ -1644,7 +1645,11 @@ use identity clip correction, with Vulkan's negative-height viewport matching Me
 
 `khaoz_render_copy_recorded_diagnostics` reads a kind from the last successful record on the
 creating thread. A null destination and zero capacity query the size. A known kind with no payload
-in that record has size zero. Before any successful record the call reports `FRAME_NOT_RECORDED`.
+in that record has size zero. The kinds that copy an upload have none unless the description of the renderer asks for
+them with `KHAOZ_RENDER_RENDERER_KEEPS_UPLOADS`. These are the shadow uploads (2, 3, 8, 9 and 10), the clipmap grids
+(22 and 23), the skin slots (25 and 26) and the last poses (28 and 29). Render3D asks for its paired tests only, so a
+frame of a game copies none of them. The other values have a fixed size, and a record allocates nothing for them.
+Before any successful record the call reports `FRAME_NOT_RECORDED`.
 After recording it refuses unknown kinds, and a short destination reports the requested kind and
 the required and supplied byte counts. The scene raster sample count is one little-endian
 `uint32_t` from the target generation used by the last successful record. Point cluster diagnostics
@@ -1747,8 +1752,8 @@ programs holds the same placeholder the rigid set binds.
 The recorder publishes the reuse state after the entire recording succeeds, so a refused
 recording leaves its depth work pending for the retry.
 The rigid receiver consumes bindings 7 and 8 and the shadow tail of the model frame upload.
-Recorded diagnostics expose the pass decision, per-cascade workload, the two shadow upload images and the texels of
-the atlas, which are read back between frames.
+Recorded diagnostics expose the pass decision, per-cascade workload, the two shadow upload images on request and the
+texels of the atlas, which are read back between frames.
 
 Binding a framebuffer uses its full viewport. Scissor rectangles constrain draws within it.
 The fence probe is nonblocking. An unsignaled result can mean a pending fence or a busy device gate.

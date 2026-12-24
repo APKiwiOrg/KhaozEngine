@@ -36,7 +36,9 @@ struct renderer_fixture {
                                               1,
                                               {KHAOZ_GPU_FORMAT_RGBA8_UNORM},
                                               KHAOZ_RENDER_NO_DEPTH,
-                                              1};
+                                              1,
+                                              0,
+                                              0};
         ok(khaoz_render_renderer_create(&desc, &id, nullptr));
     }
 
@@ -179,13 +181,13 @@ TEST_SUITE("RenderPacket") {
         const std::array readers{
             recorded_diagnostic_reader{fixture_kind,
                                        [](const recorded_frame_diagnostics& diagnostics) noexcept {
-                                           return diagnostics.payload(fixture_kind);
+                                           return diagnostics.upload(fixture_kind);
                                        }},
         };
-        recorded_frame_diagnostics diagnostics;
+        recorded_frame_diagnostics diagnostics{true};
         diagnostics.recorded = true;
         constexpr std::array payload{std::byte{0x12}, std::byte{0x34}};
-        diagnostics.publish(fixture_kind, payload);
+        diagnostics.keep_upload(fixture_kind, payload);
         std::array destination{std::byte{0x71}};
         uint32_t size{};
         khaoz_render_refusal refusal{};

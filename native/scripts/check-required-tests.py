@@ -434,6 +434,22 @@ HIGHLIGHT_CASES = {
     HIGHLIGHT_CLASS + f'SkinnedOutlineFixturesHoldOnNative(fixture: "{fixture}", gpuSkinning: True)'
     for fixture in ("reused scene", "both arms", "reused poses")
 }
+CHARACTER_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererCharacterTests."
+CHARACTER_SCENE_CASES = {
+    CHARACTER_CLASS + f'ACharacterSceneMatchesManagedOnEveryFrame(image: "{image}", cpuSkinning: {cpu})'
+    for image, cpu in (("resolved", "False"), ("resolved", "True"), ("msaa", "False"))
+}
+CHARACTER_CASES = CHARACTER_SCENE_CASES | {
+    CHARACTER_CLASS + f'AttachmentSetsHoldOnNative(fixture: "{fixture}")'
+    for fixture in ("parts at rest", "posed parts", "moving parts", "parts without a shadow", "replaced mesh",
+                    "replaced caller", "reused garment")
+} | {
+    CHARACTER_CLASS + f'ScenesThatWaitedForCharactersHoldOnNative(fixture: "{fixture}")'
+    for fixture in ("blob under its caster", "blob after its caster left", "emissive skin", "crowded lamps on a GPU skin",
+                    "crowded lamps on a CPU skin", "caster that vanishes", "caster that stays", "moving casters, hard",
+                    "moving casters, soft", "caster gone before its row", "casters in an aged scene", "half dissolved prop",
+                    "half dissolved prop, fine history")
+}
 SKIN_SHADOW_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererSkinnedShadowTests."
 SKIN_SHADOW_CASES = {
     SKIN_SHADOW_CLASS + f'CastingSkinsMatchManagedMapsAndPixels(row: "{row}", cpuSkinning: {cpu})'
@@ -811,8 +827,10 @@ REQUIRED = {
     },
     "vulkan-textured-candidate": TEXTURED_GOLDEN_CASES,
     "vulkan-textured-control": TEXTURED_GOLDEN_CASES,
-    "vulkan-paired-renderer": PAIRED_RENDERER_CASES | WAVE6_RENDERER_CASES | {
+    "vulkan-paired-renderer": PAIRED_RENDERER_CASES | WAVE6_RENDERER_CASES | CHARACTER_SCENE_CASES | {
         case for case in P2_POINT_SHADOW_CASES if case.endswith('(scenario: "combined")')
+    } | {
+        case for case in SKIN_SHADOW_CASES if '(row: "combined", ' in case
     },
     "loader": {
         LOADER_CLASS + case for case in (
@@ -1578,7 +1596,7 @@ NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER
                                   | P2_POINT_LIGHT_CASES | P2_POINT_SHADOW_CASES | P3_DISSOLVE_CASES | COMBINED_RENDERER_CASES
                                   | P4_ENVIRONMENT_CASES | P2_MATERIAL_CASES | P2_DECAL_CASES | P2_OCCLUSION_CASES | P5_WATER_CASES
                                   | P4_EFFECTS_CASES | P4_MOTION_CASES | SKINNED_FRAME_CASES | OPAQUE_SKIN_CASES | SKIN_MOTION_CASES | SKIN_SHADOW_CASES
-                                  | HIGHLIGHT_CASES | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES
+                                  | HIGHLIGHT_CASES | CHARACTER_CASES | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES
                                   | REQUIRED["managed-gpu-render-programs"])
 REQUIRED["metal-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-metal-render-packet"]
 REQUIRED["vulkan-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-gpu-render-packet"]

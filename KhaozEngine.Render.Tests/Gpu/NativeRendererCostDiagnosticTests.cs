@@ -7,6 +7,7 @@ using KhaozEngine.Gpu;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
+using KhaozEngine.Tests.Render3D;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -17,7 +18,7 @@ namespace KhaozEngine.Tests.Gpu;
 [Trait("Category", "Diagnostic")]
 public sealed class NativeRendererCostDiagnosticTests(ITestOutputHelper output)
 {
-    const int WarmUp = 60, Frames = 240;
+    const int WarmUp = 60, Frames = 240, CrowdSize = 200;
 
     // In the small target the kernels of the ocean are nearly all of the frame.
     [NativeRendererCandidateTheory]
@@ -25,33 +26,38 @@ public sealed class NativeRendererCostDiagnosticTests(ITestOutputHelper output)
     [InlineData("quality_resolve", 1920, 1080)]
     [InlineData("ocean", 1920, 1080)]
     [InlineData("ocean", 64, 64)]
+    [InlineData("crowd_gpu_skinning", 1920, 1080)]
+    [InlineData("crowd_gpu_skinning", 1280, 720)]
+    [InlineData("crowd_cpu_skinning", 1920, 1080)]
+    [InlineData("crowd_cpu_skinning", 1280, 720)]
     public void BothRenderersReportTheirWarmFrameCost(string sceneName, int width, int height)
     {
         using var gpu = NativeRendererParityTests.OpenCandidate();
         var device = gpu.GpuDevice;
         using var managed = new CostRun(device, RendererKind.Managed, sceneName, width, height);
         using var native = new CostRun(device, RendererKind.Native, sceneName, width, height);
+        using var keeping = sceneName.StartsWith("crowd", StringComparison.Ordinal)
+            ? new CostRun(device, RendererKind.Native, sceneName, width, height, keepUploads: true) : null;
+        CostRun[] runs = keeping is null ? [managed, native] : [managed, native, keeping];
 
+        // Another run goes first in each frame, so clock drift reaches all of them alike.
         for (int frame = 0; frame < WarmUp + Frames; frame++)
-        {
-            // Alternate the order so clock drift reaches both renderers alike.
-            var (first, second) = frame % 2 == 0 ? (managed, native) : (native, managed);
-            first.Draw(frame, measured: frame >= WarmUp);
-            second.Draw(frame, measured: frame >= WarmUp);
-        }
+            for (int run = 0; run < runs.Length; run++)
+                runs[(frame + run) % runs.Length].Draw(frame, measured: frame >= WarmUp);
         for (int frame = WarmUp + Frames; frame < WarmUp + 2 * Frames; frame++)
             native.Draw(frame, measured: false, timePacket: true);
 
         output.WriteLine($"{sceneName} on {device.Capabilities.DeviceName} ({device.Backend}), {width}x{height}, "
             + $"{Frames} frames after {WarmUp}, queue drained after each. Median (10th to 90th percentile) in ms.");
-        managed.Report(output);
-        native.Report(output);
+        foreach (var run in runs) run.Report(output);
     }
 
     sealed class CostRun : IDisposable
     {
         readonly IGpuDevice _device;
         readonly RendererKind _renderer;
+        readonly int _width, _height;
+        readonly bool _keepsUploads;
         readonly IGpuTexture _texture;
         readonly IGpuFramebuffer _target;
         readonly IGpuCommandList _commands;
@@ -60,16 +66,16 @@ public sealed class NativeRendererCostDiagnosticTests(ITestOutputHelper output)
         readonly Scene3D _scene;
         readonly Action<int> _draw;
         readonly string _sceneName;
-        readonly int _width, _height;
+        readonly bool _crowded;
         readonly List<double> _prepare = [], _record = [], _both = [], _packet = [], _gpu = [];
         int _atlasDraws;
         double _firstWait;
 
-        internal CostRun(IGpuDevice device, RendererKind renderer, string sceneName, int width, int height)
+        internal CostRun(IGpuDevice device, RendererKind renderer, string sceneName, int width, int height, bool keepUploads = false)
         {
             _device = device;
             _renderer = renderer;
-            (_sceneName, _width, _height) = (sceneName, width, height);
+            (_sceneName, _width, _height, _keepsUploads) = (sceneName, width, height, keepUploads);
             _texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D((uint)width, (uint)height,
                 GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             _target = device.Factory.CreateFramebuffer(null, _texture);
@@ -77,8 +83,16 @@ public sealed class NativeRendererCostDiagnosticTests(ITestOutputHelper output)
             _completion = device.Factory.CreateFence();
             if (device.Capabilities.SupportsTimestamps && _commands is IGpuCommandListTimestampEnd)
                 _timestamps = device.Factory.CreateTimestampPool(2);
-            _scene = new Scene3D(device, _target.Outputs, renderer: renderer);
-            _draw = sceneName switch { "quality_resolve" => QualityResolve(_scene), "ocean" => Ocean(_scene), _ => CascadeWide(_scene) };
+            _scene = new Scene3D(device, _target.Outputs, renderer: renderer, keepNativeUploads: keepUploads);
+            _crowded = sceneName.StartsWith("crowd", StringComparison.Ordinal);
+            _draw = sceneName switch
+            {
+                "quality_resolve" => QualityResolve(_scene),
+                "ocean" => Ocean(_scene),
+                "crowd_gpu_skinning" => Crowd(_scene, cpuSkinning: false),
+                "crowd_cpu_skinning" => Crowd(_scene, cpuSkinning: true),
+                _ => CascadeWide(_scene),
+            };
         }
 
         internal void Draw(int frame, bool measured, bool timePacket = false)
@@ -129,12 +143,18 @@ public sealed class NativeRendererCostDiagnosticTests(ITestOutputHelper output)
             {
                 Assert.Equal(_renderer == RendererKind.Managed && frame == 0 ? 1 : 0, _scene.LastWaterStats.OceanStalls);
             }
-            else if (_sceneName == "quality_resolve")
+            else if (_sceneName == "quality_resolve" || _crowded)
             {
-                Assert.Equal(AmbientOcclusionStatus.Active, _scene.EffectiveAmbientOcclusion);
+                Assert.Equal(_crowded ? AmbientOcclusionStatus.Disabled : AmbientOcclusionStatus.Active, _scene.EffectiveAmbientOcclusion);
                 Assert.Equal(frame > 0, _scene.LastTemporalDiagnostics.HistoryValid);
             }
-            else
+            if (_crowded)
+            {
+                Assert.Equal(CrowdSize, _scene.DrawnSkinnedInstances);
+                Assert.Equal(CrowdSize, _scene.LastTemporalDiagnostics.KeyedSkinned);
+                Assert.True(_scene.LastShadowPassDiagnostics.SkinnedDrawCalls >= CrowdSize);
+            }
+            else if (_sceneName == "scene3d_cascade_wide")
                 Assert.True(_scene.LastShadowPassDiagnostics.Active);
         }
 
@@ -159,7 +179,7 @@ public sealed class NativeRendererCostDiagnosticTests(ITestOutputHelper output)
         {
             string packet = _packet.Count == 0 ? "" : $", packet call repeated on a prepared frame {Summary(_packet)}";
             string gpu = _gpu.Count == 0 ? "not available" : $"{Summary(_gpu)} over {_gpu.Count} frames";
-            output.WriteLine($"  {_renderer}: prepare {Summary(_prepare)}, record {Summary(_record)}, both {Summary(_both)}"
+            output.WriteLine($"  {_renderer}{(_keepsUploads ? " with kept uploads" : "")}: prepare {Summary(_prepare)}, record {Summary(_record)}, both {Summary(_both)}"
                 + $"{packet}, GPU {gpu}, {_scene.LastFrameStats.DrawCalls} scene draws, "
                 + $"shadow atlas drawn in {_atlasDraws} frames, waited {_firstWait:0.0000} for the ocean of the first frame.");
         }
@@ -231,6 +251,36 @@ public sealed class NativeRendererCostDiagnosticTests(ITestOutputHelper output)
             scene.EffectTimeSeconds = frame / 64f;
             scene.Draw(bed, Matrix4x4.CreateTranslation(0f, -12f, 0f), new Color(.18f, .2f, .18f));
             scene.DrawWater(new WaterPlane(0f, 0f, 0f, 70f));
+        };
+    }
+
+    // Every body moves, turns and bends on each frame, casts into the cascades and writes motion. Three are outlined.
+    static Action<int> Crowd(Scene3D scene, bool cpuSkinning)
+    {
+        const int columns = 20, bones = 16;
+        NativeRendererResolveTests.Resolving(scene, TemporalUpscale.Quality);
+        scene.UseGpuSkinning = !cpuSkinning;
+        scene.Post.Bloom.Enabled = true;
+        scene.Post.Quality.Shadows.Mode = ShadowMode.ShadowMap;
+        scene.Post.LightDirection = new Vector3(-.5f, -.8f, -.3f);
+        scene.Camera.Frame(Vector3.Zero, new Vector3(columns * 1.1f, 2f, CrowdSize / columns * 1.4f));
+        var floor = scene.LoadMesh(MeshPrimitives.Tile(60f, .1f));
+        var body = SkinnedMeshBuilder.BuildTube(.25f, 1.6f, 31, 32, bones, Axis.Y);
+        var mesh = scene.LoadSkinnedMesh(body);
+        var poses = new Matrix4x4[9][];
+        for (int i = 0; i < poses.Length; i++) poses[i] = MotionTestScene.Bent(body, .01f * i);
+        return frame =>
+        {
+            scene.Draw(floor, Matrix4x4.CreateTranslation(0f, -.05f, 0f), new Color(.45f, .5f, .42f));
+            for (int i = 0; i < CrowdSize; i++)
+            {
+                int step = Swing(frame + i);
+                var world = Matrix4x4.CreateRotationY(.02f * step + i)
+                    * Matrix4x4.CreateTranslation((i % columns - 9.5f) * 1.1f + .02f * step, 0f, (i / columns - 4.5f) * 1.4f);
+                scene.DrawSkinned(new SkinnedInstanceDraw(mesh, world)
+                { Motion = MotionKey.From((ulong)i + 1), Tint = new Color(.3f + i % 3 * .25f, .7f, .35f + i % 2 * .3f) }, poses[step]);
+                if (i is 45 or 90 or 135) scene.DrawSkinnedOutline(mesh, poses[step], world, Color.White, 2f);
+            }
         };
     }
 

@@ -602,6 +602,11 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                                 'preset: Performance, entry: "fused", outline: False',
                                 'preset: Native, entry: "fine", outline: True',
                                 'preset: Quality, entry: "fine", outline: False')),
+            *(f"KhaozEngine.Tests.Gpu.NativeRendererCharacterTests.ACharacterSceneMatchesManagedOnEveryFrame({arguments})"
+              for arguments in ('image: "resolved", cpuSkinning: False', 'image: "resolved", cpuSkinning: True',
+                                'image: "msaa", cpuSkinning: False')),
+            *("KhaozEngine.Tests.Gpu.NativeRendererSkinnedShadowTests.CastingSkinsMatchManagedMapsAndPixels"
+              f'(row: "combined", cpuSkinning: {cpu})' for cpu in ("False", "True")),
         ]
         self.assertEqual(CHECK_RESULTS(results(suite, cases), suite), len(cases))
         for missing in cases:
@@ -619,7 +624,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads")
         scissor_handoff = ("KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests."
                            "ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)")
-        for suite, expected_count in (("metal-native-renderer", 705), ("vulkan-native-renderer", 706)):
+        for suite, expected_count in (("metal-native-renderer", 728), ("vulkan-native-renderer", 729)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertIn(scissor_handoff, cases)

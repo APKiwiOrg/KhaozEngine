@@ -79,7 +79,7 @@ void cascade_skins::upload_slots(pass_context& context) const {
     upload(context.commands, buffer_.buffer(), slots_);
     // Managed counts what the programs read of a slot.
     context.result.skinned_upload_bytes += packed_bytes_;
-    context.diagnostics.publish(KHAOZ_RENDER_DIAGNOSTIC_CASCADE_SKIN_SLOTS, std::as_bytes(std::span{slots_}));
+    context.diagnostics.keep_upload(KHAOZ_RENDER_DIAGNOSTIC_CASCADE_SKIN_SLOTS, std::as_bytes(std::span{slots_}));
 }
 
 uint32_t cascade_skins::draw_posed(pass_context& context, uint32_t cascade) const {

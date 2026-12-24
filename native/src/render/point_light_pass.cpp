@@ -44,10 +44,8 @@ void point_light_pass::record(pass_context& context) {
         const auto records = shadowed.empty() ? std::span<const point_light_image>{points.records} : shadowed;
         commands.update_buffer(buffer, 0, std::as_bytes(records));
     }
-    context.diagnostics.publish(KHAOZ_RENDER_DIAGNOSTIC_POINT_CLUSTERS,
-                                std::as_bytes(std::span{&points.clusters.diagnostics(), 1}));
-    context.diagnostics.publish(KHAOZ_RENDER_DIAGNOSTIC_WATER_VOLUMES,
-                                std::as_bytes(std::span{&volumes.diagnostics(), 1}));
+    context.diagnostics.point_clusters = points.clusters.diagnostics();
+    context.diagnostics.water_volumes = volumes.diagnostics();
 }
 
 } // namespace khaoz::render

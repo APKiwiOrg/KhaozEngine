@@ -107,19 +107,17 @@ void point_shadow_pass::record(pass_context& context) {
         commands.update_buffer(faces.buffer(), 0, bytes);
         skins_.upload_slots(context);
         record_atlas_rows(context);
-        context.diagnostics.publish(KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_FACES, bytes);
+        context.diagnostics.keep_upload(KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_FACES, bytes);
         ++context.result.recorded_pass_count;
     }
     if (!lights_.empty()) {
-        context.diagnostics.publish(KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_RECEIVERS,
-                                    std::as_bytes(std::span{receivers_}));
-        context.diagnostics.publish(KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_LIGHTS, std::as_bytes(std::span{lights_}));
+        context.diagnostics.keep_upload(KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_RECEIVERS,
+                                        std::as_bytes(std::span{receivers_}));
+        context.diagnostics.keep_upload(KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_LIGHTS, std::as_bytes(std::span{lights_}));
     }
-    context.diagnostics.publish(KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW,
-                                std::as_bytes(std::span{&schedule_.diagnostics, 1}));
+    context.diagnostics.point_shadow = schedule_.diagnostics;
     if (atlases_.face_status_changed())
-        context.diagnostics.publish(KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_LAYOUT,
-                                    std::as_bytes(std::span{&atlases_.recorded_layout(), 1}));
+        context.diagnostics.point_shadow_layout = atlases_.recorded_layout();
 }
 
 void point_shadow_pass::record_atlas_rows(pass_context& context) {

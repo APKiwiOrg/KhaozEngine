@@ -32,7 +32,8 @@ const frame_pipeline& pass_context::pipeline(frame_pipeline_request request, con
 
 frame_recording::frame_recording(const khaoz_render_renderer_desc& desc, pass_list passes,
                                  std::span<const recorded_diagnostic_reader> readers, recording_calls calls)
-    : outputs_(desc), calls_(calls), passes_(std::move(passes)), readers_(readers.begin(), readers.end()) {}
+    : outputs_(desc), calls_(calls), passes_(std::move(passes)), readers_(readers.begin(), readers.end()),
+      keeps_uploads_((desc.flags & KHAOZ_RENDER_RENDERER_KEEPS_UPLOADS) != 0) {}
 
 khaoz_render_record_results frame_recording::record(renderer_state& renderer, const prepared_frame& prepared,
                                                     gfx::command_handle list, gfx::framebuffer_handle target) {
@@ -40,7 +41,7 @@ khaoz_render_record_results frame_recording::record(renderer_state& renderer, co
     commands.require_recording();
     auto candidate = targets_;
     auto& targets = candidate.ensure(renderer.gpu, prepared.target_key());
-    recorded_frame_diagnostics pending;
+    recorded_frame_diagnostics pending{keeps_uploads_};
     const auto open = [&](const prepared_frame& source) {
         return pass_context{renderer, source, commands, target, outputs_, targets, pipelines_, pending};
     };
@@ -78,7 +79,7 @@ khaoz_render_record_results frame_recording::record(renderer_state& renderer, co
         motion = &unreadable.emplace(motion->without_history());
     temporal.motion_upload_bytes = frame.images.has_motion ? motion->bytes() : 0U;
     temporal.lit_visibility = targets.layout().key().output.lit_visibility ? 1U : 0U;
-    pending.publish(KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL, std::as_bytes(std::span{&temporal, 1}));
+    pending.temporal = temporal;
     context.display = &display;
     context.motion = motion;
     context.grade = staged_grade(renderer, frame.post);

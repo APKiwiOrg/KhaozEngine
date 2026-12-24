@@ -302,7 +302,7 @@ TEST_SUITE("RenderSkinnedPacker") {
             refusal_case{part::motion, casts, true},
             refusal_case{part::motion, off_camera, true},
             refusal_case{part::motion, 0, false, live_mesh + 1},
-            refusal_case{part::declared, 0, false, live_mesh + 1},
+            refusal_case{part::declared, 0, true, live_mesh + 1},
         };
         for (const auto& row : cases) {
             CAPTURE(static_cast<uint32_t>(row.extra));

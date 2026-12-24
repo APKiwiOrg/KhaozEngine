@@ -186,7 +186,10 @@ constexpr std::array frame_feature_rules{
         .feature = KHAOZ_RENDER_FEATURE_SKINNING,
         .implied_by = [](const prepared_frame& frame) noexcept { return frame.images.skins.live_count != 0; },
         .producer = "The skinned programs, or the rigid ones over a CPU deform, without motion",
-        .available_for = [](const prepared_frame& frame) noexcept { return !frame.temporal.active(); }},
+        .available_for =
+            [](const prepared_frame& frame) noexcept {
+                return frame.images.skins.live_count != 0 && !frame.temporal.active();
+            }},
     frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_MATERIAL_MAPS,
                        .producer = "model.rigid and model.skinned material bindings",
                        .available_for =

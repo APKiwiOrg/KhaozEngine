@@ -1,5 +1,6 @@
 """Open Vulkan instances one after another in one process and count how often the driver library comes and goes."""
 
+from collections import Counter
 import ctypes
 import json
 from pathlib import Path
@@ -22,27 +23,31 @@ def library_stem(manifest):
     return Path(name).name.partition(".so")[0] + ".so"
 
 
-def is_loaded(stem):
-    return any(line.rpartition("/")[2].startswith(stem) for line in Path("/proc/self/maps").read_text().splitlines())
+def loaded_libraries():
+    files = {line.rpartition("/")[2] for line in Path("/proc/self/maps").read_text().splitlines()}
+    return {name for name in files if ".so" in name}
 
 
-def count_reloads(loader, driver_is_loaded):
+def count_reloads(loader, driver, libraries):
+    """The loads and unloads of the driver, and every library that went away with an instance."""
     info, instance = InstanceCreateInfo(type=STRUCTURE_TYPE_INSTANCE_CREATE_INFO), ctypes.c_void_p()
-    seen = {"opened": 0, "loads": 0, "unloads": 0, "refused": None}
-    before = driver_is_loaded()
-    for _ in range(INSTANCES):
-        if result := loader.vkCreateInstance(ctypes.byref(info), None, ctypes.byref(instance)):
-            return {**seen, "refused": result}
-        during = driver_is_loaded()
+    loads, unloads, opened, refused = Counter(), Counter(), 0, None
+    before = libraries()
+    for opened in range(1, INSTANCES + 1):
+        if refused := loader.vkCreateInstance(ctypes.byref(info), None, ctypes.byref(instance)) or None:
+            opened -= 1
+            break
+        during = libraries()
         loader.vkDestroyInstance(instance, None)
-        after = driver_is_loaded()
-        seen["opened"] += 1
-        seen["loads"] += during and not before
-        seen["unloads"] += during and not after
+        after = libraries()
+        loads.update(during - before)
+        unloads.update(during - after)
         before = after
-    return seen
+    loads_of_driver, unloads_of_driver = (sum(count for name, count in counts.items() if name.startswith(driver))
+                                          for counts in (loads, unloads))
+    return {"opened": opened, "loads": loads_of_driver, "unloads": unloads_of_driver, "refused": refused,
+            "unloaded": dict(unloads)}
 
 
 if __name__ == "__main__":
-    stem = library_stem(sys.argv[2])
-    print(json.dumps(count_reloads(ctypes.CDLL(sys.argv[1]), lambda: is_loaded(stem))))
+    print(json.dumps(count_reloads(ctypes.CDLL(sys.argv[1]), library_stem(sys.argv[2]), loaded_libraries)))

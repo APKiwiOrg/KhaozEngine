@@ -594,7 +594,8 @@ machine.dev ends a machine. Two passes on both systems stay under 15 USD. Nothin
   since Vista. So nothing is set there.
 - **Proof of it.** The adapter stage opens 40 instances in one process with the switch and again without it, and counts
   how often the driver library comes and goes. The driver has to load once and stay, or the run ends there. The counts
-  are in the receipt, the loader's log is in `adapter/reload-*.log`. Each run also records the most instances that one
+  are in the receipt, the loader's log is in `adapter/reload-*.log`. lavapipe never leaves a process, so a rehearsal
+  shows the difference on Mesa's virtio driver, which it opens beside. Each run also records the most instances that one
   process opened. A driver that answers `VK_ERROR_INCOMPATIBLE_DRIVER` in a process where it had opened before is
   `DRIVER_LOST` and stops the job like a substitution, because every later test would fail the same way.
 - **GPU stays on.** Without a client NVIDIA's Linux driver shuts the GPU down, and the next device waits

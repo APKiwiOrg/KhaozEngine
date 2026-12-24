@@ -27,7 +27,7 @@ internal static class ReachChannelOracle
             Walk(23203, [low], home), Walk(23204, [low, raised], home),
             Edges(23205), Wide(23206), Long(23207), Stray(23208), Huge(23209), Shared(23210), Order(23211),
             Reach(23212, [ground], home), Reach(23213, [ground, upper], home),
-            Endless(23214), Rounded(23215), Ends(23216),
+            Endless(23214), Distant(23215), Ends(23216),
         ];
     }
 
@@ -143,14 +143,15 @@ internal static class ReachChannelOracle
             Join(Ask(0, 0, 0), Ask(3, 0, 0), Ask(5, 0, 0), Ask(3, 5, 0)));
     }
 
-    /// <summary>Two decks without a size at 1.3 metres per tile. In doubles their only corner comes out as the next number after 64, one on each axis.</summary>
-    private static TileCommand Rounded(uint step)
+    /// <summary>Two decks without a width at 1.1 metres per tile. The far end of each is less than 1e-7 tiles inside, and in doubles it comes out 2.4e-7 tiles outside.</summary>
+    private static TileCommand Distant(uint step)
     {
-        const float along = 88.1557465f, across = -0.063642621f;
+        const int east = 1470034898, north = 1977168347, west = -1471787950, south = -1979526160;
+        const float before = -2.5929434f, behind = 1.9472383f;
         return Reach(step, [Join(
-            Document(1, 1.3f, Block(0, 0, Bare(Unset())), Block(1, 1, Bare(Unset())), Block(-1, 1, Bare(Unset()))),
-            Rows(Row('e', 1, 1, W0cFirst), Row('n', 1, 1, W0cFirst)), None(), Objects(Put(1, 'e', 104, 84)), Objects(Put(2, 'n', -25, 104)),
-            List(Deck(1f, minX: -along, maxX: -along, minZ: across, maxZ: across)), List(Deck(1f, minX: across, maxX: across, minZ: along, maxZ: along)))],
+            Document(1, 1.1f, Block(0, 0, Bare(Unset())), Block(east >> 6, north >> 6, Bare(Unset())), Block(west >> 6, south >> 6, Bare(Unset()))),
+            Rows(Row('n', 1, 1, W0cFirst), Row('s', 1, 1, W0cFirst)), None(), Objects(Put(1, 'n', east, north)), Objects(Put(2, 's', west, south)),
+            List(Deck(1f, minX: -2710154752f, maxX: 0f, minZ: before, maxZ: before)), List(Deck(1f, minX: 0f, maxX: 2713386752f, minZ: behind, maxZ: behind)))],
             Ask(0, 0, 0));
     }
 
@@ -289,8 +290,8 @@ internal static class ReachChannelOracle
         double cos = Metres(row[Cos]), sin = Metres(row[Sin]);
         double east = Centre(row[AnchorX], originX, row[SizeX]), north = Centre(row[AnchorZ], originZ, row[SizeZ]);
         // A corner is one end of the deck's x and one of its z, so each side of the box is the sum of the ends that lie that way.
-        return Meets(east + (Low(minX, maxX, cos) + Low(minZ, maxZ, sin)) / tileSize, east + (High(minX, maxX, cos) + High(minZ, maxZ, sin)) / tileSize) &&
-            Meets(north + (Low(minX, maxX, sin) - High(minZ, maxZ, cos)) / tileSize, north + (High(minX, maxX, sin) - Low(minZ, maxZ, cos)) / tileSize);
+        return Meets(east, (Low(minX, maxX, cos) + Low(minZ, maxZ, sin)) / tileSize, (High(minX, maxX, cos) + High(minZ, maxZ, sin)) / tileSize) &&
+            Meets(north, (Low(minX, maxX, sin) - High(minZ, maxZ, cos)) / tileSize, (High(minX, maxX, sin) - Low(minZ, maxZ, cos)) / tileSize);
     }
 
     private static double Metres(TileRow field) => BitConverter.UInt32BitsToSingle((uint)field.Bits);
@@ -302,7 +303,9 @@ internal static class ReachChannelOracle
 
     private static double High(double min, double max, double axis) => axis == 0d ? 0d : Math.Max(min * axis, max * axis);
 
-    private static bool Meets(double low, double high) => Math.BitDecrement(low) <= Size && Math.BitIncrement(high) >= 0d;
+    // A rounded sum, divided and rounded again, is at most one double off. The way from the centre to an edge is a double, so the sum loses no deck.
+    private static bool Meets(double centre, double low, double high) =>
+        centre + Math.BitDecrement(low) <= Size && centre + Math.BitIncrement(high) >= 0d;
 
     /// <summary>The row count, the origin of a Walk channel, then every row in full.</summary>
     internal static TileRow[] Frame(Channel channel)

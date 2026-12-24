@@ -3943,8 +3943,9 @@ the ground under an anchor beyond the ring.
 
 A deck touches the region when the box around the turned deck does. The box is in tiles from the origin of the requested
 region, in doubles. Its centre is the anchor tile minus that origin plus half the turned footprint, and its sides are the
-smallest and the largest of the four turned corners on each axis, each moved outward by one double. It touches when it
-meets 0 to 64 on both axes, edges included.
+smallest and the largest offset of the four turned corners on each axis. Each offset goes outward by one double before it
+is added to the centre. Rounding can put it that far off, which is up to 2.4e-7 tiles for an anchor at the other end of the
+world. The box touches when it meets 0 to 64 on both axes, edges included.
 
 - A deck turned by an odd angle can be listed for a region that only its box meets. A deck that meets the region is never
   left out. Test the row itself where that matters.

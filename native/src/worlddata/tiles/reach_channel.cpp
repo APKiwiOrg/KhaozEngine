@@ -20,18 +20,21 @@ namespace {
 
 constexpr double infinite = std::numeric_limits<double>::infinity();
 
-/// The box of a deck on one axis, in tiles from the origin of the requested region.
+/// The box of a deck on one axis, in tiles from the centre of its footprint.
 class tile_span {
   public:
     // A NaN corner does not count. An endless deck has others that reach as far.
-    void add(double tile) noexcept {
-        low_ = std::min(low_, tile);
-        high_ = std::max(high_, tile);
+    void add(double offset) noexcept {
+        low_ = std::min(low_, offset);
+        high_ = std::max(high_, offset);
     }
 
-    /// Each end is rounded outward by one double, and a shared edge is enough.
-    [[nodiscard]] bool meets_region() const noexcept {
-        return std::nextafter(low_, -infinite) <= region_edge && std::nextafter(high_, infinite) >= 0.0;
+    /// Takes the centre in tiles from the origin of the requested region. A shared edge is enough.
+    [[nodiscard]] bool meets_region(double centre) const noexcept {
+        // Rounding puts an offset at most one double off, so it goes outward by one. The sum can then lose no deck,
+        // because the way from the centre to an edge is a double itself.
+        return centre + std::nextafter(low_, -infinite) <= region_edge &&
+               centre + std::nextafter(high_, infinite) >= 0.0;
     }
 
   private:
@@ -58,10 +61,10 @@ class deck_frame {
         tile_span east, north;
         for (const double x : {deck.min_x, deck.max_x})
             for (const double z : {deck.min_z, deck.max_z}) {
-                east.add(east_ + (on_axis(x, turn_.cos) + on_axis(z, turn_.sin)) / metres_per_tile_);
-                north.add(north_ - (on_axis(z, turn_.cos) - on_axis(x, turn_.sin)) / metres_per_tile_);
+                east.add((on_axis(x, turn_.cos) + on_axis(z, turn_.sin)) / metres_per_tile_);
+                north.add((on_axis(x, turn_.sin) - on_axis(z, turn_.cos)) / metres_per_tile_);
             }
-        return east.meets_region() && north.meets_region();
+        return east.meets_region(east_) && north.meets_region(north_);
     }
 
   private:

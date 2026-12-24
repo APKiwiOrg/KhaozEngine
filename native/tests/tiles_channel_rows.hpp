@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -196,7 +197,7 @@ inline void object_rows(row_digest& rows, const row_source& from, const channel_
     }
 }
 
-/// In doubles and in tiles from the origin of the region, with the edges counted in.
+/// In doubles and in tiles from the origin of the region, with the offsets rounded outward and the edges counted in.
 inline bool touches(const tiles::walk_descriptor& deck, const tiles::tile_origin& origin) {
     const double scale = origin.metres_per_tile, edge = tiles::region_edge;
     const double centre_x = static_cast<double>(std::int64_t{deck.anchor_tile.x} - origin.x) +
@@ -207,12 +208,12 @@ inline bool touches(const tiles::walk_descriptor& deck, const tiles::tile_origin
     double west = infinite, east = -infinite, south = infinite, north = -infinite;
     for (const double x : {deck.mesh_min_x, deck.mesh_max_x})
         for (const double z : {deck.mesh_min_z, deck.mesh_max_z}) {
-            const double tile_x = centre_x + (x * deck.cos_yaw + z * deck.sin_yaw) / scale;
-            const double tile_z = centre_z - (z * deck.cos_yaw - x * deck.sin_yaw) / scale;
-            west = std::min(west, tile_x);
-            east = std::max(east, tile_x);
-            south = std::min(south, tile_z);
-            north = std::max(north, tile_z);
+            const double tile_x = (x * deck.cos_yaw + z * deck.sin_yaw) / scale;
+            const double tile_z = (x * deck.sin_yaw - z * deck.cos_yaw) / scale;
+            west = std::min(west, centre_x + std::nextafter(tile_x, -infinite));
+            east = std::max(east, centre_x + std::nextafter(tile_x, infinite));
+            south = std::min(south, centre_z + std::nextafter(tile_z, -infinite));
+            north = std::max(north, centre_z + std::nextafter(tile_z, infinite));
         }
     return west <= edge && east >= 0.0 && south <= edge && north >= 0.0;
 }

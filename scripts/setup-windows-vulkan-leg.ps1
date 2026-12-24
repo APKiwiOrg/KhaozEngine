@@ -18,7 +18,8 @@ function Receive-VerifiedArchive {
 $runtime = Receive-VerifiedArchive `
     'https://sdk.lunarg.com/sdk/download/1.4.363.0/windows/VulkanRT-X64-1.4.363.0-Installer.exe' `
     'vulkan-runtime.exe' '3f03bda2522d1d10d05461ce8a47364f9af6f5dc8642b7c45e43943dba164303'
-# Not the 26.2.4 of native/probes/window-system: there 58 temporal and precision tests fail with both providers.
+# native/probes/window-system has a newer lavapipe with LLVM 22. On Mesa 26.2.4 with that LLVM 58 temporal and
+# precision tests fail with both providers. https://github.com/APKiwiOrg/KhaozEngine/issues/2268
 $mesa = Receive-VerifiedArchive $pin.archive 'lavapipe.zip' $pin.sha256
 
 $installer = Start-Process -FilePath $runtime -ArgumentList '/S' -Wait -PassThru

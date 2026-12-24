@@ -112,9 +112,9 @@ std::optional<recorded_lut> frame_recording::cascade_atlas(uint32_t kind) const 
     return std::nullopt;
 }
 
-std::optional<recorded_lut> frame_recording::motion_target(uint32_t kind) const {
+std::optional<recorded_lut> frame_recording::recorded_image(uint32_t kind) const {
     if (kind != KHAOZ_RENDER_DIAGNOSTIC_MOTION_TARGET)
-        return std::nullopt;
+        return diagnostics_.recorded ? diagnostics_.image(kind) : std::nullopt;
     const auto* targets = diagnostics_.recorded ? targets_.active() : nullptr;
     if (targets == nullptr || !targets->layout().key().output.motion)
         return recorded_lut{};

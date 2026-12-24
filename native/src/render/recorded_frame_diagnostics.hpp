@@ -50,11 +50,15 @@ struct recorded_frame_diagnostics {
 
     void publish(uint32_t kind, std::span<const std::byte> bytes);
     [[nodiscard]] std::span<const std::byte> payload(uint32_t kind) const noexcept;
+    // Publishes the base level of an image that the targets of the record keep.
+    void publish_image(uint32_t kind, gfx::texture_handle image, const gfx::texture_desc& description);
+    [[nodiscard]] std::optional<recorded_lut> image(uint32_t kind) const noexcept;
     khaoz_status copy(recorded_diagnostics_copy output, khaoz_render_refusal& refusal,
                       std::span<const recorded_diagnostic_reader> readers) const noexcept;
 
   private:
     std::map<uint32_t, std::vector<std::byte>> payloads_;
+    std::map<uint32_t, recorded_lut> images_;
 };
 
 template <uint32_t Kind>

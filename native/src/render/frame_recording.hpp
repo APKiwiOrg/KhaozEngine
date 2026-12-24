@@ -43,7 +43,7 @@ class frame_recording {
     }
     [[nodiscard]] std::optional<recorded_lut> atmosphere_lut(uint32_t kind) const noexcept;
     [[nodiscard]] std::optional<recorded_lut> cascade_atlas(uint32_t kind) const noexcept;
-    [[nodiscard]] std::optional<recorded_lut> motion_target(uint32_t kind) const;
+    [[nodiscard]] std::optional<recorded_lut> recorded_image(uint32_t kind) const;
     [[nodiscard]] std::optional<temporal_count_grid> armed_counts(uint32_t kind) const noexcept;
     [[nodiscard]] bool ambient_occlusion_refused() const noexcept {
         return diagnostics_.ambient_occlusion_failure.has_value();

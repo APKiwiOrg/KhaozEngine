@@ -143,6 +143,7 @@ TEST_SUITE("RenderOutlinePoses") {
         stage.pack(std::array{rigid(), skin(limb, {3, limb_bones}), dissolved(skin(body, {0, body_bones})),
                               skin(gone, {UINT32_MAX, UINT32_MAX}), skin(body, {1, body_bones})},
                    {});
+        CHECK(stage.images.supported);
         CHECK(stage.images.slots.size() == 3);
         CHECK(stage.images.slots.back().params[0] == 0.5F);
         CHECK(stage.images.parts.size() == 3);

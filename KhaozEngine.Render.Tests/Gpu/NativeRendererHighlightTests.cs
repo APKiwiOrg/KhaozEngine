@@ -16,7 +16,7 @@ namespace KhaozEngine.Tests.Gpu;
 [Collection("GraphicsBackendGlobalState")]
 [Trait("NativeRendererGpu", "Required")]
 [Trait("GpuCandidate", "Required")]
-public sealed class NativeRendererHighlightTests(ITestOutputHelper output)
+public sealed partial class NativeRendererHighlightTests(ITestOutputHelper output)
 {
     const int Width = 160, WideWidth = 208, Height = 112;
 
@@ -97,16 +97,14 @@ public sealed class NativeRendererHighlightTests(ITestOutputHelper output)
             {
                 bool between = frame == 1;
                 unloaded.Clear();
-                if (between && path is "dropped" or "refused" or "skinned part")
+                if (between && path is "dropped" or "refused")
                 {
                     stage.Draw(frame + 5, ManyHulls, ManyGroups);
                     if (path == "refused") scene.DrawBillboard(Vector3.Zero, 1f, Color.White);
-                    if (path == "skinned part") stage.DrawSkinnedOutline();
                     scene.PrepareFrame(Width, Height);
-                    if (path != "dropped" && scene.LastFrameRenderer == RendererKind.Native)
+                    if (path == "refused" && scene.LastFrameRenderer == RendererKind.Native)
                     {
-                        Refuse(device, scene, Width, Height, path == "refused"
-                            ? NativeRendererFeature.DisplayBillboards : NativeRendererFeature.TargetOutlines);
+                        Refuse(device, scene, Width, Height, NativeRendererFeature.DisplayBillboards);
                         refused++;
                     }
                     scene.Begin();
@@ -120,6 +118,7 @@ public sealed class NativeRendererHighlightTests(ITestOutputHelper output)
                     scene.Post.Quality.AntiAliasing = between ? AntiAliasing.Msaa(4) : AntiAliasing.Off;
                 bool none = between && path is "none for a frame" or "every mesh unloaded";
                 stage.Draw(frame, none ? 0 : FewHulls, none ? 0 : FewGroups);
+                if (between && path == "skinned part") stage.DrawSkinnedOutline();
                 if (between && path is "mesh unloaded" or "every mesh unloaded")
                     unloaded.AddRange(stage.DrawUnloaded(frame, besideLiveParts: !none));
             };
@@ -128,8 +127,9 @@ public sealed class NativeRendererHighlightTests(ITestOutputHelper output)
             {
                 PairedHighlights.CompareHulls(managed, native, trace, [.. unloaded]);
                 PairedHighlights.CompareOutlines(device, managed, native, trace);
+                PairedOutlinePoses.Compare(managed, native, trace);
             });
-        Assert.Equal(path is "refused" or "skinned part" ? 1 : 0, refused);
+        Assert.Equal(path == "refused" ? 1 : 0, refused);
         CheckValidation(device);
     }
 

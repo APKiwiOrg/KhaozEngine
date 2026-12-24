@@ -795,10 +795,20 @@ MSAA, supersampling, a pixelated and a smooth fixed size, a frame that writes mo
 origin 73 km out, a wider second view, the MotionVectors view and one frame with skins, water and decals. Every frame
 compares the slots and composites with the managed uploads, the three masks of the last group and the motion target bit
 for bit, and the pixels. Another group is the last one in each frame. More pairs put between two drawn frames one without
-a highlight, dropped, refused, resized or with other samples, one refused for a skinned part, and queue meshes that are
+a highlight, dropped, refused, resized or with other samples and one with a skinned part, and queue meshes that are
 unloaded before the frame is prepared, alone and beside live ones. The silhouette, target outline and attachment outline
 fixtures of the managed suite run on each renderer, the silhouette golden among them, apart from the continuity fixture,
 whose prop meshes the native renderer does not load.
+The skinned outline pairs draw posed bodies on the same stage for eight frames in both skinning arms, under outlines
+of one skin, of a skin and a rigid part in either order, of a body that stands in another pose, of no body at all, of
+a cutout, of a view that shares the vertices of its source and one with its own, and of a dissolving skin beside its
+complement. From the third frame on they outgrow the first buffers. The rows cover LDR, 4x MSAA, a temporal preset
+below display size, a render origin 73 km out, a wider second view and one frame with shadow maps, lamps, water and
+decals, and one row changes the arm on every frame. Every frame compares the slots, the palettes or deformed vertices
+and the composites with the managed uploads, the masks bit for bit and the pixels. More pairs put between two drawn
+frames one without an outlined skin, dropped, refused or with a bone index that cannot pose, and outline a skin that
+is unloaded before its frame, alone and beside a rigid part. The skinned outline and pose fixtures of the managed
+suite and the garment outline run on each renderer, both goldens among them.
 The skinned shadow pairs draw every kind of casting skin: solid, dissolving, complementary, inverted, masked,
 shadow-only, off camera and beside one that casts nothing. The rows cover the cascades, a static light shared with a
 moving box, a dynamic light, more lights than transient rows, a skin in the shadow of a box and then of another skin,
@@ -820,8 +830,11 @@ draws on the retry, and refused growth of the water buffers leaves the earlier p
 clipmap grid built. A refused record whose command list still runs costs the clipmap grids it had written, and
 also the cascade atlas, the static point row and the atmosphere tables it drew over. The next frame draws them again.
 A replaced shadow atlas leaves with the next successful record once no water is drawn, and a refused record keeps it.
-It refuses each buffer, mask image, set and pipeline of the first silhouette and target outline under 4x MSAA, of queues
-that outgrow their slots and of another outline group.
+It refuses each buffer, mask image, set and pipeline of the first silhouette and target outline under 4x MSAA, of
+queues that outgrow their slots and of another outline group. It refuses the palette or vertex buffer of the first
+outlined skin and of one that outgrows it, the set and the two pipelines that GPU skinning adds, and then the uniform
+and the set of the group of that skin, when the larger buffer is already made. The poses recorded before draw again
+without a creation.
 It refuses each image, buffer, set and pipeline of the first water that lights the column, of an opt-in and of
 replaced targets, and checks that the frame before it draws again without a creation. One row walks through opt-ins,
 sizes and sample counts on both renderers and finds the column copy alive in the same frames.

@@ -217,18 +217,13 @@ TEST_SUITE("RenderHighlights") {
         CHECK(refusal_of(packet) == KHAOZ_RENDER_FEATURE_TARGET_OUTLINES);
     }
 
-    TEST_CASE("OnlyALiveSkinThatWouldDrawLeavesAnOutlineUnported") {
+    TEST_CASE("OnlyAKindOrAnOcclusionWithoutANameLeavesAnOutlineUnported") {
         std::array parts{part_of(opaque_mesh), part_of(live_skin, KHAOZ_RENDER_OUTLINE_SKINNED)};
         std::array groups{group_of(0, 2)};
-        CHECK(refusal_of(outlined(groups, parts)) == KHAOZ_RENDER_FEATURE_TARGET_OUTLINES);
-        parts[1].dissolve = 1.0F;
-        CHECK(refusal_of(outlined(groups, parts)) == 0);
-        parts[1] = part_of(gone, KHAOZ_RENDER_OUTLINE_SKINNED);
         CHECK(refusal_of(outlined(groups, parts)) == 0);
         parts[1].kind = KHAOZ_RENDER_OUTLINE_SKINNED + 1U;
         CHECK(refusal_of(outlined(groups, parts)) == KHAOZ_RENDER_FEATURE_TARGET_OUTLINES);
-        parts[1] = part_of(opaque_mesh);
-        CHECK(refusal_of(outlined(groups, parts)) == 0);
+        parts[1] = part_of(live_skin, KHAOZ_RENDER_OUTLINE_SKINNED);
         groups[0].occlusion = KHAOZ_RENDER_OUTLINE_NOT_OCCLUDED + 1U;
         CHECK(refusal_of(outlined(groups, parts)) == KHAOZ_RENDER_FEATURE_TARGET_OUTLINES);
     }

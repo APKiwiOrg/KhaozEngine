@@ -1367,12 +1367,11 @@ range ends outside the stream, with `OUTLINE_PART_BONES` and names the part. It 
 of a part that draws nothing, because the managed renderer drops such a part before it reads the pose. The skinning
 settings (kind 27) choose the arm of a frame for its skins and its outlines together, so they travel with either.
 
-TargetOutlines (28) needs at least one part, and every part that would draw must be rigid. A live skinned part refuses
-the frame, and so does an occlusion value the header does not name. A part whose mesh is gone or that has dissolved
-completely draws nothing, and a group left without a part costs nothing. The parts that draw take consecutive 256-byte
-slots (image kind 44) in submission order, with the unjittered view-projection, because the border goes over the
-resolved image. Each group that draws has a 48-byte composite uniform (kind 45). Record uploads the slots once, before
-the first mask.
+TargetOutlines (28) needs at least one part, and refuses an occlusion value or a kind of part that the header does not
+name. A part whose mesh is gone or that has dissolved completely draws nothing, and a group left without a part costs
+nothing. The parts that draw take consecutive 256-byte slots (image kind 44) in submission order, with the unjittered
+view-projection, because the border goes over the resolved image. Each group that draws has a 48-byte composite
+uniform (kind 45). Record uploads the slots and the poses once, before the first mask.
 
 With GPU skinning each skinned part that draws takes the next 8192-byte palette (image kind 46), whatever slot its
 part has: its bones, then identities. A vertex that names a bone past its mesh therefore stays at rest, which the

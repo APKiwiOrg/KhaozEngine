@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Render3D;
@@ -53,7 +54,11 @@ internal static class PairedHighlights
     static bool AllUnoccluded(byte[] composites) => composites.Chunk(CompositeBytes)
         .All(composite => BitConverter.ToSingle(composite, CompositeBytes - sizeof(float)) == 1f);
 
-    static byte[] Mask(Scene3D native, khaoz_render_diagnostic_kind kind)
+    /// <summary>The texels of the last group that nothing in the scene hides.</summary>
+    internal static int VisibleTexels(Scene3D native) =>
+        MemoryMarshal.Cast<byte, uint>(Mask(native, KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_VISIBLE)).ToArray().Count(texel => texel != 0);
+
+    internal static byte[] Mask(Scene3D native, khaoz_render_diagnostic_kind kind)
     {
         var bytes = new byte[native.CopyNativeRecordedDiagnostics((uint)kind, [])];
         if (bytes.Length != 0) native.CopyNativeRecordedDiagnostics((uint)kind, bytes);

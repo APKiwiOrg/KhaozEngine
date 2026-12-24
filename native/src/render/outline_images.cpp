@@ -79,7 +79,6 @@ std::optional<float> outline_images::add_part(const frame_packet& packet, const 
         const auto skin = meshes.skins(part.mesh_key);
         if (!skin)
             return std::nullopt;
-        supported = false;
         parts.push_back(poses.add(packet, part, *skin));
         return skin->alpha_cutoff;
     }

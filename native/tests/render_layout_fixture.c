@@ -280,6 +280,8 @@ KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_render_abi_layout(uint32_t member) {
         OFFSET(outline_part, dissolve_complement),
         OFFSET(outline_part, kind),
         OFFSET(outline_part, flags),
+        OFFSET(outline_part, first_bone),
+        OFFSET(outline_part, bone_count),
         SIZE(ambient_occlusion_failure),
         OFFSET(ambient_occlusion_failure, status),
         OFFSET(ambient_occlusion_failure, reason),

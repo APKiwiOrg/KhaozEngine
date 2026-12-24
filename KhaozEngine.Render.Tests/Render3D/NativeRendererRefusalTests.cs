@@ -28,6 +28,8 @@ public sealed class NativeRendererRefusalTests
     [Theory]
     [InlineData((uint)KHAOZ_RENDER_REASON_DESCRIPTOR_BACKEND, NativeRendererRefusal.DescriptorBackend, 77u)]
     [InlineData((uint)KHAOZ_RENDER_REASON_RESOURCE_RETIREMENT, NativeRendererRefusal.ResourceRetirement, null)]
+    [InlineData((uint)KHAOZ_RENDER_REASON_OUTLINE_PART_RANGE, NativeRendererRefusal.PacketMalformed, null)]
+    [InlineData((uint)KHAOZ_RENDER_REASON_OUTLINE_PART_BONES, NativeRendererRefusal.PacketMalformed, null)]
     public void MapsRendererRefusalAndItsIdentifiers(uint reason, NativeRendererRefusal expected, uint? backendValue)
     {
         var details = new khaoz_render_refusal { reason = reason, device = 21, renderer = 37, descriptor_value = 77 };

@@ -74,6 +74,7 @@ struct frame_packet {
     std::span<const std::byte> silhouettes;
     std::span<const std::byte> outline_groups;
     std::span<const std::byte> outline_parts;
+    std::span<const std::byte> outline_bones;
     // The reader of the packet sets these before it packs a frame.
     water_field_lookup water_fields{};
     outline_mesh_lookup outline_meshes{};

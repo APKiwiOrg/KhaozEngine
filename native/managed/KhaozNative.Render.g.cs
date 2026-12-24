@@ -57,6 +57,7 @@ internal enum khaoz_render_reason
     KHAOZ_RENDER_REASON_WATER_ROW = 50,
     KHAOZ_RENDER_REASON_WATER_LEVEL_COUNT = 51,
     KHAOZ_RENDER_REASON_OUTLINE_PART_RANGE = 52,
+    KHAOZ_RENDER_REASON_OUTLINE_PART_BONES = 53,
 }
 
 internal enum khaoz_render_feature
@@ -151,6 +152,7 @@ internal enum khaoz_render_block_kind
     KHAOZ_RENDER_BLOCK_SILHOUETTES = 37,
     KHAOZ_RENDER_BLOCK_OUTLINE_GROUPS = 38,
     KHAOZ_RENDER_BLOCK_OUTLINE_PARTS = 39,
+    KHAOZ_RENDER_BLOCK_OUTLINE_BONES = 60,
 }
 
 internal enum khaoz_render_rigid_flags
@@ -2282,6 +2284,12 @@ internal partial struct khaoz_render_outline_part
     [NativeTypeName("uint32_t")]
     public uint flags;
 
+    [NativeTypeName("uint32_t")]
+    public uint first_bone;
+
+    [NativeTypeName("uint32_t")]
+    public uint bone_count;
+
     [InlineArray(16)]
     public partial struct _transform_e__FixedBuffer
     {
@@ -2630,8 +2638,10 @@ internal enum khaoz_render_image_kind
     KHAOZ_RENDER_IMAGE_SILHOUETTES = 43,
     KHAOZ_RENDER_IMAGE_OUTLINE_PARTS = 44,
     KHAOZ_RENDER_IMAGE_OUTLINE_COMPOSITES = 45,
+    KHAOZ_RENDER_IMAGE_OUTLINE_PALETTES = 46,
     KHAOZ_RENDER_IMAGE_WATER_CAUSTIC_SLOTS = 47,
     KHAOZ_RENDER_IMAGE_WATER_CAUSTIC_INSTANCES = 48,
+    KHAOZ_RENDER_IMAGE_OUTLINE_VERTICES = 49,
 }
 
 internal enum khaoz_render_diagnostic_kind

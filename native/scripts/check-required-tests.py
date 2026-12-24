@@ -416,6 +416,23 @@ HIGHLIGHT_CASES = {
     for fixture in ("hull", "hull queue", "grouped parts", "samples", "near wall", "close wall", "widths", "cutout",
                     "two-sided sheet", "sizes and upscale", "dissolved part", "border over a wall", "ring on a covering wall",
                     "two groups", "conifer", "attached parts", "attached parts reused")
+} | {
+    HIGHLIGHT_CLASS + f'SkinnedOutlinesMatchManagedOnEveryOutput(row: "{row}", cpuSkinning: {cpu})'
+    for row in ("ldr", "msaa", "upscaled", "origin", "later view", "combined", "arm per frame")
+    for cpu in ("False", "True") if (row, cpu) != ("arm per frame", "True")
+} | {
+    HIGHLIGHT_CLASS + f'AFrameDrawsTheSkinnedOutlinesManagedDraws(path: "{path}", cpuSkinning: {cpu})'
+    for path in ("none for a frame", "skin unloaded", "dropped", "refused", "bone index")
+    for cpu in ("False", "True") if (path, cpu) != ("bone index", "False")
+} | {
+    HIGHLIGHT_CLASS + f'SkinnedOutlineFixturesHoldOnNative(fixture: "{fixture}", gpuSkinning: {gpu})'
+    for fixture in ("rigid and skinned parts", "covered body", "wall", "partial dissolve", "dissolve through geometry",
+                    "cutout", "cutout metric", "golden", "bent pose", "outline without a body",
+                    "rest body in a bent outline", "garment")
+    for gpu in ("False", "True")
+} | {
+    HIGHLIGHT_CLASS + f'SkinnedOutlineFixturesHoldOnNative(fixture: "{fixture}", gpuSkinning: True)'
+    for fixture in ("reused scene", "both arms", "reused poses")
 }
 SKIN_SHADOW_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererSkinnedShadowTests."
 SKIN_SHADOW_CASES = {
@@ -1325,6 +1342,12 @@ REQUIRED = {
             f'(frame: "{frame}", buffers: {buffers}, images: {images}, sets: {sets}, pipelines: {pipelines})'
             for frame, buffers, images, sets, pipelines in (
                 ("first", 3, 7, 7, 4), ("grown", 2, 0, 3, 0), ("another group", 1, 0, 2, 0))
+        ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedOutlinePoseLeavesTheRecordedOnesAndDrawsOnARetry"
+            f'(frame: "{frame}", cpuSkinning: {cpu}, buffers: 2, sets: {sets}, pipelines: {pipelines})'
+            for frame, cpu, sets, pipelines in (
+                ("first", "False", 2, 2), ("first", "True", 1, 0), ("grown", "False", 2, 0), ("grown", "True", 1, 0))
         ),
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."

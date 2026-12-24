@@ -1353,26 +1353,43 @@ attachment as the opaque pass wrote it, so the pixels of a rim keep the motion o
 draw on the model targets builds its pipeline through the same helper. The managed renderer profiles this stage as
 `effects.silhouettes`.
 
-A target outline takes two blocks. Group rows (kind 38) are 40 bytes: the color, the width in display pixels, what
-hides the border, the range of its parts and the base 2 logarithm of how far the internal image exceeds the displayed
-one, which the producer takes so that it matches .NET bit for bit. Part rows (kind 39) are 112 bytes: a mesh key, a
-transform with the exact integer anchor of a rigid row, the dissolve pair and the kind of mesh. Prepare refuses a range
-that ends outside the part rows with `OUTLINE_PART_RANGE` and names the group.
+A target outline takes two blocks, and a third for the poses of skinned parts. Group rows (kind 38) are 40 bytes: the
+color, the width in display pixels, what hides the border, the range of its parts and the base 2 logarithm of how far
+the internal image exceeds the displayed one, which the producer takes so that it matches .NET bit for bit. Part rows
+(kind 39) are 120 bytes: a mesh key, a transform with the exact integer anchor of a rigid row, the dissolve pair, the
+kind of mesh and the bones of a skinned part. Prepare refuses a range that ends outside the part rows with
+`OUTLINE_PART_RANGE` and names the group.
 
-TargetOutlines (28) needs at least one part, and every part that would draw must be rigid. A live skinned part refuses
-the frame, and so does an occlusion value the header does not name. A part whose mesh is gone or that has dissolved
-completely draws nothing, and a group left without a part costs nothing. The parts that draw take consecutive 256-byte
-slots (image kind 44) in submission order, with the unjittered view-projection, because the border goes over the
-resolved image. Each group that draws has a 48-byte composite uniform (kind 45). Record uploads the slots once, before
-the first mask.
+The outline bones (kind 60) are 64-byte matrices, composed like those of the bone palette. They are a stream of their
+own, because an outline keeps the pose its caller gave it, which can differ from the pose of the body, and needs no
+body at all. A skinned part names its range. Prepare refuses a part whose bone count is not that of its mesh, or whose
+range ends outside the stream, with `OUTLINE_PART_BONES` and names the part. It reads neither the count nor the range
+of a part that draws nothing, because the managed renderer drops such a part before it reads the pose. The skinning
+settings (kind 27) choose the arm of a frame for its skins and its outlines together, so they travel with either.
+
+TargetOutlines (28) needs at least one part, and refuses an occlusion value or a kind of part that the header does not
+name. A part whose mesh is gone or that has dissolved completely draws nothing, and a group left without a part costs
+nothing. The parts that draw take consecutive 256-byte slots (image kind 44) in submission order, with the unjittered
+view-projection, because the border goes over the resolved image. Each group that draws has a 48-byte composite
+uniform (kind 45). Record uploads the slots and the poses once, before the first mask.
+
+With GPU skinning each skinned part that draws takes the next 8192-byte palette (image kind 46), whatever slot its
+part has: its bones, then identities. A vertex that names a bone past its mesh therefore stays at rest, which the
+palettes of drawn skins do not promise. With CPU skinning prepare deforms the parts into one stream (image kind 49),
+and each draws from its first vertex. A bone past the mesh is an identity there too, where the managed renderer
+throws, and a bone past `KHAOZ_RENDER_MAX_SKIN_BONES` refuses the record with `SKIN_BONE_INDEX`. The palettes grow
+from four slots and the stream from 256 vertices, both at least doubling, and a refused record keeps the buffers it
+found.
 
 The outlines draw after the blit and the debug view and before the lines, one group after another into the same masks.
 `outline.rigid-full` writes the union of the parts into an R8 image with a depth of its own, and ignores partial
 dissolve. `outline.rigid-visible` then draws the parts again against the depth of the scene, which it only tests, and
-writes what stays visible and how far away it is. A group nothing hides skips that draw. A part whose material cuts out
-samples its albedo, any other a white texel. `outline.composite` blends the border over the host target from both masks
-and the resolved depth. With MSAA each mask has a multisampled twin and resolves. The coverage images carry mip levels
-where scene color does, and the logarithm picks the level that is as fine as the display.
+writes what stays visible and how far away it is. A group nothing hides skips that draw. A part with a palette draws
+through `outline.skinned-full` and `outline.skinned-visible` instead, and deformed vertices through the rigid
+programs, so one group can mix them in any order. A part whose material cuts out samples its albedo, any other a white
+texel. `outline.composite` blends the border over the host target from both masks and the resolved depth. With MSAA
+each mask has a multisampled twin and resolves. The coverage images carry mip levels where scene color does, and the
+logarithm picks the level that is as fine as the display.
 
 The masks belong to the frame targets, at the internal size and sample count. The first group that draws makes them, a
 frame without an outline never does, and they leave with the targets. Diagnostic kinds 31, 38 and 39 read back the

@@ -135,8 +135,11 @@ internal sealed unsafe class NativeFramePacketBlocks
             count: static (in Inputs input) => input.Viewport.Skins!.BoneCount,
             present: static (in Inputs input) => input.Viewport.Skins is { BoneCount: > 0 }),
         Block.Of<khaoz_render_skinning_settings>(KHAOZ_RENDER_BLOCK_SKINNING_SETTINGS,
-            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, input.Viewport.Skins!.Settings),
-            present: static (in Inputs input) => input.Viewport.Skins is not null),
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, new khaoz_render_skinning_settings
+            {
+                cpu_skinning = input.Viewport.CpuSkinning ? 1u : 0u, fused_transforms = NativeFrameMath.FusedTransforms,
+            }),
+            present: static (in Inputs input) => input.Viewport.HasSkins),
         Block.Of<khaoz_render_water_settings>(KHAOZ_RENDER_BLOCK_WATER_SETTINGS,
             static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, in input.Water.Settings),
             present: static (in Inputs input) => !input.Water.IsEmpty),
@@ -182,6 +185,10 @@ internal sealed unsafe class NativeFramePacketBlocks
             static (Span<byte> bytes, in Inputs input) => MemoryMarshal.AsBytes(input.Viewport.Highlights!.Parts).CopyTo(bytes),
             count: static (in Inputs input) => input.Viewport.Highlights!.Parts.Length,
             present: static (in Inputs input) => input.Viewport.Highlights is { Parts.IsEmpty: false }),
+        Block.Of<khaoz_render_bone_matrix>(KHAOZ_RENDER_BLOCK_OUTLINE_BONES,
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.AsBytes(input.Viewport.Highlights!.Bones).CopyTo(bytes),
+            count: static (in Inputs input) => input.Viewport.Highlights!.Bones.Length,
+            present: static (in Inputs input) => input.Viewport.Highlights is { HasSkinnedPart: true, Bones.IsEmpty: false }),
     ];
 
     private BlockRevision<khaoz_render_post_settings> _postRevision;

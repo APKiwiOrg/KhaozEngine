@@ -20,6 +20,8 @@ internal readonly record struct NativeFrameViewInputs(int ViewportX, int Viewpor
     internal NativeSkinStream? Skins { get; init; }
     internal NativeSkinStream? MissedSkins { get; init; }
     internal NativeHighlights? Highlights { get; init; }
+    internal bool CpuSkinning { get; init; }
+    internal bool HasSkins => Skins is not null || Highlights is { HasSkinnedPart: true };
 }
 
 /// <summary>The keyed rows submitted while motion was off: every row before the first active one, then the listed late rows.</summary>

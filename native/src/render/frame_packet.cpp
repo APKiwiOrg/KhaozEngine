@@ -1,5 +1,6 @@
 #include "frame_packet.hpp"
 #include "frame_packet_blocks.hpp"
+#include "outline_rows.hpp"
 #include "packet_rows.hpp"
 #include "water_clipmap.hpp"
 
@@ -220,11 +221,13 @@ PIN_SIZE(outline_group, 40);
 PIN_FIELD(outline_group, width, 16);
 PIN_FIELD(outline_group, internal_to_display_log2, 32);
 
-PIN_SIZE(outline_part, 112);
+PIN_SIZE(outline_part, 120);
 PIN_FIELD(outline_part, anchor_x, 8);
 PIN_FIELD(outline_part, transform, 32);
 PIN_FIELD(outline_part, dissolve, 96);
 PIN_FIELD(outline_part, kind, 104);
+PIN_FIELD(outline_part, first_bone, 112);
+PIN_FIELD(outline_part, bone_count, 116);
 
 PIN_SIZE(prepare_results, 24);
 PIN_FIELD(prepare_results, packet_digest, 0);
@@ -427,7 +430,8 @@ bool validate_water(const frame_packet& frame, const block_ranges& ranges, khaoz
                {.reason = KHAOZ_RENDER_REASON_BLOCK_COUNT, .expected = rings.most_planes(), .actual = rings.planes});
 }
 
-bool validate_outlines(const frame_packet& frame, const block_ranges& ranges, khaoz_render_refusal& refusal) noexcept {
+bool validate_outlines(const frame_packet& frame, const block_ranges& ranges, skinned_mesh_lookup meshes,
+                       khaoz_render_refusal& refusal) noexcept {
     const auto parts = packet_row_count<khaoz_render_outline_part>(frame.outline_parts);
     const auto groups = packet_row_count<khaoz_render_outline_group>(frame.outline_groups);
     for (std::size_t index = 0; index < groups; ++index) {
@@ -442,7 +446,16 @@ bool validate_outlines(const frame_packet& frame, const block_ranges& ranges, kh
                                  .index = table_index(ranges, KHAOZ_RENDER_BLOCK_OUTLINE_GROUPS),
                                  .kind = KHAOZ_RENDER_BLOCK_OUTLINE_GROUPS});
     }
-    return true;
+    const auto failure = check_outline_poses(frame.outline_parts,
+                                             packet_row_count<khaoz_render_bone_matrix>(frame.outline_bones), meshes);
+    if (!failure)
+        return true;
+    refusal.descriptor_value = failure->part;
+    return invalid(refusal, {.reason = KHAOZ_RENDER_REASON_OUTLINE_PART_BONES,
+                             .expected = failure->expected,
+                             .actual = failure->actual,
+                             .index = table_index(ranges, failure->block),
+                             .kind = static_cast<uint32_t>(failure->block)});
 }
 
 uint64_t hash_bytes(uint64_t hash, std::span<const std::byte> bytes) noexcept {
@@ -529,7 +542,7 @@ bool read_frame_packet(const void* packet, uint32_t size, frame_packet& frame, k
         digest = hash_block(digest, shape.kind, payload);
     }
     if (!validate_skins(frame, ranges, skinned_meshes, refusal) || !validate_water(frame, ranges, refusal) ||
-        !validate_outlines(frame, ranges, refusal))
+        !validate_outlines(frame, ranges, skinned_meshes, refusal))
         return false;
     frame.results.rigid_instance_count =
         static_cast<uint32_t>(frame.rigid.size() / sizeof(khaoz_render_rigid_instance));

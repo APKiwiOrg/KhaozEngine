@@ -395,7 +395,6 @@ std::optional<mesh_view> asset_store::mesh(resource_token token) const {
         return std::nullopt;
     const auto& mesh = found->second;
     const auto& material = materials_.at(mesh.material);
-    const auto albedo = material.maps[0] == 0 ? gfx::texture_handle{} : textures_.at(material.maps[0]).image.borrow();
     return mesh_view{mesh.vertices.borrow(),
                      mesh.outline_normals.borrow(),
                      mesh.indices.borrow(),
@@ -404,7 +403,11 @@ std::optional<mesh_view> asset_store::mesh(resource_token token) const {
                      material.sets.rigid.handle.borrow(),
                      {material.emissive, material.alpha_cutoff, material.sets.rigid.overrides},
                      mesh.shadow_bounds,
-                     albedo};
+                     albedo_of(material)};
+}
+
+gfx::texture_handle asset_store::albedo_of(const material_entry& material) const {
+    return material.maps[0] == 0 ? gfx::texture_handle{} : textures_.at(material.maps[0]).image.borrow();
 }
 
 std::optional<mesh_view> asset_store::mesh_for_packet(uint64_t caller_key) const {
@@ -412,15 +415,13 @@ std::optional<mesh_view> asset_store::mesh_for_packet(uint64_t caller_key) const
     return found == mesh_keys_.end() ? std::nullopt : mesh(found->second);
 }
 
-outline_mesh_lookup asset_store::outline_meshes() const noexcept {
+outline_mesh_lookup asset_store::outline_meshes(skinned_mesh_lookup skins) const noexcept {
     return {this,
             [](const void* store, uint64_t key) {
                 const auto mesh = static_cast<const asset_store*>(store)->mesh_for_packet(key);
                 return mesh ? std::optional{mesh->material.alpha_cutoff} : std::nullopt;
             },
-            [](const void* store, uint64_t key) noexcept {
-                return static_cast<const asset_store*>(store)->skin_keys_.contains(key);
-            }};
+            skins};
 }
 
 std::optional<texture_view> asset_store::texture(resource_token token) const {

@@ -35,8 +35,7 @@ Overlays, silhouettes, outlines, foliage and coverage require live meshes to con
 Native rigid draws support clustered point lights and point shadows through both HDR and LDR.
 Point shadow requests carry their map from the next `Begin`, after a warm-up frame. `PointLightClusters`
 reports the last recorded grid and `ResolvedPointShadows` reports the live atlas layout and any degradation.
-`DrawMeshSilhouette` and target outlines of rigid parts draw natively in every output the renderer admits. A group with
-a live skinned part refuses the frame with `TargetOutlines` unless that part has dissolved completely.
+`DrawMeshSilhouette` and target outlines of rigid and skinned parts draw natively in every output the renderer admits.
 Blob shadows and ground decals draw natively in HDR, LDR, 4x MSAA, atmosphere fog and motion frames.
 `WaterPlane` surfaces with procedural waves draw natively in every output the renderer admits, each with
 its own look and as a flat quad, through the camera-focused grid or on the clipmap. `LastWaterStats` reports the
@@ -165,11 +164,13 @@ Native deforms on the calling thread while it prepares the frame, and that write
 managed. A weighted vertex whose bone index is below 0 or above 127 cannot pose. Managed throws
 `IndexOutOfRangeException` for it, and native raises `SkinBoneIndex` with the vertex in `DescriptorValue` and the
 bone limit in `Expected`. GPU skinning checks no index in either renderer, so keep them below the mesh's bone count.
+An outline treats a bone between that count and 127 as an identity on native. Managed does so with GPU skinning and
+throws with CPU skinning.
 
 Native keeps a copy of every skinned vertex stream in host memory for this, 96 bytes a vertex, whichever way the
 scene skins. CPU skinning also keeps the deformed vertices of the last two prepared frames, 64 bytes a vertex for
-each skin drawn. In frames that write motion it also keeps the submitted bones of every keyed skin until
-the next frame has read them.
+each skin drawn or outlined. With GPU skinning an outlined skin keeps 8192 bytes in each of them. In frames that
+write motion it also keeps the submitted bones of every keyed skin until the next frame has read them.
 
 Textures with other mip policies, props, splat and tile ground, and progressive
 uploads still load through their existing paths.
@@ -234,7 +235,7 @@ temporal anti-aliasing, with and without ambient occlusion, and no temporal sett
 frame contains still can be: coverage, foliage, splat ground, tile ground
 and terrain,
 an interior cut, the water parts named above, particles, billboards, beams, trails, overlay meshes,
-a target outline with a live skinned part, display fills, depth-tested lines, and the asset gaps above.
+display fills, depth-tested lines, and the asset gaps above.
 `Scene3D.LastFrameRenderer` starts at null and identifies the latest recording attempt, including a
 native refusal. Native final-image snapshots record at least two frames and read the last one. A 3D
 golden bake requires the managed renderer.

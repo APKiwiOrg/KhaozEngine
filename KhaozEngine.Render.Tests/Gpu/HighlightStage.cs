@@ -180,9 +180,9 @@ internal sealed class HighlightStage
         } : model;
     }
 
-    MeshHandle Mesh(int index) => index % 3 == 2 ? _cone : _box;
+    internal MeshHandle Mesh(int index) => index % 3 == 2 ? _cone : _box;
 
-    Matrix4x4 Placement(int index, int frame) => Matrix4x4.CreateScale(.7f + index % 3 * .15f)
+    internal Matrix4x4 Placement(int index, int frame) => Matrix4x4.CreateScale(.7f + index % 3 * .15f)
         * Matrix4x4.CreateRotationY(.4f * index + .06f * frame)
         * World((index / 2 - 1.2f) * 1.3f + index % 2 * .55f, .5f + .04f * frame, .5f - index % 2 * .6f);
 
@@ -190,5 +190,5 @@ internal sealed class HighlightStage
 
     static Matrix4x4 Anchored(int frame) => Matrix4x4.CreateTranslation(.3f + frame * .03f, .1f, 2.2f);
 
-    Matrix4x4 World(float x, float y, float z) => Matrix4x4.CreateTranslation(_origin + new Vector3(x, y, z));
+    internal Matrix4x4 World(float x, float y, float z) => Matrix4x4.CreateTranslation(_origin + new Vector3(x, y, z));
 }

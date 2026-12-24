@@ -65,6 +65,7 @@ public sealed partial class Scene3D
             Skins = CapturePacketSkins(),
             MissedSkins = _missedSkins,
             Highlights = CapturePacketHighlights(width, height),
+            CpuSkinning = !UseGpuSkinning,
         };
 
     void CaptureManagedFrameDigest(int width, int height)

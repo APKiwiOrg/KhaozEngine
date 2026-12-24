@@ -137,6 +137,17 @@ attached_object find_attached(const product_view& view, region_coord region, std
     return {object, object ? find_archetype(*view.catalog, object->archetype_id) : nullptr};
 }
 
+object_placement resolved_placement(const fp::FpScope& scope, const product_view& view, const placement& placed,
+                                    tile_origin origin, product_outcome& outcome) {
+    const auto at = anchor(scope, view, placed, outcome);
+    if (outcome.failed())
+        return {};
+    const auto& [archetype, object] = placed;
+    const auto size = rotated_dimensions(archetype, object.rotation);
+    const auto local = local_anchor(scope, placed, origin);
+    return {true, archetype.is_roof, size.x, size.z, local.x, local.z, at.y, yaw_of(scope, placed)};
+}
+
 object_placement place_object(const fp::FpScope& scope, const version& snapshot, std::u16string_view archetype_key,
                               tile_coord anchor_tile, std::int32_t rotation, tile_origin origin) {
     const auto view = product_view_of(snapshot, product_need::catalog);
@@ -148,14 +159,11 @@ object_placement place_object(const fp::FpScope& scope, const version& snapshot,
     object.z = anchor_tile.z;
     object.plane = anchor_tile.plane;
     object.rotation = rotation;
-    const placement placed{*archetype, object};
     product_outcome outcome;
-    const auto at = anchor(scope, view, placed, outcome);
+    const auto placed = resolved_placement(scope, view, {*archetype, object}, origin, outcome);
     if (outcome.failed())
         throw std::out_of_range("A corner under the anchor cannot be read");
-    const auto size = rotated_dimensions(*archetype, rotation);
-    const auto local = local_anchor(scope, placed, origin);
-    return {true, archetype->is_roof, size.x, size.z, local.x, local.z, at.y, yaw_of(scope, placed)};
+    return placed;
 }
 
 } // namespace khaoz::worlddata::tiles

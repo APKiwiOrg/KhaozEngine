@@ -53,7 +53,7 @@ constexpr std::string_view last_family = R"(,
       "opcode": 24,
       "first": 23000,
       "last": 23999,
-      "commonCount": 51,
+      "commonCount": 69,
       "pendingCount": 0
     })";
 
@@ -64,7 +64,7 @@ constexpr std::array corruptions{
     corruption{"opcode version", R"("opcodeVersion")", "1", "2"},
     corruption{"last family name", R"("Channels")", "Channels", "Channel"},
     corruption{"last family bound", R"("Channels")", "23999", "24999"},
-    corruption{"family common count", R"("Channels")", R"("commonCount": 51)", R"("commonCount": 50)"},
+    corruption{"family common count", R"("Channels")", R"("commonCount": 69)", R"("commonCount": 68)"},
     corruption{"family pending count", R"("W0c")", R"("pendingCount": 6)", R"("pendingCount": 5)"},
     corruption{"total count", "],\n  \"commonCount\"", ": ", ": 1"},
     corruption{"partial registry", R"("families")", last_family, ""},

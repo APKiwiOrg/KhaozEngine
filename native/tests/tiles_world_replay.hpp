@@ -8,6 +8,7 @@
 #include "worlddata/store/version.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -76,7 +77,39 @@ inline test::product_input read_ground_world(row_reader& input) {
     return world;
 }
 
-/// A key is one UTF-16 unit, 0 for empty text or -1 for null.
+/// UTF-8 for well-formed text and raw units for any other, as the managed writer sends them.
+inline manifest_text as_sent(std::u16string_view units) {
+    std::string bytes;
+    for (std::size_t i = 0; i < units.size(); ++i) {
+        std::uint32_t point = units[i];
+        if (point >= 0xd800 && point < 0xe000) {
+            const std::uint32_t low = i + 1 < units.size() ? std::uint32_t{units[++i]} : 0U;
+            if (point >= 0xdc00 || low < 0xdc00 || low >= 0xe000)
+                return std::u16string(units);
+            point = 0x10000 + ((point - 0xd800) << 10U) + (low - 0xdc00);
+        }
+        unsigned trailing = 0;
+        for (const std::uint32_t limit : {0x80U, 0x800U, 0x10000U})
+            trailing += point >= limit ? 1U : 0U;
+        constexpr std::array<std::uint32_t, 4> leads{0, 0xc0, 0xe0, 0xf0};
+        bytes.push_back(static_cast<char>(leads.at(trailing) | (point >> (6U * trailing))));
+        for (auto left = trailing; left-- > 0;)
+            bytes.push_back(static_cast<char>(0x80U | ((point >> (6U * left)) & 0x3fU)));
+    }
+    return bytes;
+}
+
+/// A flag, then the counted units of a text that is there.
+inline nullable_manifest_text read_optional_text(row_reader& input) {
+    if (input.word() == 0)
+        return std::nullopt;
+    std::u16string units;
+    for (auto left = input.count(4); left > 0; --left)
+        units.push_back(static_cast<char16_t>(input.word()));
+    return as_sent(units);
+}
+
+/// A key is one UTF-16 unit, a code point that takes two, 0 for empty text or -1 for null.
 inline nullable_manifest_text read_key(row_reader& input) {
     const auto key = integer(input);
     if (key < 0)
@@ -85,6 +118,11 @@ inline nullable_manifest_text read_key(row_reader& input) {
         return std::string{};
     if (key < 0x80)
         return std::string(1, static_cast<char>(key));
+    if (key > 0xffff) {
+        const auto pair = static_cast<std::uint32_t>(key) - 0x10000U;
+        return as_sent(std::u16string{static_cast<char16_t>(0xd800U + (pair >> 10U)),
+                                      static_cast<char16_t>(0xdc00U + (pair & 0x3ffU))});
+    }
     return std::u16string(1, static_cast<char16_t>(key));
 }
 

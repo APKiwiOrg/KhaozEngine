@@ -1,17 +1,18 @@
 #pragma once
 
 #include "common/fp_scope.hpp"
-#include "khaoz/khaoz_tiles.h"
 #include "khaoz/worlddata/tiles_read.hpp"
-#include "worlddata/tiles/catalog_rows.hpp"
+#include "worlddata/tiles/archetypes_channel.hpp"
 #include "worlddata/tiles/ground_channel.hpp"
 #include "worlddata/tiles/height_channel.hpp"
 #include "worlddata/tiles/materials_channel.hpp"
+#include "worlddata/tiles/objects_channel.hpp"
 #include "worlddata/tiles/product_read.hpp"
 #include "worlddata/tiles/reach_channel.hpp"
 #include "worlddata/tiles/walk_channel.hpp"
 #include "worlddata/tiles/walk_rows.hpp"
 #include "worlddata/tiles/water_channel.hpp"
+#include "worlddata/tiles/world_description.hpp"
 
 #include <algorithm>
 #include <array>
@@ -21,15 +22,12 @@
 #include <cstdint>
 #include <limits>
 #include <span>
-#include <string>
-#include <string_view>
 #include <type_traits>
 #include <vector>
 
 #include <doctest/doctest.h>
 
-/// The rows of every tile channel, from its builder once there is one, else from the kernels. Nothing here knows which
-/// blocks a stamp lists.
+/// The rows of every tile channel, from its builder. Nothing here knows which blocks a stamp lists.
 namespace khaoz::test::channels {
 
 namespace tiles = khaoz::worlddata::tiles;
@@ -53,11 +51,6 @@ struct channel_at {
 class row_digest {
   public:
     template <class... Values> void add(Values... values) noexcept { (mix(word_of(values)), ...); }
-    void add_text(std::string_view text) noexcept {
-        add(text.size());
-        for (const char byte : text)
-            add(static_cast<unsigned char>(byte));
-    }
     [[nodiscard]] std::uint64_t value() const noexcept { return state_; }
 
   private:
@@ -178,23 +171,36 @@ inline void walk_rows(row_digest& rows, const row_source& from, const channel_at
 }
 
 inline void object_rows(row_digest& rows, const row_source& from, const channel_at& at) {
-    const auto origin = from.origin_of(at.region);
-    add_origin(rows, origin);
-    const auto* body = from.view.resident(at.region);
-    REQUIRE(body);
-    for (std::size_t slot = 0; slot < body->objects.size(); ++slot) {
-        const auto& object = tiles::required_row(body->objects[slot]);
-        if (object.plane != at.plane)
-            continue;
-        const auto key = tiles::ordinal_key(tiles::required_row(object.archetype_id)).value_or(std::u16string{});
-        const auto placed = tiles::place_object(from.scope, from.snapshot, key, {object.x, object.z, object.plane},
-                                                object.rotation, origin);
-        rows.add(slot, object.id, key.size(), object.x, object.z, object.rotation, placed.resolved, placed.roof,
-                 placed.rotated_size_x, placed.rotated_size_z, placed.anchor_local_x, placed.anchor_local_z,
-                 placed.anchor_y, placed.yaw_radians);
-        for (const auto unit : key)
-            rows.add(unit);
+    tiles::product_outcome outcome;
+    const auto channel = tiles::build_objects_channel(from.scope, from.view, 0, at.region, at.plane, outcome);
+    REQUIRE_FALSE(outcome.failed());
+    add_origin(rows, channel->origin);
+    for (const auto& row : channel->objects) {
+        const auto& placed = row.placement;
+        rows.add(row.object_slot, row.object_id, row.archetype_key.offset_bytes, row.archetype_key.length_bytes,
+                 row.archetype_key.present, row.anchor_tile.x, row.anchor_tile.z, row.raw_rotation, placed.resolved,
+                 placed.roof, placed.rotated_size_x, placed.rotated_size_z, placed.anchor_local_x,
+                 placed.anchor_local_z, placed.anchor_y, placed.yaw_radians);
     }
+    for (const auto byte : channel->text_utf16le)
+        rows.add(byte);
+}
+
+inline void archetype_rows(row_digest& rows, const row_source& from) {
+    const auto channel = tiles::build_archetypes_channel(from.view, 0);
+    const auto add_range = [&](const tiles::text_range& text) {
+        rows.add(text.offset_bytes, text.length_bytes, text.present);
+    };
+    for (const auto& row : channel->archetypes) {
+        for (const auto& text : {row.key, row.mesh, row.lod_mesh, row.source_name})
+            add_range(text);
+        rows.add(row.is_file, row.roof, row.size_x, row.size_z, row.yaw_offset_degrees, row.collision, row.tag_offset,
+                 row.tag_count);
+    }
+    for (const auto& tag : channel->tags)
+        add_range(tag);
+    for (const auto byte : channel->text_utf16le)
+        rows.add(byte);
 }
 
 /// In doubles and in tiles from the origin of the region, with the offsets rounded outward and the edges counted in.
@@ -240,15 +246,15 @@ inline void reach_rows(row_digest& rows, const row_source& from, const channel_a
 }
 
 inline void description_rows(row_digest& rows, const row_source& from) {
-    rows.add(from.view.geometry.plane_count, from.view.geometry.tile_size);
-    for (const auto& [key, fields] : from.view.state->regions)
-        if (fields.membership == KHAOZ_TILES_RESIDENT || fields.membership == KHAOZ_TILES_UNLOADED)
-            rows.add(key.x, key.z, fields.membership);
+    const auto described = tiles::build_world_description(from.view, 0);
+    rows.add(described->plane_count, described->metres_per_tile, described->resident.size());
+    for (const auto& regions : {described->resident, described->known_unloaded})
+        for (const auto region : regions)
+            rows.add(region.rx, region.rz);
 }
 
 [[nodiscard]] inline std::uint64_t rows_of(const row_source& from, const channel_at& at) {
     row_digest rows;
-    std::size_t archetypes = 0;
     switch (at.channel) {
     case tiles::tile_channel::Height:
         height_rows(rows, from, at);
@@ -272,7 +278,7 @@ inline void description_rows(row_digest& rows, const row_source& from) {
         object_rows(rows, from, at);
         break;
     case tiles::tile_channel::Archetypes:
-        rows.add_text(tiles::encode_catalog_rows(*from.view.catalog, &archetypes).substr(archetypes));
+        archetype_rows(rows, from);
         break;
     case description:
         description_rows(rows, from);

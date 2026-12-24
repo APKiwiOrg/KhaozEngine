@@ -86,6 +86,7 @@ TILE_LANDED = (
     (23001, 23019),
     (23100, 23114),
     (23200, 23216),
+    (23300, 23317),
 )
 TILE_COMPANIONS = {
     "managed": {
@@ -221,6 +222,7 @@ TILE_COMPANIONS = {
         "groundChannels": "TilesGroundChannels",
         "catalogChannels": "TilesCatalogChannels",
         "walkChannels": "TilesWalkChannels",
+        "objectChannels": "TilesObjectChannels",
     },
 }
 TILE_REPLAY_INPUTS = ("nativeInput", "liveCanonical", "liveInput")

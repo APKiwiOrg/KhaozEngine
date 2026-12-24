@@ -44,8 +44,6 @@ template <class Channel> place place_of(std::size_t index) {
             static_cast<std::int32_t>(index / Channel::stride) - Channel::halo};
 }
 
-std::uint8_t flag(bool value) { return value ? 1 : 0; }
-
 template <class Visit> void place_fields(place at, const Visit& visit) {
     visit(7, field_type::i32, "x", at.x);
     visit(8, field_type::i32, "z", at.z);
@@ -200,23 +198,6 @@ struct channel_step {
     text_table corners, cells, triangles;
 };
 
-struct channel_query {
-    std::uint32_t answer;
-    region_coord region;
-    std::int32_t plane;
-};
-
-template <class Channel, class Build>
-std::shared_ptr<const Channel> built(const version& world, const channel_query& query, Build build) {
-    const auto view = product_view_of(world, product_need::world);
-    product_outcome outcome;
-    auto channel = build(view, world.generation(), query.region, query.plane, outcome);
-    REQUIRE_FALSE(outcome.failed());
-    REQUIRE((channel != nullptr));
-    CHECK(channel->generation == world.generation());
-    return channel;
-}
-
 void add_channel(manifest_frame& rows, std::span<const std::size_t> counts, const std::string& bytes,
                  tile_origin origin) {
     std::uint32_t id = 1;
@@ -229,8 +210,8 @@ void add_channel(manifest_frame& rows, std::span<const std::size_t> counts, cons
 }
 
 void height_answer(const fp::FpScope& scope, const version& world, const channel_query& query, channel_step& out) {
-    const auto channel =
-        built<height_channel>(world, query, [&](auto&&... asked) { return build_height_channel(scope, asked...); });
+    const auto channel = built<height_channel>(world, product_need::world, query,
+                                               [&](auto&&... asked) { return build_height_channel(scope, asked...); });
     std::string bytes;
     for (std::size_t i = 0; i < channel->corners.size(); ++i) {
         const auto& corner = channel->corners[i];
@@ -249,8 +230,8 @@ void height_answer(const fp::FpScope& scope, const version& world, const channel
 }
 
 void ground_answer(const fp::FpScope& scope, const version& world, const channel_query& query, channel_step& out) {
-    const auto channel =
-        built<ground_channel>(world, query, [&](auto&&... asked) { return build_ground_channel(scope, asked...); });
+    const auto channel = built<ground_channel>(world, product_need::world, query,
+                                               [&](auto&&... asked) { return build_ground_channel(scope, asked...); });
     std::string bytes;
     for (const auto& cell : channel->cells)
         cell_fields(cell, field_digest{bytes});

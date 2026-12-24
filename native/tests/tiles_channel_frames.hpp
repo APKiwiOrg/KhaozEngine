@@ -3,6 +3,8 @@
 #include "khaoz/worlddata/tiles_read.hpp"
 #include "tiles_manifest_frame.hpp"
 #include "tiles_trace_rows.hpp"
+#include "worlddata/store/version.hpp"
+#include "worlddata/tiles/product_read.hpp"
 
 #include <bit>
 #include <cstddef>
@@ -10,6 +12,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <ios>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -20,6 +23,9 @@
 
 /// A channel row hands its fields to a visitor in declared order, each with its id, type, name and value.
 namespace khaoz::worlddata::tiles::trace {
+
+/// A boolean field as its byte.
+inline std::uint8_t flag(bool value) { return value ? 1 : 0; }
 
 /// The UTF-16LE bytes of a text that a channel row names. An absent one is empty.
 using channel_text = std::optional<std::string>;
@@ -141,5 +147,51 @@ class text_table {
     std::string path_;
     std::ofstream file_;
 };
+
+/// Adds rows to the frame and to the text table of their kind.
+class answer_rows {
+  public:
+    answer_rows(manifest_frame& rows, std::uint32_t answer) : rows_(rows), answer_(answer) {}
+
+    void count(std::uint32_t id, std::size_t rows) {
+        rows_.number(id, field_type::u32, std::optional(static_cast<std::uint32_t>(rows)));
+    }
+
+    template <class Fields> void add(text_table& table, Fields fields) {
+        fields(field_frame{rows_});
+        table.add([&](const auto& visit) {
+            visit(0, field_type::u32, "answer", answer_);
+            fields(visit);
+        });
+    }
+
+  private:
+    manifest_frame& rows_;
+    std::uint32_t answer_;
+};
+
+template <class Visit> void origin_fields(const tile_origin& origin, const Visit& visit) {
+    visit(4, field_type::i32, "origin.x", origin.x);
+    visit(5, field_type::i32, "origin.z", origin.z);
+    visit(6, field_type::f32, "metres_per_tile", origin.metres_per_tile);
+}
+
+struct channel_query {
+    std::uint32_t answer;
+    region_coord region;
+    std::int32_t plane;
+};
+
+/// The channel that `build` makes of one region. The read of it has to succeed.
+template <class Channel, class Build>
+std::shared_ptr<const Channel> built(const version& world, product_need need, const channel_query& query, Build build) {
+    const auto view = product_view_of(world, need);
+    product_outcome outcome;
+    auto channel = build(view, world.generation(), query.region, query.plane, outcome);
+    REQUIRE_FALSE(outcome.failed());
+    REQUIRE((channel != nullptr));
+    CHECK(channel->generation == world.generation());
+    return channel;
+}
 
 } // namespace khaoz::worlddata::tiles::trace

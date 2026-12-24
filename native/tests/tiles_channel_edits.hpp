@@ -359,7 +359,7 @@ inline edit_script radius_at_the_bound() {
                                     catalog_of(world).archetypes.back().walk_surfaces =
                                         walk::slots{strip(-static_cast<float>(length), 0.0F)};
                                 },
-                                {{tiles::tile_channel::Archetypes, home}, reach},
+                                {reach},
                                 true});
     script.edits.push_back({"the deck goes", drop_object(next), {reach}});
     script.edits.push_back({"the deck returns", put_object(next, deck), {reach}});

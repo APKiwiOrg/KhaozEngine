@@ -1,6 +1,6 @@
 #include "materials_channel.hpp"
 
-#include "row_codec.hpp"
+#include "channel_text.hpp"
 #include "row_tally.hpp"
 
 #include <cstdint>
@@ -22,15 +22,6 @@ struct material_rows {
 };
 
 using text_tally = row_tally<std::uint8_t>;
-
-text_range add_text(text_tally& text, const nullable_manifest_text& value) {
-    if (!value)
-        return {};
-    const auto units = required_row(ordinal_key(*value));
-    const text_range range{row_codec::narrow(text.size()), row_codec::narrow(units.size() * 2), true};
-    add_utf16le(text, units);
-    return range;
-}
 
 optional_scalar scalar_of(std::optional<float> value) { return {value.value_or(0.0F), value.has_value()}; }
 

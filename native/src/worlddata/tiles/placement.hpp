@@ -87,6 +87,12 @@ inline constexpr float degrees_per_rotation = 90.0F;
 [[nodiscard]] placement_pose place(const fp::FpScope& scope, const version& snapshot, const placement& placed,
                                    tile_origin origin, product_outcome& outcome);
 
+/// The row of place_object for a key that resolves, through a view the caller already holds. A failed read leaves it
+/// clear.
+[[nodiscard]] object_placement resolved_placement(const fp::FpScope& scope, const product_view& view,
+                                                  const placement& placed, tile_origin origin,
+                                                  product_outcome& outcome);
+
 /// The view needs its catalog. An empty slot, or one past the end of a resident region, records a failure.
 [[nodiscard]] attached_object find_attached(const product_view& view, region_coord region, std::uint32_t slot,
                                             product_outcome& outcome);

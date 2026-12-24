@@ -1,5 +1,6 @@
 #include "walk_rows.hpp"
 
+#include "channel_text.hpp"
 #include "common/fp_scope.hpp"
 #include "ground_lattice.hpp"
 #include "placement.hpp"
@@ -12,8 +13,6 @@
 #include <limits>
 #include <map>
 #include <optional>
-#include <stdexcept>
-#include <string>
 #include <utility>
 
 namespace khaoz::worlddata::tiles {
@@ -21,12 +20,6 @@ namespace {
 
 /// A bound on the search window of a query, not on content.
 constexpr std::int32_t highest_reach = 4096;
-
-std::uint32_t narrow(std::uint64_t count) {
-    if (count > std::numeric_limits<std::uint32_t>::max())
-        throw std::length_error("A walk product counts in 32 bits");
-    return static_cast<std::uint32_t>(count);
-}
 
 /// Where the mesh of one object stands.
 struct walk_anchor {
@@ -58,7 +51,7 @@ class walk_pass {
             return;
         const placement placed{*archetype, object};
         walk_descriptor row{};
-        row.source = {region_, object.plane, narrow(slot), 0};
+        row.source = {region_, object.plane, narrow_count(slot), 0};
         row.object_id = object.id;
         row.archetype_key = key_of(*archetype);
         row.anchor_tile = {object.x, object.z, object.plane};
@@ -111,11 +104,8 @@ class walk_pass {
 
     text_range key_of(const catalog_archetype& archetype) {
         const auto [found, added] = keys_.try_emplace(&archetype);
-        if (added) {
-            const auto key = ordinal_key(archetype.key).value_or(std::u16string{});
-            found->second = {narrow(arrays_.text.size()), narrow(key.size() * 2), true};
-            add_utf16le(arrays_.text, key);
-        }
+        if (added)
+            found->second = add_text(arrays_.text, archetype.key);
         return found->second;
     }
 

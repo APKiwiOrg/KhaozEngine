@@ -19,6 +19,9 @@ namespace khaoz::worlddata::tiles {
 namespace {
 
 constexpr std::int64_t most_samples = 16'777'216, most_candidates = 4'000'000;
+// On smaller tiles a smooth normal can point down, where the managed build throws. The steepest corner here has a Y of
+// 2.16e-5, and a sample may weigh each of the other two by as little as -1e-5.
+constexpr float smallest_tile = 0.01F;
 
 bool is_positive(float value) noexcept { return std::isfinite(value) && value > 0.0F; }
 bool is_not_negative(float value) noexcept { return std::isfinite(value) && value >= 0.0F; }
@@ -140,7 +143,7 @@ std::optional<block_key> refused_setting(const fp::FpScope& scope, const product
     const auto& layers = foliage_of(*view.snapshot);
     if (layers.empty())
         return std::nullopt;
-    if (!is_bounded_tile(view.geometry.tile_size))
+    if (!is_bounded_tile(view.geometry.tile_size) || view.geometry.tile_size < smallest_tile)
         return tile_key(geometry_kind);
     const auto origin = region_origin(view, region);
     // The managed far edge of the last region wraps, so its area ends before it starts.

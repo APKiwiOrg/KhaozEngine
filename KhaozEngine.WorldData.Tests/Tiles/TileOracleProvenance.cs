@@ -755,18 +755,19 @@ internal static class TileOracleProvenance
             "GroundCoverDistribution.Run -> copies of its area, lattice, limit and scan. The observer is left out",
             "GroundCoverCandidateEvaluator.Decide -> the arithmetic of native/src/worlddata/terrain/cover.cpp, with the managed SurfaceTransform copied",
             "ArgumentException of an area, an address or the limit -> state 2, an area without a width or a depth -> state 1",
-            "A turned element of a matrix -> whether it is within four steps of the scale of the held one",
+            "A turned element of a matrix -> whether it is within three steps of the scale of the held one, and natively within one",
         },
     };
 
     internal static object Interiors => new
     {
         sources = SourceInventory.CollectorSources.Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        excerpts = SourceInventory.CollectorExcerpts.Select(part => new { path = part.Path, first = part.First.Trim(), lines = part.Lines, sha256 = part.Sha256 }),
         substitutions = new[]
         {
             "Command payload of collect-interiors -> u32 operation, then counted worlds: a world of the placement steps, then collision kind, record id key and mesh key of each archetype. Counted mesh sets of counted meshes follow, each with its key, positions and indices, then windows as mesh set, least x and z, cell size and cells, which every world answers",
             "Command payload of fill-interior -> u32 operation, the worlds of the cells steps, then the seeds as x, z and plane, which every world answers",
-            "TileWorldInteriors.Collect, CellSizeFor and LastIssues -> called as they are, over a live document and catalogs of the payload. Generation refuses a checkout in which one of the sources is not the pinned one. TileWorldDocument.cs and TileWorldCatalogs.cs are those of the checkout",
+            "TileWorldInteriors.Collect, CellSizeFor and LastIssues -> called as they are, over a live document and catalogs of the payload. Generation refuses a checkout in which one of the sources is not the pinned one or an excerpt is another one. The rest of TileWorldDocument.cs and TileWorldCatalogs.cs is that of the checkout",
             "ITileMeshGeometry -> the mesh set of the window, so that a mesh can change without an edit of the document",
             "TileWorldIssue -> code, tile, and the object id and archetype from the start of the message",
             "TileInteriorFill.Rebuild -> a copy over the settings of plain regions that reads the seed itself, with its tiles as runs along x",

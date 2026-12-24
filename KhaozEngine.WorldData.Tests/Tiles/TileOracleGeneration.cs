@@ -51,8 +51,9 @@ public sealed class TileOracleGeneration
             Assert.Equal(pin.Sha256, TileOracleRunner.Hash(bytes));
             return Encoding.UTF8.GetString(bytes).Split('\n');
         }).ToArray();
-        // The interior oracle calls the collector of this checkout, so that has to be the pinned one.
+        // The interior oracle calls the collector of this checkout, so what it runs has to be the reviewed code.
         Assert.All(SourceInventory.CollectorSources, pin => Assert.Equal(pin.Blob, Git("hash-object", Path.Combine(root, pin.Path))));
+        SourceInventory.VerifyCollector(source, root);
         SourceInventory.VerifyExcerpts(source, File.ReadAllText(Path.Combine(root, SourceInventory.WitnessFile)));
         Assert.Null(TileOracleDependencies.Check());
 

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 
 namespace KhaozEngine.Tests.WorldData.Tiles.Oracle;
 
@@ -315,7 +316,7 @@ internal static class SourceInventory
         .. InteriorSources,
     ];
 
-    /// <summary>The pinned files that decide what TileWorldInteriors.Collect answers. TileWorldDocument.cs and TileWorldCatalogs.cs do too, but both differ from O.</summary>
+    /// <summary>The pinned files that decide what TileWorldInteriors.Collect answers. TileWorldDocument.cs and TileWorldCatalogs.cs do too, but both differ from O, so CollectorExcerpts has their lines.</summary>
     internal static readonly Pin[] CollectorSources = [.. InteriorSources, .. Sources.Where(pin =>
         ClearanceSources.Contains(pin) || pin.Path is
             "KhaozEngine.TileWorld/TileWorldSpace.cs" or "KhaozEngine.TileWorld/TileObjectPlacement.cs" or
@@ -324,6 +325,49 @@ internal static class SourceInventory
             "KhaozEngine.TileWorld/TileRegion.cs" or "KhaozEngine.TileWorld/TileLayers.cs" or
             "KhaozEngine.TileWorld/TileObject.cs" or "native/managed/PortableMath.cs" or
             "native/src/worlddata/math/portable_math.cpp")];
+
+    /// <summary>Some lines of a file whose rest may differ from O. They stand in O as well, unless they are newer.</summary>
+    internal sealed record Excerpt(string Path, string First, int Lines, string Sha256, bool Newer = false);
+
+    /// <summary>What the interior oracle runs of TileWorldDocument.cs and TileWorldCatalogs.cs: the order of the objects, the footprints and the lookup.</summary>
+    internal static readonly Excerpt[] CollectorExcerpts =
+    [
+        new("KhaozEngine.TileWorld/TileWorldDocument.cs", "    readonly Dictionary<RegionCoord, TileRegion> _regions = new();", 1,
+            "76aaddcc50976a8184d342f694d3ceead8d518a75188b0d95837819434304e8b"),
+        new("KhaozEngine.TileWorld/TileWorldDocument.cs", "    public IReadOnlyDictionary<RegionCoord, TileRegion> Regions => _regions;", 1,
+            "754fe92b1a56d64dea9e4901ac053d9153d21fbb8583104015a7d581b93104d1"),
+        new("KhaozEngine.TileWorld/TileWorldDocument.cs", "    public TileRegion? GetRegion(RegionCoord c) => _regions.TryGetValue(c, out TileRegion? r) ? r : null;", 1,
+            "f3e5f4f9d1e472fa496e0a4ae1ee95a5a329f9e584f2b5bd5879c18d4f145ffe"),
+        new("KhaozEngine.TileWorld/TileWorldDocument.cs", "    public TileRegion GetOrCreateRegion(RegionCoord c)", 10,
+            "958f7b0b52b3864891190b1e464d8a2a80e14ec4d51f68dddadb822bef6259b1", Newer: true),
+        new("KhaozEngine.TileWorld/TileWorldDocument.cs", "    public IEnumerable<TileObject> AllObjects() => _regions.Values.SelectMany(r => r.Objects);", 1,
+            "a7e669d7df22d64f3b1d27b7de8d495bf55241a66298066451573f75c22fe36d"),
+        new("KhaozEngine.TileWorld/TileWorldCatalogs.cs", "    public static (int SizeX, int SizeZ) Rotated(TileObjectArchetype a, int rotation) =>", 2,
+            "220175ca680f997623b205bf74a2365a6b2d4a5fed92d151f89679b64c040b9c"),
+        new("KhaozEngine.TileWorld/TileWorldCatalogs.cs", "    public static TileRect Of(TileObjectArchetype a, int x, int z, int rotation)", 5,
+            "ecac37a7b193e966e75ccbed52aeb29578824779e777c25edcab80cbce173aa9"),
+        new("KhaozEngine.TileWorld/TileWorldCatalogs.cs", "    readonly Dictionary<string, TileObjectArchetype> _archetypes = new(StringComparer.Ordinal);", 1,
+            "d8db99d6764247d26965e5f8e6497ef13970415394768b52b08d59111ecff3e4"),
+        new("KhaozEngine.TileWorld/TileWorldCatalogs.cs", "    public TileObjectArchetype? Archetype(string? id) =>", 2,
+            "fdd516cc1262a1f6da21c21cf667ceb2c3dd4f2252bf2f79258ce5a527ba3378"),
+        new("KhaozEngine.TileWorld/TileWorldCatalogs.cs", "    internal static TileWorldCatalogs FromRows(TileCatalogRows rows)", 15,
+            "4495a3d3a3fd414ae333ff8714d3baa8cf2fa0f06ed91ea63bc994394630e456", Newer: true),
+    ];
+
+    internal static void VerifyCollector(IReadOnlyList<string[]> source, string root)
+    {
+        foreach (Excerpt excerpt in CollectorExcerpts)
+        {
+            string[] live = File.ReadAllText(Path.Combine(root, excerpt.Path)).ReplaceLineEndings("\n").Split('\n');
+            string[] frozen = excerpt.Newer ? live : source[Array.FindIndex(Sources, pin => pin.Path == excerpt.Path)];
+            foreach (string[] file in new[] { live, frozen })
+            {
+                int from = Array.IndexOf(file, excerpt.First);
+                if (from < 0 || TileOracleRunner.Hash(Encoding.UTF8.GetBytes(string.Join('\n', file.Skip(from).Take(excerpt.Lines)))) != excerpt.Sha256)
+                    throw new InvalidDataException($"{excerpt.Path} has other lines from \"{excerpt.First.Trim()}\" on.");
+            }
+        }
+    }
 
     internal static void VerifyExcerpts(IReadOnlyList<string[]> source, string witness)
     {

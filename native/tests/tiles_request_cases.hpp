@@ -354,6 +354,11 @@ template <class Change> product_input changed(Change change) {
          }),
          {{Cover, refused::ManagedOnlyInputs, geometry_block}, {Height | Ground | Water, refused::None, {}, far_east}},
          {{refused::ManagedOnlyInputs, geometry_block}, {refused::WrongCatalog, {}, false, true}}});
+    worlds.push_back({"tiles that are too small for plants alone",
+                      planted([](auto& world) { world.header.tile_size = 0.005F; }),
+                      {{Cover, refused::ManagedOnlyInputs, geometry_block},
+                       {CoverFlat | Height, refused::ManagedOnlyInputs, geometry_block},
+                       {others}}});
     // In each of these two the channels disagree about which neighbour is broken, and the lower key wins.
     worlds.push_back({"a short overlay west and short heights above in the east",
                       planted([=](auto& world) {

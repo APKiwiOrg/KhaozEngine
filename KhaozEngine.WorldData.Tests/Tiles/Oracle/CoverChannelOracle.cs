@@ -148,7 +148,7 @@ internal static class CoverChannelOracle
     {
         const float spacing = 64f / 1997.3f;
         return Lattices(step, Lay(0, 0, 1f, spacing), Lay(1, 0, 1f, spacing), Lay(0, 1, 1f, spacing), Lay(1, 1, 1f, spacing), Lay(0, 0, 1f, 1e-5f),
-            Lay(15, -16, 1.2f, 4.8f), Lay(-16, 15, 1.2f, 0.7f), Lay(3, 3, 0.001f, 0.01f), Lay(-3, 3, 1000f, 100f));
+            Lay(15, -16, 1.2f, 4.8f), Lay(-16, 15, 1.2f, 0.7f), Lay(3, 3, 0.01f, 0.1f), Lay(-3, 3, 1000f, 100f));
     }
 
     /// <summary>Two opposite edges round to one float, which counts before the spacing does. The last region ends past the last tile.</summary>
@@ -337,14 +337,14 @@ internal static class CoverChannelOracle
         return answers;
     }
 
-    /// <summary>The elements that no sine reaches in full, and for the others whether they are close enough to the held ones.</summary>
+    /// <summary>The elements that no sine reaches in full, and for the others whether they are within three steps of the held ones. The native replay allows one, so both sides are at most four apart.</summary>
     internal static Channel Matrix(Turned row, float[] matrix)
     {
         float step = GroundRayOracle.After(row.Plant.Scale) - row.Plant.Scale;
         var fields = new TileRow[matrix.Length];
         for (int i = 0; i < fields.Length; i++)
             fields[i] = i % MatrixSide != 3 && (i / MatrixSide == 0 || i / MatrixSide == 2)
-                ? new((uint)(60 + i), TileFieldType.U8, MathF.Abs(matrix[i] - row.Matrix[i]) <= 4f * step ? 1u : 0u)
+                ? new((uint)(60 + i), TileFieldType.U8, MathF.Abs(matrix[i] - row.Matrix[i]) <= 3f * step ? 1u : 0u)
                 : TileRow.Float((uint)(60 + i), matrix[i]);
         return Alone(fields);
     }

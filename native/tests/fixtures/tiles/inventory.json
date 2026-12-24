@@ -1964,7 +1964,7 @@
       "GroundCoverDistribution.Run -\u003E copies of its area, lattice, limit and scan. The observer is left out",
       "GroundCoverCandidateEvaluator.Decide -\u003E the arithmetic of native/src/worlddata/terrain/cover.cpp, with the managed SurfaceTransform copied",
       "ArgumentException of an area, an address or the limit -\u003E state 2, an area without a width or a depth -\u003E state 1",
-      "A turned element of a matrix -\u003E whether it is within four steps of the scale of the held one"
+      "A turned element of a matrix -\u003E whether it is within three steps of the scale of the held one, and natively within one"
     ]
   },
   "interiorOracle": {
@@ -2062,10 +2062,72 @@
         "blob": "bac8fd89da48e1bc2dc9440f83b2bcf2fdc292ab"
       }
     ],
+    "excerpts": [
+      {
+        "path": "KhaozEngine.TileWorld/TileWorldDocument.cs",
+        "first": "readonly Dictionary\u003CRegionCoord, TileRegion\u003E _regions = new();",
+        "lines": 1,
+        "sha256": "76aaddcc50976a8184d342f694d3ceead8d518a75188b0d95837819434304e8b"
+      },
+      {
+        "path": "KhaozEngine.TileWorld/TileWorldDocument.cs",
+        "first": "public IReadOnlyDictionary\u003CRegionCoord, TileRegion\u003E Regions =\u003E _regions;",
+        "lines": 1,
+        "sha256": "754fe92b1a56d64dea9e4901ac053d9153d21fbb8583104015a7d581b93104d1"
+      },
+      {
+        "path": "KhaozEngine.TileWorld/TileWorldDocument.cs",
+        "first": "public TileRegion? GetRegion(RegionCoord c) =\u003E _regions.TryGetValue(c, out TileRegion? r) ? r : null;",
+        "lines": 1,
+        "sha256": "f3e5f4f9d1e472fa496e0a4ae1ee95a5a329f9e584f2b5bd5879c18d4f145ffe"
+      },
+      {
+        "path": "KhaozEngine.TileWorld/TileWorldDocument.cs",
+        "first": "public TileRegion GetOrCreateRegion(RegionCoord c)",
+        "lines": 10,
+        "sha256": "958f7b0b52b3864891190b1e464d8a2a80e14ec4d51f68dddadb822bef6259b1"
+      },
+      {
+        "path": "KhaozEngine.TileWorld/TileWorldDocument.cs",
+        "first": "public IEnumerable\u003CTileObject\u003E AllObjects() =\u003E _regions.Values.SelectMany(r =\u003E r.Objects);",
+        "lines": 1,
+        "sha256": "a7e669d7df22d64f3b1d27b7de8d495bf55241a66298066451573f75c22fe36d"
+      },
+      {
+        "path": "KhaozEngine.TileWorld/TileWorldCatalogs.cs",
+        "first": "public static (int SizeX, int SizeZ) Rotated(TileObjectArchetype a, int rotation) =\u003E",
+        "lines": 2,
+        "sha256": "220175ca680f997623b205bf74a2365a6b2d4a5fed92d151f89679b64c040b9c"
+      },
+      {
+        "path": "KhaozEngine.TileWorld/TileWorldCatalogs.cs",
+        "first": "public static TileRect Of(TileObjectArchetype a, int x, int z, int rotation)",
+        "lines": 5,
+        "sha256": "ecac37a7b193e966e75ccbed52aeb29578824779e777c25edcab80cbce173aa9"
+      },
+      {
+        "path": "KhaozEngine.TileWorld/TileWorldCatalogs.cs",
+        "first": "readonly Dictionary\u003Cstring, TileObjectArchetype\u003E _archetypes = new(StringComparer.Ordinal);",
+        "lines": 1,
+        "sha256": "d8db99d6764247d26965e5f8e6497ef13970415394768b52b08d59111ecff3e4"
+      },
+      {
+        "path": "KhaozEngine.TileWorld/TileWorldCatalogs.cs",
+        "first": "public TileObjectArchetype? Archetype(string? id) =\u003E",
+        "lines": 2,
+        "sha256": "fdd516cc1262a1f6da21c21cf667ceb2c3dd4f2252bf2f79258ce5a527ba3378"
+      },
+      {
+        "path": "KhaozEngine.TileWorld/TileWorldCatalogs.cs",
+        "first": "internal static TileWorldCatalogs FromRows(TileCatalogRows rows)",
+        "lines": 15,
+        "sha256": "4495a3d3a3fd414ae333ff8714d3baa8cf2fa0f06ed91ea63bc994394630e456"
+      }
+    ],
     "substitutions": [
       "Command payload of collect-interiors -\u003E u32 operation, then counted worlds: a world of the placement steps, then collision kind, record id key and mesh key of each archetype. Counted mesh sets of counted meshes follow, each with its key, positions and indices, then windows as mesh set, least x and z, cell size and cells, which every world answers",
       "Command payload of fill-interior -\u003E u32 operation, the worlds of the cells steps, then the seeds as x, z and plane, which every world answers",
-      "TileWorldInteriors.Collect, CellSizeFor and LastIssues -\u003E called as they are, over a live document and catalogs of the payload. Generation refuses a checkout in which one of the sources is not the pinned one. TileWorldDocument.cs and TileWorldCatalogs.cs are those of the checkout",
+      "TileWorldInteriors.Collect, CellSizeFor and LastIssues -\u003E called as they are, over a live document and catalogs of the payload. Generation refuses a checkout in which one of the sources is not the pinned one or an excerpt is another one. The rest of TileWorldDocument.cs and TileWorldCatalogs.cs is that of the checkout",
       "ITileMeshGeometry -\u003E the mesh set of the window, so that a mesh can change without an edit of the document",
       "TileWorldIssue -\u003E code, tile, and the object id and archetype from the start of the message",
       "TileInteriorFill.Rebuild -\u003E a copy over the settings of plain regions that reads the seed itself, with its tiles as runs along x",
@@ -11949,7 +12011,7 @@
         "managed",
         "native-cover"
       ],
-      "input": "030000000900000000000000000000000000803fca3f033d01000000000000000000803fca3f033d00000000010000000000803fca3f033d01000000010000000000803fca3f033d00000000000000000000803facc527370f000000f0ffffff9a99993f9a999940f0ffffff0f0000009a99993f3333333f03000000030000006f12833a0ad7233cfdffffff0300000000007a440000c842",
+      "input": "030000000900000000000000000000000000803fca3f033d01000000000000000000803fca3f033d00000000010000000000803fca3f033d01000000010000000000803fca3f033d00000000000000000000803facc527370f000000f0ffffff9a99993f9a999940f0ffffff0f0000009a99993f3333333f03000000030000000ad7233ccdcccc3dfdffffff0300000000007a440000c842",
       "expected": "db5d00002d000000320000000201010000000033000000070104000000ffffffff34000000070104000000ce0700003500000007010400000032f8ffff360000000701040000000100000032000000020101000000023300000007010400000000000000340000000701040000000000000035000000070104000000000000003600000007010400000000000000320000000201010000000233000000070104000000000000003400000007010400000000000000350000000701040000000000000036000000070104000000000000003200000002010100000002330000000701040000000000000034000000070104000000000000003500000007010400000000000000360000000701040000000000000032000000020101000000023300000007010400000000000000340000000701040000000000000035000000070104000000000000003600000007010400000000000000320000000201010000000033000000070104000000ef000000340000000701040000000101000035000000070104000000ef000000360000000701040000000101000032000000020101000000003300000007010400000024f9ffff3400000007010400000093f9ffff3500000007010400000024f9ffff3600000007010400000093f9ffff32000000020101000000003300000007010400000012000000340000000701040000001b00000035000000070104000000e5ffffff36000000070104000000eeffffff3200000002010100000000330000000701040000007ff8ffff3400000007010400000001fbffff35000000070104000000fff5ffff3600000007010400000081f8ffff"
     },
     {

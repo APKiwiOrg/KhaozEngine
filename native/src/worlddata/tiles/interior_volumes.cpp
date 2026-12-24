@@ -398,11 +398,10 @@ class interior_tables {
                    kind == collision_kind::diagonal;
         });
         const wall_check check(indoor, walls);
-        row_tally text(text_);
         for (const auto& wall : walls)
             if (const auto reason = check.fault_of(wall)) {
                 const auto& object = *wall.object;
-                walls_.push_back({object.id, add_text(text, object.archetype_id), tile_of(object),
+                walls_.push_back({object.id, texts_.range_of(object.archetype_id), tile_of(object),
                                   lattice.sides_of({object.x, object.z, 1, 1}), *reason});
             }
         for (const auto& wall : walls_)
@@ -411,16 +410,22 @@ class interior_tables {
 
     void add_roofs(const fp::FpScope& scope, const product_view& view, const std::vector<attached_object>& objects,
                    const cell_lattice& lattice, product_outcome& outcome) {
-        row_tally text(text_);
+        struct archetype_texts {
+            text_range id, mesh;
+        };
+        std::map<const catalog_archetype*, archetype_texts> named;
         for (const auto& [object, archetype] : objects) {
             if (!archetype->is_roof)
                 continue;
+            const auto [names, is_new] = named.try_emplace(archetype);
+            if (is_new)
+                names->second = {texts_.range_of(archetype->id), texts_.range_of(archetype->mesh_ref)};
             const auto size = rotated_dimensions(*archetype, object->rotation);
             const auto placed = placement_matrix(scope, view, {*archetype, *object}, outcome);
             if (outcome.failed())
                 return;
-            roofs_.push_back({object->id, add_text(text, object->archetype_id), add_text(text, archetype->id),
-                              add_text(text, archetype->mesh_ref), tile_of(*object), size.x, size.z,
+            roofs_.push_back({object->id, texts_.range_of(object->archetype_id), names->second.id, names->second.mesh,
+                              tile_of(*object), size.x, size.z,
                               lattice.sides_of({object->x, object->z, size.x, size.z}), placed});
         }
     }
@@ -459,6 +464,7 @@ class interior_tables {
     std::vector<interior_roof> roofs_;
     std::vector<unsafe_wall> walls_;
     std::vector<std::uint8_t> text_;
+    key_texts texts_{text_};
 };
 
 } // namespace

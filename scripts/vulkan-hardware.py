@@ -84,6 +84,7 @@ def main():
     bundle.add_argument("--system", choices=SYSTEMS, required=True)
     for name in ("library", "qualification", "native-build", "audit", "layer-manifest", "layer-library", "window", "archive"):
         bundle.add_argument(f"--{name}", type=Path, required=True)
+    bundle.add_argument("--loader", type=Path, help="Vulkan loader to use in place of the machine's own, for Linux")
     bundle.add_argument("--c-runtime", type=Path, help="Folder with the Visual C++ runtime, for Windows")
     start = commands.add_parser("begin", help="Start the clock on the machine and check the unpacked files")
     start.add_argument("kind", choices=(HARDWARE, REHEARSAL))

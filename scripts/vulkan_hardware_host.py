@@ -50,6 +50,11 @@ class Bundle:
         return Path("/usr/lib/x86_64-linux-gnu/libvulkan.so.1")
 
     @property
+    def loader(self):
+        # Ubuntu 22.04 has a loader from 2022, which hides the surface maintenance that a C++ window needs.
+        return self.system_loader if self.windows else self.tools / "loader/libvulkan.so.1"
+
+    @property
     def layer(self):
         return self.tools / "layer/VkLayer_khronos_validation.json"
 
@@ -67,6 +72,8 @@ def environment(bundle, run, kind, folder=None, *, validation=True):
                KE_GRAPHICS_BACKEND="vulkan-native", KE_VULKAN_REQUIRED="1",
                KE_VULKAN_DEVICE=ADAPTERS[kind].device)
     env["PATH"] = os.pathsep.join([str(bundle.dotnet.parent), env.get("PATH", "")])
+    if not bundle.windows:
+        env["LD_LIBRARY_PATH"] = str(bundle.loader.parent)
     if run.validation and validation:
         env["KE_VULKAN_VALIDATION"] = run.validation
     if run.assembly == CANDIDATE:
@@ -79,7 +86,7 @@ def environment(bundle, run, kind, folder=None, *, validation=True):
             del env["KE_VULKAN_DEVICE"]
         return env
     audit = str(bundle.tools / bundle.facts["audit"])
-    env.update(KE_VULKAN_TEST_PROVIDER=run.provider, KE_VULKAN_SUITE_SYSTEM_LOADER=str(bundle.system_loader),
+    env.update(KE_VULKAN_TEST_PROVIDER=run.provider, KE_VULKAN_SUITE_SYSTEM_LOADER=str(bundle.loader),
                KE_VULKAN_SUITE_LOADER=audit, KHAOZ_NATIVE_VULKAN_LOADER=audit)
     if folder is not None:
         env.update(KE_VULKAN_SUITE_EVIDENCE=str(folder / "observations"), KE_GOLDEN_EVIDENCE_DIR=str(folder / "pictures"))

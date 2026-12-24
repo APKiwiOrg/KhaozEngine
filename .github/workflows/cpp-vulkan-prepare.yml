@@ -111,7 +111,7 @@ jobs:
         env:
           CC: gcc-12
           CXX: g++-12
-          # The layer release that the Windows archive carries. Ubuntu 22.04 packages one from 2022.
+          # The layer release that the Windows archive carries. Ubuntu 22.04 packages a layer and a loader from 2022.
           VULKAN_SDK_URL: https://sdk.lunarg.com/sdk/download/1.4.363.1/linux/vulkansdk-linux-x86_64-1.4.363.1.tar.xz
           VULKAN_SDK_SHA256: b7867d8ca658563813af666f34b93db87f1b1c7d9d69d97e924c210c7ba33eb8
         run: |
@@ -120,7 +120,8 @@ jobs:
           echo "$VULKAN_SDK_SHA256  $WORK/vulkan-sdk.tar.xz" | sha256sum -c -
           layer=1.4.363.1/x86_64/share/vulkan/explicit_layer.d/VkLayer_khronos_validation.json
           layer_library=1.4.363.1/x86_64/lib/libVkLayer_khronos_validation.so
-          tar -xJf "$WORK/vulkan-sdk.tar.xz" -C "$WORK" "$layer" "$layer_library"
+          loader=1.4.363.1/x86_64/lib/VulkanLoader/lib/libvulkan.so.1
+          tar -xJf "$WORK/vulkan-sdk.tar.xz" -C "$WORK" --wildcards "$layer" "$layer_library" "$loader*"
           strip --strip-debug "$WORK/$layer_library"
           cmake -S native -B "$WORK/native-tests" -G Ninja -DCMAKE_BUILD_TYPE=Release -DKHAOZ_NATIVE_DOMAINS=gpu \
             -DBUILD_TESTING=ON
@@ -129,7 +130,7 @@ jobs:
             -I native/third_party/vulkan-headers/include scripts/vulkan-suite-loader.cpp \
             -ldl -o "$WORK/vulkan-suite-loader.so"
           printf '%s\n' "AUDIT=$WORK/vulkan-suite-loader.so" "LAYER=$WORK/$layer" "LAYER_LIBRARY=$WORK/$layer_library" \
-            >> "$GITHUB_ENV"
+            "LOADER=$WORK/$loader" >> "$GITHUB_ENV"
 
       - name: Build the driver tests and the audit library (Windows)
         if: runner.os == 'Windows'
@@ -164,7 +165,7 @@ jobs:
           "$PYTHON" -B scripts/vulkan-hardware.py bundle --system "$SYSTEM" --library "$LIBRARY" \
             --qualification "$WORK/qualification.json" --native-build "$WORK/native-tests" --audit "$AUDIT" \
             --layer-manifest "$LAYER" --layer-library "$LAYER_LIBRARY" --window "$WORK/window" \
-            ${C_RUNTIME:+--c-runtime "$C_RUNTIME"} --archive "$WORK/$archive" | tee "$WORK/pack.txt"
+            ${LOADER:+--loader "$LOADER"} ${C_RUNTIME:+--c-runtime "$C_RUNTIME"} --archive "$WORK/$archive" | tee "$WORK/pack.txt"
           digest=$(sed -n 's/^sha256=//p' "$WORK/pack.txt" | tr -d '\r')
           [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
           echo "$SYSTEM=$digest" >> "$GITHUB_OUTPUT"

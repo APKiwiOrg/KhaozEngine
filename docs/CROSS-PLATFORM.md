@@ -554,7 +554,8 @@ retains it, about seven days. A push run on `main` that reused the merge queue's
 - **Nothing falls out silently.** The render pass stage runs every GPU fact that no other stage selects, the passes
   that store and reload depth first. Which test is a GPU fact is read from its attribute in the sources. What is left
   out is counted by name in the receipt: other backends, the native renderer, cost and bench, diagnostic and fixture
-  tests, and the long temporal picture sweeps. A new GPU test class therefore runs without a change to the plan.
+  tests, the long temporal picture sweeps and the comparison of the committed goldens. A new GPU
+  test class therefore runs without a change to the plan.
 - **Validation.** Rings and compute run under `strict`, the render passes and the window under `sync`, which finds
   hazards but throws nothing. So an error there is a finding of its own in the verdict, with its ID and test.
 - **Memory.** Each run is a process of its own, and the long ones are split by test class into several. A process is
@@ -568,12 +569,21 @@ retains it, about seven days. A push run on `main` that reused the merge queue's
   grids and marks a scene far outside the rest as `LOOK`, which fails nothing. Both sets of pictures are in the
   evidence. The run never writes a committed golden.
 - **Red tests.** The verdict job says for each one whether the managed backend fails it on the same machine too.
-- **Window.** If neither backend can open a window there, the step says `NOT TESTED` and the run is no pass.
+- **Issue 2270.** The verdict names the result of `ShadowParity_FlagOnVsOff` by itself. Only the C++ providers show
+  that fault, so a green repeat on the managed backend is no proof of a new one. The prepare job reads from the tested
+  tree whether the skin upload is still inside the cascade shadow pass. If it is, a failure is expected and is that
+  issue, and the run is still no pass. If it is not, the test has to pass and a failure is a real finding.
+- **Window.** The C++ backend refuses a window without the present fences of `VK_EXT_swapchain_maintenance1`. The
+  Vulkan loader of Ubuntu 22.04 (1.3.204) does not know the matching `VK_EXT_surface_maintenance1` and hides it from
+  every driver. So the Linux archive carries LunarG's current loader, and every Linux stage uses it. The verdict says
+  when the machine's own loader would have hidden the extension. If the driver itself lacks it, or if neither backend
+  can open a window, the step says `NOT TESTED` and the run is no pass.
 
 `cpp-vulkan-rehearsal.yml` runs the same archive and stages with lavapipe on free Ubuntu 22.04 and Windows Server 2022
 runners, and passes only if the adapter is llvmpipe. Its evidence and receipt carry `REHEARSAL` in their names and a
-schema of their own, and the verdict of the paid mode does not accept them. Rehearse the commit before every paid
-dispatch.
+schema of their own, and the verdict of the paid mode does not accept them. The lavapipe of Ubuntu 22.04 lacks the
+present fences, so a separate job opens the C++ windows from the same archive on Ubuntu 24.04. Rehearse
+the commit before every paid dispatch.
 
 ## CI matrix (`.github/workflows/cross-platform-gpu.yml`)
 

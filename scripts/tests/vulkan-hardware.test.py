@@ -18,15 +18,17 @@ from vulkan_hardware_bundle import gpu_facts, remaining, split
 from vulkan_hardware_host import Bundle, Ending, environment, launch
 from vulkan_hardware_memory import LinuxTree
 from vulkan_hardware_plan import (BY_CATEGORY, GRID_URL, HARDWARE, KNOWN_RED, OTHER_MODES, REHEARSAL, STAGES, SYSTEMS,
-                                  WATCHED, AdmissionRefusal, Run, admit, matrix_row, runs, stage_minutes)
-from vulkan_hardware_run import Session, adapter_problems, run_tests, share, stage, unrecorded
-from vulkan_hardware_verdict import ARTIFACTS, CPP, SHARED, verdict
+                                  WATCHED, AdmissionRefusal, Run, admit, matrix_row, open_issues, runs,
+                                  stage_minutes)
+from vulkan_hardware_run import Session, adapter_problems, run_tests, run_window, share, stage, unrecorded
+from vulkan_hardware_verdict import ARTIFACTS, CPP, EXPECTED, SHARED, verdict
 
 WORKFLOWS = ROOT / ".github/workflows"
 PAID = (WORKFLOWS / "gpu-hosted-bench.yml").read_text()
 FREE = {name: (WORKFLOWS / f"cpp-vulkan-{name}.yml").read_text() for name in ("prepare", "rehearsal")}
 FREE_RUNNERS = {"ubuntu-22.04", "ubuntu-24.04", "windows-2022"}
-DISPATCH = {**OTHER_MODES, "WORKFLOW_EVENT": "workflow_dispatch", "WORKFLOW_RUN_ATTEMPT": "1", "WORKFLOW_REF": "refs/heads/main", "TESTED_REF": "a" * 40,
+DISPATCH = {**OTHER_MODES, "WORKFLOW_EVENT": "workflow_dispatch", "WORKFLOW_RUN_ATTEMPT": "1",
+            "WORKFLOW_REF": "refs/heads/main", "TESTED_REF": "a" * 40,
             "CPP_VULKAN_PRODUCT_RUN": "51406569792", "CPP_VULKAN_SYSTEMS": "both"}
 T4 = {"name": "Tesla T4", "vendor": 0x10DE, "driver_id": 4, "driver_name": "NVIDIA", "driver_info": "596.86",
       "driver_version": 2500100096}
@@ -53,7 +55,8 @@ class AdmissionTests(unittest.TestCase):
                 self.assertEqual(admit({**DISPATCH, "CPP_VULKAN_SYSTEMS": choice}), systems)
 
     def test_every_other_dispatch_is_refused_before_a_paid_runner(self):
-        broken = [("RERUN", "WORKFLOW_RUN_ATTEMPT", "2"), ("EVENT", "WORKFLOW_EVENT", "push"), ("WORKFLOW_REF", "WORKFLOW_REF", "refs/heads/topic"),
+        broken = [("RERUN", "WORKFLOW_RUN_ATTEMPT", "2"), ("EVENT", "WORKFLOW_EVENT", "push"),
+                  ("WORKFLOW_REF", "WORKFLOW_REF", "refs/heads/topic"),
                   ("COMMIT", "TESTED_REF", "main"), ("PRODUCT_RUN", "CPP_VULKAN_PRODUCT_RUN", ""),
                   ("SYSTEMS", "CPP_VULKAN_SYSTEMS", "none")]
         broken += [("MIXED_MODES", name, "other") for name in OTHER_MODES]
@@ -268,6 +271,21 @@ class MachineTests(unittest.TestCase):
             self.assertEqual({row[1].rpartition(".")[0] for row in dealt},
                              set(re.findall(r"FullyQualifiedName~(Tests\.C\d)\.", part.selection)))
 
+    def test_a_window_refused_over_a_missing_extension_is_no_cpp_fault(self):
+        refused = {"window": "", "failures": ["exit:1", "error:open"], "opened": False, "peak_mb": 1}
+        crashed = {**refused, "failures": ["killed", "error:no receipt"]}
+        managed = {"window": "", "failures": [], "opened": True, "peak_mb": 1}
+        window = replace(self.bundle.runs[0], stage="window", name="smoke", kind="window")
+        for offered, cpp, ended in ((False, refused, "unsupported"), (True, refused, "failed"), (None, refused, "failed"),
+                                    (False, crashed, "failed")):
+            with self.subTest(offered=offered, ended=ended):
+                self.setUp()
+                with patch("vulkan_hardware_run.surface_maintenance", lambda *_: offered), \
+                        patch("vulkan_hardware_run.open_window", lambda session, run, provider, host, folder:
+                              {**(managed if provider == "managed" else cpp), "window": f"{provider}-{host}"}):
+                    record = run_window(self.session, window)
+                self.assertEqual((record["ended"], len(record["failed"])), (ended, 0 if ended == "unsupported" else 2))
+
     def test_a_picture_without_a_reference_is_not_compared(self):
         reference = self.root / "evidence/goldens/reference-2/run.json"
         reference.parent.mkdir(parents=True)
@@ -317,16 +335,19 @@ class VerdictTests(unittest.TestCase):
         self.folder = Path(directory.name)
 
     def evidence(self, kind, *, system="linux", failed=(), not_run=(), repeat=None,
-                 provider="candidate", watched=None, validation=()):
+                 provider="candidate", watched=None, validation=(), ended="finished", passed=1,
+                 open_issues=()):
         folder = self.folder / f"{ARTIFACTS[kind]}{system}"
         run = {"stage": "rings", "name": "render", "kind": "tests", "provider": provider}
         self.write(folder / "bundle.json", {
             "system": system, "runs": [run], "selected": {"rings/render": 2}, "left_out": {},
+            "open_issues": list(open_issues),
             "source": {"commit": "a" * 40}, "qualification": {"sha256": DIGEST, "producer": {"run": 1}}})
         self.write(folder / "session.json", {"kind": kind, "stopped": None, "validation": True, "adapter": T4})
         rows = [{"test": test, "method": test, "reason": "differs"} for test in failed]
         self.write(folder / "rings/render/run.json", {
-            "stage": "rings", "run": "render", "provider": provider, "ended": "finished", "selected": 2, "outcomes": {"Passed": 1},
+            "stage": "rings", "run": "render", "provider": provider, "ended": ended, "selected": 2,
+            "outcomes": {"Passed": passed},
             "failed": rows, "not_run": list(not_run), "watched": watched or {},
             "validation_errors": [{"vuid": vuid, "method": "Tests.Ring"} for vuid in validation]})
         if repeat:
@@ -366,6 +387,13 @@ class VerdictTests(unittest.TestCase):
         self.evidence(HARDWARE, not_run=["Tests.Ring"])
         self.assertFalse(self.judge(HARDWARE)["good"])
 
+    def test_a_window_the_driver_cannot_offer_fails_a_hardware_run_only(self):
+        for kind, ended, good in ((HARDWARE, "unsupported", False), (REHEARSAL, "unsupported", True),
+                                  (REHEARSAL, "unavailable", False)):
+            with self.subTest(kind=kind, ended=ended):
+                self.evidence(kind, ended=ended, passed=0, not_run=["cpp-silk"])
+                self.assertEqual(self.judge(kind)["good"], good)
+
     def test_a_red_test_that_software_shows_too_is_no_finding_about_the_driver(self):
         system, test = next(iter(KNOWN_RED))
         self.evidence(HARDWARE, system=system, failed=[test])
@@ -382,15 +410,36 @@ class VerdictTests(unittest.TestCase):
                 self.assertFalse(receipt["good"])
                 self.assertEqual(receipt["systems"][0]["runs"][0]["validation"][0]["cause"], conclusion)
 
-    def test_the_watched_result_is_named_whether_it_passed_or_failed(self):
-        for outcome, managed in (("Passed", None), ("Failed", "Failed")):
-            name, issue = next(iter(WATCHED.items()))
-            with self.subTest(outcome=outcome):
-                self.evidence(HARDWARE, watched={name: outcome},
-                              repeat=managed and {"failed": [], "watched": {name: managed}})
-                record, text = verdict(self.folder, HARDWARE, ["linux"], ROOT)
-                self.assertEqual(record["systems"][0]["watched"][name]["cpp"], outcome.lower())
-                self.assertEqual(issue in text, outcome == "Failed")
+    def test_a_watched_failure_is_expected_only_while_the_commit_has_its_issue(self):
+        name, issue = next(iter(WATCHED.items()))
+        test = f"Tests.Skin.{name}"
+        for open_issues, cause in (([issue], EXPECTED), ([], CPP)):
+            with self.subTest(open_issues=open_issues):
+                self.evidence(HARDWARE, failed=[test], watched={name: "Failed"}, open_issues=open_issues,
+                              repeat={"failed": [], "passed": [test], "watched": {name: "Passed"}})
+                receipt = self.judge(HARDWARE)
+                self.assertFalse(receipt["good"])
+                self.assertEqual(receipt["systems"][0]["runs"][0]["failed"][0]["cause"], cause)
+                self.assertEqual(receipt["systems"][0]["watched"][name], {"issue": issue, "cpp": "failed", "managed": "passed"})
+
+    def test_a_pass_of_the_watched_test_is_named_too(self):
+        name = next(iter(WATCHED))
+        self.evidence(HARDWARE, watched={name: "Passed"})
+        receipt = self.judge(HARDWARE)
+        self.assertTrue(receipt["good"])
+        self.assertEqual(receipt["systems"][0]["watched"][name]["cpp"], "passed")
+
+    def test_only_a_skin_upload_inside_the_shadow_pass_excuses_the_watched_failure(self):
+        upload = "        _model.UploadSkinnedShadowSlots(cl);\n"
+        shape = "class Scene3D\n{\n    void %s(IGpuCommandList cl)\n    {\n%s    }\n\n    void Other()\n    {\n%s    }\n}\n"
+        for name, inside, after, found in (("RenderShadowDepthPass", upload, "", True),
+                                           ("RenderShadowDepthPass", "", upload, False), ("Renamed", upload, "", False)):
+            with self.subTest(name=name, inside=bool(inside)):
+                source = self.folder / "KhaozEngine.Render3D/Scene3D.CascadeGeometry.cs"
+                source.parent.mkdir(exist_ok=True)
+                source.write_text(shape % (name, inside, after))
+                self.assertEqual(open_issues(self.folder), list(WATCHED.values()) if found else [])
+        self.assertEqual(open_issues(self.folder / "elsewhere"), [])
 
     def test_a_picture_far_from_the_committed_one_is_marked_and_fails_nothing(self):
         committed = self.folder / "checkout/KhaozEngine.Render.Tests/Gpu/goldens"

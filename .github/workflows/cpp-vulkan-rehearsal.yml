@@ -156,6 +156,45 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+  # The software driver of Ubuntu 22.04 lacks the present fences of a C++ window, the one of 24.04 has them.
+  window:
+    needs: prepare
+    name: REHEARSAL / linux window
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      BUNDLE_ROOT: /home/runner/ke-hardware
+      BUNDLE_SHA256: ${{ needs.prepare.outputs.linux }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cpp-vulkan-bundle-linux
+          path: ${{ runner.temp }}
+      - name: Open the windows with the loader of the archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "$BUNDLE_SHA256  $RUNNER_TEMP/cpp-vulkan-linux.tar.gz" | sha256sum -c -
+          mkdir -p "$BUNDLE_ROOT"
+          tar -xzf "$RUNNER_TEMP/cpp-vulkan-linux.tar.gz" -C "$BUNDLE_ROOT"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends mesa-vulkan-drivers xauth xvfb libx11-6 libxcursor1 \
+            libxext6 libxfixes3 libxi6 libxinerama1 libxrandr2 libxss1
+          icd=$(dpkg -L mesa-vulkan-drivers | grep -E '/lvp_icd[^/]*\.json$' | head -1)
+          test -f "$icd"
+          export VK_DRIVER_FILES="$icd"
+          tool="$BUNDLE_ROOT/source/scripts/vulkan-hardware.py"
+          python3 -B "$tool" begin rehearsal --minutes 15
+          python3 -B "$tool" adapter
+          python3 -B "$tool" window
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: REHEARSAL-cpp-vulkan-window
+          path: ${{ env.BUNDLE_ROOT }}/evidence
+          if-no-files-found: warn
+          retention-days: 7
+
   verdict:
     name: 'Test: verdict'
     needs: rehearsal

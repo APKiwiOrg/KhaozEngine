@@ -12,6 +12,7 @@ ARTIFACTS = {HARDWARE: "cpp-vulkan-hardware-evidence-", REHEARSAL: "REHEARSAL-cp
 # GoldenCompare.Tolerance: the largest channel difference a golden cell may show.
 TOLERANCE = 0.01
 CPP, SHARED, KNOWN, OPEN = "only the C++ backend", "the managed backend", "software drivers too", "not compared"
+EXPECTED = "the C++ backend, over an issue this commit still has"
 
 
 def read(path):
@@ -48,13 +49,15 @@ def golden_distances(evidence, committed):
     return rows
 
 
-def causes(evidence, system, record):
+def causes(evidence, system, record, open_issues):
     """Match each red render test with its repeat on the managed backend."""
     repeat = read(evidence / "recheck" / f"{record['stage']}-{record['run']}" / "run.json") or {}
     managed_red = {row["test"] for row in repeat.get("failed", [])}
     managed_green = set(repeat.get("passed", []))
     for row in record.get("failed", []):
+        issue = next((issue for name, issue in WATCHED.items() if row["method"].endswith(f".{name}")), None)
         cause = (KNOWN if (system, row["test"]) in KNOWN_RED else
+                 EXPECTED if issue in open_issues else
                  SHARED if record["provider"] == "control" or row["test"] in managed_red else
                  CPP if row["test"] in managed_green else OPEN)
         yield {"test": row["test"], "cause": cause, "reason": row["reason"][:300]}
@@ -81,6 +84,18 @@ def watched(evidence, facts):
     return results
 
 
+def explain(seen, still_open):
+    """What a watched result means. Only the C++ providers are affected, so the managed one is green in either case."""
+    issue = seen["issue"]
+    if seen["cpp"] == "failed":
+        return (f"This commit lacks the fix of {issue}, so this failure is expected and is {issue}. Other red shadows of "
+                "GPU skins can have the same cause." if still_open else
+                f"This commit has the fix of {issue}, so this is a REAL FINDING.")
+    if seen["cpp"] == "passed" and still_open:
+        return f"This commit lacks the fix of {issue}, so the pass says only that this driver kept the depth."
+    return f"This commit {'lacks' if still_open else 'has'} the fix of {issue}."
+
+
 def judge_system(folder, kind, system, committed):
     evidence = folder / f"{ARTIFACTS[kind]}{system}"
     facts, session = read(evidence / "bundle.json"), read(evidence / "session.json")
@@ -98,15 +113,15 @@ def judge_system(folder, kind, system, committed):
             continue
         rows.append({"run": key, "ended": record["ended"], "selected": record["selected"],
                      "passed": record["outcomes"].get("Passed", 0), "skipped": record["outcomes"].get("NotExecuted", 0),
-                     "failed": list(causes(evidence, system, record)), "not_run": len(record["not_run"]),
+                     "failed": list(causes(evidence, system, record, facts["open_issues"])), "not_run": len(record["not_run"]),
                      "seconds": record.get("seconds", 0), "peak_mb": record.get("peak_mb", 0),
-                     "running": record.get("running", []),
+                     "running": record.get("running", []), "surface_maintenance": record.get("surface_maintenance"),
                      "validation": validation_findings(evidence, record)})
     result = {"system": system, "adapter": session["adapter"], "runs": rows,
               "commit": facts["source"]["commit"], "native_sha256": facts["qualification"]["sha256"],
               "product_run": facts["qualification"]["producer"]["run"], "stopped": session["stopped"],
               "validation": session["validation"], "left_out": facts["left_out"],
-              "watched": watched(evidence, facts), "golden_distances": golden_distances(evidence, committed)}
+              "watched": watched(evidence, facts), "open_issues": facts["open_issues"], "golden_distances": golden_distances(evidence, committed)}
     result["conclusion"] = conclude(result)
     return result
 
@@ -121,6 +136,8 @@ def conclude(result):
         return "red tests to read"
     if any(row["not_run"] for row in result["runs"]):
         return "incomplete"
+    if EXPECTED in causes:
+        return f"no new C++ fault, but this commit still has {', '.join(result['open_issues'])}"
     return "red on the managed backend too, no C++ fault" if causes else "clean"
 
 
@@ -129,7 +146,9 @@ def rehearsal_problems(result):
     if not result["runs"]:
         return ["no evidence"]
     problems = [f"stopped: {result['stopped']}"] if result["stopped"] else []
-    problems += [f"{row['run']} ran no test" for row in result["runs"] if not row["passed"]]
+    # The lavapipe of Ubuntu 22.04 cannot show a C++ window. The rehearsal opens one on a newer system.
+    problems += [f"{row['run']} ran no test" for row in result["runs"]
+                 if not row["passed"] and row["ended"] != "unsupported"]
     return problems
 
 
@@ -150,9 +169,15 @@ def table(result, kind):
                      f"{len(row['failed'])} | {row['not_run']} | {errors} | {row['seconds']:.0f} | {row.get('peak_mb', 0)} |")
     lines += [f"- {row['run']} ended ({row['ended']}) during {', '.join(row['running'])}"
               for row in result["runs"] if row.get("running")]
+    for offered in filter(None, (row.get("surface_maintenance") for row in result["runs"])):
+        if offered["used"] is False:
+            lines += ["", "NOT TESTED: the driver offers no surface maintenance, so the C++ backend refuses a window here."]
+        elif offered["system"] is False:
+            lines += ["", "The Vulkan loader of this machine hides surface maintenance, so the C++ backend would refuse a "
+                      "window here. The run used the loader of its archive."]
     for name, seen in result["watched"].items():
-        issue = f" ({seen['issue']})" if "failed" in (seen["cpp"], seen["managed"]) else ""
-        lines += ["", f"`{name}`: **{seen['cpp']}** on C++, {seen['managed']} on managed{issue}."]
+        lines += ["", f"`{name}`: **{seen['cpp']}** on C++, {seen['managed']} on managed. "
+                  f"{explain(seen, seen['issue'] in result['open_issues'])}"]
     red = [(row["run"], failure) for row in result["runs"] for failure in row["failed"]]
     if red:
         lines += ["", "| Red test | Run | Red on | Reason |", "| --- | --- | --- | --- |"]
@@ -172,8 +197,8 @@ def distance_table(rows):
     if not rows:
         return []
     look = [row["scene"] for row in rows if row.get("look")]
-    return ["", f"Pictures of this GPU against the committed lavapipe grids, farthest first. LOOK: {', '.join(look) or 'none'}. "
-            "Both backends draw what the renderer asks for, so a fault of the renderer shows only here.", "",
+    return ["", "Pictures of this GPU against the committed lavapipe grids, farthest first. "
+            f"LOOK: {', '.join(look) or 'none'}. Both backends draw what the renderer asks for, so a fault of the renderer shows only here.", "",
             "<details><summary>Distances</summary>", "", "| Scene | Managed | C++ | |", "| --- | ---: | ---: | --- |",
             *(f"| {row['scene']} | {row['managed']} | {row['cpp']} | {'LOOK' if row.get('look') else ''} |" for row in rows),
             "", "</details>"]

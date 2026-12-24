@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
@@ -233,7 +234,8 @@ def run_native(session, run):
     deadline = started + min(run.minutes * 60, session.seconds_left())
     results = []
     for case in bundle.facts["native_cases"]:
-        env = {**environment(bundle, replace(run, loader="fixture"), session.kind), "LD_LIBRARY_PATH": str(home)}
+        env = {**environment(bundle, replace(run, loader="fixture"), session.kind),
+               "LD_LIBRARY_PATH": f"{home}:{bundle.loader.parent}"}
         env.pop("KHAOZ_NATIVE_VULKAN_LOADER")
         env.update(case["env"])
         left = deadline - time.monotonic()
@@ -252,7 +254,8 @@ def run_native(session, run):
               "ended": "finished" if not counts["NotRun"] else "limit", "validation": "1",
               "outcomes": {key: value for key, value in counts.items() if key != "NotRun"},
               "not_run": [row["name"] for row in results if row["outcome"] == "NotRun"],
-              "failed": [{"test": row["name"], "method": row["name"], "assembly": "native", "reason": f"{row['ending'].how}, exit {row['ending'].code}"}
+              "failed": [{"test": row["name"], "method": row["name"], "assembly": "native",
+                          "reason": f"{row['ending'].how}, exit {row['ending'].code}"}
                          for row in results if row["outcome"] == "Failed"]}
     write(folder / "run.json", record)
     return record
@@ -284,7 +287,7 @@ def open_window(session, run, provider, host, folder):
     receipt_path = folder / f"{name}.json"
     env = environment(bundle, run, session.kind, validation=session.state["validation"])
     env.update(KE_WINDOW_PROVIDER=WINDOW_HOSTS[host], KE_VULKAN_PIPELINE_CACHE="off", KE_VULKAN_SPIRV_CACHE="off",
-               KHAOZ_NATIVE_VULKAN_LOADER=str(bundle.system_loader))
+               KHAOZ_NATIVE_VULKAN_LOADER=str(bundle.loader))
     for key in ("KE_VULKAN_DEVICE", "KE_VULKAN_TEST_PROVIDER", "KE_VULKAN_SUITE_LOADER"):
         env.pop(key)
     command = [bundle.dotnet, bundle.tools / "window/VulkanWindowSmoke.dll", provider, kind, receipt_path]
@@ -306,6 +309,17 @@ def open_window(session, run, provider, host, folder):
     return {"window": name, "failures": failures, "opened": bool(receipt.get("frames")), "peak_mb": ending.peak_mb}
 
 
+def surface_maintenance(session, run, loader):
+    """Whether a loader and the driver offer the present fences without which the C++ backend refuses a window."""
+    query = [sys.executable, "-B", Path(__file__).with_name("vulkan_loader_extensions.py"), loader]
+    try:
+        listed = subprocess.run([str(part) for part in query], env=environment(session.bundle, run, session.kind),
+                                capture_output=True, text=True, timeout=30, check=True).stdout
+    except subprocess.SubprocessError:
+        return None
+    return bool({"VK_KHR_surface_maintenance1", "VK_EXT_surface_maintenance1"} & set(json.loads(listed)))
+
+
 def run_window(session, run):
     """The managed backend tells a machine that cannot present from a fault in the C++ backend."""
     folder = session.bundle.evidence / run.stage / run.name
@@ -316,16 +330,22 @@ def run_window(session, run):
                    for provider, host in (("managed", "silk"), ("cpp", "silk"), ("cpp", "sdl"))]
     cpp = [row for row in results if row["window"].startswith("cpp-")]
     failed = [row for row in cpp if row["failures"]]
-    presentable = any(row["opened"] for row in results)
-    verdict = "dropped" if not results else "passed" if not failed else "failed" if presentable else "unavailable"
+    offered = {name: surface_maintenance(session, run, loader) for name, loader in
+               (("used", session.bundle.loader), ("system", session.bundle.system_loader))}
+    refused = offered["used"] is False and all("error:open" in row["failures"] for row in cpp)
+    presentable = any(row["opened"] for row in results) and not refused
+    verdict = ("dropped" if not results else "passed" if not failed else "failed" if presentable else
+               "unsupported" if refused else "unavailable")
     for row in results:
         print(f"  {row['window']}: {' '.join(row['failures']) or 'ok'}", flush=True)
-    if verdict in ("unavailable", "dropped"):
+    print(f"  surface maintenance: {offered}", flush=True)
+    if not presentable:
         print(f"::error::NOT TESTED, window {verdict}: this is no pass. See the logs of this stage", flush=True)
     record = {"stage": run.stage, "run": run.name, "provider": "candidate", "ended": verdict, "selected": 2,
               "seconds": round(time.monotonic() - started, 1),
               "peak_mb": max((row["peak_mb"] for row in results), default=0),
               "validation": run.validation if session.state["validation"] else "", "windows": results,
+              "surface_maintenance": offered,
               "outcomes": {"Passed": len(cpp) - len(failed), "Failed": len(failed)} if presentable else {},
               "not_run": [] if presentable else ["cpp-silk", "cpp-sdl"],
               "failed": [{"test": row["window"], "method": row["window"], "assembly": "window",

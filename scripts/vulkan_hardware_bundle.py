@@ -17,7 +17,7 @@ from gpu_suite_stage import check_qualification, host_library
 from native_source import pack_source_identity
 from native_stage import LIBRARIES, sha256
 from vulkan_hardware_host import Bundle, FRAMEWORK, console, describe, environment
-from vulkan_hardware_plan import BY_CATEGORY, CANDIDATE, LEFT_OUT, ORDINARY, REHEARSAL, RENDER, SYSTEMS, Run, runs
+from vulkan_hardware_plan import BY_CATEGORY, CANDIDATE, LEFT_OUT, ORDINARY, REHEARSAL, RENDER, SYSTEMS, Run, open_issues, runs
 from vulkan_suite_discovery import host_cases
 
 SCHEMA = "khaozengine.cpp-vulkan-bundle/1"
@@ -84,6 +84,12 @@ def copy_layer(manifest, library, target):
     shutil.copyfile(library, target / library.name)
     (target / "VkLayer_khronos_validation.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
     return {"version": record["layer"]["api_version"], "sha256": sha256(library)}
+
+
+def copy_loader(library, target):
+    target.mkdir(parents=True)
+    shutil.copyfile(library, target / "libvulkan.so.1")
+    return {"file": library.resolve().name, "sha256": sha256(library)}
 
 
 def copy_c_runtime(source, folders):
@@ -255,6 +261,7 @@ def build(args, golden_filter):
         shutil.copytree(sys.base_prefix, tools / "python", ignore=PYTHON_EXTRAS)
     shutil.copyfile(args.audit, tools / args.audit.name)
     layer = copy_layer(args.layer_manifest, args.layer_library, tools / "layer")
+    loader = copy_loader(args.loader, tools / "loader") if args.loader else None
     cases = copy_native(args.native_build, args.library, tools / "native", windows)
 
     hosts = [root / "source" / assembly / "bin/Release" / FRAMEWORK for assembly in (RENDER, CANDIDATE)]
@@ -269,7 +276,7 @@ def build(args, golden_filter):
 
     facts = {"schema": SCHEMA, "system": args.system, "source": source, "qualification": qualification,
              "images": [image.relative_to(root).as_posix() for image in images], "audit": args.audit.name,
-             "layer": layer, "runner": runner, "native_cases": cases,
+             "open_issues": open_issues(ROOT), "layer": layer, "loader": loader, "runner": runner, "native_cases": cases,
              "runs": [describe(run) for run in runs(golden_filter) if args.system in run.systems]}
     (root / "bundle.json").write_text(json.dumps(facts, indent=2) + "\n", encoding="utf-8")
     facts["runs"], facts["selected"], facts["left_out"] = write_inventories(Bundle(root))

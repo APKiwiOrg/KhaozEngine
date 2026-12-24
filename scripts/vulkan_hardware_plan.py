@@ -21,7 +21,8 @@ class System:
 # The root is the same absolute path on the free and the paid machine, because the tests find their goldens
 # through the source path that the compiler recorded.
 SYSTEMS = {
-    "linux": System("linux-x64", "machine/gpu=t4/cpu=4/tenancy=on_demand/regions=us-east-1/id={job}", "bash", "/home/runner/ke-hardware", "/usr/bin/python3"),
+    "linux": System("linux-x64", "machine/gpu=t4/cpu=4/tenancy=on_demand/regions=us-east-1/id={job}", "bash",
+                    "/home/runner/ke-hardware", "/usr/bin/python3"),
     "windows": System("win-x64", "gpu-t4-windows", "powershell", "C:/ke-hardware",
                       "C:/ke-hardware/tools/python/python.exe"),
 }
@@ -105,7 +106,7 @@ CONTRACTS = ("Category=Native&VulkanFixture!=Required&VulkanFixture!=Window"
              "&FullyQualifiedName!~PinnedStartupReportsLibraryAndDriverRefusals")
 
 STAGES = "adapter", "rings", "compute", "passes", "goldens", "window", "temporal", "recheck"
-# Results that the verdict names by themselves, with the issue a failure belongs to.
+# Results that the verdict names by themselves, with the issue a failure belongs to while the commit still has it.
 WATCHED = {"ShadowParity_FlagOnVsOff": "#2270"}
 # The passes that store, discard and reload depth run before the other ones.
 DEPTH_PASSES = "Shadow|Skin|Cull|Lod|Crossfade|Cascade|Caster|Attachment|Msaa|Depth"
@@ -148,9 +149,20 @@ LEFT_OUT = {
     "tests of other backends": "Metal|D3D11",
     "native renderer": "NativeRenderer",
     "cost and bench": r"(Perf|Bench|Cost)GpuTests\.",
+    # Reads the committed goldens of every backend and opens no device.
+    "comparison of committed goldens": r"\.CrossBackendGoldenTests\.",
     "temporal sweeps": rf"(?=.*\.Temporal)({'|'.join(map(re.escape, SWEEPS))})",
 }
 BY_CATEGORY = "diagnostic and fixture"
+
+
+def open_issues(checkout):
+    """The watched issues that this commit still has. An unknown shape counts as fixed, so a failure stays a finding."""
+    path = checkout / "KhaozEngine.Render3D/Scene3D.CascadeGeometry.cs"
+    source = path.read_text(encoding="utf-8-sig") if path.is_file() else ""
+    # The skin upload inside the cascade pass ends it on the C++ providers, and the discarded depth is gone.
+    shadow_pass = re.search(r"\n    void RenderShadowDepthPass\(.*?\n    }\n", source, re.S)
+    return ["#2270"] if shadow_pass and "UploadSkinnedShadowSlots(" in shadow_pass[0] else []
 
 
 def stage_minutes(stage, golden_filter=""):
@@ -195,6 +207,7 @@ def admit(inputs):
 def matrix_row(name, run_id="", attempt=""):
     """The machine for one system. machine.dev gives a machine to the job that asks for its exact label."""
     system = SYSTEMS[name]
-    row = {"system": name, "runner": system.runner.format(job=f"{run_id}-{attempt}-cpp-vulkan-{name}"), "shell": system.shell, "root": system.root,
+    runner = system.runner.format(job=f"{run_id}-{attempt}-cpp-vulkan-{name}")
+    row = {"system": name, "runner": runner, "shell": system.shell, "root": system.root,
            "tool": f"{system.python} -B {system.root}/source/scripts/vulkan-hardware.py"}
     return row if name == "linux" else {**row, "driver": GRID_URL, "driver-sha256": GRID_SHA256}

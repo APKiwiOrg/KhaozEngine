@@ -145,8 +145,8 @@ public sealed partial class CandidateTests
         Assert.IsAssignableFrom<IGpuCommandListTimestampEnd>(commands).FinishTimestampsOnEnd(pool, 0);
         commands.End();
         fixture.Invoke(CandidateFixture.Command.LoseNextSubmit);
-        var loss = Assert.Throws<VulkanResultException>(() => device.Submit(commands, fence));
-        Assert.Equal(VulkanResultRefusal.CandidateDeviceLost, loss.Reason);
+        device.Submit(commands, fence);
+        Assert.True(device.Diagnostics.IsDeviceLost);
 
         ulong[] ticks = [37];
         var refusal = Assert.Throws<GpuTimestampStateException>(() => pool.TryResolve(fence, ticks, out _));

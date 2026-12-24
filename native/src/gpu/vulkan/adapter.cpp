@@ -230,20 +230,28 @@ void refuse_unselected_surface(const khaoz_gpu_device_desc& request, std::span<c
 
 } // namespace
 
+VkResult enumerate_adapters(const VolkInstanceTable& api, VkInstance instance, uint32_t* count,
+                            VkPhysicalDevice* devices) {
+    const auto result = api.vkEnumeratePhysicalDevices(instance, count, devices);
+    // The Khronos loader fails the count this way when its drivers report no device.
+    if (devices != nullptr || result != VK_ERROR_INITIALIZATION_FAILED)
+        return result;
+    *count = 0;
+    return VK_SUCCESS;
+}
+
+void refuse_no_devices() {
+    gpu::refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_NO_DEVICES, "The loader found no GPU adapters");
+}
+
 void device::select_adapter(const khaoz_gpu_device_desc& request) {
     std::vector<VkPhysicalDevice> adapters;
-    check(enumerate(adapters,
-                    [&](auto* count, auto* devices) {
-                        const auto result = instance_api_.vkEnumeratePhysicalDevices(instance_, count, devices);
-                        // The Khronos loader fails the count this way when its drivers report no device.
-                        if (devices != nullptr || result != VK_ERROR_INITIALIZATION_FAILED)
-                            return result;
-                        *count = 0;
-                        return VK_SUCCESS;
-                    }),
+    check(enumerate(
+              adapters,
+              [&](auto* count, auto* devices) { return enumerate_adapters(instance_api_, instance_, count, devices); }),
           {"vkEnumeratePhysicalDevices", "Could not enumerate GPU adapters"});
     if (adapters.empty())
-        gpu::refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_NO_DEVICES, "The loader found no GPU adapters");
+        refuse_no_devices();
 
     std::vector<adapter> candidates;
     candidates.reserve(adapters.size());

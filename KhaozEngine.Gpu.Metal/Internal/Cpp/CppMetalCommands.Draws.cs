@@ -14,11 +14,13 @@ internal sealed unsafe partial class CppMetalCommands
     {
         const string command = nameof(SetGraphicsResourceSet);
         ulong device = Owner.RequireHandle();
-        ulong list = RequireRecording(command, device);
-        ulong resource = Resource<CppMetalSet>(set, nameof(set), "resource set", command);
+        ulong list = RequireHandle(command);
+        ulong resource = BoundResource<CppMetalSet>(set, nameof(set), "resource set", command);
+        if (_bindings.HasSet(slot, resource, dynamicOffset)) return;
         khaoz_gpu_refusal refusal;
         Check(khaoz_gpu_commands_set_graphics_resource_set(device, list, resource, slot, dynamicOffset, &refusal),
             in refusal, command, nameof(set), "resource set");
+        _bindings.NoteSet(slot, resource, dynamicOffset);
     }
 
     public void SetVertexBuffer(uint slot, IGpuBuffer b) => SetVertexBuffer(slot, b, 0);
@@ -27,24 +29,31 @@ internal sealed unsafe partial class CppMetalCommands
     {
         const string command = nameof(SetVertexBuffer);
         ulong device = Owner.RequireHandle();
-        ulong list = RequireRecording(command, device);
-        ulong buffer = Resource<CppMetalBuffer>(b, nameof(b), "buffer", command);
+        ulong list = RequireHandle(command);
+        ulong buffer = BoundResource<CppMetalBuffer>(b, nameof(b), "buffer", command);
+        if (_bindings.HasVertices(slot, buffer, offsetBytes)) return;
         khaoz_gpu_refusal refusal;
         int status = khaoz_gpu_commands_set_vertex_buffer(device, list, buffer, slot, offsetBytes, &refusal);
         CheckGeometry(status, in refusal, command);
+        _bindings.NoteVertices(slot, buffer, offsetBytes);
     }
 
     public void SetIndexBuffer(IGpuBuffer b, GpuIndexFormat fmt)
     {
         const string command = nameof(SetIndexBuffer);
         ulong device = Owner.RequireHandle();
-        ulong list = RequireRecording(command, device);
-        ulong buffer = Resource<CppMetalBuffer>(b, nameof(b), "buffer", command);
+        ulong list = RequireHandle(command);
+        ulong buffer = BoundResource<CppMetalBuffer>(b, nameof(b), "buffer", command);
+        if (_bindings.HasIndices(buffer, fmt)) return;
         if (fmt is not (GpuIndexFormat.UInt16 or GpuIndexFormat.UInt32))
+        {
+            RequireRecording(command, device);
             throw new ArgumentOutOfRangeException(nameof(fmt), fmt, "The Metal index format is invalid.");
+        }
         khaoz_gpu_refusal refusal;
         int status = khaoz_gpu_commands_set_index_buffer(device, list, buffer, (uint)fmt, 0, &refusal);
         CheckGeometry(status, in refusal, command);
+        _bindings.NoteIndices(buffer, fmt);
     }
 
     public void Draw(uint vertexCount) => Draw(vertexCount, 1, 0, 0);
@@ -90,7 +99,7 @@ internal sealed unsafe partial class CppMetalCommands
         CheckDraw(status, in refusal, command);
     }
 
-    static void CheckDraw(int status, in khaoz_gpu_refusal refusal, string command)
+    void CheckDraw(int status, in khaoz_gpu_refusal refusal, string command)
     {
         if (status == 0) return;
         var reason = (khaoz_gpu_reason)refusal.reason switch
@@ -113,7 +122,7 @@ internal sealed unsafe partial class CppMetalCommands
         CheckRender(status, in refusal, command);
     }
 
-    static void CheckGeometry(int status, in khaoz_gpu_refusal refusal, string command)
+    void CheckGeometry(int status, in khaoz_gpu_refusal refusal, string command)
     {
         switch ((khaoz_gpu_reason)refusal.reason)
         {

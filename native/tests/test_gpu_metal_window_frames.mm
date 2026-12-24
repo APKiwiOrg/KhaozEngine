@@ -1,4 +1,5 @@
 #include "gpu_framebuffer_fixture.hpp"
+#include "gpu_metal_fixture.hpp"
 #include "metal_window_fixture.hpp"
 
 #import <AppKit/AppKit.h>
@@ -165,6 +166,52 @@ khaoz_gpu_handle begin_frame(khaoz_gpu_handle owner, khaoz_gpu_handle framebuffe
     const auto list = begin_list(owner);
     REQUIRE(khaoz_gpu_commands_set_framebuffer(owner, list, framebuffer, nullptr, nullptr) == KHAOZ_OK);
     return list;
+}
+
+khaoz_gpu_handle vertex_stream_pipeline(khaoz_gpu_handle owner, uint32_t format) {
+    using khaoz::gpu::test::record;
+    constexpr std::string_view source = R"(
+#include <metal_stdlib>
+using namespace metal;
+struct scaled_vertex { float scale [[attribute(0)]]; };
+vertex float4 triangle(scaled_vertex input [[stage_in]], uint id [[vertex_id]]) {
+    const float2 corners[] = { float2(-1, -1), float2(3, -1), float2(-1, 3) };
+    return float4(corners[id] * input.scale, 0, 1);
+}
+fragment float4 shade() { return float4(1, 0, 0, 1); }
+)";
+    const auto stage = [&](khaoz_gpu_shader_stage kind, std::string_view entry) {
+        auto payload = record<khaoz_gpu_shader_payload>();
+        payload.stage = kind;
+        payload.kind = KHAOZ_GPU_SHADER_PAYLOAD_MSL;
+        payload.bytes = source.data();
+        payload.byte_count = static_cast<uint32_t>(source.size());
+        payload.entry_point = entry.data();
+        payload.entry_point_bytes = static_cast<uint32_t>(entry.size());
+        return payload;
+    };
+    const auto vertex = stage(KHAOZ_GPU_SHADER_VERTEX, "triangle");
+    const auto fragment = stage(KHAOZ_GPU_SHADER_FRAGMENT, "shade");
+    auto stages = record<khaoz_gpu_graphics_program_desc>();
+    stages.vertex = &vertex;
+    stages.fragment = &fragment;
+    auto color = record<khaoz_gpu_pipeline_attachment>();
+    color.format = format;
+    auto stream = record<khaoz_gpu_vertex_binding>();
+    stream.stride = sizeof(float);
+    auto attribute = record<khaoz_gpu_vertex_attribute>();
+    attribute.format = KHAOZ_GPU_VERTEX_FORMAT_FLOAT1;
+    auto desc = record<khaoz_gpu_graphics_pipeline_desc>();
+    REQUIRE(khaoz_gpu_graphics_program_create(owner, &stages, &desc.program, nullptr) == KHAOZ_OK);
+    desc.colors = &color;
+    desc.color_count = desc.sample_count = desc.depth_clip = 1;
+    desc.cull = KHAOZ_GPU_CULL_NONE;
+    desc.vertex_bindings = &stream;
+    desc.vertex_attributes = &attribute;
+    desc.vertex_binding_count = desc.vertex_attribute_count = 1;
+    khaoz_gpu_handle pipeline{};
+    REQUIRE(khaoz_gpu_graphics_pipeline_create(owner, &desc, &pipeline, nullptr) == KHAOZ_OK);
+    return pipeline;
 }
 
 struct uniform_readback {
@@ -1578,6 +1625,55 @@ TEST_SUITE("GpuMetalWindowFrames") {
             REQUIRE(done == 1);
             CHECK(khaoz_gpu_buffer_update(owner, source, 0, &value, sizeof(value), nullptr) == KHAOZ_OK);
             CHECK(khaoz_gpu_buffer_update(owner, source, 4, &value, sizeof(value), nullptr) == KHAOZ_OK);
+        }
+    }
+
+    TEST_CASE("MetalRepeatedDrawAfterASplitIsListedForItsOwnSubmit") {
+        @autoreleasepool {
+            auto* layer = [UnavailableMetalLayer layer];
+            const auto request = window_request(layer);
+            window_device window;
+            REQUIRE(khaoz_test_open_metal_layer(&request, &window.owner, nullptr) == KHAOZ_OK);
+            const auto owner = window.owner;
+            const auto frame = read_frame(owner);
+            const auto pipeline = vertex_stream_pipeline(owner, frame.format);
+            const khaoz_gpu_texture_desc image{sizeof(image), KHAOZ_GPU_DESCRIPTOR_VERSION,    4, 4, 1, 1,
+                                               frame.format,  KHAOZ_GPU_TEXTURE_RENDER_TARGET, 1, 0};
+            khaoz_gpu_handle color{}, offscreen{}, scales{};
+            REQUIRE(khaoz_gpu_texture_create(owner, &image, &color, nullptr) == KHAOZ_OK);
+            const khaoz_gpu_framebuffer_desc target{sizeof(target), KHAOZ_GPU_DESCRIPTOR_VERSION, &color, 1, 0};
+            REQUIRE(khaoz_gpu_framebuffer_create(owner, &target, &offscreen, nullptr) == KHAOZ_OK);
+            const khaoz_gpu_buffer_desc stream{sizeof(stream), KHAOZ_GPU_DESCRIPTOR_VERSION, 3 * sizeof(float),
+                                               KHAOZ_GPU_BUFFER_VERTEX};
+            REQUIRE(khaoz_gpu_buffer_create(owner, &stream, &scales, nullptr) == KHAOZ_OK);
+
+            const auto list = begin_frame(owner, offscreen);
+            REQUIRE(khaoz_gpu_commands_set_pipeline(owner, list, pipeline, nullptr) == KHAOZ_OK);
+            REQUIRE(khaoz_gpu_commands_set_vertex_buffer(owner, list, scales, 0, 0, nullptr) == KHAOZ_OK);
+            const khaoz_gpu_draw_desc draw{sizeof(draw), KHAOZ_GPU_DESCRIPTOR_VERSION, 3, 1, 0, 0};
+            std::array<uintptr_t, 2> buffers{};
+            for (auto& buffer : buffers) {
+                REQUIRE(khaoz_gpu_commands_draw(owner, list, &draw, nullptr) == KHAOZ_OK);
+                REQUIRE(khaoz_test_metal_recording_buffer(owner, list, &buffer, nullptr) == KHAOZ_OK);
+                REQUIRE(khaoz_gpu_commands_set_framebuffer(owner, list, frame.framebuffer, nullptr, nullptr) ==
+                        KHAOZ_OK);
+            }
+            // The swapchain draw submitted the work before it, so the submit of its own work needs the buffer listed
+            // again.
+            REQUIRE(buffers[0] != buffers[1]);
+            REQUIRE(khaoz_gpu_commands_end(owner, list, nullptr) == KHAOZ_OK);
+
+            void* mapped{};
+            REQUIRE(khaoz_gpu_buffer_map(owner, scales, KHAOZ_GPU_MAP_READ, &mapped, nullptr) == KHAOZ_OK);
+            khaoz_gpu_refusal refusal{};
+            CHECK(khaoz_gpu_submit(owner, list, nullptr, 0, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(refusal.reason == KHAOZ_GPU_REASON_USED_WHILE_MAPPED);
+            CHECK(refusal.subject == scales);
+            REQUIRE(khaoz_gpu_buffer_unmap(owner, scales, nullptr) == KHAOZ_OK);
+            REQUIRE(khaoz_gpu_submit(owner, list, nullptr, 0, nullptr) == KHAOZ_OK);
+            uint32_t done{};
+            REQUIRE(khaoz_gpu_device_wait(owner, UINT64_MAX, &done, nullptr) == KHAOZ_OK);
+            CHECK(done == 1);
         }
     }
 

@@ -30,10 +30,14 @@ khaoz_gpu_handle open_fixture(const khaoz_gpu_device_windowed_desc& request, dev
 } // namespace
 
 extern "C" KHAOZ_API void KHAOZ_CALL khaoz_test_begin_window_admission(uint32_t scenario) {
-    if (scenario >= 4 && scenario <= 8) {
+    if (scenario >= 4 && scenario <= 10) {
         auto& active = frames.emplace();
         active.hold_next_acquire = scenario == 5;
         active.admission.maintenance = scenario != 8;
+        if (scenario == 9)
+            active.next_present_result = VK_ERROR_SURFACE_LOST_KHR;
+        if (scenario == 10)
+            active.next_present_result = VK_ERROR_DEVICE_LOST;
         if (scenario == 6) {
             active.complete_on_submit = false;
             active.on_timeline_wait = [](uint64_t through) {
@@ -53,12 +57,12 @@ extern "C" KHAOZ_API void KHAOZ_CALL khaoz_test_begin_window_admission(uint32_t 
         return;
     }
     auto& active = driver.emplace();
-    if (scenario == 9) {
+    if (scenario == 11) {
         active.surface_extensions = false;
         active.instance_result = VK_ERROR_INCOMPATIBLE_DRIVER;
         return;
     }
-    if (scenario == 10) {
+    if (scenario == 12) {
         active.adapter_count = 0;
         active.count_result = VK_ERROR_INITIALIZATION_FAILED;
         return;

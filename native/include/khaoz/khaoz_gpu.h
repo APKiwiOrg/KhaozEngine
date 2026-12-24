@@ -265,7 +265,12 @@ enum khaoz_gpu_reason {
     /* actual_kind is Cocoa and invalid_value is Metal. The existing presentation owner keeps custody. */
     KHAOZ_GPU_REASON_WINDOW_COCOA_PRESENTATION_IN_USE = 150,
     /* driver_result: vkCreatePipelineCache result. The device stays usable and starts with an empty cache. */
-    KHAOZ_GPU_REASON_PIPELINE_CACHE_SEED = 151
+    KHAOZ_GPU_REASON_PIPELINE_CACHE_SEED = 151,
+    /* The frame boundary that meets a lost window surface succeeds and gives this reason once. */
+    /* subject is the device. actual_kind is the window kind. driver_call and driver_result report the loss. */
+    KHAOZ_GPU_REASON_WINDOW_SURFACE_LOST = 152,
+    /* The loader lists no Khronos validation layer. VALIDATION stays for a layer that is there and fails. */
+    KHAOZ_GPU_REASON_VALIDATION_LAYER_MISSING = 153
 };
 
 enum khaoz_gpu_loader_entry_point {
@@ -329,6 +334,8 @@ typedef struct khaoz_gpu_dynamic_offset_refusal {
     uint32_t segment_stride;
 } khaoz_gpu_dynamic_offset_refusal;
 
+/* A call that a device loss turns into nothing returns KHAOZ_OK with reason DEVICE_LOST in this record. */
+/* DEVICE_LOST always gives driver_call and driver_result of the first call that reported the loss. */
 typedef struct khaoz_gpu_refusal {
     uint32_t reason;
     int32_t driver_result;
@@ -427,6 +434,17 @@ typedef struct khaoz_gpu_device_info {
     uint32_t max_render_texture_dimension;
 } khaoz_gpu_device_info;
 
+typedef struct khaoz_gpu_device_loss {
+    uint32_t size;
+    uint32_t version;
+    uint32_t lost;
+    int32_t driver_result;
+    /* Static UTF-8 name of the first call that reported the loss. NULL on a live device. */
+    const char* driver_call;
+    /* Null-terminated UTF-8 driver description. Empty when the driver gives none. */
+    char detail[512];
+} khaoz_gpu_device_loss;
+
 typedef struct khaoz_gpu_device_counters {
     uint32_t size;
     uint32_t version;
@@ -440,6 +458,28 @@ typedef struct khaoz_gpu_device_counters {
     uint64_t acquire_wait_count;
     uint64_t acquire_wait_ns;
 } khaoz_gpu_device_counters;
+
+enum khaoz_gpu_memory_architecture {
+    KHAOZ_GPU_MEMORY_UNKNOWN = 0,
+    KHAOZ_GPU_MEMORY_UNIFIED = 1,
+    KHAOZ_GPU_MEMORY_DISCRETE = 2
+};
+
+/* Payload counts what the caller asked for. committed_bytes counts what the driver gave. Never add them. */
+typedef struct khaoz_gpu_device_memory {
+    uint32_t size;
+    uint32_t version;
+    uint64_t buffer_payload_bytes;
+    uint64_t texture_payload_bytes;
+    /* Staging and uniform ring bytes. They overlap the payload of the same resources. */
+    uint64_t staging_capacity_bytes;
+    uint64_t peak_payload_bytes;
+    uint64_t resource_count;
+    /* Vulkan gives its vkAllocateMemory blocks. Metal gives MTLDevice.currentAllocatedSize. */
+    uint64_t committed_bytes;
+    uint32_t architecture;
+    uint32_t reserved;
+} khaoz_gpu_device_memory;
 
 typedef struct khaoz_gpu_device_info_v2 {
     uint32_t size;
@@ -1038,6 +1078,17 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe(khaoz_gpu_handle dev
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_read_counters(khaoz_gpu_handle device,
                                                                  khaoz_gpu_device_counters* counters,
                                                                  khaoz_gpu_refusal* refusal);
+/* Initialize size and version before calling. A live device reports lost as zero. */
+/* After a loss, recording and queue calls do nothing and return KHAOZ_OK. Recording still needs an open list. */
+/* Uploads and submits still check their arguments. Waits report completion and fences read as signaled. */
+/* Release and description still work. Fenced reads, timestamps and pipeline reads refuse with DEVICE_LOST. */
+/* Vulkan refuses maps too, and every creation except a fence and a framebuffer. Metal still creates and maps. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_read_loss(khaoz_gpu_handle device, khaoz_gpu_device_loss* loss,
+                                                             khaoz_gpu_refusal* refusal);
+/* Initialize size and version before calling. This cold read takes locks. A freed resource leaves the totals once */
+/* the GPU has finished with it. On Metal a texture and its staging bytes can leave them at the release. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_read_memory(khaoz_gpu_handle device, khaoz_gpu_device_memory* memory,
+                                                               khaoz_gpu_refusal* refusal);
 /* Initialize size and version before calling. Failure leaves the record untouched. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_v2(khaoz_gpu_handle device, khaoz_gpu_device_info_v2* info,
                                                                khaoz_gpu_refusal* refusal);

@@ -6,9 +6,13 @@ namespace KhaozEngine.Gpu.Metal.Internal;
 
 internal sealed record MetalNativeMemorySnapshot(GpuDiagnosticMetric AllocatedBytes, bool? UnifiedMemory);
 
+/// <summary>The totals one Metal device reports, whichever backend counted them.</summary>
+internal readonly record struct MetalMemoryTotals(ulong Buffers, ulong Textures, ulong Capacity, ulong Peak, ulong Resources);
+
 /// <summary>Owned requested payload and retained capacity. Neither is native residency or an allocation sum.</summary>
 internal sealed class MetalMemoryDiagnostics : IGpuResourceMemoryDiagnostics
 {
+    const string Unreadable = "The device was disposed or lost, or its close has not finished.";
     readonly object _gate = new();
     readonly Dictionary<IntPtr, ulong> _stagingCapacities = new();
     ulong _buffers, _textures, _capacity, _peakBytes, _count, _peakCount;
@@ -90,7 +94,7 @@ internal sealed class MetalMemoryDiagnostics : IGpuResourceMemoryDiagnostics
     internal GpuResourceMemorySnapshot Snapshot(bool invalid, Func<MetalNativeMemorySnapshot>? readNative = null)
     {
         MetalNativeMemorySnapshot native = new(Missing("No native device allocation snapshot was supplied."), null);
-        if (invalid) native = new(Missing("The device was disposed or lost.", status: GpuDiagnosticStatus.Invalid), null);
+        if (invalid) native = InvalidNative();
         else if (readNative is not null)
         {
             try { native = readNative(); }
@@ -101,23 +105,32 @@ internal sealed class MetalMemoryDiagnostics : IGpuResourceMemoryDiagnostics
             }
         }
         lock (_gate)
-        {
-            GpuDiagnosticMetric Logical(ulong value, string source, string unit = "bytes") => invalid
-                ? Missing("The device was disposed or lost.", unit, GpuDiagnosticStatus.Invalid)
-                : new(new(GpuDiagnosticValueType.UInt64, UInt64: value), unit, source,
-                    GpuDiagnosticStatus.Available, null, GpuDiagnosticProvenance.LogicalPayload);
-            return new(Logical(_buffers, "Metal live owned buffer requested payload, ring logical window only"),
-                Logical(_textures, "Metal live owned packed upload texel payload including mips, cube faces, layers and samples, excludes native padding"),
-                Logical(_capacity, "Metal live staging allocations and ring capacity, overlaps logical staging payload and ring windows, do not add to payload"),
-                Missing("History is not identified by the resource API."), Missing("Scratch is not identified by the resource API."),
-                Logical(_peakBytes, "Metal peak live buffer plus packed texture payload, excludes native allocations and extra staging capacity"),
-                Logical(_count, "Metal live owned buffers, textures and internal staging buffers, excludes borrowed drawables, views, shaders and opaque counter sample storage", "count"),
-                native.AllocatedBytes,
-                Missing("Metal supplies no residency snapshot here. Device allocation and adapter capacity are not residency."),
-                Missing("No hard native budget is exposed here. recommendedMaxWorkingSetSize is a performance recommendation, not a budget."),
-                native.UnifiedMemory);
-        }
+            return Report(new(_buffers, _textures, _capacity, _peakBytes, _count), native, invalid,
+                "Metal live staging allocations and ring capacity, overlaps logical staging payload and ring windows, do not add to payload",
+                "Metal live owned buffers, textures and internal staging buffers, excludes borrowed drawables, views, shaders and opaque counter sample storage");
     }
+
+    internal static GpuResourceMemorySnapshot Report(MetalMemoryTotals totals, MetalNativeMemorySnapshot native,
+        bool invalid, string capacitySource, string countSource)
+    {
+        GpuDiagnosticMetric Logical(ulong value, string source, string unit = "bytes") => invalid
+            ? Missing(Unreadable, unit, GpuDiagnosticStatus.Invalid)
+            : new(new(GpuDiagnosticValueType.UInt64, UInt64: value), unit, source,
+                GpuDiagnosticStatus.Available, null, GpuDiagnosticProvenance.LogicalPayload);
+        return new(Logical(totals.Buffers, "Metal live owned buffer requested payload, ring logical window only"),
+            Logical(totals.Textures, "Metal live owned packed upload texel payload including mips, cube faces, layers and samples, excludes native padding"),
+            Logical(totals.Capacity, capacitySource),
+            Missing("History is not identified by the resource API."), Missing("Scratch is not identified by the resource API."),
+            Logical(totals.Peak, "Metal peak live buffer plus packed texture payload, excludes native allocations and extra staging capacity"),
+            Logical(totals.Resources, countSource, "count"),
+            native.AllocatedBytes,
+            Missing("Metal supplies no residency snapshot here. Device allocation and adapter capacity are not residency."),
+            Missing("No hard native budget is exposed here. recommendedMaxWorkingSetSize is a performance recommendation, not a budget."),
+            native.UnifiedMemory);
+    }
+
+    internal static MetalNativeMemorySnapshot InvalidNative()
+        => new(Missing(Unreadable, status: GpuDiagnosticStatus.Invalid), null);
 
     internal static GpuDiagnosticMetric Missing(string reason, string unit = "bytes", GpuDiagnosticStatus status = GpuDiagnosticStatus.Unsupported)
         => new(null, unit, "Metal memory diagnostics", status, reason, GpuDiagnosticProvenance.Unknown);

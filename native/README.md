@@ -328,7 +328,7 @@ cleanup, including the instance surface.
 Before close, `khaoz_gpu_device_drain_for_close` can wait for the submitted graphics and setup
 commands on either C++ backend. It does not submit pending setup, wait for presentation or
 revoke handles. Its timeout is capped at the backend close budget. Use zero for a non-waiting
-probe. Timeout reports `WINDOW_CLOSE_INCONCLUSIVE`, and device loss keeps its ordinary refusal.
+probe. Timeout reports `WINDOW_CLOSE_INCONCLUSIVE`, and a lost device returns success at once.
 A host call in progress returns a retryable refusal without waiting for the host.
 
 Window close withdraws acquisition and waits for graphics and each outstanding present outside
@@ -627,17 +627,40 @@ range length and segment stride in `khaoz_gpu_dynamic_offset_refusal`. Alignment
 in the refusal limit. The Vulkan draw path also keeps its original unringed fields.
 The core thread-local error buffer also carries a human-readable diagnostic.
 
-`khaoz_gpu_device_read_counters` samples the headless Vulkan device from any thread without a
+A device loss ends work without a refusal. The device keeps the first Vulkan call that returned
+`VK_ERROR_DEVICE_LOST`, or Metal's first failed command buffer, with its driver result. From then on recording,
+upload, submit, wait, frame boundary, close drain and destroy calls succeed, do nothing and put
+`KHAOZ_GPU_REASON_DEVICE_LOST` with that first call in the refusal record. Fences read as signaled. Fenced buffer
+reads, timestamps, pipeline reports and pipeline cache reads refuse with the same call and result. So do Vulkan
+maps and every Vulkan creation except a fence and a framebuffer. A Metal map succeeds with that record, and Metal
+still creates.
+`khaoz_gpu_device_read_loss` returns the call, the result and Metal's own description at any time. A frame
+boundary that loses the window surface succeeds with `KHAOZ_GPU_REASON_WINDOW_SURFACE_LOST` once.
+
+`khaoz_gpu_device_read_counters` samples a Vulkan or Metal device from any thread without a
 registry or device lock or a driver call. Initialize the output size and version before the call.
 It reports cumulative drain and ring-stall counts and nanoseconds while the device token is live,
 including after a fault or device loss. Explicit drains and ordinary read maps poll the submitted
 cutoff and count waits for work still outstanding. Write-only maps and fenced probes leave the
-drain pair unchanged. A frame boundary waits outside the device
+drain pair unchanged. On Vulkan a frame boundary waits outside the device
 and submission gates when the next uniform segment is busy. A device-level uniform update
 counts each busy inactive segment whose write the GPU queue orders after earlier work. The
-outstanding gauge falls when the upload submission retires. Each atomic reading is whole.
-Frames begun and swapchain acquisition readings are zero on this headless provider.
-A live Metal token returns the typed unsupported refusal and clears a correctly sized output record.
+outstanding gauge falls when the upload submission retires. On Metal the claim of a segment by
+`khaoz_gpu_commands_begin` waits and counts the stall. A device-level uniform update also waits and counts one
+when submitted work still reads the written bytes of the only segment, or of a segment that an unsubmitted
+recording holds. Otherwise it counts each segment that has to take its bytes later, and the gauge falls when the
+claim of that segment writes them or when the buffer is released first.
+Each atomic reading is whole. Frames begun and swapchain acquisition readings are zero on a
+headless device.
+
+`khaoz_gpu_device_read_memory` is a cold read that takes locks. It returns the bytes that live buffers and textures
+asked for, the staging and uniform ring bytes behind them, the peak payload and the number of live resources. A
+resource leaves the totals when the library frees it, after the last GPU work that uses it. On Metal the command
+buffer keeps a texture alive for that work, so its bytes can leave at the release. `committed_bytes` is what the
+driver gave: the `vkAllocateMemory` blocks of the allocator on Vulkan and `MTLDevice.currentAllocatedSize` on
+Metal. Do not add the two. `architecture` says whether Metal memory is unified and is unknown on Vulkan. A Vulkan
+device still answers when its window close gave up or a submit had an unknown outcome. A Metal device refuses with
+`KHAOZ_GPU_REASON_STALE` once its close has started, also when that close gave up.
 
 The C++ backend supports buffer and texture upload, copy, staging map and fenced readback.
 Textures can be 2D images, arrays, cubemaps, cube arrays or CPU-mappable staging resources.

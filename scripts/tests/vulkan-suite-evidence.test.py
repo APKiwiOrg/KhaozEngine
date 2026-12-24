@@ -6,6 +6,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import shutil
 import subprocess
@@ -423,6 +424,26 @@ class ReceiptTests(unittest.TestCase):
         self.consumer_inventory.append((assembly, "Example.New"))
         self.row("Example.New", "NotExecuted", reason, assembly=assembly)
         self.assertIn("UNRECOGNIZED_SKIP", self.receipt()["problems"])
+
+    def test_every_metal_test_that_skips_on_vulkan_is_approved(self):
+        attributes = {"MetalCandidateFact", "MetalCandidateTheory", "MetalWindowFixtureFact"}
+        sources = [path.read_text(encoding="utf-8-sig")
+                   for path in (SCRIPTS.parent / "KhaozEngine.Render.Tests").rglob("*.cs")]
+        # The native renderer's own suites run them.
+        elsewhere = {name for text in sources for name in re.findall(
+            r'\[Trait\("NativeRendererGpu", "Required"\)\]\s+(?:\[[^\n]+\]\s+)*(?:\w+ )*class (\w+)', text)}
+        declared, seen = set(), set()
+        for text in sources:
+            for attribute, method in re.findall(
+                    r"\[(Metal\w+)[^\]\n]*\]\s+(?:\[[^\n]+\]\s+)*public (?:async )?\w+ (\w+)\(", text):
+                owner = re.search(r"\bclass (\w+)", text)[1]
+                if attribute in attributes and owner not in elsewhere:
+                    seen.add(attribute)
+                    declared.add((owner, method))
+        self.assertEqual(attributes, seen)
+        roster = json.loads((SCRIPTS / "vulkan-suite-roster.json").read_text())
+        approved = {tuple(method.split(".")[-2:]) for skip in roster["skips"] for method in skip["methods"]}
+        self.assertEqual(set(), declared - approved)
 
     def test_skip_approval_requires_and_matches_the_exact_assembly(self):
         assembly = "KhaozEngine.Audio.Tests"

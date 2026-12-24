@@ -477,6 +477,14 @@ def check_gpu_call_layouts(include_root, target):
             "size": 0, "version": 4, "vendor_id": 8, "device_id": 12, "driver_version": 16, "reserved": 20,
             "cache_uuid": 24, "required_bytes": 40, "written_bytes": 48,
         }),
+        "khaoz_gpu_device_loss": (536, {
+            "size": 0, "version": 4, "lost": 8, "driver_result": 12, "driver_call": 16, "detail": 24,
+        }),
+        "khaoz_gpu_device_memory": (64, {
+            "size": 0, "version": 4, "buffer_payload_bytes": 8, "texture_payload_bytes": 16,
+            "staging_capacity_bytes": 24, "peak_payload_bytes": 32, "resource_count": 40, "committed_bytes": 48,
+            "architecture": 56, "reserved": 60,
+        }),
         "khaoz_gpu_pipeline_witness_desc": (24, {
             "size": 0, "version": 4, "json": 8, "json_bytes": 16,
         }),
@@ -623,6 +631,15 @@ def check_gpu_call_layouts(include_root, target):
         '_Static_assert(_Generic(&khaoz_gpu_device_read_pipeline_cache, '
         'khaoz_status(KHAOZ_CALL*)(uint64_t, uint8_t*, uint64_t, khaoz_gpu_pipeline_cache_info*, '
         'khaoz_gpu_refusal*): 1, default: 0), "gpu-device_read_pipeline_cache-signature");',
+        '_Static_assert(KHAOZ_GPU_REASON_WINDOW_SURFACE_LOST == 152, "gpu-reason-window-surface-lost");',
+        '_Static_assert(KHAOZ_GPU_REASON_VALIDATION_LAYER_MISSING == 153, "gpu-reason-validation-layer-missing");',
+        '_Static_assert(_Generic(&khaoz_gpu_device_read_loss, '
+        'khaoz_status(KHAOZ_CALL*)(uint64_t, khaoz_gpu_device_loss*, khaoz_gpu_refusal*): 1, default: 0), '
+        '"gpu-device_read_loss-signature");',
+        '_Static_assert(KHAOZ_GPU_MEMORY_UNIFIED == 1 && KHAOZ_GPU_MEMORY_DISCRETE == 2, "gpu-memory-architecture");',
+        '_Static_assert(_Generic(&khaoz_gpu_device_read_memory, '
+        'khaoz_status(KHAOZ_CALL*)(uint64_t, khaoz_gpu_device_memory*, khaoz_gpu_refusal*): 1, default: 0), '
+        '"gpu-device_read_memory-signature");',
         '_Static_assert(_Generic(&khaoz_gpu_graphics_pipeline_create_v2, '
         'khaoz_status(KHAOZ_CALL*)(uint64_t, const khaoz_gpu_graphics_pipeline_desc*, '
         'const khaoz_gpu_pipeline_witness_desc*, uint64_t*, khaoz_gpu_refusal*): 1, default: 0), '

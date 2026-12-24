@@ -200,9 +200,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Fixed cascade shadows that lost their depth part way through the pass with the managed 3D renderer. On the opt-in
   C++ Vulkan and Metal candidates the upload for GPU-skinned meshes ended the pass. Over MoltenVK a skinned
   character cast no cascade shadow, and on Metal its shadow could replace that of a rigid mesh nearer the light.
-  That upload now comes before the pass. On every Vulkan provider, stock included, the first draw of an actor with
+  That upload now comes before the pass. On every Vulkan provider, the managed one included, the first draw of an actor with
   host coverage ended the pass too, and what drew after it depended on the driver. Such a frame now keeps the
-  depth. Direct3D 11 was never affected, nor was stock Metal. (Closes #2270)
+  depth. Direct3D 11 was never affected, nor was the Objective-C Metal backend. (Closes #2270)
 - Point shadow failure handling changed in both renderers. The last recorded frame's transient demand
   survives Begins that skip rendering, and disabling clears it at Begin. Growth and reshape apply all
   or nothing, so a refused transient part keeps the previous pair, while a lower row count still
@@ -261,7 +261,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 41 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 42 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)
@@ -289,12 +289,20 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   check answers no. `KE_VULKAN_PIPELINE_DIAGNOSTICS=1` works on ordinary creation, and `KE_VULKAN_ACQUIRE=stall` warns that
   it has no effect on the C++ candidate.
 - The C++ Vulkan candidate no longer counts a validation error on MoltenVK for each `VK_KHR_portability_subset` structure the installed layer does not know. It reports them as warnings. [Validation](KhaozEngine.Gpu.Vulkan/README.md#environment-controls)
-- The opt-in C++ Metal candidate accepts a device write to a uniform buffer that submitted work still reads instead of throwing `MetalFrameAccessException`, every recording not yet submitted reads the new bytes, and recording 1584 model draws takes about 2 ms of CPU time instead of 23 ms. [Metal](KhaozEngine.Gpu.Metal/README.md)
+- The opt-in C++ Metal candidate accepts a device write to a uniform buffer that submitted work still reads instead of throwing `MetalFrameAccessException`, and every recording not yet submitted reads the new bytes. [Metal](KhaozEngine.Gpu.Metal/README.md)
+- The opt-in C++ Metal and Vulkan candidates check and list a draw's bindings only when they change, and a managed
+  graphics bind that repeats the last one makes no native call. Recording a draw costs about as much CPU time as on the
+  managed backends. [Metal](KhaozEngine.Gpu.Metal/README.md), [Vulkan](KhaozEngine.Gpu.Vulkan/README.md)
 - Headless frame loops on the opt-in C++ Vulkan candidate retire completed work at `Present()`
   and report device loss found there through `Diagnostics.IsDeviceLost`. [Vulkan](KhaozEngine.Gpu.Vulkan/README.md#layering)
 - The headless C++ Vulkan candidate exposes all nine device counter readings. A lock-free snapshot
   supplies the drain, uniform-ring stall and deferred uniform write readings. The three swapchain
   readings are zero in headless mode. [Native package](native/README.md#gpu-domain)
+- The opt-in C++ Metal candidate exposes the nine device counter readings, so a telemetry session carries its
+  GPU columns. [Metal](KhaozEngine.Gpu.Metal/README.md)
+- The opt-in C++ Vulkan and Metal candidates implement `IGpuResourceMemoryDiagnostics` with the fields of the
+  managed backends, read through `khaoz_gpu_device_read_memory`. [Vulkan](KhaozEngine.Gpu.Vulkan/README.md),
+  [Metal](KhaozEngine.Gpu.Metal/README.md)
 - Image decoding uses the native stb_image decoder by default on those four RIDs.
   `KE_RUNTIME_IMAGE_CODEC=managed` selects StbImageSharp instead. A stale native library surfaces as a
   typed compatibility failure through image, glTF and map loads. [Render2D](KhaozEngine.Render2D/README.md)
@@ -312,6 +320,15 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   queue there and logs the managed provider's warning. [Resize and close](KhaozEngine.Gpu.Vulkan/README.md#the-c-backend)
 - With `KE_VULKAN_DEVICE` unset on Windows, both Vulkan backends pick the first discrete GPU, then any other GPU,
   then a CPU device. Other systems keep the driver's order. [Environment controls](KhaozEngine.Gpu.Vulkan/README.md#environment-controls)
+- **Breaking.** Both Vulkan providers refuse a machine without a Vulkan loader, driver or device with the new
+  `VulkanBackendCreationRefusal.DriverMissing`, and one where the loader or every adapter stays below Vulkan 1.3 with
+  the new `DriverTooOld`. These cases gave `MachineUnsupported`, `PhysicalDevicesMissing`, `EligibleDeviceMissing` or
+  `NativeCallFailed` before. Creation with frozen diagnostic settings keeps its own reasons. Native callers read an
+  adapter's version from `khaoz_gpu_adapter.api_version`. [Refusals](KhaozEngine.Gpu.Vulkan/README.md#refusals)
+- A lost device on the opt-in C++ Vulkan and Metal candidates goes quiet like the managed ones. Submits, uploads,
+  waits and presents after the loss throw nothing, the window closes, and one ERROR line and `DeviceLossReason` name
+  the first call that failed. Native callers read it with `khaoz_gpu_device_read_loss`.
+  [Vulkan](KhaozEngine.Gpu.Vulkan/README.md), [Metal](KhaozEngine.Gpu.Metal/README.md)
 - The opt-in C++ Vulkan candidate keeps its pipeline cache on disk in the managed provider's file and follows
   `KE_VULKAN_PIPELINE_CACHE`. [Pipeline cache](KhaozEngine.Gpu.Vulkan/README.md#environment-controls)
 - `AppWindow` on `KE_WINDOW_PROVIDER=native` lends its SDL window to a registered C++ Vulkan or Metal device, and

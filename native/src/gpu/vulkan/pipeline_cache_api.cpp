@@ -25,6 +25,7 @@ khaoz_status khaoz::vulkan::legacy::device_read_pipeline_cache(khaoz_gpu_handle 
         if ((bytes == nullptr && byte_capacity != 0) || byte_capacity > std::numeric_limits<size_t>::max())
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT,
                    "Pipeline cache bytes are required");
+        target.require_live();
         const auto size = target.while_unlocked(
             lock, [&] { return target.cached_pipelines.read({bytes, static_cast<size_t>(byte_capacity)}); });
         target.require_live();

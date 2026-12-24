@@ -48,7 +48,9 @@ The device-owned point and linear samplers wrap on all axes.
 Recording through the native GPU ABI on the C++ backend's managed command list leaves the native
 framebuffer, store actions, scissor and other bindings in place. Before resuming managed draws,
 call `(list as IGpuCommandListNativeRecording)?.AfterNativeRecording()` and rebind the framebuffer
-with its intended store actions, the pipeline and the bindings the draws use. Set a managed scissor
+with its intended store actions, the pipeline and the bindings the draws use. The list leaves out a bind
+of what it last bound to the same slot, so without that call a rebind can go missing. Such a repeated bind also
+returns inside a validation callback, where a new bind and the next draw are refused. Set a managed scissor
 if needed. The first draw after the framebuffer bind applies that scissor or the full target.
 
 The coverage pass recorder reads pending clears and the count of clear-bearing encoders opened by
@@ -364,6 +366,11 @@ Every failure latches, not only the codes that sound device-level. The GPU seam 
 command buffer whose work Metal discarded, so a frame that failed would otherwise be followed by one reading its
 results, and stopping is the conservative direction.
 
+The C++ backend latches the same first failure in the library and reports it with the same ERROR line and
+`deviceLossReason`. Submits, uploads, recording, waits, presents and releases after it do nothing and throw nothing,
+and a window closes. A map still returns the memory, `TryReadBuffer` throws `ObjectDisposedException`, and
+timestamps refuse.
+
 Teardown drains first, then flips liveness, then releases the queue and the device, in that order. Metal has no
 device-level wait, so the drain is an empty command buffer committed and waited on, which covers the whole queue
 because a queue executes in enqueue order.
@@ -402,7 +409,9 @@ record every current-frame drawable-resolution API attempt and its full duration
 nil attempts. Resolution happens at the first swapchain framebuffer bind, or on demand for a present-only
 call. Repeated binds reuse the resolved frame, including nil. Construction and `Present` do not pre-acquire
 the next frame. The recorded duration includes API work and is not isolated blocking time. A headless device
-with no swapchain reports zero for `FramesBegun` and both acquire fields.
+with no swapchain reports zero for `FramesBegun` and both acquire fields. The C++ backend counts the same
+nine channels and keeps the last totals after disposal. The readings that can differ are listed in
+[Using KhaozEngine](../docs/USING-KHAOZENGINE.md#the-native-metal-package-khaozenginegpumetal-17350).
 
 **`GpuDeviceDiagnostics.SoftwareAdapter` is FALSE with confidence rather than null**, because Apple ships no
 software Metal rasterizer at all. That is a different fact from "nobody asked", which is what null means and
@@ -557,6 +566,10 @@ resource API and remain unsupported.
 Staging ownership stores capacity inline by native handle. Once tracking storage is warm at the live-block
 high-water mark, repeated native staging creation and release allocate no managed accounting leases,
 including blocks above the arena's native retention cap. Resource-lifetime buffer and texture leases remain.
+
+The C++ backend reports the same fields through one library read. It counts a buffer until the last GPU work that
+uses it has finished. A texture can leave the totals at its release, as on the control. Its Metal command buffers own the setup and recording uploads, so the staging capacity and the
+resource count leave those out, and `Source` says so. The device-wide allocation below includes them.
 
 Cold `MTLDevice.currentAllocatedSize` snapshots use the existing NSUInteger binding under the device's
 lifecycle lock. They describe device-wide native allocation, including internal/driver resources, and

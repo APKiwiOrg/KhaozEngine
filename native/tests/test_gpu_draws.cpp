@@ -34,22 +34,29 @@ khaoz_gpu_device_desc sync_request() {
     return request;
 }
 
-khaoz_gpu_handle fullscreen_program(khaoz_gpu_handle owner, bool dual) {
+constexpr khaoz_gpu_shader_binding shader_binding(uint32_t set, uint32_t binding, khaoz_gpu_resource_kind kind) {
+    return {sizeof(khaoz_gpu_shader_binding), KHAOZ_GPU_DESCRIPTOR_VERSION, set, binding, abi_u32(kind)};
+}
+
+khaoz_gpu_handle fullscreen_program(khaoz_gpu_handle owner, std::string_view fragment_entry,
+                                    std::span<const khaoz_gpu_shader_binding> bindings) {
     constexpr auto bytes = static_cast<uint32_t>(draw_shader_words.size() * sizeof(uint32_t));
     const khaoz_gpu_shader_stage_desc vertex{
         sizeof(vertex), KHAOZ_GPU_DESCRIPTOR_VERSION, draw_shader_words.data(), "vert", bytes, 4, 0};
     auto fragment = vertex;
-    fragment.entry_point = dual ? "fragd" : "frag";
-    fragment.entry_point_bytes = dual ? 5u : 4u;
-    const std::array uniforms{khaoz_gpu_shader_binding{sizeof(khaoz_gpu_shader_binding), KHAOZ_GPU_DESCRIPTOR_VERSION,
-                                                       0, 0, abi_u32(KHAOZ_GPU_RESOURCE_UNIFORM_BUFFER)},
-                              khaoz_gpu_shader_binding{sizeof(khaoz_gpu_shader_binding), KHAOZ_GPU_DESCRIPTOR_VERSION,
-                                                       0, 1, abi_u32(KHAOZ_GPU_RESOURCE_UNIFORM_BUFFER)}};
-    const khaoz_gpu_shader_program_desc desc{
-        sizeof(desc), KHAOZ_GPU_DESCRIPTOR_VERSION, &vertex, &fragment, uniforms.data(), dual ? 2u : 1u};
+    fragment.entry_point = fragment_entry.data();
+    fragment.entry_point_bytes = static_cast<uint32_t>(fragment_entry.size());
+    const khaoz_gpu_shader_program_desc desc{sizeof(desc),    KHAOZ_GPU_DESCRIPTOR_VERSION,          &vertex, &fragment,
+                                             bindings.data(), static_cast<uint32_t>(bindings.size())};
     khaoz_gpu_handle program{};
     ok(khaoz_gpu_shader_program_create(owner, &desc, &program, nullptr));
     return program;
+}
+
+khaoz_gpu_handle fullscreen_program(khaoz_gpu_handle owner, bool dual) {
+    const std::array uniforms{shader_binding(0, 0, KHAOZ_GPU_RESOURCE_UNIFORM_BUFFER),
+                              shader_binding(0, 1, KHAOZ_GPU_RESOURCE_UNIFORM_BUFFER)};
+    return fullscreen_program(owner, dual ? "fragd" : "frag", std::span(uniforms).first(dual ? 2 : 1));
 }
 
 khaoz_gpu_handle uniform_layout(khaoz_gpu_handle owner, uniform_mode mode) {
@@ -82,6 +89,50 @@ khaoz_gpu_graphics_pipeline_desc fullscreen_pipeline(khaoz_gpu_handle owner, con
     graphics.topology = abi_u32(KHAOZ_GPU_TOPOLOGY_TRIANGLE_LIST);
     graphics.cull = abi_u32(KHAOZ_GPU_CULL_NONE);
     return graphics;
+}
+
+khaoz_gpu_handle storage_layout(khaoz_gpu_handle owner, khaoz_gpu_resource_kind kind) {
+    const khaoz_gpu_resource_layout_element element{sizeof(element), KHAOZ_GPU_DESCRIPTOR_VERSION, abi_u32(kind),
+                                                    abi_u32(KHAOZ_GPU_SHADER_FRAGMENT), 0};
+    const khaoz_gpu_resource_layout_desc desc{sizeof(desc), KHAOZ_GPU_DESCRIPTOR_VERSION, &element, 1};
+    khaoz_gpu_handle layout{};
+    ok(khaoz_gpu_resource_layout_create(owner, &desc, &layout, nullptr));
+    return layout;
+}
+
+khaoz_gpu_handle storage_buffer(khaoz_gpu_handle owner) {
+    const khaoz_gpu_buffer_desc desc{sizeof(desc), KHAOZ_GPU_DESCRIPTOR_VERSION, sizeof(red_uniform),
+                                     abi_u32(KHAOZ_GPU_BUFFER_STRUCTURED_WRITE)};
+    khaoz_gpu_handle buffer{};
+    ok(khaoz_gpu_buffer_create(owner, &desc, &buffer, nullptr));
+    return buffer;
+}
+
+struct storage_slot {
+    khaoz_gpu_handle layout;
+    khaoz_gpu_handle buffer;
+};
+
+khaoz_gpu_handle storage_set(khaoz_gpu_handle owner, const storage_slot& slot) {
+    const khaoz_gpu_resource_binding binding{sizeof(binding), KHAOZ_GPU_DESCRIPTOR_VERSION, slot.buffer, 0,
+                                             sizeof(red_uniform)};
+    const khaoz_gpu_resource_set_desc desc{sizeof(desc), KHAOZ_GPU_DESCRIPTOR_VERSION, slot.layout, &binding, 1};
+    khaoz_gpu_handle set{};
+    ok(khaoz_gpu_resource_set_create(owner, &desc, &set, nullptr));
+    return set;
+}
+
+// Slot 0 is the uniform that colors the draw, the slots after it declare storage of one kind.
+khaoz_gpu_handle storage_pipeline(khaoz_gpu_handle owner, std::span<const khaoz_gpu_handle> layouts,
+                                  khaoz_gpu_resource_kind storage) {
+    const std::array declared{shader_binding(0, 0, KHAOZ_GPU_RESOURCE_UNIFORM_BUFFER), shader_binding(1, 0, storage),
+                              shader_binding(2, 0, storage)};
+    auto desc = fullscreen_pipeline(owner, layouts.data(), false);
+    desc.layout_count = static_cast<uint32_t>(layouts.size());
+    desc.program = fullscreen_program(owner, "frag", std::span(declared).first(layouts.size()));
+    khaoz_gpu_handle pipeline{};
+    ok(khaoz_gpu_graphics_pipeline_create(owner, &desc, &pipeline, nullptr));
+    return pipeline;
 }
 
 struct draw_target {
@@ -535,6 +586,96 @@ TEST_SUITE("GpuWait") {
         CHECK(draw_after([] {}, 64) == 1);
         CHECK(draw_after([&] { fixture.bind(commands, second_window); }) == 2);
         const std::array expected{green, green, green, green, green, green};
+        fixture.verify_pixels(commands, expected);
+    }
+
+    TEST_CASE("RepeatedDrawFollowsTheUniformFrameInsideOneRendering") {
+        const wait_control control;
+        fullscreen_fixture fixture;
+        const auto owner = fixture.device.id;
+        const auto clip = [&](khaoz_gpu_handle commands, std::array<uint32_t, 2> columns) {
+            const khaoz_gpu_scissor_desc rect{
+                sizeof(rect), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, columns[0], 0, columns[1], 2};
+            ok(khaoz_gpu_commands_set_scissor(owner, commands, &rect, nullptr));
+        };
+        const auto held = fixture.begin();
+        fixture.bind(held, 0);
+        clip(held, {0, 1});
+        fixture.draw(held);
+        fixture.draw(held);
+
+        ok(khaoz_gpu_device_frame_boundary(owner, nullptr));
+        const auto writer = fixture.device.recording();
+        ok(khaoz_gpu_commands_update_buffer(owner, writer, fixture.constants, 0, green_uniform.data(),
+                                            sizeof(green_uniform), nullptr));
+        ok(khaoz_gpu_commands_end(owner, writer, nullptr));
+        ok(khaoz_gpu_submit(owner, writer, nullptr, 0, nullptr));
+
+        clip(held, {1, 2});
+        fixture.draw(held);
+        const std::array expected{red, green, green, red, green, green};
+        fixture.verify_pixels(held, expected);
+    }
+
+    TEST_CASE("RepeatedDrawsThatWriteStorageStayOrdered") {
+        const wait_control control;
+        fullscreen_fixture fixture;
+        const auto owner = fixture.device.id;
+        const auto writes = storage_layout(owner, KHAOZ_GPU_RESOURCE_STRUCTURED_BUFFER_READ_WRITE);
+        const std::array layouts{uniform_layout(owner, uniform_mode::dynamic_uniform), writes};
+        const auto pipeline = storage_pipeline(owner, layouts, KHAOZ_GPU_RESOURCE_STRUCTURED_BUFFER_READ_WRITE);
+
+        const auto commands = fixture.begin();
+        ok(khaoz_gpu_commands_set_pipeline(owner, commands, pipeline, nullptr));
+        fixture.bind(commands, 0);
+        ok(khaoz_gpu_commands_set_graphics_resource_set(
+            owner, commands, storage_set(owner, {writes, storage_buffer(owner)}), 1, 0, nullptr));
+        fixture.draw(commands);
+        // A second draw alone would be one command. The barrier for the first draw's writes comes ahead of it.
+        for (int repeat = 0; repeat < 2; ++repeat)
+            CHECK(control.recorded_commands([&] { fixture.draw(commands); }) > 1);
+        const std::array expected{red, red, red, red, red, red};
+        fixture.verify_pixels(commands, expected);
+    }
+
+    TEST_CASE("ReadsBeforeAnOrderedChangeStayOrderedBeforeAWrite") {
+        const wait_control control;
+        fullscreen_fixture fixture;
+        const auto owner = fixture.device.id;
+        const auto uniform = uniform_layout(owner, uniform_mode::dynamic_uniform);
+        const auto reads = storage_layout(owner, KHAOZ_GPU_RESOURCE_STRUCTURED_BUFFER_READ_ONLY);
+        const auto writes = storage_layout(owner, KHAOZ_GPU_RESOURCE_STRUCTURED_BUFFER_READ_WRITE);
+        const std::array reader_layouts{uniform, reads, reads};
+        const auto reader = storage_pipeline(owner, reader_layouts, KHAOZ_GPU_RESOURCE_STRUCTURED_BUFFER_READ_ONLY);
+        const std::array writer_layouts{uniform, writes};
+        const auto writer = storage_pipeline(owner, writer_layouts, KHAOZ_GPU_RESOURCE_STRUCTURED_BUFFER_READ_WRITE);
+        const auto first = storage_buffer(owner);
+        const auto second = storage_buffer(owner);
+        const auto commands = fixture.begin();
+        const auto bind = [&](uint32_t slot, khaoz_gpu_handle set) {
+            ok(khaoz_gpu_commands_set_graphics_resource_set(owner, commands, set, slot, 0, nullptr));
+        };
+        ok(khaoz_gpu_commands_set_pipeline(owner, commands, writer, nullptr));
+        fixture.bind(commands, 0);
+        bind(1, storage_set(owner, {writes, second}));
+        fixture.draw(commands);
+
+        ok(khaoz_gpu_commands_set_pipeline(owner, commands, reader, nullptr));
+        bind(1, storage_set(owner, {reads, first}));
+        bind(2, storage_set(owner, {reads, first}));
+        fixture.draw(commands);
+        CHECK(control.recorded_commands([&] { fixture.draw(commands); }) == 1);
+        bind(2, storage_set(owner, {reads, second}));
+        // More than the bind and the draw. The read of the second buffer waits for its write.
+        CHECK(control.recorded_commands([&] { fixture.draw(commands); }) > 2);
+
+        // More than the pipeline, the bind and the draw. The write waits for the read that slot 1 repeated.
+        CHECK(control.recorded_commands([&] {
+            ok(khaoz_gpu_commands_set_pipeline(owner, commands, writer, nullptr));
+            bind(1, storage_set(owner, {writes, first}));
+            fixture.draw(commands);
+        }) > 3);
+        const std::array expected{red, red, red, red, red, red};
         fixture.verify_pixels(commands, expected);
     }
 

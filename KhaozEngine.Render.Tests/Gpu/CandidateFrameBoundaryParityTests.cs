@@ -37,12 +37,13 @@ public sealed class CandidateFrameBoundaryParityTests
         control.Device.Present();
         candidate.Present();
 
+        const string reason = "VK_ERROR_DEVICE_LOST at vkGetSemaphoreCounterValue";
         Assert.True(control.Device.Diagnostics.IsDeviceLost);
-        Assert.Equal(control.Device.Diagnostics.DeviceLossReason, candidate.Diagnostics.DeviceLossReason);
+        Assert.Equal((reason, reason), (control.Device.Diagnostics.DeviceLossReason, candidate.Diagnostics.DeviceLossReason));
 
         candidate.Dispose();
-        var close = SmokeClose.Read(validationClosed: true, candidate);
-        Assert.False(close.Closed);
-        Assert.Equal(SmokeClose.Read(validationClosed: true, control.Device), close);
+        var close = new SmokeClose(false, new("close", "vkGetSemaphoreCounterValue", (int)Result.ErrorDeviceLost, "VulkanDeviceLost"));
+        Assert.Equal(close, SmokeClose.Read(validationClosed: true, candidate));
+        Assert.Equal(close, SmokeClose.Read(validationClosed: true, control.Device));
     }
 }

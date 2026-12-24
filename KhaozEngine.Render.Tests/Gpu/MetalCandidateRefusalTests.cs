@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -24,12 +25,15 @@ namespace KhaozEngine.Tests.Gpu;
 public sealed class MetalCandidateRefusalTests
 {
     [MetalCandidateFact]
+    [SupportedOSPlatform("macos")]
     public void TimestampCapabilityAgreesWithPoolAdmission()
     {
         using IGpuDevice device = MetalTestProvider.CreateHeadless();
         using var withoutObservation = MetalDeviceObservation.Use(null);
         using IGpuDevice control = new MetalBackendProvider().CreateHeadless().Device;
-        Assert.Equal(control.Capabilities.SupportsTimestamps, device.Capabilities.SupportsTimestamps);
+        bool takesTimestamps = PinnedMetalAdapter.Read().TakesTimestamps;
+        Assert.Equal(takesTimestamps, control.Capabilities.SupportsTimestamps);
+        Assert.Equal(takesTimestamps, device.Capabilities.SupportsTimestamps);
         if (device.Capabilities.SupportsTimestamps)
         {
             using var pool = device.Factory.CreateTimestampPool(2);
@@ -198,16 +202,21 @@ public sealed class MetalCandidateRefusalTests
     [InlineData(true)]
     public void EscapedBundleVariantKeepsItsConstructionIdentity(bool oversized)
     {
-        string suffix = " quoted \"variant\" \\ \n \u03a9 \U0001f600 %2C; | ";
-        if (oversized) suffix += new string('x', 18_000);
+        string padding = oversized ? new string('x', 18_000) : "";
+        string suffix = " quoted \"variant\" \\ \n \u03a9 \U0001f600 %2C; | " + padding;
+        string writtenSuffix = " quoted \"variant\" \\ \n \u03a9 \U0001f600 %252C%3B %7C " + padding;
         var firstName = (Id: "a,variant=b", Variant: "c" + suffix);
         var secondName = (Id: "a", Variant: "b,variant=c" + suffix);
         var first = LoadWitnessProgram(firstName);
         var second = LoadWitnessProgram(secondName);
+        string firstFlags = WitnessFlags("program=a%2Cvariant%3Db,variant=c" + writtenSuffix);
+        string secondFlags = WitnessFlags("program=a,variant=b%2Cvariant%3Dc" + writtenSuffix);
 
         using var candidate = MetalTestProvider.CreateHeadless();
         var candidateFirst = ReadGraphicsWitness(candidate, first);
         var candidateSecond = ReadGraphicsWitness(candidate, second);
+        using var again = MetalTestProvider.CreateHeadless();
+        Assert.Equal(candidateFirst.Identity.PipelineSha256, ReadGraphicsWitness(again, first).Identity.PipelineSha256);
         using var withoutObservation = MetalDeviceObservation.Use(null);
         using var control = new MetalBackendProvider().CreateHeadless().Device;
         var controlFirst = ReadGraphicsWitness(control, first).Identity;
@@ -215,8 +224,8 @@ public sealed class MetalCandidateRefusalTests
 
         Assert.Equal(controlFirst.PipelineSha256, candidateFirst.Identity.PipelineSha256);
         Assert.Equal(controlSecond.PipelineSha256, candidateSecond.Identity.PipelineSha256);
-        Assert.Equal(controlFirst.CompilerFlags, candidateFirst.Identity.CompilerFlags);
-        Assert.Equal(controlSecond.CompilerFlags, candidateSecond.Identity.CompilerFlags);
+        Assert.Equal((firstFlags, secondFlags), (controlFirst.CompilerFlags, controlSecond.CompilerFlags));
+        Assert.Equal((firstFlags, secondFlags), (candidateFirst.Identity.CompilerFlags, candidateSecond.Identity.CompilerFlags));
         Assert.Equal(controlFirst.SourceSha256, controlSecond.SourceSha256);
         Assert.NotEqual(controlFirst.PipelineSha256, controlSecond.PipelineSha256);
         Assert.NotEqual(candidateFirst.Identity.PipelineSha256, candidateSecond.Identity.PipelineSha256);
@@ -225,6 +234,15 @@ public sealed class MetalCandidateRefusalTests
         Assert.Equal(ExpectedNativeFlags(candidateFirst.Identity, oversized), candidateFirst.NativeFlags);
         Assert.Equal(ExpectedNativeFlags(candidateSecond.Identity, oversized), candidateSecond.NativeFlags);
         Assert.NotEqual(candidateFirst.NativeFlags, candidateSecond.NativeFlags);
+    }
+
+    static string WitnessFlags(string program)
+    {
+        var validation = MetalValidationReader.Current();
+        string stage = "metal/compile;languageVersion=3.2;fastMath=1;preserveInvariance=0;khaozengine.shader-bundle/1," + program
+            + ";capture=none;reflection=none;nativeCompilerVersion=unavailable;debugLayer=" + validation.DebugLayerArmed
+            + ";shaderValidation=" + validation.ShaderValidationArmed + ";os=" + Environment.OSVersion.VersionString;
+        return "Vertex: " + stage + " | Fragment: " + stage;
     }
 
     static GpuShaderProgram LoadWitnessProgram((string Id, string Variant) name)
@@ -436,6 +454,7 @@ public sealed class MetalCandidateRefusalTests
     }
 
     [MetalCandidateFact]
+    [SupportedOSPlatform("macos")]
     public void DiagnosticSettingsFreezeTheRequestedEvidence()
     {
         var provider = Assert.IsAssignableFrom<IGpuHeadlessDiagnosticProvider>(
@@ -473,7 +492,11 @@ public sealed class MetalCandidateRefusalTests
         Assert.Equal(GpuDiagnosticStatus.Unsupported, executable.PhysicalRegisters.Status);
         Assert.Equal(GpuDiagnosticProvenance.HardwareLimit, executable.ExecutionWidth.Provenance);
         Assert.Equal(GpuDiagnosticStatus.Available, executable.ExecutionWidth.Status);
-        Assert.Contains(executable.Statistics, statistic => statistic.Name == "timestamp-counters-usable");
+        var (width, maximum) = PinnedMetalAdapter.ReadLimits(program);
+        var limits = (Limit(width, "threadExecutionWidth"), Limit(maximum, "maxTotalThreadsPerThreadgroup"));
+        Assert.Equal(limits, ComputeLimits(executable));
+        var advertised = AdvertisedCounters(PinnedMetalAdapter.Read());
+        Assert.Equal(advertised, executable.Statistics.Select(CounterIdentity));
 
         using var withoutObservation = MetalDeviceObservation.Use(null);
         using var control = new MetalBackendProvider().CreateHeadless(settings.WithAdapter(configuration.AdapterKey)).Device;
@@ -486,6 +509,8 @@ public sealed class MetalCandidateRefusalTests
         Assert.Equal(controlExecutable.ExecutionWidth, executable.ExecutionWidth);
         Assert.Equal(controlExecutable.MaximumThreadsPerGroup, executable.MaximumThreadsPerGroup);
         Assert.Equal(controlExecutable.Statistics.Select(CounterIdentity), executable.Statistics.Select(CounterIdentity));
+        Assert.Equal(limits, ComputeLimits(controlExecutable));
+        Assert.Equal(advertised, controlExecutable.Statistics.Select(CounterIdentity));
 
         using var controlReplay = new MetalBackendProvider().CreateHeadless(replaySettings).Device;
         var disabledControl = ReadDiagnosticEvidence(controlReplay, program);
@@ -496,6 +521,7 @@ public sealed class MetalCandidateRefusalTests
         Assert.Equal(disabledControl.ExecutionWidth, disabledCandidate.ExecutionWidth);
         Assert.Equal(controlExecutable.MaximumThreadsPerGroup, disabledControl.MaximumThreadsPerGroup);
         Assert.Equal(disabledControl.MaximumThreadsPerGroup, disabledCandidate.MaximumThreadsPerGroup);
+        Assert.Equal((limits, limits), (ComputeLimits(disabledControl), ComputeLimits(disabledCandidate)));
 
         using var ordinary = MetalTestProvider.CreateHeadless();
         var ordinaryEvidence = ReadDiagnosticEvidence(ordinary, program);
@@ -508,6 +534,24 @@ public sealed class MetalCandidateRefusalTests
 
     static (string, GpuDiagnosticStatus, GpuDiagnosticProvenance, GpuDiagnosticValue?) CounterIdentity(GpuPipelineStatistic statistic)
         => (statistic.Name, statistic.Metric.Status, statistic.Metric.Provenance, statistic.Metric.Value);
+
+    static (GpuDiagnosticMetric, GpuDiagnosticMetric) ComputeLimits(GpuPipelineExecutableReport executable)
+        => (executable.ExecutionWidth, executable.MaximumThreadsPerGroup);
+
+    static GpuDiagnosticMetric Limit(ulong threads, string property) => new(new(GpuDiagnosticValueType.UInt64, UInt64: threads),
+        "threads", "MTLComputePipelineState." + property, GpuDiagnosticStatus.Available, null, GpuDiagnosticProvenance.HardwareLimit);
+
+    [SupportedOSPlatform("macos")]
+    static IEnumerable<(string, GpuDiagnosticStatus, GpuDiagnosticProvenance, GpuDiagnosticValue?)> AdvertisedCounters(
+        PinnedMetalAdapter adapter)
+    {
+        var yes = new GpuDiagnosticValue(GpuDiagnosticValueType.Boolean, Boolean: true);
+        yield return adapter.TakesTimestamps
+            ? ("timestamp-counters-usable", GpuDiagnosticStatus.Available, GpuDiagnosticProvenance.HardwareLimit, yes)
+            : ("timestamp-counters-usable", GpuDiagnosticStatus.Unsupported, GpuDiagnosticProvenance.HardwareLimit, null);
+        foreach (string name in adapter.Counters)
+            yield return (name, GpuDiagnosticStatus.Available, GpuDiagnosticProvenance.HardwareLimit, yes);
+    }
 
     static GpuPipelineExecutableReport ReadDiagnosticEvidence(IGpuDevice device, GpuComputeProgram program)
     {

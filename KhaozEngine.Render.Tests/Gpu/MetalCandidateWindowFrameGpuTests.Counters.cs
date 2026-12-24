@@ -34,8 +34,9 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
                 hold.EncodeWait(((MetalCommandList)commands).SealedCommandBuffer);
                 return hold;
             });
-            Assert.Equal([(0, 0), (2, 2), (2, 1), (2, 0)], actual);
-            Assert.Equal(expected, actual);
+            (long, long)[] deferred = [(0, 0), (2, 2), (2, 1), (2, 0)];
+            Assert.Equal(deferred, actual);
+            Assert.Equal(deferred, expected);
         }
 
         var layer = CAMetalLayer.New();
@@ -44,7 +45,9 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
         using var windowedControl = MetalGpuDevice.CreateForHost(
             new MetalSwapchainHost(layer, new(MetalWindowFrameFixture.Width, MetalWindowFrameFixture.Height)), false).Device;
         using var windowed = host.Open(vsync: false);
-        Assert.Equal(DrawFrames(windowedControl), DrawFrames(windowed));
+        (long, long, bool)[] frames = [(0, 0, false), (1, 1, true), (2, 2, true), (3, 3, true)];
+        Assert.Equal(frames, DrawFrames(windowedControl));
+        Assert.Equal(frames, DrawFrames(windowed));
     }
 
     // Both writes land while the first submission still holds the other segment, so each leaves exactly one patch waiting.

@@ -18,6 +18,7 @@ class DomainTargets(NamedTuple):
 
 CORE_MATH = "khaoz_core_math.dir"
 TERRAIN_CHUNK_TESTS = "khaoz_native_terrain_chunk_tests.dir"
+TILES_ALLOCATION_TESTS = "khaoz_native_tiles_allocation_tests.dir"
 DOMAINS = {
     "physics": DomainTargets(
         frozenset({"Jolt.dir", "khaoz_native_physics_objects.dir"}),
@@ -32,7 +33,12 @@ DOMAINS = {
     ),
     "worlddata": DomainTargets(
         frozenset({"khaoz_native_worlddata_objects.dir", CORE_MATH, "khaoz_yyjson.dir"}),
-        frozenset({"khaoz_native_worlddata_tests.dir", TERRAIN_CHUNK_TESTS, "khaoz_native_tiles_catalog_failure_tests.dir"}),
+        frozenset({
+            "khaoz_native_worlddata_tests.dir",
+            TERRAIN_CHUNK_TESTS,
+            TILES_ALLOCATION_TESTS,
+            "khaoz_native_tiles_catalog_failure_tests.dir",
+        }),
     ),
 }
 TARGET_DOMAIN = {target: domain for domain, (required, tests) in DOMAINS.items() for target in required | tests}
@@ -168,8 +174,10 @@ def audit_release_test_fp(rid, entries, domains):
     test_targets = {"khaoz_native_tests.dir"} | {target for domain in DOMAINS.values() for target in domain.tests}
     tests = [entry for entry in entries if compile_target(entry) in test_targets]
     counts = audit_release_fp(rid, tests, ())
-    if "worlddata" in domains and TERRAIN_CHUNK_TESTS not in counts:
-        raise ValueError(f"full compilation database is missing test target: {TERRAIN_CHUNK_TESTS}")
+    if "worlddata" in domains:
+        for target in (TERRAIN_CHUNK_TESTS, TILES_ALLOCATION_TESTS):
+            if target not in counts:
+                raise ValueError(f"full compilation database is missing test target: {target}")
     return counts
 
 

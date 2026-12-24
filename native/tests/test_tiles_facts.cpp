@@ -2,14 +2,14 @@
 
 #include "common/fp_scope.hpp"
 #include "khaoz/khaoz_tiles.h"
+#include "tiles_filed_fixture.hpp"
 #include "tiles_map_fixture.hpp"
 #include "tiles_product_fixture.hpp"
 #include "tiles_walk_fixture.hpp"
 #include "worlddata/store/document.hpp"
 #include "worlddata/store/product_cache.hpp"
-#include "worlddata/tiles/byte_codec.hpp"
 #include "worlddata/tiles/catalog_copy.hpp"
-#include "worlddata/tiles/format_copy.hpp"
+#include "worlddata/tiles/patch.hpp"
 #include "worlddata/tiles/product_read.hpp"
 
 #include <algorithm>
@@ -33,6 +33,9 @@ namespace {
 using namespace khaoz::worlddata;
 using namespace khaoz::worlddata::tiles;
 namespace test = khaoz::test;
+using test::filed_world;
+using test::patch_regions;
+using test::region_change;
 using test::stored_object;
 using test::walk::deck;
 using test::walk::slots;
@@ -90,97 +93,6 @@ void check_needs(document& writer, const khaoz_tiles_read_context& context, cons
         const auto untouched = writer.publish();
         check_answer(*untouched, context, need, expected.at(index));
     }
-}
-
-/// A document that both writers of region bodies can change. Its regions are read from format 1 files.
-class filed_world {
-  public:
-    explicit filed_world(const std::vector<region_coord>& regions) {
-        std::string rows;
-        for (const auto region : regions) {
-            const auto body = body_text(region);
-            rows += (rows.empty() ? "{" : ",{") + key_text(region) + R"(,"hash":")" +
-                    digest_hex(sha256(std::as_bytes(std::span(body)))) + R"("})";
-        }
-        const auto manifest = R"({"formatVersion":1,"id":"w","planeCount":1,"regions":[)" + rows + "]}";
-        const khaoz::fp::FpScope scope;
-        REQUIRE(stage_manifest(owner, scope, lineage, {manifest_input_tag::original, manifest, "world.json"}, info,
-                               refusal) == KHAOZ_OK);
-    }
-
-    /// The file holds one object at (10, 10).
-    void install(region_coord region) {
-        const auto body = body_text(region);
-        const khaoz::fp::FpScope scope;
-        REQUIRE(stage_region(owner, scope, lineage, {body, "body", region}, info, refusal) == KHAOZ_OK);
-    }
-
-    [[nodiscard]] catalog_request catalog(bool active = true) { return {owner, lineage, info, refusal, active}; }
-
-    [[nodiscard]] khaoz_tiles_read_context context() const {
-        return {static_cast<std::uint32_t>(sizeof(khaoz_tiles_read_context)), KHAOZ_NATIVE_ABI_VERSION, lineage,
-                info.binding};
-    }
-
-    static constexpr std::uint64_t lineage = 45;
-    document owner;
-
-  private:
-    static std::string key_text(region_coord region) {
-        return R"("rx":)" + std::to_string(region.rx) + R"(,"rz":)" + std::to_string(region.rz);
-    }
-    static std::string body_text(region_coord region) {
-        return "{" + key_text(region) + R"(,"planes":[null],"objects":[{"id":1,"archetypeId":"post","x":10,"z":10}]})";
-    }
-
-    khaoz_tiles_publication_info info{};
-    refusal_detail refusal;
-};
-
-struct region_change {
-    region_coord region;
-    khaoz_tiles_action action;
-    std::optional<region_block> body;
-    khaoz_worldstore_change_cause cause = KHAOZ_WORLDSTORE_EDIT;
-};
-
-/// A live patch of the listed regions alone. It says nothing about the rest of the scope.
-version_lease patch_regions(document& owner, const std::vector<region_change>& changes) {
-    const auto base = owner.lease_current();
-    const auto& state = *admission_of(*base);
-    std::vector<std::string> bodies;
-    bodies.reserve(changes.size());
-    std::vector<khaoz_tiles_patch_region> rows;
-    std::uint32_t ordinal = 0;
-    for (const auto& change : changes) {
-        auto& row = rows.emplace_back();
-        row.rx = change.region.rx;
-        row.rz = change.region.rz;
-        row.action = static_cast<std::uint8_t>(change.action);
-        row.cause = static_cast<std::uint8_t>(change.cause);
-        if (!change.body)
-            continue;
-        const auto& encoded = bodies.emplace_back(encode_region_rows(*change.body));
-        const void* bytes = encoded.data();
-        row.rows = static_cast<const std::uint8_t*>(bytes);
-        row.row_bytes = static_cast<std::uint32_t>(encoded.size());
-        row.ordinal = ordinal++;
-    }
-    khaoz_tiles_patch_desc desc{};
-    desc.byte_size = static_cast<std::uint32_t>(sizeof(desc));
-    desc.abi_version = KHAOZ_NATIVE_ABI_VERSION;
-    desc.lineage = state.lineage;
-    desc.expected_base = base->generation();
-    desc.prior_binding = state.binding;
-    desc.tag = KHAOZ_TILES_TRUSTED_LIVE;
-    desc.regions = rows.data();
-    desc.region_count = static_cast<std::uint32_t>(rows.size());
-    khaoz_tiles_publication_info info{};
-    refusal_detail refusal;
-    const khaoz::fp::FpScope scope;
-    REQUIRE(apply_patch(owner, scope, {state.lineage, desc, info}, refusal) == KHAOZ_OK);
-    REQUIRE_FALSE(refusal.admission_reason);
-    return owner.lease_current();
 }
 
 region_block body_with_post(region_coord region, std::int32_t x) {
@@ -318,14 +230,7 @@ TEST_SUITE("tiles_facts") {
             check_needs(world.owner, world.context(), unfinished);
 
             constexpr std::string_view text = R"({"materials":[{"id":2,"name":"soil","color":"#123456"}]})";
-            const void* bytes = text.data();
-            khaoz_tiles_catalog_source source{};
-            source.byte_size = static_cast<std::uint32_t>(sizeof(source));
-            source.abi_version = KHAOZ_NATIVE_ABI_VERSION;
-            source.bytes = static_cast<const std::uint8_t*>(bytes);
-            source.count = static_cast<std::uint32_t>(text.size());
-            const khaoz::fp::FpScope scope;
-            REQUIRE(append_catalog(world.catalog(), scope, 0, &source) == KHAOZ_OK);
+            world.append(text);
             check_needs(world.owner, world.context(), unfinished);
             REQUIRE(finish_catalog(world.catalog()) == KHAOZ_OK);
             const auto first = world.context();

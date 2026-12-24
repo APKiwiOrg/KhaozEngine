@@ -38,6 +38,11 @@ std::uint32_t membership_of(const admission& state, region_coord region) {
     return found == state.regions.end() ? std::uint32_t{KHAOZ_TILES_ABSENT} : found->second.membership;
 }
 
+bool is_astray(const version_entry& entry) noexcept {
+    const auto* body = dynamic_cast<const region_block*>(entry.value);
+    return body && holds_stray(*body);
+}
+
 template <class T> bool is_whole(const std::optional<std::vector<T>>& layer) noexcept {
     return !layer || layer->size() >= region_tiles;
 }
@@ -102,7 +107,8 @@ std::optional<block_key> find_mismatch(const version& snapshot, const admission&
     if (const auto source = source_mismatch(snapshot, state))
         return source;
     constexpr auto strays = tile_key(strays_kind);
-    return stores_stray(snapshot) == (snapshot.find(strays) != nullptr) ? std::nullopt : std::optional(strays);
+    const bool stored = std::ranges::any_of(blocks_of(snapshot, region_kind), is_astray);
+    return stored == (snapshot.find(strays) != nullptr) ? std::nullopt : std::optional(strays);
 }
 
 } // namespace
@@ -114,8 +120,7 @@ bool holds_stray(const region_block& body) noexcept {
 
 bool stores_stray(const version& snapshot, const std::set<block_key>& replaced) {
     return std::ranges::any_of(blocks_of(snapshot, region_kind), [&](const version_entry& entry) {
-        const auto* body = dynamic_cast<const region_block*>(entry.value);
-        return body && !replaced.contains(entry.key) && holds_stray(*body);
+        return !replaced.contains(entry.key) && is_astray(entry);
     });
 }
 

@@ -26,6 +26,8 @@ class version {
     uint64_t generation() const noexcept { return generation_; }
     const block* find(block_key key) const;
     std::span<const version_entry> entries() const noexcept { return entries_; }
+    /// The newest change of all blocks that share the area and the kind of the key, removed ones included, or zero.
+    uint64_t newest_change(block_key any) const;
 
     /// Facts that a reader has proved about this version. The store knows no meaning of a bit.
     // Relaxed, because a bit publishes no data. Its reader already holds the whole version.

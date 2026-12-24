@@ -1,3 +1,4 @@
+using System;
 using KhaozEngine.Gpu;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Render3D;
@@ -120,6 +121,13 @@ public sealed class NativeRendererRefusalTests
         Assert.Equal(hasValues ? 12ul : null, refusal.Expected);
         bool hasActual = hasValues || expected == NativeRendererRefusal.AssetDuplicateCallerKey;
         Assert.Equal(hasActual ? 16ul : null, refusal.Actual);
+    }
+
+    [Fact]
+    public void EveryNativeAssetKindAndFieldHasAPublicName()
+    {
+        Assert.All(Enum.GetValues<khaoz_assets_kind>(), kind => Assert.True(Enum.IsDefined((NativeRendererAssetKind)kind), $"{kind}"));
+        Assert.All(Enum.GetValues<khaoz_assets_field>(), field => Assert.True(Enum.IsDefined((NativeRendererAssetField)field), $"{field}"));
     }
 
     [Fact]

@@ -991,6 +991,7 @@ REQUIRED = {
             "ShaderCompilationDoesNotBlockFencePolling",
             "ParkedDescriptorAllocationLeavesQueueOperationsAvailable",
             "PreciseGraphicsProgramDeclaresModeOnlyInVertexModule",
+            "ASecondShaderSetOfOneProgramCreatesNoModule",
             "ModuleCreationFailureReportsDriverResultAndAllowsRetry",
             "LatchedDeviceLossWinsOverModuleCreationFailure",
             "ChildDisposalSurvivesFailedDeviceTeardown",

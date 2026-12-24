@@ -210,6 +210,23 @@ public sealed partial class CandidateTests
 
     [NativeFact]
     [Trait("VulkanFixture", "Required")]
+    public void ASecondShaderSetOfOneProgramCreatesNoModule()
+    {
+        using var fixture = new CandidateFixture();
+        using var device = Open();
+        var program = LoadCompiledProgram();
+        fixture.Invoke(CandidateFixture.Command.ObserveShaderModes);
+        device.Factory.CreateShaders(program).Dispose();
+        Assert.Equal(GpuShaderStages.Vertex | GpuShaderStages.Fragment, fixture.ShaderModes().Observed);
+
+        fixture.Invoke(CandidateFixture.Command.ObserveShaderModes);
+        using var second = device.Factory.CreateShaders(program);
+        Assert.Equal(GpuShaderStages.None, fixture.ShaderModes().Observed);
+        AssertValidated(device);
+    }
+
+    [NativeFact]
+    [Trait("VulkanFixture", "Required")]
     public void ModuleCreationFailureReportsDriverResultAndAllowsRetry()
     {
         using var fixture = new CandidateFixture();

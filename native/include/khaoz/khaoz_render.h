@@ -1071,11 +1071,11 @@ enum khaoz_render_diagnostic_kind {
     KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_VERTICES = 22,
     KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_INDICES = 23,
     /* A 256-byte slot per cascade and kept skin, cascade by cascade, when the vertex shader deforms a caster. */
-    KHAOZ_RENDER_DIAGNOSTIC_CASCADE_SKIN_SLOTS = 24,
+    KHAOZ_RENDER_DIAGNOSTIC_CASCADE_SKIN_SLOTS = 25,
     /* A 256-byte slot per kept skin, when a point shadow row draws one that the vertex shader deforms. */
-    KHAOZ_RENDER_DIAGNOSTIC_POINT_SKIN_SLOTS = 25,
+    KHAOZ_RENDER_DIAGNOSTIC_POINT_SKIN_SLOTS = 26,
     /* The r32 depths of the cascade atlas as it stands. Reading waits for the GPU, so submit the list first. */
-    KHAOZ_RENDER_DIAGNOSTIC_CASCADE_ATLAS = 26
+    KHAOZ_RENDER_DIAGNOSTIC_CASCADE_ATLAS = 27
 };
 
 typedef struct khaoz_render_atmosphere_counts {
@@ -1138,8 +1138,8 @@ typedef struct khaoz_render_record_results {
     uint64_t rigid_triangle_count;
     uint64_t skinned_triangle_count;
     uint32_t drawn_skinned_instance_count; /* Skins submitted to indexed draws of the view and of each cascade. */
-    /* Bones of every kept skin, a 128-byte header of each drawn one, and 64 bytes of each cascade slot, or 160 of a */
-    /* dissolving one. Zero when the CPU deforms. */
+    /* Bones of every kept skin, a 128-byte header of each drawn one, and 64 bytes for each caster in each cascade, */
+    /* or 160 for a dissolving one. Point shadow slots are not counted. Zero when the CPU deforms. */
     uint32_t skinned_upload_bytes;
     /* Deformed vertices and an instance of every kept skin. Zero when the vertex shader deforms. */
     uint64_t skinned_stream_upload_bytes;

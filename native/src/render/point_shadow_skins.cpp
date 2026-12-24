@@ -29,7 +29,7 @@ void point_shadow_skins::ensure(renderer_state& renderer, frame_pipeline_cache& 
         pipelines_[kind] =
             &cache.ensure(renderer.gpu, renderer.programs, renderer.resources, {programs[kind], {}, dynamic_slots},
                           point_caster_pipeline(rest_streams, rest_attributes), face_layout);
-    // The three programs share their layouts.
+    // The layouts of the three programs are equal, so a set made from one binds with all.
     live_ = std::make_unique<storage>(renderer.gpu, pipelines_.front()->layout(1), 1);
 }
 

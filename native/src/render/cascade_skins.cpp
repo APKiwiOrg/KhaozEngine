@@ -65,7 +65,7 @@ void cascade_skins::prepare(pass_context& context, const cascade_depth_image& ca
         if (auto& pipeline = pipelines_.at(caster_index(skin.kind)); pipeline == nullptr)
             pipeline = &skin_pipeline(context, skin.kind);
     }
-    // The layouts of the three programs are alike but not shared, so the sets keep to the first one made.
+    // The layouts of the three programs are equal, so a set made from one binds with all.
     const auto* any = *std::ranges::find_if(pipelines_, [](const auto* pipeline) { return pipeline != nullptr; });
     slot_set_ = context.targets.resource_set(
         slot_set_name, any->layout(0),

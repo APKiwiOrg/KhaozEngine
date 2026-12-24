@@ -77,9 +77,8 @@ enum khaoz_render_reason {
     KHAOZ_RENDER_REASON_WATER_LEVEL_COUNT = 51,
     /* Descriptor_value is the outline group, expected the part count of the packet and actual the end of its range. */
     KHAOZ_RENDER_REASON_OUTLINE_PART_RANGE = 52,
-    /* Descriptor_value is a skinned outline part that would draw. With block_kind OUTLINE_PARTS, actual is its bone */
-    /* count and expected is MAX_SKIN_BONES or the count of the live mesh. With OUTLINE_BONES, actual is the end of */
-    /* its range and expected is the matrix count of that block. */
+    /* Descriptor_value is a skinned outline part. In block_kind OUTLINE_PARTS its bone count is refused, as in */
+    /* SKIN_BONE_COUNT, and in OUTLINE_BONES its range, as in SKIN_BONE_RANGE. */
     KHAOZ_RENDER_REASON_OUTLINE_PART_BONES = 53
 };
 

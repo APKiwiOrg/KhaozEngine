@@ -71,6 +71,8 @@ internal readonly record struct NativeRenderFailure(int Status, khaoz_render_ref
             _ => NativeRendererRefusal.NativeFailure,
         });
         bool packet = reason == NativeRendererRefusal.PacketMalformed;
+        bool namesPacketRow = (khaoz_render_reason)Details.reason is KHAOZ_RENDER_REASON_SKIN_BONE_COUNT
+            or KHAOZ_RENDER_REASON_SKIN_BONE_RANGE or KHAOZ_RENDER_REASON_OUTLINE_PART_RANGE or KHAOZ_RENDER_REASON_OUTLINE_PART_BONES;
         bool carriesExpectedAndActual = packet || reason is NativeRendererRefusal.ProgramBackendMismatch
             or NativeRendererRefusal.PackedImageCapacity or NativeRendererRefusal.RecordedDiagnosticsCapacity
             or NativeRendererRefusal.SkinBoneIndex
@@ -84,7 +86,7 @@ internal readonly record struct NativeRenderFailure(int Status, khaoz_render_ref
             HostTargetToken = reason == NativeRendererRefusal.RecordGpuFailure ? Details.expected : 0,
             HostCommandListToken = reason == NativeRendererRefusal.RecordGpuFailure ? Details.actual : 0,
             RecordGpuReason = reason == NativeRendererRefusal.RecordGpuFailure ? Details.descriptor_value : null,
-            DescriptorValue = reason is NativeRendererRefusal.DescriptorSize or NativeRendererRefusal.DescriptorVersion
+            DescriptorValue = namesPacketRow || reason is NativeRendererRefusal.DescriptorSize or NativeRendererRefusal.DescriptorVersion
                 or NativeRendererRefusal.DescriptorBackend or NativeRendererRefusal.SkinBoneIndex
                 ? Details.descriptor_value : null,
             NativeStatus = Status,

@@ -10,9 +10,8 @@ namespace KhaozEngine.Tests.Gpu;
 
 public sealed partial class NativeScreenEffectsFaultTests
 {
-    // The counts are every creation of the first frame with one more skin, and each is refused once. The rigid parts keep
-    // eight slots and the masks alive from the first frame on. The skin has a group of its own, whose uniform is made last,
-    // so a refusal also finds the poses grown. A pipeline outlives the record that made it, so those refusals come first.
+    // A pipeline outlives the refused record that made it, so the pipelines are refused first. The skin has a group of its
+    // own, whose uniform is made last, so a refusal also finds the poses grown.
     [NativeRendererFaultTheory]
     [InlineData("first", false, 2, 2, 2)]
     [InlineData("first", true, 2, 1, 0)]

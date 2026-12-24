@@ -167,12 +167,13 @@ jobs:
           retention-days: 7
 
   # The lavapipe of Ubuntu 22.04 lacks present fences, so the job above shows windows that wait for an idle present
-  # queue. On 24.04 the driver and both loaders have the fences, and the same windows have to use them.
+  # queue. On 24.04 the driver and both loaders have the fences, and the same windows have to use them. The job takes the
+  # whole steps, so what a pass has to show first can be read here long before the job above ends.
   window:
     needs: prepare
     name: REHEARSAL / linux window
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       BUNDLE_ROOT: /home/runner/ke-hardware
       BUNDLE_SHA256: ${{ needs.prepare.outputs.linux }}
@@ -181,7 +182,7 @@ jobs:
         with:
           name: cpp-vulkan-bundle-linux
           path: ${{ runner.temp }}
-      - name: Open the windows over present fences
+      - name: Open the windows over present fences, with the runs of the same steps
         shell: bash
         run: |
           set -euo pipefail
@@ -195,9 +196,14 @@ jobs:
           test -f "$icd"
           export VK_DRIVER_FILES="$icd"
           tool="$BUNDLE_ROOT/source/scripts/vulkan-hardware.py"
-          python3 -B "$tool" begin rehearsal --minutes 15 --fences
+          python3 -B "$tool" begin rehearsal --minutes 25 --fences
           python3 -B "$tool" adapter
-          python3 -B "$tool" window
+          red=0
+          for step in rings compute; do
+            python3 -B "$tool" "$step" || red=1
+          done
+          python3 -B "$tool" passes --only loss || red=1
+          exit "$red"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:

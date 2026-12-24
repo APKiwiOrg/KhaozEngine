@@ -34,7 +34,8 @@ RECHECK_SECONDS = 180
 RELOAD_SECONDS = 60
 # Software gets through a fraction of these long runs, and each of its processes still has to finish a test.
 SOFTWARE_SECONDS = 90
-# A native case that hangs may take the first of these. One that has less than the second left is not started.
+# A case with a process of its own that hangs may take the first of these. A native one that has less than the second left
+# is not started.
 CASE_SECONDS, SHORTEST_CASE = 60, 15
 # What the stages before the window leave it. A window or a loader query that hangs may not take more than its share.
 WINDOW_RESERVE, WINDOW_SLACK, WINDOW_SECONDS, QUERY_SECONDS = 180, 20, 45, 5
@@ -299,8 +300,8 @@ def count_reloads(session, run):
     driver = kept["VK_DRIVER_FILES"]
     kept.update(VK_LOADER_DEBUG="error,warn,info,driver")
     if session.kind != HARDWARE:
-        # lavapipe never leaves a process, because glibc keeps a library with unique C++ symbols. Mesa's virtio driver
-        # finds no device here and leaves with every instance.
+        # The lavapipe of Ubuntu 24.04 never leaves a process, because glibc keeps a library with unique C++ symbols.
+        # Mesa's virtio driver finds no device here and leaves with every instance.
         others = sorted(map(str, Path(driver).parent.glob("virtio_icd*.json")))
         kept["VK_DRIVER_FILES"] = os.pathsep.join([driver, *others])
     for name, env in (("kept", kept), ("unloading", {key: value for key, value in kept.items() if key != KEEP_DRIVER})):
@@ -333,11 +334,13 @@ def saved_cache(folder):
     return {"files": 1, "bytes": len(data), "header": [header, version], "vendor": vendor}
 
 
-def cache_failures(start, before, vendor):
+def cache_failures(start, before, kind):
+    vendor = ADAPTERS[kind].vendor
     failures = [] if start["passed"] else ["the test did not pass"]
     if start["header"] != [32, 1] or start["vendor"] != vendor:
         failures.append(f"no cache of this driver: {start['files']} files, header {start['header']}, vendor {start['vendor']}")
-    elif start["bytes"] <= 32:
+    elif start["bytes"] <= 32 and kind == HARDWARE:
+        # lavapipe saves the header and never a pipeline.
         failures.append("the cache holds no pipeline")
     if before and [before["bytes"], 0] not in start["seeds"]:
         failures.append(f"the driver did not take the {before['bytes']} saved bytes: {start['seeds']}")
@@ -370,7 +373,7 @@ def run_cache(session, run, seconds):
                  "seeds": [[row["seed"], row["result"]] for trace in traces for row in trace
                            if row["kind"] == "pipeline_cache"]}
         start["failures"] = ([] if record["ended"] == "dropped" else
-                             cache_failures(start, starts[0] if starts else None, ADAPTERS[session.kind].vendor))
+                             cache_failures(start, starts[0] if starts else None, session.kind))
         starts.append(start)
         print(f"  {name}: {' '.join(start['failures']) or record['ended']}, {start['bytes']} bytes, "
               f"{start['seconds']} s, seeds {start['seeds']}", flush=True)
@@ -585,6 +588,8 @@ def share(session, run, end):
     """The seconds for one run. The parts of a split run draw on the same minutes, in order."""
     bundle = session.bundle
     seconds = end - time.monotonic()
+    if run.dumps:
+        seconds = min(seconds, CASE_SECONDS)
     if session.kind != HARDWARE and (run.rest or run.group):
         # Each process shows its route in a fraction of the time.
         seconds = SOFTWARE_SECONDS
@@ -593,7 +598,7 @@ def share(session, run, end):
     return min(seconds, session.seconds_left() - GRACE_SECONDS - (WINDOW_RESERVE if waiting else 0))
 
 
-def stage(bundle, name):
+def stage(bundle, name, only=""):
     session = Session(bundle)
     if session.state is None:
         raise ValueError("The run has not begun")
@@ -601,7 +606,7 @@ def stage(bundle, name):
         print(f"::error::Not started, the run was stopped: {session.state['stopped']}")
         return 2
     timed = {"tests": run_tests, "native": run_native, "cache": run_cache}
-    records, runs = [], [run for run in bundle.runs if run.started_by == name]
+    records, runs = [], [run for run in bundle.runs if run.started_by == name and run.group.startswith(only)]
     ends = ends_of(runs, time.monotonic())
     for run in runs:
         print(f"::group::{run.stage}/{run.name}", flush=True)

@@ -738,6 +738,8 @@ internal static class TileOracleProvenance
     internal static object CoverChannels => new
     {
         sources = SourceInventory.Sources.Where(pin => SourceInventory.CoverChannelSources.Contains(pin) ||
+            pin.Path.EndsWith("/TileFoliageLayer.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldCatalogs.cs", StringComparison.Ordinal) ||
             pin.Path.EndsWith("/TileCoverObjectIndex.cs", StringComparison.Ordinal) ||
             pin.Path.EndsWith("/TileFoliageSurface.cs", StringComparison.Ordinal) ||
             pin.Path.EndsWith("/TileWorldSpace.cs", StringComparison.Ordinal) ||

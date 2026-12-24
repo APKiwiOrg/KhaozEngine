@@ -46,8 +46,7 @@ struct stray_objects {
 /// carry the ground under it or its decks. Nothing without a selected catalog.
 [[nodiscard]] std::optional<bool> is_compact(const fp::FpScope& scope, const version& snapshot);
 
-/// Whether the tile size, the whole footprints and the door clearances are small enough that no object outside the ring
-/// of a region takes cover from it. Nothing without a selected catalog.
+/// Whether no object outside the ring of a region can take cover from it. Nothing without a selected catalog.
 [[nodiscard]] std::optional<bool> is_cover_compact(const fp::FpScope& scope, const version& snapshot);
 
 /// The first block in key order that contradicts the membership, the order or the objects of a complete version, or the

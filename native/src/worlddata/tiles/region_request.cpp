@@ -106,8 +106,7 @@ std::optional<block_key> first_unreadable(const fp::FpScope& scope, const produc
     return first;
 }
 
-/// The first region by key that keeps a batch of this one from being built. The managed build visits every object of
-/// the world, but only the ground of the regions that the batch rests on.
+/// The first region by key that keeps a batch from being built, by an empty object slot anywhere or by its own ground.
 std::optional<block_key> first_unreadable_cover(const fp::FpScope& scope, const product_view& view,
                                                 region_coord region) {
     const auto& layers = foliage_of(*view.snapshot);

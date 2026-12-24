@@ -10,8 +10,7 @@ namespace khaoz::worlddata::tiles {
 [[nodiscard]] khaoz_status check_region_request(const fp::FpScope& scope, const version_lease& snapshot,
                                                 const region_read_request& request, region_read_refusal& refusal);
 
-/// The steps that a Cover bit adds to that check, for a request that has passed the others. The public reads do not
-/// call it yet and refuse both bits.
+/// The steps that a Cover bit adds to that check, for a request that has passed the others.
 [[nodiscard]] khaoz_status check_cover_request(const fp::FpScope& scope, const version_lease& snapshot,
                                                const region_read_request& request, region_read_refusal& refusal);
 

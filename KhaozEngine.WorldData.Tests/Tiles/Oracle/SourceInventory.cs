@@ -229,8 +229,6 @@ internal static class SourceInventory
     [
         new("KhaozEngine.TileWorld.Render3D/TileCoverBuildInput.cs", "00efb15c329cc8b93b8bf6a25f83f4e3db2e2e36",
             "69425c2a76099196fdd26b5f20db506836ee6dd3a225699708ced39e771275ad"),
-        new("KhaozEngine.TileWorld/TileFoliageLayer.cs", "33c6ec3b0a84e9873cee1ef65ff1d3dfe6ddc7b8",
-            "5e01865c1669af45039a9c8caba478e053c1a5050481f9cd3c0a5ffa0eb7ca9a"),
         new("KhaozEngine.Terrain/GroundCoverDistribution.cs", "cdbf58145933b41ceeb4f04cb796772d82bb2ddb",
             "ac7ea1bb3b35a6212a696ea3763efee5795e2f8d0d0f7e6186c132ef55387481"),
         new("KhaozEngine.Terrain/GroundCoverCandidateEvaluator.cs", "3aed2ac8fbc248a9934282c80b2a27039562815c",

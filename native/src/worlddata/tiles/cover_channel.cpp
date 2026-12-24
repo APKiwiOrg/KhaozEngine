@@ -43,7 +43,7 @@ struct model_weights {
     }
 };
 
-/// For a value that the request check refuses, unless a sample has failed before.
+/// For a value that the build cannot use, unless a sample has failed before.
 void fail_unchecked(product_outcome& outcome) noexcept {
     product_outcome unchecked;
     unchecked.kind = KHAOZ_TILES_OUTCOME_INVALID_OPERATION;
@@ -65,8 +65,7 @@ std::optional<terrain::cover_decision> decide(const fp::FpScope& scope, const pr
     return decision;
 }
 
-/// Plants one layer in the scan order of GroundCoverDistribution.Run, z before x, and stops at a refused sample.
-/// `first` names the layer and its first model.
+/// Plants one layer, z before x, until a sample is refused. `first` names the layer and its first model.
 void plant(const fp::FpScope& scope, const product_view& view, const cover_source& source, const cover_area& area,
            const cover_instance& first, std::vector<cover_instance>& into, product_outcome& outcome) {
     const auto& layer = source.layer;

@@ -1919,6 +1919,10 @@
         "blob": "4d8e0f9ead7dbbc427dc0d14cfc4babb480993c9"
       },
       {
+        "path": "KhaozEngine.TileWorld/TileWorldCatalogs.cs",
+        "blob": "889d71ce35e7499930218d3d50ae03b2dd746bfb"
+      },
+      {
         "path": "KhaozEngine.TileWorld/TileWorldSpace.cs",
         "blob": "270f0877f26eb4369242b4b015420e8be4908bcf"
       },
@@ -1933,10 +1937,6 @@
       {
         "path": "KhaozEngine.TileWorld.Render3D/TileCoverBuildInput.cs",
         "blob": "00efb15c329cc8b93b8bf6a25f83f4e3db2e2e36"
-      },
-      {
-        "path": "KhaozEngine.TileWorld/TileFoliageLayer.cs",
-        "blob": "33c6ec3b0a84e9873cee1ef65ff1d3dfe6ddc7b8"
       },
       {
         "path": "KhaozEngine.Terrain/GroundCoverDistribution.cs",

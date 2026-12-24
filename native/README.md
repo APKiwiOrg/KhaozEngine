@@ -4357,8 +4357,9 @@ the region.
 `GroundCoverDistribution.Run`: for each layer the area, the lattice, then the candidates by lattice Z and X.
 [cover_settings.cpp](src/worlddata/tiles/cover_settings.cpp) holds the limits of the settings and of the lattice, and
 [cover_transform.cpp](src/worlddata/tiles/cover_transform.cpp) makes the matrix of a row. The builder makes no request
-check. A value that the check refuses gives a failed outcome and no batch. Both channels are the same build with another
-normal.
+check. A value that it meets and cannot use gives a failed outcome and no batch. It does not look for the others that
+the check refuses, such as an empty object slot in a region that the batch does not rest on. Both channels are the same
+build with another normal.
 
 A region has one object pass for all its layers. The key of a model is stored once for a whole batch, so a reader that
 finds a batch in the cache copies no text.

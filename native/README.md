@@ -2403,10 +2403,11 @@ but unloaded regions. A query that fails emits its outcome fields instead. In th
 unless the name gives keys, tiles and corners are in world tiles, and a tile that no name covers is void. Queries are for
 region 0 0 and plane 0 unless the name gives others, and `held` marks the world before the edit.
 
-Steps 22001 to 22008 replay the [clearance mesh checks and samples](src/worlddata/tiles/clearance_geometry.hpp), which
-have no C export. The native side runs the kernel. The managed side runs the shipping `ClearanceMesh` and
-`ClearanceSamples`. Their payload is a u32 operation and the counted meshes. A mesh is its counted positions as f32 x, y
-and z, then its counted i32 indices. A mesh of operation 2 ends with its counted f32 pitches.
+Steps 22001 to 22008 replay the
+[clearance mesh checks and samples](src/worlddata/include/khaoz/worlddata/tiles_mesh.hpp), which have no C export. The
+native side runs the kernel. The managed side runs the shipping `ClearanceMesh` and `ClearanceSamples`. Their payload is
+a u32 operation and the counted meshes. A mesh is its counted positions as f32 x, y and z, then its counted i32 indices.
+A mesh of operation 2 ends with its counted f32 pitches.
 
 | Operation | Result fields |
 | --- | --- |
@@ -3453,8 +3454,9 @@ plane. Both need the catalog, because the kind of a material decides.
 - All tiles are read by z, then x, before the first corner. Corners are read body by body and rectangle by rectangle, by z,
   then x. The first failure in that order is the outcome, and it leaves no body at all. A region without water reads no corner.
 
-`validate_mesh` and `sample_mesh` in [clearance_geometry.hpp](src/worlddata/tiles/clearance_geometry.hpp) repeat
-`ClearanceMesh` and `ClearanceSamples` for the clearance check. They have no C export. A mesh is refused for the first of
+`validate_mesh` and `sample_mesh` in [tiles_mesh.hpp](src/worlddata/include/khaoz/worlddata/tiles_mesh.hpp) repeat
+`ClearanceMesh` and `ClearanceSamples` for the clearance check and for a reader of
+[interiors](#from-the-rows-to-an-interior-cut). They have no C export. A mesh is refused for the first of
 these reasons:
 
 | Checked, in this order | Fault | Element |
@@ -4362,7 +4364,7 @@ of such a record.
    that. Sample a mesh at half the cell size of the window. A roof is unreadable when its key is absent or blank, when
    the source has no mesh, when `validate_mesh` refuses the mesh (no triangle, a partial one, a position that is not
    finite, an index out of range), when that half is below 0.01 m, or when the samples are too many for a managed array.
-   It stays out of all assignments. [`sample_mesh`](src/worlddata/tiles/clearance_geometry.hpp) gives the managed
+   It stays out of all assignments. [`sample_mesh`](src/worlddata/include/khaoz/worlddata/tiles_mesh.hpp) gives the managed
    samples. The highest point of a readable roof is its highest sample plus `local_to_world.rows[3][1]`. Take the
    samples and not the vertices, because a sample between two vertices can round above both.
 3. **Take the encoding from all volumes of the world** (lines 57, 66 to 74 and 85 to 96). Leave broken rooms out first

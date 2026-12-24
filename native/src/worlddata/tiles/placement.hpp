@@ -3,7 +3,6 @@
 #include "collision_bake.hpp"
 #include "product_read.hpp"
 
-#include <array>
 #include <cstdint>
 
 namespace khaoz::worlddata::tiles {
@@ -23,10 +22,7 @@ struct quat {
     float x, y, z, w;
 };
 
-/// Rows M11 to M44 for row vectors, so the last row is the translation.
-struct mat4 {
-    std::array<std::array<float, 4>, 4> rows;
-};
+using mat4 = world_matrix;
 
 /// Metres on the ground plane.
 struct planar_point {

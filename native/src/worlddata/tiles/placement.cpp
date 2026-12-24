@@ -4,6 +4,7 @@
 #include "ground_lattice.hpp"
 #include "worlddata/math/portable_math.hpp"
 
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <numbers>

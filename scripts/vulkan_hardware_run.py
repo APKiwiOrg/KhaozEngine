@@ -343,6 +343,16 @@ def recheck(session, run):
         run_tests(session, repeated, until - time.monotonic())
 
 
+def share(session, run, until):
+    """The seconds for one run. The parts of a split run draw on the same minutes, in order."""
+    if session.kind != HARDWARE and run.group:
+        # Software gets through a fraction in any case, so each part shows its route in a few minutes.
+        parts = sum((other.stage, other.group) == (run.stage, run.group) for other in session.bundle.runs)
+        return run.minutes * 30 / parts
+    end = until.setdefault(run.group or run.name, time.monotonic() + run.minutes * 60)
+    return end - time.monotonic()
+
+
 def stage(bundle, name):
     session = Session(bundle)
     if session.state is None:
@@ -357,9 +367,7 @@ def stage(bundle, name):
         if run.stage == "adapter":
             record = adapter(session, run)
         elif run.kind == "tests":
-            # The parts of one run share its minutes.
-            end = until.setdefault(run.group or run.name, time.monotonic() + run.minutes * 60)
-            record = run_tests(session, run, end - time.monotonic())
+            record = run_tests(session, run, share(session, run, until))
         else:
             record = kinds[run.kind](session, run)
         print("::endgroup::", flush=True)

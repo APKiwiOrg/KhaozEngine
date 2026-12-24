@@ -96,6 +96,9 @@ def main():
     result.add_argument("evidence", type=Path)
     result.add_argument("output", type=Path)
     args = parser.parse_args()
+    # Test names hold signs that the Windows code page lacks, and a print must not end a stage.
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="replace")
     if args.command == "admit":
         return admission()
     if args.command == "driver":

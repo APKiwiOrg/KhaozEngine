@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -315,6 +316,14 @@ class VerdictTests(unittest.TestCase):
         self.assertNotEqual(rehearsal["schema"], hardware["schema"])
         (self.folder / f"{ARTIFACTS[REHEARSAL]}linux").rename(self.folder / f"{ARTIFACTS[HARDWARE]}linux")
         self.assertFalse(self.judge(HARDWARE)["good"])
+
+    def test_a_test_name_outside_the_windows_code_page_ends_no_command(self):
+        self.evidence(REHEARSAL, failed=["Tests.Ring(poison: \u221e)"])
+        command = [sys.executable, "-B", str(ROOT / "scripts/vulkan-hardware.py"), "verdict", REHEARSAL, '["linux"]',
+                   str(self.folder), str(self.folder / "receipt.json")]
+        ended = subprocess.run(command, env={**os.environ, "PYTHONIOENCODING": "cp1252", "GITHUB_STEP_SUMMARY": ""},
+                               capture_output=True, check=False)
+        self.assertEqual((ended.returncode, ended.stderr), (0, b""))
 
     def test_a_system_without_evidence_is_no_pass(self):
         self.evidence(HARDWARE)

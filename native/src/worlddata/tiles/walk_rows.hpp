@@ -13,12 +13,14 @@ struct walk_product {
     std::vector<walk_descriptor> surfaces;
     /// The key of each archetype in the rows, once and without a terminator.
     std::vector<std::uint8_t> text_utf16le;
-    /// The blocks of every region that an anchor height looked in, resident or not, ascending without repeats.
-    std::vector<block_key> anchor_taps;
 };
 
 /// One row per surface slot of every object on the plane whose archetype resolves, or nothing when a read fails.
 [[nodiscard]] walk_product build_walk_rows(const fp::FpScope& scope, const version& snapshot, region_coord region,
+                                           std::int32_t plane, product_outcome& outcome);
+
+/// The same through a view the caller already holds, which needs its catalog.
+[[nodiscard]] walk_product place_walk_rows(const fp::FpScope& scope, const product_view& view, region_coord region,
                                            std::int32_t plane, product_outcome& outcome);
 
 /// The lengths of the two arrays of a walk product.

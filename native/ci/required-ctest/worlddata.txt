@@ -38,6 +38,7 @@ worlddata.TilesPhysicsRows
 worlddata.TilesCells
 worlddata.TilesMesh
 worlddata.TilesGroundChannels
+worlddata.TilesWalkChannels
 worlddata.TilesDrawn
 worlddata.TilesGroundRay
 worlddata.TilesMap

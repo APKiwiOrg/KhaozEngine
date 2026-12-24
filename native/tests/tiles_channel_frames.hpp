@@ -3,10 +3,9 @@
 #include "tiles_manifest_frame.hpp"
 #include "tiles_trace_rows.hpp"
 
-#include <array>
 #include <bit>
+#include <cstddef>
 #include <cstdint>
-#include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <ios>
@@ -19,6 +18,9 @@
 
 /// A channel row hands its fields to a visitor in declared order, each with its id, type, name and value.
 namespace khaoz::worlddata::tiles::trace {
+
+/// The UTF-16LE bytes of a text range, or nothing for an absent one.
+using row_text = std::optional<std::string>;
 
 /// Appends the bytes that the digest of a channel covers.
 struct field_digest {
@@ -36,8 +38,12 @@ struct field_digest {
 struct field_frame {
     manifest_frame& rows;
 
-    template <class Value> void operator()(std::uint32_t id, field_type type, std::string_view, Value value) const {
-        rows.number(id, type, std::optional(value));
+    template <class Value>
+    void operator()(std::uint32_t id, field_type type, std::string_view, const Value& value) const {
+        if constexpr (std::is_same_v<Value, row_text>)
+            rows.units(id, value);
+        else
+            rows.number(id, type, std::optional(value));
     }
 };
 
@@ -72,7 +78,7 @@ class text_table {
         if (path_.empty())
             return;
         std::string names, values;
-        row([&](std::uint32_t, field_type, std::string_view name, auto value) {
+        row([&](std::uint32_t, field_type, std::string_view name, const auto& value) {
             const std::string_view gap = values.empty() ? "" : "\t";
             names.append(gap).append(name);
             values.append(gap).append(spelled(value));
@@ -86,12 +92,24 @@ class text_table {
     }
 
   private:
-    template <class Value> static std::string spelled(Value value) {
+    template <unsigned digits> static std::string hex(std::uint32_t bits) {
+        std::string text;
+        for (unsigned left = digits; left > 0; --left)
+            text.push_back("0123456789abcdef"[(bits >> (4 * (left - 1))) & 0xfU]);
+        return text;
+    }
+
+    template <class Value> static std::string spelled(const Value& value) {
         if constexpr (std::is_same_v<Value, float>) {
-            std::array<char, 11> text{};
-            std::snprintf(text.data(), text.size(), "0x%08x",
-                          static_cast<unsigned>(std::bit_cast<std::uint32_t>(value)));
-            return text.data();
+            return "0x" + hex<8>(std::bit_cast<std::uint32_t>(value));
+        } else if constexpr (std::is_same_v<Value, row_text>) {
+            if (!value)
+                return "absent";
+            std::string units = "u";
+            for (std::size_t at = 0; at + 1 < value->size(); at += 2)
+                units += "-" + hex<2>(static_cast<unsigned char>((*value)[at + 1])) +
+                         hex<2>(static_cast<unsigned char>((*value)[at]));
+            return units;
         } else {
             return std::to_string(value);
         }

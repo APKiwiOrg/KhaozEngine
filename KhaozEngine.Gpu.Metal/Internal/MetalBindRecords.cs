@@ -612,22 +612,8 @@ namespace KhaozEngine.Gpu.Metal.Internal
         {
             if (entry.Space == bound.Space) return;
 
-            throw IndexSpaceMismatch((uint)slot, binding, stage.ToGpu(), entry, bound.Space);
+            throw MetalBindingPolicy.IndexSpaceMismatch((uint)slot, binding, stage.ToGpu(), entry, bound.Space);
         }
-
-        internal static MetalBindRecordsStateException IndexSpaceMismatch(uint set, int binding, GpuShaderStages stage,
-            in MetalIndexTableEntry expected, MetalIndexSpace actual)
-            => new(MetalBindRecordsRefusal.IndexSpaceMismatch,
-                $"Metal set {set}, binding {binding}, uses the {actual.Word()} namespace. "
-                + $"The {stage} shader expects {expected.Space.Word()} at argument {expected.Index}.")
-            {
-                Set = set,
-                Binding = binding,
-                Stage = stage,
-                ExpectedSpace = expected.Space.Word(),
-                ActualSpace = actual.Word(),
-                ArgumentIndex = expected.Index,
-            };
 
         MetalShaderIndexTable RequireIndexTable()
             => _table ?? throw new MetalBindRecordsStateException(MetalBindRecordsRefusal.PipelineTableMissing,

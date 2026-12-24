@@ -1,5 +1,4 @@
 using System;
-using System.Globalization;
 using KhaozEngine.Gpu.Internal;
 
 namespace KhaozEngine.Gpu.Metal.Internal
@@ -65,7 +64,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
             _elements = new GpuResourceLayoutElement[source.Length];
             Array.Copy(source, _elements, source.Length);
 
-            for (int i = 0; i < _elements.Length; i++) Validate(_elements[i], i);
+            for (int i = 0; i < _elements.Length; i++) MetalBindingPolicy.Validate(_elements[i], i);
 
             // The copy wrapped back up, so a pipeline can hand its declared array to
             // MetalShaderIndexTable.RequireLayoutShape without rebuilding one and without handing out the
@@ -148,51 +147,5 @@ namespace KhaozEngine.Gpu.Metal.Internal
 
             return typed;
         }
-
-        // ONE ELEMENT'S DECLARATION, CHECKED AT CREATION rather than at the bind that would suffer for it. Both
-        // refusals here are about a declaration that cannot be honoured at all, which is the only class a layout
-        // can see: it has no resources yet, so everything about what is BOUND is the resource set's.
-        internal static void Validate(in GpuResourceLayoutElement element, int binding)
-        {
-            string where = $"'{Describe(element)}' at binding {binding.ToString(CultureInfo.InvariantCulture)} "
-                + "of a native Metal resource layout";
-
-            // CALLED FOR ITS REFUSAL. The answer is not stored: a resource set resolves the space from the same
-            // helper when it resolves the resource, and a second copy here is a second thing to keep in step.
-            // What this buys is that a GpuResourceKind with no Metal index space is refused at LAYOUT creation,
-            // naming the element, rather than at the first bind of a set built on it.
-            MetalIndexSpace space = MetalIndexSpaces.For(element.Kind);
-
-            if (!element.Dynamic || space == MetalIndexSpace.Buffer) return;
-
-            throw new GpuResourceLayoutException(GpuResourceLayoutRefusal.DynamicOffsetUnsupportedForKind,
-                $"{where} declares a {element.Kind} with a per-draw dynamic offset. On Metal the per-draw offset "
-                + "is applied with -setVertexBufferOffset:atIndex: or its stage sibling, which exists only in the "
-                + "[[buffer(n)]] space, so a dynamic offset on a texture or a sampler element has nowhere to go "
-                + "and would be silently dropped at every bind. Declare it on the buffer element the offset is "
-                + "meant for.",
-                nameof(element))
-            {
-                Backend = GpuBackendKind.MetalNative,
-                ElementName = element.Name,
-                Binding = binding,
-                ResourceKind = element.Kind,
-            };
-        }
-
-        // THIS BACKEND IS WIDER THAN THE CONTRACT, AND THAT IS A DOCUMENTED SUPERSET RATHER THAN THE SEAM.
-        // GpuResourceLayoutElement.Dynamic is a dynamic-offset UNIFORM buffer and only that, since #597 narrowed
-        // it. Metal's setBufferOffset: works at any buffer index whatever the kind, so a dynamic structured
-        // element is honoured here and is refused on both siblings: VulkanDescriptorPolicy because a storage
-        // descriptor has no dynamic offset at all, and D3D11ResourceLayout because a structured buffer binds
-        // through a view created once over the whole buffer and neither *SetShaderResources nor
-        // *SetUnorderedAccessViews has a per-bind window. The second of those is not a gap anyone can close: the
-        // API has nowhere to put the number, which is why the seam narrowed rather than the siblings widening.
-        // Accepting it here is kept because refusing a declaration this backend can honour would buy nothing, and
-        // it is NOT portable: a consumer who writes one is macOS-only, which is what the seam doc now says.
-        // https://github.com/APKiwiOrg/KhaozEngine/issues/597.
-
-        static string Describe(in GpuResourceLayoutElement element)
-            => string.IsNullOrEmpty(element.Name) ? "<unnamed>" : element.Name;
     }
 }

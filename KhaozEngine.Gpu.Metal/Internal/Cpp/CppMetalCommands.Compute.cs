@@ -47,7 +47,7 @@ internal sealed unsafe partial class CppMetalCommands
         {
             var expected = new MetalIndexTableEntry(MetalIndexSpaces.For((GpuResourceKind)refusal.actual_kind),
                 (int)refusal.invalid_value);
-            throw MetalBindRecords.IndexSpaceMismatch((uint)refusal.expected_owner, (int)refusal.binding,
+            throw MetalBindingPolicy.IndexSpaceMismatch((uint)refusal.expected_owner, (int)refusal.binding,
                 (GpuShaderStages)refusal.shader_stage, expected, (MetalIndexSpace)refusal.expected_kind);
         }
 

@@ -18,7 +18,7 @@ internal sealed unsafe partial class CppMetalFactory
         for (int i = 0; i < native.Length; i++)
         {
             var element = elements[i];
-            MetalResourceLayout.Validate(element, i);
+            MetalBindingPolicy.Validate(element, i);
             native[i] = new()
             {
                 size = (uint)sizeof(khaoz_gpu_resource_layout_element),
@@ -115,7 +115,7 @@ internal sealed unsafe partial class CppMetalFactory
                     throw new GpuResourceSetException(GpuResourceSetRefusal.StagingTextureCannotBind,
                         "A Metal staging texture cannot be bound for sampling.", nameof(resource))
                     { ElementName = element.Name, ResourceKind = element.Kind, Binding = binding, ActualUsage = texture.Usage };
-                MetalResourceSet.RequireTextureUsage(element.Kind, texture.Usage, command, element.Name, binding);
+                MetalBindingPolicy.RequireTextureUsage(element.Kind, texture.Usage, command, element.Name, binding);
                 break;
             case GpuResourceKind.Sampler:
                 result.resource = Binding<CppMetalSampler>(resource, element, binding)
@@ -127,7 +127,7 @@ internal sealed unsafe partial class CppMetalFactory
                 result.resource = buffer.RequireOwner(device, command, nameof(resource));
                 result.offset = resource is GpuBufferRange range ? range.Offset : 0;
                 result.range_bytes = resource is GpuBufferRange slice ? slice.Size : buffer.SizeInBytes;
-                MetalResourceSet.RequireWindowInBuffer(result.offset, result.range_bytes, buffer.SizeInBytes,
+                MetalBindingPolicy.RequireWindowInBuffer(result.offset, result.range_bytes, buffer.SizeInBytes,
                     command, element.Name, binding);
                 break;
         }

@@ -271,12 +271,12 @@ namespace KhaozEngine.Tests.Gpu
         {
             if (allowed)
             {
-                MetalResourceSet.RequireWindowInBuffer(offset, range, size, "a row");
+                MetalBindingPolicy.RequireWindowInBuffer(offset, range, size, "a row");
                 return;
             }
 
             GpuResourceSetException failed = Assert.Throws<GpuResourceSetException>(
-                () => MetalResourceSet.RequireWindowInBuffer(offset, range, size, "a row"));
+                () => MetalBindingPolicy.RequireWindowInBuffer(offset, range, size, "a row"));
             Assert.IsAssignableFrom<ArgumentException>(failed);
             Assert.Equal(GpuResourceSetRefusal.BufferWindowOutsideResource, failed.Reason);
             Assert.Equal(offset, failed.RangeOffset);
@@ -313,12 +313,12 @@ namespace KhaozEngine.Tests.Gpu
         {
             if (allowed)
             {
-                MetalResourceSet.RequireTextureUsage(kind, usage, "a row", elementName: "a row", binding: 0);
+                MetalBindingPolicy.RequireTextureUsage(kind, usage, "a row", elementName: "a row", binding: 0);
                 return;
             }
 
             GpuResourceSetException failed = Assert.Throws<GpuResourceSetException>(
-                () => MetalResourceSet.RequireTextureUsage(kind, usage, "a row", elementName: "a row", binding: 0));
+                () => MetalBindingPolicy.RequireTextureUsage(kind, usage, "a row", elementName: "a row", binding: 0));
 
             Assert.Equal(GpuResourceSetRefusal.TextureUsageMissing, failed.Reason);
             Assert.Equal(kind, failed.ResourceKind);

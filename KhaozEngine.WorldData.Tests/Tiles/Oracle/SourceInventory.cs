@@ -300,6 +300,16 @@ internal static class SourceInventory
         .. InteriorSources,
     ];
 
+    /// <summary>The pinned files that decide what TileWorldInteriors.Collect answers. TileWorldDocument.cs and TileWorldCatalogs.cs do too, but both differ from O.</summary>
+    internal static readonly Pin[] CollectorSources = [.. InteriorSources, .. Sources.Where(pin =>
+        ClearanceSources.Contains(pin) || pin.Path is
+            "KhaozEngine.TileWorld/TileWorldSpace.cs" or "KhaozEngine.TileWorld/TileObjectPlacement.cs" or
+            "KhaozEngine.TileWorld/TileCoords.cs" or "KhaozEngine.TileWorld/TileCollisionBaker.cs" or
+            "KhaozEngine.TileWorld/TileWorldDocument.Heights.cs" or "KhaozEngine.TileWorld/TileWorldDocument.Tiles.cs" or
+            "KhaozEngine.TileWorld/TileRegion.cs" or "KhaozEngine.TileWorld/TileLayers.cs" or
+            "KhaozEngine.TileWorld/TileObject.cs" or "native/managed/PortableMath.cs" or
+            "native/src/worlddata/math/portable_math.cpp")];
+
     internal static void VerifyExcerpts(IReadOnlyList<string[]> source, string witness)
     {
         string At(int file, int from, int to) => string.Join('\n', source[file][(from - 1)..to]);

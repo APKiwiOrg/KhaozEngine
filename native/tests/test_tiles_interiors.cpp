@@ -482,6 +482,36 @@ TEST_SUITE("tiles_interiors") {
         CHECK(beside.rooms.empty());
     }
 
+    TEST_CASE("AHeightThatIsNotANumberHasNoEncoding") {
+        constexpr float not_a_number = std::numeric_limits<float>::quiet_NaN();
+        const khaoz::fp::FpScope scope;
+        constexpr std::array<vec3, 3> corners{{{0.0F, 0.0F, 0.0F}, {1.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 1.0F}}};
+        constexpr std::array<std::int32_t, 3> triangle{0, 1, 2};
+        const auto encoded = [&](const test::product_input& world) {
+            const auto interiors = built(world);
+            REQUIRE(interiors->volumes.size() == 2);
+            const auto flat = [&](std::u16string_view) { return std::optional(mesh_view{corners, triangle}); };
+            return steps::cut_interiors(scope, *interiors, {{0.0F, -40.0F}, 0.25F, 200}, flat).has_value();
+        };
+        // The broken height comes second, after a room that has an encoding of its own.
+        auto body = level(home, 100, {}, 2);
+        put_room(body, 0, {10, 10, 2, 2});
+        put_room(body, 1, {20, 10, 2, 2});
+        auto world = test::catalog_world({body});
+        CHECK(encoded(world));
+        world.header.plane_height = not_a_number;
+        CHECK_FALSE(encoded(world));
+
+        auto covered = level(home, 100, {}, 2);
+        put_room(covered, 0, {10, 10, 2, 2});
+        put_room(covered, 0, {20, 10, 2, 2});
+        covered.objects = {placed(1, "slate", {20, 10, 1})};
+        auto slate = roof("slate", {2, 2}, std::string("slate"), std::string("slate.glb"));
+        CHECK(encoded(test::catalog_world({covered}, {slate})));
+        slate.yaw_offset_degrees = not_a_number;
+        CHECK_FALSE(encoded(test::catalog_world({covered}, {slate})));
+    }
+
     TEST_CASE("AFailedReadLeavesNoInteriors") {
         struct fault {
             std::string_view name;

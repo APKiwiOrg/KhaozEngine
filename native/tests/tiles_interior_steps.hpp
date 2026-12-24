@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -92,7 +93,8 @@ inline bool is_blank(std::u16string_view units) {
 /// Finds the mesh of a key, or nothing.
 using mesh_source = std::function<std::optional<tiles::mesh_view>(std::u16string_view)>;
 
-/// The samples of one roof with its highest point in world metres. An unreadable roof has no samples.
+/// The samples of one roof with its highest point in world metres, or not a number for a roof whose matrix is broken.
+/// An unreadable roof has no samples.
 struct sampled_roof {
     std::shared_ptr<const tiles::clearance_samples> samples;
     float highest_y = 0.0F;
@@ -118,9 +120,13 @@ inline std::vector<sampled_roof> sample_roofs(const fp::FpScope& scope, const ti
         if (is_new)
             entry->second = load(key);
         auto& roof = roofs.emplace_back(sampled_roof{entry->second});
+        const bool is_placed = std::ranges::all_of(row.local_to_world.rows, [](const auto& values) {
+            return std::ranges::all_of(values, [](float value) { return std::isfinite(value); });
+        });
         if (roof.samples)
-            roof.highest_y =
-                std::ranges::max(roof.samples->points, {}, &tiles::vec3::y).y + row.local_to_world.rows[3][1];
+            roof.highest_y = is_placed ? std::ranges::max(roof.samples->points, {}, &tiles::vec3::y).y +
+                                             row.local_to_world.rows[3][1]
+                                       : std::numeric_limits<float>::quiet_NaN();
     }
     return roofs;
 }
@@ -155,16 +161,22 @@ inline std::optional<height_encoding> encode_heights(const tiles::world_interior
     for (const auto& room : interiors.volumes) {
         if (is_broken(room))
             continue;
+        // std::max drops a value that is not a number when it comes second.
         float top = room.ceiling_y_metres;
-        for (const auto roof : readable_roofs(interiors, room, roofs))
+        bool is_finite = std::isfinite(room.floor_y_metres) && std::isfinite(top);
+        for (const auto roof : readable_roofs(interiors, room, roofs)) {
+            is_finite = is_finite && std::isfinite(roofs.at(roof).highest_y);
             top = std::max(top, roofs.at(roof).highest_y);
+        }
+        if (!is_finite)
+            return std::nullopt;
         lowest = std::min(lowest.value_or(room.floor_y_metres), room.floor_y_metres);
         highest = std::max(highest.value_or(top), top);
     }
     const float base = lowest.value_or(0.0F), top = highest.value_or(0.0F);
     const double range = double{top} - double{base};
     const float step = range <= finest_range ? finest : static_cast<float>(range / coarse_steps);
-    if (!std::isfinite(base) || !std::isfinite(top) || top < base || !std::isfinite(base + last_step * step))
+    if (top < base || !std::isfinite(base + last_step * step))
         return std::nullopt;
     return height_encoding{base, step};
 }

@@ -346,7 +346,8 @@ struct world_description {
     std::span<const region_coord> resident, known_unloaded;
 };
 
-// World metres of the four sides of a tile rectangle, on the cell lattice of interiors. North is the smaller z.
+// World metres of the four sides of a tile rectangle, on the cell lattice of interiors. North is the smaller z, except
+// for a footprint with a negative size, which keeps its raw edges.
 struct tile_sides {
     float west_x, east_x, north_z, south_z;
     bool operator==(const tile_sides&) const = default;

@@ -1911,26 +1911,6 @@
   "interiorOracle": {
     "sources": [
       {
-        "path": "KhaozEngine.TileWorld/TileObjectPlacement.cs",
-        "blob": "fb00c06019e4bc1f1be246c1ce94db6e53234e59"
-      },
-      {
-        "path": "KhaozEngine.TileWorld/TileCoords.cs",
-        "blob": "4d8e0f9ead7dbbc427dc0d14cfc4babb480993c9"
-      },
-      {
-        "path": "KhaozEngine.TileWorld/TileCollisionBaker.cs",
-        "blob": "8c2c8769e9f7e05d9c3763a3d679e278277299b1"
-      },
-      {
-        "path": "KhaozEngine.Primitives/Clearance/ClearanceMesh.cs",
-        "blob": "cd32e32173d8e7d7dcd7eaaa26cacfa794a33590"
-      },
-      {
-        "path": "KhaozEngine.Primitives/Clearance/ClearanceSamples.cs",
-        "blob": "bac8fd89da48e1bc2dc9440f83b2bcf2fdc292ab"
-      },
-      {
         "path": "KhaozEngine.TileWorld/TileWorldInteriors.cs",
         "blob": "3c742e62324c4a49a9215a71c01a39e8f851ce9f"
       },
@@ -1969,12 +1949,64 @@
       {
         "path": "KhaozEngine.TileWorld.Render3D/TileInteriorFill.cs",
         "blob": "8f85a0452ac430ce9ce4ad224caf769ee1d7d88b"
+      },
+      {
+        "path": "KhaozEngine.TileWorld/TileObjectPlacement.cs",
+        "blob": "fb00c06019e4bc1f1be246c1ce94db6e53234e59"
+      },
+      {
+        "path": "KhaozEngine.TileWorld/TileWorldDocument.Heights.cs",
+        "blob": "b88f154d69e713e2de2bead47c96c5522422d547"
+      },
+      {
+        "path": "native/managed/PortableMath.cs",
+        "blob": "7acdb0fc72c9caab06b3bfea7919d21ca8962ac7"
+      },
+      {
+        "path": "native/src/worlddata/math/portable_math.cpp",
+        "blob": "26b4c9ce6f51b5c170909d2818af84c531c0d5a0"
+      },
+      {
+        "path": "KhaozEngine.TileWorld/TileCoords.cs",
+        "blob": "4d8e0f9ead7dbbc427dc0d14cfc4babb480993c9"
+      },
+      {
+        "path": "KhaozEngine.TileWorld/TileRegion.cs",
+        "blob": "cbfd40a3880594e7e04d560e59aa6f1c98b2b229"
+      },
+      {
+        "path": "KhaozEngine.TileWorld/TileLayers.cs",
+        "blob": "a5133db25ea3b6f397d786937f7cb02e5e0ed406"
+      },
+      {
+        "path": "KhaozEngine.TileWorld/TileObject.cs",
+        "blob": "7a271c5e09ab43199f9f9190b1fdc9f3dfabff96"
+      },
+      {
+        "path": "KhaozEngine.TileWorld/TileWorldSpace.cs",
+        "blob": "270f0877f26eb4369242b4b015420e8be4908bcf"
+      },
+      {
+        "path": "KhaozEngine.TileWorld/TileWorldDocument.Tiles.cs",
+        "blob": "3a8a9a86448e93ee3b67bb3323a42898b8a7792b"
+      },
+      {
+        "path": "KhaozEngine.TileWorld/TileCollisionBaker.cs",
+        "blob": "8c2c8769e9f7e05d9c3763a3d679e278277299b1"
+      },
+      {
+        "path": "KhaozEngine.Primitives/Clearance/ClearanceMesh.cs",
+        "blob": "cd32e32173d8e7d7dcd7eaaa26cacfa794a33590"
+      },
+      {
+        "path": "KhaozEngine.Primitives/Clearance/ClearanceSamples.cs",
+        "blob": "bac8fd89da48e1bc2dc9440f83b2bcf2fdc292ab"
       }
     ],
     "substitutions": [
       "Command payload of collect-interiors -\u003E u32 operation, then counted worlds: a world of the placement steps, then collision kind, record id key and mesh key of each archetype. Counted mesh sets of counted meshes follow, each with its key, positions and indices, then windows as mesh set, least x and z, cell size and cells, which every world answers",
       "Command payload of fill-interior -\u003E u32 operation, the worlds of the cells steps, then the seeds as x, z and plane, which every world answers",
-      "TileWorldInteriors.Collect, CellSizeFor and LastIssues -\u003E called as they are, over a live document and catalogs of the payload. Generation refuses a checkout whose collector is not the pinned one",
+      "TileWorldInteriors.Collect, CellSizeFor and LastIssues -\u003E called as they are, over a live document and catalogs of the payload. Generation refuses a checkout in which one of the sources is not the pinned one. TileWorldDocument.cs and TileWorldCatalogs.cs are those of the checkout",
       "ITileMeshGeometry -\u003E the mesh set of the window, so that a mesh can change without an edit of the document",
       "TileWorldIssue -\u003E code, tile, and the object id and archetype from the start of the message",
       "TileInteriorFill.Rebuild -\u003E a copy over the settings of plain regions that reads the seed itself, with its tiles as runs along x",

@@ -246,9 +246,8 @@ class room_plan {
     room_plan(const product_view& view, const indoor_tiles& indoor, product_outcome& outcome) {
         for (const auto& [region, layers] : indoor.regions()) {
             auto& columns = regions_[region];
-            columns.resize(region_tiles);
             for (std::size_t index = 0; index < region_tiles; ++index)
-                columns[index] = storeys_at(view, layers, region, index, outcome);
+                columns.set(index, storeys_at(view, layers, region, index, outcome));
         }
     }
 
@@ -261,7 +260,7 @@ class room_plan {
             for (std::int32_t z = 0; z < region_edge; ++z)
                 for (auto region = band; region != end; ++region)
                     for (std::int32_t x = 0; x < region_edge; ++x)
-                        if (region->second[static_cast<std::size_t>(local_index({x, z, 0}))].indoor)
+                        if (region->second.at(static_cast<std::size_t>(local_index({x, z, 0}))).indoor)
                             rooms.push_back(
                                 take(region->first.rx * region_edge + x, region->first.rz * region_edge + z));
             band = end;
@@ -270,6 +269,23 @@ class room_plan {
     }
 
   private:
+    /// The storeys of each tile of one region. Few kinds occur, so a tile holds the number of its kind.
+    class region_columns {
+      public:
+        [[nodiscard]] const storeys& at(std::size_t index) const { return kinds_[numbers_[index]]; }
+        void set(std::size_t index, const storeys& value) {
+            const auto known = std::ranges::find(kinds_, value);
+            numbers_[index] = static_cast<std::uint16_t>(known - kinds_.begin());
+            if (known == kinds_.end())
+                kinds_.push_back(value);
+        }
+        void clear(std::size_t index) { numbers_[index] = 0; }
+
+      private:
+        std::vector<std::uint16_t> numbers_ = std::vector<std::uint16_t>(region_tiles);
+        std::vector<storeys> kinds_{storeys{}};
+    };
+
     static storeys storeys_at(const product_view& view, const indoor_tiles::layers& layers, region_coord region,
                               std::size_t index, product_outcome& outcome) {
         const auto lowest = std::ranges::find_if(layers, [&](const auto& layer) { return layer.test(index); });
@@ -286,21 +302,18 @@ class room_plan {
         return found;
     }
 
-    /// Null outside the regions with indoor tiles and past the last tile of the world.
-    [[nodiscard]] storeys* find(std::int64_t x, std::int64_t z) {
+    /// None outside the regions with indoor tiles and past the last tile of the world.
+    [[nodiscard]] storeys planes_at(std::int64_t x, std::int64_t z) const {
         if (!std::in_range<std::int32_t>(x) || !std::in_range<std::int32_t>(z))
-            return nullptr;
+            return {};
         const tile_coord tile{static_cast<std::int32_t>(x), static_cast<std::int32_t>(z), 0};
         const auto found = regions_.find(region_of(tile.x, tile.z));
-        return found == regions_.end() ? nullptr : &found->second[static_cast<std::size_t>(local_index(tile))];
+        return found == regions_.end() ? storeys{} : found->second.at(static_cast<std::size_t>(local_index(tile)));
     }
 
     room take(std::int32_t x, std::int32_t z) {
-        const auto planes = *find(x, z);
-        const auto matches = [&](std::int64_t at_x, std::int64_t at_z) {
-            const auto* tile = find(at_x, at_z);
-            return tile && *tile == planes;
-        };
+        const auto planes = planes_at(x, z);
+        const auto matches = [&](std::int64_t at_x, std::int64_t at_z) { return planes_at(at_x, at_z) == planes; };
         std::int32_t width = 1, height = 1;
         while (matches(std::int64_t{x} + width, z))
             ++width;
@@ -313,12 +326,14 @@ class room_plan {
         while (row_matches(std::int64_t{z} + height))
             ++height;
         for (std::int64_t row = z; row < std::int64_t{z} + height; ++row)
-            for (std::int64_t column = x; column < std::int64_t{x} + width; ++column)
-                *find(column, row) = {};
+            for (std::int64_t column = x; column < std::int64_t{x} + width; ++column) {
+                const tile_coord tile{static_cast<std::int32_t>(column), static_cast<std::int32_t>(row), 0};
+                regions_.at(region_of(tile.x, tile.z)).clear(static_cast<std::size_t>(local_index(tile)));
+            }
         return {{x, z, width, height}, planes};
     }
 
-    by_region<std::vector<storeys>> regions_;
+    by_region<region_columns> regions_;
 };
 
 /// The lowest corner of the tiles, far edges included. A corner past the last tile is the first one at the other end,

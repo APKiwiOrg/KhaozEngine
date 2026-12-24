@@ -4485,8 +4485,9 @@ of such a record.
    builder](../KhaozEngine.Primitives/InteriorCut/InteriorHeightFieldBuilder.cs) then throws in the frame (lines 26 to
    28). The base is the lowest floor. The top is the highest of each ceiling and of its own readable roofs. A tall roof
    that no volume names does not count, and a distant room without a roof does. No volume gives 0 and 0. The step is
-   0.01 m up to a range of 655.35 m, and the range divided by 65,534 above it. A top below the base, or one that is not
-   finite, has no encoding. The managed collector throws there.
+   0.01 m up to a range of 655.35 m, and the range divided by 65,534 above it. A top below the base has no encoding, and
+   neither has a world in which one of these heights is not finite, a roof with a broken matrix included. The managed
+   collector throws there.
 4. **Only then cut by the window** (lines 75 to 82 and 251 to 257). Keep the volumes whose `sides` touch it, in order,
    each with its readable roofs in order. The outline is southwest, southeast, northeast, northwest.
 5. **Report in this order** (lines 97 to 102, 157 to 159 and 181 to 182): each touching unsafe wall, then the first

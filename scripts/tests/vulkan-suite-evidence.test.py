@@ -355,7 +355,7 @@ class ReceiptTests(unittest.TestCase):
                     declared.add((owner, method))
         self.assertEqual(attributes, seen)
         roster = json.loads((SCRIPTS / "vulkan-suite-roster.json").read_text())
-        approved = {tuple(method.split(".")[-2:]) for skip in roster["skips"] for method in skip["methods"]}
+        approved = {tuple(method.split(".")[-2:]) for skip in roster["skips"] for method in skip.get("methods", [])}
         self.assertEqual(set(), declared - approved)
 
     def test_skip_approval_requires_and_matches_the_exact_assembly(self):

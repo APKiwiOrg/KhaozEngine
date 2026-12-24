@@ -21,6 +21,8 @@ internal static class PackedGpuProgram
 #if PACKED_GPU_WINDOW
         if (args is ["window", var version, var path])
             return PackedWindowProgram.Run(version, path);
+        if (args is ["stock-window", var stockWindowVersion, var stockWindowPath])
+            return PackedStockWindow.Run(stockWindowVersion, stockWindowPath);
 #endif
 #if !PACKED_GPU_WITHOUT_STOCK
         if (args is ["stock", var stockVersion, var stockPath])
@@ -33,7 +35,7 @@ internal static class PackedGpuProgram
                 + "|stock"
 #endif
 #if PACKED_GPU_WINDOW
-                + "|window"
+                + "|window|stock-window"
 #endif
                 + " VERSION REPORT.json");
             return 1;

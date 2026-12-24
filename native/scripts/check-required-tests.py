@@ -1121,6 +1121,8 @@ REQUIRED = {
             'TextureAdmissionRefusalsMatchControl(scenario: "texture-probe-msaa-copy-candidate")',
             "ALostDeviceRefusesMapsAheadOfUsageAndTakesUploadsQuietly",
             "ASubmitLossIsQuietAndEveryLaterReadReportsItLikeTheControl",
+            'ALostDeviceClosesWithItsPipelineAndNoOtherBackend(backend: "cpp")',
+            'ALostDeviceClosesWithItsPipelineAndNoOtherBackend(backend: "managed")',
             "MemoryTotalsOfALostDeviceAreInvalidWithAReason",
             'TextureAdmissionRefusalsMatchControl(scenario: "texture-probe-transfer-control")',
             'TextureAdmissionRefusalsMatchControl(scenario: "texture-probe-transfer-candidate")',

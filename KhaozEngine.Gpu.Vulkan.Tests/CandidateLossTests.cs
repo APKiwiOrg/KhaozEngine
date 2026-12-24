@@ -35,6 +35,32 @@ public sealed partial class CandidateTests
         Assert.All(actual, row => Assert.Equal((LossCall, (int)Result.ErrorDeviceLost), (row.Site, row.Result)));
     }
 
+    // Holds one backend only, so a driver that crashes when the process lets go of it names the backend.
+    [NativeTheory]
+    [Trait("VulkanFixture", "Required")]
+    [InlineData("cpp")]
+    [InlineData("managed")]
+    public void ALostDeviceClosesWithItsPipelineAndNoOtherBackend(string backend)
+    {
+        using var fixture = backend == "cpp" ? new CandidateFixture() : null;
+        var profile = new VulkanDiagnosticDeviceProfile(new(true, true, false, null, "fixture"));
+        using var device = fixture is not null ? Open()
+            : VulkanGpuDevice.CreateHeadless(VulkanHeadlessDiagnosticSettings.Resolve(new(true, false), _ => null), profile).Device;
+        using var shaders = device.Factory.CreateShaders(LoadCompiledProgram());
+        using var layout = PipelineLayout(device.Factory, GpuResourceKind.TextureReadOnly);
+        using var pipeline = device.Factory.CreateGraphicsPipeline(PipelineDescription(shaders, layout));
+        using var commands = device.Factory.CreateCommandList();
+        commands.Begin();
+        commands.End();
+        if (fixture is not null) fixture.Invoke(CandidateFixture.Command.LoseNextSubmit);
+        else Assert.True(profile.Loss.Check(Result.ErrorDeviceLost, LossCall));
+        device.Submit(commands);
+
+        Assert.True(device.Diagnostics.IsDeviceLost);
+        device.Dispose();
+        Assert.Equal("VK_ERROR_DEVICE_LOST at " + LossCall, device.Diagnostics.DeviceLossReason);
+    }
+
     static LossRow[] LoseAtSubmit(IGpuDevice device, Action arm)
     {
         const string reason = "VK_ERROR_DEVICE_LOST at " + LossCall;

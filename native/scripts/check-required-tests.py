@@ -342,7 +342,7 @@ P5_WATER_CASES = {
     for view in ("dropped", "later view")
 } | {
     WATER_REFUSAL_CLASS + f'EachPartThatIsNotDrawnRefusesItsFirstRecord(part: "{part}")'
-    for part in ("ocean", "optics", "bathymetry", "volume", "column", "caustics", "bounded")
+    for part in ("ocean", "optics", "bathymetry", "volume", "column", "deep column", "caustics", "bounded")
 } | {
     WATER_REFUSAL_CLASS + f'WaterQueuedAfterThePreparationIsRefusedAndTheFrameStillRecords(surface: "{surface}")'
     for surface in ("plane", "bounded")

@@ -620,7 +620,7 @@ machine.dev ends a machine. Two passes on both systems stay under 15 USD. Nothin
   issue, and the run is still no pass. If it is not, the test has to pass and a failure is a real finding.
 - **Window.** The C++ backend learns that a present is over from a fence, or without
   `VK_KHR_swapchain_maintenance1` or its EXT form by
-  [waiting for an idle present queue](../KhaozEngine.Gpu.Vulkan/README.md#windowed-candidate). The Vulkan loader of Ubuntu
+  [waiting for an idle present queue](../KhaozEngine.Gpu.Vulkan/README.md#the-c-backend). The Vulkan loader of Ubuntu
   22.04 (1.3.204) does not know the matching surface extension and hides it from every driver. So on Linux the stage
   opens the C++ windows twice: with the archive's current LunarG loader, which every other stage uses too, and with the
   machine's own. That shows both routes on one driver. Windows has one loader and one round, over fences. The verdict
@@ -2185,8 +2185,6 @@ the reduced selection from [`GOLDEN_FILTER`](../scripts/gpu-test-shards.py), whi
   ([#591](https://github.com/APKiwiOrg/KhaozEngine/issues/591)). `MTL_DEBUG_LAYER_ERROR_MODE=nslog` stops the
   abort and reports nothing at all to the captured stream, so it is rejected: a tier that can neither fail nor
   testify is worse than none.
-  The C++ provider has no such log line. It reports a lost device only through the next call that fails, so on
-  stock and candidate runs the detector reads that failure's text instead.
   **A failed command buffer is NOT a failed row**, which is the blindness #617 ran into.
   `MetalDeviceLossLatch` logs the driver's own description and flips the device's liveness, and nothing in it
   fails a test, so a leg can go red for a pile of unrelated-looking golden reasons with the real fault sitting

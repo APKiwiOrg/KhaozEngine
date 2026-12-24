@@ -1915,7 +1915,7 @@ jobs:
               # latch actually logs: the category in brackets, and the message with the comma that continues it
               # into "first noticed at <site>".
               hits=$(mktemp)
-              grep -n -E '\[MetalDeviceLossLatch\]|A native Metal command buffer FAILED,|Metal command buffer failed' "$log" 2>/dev/null \
+              grep -n -E '\[MetalDeviceLossLatch\]|A native Metal command buffer FAILED,' "$log" 2>/dev/null \
                 | grep -v 'MetalValidationLogHost' > "$hits" 2>/dev/null || true
               latch=$(wc -l < "$hits" 2>/dev/null | tr -d ' ')
               if [ "${latch:-0}" -gt 0 ]; then
@@ -1923,7 +1923,7 @@ jobs:
                 echo "A command buffer FAILED on this boot. Everything after it renders nothing and fails no row."
                 head -n 40 "$hits" || true
               else
-                echo "DEVICE-LOSS: none in this run's log. The C++ provider only reports a loss through a failing call."
+                echo "DEVICE-LOSS: none. No MetalDeviceLossLatch line in this run's log."
               fi
               rm -f "$hits" || true
               echo "--- MetalCompletionHandler errors (one is expected: the deliberately throwing test sink) ---"

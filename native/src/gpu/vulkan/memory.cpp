@@ -38,7 +38,10 @@ buffer::buffer(VmaAllocator allocator, const std::shared_ptr<gpu::memory_ledger>
         allocation.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT;
     if (staging)
         allocation.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT;
-    check(vmaCreateBuffer(allocator_, &desc, &allocation, &handle, &allocation_, nullptr),
+    check(create_with_memory(allocation, desc.size >= own_memory_bytes,
+                             [&](const VmaAllocationCreateInfo& memory) {
+                                 return vmaCreateBuffer(allocator_, &desc, &memory, &handle, &allocation_, nullptr);
+                             }),
           {"vmaCreateBuffer", "Could not allocate a buffer"});
     const bool retained = staging || request.upload || uniform_stride != 0;
     memory_ = {ledger,

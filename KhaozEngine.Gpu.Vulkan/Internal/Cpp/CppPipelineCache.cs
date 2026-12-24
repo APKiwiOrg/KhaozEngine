@@ -9,10 +9,12 @@ namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 internal sealed unsafe class CppPipelineCache
 {
     readonly VulkanPipelineCacheFile _file;
+    readonly VulkanPipelineCacheSave _save;
 
     CppPipelineCache(ulong device, VulkanPipelineCacheFile file)
     {
         _file = file;
+        _save = new(file);
         if (file.TryRead() is not { } seed) return;
         khaoz_gpu_refusal refusal;
         int status;
@@ -41,27 +43,33 @@ internal sealed unsafe class CppPipelineCache
         return VulkanPipelineCacheFile.Open(setting, identity) is { } file ? new(device, file) : null;
     }
 
-    /// <summary>Writes the cache of a device whose submitted work finished, and leaves the file alone on any failure.</summary>
+    /// <summary>Writes the cache of a device whose submitted work finished. A lost device never writes.</summary>
     internal void Persist(ulong device, bool windowed)
+        => _save.Save(target => ReadUnlessLost(device, target), () => FinishWork(device, windowed));
+
+    static VulkanPipelineCacheRead? ReadUnlessLost(ulong device, Span<byte> target)
     {
         try
         {
-            if (Read(device, []).required_bytes == 0) return;
-
-            // A loss first seen by this wait makes the native read below refuse, so a lost device never writes.
-            uint completed;
-            khaoz_gpu_refusal refusal;
-            int status = windowed ? khaoz_gpu_device_drain_for_close(device, ulong.MaxValue, &refusal)
-                : khaoz_gpu_device_wait(device, ulong.MaxValue, &completed, &refusal);
-            if (status != 0) return;
-
-            var blob = new byte[checked((int)Read(device, []).required_bytes)];
-            if (Read(device, blob).written_bytes == (ulong)blob.Length) _file.TryWrite(blob);
+            var info = Read(device, target);
+            return new(info.required_bytes, info.written_bytes);
         }
-        catch (Exception)
+        catch (VulkanResultException refusal) when (refusal.Reason == VulkanResultRefusal.CandidateDeviceLost)
         {
-            // A cache that cannot be saved costs a cold start and must not fail the close.
+            return null;
         }
+    }
+
+    static bool FinishWork(ulong device, bool windowed)
+    {
+        uint completed;
+        khaoz_gpu_refusal refusal;
+        int status = windowed ? khaoz_gpu_device_drain_for_close(device, ulong.MaxValue, &refusal)
+            : khaoz_gpu_device_wait(device, ulong.MaxValue, &completed, &refusal);
+        // A wait that a loss turned into nothing succeeds and still names the loss.
+        if (refusal.reason == (uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_DEVICE_LOST) return false;
+        Check(status, in refusal, nameof(IGpuDevice.Dispose));
+        return true;
     }
 
     static khaoz_gpu_pipeline_cache_info Read(ulong device, Span<byte> target)

@@ -15,8 +15,13 @@ to a new directory. The shipping build matrix and toolchains come from
 [`ci/build-recipe.json`](ci/build-recipe.json). Product CI installs the recipe's exact build tools from
 SHA-256-pinned release archives on every shipping RID. CI caches the archives by RID and recipe hash, verifies restored archives before extraction and downloads replacements for any
 that fail verification. Failed downloads retry with increasing delays. Qualified staging compares
-the recorded tool versions, compiler and build image with the recipe. The macOS and Windows
-compiler and image rules allow the hosted runner's AppleClang and MSVC versions to roll.
+the recorded tool versions, compiler and build image with the recipe. The macOS and Windows image
+rules allow the hosted image to roll, and so does the AppleClang rule. Windows builds select MSVC
+toolset 14.44 and the recipe accepts only cl 19.44. The newer cl 19.52 compiles a loop that starts at
+a negative constant wrongly: a counter that is only used as an unsigned 32-bit value keeps its sign in the
+upper half of the register, so a pair `{-1, 0}` arrives as `{-1, -1}`. CMake runs that loop when it
+configures an MSVC build and refuses a compiler that gets it wrong. Install the `v143` build tools
+and open the developer shell with `-vcvars_ver=14.44` for a local build.
 Qualified Windows builds with `worlddata` extract LLVM from the recipe's verified archive into the build
 directory. The stage records the LLVM version and archive SHA-256. Pass `--archive-cache` to reuse the
 download. Clang-cl builds the vendored CORE-MATH C files and links the matching static builtins into the
@@ -37,6 +42,23 @@ mkdir -p local-feed
 KE_NATIVE_TESTS=1 dotnet test KhaozEngine.Native.Tests -c Release --filter Category=Native \
   -p:KhaozNativeLibPath="$native_build" -p:KhaozNativeFixturePath="$native_build"
 ```
+
+### Library for source runs
+
+The Showcase and the tools of this repository run from source against a local library. Build it once with the
+domains they need, from the repository root:
+
+```bash
+preset=macos-arm64
+mkdir -p local-feed
+(cd native && cmake --preset "$preset" -DKHAOZ_NATIVE_DOMAINS="gpu;image;audio;platform;physics;worlddata" && cmake --build --preset "$preset")
+```
+
+The library lands in `native/out/build/$preset`. Pass that folder as `KhaozNativeLibPath` to `dotnet build` or
+`dotnet run`, which copies the library into the output. Without the property a clean checkout has no native
+library, so it opens neither a window nor a GPU device. Configuring the same folder with fewer domains later replaces the library.
+
+### Test runners and sanitizers
 
 The portable Linux GPU tests use both the shared-library runner and the object-linked
 native test runner. The object-linked runner installs a per-device observer to park a
@@ -102,6 +124,13 @@ the cursor restore SDL emits during an explicit release. Pointer modifiers are s
 posts each event. Mouse coordinates use window points, with event-time scales for
 conversion to framebuffer pixels. Captured movement carries relative deltas while the pointer
 position stays anchored.
+The platform makes the pointer of a touch from the finger events and ignores the mouse events that SDL makes
+from it. SDL sends their release to the window under the mouse, so it would be lost when the mouse leaves
+during a touch. SDL's translation stays on all the same, because it moves SDL's own mouse place to the
+finger. The next real mouse event takes its delta, and a click without a move its place, from there. The
+tracked finger belongs to its window and is forgotten on a lift, a cancel, a focus loss and an input reset.
+Its last place is kept during capture too, so motion after a capture starts from the finger. Fingers that
+SDL reports for a mouse, a trackpad or a pen are ignored, because those already give pointer events.
 Two-axis wheel records are independent of native gesture samples. Cocoa and Win32 hooks run on the UI owner
 thread and enqueue window-scoped gesture records in SDL event order. Wheel records identify whether they need
 a fallback gesture sample. Cocoa preserves precise scrolling, phase, momentum and magnification, while Win32
@@ -110,10 +139,18 @@ the first typed failure. Hooks detach before SDL destroys their window. SDL rece
 and scroll momentum hints before video initialization. If SDL selects Cocoa, the platform applies process-local
 overrides before creating the first window, including when another part of the process created NSApp first.
 
-The fullscreen flag follows SDL enter and leave events. Show, fullscreen and geometry controls validate
-the owner and handle under the runtime mutex, then release the mutex for SDL. All platform ABI calls
-refuse owner-thread re-entry with `KHAOZ_PLATFORM_REASON_OPERATION_IN_PROGRESS` until the active call
-returns. This keeps the window and SDL runtime alive while a host callback runs.
+SDL would keep the display awake from the first window on, so the platform sets the hint that allows a screen saver.
+It then asks SDL to hold the screen saver off while a window that is visible and not minimized is in fullscreen or
+has no border, which is how borderless fullscreen looks to SDL. The state is read again after each window event,
+after a border change, which gives no event, and after a window is destroyed. A refusal by the desktop is not an
+error of the window.
+
+The fullscreen flag follows SDL enter and leave events. `KHAOZ_PLATFORM_WINDOW_MAXIMIZED` is SDL's own flag,
+which a minimized window does not have and a fullscreen one can. On X11 it can come a turn after the window's
+return from a minimized state. Show, fullscreen and geometry controls validate the owner and handle under the
+runtime mutex, then release the mutex for SDL. All platform ABI calls refuse owner-thread re-entry with
+`KHAOZ_PLATFORM_REASON_OPERATION_IN_PROGRESS` until the active call returns. This keeps the window and SDL
+runtime alive while a host callback runs.
 Visible fullscreen requests and deferred requests at show use SDL's synchronization result.
 `KHAOZ_PLATFORM_REASON_FULLSCREEN_UNRESOLVED` means synchronization failed and the request may still
 complete. The window then reports `KHAOZ_PLATFORM_WINDOW_FULLSCREEN_UNSETTLED` until a later
@@ -148,6 +185,16 @@ udev and D-Bus load at use. D-Bus also carries Fcitx input method traffic. The b
 KMSDRM, libdecor and the Linux console keyboard path. X11 and Wayland handle their own keyboard
 input, and the Linux joystick backend retains its evdev timestamps. Configuration writes the
 extracted timestamp source before Ninja records its compile dependency.
+
+SDL prefers Wayland when the compositor has `fifo-v1`, and without libdecor its window there has a title bar
+only if the compositor draws one. Before `SDL_Init` the platform therefore looks for
+`zxdg_decoration_manager_v1` in the compositor's registry. When it is missing, `SDL_HINT_VIDEO_DRIVER` becomes
+`x11,wayland`, and SDL takes the first of the two that opens. It goes on to Wayland only when the X11 driver
+does not open, not when that driver fails later. A hint or an environment variable that is already set skips the
+question. So do an inherited `WAYLAND_SOCKET`, which one connection uses up, and a session that names another
+type and no Wayland display. The question loads `libwayland-client.so.0` at use and ends after 500 ms at the
+latest, because libwayland's own roundtrip has no limit.
+
 The bundled build disables SDL's optional `.note.dlopen` metadata because the Ubuntu 24.04
 runtime-floor auditor cannot decode that FDO note type.
 
@@ -549,7 +596,7 @@ The artifacts include both provider receipts of each host and the expected run r
 and pass the profile, window kind, managed receipt, candidate receipt and expected run record in that order, then
 `--host silk` or `--host sdl` for the host they ran on. The receipts of the
 [stock window host](../docs/CROSS-PLATFORM.md#gate-3-receipt) have the plain names. The other host has its name
-before the provider, which today is `-sdl`.
+before the provider, which today is `-silk`.
 
 On macOS, `khaoz_gpu_device_create_v2` can open a headless Metal device and command queue on the
 system default GPU. Its frame depth freezes at creation. Requests for native diagnostic capture or
@@ -658,9 +705,13 @@ asked for, the staging and uniform ring bytes behind them, the peak payload and 
 resource leaves the totals when the library frees it, after the last GPU work that uses it. On Metal the command
 buffer keeps a texture alive for that work, so its bytes can leave at the release. `committed_bytes` is what the
 driver gave: the `vkAllocateMemory` blocks of the allocator on Vulkan and `MTLDevice.currentAllocatedSize` on
-Metal. Do not add the two. `architecture` says whether Metal memory is unified and is unknown on Vulkan. A Vulkan
-device still answers when its window close gave up or a submit had an unknown outcome. A Metal device refuses with
-`KHAOZ_GPU_REASON_STALE` once its close has started, also when that close gave up.
+Metal. Do not add the two. The Vulkan allocator shares blocks of up to 64 MiB and keeps one empty block per memory
+type for reuse. Render targets, depth and storage textures from 1 MiB, and every other resource from 16 MiB, get
+their own allocation, which the driver gets back with the resource. When device memory is full, such a target can
+land in slower memory while a shared block still has room. `architecture` says whether Metal memory is
+unified and is unknown on Vulkan. A Vulkan device still answers when its window close gave up or a submit had an
+unknown outcome. A Metal device refuses with `KHAOZ_GPU_REASON_STALE` once its close has started, also when that
+close gave up.
 
 The C++ backend supports buffer and texture upload, copy, staging map and fenced readback.
 Textures can be 2D images, arrays, cubemaps, cube arrays or CPU-mappable staging resources.
@@ -3886,7 +3937,8 @@ separate reference to the checked module so the runtime can release a losing con
 ## Native-backed managed tests
 
 Reference `KhaozEngine.TestSupport.Native` from the test project and use `[NativeFact]` or
-`[NativeTheory]` from `KhaozEngine.Tests.Native`. Both supply `Category=Native`. An unset
+`[NativeTheory]` from `KhaozEngine.Tests.Native`. Both supply `Category=Native`. `[WindowsNativeFact]` is a
+`[NativeFact]` that only a Windows host collects, because a skipped case fails the native suites. An unset
 `KE_NATIVE_TESTS` skips them. Source test runs with no staged library use the explicit managed
 image comparator. Set `KE_NATIVE_TESTS=1` to require the real library before invoking
 the test. The loader's typed refusal fails the case if the library is unavailable. Other variable
@@ -3909,7 +3961,11 @@ refusal also runs against the staged shipping library. The startup refusals run 
 `khaoz_native_stale_abi_fixture`, `khaoz_native_missing_export_fixture`, `khaoz_native_diagnostics_fixture`,
 which has only the core exports, and `khaoz_native_platform_partial_fixture`, which is the platform fixture
 without its metrics export. Their provider failure control runs against `khaoz_native_platform_fixture`. The
-capture replay uses SDL's headless dummy driver, which supports relative mouse mode.
+capture replay uses SDL's headless dummy driver, which supports relative mouse mode. On Windows the host state
+replay and `Direct3D11_follows_an_SDL_window_through_its_life` use SDL's real driver. The second opens the
+Direct3D 11 backend on the staged shipping library. The job pins no adapter, so the engine takes the one DXGI ranks
+first for performance. `run-managed-tests.py` prints that adapter's name when the case passes, and a failure
+includes it.
 
 List a test project in [managed-tests.txt](ci/managed-tests.txt) using one repository-relative
 project path per line. Each RID's native build runs the listed projects against its staged shipping
@@ -3926,7 +3982,7 @@ renderer warm-up. The build job requires the WorldData test project
 when the fixture build includes `worlddata`. The physics job requires the TileWorld physics test project and its suite.
 Each listed project must produce a passing, nonempty result
 with no skips. Suites with required witnesses check their names in the TRX so a passing unrelated
-case cannot hide an omitted witness.
+case cannot hide an omitted witness. On a Windows host the Render tests must include the Direct3D 11 window case.
 
 Product CI stages verified host parts before building selected physics or world-data tests.
 Release CI uses verified Product CI artifacts for packaging. Standalone foliage, terrain and tooling

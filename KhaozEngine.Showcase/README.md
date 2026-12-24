@@ -6,7 +6,7 @@ capture runs in. It has no NuGet package. The [Windows qualification player](../
 publishes the same head against the qualified engine feed.
 
 Run from the repository root with the .NET 10 SDK and a GPU-capable display. Build the native
-library with the domains below and pass its build directory to the Showcase. The window needs the gpu domain.
+library with the domains below and pass its build directory to the Showcase. The window needs the gpu and platform domains.
 Use the CMake preset for your host. [Native build prerequisites and presets](../native/README.md#build-and-test)
 
 ```bash

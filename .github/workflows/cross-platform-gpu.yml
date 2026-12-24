@@ -184,9 +184,9 @@
 # KhaozEngine packages are excluded from the cache because a same-version re-pack would otherwise restore
 # stale engine bytes. The matrix restores only content-addressed Slang stages from earlier builds.
 #
-# The headless golden tests use Render2D/3D Snapshot -> CreateHeadless (offscreen, NO window), so SDL2 is
-# NOT required here (only the Vulkan/D3D11/Metal runtime plus a (software) rasterizer where there is no real
-# GPU). A shipped windowed game still needs SDL2 bundled per-RID; see docs/CROSS-PLATFORM.md.
+# The headless golden tests use Render2D/3D Snapshot -> CreateHeadless (offscreen, NO window), so no window
+# library is required here (only the Vulkan/D3D11/Metal runtime plus a (software) rasterizer where there is no
+# real GPU). What a shipped windowed game needs is in KhaozEngine.Windowing/README.md, "What a game ships".
 #
 # Product CI gives ordinary headless feedback independently of this workflow.
 

@@ -101,13 +101,21 @@ TEST_SUITE("GpuVulkanWindowLifetime") {
         window_driver driver;
         driver.surface_extensions = false;
         khaoz_gpu_reason reason{KHAOZ_GPU_REASON_NO_DEVICES};
+        std::string_view call_name;
         std::vector expected{step::acquire, step::instance, step::destroy_instance, step::release};
         SUBCASE("no driver behind the loader") {
             driver.instance_result = VK_ERROR_INCOMPATIBLE_DRIVER;
             reason = KHAOZ_GPU_REASON_NO_DRIVER;
+            call_name = "vkCreateInstance";
             expected = {step::acquire, step::release};
         }
         SUBCASE("a driver without window support") { reason = KHAOZ_GPU_REASON_WINDOW_INSTANCE_EXTENSION; }
+        SUBCASE("a driver without a surface query") {
+            driver.surface_extensions = true;
+            driver.surface_formats = false;
+            reason = KHAOZ_GPU_REASON_WINDOW_SURFACE_UNAVAILABLE;
+            call_name = "vkGetPhysicalDeviceSurfaceFormatsKHR";
+        }
         SUBCASE("a driver without a device, and the loader fails the count") {
             driver.adapter_count = 0;
             driver.count_result = VK_ERROR_INITIALIZATION_FAILED;
@@ -120,6 +128,7 @@ TEST_SUITE("GpuVulkanWindowLifetime") {
               }) == KHAOZ_ERROR_UNSUPPORTED);
         CHECK(refusal.reason == reason);
         CHECK(refusal.driver_result == driver.instance_result);
+        CHECK((refusal.driver_call == nullptr ? std::string_view{} : refusal.driver_call) == call_name);
         const auto actual = driver.recorded_lifecycle();
         CHECK(std::vector(actual.begin(), actual.end()) == expected);
     }

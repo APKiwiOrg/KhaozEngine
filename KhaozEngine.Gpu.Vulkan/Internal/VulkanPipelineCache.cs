@@ -33,6 +33,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
     {
         readonly IVulkanPipelineApi _api;
         readonly VulkanPipelineCacheFile? _file;
+        readonly VulkanPipelineCacheSave? _save;
 
         ulong _handle;
 
@@ -47,6 +48,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
             _api = api;
             _file = file;
+            _save = file is null ? null : new(file);
 
             byte[]? seed = file?.TryRead();
             SeedBytes = seed?.Length ?? 0;
@@ -81,20 +83,10 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// <summary>Tries to write the driver's cache to disk before destroying it.</summary>
         internal bool Persist()
         {
-            if (_handle == 0 || _file is null) return false;
+            if (_handle == 0 || _save is null) return false;
 
-            try
-            {
-                byte[] blob = _api.ReadCacheData(_handle);
-                if (blob.Length == 0 || !_file.TryWrite(blob)) return false;
-
-                PersistedBytes = blob.Length;
-                return true;
-            }
-            catch (Exception)
-            {
-                return false;
-            }
+            PersistedBytes = _save.Save(target => _api.ReadCacheData(_handle, target));
+            return PersistedBytes != 0;
         }
 
         /// <summary>Destroy the handle. Called ONCE, after <see cref="Persist"/>, and idempotent.</summary>

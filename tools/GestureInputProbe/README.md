@@ -4,10 +4,11 @@ Opt-in desktop diagnostics for the full-frame `PannableCanvas` and `DraggableBot
 Uses only engine projects, an embedded engine font, a generated white texture and a bounded grid.
 It contains no game assets or consumer implementation. All text is developer output.
 
-Build from the engine root:
+Build the [native library for source runs](../../native/README.md#library-for-source-runs) first. The window needs
+its gpu and platform domains. Then build the probe from the engine root, with the preset of your host:
 
 ```sh
-build-slot --kind build --label gesture-probe-build -- dotnet build tools/GestureInputProbe/GestureInputProbe.csproj -c Release
+build-slot --kind build --label gesture-probe-build -- dotnet build tools/GestureInputProbe/GestureInputProbe.csproj -c Release -p:KhaozNativeLibPath="$PWD/native/out/build/macos-arm64"
 ```
 
 Owner-run command from this checkout, after the build:
@@ -15,6 +16,10 @@ Owner-run command from this checkout, after the build:
 ```sh
 build-slot --kind capture --label gesture-probe-device -- dotnet run --project "$PWD/tools/GestureInputProbe/GestureInputProbe.csproj" -c Release --no-build
 ```
+
+The build puts the native library beside the tool, which SDL, the stock window host, needs. `KE_WINDOW_PROVIDER=silk`
+opens the tool on GLFW instead.
+[Window hosts](../../KhaozEngine.Windowing/README.md#native-desktop-provider)
 
 The implementation session compiles this tool but does not launch it. Headless tests prove
 transforms and admission. They cannot prove physical event delivery, rendering or device feel.

@@ -351,6 +351,7 @@ jobs:
           python3 -B scripts/tests/packed-gpu-showcase.test.py
           python3 -B scripts/tests/packed-gpu-sizes.test.py
           python3 -B scripts/tests/packed-gpu-gate-roster.test.py
+          python3 -B scripts/tests/workflow-permissions.test.py
           python3 -B scripts/tests/packed-gpu-gate.test.py
           python3 -B scripts/tests/vulkan-hardware.test.py
           sh scripts/tests/pack-packages.test.sh
@@ -681,6 +682,7 @@ jobs:
           CXX: ${{ matrix.cxx }}
           MSVC_ARCH: ${{ matrix.msvc_arch }}
           MSVC_COMPONENT: ${{ matrix.msvc_component }}
+          MSVC_TOOLSET: ${{ matrix.msvc_toolset }}
           CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
           CTEST_EXE: ${{ steps.tools.outputs.ctest }}
           BUILD_TOOL_ARCHIVE_CACHE: ${{ runner.temp }}/native-build-tool-archives
@@ -690,7 +692,9 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * `
             -requires $env:MSVC_COMPONENT -property installationPath
-          & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch $env:MSVC_ARCH -HostArch $env:MSVC_ARCH -SkipAutomaticLocation
+          Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation `
+            -DevCmdArguments "-arch=$env:MSVC_ARCH -host_arch=$env:MSVC_ARCH -vcvars_ver=$env:MSVC_TOOLSET"
           python -B native/scripts/build-qualified.py $env:RID $env:PRESET $env:BUILD_DIR "--domains=$env:DOMAINS" `
             --cmake $env:CMAKE_EXE --ninja $env:NINJA_EXE --archive-cache $env:BUILD_TOOL_ARCHIVE_CACHE
           $build = Join-Path $PWD $env:BUILD_DIR
@@ -1121,6 +1125,12 @@ jobs:
           key: lavapipe-noble-amd64-${{ hashFiles('native/scripts/lavapipe-packages.txt') }}
       - name: Install pinned driver and validation layer
         run: sh native/scripts/ci-install-lavapipe.sh
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/sync-validation-layer
+          key: sync-validation-layer-${{ hashFiles('native/scripts/ci_sync_validation_layer.py') }}
+      - name: Install the pinned layer for sync validation
+        run: python3 -B native/scripts/ci_sync_validation_layer.py install
       - name: 'Test: native GPU CTest'
         if: needs.scope.outputs.native == 'true'
         env:
@@ -1183,8 +1193,10 @@ jobs:
           KE_GRAPHICS_BACKEND: vulkan-native
           KE_VULKAN_TEST_PROVIDER: candidate
           KE_VULKAN_VALIDATION: sync
+          VK_LAYER_PATH: ${{ env.SYNC_LAYER_PATH }}
           KE_NATIVE_RENDER_FAULT_TESTS: '1'
         run: |
+          python3 -B native/scripts/ci_sync_validation_layer.py check
           render="$RUNNER_TEMP/gpu-render"
           results="$RUNNER_TEMP/gpu-results"
           grade='FullyQualifiedName~KhaozEngine.Tests.Gpu.NativeGradeFaultTests.'
@@ -1222,8 +1234,10 @@ jobs:
         env:
           KE_GRAPHICS_BACKEND: vulkan-native
           KE_VULKAN_VALIDATION: sync
+          VK_LAYER_PATH: ${{ env.SYNC_LAYER_PATH }}
           KE_UPDATE_GOLDENS: '0'
         run: |
+          python3 -B native/scripts/ci_sync_validation_layer.py check
           render="$RUNNER_TEMP/gpu-render"
           results="$RUNNER_TEMP/gpu-results"
           for provider in control candidate; do

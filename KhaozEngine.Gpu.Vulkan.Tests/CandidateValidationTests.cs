@@ -61,6 +61,8 @@ public sealed partial class CandidateTests
 
     static unsafe int VerifyMissingValidationLayer(bool ci)
     {
+        // An elevated loader ignores VK_LAYER_PATH and finds a layer from the registry.
+        if (OperatingSystem.IsWindows() && Environment.IsPrivilegedProcess) WindowsIntegrityLevel.LowerToMedium();
         var request = new GpuWindowedDeviceRequest(new(GpuWindowKind.Wayland, 7, 9), 320, 240, true);
         List<(VulkanValidationMode Mode, bool Sink)> opened = [];
         var provider = new CppVulkanProvider(createWindow: (window, device, refusal) =>

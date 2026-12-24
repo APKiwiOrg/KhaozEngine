@@ -33,17 +33,16 @@ public sealed partial class AppWindow
         var metrics = ReadNativeMetrics();
         khaoz_platform_native_handles handles;
         int status = khaoz_platform_window_native_handles(NativeWindow, &handles);
-        // A driver without handles has no frame to read. Any other failure would look like a window that is never maximized.
+        // A driver without handles has no frame to read. Any other failure would look like a border nobody set.
         if (handles.result.reason != (uint)khaoz_platform_reason.KHAOZ_PLATFORM_REASON_NO_NATIVE_HANDLES)
             CheckNative(status, handles.result, "read window handles");
-        // The platform ABI has no maximized flag and no border, so a Win32 window is asked directly.
-        WindowsWindowFrame? frame = handles.kind == (uint)khaoz_platform_window_kind.KHAOZ_PLATFORM_WINDOW_KIND_WIN32
+        // The platform ABI has no border, so a Win32 window is asked directly.
+        WindowBorderTarget? shown = handles.kind == (uint)khaoz_platform_window_kind.KHAOZ_PLATFORM_WINDOW_KIND_WIN32
             ? WindowsWindowFrame.Read((nint)handles.window) : null;
         var state = HasNativeFlag(metrics, KHAOZ_PLATFORM_WINDOW_MINIMIZED) ? HostWindowState.Minimized
             : HasNativeFlag(metrics, KHAOZ_PLATFORM_WINDOW_FULLSCREEN) ? HostWindowState.Fullscreen
-            : frame is { Maximized: true } ? HostWindowState.Maximized : HostWindowState.Normal;
-        var border = frame is { } shown ? shown.Border
-            : state == HostWindowState.Fullscreen ? WindowBorderTarget.Hidden : _nativeBorder;
+            : HasNativeFlag(metrics, KHAOZ_PLATFORM_WINDOW_MAXIMIZED) ? HostWindowState.Maximized : HostWindowState.Normal;
+        var border = shown ?? (state == HostWindowState.Fullscreen ? WindowBorderTarget.Hidden : _nativeBorder);
         return (state, border);
     }
 }

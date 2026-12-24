@@ -126,6 +126,20 @@ public sealed class AppWindowScaledTests
         Assert.Equal(coordinatesPerPoint, DisplayScale.CoordinatesPerPoint(glfwPlatform, contentScale));
     }
 
+    [Theory]
+    [InlineData(1f, 640, 480, 170, 140)]     // room on all sides: centred
+    [InlineData(1f, 800, 600, 90, 100)]      // nearly as high as the area: 40 points stay free above it
+    [InlineData(1f, 950, 700, 40, 100)]      // larger than the area: past the right and the bottom
+    [InlineData(1.5f, 800, 560, 90, 120)]    // window coordinates are pixels: 60 of them
+    [InlineData(0f, 800, 600, 90, 100)]      // unreadable scale
+    public void A_new_window_opens_centred_with_room_for_its_title_bar(float coordinatesPerPoint,
+        int width, int height, int x, int y)
+    {
+        var usable = new MonitorInfo(0, "", 40, 60, 900, 640);
+
+        Assert.Equal((x, y), WindowPlacement.OpenIn(usable, width, height, coordinatesPerPoint));
+    }
+
     static ScreenMetrics Screen(int width, int height) => new(width, height, 1f);
 
     static Created Capture(string title, int width, int height, PresentMode present,

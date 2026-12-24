@@ -1164,12 +1164,19 @@ and its info-queue pump (decision G4, below). One variable, two effects, deliber
 present at sync interval 1 or 0 with no other throttling. Flipping vsync live reconfigures nothing, because on
 Direct3D 11 the interval is an argument of `Present`, so there is no swapchain to recreate and none to leak.
 
-There is deliberately no flip model, no `ALLOW_TEARING`, no waitable frame-latency object and no pacing. The
-swapchain is the ONE area of this backend that no automated test anywhere can see: the goldens are headless, the
-shape tests are device-free, and the WARP leg never presents. A flip model is therefore validated only by a human
+There is deliberately no flip model, no `ALLOW_TEARING`, no waitable frame-latency object and no pacing. One
+automated test presents through this swapchain, `Direct3D11_follows_an_SDL_window_through_its_life`, in the hosted
+Windows native build, whose log names the adapter. It takes a real SDL window through a resize, borderless and
+exclusive fullscreen, a minimize and the close. After each step it reads the backbuffer size, and unless the window
+is minimized it waits for a present that answers `S_OK`. An occluded present answers a different success code and
+does not count. The test never sees the picture on the screen. A flip model is therefore validated only by a human
 looking at a window, which is exactly the evidence class that produced the Windows black screen and the fork's
 resize hazard, so all of it is one sequenced follow-up with its own manual validation. Do not modernise the
 description in place.
+
+The swapchain stays windowed on both window hosts. Exclusive fullscreen is a display mode change and a borderless
+window that GLFW or SDL makes, so DXGI never owns the screen and nothing has to leave fullscreen before the
+swapchain is released.
 
 **That costs one measurement, and this is where the caveat is recorded so a soak capture is not misread.**
 Because v1 carries the incumbent's blit present path unchanged, it CANNOT discriminate whether the blit model is
@@ -1219,7 +1226,7 @@ takes its own reference on the render target view and keeps it after the wrapper
 immune by accident, because it reset the context state at the end of every submit, while R3 puts this backend's
 one `ClearState` at the head of a replay instead, so the last frame's targets are still bound when a resize
 applies at the present boundary. That half is not device-free testable, because a fake surface has no context to
-inspect, and its evidence is a real window resize on the WARP leg.
+inspect, and its evidence is the real window resize in the hosted test above.
 
 **`IGpuSwapchainCapture` needs no usage change here.** The back buffer is created `RenderTargetOutput`, which is
 already a `CopyResource` source, so `SwapchainCopySourceRequested` is stored and does nothing,
@@ -1321,10 +1328,10 @@ pins cannot fail to resolve on a machine whose factory enumerates no software ad
 decides over a list of descriptions and flags, so it is device-free tested, and only the enumeration and the
 `IDXGIFactory6` query are Windows-only.
 
-The reason it exists is CI integrity. The Windows golden leg runs on WARP only because `windows-latest` carries
-no hardware adapter and DXGI falls back, so a runner image that grew a paravirtual adapter would silently change
-the rasterizer the 36 committed goldens are compared on, and the failure would arrive as a diff on unrelated
-goldens with nothing naming the cause. `DXGI_ADAPTER_FLAG_SOFTWARE` is recorded in the telemetry session header
+The reason it exists is CI integrity. The Direct3D 11 golden leg pins WARP. Without the pin DXGI would pick the
+adapter, so a runner image that grew a paravirtual one would silently change the rasterizer the 36 committed
+goldens are compared on, and the failure would arrive as a diff on unrelated goldens with nothing naming the
+cause. `DXGI_ADAPTER_FLAG_SOFTWARE` is recorded in the telemetry session header
 as `softwareAdapter`, read off the CREATED device rather than off the choice, so it is right on every path,
 including DXGI's own pick where nothing in the engine chose the adapter.
 

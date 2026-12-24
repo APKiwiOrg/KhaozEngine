@@ -112,8 +112,8 @@ particles room, an in-process networked walk, a generated dungeon and the map ed
 | Windows | Vulkan 1.3, or Direct3D 11 with `KE_GRAPHICS_BACKEND=d3d11-native` |
 | Linux | Vulkan 1.3 |
 
-Graphics, audio and image decoding run in one native library for `win-x64`, `linux-x64`, `linux-arm64` and
-`osx-arm64`. It ships inside the packages, as the window libraries do. Packages target `net10.0`,
+The window, graphics, audio and image decoding run in one native library for `win-x64`, `linux-x64`, `linux-arm64`
+and `osx-arm64`. It ships inside the packages, and so does GLFW for the Silk window host. Packages target `net10.0`,
 and the Roslyn analyzers target `netstandard2.0`. `KhaozEngine.ServerStatus`, `KhaozEngine.Http` and their
 dependencies also target `net8.0` so they can run on Azure Functions. How rendering is verified on each platform is in [docs/CROSS-PLATFORM.md](docs/CROSS-PLATFORM.md).
 

@@ -22,7 +22,8 @@ The engine reaches platform APIs and bundled native code through narrow seams:
 
 | Native lib | Reached via | What it parses / handles |
 |---|---|---|
-| Silk.NET + GLFW (natives bundled per-RID) | `KhaozEngine.Windowing` (`AppWindow` only) | OS window + input events |
+| SDL3 (static in `khaoz_native`), the stock window host | `KhaozEngine.Windowing` (`AppWindow` only) | OS window + input events, clipboard text, gamepads |
+| Silk.NET + GLFW (natives bundled per-RID), the other window host | `KhaozEngine.Windowing` (`AppWindow` only) | OS window + input events, clipboard text, gamepads |
 | The platform graphics driver (Metal, Direct3D 11, Vulkan) | `KhaozEngine.Gpu.Metal` / `.D3D11` / `.Vulkan`, behind `KhaozEngine.Gpu` (the only graphics-API-aware layer) | GPU command submission |
 | Metal shader library compiler and FXC | `KhaozEngine.Gpu.Metal` and `.D3D11` | Native compilation of MSL and HLSL stages from shader bundles |
 | Silk.NET.OpenAL | `KhaozEngine.Audio` | audio device output |
@@ -358,9 +359,9 @@ The posture is defense in depth: no single control is the whole story.
    the threat model. They are primitives the game wires up, not automatic guarantees.
 
 3. **Patched dependencies via self-contained publish.** Each game ships as a self-contained build: its
-   own pinned .NET runtime plus native libraries such as GLFW, the platform graphics loader and OpenAL
-   for its RID. Shader bundles carry the target payloads and binding table. When a runtime or native-library
-   CVE lands, the game
+   own pinned .NET runtime plus native libraries such as `khaoz_native` with SDL3, GLFW, the platform
+   graphics loader and OpenAL for its RID. Shader bundles carry the target payloads and binding table. When a
+   runtime or native-library CVE lands, the game
    re-publishes a self-contained build to pick up the fix and ships it (the signed updater is the
    delivery mechanism). Adoption path: a game bumps its `KhaozEngine.*` pin and re-publishes; the runtime
    version travels with the publish, not the engine packages. If a head single-file publishes

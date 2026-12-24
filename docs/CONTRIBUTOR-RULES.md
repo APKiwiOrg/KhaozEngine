@@ -21,8 +21,8 @@ can absorb another contributor's staged files. Never use the shared stash for wo
 
 ## Engine code and test contracts
 
-- `AppWindow` in `KhaozEngine.Windowing` is the only class that touches Silk.NET or GLFW input
-  statics. All other code reads the immutable `InputState` snapshot through `InputManager` and
+- `AppWindow` in `KhaozEngine.Windowing` is the only class that touches a window host's raw
+  input. All other code reads the immutable `InputState` snapshot through `InputManager` and
   `Pointer`. Hit testing uses their bounds helpers.
 - Render resource creation failures propagate when the frame needs the resource to draw. An optional tier
   or reconfiguration with a correct working image tries its own creation at one boundary, releases the

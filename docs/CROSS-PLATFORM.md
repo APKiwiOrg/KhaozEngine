@@ -909,8 +909,8 @@ renderer selected raises `NativeRendererRefusal.GoldenBakeRequiresManaged`.
 Set `legs=metal-native` and `metalImplementation=control`, `candidate` or `both` for a hosted comparison
 on `macos-26`. `control` is the Objective-C provider. The default `stock` is the C++ provider that
 `Register()` seats, with no provider variable. Pushes, pull requests, merge groups, the weekly schedule and
-golden bakes always run it, and it runs the whole suite. It needs the verified library below in every shard,
-`projects-1` included.
+golden bakes always run it. How much of the suite a trigger runs is in [Shards and tiers](#shards-and-tiers). The
+stock provider needs the verified library below in every shard, `projects-1` included.
 Each provider runs in its own test processes with `KE_GRAPHICS_BACKEND=metal-native` and the committed
 `metal-native` goldens. The control runs the full suite, including Cocoa and the MapEditor tooling shard.
 The candidate runs the Render and TileEdit comparison cases declared in
@@ -978,7 +978,7 @@ bytes, apply coalesced resize and VSync while an old present is in flight, and r
 AppWindow. On the hosted Metal full suite, both legs run the Cocoa window contracts in separate
 candidate processes. The public entry point opens a borrowed Cocoa window against a GPU product
 binary built alongside the window fixture, independently of the hosted physics stage. The hidden
-stock AppWindow starts at its open-time backing pixels, forwards
+Silk `AppWindow` starts at its open-time backing pixels, forwards
 the Silk framebuffer resize, advances the presentation sequence and reads back the resized
 fallback texture through the fixture. The SDL resize row does the same on a leased platform window.
 The SDL close row holds GPU work, checks that the unfinished close keeps the window and its lease,
@@ -1109,7 +1109,7 @@ and the C++ candidate on each of its two window hosts before it qualifies for ap
 | --- | --- | --- | --- |
 | X11 | Ubuntu x64 and arm64, Xvfb | Mesa lavapipe 26.2.4 | Silk.NET GLFW and engine SDL3, Xlib |
 | Wayland | Ubuntu x64 and arm64, Weston nested on Xvfb | Mesa lavapipe 26.2.4 | Silk.NET GLFW and engine SDL3, Wayland |
-| Win32 | Windows x64 desktop | Mesa lavapipe 26.2.4 | Silk.NET GLFW and engine SDL3, HWND |
+| Win32 | Windows x64 desktop | Mesa lavapipe 26.1.5 | Silk.NET GLFW and engine SDL3, HWND |
 | Win32 | Windows x64 desktop | SwiftShader 5.0.0.1 | Silk.NET GLFW and engine SDL3, HWND |
 
 Each profile runs four `AppWindow` processes under the same session and pinned ICD, one per provider and host.
@@ -1118,8 +1118,13 @@ uses the window's native handles and the C++ candidate leases the platform windo
 vendored SDL3 linked statically in `khaoz_native`. The two standalone native probes run a separate provisioned
 SDL3, from the runner's archives on Linux and a pinned SDL release on Windows. Weston runs nested under Xvfb to supply
 a seat. The bundled GLFW crashes during startup on compositors without one. Wayland clients receive
-only the Wayland socket.
+only the Wayland socket. With an X display beside it the SDL host would take X11, because Weston offers no window frames.
 [GLFW issue #2517](https://github.com/glfw/glfw/issues/2517)
+
+Direct3D 11 on an SDL window has hosted evidence only. The `Direct3D11_follows_an_SDL_window_through_its_life` replay
+shows and resizes such a window, takes it through both fullscreen modes, minimizes and restores it, and waits for a
+shown frame after each step but the minimize. It runs in the Windows native build of Product CI, on the software adapter
+that the job log names. No packed window cell and no hardware run covers this pair.
 
 Stage the branch in Product CI before dispatching the probe. Each hosted application job resolves its verified
 RID part for the committed native inputs. Both receipts must match the expected checkout, ABI, loaded library digest
@@ -1247,6 +1252,12 @@ to write the scratch grids. The paired suite uses the directory for comparison w
 The ARM64 headless job installs the pinned Vulkan runtime packages. If the Ubuntu snapshot
 cannot serve them, the installer tries the same versions from Ubuntu's signed ports archive.
 The loader, ICD, layer and original manifest hashes must match before qualification starts.
+
+The headless driver is lavapipe 26.0.3 with LLVM 21 on ARM64 and 26.1.5 with LLVM 22.1.8 on Windows. Do not move
+either to Mesa 26.2.4, 26.2.5 or 26.2.6. That lavapipe writes a pipeline cache header of 32 bytes and reports 20,
+so no Vulkan device can save its cache and the pipeline cache tests fail. Mesa brought this in with
+[ec071eb2](https://gitlab.freedesktop.org/mesa/mesa/-/commit/ec071eb25d7fd923e836569277da6c5e81030444) and fixed it
+in 26.2.7 with [2e189872](https://gitlab.freedesktop.org/mesa/mesa/-/commit/2e1898729c9cb2c614e2027f61c2fc4702d200a6).
 
 The elevated Windows loader selects the pinned ICD and validation layer through the 64-bit
 registry. The bake and each Windows suite shard require a loader witness for both manifests and
@@ -1554,7 +1565,7 @@ dependency. [Window NativeAOT issue](https://github.com/APKiwiOrg/KhaozEngine/is
 | --- | --- | --- |
 | `linux-x64-x11` and `linux-x64-wayland` | `ubuntu-26.04` | Xlib on Xvfb and Wayland on nested Weston, Mesa lavapipe 26.2.4 |
 | `linux-arm64-x11` and `linux-arm64-wayland` | `ubuntu-26.04-arm` | Xlib on Xvfb and Wayland on nested Weston, Mesa lavapipe 26.2.4 |
-| `win32-lavapipe` and `win32-swiftshader` | `windows-2025` | HWND with Mesa lavapipe 26.2.4 or SwiftShader 5.0.0.1, one ICD per 64-bit registry profile |
+| `win32-lavapipe` and `win32-swiftshader` | `windows-2025` | HWND with Mesa lavapipe 26.1.5 or SwiftShader 5.0.0.1, one ICD per 64-bit registry profile |
 | `cocoa` | `macos-26` arm64 | Cocoa and C++ Metal with API validation |
 
 Each cell opens a real stock `AppWindow` with the exact pinned C++ provider. It clears
@@ -1638,8 +1649,8 @@ file hash, validation error or incomplete disposal fails the job. The launchable
 `showcase-packed-win-x64`. The separate `showcase-packed-win-x64-evidence` artifact includes
 `handoff.json`, both hosted receipts, loader logs and build checks. The
 [stock window host](#gate-3-receipt) writes `showcase.json`, `hosted.json` and `window.log`, and Gate 3
-reads those. The other host adds its name, which today gives `showcase-sdl.json`, `hosted-sdl.json` and
-`window-sdl.log`. Screenshots stay local.
+reads those. The other host adds its name, which today gives `showcase-silk.json`, `hosted-silk.json` and
+`window-silk.log`. Screenshots stay local.
 
 For the physical check, extract the player into a writable directory on a Windows x64 machine
 with a hardware Vulkan 1.3 driver. Use the same checkout and qualified feed as the Windows
@@ -1736,7 +1747,7 @@ The window cells pin it. Windows
 hardware acceptance uses the [packaged Showcase](#packed-windows-showcase) separately.
 
 Gate 3 qualifies one window host, the stock one that `AppWindow` opens when `KE_WINDOW_PROVIDER` is
-unset. Today that is Silk. `STOCK_HOST` in [`packed_gpu_window.py`](../scripts/packed_gpu_window.py)
+unset. That is SDL, and Silk is the other host. `STOCK_HOST` in [`packed_gpu_window.py`](../scripts/packed_gpu_window.py)
 names it, and the launchers, evidence file names and checks of the gate all follow that constant. Change
 it together with the default in `AppWindow`. A test in `KhaozEngine.Windowing.Tests` fails when the
 two differ.
@@ -1930,9 +1941,9 @@ trigger runs. FXC validation has [its own job](#fxc-shader-validation).
 The driver is lavapipe 25.2.5. `scripts/windows-vulkan-leg-driver.json` names its archive, SHA-256, driver
 version and compiler. The setup refuses a runner that already has a driver in any place the Vulkan loader
 reads, and the receipt refuses every device that reports another version or compiler. The window-system
-probe and the headless routes use 26.2.4 from the same publisher. On that version 58 temporal and precision
-test cases fail with both providers on Windows x64, and 57 of them on Linux arm64 too
-([#2268](https://github.com/APKiwiOrg/KhaozEngine/issues/2268)).
+probe, the headless route and the rehearsal of the NVIDIA run use 26.1.5 from the same publisher, which has
+LLVM 22.1.8. On 26.2.4 with that LLVM 58 temporal and precision test cases fail with both providers on
+Windows x64, and 57 of them on Linux arm64 too ([#2268](https://github.com/APKiwiOrg/KhaozEngine/issues/2268)).
 
 Three cases of `TemporalEntryIdentityGpuTests` are skipped by name on this driver. It compiles the two temporal
 entry points further apart than the software rule measured on Linux lavapipe allows, with equal values on both
@@ -2318,6 +2329,11 @@ turned on with an environment variable. The install is scoped to the runs that a
 Linux leg as a whole, so a golden-subset push does not add an apt package it has no use for, and the layer
 manifest is then CHECKED: a missing layer only WARNs and creates the device anyway, which would leave a
 validation gate passing while validating nothing.
+
+**Sync validation on Ubuntu 24.04 loads a pinned layer 1.4.363.1, not the distribution's 1.3.275.** Sync
+validation in 1.3.275 ignores timeline waits, so it reports memory that is reused after a correct wait as a
+write-after-read hazard. `native/scripts/ci_sync_validation_layer.py` holds the pin, and each sync step proves
+that the loader takes this layer.
 
 **Every validation-enabled CI instance requires a messenger (#1539).** Instance creation now refuses a
 missing debug-utils messenger when `CI=true` (case-insensitive) or `CI=1`, before announcing validation as
@@ -2793,11 +2809,11 @@ legacy emissions and layout comparisons. Use the bundled payload for current com
 This release delivers the **verification mechanism**, not a finished cross-platform product. Open items:
 
 1. **Windowed-app native bundling (mostly resolved).** The headless golden tests use `CreateHeadless`
-   (no window), so they need no windowing natives. The stock window provider uses Silk.NET.Windowing (GLFW), which
-   bundles its natives per-RID across desktop, so a shipped windowed game needs no hand-bundled SDL2 (no
-   `brew install sdl2` on macOS). The [SDL3 provider](../KhaozEngine.Windowing/README.md#native-desktop-provider)
-   uses the platform domain in the native RID asset. The remaining work is run-verifying the windowed path on Windows/Linux hardware (the headless matrix
-   above does not open a window).
+   (no window), so they need no windowing natives. The [stock window host](../KhaozEngine.Windowing/README.md#native-desktop-provider)
+   is the SDL3 linked into the native RID asset, and the Silk host brings GLFW for every desktop RID, so a shipped
+   windowed game needs no window library installed. Windows and Linux need a Vulkan 1.3 driver. The remaining
+   work is run-verifying the windowed path on Windows/Linux
+   hardware (the headless matrix above does not open a window).
 2. **There is no OpenGL backend and there is not going to be one.** The engine never wrote one, the incumbent's
    was never verified, and `OpenGL` is a RETIRED `GpuBackendKind` member since `18.0.0`: the token still parses,
    so a script that sets `KE_GRAPHICS_BACKEND=gl` keeps working, and it runs the platform's own default and

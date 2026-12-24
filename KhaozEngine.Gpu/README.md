@@ -59,7 +59,7 @@ What it owns today:
 - **`IsBackendSupported` / `SupportedBackends()`** (17.23.0) - which backends this machine can actually run, as
   a FUNCTIONAL probe run by the backend's own provider, cached for the process lifetime. The C++ Vulkan and Metal
   backends open a whole device for it, so a settings screen asks before the frame loop starts. **A settings UI must
-  offer only what `SupportedBackends()` returns.** Since 18.0.0 that list is the three native kinds, and every
+  offer only what `SupportedBackends()` returns.** That list can hold only the three native kinds. Every
   retired member answers false, so a picker that maps only the three retired Veldrid kinds renders the default
   as an unknown row. A kind appears ONLY where its provider is registered, which the `Game2D` / `Game3D`
   umbrellas and `AppWindow` take care of for an ordinary game. On Windows that is Vulkan plus the stored or pinned
@@ -319,7 +319,7 @@ What it owns today:
 - **`GpuWindowHandle`** - a native window handle (kind + handle/display) the windowing layer hands over, so
   this package needs no reference to the windowing library.
 - **`GpuDeviceContext`** - `CreateForWindow(in GpuWindowHandle, width, height, syncToVerticalBlank = true)` (device
-  + swapchain for a Silk.NET/GLFW window; the vsync flag feeds both the device options and the swapchain, since
+  + swapchain for a native window handle, and the vsync flag feeds both the device options and the swapchain, since
   9.23.0) and `CreateHeadless()` (offscreen device) on the selected backend. Two further `CreateForWindow`
   overloads since 17.23.0: a nullable `GpuBackendKind?` preference (resolved against the environment, WITH the
   fallback below) and a non-nullable `GpuBackendKind` (exactly that backend, no resolution and no fallback, the

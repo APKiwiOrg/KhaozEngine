@@ -26,6 +26,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - Graphics need the native library, which ships for `win-x64`, `linux-x64`, `linux-arm64` and `osx-arm64`.
     `osx-x64`, `win-arm64` and musl refuse with `NativeLibraryUnavailable`. Intel Macs lose graphics with this.
   - `IsBackendSupported` and `SupportedBackends` open a whole device per backend. Ask before the frame loop.
+  - Two writes to one uniform range in one recording now apply in order on Vulkan and Metal, so a draw between them
+    shows the first value where it showed the last one before. Give each draw its own range and pick it with a
+    dynamic offset, which looks the same on [every backend](docs/USING-KHAOZENGINE.md#two-writes-to-one-uniform-range).
   - Changed on Windows: with vsync on, a late frame can tear where the driver offers `FIFO_RELAXED`, and vsync off
     takes mailbox, then immediate. `KE_D3D11_*` variables have no effect. The closest are `KE_VULKAN_DEVICE`,
     `KE_VULKAN_VALIDATION` and `KE_VULKAN_FRAMES_IN_FLIGHT`. The driver threading warning is gone with its cause.
@@ -37,7 +40,6 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
     replaced. That covers a layer that is no `CAMetalLayer`, sublayers and masks the host added, a view that
     overrides `makeBackingLayer` and an `NSVisualEffectView` that has its layer. A second device on one window is
     refused with `PresentationTargetInUse`.
-  - `AppWindow` on `KE_WINDOW_PROVIDER=native` lends its window to these backends instead of its handles.
   - Diagnostics on Vulkan: `AttachmentUsages` and `ThreadingCaps` are filled, and `DiagnosticConfiguration` answers on
     every device, with `recording` as `vulkan-cpp` and without `frames-in-flight`. Saved identities and
     Renderer.Perf replays from before differ. A present that fails for lack of memory throws.
@@ -48,7 +50,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - `KhaozEngine.Native` adds the `worlddata` domain with the `worldstore` and `worldmath` ABI areas.
   The renamed `check-native-fp-scope.py` and
   `check-native-build-flags.py` cover physics and worlddata. The native build vendors CORE-MATH, yyjson
-  and fast_float. The win-x64 build compiles CORE-MATH with a pinned clang-cl.
+  and fast_float. The win-x64 build compiles CORE-MATH with a pinned clang-cl and
+  everything else with MSVC toolset 14.44, because cl 19.52 compiles a loop from a negative constant wrongly.
 - The native `tiles` ABI can publish detached TileWorld snapshots and check region, field and catalog
   coverage on a retained lease. It reads format 1 manifests, hash-checked region bytes and ordered
   catalog sources. Comparison tests reconstruct streaming worlds and catalogs from retained rows
@@ -97,7 +100,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   bundles with reflected bindings, and passes the two-frame textured-mesh checker with ordinary staging readback.
   An internal command-list hook restores managed scissor handling after native GPU recording on that list.
 - The explicitly selected C++ Metal candidate opens borrowed Cocoa windows through the public GPU
-  provider and stock Silk `AppWindow`, with backing-pixel resize and retryable drawable retirement at close.
+  provider and a Silk `AppWindow`, with backing-pixel resize and retryable drawable retirement at close.
   A borrowed window can process events before the first open and between a close and a reopen.
 - **Breaking.** Removed the unused `MetalCandidateOperationUnsupportedException` and its
   `MetalCandidateOperationRefusal` enum after the headless operations gained implementations.
@@ -261,7 +264,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 42 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 43 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)
@@ -314,8 +317,23 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   [Audio](KhaozEngine.Audio/README.md)
 - On glibc Linux, `KhaozEngine.Native` finds the packaged binaries by process architecture when .NET
   reports a distro-specific RID. Audio and image decoding use the native providers by default on those hosts.
-- `KE_WINDOW_PROVIDER=native` opts into the SDL3 window and input provider, with trackpad gestures,
-  clipboard text, window icons and fullscreen tracking. GLFW stays the default. [Windowing](KhaozEngine.Windowing/README.md)
+- **Breaking.** `AppWindow` opens an SDL3 window instead of a GLFW window on win-x64, linux-x64, linux-arm64 and
+  osx-arm64. The window lives in the `KhaozEngine.Native` library, so a game ships that library in the same version.
+  Without it the window is refused with `NativeWindowException`, and the engine does not fall back to GLFW.
+  The window now needs macOS 15.0, or glibc 2.28 on Linux. GLFW's library needs macOS 14.0 and glibc 2.34.
+  `KE_WINDOW_PROVIDER=silk` in the game's environment opens the GLFW window as before, for one release line. The
+  public API is the same. Other platforms keep GLFW and have no default graphics backend. A player can notice the
+  change. Borderless fullscreen covers the taskbar, exclusive fullscreen stays on the display the window is on, a new
+  window opens in another place, and
+  borderless fullscreen asks the system to keep the display awake, as exclusive fullscreen does. On Linux the window
+  prefers X11 where the Wayland compositor does not offer to draw window frames, unless `SDL_VIDEO_DRIVER` says
+  otherwise. In code, `PrimaryScreenSize()` returns `(0, 0)` until a window exists, and gamepad triggers rest at 0
+  instead of -1.
+  [Migrate to the SDL window](docs/USING-KHAOZENGINE.md#window-host)
+  [Differences](KhaozEngine.Windowing/README.md#differences-between-the-window-hosts)
+- `KE_WINDOW_PROVIDER` takes `native` and `silk`, in any case and with surrounding spaces. Any other value throws
+  `NativeWindowException` before anything opens, with the reason `WindowPlatformFailureReason.UnknownProvider` and the
+  value in `RequestedProvider`. [Windowing](KhaozEngine.Windowing/README.md#native-desktop-provider)
 - The opt-in C++ Vulkan candidate opens windows on drivers without swapchain maintenance. It waits for an idle present
   queue there and logs the managed provider's warning. [Resize and close](KhaozEngine.Gpu.Vulkan/README.md#the-c-backend)
 - With `KE_VULKAN_DEVICE` unset on Windows, both Vulkan backends pick the first discrete GPU, then any other GPU,
@@ -331,26 +349,37 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   [Vulkan](KhaozEngine.Gpu.Vulkan/README.md), [Metal](KhaozEngine.Gpu.Metal/README.md)
 - The opt-in C++ Vulkan candidate keeps its pipeline cache on disk in the managed provider's file and follows
   `KE_VULKAN_PIPELINE_CACHE`. [Pipeline cache](KhaozEngine.Gpu.Vulkan/README.md#environment-controls)
-- `AppWindow` on `KE_WINDOW_PROVIDER=native` lends its SDL window to a registered C++ Vulkan or Metal device, and
-  the managed devices keep getting the native handles. The device leases the window until its close succeeds, and
+- Both Vulkan backends save the pipeline cache of a driver that writes fewer bytes than the size it named, and warn
+  once with the step and the reason when a cache cannot be saved.
+  [Pipeline cache](KhaozEngine.Gpu.Vulkan/README.md#pipelines-no-render-pass-two-dynamic-states-and-a-disk-cache-that-validates-its-own-header)
+- `AppWindow` lends its SDL window to the C++ Vulkan or Metal device, and Direct3D 11 gets the native handles. The
+  device leases the window until its close succeeds, and
   a `Dispose` before that throws `NativeWindowException` with the new `WindowPlatformFailureReason.WindowLeased`.
   The next `Dispose` repeats the GPU close. The first frame after a minimize presents at the live size on the C++
   devices. [Windowing](KhaozEngine.Windowing/README.md)
-- A window that leaves borderless fullscreen goes back to where it was, on the GLFW and the SDL host. Before, it
-  stayed at the top left corner of the screen, with its title bar out of reach on Windows, unless the game had set a
-  position. The place is read on every trip, so a window the player has dragged since returns to its new place. If
-  the place is unknown, the window is centred on the screen it covered. `ApplyDisplay(CurrentDisplay)` and
-  `EnsureVisible` no longer pin the window to the place it has at that moment. A monitor chosen in fullscreen with
-  `MoveToMonitor` centres the windowed size there. Before, the window returned to that monitor's corner.
+- A window that leaves fullscreen goes back to the size and position it last had in windowed mode, on the GLFW and the
+  SDL host. The last change counts, whether the game or the player made it. Before, the position a game had set at boot
+  won over every later drag, and a size the player had given the window was lost. A window without a set position left
+  borderless at the top left corner of the screen, with its title bar out of reach on Windows. The bounds of a maximized
+  window are never taken for the windowed ones. If the display of the windowed place is gone by then, the window goes to
+  one that is still connected. A monitor chosen in fullscreen with `MoveToMonitor` centres the windowed size there.
+  Before, the window returned to that monitor's corner. On X11 a drag that starts and ends within a quarter of a second
+  after the return is undone once, and a window manager that takes longer than that to answer can leave the window one
+  frame lower. [Windowing](KhaozEngine.Windowing/README.md)
+- `CurrentDisplay` in fullscreen has the windowed size and position the window returns to. Before, it had those of the
+  fullscreen window. A game can now save it in every mode, and a settings screen can show and change the windowed size
+  in fullscreen. Read `WindowWidth`, `WindowHeight`, `WindowX` and `WindowY` for the fullscreen window itself. X11 and
+  Wayland answer a request after the call, so there `CurrentDisplay` has the bounds that were asked for until a quarter
+  of a second after a request or a return to windowed mode.
   [Windowing](KhaozEngine.Windowing/README.md)
 - Changing a setting in fullscreen with `ApplyDisplay(CurrentDisplay with { ... })` keeps the windowed size and
   position, on the GLFW and the SDL host. Before, the game forgot them, and the next return to windowed mode opened a
   framed window as large as the screen. The same happened to a game that was closed in fullscreen and applied its
   saved `CurrentDisplay` at the next launch. `EnsureVisible` in fullscreen no longer makes the corner of the screen
   the windowed position. It checks the position the window returns to. `Resize` and `MoveTo` in fullscreen still set
-  the windowed bounds, whatever their values. A snapshot's fullscreen bounds are recognised only while that screen is
-  connected and unchanged, which on the GLFW host includes the taskbar or Dock. A snapshot from fullscreen whose
-  position alone was changed or cleared asks for the fullscreen size too. [Windowing](KhaozEngine.Windowing/README.md)
+  the windowed bounds, whatever their values. The screen's bounds in a snapshot saved by an earlier version are
+  recognised only while that screen is connected and unchanged, which on the GLFW host includes the taskbar or Dock.
+  [Windowing](KhaozEngine.Windowing/README.md)
 - A `CurrentDisplay` read from a minimized window on Windows no longer moves the window to the corner of the screen
   when `ApplyDisplay` gets it back, in the session or at the next launch. This was only on the GLFW host.
   [Windowing](KhaozEngine.Windowing/README.md)

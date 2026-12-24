@@ -117,6 +117,7 @@ void device::open(const khaoz_gpu_device_desc& desc, std::unique_ptr<gpu::window
     allocation.physicalDevice = physical.handle;
     allocation.vulkanApiVersion = api_version;
     allocation.pVulkanFunctions = &functions;
+    allocation.preferredLargeHeapBlockSize = memory_block_bytes;
     create_handle(allocator, [&](auto* out) { return vmaCreateAllocator(&allocation, out); },
                   {"vmaCreateAllocator", "Could not create the GPU allocator"});
 }

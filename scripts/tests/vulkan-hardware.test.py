@@ -696,7 +696,8 @@ class MachineTests(unittest.TestCase):
             """
         classes = {"RingGpuTests": "GpuFact", "NewPassGpuTests": "GpuTheory", "NewDeviceTests": "SomeNewDeviceFact(Id = 1)",
                    "MetalNewGpuTests": "GpuFact", "NewBenchGpuTests": "GpuFact", "SlowGpuTests": "GpuFact",
-                   "HeadlessTests": "NativeFact", "SharedTests": 'Trait("Category", "New"), GpuFact'}
+                   "HeadlessTests": "NativeFact", "WindowTests": "WindowsNativeFact",
+                   "SharedTests": 'Trait("Category", "New"), GpuFact'}
         project = self.project({f"{'../shared/' * (name == 'SharedTests')}{name}.cs": source.format(name, attribute)
                                 for name, attribute in classes.items()})
         rows = [["Render.Tests", f"Tests.Gpu.{name}.{method}", method, name] for name in classes

@@ -32,6 +32,7 @@ internal static class ImageDecodeProcess
                 return KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.VerifyValidationReport(args[1] == "armed");
             case "metal-missing-library": return KhaozEngine.Tests.Gpu.MetalCreationRefusalTests.VerifyMissingLibrary();
             case "gpu-qualification": return KhaozEngine.Tests.Gpu.QualificationStartupTests.RunScenario(args[1]);
+            case "gpu-cache-home": return KhaozEngine.Tests.Gpu.GpuCacheHomeTests.RunScenario(args[1]);
 
             case "stale-abi": VerifyStaleAbi(provider); break;
             case "startup-icon": VerifyStartupIcon(); break;

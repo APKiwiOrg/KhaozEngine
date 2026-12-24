@@ -22054,13 +22054,16 @@ depth above 4 can destroy a resource the GPU has not finished reading.
 **`KE_VULKAN_PIPELINE_CACHE` controls the persisted pipeline cache.** Compiled pipelines are cached on disk under
 `<local-app-data>/KhaozEngine/vulkan-pipeline-cache/<engine version>/`, in one blob per device keyed on the
 driver's own `pipelineCacheUUID`, its version and the engine version, so only the first start on a given engine
-version and driver pays for the compiles. Point the variable at a directory to relocate it (a CI workspace, or a
-machine whose local app data is not writable), or set it to any of `off`, `0`, `false`, `no` or `none` to compile
-every pipeline fresh, which is what to do when you are chasing a pipeline miscompile and want to be sure of what
-ran. Any other value is a directory path, which is why the disable words are a set rather than `off` alone. Every
-failure on the path is a colder start and nothing else: a missing file, an unreadable one, a truncated one, one
-whose header names another device and a disk that cannot be written all fall back to compiling, and none of them
-propagate. The blob's header is validated before the driver is ever handed it, so a corrupt file is discarded
+version and driver pays for the compiles. `<local-app-data>` is `~/Library/Application Support` on macOS. On Linux it
+is `XDG_DATA_HOME`, or `~/.local/share` without it. The cache creates that folder on both when it is missing. An
+account without a usable home folder, such as a missing one or a relative `HOME`, runs without the cache, and one
+warning per process names the variables that give it a folder. Point the variable at a directory to relocate it (a
+CI workspace, or a machine whose local app data is not writable), or set it to any of `off`, `0`, `false`, `no` or
+`none` to compile every pipeline fresh, which is what to do when you are chasing a pipeline miscompile and want to be
+sure of what ran. Any other value is a directory path, which is why the disable words are a set rather than `off`
+alone. Every failure on the path is a colder start and nothing else: a missing file, an unreadable one, a truncated
+one, one whose header names another device and a disk that cannot be written all fall back to compiling, and none of
+them propagate. The blob's header is validated before the driver is ever handed it, so a corrupt file is discarded
 here rather than parsed there. Opening the cache also sweeps the OTHER engine versions' folders beside it, so
 the tree holds the running version's folder rather than one per version the machine has ever run. Only the
 default location is swept, never a directory you named yourself.

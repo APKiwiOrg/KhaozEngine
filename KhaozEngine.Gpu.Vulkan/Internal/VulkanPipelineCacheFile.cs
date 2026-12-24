@@ -170,11 +170,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// <summary>The cache's own folder under the local app-data root.</summary>
         internal const string Subfolder = "vulkan-pipeline-cache";
 
-        /// <summary>
-        /// The default location: <c>&lt;local-app-data&gt;/KhaozEngine/vulkan-pipeline-cache/&lt;engine
-        /// version&gt;</c>. Empty when the platform reports no local application data, which is the signal to run
-        /// without a cache rather than to invent a path in the current directory.
-        /// </summary>
+        /// <summary>The default folder, or empty for an account without a usable home, which runs without a cache.</summary>
         internal static string DefaultDirectory() => GpuDiskCache.DefaultDirectory(Subfolder, EngineVersion);
 
         /// <summary>
@@ -212,7 +208,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             ArgumentNullException.ThrowIfNull(identity);
 
             return GpuDiskCache.OpenDirectory(
-                value, Subfolder, EngineVersion) is { } directory
+                value, Subfolder, EngineVersion, "Vulkan pipeline cache", EnvVarName) is { } directory
                 ? new VulkanPipelineCacheFile(directory, identity)
                 : null;
         }

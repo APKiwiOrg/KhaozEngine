@@ -284,10 +284,15 @@ def count_reloads(session, run):
     """Open more instances in one process than NVIDIA's driver bears to be loaded, as the tests do and as a game does."""
     bundle, seen = session.bundle, {}
     kept = environment(bundle, run, session.kind)
+    driver = kept["VK_DRIVER_FILES"]
     kept.update(VK_LOADER_DEBUG="error,warn,info,driver")
+    if session.kind != HARDWARE:
+        # lavapipe never leaves a process, because glibc keeps a library with unique C++ symbols. Mesa's virtio driver
+        # finds no device here and leaves with every instance.
+        others = sorted(map(str, Path(driver).parent.glob("virtio_icd*.json")))
+        kept["VK_DRIVER_FILES"] = os.pathsep.join([driver, *others])
     for name, env in (("kept", kept), ("unloading", {key: value for key, value in kept.items() if key != KEEP_DRIVER})):
-        command = [sys.executable, "-B", Path(__file__).with_name("vulkan_driver_reload.py"), bundle.loader,
-                   env["VK_DRIVER_FILES"]]
+        command = [sys.executable, "-B", Path(__file__).with_name("vulkan_driver_reload.py"), bundle.loader, driver]
         with (bundle.evidence / run.stage / f"reload-{name}.log").open("w", encoding="utf-8") as log:
             try:
                 seen[name] = json.loads(subprocess.run([str(part) for part in command], env=env, stdout=subprocess.PIPE,

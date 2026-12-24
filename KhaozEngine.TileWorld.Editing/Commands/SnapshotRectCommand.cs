@@ -79,8 +79,7 @@ public sealed class SnapshotRectCommand : TileCommandBase
         }
     }
 
-    /// <summary>Puts the captured rect back: layers and corners first, then the layers that were not
-    /// materialised at all, then the objects and markers.</summary>
+    /// <summary>Puts the captured rect back: tile layers and corners first, then the objects and markers.</summary>
     public override void Revert(TileWorldDocument doc)
     {
         ArgumentNullException.ThrowIfNull(doc);
@@ -97,18 +96,13 @@ public sealed class SnapshotRectCommand : TileCommandBase
 
     PlaneCapture CapturePlane(TileWorldDocument doc, int plane)
     {
-        int tiles = _rect.Width * _rect.Height;
-        int corners = (_rect.Width + 1) * (_rect.Height + 1);
-        var c = new PlaneCapture(plane, tiles, corners);
+        TileRect corners = CornerRect();
+        var c = new PlaneCapture(plane, _rect.Width * _rect.Height, corners.Width * corners.Height);
         int t = 0;
         for (int z = _rect.Z; z < _rect.Z1; z++)
             for (int x = _rect.X; x < _rect.X1; x++, t++)
             {
-                // A tile with no region reads defaults and cannot be written, so it is recorded as absent
-                // rather than captured as zeroes that a later restore would push into a region the mutation
-                // created underneath it.
                 if (doc.RegionAt(x, z) is null) continue;
-                c.TileWritable[t] = true;
                 c.Underlay[t] = doc.GetUnderlay(x, z, plane);
                 c.Overlay[t] = doc.GetOverlay(x, z, plane);
                 c.Shape[t] = (byte)doc.GetOverlayShape(x, z, plane);
@@ -122,18 +116,13 @@ public sealed class SnapshotRectCommand : TileCommandBase
             for (int x = _rect.X; x <= _rect.X1; x++, k++)
             {
                 if (doc.RegionAt(x, z) is null) continue;
-                c.CornerWritable[k] = true;
                 c.Corners[k] = doc.CornerHeightCm(x, z, plane);
             }
+        // Only a region in these two lists is restored, so one that the mutation creates keeps what it was given.
         foreach (TileRegion region in doc.RegionsTouching(_rect))
             c.TileLayers.Add(NullTileLayers.Of(region, plane));
-        // The corner lattice reaches one further east and north than the tiles do, so its regions are taken
-        // from a rect one wider and one taller. A far corner column that lands in the NEXT region is written
-        // by the restore below, and above plane 0 that write materialises that region's whole derived height
-        // layer, so a region tracked only for its tiles would come out of an undo carrying an authored copy of
-        // a lattice it used to derive. Same content, different bytes on disk, different world hash.
-        foreach (TileRegion region in doc.RegionsTouching(CornerRegionRect()))
-            if (region.Plane(plane).Heights is null) c.DerivedHeights.Add(region.Coord);
+        foreach (TileRegion region in doc.RegionsTouching(corners))
+            c.Heights.Add((region.Coord, region.Plane(plane).Heights is null));
         foreach (TileObject o in doc.ObjectsIn(_rect, plane))
             c.Objects.Add(new ObjectState(o.Id, o.ArchetypeId, o.X, o.Z, o.Plane, o.Rotation, o.Tags?.ToList()));
         foreach (TileMarker m in doc.AllMarkers())
@@ -144,43 +133,49 @@ public sealed class SnapshotRectCommand : TileCommandBase
 
     void Restore(TileWorldDocument doc, PlaneCapture c)
     {
-        int plane = c.Plane;
-        int t = 0;
-        for (int z = _rect.Z; z < _rect.Z1; z++)
-            for (int x = _rect.X; x < _rect.X1; x++, t++)
-            {
-                if (!c.TileWritable[t] || doc.RegionAt(x, z) is null) continue;
-                doc.SetUnderlay(x, z, plane, c.Underlay[t]);
-                doc.SetOverlay(x, z, plane, c.Overlay[t]);
-                doc.SetOverlayShape(x, z, plane, (TileOverlayShape)c.Shape[t]);
-                doc.SetOverlayRotation(x, z, plane, c.Rotation[t]);
-                doc.SetSettings(x, z, plane, (TileSettings)c.Settings[t]);
-            }
-        int k = 0;
-        for (int z = _rect.Z; z <= _rect.Z1; z++)
-            for (int x = _rect.X; x <= _rect.X1; x++, k++)
-                if (c.CornerWritable[k]) doc.TrySetCornerHeightCm(x, z, plane, c.Corners[k]);
-        // A layer that was null before the mutation is put back to null AFTER the writes above, which means the
-        // writes materialised an array these lines then throw away. That is deliberate and cheap next to being
-        // wrong: null is the complete prior state of that layer, so restoring it is exact whatever the mutation
-        // did, and for the height layer of a plane above 0 it is the ONLY way back. Null there means "derive
-        // from plane 0 plus the plane lift", which is a different thing on disk from an authored copy of the
-        // same numbers, and no per-corner write can undo the difference.
         foreach (NullTileLayers layers in c.TileLayers)
-            if (doc.GetRegion(layers.Coord) is TileRegion region) layers.Reapply(region, plane);
-        foreach (RegionCoord coord in c.DerivedHeights)
-            if (doc.GetRegion(coord) is TileRegion region)
-            {
-                region.Plane(plane).Heights = null;
-                region.Dirty = true;
-            }
+            if (doc.GetRegion(layers.Coord) is TileRegion region) RestoreTiles(doc, region, layers, c);
+        foreach ((RegionCoord coord, bool derived) in c.Heights)
+            if (doc.GetRegion(coord) is TileRegion region) RestoreHeights(doc, region, derived, c);
         RestoreObjects(doc, c);
         RestoreMarkers(doc, c);
     }
 
-    // The corner lattice's region span: one tile wider and one taller than the tile rect, so RegionsTouching
-    // (which bounds itself at X1 - 1 and Z1 - 1) reaches the region holding the far corner column and row.
-    TileRect CornerRegionRect() => new(_rect.X, _rect.Z, _rect.Width + 1, _rect.Height + 1);
+    // A layer that was null goes back to null and is never written on the way. A write would make a native buffer, which
+    // fails without the library and would leave the objects and markers below unrestored.
+    void RestoreTiles(TileWorldDocument doc, TileRegion region, NullTileLayers absent, PlaneCapture c)
+    {
+        absent.Reapply(region, c.Plane);
+        TileRect tiles = region.Coord.Rect.Intersect(_rect);
+        for (int z = tiles.Z; z < tiles.Z1; z++)
+            for (int x = tiles.X; x < tiles.X1; x++)
+            {
+                int t = (z - _rect.Z) * _rect.Width + x - _rect.X;
+                if (!absent.Underlay) doc.SetUnderlay(x, z, c.Plane, c.Underlay[t]);
+                if (!absent.Overlay) doc.SetOverlay(x, z, c.Plane, c.Overlay[t]);
+                if (!absent.Shape) doc.SetOverlayShape(x, z, c.Plane, (TileOverlayShape)c.Shape[t]);
+                if (!absent.Rotation) doc.SetOverlayRotation(x, z, c.Plane, c.Rotation[t]);
+                if (!absent.Settings) doc.SetSettings(x, z, c.Plane, (TileSettings)c.Settings[t]);
+            }
+    }
+
+    // Above plane 0 null means "derive from plane 0", and no write of a corner can bring that back.
+    void RestoreHeights(TileWorldDocument doc, TileRegion region, bool derived, PlaneCapture c)
+    {
+        if (derived)
+        {
+            region.Plane(c.Plane).Heights = null;
+            region.Dirty = true;
+            return;
+        }
+        TileRect corners = region.Coord.Rect.Intersect(CornerRect());
+        for (int z = corners.Z; z < corners.Z1; z++)
+            for (int x = corners.X; x < corners.X1; x++)
+                doc.SetCornerHeightCm(x, z, c.Plane, c.Corners[(z - _rect.Z) * (_rect.Width + 1) + x - _rect.X]);
+    }
+
+    // One wider and one taller than the tiles, so the far corner column and row can lie in the next region.
+    TileRect CornerRect() => new(_rect.X, _rect.Z, _rect.Width + 1, _rect.Height + 1);
 
     void RestoreObjects(TileWorldDocument doc, PlaneCapture c)
     {
@@ -204,44 +199,36 @@ public sealed class SnapshotRectCommand : TileCommandBase
         foreach (MarkerState s in c.Markers) doc.SetMarker(s.Name, s.X, s.Z, s.Plane, s.Tags);
     }
 
-    // One plane's pre-image over the rect: the five authored tile layers, the corner heights, which layers each
-    // touched region had not materialised, and the objects and markers anchored inside. The two null-layer
-    // records are kept apart because they cover different region spans: the tile layers only ever get written
-    // inside the tile rect, while the heights reach one region further east and north with the corner lattice,
-    // and nulling a tile layer of a region this snapshot never writes tiles in would throw away someone else's
-    // work.
+    // One plane's pre-image over the rect. The two lists of regions are kept apart because the heights can reach one
+    // region further than the tiles, and a tile layer out there is not this command's to clear.
     sealed class PlaneCapture
     {
         public PlaneCapture(int plane, int tiles, int corners)
         {
             Plane = plane;
-            TileWritable = new bool[tiles];
             Underlay = new ushort[tiles];
             Overlay = new ushort[tiles];
             Shape = new byte[tiles];
             Rotation = new byte[tiles];
             Settings = new byte[tiles];
-            CornerWritable = new bool[corners];
             Corners = new short[corners];
         }
 
         public int Plane { get; }
-        public bool[] TileWritable { get; }
         public ushort[] Underlay { get; }
         public ushort[] Overlay { get; }
         public byte[] Shape { get; }
         public byte[] Rotation { get; }
         public byte[] Settings { get; }
-        public bool[] CornerWritable { get; }
         public short[] Corners { get; }
         public List<NullTileLayers> TileLayers { get; } = new();
-        public List<RegionCoord> DerivedHeights { get; } = new();
+        public List<(RegionCoord Coord, bool Derived)> Heights { get; } = new();
         public List<ObjectState> Objects { get; } = new();
         public List<MarkerState> Markers { get; } = new();
     }
 
     // Which of one region-plane's five authored TILE layers were unallocated when the snapshot looked. The
-    // height layer is tracked separately, over the wider corner span, by PlaneCapture.DerivedHeights.
+    // height layer is tracked separately, over the wider corner span, by PlaneCapture.Heights.
     readonly record struct NullTileLayers(RegionCoord Coord, bool Underlay, bool Overlay, bool Shape,
         bool Rotation, bool Settings)
     {

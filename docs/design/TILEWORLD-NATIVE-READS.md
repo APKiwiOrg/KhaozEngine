@@ -67,7 +67,8 @@ collision map, which is cheap to open.
 
 All numbers in this document are of one generated world with 30 regions, taken once on 25 December 2026 at `1b1ab6486`
 on a busy Apple M2 Max, those of cover, interiors and the fill at `eaef38de3`. They show the size of a cost and are no
-limit.
+limit. The layers were C# arrays then. Over native memory the bake of all collision takes 3.1 ms in C#, the rebake after an
+edit of one tile 13 us, and a copy after an edit allocates 20 MB (`8ee01a8a9`, the same world and day).
 
 ## Region tables
 

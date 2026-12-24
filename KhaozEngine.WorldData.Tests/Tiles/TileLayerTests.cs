@@ -1,4 +1,6 @@
 using System;
+using System.Diagnostics.Tracing;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -8,6 +10,7 @@ using System.Threading.Tasks;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Tests.Native;
 using KhaozEngine.TileWorld;
+using KhaozEngine.TileWorld.Editing;
 using Xunit;
 
 namespace KhaozEngine.Tests.WorldData;
@@ -293,6 +296,60 @@ public sealed class TileLayerTests
         Assert.Equal(map.Planes(default)![0], TileCollisionBaker.Bake(document, TileWorldCatalogs.Greybox()).Planes(default)![0]);
     }
 
+    /// <summary>Counts what the runtime is told about native memory, for blocks of one size.</summary>
+    private sealed class ChargeListener : EventListener
+    {
+        private const long Bytes = 2 * Odd, End = Bytes + 1;
+        private readonly ManualResetEventSlim _ended = new();
+        private int _added, _removed;
+
+        protected override void OnEventSourceCreated(EventSource source)
+        {
+            const EventKeywords gc = (EventKeywords)1;
+            if (source.Name == "Microsoft-Windows-DotNETRuntime") EnableEvents(source, EventLevel.Verbose, gc);
+        }
+
+        protected override void OnEventWritten(EventWrittenEventArgs e)
+        {
+            bool added = e.EventName == "IncreaseMemoryPressure";
+            if (!added && e.EventName != "DecreaseMemoryPressure") return;
+            long bytes = Convert.ToInt64(e.Payload![0], CultureInfo.InvariantCulture);
+            if (bytes == Bytes) Interlocked.Increment(ref (added ? ref _added : ref _removed));
+            else if (bytes == End && !added) _ended.Set();
+        }
+
+        /// <summary>The counts once every event before this call has come in.</summary>
+        internal (int Added, int Removed) Finish()
+        {
+            GC.AddMemoryPressure(End);
+            GC.RemoveMemoryPressure(End);
+            Assert.True(_ended.Wait(TimeSpan.FromMinutes(1)), "The runtime reported no memory pressure.");
+            return (Volatile.Read(ref _added), Volatile.Read(ref _removed));
+        }
+    }
+
+    // A length that no other layer of this process has.
+    private const int Odd = 3001;
+
+    [NativeFact]
+    public void EachBufferIsChargedOnceAndGivenBackOnce()
+    {
+        Settle();
+        using var charges = new ChargeListener();
+        ChargeFiveBuffers();
+        Settle();
+        Assert.Equal((5, 5), charges.Finish());
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ChargeFiveBuffers()
+    {
+        var layers = Enumerable.Range(0, 4).Select(_ => new TileLayer<short>(Odd)).ToArray();
+        _ = layers[0].Share();
+        layers[0][1] = 5;
+        GC.KeepAlive(layers);
+    }
+
     [NativeFact]
     public async Task WithoutTheLibraryTheFirstLayerIsRefusedAndTheWorldStaysAsItWas()
     {
@@ -339,10 +396,33 @@ public sealed class TileLayerTests
         }
         Assert.Empty(streamed.Document.Regions);
         Assert.Equal((true, false), (streamed.IsKnown(default), streamed.IsLoaded(default)));
+        CheckEditsWithoutLibrary();
 
         // A creation that failed has nothing to end, and its finalizer must not end the process either.
         GC.Collect();
         GC.WaitForPendingFinalizers();
         Assert.Equal(0, TileLayerBuffer.RefusedReleasesForTests);
+    }
+
+    // An edit whose first layer is refused after its first object comes back whole, and an undo needs no layer.
+    private static void CheckEditsWithoutLibrary()
+    {
+        var document = new TileWorldDocument { Id = "edits", PlaneCount = 2 };
+        document.GetOrCreateRegion(default);
+        var editing = new TileEditingDocument(document, TileWorldCatalogs.Greybox());
+        SnapshotRectCommand Edit(Action<TileWorldDocument> change) => new("edit", new TileRect(1, 1, 2, 2), [0, 1], change);
+
+        Assert.Throws<NativeLibraryUnavailableException>(() => editing.Execute(Edit(doc =>
+        {
+            doc.AddObject("tree", 1, 1, 0, 0);
+            doc.SetUnderlay(1, 1, 0, 3);
+        })));
+        Assert.Empty(document.AllObjects());
+
+        editing.Execute(Edit(doc => doc.AddObject("tree", 1, 1, 0, 0)));
+        Assert.Single(document.AllObjects());
+        Assert.True(editing.Undo());
+        Assert.Empty(document.AllObjects());
+        Assert.Equal((0, 1), (editing.History.UndoDepth, editing.History.RedoDepth));
     }
 }

@@ -2286,6 +2286,11 @@ Linux leg as a whole, so a golden-subset push does not add an apt package it has
 manifest is then CHECKED: a missing layer only WARNs and creates the device anyway, which would leave a
 validation gate passing while validating nothing.
 
+**Sync validation on Ubuntu 24.04 loads a pinned layer 1.4.363.1, not the distribution's 1.3.275.** Sync
+validation in 1.3.275 ignores timeline waits, so it reports memory that is reused after a correct wait as a
+write-after-read hazard. `native/scripts/ci_sync_validation_layer.py` holds the pin, and each sync step proves
+that the loader takes this layer.
+
 **Every validation-enabled CI instance requires a messenger (#1539).** Instance creation now refuses a
 missing debug-utils messenger when `CI=true` (case-insensitive) or `CI=1`, before announcing validation as
 active. This covers both validation tiers and every shard without depending on log parsing. Validation off

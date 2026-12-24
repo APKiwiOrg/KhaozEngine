@@ -1124,6 +1124,12 @@ jobs:
           key: lavapipe-noble-amd64-${{ hashFiles('native/scripts/lavapipe-packages.txt') }}
       - name: Install pinned driver and validation layer
         run: sh native/scripts/ci-install-lavapipe.sh
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/sync-validation-layer
+          key: sync-validation-layer-${{ hashFiles('native/scripts/ci_sync_validation_layer.py') }}
+      - name: Install the pinned layer for sync validation
+        run: python3 -B native/scripts/ci_sync_validation_layer.py install
       - name: 'Test: native GPU CTest'
         if: needs.scope.outputs.native == 'true'
         env:
@@ -1186,8 +1192,10 @@ jobs:
           KE_GRAPHICS_BACKEND: vulkan-native
           KE_VULKAN_TEST_PROVIDER: candidate
           KE_VULKAN_VALIDATION: sync
+          VK_LAYER_PATH: ${{ env.SYNC_LAYER_PATH }}
           KE_NATIVE_RENDER_FAULT_TESTS: '1'
         run: |
+          python3 -B native/scripts/ci_sync_validation_layer.py check
           render="$RUNNER_TEMP/gpu-render"
           results="$RUNNER_TEMP/gpu-results"
           grade='FullyQualifiedName~KhaozEngine.Tests.Gpu.NativeGradeFaultTests.'
@@ -1225,8 +1233,10 @@ jobs:
         env:
           KE_GRAPHICS_BACKEND: vulkan-native
           KE_VULKAN_VALIDATION: sync
+          VK_LAYER_PATH: ${{ env.SYNC_LAYER_PATH }}
           KE_UPDATE_GOLDENS: '0'
         run: |
+          python3 -B native/scripts/ci_sync_validation_layer.py check
           render="$RUNNER_TEMP/gpu-render"
           results="$RUNNER_TEMP/gpu-results"
           for provider in control candidate; do

@@ -257,6 +257,12 @@ pipeline-state block and the index binding behind it, the transfer family and it
 `CAMetalLayer` and the present boundary over it with its orphan target and its queued resize, plus the
 three verification spikes, which exist to answer a question rather than to run in a game.
 
+`Internal/Cpp` is the C# side of the C++ backend. It uses only itself, `Internal/Shared` and the public types of
+the package, so the Objective-C backend can go without touching it. One line is still open: the adapter name in
+the command queue refusal comes from the Objective-C probe. The other files under `Internal` are the Objective-C
+backend. When both backends use a type, its shared half sits in `Internal/Shared` and the rest in a `.Managed.cs`
+file.
+
 **Call `Register()` unconditionally and on every operating system.** Registering says a provider EXISTS, which
 is a fact about your app's wiring. Whether this machine can run it is the separate question
 `GpuBackendSelector.IsBackendSupported` answers, and the two are kept apart on purpose: a missing registration

@@ -205,13 +205,14 @@ def runs(golden_filter):
         Run("window", "smoke", 3, kind="window", validation="sync", step="rings", required=True),
         Run("cache", "pipelines", 2, kind="cache", selection=f"{any_of(CACHED)}&{ORDINARY}", step="rings",
             required=True),
+        # The native renderer's own fault tests stay with the renderer. These few need seconds and leave
+        # their minute to the memory runs, which print nothing if they are cut off.
+        Run("rings", "render-fixture", 1, selection="VulkanFixture=Required&FullyQualifiedName!~.Native",
+            validation="1", loader="fixture", systems=linux, step="compute", required=True),
         # Alone in a process, so nothing else moves its count of bytes.
         Run("passes", "memory", 2, selection=f"{any_of(MEMORY)}&{ORDINARY}", step="compute", required=True),
         Run("passes", "memory-managed", 2, selection=f"{any_of(MEMORY)}&{ORDINARY}", provider="control", step="compute",
             required=True),
-        # The native renderer's own fault tests stay with the renderer.
-        Run("rings", "render-fixture", 1, selection="VulkanFixture=Required&FullyQualifiedName!~.Native",
-            validation="1", loader="fixture", systems=linux, step="compute", required=True),
         Run("compute", "render", 3, selection=f"{COMPUTE}&{FACTS}&{ORDINARY}", validation="strict", step="passes",
             required=True),
         Run("rings", "render", 5, selection=f"({RINGS}|FullyQualifiedName~.Candidate)&FullyQualifiedName!~.Compute"

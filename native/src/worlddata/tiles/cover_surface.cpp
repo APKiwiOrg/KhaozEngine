@@ -216,10 +216,9 @@ bool is_allowed(const fp::FpScope& scope, const product_view& view, const cover_
     return judge(view, source, tile, overlaid, outcome).reason == cover_rejection::none;
 }
 
-float door_factor(const cover_source& source, planar_point at) {
+float door_factor(const fp::FpScope& scope, const cover_source& source, planar_point at) {
     const bool near = std::ranges::any_of(source.exclusions.doors, [&](planar_point door) {
-        const float x = at.x - door.x, z = at.z - door.z;
-        return std::sqrt(x * x + z * z) < source.layer.door_clearance;
+        return planar_distance(scope, at, door) < source.layer.door_clearance;
     });
     return near ? 0.0F : 1.0F;
 }
@@ -259,7 +258,8 @@ cover_sample sample_cover(const fp::FpScope& scope, const product_view& view, co
         sample.reason = found.reason;
         sample.visible_material = found.visible_material;
         if (found.reason == cover_rejection::none) {
-            const float door = door_factor(source, at), edge = edge_factor(scope, view, source, tile, local, outcome);
+            const float door = door_factor(scope, source, at),
+                        edge = edge_factor(scope, view, source, tile, local, outcome);
             sample.density = std::clamp(density * door * edge, 0.0F, 1.0F);
             if (door == 0.0F)
                 sample.reason = cover_rejection::door;

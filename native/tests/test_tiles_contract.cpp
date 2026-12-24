@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <concepts>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -50,6 +51,8 @@ static_assert(std::is_same_v<decltype(read_world_interiors), interiors_signature
 static_assert(std::is_same_v<decltype(read_world_interiors_generation), interiors_generation_signature>);
 static_assert(std::is_same_v<decltype(fill_interior), fill_signature>);
 static_assert(std::is_same_v<decltype(cover_transform), cover_transform_signature>);
+// A renderer keeps its upload while the rows of the next batch are equal.
+static_assert(std::equality_comparable<cover_instance> && std::equality_comparable<cover_layer>);
 static_assert(std::is_same_v<decltype(&tile_product_cache::retire), retire_signature>);
 static_assert(std::is_same_v<decltype(split_sw_ne), split_signature>);
 static_assert(std::is_same_v<decltype(triangulate), triangulate_signature>);

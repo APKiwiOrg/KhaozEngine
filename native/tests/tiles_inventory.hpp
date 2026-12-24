@@ -71,7 +71,7 @@ inline constexpr std::array<step_run, 4> pending_runs{{
 inline constexpr std::array product_segments{14001U, 14100U, 15001U, 15100U, 15200U, 15300U, 16001U, 16100U,
                                              16200U, 16300U, 17001U, 17100U, 18001U, 19001U, 19100U, 20001U,
                                              20100U, 20200U, 21001U, 21100U, 22001U, 22100U, 22200U, 22300U,
-                                             22400U, 22500U, 23001U, 23100U, 23200U, 23300U, 24001U};
+                                             22400U, 22500U, 23001U, 23100U, 23200U, 23300U, 24001U, 24021U};
 
 struct segment_run {
     std::uint32_t first, last;
@@ -112,6 +112,7 @@ inline std::vector<segment_run> landed_segments() {
         {23200, 23216},
         {23300, 23317},
         {24001, 24020},
+        {24021, 24029},
     };
 }
 // clang-format on

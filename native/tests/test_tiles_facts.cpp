@@ -2,6 +2,7 @@
 
 #include "common/fp_scope.hpp"
 #include "khaoz/khaoz_tiles.h"
+#include "tiles_cover_fixture.hpp"
 #include "tiles_filed_fixture.hpp"
 #include "tiles_map_fixture.hpp"
 #include "tiles_product_fixture.hpp"
@@ -14,6 +15,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -509,6 +511,66 @@ TEST_SUITE("tiles_facts") {
         CHECK(with({1, 1}, {}, -1.0F) == false);
         CHECK(with({1, 1}, {}, not_a_number) == false);
 
+        CHECK((answer(test::empty_world()) == std::nullopt));
+    }
+
+    TEST_CASE("OneValueOutsideTheBoundMakesCoverWide") {
+        constexpr float infinite = std::numeric_limits<float>::infinity();
+        constexpr float not_a_number = std::numeric_limits<float>::quiet_NaN();
+        constexpr std::int32_t lowest = std::numeric_limits<std::int32_t>::min();
+        const auto answer = [](const test::product_input& input) {
+            const lone_world world(input);
+            const auto& snapshot = world.snapshot();
+            const khaoz::fp::FpScope scope;
+            const auto compact = is_cover_compact(scope, snapshot);
+            CHECK((is_cover_compact(scope, snapshot) == compact));
+            CHECK(snapshot.remembers(version_fact::cover_compact) == (compact == true));
+            CHECK(snapshot.remembers(version_fact::cover_wide) == (compact == false));
+            return compact;
+        };
+        struct reach {
+            float clearance = 0.0F, tile_size = 1.0F;
+        };
+        // The archetype and the layer stand between two others, so no answer can come from the first or the last alone.
+        const auto with = [&](tile_dimensions size, reach metres) {
+            auto layer = test::cover::grass_on();
+            auto input = test::cover::planted_world({home}, {layer, layer, layer});
+            test::cover::layer_of(input, 1).door_clearance = metres.clearance;
+            input.header.tile_size = metres.tile_size;
+            input.catalog.emplace().archetypes = {walkable("a", {1, 1}, {}), walkable("b", size, {}),
+                                                  walkable("c", {1, 1}, {})};
+            return answer(input);
+        };
+        const auto above = [](float value) { return std::nextafter(value, std::numeric_limits<float>::infinity()); };
+
+        CHECK(with({62, 1}, {}) == true);
+        CHECK(with({63, 1}, {}) == false);
+        CHECK(with({1, 62}, {}) == true);
+        CHECK(with({1, 63}, {}) == false);
+        CHECK(with({-62, -62}, {}) == true);
+        CHECK(with({-63, 1}, {}) == false);
+        CHECK(with({1, lowest}, {}) == false);
+
+        // Half a side with the clearance in tiles.
+        CHECK(with({2, 1}, {61.0F}) == true);
+        CHECK(with({2, 1}, {above(61.0F)}) == false);
+        CHECK(with({1, 1}, {61.5F}) == true);
+        CHECK(with({1, 1}, {above(61.5F)}) == false);
+        CHECK(with({62, 1}, {31.0F}) == true);
+        CHECK(with({62, 1}, {above(31.0F)}) == false);
+        CHECK(with({2, 1}, {30.5F, 0.5F}) == true);
+        CHECK(with({2, 1}, {31.0F, 0.5F}) == false);
+        CHECK(with({2, 1}, {122.0F, 2.0F}) == true);
+        CHECK(with({1, 1}, {infinite}) == false);
+        CHECK(with({1, 1}, {not_a_number}) == false);
+
+        CHECK(with({1, 1}, {0.0F, 0.001F}) == true);
+        CHECK(with({1, 1}, {0.0F, std::nextafter(0.001F, 0.0F)}) == false);
+        CHECK(with({1, 1}, {0.0F, 1000.0F}) == true);
+        CHECK(with({1, 1}, {0.0F, above(1000.0F)}) == false);
+        CHECK(with({1, 1}, {0.0F, not_a_number}) == false);
+
+        CHECK(answer(test::cover::planted_world({home}, {})) == true);
         CHECK((answer(test::empty_world()) == std::nullopt));
     }
 

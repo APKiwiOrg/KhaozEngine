@@ -3,6 +3,8 @@
 #include "abi/abi_guard.hpp"
 #include "channel_inputs.hpp"
 #include "common/fp_scope.hpp"
+#include "cover_settings.hpp"
+#include "manifest.hpp"
 #include "version_facts.hpp"
 
 #include <algorithm>
@@ -66,6 +68,10 @@ needed_values values_of(std::uint32_t channel, bool own_region) noexcept {
     }
 }
 
+bool holds_objects(const region_block& body) {
+    return std::ranges::all_of(body.objects, [](const auto& object) { return object.has_value(); });
+}
+
 bool holds_values(const region_block& body, std::int32_t plane, needed_values needed) {
     constexpr std::size_t tiles = std::size_t{region_edge} * region_edge;
     const auto slot = static_cast<std::size_t>(static_cast<std::uint32_t>(plane));
@@ -78,8 +84,7 @@ bool holds_values(const region_block& body, std::int32_t plane, needed_values ne
     return whole(heights_bit, at.heights) && whole(heights_bit, body.planes.front().heights) &&
            whole(underlay_bit, at.underlay) && whole(overlay_bit, at.overlay) && whole(shape_bit, at.overlay_shape) &&
            whole(rotation_bit, at.overlay_rotation) && whole(settings_bit, at.settings) &&
-           (!needed.objects ||
-            std::ranges::all_of(body.objects, [](const auto& object) { return object.has_value(); }));
+           (!needed.objects || holds_objects(body));
 }
 
 /// The first region by key that a requested channel reads and that lacks a value it needs.
@@ -99,6 +104,45 @@ std::optional<block_key> first_unreadable(const fp::FpScope& scope, const produc
         }
     }
     return first;
+}
+
+/// The first region by key that keeps a batch of this one from being built. The managed build visits every object of
+/// the world, but only the ground of the regions that the batch rests on.
+std::optional<block_key> first_unreadable_cover(const fp::FpScope& scope, const product_view& view,
+                                                region_coord region) {
+    const auto& layers = foliage_of(*view.snapshot);
+    if (layers.empty())
+        return std::nullopt;
+    std::optional<block_key> first;
+    const auto add = [&](region_coord unreadable) {
+        const auto key = tile_key(region_kind, unreadable);
+        if (!first || key < *first)
+            first = key;
+    };
+    for (const auto resident : view.order)
+        if (const auto* body = view.resident(resident); body && !holds_objects(*body))
+            add(resident);
+    const auto inputs = inputs_of(scope, *view.snapshot, region, tile_channel::Cover);
+    for (const auto searched : inputs.regions.searched(view)) {
+        const auto* body = view.resident(searched);
+        const auto holds_ground = [&](const auto& layer) {
+            return holds_values(*body, required_row(layer).plane, {region_plane::full, false});
+        };
+        if (body && !std::ranges::all_of(layers, holds_ground))
+            add(searched);
+    }
+    return first;
+}
+
+/// Why the foliage of the whole document gives this region no batch.
+denial find_cover_denial(const fp::FpScope& scope, const version& snapshot, region_coord region) {
+    const auto view = product_view_of(snapshot, product_need::catalog);
+    if (const auto setting = refused_setting(scope, view, region))
+        return {refused::ManagedOnlyInputs, setting};
+    if (!is_readable(snapshot))
+        if (const auto unreadable = first_unreadable_cover(scope, view, region))
+            return {refused::ManagedOnlyInputs, unreadable};
+    return {};
 }
 
 /// Why no read can use this version, whatever it asks for.
@@ -150,6 +194,13 @@ khaoz_status check_region_request(const fp::FpScope& scope, const version_lease&
     if (!snapshot.get())
         return KHAOZ_ERROR_STALE_HANDLE;
     return answer(find_denial(scope, *snapshot, request), request, refusal);
+}
+
+khaoz_status check_cover_request(const fp::FpScope& scope, const version_lease& snapshot,
+                                 const region_read_request& request, region_read_refusal& refusal) {
+    if (!snapshot.get())
+        return KHAOZ_ERROR_STALE_HANDLE;
+    return answer(find_cover_denial(scope, *snapshot, request.region), request, refusal);
 }
 
 khaoz_status check_description_request(const version_lease& snapshot, std::uint64_t expected_lineage,

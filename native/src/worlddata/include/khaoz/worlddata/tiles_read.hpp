@@ -82,6 +82,7 @@ struct tile_origin {
 
 struct vec3 {
     float x, y, z;
+    bool operator==(const vec3&) const = default;
 };
 
 // Rows M11 to M44 for row vectors, so the last row is the translation.
@@ -317,12 +318,14 @@ struct cover_instance {
     float thinning_rank;
     // Elements of the channel's layers and models.
     uint32_t layer, model;
+    bool operator==(const cover_instance&) const = default;
 };
 
 // Elements of the channel's models and instances, not bytes.
 struct cover_layer {
     uint32_t model_offset, model_count;
     uint32_t instance_offset, instance_count;
+    bool operator==(const cover_layer&) const = default;
 };
 
 struct cover_channel {

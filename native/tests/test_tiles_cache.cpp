@@ -4,11 +4,16 @@
 #include "khaoz/khaoz_tiles.h"
 #include "tiles_channel_edits.hpp"
 #include "tiles_channel_rows.hpp"
+#include "tiles_cover_edits.hpp"
 #include "tiles_product_fixture.hpp"
 #include "tiles_product_reads.hpp"
 #include "tiles_request_cases.hpp"
 #include "worlddata/store/document.hpp"
 #include "worlddata/store/document_registry.hpp"
+#include "worlddata/tiles/channel_cache.hpp"
+#include "worlddata/tiles/channel_inputs.hpp"
+#include "worlddata/tiles/cover_channel.hpp"
+#include "worlddata/tiles/region_request.hpp"
 
 #include <algorithm>
 #include <array>
@@ -90,14 +95,43 @@ class cache_comparison {
                 }
                 last = kept;
             }
+        for (const auto region : regions_)
+            for (const auto channel : channels::cover_channels)
+                compare_cover(from, snapshot, request_of(context, region, 0, channel), wrong);
         CHECK(wrong == "");
         const auto described = admitted_description(warm_, snapshot, context.expected_lineage);
         CHECK(channels::digest_of(*described) == channels::rows_of(from, {channels::description}));
     }
 
   private:
+    /// The public reads refuse these channels, so this one looks into a cache of their own.
+    void compare_cover(const channels::row_source& from, const version_lease& snapshot,
+                       const region_read_request& request, std::string& wrong) {
+        region_read_refusal refusal{};
+        REQUIRE(check_cover_request(from.scope, snapshot, request, refusal) == KHAOZ_OK);
+        REQUIRE(warm_cover_.bind_lineage(*snapshot));
+        const auto generation = channel_generation(from.scope, *snapshot, request, request.mask);
+        const auto build = [&](const version&, std::uint64_t stamp) {
+            product_outcome outcome;
+            return build_cover_channel(from.scope, from.view, stamp, request.region,
+                                       request.mask == tile_channel::Cover, outcome);
+        };
+        std::shared_ptr<const cover_channel> kept;
+        REQUIRE(warm_cover_.find_or_build<cover_channel>(cache_key(request.mask, request.region), generation, *snapshot,
+                                                         build, kept) == KHAOZ_OK);
+        auto& last = last_cover_[{request.mask, request.region.rx, request.region.rz}];
+        const bool same_stamp = last && last->generation == generation;
+        if (wrong.empty() && (channels::digest_of(*kept) != channels::digest_of(*build(*snapshot, generation)) ||
+                              kept->generation != generation || (kept == last) != same_stamp))
+            wrong = "channel " + std::to_string(request.mask) + " of region " + std::to_string(request.region.rx) +
+                    " " + std::to_string(request.region.rz);
+        last = kept;
+    }
+
     std::vector<region_coord> regions_;
     tile_product_cache warm_;
+    channel_cache warm_cover_;
+    std::map<std::tuple<std::uint32_t, std::int32_t, std::int32_t>, std::shared_ptr<const cover_channel>> last_cover_;
     std::map<std::tuple<std::int32_t, std::int32_t, std::int32_t>, tile_region_products> last_;
 };
 
@@ -297,7 +331,7 @@ TEST_SUITE("tiles_cache") {
     }
 
     TEST_CASE("AWarmCacheAnswersLikeAFreshOne") {
-        for (const auto& script : channels::edit_scripts())
+        for (const auto& script : channels::all_edit_scripts())
             replay(script);
     }
 

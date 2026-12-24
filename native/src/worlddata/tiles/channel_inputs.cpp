@@ -41,15 +41,25 @@ region_list regions_at(region_coord region, std::span<const tile_step> steps) {
 /// Up to here an anchor that is computed in float world coordinates misses its tile by at most one.
 constexpr std::int32_t farthest_region = 32768;
 
+bool is_central(region_coord region) noexcept {
+    const auto within = [](std::int32_t axis) { return axis >= -farthest_region && axis <= farthest_region; };
+    return within(region.rx) && within(region.rz);
+}
+
 /// Whether the ring is enough, decided only by blocks that both lists name.
 bool is_near(const fp::FpScope& scope, const version& snapshot, region_coord region, bool decks) {
-    const auto within = [](std::int32_t axis) { return axis >= -farthest_region && axis <= farthest_region; };
-    if (!within(region.rx) || !within(region.rz) || !is_compact(scope, snapshot).value_or(false))
+    if (!is_central(region) || !is_compact(scope, snapshot).value_or(false))
         return false;
     if (!snapshot.find(tile_key(strays_kind)))
         return true;
     const auto* own = decks ? nullptr : find_region(snapshot, region);
     return own && !holds_stray(*own);
+}
+
+/// The same for ground cover. A solid that ends in a far region belongs to the region of its anchor.
+bool is_cover_near(const fp::FpScope& scope, const version& snapshot, region_coord region) {
+    return is_central(region) && !snapshot.find(tile_key(strays_kind)) &&
+           is_cover_compact(scope, snapshot).value_or(false);
 }
 
 } // namespace
@@ -84,6 +94,14 @@ channel_inputs inputs_of(const fp::FpScope& scope, const version& snapshot, regi
         return {.geometry = true, .catalog = true, .regions = near_or_every(false)};
     case tile_channel::Reach:
         return {.geometry = true, .catalog = true, .strays = true, .regions = near_or_every(true)};
+    case tile_channel::Cover:
+    case tile_channel::CoverFlat:
+        return {.geometry = true,
+                .catalog = true,
+                .strays = true,
+                .foliage = true,
+                .regions =
+                    is_cover_near(scope, snapshot, region) ? ring_around(region) : region_list::of_every_region()};
     case tile_channel::Materials:
     case tile_channel::Archetypes:
         return {.catalog = true};
@@ -95,7 +113,7 @@ channel_inputs inputs_of(const fp::FpScope& scope, const version& snapshot, regi
 std::uint64_t channel_generation(const fp::FpScope& scope, const version& snapshot, const region_read_request& request,
                                  std::uint32_t channel) {
     const auto inputs = inputs_of(scope, snapshot, request.region, channel);
-    std::array<block_key, 3 + 2 * region_list::capacity> keys{};
+    std::array<block_key, 4 + 2 * region_list::capacity> keys{};
     std::size_t count = 0;
     const auto add = [&](bool listed, tile_kind kind, region_coord region = {}) {
         if (listed)
@@ -104,6 +122,7 @@ std::uint64_t channel_generation(const fp::FpScope& scope, const version& snapsh
     add(inputs.geometry, geometry_kind);
     add(inputs.catalog, catalog_kind);
     add(inputs.strays, strays_kind);
+    add(inputs.foliage, foliage_kind);
     for (const auto region : inputs.regions.named()) {
         add(true, region_kind, region);
         add(inputs.sources, source_kind, region);

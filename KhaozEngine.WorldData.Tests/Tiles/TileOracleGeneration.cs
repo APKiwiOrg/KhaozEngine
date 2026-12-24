@@ -147,6 +147,7 @@ public sealed class TileOracleGeneration
             walkChannelOracle = TileOracleProvenance.WalkChannels,
             objectChannelOracle = TileOracleProvenance.ObjectChannels,
             coverOracle = TileOracleProvenance.Cover,
+            coverChannelOracle = TileOracleProvenance.CoverChannels,
             publicationContract = TileOracleProvenance.PublicationContract,
             originalReadback = new
             {
@@ -290,6 +291,7 @@ public sealed class TileOracleGeneration
                     walkChannels = "TilesWalkChannels",
                     objectChannels = "TilesObjectChannels",
                     cover = "TilesCover",
+                    coverChannel = "TilesCoverChannel",
                 },
             },
             residencyCanonical = new[] { ResidencyOracle.Canonical(1), ResidencyOracle.Canonical(9) },

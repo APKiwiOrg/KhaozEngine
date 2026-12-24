@@ -3,11 +3,12 @@
 
 #include "common/fp_scope.hpp"
 #include "tiles_channel_frames.hpp"
+#include "tiles_cover_fixture.hpp"
+#include "tiles_cover_frames.hpp"
 #include "tiles_format_replay.hpp"
 #include "tiles_inventory.hpp"
 #include "tiles_manifest_frame.hpp"
 #include "tiles_outcome_rows.hpp"
-#include "tiles_placement_replay.hpp"
 #include "tiles_product_fixture.hpp"
 #include "tiles_world_replay.hpp"
 
@@ -33,46 +34,8 @@ struct cover_world {
     foliage_rows layers;
 };
 
-manifest_foliage read_foliage(row_reader& input) {
-    manifest_foliage layer;
-    layer.plane = integer(input);
-    layer.origin_x = single(input);
-    layer.origin_z = single(input);
-    layer.cell_size = single(input);
-    layer.width = integer(input);
-    layer.height = integer(input);
-    auto& density = layer.density.emplace();
-    for (auto left = input.count(4); left > 0; --left)
-        density.push_back(static_cast<std::byte>(input.word()));
-    for (auto left = input.count(4); left > 0; --left)
-        layer.allowed_underlays.push_back(static_cast<std::uint16_t>(input.word()));
-    layer.exclude_indoors = input.word() != 0;
-    layer.exclude_solid_objects = input.word() != 0;
-    layer.door_clearance = single(input);
-    layer.edge_fade = single(input);
-    return layer;
-}
-
-/// A world of the placement steps, the collision kind and tags of each archetype, the tags of each object, materials
-/// and unloaded regions, then its layers.
 cover_world read_cover_world(row_reader& input, test::product_document& document) {
-    auto world = read_placement_world(input);
-    if (!world.catalog)
-        throw std::runtime_error("Expected a catalog");
-    auto& catalog = *world.catalog;
-    for (auto& archetype : catalog.archetypes) {
-        archetype.collision = static_cast<collision_kind>(integer(input));
-        archetype.tags = read_tags(input);
-    }
-    for (auto& body : world.residents)
-        for (auto& object : body.objects)
-            if (auto tags = read_tags(input); object)
-                object->tags = std::move(tags);
-    read_materials(input, catalog);
-    read_unloaded(input, world.header);
-    foliage_rows layers;
-    for (auto left = input.count(48); left > 0; --left)
-        layers.emplace_back(read_foliage(input));
+    auto [world, layers] = read_cover_scene(input);
     return {document.publish(world).snapshot, std::move(layers)};
 }
 
@@ -129,27 +92,20 @@ constexpr auto last_tile = std::numeric_limits<std::int32_t>::max(),
 constexpr region_coord home{0, 0}, last_region{last_tile / 64, last_tile / 64},
     first_region{first_tile / 64, first_tile / 64};
 
-catalog_archetype block_of(manifest_text key, std::int32_t size_x, std::int32_t size_z) {
-    catalog_archetype row;
-    row.id = key;
-    row.key = std::move(key);
-    row.source_name = std::string("cover");
-    row.size_x = size_x;
-    row.size_z = size_z;
-    row.collision = collision_kind::solid;
-    return row;
-}
-
 region_block holding(region_coord coord, std::vector<std::optional<region_object>> objects) {
     auto body = test::empty_region(coord);
     body.objects = std::move(objects);
     return body;
 }
 
+/// Their clearance is wide enough for every door of these worlds.
 foliage_rows layers_on(const std::vector<std::int32_t>& planes) {
     foliage_rows layers;
-    for (const auto plane : planes)
-        layers.emplace_back().emplace().plane = plane;
+    for (const auto plane : planes) {
+        auto& layer = layers.emplace_back().emplace();
+        layer.plane = plane;
+        layer.door_clearance = 1.0F;
+    }
     return layers;
 }
 
@@ -164,11 +120,11 @@ cover_objects collect(const test::product_publication& world, region_coord regio
 
 TEST_CASE("FootprintsEndWhereTheWorldDoes" * doctest::test_suite("tiles_cover")) {
     test::product_document document;
-    const auto world = document.publish(
-        test::catalog_world({holding(last_region, {test::stored_object("wide", {last_tile - 1, last_tile, 0}),
-                                                   test::stored_object("wide", {last_tile, last_tile - 1, 0}, 1)}),
-                             holding(home, {test::stored_object("vast", {5, 7, 0})}), holding(first_region, {})},
-                            {block_of("wide", 9, 1), block_of("vast", last_tile, last_tile)}));
+    const auto world = document.publish(test::catalog_world(
+        {holding(last_region, {test::stored_object("wide", {last_tile - 1, last_tile, 0}),
+                               test::stored_object("wide", {last_tile, last_tile - 1, 0}, 1)}),
+         holding(home, {test::stored_object("vast", {5, 7, 0})}), holding(first_region, {})},
+        {test::cover::cover_archetype("wide", {9, 1}), test::cover::cover_archetype("vast", {last_tile, last_tile})}));
     product_outcome outcome;
     const std::vector<region_coord> all{last_region, home, first_region};
     struct expected_tile {
@@ -204,11 +160,15 @@ TEST_CASE("OnlyTheObjectsOfTheNamedRegionsCount" * doctest::test_suite("tiles_co
     constexpr region_coord east{1, 0}, absent{7, 7};
     auto door = test::stored_object("block", {6, 5, 0});
     door.tags = manifest_text_rows{std::nullopt, std::u16string(u"DooR")};
+    // One metre from the region, which is just out of reach.
+    auto beyond = door;
+    beyond.archetype_id = std::string("pair");
+    beyond.x = 64;
     test::product_document document;
     const auto world = document.publish(test::catalog_world(
-        {holding(home, {test::stored_object("block", {3, 4, 0}), door, test::stored_object("gone", {5, 5, 0})}),
+        {holding(home, {test::stored_object("block", {3, 4, 0}), door, test::stored_object("gone", {5, 5, 0}), beyond}),
          holding(east, {test::stored_object("block", {64, 4, 0}), std::nullopt})},
-        {block_of("block", 1, 1)}));
+        {test::cover::cover_archetype("block", {1, 1}), test::cover::cover_archetype("pair", {2, 1})}));
     product_outcome outcome;
     const auto none = collect(world, home, {}, outcome), found = collect(world, home, {absent, home}, outcome);
     REQUIRE_FALSE(outcome.failed());

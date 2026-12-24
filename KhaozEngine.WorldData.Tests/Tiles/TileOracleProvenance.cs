@@ -735,6 +735,28 @@ internal static class TileOracleProvenance
         },
     };
 
+    internal static object CoverChannels => new
+    {
+        sources = SourceInventory.Sources.Where(pin => SourceInventory.CoverChannelSources.Contains(pin) ||
+            pin.Path.EndsWith("/TileCoverObjectIndex.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileFoliageSurface.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldSpace.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileCoords.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Command payload of build-cover -> u32 operation, then counted worlds: a world of coverOracle, the seed, spacing, scales, root offset and counted models of each layer, and whether the captured build gives other rows. Queries of region x and z, smooth normals and a quality follow, which every world answers",
+            "Command payload of lay-lattice -> u32 operation, then counted rows of region x and z, tile size and spacing",
+            "Command payload of transform-cover -> u32 operation, then counted rows of position, normal, scale and yaw with the 16 elements that .NET 10 made of them on macOS with ARM64",
+            "TileCoverBuildInput.Generate -> each layer over the frozen sample of coverOracle, GroundCoverBatch -> the rows of its instances with their layer, model, normal, scale and yaw instead of the matrix",
+            "TileCoverBuildInput.Capture -> the objects cut to one tile outside the region, and the doors that reach it",
+            "GroundCoverDistribution.Run -> copies of its area, lattice, limit and scan. The observer is left out",
+            "GroundCoverCandidateEvaluator.Decide -> the arithmetic of native/src/worlddata/terrain/cover.cpp, with the managed SurfaceTransform copied",
+            "ArgumentException of an area, an address or the limit -> state 2, an area without a width or a depth -> state 1",
+            "A turned element of a matrix -> whether it is within four steps of the scale of the held one",
+        },
+    };
+
     internal static object PublicationContract => new
     {
         sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||

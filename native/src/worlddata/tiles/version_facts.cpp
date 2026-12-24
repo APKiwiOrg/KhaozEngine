@@ -2,6 +2,7 @@
 
 #include "catalog.hpp"
 #include "common/fp_scope.hpp"
+#include "cover_settings.hpp"
 #include "tile_math.hpp"
 #include "walk_extents.hpp"
 
@@ -23,6 +24,9 @@ constexpr std::size_t region_tiles = std::size_t{region_edge} * region_edge;
 constexpr float smallest_tile = 0.001F, largest_tile = 1000.0F;
 constexpr std::int64_t longest_side = 120;
 constexpr double farthest_reach = 62.0;
+/// An object outside the ring starts at least 65 tiles before the region or 64 past its end, and a sample looks at most
+/// two tiles past the edges.
+constexpr std::int64_t farthest_cover = 62;
 
 region_coord region_at(block_key key) noexcept { return {key.x, key.z}; }
 
@@ -68,19 +72,40 @@ double deck_radius(const mesh_extents& extents, float tile_size) noexcept {
     return std::ceil(std::sqrt(x * x + z * z) / double{tile_size});
 }
 
+std::int64_t longer_side(const catalog_archetype& archetype) noexcept {
+    return std::max(std::abs(std::int64_t{archetype.size_x}), std::abs(std::int64_t{archetype.size_z}));
+}
+
 bool is_within_bound(const fp::FpScope& scope, const catalog_data& rows, float tile_size) {
-    if (!(tile_size >= smallest_tile && tile_size <= largest_tile))
+    if (!is_bounded_tile(tile_size))
         return false;
     std::int64_t side = 0;
     double radius = 0.0;
     for (const auto& archetype : rows.archetypes) {
-        side = std::max({side, std::abs(std::int64_t{archetype.size_x}), std::abs(std::int64_t{archetype.size_z})});
+        side = std::max(side, longer_side(archetype));
         for (const auto& surface : slots_of(archetype))
             if (surface)
                 radius = std::max(radius, deck_radius(extents_of(scope, archetype, *surface, tile_size), tile_size));
     }
     // An infinite radius fails the comparison.
     return side <= longest_side && static_cast<double>(side) / 2.0 + radius <= farthest_reach;
+}
+
+/// A solid or a roof can reach in with its whole side, a door with half of it and the clearance.
+bool is_cover_within_bound(const catalog_data& rows, const foliage_rows& layers, float tile_size) {
+    if (!is_bounded_tile(tile_size))
+        return false;
+    std::int64_t side = 0;
+    for (const auto& archetype : rows.archetypes)
+        side = std::max(side, longer_side(archetype));
+    double clearance = 0.0;
+    for (const auto& layer : layers) {
+        if (!layer || !std::isfinite(layer->door_clearance))
+            return false;
+        clearance = std::max(clearance, double{layer->door_clearance});
+    }
+    return side <= farthest_cover &&
+           static_cast<double>(side) / 2.0 + clearance / double{tile_size} <= static_cast<double>(farthest_cover);
 }
 
 /// The unloaded regions are the ones with a source and no resident. A resident read from a file keeps its source.
@@ -112,6 +137,8 @@ std::optional<block_key> find_mismatch(const version& snapshot, const admission&
 }
 
 } // namespace
+
+bool is_bounded_tile(float metres) noexcept { return metres >= smallest_tile && metres <= largest_tile; }
 
 bool holds_stray(const region_block& body) noexcept {
     return std::ranges::any_of(
@@ -152,6 +179,20 @@ std::optional<bool> is_compact(const fp::FpScope& scope, const version& snapshot
         return std::nullopt;
     const bool compact = is_within_bound(scope, selected->rows(), geometry->tile_size);
     snapshot.remember(compact ? version_fact::compact : version_fact::wide);
+    return compact;
+}
+
+std::optional<bool> is_cover_compact(const fp::FpScope&, const version& snapshot) {
+    if (snapshot.remembers(version_fact::cover_compact))
+        return true;
+    if (snapshot.remembers(version_fact::cover_wide))
+        return false;
+    const auto* geometry = tile_part<manifest>(snapshot, geometry_kind);
+    const auto* selected = catalog(snapshot);
+    if (!geometry || !selected)
+        return std::nullopt;
+    const bool compact = is_cover_within_bound(selected->rows(), foliage_of(snapshot), geometry->tile_size);
+    snapshot.remember(compact ? version_fact::cover_compact : version_fact::cover_wide);
     return compact;
 }
 

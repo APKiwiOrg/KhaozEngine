@@ -1983,7 +1983,7 @@ it. Each registry fixes:
 - The product segments that have landed, each with its first and last step.
 
 The gate alone fixes `companions`, in the Python registry, because it is the only consumer that requires
-their results. It holds the 96 managed and 36 native names and needs one passing result for each, and for
+their results. It holds the 96 managed and 37 native names and needs one passing result for each, and for
 the six W0c witness cases.
 
 No validator compares `engineFormat`, `formatCasesSha256`, `oracleApi`, `originalReadback`,
@@ -2001,7 +2001,7 @@ review its records before generating any fixture. The list is tab separated with
 one record per step in payload order.
 
 The list must hold exactly the landed segments, every step from the first to the last, in the numeric order
-of the 31 registered segments. To land a segment, add one line with its first and last step to the landed
+of the 32 registered segments. To land a segment, add one line with its first and last step to the landed
 list in all three registries. Segments can land in any order. A segment or a trailing step that disappears
 from the list, the inventory and both streams together still fails, because the landed lists name it.
 
@@ -2671,6 +2671,30 @@ it with the shipping surface.
 The region of a query is the one that the native side collects the objects for. It takes them from every region of the
 world.
 
+Steps 24021 to 24029 replay the [batch](src/worlddata/tiles/cover_channel.hpp) of a region, its
+[lattice](src/worlddata/tiles/cover_settings.hpp) and the [matrix](#instance-matrix) of a plant. The oracle is
+[a copy of the distribution](../KhaozEngine.WorldData.Tests/Tiles/Oracle/CoverBatchOracle.cs) over the copied sample. The
+managed side runs the live distribution over that sample, and `TileFoliageOracleParityTests` compares both copies with the
+direct and the captured build of the renderer.
+
+| Operation | Payload | Rows |
+| --- | --- | --- |
+| 2 `build-cover` | The counted worlds, then the queries that each of them answers. A world is one of steps 24001 to 24020, then for each layer the seed, spacing, scale range, root offset and counted models as key and weight, then a flag that is one when the captured build of the managed side has other rows. A query is region x and z, a flag for smooth normals and a quality | 1 to 3, then 10 to 21 for each instance, 30 to 33 for each layer and 40 for each model |
+| 3 `lay-lattice` | Counted rows of region x and z, tile size and spacing | 50 to 54 for each |
+| 4 `transform-cover` | Counted rows of position, normal, scale and yaw, then the 16 elements that .NET 10 made of them on macOS with ARM64 | 60 to 75 for each |
+
+| Fields | Value |
+| --- | --- |
+| 1 to 3 | How many instances, layers and models |
+| 10, 11 | Layer and model of an instance |
+| 12 to 20 | Position, normal, scale, yaw and thinning rank |
+| 21 | Whether a reader draws it at the quality of the query |
+| 30 to 33 | Model offset and count, instance offset and count of a layer |
+| 40 | The key of a model as UTF-16 units |
+| 50 | 0 addresses, 1 an area without a width or a depth, 2 refused |
+| 51 to 54 | First and last address on x, then on z. An empty area has 0 and -1, a refused one zeros. |
+| 60 to 75 | The matrix row by row. M11, M12, M13, M31, M32 and M33 are one when they are within the bound of the held element. |
+
 A wrong digest names no row. Set `KETT_ROWS` to an existing empty folder and run both drivers, and each writes every row of
 these steps there. Files of an earlier run would count as this one's, because the native driver stops at its first
 difference. Then [compare-tile-rows.py](scripts/compare-tile-rows.py) with that folder names the first step, row and field
@@ -2729,13 +2753,16 @@ as its world.
 
 The program `khaoz_native_tiles_channel_costs` from [measure_tiles_channels.cpp](tests/measure_tiles_channels.cpp) loads
 that folder and builds the Height, Ground, Walk, Reach, Water and Objects channels of one region on plane 0, the
-Materials and Archetypes channels and the world description. For [ground cover](#ground-cover) it makes the object pass
-of that region and samples the middle of its 4,096 tiles, with a made-up layer that has every rule on. It is built with
-the tests and is not a test. Its arguments are the folder and, if wanted, the region x and z. Without them it takes the
+Materials and Archetypes channels and the world description. It also builds both channels of
+[ground cover](#ground-cover) for that region, and times the object pass, the lattice and the samples of one batch alone.
+One more row takes the same samples with 10,000 doors that are too far away, which the object pass leaves out. A world
+without foliage gets a made-up layer with every rule on and one plant for each square metre. It is built with the tests
+and is not a test. Its arguments are the folder and, if wanted, the region x and z. Without them it takes the
 region with the most ground cells. It prints rows with the columns of `tile-reads.tsv`, one call each, where the bytes
 are zero because no managed memory is involved.
 The last column is the first build and the time before it an equal second one. A second row for each channel, its
 `warm read`, times `read_region_products` for that channel alone when the cache holds it. It includes the request check.
+The public read refuses the Cover bits, so their warm read makes the check, the stamp and the lookup by itself.
 
 The internal JSON reader checks syntax with a [shared token reader](src/worlddata/json/token_reader.cpp)
 before yyjson builds the document. It follows System.Text.Json with comments skipped, trailing
@@ -3906,8 +3933,8 @@ channels are built in [height_channel.cpp](src/worlddata/tiles/height_channel.cp
 is no renderer C export or change to the managed TileWorld routes.
 
 [World interiors](#world-interiors) and the [indoor fill](#indoor-fill) have declarations only.
-[Ground cover](#ground-cover) has its [two kernels](#cover-kernels) and no builder. Until that exists, the request check
-refuses the bits `Cover` and `CoverFlat` as unknown.
+[Ground cover](#ground-cover) has its builder, its stamp and its part of the request check, and only tests call them. The
+public reads still refuse the bits `Cover` and `CoverFlat` as unknown.
 
 `read_region_products` takes a single version lease and a request for signed region
 `(rx, rz)`, plane, channel mask, expected document lineage and exact catalog binding.
@@ -4012,6 +4039,8 @@ regions. A deck can also be longer than a region. So for Walk, Objects and Reach
 Then a sampled tile is at most one off, and with the west and south fallback it lies at most 62 tiles before the
 region and 61 past it. A deck reaches no further. The limit of 4,096 tiles that the public walk queries put on their
 search plays no part here.
+
+Cover has [a bound of its own](#the-bound-of-cover).
 
 Whether a request is near depends only on its coordinates and on blocks that are in both lists. So when two versions use
 different lists, one of the shared blocks changed between them, and rows that differ always have different generations.
@@ -4281,12 +4310,43 @@ computes its lattice, its jitter and the thinning distance there. Do not add the
 they are as coarse as the managed ones. The root offset moves a position along the normal, so it can lie just outside
 the region.
 
+##### Cover builder
+
+[cover_channel.cpp](src/worlddata/tiles/cover_channel.cpp) builds the batch of one region in the order of
+`GroundCoverDistribution.Run`: for each layer the area, the lattice, then the candidates by lattice Z and X.
+[cover_settings.cpp](src/worlddata/tiles/cover_settings.cpp) holds the limits of the settings and of the lattice, and
+[cover_transform.cpp](src/worlddata/tiles/cover_transform.cpp) makes the matrix of a row. The builder makes no request
+check. A value that the check refuses gives a failed outcome and no batch. Both channels are the same build with another
+normal.
+
+A region has one object pass for all its layers. The key of a model is stored once for a whole batch, so a reader that
+finds a batch in the cache copies no text.
+
+##### The bound of Cover
+
+The ring is enough for a batch when an object outside it can take no plant from the region. The bound that Walk, Objects
+and Reach use does not say that. It counts half of a footprint, because it asks how far the anchor in the middle is off,
+while a solid or a roof reaches in with its whole length. A solid of 100 by 1 tiles that starts two regions away covers
+tiles of the region, although that bound calls it near. So Cover asks for all of these:
+
+- The tile size and every door clearance is finite, and the tile size is from 0.001 to 1,000 metres.
+- Both region coordinates are within 32,768 of zero.
+- No region holds a stray object.
+- The longest side of any archetype is at most 62 tiles, and half of it plus the largest door clearance in tiles is at
+  most 62.
+
+An object outside the ring starts at least 65 tiles before the region or 64 past its end, and a sample looks at most two
+tiles past the edges. All of this rests on the geometry, the catalog, the foliage and the strays block, which both lists
+name.
+
 ##### Cover kernels
 
 [cover_objects.cpp](src/worlddata/tiles/cover_objects.cpp) looks once at the objects of the regions that the caller
 names. For each plane with a layer it keeps the tiles under solid objects, the tiles under a roof on a higher plane and
-the doors. [cover_surface.cpp](src/worlddata/tiles/cover_surface.cpp) samples one layer at one point: height, smooth or
-flat normal, density and the first rule that took the density. Both follow
+the doors that come closer to the region than the largest clearance on that plane. Any other door takes no plant, and
+without this cut each sample would measure to every door of the world.
+[cover_surface.cpp](src/worlddata/tiles/cover_surface.cpp) samples one layer at one point: height, smooth or flat normal,
+density and the first rule that took the density. Both follow
 [`TileFoliageSurface`](../KhaozEngine.TileWorld.Render3D/TileFoliageSurface.cs) over every object, not the object index
 of the renderer.
 

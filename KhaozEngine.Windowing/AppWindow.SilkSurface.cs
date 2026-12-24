@@ -8,7 +8,18 @@ namespace KhaozEngine.Windowing;
 
 public sealed partial class AppWindow
 {
-    internal GpuWindowKind WindowHandleKind { get; set; }
+    internal GpuWindowKind WindowHandleKind
+    {
+        get;
+        set
+        {
+            field = value;
+            _bounds.AnswersLate = value is GpuWindowKind.X11 or GpuWindowKind.Wayland;
+        }
+    }
+
+    /// <summary>A clock in milliseconds that never goes back.</summary>
+    internal Func<long> WindowClock { get; set; } = static () => Environment.TickCount64;
 
     internal AppWindow(IWindow window, IGpuDevice device, IInputContext? input = null)
     {

@@ -1,5 +1,6 @@
 using System;
 using System.Threading.Tasks;
+using KhaozEngine.Gpu;
 using KhaozEngine.Tests.Native;
 using KhaozEngine.Windowing;
 using Xunit;
@@ -30,7 +31,8 @@ public sealed partial class AppWindowDisposalTests
 
     internal static void ReplayPlacement(string scenario)
     {
-        using var window = CreateWindow("placement replay");
+        using var window = CreateWindow("placement replay",
+            kind: scenario is "place-late" or "place-unknown" ? GpuWindowKind.X11 : default);
         EnableFullscreenControls();
         AddScaledDisplay(1);
         if (scenario == "place-refused-entry") DeferFullscreenEntry(false);
@@ -325,6 +327,7 @@ public sealed partial class AppWindowDisposalTests
         // The player moves the window between two turns.
         void Drag(int x, int y)
         {
+            Settle(window);
             RestoreCompositorBounds(id, x, y, 400, 300);
             window.ServiceWindow();
         }

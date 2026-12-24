@@ -126,7 +126,7 @@ namespace KhaozEngine.Windowing
         /// <summary>Moves the window, or in fullscreen the position it returns to, back on-screen when its monitor is gone. A visible one stays.</summary>
         void EnsureVisible();
 
-        /// <summary>The display state, or the one a minimized SDL window will have when it returns. In fullscreen it has the size and position that windowed mode returns to.</summary>
+        /// <summary>The display state, or the one a minimized SDL window will have when it returns. In fullscreen it has the size and position that windowed mode returns to, and on X11 and Wayland the ones asked for until a quarter of a second after a request or a return.</summary>
         DisplaySettings CurrentDisplay { get; }
 
         /// <summary>Applies window mode, size, position clamped on-screen, frame cap and present mode, in that order. Fullscreen bounds in the snapshot do not become the windowed ones while their display is connected and unchanged.</summary>

@@ -1,4 +1,5 @@
 using System;
+using KhaozEngine.Gpu;
 using KhaozEngine.Windowing;
 using Xunit;
 
@@ -150,7 +151,7 @@ public sealed class SilkWindowPlacementTests
     [Fact]
     public void A_Wayland_window_keeps_its_size_and_is_not_asked_for_its_place()
     {
-        var host = new SilkPlacementHost { HidesPosition = true };
+        var host = new SilkPlacementHost { Kind = GpuWindowKind.Wayland };
         using var window = host.Open();
         host.Turns.Enqueue(() => { });
         host.Turns.Enqueue(() => host.Stretch(800, 600));
@@ -169,7 +170,7 @@ public sealed class SilkWindowPlacementTests
     [Fact]
     public void A_request_answered_late_is_where_the_window_goes()
     {
-        var host = new SilkPlacementHost();
+        var host = new SilkPlacementHost { Kind = GpuWindowKind.X11 };
         using var window = host.Open();
         host.AnswersLate = true;
         window.MoveTo(320, 90);
@@ -186,7 +187,7 @@ public sealed class SilkWindowPlacementTests
     [Fact]
     public void A_restored_window_that_still_looks_maximized_is_not_read()
     {
-        var host = new SilkPlacementHost();
+        var host = new SilkPlacementHost { Kind = GpuWindowKind.X11 };
         using var window = host.Open();
         host.Drag(200, 150);
         window.ServiceWindow();
@@ -197,8 +198,45 @@ public sealed class SilkWindowPlacementTests
         window.ServiceWindow();
         AssertReports(WindowMode.Windowed, At(200, 150), window);
         host.Answer();
-        window.ServiceWindow();
+        SilkPlacementHost.Settle(window);
         AssertReports(WindowMode.Windowed, At(200, 150), window);
+    }
+
+    // No event tells that the time to answer is over, and once maximized the window never shows these bounds again.
+    [Fact]
+    public void The_loop_takes_over_a_late_answer_when_its_time_is_over()
+    {
+        var host = new SilkPlacementHost { Kind = GpuWindowKind.X11 };
+        using var window = host.Open();
+        host.Turns.Enqueue(() => window.MoveTo(200, 10));
+        host.Turns.Enqueue(() => { host.Drag(200, 40); host.Stretch(800, 600); });
+        for (int turn = 0; turn < 10; turn++) host.Turns.Enqueue(() => { });
+        host.Turns.Enqueue(() => host.Maximize());
+        window.Run(_ =>
+        {
+            if (host.Turns.Count > 0) return;
+            window.WindowMode = WindowMode.ExclusiveFullscreen;
+            AssertReports(WindowMode.ExclusiveFullscreen, (200, 40, 800, 600), window);
+            window.Close();
+        });
+        Assert.False(window.Exists);
+    }
+
+    // GLFW places a window by its content, so a window beside its place was put there.
+    [Fact]
+    public void A_window_put_beside_its_place_is_not_asked_again()
+    {
+        var host = new SilkPlacementHost { Kind = GpuWindowKind.X11 };
+        using var window = host.Open();
+        window.MoveTo(200, 10);
+        host.Drag(200, 40);
+        AssertReports(WindowMode.Windowed, At(200, 10), window);
+        SilkPlacementHost.Settle(window);
+        AssertReports(WindowMode.Windowed, At(200, 40), window);
+        AssertBounds(At(200, 40), window);
+        host.Drag(320, 90);
+        window.ServiceWindow();
+        AssertReports(WindowMode.Windowed, At(320, 90), window);
     }
 
     [Fact]
@@ -354,7 +392,7 @@ public sealed class SilkWindowPlacementTests
     [Fact]
     public void A_window_still_on_its_way_back_keeps_the_place_it_is_going_to()
     {
-        var host = new SilkPlacementHost();
+        var host = new SilkPlacementHost { Kind = GpuWindowKind.X11 };
         using var window = host.Open();
         host.Drag(200, 150);
         window.WindowMode = WindowMode.BorderlessFullscreen;

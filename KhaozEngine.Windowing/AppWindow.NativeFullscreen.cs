@@ -17,7 +17,7 @@ public sealed partial class AppWindow
         RequireNativeOwner();
         _nativeMetrics = ReadNativeMetrics();
         _nativeDesiredMode = mode;
-        _unanswered = null;
+        _planAnswer.Stop();
         if (NativeRequestWaits)
         {
             WaitForNativeMode(mode);

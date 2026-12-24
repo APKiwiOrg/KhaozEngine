@@ -252,12 +252,16 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   SDL host. The last change counts, whether the game or the player made it. Before, the position a game had set at boot
   won over every later drag, and a size the player had given the window was lost. A window without a set position left
   borderless at the top left corner of the screen, with its title bar out of reach on Windows. The bounds of a maximized
-  window are never taken for the windowed ones. If the display it was on is gone by then, the window goes to one that is
-  still connected. A monitor chosen in fullscreen with `MoveToMonitor` centres the windowed
-  size there. Before, the window returned to that monitor's corner. [Windowing](KhaozEngine.Windowing/README.md)
+  window are never taken for the windowed ones. If the display it was on is gone by then, the window goes to
+  one that is still connected. A monitor chosen in fullscreen with `MoveToMonitor` centres the windowed size there.
+  Before, the window returned to that monitor's corner. On X11 a drag that starts and ends within a quarter of a second
+  after the return is undone once, and a window manager that takes longer than that to answer can leave the window one
+  frame lower. [Windowing](KhaozEngine.Windowing/README.md)
 - `CurrentDisplay` in fullscreen has the windowed size and position the window returns to. Before, it had those of the
   fullscreen window. A game can now save it in every mode, and a settings screen can show and change the windowed size
-  in fullscreen. Read `WindowWidth`, `WindowHeight`, `WindowX` and `WindowY` for the fullscreen window itself.
+  in fullscreen. Read `WindowWidth`, `WindowHeight`, `WindowX` and `WindowY` for the fullscreen window itself. X11 and
+  Wayland answer a request after the call, so there `CurrentDisplay` has the bounds that were asked for until a quarter
+  of a second after a request or a return to windowed mode.
   [Windowing](KhaozEngine.Windowing/README.md)
 - Changing a setting in fullscreen with `ApplyDisplay(CurrentDisplay with { ... })` keeps the windowed size and
   position, on the GLFW and the SDL host. Before, the game forgot them, and the next return to windowed mode opened a

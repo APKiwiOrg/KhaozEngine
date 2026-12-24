@@ -399,7 +399,9 @@ app.Display.ApplyDisplay(s);
 
 The snapshot is safe to apply in every window mode. In fullscreen it has the windowed size and position that the window
 returns to, so a settings screen can show and change them there. `WindowWidth`, `WindowHeight`, `WindowX` and
-`WindowY` give the window that is on screen.
+`WindowY` give the window that is on screen. X11 and Wayland answer a request after the call, so for a quarter of a
+second after a request or a return to windowed mode the snapshot has the size and position that were asked for. After
+that it has what the window got. On Windows and macOS it has that at once.
 
 `PresentMode` reconfigures the live swapchain's `SyncToVerticalBlank` in place (no recreate). `WindowMode` /
 `Resize` drive the window and the swapchain follows the new framebuffer via the resize hook, so the HiDPI
@@ -445,8 +447,10 @@ app.Display.ApplyDisplay(saved);
 ```
 
 A window returns from a fullscreen mode to the size and position it last had in windowed mode, whether the game set them
-or the player dragged or resized the window. If the display it was on is gone, it returns onto one that is connected.
-The [Windowing README](../KhaozEngine.Windowing/README.md) has the details for maximized and minimized windows.
+or the player dragged or resized the window. If the display of that position is gone, it returns onto one that is
+connected. On X11 a drag that starts and ends within a quarter of a second after the return is undone once. The
+[Windowing README](../KhaozEngine.Windowing/README.md) has the details for maximized and minimized windows, and for
+window managers that answer late.
 
 A hand-built `DisplaySettings` without a position (`X`/`Y` default to `DisplaySettings.PositionUnspecified`) leaves
 the window where it is. All placement math is pure and headless-tested in `WindowPlacement` (`MonitorIndexFor` /

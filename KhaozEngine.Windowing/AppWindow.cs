@@ -252,7 +252,7 @@ namespace KhaozEngine.Windowing
             return list;
         }
 
-        /// <summary>The display state with the resolved frame cap, or the one a minimized SDL window will have when it returns. In fullscreen it has the size and position that windowed mode returns to.</summary>
+        /// <summary>The display state with the resolved frame cap, or the one a minimized SDL window will have when it returns. In fullscreen it has the size and position that windowed mode returns to, and on X11 and Wayland the ones asked for until a quarter of a second after a request or a return.</summary>
         public DisplaySettings CurrentDisplay
         {
             get

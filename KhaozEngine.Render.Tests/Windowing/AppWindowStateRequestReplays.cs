@@ -59,7 +59,8 @@ public sealed partial class AppWindowDisposalTests
             {
                 OnResizeSwapchain = (width, height) => calls.Add($"resize {width}x{height}"),
             },
-            kind: scenario == "state-maximized-wayland" ? GpuWindowKind.Wayland : default);
+            kind: scenario == "state-maximized-wayland" ? GpuWindowKind.Wayland
+                : scenario.StartsWith("state-exit-first", StringComparison.Ordinal) ? GpuWindowKind.X11 : default);
         EnableFullscreenControls();
         AddScaledDisplay(1);
         if (scenario is "state-refused-entry" or "state-minimized-refused") DeferFullscreenEntry(false);
@@ -73,6 +74,7 @@ public sealed partial class AppWindowDisposalTests
         window.Resize(windowed.Width, windowed.Height);
         if (!scenario.StartsWith("state-exit-first-unplaced", StringComparison.Ordinal)) window.MoveTo(windowed.X, windowed.Y);
         if (scenario.StartsWith("state-exit-first", StringComparison.Ordinal)) ReportExitFirst();
+        Settle(window);
 
         switch (scenario)
         {
@@ -130,6 +132,8 @@ public sealed partial class AppWindowDisposalTests
                     window.ServiceWindow();
                 }
                 AssertBounds((70, 50, 320, 240), window);
+                Settle(window);
+                AssertBounds((70, 50, 320, 240), window);
                 break;
             case "state-exit-first-display-sized":
                 window.Resize(monitors[0].Width, monitors[0].Height);
@@ -139,6 +143,7 @@ public sealed partial class AppWindowDisposalTests
                 AnswerRequests(id);
                 AssertBounds((10, 40, monitors[0].Width, monitors[0].Height), window);
                 // Dragged by the player, it keeps the size of the display it left.
+                Settle(window);
                 RestoreCompositorBounds(id, 110, 90, monitors[0].Width, monitors[0].Height);
                 window.ApplyDisplay(window.CurrentDisplay with { WindowMode = WindowMode.BorderlessFullscreen });
                 window.WindowMode = WindowMode.Windowed;
@@ -176,6 +181,7 @@ public sealed partial class AppWindowDisposalTests
                 window.ServiceWindow();
                 ReturnsThroughBorderless(window, (70, 50, 320, 240));
                 // Once it is back, a window can be as large as its display.
+                Settle(window);
                 RestoreCompositorBounds(id, 10, 40, monitors[0].Width, monitors[0].Height);
                 window.ApplyDisplay(window.CurrentDisplay with { FrameCapHz = 90 });
                 ReturnsThroughBorderless(window, (10, 40, monitors[0].Width, monitors[0].Height));
@@ -256,11 +262,12 @@ public sealed partial class AppWindowDisposalTests
                 ReturnsTo((window.WindowX, window.WindowY, monitors[0].Width, monitors[0].Height), window, id);
                 // SDL gives every Wayland window its display's origin, so a place cannot tell a window of the display's size.
                 window.WindowMode = WindowMode.Windowed;
+                Settle(window);
                 RestoreCompositorBounds(id, monitors[0].X, monitors[0].Y, monitors[0].Width, monitors[0].Height);
                 Fullscreen(id, true);
                 window.ServiceWindow();
                 Fullscreen(id, false);
-                window.ServiceWindow();
+                Settle(window);
                 window.WindowMode = WindowMode.BorderlessFullscreen;
                 window.WindowMode = WindowMode.Windowed;
                 Assert.Equal((monitors[0].Width, monitors[0].Height), (window.WindowWidth, window.WindowHeight));

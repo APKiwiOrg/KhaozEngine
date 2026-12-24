@@ -25,7 +25,6 @@ public sealed partial class AppWindow
 
     readonly nint _nativeWindow;
     bool _nativeClosed;
-    GpuWindowKind _nativeWindowKind;
 
     bool UsesNativeWindow => _nativeWindow != 0;
     unsafe khaoz_platform_window* NativeWindow => (khaoz_platform_window*)_nativeWindow;
@@ -113,7 +112,7 @@ public sealed partial class AppWindow
         khaoz_platform_native_handles handles;
         int status = khaoz_platform_window_native_handles(NativeWindow, &handles);
         CheckNative(status, handles.result, "read presentation handles");
-        _nativeWindowKind = (khaoz_platform_window_kind)handles.kind switch
+        var kind = (khaoz_platform_window_kind)handles.kind switch
         {
             khaoz_platform_window_kind.KHAOZ_PLATFORM_WINDOW_KIND_COCOA => GpuWindowKind.Cocoa,
             khaoz_platform_window_kind.KHAOZ_PLATFORM_WINDOW_KIND_WIN32 => GpuWindowKind.Win32,
@@ -122,7 +121,7 @@ public sealed partial class AppWindow
             _ => throw new NativeWindowHandleException(
                 "The window did not return a recognized presentation handle."),
         };
-        return new GpuWindowHandle(_nativeWindowKind, (nint)handles.window, (nint)handles.display);
+        return new GpuWindowHandle(kind, (nint)handles.window, (nint)handles.display);
     }
 
     unsafe khaoz_platform_metrics ReadNativeMetrics()

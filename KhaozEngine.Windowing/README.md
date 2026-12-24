@@ -137,9 +137,12 @@ Windowing and input foundation for KhaozEngine.
     maximized or minimized window never do. It returns to its normal ones.
   - When no connected display shows that place any more, the window returns onto one that is connected. That is decided at
     the return. In fullscreen `CurrentDisplay` keeps the place, because its display can come back.
-  - A request counts until the window has taken it, because X11 answers later. If the window manager gives the window
-    other bounds, those count from then on. If it does nothing, the request holds until the player moves or resizes the
-    window.
+  - On Windows and macOS the window has answered a request when the call returns, and what the system made of it counts at
+    once. X11 and Wayland answer later, and nothing tells their answer from a change by the player. So for a quarter of a
+    second after a request `CurrentDisplay` has the bounds that were asked for, and for as long after a return from
+    fullscreen or from a maximized or minimized state it has the ones the window returns to. Then the window's own bounds
+    count, whoever gave it those. A game that stalls reads no answer, so one turn of the loop is at most 25 ms of that
+    time.
   - On Wayland only the compositor places a window, so only the size is kept.
   - `Monitors` (an `IReadOnlyList<MonitorInfo>` of index / name / bounds, empty on headless), `CurrentMonitorIndex`
     (the monitor holding the window, or -1), and `MoveToMonitor(index)` (centre on that monitor when windowed, cover
@@ -563,9 +566,19 @@ window as it is, so a refused entry leaves it maximized. The window does not ret
 fullscreen, except when the system started and ended that itself. On macOS a zoomed window that is dragged without a
 resize still counts as maximized, so after fullscreen it is back at the size and place from before the zoom.
 
-When the system itself starts a fullscreen, it also puts the window back. X11 reports the end before the new bounds,
-so the host reads none while the window still has those of the state it left. A window that keeps exactly those looks
-the same, except on Wayland. Until it next changes, `CurrentDisplay` and the next return have its earlier bounds.
+When the system itself starts a fullscreen, it also puts the window back, and only what the game asked for meanwhile is
+sent. X11 reports the end before the new bounds, so `CurrentDisplay` has the earlier ones until the window system has had
+its quarter of a second.
+
+SDL places an X11 window by the frame it knows. It knows none when the window is first shown or has just come back from
+fullscreen, and the window then lands one frame lower than asked. So when the quarter of a second is over, the host asks
+once more for a size or position that the window does not have. After another quarter of a second the window's own bounds
+count. A window manager that never tells its frame leaves the window one frame lower. `CurrentDisplay` then has the real
+position, and the next return asks for the intended one again, so the window is not lower after every trip. The next move
+or requested position ends that. The GLFW host never asks twice, because GLFW places a window by its content.
+
+This has two limits on X11. A drag that starts and ends in the quarter of a second after a return is undone once. A
+window manager that takes longer than that to answer can still leave the window one frame lower.
 
 A mode, monitor, size or position asked of a minimized window waits until the window returns. The Silk host brings
 the window back at once when its mode changes. SDL's restore would take the focus on Windows and X11, even for a
@@ -576,9 +589,11 @@ nothing is thrown, the other steps still run and `WindowMode` reports the mode t
 
 A window that comes back maximized is restored first, and takes the request once SDL no longer reports it as maximized.
 An X11 window manager can report that only after the host has sent the request to a window that looked normal, and it
-drops the request then. So the host restores such a window and sends the request once more. While the window manager
-leaves the window maximized, the request waits until somebody asks for something else. Then both go to the window at
-once, and only a refusal of the new request is thrown. Exclusive fullscreen needs no restore, so it never waits for one.
+drops the request then. So the host restores a window that is reported as maximized within a quarter of a second, and
+sends the request once more. A window the player maximizes in that time is restored once as well. While the window
+manager leaves the window maximized, the request waits until somebody asks for something else. Then both go to the window
+at once, and only a refusal of the new request is thrown. Exclusive fullscreen needs no restore, so it never waits for
+one.
 
 While a request waits, `WindowMode` and `CurrentDisplay` report what the window will have, so a game can save that
 snapshot. `WindowWidth`, `WindowHeight`, `WindowX` and `WindowY` still report the window. Exclusive fullscreen takes

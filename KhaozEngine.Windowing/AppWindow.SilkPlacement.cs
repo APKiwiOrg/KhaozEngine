@@ -14,7 +14,7 @@ public sealed partial class AppWindow
     /// <summary>Stands in for Silk's monitors and their origins, each at its own index, because reading them starts GLFW.</summary>
     internal Func<IReadOnlyList<(IMonitor Monitor, Vector2D<int> Origin)>>? SilkMonitorsForTests { get; set; }
 
-    // Reading the bounds is a round trip to the X11 server, so the loop does it only after an event.
+    // Reading the bounds is a round trip to the X11 server, so the loop does it only after an event or while one can come.
     bool _silkWindowChanged = true;
 
     bool SilkWindowCanMove => WindowHandleKind != GpuWindowKind.Wayland;
@@ -26,14 +26,17 @@ public sealed partial class AppWindow
     void FollowSilkWindow()
     {
         if (_windowMode == WindowMode.Windowed && SilkWindow.WindowState == WindowState.Normal)
-            _bounds.Follow(SilkWindow.Size, SilkPosition);
-        else if (SilkWindowCanMove) _bounds.Elsewhere(SilkWindow.Size, SilkPosition);
+            _bounds.Follow(SilkWindow.Size, SilkPosition, WindowClock());
+        else _bounds.Elsewhere();
     }
 
     /// <summary>Takes over what the player did to the window, once all events of a turn are in.</summary>
     void FollowSilkEvents()
     {
-        if (!_silkWindowChanged) return;
+        // The time to answer ends without an event.
+        bool reads = _silkWindowChanged || _bounds.Answers;
+        _bounds.Turn(WindowClock());
+        if (!reads) return;
         _silkWindowChanged = false;
         FollowSilkWindow();
     }
@@ -59,10 +62,9 @@ public sealed partial class AppWindow
         FollowSilkWindow();
         _bounds.Ask(size, position);
         if (_windowMode != WindowMode.Windowed) return;
-        var (shownSize, shownPosition) = (SilkWindow.Size, SilkPosition);
         if (size is { } newSize) SilkWindow.Size = newSize;
         if (position is { } newPosition) SilkWindow.Position = newPosition;
-        _bounds.Told(size.HasValue ? shownSize : null, position.HasValue ? shownPosition : null);
+        _bounds.Told(WindowClock());
         FollowSilkWindow();
     }
 
@@ -74,10 +76,9 @@ public sealed partial class AppWindow
         if (mode == WindowMode.Windowed && _windowMode != WindowMode.Windowed) _bounds.KeepVisible(Monitors);
         var plan = ComputeWindowModePlan(mode, CurrentMonitorBounds());
         if (mode == WindowMode.ExclusiveFullscreen) SilkWindow.Monitor ??= Monitor.GetMainMonitor(_window);
-        var (shownSize, shownPosition) = (SilkWindow.Size, SilkPosition);
         RealizePlan(plan, restored);
         _windowMode = mode;
-        if (mode == WindowMode.Windowed) _bounds.Told(shownSize, shownPosition);
+        if (mode == WindowMode.Windowed) _bounds.Told(WindowClock());
         FollowSilkWindow();
     }
 

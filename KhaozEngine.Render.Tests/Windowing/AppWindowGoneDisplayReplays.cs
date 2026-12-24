@@ -1,4 +1,5 @@
 using System;
+using KhaozEngine.Gpu;
 using KhaozEngine.Windowing;
 using Xunit;
 using static KhaozEngine.Tests.Windowing.PlatformReplayProcess;
@@ -10,7 +11,7 @@ public sealed partial class AppWindowDisposalTests
     // The player undocks the machine while the game covers a display.
     static void ReplayGoneDisplay(string scenario)
     {
-        using var window = CreateWindow("gone replay");
+        using var window = CreateWindow("gone replay", kind: GpuWindowKind.X11);
         uint id = Open(window, "gone replay", WindowManagerReply.Answers);
         bool bySystem = scenario.EndsWith("system", StringComparison.Ordinal);
         string entry = bySystem ? "bounds-system" : scenario == "bounds-gone-exclusive" ? "bounds-exclusive" : "bounds-borderless";
@@ -18,16 +19,15 @@ public sealed partial class AppWindowDisposalTests
         window.MoveTo(90, 70);
 
         // Twenty points of the window are on the display, and that is where the player left it.
-        RestoreCompositorBounds(id, -380, 150, 400, 300);
-        window.ServiceWindow();
+        Drag(window, id, (-380, 150, 400, 300));
         Enter(window, id, entry);
         Leave();
         AssertBounds((-380, 150, 400, 300), window);
 
         var left = (X: window.Monitors[1].X + 200, Y: 150, Width: 400, Height: 300);
         bool asked = scenario.StartsWith("bounds-gone-asked", StringComparison.Ordinal);
-        if (!asked) RestoreCompositorBounds(id, left.X, left.Y, left.Width, left.Height);
-        window.ServiceWindow();
+        if (asked) window.ServiceWindow();
+        else Drag(window, id, left);
         Enter(window, id, entry);
         if (asked) window.MoveTo(left.X, left.Y);
         if (scenario == "bounds-gone-minimized")
@@ -126,5 +126,13 @@ public sealed partial class AppWindowDisposalTests
         Minimized(id, false);
         window.ServiceWindow();
         AssertBounds((5000, 5000, 400, 300), window);
+
+        // Asked for after the return, the place is not the one the window returns to.
+        using var late = CreateWindow("late off-screen replay", kind: GpuWindowKind.X11);
+        Open(late, "late off-screen replay", WindowManagerReply.Answers);
+        late.WindowMode = WindowMode.BorderlessFullscreen;
+        late.WindowMode = WindowMode.Windowed;
+        late.MoveTo(5000, 5000);
+        Assert.Equal((5000, 5000), (late.WindowX, late.WindowY));
     }
 }

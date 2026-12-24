@@ -28,34 +28,34 @@ public sealed partial class AppWindow
 
     readonly WindowedBounds _bounds = new();
     WaitingPlan _waiting;
-    // What the window showed when a plan was applied that it has not answered yet, until the next request.
-    (Vector2D<int> Size, Vector2D<int> Position)? _unanswered;
+    // What the window showed when a plan was applied that it has not answered yet, and the time it has left for that.
+    (Vector2D<int> Size, Vector2D<int> Position) _shownBeforePlan;
+    AnswerTime _planAnswer;
     // Whether that plan ended an exclusive fullscreen that began in windowed mode, so the system has the window's bounds too.
     bool _systemPutsBack;
 
     bool NativeWindowMinimized => HasNativeFlag(_nativeMetrics, KHAOZ_PLATFORM_WINDOW_MINIMIZED);
     bool NativeWindowMaximized => HasNativeFlag(_nativeMetrics, KHAOZ_PLATFORM_WINDOW_MAXIMIZED) &&
         !HasNativeFlag(_nativeMetrics, KHAOZ_PLATFORM_WINDOW_FULLSCREEN);
-    bool NativeWindowCanMove => _nativeWindowKind != GpuWindowKind.Wayland;
+    bool NativeWindowCanMove => WindowHandleKind != GpuWindowKind.Wayland;
     // A request made between the return and the next poll joins what waits, so the later one still wins.
     bool NativeRequestWaits => NativeWindowMinimized || _waiting.Any || (_windowMode == WindowMode.Windowed && _bounds.Owes);
 
     Vector2D<int> NativeSize => new(_nativeMetrics.bounds.width, _nativeMetrics.bounds.height);
-    Vector2D<int> NativePosition => new(_nativeMetrics.bounds.x, _nativeMetrics.bounds.y);
+    // SDL gives every Wayland window its display's origin.
+    Vector2D<int> NativePosition => NativeWindowCanMove ? new(_nativeMetrics.bounds.x, _nativeMetrics.bounds.y) : _bounds.Position;
 
     void FollowNativeWindow()
     {
         bool fullscreen = HasNativeFlag(_nativeMetrics, KHAOZ_PLATFORM_WINDOW_FULLSCREEN);
         if (_windowMode == WindowMode.Windowed && !fullscreen && !NativeWindowMinimized && !NativeWindowMaximized)
-            _bounds.Follow(NativeSize, NativePosition);
-        // Wayland reports a state together with its size. A fullscreen that has ended unseen shows bounds of either side.
-        else if (NativeWindowCanMove && (_windowMode != WindowMode.ExclusiveFullscreen || fullscreen))
-            _bounds.Elsewhere(NativeSize, NativePosition);
+            _bounds.Follow(NativeSize, NativePosition, WindowClock());
+        else _bounds.Elsewhere();
     }
 
     void RequestNativeBounds(Vector2D<int>? size, Vector2D<int>? position)
     {
-        _unanswered = null;
+        _planAnswer.Stop();
         TakeNativeBounds(size, position);
     }
 
@@ -66,8 +66,9 @@ public sealed partial class AppWindow
         if (size is null && position is null) return;
         bool windowed = WindowMode == WindowMode.Windowed;
         bool waits = !windowed || NativeRequestWaits;
-        // Asked for the bounds it has, a maximized window stays as it is.
-        if (_windowMode == WindowMode.Windowed && !_waiting.Any && !_bounds.Owes && !_bounds.Moves &&
+        // Asked for the bounds it has, a maximized window stays as it is. A window that still answers can lose them again.
+        if (_windowMode == WindowMode.Windowed && !_waiting.Any && !_bounds.Owes &&
+            (!_bounds.Answers || _bounds.Wants(size, position)) &&
             (size ?? NativeSize) == NativeSize && (position ?? NativePosition) == NativePosition) return;
 
         _bounds.Ask(size, position);
@@ -86,7 +87,6 @@ public sealed partial class AppWindow
     {
         if (_bounds.OwesReturn && NativeWindowCanMove) _bounds.KeepVisible(EnumerateNativeMonitors());
         var (size, position) = (_bounds.OwedSize, _bounds.OwedPosition);
-        var (shownSize, shownPosition) = (NativeSize, NativePosition);
         try
         {
             if (size is { } s && _windowMode == WindowMode.Windowed) SetNativeWindowSize(s.X, s.Y);
@@ -98,8 +98,7 @@ public sealed partial class AppWindow
         finally
         {
             // Interrupted by fullscreen, the bounds stay owed for its exit.
-            if (_windowMode == WindowMode.Windowed)
-                _bounds.Told(size.HasValue ? shownSize : null, position.HasValue ? shownPosition : null);
+            if (_windowMode == WindowMode.Windowed) _bounds.Told(WindowClock());
             FollowNativeWindow();
         }
     }
@@ -125,7 +124,7 @@ public sealed partial class AppWindow
         Vector2D<int>? size = resizes ? new(settings.Width, settings.Height) : null;
         var position = PlaceFrom(settings, asked, moves);
         // The bounds belong to the same request as the mode.
-        if (!changesMode && (size.HasValue || position.HasValue)) _unanswered = null;
+        if (!changesMode && (size.HasValue || position.HasValue)) _planAnswer.Stop();
         TakeNativeBounds(size, position);
     }
 
@@ -142,7 +141,7 @@ public sealed partial class AppWindow
     {
         var monitors = ReadNativeMonitors();
         if (index < 0 || index >= monitors.Count) return;
-        _unanswered = null;
+        _planAnswer.Stop();
         RefreshNativeFullscreen();
         if (NativeRequestWaits)
         {
@@ -178,16 +177,18 @@ public sealed partial class AppWindow
             : (NativeSize, NativePosition) == (new Vector2D<int>(monitor.W, monitor.H), new Vector2D<int>(monitor.X, monitor.Y)));
     }
 
-    bool HasWindowedBounds => !_bounds.Owes && !_bounds.Moves;
+    bool HasWindowedBounds => !_bounds.Owes && !_bounds.Answers;
 
     /// <summary>Applies a plan, and notes what the window showed before it if the window gives no answer.</summary>
     void ApplyNativePlan(Action plan, Func<bool> arrived)
     {
         var before = (NativeSize, NativePosition);
         bool restored = !NativeWindowMaximized;
-        _unanswered = null;
+        _planAnswer.Stop();
         plan();
-        if (restored && NativeWindowCanMove && before == (NativeSize, NativePosition) && !arrived()) _unanswered = before;
+        if (WindowHandleKind != GpuWindowKind.X11 || !restored || before != (NativeSize, NativePosition) || arrived()) return;
+        _shownBeforePlan = before;
+        _planAnswer.Start(WindowClock());
     }
 
     void CoverNativeDisplay(WindowModePlan plan)
@@ -202,6 +203,9 @@ public sealed partial class AppWindow
 
     void SettleNativeWindow()
     {
+        long now = WindowClock();
+        _bounds.Turn(now);
+        _planAnswer.Turn(now);
         ObserveNativeFullscreen();
         if (NativeWindowMinimized) _waiting.RestoreAsked = false;
         // Only the poll applies what waits. A refresh can run inside a fullscreen edge that has not settled yet.
@@ -211,20 +215,20 @@ public sealed partial class AppWindow
         var waiting = _waiting;
         _waiting = default;
         ApplyNativeWaiting(waiting);
-        if (waiting.Repeats) _unanswered = null;
+        if (waiting.Repeats) _planAnswer.Stop();
     }
 
     // X11 can report a window as maximized a turn after its return, and its window manager drops what it was asked for in between.
     void RepeatUnansweredPlan()
     {
-        if (_unanswered is not { } before) return;
+        if (!_planAnswer.Runs) return;
         if (NativeWindowMaximized)
         {
             (_waiting.Mode, _waiting.Repeats) = (WindowMode, true);
             _bounds.OweUnanswered(putBack: _systemPutsBack && WindowMode == WindowMode.Windowed);
         }
-        else if (before == (NativeSize, NativePosition)) return;
-        _unanswered = null;
+        else if (_shownBeforePlan == (NativeSize, NativePosition)) return;
+        _planAnswer.Stop();
     }
 
     bool IsRestoredForPlan()
@@ -294,7 +298,6 @@ public sealed partial class AppWindow
         var own = _nativeMetrics.bounds;
         if (NativeShowsOwnBounds) return (own.x, own.y, own.width, own.height);
         var (size, position) = (_bounds.Size, _bounds.Position);
-        // SDL gives every Wayland window its display's origin.
         if (!NativeWindowCanMove) return (own.x, own.y, size.X, size.Y);
         if (_waiting.Display is not { Centres: true } target || FindNativeMonitor(target.Id) is not { } monitor)
             return (position.X, position.Y, size.X, size.Y);

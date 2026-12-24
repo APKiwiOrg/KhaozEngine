@@ -20,12 +20,12 @@ public sealed partial class AppWindow
 
     AppWindow(string title, int width, int height, PresentMode presentMode, FrameCap frameCap,
         GpuBackendKind? backendPreference, bool focusOnLaunch, (float Fraction, float MaxScale)? fit,
-        Func<GpuDeviceContext>? headlessDevice)
+        NativeReplay? replay)
     {
         WindowsConsole.EnsureParentConsoleAttached();
         _requestedCap = frameCap;
         _presentMode = presentMode;
-        _bounds.Follow(new(width, height), default);
+        _bounds.Follow(new(width, height), default, WindowClock());
         _maxFrames = int.TryParse(Environment.GetEnvironmentVariable("KE_MAX_FRAMES"), out int limit) && limit > 0
             ? limit : 0;
         ResolveLaunchPlacement(focusOnLaunch);
@@ -34,10 +34,15 @@ public sealed partial class AppWindow
             if (UseNativeProvider)
             {
                 _nativeWindow = CreateNativeWindow(title, width, height);
+                _bounds.AsksAgain = true;
+                if (replay is not null) WindowClock = replay.Clock;
+                // A fitted window is asked for its size at once, so it has to be known whether that is answered late.
+                var handle = replay is null ? GetNativeGpuHandle() : default;
+                WindowHandleKind = replay?.Kind ?? handle.Kind;
                 RegisterNativeWindow(fit);
                 var metrics = ReadNativeMetrics();
                 _nativeSwapchainSize = (metrics.drawable_width, metrics.drawable_height);
-                _gpu = headlessDevice?.Invoke() ?? CreateWindowDevice(GetNativeGpuHandle(),
+                _gpu = replay?.Device() ?? CreateWindowDevice(handle,
                     metrics.drawable_width, metrics.drawable_height, backendPreference);
             }
             else
@@ -102,13 +107,14 @@ public sealed partial class AppWindow
     internal void RegisterClipboardProvider(Func<string?> read, Func<string, bool> write)
         => _clipboardRegistration = Clipboard.RegisterScopedTextProvider(read, write);
 
+    sealed record NativeReplay(Func<GpuDeviceContext> Device, GpuWindowKind Kind, Func<long> Clock);
+
+    /// <summary>Creates a window on the replay driver, for which time stands still unless a clock is given.</summary>
     internal static AppWindow CreateNativeReplayWindow(string title, Func<GpuDeviceContext> headlessDevice,
-        GpuWindowKind kind = default)
+        GpuWindowKind kind = default, Func<long>? clock = null, (float Fraction, float MaxScale)? fit = null)
     {
         if (!UseNativeProvider) throw new InvalidOperationException("The replay requires the native window provider.");
-        return new AppWindow(title, 64, 48, PresentMode.Immediate, FrameCap.Uncapped, null, false, null, headlessDevice)
-        {
-            _nativeWindowKind = kind,
-        };
+        return new AppWindow(title, 64, 48, PresentMode.Immediate, FrameCap.Uncapped, null, false, fit,
+            new NativeReplay(headlessDevice, kind, clock ?? (static () => 0)));
     }
 }

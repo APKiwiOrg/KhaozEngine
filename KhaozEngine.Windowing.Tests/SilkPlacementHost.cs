@@ -35,11 +35,15 @@ sealed class SilkPlacementHost
 
     IMonitor[] _monitors = [Monitor(0), Monitor(1)];
 
-    /// <summary>As on X11, where the window manager answers a request after the call that made it.</summary>
+    /// <summary>Holds every request until <see cref="Answer"/>, as an X11 window manager that takes its time.</summary>
     internal bool AnswersLate { get; set; }
 
-    /// <summary>As on Wayland, where every read of the position is an error that Silk keeps.</summary>
-    internal bool HidesPosition { get; init; }
+    internal GpuWindowKind Kind { get; init; }
+
+    // Every read of the position is an error there, and Silk keeps it.
+    bool HidesPosition => Kind == GpuWindowKind.Wayland;
+
+    long _now;
 
     /// <summary>What the player does while the loop runs, one step for each turn.</summary>
     internal Queue<Action> Turns { get; } = new();
@@ -55,11 +59,19 @@ sealed class SilkPlacementHost
         var window = new AppWindow(CallbackProxy.Create<IWindow>(Call), new Device(), input)
         {
             RendererInitializesSwapchain = true,
-            WindowHandleKind = HidesPosition ? GpuWindowKind.Wayland : default,
+            WindowHandleKind = Kind,
+            WindowClock = () => _now,
             SilkMonitorsForTests = () => Array.ConvertAll(_monitors, monitor => (monitor, Monitors[monitor.Index].Full.Origin)),
         };
         window.Resize(_bounds.Size.X, _bounds.Size.Y);
+        Settle(window);
         return window;
+    }
+
+    /// <summary>Runs the turns in which a window system still has time to answer.</summary>
+    internal static void Settle(AppWindow window)
+    {
+        for (int turn = 0; turn < 11; turn++) window.ServiceWindow();
     }
 
     internal void RemoveSecondMonitor() => _monitors = [_monitors[0]];
@@ -151,6 +163,7 @@ sealed class SilkPlacementHost
                 while (!_closing) ((Action)args[0]!)();
                 return null;
             case "DoEvents":
+                _now += 25;
                 if (Turns.TryDequeue(out var turn)) turn();
                 return null;
             case "DoRender": _render?.Invoke(0); return null;

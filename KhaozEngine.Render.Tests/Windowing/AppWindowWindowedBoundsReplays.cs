@@ -30,12 +30,12 @@ public sealed partial class AppWindowDisposalTests
     [InlineData("bounds-maximized-after-the-answer")]
     [InlineData("bounds-maximized-again")]
     [InlineData("bounds-maximized-after-a-request")]
+    [InlineData("bounds-maximized-after-the-time")]
+    [InlineData("bounds-maximized-wayland")]
+    [InlineData("bounds-maximized-in-place")]
     [InlineData("bounds-restored-late")]
     [InlineData("bounds-wayland")]
-    [InlineData("bounds-frame-at-once")]
-    [InlineData("bounds-frame-first")]
-    [InlineData("bounds-frame-in-turns")]
-    [InlineData("bounds-frame-size-refused")]
+    [InlineData("bounds-asked-every-turn")]
     [InlineData("bounds-held-mode")]
     [InlineData("bounds-held-repeated")]
     [InlineData("bounds-held-size")]
@@ -72,12 +72,6 @@ public sealed partial class AppWindowDisposalTests
             ReplayBoundsOnAnotherScale();
             return;
         }
-
-        if (scenario.StartsWith("bounds-frame-", StringComparison.Ordinal))
-        {
-            ReplayFrameOnTheWayBack(scenario);
-            return;
-        }
         if (scenario.StartsWith("bounds-held-", StringComparison.Ordinal) || scenario == "bounds-exclusive-unrestored")
         {
             ReplayHeldPlan(scenario);
@@ -100,7 +94,12 @@ public sealed partial class AppWindowDisposalTests
             return;
         }
 
-        using var window = CreateWindow("bounds replay", kind: scenario == "bounds-wayland" ? GpuWindowKind.Wayland : default);
+        using var window = CreateWindow("bounds replay", kind: scenario switch
+        {
+            "bounds-wayland" or "bounds-maximized-wayland" => GpuWindowKind.Wayland,
+            "bounds-maximized-elsewhere" => GpuWindowKind.Win32,
+            _ => GpuWindowKind.X11,
+        });
         uint id = Open(window, "bounds replay", scenario == "bounds-restored-late" ? WindowManagerReply.AnswersLate : WindowManagerReply.Answers);
         var monitors = window.Monitors;
         var placed = (X: 60, Y: 40, Width: 400, Height: 300);
@@ -152,11 +151,15 @@ public sealed partial class AppWindowDisposalTests
                 }
                 break;
             case "bounds-maximized":
+                // Maximized before it has answered, the window owes no answer any more.
+                window.MoveTo(90, 70);
+                window.MoveTo(placed.X, placed.Y);
                 Maximize(id);
                 window.ServiceWindow();
                 var maximized = (window.WindowX, window.WindowY, window.WindowWidth, window.WindowHeight);
                 AssertReports(WindowMode.Windowed, maximized, window);
                 window.ApplyDisplay(window.CurrentDisplay with { FrameCapHz = 30 });
+                window.Resize(window.WindowWidth, window.WindowHeight);
                 Assert.Equal(HostWindowState.Maximized, window.HostState.State);
                 foreach (string entry in new[] { "bounds-borderless", "bounds-exclusive", "bounds-system" })
                 {
@@ -224,15 +227,17 @@ public sealed partial class AppWindowDisposalTests
             case "bounds-granted-elsewhere":
                 // The panel holds the window lower than the game asked.
                 window.MoveTo(200, 10);
+                Settle(window);
                 AssertReports(WindowMode.Windowed, (200, 32, placed.Width, placed.Height), window);
                 ReturnsThroughBorderless(window, (200, 32, placed.Width, placed.Height));
+                Settle(window);
                 // So does the system at the end of its fullscreen, even when the game reads the bounds before a turn has seen it.
                 Fullscreen(id, true);
                 window.ServiceWindow();
                 Fullscreen(id, false);
                 RestoreCompositorBounds(id, 57, 73, 417, 283);
                 _ = window.CurrentDisplay;
-                window.ServiceWindow();
+                Settle(window);
                 AssertReports(WindowMode.Windowed, (57, 73, 417, 283), window);
                 break;
             case "bounds-system-on-the-way-back":
@@ -287,14 +292,14 @@ public sealed partial class AppWindowDisposalTests
                     window.ServiceWindow();
                     AnswerRequests(id);
                     Assert.Equal(HostWindowState.Maximized, window.HostState.State);
-                    window.ServiceWindow();
+                    Turns(window, 1, milliseconds: 1000);
                     Assert.Equal(mode, window.WindowMode);
                     if (mode == WindowMode.BorderlessFullscreen) AssertCovers(monitors[0], window);
                     window.WindowMode = WindowMode.Windowed;
                     AssertBounds((200, 150, 500, 350), window);
 
                     // Maximized by the player, the window stays so.
-                    window.ServiceWindow();
+                    Settle(window);
                     Maximize(id);
                     window.ServiceWindow();
                     window.ServiceWindow();
@@ -380,6 +385,53 @@ public sealed partial class AppWindowDisposalTests
                     window.ServiceWindow();
                 }
                 break;
+            case "bounds-maximized-after-the-time":
+                // The window touches the panel, so nothing moves it, and nothing ever answers the plan or its second request.
+                Leaves((60, 32, 400, 300));
+                Minimized(id, true);
+                window.MoveTo(60, 10);
+                Minimized(id, false);
+                Settle(window);
+                Maximize(id);
+                window.ServiceWindow();
+                Assert.Equal(HostWindowState.Maximized, window.HostState.State);
+                break;
+            case "bounds-maximized-in-place":
+                // The window looks as windowed mode wants it, until the window manager reports it as maximized.
+                Minimized(id, true);
+                window.ServiceWindow();
+                window.WindowMode = WindowMode.Windowed;
+                HoldMaximized(id);
+                Minimized(id, false);
+                window.ServiceWindow();
+                AnswerRequests(id);
+                Assert.Equal(HostWindowState.Maximized, window.HostState.State);
+                window.ServiceWindow();
+                Assert.Equal(HostWindowState.Normal, window.HostState.State);
+                AssertBounds(placed, window);
+                break;
+            case "bounds-maximized-wayland":
+                // A compositor reports the state together with the size, so this one is the player's.
+                Minimized(id, true);
+                window.Resize(500, 350);
+                HoldBounds(id);
+                Minimized(id, false);
+                window.ServiceWindow();
+                Maximize(id);
+                window.ServiceWindow();
+                Assert.Equal(HostWindowState.Maximized, window.HostState.State);
+                break;
+            case "bounds-asked-every-turn":
+                for (int turn = 0; turn < 30; turn++)
+                {
+                    window.WindowMode = WindowMode.Windowed;
+                    window.Resize(500, 350);
+                    Turns(window, 1);
+                }
+                RestoreCompositorBounds(id, 200, 150, 500, 350);
+                window.ServiceWindow();
+                AssertReports(WindowMode.Windowed, (200, 150, 500, 350), window);
+                break;
             case "bounds-restored-late":
                 Maximize(id);
                 window.ServiceWindow();
@@ -422,6 +474,25 @@ public sealed partial class AppWindowDisposalTests
                     window.ServiceWindow();
                     Leaves((originX, originY, 400, 300));
                 }
+                // A fullscreen of the system leaves the size as it was until the compositor has had its time.
+                Fullscreen(id, true);
+                window.ServiceWindow();
+                Fullscreen(id, false);
+                RestoreCompositorBounds(id, originX, originY, 480, 330);
+                window.ServiceWindow();
+                Assert.Equal((400, 300), Sizes());
+                Settle(window);
+                Assert.Equal((480, 330), Sizes());
+
+                // Back on another display, the window has another origin, but nobody asked for one.
+                window.WindowMode = WindowMode.BorderlessFullscreen;
+                window.WindowMode = WindowMode.Windowed;
+                RestoreCompositorBounds(id, monitors[1].X, monitors[1].Y, 480, 330);
+                Turns(window, 10);
+                RestoreCompositorBounds(id, monitors[1].X, monitors[1].Y, 520, 360);
+                window.ServiceWindow();
+                Assert.Equal((520, 360), Sizes());
+
                 // Only the compositor moves the window, so a monitor is no reason to restore it.
                 Minimized(id, true);
                 window.MoveToMonitor(1);
@@ -433,70 +504,30 @@ public sealed partial class AppWindowDisposalTests
             default: throw new ArgumentOutOfRangeException(nameof(scenario));
         }
 
+        (int Width, int Height) Sizes() => (window.CurrentDisplay.Width, window.CurrentDisplay.Height);
+
         // The player moves or resizes the window between two turns.
         void Leaves((int X, int Y, int Width, int Height) bounds)
         {
-            if (bounds == (window.WindowX, window.WindowY, window.WindowWidth, window.WindowHeight)) return;
-            RestoreCompositorBounds(id, bounds.X, bounds.Y, bounds.Width, bounds.Height);
-            window.ServiceWindow();
+            if (bounds != (window.WindowX, window.WindowY, window.WindowWidth, window.WindowHeight)) Drag(window, id, bounds);
         }
     }
 
-    // SDL places an X11 window by the frame it knows, and the window manager can take turns to give it back.
-    static void ReplayFrameOnTheWayBack(string scenario)
+    // The player has the window once the window system has had its time to answer.
+    static void Drag(AppWindow window, uint id, (int X, int Y, int Width, int Height) bounds)
     {
-        using var window = CreateWindow("frame replay");
-        uint id = Open(window, "frame replay", WindowManagerReply.Answers);
-        window.MoveTo(90, 70);
+        Settle(window);
+        RestoreCompositorBounds(id, bounds.X, bounds.Y, bounds.Width, bounds.Height);
         window.ServiceWindow();
-        bool refused = scenario == "bounds-frame-size-refused";
-        foreach (var (x, y) in new[] { (200, 150), (60, 40), (4, 30) })
-        {
-            RestoreCompositorBounds(id, x, y, 400, 300);
-            window.ServiceWindow();
-            for (int trip = 0; trip < 4; trip++)
-            {
-                AnswerInTurns();
-                window.WindowMode = WindowMode.BorderlessFullscreen;
-                AnswerRequests(id);
-                window.ServiceWindow();
-                AssertCovers(window.Monitors[0], window);
-
-                AnswerInTurns(takesSize: !refused);
-                window.WindowMode = WindowMode.Windowed;
-                if (scenario == "bounds-frame-at-once") AnswerRequests(id);
-                if (scenario == "bounds-frame-first")
-                {
-                    Assert.True(AnswerNext(id));
-                    window.ServiceWindow();
-                    AnswerRequests(id);
-                }
-                do window.ServiceWindow();
-                while (AnswerNext(id));
-                if (refused) break;
-                AssertBounds((x, y, 400, 300), window);
-                AssertReports(WindowMode.Windowed, (x, y, 400, 300), window);
-            }
-            if (!refused) continue;
-
-            Assert.Equal((x, y), (window.WindowX, window.WindowY));
-            RestoreCompositorBounds(id, x + 20, y + 10, window.WindowWidth, window.WindowHeight);
-            window.ServiceWindow();
-            Assert.False(AnswerNext(id));
-            var dragged = window.CurrentDisplay;
-            Assert.Equal((x + 20, y + 10), (dragged.X, dragged.Y));
-            Assert.Equal((x + 20, y + 10), (window.WindowX, window.WindowY));
-        }
     }
 
     // The window manager does not restore the window, and a plan waits for that until somebody asks for something else.
     static void ReplayHeldPlan(string scenario)
     {
-        using var window = CreateWindow("held replay");
+        using var window = CreateWindow("held replay", kind: GpuWindowKind.X11);
         uint id = Open(window, "held replay", WindowManagerReply.AnswersLate);
         var placed = (60, 40, 400, 300);
-        RestoreCompositorBounds(id, 60, 40, 400, 300);
-        window.ServiceWindow();
+        Drag(window, id, placed);
         switch (scenario)
         {
             case "bounds-held-mode":

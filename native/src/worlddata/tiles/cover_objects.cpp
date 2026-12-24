@@ -4,10 +4,12 @@
 #include "common/fp_scope.hpp"
 #include "ground_lattice.hpp"
 #include "manifest.hpp"
+#include "version_facts.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdlib>
 #include <limits>
 #include <optional>
 #include <string_view>
@@ -101,6 +103,31 @@ float planar_distance(const fp::FpScope&, planar_point from, planar_point to) no
     return std::sqrt(x * x + z * z);
 }
 
+bool anchor_range::holds(std::int32_t x, std::int32_t z) const noexcept {
+    const auto within = [&](std::int32_t tile, std::int32_t first, std::int32_t size) {
+        const std::int64_t past = static_cast<std::uint32_t>(tile) - static_cast<std::uint32_t>(first);
+        return past < size + reach_ || past >= world_tiles - reach_;
+    };
+    return within(x, window_.west, window_.width) && within(z, window_.south, window_.height);
+}
+
+anchor_range anchors_around(const fp::FpScope&, const product_view& view, const foliage_rows& layers,
+                            const tile_window& window) {
+    double clearance = 0.0;
+    for (const auto& layer : layers)
+        clearance = std::max(clearance, double{required_row(layer).door_clearance});
+    clearance = std::ceil(clearance / double{view.geometry.tile_size});
+    // The two tiles are spare.
+    const auto reach =
+        longest_side(*view.catalog) + 2 +
+        (clearance < static_cast<double>(world_tiles) ? static_cast<std::int64_t>(clearance) : world_tiles);
+    // A door is measured in float metres, which are off by up to one tile in each 2^22 from zero.
+    constexpr std::int64_t exact_tiles = 1'048'576;
+    const auto farthest = std::max(std::abs(std::int64_t{window.west}), std::abs(std::int64_t{window.south})) +
+                          std::max(window.width, window.height) + reach;
+    return {window, reach + farthest / exact_tiles};
+}
+
 tile_bits::tile_bits(const tile_window& window)
     : window_(window), bits_(static_cast<std::size_t>(window.width) * static_cast<std::size_t>(window.height)) {}
 
@@ -130,7 +157,9 @@ const cover_exclusions& cover_objects::on(std::int32_t plane) const& {
 cover_objects collect_cover_objects(const fp::FpScope& scope, const product_view& view, const foliage_rows& layers,
                                     region_coord region, std::span<const region_coord> searched,
                                     product_outcome& outcome) {
-    const tile_bits clear(sampled_window(scope, view, region));
+    const auto window = sampled_window(scope, view, region);
+    const auto anchors = anchors_around(scope, view, layers, window);
+    const tile_bits clear(window);
     cover_objects found;
     for (const auto& row : layers) {
         const auto& layer = required_row(row);
@@ -146,6 +175,9 @@ cover_objects collect_cover_objects(const fp::FpScope& scope, const product_view
             const auto* object = object_at(*body, slot, outcome);
             if (!object)
                 return {};
+            // Before the search for the key, which would cost more than the rest when every region is searched.
+            if (!anchors.holds(object->x, object->z))
+                continue;
             if (const auto* archetype = find_archetype(*view.catalog, object->archetype_id))
                 add_object(scope, {*archetype, *object}, view.geometry.tile_size, found);
         }

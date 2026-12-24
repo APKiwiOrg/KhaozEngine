@@ -83,6 +83,8 @@ struct render_batch {
 struct batch_result {
     khaoz_status tiles_read = KHAOZ_ERROR_UNSUPPORTED, ground_read = KHAOZ_ERROR_UNSUPPORTED;
     tiles::tile_region_products products;
+    khaoz_status interiors_read = KHAOZ_ERROR_UNSUPPORTED;
+    std::shared_ptr<const tiles::world_interiors> interiors;
     std::shared_ptr<const chunk_sample_grid> ground;
 };
 
@@ -93,6 +95,9 @@ void read_batch(render_batch batch, batch_result& result) {
     tiles::region_read_refusal refusal{};
     terrain::chunk_sample_refusal ground_refusal{};
     result.tiles_read = read_region_products(tile_cache, batch.tile_world, batch.request, result.products, refusal);
+    result.interiors_read = read_world_interiors(tile_cache, batch.tile_world,
+                                                 {batch.request.expected_lineage, batch.request.expected_binding},
+                                                 result.interiors, refusal);
     result.ground_read =
         read_chunk_samples(ground_cache, batch.ground_world, batch.chunk, result.ground, ground_refusal);
     tile_cache.retire(batch.request.region, batch.request.plane, every_channel);
@@ -109,9 +114,12 @@ TEST_SUITE("tiles_read") {
         auto first = tile_owner->publish(world);
         const auto request = channels::request_of(first.context, home, 1, every_channel);
         channels::slot_values<std::uint64_t> rows{};
+        std::uint64_t rooms = 0;
         {
             tiles::tile_product_cache cache;
-            rows = digests_of(channels::admitted_products(cache, version_lease(first.snapshot), request));
+            const version_lease snapshot(first.snapshot);
+            rows = digests_of(channels::admitted_products(cache, snapshot, request));
+            rooms = channels::digest_of(*channels::admitted_interiors(cache, snapshot, first.context));
         }
         ground_owner->set_height(3);
         test::RetainedLease ground_lease;
@@ -136,6 +144,7 @@ TEST_SUITE("tiles_read") {
         tiles::region_generations generations{};
         tiles::region_read_refusal refusal{};
         REQUIRE(read_region_generations(queued.tile_world, request, generations, refusal) == KHAOZ_OK);
+        const auto interiors_generation = channels::admitted_interiors_generation(queued.tile_world, first.context);
 
         first.snapshot.reset();
         CHECK(first.lease.release() == KHAOZ_OK);
@@ -152,11 +161,14 @@ TEST_SUITE("tiles_read") {
         std::jthread worker([&read, batch = std::move(queued)]() mutable { read_batch(std::move(batch), read); });
         worker.join();
         REQUIRE(read.tiles_read == KHAOZ_OK);
+        REQUIRE(read.interiors_read == KHAOZ_OK);
         REQUIRE(read.ground_read == KHAOZ_OK);
         // The worker has let go of the versions and of its caches. The rows stay.
         CHECK(tiles_kept.expired());
         CHECK(ground_kept.expired());
         CHECK(digests_of(read.products) == rows);
+        CHECK(channels::digest_of(*read.interiors) == rooms);
+        CHECK(read.interiors->generation == interiors_generation);
         CHECK(generations_of(read.products) == generations_of(generations));
         CHECK(std::ranges::count(generations_of(read.products), std::uint64_t{0}) == 0);
         CHECK(std::ranges::count(read.ground->heights(), 3.0F) == 4);

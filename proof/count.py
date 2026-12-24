@@ -5,10 +5,11 @@ from dataclasses import replace
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
-ROOT, DRIVER, LEFTOVERS, OUT = (Path(part).resolve() for part in sys.argv[1:])
+ROOT, DRIVER, LEFTOVERS, REBUILT, OUT = (Path(part).resolve() for part in sys.argv[1:])
 sys.path.insert(0, str(ROOT / "source/scripts"))
 from vulkan_hardware_host import Bundle, environment, launch, test_command
 from vulkan_hardware_plan import REHEARSAL, loss_runs, owner_case
@@ -33,7 +34,16 @@ CONTROLS = [
     case("cpp-alone-drain", "FullyQualifiedName~.CloseDrainAfterADeviceLossEndsQuietly"),
     case("cpp-alone-cache-submit", CACHE + "False"),
     case("cpp-alone-cache-closing", CACHE + "True"),
+    *(case(f"cpp-alone-{name}", f"FullyQualifiedName~.{test}") for name, test in {
+        "memory": "MemoryTotalsOfALostDeviceAreInvalidWithAReason", "maps": "ALostDeviceRefusesMapsAheadOfUsageAndTakesUploadsQuietly",
+        "timestamps": "FinishedTailReportsTimestampDeviceLossWithoutPublishingTicks",
+        "modules": "LatchedDeviceLossWinsOverModuleCreationFailure"}.items()),
 ]
+# These need the rebuilt test assembly. Everything else in the archive stays that of the paid pass.
+ALONE = [case(f"{backend}-alone-pipeline", "FullyQualifiedName~.ALostDeviceClosesWithItsPipelineAndNoOtherBackend&"
+              f'DisplayName~backend: "{backend}"') for backend in ("cpp", "managed")]
+# The test closes the pipeline after its device, and the managed backend does not close it with the device.
+LATE_PIPELINE = {"control-disposed", "control-disposed-start", "control-disposed-count", "control-dispose-at-start"}
 
 
 def kinds(children):
@@ -134,20 +144,39 @@ for kind in KINDS:
           and not any(event["event"] == "problem" for event in events))
 
 results = [go(run) for run in [*losses, *CONTROLS]]
+for part in REBUILT.glob("KhaozEngine.Gpu.Vulkan.Tests.*"):
+    shutil.copy2(part, bundle.tests(shape.assembly).parent / part.name)
+results += [go(run) for run in ALONE]
 print("\n# Checks")
 for result in results:
-    check(f"{result['name']}: the test passed and the count has no gap", result["code"] == 0 and not result["problems"] and result["rows"])
+    name = result["name"]
+    check(f"{name}: the test passed and the count has no gap", result["code"] == 0 and not result["problems"] and result["rows"])
     makers = {row["maker"] for row in result["rows"]}
-    check(f"{result['name']}: the backends it should hold", makers == ({"cpp"} if "cpp-alone" in result["name"] else {"cpp", "managed"}))
-    if result["name"].startswith("control-"):
-        check(f"{result['name']}: the managed backend leaves nothing", not left(result, "managed"))
-for run, plant in ((losses[3], "cpp:vkDestroyPipeline"), (losses[3], "cpp:vkDestroyDevice"), (CONTROLS[9], "cpp:vkDestroyPipeline"),
+    check(f"{name}: the backends it should hold",
+          makers == ({"cpp"} if "cpp-alone" in name else {"managed"} if "managed-alone" in name else {"cpp", "managed"}))
+    if name.startswith("control-"):
+        expected = ["Pipeline"] if name in LATE_PIPELINE else []
+        check(f"{name}: the managed backend leaves {expected or 'nothing'}", left(result, "managed") == expected)
+    elif not name.startswith("cpp-alone"):
+        check(f"{name}: the managed backend leaves its device", "Device" in left(result, "managed"))
+planted = []
+for run, plant in ((losses[3], "cpp:vkDestroyPipeline"), (losses[3], "cpp:vkDestroyDevice"),
+                   (ALONE[0], "cpp:vkDestroyPipeline"), (ALONE[0], "cpp:vkDestroyDevice"), (ALONE[0], "cpp:vkDestroyCommandPool"),
                    (CONTROLS[0], "managed:vkDestroyPipeline"), (CONTROLS[0], "managed:vkDestroyDevice")):
     maker, _, command = plant.partition(":")
-    result = go(run, plant)
-    check(f"{result['name']}: the count sees it", command.removeprefix("vkDestroy") in left(result, maker))
+    planted.append(go(run, plant))
+    check(f"{planted[-1]['name']}: the count sees it", command.removeprefix("vkDestroy") in left(planted[-1], maker))
 cpp = {result["name"]: left(result, "cpp") for result in results if left(result, "cpp")}
-print(f"\n# Does the C++ backend leave anything behind: {'YES ' + json.dumps(cpp) if cpp else 'no'}")
-print(f"# Managed leftovers: {json.dumps({r['name']: Counter(left(r, 'managed')) for r in results if left(r, 'managed')})}")
+table = ["| Run | Instance | Backend | Devices alive at its end | Objects made on its device | Alive at the end of the device |",
+         "| --- | --- | --- | --- | --- | --- |"]
+for result in (*results, *planted):
+    for index, row in enumerate(result["rows"], 1):
+        alive = [device for device in row["devices"] if not device["ended"]]
+        children = [child for device in row["devices"] for child in device.get("alive", [])]
+        table.append(f"| {result['name']} | {index} | {'C++' if row['maker'] == 'cpp' else 'managed'} | {len(alive)} of {len(row['devices'])} | "
+                     f"{sum(device.get('made', 0) for device in row['devices'])} | {len(children)}{': ' + kinds(children) if children else ''} |")
+(OUT / "table.md").write_text("\n".join(table) + "\n")
+print("\n" + "\n".join(table))
+print(f"\n# Does any C++ instance or device leave anything behind: {'YES ' + json.dumps(cpp) if cpp else 'no'}")
 print("FAILED: " + ", ".join(failures) if failures else "all checks as expected")
 sys.exit(bool(failures or cpp))

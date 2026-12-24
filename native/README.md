@@ -1322,10 +1322,10 @@ its absolute rectangle. Prepare refuses a plane that names a missing row with `W
 reflected discs with `WATER_DISC_COUNT`, more than ten levels with `WATER_LEVEL_COUNT`, and more planes
 than a 32-bit buffer size can name at their largest grid with `BLOCK_COUNT`.
 
-Water (19) needs at least one plane, and `WATER_PLANES`, `WATER_CLIPMAP` and `WATER_COLUMN_LIGHT` as its
-only parts. Every look must use procedural waves, and a plane whose swell displaces it needs either
-focus axes or clipmap levels. The FFT ocean, optical fields, bathymetry, volume records, caustics and
-bounded surfaces each refuse the frame as Water. A plane that lights the column also dims every lit
+Water (19) needs at least one plane, and `WATER_PLANES`, `WATER_CLIPMAP`, `WATER_COLUMN_LIGHT`,
+`WATER_OPTICS` and `WATER_BATHYMETRY` as its only parts. Every look must use procedural waves, and a plane
+whose swell displaces it needs either focus axes or clipmap levels. The FFT ocean, volume records, caustics
+and bounded surfaces each refuse the frame as Water. A plane that lights the column also dims every lit
 receiver in its body, through a volume record. The producer therefore adds `WATER_VOLUMES` for such a
 plane, which refuses the frame, unless the floor of the body is its surface and the body holds no
 receiver. Packing subtracts the render origin, skips each plane whose box, grown by the reach of its

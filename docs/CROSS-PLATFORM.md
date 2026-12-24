@@ -580,7 +580,7 @@ a plane outside the view. It runs with a palette sky, an atmosphere sky with and
 only an unseen plane, more planes than before and then only flat water. Four temporal pairs move the camera over
 eight frames across the presets and both history details, and two combined pairs put the water over lit, shadowed
 and decalled ground. Every frame compares the plane slots, quads and grids with the managed uploads. Two rows
-prepare water that is never drawn, in a dropped frame and in a second view, which is refused at capture. Seven
+prepare water that is never drawn, in a dropped frame and in a second view, which is refused at capture. Six
 more refuse each water part the native renderer does not draw before any pass is recorded, two refuse water
 queued after the frame is prepared, and two refuse an invalid look at the preparation on each renderer.
 The paired scene keeps its swell low, its footprint fade off and the physical sun's reflection on flat water,

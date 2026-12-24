@@ -8,8 +8,9 @@
 namespace khaoz::render {
 namespace {
 
-constexpr uint32_t accepted_parts =
-    uint32_t{KHAOZ_RENDER_WATER_PLANES} | KHAOZ_RENDER_WATER_CLIPMAP | KHAOZ_RENDER_WATER_COLUMN_LIGHT;
+constexpr uint32_t accepted_parts = uint32_t{KHAOZ_RENDER_WATER_PLANES} | KHAOZ_RENDER_WATER_CLIPMAP |
+                                    KHAOZ_RENDER_WATER_COLUMN_LIGHT | KHAOZ_RENDER_WATER_OPTICS |
+                                    KHAOZ_RENDER_WATER_BATHYMETRY;
 constexpr int32_t maximum_swell_components = 8;
 constexpr int32_t maximum_ripple_components = 12;
 

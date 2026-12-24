@@ -20,8 +20,6 @@ public sealed class NativeRendererWaterRefusalTests
 
     [NativeRendererCandidateTheory]
     [InlineData("ocean")]
-    [InlineData("optics")]
-    [InlineData("bathymetry")]
     [InlineData("volume")]
     [InlineData("column")]
     [InlineData("deep column")]
@@ -118,7 +116,6 @@ public sealed class NativeRendererWaterRefusalTests
         switch (part)
         {
             case "ocean": water.WaveSource = WaterWaveSource.FftOcean; break;
-            case "bathymetry": water.Bathymetry = new WaterBathymetry(8, 0f, 0f, 4f); break;
             case "volume": water.UnderwaterSunlight = true; break;
             case "column": water.WaterColumnLight = true; break;
             case "deep column":
@@ -129,11 +126,6 @@ public sealed class NativeRendererWaterRefusalTests
                     target.DrawWater(new WaterPlane(0f, 0f, 0f, 4f, floorY: -1f));
                 };
             case "caustics": water.UnderwaterCaustics = true; break;
-            case "optics":
-                water.SwellAmplitude = 0f;
-                var field = scene.LoadWaterOpticsField(new WaterOpticsField(2, 2, [2f, 2f, 2f, 2f]));
-                var optics = new WaterOpticsBinding(field, new Vector3(-4f, 0f, -4f), new Vector2(8f));
-                return target => target.DrawWater(new WaterPlane(0f, 0f, 0f, 4f, optics: optics));
             case "bounded":
                 byte[] domain = WaterSurfaceDomain.Encode([Vector2.Zero, Vector2.UnitX, Vector2.UnitY]);
                 var mesh = scene.LoadWaterMesh(MeshPrimitives.Plane(2, 2), domain);
@@ -145,8 +137,6 @@ public sealed class NativeRendererWaterRefusalTests
     static khaoz_render_water_parts CarriedParts(string part) => part switch
     {
         "ocean" => KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_OCEAN,
-        "optics" => KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_OPTICS,
-        "bathymetry" => KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_BATHYMETRY,
         "volume" => KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_VOLUMES,
         "column" or "deep column" => KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_COLUMN_LIGHT | KHAOZ_RENDER_WATER_VOLUMES,
         "caustics" => KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_CAUSTICS | KHAOZ_RENDER_WATER_VOLUMES,

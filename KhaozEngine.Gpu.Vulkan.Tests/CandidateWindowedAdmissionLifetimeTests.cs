@@ -48,7 +48,7 @@ public sealed partial class CandidateTests
     [InlineData(false)]
     [InlineData(true)]
     public void ManagedWindowCreationNamesTheMissingDriver(bool driverWithoutDevice)
-        => WithWindowFixture(driverWithoutDevice ? 10u : 9u, provider => Assert.Equal(VulkanBackendCreationRefusal.DriverMissing, CreationReason(
+        => WithWindowFixture(driverWithoutDevice ? 12u : 11u, provider => Assert.Equal(VulkanBackendCreationRefusal.DriverMissing, CreationReason(
             Record.Exception(() => provider.CreateForWindow(WindowRequest())))));
 
     static GpuWindowedDeviceRequest WindowRequest()

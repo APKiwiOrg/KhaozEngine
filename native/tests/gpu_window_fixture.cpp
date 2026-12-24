@@ -57,12 +57,12 @@ extern "C" KHAOZ_API void KHAOZ_CALL khaoz_test_begin_window_admission(uint32_t 
         return;
     }
     auto& active = driver.emplace();
-    if (scenario == 9) {
+    if (scenario == 11) {
         active.surface_extensions = false;
         active.instance_result = VK_ERROR_INCOMPATIBLE_DRIVER;
         return;
     }
-    if (scenario == 10) {
+    if (scenario == 12) {
         active.adapter_count = 0;
         active.count_result = VK_ERROR_INITIALIZATION_FAILED;
         return;

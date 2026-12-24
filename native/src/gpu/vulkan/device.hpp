@@ -53,6 +53,9 @@ struct adapter {
     std::optional<surface_admission> presentation;
 };
 
+VkResult enumerate_adapters(const VolkInstanceTable&, VkInstance, uint32_t* count, VkPhysicalDevice* devices);
+[[noreturn]] void refuse_no_devices();
+
 class device;
 class texture;
 class compute_pipeline;

@@ -283,6 +283,11 @@ run with `SDL_VIDEO_DRIVER=wayland`, has only the crash file, because the bundle
 `khaoz_native` itself doesn't load, Windows shows its own box and macOS and Linux have only the crash file. A box that
 can't be shown leaves one error line in the log, if the log is still open by then.
 
+SDL's own box on X11 is as wide as the longest line, so on Linux `GameApp` breaks the texts into lines of at most 80
+characters. A Chinese, Japanese or Korean character counts as two. The breaks go to spaces and between Chinese or Japanese
+characters, and a `\n` in a translation stays. Thai, Lao and Khmer break only at spaces, so put a `\n` into a long phrase.
+A word that is longer than a line and the path of the crash file stay whole.
+
 ### Publishing (self-contained, single-file)
 
 Publish each game **self-contained** for its RID (`dotnet publish -c Release -r <rid> --self-contained`): the

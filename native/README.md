@@ -179,8 +179,8 @@ is closed. It needs no window and starts no platform session, so it can report t
 the UI owner thread, which is the main thread on macOS. The runtime mutex is free while the box is open, and other
 platform calls on that thread report `KHAOZ_PLATFORM_REASON_OPERATION_IN_PROGRESS`. If no driver can show the box, the
 call reports `KHAOZ_PLATFORM_REASON_OPERATION_FAILED`. The offscreen and dummy drivers never can. On Linux the box is SDL's
-own X11 dialog, on a Wayland desktop through XWayland. SDL's Wayland driver only knows `zenity`, which the disabled
-process backend can't start.
+own X11 dialog, on a Wayland desktop through XWayland. That dialog breaks lines only at `\n` and is as wide as the longest
+one, so the caller breaks the text. SDL's Wayland driver only knows `zenity`, which the disabled process backend can't start.
 
 The gamepad sample carries engine button bits and normalized axes. Player slots, deadzones and rumble policy are host-owned.
 

@@ -59,9 +59,11 @@ internal static class StartupFailureMessage
 
     internal static string Compose(Exception failure, string? crashFile, bool linux)
     {
-        string text = StartupFailureStrings.Resolve(TextFor(StartupFailureCauses.Of(failure), linux));
-        return crashFile is null ? text
-            : text + "\n\n" + StartupFailureStrings.Resolve(StartupFailureStrings.CrashFile) + "\n" + crashFile;
+        string text = Resolve(TextFor(StartupFailureCauses.Of(failure), linux));
+        return crashFile is null ? text : text + "\n\n" + Resolve(StartupFailureStrings.CrashFile) + "\n" + crashFile;
+
+        // The boxes of Windows and macOS break lines themselves.
+        string Resolve(StringId id) => linux ? MessageLines.Wrap(StartupFailureStrings.Resolve(id)) : StartupFailureStrings.Resolve(id);
     }
 
     static StringId TextFor(StartupFailureCause cause, bool linux) => cause switch

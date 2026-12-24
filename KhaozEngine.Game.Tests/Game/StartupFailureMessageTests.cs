@@ -39,18 +39,32 @@ public sealed class StartupFailureMessageTests
             StringId expected = linux ? OnLinux.GetValueOrDefault(id, id) : id;
             Assert.True(StartupFailureStrings.EnglishDefaults.TryGet(expected.Key, out string english));
             string text = StartupFailureMessage.Compose(failure, null, linux);
-            Assert.Equal(english, text);
+            Assert.Equal(english, linux ? text.Replace('\n', ' ') : text);
             Assert.True(texts.Add(text));
         }
     }
 
-    [Fact]
-    public void The_path_of_a_written_crash_file_ends_the_text()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_path_of_a_written_crash_file_ends_the_text_in_one_piece(bool linux)
     {
         using var _ = LocalizationContext.Use(null);
         Assert.True(StartupFailureStrings.EnglishDefaults.TryGet(StartupFailureStrings.CrashFile.Key, out string label));
-        string text = StartupFailureMessage.Compose(Failures[StartupFailureStrings.General], "/logs/My Game-crash.log", false);
-        Assert.EndsWith(label + "\n/logs/My Game-crash.log", text, StringComparison.Ordinal);
+        string path = $"/{new string('a', 60)}/My Game/{new string('b', 60)}-crash.log";
+        string text = StartupFailureMessage.Compose(Failures[StartupFailureStrings.General], path, linux);
+        Assert.EndsWith($"\n{label}\n{path}", text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 3)]
+    public void Only_the_box_of_Linux_gets_its_lines_broken(bool linux, int lines)
+    {
+        string words = string.Join(' ', Enumerable.Repeat("treiber", 25));
+        using var _ = LocalizationContext.Use(new PartialCatalog(StartupFailureStrings.General.Key, words));
+        string text = StartupFailureMessage.Compose(Failures[StartupFailureStrings.General], null, linux);
+        Assert.Equal(lines, text.Split('\n').Length);
     }
 
     [Fact]

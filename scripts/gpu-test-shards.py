@@ -170,13 +170,13 @@ RENDER_SLICES = {
     "windows-vulkan-native": [
         ("render-1", [("=", ORTHO_Q)]),
         ("render-2", [("=", PERSPECTIVE_PU)]),
-        ("render-3", [("=", ORTHO_PU)] + gpu("D", "G")),
+        ("render-3", [("=", ORTHO_PU)] + gpu("A", "B", "G", "I")),
         ("render-4", [("=", PERSPECTIVE_NQ)] + gpu("TemporalFollowCameraGpuTests.")),
-        ("render-5", [("=", LINES), ("=", ORTHO_N)] + gpu("TemporalFollowStopGpuTests.", "A", "B", "I")),
-        ("render-6", [("=", STOP)] + gpu("TemporalFollowLinesGpuTests.", "TemporalPerspectiveFollowGpuTests.",
-                                         "TemporalMovingShade", "TemporalR", "TemporalC")),
-        ("render-7", gpu("TemporalE", "TemporalF", "TemporalG", "TemporalM", "TemporalS", "TemporalV")),
-        ("render-8", []),
+        ("render-5", [("=", LINES), ("=", STOP)] + gpu("TemporalFollowStopGpuTests.")),
+        ("render-6", [("=", ORTHO_N)] + gpu("D", "TemporalMovingShade", "TemporalPerspectiveFollowGpuTests.")),
+        ("render-7", gpu("S", "TemporalC", "TemporalE", "TemporalF", "TemporalG", "TemporalN", "TemporalR")),
+        ("render-8", gpu("TemporalA", "TemporalM", "TemporalS", "TemporalV", "W")),
+        ("render-9", []),
     ],
 }
 

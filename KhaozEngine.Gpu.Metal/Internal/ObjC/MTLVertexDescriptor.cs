@@ -34,28 +34,6 @@ namespace KhaozEngine.Gpu.Metal.Internal.ObjC
     }
 
     /// <summary>
-    /// <c>MTLVertexStepFunction</c>, an <c>NSUInteger</c>. The three a buffer layout can take without
-    /// tessellation.
-    /// <para>
-    /// <c>PerPatch</c> AND <c>PerPatchControlPoint</c> ARE ABSENT because they are tessellation-only and the seam
-    /// has no tessellation at all. <see cref="Constant"/> IS here even though nothing selects it, because it is
-    /// the value a step function holds when a stride is set and a step function is not, and a reader comparing
-    /// against the Metal headers should not have to wonder what zero means.
-    /// </para>
-    /// </summary>
-    internal enum MTLVertexStepFunction : ulong
-    {
-        /// <summary>Fetch the same element for every vertex and instance. Never selected here.</summary>
-        Constant = 0,
-
-        /// <summary>Advance per vertex, which is the seam's step rate of 0.</summary>
-        PerVertex = 1,
-
-        /// <summary>Advance per instance, which is the seam's step rate of 1 or more.</summary>
-        PerInstance = 2,
-    }
-
-    /// <summary>
     /// ONE ENTRY OF AN <c>MTLVertexDescriptor</c>'s <c>layouts</c> ARRAY: a vertex buffer slot's stride and how it
     /// advances. Reached only through <see cref="MTLVertexDescriptor.LayoutAt"/> and owned by the descriptor, so
     /// there is nothing here to release.

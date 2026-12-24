@@ -5,37 +5,6 @@ using System.Runtime.Versioning;
 namespace KhaozEngine.Gpu.Metal.Internal.ObjC
 {
     /// <summary>
-    /// <c>MTLCompareFunction</c>, an <c>NSUInteger</c>. The full set, and the map in <c>MetalFormats</c> is total
-    /// over <see cref="GpuComparison"/>, so a complete table reads better than a subset a reader has to trust.
-    /// </summary>
-    internal enum MTLCompareFunction : ulong
-    {
-        /// <summary>Never passes.</summary>
-        Never = 0,
-
-        /// <summary>Passes if less.</summary>
-        Less = 1,
-
-        /// <summary>Passes if equal.</summary>
-        Equal = 2,
-
-        /// <summary>Passes if less or equal, which is the 3D model pass's depth test.</summary>
-        LessEqual = 3,
-
-        /// <summary>Passes if greater.</summary>
-        Greater = 4,
-
-        /// <summary>Passes if not equal.</summary>
-        NotEqual = 5,
-
-        /// <summary>Passes if greater or equal.</summary>
-        GreaterEqual = 6,
-
-        /// <summary>Always passes, which is what a depth-test-off pipeline declares.</summary>
-        Always = 7,
-    }
-
-    /// <summary>
     /// An <c>MTLDepthStencilDescriptor</c>, created at +1 through <c>alloc</c> plus <c>init</c> and released once
     /// the state exists.
     ///

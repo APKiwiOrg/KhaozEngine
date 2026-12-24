@@ -174,7 +174,8 @@ bool packed_frame_images::image(uint32_t kind, std::span<const std::byte>& bytes
     default:
         return environment.image(kind, bytes) || filters.image(kind, bytes) || distortion.image(kind, bytes) ||
                transition.image(kind, bytes) || decals.image(kind, bytes) || ambient_occlusion.image(kind, bytes) ||
-               temporal_resolve.image(kind, bytes) || water.image(kind, bytes) || silhouettes.image(kind, bytes);
+               temporal_resolve.image(kind, bytes) || water.image(kind, bytes) || silhouettes.image(kind, bytes) ||
+               outlines.image(kind, bytes);
     }
 }
 

@@ -5,6 +5,7 @@
 #include "ground_decal_images.hpp"
 #include "khaoz/khaoz_render.h"
 #include "lighting_clusters.hpp"
+#include "outline_images.hpp"
 #include "point_light_images.hpp"
 #include "post_filter_images.hpp"
 #include "rigid_image.hpp"
@@ -91,6 +92,7 @@ struct packed_frame_images {
     ambient_occlusion_image ambient_occlusion;
     water_images water;
     silhouette_images silhouettes;
+    outline_images outlines;
     std::array<float, 4> tone{};
     std::array<float, 16> edge{};
     std::array<float, 4> final{};

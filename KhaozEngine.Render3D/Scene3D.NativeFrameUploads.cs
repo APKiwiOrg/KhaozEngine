@@ -1,3 +1,4 @@
+using System;
 using KhaozEngine.Gpu;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Native.Interop.khaoz_render_image_kind;
@@ -9,6 +10,10 @@ public sealed partial class Scene3D
     internal IGpuBuffer? ManagedPointFaceUploadBuffer => _pointShadows?.FaceUniformBuffer;
 
     internal IGpuTexture? ManagedGradeAtlas => _post.GradeAtlas;
+
+    internal ReadOnlySpan<IGpuBuffer> ManagedOutlineCompositeUploadBuffers => _targetOutlines.CompositeUploadBuffers;
+
+    internal IGpuTexture? OutlineVisibleDepthForTests => _targetOutlines.VisibleDepthForTests;
 
     internal IGpuBuffer ManagedCascadeDepthUploadBuffer => _model.ShadowMap.CascadeUniformBuffer;
 
@@ -53,6 +58,7 @@ public sealed partial class Scene3D
         KHAOZ_RENDER_IMAGE_WATER_GRIDS => _water.GridVertexBuffer,
         KHAOZ_RENDER_IMAGE_WATER_VOLUMES => _model.WaterVolumeUploadBuffer,
         KHAOZ_RENDER_IMAGE_SILHOUETTES => _silhouettes.SlotUploadBuffer,
+        KHAOZ_RENDER_IMAGE_OUTLINE_PARTS => _targetOutlines.PartUploadBuffer,
         _ => null,
     };
 }

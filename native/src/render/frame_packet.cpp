@@ -1,5 +1,6 @@
 #include "frame_packet.hpp"
 #include "frame_packet_blocks.hpp"
+#include "packet_rows.hpp"
 #include "water_clipmap.hpp"
 
 #include <algorithm>
@@ -212,6 +213,16 @@ PIN_FIELD(silhouette, transform, 8);
 PIN_FIELD(silhouette, color, 72);
 PIN_FIELD(silhouette, width, 88);
 
+PIN_SIZE(outline_group, 40);
+PIN_FIELD(outline_group, width, 16);
+PIN_FIELD(outline_group, internal_to_display_log2, 32);
+
+PIN_SIZE(outline_part, 112);
+PIN_FIELD(outline_part, anchor_x, 8);
+PIN_FIELD(outline_part, transform, 32);
+PIN_FIELD(outline_part, dissolve, 96);
+PIN_FIELD(outline_part, kind, 104);
+
 PIN_SIZE(prepare_results, 24);
 PIN_FIELD(prepare_results, packet_digest, 0);
 PIN_FIELD(prepare_results, block_count, 8);
@@ -413,6 +424,24 @@ bool validate_water(const frame_packet& frame, const block_ranges& ranges, khaoz
                {.reason = KHAOZ_RENDER_REASON_BLOCK_COUNT, .expected = rings.most_planes(), .actual = rings.planes});
 }
 
+bool validate_outlines(const frame_packet& frame, const block_ranges& ranges, khaoz_render_refusal& refusal) noexcept {
+    const auto parts = packet_row_count<khaoz_render_outline_part>(frame.outline_parts);
+    const auto groups = packet_row_count<khaoz_render_outline_group>(frame.outline_groups);
+    for (std::size_t index = 0; index < groups; ++index) {
+        const auto group = packet_row<khaoz_render_outline_group>(frame.outline_groups, index);
+        const auto end = uint64_t{group.first_part} + group.part_count;
+        if (end <= parts)
+            continue;
+        refusal.descriptor_value = static_cast<uint32_t>(index);
+        return invalid(refusal, {.reason = KHAOZ_RENDER_REASON_OUTLINE_PART_RANGE,
+                                 .expected = parts,
+                                 .actual = end,
+                                 .index = table_index(ranges, KHAOZ_RENDER_BLOCK_OUTLINE_GROUPS),
+                                 .kind = KHAOZ_RENDER_BLOCK_OUTLINE_GROUPS});
+    }
+    return true;
+}
+
 uint64_t hash_bytes(uint64_t hash, std::span<const std::byte> bytes) noexcept {
     for (auto value : bytes)
         hash = (hash ^ std::to_integer<uint8_t>(value)) * UINT64_C(1099511628211);
@@ -496,7 +525,8 @@ bool read_frame_packet(const void* packet, uint32_t size, frame_packet& frame, k
             return false;
         digest = hash_block(digest, shape.kind, payload);
     }
-    if (!validate_skins(frame, ranges, skinned_meshes, refusal) || !validate_water(frame, ranges, refusal))
+    if (!validate_skins(frame, ranges, skinned_meshes, refusal) || !validate_water(frame, ranges, refusal) ||
+        !validate_outlines(frame, ranges, refusal))
         return false;
     frame.results.rigid_instance_count =
         static_cast<uint32_t>(frame.rigid.size() / sizeof(khaoz_render_rigid_instance));
@@ -562,6 +592,9 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_m
                                     .atmosphere = frame.images.environment.has_atmosphere,
                                     .column_noise = static_cast<float>(noise_phase)});
     frame.images.silhouettes.pack(silhouettes, std::span{frame.images.model}.first<16>(), view.render_origin);
+    const auto coverage_levels =
+        frame_target_layout{frame.target_key()}.describe_resolved(frame_target::color).mip_levels;
+    frame.images.outlines.pack(*this, frame.images.display_view_projection, coverage_levels > 1);
     frame.images.point_lights.pack(point_lights, point_cluster_view, view, frame.images.model,
                                    point_shadow.enabled != 0);
     frame.images.lighting.pack(*this, frame.images.point_lights, frame.images.model);

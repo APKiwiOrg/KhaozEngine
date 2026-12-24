@@ -1345,7 +1345,14 @@ content, and before depth and normals resolve. `outline.silhouette` pushes each 
 mesh and culls front faces, which leaves a rim around the model that wrote the depth. A frame that writes motion uses
 `outline.silhouette-motion`. The draws blend over scene color, test depth without writing it and leave every other
 attachment as the opaque pass wrote it, so the pixels of a rim keep the motion of what is behind it. Any transparent
-draw on the model targets builds its pipeline through the same helper.
+draw on the model targets builds its pipeline through the same helper. The managed renderer profiles this stage as
+`effects.silhouettes`.
+
+A target outline takes two blocks. Group rows (kind 38) are 40 bytes: the color, the width in display pixels, what
+hides the border, the range of its parts and the base 2 logarithm of how far the internal image exceeds the displayed
+one, which the producer takes so that it matches .NET bit for bit. Part rows (kind 39) are 112 bytes: a mesh key, a
+transform with the exact integer anchor of a rigid row, the dissolve pair and the kind of mesh. Prepare refuses a range
+that ends outside the part rows with `OUTLINE_PART_RANGE` and names the group.
 
 Water settings (kind 28) name the parts of the water system a frame uses and carry what its planes
 share: the inverse of the jittered raster view-projection before clip correction, the unnormalized key

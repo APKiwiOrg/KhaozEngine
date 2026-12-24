@@ -2,6 +2,7 @@
 
 #include "khaoz/khaoz_assets.h"
 #include "mesh_bounds.hpp"
+#include "outline_mesh_lookup.hpp"
 #include "rigid_material_image.hpp"
 #include "rigid_resources.hpp"
 #include "skin_deform.hpp"
@@ -80,6 +81,7 @@ class asset_store {
     [[nodiscard]] std::optional<skinned_mesh_view> skinned_mesh_for_packet(uint64_t caller_key) const;
     [[nodiscard]] std::optional<skinned_mesh_view> skinned_mesh(resource_token token) const;
     [[nodiscard]] std::optional<texture_view> texture(resource_token token) const;
+    [[nodiscard]] outline_mesh_lookup outline_meshes() const noexcept;
     [[nodiscard]] static gfx::sampler_desc material_sampling(int32_t requested, bool supported) noexcept;
 
   private:

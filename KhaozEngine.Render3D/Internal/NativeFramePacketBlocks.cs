@@ -171,6 +171,14 @@ internal sealed unsafe class NativeFramePacketBlocks
             static (Span<byte> bytes, in Inputs input) => MemoryMarshal.AsBytes(input.Viewport.Highlights!.Silhouettes).CopyTo(bytes),
             count: static (in Inputs input) => input.Viewport.Highlights!.Silhouettes.Length,
             present: static (in Inputs input) => input.Viewport.Highlights is { Silhouettes.IsEmpty: false }),
+        Block.Of<khaoz_render_outline_group>(KHAOZ_RENDER_BLOCK_OUTLINE_GROUPS,
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.AsBytes(input.Viewport.Highlights!.Groups).CopyTo(bytes),
+            count: static (in Inputs input) => input.Viewport.Highlights!.Groups.Length,
+            present: static (in Inputs input) => input.Viewport.Highlights is { Groups.IsEmpty: false }),
+        Block.Of<khaoz_render_outline_part>(KHAOZ_RENDER_BLOCK_OUTLINE_PARTS,
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.AsBytes(input.Viewport.Highlights!.Parts).CopyTo(bytes),
+            count: static (in Inputs input) => input.Viewport.Highlights!.Parts.Length,
+            present: static (in Inputs input) => input.Viewport.Highlights is { Parts.IsEmpty: false }),
     ];
 
     private BlockRevision<khaoz_render_post_settings> _postRevision;

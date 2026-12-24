@@ -3,6 +3,7 @@
 #include "ambient_occlusion_pass.hpp"
 #include "directional_shadow_pass.hpp"
 #include "ground_decal_pass.hpp"
+#include "outline_pass.hpp"
 #include "p1_recording_passes.hpp"
 #include "p4_environment_passes.hpp"
 #include "p4_output_passes.hpp"
@@ -90,6 +91,7 @@ pass_list production_passes(recording_calls& calls) {
     passes.push_back(std::make_unique<p1_blit>(buffers));
     passes.push_back(std::make_unique<motion_vectors_view>());
     passes.push_back(std::make_unique<temporal_debug_view>(resolved));
+    passes.push_back(std::make_unique<outline_pass>());
     passes.push_back(std::make_unique<p1_lines>());
     passes.push_back(std::make_unique<transition_overlay>(frozen));
     return passes;

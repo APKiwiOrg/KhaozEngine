@@ -174,6 +174,14 @@ inline constexpr std::array frame_packet_blocks{
                        .stride = sizeof(khaoz_render_silhouette),
                        .payload = packet_member<&frame_packet::silhouettes>(),
                        .max_count = std::numeric_limits<uint32_t>::max()},
+    frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_OUTLINE_GROUPS,
+                       .stride = sizeof(khaoz_render_outline_group),
+                       .payload = packet_member<&frame_packet::outline_groups>(),
+                       .max_count = std::numeric_limits<uint32_t>::max()},
+    frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_OUTLINE_PARTS,
+                       .stride = sizeof(khaoz_render_outline_part),
+                       .payload = packet_member<&frame_packet::outline_parts>(),
+                       .max_count = std::numeric_limits<uint32_t>::max()},
 };
 
 } // namespace khaoz::render

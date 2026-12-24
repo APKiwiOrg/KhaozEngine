@@ -2,6 +2,7 @@
 
 #include "ambient_occlusion_fallback.hpp"
 #include "frame_packers.hpp"
+#include "outline_mesh_lookup.hpp"
 
 #include <optional>
 
@@ -70,8 +71,11 @@ struct frame_packet {
     khaoz_render_water_bathymetry water_bathymetry{};
     std::span<const std::byte> water_optics;
     std::span<const std::byte> silhouettes;
-    // The reader of the packet sets it before it packs a frame.
+    std::span<const std::byte> outline_groups;
+    std::span<const std::byte> outline_parts;
+    // The reader of the packet sets both before it packs a frame.
     water_field_lookup water_fields{};
+    outline_mesh_lookup outline_meshes{};
 
     void pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_material_lookup lookup = {},
               const transition_history& previous = {}, const temporal_latch* last = nullptr,

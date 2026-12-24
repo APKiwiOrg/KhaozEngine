@@ -81,7 +81,7 @@ class asset_store {
     [[nodiscard]] std::optional<skinned_mesh_view> skinned_mesh_for_packet(uint64_t caller_key) const;
     [[nodiscard]] std::optional<skinned_mesh_view> skinned_mesh(resource_token token) const;
     [[nodiscard]] std::optional<texture_view> texture(resource_token token) const;
-    [[nodiscard]] outline_mesh_lookup outline_meshes() const noexcept;
+    [[nodiscard]] outline_mesh_lookup outline_meshes(skinned_mesh_lookup skins) const noexcept;
     [[nodiscard]] static gfx::sampler_desc material_sampling(int32_t requested, bool supported) noexcept;
 
   private:

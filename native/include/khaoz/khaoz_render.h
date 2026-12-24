@@ -76,7 +76,11 @@ enum khaoz_render_reason {
     KHAOZ_RENDER_REASON_WATER_ROW = 50,
     KHAOZ_RENDER_REASON_WATER_LEVEL_COUNT = 51,
     /* Descriptor_value is the outline group, expected the part count of the packet and actual the end of its range. */
-    KHAOZ_RENDER_REASON_OUTLINE_PART_RANGE = 52
+    KHAOZ_RENDER_REASON_OUTLINE_PART_RANGE = 52,
+    /* Descriptor_value is a skinned outline part that would draw. With block_kind OUTLINE_PARTS, actual is its bone */
+    /* count and expected is MAX_SKIN_BONES or the count of the live mesh. With OUTLINE_BONES, actual is the end of */
+    /* its range and expected is the matrix count of that block. */
+    KHAOZ_RENDER_REASON_OUTLINE_PART_BONES = 53
 };
 
 enum khaoz_render_feature {
@@ -168,7 +172,8 @@ enum khaoz_render_block_kind {
     KHAOZ_RENDER_BLOCK_WATER_CAUSTIC_VIEW = 36,
     KHAOZ_RENDER_BLOCK_SILHOUETTES = 37,
     KHAOZ_RENDER_BLOCK_OUTLINE_GROUPS = 38,
-    KHAOZ_RENDER_BLOCK_OUTLINE_PARTS = 39
+    KHAOZ_RENDER_BLOCK_OUTLINE_PARTS = 39,
+    KHAOZ_RENDER_BLOCK_OUTLINE_BONES = 60
 };
 
 enum khaoz_render_rigid_flags {
@@ -935,6 +940,9 @@ typedef struct khaoz_render_outline_part {
     float dissolve_complement;
     uint32_t kind;
     uint32_t flags; /* KHAOZ_RENDER_RIGID_ANCHORED or zero. */
+    /* The pose of a skinned part in the outline bones, whatever pose its body draws with. Zero for a rigid part. */
+    uint32_t first_bone;
+    uint32_t bone_count;
 } khaoz_render_outline_part;
 
 enum khaoz_render_quality_flags {
@@ -1137,9 +1145,13 @@ enum khaoz_render_image_kind {
     KHAOZ_RENDER_IMAGE_SILHOUETTES = 43,        /* A 256-byte slot per queued hull. */
     KHAOZ_RENDER_IMAGE_OUTLINE_PARTS = 44,      /* A 256-byte slot per drawn part, in submission order. */
     KHAOZ_RENDER_IMAGE_OUTLINE_COMPOSITES = 45, /* 48 bytes per group that draws a part. */
+    /* An 8192-byte slot per drawn skinned part, in order: its bones, then identities. Empty with cpu_skinning. */
+    KHAOZ_RENDER_IMAGE_OUTLINE_PALETTES = 46,
     /* A 256-byte slot per body with a caustic layer, in queue order, and the 12-byte patches of their light sheets. */
     KHAOZ_RENDER_IMAGE_WATER_CAUSTIC_SLOTS = 47,
-    KHAOZ_RENDER_IMAGE_WATER_CAUSTIC_INSTANCES = 48
+    KHAOZ_RENDER_IMAGE_WATER_CAUSTIC_INSTANCES = 48,
+    /* The 64-byte vertices of the drawn skinned parts in part order. Empty without cpu_skinning. */
+    KHAOZ_RENDER_IMAGE_OUTLINE_VERTICES = 49
 };
 
 enum khaoz_render_diagnostic_kind {

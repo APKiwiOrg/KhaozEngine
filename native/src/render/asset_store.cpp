@@ -412,15 +412,13 @@ std::optional<mesh_view> asset_store::mesh_for_packet(uint64_t caller_key) const
     return found == mesh_keys_.end() ? std::nullopt : mesh(found->second);
 }
 
-outline_mesh_lookup asset_store::outline_meshes() const noexcept {
+outline_mesh_lookup asset_store::outline_meshes(skinned_mesh_lookup skins) const noexcept {
     return {this,
             [](const void* store, uint64_t key) {
                 const auto mesh = static_cast<const asset_store*>(store)->mesh_for_packet(key);
                 return mesh ? std::optional{mesh->material.alpha_cutoff} : std::nullopt;
             },
-            [](const void* store, uint64_t key) noexcept {
-                return static_cast<const asset_store*>(store)->skin_keys_.contains(key);
-            }};
+            skins};
 }
 
 std::optional<texture_view> asset_store::texture(resource_token token) const {

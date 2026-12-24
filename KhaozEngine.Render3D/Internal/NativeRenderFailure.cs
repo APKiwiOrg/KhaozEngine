@@ -47,6 +47,7 @@ internal readonly record struct NativeRenderFailure(int Status, khaoz_render_ref
                 => NativeRendererRefusal.PacketMalformed,
             >= KHAOZ_RENDER_REASON_ENVIRONMENT_DISC_COUNT and <= KHAOZ_RENDER_REASON_SKIN_BONE_RANGE
                 or >= KHAOZ_RENDER_REASON_WATER_DISC_COUNT and <= KHAOZ_RENDER_REASON_WATER_LEVEL_COUNT
+                or KHAOZ_RENDER_REASON_OUTLINE_PART_BONES
                 => NativeRendererRefusal.PacketMalformed,
             KHAOZ_RENDER_REASON_SKIN_BONE_INDEX => NativeRendererRefusal.SkinBoneIndex,
             KHAOZ_RENDER_REASON_DESCRIPTOR_SIZE => NativeRendererRefusal.DescriptorSize,

@@ -1,6 +1,7 @@
 #include "outline_images.hpp"
 
 #include "frame_packet.hpp"
+#include "outline_rows.hpp"
 #include "packet_rows.hpp"
 
 #include <algorithm>
@@ -10,10 +11,6 @@ namespace {
 
 using group_row = khaoz_render_outline_group;
 using part_row = khaoz_render_outline_part;
-
-bool fully_dissolved(const part_row& part) noexcept {
-    return part.dissolve_complement != 0.0F ? part.dissolve <= 0.0F : part.dissolve >= 1.0F;
-}
 
 outline_slot pack_slot(const part_row& part, float alpha_cutoff, std::span<const float, 16> projection,
                        std::span<const float, 3> origin) noexcept {
@@ -49,7 +46,8 @@ outline_composite pack_composite(const frame_packet& packet, const group_row& gr
 
 void outline_images::pack(const frame_packet& packet, std::span<const float, 16> projection, bool mipped) {
     slots.clear();
-    meshes.clear();
+    parts.clear();
+    poses.begin();
     groups.clear();
     composites.clear();
     queued = !packet.outline_parts.empty();
@@ -63,16 +61,8 @@ void outline_images::pack(const frame_packet& packet, std::span<const float, 16>
             const auto part = packet_row<part_row>(packet.outline_parts, std::size_t{group.first_part} + row);
             if (fully_dissolved(part))
                 continue;
-            if (part.kind != KHAOZ_RENDER_OUTLINE_RIGID) {
-                supported &=
-                    part.kind == KHAOZ_RENDER_OUTLINE_SKINNED && !packet.outline_meshes.skin_lives(part.mesh_key);
-                continue;
-            }
-            const auto alpha_cutoff = packet.outline_meshes.rigid_cutoff(part.mesh_key);
-            if (!alpha_cutoff)
-                continue;
-            slots.push_back(pack_slot(part, *alpha_cutoff, projection, packet.view.render_origin));
-            meshes.push_back(part.mesh_key);
+            if (const auto alpha_cutoff = add_part(packet, part))
+                slots.push_back(pack_slot(part, *alpha_cutoff, projection, packet.view.render_origin));
         }
         const auto count = static_cast<uint32_t>(slots.size()) - first;
         if (count == 0)
@@ -80,6 +70,27 @@ void outline_images::pack(const frame_packet& packet, std::span<const float, 16>
         groups.push_back({first, count, group.occlusion == KHAOZ_RENDER_OUTLINE_SCENE_DEPTH});
         composites.push_back(pack_composite(packet, group, mipped));
     }
+    poses.finish();
+}
+
+std::optional<float> outline_images::add_part(const frame_packet& packet, const part_row& part) {
+    const auto& meshes = packet.outline_meshes;
+    if (part.kind == KHAOZ_RENDER_OUTLINE_SKINNED) {
+        const auto skin = meshes.skins(part.mesh_key);
+        if (!skin)
+            return std::nullopt;
+        supported = false;
+        parts.push_back(poses.add(packet, part, *skin));
+        return skin->alpha_cutoff;
+    }
+    if (part.kind != KHAOZ_RENDER_OUTLINE_RIGID) {
+        supported = false;
+        return std::nullopt;
+    }
+    const auto alpha_cutoff = meshes.rigid_cutoff(part.mesh_key);
+    if (alpha_cutoff)
+        parts.push_back({.mesh_key = part.mesh_key});
+    return alpha_cutoff;
 }
 
 bool outline_images::image(uint32_t kind, std::span<const std::byte>& bytes) const noexcept {
@@ -89,6 +100,12 @@ bool outline_images::image(uint32_t kind, std::span<const std::byte>& bytes) con
         return true;
     case KHAOZ_RENDER_IMAGE_OUTLINE_COMPOSITES:
         bytes = std::as_bytes(std::span{composites});
+        return true;
+    case KHAOZ_RENDER_IMAGE_OUTLINE_PALETTES:
+        bytes = std::as_bytes(std::span{poses.palettes});
+        return true;
+    case KHAOZ_RENDER_IMAGE_OUTLINE_VERTICES:
+        bytes = std::as_bytes(std::span{poses.vertices});
         return true;
     default:
         return false;

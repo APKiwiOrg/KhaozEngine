@@ -36,6 +36,8 @@ add_library(khaoz_render_objects OBJECT
     outline_images.cpp
     outline_masks.cpp
     outline_pass.cpp
+    outline_poses.cpp
+    outline_rows.cpp
     pass_resources.cpp
     p1_display_lines.cpp
     p1_post_passes.cpp
@@ -130,6 +132,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_render_highlights.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_material_generations.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_material_packet.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_outline_poses.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_packers.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_packet.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_point_lights.cpp"
@@ -168,6 +171,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(render.Cpu.SkinMotion 5 --test-suite=RenderSkinMotion)
     khaoz_add_doctest(render.Cpu.GroundDecals 3 --test-suite=RenderGroundDecals)
     khaoz_add_doctest(render.Cpu.Highlights 6 --test-suite=RenderHighlights)
+    khaoz_add_doctest(render.Cpu.OutlinePoses 4 --test-suite=RenderOutlinePoses)
     khaoz_add_doctest(render.Cpu.AmbientOcclusion 4 --test-suite=RenderAmbientOcclusion)
     khaoz_add_doctest(render.Cpu.Water 11 --test-suite=RenderWater)
     khaoz_add_doctest(render.Cpu.PointLights 4 --test-suite=RenderPointLights)

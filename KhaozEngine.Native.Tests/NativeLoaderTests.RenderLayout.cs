@@ -280,7 +280,9 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_render_outline_part.dissolve),
                  nameof(khaoz_render_outline_part.dissolve_complement),
                  nameof(khaoz_render_outline_part.kind),
-                 nameof(khaoz_render_outline_part.flags)]);
+                 nameof(khaoz_render_outline_part.flags),
+                 nameof(khaoz_render_outline_part.first_bone),
+                 nameof(khaoz_render_outline_part.bone_count)]);
             CheckNativeLayout<khaoz_render_ambient_occlusion_failure>(native, ref member,
                 [nameof(khaoz_render_ambient_occlusion_failure.status),
                  nameof(khaoz_render_ambient_occlusion_failure.reason),

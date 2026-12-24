@@ -405,7 +405,7 @@ khaoz_status KHAOZ_CALL khaoz_render_prepare(khaoz_renderer_token renderer, cons
                 return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, failure, "The renderer frame packet is invalid");
             frame.water_fields = entry.state->assets.water_fields().lookup();
             frame.caustic_atlas_layers = entry.state->recording.caustic_layers();
-            frame.outline_meshes = entry.state->assets.outline_meshes();
+            frame.outline_meshes = entry.state->assets.outline_meshes(skins);
 
             try {
                 entry.state->resources.collect();
@@ -547,7 +547,7 @@ khaoz_status KHAOZ_CALL khaoz_render_record(khaoz_renderer_token renderer, khaoz
                 return refuse(refusal, KHAOZ_ERROR_UNSUPPORTED, details,
                               "The frame requires an unported renderer feature");
             }
-            if (const auto& unposable = frame.images.skins.unposable) {
+            if (const auto& unposable = frame.images.unposable()) {
                 details.reason = KHAOZ_RENDER_REASON_SKIN_BONE_INDEX;
                 details.descriptor_value = unposable->vertex;
                 details.expected = KHAOZ_RENDER_MAX_SKIN_BONES;

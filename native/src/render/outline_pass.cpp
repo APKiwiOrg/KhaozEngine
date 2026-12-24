@@ -40,8 +40,9 @@ const frame_pipeline& mask_pipeline(pass_context& context, std::string_view prog
 
 pass_access outline_pass::access(const pass_context& context) const {
     const auto& assets = context.renderer.assets;
-    const bool drawn = std::ranges::any_of(context.frame.images.outlines.meshes,
-                                           [&](uint64_t key) { return assets.mesh_for_packet(key).has_value(); });
+    const bool drawn = std::ranges::any_of(context.frame.images.outlines.parts, [&](const auto& part) {
+        return assets.mesh_for_packet(part.mesh_key).has_value();
+    });
     return {.reads = outline_reads, .writes = outline_writes, .active = drawn};
 }
 
@@ -70,8 +71,8 @@ void outline_pass::prepare_parts(pass_context& context) {
         targets.resource_set("outline.interior", full_->layout(2),
                              std::array{binding{rigid.placeholder(14).id()}, binding{rigid.point_sampler().id()}});
     cutouts_.clear();
-    for (const auto key : images.meshes) {
-        const auto mesh = context.renderer.assets.mesh_for_packet(key);
+    for (const auto& part : images.parts) {
+        const auto mesh = context.renderer.assets.mesh_for_packet(part.mesh_key);
         if (mesh && mesh->cuts_out_shadow() && !cutouts_.contains(mesh->albedo.id()))
             cutouts_.emplace(mesh->albedo.id(), context.renderer.gpu.create_set(
                                                     full_->layout(1), std::array{binding{mesh->albedo.id()}, linear}));
@@ -103,10 +104,10 @@ void outline_pass::prepare_composites(pass_context& context) {
 uint32_t outline_pass::draw_parts(pass_context& context, const outline_run& group,
                                   const frame_pipeline& pipeline) const {
     const auto& commands = context.commands;
-    const auto& meshes = context.frame.images.outlines.meshes;
+    const auto& parts = context.frame.images.outlines.parts;
     uint32_t drawn = 0;
     for (auto slot = group.first; slot < group.first + group.count; ++slot) {
-        const auto mesh = context.renderer.assets.mesh_for_packet(meshes[slot]);
+        const auto mesh = context.renderer.assets.mesh_for_packet(parts[slot].mesh_key);
         if (!mesh)
             continue;
         const auto cutout = cutouts_.find(mesh->albedo.id());

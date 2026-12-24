@@ -107,6 +107,9 @@ struct packed_frame_images {
     void pack_uniforms(const khaoz_render_frame_view& view, const khaoz_render_post_settings& post,
                        khaoz_gpu_backend backend) noexcept;
     bool image(uint32_t kind, std::span<const std::byte>& bytes) const noexcept;
+    [[nodiscard]] const std::optional<unposable_skin>& unposable() const noexcept {
+        return skins.unposable ? skins.unposable : outlines.poses.unposable;
+    }
 };
 
 } // namespace khaoz::render

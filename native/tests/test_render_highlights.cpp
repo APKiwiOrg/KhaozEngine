@@ -15,6 +15,8 @@ namespace {
 using namespace khaoz::render;
 
 constexpr frame_vec3 origin{64.0F, 0.5F, -32.0F};
+constexpr uint32_t skin_bones = 2;
+constexpr std::array<khaoz_render_bone_matrix, skin_bones> bones{};
 
 std::array<float, 16> matrix_from(float first) {
     std::array<float, 16> matrix{};
@@ -32,6 +34,7 @@ khaoz_render_outline_part part_of(uint64_t mesh, khaoz_render_outline_part_kind 
     khaoz_render_outline_part part{};
     part.mesh_key = mesh;
     part.kind = static_cast<uint32_t>(kind);
+    part.bone_count = kind == KHAOZ_RENDER_OUTLINE_SKINNED ? skin_bones : 0;
     std::ranges::copy(matrix_from(static_cast<float>(mesh)), std::begin(part.transform));
     return part;
 }
@@ -59,7 +62,10 @@ frame_packet outlined(std::span<const khaoz_render_outline_group> groups,
     packet.outline_meshes.resolve_cutoff = [](const void*, uint64_t key) noexcept {
         return key == opaque_mesh ? std::optional{0.0F} : key == cutout_mesh ? std::optional{0.5F} : std::nullopt;
     };
-    packet.outline_meshes.holds_skin = [](const void*, uint64_t key) noexcept { return key == live_skin; };
+    packet.outline_meshes.skins.resolve = [](const void*, uint64_t key) noexcept {
+        return key == live_skin ? std::optional{skinned_mesh_facts{skin_bones, 0.25F, {}}} : std::nullopt;
+    };
+    packet.outline_bones = std::as_bytes(std::span{bones});
     std::ranges::copy(origin, std::begin(packet.view.render_origin));
     packet.view.internal_width = 320;
     packet.view.internal_height = 180;
@@ -122,7 +128,8 @@ TEST_SUITE("RenderHighlights") {
         outline_images images;
         images.pack(packet, projection, false);
 
-        CHECK(std::ranges::equal(images.meshes, std::array{opaque_mesh, cutout_mesh, opaque_mesh}));
+        CHECK(std::ranges::equal(images.parts, std::array{opaque_mesh, cutout_mesh, opaque_mesh}, {},
+                                 &outline_part::mesh_key));
         REQUIRE(images.groups.size() == 2);
         CHECK(images.composites.size() == 2);
         CHECK(std::array{images.groups[0].first, images.groups[0].count} == std::array{0U, 2U});

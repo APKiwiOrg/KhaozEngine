@@ -1,5 +1,6 @@
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Native.Interop.KhaozNative;
+using static KhaozEngine.Native.Interop.khaoz_gpu_reason;
 
 namespace KhaozEngine.Gpu.Metal.Internal.Cpp;
 
@@ -24,7 +25,10 @@ internal unsafe partial class CppMetalDevice
             version = KHAOZ_GPU_DESCRIPTOR_VERSION,
         };
         khaoz_gpu_refusal refusal;
-        Check(khaoz_gpu_device_read_counters(handle, &snapshot, &refusal), in refusal, nameof(Counters));
+        int status = khaoz_gpu_device_read_counters(handle, &snapshot, &refusal);
+        // A window device closes outside the lock and stores its last counters first.
+        if (refusal.reason == (uint)KHAOZ_GPU_REASON_STALE) return _closedCounters;
+        Check(status, in refusal, nameof(Counters));
         const double nanosecondsPerMillisecond = 1_000_000d;
         return new GpuDeviceCounters(
             framesBegun: (long)snapshot.frames_begun,

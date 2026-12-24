@@ -290,6 +290,8 @@ public sealed partial class CandidateTests
         try
         {
             ulong handle = device.Handle;
+            var memory = device.ReadMemorySnapshot();
+            Assert.NotNull(memory.LiveResourceCount.Value);
             var failure = Assert.Throws<GpuDiagnosticFailureException>(context.Dispose);
             var closeFailure = Assert.Single(failure.Failures);
             Assert.Equal("gpu.context.dispose.native", closeFailure.Stage);
@@ -302,6 +304,7 @@ public sealed partial class CandidateTests
             Assert.Equal(heldAcquire ? "Timeout" : null, close.ResultToken);
             Assert.Equal(handle, device.Handle);
             Assert.Equal(0u, released());
+            Assert.Equal(memory, device.ReadMemorySnapshot());
         }
         finally
         {

@@ -645,7 +645,8 @@ and submission gates when the next uniform segment is busy. A device-level unifo
 counts each busy inactive segment whose write the GPU queue orders after earlier work. The
 outstanding gauge falls when the upload submission retires. On Metal the claim of a segment by
 `khaoz_gpu_commands_begin` waits and counts the stall. A device-level uniform update counts each segment
-that has to take its bytes later, and the gauge falls when the claim of that segment writes them.
+that has to take its bytes later, and the gauge falls when the claim of that segment writes them or when the
+buffer is released first.
 Each atomic reading is whole. Frames begun and swapchain acquisition readings are zero on a
 headless device.
 
@@ -653,7 +654,9 @@ headless device.
 asked for, the staging and uniform ring bytes behind them, the peak payload and the number of live resources. A
 resource leaves the totals when the library frees it, after the last GPU work that uses it. `committed_bytes` is what
 the driver gave: the `vkAllocateMemory` blocks of the allocator on Vulkan and `MTLDevice.currentAllocatedSize` on
-Metal. Do not add the two. `architecture` says whether Metal memory is unified and is unknown on Vulkan.
+Metal. Do not add the two. `architecture` says whether Metal memory is unified and is unknown on Vulkan. A Vulkan
+device still answers when its window close gave up or a submit had an unknown outcome. A Metal device refuses with
+`KHAOZ_GPU_REASON_STALE` once its close has started, also when that close gave up.
 
 The candidate supports buffer and texture upload, copy, staging map and fenced readback.
 Textures can be 2D images, arrays, cubemaps, cube arrays or CPU-mappable staging resources.

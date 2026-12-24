@@ -44,9 +44,11 @@ internal readonly record struct GpuMemoryTotals(ulong Buffers, ulong Textures, u
 
         while (owned.TryPop(out var resource)) resource.Dispose();
         device.WaitForIdle();
-        rows.Add(Read(device, out var kept, out _) - start);
+        rows.Add(Read(device, out var kept, out ulong left) - start);
         Assert.Equal(default, rows[^1]);
         Assert.Equal(peak, kept);
+        // The Metal driver keeps memory of its own, so its number never falls to the payload.
+        if (device.Backend == GpuBackendKind.MetalNative) Assert.True(left > start.Buffers + start.Textures);
         return [.. rows];
     }
 

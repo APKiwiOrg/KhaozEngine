@@ -13,7 +13,8 @@ using khaoz::vulkan::with_owner;
 
 void khaoz::vulkan::device::read_native_memory(khaoz_gpu_handle, khaoz_gpu_device_memory& memory) {
     const std::lock_guard lock(mutex);
-    require_operational();
+    // A faulted device and one whose close gave up still own their memory.
+    require_open();
     std::array<VmaBudget, VK_MAX_MEMORY_HEAPS> heaps{};
     vmaGetHeapBudgets(allocator, heaps.data());
     for (const auto& heap : heaps)

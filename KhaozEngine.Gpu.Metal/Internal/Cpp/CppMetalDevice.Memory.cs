@@ -1,6 +1,8 @@
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Native.Interop.KhaozNative;
 using static KhaozEngine.Native.Interop.khaoz_gpu_memory_architecture;
+using static KhaozEngine.Native.Interop.khaoz_gpu_reason;
+using static KhaozEngine.Native.Interop.khaoz_status_code;
 
 namespace KhaozEngine.Gpu.Metal.Internal.Cpp;
 
@@ -18,7 +20,11 @@ internal unsafe partial class CppMetalDevice : IGpuResourceMemoryDiagnostics
                 version = KHAOZ_GPU_DESCRIPTOR_VERSION,
             };
             khaoz_gpu_refusal refusal;
-            Check(khaoz_gpu_device_read_memory(handle, &memory, &refusal), in refusal, nameof(ReadMemorySnapshot));
+            int status = khaoz_gpu_device_read_memory(handle, &memory, &refusal);
+            // A window close that gave up leaves the device closing, and it refuses this read until a later close.
+            if (status != (int)KHAOZ_OK && refusal.reason != (uint)KHAOZ_GPU_REASON_VALIDATION_REENTRY)
+                return Report(default, MetalMemoryDiagnostics.InvalidNative(), true);
+            Check(status, in refusal, nameof(ReadMemorySnapshot));
             bool? unified = memory.architecture == (uint)KHAOZ_GPU_MEMORY_UNKNOWN ? null
                 : memory.architecture == (uint)KHAOZ_GPU_MEMORY_UNIFIED;
             return Report(new(memory.buffer_payload_bytes, memory.texture_payload_bytes, memory.staging_capacity_bytes,

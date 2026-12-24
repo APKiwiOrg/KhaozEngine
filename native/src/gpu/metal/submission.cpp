@@ -193,6 +193,11 @@ bool device::schedule(recording& work, const std::shared_ptr<submission>& item) 
 }
 
 bool device::drain(const wait_budget& budget) {
+    std::optional<gpu::measured_wait> waiting;
+    return drain(budget, waiting);
+}
+
+bool device::drain(const wait_budget& budget, std::optional<gpu::measured_wait>& waiting) {
     // A bounded wait gives up on a busy gate, which a lost device must not answer with.
     route().require_live();
     std::vector<std::shared_ptr<submission>> prefix;
@@ -221,16 +226,15 @@ bool device::drain(const wait_budget& budget) {
         lock.unlock();
         commit_setup(std::move(*setup));
     }
-    {
-        const bool waits = counters_ != nullptr && !prefix.empty() && !budget.polls();
-        const gpu::measured_wait waiting{waits ? &counters_->drains : nullptr};
-        for (const auto& item : prefix) {
-            if (!budget.wait(*item->completion, route())) {
-                route().require_live();
-                return false;
-            }
+    if (!waiting && !prefix.empty() && !budget.polls())
+        waiting.emplace(counters_ != nullptr ? &counters_->drains : nullptr);
+    for (const auto& item : prefix) {
+        if (!budget.wait(*item->completion, route())) {
+            route().require_live();
+            return false;
         }
     }
+    waiting.reset();
 
     submissions retired;
     std::unique_lock lock(state_, std::defer_lock);

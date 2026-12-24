@@ -13,9 +13,11 @@ using Xunit.Abstractions;
 namespace KhaozEngine.Tests.Gpu
 {
     /// <summary>Entry and preset flips retire replaced temporal targets and settle at a stable device footprint.</summary>
+    [Collection("GraphicsBackendGlobalState")]
     public sealed class TemporalEntryFlipMemoryGpuTests(ITestOutputHelper output) : TemporalResolveGpuFacts
     {
         const int W = 3456, H = 2234, Cycles = 4, FramesPerStep = 2;
+        const ulong DisplayTargetBytes = (ulong)W * H * 8;
 
         // One cycle, anti-aliasing off last (a null entry), so the next cycle rebuilds the temporal targets as well.
         static readonly (TemporalUpscale Preset, TemporalResolveEntry? Entry)[] Steps =
@@ -84,11 +86,14 @@ namespace KhaozEngine.Tests.Gpu
                 Assert.Equal(readings[0].TextureBytes, reading.TextureBytes);
                 Assert.Equal(readings[0].BufferBytes, reading.BufferBytes);
                 Assert.Equal(readings[0].Resources, reading.Resources);
-                if (reading.CommittedBytes is { } committed)
+                if (fx.Device.Backend != GpuBackendKind.MetalNative && reading.CommittedBytes is { } committed)
                     Assert.True(committed <= readings[0].CommittedBytes);
                 if (reading.NativeAllocations is { } allocations)
                     Assert.True(allocations <= readings[0].NativeAllocations);
             }
+            // Metal can still count memory of work that has just completed, so its growth gets the slack of one target.
+            if (fx.Device.Backend == GpuBackendKind.MetalNative)
+                Assert.True(readings[^1].CommittedBytes < readings[^3].CommittedBytes + DisplayTargetBytes);
         }
 
         void FinishOffTransition(TemporalFixture fixture, FrontStage stage, IGpuResourceMemoryDiagnostics memory)
@@ -121,7 +126,7 @@ namespace KhaozEngine.Tests.Gpu
 
             MemoryReading released = ReadMemory(memory);
             Assert.Equal(0, scene.TemporalEntryPendingRetirementsForTests);
-            Assert.True(held.TextureBytes - released.TextureBytes >= payload);
+            Assert.True(released.TextureBytes + payload <= held.TextureBytes);
             if (fixture.Device is VulkanGpuDevice) AssertNativeRelease(replaced);
             output.WriteLine($"off transition replaced {string.Join(", ", replaced.Select(target => $"{target.Name} "
                 + $"{target.Texture.Format} {target.Texture.Width}x{target.Texture.Height}"))}, {payload} bytes");
@@ -144,8 +149,8 @@ namespace KhaozEngine.Tests.Gpu
         static MemoryReading ReadMemory(IGpuResourceMemoryDiagnostics device)
         {
             var snapshot = device.ReadMemorySnapshot();
-            // Direct3D 11 reports no committed bytes, and Metal's cover every device of the process.
-            ulong? committed = device is IGpuDevice { Backend: GpuBackendKind.VulkanNative } ? Count(snapshot.CommittedBytes) : null;
+            // Direct3D 11 reports no committed bytes.
+            ulong? committed = device is IGpuDevice { Backend: GpuBackendKind.Direct3D11Native } ? null : Count(snapshot.CommittedBytes);
             return new((device as VulkanGpuDevice)?.Memory.LiveDeviceAllocations, committed,
                 Count(snapshot.LogicalTextureBytes), Count(snapshot.LogicalBufferBytes), Count(snapshot.LiveResourceCount));
         }

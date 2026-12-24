@@ -12,6 +12,7 @@ internal readonly record struct MetalMemoryTotals(ulong Buffers, ulong Textures,
 /// <summary>Owned requested payload and retained capacity. Neither is native residency or an allocation sum.</summary>
 internal sealed class MetalMemoryDiagnostics : IGpuResourceMemoryDiagnostics
 {
+    const string Unreadable = "The device was disposed or lost, or its close has not finished.";
     readonly object _gate = new();
     readonly Dictionary<IntPtr, ulong> _stagingCapacities = new();
     ulong _buffers, _textures, _capacity, _peakBytes, _count, _peakCount;
@@ -113,7 +114,7 @@ internal sealed class MetalMemoryDiagnostics : IGpuResourceMemoryDiagnostics
         bool invalid, string capacitySource, string countSource)
     {
         GpuDiagnosticMetric Logical(ulong value, string source, string unit = "bytes") => invalid
-            ? Missing("The device was disposed or lost.", unit, GpuDiagnosticStatus.Invalid)
+            ? Missing(Unreadable, unit, GpuDiagnosticStatus.Invalid)
             : new(new(GpuDiagnosticValueType.UInt64, UInt64: value), unit, source,
                 GpuDiagnosticStatus.Available, null, GpuDiagnosticProvenance.LogicalPayload);
         return new(Logical(totals.Buffers, "Metal live owned buffer requested payload, ring logical window only"),
@@ -129,7 +130,7 @@ internal sealed class MetalMemoryDiagnostics : IGpuResourceMemoryDiagnostics
     }
 
     internal static MetalNativeMemorySnapshot InvalidNative()
-        => new(Missing("The device was disposed or lost.", status: GpuDiagnosticStatus.Invalid), null);
+        => new(Missing(Unreadable, status: GpuDiagnosticStatus.Invalid), null);
 
     internal static GpuDiagnosticMetric Missing(string reason, string unit = "bytes", GpuDiagnosticStatus status = GpuDiagnosticStatus.Unsupported)
         => new(null, unit, "Metal memory diagnostics", status, reason, GpuDiagnosticProvenance.Unknown);

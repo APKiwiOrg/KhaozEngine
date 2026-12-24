@@ -95,9 +95,12 @@ khaoz_status khaoz::metal::legacy::buffer_map(khaoz_gpu_handle owner, khaoz_gpu_
 
         buffer_use use{id, target, {0, target->logical_size}};
         uint64_t reservation{};
+        // Both waits of one read map count as one drain.
+        std::optional<gpu::measured_wait> waiting;
         // Metal memory stays mapped after a loss, so a map gives its address and waits for nothing.
         if (target->stride != 0)
-            end_on_loss(owner, nullptr, [&] { device.settle_current_segment(*target, mode == read_mode); });
+            end_on_loss(owner, nullptr,
+                        [&] { device.settle_current_segment(*target, mode == read_mode ? &waiting : nullptr); });
         {
             const std::lock_guard lock(device.state());
             registry().inspect(owner, id, KHAOZ_GPU_KIND_BUFFER);
@@ -121,7 +124,8 @@ khaoz_status khaoz::metal::legacy::buffer_map(khaoz_gpu_handle owner, khaoz_gpu_
         try {
             device.test_checkpoints().buffer_map_reserved.pause();
             if (mode != write_mode)
-                end_on_loss(owner, nullptr, [&] { static_cast<void>(device.drain(wait_budget(infinite_wait))); });
+                end_on_loss(owner, nullptr,
+                            [&] { static_cast<void>(device.drain(wait_budget(infinite_wait), waiting)); });
             const std::lock_guard lock(device.state());
             registry().inspect(owner, id, KHAOZ_GPU_KIND_BUFFER);
             if (!target->map || target->map_generation != reservation)
@@ -345,7 +349,7 @@ void device::apply_patches(uint32_t segment, std::list<uniform_patch>& applied) 
         counters_->retire(static_cast<uint32_t>(queued - patches_.size()));
 }
 
-void device::settle_current_segment(const buffer& target, bool wait) {
+void device::settle_current_segment(const buffer& target, std::optional<gpu::measured_wait>* waiting) {
     std::list<uniform_patch> applied;
     std::unique_lock lock(state_);
     const auto replay_blocker = [&]() -> std::shared_ptr<submission> {
@@ -359,8 +363,10 @@ void device::settle_current_segment(const buffer& target, bool wait) {
         }
         return {};
     };
-    if (wait) {
+    if (waiting != nullptr) {
         while (auto work = replay_blocker()) {
+            if (!*waiting)
+                waiting->emplace(counters_ != nullptr ? &counters_->drains : nullptr);
             lock.unlock();
             wait_for(work);
             work.reset();
@@ -403,6 +409,8 @@ void device::release_child(khaoz_gpu_handle owner, khaoz_gpu_handle id) {
             else
                 ++it;
         }
+        if (counters_ != nullptr)
+            counters_->retire(static_cast<uint32_t>(dropped.size()));
     }
 }
 

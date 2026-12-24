@@ -1,5 +1,7 @@
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Native.Interop.KhaozNative;
+using static KhaozEngine.Native.Interop.khaoz_gpu_reason;
+using static KhaozEngine.Native.Interop.khaoz_status_code;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 
@@ -17,7 +19,10 @@ internal unsafe partial class CppGpuDevice : IGpuResourceMemoryDiagnostics
                 version = KHAOZ_GPU_DESCRIPTOR_VERSION,
             };
             khaoz_gpu_refusal refusal;
-            Check(khaoz_gpu_device_read_memory(Handle, &memory, &refusal), in refusal, nameof(ReadMemorySnapshot));
+            int status = khaoz_gpu_device_read_memory(Handle, &memory, &refusal);
+            if (status != (int)KHAOZ_OK && refusal.reason != (uint)KHAOZ_GPU_REASON_VALIDATION_REENTRY)
+                return VulkanMemoryDiagnostics.Report(default, invalid: true);
+            Check(status, in refusal, nameof(ReadMemorySnapshot));
             return VulkanMemoryDiagnostics.Report(new(memory.buffer_payload_bytes, memory.texture_payload_bytes,
                 memory.staging_capacity_bytes, memory.peak_payload_bytes, memory.committed_bytes, memory.resource_count),
                 invalid: false);

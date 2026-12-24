@@ -727,10 +727,11 @@ TEST_SUITE("GpuMetal") {
         metal_completion_fixture device(2);
         const auto owner = device.owner;
         const auto candidate = device_for(owner);
-        khaoz_gpu_handle staging{}, wrap{};
-        const khaoz_gpu_buffer_desc desc{sizeof(desc), KHAOZ_GPU_DESCRIPTOR_VERSION, 4,
-                                         abi_u32(KHAOZ_GPU_BUFFER_STAGING)};
+        khaoz_gpu_handle uniform{}, staging{}, wrap{};
+        khaoz_gpu_buffer_desc desc{sizeof(desc), KHAOZ_GPU_DESCRIPTOR_VERSION, 4, abi_u32(KHAOZ_GPU_BUFFER_STAGING)};
         ok(khaoz_gpu_buffer_create(owner, &desc, &staging, nullptr));
+        desc.usage = abi_u32(KHAOZ_GPU_BUFFER_UNIFORM);
+        ok(khaoz_gpu_buffer_create(owner, &desc, &uniform, nullptr));
         ok(khaoz_gpu_commands_create(owner, &wrap, nullptr));
         const auto storage = buffer_for(owner, staging);
         const auto read = [&] {
@@ -743,11 +744,10 @@ TEST_SUITE("GpuMetal") {
         // Runs the body against one held submission and releases that once the body waits for it.
         const auto while_held = [&](auto body) {
             shared_event_gate gate(candidate->adapter());
-            constexpr uint32_t payload = 1;
             device.begin();
             list_for(owner, device.commands)->work->commands->encodeWait(gate.event.get(), 1);
-            ok(khaoz_gpu_commands_update_buffer(owner, device.commands, staging, 0, &payload, sizeof(payload),
-                                                nullptr));
+            ok(khaoz_gpu_commands_copy_buffer(owner, device.commands, uniform, 0, staging, 0, desc.size_bytes,
+                                              nullptr));
             device.end();
             ok(khaoz_gpu_fence_reset(owner, device.fence, nullptr));
             device.submit();
@@ -757,7 +757,7 @@ TEST_SUITE("GpuMetal") {
             std::shared_ptr<submission> submitted;
             {
                 const std::lock_guard lock(candidate->state());
-                submitted = candidate->conflicting_work({staging, storage, {0, sizeof(payload)}});
+                submitted = candidate->conflicting_work({staging, storage, {0, desc.size_bytes}});
             }
             REQUIRE(submitted != nullptr);
             auto entered_or_done = dispatch_semaphore_create(0);
@@ -798,6 +798,16 @@ TEST_SUITE("GpuMetal") {
         CHECK(stalled.backpressure_stall_ns > 0);
         CHECK(stalled.drain_count == drained.drain_count);
         CHECK(stalled.drain_ns == drained.drain_ns);
+
+        // The update waits for the held work, and so does the map before it can write that update.
+        void* mapped{};
+        while_held([&] {
+            constexpr uint32_t payload = 1;
+            ok(khaoz_gpu_buffer_update(owner, uniform, 0, &payload, sizeof(payload), nullptr));
+            return khaoz_gpu_buffer_map(owner, uniform, abi_u32(KHAOZ_GPU_MAP_READ), &mapped, nullptr);
+        });
+        ok(khaoz_gpu_buffer_unmap(owner, uniform, nullptr));
+        CHECK(read().drain_count == drained.drain_count + 1);
     }
 
     TEST_CASE("MetalLossLatchesTheFirstFaultAndRevokesSubmission") {

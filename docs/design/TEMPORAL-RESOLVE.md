@@ -1558,7 +1558,9 @@ Implementation review established the contract amendments below.
     presents after each frame. `TemporalEntryFlipMemoryGpuTests` flips the entry point and the preset at 3456x2234 for
     four cycles and checks the split's targets exist only on a split frame. On every device that reports resource memory
     it checks the replaced targets leave the payload, and that payload and resource count stay at the first cycle's. On
-    Vulkan the committed bytes stay there too, and on the managed Vulkan backend the live device allocations.
+    Vulkan the committed bytes stay there too, and on the managed Vulkan backend the live device allocations. Metal can
+    still count memory of work that has just completed, so its committed bytes may grow over the last three cycles by
+    less than one display-sized target.
 24. Withdrawn. Step 6's lock was also released after a partial reveal, where a stored depth nearer than the one the
     pixel expects, and no thin feature, lay in last frame's 3x3 around it. It compared last frame's samples with this
     frame's, so it also fired in a still scene: a line narrower than a texel beside a still surface whose edge lies

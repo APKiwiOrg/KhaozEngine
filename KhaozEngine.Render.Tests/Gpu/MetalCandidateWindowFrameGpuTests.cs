@@ -147,9 +147,21 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
         drain.DrainForClose();
         Assert.True(fence.Signaled);
         commands.Begin();
+        if (!windowed)
+        {
+            commands.End();
+            device.Submit(commands);
+            device.WaitForIdle();
+            return;
+        }
+
+        using var held = host.HoldCommands(device, commands);
         commands.End();
         device.Submit(commands);
-        device.WaitForIdle();
+        var closing = Assert.Throws<MetalPresentationException>(device.Dispose);
+        Assert.Equal(MetalPresentationRefusal.CloseInconclusive, closing.Reason);
+        GpuMemoryTotals.AssertInvalid(device);
+        Assert.True(device.Counters.HasValue);
     }
 
     [SupportedOSPlatform("macos")]

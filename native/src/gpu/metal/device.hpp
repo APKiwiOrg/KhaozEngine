@@ -109,6 +109,7 @@ class device final : public gpu::backend_device, public std::enable_shared_from_
     std::shared_ptr<submission> protected_prefix(const buffer_use& use) const noexcept;
     void wait_for(const std::shared_ptr<submission>& item) const;
     bool drain(const wait_budget& budget);
+    bool drain(const wait_budget& budget, std::optional<gpu::measured_wait>& waiting);
     struct close_drain_request {
         khaoz_gpu_handle owner;
         uint64_t timeout_ns;
@@ -120,7 +121,7 @@ class device final : public gpu::backend_device, public std::enable_shared_from_
     void flush_texture_setup();
     void write(const buffer_use& use, const void* data);
     void write_all(khaoz_gpu_handle owner, const buffer_use& use, const void* data);
-    void settle_current_segment(const buffer& target, bool wait);
+    void settle_current_segment(const buffer& target, std::optional<gpu::measured_wait>* waiting);
     void unmap_buffer(khaoz_gpu_handle owner, khaoz_gpu_handle id);
     void release_child(khaoz_gpu_handle owner, khaoz_gpu_handle id);
 

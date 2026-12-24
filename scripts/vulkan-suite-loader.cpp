@@ -164,6 +164,13 @@ void record_instance(VkInstance instance, const VkInstanceCreateInfo& info) {
     std::fclose(log);
 }
 
+void record_refusal(VkResult result) {
+    if (FILE* log = receipt()) {
+        std::fprintf(log, "{\"kind\":\"instance_refused\",\"result\":%d}\n", static_cast<int>(result));
+        std::fclose(log);
+    }
+}
+
 std::string json_text(const char* text) {
     std::string value(text);
     for (char& letter : value)
@@ -240,6 +247,7 @@ AUDIT_EXPORT VkResult VKAPI_CALL vkCreateInstance(const VkInstanceCreateInfo* in
     if (next == nullptr) return VK_ERROR_INITIALIZATION_FAILED;
     const auto result = next(info, allocator, instance);
     if (result == VK_SUCCESS) record_instance(*instance, *info);
+    else record_refusal(result);
     return result;
 }
 

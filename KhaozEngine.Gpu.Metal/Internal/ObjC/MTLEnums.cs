@@ -204,11 +204,7 @@ namespace KhaozEngine.Gpu.Metal.Internal.ObjC
         Always = 7,
     }
 
-    /// <summary>
-    /// <c>MTLBlendFactor</c>, an <c>NSUInteger</c>. The eleven <see cref="GpuBlendFactor"/> can express plus the
-    /// two Metal names the seam spells differently, and the dual-source and saturated members are absent for
-    /// <see cref="MTLVertexFormat"/>'s reason: the list is a statement about what this backend asks for.
-    /// </summary>
+    /// <summary><c>MTLBlendFactor</c>, restricted to what <see cref="GpuBlendFactor"/> can express.</summary>
     internal enum MTLBlendFactor : ulong
     {
         /// <summary>Zero.</summary>
@@ -325,12 +321,10 @@ namespace KhaozEngine.Gpu.Metal.Internal.ObjC
         /// <summary>Scheduled: its dependencies are met and the GPU has it.</summary>
         Scheduled = 3,
 
-        /// <summary>Finished successfully. The only status that is not a reason to look at
-        /// <see cref="MTLCommandBuffer.Error"/>.</summary>
+        /// <summary>Finished successfully.</summary>
         Completed = 4,
 
-        /// <summary>Failed. <see cref="MTLCommandBuffer.Error"/> carries an <c>NSError</c> whose code is an
-        /// <see cref="MTLCommandBufferError"/>.</summary>
+        /// <summary>Failed, with an <see cref="MTLCommandBufferError"/> on the buffer.</summary>
         Error = 5,
     }
 

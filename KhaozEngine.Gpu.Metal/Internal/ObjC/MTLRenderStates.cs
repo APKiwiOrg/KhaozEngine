@@ -1,16 +1,3 @@
-// THE RENDER-ENCODER STATE ENUMS, IN ONE FILE, WHICH IS THE SAME CARVE-OUT MTLTypes.cs ALREADY TAKES. This
-// folder's rule is one file per Objective-C CLASS, so that a class's selectors and its own enums have one home.
-// None of these five is a class: they are the argument VALUES of the render command encoder's state setters, and
-// giving each its own file would be five headers around five integer lists with nothing to say in them.
-//
-// AND THEY LAND HERE, WITH THE PIPELINE, BECAUSE THE PIPELINE IS WHERE THEY ARE RESOLVED. A pipeline turns the
-// seam's rasterizer and depth state into these values once at creation. The SETTERS that consume them
-// (-setCullMode:, -setFrontFacing:, -setTriangleFillMode:, -setDepthClipMode:) are deliberately NOT added to
-// MTLRenderCommandEncoder by this row, because their caller is the pre-draw state block, which lands with the
-// draw row (https://github.com/APKiwiOrg/KhaozEngine/issues/580). A native prototype with no caller is an
-// Objective-C declaration nobody has ever executed, and a wrong ABI assumption there is a memory corruption
-// rather than a compile error, which is the rule MTLRenderCommandEncoder's own header states.
-
 namespace KhaozEngine.Gpu.Metal.Internal.ObjC
 {
     /// <summary>

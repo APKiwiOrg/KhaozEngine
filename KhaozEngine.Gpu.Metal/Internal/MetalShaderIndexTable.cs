@@ -131,9 +131,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
         internal bool TryGetIndex(int set, int binding, MetalShaderStage stage, out MetalIndexTableEntry entry)
             => _entries.TryGetValue(new MetalIndexTableKey(set, binding, stage), out entry);
 
-        /// <summary>Every entry, for the index-table test and for the content dedup's equivalence check. Ordered
-        /// by key, so two tables with the same content enumerate identically and <see cref="ContentKey"/> is
-        /// stable.</summary>
+        /// <summary>Every entry in key order, so two tables with the same content enumerate the same way.</summary>
         internal IEnumerable<KeyValuePair<MetalIndexTableKey, MetalIndexTableEntry>> Entries()
         {
             var keys = new List<MetalIndexTableKey>(_entries.Keys);

@@ -61,36 +61,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
         MTLPrimitiveType PrimitiveType, Vector4 BlendColour, bool ScissorTestEnabled, uint StencilReference,
         MTLCompareFunction DepthComparison, bool DepthWriteEnabled);
 
-    /// <summary>
-    /// THE DEVICE-FREE HALF OF GRAPHICS PIPELINE CREATION: the seam's blend, depth, rasterizer, topology and
-    /// output state turned into the values Metal's descriptors take. Work-breakdown row 11
-    /// (https://github.com/APKiwiOrg/KhaozEngine/issues/577).
-    ///
-    /// <para><b>EVERY ANSWER HERE IS THE INCUMBENT'S, AND THAT IS THE POINT RATHER THAN A CONSTRAINT.</b> The 36
-    /// committed <c>metal</c> goldens were baked through <c>Veldrid.MTL.MTLPipeline</c>'s choices, so a
-    /// disagreement in any one of these maps moves pixels in a whole family at once, silently, with the goldens
-    /// as the only witness. The two places this backend departs from it are both structural rather than
-    /// behavioural, and both are argued where they happen: vertex stream numbering (M-B2,
-    /// <see cref="MetalVertexStreamIndex"/>) and the compute pipeline's descriptor
-    /// (<see cref="MTLComputePipelineState"/>).</para>
-    ///
-    /// <para><b>A DEPTH-TEST-OFF PIPELINE IS <c>Always</c> WITH WRITES OFF, which is where the seam's three-field
-    /// depth state loses one field.</b> Metal's depth-stencil descriptor has no test enable: the test is the
-    /// comparison, so "off" is the comparison that always passes. The incumbent reached the same values through
-    /// Veldrid's own <c>DepthStencilStateDescription</c>, which resolves the flag before Metal sees it. Doing it
-    /// here rather than at the descriptor keeps the seam's whole depth state resolved in one place a test can
-    /// read.</para>
-    ///
-    /// <para><b>THE ONE PLACE THIS BACKEND NO LONGER REPRODUCES THE INCUMBENT'S ANSWER IS THE DEPTH CLIP MODE,
-    /// and it is a correction rather than a departure.</b> <c>Veldrid.MTL.MTLPipeline</c> derived
-    /// <see cref="MetalPipelineState.DepthClipMode"/> from the DEPTH TEST and read
-    /// <see cref="GpuRasterizerState.DepthClipEnabled"/> nowhere at all, so the flag Direct3D 11 and Vulkan both
-    /// honour reached nothing on macOS. 17.39.0 fixes both Metal paths together
-    /// (https://github.com/APKiwiOrg/KhaozEngine/issues/598): the vendored fork carries the same one-line change,
-    /// so the two backends still agree, and the <c>metal</c> family together with the byte-identical
-    /// <c>metal-native</c> copy taken from it at 17.41.0 still holds one answer. Fixing only this one would have
-    /// left the native leg disagreeing with the grids the incumbent baked.</para>
-    /// </summary>
+    /// <summary>Turns the seam's blend, depth, rasterizer, topology and output state into the values Metal takes.</summary>
     internal static class MetalPipelineSpecs
     {
         /// <summary>

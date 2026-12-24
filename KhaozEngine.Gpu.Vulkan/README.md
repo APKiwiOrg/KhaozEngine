@@ -1966,6 +1966,11 @@ KhaozEngine.Gpu.Vulkan -> Silk.NET.Vulkan(+.Extensions.KHR/.EXT)   (its subject 
 KhaozEngine.Gpu.Vulkan -> Veldrid*                            (never, asserted two ways)
 ```
 
+`Internal/Cpp` is the C# side of the C++ backend. It uses only itself, `Internal/Shared` and the public types of
+the package, so the managed backend can go without touching it. The other files under `Internal` are the managed
+backend. When both backends use a type, its shared half sits in `Internal/Shared` and the rest in a `.Managed.cs`
+file.
+
 The C++ backend uses the native GPU domain for buffer and texture transfers,
 samplers, compiled graphics and compute programs, submission and readback. It uses the same negative-height
 viewport as the managed provider and reports `ClipSpaceYInverted` as false. The C++ backend uses the

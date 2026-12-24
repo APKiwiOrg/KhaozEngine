@@ -127,6 +127,8 @@ namespace KhaozEngine.Tests.Gpu
             var confidence = new TemporalEntryDifference("confidence");
             var locks = new TemporalEntryDifference("lock");
             var marks = new TemporalEntryDifference("mark", false);
+            var drift = new TemporalEntryDifference("drift");
+            var swing = new TemporalEntryDifference("swing");
             Vector2 previousJitter = default;
             for (int n = 0; n < frames; n++)
             {
@@ -156,7 +158,8 @@ namespace KhaozEngine.Tests.Gpu
                 previousJitter = new Vector2(fusedRenderer.LastUniforms.Jitter.X, fusedRenderer.LastUniforms.Jitter.Y);
                 float[] a = Read(fused, static h => h.Color(h.WriteIndex));
                 float[] b = Read(split, static h => h.Color(h.WriteIndex));
-                for (int i = 0; i < a.Length; i++) colour.Add(n, a[i], b[i]);
+                Assert.Equal(a.Length, b.Length);
+                for (int i = 0; i < a.Length; i++) colour.Add(n, a[i], b[i], i);
                 colourCompared += a.Length;
                 outlinePixels = 0;
                 for (int i = 0; i < a.Length; i += 4) if (IsOutline(a, i)) outlinePixels++;
@@ -177,11 +180,13 @@ namespace KhaozEngine.Tests.Gpu
                     oracle.Report(n, "production fused vs D fused", pf, df);
                     oracle.Report(n, "production split vs D split", ps, ds);
                 }
-                if (!softwareVulkan) TemporalHistorySample.Exact(n, "production entries colour", a, b);
-                entryState.Compare(n, "production entries state", state, other);
+                Assert.Equal(state.Length, other.Length);
+                if (softwareVulkan) entryState.Compare(n, "production entries state", state, other);
                 for (int i = 0; i < state.Length; i += 4)
                 {
-                    confidence.Add(n, state[i], other[i]);
+                    confidence.Add(n, state[i], other[i], i);
+                    drift.Add(n, state[i + 2], other[i + 2], i + 2);
+                    swing.Add(n, state[i + 3], other[i + 3], i + 3);
                     if (state[i] == TemporalResolveTuning.MovingShareConfidence) movingShare++;
                     // The second channel stores the lock under a mark (temporalStoreLock): a mark that differs is a
                     // rule that decided otherwise, a lock under the same mark that differs is arithmetic.
@@ -195,7 +200,7 @@ namespace KhaozEngine.Tests.Gpu
             }
             output.WriteLine($"  {compared} of {frames} frames resolved, {band} band marks, {followed} followed marks "
                 + $"and {movingShare} moving shares stored by the fused entry");
-            string differences = string.Join("\n", new[] { colour, confidence, locks, marks }.Select(d => "  " + d));
+            string differences = string.Join("\n", new[] { colour, confidence, locks, marks, drift, swing }.Select(d => "  " + d));
             output.WriteLine(differences);
             Assert.True(compared > TemporalFollowLinesRuns.Last, $"only {compared} frames resolved");
             Assert.Equal(outline, fused.Scene.TemporalOutlineBuiltForTests);
@@ -212,7 +217,8 @@ namespace KhaozEngine.Tests.Gpu
                     + $"({TemporalSoftwareCompileDivergenceRule.AbsoluteBound}, "
                     + $"{TemporalSoftwareCompileDivergenceRule.DifferingShareBound:P2} of values):\n{differences}");
             }
-            else Assert.True(colour.Values == 0, $"the entry points wrote different histories:\n{differences}");
+            else Assert.True(colour.Values + drift.Values + swing.Values == 0,
+                $"the entry points wrote different histories:\n{differences}");
 
             // The band reaches two internal texels beside the followed box, which this walk stores only while
             // upscaling.

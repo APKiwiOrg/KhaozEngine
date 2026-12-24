@@ -50,14 +50,14 @@ internal sealed class SkinnedFixturePreview(IGpuDevice device, int width, int he
     }
 
     /// <summary>Runs a fixture and its own checks with either renderer, and holds every native capture to the managed one.</summary>
-    internal static void HoldOnNative(string name, Action fixture, ITestOutputHelper output, int ownDigestShot = -1)
+    internal static void HoldOnNative(string name, Action fixture, ITestOutputHelper output, int ownDigestShot = -1, bool ownFields = false)
     {
         var managed = Trace(RendererKind.Managed, fixture);
         var native = Trace(RendererKind.Native, fixture);
         Assert.NotEmpty(native);
         Assert.Equal(managed.Select(shot => (shot.Stats, shot.Skins)), native.Select(shot => (shot.Stats, shot.Skins)));
         for (int i = 0; i < native.Count; i++)
-            PairedPixelComparison.AssertWithinBar(managed[i].Digest, i == ownDigestShot ? managed[i].Digest : native[i].Digest,
+            PairedPixelComparison.AssertWithinBar(managed[i].Digest, ownFields || i == ownDigestShot ? managed[i].Digest : native[i].Digest,
                 managed[i].Pixels, native[i].Pixels, native[i].Width, native[i].Height, $"{name}_{i}",
                 native[i].Backend, GoldenCompare.EvidenceDir(), output);
     }
@@ -89,6 +89,33 @@ internal sealed class SkinnedFixturePreview(IGpuDevice device, int width, int he
         return _preview.ReadbackRgba();
     });
 
+    /// <summary>Captures like <see cref="Render3DSnapshot"/> and adds the capture to the trace, when there is one.</summary>
+    internal static byte[] Snapshot(int width, int height, Action<Scene3D> setup, Action<Scene3D> drawFrame, int frames)
+    {
+        if (s_trace is null) return Render3DSnapshot.Capture(width, height, setup, drawFrame, frames);
+        Scene3D? scene = null;
+        Shot shot = default;
+        var previous = Render3DSnapshotRunner.FrameRecorded;
+        // The snapshot disposes its scene before it returns the pixels.
+        Render3DSnapshotRunner.FrameRecorded = renderer =>
+        {
+            Assert.Equal(s_renderer, renderer);
+            shot = Describe(scene!, [], width, height, "");
+        };
+        try
+        {
+            var capture = Render3DSnapshot.CaptureWithBackend(width, height, opened =>
+            {
+                scene = opened;
+                if (s_renderer == RendererKind.Managed) opened.EnableManagedFrameDigestCapture();
+                setup(opened);
+            }, drawFrame, frames);
+            s_trace.Add(shot with { Pixels = capture.Rgba, Backend = GoldenCompare.GoldenBackendToken(capture.Backend) });
+            return capture.Rgba;
+        }
+        finally { Render3DSnapshotRunner.FrameRecorded = previous; }
+    }
+
     /// <summary>Runs one capture of a scene and adds it to the trace, when there is one.</summary>
     internal static byte[] Observe(IGpuDevice device, Scene3D scene, int width, int height, Func<byte[]> capture)
     {
@@ -97,11 +124,13 @@ internal sealed class SkinnedFixturePreview(IGpuDevice device, int width, int he
         if (s_trace is null) return pixels;
         Assert.Equal(s_renderer, scene.LastFrameRenderer);
         NativeRendererAtmosphereTests.CheckValidation(device);
-        s_trace.Add(new(NativeRendererMotionTests.PacketDigest(scene), pixels, width, height,
-            scene.LastFrameStats, (scene.DrawnSkinnedInstances, scene.CulledSkinnedInstances),
-            GoldenCompare.GoldenBackendToken(device.Backend)));
+        s_trace.Add(Describe(scene, pixels, width, height, GoldenCompare.GoldenBackendToken(device.Backend)));
         return pixels;
     }
+
+    static Shot Describe(Scene3D scene, byte[] pixels, int width, int height, string backend) =>
+        new(NativeRendererMotionTests.PacketDigest(scene), pixels, width, height,
+            scene.LastFrameStats, (scene.DrawnSkinnedInstances, scene.CulledSkinnedInstances), backend);
 
     public void Dispose() => _preview.Dispose();
 }

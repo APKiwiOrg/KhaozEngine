@@ -43,6 +43,7 @@ OPEN = {
     ("all/vulkan-stage", "archive", "vulkan-suite-native-linux-x64"):
         "needs.legs.outputs.vulkan_candidate == 'true' && steps.stage.outputs.available == 'true'",
 }
+SHARD = re.compile(r" / (rest|projects-\d+|render-\d+)$")
 HOSTED = {"macos-15", "macos-26", "ubuntu-24.04", "ubuntu-24.04-arm", "ubuntu-26.04", "ubuntu-26.04-arm",
           "windows-2025", "windows-latest"}
 
@@ -56,6 +57,9 @@ def mismatches(workflows=WORKFLOWS, root=ROOT):
     rows = required_rows()
     routes = {route: jobs(route, workflows, root) for route in {row.route for row in rows}}
     found = {(route, "diagnosis", job.name) for route in routes for job in routes[route] if job.runner and "Diagnose:" in job.name}
+    required = {(row.route, row.job) for row in rows}
+    found |= {(route, "shard without a row", job.name) for route in routes for job in routes[route]
+              if job.runner and SHARD.search(job.name) and (route, job.name) not in required}
     for row in rows:
         named = [job for job in routes[row.route] if job.name == row.job]
         if len(named) != 1 or not named[0].runner:
